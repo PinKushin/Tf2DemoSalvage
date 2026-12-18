@@ -1069,7 +1069,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         // **A drawn model states the flags and nothing else, and only for a track the build named no model for** (B870,
         // D294; `ScenePropTrack.Describe`): the history's resize is `OnNewModel`'s, which
         // the build ran inside the update that set the model. Resizing here, at view time, seeded the end of the
-        // recording after entries that arrived later. Keyed by the model DRAWN (D294 review 4): the build's
+        // recording after entries that arrived later. `Describe` keys it by the model DRAWN (D294 review 4): the build's
         // `FactsUnknown` names the pointer, which for a TF weapon is its item's world model, not the wire's.
         //
         // **Kept for its object whether or not a track covers the frame** (D294 review 7): the model set reports once, so a
@@ -1092,7 +1092,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// index and serial (`C_BaseEntity::Init( entnum, iSerialNum )`, `c_baseentity.cpp:1088`). A new serial is reported by
     /// the model set itself (`Occupy`, B727); what is left for the source is another track of the same object, which the
     /// model set cannot see, as a re-entry may make. Matched by a source path, a weapon's wire model and the item drawn
-    /// from it were two strings that had to agree.
+    /// from it were two strings that had to agree. One entry per object drawn, for the source's life; each holds its
+    /// model's flags and a closure over the model, so an unloaded model stays referenced until the demo closes.
     /// </remarks>
     private readonly Dictionary<(int Entity, int Serial), (string Drawn, ModelFacts Facts)> _modelFacts = [];
 
@@ -1112,7 +1113,9 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     ///
     /// **Only a track never told** (D294 review 7): a told track of the same object may draw another model than the last
     /// report (a caber before and after it is spent), and a change of model on a drawn track is reported by the model set
-    /// itself, whose last path then differs.
+    /// itself, whose last path for the slot then differs. That holds going back too, because every backward move rebuilds
+    /// and `ForgetEntities` clears the model set's last paths (D294 review 8). The track found is the prop's object: the
+    /// report is keyed by the prop's serial, and one track of a slot is `Alive` at a tick, the bound its sample applies.
     /// </remarks>
     private void InformOccupants(double tick, ICollection<SceneProp> drawn)
     {
@@ -1138,7 +1141,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
                 _occupants[prop.EntityIndex] = track = alive;
             }
 
-            if (track.Continues(prop.SerialNumber) && !_informed.Contains(track))
+            if (!_informed.Contains(track))
             {
                 Inform(track, reported.Drawn, reported.Facts);
             }

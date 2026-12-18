@@ -5187,9 +5187,16 @@ builder changes its input:
    no track of the slot covered the frame, and the model set never sends it again. A report for another object in the
    slot overwrote the occupant's. And a told track of the same object was told the last report even when it draws
    another model. So the record is now per object (slot and serial), kept whether or not a track covers the frame, and
-   only a track never told is told from it, and only when that track is the prop's object. A change of model on a
-   drawn track needs nothing here: the model set reports it, since its last path for the slot differs. Sonnet found no
-   test carried a real serial through the model set's report (`ModelResolved_AnEntityWithASerial_ReportsItsSerial`).
+   only a track never told is told from it. A change of model on a drawn track needs nothing here: the model set
+   reports it, since its last path for the slot differs. Sonnet found no test carried a real serial through the model
+   set's report (`ModelResolved_AnEntityWithASerial_ReportsItsSerial`).
+
+   Review 8 (all four seats) found nothing important. The lead's two findings were wrong: they assumed the report's
+   track was looked up at a tick other than the one sampled, but `TrackFor` and `At` share one bound, `Alive`, at
+   the same tick, and one track of a slot is alive at a time. The "never told" rule holds going back because every
+   backward move rebuilds and `ForgetEntities` clears the model set's last paths (Sonnet, Fable). A check that the
+   told track was the prop's object was dead for the same reason and is gone. The tests' cycles moved off the wrap's
+   own edge (Fable): 0.9 to 0.3 reads 0.6 straight and 0.1 looped.
 
    *Not established*: two costs are unmeasured: the window and the pass evict each other from a track's one-slot frame
    targets (B891 review 12's saving) for as long as the pass runs, and the pass, at below-normal priority, takes a
