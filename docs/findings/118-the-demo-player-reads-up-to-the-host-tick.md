@@ -5276,3 +5276,43 @@ packet in the builder; only packets with an entity update in the host, `PacketEn
   release; it is recorded here so step 4 is held to removing it.
 - **3d. The posing thread follows the walk, the layer guard becomes stepped state, and B957's one builder** — as
   listed in step 3 above, after 3a-3c.
+
+**The design review (Sonnet, Fable, Gemini, 2026-12-17) found it unsound in five places, and the plan is revised.**
+
+- **3a as a store of every message breaks D283.** The owner: *"running from the front, without anything in memory,
+  because valve does not keep jack shit from the demo in memory"*; Q2 allows a quick pre-read that keeps only the small
+  lists the look-ahead extras need (Sonnet). Every parsed body is a `CopyBits` copy, so the store is a second file in
+  memory for the demo's life (Fable). So 3a is that pre-read: one in-order parse at open keeping the view commands and
+  what `DemoPlayer` reads besides them (`IsSourceTv`, `IntervalPerTick`, `MaxClients`, and the convar inputs of
+  `Interpolation`), and the length a snapshot spacing needs. Each host keeps reading its own stream, as a client's demo
+  player does. *Measured* (the `message-parse` probe, f12, Release): **1.8 s** for 96,596 commands and 277,262
+  messages, 173 MiB allocated and none kept, against a 58 MiB file. It must stop at a bad command rather than fail the
+  open (D224).
+- **The builder reads the table before each packet applies**: the frame end (`EndFrame`, with the weapons' and corpses'
+  data changes), the gestures against the last packet (B437), and a temp entity or entity message at its own place in
+  the packet. A hook after the command is too late; it must be raised per message in order and once per applied
+  snapshot (all three seats).
+- **Prediction is circular.** `RecorderPrediction` is built from the timeline (`UserCommands`, `Props`,
+  `ServerConVarsAt`; `DemoSystems.cs:309`), and the walker's `LocalPrediction` reads it, so a walk that builds the
+  timeline would predict with none and its snapshots would not be what playing drew (D270; Sonnet, Fable). Prediction
+  reads the client's own state in the engine, so this is a divergence of its own: it moves onto the host's input and
+  entity list before the walk can build anything.
+- **3b cannot land alone** (Fable): once the builder's decode goes, `DemoTimeline.Build(bytes)` must drive a host, which
+  was 3c's. And the builder's `Snapshot`/`Resume`, `BuildThroughSnapshot` and `DemoTimeline.Checkpoints` resume its own
+  decode state, so they go in the same change, with the thirteen conformance files that use a window. A host with no
+  entity list is not a mode (`DemoHost` dereferences `Entities`); `Build` drives a plain `ClientEntityList`, and the
+  suite's time with a host per `Build` (about 700 calls in 168 files) is measured before committing to it.
+- **The walker's closures read what `Apply` sets** (`DecodedWith`, `_moment.Appearance`, `_demoSystems.ViewConVars`,
+  `_game`), so the install and the appearance must exist before a walk that runs before the window.
+- **Two rules are the host's bugs, settled first.** The host stamps its frame state, escort and entity feeds with the
+  raw tick where the builder's `ReadAt` matches the engine (all three; it differs only for a packet before the first
+  full update). And a repeated `dem_datatables` and the acknowledgement are the host's rule, which the builder must take
+  (its every-packet acknowledgements are a record prediction reads, kept and named as one).
+- **Also missed:** `ClockPass` and `ItemLookAhead` are further whole parses (one goes onto the pre-read or the walk,
+  or is named an exception); the observer must not ride a snapshot copy (`Shared()`, or attached to one host only);
+  dormancy has two sources, the builder's feed and the host's list; the load progress and `TimelinePhases` lose their
+  source.
+
+**The revised order:** the host's two rule bugs; 3a, the pre-read, with `DemoPlayer` built from it; prediction moved onto
+the host; then 3b and 3c as one change (the builder observes a host per message, `Build` drives one, the builder's own
+decode and resume paths and their windows go, the walk builds the window's timeline once the install is read); then 3d.
