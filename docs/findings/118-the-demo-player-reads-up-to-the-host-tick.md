@@ -5341,15 +5341,18 @@ timeline; that wiring is 3c's. The build pays a second message parse until its d
 **The review of steps 1 and 3a (2026-12-18).** Four seats: the lead's pass, Sonnet, Fable and Gemini. None found a bug in
 the rule. What they found:
 
-- **The stamp rule was written in four places**: the host, the builder, the pre-read and the table, each with its own
-  "a signon keeps its block tick". It is now one method, `ReadTicks.StampAt`, which the others call. The host uses a
-  table-less `ReadTicks` before its first `dem_datatables`. The builder's own `isSourceTv` went the same way: it now
-  reads the pre-read's.
+- **The stamp rule was written in four places**: twice in the host, once in the builder and once in the pre-read, each
+  with its own "a signon keeps its block tick". It is now one method, `ReadTicks.StampAt`, which the others call. Before
+  its first `dem_datatables` the host asks a table-less `ReadTicks`, for the read tick as well as the stamp (the second
+  review found the read tick's fallback still hand-written). The builder's own `isSourceTv` went the same way: it now
+  reads the pre-read's. That is the whole file's last `svc_ServerInfo`, not the one read so far. It differs only in a
+  recording with entities before its first `ServerInfo`, or with two that disagree on `is_hltv`. Both are timeline-only.
 - **Tests that could not fail.** The pre-read's tests did not pin five things: the signon's tick, the sync tick
   stamped where it is read rather than at its raw tick, the last `net_Tick` of a packet rather than the first, a
   `ServerInfo` interval out of range being refused, and the interval reaching the player. The last one was an
   overclaim: the player test ran at 0.015 s, which a missing interval also gives. It now runs a 0.03 s server, where
-  the rollback is 8 ticks and the line is at 450. Each was sabotaged once and reddened only its own test.
+  the rollback is 8 ticks and the line is at 450. Each was sabotaged once and reddened its test. The signon's tick
+  reddened two, because the convar test pins it too.
 - **Gemini's "a full snapshot is noted without checking its length"** was rejected. The old builder noted the clock
   before the length check too, and the host counts an empty full snapshot as well.
 - **Timeline-only, not fixed (D283):** a prefix or window timeline now publishes the whole file's lists; the pre-read

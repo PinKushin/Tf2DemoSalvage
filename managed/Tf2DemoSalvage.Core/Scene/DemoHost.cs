@@ -1098,9 +1098,10 @@ public sealed class DemoHost : IDisposable
 
     /// <summary>
     /// The tick a command is placed at as it is read (`EntityStateTable.ReadAt`), as the timeline places it. Before
-    /// `dem_datatables` there is no table and nothing is full yet: the first frame's 0 or less, as a fresh table answers.
+    /// `dem_datatables` there is no table, so a fresh one's answer.
     /// </summary>
-    private int ReadAt(DemoCommand command) => _table?.ReadAt(command.Type, command.Tick) ?? Math.Min(command.Tick, 0);
+    private int ReadAt(DemoCommand command) =>
+        _table?.ReadAt(command.Type, command.Tick) ?? BeforeAnyTable.ReadAt(command.Type, command.Tick);
 
     /// <summary>A command's stamp (<see cref="ReadTicks.StampAt"/>); before `dem_datatables`, as a fresh table answers.</summary>
     private int StampAt(DemoCommand command) =>
