@@ -19,5 +19,11 @@ they know whats going on"*. D289 records it.
 
 **How to apply:** every review brief carries one line: "DemoTimeline is being replaced by the host (D283); a gap only in
 the timeline's own path is not a finding for this branch, name it in one line at most". Implementer briefs too. A
-timeline-only gap found: one line in the risk entry pointing at the D283 step that removes it, no code. Related:
+timeline-only gap found: one line in the risk entry pointing at the D283 step that removes it, no code.
+
+**Second correction, 2026-12-18 (D289 addendum):** *"thats all we are supoposd to be doing right now, is getting this
+refactor done and the old timeline BS out"*, then, correcting a reading that parked host bugs: *"if these bugs are in
+the new code, and not the old, they do have to be fixed for the refactor"*. Test: which system is the bug in. Host (new
+code): fix, it is the refactor. Old timeline only, or only from running both side by side: no work, goes with the
+timeline. Related:
 [[a-filed-part-is-not-split-off-to-merge]], [[ask-the-owner-in-plain-words]].
