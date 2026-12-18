@@ -251,11 +251,11 @@ public sealed class LayerControllerReviewConformanceTests
             return track.At(28.5d, longer, view.For(track))!.Value.Layers.ShouldHaveSingleItem().Cycle;
         }
 
-        float unchanged = Drawn(ThreeFourFive(sequence => sequence >= 4,loopsNothingFrom: null), longer);
+        float unchanged = Drawn(ThreeFourFive(sequence => sequence >= 4, loopsNothingFrom: null), longer);
 
-        Math.Abs(Drawn(ThreeFourFive(_ => false,loopsNothingFrom: null), longer) - unchanged)
+        Math.Abs(Drawn(ThreeFourFive(_ => false, loopsNothingFrom: null), longer) - unchanged)
             .ShouldBeGreaterThan(1e-3f, "the control: the flag decides this pair");
-        Drawn(ThreeFourFive(sequence => sequence >= 4,loopsNothingFrom: 25), longer).ShouldBe(unchanged, 1e-5f);
+        Drawn(ThreeFourFive(sequence => sequence >= 4, loopsNothingFrom: 25), longer).ShouldBe(unchanged, 1e-5f);
     }
 
     /// <summary>
@@ -296,14 +296,14 @@ public sealed class LayerControllerReviewConformanceTests
     [Test]
     public void At_AViewSeekingBackOntoAGuardedPair_DrawsAsNoViewDoes()
     {
-        ScenePropTrack track = ThreeFourFive(sequence => sequence >= 4,loopsNothingFrom: 13);
+        ScenePropTrack track = ThreeFourFive(sequence => sequence >= 4, loopsNothingFrom: 13);
         BoneSetups view = new();
 
         view.NoteSetUp(track, 22, InterpolationSchedule.Tf2Default);
         view.NoteSetUp(track, 15, InterpolationSchedule.Tf2Default);
 
         float unseen = track.At(15.5d)!.Value.Layers.ShouldHaveSingleItem().Cycle;
-        float control = ThreeFourFive(_ => false,loopsNothingFrom: null).At(15.5d)!.Value.Layers.ShouldHaveSingleItem().Cycle;
+        float control = ThreeFourFive(_ => false, loopsNothingFrom: null).At(15.5d)!.Value.Layers.ShouldHaveSingleItem().Cycle;
 
         Math.Abs(control - unseen).ShouldBeGreaterThan(1e-3f, "the control: the flag decides this pair");
         track.At(15.5d, InterpolationSchedule.Tf2Default, view.For(track))!.Value.Layers.ShouldHaveSingleItem().Cycle

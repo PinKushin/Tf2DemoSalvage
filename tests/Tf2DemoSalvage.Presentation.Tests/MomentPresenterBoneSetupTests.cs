@@ -127,7 +127,7 @@ public sealed class MomentPresenterBoneSetupTests
         public int? RoundStateAt(double tick) => null;
 
         public void OnNewModel(
-            int entityIndex, IReadOnlyList<bool> looping, bool staticProp, System.Func<int, bool>? sequenceLoops = null)
+            int entityIndex, string model, IReadOnlyList<bool> looping, bool staticProp, System.Func<int, bool>? sequenceLoops = null)
         {
         }
     }

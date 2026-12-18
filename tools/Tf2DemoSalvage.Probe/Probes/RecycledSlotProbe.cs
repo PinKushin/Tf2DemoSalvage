@@ -93,10 +93,10 @@ public sealed class RecycledSlotProbe : IProbe
         Dictionary<int, int> reports = [];
 
         // The viewer's own wiring (`ViewerPresenter`), counted per entity on the way through.
-        models.ModelResolved = (entity, looping, staticProp, sequenceLoops) =>
+        models.ModelResolved = (entity, model, looping, staticProp, sequenceLoops) =>
         {
             reports[entity] = reports.GetValueOrDefault(entity) + 1;
-            moments.Source?.OnNewModel(entity, looping, staticProp, sequenceLoops);
+            moments.Source?.OnNewModel(entity, model, looping, staticProp, sequenceLoops);
         };
 
         Dictionary<int, (int Serial, string Model, int Reports)> last = [];

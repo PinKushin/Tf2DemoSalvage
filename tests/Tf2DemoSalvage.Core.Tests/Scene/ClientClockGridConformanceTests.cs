@@ -232,6 +232,44 @@ public sealed class ClientClockGridConformanceTests
         CycleAt125(1f, 3f).ShouldBe(plain, 1e-6f, "115 to 125 stays on the clock, which the scene multiplies by the model now");
     }
 
+    /// <summary>
+    /// **A rate change inside the current run, before the model change, bounds the stretch before it** (D294 review 4,
+    /// Fable): `FrameAdvance` multiplies by `m_flPlaybackRate` as each frame reads it (`c_baseanimating.cpp:5492-5493`).
+    /// Client-side from 110 at playback rate 1, rate 2 from 113, the second locker from 115, all sequence 0: 100 to 113 seeds
+    /// at rate 1 and 113 to 115 at rate 2, so raising the first locker's cycle rate from 1 to 3 adds two cycles a second
+    /// over thirteen ticks plus four over two, 0.39 + 0.12 = 0.51 at 15 ms a tick. Run to the model change at rate 1, it
+    /// would add 0.45 and then 0.12 again, 0.57.
+    /// </summary>
+    [Test]
+    public void At_ARateChangeBeforeAModelChangeInTheCurrentRun_SeedsEachRateToItsChange()
+    {
+        const string Second = "models/props_gameplay/resupply_locker_second.mdl";
+
+        static float CycleAt125(float firstRate)
+        {
+            ModelResetConformanceTests.FixedFacts facts = new(new Dictionary<string, ModelFacts>(StringComparer.Ordinal)
+            {
+                [Locker] = new([], StaticProp: false, SequenceLoops: null) { SequenceCycleRate = (_, _) => firstRate },
+                [Second] = new([], StaticProp: false, SequenceLoops: null) { SequenceCycleRate = (_, _) => 1f },
+            });
+
+            DemoTimeline timeline = DemoTimeline.Build(
+                SyntheticAnimatingProp.SlammedDemo(
+                    tick => tick,
+                    ["", Locker, Second],
+                    [false, true, true, true],
+                    [1f, 1f, 2f, 2f],
+                    [false, false, false, false],
+                    [0, 0, 0, 0],
+                    (100, 1, [], 0.1f, null), (110, 1, [], 0.1f, null), (113, 1, [], 0.1f, null), (115, 2, [], 0.1f, null)),
+                models: facts);
+
+            return timeline.Props.ShouldHaveSingleItem().At(125)!.Value.Cycle;
+        }
+
+        (CycleAt125(3f) - CycleAt125(1f)).ShouldBe(0.51f, 1e-4f);
+    }
+
     /// <summary>A prop updated every tick 100 to 260, its cycle (tick − 100) / 200, server-animated until <paramref name="flip"/>.</summary>
     private static byte[] FlipDemo(int flip)
     {

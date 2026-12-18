@@ -271,8 +271,8 @@ public sealed class MomentPresenter
     {
         ArgumentNullException.ThrowIfNull(models);
 
-        models.ModelResolved = (entity, looping, staticProp, sequenceLoops) =>
-            Source?.OnNewModel(entity, looping, staticProp, sequenceLoops);
+        models.ModelResolved = (entity, model, looping, staticProp, sequenceLoops) =>
+            Source?.OnNewModel(entity, model, looping, staticProp, sequenceLoops);
     }
 
     /// <summary>The tick the last frame was shown at, or null before the first of this source (B860).</summary>

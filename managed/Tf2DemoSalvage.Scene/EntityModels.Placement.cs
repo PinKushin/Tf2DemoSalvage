@@ -15,12 +15,12 @@ public sealed partial class EntityModelSet
     /// only consumer is the interpolator, which lives under the scene rather than beside it; the
     /// window wires the two together where it already registers every other system.
     ///
-    /// **Entity, then which parameters wrap, then whether the model is a static prop** — the three things
+    /// **Entity, then the model drawn (the one the facts are of), then which parameters wrap, then whether the model is a static prop** — the three things
     /// `C_BaseAnimating::OnNewModel` and `PostDataUpdate` need from the studio header and cannot get
     /// anywhere else (<c>c_baseanimating.cpp:1124</c>, <c>:4740</c>) — then whether each sequence loops, which
     /// `Interpolate` sets the cycle interpolator's flag from every frame (<c>:4471-4472</c>, B726).
     /// </remarks>
-    public Action<int, IReadOnlyList<bool>, bool, Func<int, bool>>? ModelResolved { get; set; }
+    public Action<int, string, IReadOnlyList<bool>, bool, Func<int, bool>>? ModelResolved { get; set; }
 
     /// <summary>Tells <see cref="ModelResolved"/> what an entity's model says, once per entity and model (B726).</summary>
     /// <remarks>
@@ -44,11 +44,11 @@ public sealed partial class EntityModelSet
 
         if (entry.Skinned is { } skinned)
         {
-            resolved(prop.EntityIndex, LoopingPoseParameters(skinned), skinned.StaticProp, sequence => skinned.Loops(skinned.Played(sequence)));
+            resolved(prop.EntityIndex, prop.ModelPath, LoopingPoseParameters(skinned), skinned.StaticProp, sequence => skinned.Loops(skinned.Played(sequence)));
             return;
         }
 
-        resolved(prop.EntityIndex, entry.PoseParameterLoops, (entry.StudioFlags & StudioModelFlags.StaticProp) != 0, entry.LoopsAsPlayed);
+        resolved(prop.EntityIndex, prop.ModelPath, entry.PoseParameterLoops, (entry.StudioFlags & StudioModelFlags.StaticProp) != 0, entry.LoopsAsPlayed);
     }
 
     /// <summary>Which of a model's pose parameters wrap, one entry per parameter it declares.</summary>

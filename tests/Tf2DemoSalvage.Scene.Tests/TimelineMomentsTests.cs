@@ -93,7 +93,7 @@ public sealed class TimelineMomentsTests
 
         TimelineMoments moments = new(DemoTimeline.ForTracks([track]));
 
-        moments.OnNewModel(7, [false, true], staticProp: false);
+        moments.OnNewModel(7, track.ModelPath, [false, true], staticProp: false);
 
         track.PoseParameterLoops.Count.ShouldBe(2);
         track.PoseParameterLoops[0].ShouldBeFalse();
@@ -114,7 +114,7 @@ public sealed class TimelineMomentsTests
 
         TimelineMoments moments = new(DemoTimeline.ForTracks([track]));
 
-        moments.OnNewModel(999, [true], staticProp: false);
+        moments.OnNewModel(999, track.ModelPath, [true], staticProp: false);
 
         track.PoseParameterLoops.ShouldBeEmpty("the wrong entity's track must be left alone");
     }
@@ -146,7 +146,7 @@ public sealed class TimelineMomentsTests
         // The frame being drawn, which is the only thing that says which occupant this is about.
         moments.PropsAt(150, new List<SceneProp>());
 
-        moments.OnNewModel(7, [false, true], staticProp: true);
+        moments.OnNewModel(7, early.ModelPath, [false, true], staticProp: true);
 
         early.PoseParameterLoops.Count.ShouldBe(2);
         early.StaticPropModel.ShouldBeTrue();
@@ -175,7 +175,7 @@ public sealed class TimelineMomentsTests
 
         moments.PropsAt(450, new List<SceneProp>());
 
-        moments.OnNewModel(7, [true], staticProp: false);
+        moments.OnNewModel(7, late.ModelPath, [true], staticProp: false);
 
         late.PoseParameterLoops.Count.ShouldBe(1);
         early.PoseParameterLoops.ShouldBeEmpty();
@@ -206,11 +206,36 @@ public sealed class TimelineMomentsTests
         TimelineMoments moments = new(DemoTimeline.ForTracks([early, late]));
 
         moments.PropsAt(150, new List<SceneProp>());
-        moments.OnNewModel(7, [], staticProp: false, sequenceLoops: sequence => sequence == 4);
+        moments.OnNewModel(7, Locker, [], staticProp: false, sequenceLoops: sequence => sequence == 4);
 
         moments.PropsAt(305 + delay, new List<SceneProp>());
 
         late.At(305d + delay).ShouldNotBeNull().Cycle.ShouldBe(0f, 1e-4f);
+    }
+
+    /// <remarks>
+    /// **The facts are keyed by the model DRAWN** (D294 review 4, the lead). A TF weapon's client pointer is its item's
+    /// world model (`C_TFWeaponBase::ValidateModelIndex`), which the build names in `FactsUnknown` when the install lacks
+    /// it; the wire's `m_nModelIndex` is another model. Keyed by the wire's, the description never matched, and a looping
+    /// sequence 4 blended straight: 0.9 then 0.1 halfway read the `Lerp`'s 0.5 instead of the loop's 0.
+    /// </remarks>
+    [Test]
+    public void OnNewModel_AWeaponWhoseWorldModelTheInstallLacks_DescribesTheModelDrawn()
+    {
+        const string World = "models/weapons/c_models/c_shotgun/c_shotgun.mdl";
+        int delay = ScenePropTrack.DelayTicksFor(ScenePropTrack.Tf2TickInterval);
+
+        ScenePropTrack weapon = new(entityIndex: 7, "models/weapons/v_models/v_shotgun_soldier.mdl");
+        weapon.Add(300, new ScenePose { Cycle = 0.9f, Sequence = 4 });
+        weapon.FactsUnknown(300, World);
+        weapon.Add(310, new ScenePose { Cycle = 0.1f, Sequence = 4 });
+
+        TimelineMoments moments = new(DemoTimeline.ForTracks([weapon]));
+
+        moments.PropsAt(305 + delay, new List<SceneProp>());
+        moments.OnNewModel(7, World, [], staticProp: false, sequenceLoops: sequence => sequence == 4);
+
+        weapon.At(305d + delay).ShouldNotBeNull().Cycle.ShouldBe(0f, 1e-4f);
     }
 
     /// <remarks>

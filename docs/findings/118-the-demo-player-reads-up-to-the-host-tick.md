@@ -5125,11 +5125,46 @@ builder changes its input:
 
    Also: a model said out of order now amends the model in force at its tick, not the newest said.
 
+   Review 4 (all four seats) found two defects outside the layer guard, each fixed, and a fourth edge in the guard
+   itself, which is not patched:
+
+   - **A TF weapon's description never matched.** The view keyed what it said by the wire's `m_nModelIndex`, where
+     the build's `FactsUnknown` names the client's pointer, the item's world model (`C_TFWeaponBase::ValidateModelIndex`).
+     The view now passes the model it drew, the one its facts are of
+     (`OnNewModel_AWeaponWhoseWorldModelTheInstallLacks_DescribesTheModelDrawn`; three probes that copied the presenter's
+     wiring now call it).
+   - **A headerless span after a `.mdl` the install lacked** read that `.mdl`'s description on a track the build never
+     named a known model for; with no header nothing loops (`game/shared/animation.cpp:572-580`). A lacked `.mdl` now
+     counts as named (`Describe_AModelTheInstallLacksThenNoHeader_LeavesTheHeaderlessSpanUnlooped`).
+   - Also: the no-view walk's re-walk for the pair's first frame was dead once a walk skips a pair bracketed before,
+     and is deleted; the trailing seed's rate-change bound is tested
+     (`At_ARateChangeBeforeAModelChangeInTheCurrentRun_SeedsEachRateToItsChange`, 0.51 where running to the model
+     change gives 0.57). The trailing seed can leave `PlayedSeconds` negative, measured to `since` while seeded to the
+     model change after it; no frame reads it there, since a frame drawing an update at or after the change has a
+     curtime at or after that change's stamp.
+
+   **The cause behind rounds 2-4 of the guard (D269).** Each round found a new edge in the same place: the guard was
+   first taken from the newest frame, then the first frame, then a pair bracketed before was skipped, and now Fable
+   shows the skip is itself wrong past one pair back. The engine rewrites `pPrev2` as well as the older entry
+   (`c_baseanimatingoverlay.cpp:243-268`), so after guards on (A,B), (B,C) and (C,D) a delay step back to (A,B) sees
+   two sequences again and guards with the model then. The lead's pass found the view's side of the same thing: a
+   view's first setup on a pair it holds no record for (a forward seek) takes the model at the setup, where the no-view
+   walk takes the pair's first frame. And Fable's pre-existing one: a revisited pair is rewritten from its newer entry
+   as stored, where the engine's newer entry was itself rewritten. **All three are one defect: the guard is a per-frame
+   rewrite of the history, a state machine, and it is reconstructed here as a function of the tick by walking frames**
+   (`docs/memory/a-state-machine-is-ported-as-a-state-machine.md`, B928). Each walk patch answers one more ordering and
+   leaves the next. The method changes instead of a fifth patch: the guard's rewrites become state stepped frame by
+   frame, the history as the guards left it, and that state belongs to the posing thread once it follows the walk, which
+   is step 3. These three stay open until then, are listed below, and are not merged open (D261: group G merges whole).
+
    *Not established*: two costs are unmeasured: the window and the pass evict each other from a track's one-slot frame
    targets (B891 review 12's saving) for as long as the pass runs, and the pass, at below-normal priority, takes a
    track's listing lock unchunked where the window's classifier yields to frames (B933). `PoseParameterLoops` and
-   `StaticPropModel` are read only by `TimelineMomentsTests`, which goes with the timeline (D283). A view's record
-   holds two guards, so a view brought back to a pair three guards ago guards it again. A headerless run stays on the
+   `StaticPropModel` are read only by `TimelineMomentsTests`, which goes with the timeline (D283). **The layer guard as
+   a walk, to be replaced by stepped state in step 3**: a delay step back two or more pairs does not guard again where
+   the engine does (`pPrev2`); a view's first setup on an unrecorded pair takes its own model rather than the pair's
+   first frame's; a revisited pair is rewritten from its newer entry as stored; and a view's record holds two guards.
+   The walks cost O(delay²) frames per guard question, which goes with them. A headerless run stays on the
    client clock, multiplied by the model drawn now; the engine defers it, since `FrameAdvance` returns before stamping
    `m_flAnimTime` (`:5466-5468`, the stamp at `:5525`), so the next frame with a header advances the whole interval
    at its own rate (`:5480`, `:5492-5493`), which is the model now only when no other model came between. The
@@ -5140,7 +5175,8 @@ builder changes its input:
 3. **The builder observes the walker host**: the one remaining builder takes each command's messages and applied
    entities from the walker host, reading the host's table, precache and string tables, and its own decode state is
    deleted. The host's duplicates of the builder's state (`_creationModels` beside `TfWeaponModels`) go in the same
-   change.
+   change. The posing thread follows the walk, and the layer guard's history rewrites become its stepped state,
+   replacing the walks (D294's review 4, in step 2 above).
 4. Then the timeline's remaining consumers move and it goes (D283).
 
 **Consumers to move** (exact, from `find_references`): in production, `ViewerPresenter.Frame` (`ShowMoment`,

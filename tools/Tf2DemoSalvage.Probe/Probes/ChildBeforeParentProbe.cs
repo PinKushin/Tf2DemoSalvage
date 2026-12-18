@@ -88,8 +88,7 @@ public sealed class ChildBeforeParentProbe : IProbe
             Appearances = new PlayerAppearances(NullLogger.Instance) { Game = game, Timeline = timeline },
             Source = new TimelineMoments(timeline),
         };
-        models.ModelResolved = (entity, looping, staticProp, sequenceLoops) =>
-            moments.Source?.OnNewModel(entity, looping, staticProp, sequenceLoops);
+        moments.Hear(models);
 
         EntityModelSet ordered = new() { Geometry = assets.Geometry };
         List<ModelInstance> orderedInstances = [];

@@ -97,8 +97,7 @@ public sealed class WireCycleProbe : IProbe
         };
 
         // The viewer's own wiring (`ViewerPresenter`).
-        models.ModelResolved = (entity, looping, staticProp, sequenceLoops) =>
-            moments.Source?.OnNewModel(entity, looping, staticProp, sequenceLoops);
+        moments.Hear(models);
 
         Tally oneShots = new();
         Tally loops = new();

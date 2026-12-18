@@ -7861,7 +7861,10 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
         return built;
     }
 
-    /// <summary>Whether the build named a model for this track at any tick; written by the build only.</summary>
+    /// <summary>
+    /// Whether the build set a `.mdl` on this track at any tick, one the install answered for or not (D294 review 4); written
+    /// by the build only.
+    /// </summary>
     private bool _everNamed;
 
     /// <summary>What the build said of the model at a tick, ignoring any view: the first model's before its first change.</summary>
@@ -7888,7 +7891,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     /// <summary>Records what the build says of the model at an arrival, replacing anything said at the same arrival.</summary>
     private void Said(int at, ModelDescription said)
     {
-        _everNamed |= said.Named;
+        _everNamed |= said.Named || said.Unknown is not null;
 
         // `BuiltAt`'s backward scan needs arrival order. The build's stream order gives it, so this is the last entry; an
         // earlier arrival is placed by its tick rather than refused, since decode is total (D294 review 2).
@@ -9718,12 +9721,9 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
             if (life.History.NewestReceivedBy(changes[index]) is int changed && changed >= 0 &&
                 FramesBracket(life.History, changes[index], tick, changed, older: null, schedule) is { } guard)
             {
-                // The flag that guard's frame set, from the model it had then (`IsSequenceLooping`, D294): the pair's
-                // first frame, which may come before this change, as its newer entry arrived earlier (review 3).
-                int first = FramesBracket(
-                    life.History, life.History.ArrivalAt(guard.Newer).Received, tick, guard.Newer, guard.Older, schedule)?.Frame ?? guard.Frame;
-
-                return BuiltAt(first).SequenceLooping?.Invoke(guard.Sequence) ?? false;
+                // The flag that guard's frame set, from the model it had then (`IsSequenceLooping`, D294): the pair's first
+                // frame, as `FramesBracket` skips a pair bracketed before (review 4: a re-walk here returned the same frame).
+                return BuiltAt(guard.Frame).SequenceLooping?.Invoke(guard.Sequence) ?? false;
             }
         }
 
@@ -9740,8 +9740,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     /// <param name="newer">The entry that ends the pair, which bounds the walk.</param>
     /// <param name="older">The pair's older index, or null for any pair playing two sequences.</param>
     /// <returns>
-    /// The newer entry's sequence for the last pair this walk guarded, the first frame of the walk that bracketed it, and the
-    /// pair; null when none.
+    /// The newer entry's sequence for the last pair this walk guarded and the first frame that bracketed it; null when none.
     /// </returns>
     /// <remarks>
     /// **Each frame under its own frame start, read from the CALLER's schedule** (review 2): the schedule the frame being
@@ -9751,10 +9750,10 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     /// the engine's guard runs again for whichever pair the target then brackets.
     /// </remarks>
     /// <param name="schedule">The schedule the frame drawn samples under.</param>
-    private (int Sequence, int Frame, int Older, int Newer)? FramesBracket(
+    private (int Sequence, int Frame)? FramesBracket(
         InterpolatedHistory history, int from, double before, int newer, int? older, InterpolationSchedule schedule)
     {
-        (int Sequence, int Frame, int Older, int Newer)? found = null;
+        (int Sequence, int Frame)? found = null;
         int last = (int)Math.Ceiling(before) - 1;
         int ends = (int)history.ChangeTimeAt(newer);
 
@@ -9773,7 +9772,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
                 // A pair's guard runs at the FIRST frame bracketing it (`c_baseanimatingoverlay.cpp:243-277`): the rewrite
                 // leaves its two entries one sequence, so later frames on it run none, nor do frames a delay step brings
                 // back to it after another pair (D294 reviews 2-3). Asked of one pair, that first frame is the answer.
-                found = (playing, frame, pair.Older, pair.Newer);
+                found = (playing, frame);
 
                 if (older is not null)
                 {

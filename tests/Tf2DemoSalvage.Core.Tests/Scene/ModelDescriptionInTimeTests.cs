@@ -173,4 +173,41 @@ public sealed class ModelDescriptionInTimeTests
 
         weapon.At(305d + Delay).ShouldNotBeNull().Cycle.ShouldBe(0f, 1e-4f);
     }
+
+    /// <summary>
+    /// **A headerless span after a `.mdl` the install lacks is a brush model or a sprite, not the `.mdl`** (D294 review 4,
+    /// the lead): with no header `IsSequenceLooping` says no (`game/shared/animation.cpp:572-580`), whatever a view said of
+    /// the `.mdl` before it, so that span draws as on a track no view told. The control is the `.mdl`'s own span, which
+    /// the view's description changes.
+    /// </summary>
+    [Test]
+    public void Describe_AModelTheInstallLacksThenNoHeader_LeavesTheHeaderlessSpanUnlooped()
+    {
+        const string Shotgun = "models/weapons/c_models/c_shotgun/c_shotgun.mdl";
+
+        static ScenePropTrack Weapon(bool told)
+        {
+            ScenePropTrack weapon = new(entityIndex: 9, string.Empty);
+
+            weapon.Add(400, new ScenePose { Cycle = 0.9f, Sequence = 4 });
+            weapon.FactsUnknown(400, Shotgun);
+            weapon.Add(410, new ScenePose { Cycle = 0.1f, Sequence = 4 });
+            weapon.Add(500, new ScenePose { Cycle = 0.9f, Sequence = 4 });
+            weapon.NoStudioHeader(500);
+            weapon.Add(510, new ScenePose { Cycle = 0.1f, Sequence = 4 });
+
+            if (told)
+            {
+                weapon.Describe(Shotgun, [], staticPropModel: false, sequenceLoops: sequence => sequence == 4);
+            }
+
+            return weapon;
+        }
+
+        float Cycle(bool told, double tick) => Weapon(told).At(tick + Delay).ShouldNotBeNull().Cycle;
+
+        System.Math.Abs(Cycle(told: true, 405d) - Cycle(told: false, 405d))
+            .ShouldBeGreaterThan(1e-3f, "the control: the .mdl's span reads the view");
+        Cycle(told: true, 505d).ShouldBe(Cycle(told: false, 505d), 1e-6f);
+    }
 }

@@ -1607,7 +1607,7 @@ public sealed class MomentPresenterTests
         public List<(int Entity, IReadOnlyList<bool> Looping, bool StaticProp)> NewModels { get; } = [];
 
         public void OnNewModel(
-            int entityIndex, IReadOnlyList<bool> looping, bool staticProp, System.Func<int, bool>? sequenceLoops = null) =>
+            int entityIndex, string model, IReadOnlyList<bool> looping, bool staticProp, System.Func<int, bool>? sequenceLoops = null) =>
             NewModels.Add((entityIndex, looping, staticProp));
     }
 }

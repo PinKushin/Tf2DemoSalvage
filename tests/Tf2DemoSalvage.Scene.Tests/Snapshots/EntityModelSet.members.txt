@@ -613,7 +613,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|property|Loader|()|Tf2DemoSalvage.Scene.Mode
 Tf2DemoSalvage.Scene.EntityModelSet|property|LocalPlayerView|()|System.Nullable`1[System.ValueTuple`4[System.Int32,System.Single,System.Single,System.Single]]|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|MaterialSwitches|()|Tf2DemoSalvage.Scene.MaterialSwitches|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|MaxRootTicks|()|System.Int64|get=True|set=True
-Tf2DemoSalvage.Scene.EntityModelSet|property|ModelResolved|()|System.Action`4[System.Int32,System.Collections.Generic.IReadOnlyList`1[System.Boolean],System.Boolean,System.Func`2[System.Int32,System.Boolean]]|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet|property|ModelResolved|()|System.Action`5[System.Int32,System.String,System.Collections.Generic.IReadOnlyList`1[System.Boolean],System.Boolean,System.Func`2[System.Int32,System.Boolean]]|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|ModelsPacked|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|ModelsResolved|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|NoGeometry|()|System.Func`2[System.String,Tf2DemoSalvage.Scene.PropModels+ModelFrames]|get=True|set=False

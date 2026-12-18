@@ -215,6 +215,9 @@ public interface IMomentSource
 
     /// <summary>Tells the source what an entity's model says about its pose parameters.</summary>
     /// <param name="entityIndex">The entity whose model has been resolved.</param>
+    /// <param name="model">
+    /// The model drawn, which the facts are of: for a TF weapon its item's world model, not the wire's (D294 review 4).
+    /// </param>
     /// <param name="looping">Which of its pose parameters wrap, by index.</param>
     /// <remarks>
     /// **This is <c>C_BaseAnimating::OnNewModel</c>'s pose-parameter half** — the engine walks the
@@ -240,7 +243,7 @@ public interface IMomentSource
     /// answer: nothing loops (<c>game/shared/animation.cpp:572-580</c>).
     /// </param>
     public void OnNewModel(
-        int entityIndex, IReadOnlyList<bool> looping, bool staticProp, Func<int, bool>? sequenceLoops = null);
+        int entityIndex, string model, IReadOnlyList<bool> looping, bool staticProp, Func<int, bool>? sequenceLoops = null);
 }
 
 /// <summary>A demo's timeline, as a moment source.</summary>
@@ -1046,7 +1049,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
     /// <inheritdoc />
     public void OnNewModel(
-        int entityIndex, IReadOnlyList<bool> looping, bool staticProp, Func<int, bool>? sequenceLoops = null)
+        int entityIndex, string model, IReadOnlyList<bool> looping, bool staticProp, Func<int, bool>? sequenceLoops = null)
     {
         // **The occupant of that slot at the frame being drawn, not whichever was written last**
         // (B389). An edict index does not name a track: the engine recycles slots, so
@@ -1064,8 +1067,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
             // **A drawn model states the flags and nothing else, and only for a track the build named no model for** (B870,
             // D294; `ScenePropTrack.Describe`): the history's resize is `OnNewModel`'s, which
             // the build ran inside the update that set the model. Resizing here, at view time, seeded the end of the
-            // recording after entries that arrived later.
-            string model = track.FactsAt(_lastTick).ModelPath;
+            // recording after entries that arrived later. Keyed by the model DRAWN (D294 review 4): the build's
+            // `FactsUnknown` names the pointer, which for a TF weapon is its item's world model, not the wire's.
             ModelFacts facts = new(looping, staticProp, sequenceLoops);
 
             _modelFacts[model] = facts;
