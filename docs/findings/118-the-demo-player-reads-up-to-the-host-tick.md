@@ -5068,8 +5068,11 @@ builder changes its input:
    predicted schedule is made before a reader is copied, so the readers share it. Each new test reddened when its fix
    was undone.
 
-   *Not established*: the seed's per-run model and the last guard's frame have no test of their own (a D246 item before
-   group G merges). Two costs are unmeasured: the window and the pass evict each other from a track's one-slot frame
+   The seed's per-run model and the last guard's frame have theirs since
+   (`At_ARunBeforeAModelChange_SeedsAtTheRateOfTheModelThen`, `At_AModelLoopingNothingAfterTheLastGuard_KeepsTheGuardsFlag`),
+   both differential with a control, both reddened by reading the model at the tick drawn.
+
+   *Not established*: two costs are unmeasured: the window and the pass evict each other from a track's one-slot frame
    targets (B891 review 12's saving) for as long as the pass runs, and the pass, at below-normal priority, takes a
    track's listing lock unchunked where the window's classifier yields to frames (B933). `PoseParameterLoops` and
    `StaticPropModel` are read only by `TimelineMomentsTests`, which goes with the timeline (D283). The posing thread does not yet FOLLOW the walk: it still runs free from the first tick, which is step 3's, when the

@@ -110,6 +110,46 @@ public sealed class ClientClockGridConformanceTests
         unseen.ShouldBe(reset);
     }
 
+    /// <summary>
+    /// **A run before a model change advanced at the model it played under** (D294 review 1): `FrameAdvance` reads the rate
+    /// from the model the entity has that frame (`c_baseanimating.cpp:5492`). Client-side from 110 on sequence 0 of the
+    /// locker, which plays it at 1; at 120 the model changes to a second locker and the sequence to 1. The interval on 0
+    /// moved into the seed at the first locker's rate, so the second locker's rate for 0, 1 or 3, changes nothing at 125.
+    /// The control changes the first locker's rate for 0 instead, which the seed did read.
+    /// </summary>
+    [Test]
+    public void At_ARunBeforeAModelChange_SeedsAtTheRateOfTheModelThen()
+    {
+        const string Second = "models/props_gameplay/resupply_locker_second.mdl";
+
+        static float CycleAt125(float firstRate, float secondRate)
+        {
+            ModelResetConformanceTests.FixedFacts facts = new(new Dictionary<string, ModelFacts>(StringComparer.Ordinal)
+            {
+                [Locker] = new([], StaticProp: false, SequenceLoops: null) { SequenceCycleRate = (sequence, _) => sequence == 0 ? firstRate : 2f },
+                [Second] = new([], StaticProp: false, SequenceLoops: null) { SequenceCycleRate = (sequence, _) => sequence == 0 ? secondRate : 2f },
+            });
+
+            DemoTimeline timeline = DemoTimeline.Build(
+                SyntheticAnimatingProp.SlammedDemo(
+                    tick => tick,
+                    ["", Locker, Second],
+                    [false, true, true],
+                    [1f, 1f, 1f],
+                    [false, false, false],
+                    [0, 0, 1],
+                    (100, 1, [], 0.1f, null), (110, 1, [], 0.1f, null), (120, 2, [], 0.1f, null)),
+                models: facts);
+
+            return timeline.Props.ShouldHaveSingleItem().At(125)!.Value.Cycle;
+        }
+
+        float plain = CycleAt125(1f, 1f);
+
+        Math.Abs(CycleAt125(3f, 1f) - plain).ShouldBeGreaterThan(1e-4f, "the control: the seed read the first locker's rate");
+        CycleAt125(1f, 3f).ShouldBe(plain, 1e-6f);
+    }
+
     /// <summary>A prop updated every tick 100 to 260, its cycle (tick − 100) / 200, server-animated until <paramref name="flip"/>.</summary>
     private static byte[] FlipDemo(int flip)
     {

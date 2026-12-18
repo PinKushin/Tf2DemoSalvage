@@ -140,6 +140,42 @@ public sealed class LayerControllerReviewConformanceTests
     }
 
     /// <summary>
+    /// **The flag a later pair keeps is the one its guard's frame set** (D294 review 1): the guard on 3 @0 → 4 @10 runs in
+    /// the frames whose target brackets it, all before 10 plus the delay, under a model that loops 4; the pair 4 @20 → 4 @30
+    /// plays one sequence, so no guard runs and it interpolates with the flag the last one left. A model that loops nothing,
+    /// set at 30, comes after every such frame, so the layer at 25 plus the delay is the same as with no change. The
+    /// control: that model from the start does change it, so the flag is what decides.
+    /// </summary>
+    [Test]
+    public void At_AModelLoopingNothingAfterTheLastGuard_KeepsTheGuardsFlag()
+    {
+        static ScenePropTrack Played(bool? loopsFrom30)
+        {
+            ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+
+            track.Add(0, Layered(new SceneAnimationLayer(0, 3, 0.5f, 1f)));
+            track.OnNewModel(Facts() with { SequenceLooping = sequence => loopsFrom30 is not null && sequence == 4 }, at: 0);
+            track.Add(10, Layered(new SceneAnimationLayer(0, 4, 0.1f, 1f, PrevCycle: 0.9f)) with { X = 1f });
+            track.Add(20, Layered(new SceneAnimationLayer(0, 4, 0.9f, 1f)) with { X = 2f });
+            track.Add(30, Layered(new SceneAnimationLayer(0, 4, 0.1f, 1f)) with { X = 3f });
+
+            if (loopsFrom30 is false)
+            {
+                track.OnNewModel(Facts() with { SequenceLooping = _ => false }, at: 30);
+            }
+
+            return track;
+        }
+
+        float Cycle(ScenePropTrack track) => track.At(25d + Delay)!.Value.Layers.ShouldHaveSingleItem().Cycle;
+
+        float unchanged = Cycle(Played(loopsFrom30: true));
+
+        Math.Abs(Cycle(Played(loopsFrom30: null)) - unchanged).ShouldBeGreaterThan(1e-3f, "the control: the flag decides this pair");
+        Cycle(Played(loopsFrom30: false)).ShouldBe(unchanged, 1e-5f);
+    }
+
+    /// <summary>
     /// **A model with no studio header loops nothing** (`IsSequenceLooping` with no header, `animation.cpp:572-580`; D294 review
     /// 1): the looping model at 0 replaced at 5 by a brush model; the pair 3 @10 → 4 @20 with prev 0.9 and cycle 0.1. Unlooped
     /// the third sample is `Lerp( −1, 0.9, 0.1 )` = 1.7 and the spline a quarter of the way through 1.7, 0.9, 0.1 is
