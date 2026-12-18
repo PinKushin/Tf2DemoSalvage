@@ -406,11 +406,17 @@ public readonly record struct ScenePlayer(
     /// Not <see cref="WeaponItem"/>, which is that weapon's definition index.
     /// </summary>
     /// <returns>The item, or null.</returns>
-    public SceneItem? ActiveWeaponItem()
+    public SceneItem? ActiveWeaponItem() => ActiveOf(Items, ActiveWeapon);
+
+    /// <summary>The weapon among <paramref name="items"/> at <paramref name="activeWeapon"/>'s slot, or null.</summary>
+    /// <param name="items">The items carried.</param>
+    /// <param name="activeWeapon">`m_hActiveWeapon`'s entity.</param>
+    /// <returns>The item, or null.</returns>
+    internal static SceneItem? ActiveOf(IReadOnlyList<SceneItem>? items, int? activeWeapon)
     {
-        foreach (SceneItem item in Items ?? [])
+        foreach (SceneItem item in items ?? [])
         {
-            if (item.IsWeapon && item.EntityIndex == ActiveWeapon)
+            if (item.IsWeapon && item.EntityIndex == activeWeapon)
             {
                 return item;
             }

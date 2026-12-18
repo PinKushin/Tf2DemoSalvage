@@ -38,7 +38,7 @@ public sealed class RecorderPredictionWeaponStateTests
     public void Restore_AFlameThrowerNotActive_IsNotFiring()
     {
         // GetActiveTFWeapon()->IsFiring(): an owned but holstered flamethrower is not asked.
-        ScenePlayer recorder = Holding(Flamethrower(state: 2)) with { ActiveWeapon = 31 };
+        RecorderInputs recorder = Holding(Flamethrower(state: 2)) with { ActiveWeapon = 31 };
 
         RecorderPrediction.Restore(recorder, Interval, packetTick: 100).ActiveWeaponFiring.ShouldBeFalse();
     }
@@ -49,7 +49,10 @@ public sealed class RecorderPredictionWeaponStateTests
         // m_flHypeMeter, and Weapon_OwnsThisID( TF_WEAPON_PEP_BRAWLER_BLASTER ) (tf_player_shared.cpp:11082) — owned,
         // not necessarily active.
         SceneItem babyFace = new(31, "CTFPEPBrawlerBlaster", 772, new EconAttributeWire([], [], false), IsWeapon: true);
-        ScenePlayer recorder = new(1, 0f, 0f, 0f, 2, 125, 1, ActiveWeapon: 30) { HypeMeter = 41.5f, Items = [Flamethrower(0), babyFace] };
+        RecorderInputs recorder = new()
+        {
+            EntityIndex = 1, Team = 2, PlayerClass = 1, ActiveWeapon = 30, HypeMeter = 41.5f, Items = [Flamethrower(0), babyFace],
+        };
 
         PredictedPlayer player = RecorderPrediction.Restore(recorder, Interval, packetTick: 100);
 
@@ -218,7 +221,8 @@ public sealed class RecorderPredictionWeaponStateTests
     private static SceneItem Flamethrower(int state) =>
         new(30, "CTFFlameThrower", 21, new EconAttributeWire([], [], false), IsWeapon: true) { FlameThrowerState = state };
 
-    private static ScenePlayer Holding(SceneItem weapon) => new(1, 0f, 0f, 0f, 2, 175, 7, ActiveWeapon: 30) { Items = [weapon] };
+    private static RecorderInputs Holding(SceneItem weapon) =>
+        new() { EntityIndex = 1, Team = 2, PlayerClass = 7, ActiveWeapon = 30, Items = [weapon] };
 
     /// <summary>
     /// The deploy time is the curtime the switching command ran at, one multiply of its tick base (`prediction.cpp:894`,

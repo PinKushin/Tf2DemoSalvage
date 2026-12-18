@@ -130,7 +130,7 @@ public sealed class RecorderPredictionGapsProbe : IProbe
             // The restored state, and an unswept hull at the restored origin through the world prediction traces.
             int flags = before.Flags ?? 0;
             bool ducked = before.Movement?.Ducked ?? (flags & 2) != 0;
-            MovementWorld world = MovementWorld.At(timeline, brushTracks, level, tick, before);
+            MovementWorld world = MovementWorld.At(timeline, brushTracks, level, tick, RecorderInputs.From(before));
             int mask = MovementWorld.MaskPlayerSolid | (before.Team switch { 2 => MovementWorld.ContentsBlueTeam, 3 => MovementWorld.ContentsRedTeam, _ => 0 });
             Vector3 origin = new(before.X, before.Y, before.Z);
             Vector3 mins = new(-24f, -24f, 0f);

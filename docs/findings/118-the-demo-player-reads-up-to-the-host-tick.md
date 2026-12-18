@@ -5406,3 +5406,13 @@ hands prediction its own command ring. They now run until a later
 frame predicts. The fix-angle test reads his rotation at that frame's prediction, which is the original his last
 update saved, set from `cl.viewangles` by that update's `PostDataUpdate` (`c_baseplayer.cpp:865-883`). Its signon
 cases still hold there, since nothing in a demo without a view moves `cl.viewangles` afterwards.
+
+The record came next, in three steps so each lands tested. First, `RecorderInputs` holds every member of the recorder
+that `PredictFrom` and its helpers read: the restore, the items and their attribute hooks, the taunt, the world's enemy
+filter, the loser rule, the stun and the grapple. `PredictFrom` builds it from the timeline's player and reads nothing
+else of his, so behaviour does not change. The attribute hooks go through the owner forms (`OnOwner`, `OnOwnedItem`),
+which are what `OnPlayer` and `OnItem` already called, so the host can pass his own lists. A test sets every member of
+a synthetic player and checks, by reflection, that each one arrives under its own name; it fails when one copy is off
+by one. Second, the host has to carry his weapon and wearable lists in order, and his wearables' items, because the
+hooks visit them; today it keeps items only on his weapons. Third, the record's builder from his client entity, a test
+that the two builders agree, and the host's path switched to it.

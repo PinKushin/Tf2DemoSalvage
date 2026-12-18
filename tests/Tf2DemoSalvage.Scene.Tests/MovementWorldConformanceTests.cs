@@ -111,7 +111,7 @@ public sealed class MovementWorldConformanceTests
         SceneBuilding sentry = Building(40, team: 3) with { Position = (100f, 0f, 0f) };
         SceneBuilding own = Building(41, team: 2) with { Position = (-100f, 0f, 0f) };
 
-        List<MovementBox> boxes = MovementWorld.Boxes([recorder], [sentry, own], recorder);
+        List<MovementBox> boxes = MovementWorld.Boxes([recorder], [sentry, own], RecorderInputs.From(recorder));
 
         boxes.ShouldBe(
         [
@@ -126,7 +126,7 @@ public sealed class MovementWorldConformanceTests
         // tf_obj.cpp:881: a building being placed is FSOLID_NOT_SOLID.
         ScenePlayer recorder = Player(1, team: 2);
 
-        MovementWorld.Boxes([recorder], [Building(40, team: 3) with { SolidFlags = 4 }], recorder).ShouldBeEmpty();
+        MovementWorld.Boxes([recorder], [Building(40, team: 3) with { SolidFlags = 4 }], RecorderInputs.From(recorder)).ShouldBeEmpty();
     }
 
     [Test]
@@ -137,7 +137,7 @@ public sealed class MovementWorldConformanceTests
         ScenePlayer enemy = Player(2, team: 3) with { X = 50f };
         ScenePlayer mate = Player(3, team: 2) with { X = -50f };
 
-        MovementWorld.Boxes([recorder, enemy, mate], [], recorder).ShouldBe(
+        MovementWorld.Boxes([recorder, enemy, mate], [], RecorderInputs.From(recorder)).ShouldBe(
             [new MovementBox(new Vector3(26f, -24f, 0f), new Vector3(74f, 24f, 82f), 2, MovementWorld.ContentsBlueTeam)]);
     }
 
@@ -308,7 +308,7 @@ public sealed class RecorderPredictionRestoreTests
             },
         };
 
-        PredictedPlayer player = RecorderPrediction.Restore(recorder, intervalPerTick: 0.015f, packetTick: 3000);
+        PredictedPlayer player = RecorderPrediction.Restore(RecorderInputs.From(recorder), intervalPerTick: 0.015f, packetTick: 3000);
 
         player.Ducked.ShouldBeTrue();
         player.Ducking.ShouldBeFalse();
@@ -334,7 +334,7 @@ public sealed class RecorderPredictionRestoreTests
         // The control: a demo without DT_Local keeps the flag-only start, and curtime falls back to the packet's tick.
         ScenePlayer recorder = new(1, 0f, 0f, 0f, Team: 2, Health: 100, PlayerClass: 1, LifeState: 0, Flags: 2, MaxSpeed: 400f);
 
-        PredictedPlayer player = RecorderPrediction.Restore(recorder, intervalPerTick: 0.015f, packetTick: 3000);
+        PredictedPlayer player = RecorderPrediction.Restore(RecorderInputs.From(recorder), intervalPerTick: 0.015f, packetTick: 3000);
 
         player.Ducked.ShouldBeTrue();
         player.FlDucking.ShouldBeTrue();

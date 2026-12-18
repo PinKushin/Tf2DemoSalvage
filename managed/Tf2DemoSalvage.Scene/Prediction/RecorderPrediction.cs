@@ -113,9 +113,10 @@ public sealed class RecorderPrediction
     /// <param name="recorder">The player.</param>
     /// <param name="hooks">The item schema's lookups; null for none.</param>
     /// <returns>The taunt's movement, or null.</returns>
-    public static TauntMovement? TauntMovementOf(ScenePlayer recorder, AttributeHooks? hooks)
+    public static TauntMovement? TauntMovementOf(RecorderInputs recorder, AttributeHooks? hooks)
     {
         const int InvalidItemDefIndex = 65535;
+        ArgumentNullException.ThrowIfNull(recorder);
 
         if (hooks is null || recorder.ActiveTauntSlot is not -1 ||
             recorder.TauntItemDefIndex is not { } definition || definition == InvalidItemDefIndex)
@@ -139,16 +140,17 @@ public sealed class RecorderPrediction
     /// <c>OwnerCanJump</c> is true but for <c>CTFCompoundBow</c>, false while <c>GetInternalChargeBeginTime()</c> is nonzero
     /// (<c>tf_weapon_compound_bow.cpp:657-660</c>, <c>tf_weaponbase.h:339</c>) — the bow's networked <c>m_flChargeBeginTime</c>.
     /// </remarks>
-    public static MovementItems ItemsOf(ScenePlayer recorder, AttributeHooks? hooks)
+    public static MovementItems ItemsOf(RecorderInputs recorder, AttributeHooks? hooks)
     {
+        ArgumentNullException.ThrowIfNull(recorder);
         SceneItem? active = recorder.ActiveWeaponItem();
 
         Func<string, float, float> onPlayer = hooks is null
             ? MovementItems.None.OnPlayer
-            : (name, value) => hooks.OnPlayer(recorder, name, value);
+            : (name, value) => hooks.OnOwner(recorder.OwnAttributes, recorder.Items ?? [], name, value);
         Func<string, float, float>? onWeapon = hooks is null || active is null
             ? null
-            : (name, value) => hooks.OnItem(recorder, active, name, value);
+            : (name, value) => hooks.OnOwnedItem(recorder.OwnAttributes, active, name, value);
 
         return new MovementItems(onPlayer, onWeapon, active is not { ClassName: "CTFCompoundBow", ChargeBeginTime: not 0f });
     }
@@ -436,10 +438,12 @@ public sealed class RecorderPrediction
             }
         }
 
-        if (found is not { IsAlive: true, MaxSpeed: not null } recorder)
+        if (found is not { IsAlive: true, MaxSpeed: not null } networked)
         {
             return null;
         }
+
+        RecorderInputs recorder = RecorderInputs.From(networked);
 
         if (!ReferenceEquals(_brushLevel, level))
         {
@@ -587,7 +591,7 @@ public sealed class RecorderPrediction
     /// <param name="commandTick">The tick whose commands are read, for the ConVars; `tf_always_loser` is `GetBool`'s (B823).</param>
     /// <returns>Whether the recorder is a loser.</returns>
     /// <remarks>One step, so the packet path's wiring — which ConVars, which ticks — has a test (B823 review 4, Fable).</remarks>
-    internal static bool IsLoserAt(DemoTimeline timeline, ScenePlayer recorder, int packetTick, int commandTick) =>
+    internal static bool IsLoserAt(DemoTimeline timeline, RecorderInputs recorder, int packetTick, int commandTick) =>
         LoserState.IsLoser(
             alwaysLoser: timeline.ServerConVarsAt(commandTick).GetBool(LoserState.AlwaysLoserConVar),
             matchTypeCompetitive: timeline.RulesAt(packetTick).IsMatchTypeCompetitive,
@@ -642,7 +646,7 @@ public sealed class RecorderPrediction
     /// <param name="intervalPerTick">The tick interval.</param>
     /// <param name="packetTick">The packet's tick, <c>curtime</c>'s fallback when <c>m_nTickBase</c> is unsent.</param>
     /// <returns>The player prediction starts from.</returns>
-    internal static PredictedPlayer Restore(ScenePlayer recorder, float intervalPerTick, int packetTick)
+    internal static PredictedPlayer Restore(RecorderInputs recorder, float intervalPerTick, int packetTick)
     {
         int flags = recorder.Flags ?? 0;
         (float X, float Y, float Z) velocity = recorder.Velocity ?? default;
@@ -721,7 +725,7 @@ public sealed class RecorderPrediction
     /// <c>GetGrapplingHookTarget()</c> resolved; false when the hook's target is one this class cannot place — a hook
     /// projectile, whose position the timeline does not hand it (B450) — so prediction declines.
     /// </summary>
-    private static bool TryGrapple(IReadOnlyList<ScenePlayer> players, ScenePlayer recorder, out GrapplingTarget? target)
+    private static bool TryGrapple(IReadOnlyList<ScenePlayer> players, RecorderInputs recorder, out GrapplingTarget? target)
     {
         target = null;
 
@@ -770,8 +774,10 @@ public sealed class RecorderPrediction
     private static Vector3 Center(ScenePlayer player) =>
         new(player.X, player.Y, player.Z + PlayerHull.CenterHeight(player.Flags));
 
-    private static bool MovementStunned(ScenePlayer player) =>
-        player.StunIndex is >= 0 && player.Conditions.Has(CondStunned) && ((player.StunFlags ?? 0) & StunMovement) != 0;
+    private static bool MovementStunned(int? stunIndex, PlayerConditions conditions, int? stunFlags) =>
+        stunIndex is >= 0 && conditions.Has(CondStunned) && ((stunFlags ?? 0) & StunMovement) != 0;
+
+    private static bool MovementStunned(RecorderInputs player) => MovementStunned(player.StunIndex, player.Conditions, player.StunFlags);
 
     /// <summary>
     /// <c>m_flStunEnd</c>: the client's curtime when <c>m_iMovementStunParity</c> last changed plus
@@ -782,7 +788,7 @@ public sealed class RecorderPrediction
     /// *Interpolated:* the client's clock on receiving a packet is taken as the packet's tick, and the control stun's
     /// animation as not yet started (<c>m_iStunAnimState</c> is the client's own).
     /// </remarks>
-    private float? StunExpireTime(int packetTick, ScenePlayer recorder)
+    private float? StunExpireTime(int packetTick, RecorderInputs recorder)
     {
         if (!MovementStunned(recorder))
         {
@@ -833,7 +839,7 @@ public sealed class RecorderPrediction
     /// Whether <c>StunMove</c>'s fade out may be running: its start is client state no packet carries, set by whichever
     /// prediction first saw the stun end — so prediction declines inside the fade's 0.2 seconds.
     /// </summary>
-    private bool StunFadeUnknown(int packetTick, ScenePlayer recorder, float expireTime, float lastCommandTime)
+    private bool StunFadeUnknown(int packetTick, RecorderInputs recorder, float expireTime, float lastCommandTime)
     {
         if (MovementStunned(recorder))
         {
@@ -842,7 +848,8 @@ public sealed class RecorderPrediction
 
         int before = packetTick - (int)MathF.Ceiling(StunFadeSeconds / _timeline.IntervalPerTick) - 1;
 
-        return Find(_timeline.PlayersAt(before), recorder.EntityIndex) is { } earlier && MovementStunned(earlier);
+        return Find(_timeline.PlayersAt(before), recorder.EntityIndex) is { } earlier &&
+            MovementStunned(earlier.StunIndex, earlier.Conditions, earlier.StunFlags);
     }
 
     /// <summary>

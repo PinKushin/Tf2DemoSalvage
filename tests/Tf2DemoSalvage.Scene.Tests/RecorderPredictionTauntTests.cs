@@ -64,6 +64,6 @@ public sealed class RecorderPredictionTauntTests
     public void TauntMovementOf_NoTauntItem_IsNotKnown() =>
         RecorderPrediction.TauntMovementOf(Taunting(slot: -1, definition: 65535), Hooks).ShouldBeNull();
 
-    private static ScenePlayer Taunting(int slot, int definition) =>
-        new(1, 0f, 0f, 0f, 2, 125, 1) { ActiveTauntSlot = slot, TauntItemDefIndex = definition };
+    private static RecorderInputs Taunting(int slot, int definition) =>
+        new() { EntityIndex = 1, Team = 2, PlayerClass = 1, ActiveTauntSlot = slot, TauntItemDefIndex = definition };
 }

@@ -80,10 +80,11 @@ public sealed class MovementWorld
         IReadOnlyList<(ScenePropTrack Track, int HeadNode)> brushTracks,
         MapLevel level,
         int tick,
-        ScenePlayer recorder)
+        RecorderInputs recorder)
     {
         ArgumentNullException.ThrowIfNull(timeline);
         ArgumentNullException.ThrowIfNull(brushTracks);
+        ArgumentNullException.ThrowIfNull(recorder);
 
         List<(SolidBrush, string, SceneCollision, int?)> brushes = [];
 
@@ -269,7 +270,7 @@ public sealed class MovementWorld
     /// recorder's own (<c>:2234-2255</c>) and <c>CTraceFilterSimple</c> everyone else's, since no rule refuses
     /// <c>TFCOLLISION_GROUP_OBJECT</c> or <c>_SOLIDTOPLAYERMOVEMENT</c> (<c>tf_obj.cpp:3368-3379</c>) to player movement.
     /// </remarks>
-    internal static List<MovementBox> Boxes(IReadOnlyList<ScenePlayer> players, IReadOnlyList<SceneBuilding> buildings, ScenePlayer recorder)
+    internal static List<MovementBox> Boxes(IReadOnlyList<ScenePlayer> players, IReadOnlyList<SceneBuilding> buildings, RecorderInputs recorder)
     {
         List<MovementBox> boxes = [];
 

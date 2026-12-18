@@ -40,7 +40,7 @@ public sealed class RecorderPredictionLoserTests
             client: new Core.Net.ClientInterp(0f, 0f, 66f));
         ScenePlayer recorder = timeline.Frames.Single(frame => frame.Tick == 101).Players.Single();
 
-        RecorderPrediction.IsLoserAt(timeline, recorder, packetTick: 101, commandTick: 101).ShouldBe(expected);
+        RecorderPrediction.IsLoserAt(timeline, RecorderInputs.From(recorder), packetTick: 101, commandTick: 101).ShouldBe(expected);
     }
 
     /// <remarks>
@@ -69,6 +69,6 @@ public sealed class RecorderPredictionLoserTests
             client: new Core.Net.ClientInterp(0f, 0f, 66f));
         ScenePlayer recorder = timeline.Frames.Single(frame => frame.Tick == 101).Players.Single();
 
-        RecorderPrediction.IsLoserAt(timeline, recorder, packetTick, commandTick).ShouldBe(expected);
+        RecorderPrediction.IsLoserAt(timeline, RecorderInputs.From(recorder), packetTick, commandTick).ShouldBe(expected);
     }
 }
