@@ -155,6 +155,39 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
+    /// **A packet read before the first full update is stamped at the frame that reads it, demo tick 0** (group G step 3):
+    /// `CDemoPlayer::ReadPacket` (engine.dll `0x1800741e0`) holds a command back for its tick only from signon state 6, so the
+    /// packet carrying the first full `PacketEntities` is read on playback's first frame (`EntityStateTable.ReadAt`). The
+    /// demo's first packet is at demo tick 100; the timeline's builder stamps its frame 0, and the host stamped 100.
+    /// </summary>
+    [Test]
+    public void RunFrame_AFirstPacketPastTickZero_StampsTheFrameAtTheTickItIsRead()
+    {
+        byte[] gestures = SyntheticPlayer.DemoOfGestures(
+            0.015f, team: 2, playerClass: 3, rules: (RoundState: 5, WinningTeam: 2, MatchGroup: -1), alwaysLoser: false,
+            new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround),
+            new SyntheticPlayer.GestureSnapshot(101, 0f, PlayerActivityState.OnGround));
+
+        // `SyntheticDemo.From`'s empty full snapshot at tick 0 (`SignonFull`) is left out, so the first full packet is the
+        // one at 100, and everything through it is read on playback's first frame.
+        DemoCommand[] commands = [.. DemoCommandReader.Read(gestures.AsMemory(DemoHeader.SizeBytes))
+            .Where(command => command.Type != DemoCommandType.Stop && !(command.Type == DemoCommandType.Packet && command.Tick == 0
+                && DemoStringTables.MessagesOf(command, new NetDecodeState())?.Any(message => message is PacketEntitiesMessage) == true))];
+        commands.Count(command => command.Type == DemoCommandType.Packet && command.Tick == 0).ShouldBe(1);
+        byte[] demo = SyntheticDemo.AsRecorded(SyntheticDemo.DefaultProtocol, commands);
+        using DemoHost host = Host(demo, TwoTicks);
+
+        while (!host.Stopped && host.Frame is null)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        // The control: the timeline's builder reads the same packet at playback's first frame.
+        DemoTimeline.Build(demo).Frames[0].Tick.ShouldBe(0);
+        host.Frame.ShouldNotBeNull().Tick.ShouldBe(0);
+    }
+
+    /// <summary>
     /// What the HUD reads off messages is set as each is read (D283 group B): `CHudControlPointIcons::FireGameEvent` takes the
     /// local player's `controlpoint_starttouch` (hud_controlpointicons.cpp:874-881), `__MsgFunc_VGUIMenu` shows `specgui`
     /// (clientmode_shared.cpp:199-251), and `ProcessSetConVar` sets each value. Before the packet carrying them the host

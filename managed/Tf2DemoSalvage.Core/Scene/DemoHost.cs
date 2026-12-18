@@ -1030,15 +1030,19 @@ public sealed class DemoHost : IDisposable
         // `:324-343`; `hud_controlpointicons.cpp:845-865`). So the frame state is read per packet. The stamp is on the clock
         // the HUD compares it with, `HudState.CurTime`, which counts demo ticks (`ClientClock.CurTickAt`, B880): the packet's
         // own tick. That clock's pause and slam corrections are not applied to the stamp, as the timeline's walk applies none.
+        // **The tick the packet is read at, not its stamp** (group G step 3): a packet through the first full update is read
+        // on playback's first frame (`ReadAt`, `CDemoPlayer::ReadPacket` `0x1800741e0`); a signon keeps its block tick, as
+        // the timeline's builder stamps both.
+        int read = command.Type == DemoCommandType.Signon ? command.Tick : ReadAt(command);
         EntityStateTable table = _table;
         ClientEntityList? received = Entities;
         Frame = DemoTimeline.ReadFrame(
-            command.Tick, table, Frame, [], DemoTimeline.LocalTeam(table, _playerSlot),
+            read, table, Frame, [], DemoTimeline.LocalTeam(table, _playerSlot),
             index => received?.Get(index) is { IsDormant: true }, index => _precache.Path(ModelPrecache.Unpack(index, _state.NetworkProtocol)),
-            _materials, command.Tick * IntervalPerTick, null);
+            _materials, read * IntervalPerTick, null);
 
         // `C_TeamTrainWatcher::OnDataChanged`'s client-side events, as received, on the same clock as the cap pulse.
-        _escort.Note(table, command.Tick * IntervalPerTick);
+        _escort.Note(table, read * IntervalPerTick);
 
         // The four entity feeds, observed per received entity and sampled per packet, as the timeline's walk does.
         foreach (DecodedEntity entity in applied)
@@ -1049,11 +1053,11 @@ public sealed class DemoHost : IDisposable
             Suns.Observe(entity.EntityIndex, state, entity.UpdateType);
         }
 
-        Tonemap.Sample(command.Tick);
-        ShadowControl.Sample(command.Tick);
-        Suns.Sample(command.Tick, index => _precache.Path(ModelPrecache.Unpack(index, _state.NetworkProtocol)));
+        Tonemap.Sample(read);
+        ShadowControl.Sample(read);
+        Suns.Sample(read, index => _precache.Path(ModelPrecache.Unpack(index, _state.NetworkProtocol)));
         PointCameras.Sample(
-            command.Tick,
+            read,
             index => table.TryGet(index, out EntityState? camera) ? camera : null,
             index => received?.Get(index) is { IsDormant: true });
 
