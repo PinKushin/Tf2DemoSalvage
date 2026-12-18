@@ -71,8 +71,6 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<InterpolationFraction>k__BackingField",
         "<FrameCount>k__BackingField", // `gpGlobals->framecount`, which the host counts and hands every list
         "<EnginePaused>k__BackingField", // `cl.m_bPaused`, which the host keeps and hands every list (B949)
-        "_predictionTick", // the tick `RunPrediction(int)` is given, written before the ask that reads it
-        "_askLocalPrediction", // that ask's one delegate, made on first use
 
         // The local player's `pl.v_angle`, on his entity; and the game rules, from their proxy entity, which the new
         // list's first full packet carries.

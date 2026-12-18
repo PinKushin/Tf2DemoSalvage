@@ -50506,16 +50506,25 @@ an empty `dem_packet` and reported 0. *Not established why*: the likely reading 
 info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
 case.
 
-## B958 — the host declines his prediction until the local player is predictable; the engine has no such gate (2026-12-18) — OPEN
+## B958 — before the local player is predictable, the host skips the prediction bookkeeping the engine still does (2026-12-18) — OPEN
 
-**Read** (`prediction.cpp`; Sonnet, group G step 3 review): `CPrediction::Update` (`:1708-1737`) calls `_Update`, which
-returns for no local player (`:1746-1748`), an invalid frame (`:1756-1759`) and `cl_predict 0` (`:1762-1768`), then
-restores and calls `PerformPrediction` (`:1781-1787`). Neither it, `PerformPrediction` (`:1568-1697`) nor `RunCommand`
-(`:882-979`) asks whether the local player is predictable. `ClientEntityList.RunPrediction` returns when
-`!local.Predictable` (`ClientEntityList.cs:1013-1016`), added in B862 (`0bc014716`), so the frames between his creation
-and his becoming predictable run no command where the engine runs them. Older than group G step 3; finding 118 cited the
-gate as the engine's and is corrected. *Not checked*: how many frames that window holds on a real demo, and whether
-anything the engine's command reads there is unset in this port until he is predictable.
+**Read** (`prediction.cpp`; group G step 3 reviews, rounds 1 and 2): `_Update` returns for no local player, an invalid
+frame and `cl_predict 0` (`:1746-1768`), then restores and calls `PerformPrediction` (`:1781-1787`). Nothing there asks
+whether he is predictable, but nothing needs to for his movement: `RunSimulation` simulates only the entities on the
+predictables list (`:1223-1273`), `RunCommand` is reached only from `C_BasePlayer::PhysicsSimulate`
+(`c_baseplayer.cpp:2381`), and he joins that list only in `InitPredictable` (`c_baseentity.cpp:4571`). So before he is
+predictable no command moves him, and the port's early return (`if (!local.Predictable)` in
+`ClientEntityList.RunPrediction`, from B862 `0bc014716`) agrees on that. *Corrected*: round 1 filed this as the engine
+running his commands there; the round 2 seats (Sonnet, Fable, the lead) read `RunSimulation` and showed it does not.
+
+What the engine still does in that window, and the port does not: `PerformPrediction` moves the ground entity chain back
+to its last received position (`:1584-1591`); `ComputeFirstCommandToExecute` spends the acknowledgement counters
+(`:1560-1562`); and the command loop still runs for each outstanding command, setting `m_nCommandsPredicted` (`:1648`),
+`m_nFinalPredictedTick` from his networked tick base at the outgoing command (`:1650-1653`) and
+`cmd->hasbeenpredicted` (`:1675`). The last means a command first run after he becomes predictable is not first-time
+predicted, so its events are suppressed (`:1208`, `:1632`). *Not checked*: how many frames that window holds on a real
+demo (the first frame only, per finding 118, if he is predictable from the first `OnRenderStart`), and whether any of
+these fields is read before the next frame overwrites it.
 
 ## B957 — the view chooses a weapon's model apart from the build, without its team or style (2026-12-17) — OPEN
 

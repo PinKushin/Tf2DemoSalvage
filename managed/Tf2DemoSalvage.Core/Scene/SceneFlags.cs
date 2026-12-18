@@ -89,7 +89,11 @@ public readonly record struct SceneCaptureZone(int EntityIndex, int Team, bool D
 /// <param name="Zones">The capture zones.</param>
 public sealed record SceneFlags(IReadOnlyList<SceneFlag> Flags, IReadOnlyList<SceneCaptureZone> Zones)
 {
-    /// <summary>A capture flag's server class, which `HasTheFlag()` also asks of the held item (`tf_player_shared.cpp:11223-11239`).</summary>
+    /// <summary>
+    /// A capture flag's server class. `HasTheFlag()` asks the held item's `GetItemID() == TF_ITEM_CAPTURE_FLAG`
+    /// (`tf_player_shared.cpp:11225`), which only `CCaptureFlag` returns (`entity_capture_flag.cpp:292`), so the class
+    /// stands in for the ID.
+    /// </summary>
     internal const string FlagClass = "CCaptureFlag";
 
     /// <inheritdoc/>

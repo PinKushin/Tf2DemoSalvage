@@ -3584,7 +3584,7 @@ public sealed partial class EntityState
             ? (x, Number("DT_LocalPlayerExclusive.m_vecVelocity[1]") ?? 0f, Number("DT_LocalPlayerExclusive.m_vecVelocity[2]") ?? 0f)
             : null;
 
-    /// <summary>`m_nTickBase` (`DT_LocalPlayerExclusive`, `c_baseplayer.cpp:403`), which only the local player receives.</summary>
+    /// <summary>`m_nTickBase` (`DT_LocalPlayerExclusive`, `c_baseplayer.cpp:236`), which only the local player receives.</summary>
     /// <returns>The tick base, or null when it was never written.</returns>
     public int? TickBase() => Integer("DT_LocalPlayerExclusive.m_nTickBase");
 

@@ -164,10 +164,12 @@ public sealed record RecorderInputs
             MovementStunTime = player.MovementStunTime,
             MovementStunParity = player.MovementStunParity,
 
-            // `HasTheFlag()`: `m_hItem` is a `CCaptureFlag` (`tf_player_shared.cpp:11223-11239`).
+            // `HasTheFlag()` with no exceptions (`c_tf_player.h:364`): `m_hItem`'s `GetItemID()` is `TF_ITEM_CAPTURE_FLAG`
+            // (`tf_player_shared.cpp:11223-11239`), by its class (SceneFlags.FlagClass).
             // ponytail: his handles (`m_hItem`, `m_hActiveWeapon`, `m_hGrapplingHookTarget`) were resolved at receive, where
-            // the engine's `CHandle::Get()` resolves at read; the two differ only if the named slot is reused between. Carry
-            // the serial on the client entity and resolve here if that ever matters.
+            // the engine's `CHandle::Get()` resolves at read. The two differ if the named slot is reused between, or if the
+            // named entity did not yet exist at receive (resolved null until his next update names it). Carry the serial on
+            // the client entity and resolve here if that ever matters.
             HasTheFlag = player.HeldItem is { } held && list.Get(held)?.ClassName == SceneFlags.FlagClass,
             AllowMoveDuringTaunt = player.AllowMoveDuringTaunt,
             ActiveTauntSlot = player.ActiveTauntSlot,

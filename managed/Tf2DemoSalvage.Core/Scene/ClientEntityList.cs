@@ -986,18 +986,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// the engine would have predicted. Only his origin is set from the command; every other latched variable, his and every
     /// other predictable's, keeps its networked value, as the restore leaves it for what this port does not predict.
     /// </remarks>
-    public void RunPrediction(int tick)
-    {
-        // One delegate for the list's life, reading the tick from a field: a lambda over the argument allocates every frame.
-        _predictionTick = tick;
-        RunPrediction(_askLocalPrediction ??= () => LocalPrediction?.Invoke(_predictionTick, Input, this));
-    }
-
-    /// <summary>The tick <see cref="RunPrediction(int)"/> is asking <see cref="LocalPrediction"/> with.</summary>
-    private int _predictionTick;
-
-    /// <summary><see cref="RunPrediction(int)"/>'s ask of <see cref="LocalPrediction"/>, made once.</summary>
-    private Func<PredictedFrame?>? _askLocalPrediction;
+    public void RunPrediction(int tick) => RunPrediction(tick, null);
 
     /// <summary>
     /// <see cref="RunPrediction(int)"/> with the frame's prediction asked of <paramref name="predict"/>, after the original
@@ -1005,7 +994,17 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// its `skipahead` is counted from, so it reads what the packet left on every predictable.
     /// </summary>
     /// <param name="predict">The frame's prediction; null, or a null answer, when the port declines to run it.</param>
-    internal void RunPrediction(Func<PredictedFrame?>? predict)
+    internal void RunPrediction(Func<PredictedFrame?>? predict) => RunPrediction(0, predict ?? NoPrediction);
+
+    /// <summary>The ask that declines, so a null one given to the test form never reaches <see cref="LocalPrediction"/>.</summary>
+    private static readonly Func<PredictedFrame?> NoPrediction = () => null;
+
+    /// <summary>
+    /// Both forms: <paramref name="predict"/> when given, else <see cref="LocalPrediction"/> asked with
+    /// <paramref name="tick"/>. No delegate is held on the list: a checkpoint shares delegates (`StateCopy.Immutable`), so
+    /// one closed over this list would ask a resumed copy's prediction of the list it was copied from.
+    /// </summary>
+    private void RunPrediction(int tick, Func<PredictedFrame?>? predict)
     {
         if (Get(LocalPlayer) is not { } local)
         {
@@ -1046,7 +1045,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         // always restores a whole slot, so the order of the two decides nothing; and here every acknowledgement comes with
         // one (`PostNetworkDataReceived` runs only at the end of an entity update), so the flag decides no branch either.
         RestorePredictedFrame(-1);
-        PredictedFrame? frame = predict?.Invoke();
+        PredictedFrame? frame = predict is null ? LocalPrediction?.Invoke(tick, Input, this) : predict();
         int skip = FirstCommandToExecute(local, frame?.Outstanding ?? 0);
 
         // `PerformPrediction` returns false when its `i`, `1 + skipahead`, starts past `MULTIPLAYER_BACKUP` (`:1692-1695`),

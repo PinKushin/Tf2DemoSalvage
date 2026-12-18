@@ -5398,10 +5398,12 @@ test.
 
 A consequence the reorder surfaced, worth stating because four older tests had leaned on the opposite. Prediction is
 asked only where the port's `RunPrediction` gets that far: a local player who exists, `cl_predict` on, and predictable.
-The first two are the engine's (`prediction.cpp:1746-1768`). The third is not: `_Update`, `PerformPrediction` and
-`RunCommand` never ask whether he is predictable (`:1742-1788`, `:1568-1697`, `:882-979`), and the gate is this port's,
-from B862, filed as B958 when the step 3 review read it again (*corrected*: this paragraph first called all three the
-engine's). He becomes predictable in his first `OnDataChanged`, which `ProcessOnDataChangedEvents` runs at
+The first two are explicit in `_Update` (`prediction.cpp:1746-1768`). The third is the engine's too, but by a different
+route: no function asks it, and instead `RunSimulation` simulates only the predictables list (`:1223-1273`), which he
+joins in `InitPredictable` (`c_baseentity.cpp:4571`), so no command moves him before then. The step 3 review's first
+round read only `_Update`, `PerformPrediction` and `RunCommand`, found no test of the flag, and called the gate this
+port's; the second round read `RunSimulation` and reversed that. What does differ is the bookkeeping the engine's loop
+still does with nothing to simulate, filed as B958. He becomes predictable in his first `OnDataChanged`, which `ProcessOnDataChangedEvents` runs at
 render start, after the frame's prediction (`cdll_client_int.cpp:2194`). So the first frame that reads him never
 predicts; the second is the first. The old order asked every frame and threw the answer away. Four host tests used
 the ask as a probe in a single frame: the two interval tests, the `svc_FixAngle` test, and the one that the host

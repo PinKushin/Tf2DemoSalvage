@@ -944,6 +944,50 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
+    /// A host resumed from a checkpoint asks prediction of its own list at its own tick (D270: a seek draws the
+    /// playthrough). A checkpoint shares delegates (`StateCopy.Immutable`), so an ask closed over the list would reach the
+    /// list it was copied from: the played host's, frozen at the checkpoint.
+    /// </summary>
+    [Test]
+    public void FromCheckpoint_AFramePredicts_AsksWithTheResumedListAndItsTick()
+    {
+        const int LastTick = 6;
+        ReadOnlyMemory<byte> file = SyntheticPlayer.DemoOfInterpolationFrames(
+            0.015f,
+            [.. Enumerable.Range(1, LastTick).Select(tick => new SyntheticPlayer.InterpolationSnapshot(tick, Updated: true, NoInterp: 0))]);
+        List<(int Tick, ClientEntityList List)> asked = [];
+        using DemoHost played = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            TwoTicks,
+            _ => new ClientEntityList(_ => false)
+            {
+                LocalPrediction = (tick, _, list) =>
+                {
+                    asked.Add((tick, list));
+                    return null;
+                },
+            });
+        for (int frame = 0; frame < 1000 && asked.Count == 0; frame++)
+        {
+            played.RunFrame(0.015);
+        }
+
+        asked.ShouldNotBeEmpty("the control: the played host predicts before the checkpoint");
+        int checkpointTick = asked[^1].Tick;
+        checkpointTick.ShouldBeLessThan(LastTick);
+        using DemoHost resumed = DemoHost.FromCheckpoint(played.Checkpoint());
+        asked.Clear();
+        for (int frame = 0; frame < 1000 && resumed.PlaybackTick < LastTick; frame++)
+        {
+            resumed.RunFrame(0.015);
+        }
+
+        asked.ShouldNotBeEmpty();
+        asked.ShouldAllBe(ask => ReferenceEquals(ask.List, resumed.Entities) && ask.Tick > checkpointTick);
+    }
+
+    /// <summary>
     /// `last_command_ack` is client state: a list built for a second `dem_datatables` keeps it, and `svc_ServerInfo`'s clear
     /// (engine.dll `0x1800a1be0`, *decompiled*: one 8-byte write at `+0x8c7c`) zeroes it with `command_ack`, so a later
     /// update whose packet names no acknowledgement moves it to 0, not to the one before the clear. That update is the
