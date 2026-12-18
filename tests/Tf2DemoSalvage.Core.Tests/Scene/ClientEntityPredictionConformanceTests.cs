@@ -170,7 +170,8 @@ public sealed class ClientEntityPredictionConformanceTests
     /// <summary>
     /// `CPrediction::_Update` restores the original data (`RestoreOriginalEntityState`, `prediction.cpp:1781-1784`) and
     /// only then runs the commands (`PerformPrediction`, `:1786`), so what the frame's prediction reads off him is what the
-    /// packet left: origin 0, velocity 0, tick base 100 here, not the 100, 320 and 101 the last frame's command wrote.
+    /// packet left: origin and network origin 0, velocity 0, tick base 100 here, not the 100, 100, 320 and 101 the last
+    /// frame's command wrote. The network origin is what <see cref="RecorderInputs"/> reads.
     /// </summary>
     [Test]
     public void RunPrediction_TheFramesPrediction_ReadsWhatThePacketLeft()
@@ -178,15 +179,15 @@ public sealed class ClientEntityPredictionConformanceTests
         (ClientEntityList list, _, _) = Entered(Local);
         ClientEntity entity = list.Get(Local)!;
         list.RunPrediction(new PredictedFrame([new PredictedCommand(100, (100f, 0f, 0f), Velocity: (320f, 0f, 0f))]));
-        (float Origin, float Velocity, int TickBase)? seen = null;
+        (float Origin, float NetworkOrigin, float Velocity, int TickBase)? seen = null;
 
         list.RunPrediction(() =>
         {
-            seen = (entity.Origin[0], entity.Velocity[0], entity.TickBase);
+            seen = (entity.Origin[0], entity.NetworkOrigin[0], entity.Velocity[0], entity.TickBase);
             return new PredictedFrame([]);
         });
 
-        seen.ShouldBe((0f, 0f, 100));
+        seen.ShouldBe((0f, 0f, 0f, 100));
     }
 
     /// <summary>

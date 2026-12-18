@@ -50506,6 +50506,17 @@ an empty `dem_packet` and reported 0. *Not established why*: the likely reading 
 info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
 case.
 
+## B958 — the host declines his prediction until the local player is predictable; the engine has no such gate (2026-12-18) — OPEN
+
+**Read** (`prediction.cpp`; Sonnet, group G step 3 review): `CPrediction::Update` (`:1708-1737`) calls `_Update`, which
+returns for no local player (`:1746-1748`), an invalid frame (`:1756-1759`) and `cl_predict 0` (`:1762-1768`), then
+restores and calls `PerformPrediction` (`:1781-1787`). Neither it, `PerformPrediction` (`:1568-1697`) nor `RunCommand`
+(`:882-979`) asks whether the local player is predictable. `ClientEntityList.RunPrediction` returns when
+`!local.Predictable` (`ClientEntityList.cs:1013-1016`), added in B862 (`0bc014716`), so the frames between his creation
+and his becoming predictable run no command where the engine runs them. Older than group G step 3; finding 118 cited the
+gate as the engine's and is corrected. *Not checked*: how many frames that window holds on a real demo, and whether
+anything the engine's command reads there is unset in this port until he is predictable.
+
 ## B957 — the view chooses a weapon's model apart from the build, without its team or style (2026-12-17) — OPEN
 
 **Read** (this project; Fable, D294 reviews 5-6): two code paths choose a TF weapon's model. The build's is the client's

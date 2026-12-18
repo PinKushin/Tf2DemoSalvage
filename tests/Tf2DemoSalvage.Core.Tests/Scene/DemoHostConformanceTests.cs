@@ -929,11 +929,12 @@ public sealed class DemoHostConformanceTests
         // He is predictable from the first frame's `OnRenderStart`, so a later frame is the first to predict: it starts
         // from the original his last update saved (`prediction.cpp:1781-1784`), whose rotation that update's
         // `PostDataUpdate` set from `cl.viewangles`.
-        while (host.PlaybackTick < LastTick)
+        for (int frame = 0; frame < 1000 && host.PlaybackTick < LastTick; frame++)
         {
             host.RunFrame(0.05);
         }
 
+        host.PlaybackTick.ShouldBe(LastTick);
         seen.ShouldNotBeEmpty();
         (float pitch, float yaw, float roll) = seen[^1];
         seen.ShouldSatisfyAllConditions(

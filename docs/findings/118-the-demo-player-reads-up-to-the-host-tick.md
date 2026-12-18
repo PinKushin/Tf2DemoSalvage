@@ -5396,9 +5396,12 @@ counted from. A test pins it: after a frame whose command left origin 100, veloc
 frame's prediction reads 0, 0 and 100, what the packet left. Moving the call back before the restore reddens only that
 test.
 
-A consequence the reorder surfaced, engine-faithful and worth stating because four older tests had leaned on the
-opposite. Prediction is asked only where `PerformPrediction` would run: a local player who exists, `cl_predict` on,
-and predictable. He becomes predictable in his first `OnDataChanged`, which `ProcessOnDataChangedEvents` runs at
+A consequence the reorder surfaced, worth stating because four older tests had leaned on the opposite. Prediction is
+asked only where the port's `RunPrediction` gets that far: a local player who exists, `cl_predict` on, and predictable.
+The first two are the engine's (`prediction.cpp:1746-1768`). The third is not: `_Update`, `PerformPrediction` and
+`RunCommand` never ask whether he is predictable (`:1742-1788`, `:1568-1697`, `:882-979`), and the gate is this port's,
+from B862, filed as B958 when the step 3 review read it again (*corrected*: this paragraph first called all three the
+engine's). He becomes predictable in his first `OnDataChanged`, which `ProcessOnDataChangedEvents` runs at
 render start, after the frame's prediction (`cdll_client_int.cpp:2194`). So the first frame that reads him never
 predicts; the second is the first. The old order asked every frame and threw the answer away. Four host tests used
 the ask as a probe in a single frame: the two interval tests, the `svc_FixAngle` test, and the one that the host
@@ -5440,9 +5443,12 @@ So the third step landed with that one exception. `RecorderInputs.From(ClientEnt
 everything else off his client entity: the networked origin, velocity, flags and the rest as received, `IsAlive()` from
 `m_lifeState`, the active weapon's class and `HasTheFlag()` through their handles, for which the client entity now keeps
 its class name from creation. The host's ask restores from it, where it read the timeline's player before. A test gives
-every member a value through a synthetic packet and checks each by reflection; offsetting the origin by one, or the
-class name, fails it. A second test gives his entity `FL_WATERJUMP` while the timeline's player has none: the host's ask
-declines, and without the flag it predicts. Sending the host's ask back to the timeline's player fails that test. Two
+every member but three a value through a synthetic packet and checks each by reflection; offsetting the origin by one,
+or the class name, fails it. The three are `IsAlive`, his own attributes and his items: the first is the unsent life
+state's default, and a control sends a dead one; the other two are set directly and handed in. His drawn origin is moved
+off the networked one, so reading the wrong origin fails too. A second test gives his entity `FL_WATERJUMP` while the
+timeline's player has none: the host's ask declines, and without the flag it predicts. Sending the host's ask back to
+the timeline's player fails that test. Two
 differences from the timeline's player are the timeline's gaps, not this record's: its team and class come from the
 player resource, where the engine's prediction reads the entity's own, and an unsent velocity is null there and zero
 on the entity, as the engine's zeroed field is.

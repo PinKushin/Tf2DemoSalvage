@@ -189,7 +189,9 @@ public sealed class RecorderPredictionInputTests
     /// <summary>
     /// The host's own list answers which `m_fFlags` list the demo was written with (B501, D283 group G). The recorder's
     /// `1&lt;&lt;3` is `FL_WATERJUMP` in the timeline's current list, a move this port declines; in a nine-bit list it is
-    /// `FL_ONTRAIN`, and he falls.
+    /// `FL_ONTRAIN`, and he falls. The flag is on his client entity alone, the timeline's player carrying none, so the
+    /// declined case also holds that the host's ask restores him from his own entity, as `CPrediction::_Update` restores the
+    /// local player's (`prediction.cpp:1781-1786`; D283 group G step 3).
     /// </summary>
     /// <param name="nineBit">Whether the list holds the nine-bit layout.</param>
     /// <param name="predicts">Whether prediction answers.</param>
@@ -205,24 +207,6 @@ public sealed class RecorderPredictionInputTests
                 FlagLayout = nineBit ? PlayerFlagLayout.OrangeBox : PlayerFlagLayout.Current,
             },
             flags: 1 << 3);
-
-        (Prediction().FrameThrough(102, input, list) is not null).ShouldBe(predicts);
-    }
-
-    /// <summary>
-    /// The host's ask restores the recorder from his own client entity (D283 group G step 3), as `CPrediction::_Update`
-    /// restores the local player's entity (`prediction.cpp:1781-1786`), not from the timeline's player. His entity carries
-    /// `FL_WATERJUMP` (`1&lt;&lt;3` in the current list), a move this port declines, where the timeline's player carries none;
-    /// the control is the same entity without it, which predicts.
-    /// </summary>
-    /// <param name="flags">His client entity's `m_fFlags`.</param>
-    /// <param name="predicts">Whether prediction answers.</param>
-    [TestCase(1 << 3, false)]
-    [TestCase(0, true)]
-    public void FrameThrough_AHostsList_RestoresHisClientEntityNotTheTimelinesPlayer(int flags, bool predicts)
-    {
-        CommandBuffer input = Buffer(6, 7);
-        ClientEntityList list = WithRecorder(new(_ => false) { Input = input }, flags);
 
         (Prediction().FrameThrough(102, input, list) is not null).ShouldBe(predicts);
     }

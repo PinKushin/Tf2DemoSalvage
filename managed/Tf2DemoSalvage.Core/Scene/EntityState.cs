@@ -2193,7 +2193,7 @@ public sealed partial class EntityState
             FallVelocity = Number($"{LocalDataTable}.m_flFallVelocity") ?? 0f,
             AllowAutoMovement = Integer($"{LocalDataTable}.m_bAllowAutoMovement") is not 0,
             BaseVelocity = Vector("DT_LocalPlayerExclusive.m_vecBaseVelocity") ?? default,
-            TickBase = Integer("DT_LocalPlayerExclusive.m_nTickBase"),
+            TickBase = TickBase(),
             DuckTimer = Number($"{PlayerSharedTable}.m_flDuckTimer") ?? 0f,
             AirDucked = Integer($"{PlayerSharedTable}.m_nAirDucked") ?? 0,
             AirDash = AirDash(),
@@ -3583,6 +3583,10 @@ public sealed partial class EntityState
         Number("DT_LocalPlayerExclusive.m_vecVelocity[0]") is { } x
             ? (x, Number("DT_LocalPlayerExclusive.m_vecVelocity[1]") ?? 0f, Number("DT_LocalPlayerExclusive.m_vecVelocity[2]") ?? 0f)
             : null;
+
+    /// <summary>`m_nTickBase` (`DT_LocalPlayerExclusive`, `c_baseplayer.cpp:403`), which only the local player receives.</summary>
+    /// <returns>The tick base, or null when it was never written.</returns>
+    public int? TickBase() => Integer("DT_LocalPlayerExclusive.m_nTickBase");
 
     /// <summary>Whichever of two keys was written last, as one member written by two receive tables holds.</summary>
     private float? LastWritten((string Local, string NonLocal) keys) =>

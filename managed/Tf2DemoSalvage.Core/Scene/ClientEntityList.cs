@@ -986,7 +986,18 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// the engine would have predicted. Only his origin is set from the command; every other latched variable, his and every
     /// other predictable's, keeps its networked value, as the restore leaves it for what this port does not predict.
     /// </remarks>
-    public void RunPrediction(int tick) => RunPrediction(() => LocalPrediction?.Invoke(tick, Input, this));
+    public void RunPrediction(int tick)
+    {
+        // One delegate for the list's life, reading the tick from a field: a lambda over the argument allocates every frame.
+        _predictionTick = tick;
+        RunPrediction(_askLocalPrediction ??= () => LocalPrediction?.Invoke(_predictionTick, Input, this));
+    }
+
+    /// <summary>The tick <see cref="RunPrediction(int)"/> is asking <see cref="LocalPrediction"/> with.</summary>
+    private int _predictionTick;
+
+    /// <summary><see cref="RunPrediction(int)"/>'s ask of <see cref="LocalPrediction"/>, made once.</summary>
+    private Func<PredictedFrame?>? _askLocalPrediction;
 
     /// <summary>
     /// <see cref="RunPrediction(int)"/> with the frame's prediction asked of <paramref name="predict"/>, after the original

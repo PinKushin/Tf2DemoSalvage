@@ -76,9 +76,11 @@ public sealed class RecorderInputsTests
     /// <summary>
     /// The host's form (D283 group G step 3): what the recorder's client entity received, as the engine's prediction reads its
     /// own `C_TFPlayer` — the active weapon's and the held item's classes through their handles, `IsAlive()` from
-    /// `m_lifeState` (`LIFE_ALIVE` 0), `HasTheFlag()` from `m_hItem` naming a `CCaptureFlag` (`tf_player_shared.cpp`). Every
-    /// member is given a value the packet put there, so one not carried, or carried from the wrong field, fails. His items
-    /// are handed in: the timeline's until step 4 moves the provider list to the host.
+    /// `m_lifeState` (`LIFE_ALIVE` 0), `HasTheFlag()` from `m_hItem` naming a `CCaptureFlag` (`tf_player_shared.cpp:11223-11239`).
+    /// Every member but three has a value the packet put there, so one not carried, or carried from the wrong field, fails:
+    /// `IsAlive` is the unsent life state's default (the control below sends a dead one), his own attributes are set
+    /// directly, and his items are handed in, the timeline's until step 4 moves the provider list to the host. His drawn
+    /// origin is moved off the network origin, so reading the wrong one fails.
     /// </summary>
     [Test]
     public void From_AClientEntityWithEveryInputReceived_CarriesEachUnderItsName()
@@ -137,6 +139,7 @@ public sealed class RecorderInputsTests
 
         // His own list's receive is `ReceiveOwnAttributes`' own test; here it is only carried.
         recorder.OwnAttributes = [new EconAttributeValue(107, 1)];
+        recorder.Origin[0] = recorder.Origin[1] = recorder.Origin[2] = 99f;
         SceneItem weapon = new(Minigun, "CTFMinigun", 15, new EconAttributeWire([], [], false), IsWeapon: true);
         SceneItem[] items = [weapon];
 
@@ -195,11 +198,12 @@ public sealed class RecorderInputsTests
     }
 
     /// <summary>
-    /// The control for <see cref="From_AClientEntityWithEveryInputReceived_CarriesEachUnderItsName"/>'s two class reads:
-    /// `m_hItem` naming anything but a `CCaptureFlag` is no flag, and a handle naming no live entity has no class.
+    /// The control for <see cref="From_AClientEntityWithEveryInputReceived_CarriesEachUnderItsName"/>'s two class reads and
+    /// its life state: `m_hItem` naming anything but a `CCaptureFlag` is no flag, a handle naming no live entity has no
+    /// class, and `m_lifeState` `LIFE_DEAD` (2) is not alive (`baseentity_shared.h:106-108`).
     /// </summary>
     [Test]
-    public void From_AHeldItemThatIsNoFlag_HasNoFlagAndADeadWeaponHasNoClass()
+    public void From_ANoFlagItemADeadHandleAndADeadPlayer_HasNoFlagNoClassAndIsNotAlive()
     {
         ClientEntityList list = new(_ => true) { LocalPlayer = Recorder };
         ClientEntityPackets packets = new(list, _ => false, player: state => state.EntityIndex == Recorder);
@@ -209,7 +213,11 @@ public sealed class RecorderInputsTests
         DecodedEntity[] entities =
         [
             new(Recorder, 1, Serial, EntityUpdateType.Enter,
-                [Int(0, "DT_TFPlayer", "m_hItem", Handle(Minigun)), Int(1, "DT_BaseCombatCharacter", "m_hActiveWeapon", Handle(Flag))]),
+            [
+                Int(0, "DT_TFPlayer", "m_hItem", Handle(Minigun)),
+                Int(1, "DT_BaseCombatCharacter", "m_hActiveWeapon", Handle(Flag)),
+                Int(2, "DT_BasePlayer", "m_lifeState", 2),
+            ]),
             new(Minigun, 2, Serial, EntityUpdateType.Enter, []),
         ];
         foreach (DecodedEntity entity in entities)
@@ -221,6 +229,6 @@ public sealed class RecorderInputsTests
 
         RecorderInputs inputs = RecorderInputs.From(list.Get(Recorder)!, list, null);
 
-        (inputs.HasTheFlag, inputs.WeaponClass).ShouldBe((false, null));
+        (inputs.HasTheFlag, inputs.WeaponClass, inputs.IsAlive).ShouldBe((false, (string?)null, false));
     }
 }

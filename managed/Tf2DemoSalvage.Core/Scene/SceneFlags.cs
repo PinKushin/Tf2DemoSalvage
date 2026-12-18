@@ -89,6 +89,9 @@ public readonly record struct SceneCaptureZone(int EntityIndex, int Team, bool D
 /// <param name="Zones">The capture zones.</param>
 public sealed record SceneFlags(IReadOnlyList<SceneFlag> Flags, IReadOnlyList<SceneCaptureZone> Zones)
 {
+    /// <summary>A capture flag's server class, which `HasTheFlag()` also asks of the held item (`tf_player_shared.cpp:11223-11239`).</summary>
+    internal const string FlagClass = "CCaptureFlag";
+
     /// <inheritdoc/>
     public bool Equals(SceneFlags? other) => other is not null && Flags.SequenceEqual(other.Flags) && Zones.SequenceEqual(other.Zones);
 
@@ -105,7 +108,7 @@ public sealed record SceneFlags(IReadOnlyList<SceneFlag> Flags, IReadOnlyList<Sc
         List<SceneFlag>? flags = null;
         List<SceneCaptureZone>? zones = null;
 
-        foreach (EntityState flag in entities.OfClass("CCaptureFlag"))
+        foreach (EntityState flag in entities.OfClass(FlagClass))
         {
             int? prevOwner = entities.Resolve(flag.Integer("DT_CaptureFlag.m_hPrevOwner"));
 

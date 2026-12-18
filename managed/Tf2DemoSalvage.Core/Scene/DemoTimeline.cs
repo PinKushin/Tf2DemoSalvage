@@ -6023,7 +6023,7 @@ public sealed class DemoTimeline
                     WeaponQuality = active?.Integer("DT_ScriptCreatedItem.m_iEntityQuality"),
                     HasTheFlag = player.HeldItem() is { } heldItem
                         && entities.TryGet(heldItem, out EntityState? heldEntity)
-                        && heldEntity.ClassName == "CCaptureFlag",
+                        && heldEntity.ClassName == SceneFlags.FlagClass,
                     Medigun = MedigunOf(player, entities),
                     ActiveMedigun = active is { ClassName: "CWeaponMedigun" } medigun
                         ? (EntityState.Slot(medigun.Integer("DT_WeaponMedigun.m_hHealingTarget")),
@@ -7269,7 +7269,6 @@ public sealed class DemoTimeline
 
     /// <summary>`TF_WEAPON_SNIPERRIFLE_CLASSIC`'s server class.</summary>
     private const string ClassicSniperRifleClass = "CTFSniperRifleClassic";
-
 
     /// <summary>`m_Shared.m_bCarryingObject`, which the HUD and the activity table both read.</summary>
     private const string CarryingObjectProperty = "DT_TFPlayerShared.m_bCarryingObject";

@@ -22,7 +22,7 @@ public sealed record RecorderInputs
     /// <summary>`m_vecOrigin`'s Z.</summary>
     public float Z { get; init; }
 
-    /// <summary>`m_vecVelocity`; null when unsent.</summary>
+    /// <summary>`m_vecVelocity`; the timeline's form is null when unsent, the host's never (his zeroed field).</summary>
     public (float X, float Y, float Z)? Velocity { get; init; }
 
     /// <summary>`m_fFlags`; null when unsent.</summary>
@@ -142,7 +142,7 @@ public sealed record RecorderInputs
             Flags = player.Flags,
             MaxSpeed = player.MaxSpeed,
 
-            // `IsAlive()`: `m_lifeState == LIFE_ALIVE` (`c_baseentity.cpp`).
+            // `IsAlive()`: `m_lifeState == LIFE_ALIVE` (`baseentity_shared.h:106-108`).
             IsAlive = player.LifeState == 0,
             PlayerClass = player.PlayerClass,
             Conditions = player.Conditions,
@@ -164,8 +164,11 @@ public sealed record RecorderInputs
             MovementStunTime = player.MovementStunTime,
             MovementStunParity = player.MovementStunParity,
 
-            // `HasTheFlag()`: `m_hItem` is a `CCaptureFlag` (`tf_player_shared.cpp`).
-            HasTheFlag = player.HeldItem is { } held && list.Get(held)?.ClassName == "CCaptureFlag",
+            // `HasTheFlag()`: `m_hItem` is a `CCaptureFlag` (`tf_player_shared.cpp:11223-11239`).
+            // ponytail: his handles (`m_hItem`, `m_hActiveWeapon`, `m_hGrapplingHookTarget`) were resolved at receive, where
+            // the engine's `CHandle::Get()` resolves at read; the two differ only if the named slot is reused between. Carry
+            // the serial on the client entity and resolve here if that ever matters.
+            HasTheFlag = player.HeldItem is { } held && list.Get(held)?.ClassName == SceneFlags.FlagClass,
             AllowMoveDuringTaunt = player.AllowMoveDuringTaunt,
             ActiveTauntSlot = player.ActiveTauntSlot,
             TauntItemDefIndex = player.TauntItemDefIndex,
