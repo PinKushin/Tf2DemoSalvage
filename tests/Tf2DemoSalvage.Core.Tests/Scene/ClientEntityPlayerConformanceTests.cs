@@ -149,6 +149,9 @@ public sealed class ClientEntityPlayerConformanceTests
                     Property(10, "DT_TFPlayer", "m_hGrapplingHookTarget", PropertyValue.FromInt(Weapon | ((Serial + 1) << 11))),
                     Number(11, "DT_Local", "m_flDucktime", 200f),
                     Property(12, "DT_Local", "m_bDucked", PropertyValue.FromInt(1)),
+                    Number(13, "DT_TFPlayerShared", "m_flMovementStunTime", 2.5f),
+                    Property(14, "DT_TFPlayerShared", "m_iMovementStunParity", PropertyValue.FromInt(3)),
+                    Property(15, "DT_TFPlayerShared", "m_nDisguiseTeam", PropertyValue.FromInt(2)),
                 ]));
 
         ClientEntity entity = list.Get(Player)!;
@@ -156,7 +159,8 @@ public sealed class ClientEntityPlayerConformanceTests
             .ShouldBe((300f, 0.5f, 25f, 1, 68f, 40));
         (entity.CurrentTauntMoveSpeed, entity.VehicleReverseTime, entity.HeldItem, entity.GrapplingHookTarget)
             .ShouldBe((100f, 3f, Weapon, null));
-        (entity.Movement?.DuckTime, entity.Movement?.Ducked).ShouldBe((200f, true));
+        (entity.Movement?.DuckTime, entity.Movement?.Ducked, entity.MovementStunTime, entity.MovementStunParity, entity.DisguiseTeam)
+            .ShouldBe((200f, true, 2.5f, 3, 2));
     }
 
     private static DecodedProperty Parity(int parity) =>

@@ -463,6 +463,9 @@ public sealed class ClientEntityPackets(
         entity.PlayerState = state.PlayerState();
         entity.ViewOffsetZ = state.ViewOffsetZ();
         entity.MovementStunAmount = state.MovementStunAmount();
+        entity.MovementStunTime = state.MovementStunTime();
+        entity.MovementStunParity = state.MovementStunParity();
+        entity.DisguiseTeam = state.DisguiseTeam();
         entity.HeldItem = table.Resolve(state.HeldItemHandle());
         entity.GrapplingHookTarget = table.Resolve(state.GrapplingHookTarget());
         entity.Movement = state.LocalMovement();

@@ -5381,3 +5381,11 @@ the client entity resolves `m_hItem` and `m_hGrapplingHookTarget` through their 
 timeline takes the bare slot. That gap is the timeline's alone (D283). Next: `PredictFrom` reads one record of these
 inputs, built from the client entity when a host asks and from the `ScenePlayer` until the timeline goes, with a test
 that the two agree on a synthetic player.
+
+The movement stun time and parity and the disguise team followed, the last three members the restore reads off the
+player. Stun time and parity now have one `EntityState` method each, which the builder calls as well.
+
+One ordering problem surfaced while designing the record. The host asks for prediction BEFORE `RunPrediction`
+restores the original data, so a record built off the client entity at that moment would read the previous frame's
+predicted origin, velocity and tick base instead of the networked ones. The engine restores first and then runs the
+commands (`prediction.cpp:1781-1784`, then `PerformPrediction` at `:1786`). The host has to ask after the restore.

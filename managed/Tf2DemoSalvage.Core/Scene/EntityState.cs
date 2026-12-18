@@ -2161,6 +2161,12 @@ public sealed partial class EntityState
     /// <summary><c>m_Shared.m_iMovementStunAmount</c>, the slow a movement stun applies; null when unsent.</summary>
     public int? MovementStunAmount() => Integer($"{PlayerSharedTable}.m_iMovementStunAmount");
 
+    /// <summary><c>m_Shared.m_flMovementStunTime</c>, the active movement stun's duration; null when unsent.</summary>
+    public float? MovementStunTime() => Number($"{PlayerSharedTable}.m_flMovementStunTime");
+
+    /// <summary><c>m_Shared.m_iMovementStunParity</c>, bumped by each new movement stun; null when unsent.</summary>
+    public int? MovementStunParity() => Integer($"{PlayerSharedTable}.m_iMovementStunParity");
+
     /// <summary>The eye height, <c>m_vecViewOffset[2]</c>, sent only to the player himself; null when unsent.</summary>
     public float? ViewOffsetZ() => Number("DT_LocalPlayerExclusive.m_vecViewOffset[2]");
 

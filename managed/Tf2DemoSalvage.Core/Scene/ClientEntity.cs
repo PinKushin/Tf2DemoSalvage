@@ -396,6 +396,15 @@ public sealed class ClientEntity
     /// <summary>`m_Shared.m_iMovementStunAmount`; null when unsent.</summary>
     public int? MovementStunAmount { get; set; }
 
+    /// <summary>`m_Shared.m_flMovementStunTime`; null when unsent.</summary>
+    public float? MovementStunTime { get; set; }
+
+    /// <summary>`m_Shared.m_iMovementStunParity`; null when unsent.</summary>
+    public int? MovementStunParity { get; set; }
+
+    /// <summary>`m_Shared.GetDisguiseTeam()` (<see cref="EntityState.DisguiseTeam"/>); null when unsent.</summary>
+    public int? DisguiseTeam { get; set; }
+
     /// <summary>`m_hItem.Get()`'s index: the flag or other item he carries; null for none.</summary>
     public int? HeldItem { get; set; }
 
