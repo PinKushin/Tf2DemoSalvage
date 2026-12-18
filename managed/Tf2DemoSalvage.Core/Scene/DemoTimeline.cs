@@ -9629,7 +9629,7 @@ public sealed class DemoTimeline
     public DemoTimeline NewReader()
     {
         // Made before the copy, so every reader holds the ONE schedule: caches keyed on its reference match across them.
-        _predicted ??= InterpolationSchedule.Predicted(IntervalPerTick);
+        _ = Predicted;
 
         DemoTimeline reader = (DemoTimeline)MemberwiseClone();
 
@@ -9974,8 +9974,27 @@ public sealed class DemoTimeline
     private double FrameRead(double tick) =>
         _reader.FrameStart is { } frame && !(tick < frame.Tick) && !(tick > frame.Tick) ? Math.Min(frame.LastRead, tick) : ScenePropTrack.UnannouncedRead(tick);
 
-    /// <summary><see cref="InterpolationSchedule.Predicted"/> at this recording's rate, made once.</summary>
+    /// <summary><see cref="InterpolationSchedule.Predicted"/> at this recording's rate, made once (<see cref="Predicted"/>).</summary>
     private InterpolationSchedule? _predicted;
+
+    /// <summary>
+    /// The one predicted schedule every reader of this timeline holds (D294 review 2): caches are keyed on its reference, so
+    /// two readers making their own at once would miss each other's. The first made wins.
+    /// </summary>
+    private InterpolationSchedule Predicted
+    {
+        get
+        {
+            if (Volatile.Read(ref _predicted) is { } made)
+            {
+                return made;
+            }
+
+            InterpolationSchedule mine = InterpolationSchedule.Predicted(IntervalPerTick);
+
+            return Interlocked.CompareExchange(ref _predicted, mine, null) ?? mine;
+        }
+    }
 
     /// <summary>
     /// The schedule a track samples under at a tick, for a frame that started having read <paramref name="read"/> (B860):
@@ -9991,7 +10010,7 @@ public sealed class DemoTimeline
     /// </remarks>
     private InterpolationSchedule ScheduleFor(ScenePropTrack track, double tick, double read) =>
         track.PredictsForItsOwner && RecorderEntityIndex is { } recorder && track.FactsAt(tick).OwnedBy == recorder && PredictsAt(read)
-            ? _predicted ??= InterpolationSchedule.Predicted(IntervalPerTick)
+            ? Predicted
             : track.Interpolation.AsOf(read);
 
     /// <summary>
@@ -10022,7 +10041,7 @@ public sealed class DemoTimeline
     /// <summary>A player's schedule: the local player's predicted tick (<c>C_BasePlayer::ShouldPredict</c>, `IsLocalPlayer()`), else his own (B860).</summary>
     private InterpolationSchedule PlayerSchedule(int entityIndex, ScenePropTrack track, double read) =>
         entityIndex == RecorderEntityIndex && PredictsAt(read)
-            ? _predicted ??= InterpolationSchedule.Predicted(IntervalPerTick)
+            ? Predicted
             : track.Interpolation.AsOf(read);
 
     /// <summary>Whether <c>cl_predict</c> is on as a frame that read through <paramref name="read"/> has it (B860).</summary>

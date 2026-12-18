@@ -140,28 +140,115 @@ public sealed class LayerControllerReviewConformanceTests
     }
 
     /// <summary>
-    /// **The flag a later pair keeps is the one its guard's frame set** (D294 review 1): the guard on 3 @0 → 4 @10 runs in
-    /// the frames whose target brackets it, all before 10 plus the delay, under a model that loops 4; the pair 4 @20 → 4 @30
-    /// plays one sequence, so no guard runs and it interpolates with the flag the last one left. A model that loops nothing,
-    /// set at 30, comes after every such frame, so the layer at 25 plus the delay is the same as with no change. The
-    /// control: that model from the start does change it, so the flag is what decides.
+    /// **A frame drawn on a pair an earlier frame guarded keeps that frame's flag** (D294 review 2): the pair 3 @10 → 4 @20
+    /// is first bracketed by the frame at 20, which guards it under the model that loops 4 and rewrites the older entry
+    /// (`c_baseanimatingoverlay.cpp:243-277`); a model that loops nothing set at 21 does not reach the frame at 19.5 plus the
+    /// delay, which runs no guard. The control: that model from the start changes the layer.
     /// </summary>
     [Test]
-    public void At_AModelLoopingNothingAfterTheLastGuard_KeepsTheGuardsFlag()
+    public void At_AModelLoopingNothingAfterThePairsGuard_DrawsByTheGuardsFlag()
     {
-        static ScenePropTrack Played(bool? loopsFrom30)
+        static float Cycle(bool loopsAtFirst, bool loopsNothingFrom21)
         {
             ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
 
             track.Add(0, Layered(new SceneAnimationLayer(0, 3, 0.5f, 1f)));
-            track.OnNewModel(Facts() with { SequenceLooping = sequence => loopsFrom30 is not null && sequence == 4 }, at: 0);
+            track.OnNewModel(Facts() with { SequenceLooping = sequence => loopsAtFirst && sequence == 4 }, at: 0);
+            track.Add(10, Layered(new SceneAnimationLayer(0, 3, 0.6f, 1f)) with { X = 1f });
+            track.Add(20, Layered(new SceneAnimationLayer(0, 4, 0.1f, 1f, PrevCycle: 0.9f)) with { X = 2f });
+
+            if (loopsNothingFrom21)
+            {
+                track.OnNewModel(Facts() with { SequenceLooping = _ => false }, at: 21);
+            }
+
+            return track.At(19.5d + Delay)!.Value.Layers.ShouldHaveSingleItem().Cycle;
+        }
+
+        float unchanged = Cycle(loopsAtFirst: true, loopsNothingFrom21: false);
+
+        Math.Abs(Cycle(loopsAtFirst: false, loopsNothingFrom21: false) - unchanged)
+            .ShouldBeGreaterThan(1e-3f, "the control: the flag decides this pair");
+        Cycle(loopsAtFirst: true, loopsNothingFrom21: true).ShouldBe(unchanged, 1e-5f);
+    }
+
+    /// <summary>
+    /// **A view's later setup on a guarded pair keeps the first setup's flag** (D294 review 2): the pair above, set up by a
+    /// view at 20 under the model that loops 4 and again at 19 plus the delay under the one set at 21 that loops nothing,
+    /// draws as with no change of model. The control: a view whose first setup on the pair is the later one guards it under
+    /// the model then, and draws otherwise.
+    /// </summary>
+    [Test]
+    public void At_AViewSettingUpAGuardedPairAgain_KeepsTheFirstSetupsFlag()
+    {
+        static ScenePropTrack Played(bool loopsNothingFrom21)
+        {
+            ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+
+            track.Add(0, Layered(new SceneAnimationLayer(0, 3, 0.5f, 1f)));
+            track.OnNewModel(Facts() with { SequenceLooping = sequence => sequence == 4 }, at: 0);
+            track.Add(10, Layered(new SceneAnimationLayer(0, 3, 0.6f, 1f)) with { X = 1f });
+            track.Add(20, Layered(new SceneAnimationLayer(0, 4, 0.1f, 1f, PrevCycle: 0.9f)) with { X = 2f });
+
+            if (loopsNothingFrom21)
+            {
+                track.OnNewModel(Facts() with { SequenceLooping = _ => false }, at: 21);
+            }
+
+            return track;
+        }
+
+        static float Drawn(ScenePropTrack track, params double[] setups)
+        {
+            BoneSetups view = new();
+
+            foreach (double at in setups)
+            {
+                view.NoteSetUp(track, at, InterpolationSchedule.Tf2Default);
+            }
+
+            return track.At(19.5d + Delay, InterpolationSchedule.Tf2Default, view.For(track))!.Value.Layers.ShouldHaveSingleItem().Cycle;
+        }
+
+        float unchanged = Drawn(Played(loopsNothingFrom21: false), 20, 19 + Delay);
+
+        Math.Abs(Drawn(Played(loopsNothingFrom21: true), 19 + Delay) - unchanged)
+            .ShouldBeGreaterThan(1e-3f, "the control: a first setup under the later model guards by it");
+        Drawn(Played(loopsNothingFrom21: true), 20, 19 + Delay).ShouldBe(unchanged, 1e-5f);
+    }
+
+    /// <summary>
+    /// **The flag a later pair keeps is the one its guard's FIRST frame set** (D294 reviews 1-2): the guard on 3 @0 → 4 @10
+    /// runs at the first frame whose target brackets it, 10, under a model that loops 4, and rewrites the older entry to 4
+    /// (`c_baseanimatingoverlay.cpp:243-277`), so the later frames bracketing it, up to 10 plus the delay, run none. The pair
+    /// 4 @20 → 4 @30 plays one sequence, so it interpolates with that flag. A model that loops nothing, set at 30 after every
+    /// such frame or at 13 between them, leaves the layer at 25 plus the delay as with no change. The control: that model
+    /// from the start does change it, so the flag is what decides.
+    /// </summary>
+    /// <param name="loopsNothingFrom">The tick the model that loops nothing is set.</param>
+    [TestCase(30)]
+    [TestCase(13)]
+    public void At_AModelLoopingNothingAfterTheLastGuard_KeepsTheGuardsFlag(int loopsNothingFrom)
+    {
+        static ScenePropTrack Played(bool loopsAtFirst, int? loopsNothingFrom)
+        {
+            ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+
+            track.Add(0, Layered(new SceneAnimationLayer(0, 3, 0.5f, 1f)));
+            track.OnNewModel(Facts() with { SequenceLooping = sequence => loopsAtFirst && sequence == 4 }, at: 0);
             track.Add(10, Layered(new SceneAnimationLayer(0, 4, 0.1f, 1f, PrevCycle: 0.9f)) with { X = 1f });
+
+            if (loopsNothingFrom is int early && early < 20)
+            {
+                track.OnNewModel(Facts() with { SequenceLooping = _ => false }, at: early);
+            }
+
             track.Add(20, Layered(new SceneAnimationLayer(0, 4, 0.9f, 1f)) with { X = 2f });
             track.Add(30, Layered(new SceneAnimationLayer(0, 4, 0.1f, 1f)) with { X = 3f });
 
-            if (loopsFrom30 is false)
+            if (loopsNothingFrom is int late && late >= 20)
             {
-                track.OnNewModel(Facts() with { SequenceLooping = _ => false }, at: 30);
+                track.OnNewModel(Facts() with { SequenceLooping = _ => false }, at: late);
             }
 
             return track;
@@ -169,10 +256,11 @@ public sealed class LayerControllerReviewConformanceTests
 
         float Cycle(ScenePropTrack track) => track.At(25d + Delay)!.Value.Layers.ShouldHaveSingleItem().Cycle;
 
-        float unchanged = Cycle(Played(loopsFrom30: true));
+        float unchanged = Cycle(Played(loopsAtFirst: true, loopsNothingFrom: null));
 
-        Math.Abs(Cycle(Played(loopsFrom30: null)) - unchanged).ShouldBeGreaterThan(1e-3f, "the control: the flag decides this pair");
-        Cycle(Played(loopsFrom30: false)).ShouldBe(unchanged, 1e-5f);
+        Math.Abs(Cycle(Played(loopsAtFirst: false, loopsNothingFrom: null)) - unchanged)
+            .ShouldBeGreaterThan(1e-3f, "the control: the flag decides this pair");
+        Cycle(Played(loopsAtFirst: true, loopsNothingFrom)).ShouldBe(unchanged, 1e-5f);
     }
 
     /// <summary>

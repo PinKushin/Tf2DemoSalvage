@@ -39,6 +39,21 @@ public sealed class ModelDescriptionInTimeTests
         Upgrading().At(305d + Delay).ShouldNotBeNull().Cycle.ShouldBe(0f, 1e-4f, "the first model loops sequence 4");
     }
 
+    /// <summary>
+    /// **A model said out of arrival order is placed by its tick** (D294 review 2; decode is total): a brush model said for
+    /// 200 after the models of 300 and 400 answers before 300 only, so 305 still reads the first model's loop, 0, and not
+    /// the unlooped 0.5 an entry appended last would give.
+    /// </summary>
+    [Test]
+    public void At_AModelSaidOutOfOrder_ReadsTheModelOfThatTick()
+    {
+        ScenePropTrack sentry = Upgrading();
+
+        sentry.NoStudioHeader(200);
+
+        sentry.At(305d + Delay).ShouldNotBeNull().Cycle.ShouldBe(0f, 1e-4f);
+    }
+
     /// <summary>The control: the same cycle under the second model alone is the no-loop answer, so the two can be told apart.</summary>
     [Test]
     public void At_UnderAModelThatLoopsNothing_IsTheLerp()
@@ -69,8 +84,8 @@ public sealed class ModelDescriptionInTimeTests
     /// <summary>
     /// **After the change the later model answers** (D294 review 1): 0.1 at 400, 0.9 at 410 and 0.1 at 420 under the model
     /// that loops nothing, halfway from 410 to 420, is `Hermite_Spline`'s 0.5 × 0.9 + 0.5 × 0.1 + 0.125 × 0.8 − 0.125 × −0.8
-    /// = 0.7. The control loops after the change: each step the short way across 1, 0.9 → 1.1 and 0.1 → 0.9 as −0.2, so
-    /// 0.45 + 0.55 + 0.125 × −0.2 − 0.125 × 0.2 = 0.95. A record that answered every tick with its first entry, which loops,
+    /// = 0.7. The control loops after the change, each difference taken the short way across 1: 0.1 → 0.9 is −0.2 and
+    /// 0.9 → 0.1 is +0.2, so the newer is read as 1.1 and 0.45 + 0.55 + 0.125 × −0.2 − 0.125 × 0.2 = 0.95. A record that answered every tick with its first entry, which loops,
     /// gives 0.95 where the later model says 0.7.
     /// </summary>
     /// <param name="loopsAfter">Whether the model at 400 loops sequence 4; the control.</param>
@@ -93,27 +108,42 @@ public sealed class ModelDescriptionInTimeTests
     }
 
     /// <summary>
-    /// **A view of the named model does not answer for a brush model the track changed to** (D294 review 1): the build named
-    /// the looping model at 300 and set one with no studio header at 400; a view describing the looping model leaves the
-    /// brush span's spline through 0.5, 0.9 and 0.1, halfway, unlooped: 0.45 + 0.05 + 0.125 × 0.4 − 0.125 × −0.8 = 0.65.
+    /// **A view's description answers for a `.mdl` the build could not name, never for a brush model** (D294 reviews 1-2):
+    /// the build named the looping model at 300 and at 400 set either one with no studio header or a `.mdl` the install
+    /// lacks. Untold, neither keeps the first model's looping, so the spline through 0.5, 0.9 and 0.1, halfway, is unlooped:
+    /// 0.45 + 0.05 + 0.125 × 0.4 − 0.125 × −0.8 = 0.65. A view describing a looping model then loops the unknown `.mdl`'s
+    /// span, 0.1 read as 1.1: 0.45 + 0.55 + 0.125 × 0.4 − 0.125 × 0.2 = 1.025, wrapped to 0.025; the brush span stays.
     /// </summary>
-    [Test]
-    public void Describe_OfANamedModelBeforeAChangeToABrushModel_LeavesTheBrushSpanUnlooped()
+    /// <param name="brush">Whether the second model has no studio header, rather than facts the install lacks.</param>
+    /// <param name="described">The cycle once a view describes a looping model.</param>
+    [TestCase(true, 0.65f)]
+    [TestCase(false, 0.025f)]
+    public void Describe_AfterAChangeFromANamedModel_AnswersOnlyForAModelTheBuildCouldNotName(bool brush, float described)
     {
         ScenePropTrack door = new(entityIndex: 7, "models/props_gameplay/door.mdl");
 
         door.Add(300, new ScenePose { Cycle = 0.9f, Sequence = 4 });
-        door.OnNewModel([], 300, staticPropModel: false, sequenceLoops: sequence => sequence == 4);
+        door.OnNewModel([], 300, staticPropModel: true, sequenceLoops: sequence => sequence == 4);
         door.Add(400, new ScenePose { Cycle = 0.5f, Sequence = 4 });
-        door.NoStudioHeader(400);
+
+        if (brush)
+        {
+            door.NoStudioHeader(400);
+        }
+        else
+        {
+            door.FactsUnknown(400);
+        }
+
         door.Add(410, new ScenePose { Cycle = 0.9f, Sequence = 4 });
         door.Add(420, new ScenePose { Cycle = 0.1f, Sequence = 4 });
 
-        door.At(415d + Delay).ShouldNotBeNull().Cycle.ShouldBe(0.65f, 1e-4f, "the control: no header, nothing loops");
+        door.At(415d + Delay).ShouldNotBeNull().Cycle.ShouldBe(0.65f, 1e-4f, "untold, the first model's looping is not this one's");
+        door.StaticPropModel.ShouldBeFalse("nor its static-prop flag");
 
         door.Describe([], staticPropModel: false, sequenceLoops: sequence => sequence == 4);
 
-        door.At(415d + Delay).ShouldNotBeNull().Cycle.ShouldBe(0.65f, 1e-4f);
+        door.At(415d + Delay).ShouldNotBeNull().Cycle.ShouldBe(described, 1e-4f);
     }
 
     /// <summary>

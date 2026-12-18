@@ -179,8 +179,8 @@ public sealed class CheckpointPass : IDisposable
         }
         catch (OperationCanceledException cancelled) when (token.IsCancellationRequested)
         {
-            // Opening no longer decodes (D294): a cancel lands here from a wait inside a tick, the corpse record's.
-            _log.LogInformation(cancelled, "{Message}", $"{PassLine} cancelled inside a tick, at {Reached}");
+            // A cancel thrown from a wait: opening the pipeline, or inside a tick (the corpse record's).
+            _log.LogInformation(cancelled, "{Message}", $"{PassLine} cancelled at tick {Reached}");
         }
     }
 

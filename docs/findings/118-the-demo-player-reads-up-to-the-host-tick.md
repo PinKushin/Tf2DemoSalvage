@@ -5060,7 +5060,7 @@ builder changes its input:
 
    Review 1 (Sonnet, Fable, Gemini, the lead) found the record still leaking across ticks in four places, each fixed:
    a view's description answered for a brush span of a track the build had named (it now stands only on a track the
-   build never named, `Describe_OfANamedModelBeforeAChangeToABrushModel_LeavesTheBrushSpanUnlooped`); a model with no
+   build never named, since narrowed by review 2 below); a model with no
    header, or one the install lacks, kept the earlier model's looping and rate (`At_AModelWithNoHeaderAfterALoopingOne_GuardsUnlooped`;
    with no header `SequenceDuration` is 0.1, `c_baseanimating.cpp:5594-5596`, so the rate a listing reads is 10, non-zero,
    as unknown answers); the client clock's seed read one model for every earlier run, where each frame's `FrameAdvance`
@@ -5072,11 +5072,42 @@ builder changes its input:
    (`At_ARunBeforeAModelChange_SeedsAtTheRateOfTheModelThen`, `At_AModelLoopingNothingAfterTheLastGuard_KeepsTheGuardsFlag`),
    both differential with a control, both reddened by reading the model at the tick drawn.
 
+   Review 2 (all four seats) found the fixes still too coarse in five places, each fixed:
+
+   - **A model change inside one run.** The build notes a rate before it sets a model in the same update (`NoteRate`
+     ahead of `SetModel`), so a new model with the same sequence and rate starts no run, and the seed read the run's
+     first model for all of it. The seed now splits a run at each model change inside it, each piece at its own model,
+     a change counted from its tick as a rate change is
+     (`At_AModelChangeInsideARun_SeedsEachStretchAtItsOwnModel`: raising either locker's rate from 1 to 3 adds 0.45
+     over the flip's 100-115 and 0.15 over 115-120, as predicted; reddened when the split was skipped).
+   - **The view's description was barred from a `.mdl` the install lacks** on a track the build had named, the one
+     span it exists for besides a weapon. It is now barred only from a headerless span on such a track, which is a
+     brush model or a sprite, and a model the install lacks no longer keeps the earlier model's sequence looping or
+     static-prop flag (`Describe_AfterAChangeFromANamedModel_AnswersOnlyForAModelTheBuildCouldNotName`: 0.65 untold,
+     then 0.025 looped for the unknown `.mdl` and 0.65 still for the brush model; reddened by either half undone).
+   - **The guard's frame.** `CheckForLayerChanges` rewrites the older entry to the newer's sequence
+     (`c_baseanimatingoverlay.cpp:243-277`), so a pair is guarded once, at the FIRST frame bracketing it, and the flag
+     is that frame's model's. The no-view walk took the last frame; the frame drawn re-read the model at its own tick;
+     and a view's record re-read it at each later setup on the same pair. All three now keep the first frame's
+     (`At_AModelLoopingNothingAfterTheLastGuard_KeepsTheGuardsFlag(13)`, `At_AModelLoopingNothingAfterThePairsGuard_DrawsByTheGuardsFlag`,
+     `At_AViewSettingUpAGuardedPairAgain_KeepsTheFirstSetupsFlag`; each reddened by its own half undone).
+   - **The predicted schedule** was made lazily by whichever reader asked first, so two readers on two threads could
+     each make one and miss each other's caches. It is made once by compare-and-swap. *Not tested*: a race of two
+     threads is not something a test here can force.
+   - **A model said out of order** asserted in a Debug build, which is what the owner runs (D176); it is now placed by
+     its tick (`At_AModelSaidOutOfOrder_ReadsTheModelOfThatTick`, reddened by appending instead).
+
    *Not established*: two costs are unmeasured: the window and the pass evict each other from a track's one-slot frame
    targets (B891 review 12's saving) for as long as the pass runs, and the pass, at below-normal priority, takes a
    track's listing lock unchunked where the window's classifier yields to frames (B933). `PoseParameterLoops` and
-   `StaticPropModel` are read only by `TimelineMomentsTests`, which goes with the timeline (D283). The posing thread does not yet FOLLOW the walk: it still runs free from the first tick, which is step 3's, when the
-   recording is the walk's.
+   `StaticPropModel` are read only by `TimelineMomentsTests`, which goes with the timeline (D283). The view's
+   description is one per track, so on a track with a named model and an unknown one, a reader sampling the unknown
+   span while another draws the named one reads the named one's description; nothing measures how often a track has
+   both. A headerless run stays on the client clock where the engine advances it nothing (`:5466-5468`); and the
+   flags-only `OnNewModel` keeps the earlier model's layer looping and rate, which only tests call without facts. The
+   seed's trailing run, on the current sequence, is still multiplied on the clock by the model now. The posing thread
+   does not yet FOLLOW the walk: it still runs free from the first tick, which is step 3's, when the recording is the
+   walk's.
 3. **The builder observes the walker host**: the one remaining builder takes each command's messages and applied
    entities from the walker host, reading the host's table, precache and string tables, and its own decode state is
    deleted. The host's duplicates of the builder's state (`_creationModels` beside `TfWeaponModels`) go in the same
