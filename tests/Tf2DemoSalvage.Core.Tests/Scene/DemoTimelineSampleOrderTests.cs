@@ -516,6 +516,13 @@ public sealed class DemoTimelineSampleOrderTests
     /// window's timeline through a reader of its own instead of decoding the demo again, so two readers sample one set of
     /// tracks at once, with no lock between them, and every cache the tracks share must hold under that.
     /// </summary>
+    /// <remarks>
+    /// **What it cannot see** (D294 review 1): readers that shared one sampling state would pass too, as the shared-timeline
+    /// test above shows that state answers correctly under its lock; the reader's own state is
+    /// <see cref="NewReader_AfterItsTimelineStartsAFrame_SamplesAsATimelineThatStartedNone"/>'s. The crowd has births, deaths,
+    /// hidden spans and lerps, but no delay rise, layers or model changes, so the rise-reach targets and the listing answers
+    /// are lightly exercised here.
+    /// </remarks>
     [Test]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
     public void NewReader_ManyThreadsEachWithAReaderOfOneTimeline_MatchATimelinePerThread()

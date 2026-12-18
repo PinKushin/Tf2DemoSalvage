@@ -5058,8 +5058,21 @@ builder changes its input:
    frame 60 listed under rate 1, 7 not 10) and `At_AModelLoopingNothingArrivingLater_GuardsByTheModelThen` (the guard at
    12.5 loops under the first model, 0.95); each reddened when its reader was made to read the last model.
 
-   *Not established*: the client clock's seed (`WithClientClock`) reads the same record with no test of its own. The
-   posing thread does not yet FOLLOW the walk: it still runs free from the first tick, which is step 3's, when the
+   Review 1 (Sonnet, Fable, Gemini, the lead) found the record still leaking across ticks in four places, each fixed:
+   a view's description answered for a brush span of a track the build had named (it now stands only on a track the
+   build never named, `Describe_OfANamedModelBeforeAChangeToABrushModel_LeavesTheBrushSpanUnlooped`); a model with no
+   header, or one the install lacks, kept the earlier model's looping and rate (`At_AModelWithNoHeaderAfterALoopingOne_GuardsUnlooped`;
+   with no header `SequenceDuration` is 0.1, `c_baseanimating.cpp:5594-5596`, so the rate a listing reads is 10, non-zero,
+   as unknown answers); the client clock's seed read one model for every earlier run, where each frame's `FrameAdvance`
+   reads its own (`:5492`); and the last guard's looping was read at the tick drawn, not at the guard's frame. The
+   predicted schedule is made before a reader is copied, so the readers share it. Each new test reddened when its fix
+   was undone.
+
+   *Not established*: the seed's per-run model and the last guard's frame have no test of their own (a D246 item before
+   group G merges). Two costs are unmeasured: the window and the pass evict each other from a track's one-slot frame
+   targets (B891 review 12's saving) for as long as the pass runs, and the pass, at below-normal priority, takes a
+   track's listing lock unchunked where the window's classifier yields to frames (B933). `PoseParameterLoops` and
+   `StaticPropModel` are read only by `TimelineMomentsTests`, which goes with the timeline (D283). The posing thread does not yet FOLLOW the walk: it still runs free from the first tick, which is step 3's, when the
    recording is the walk's.
 3. **The builder observes the walker host**: the one remaining builder takes each command's messages and applied
    entities from the walker host, reading the host's table, precache and string tables, and its own decode state is

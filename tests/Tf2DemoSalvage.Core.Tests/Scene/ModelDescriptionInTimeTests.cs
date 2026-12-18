@@ -67,6 +67,56 @@ public sealed class ModelDescriptionInTimeTests
     }
 
     /// <summary>
+    /// **After the change the later model answers** (D294 review 1): 0.1 at 400, 0.9 at 410 and 0.1 at 420 under the model
+    /// that loops nothing, halfway from 410 to 420, is `Hermite_Spline`'s 0.5 × 0.9 + 0.5 × 0.1 + 0.125 × 0.8 − 0.125 × −0.8
+    /// = 0.7. The control loops after the change: each step the short way across 1, 0.9 → 1.1 and 0.1 → 0.9 as −0.2, so
+    /// 0.45 + 0.55 + 0.125 × −0.2 − 0.125 × 0.2 = 0.95. A record that answered every tick with its first entry, which loops,
+    /// gives 0.95 where the later model says 0.7.
+    /// </summary>
+    /// <param name="loopsAfter">Whether the model at 400 loops sequence 4; the control.</param>
+    /// <param name="expected">The cycle at 415 plus the delay.</param>
+    [TestCase(false, 0.7f)]
+    [TestCase(true, 0.95f)]
+    public void At_AfterALaterModelChange_ReadsTheLaterModel(bool loopsAfter, float expected)
+    {
+        ScenePropTrack sentry = new(entityIndex: 7, "models/buildables/sentry1.mdl");
+
+        sentry.Add(300, new ScenePose { Cycle = 0.9f, Sequence = 4 });
+        sentry.OnNewModel([], 300, staticPropModel: false, sequenceLoops: sequence => sequence == 4);
+        sentry.Add(310, new ScenePose { Cycle = 0.1f, Sequence = 4 });
+        sentry.Add(400, new ScenePose { Cycle = 0.1f, Sequence = 4 });
+        sentry.OnNewModel([], 400, staticPropModel: false, sequenceLoops: loopsAfter ? sequence => sequence == 4 : null);
+        sentry.Add(410, new ScenePose { Cycle = 0.9f, Sequence = 4 });
+        sentry.Add(420, new ScenePose { Cycle = 0.1f, Sequence = 4 });
+
+        sentry.At(415d + Delay).ShouldNotBeNull().Cycle.ShouldBe(expected, 1e-4f);
+    }
+
+    /// <summary>
+    /// **A view of the named model does not answer for a brush model the track changed to** (D294 review 1): the build named
+    /// the looping model at 300 and set one with no studio header at 400; a view describing the looping model leaves the
+    /// brush span's spline through 0.5, 0.9 and 0.1, halfway, unlooped: 0.45 + 0.05 + 0.125 × 0.4 − 0.125 × −0.8 = 0.65.
+    /// </summary>
+    [Test]
+    public void Describe_OfANamedModelBeforeAChangeToABrushModel_LeavesTheBrushSpanUnlooped()
+    {
+        ScenePropTrack door = new(entityIndex: 7, "models/props_gameplay/door.mdl");
+
+        door.Add(300, new ScenePose { Cycle = 0.9f, Sequence = 4 });
+        door.OnNewModel([], 300, staticPropModel: false, sequenceLoops: sequence => sequence == 4);
+        door.Add(400, new ScenePose { Cycle = 0.5f, Sequence = 4 });
+        door.NoStudioHeader(400);
+        door.Add(410, new ScenePose { Cycle = 0.9f, Sequence = 4 });
+        door.Add(420, new ScenePose { Cycle = 0.1f, Sequence = 4 });
+
+        door.At(415d + Delay).ShouldNotBeNull().Cycle.ShouldBe(0.65f, 1e-4f, "the control: no header, nothing loops");
+
+        door.Describe([], staticPropModel: false, sequenceLoops: sequence => sequence == 4);
+
+        door.At(415d + Delay).ShouldNotBeNull().Cycle.ShouldBe(0.65f, 1e-4f);
+    }
+
+    /// <summary>
     /// **Where the build named no model, the view's description stands** (B870): a weapon drawn from its item, whose wire
     /// sends none. The control is the no-model answer before it is told.
     /// </summary>

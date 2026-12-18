@@ -4338,6 +4338,7 @@ public sealed class ViewerSessionTests
 
         second.ShouldNotBeSameAs(first);
         first.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the first pass ended");
+        first.Failed.ShouldBeNull("ended by the cancel, not by a fault");
         first.Reached.ShouldBeLessThan(last, "cancelled, not run to its end");
         second.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the second pass ended");
         second.Reached.ShouldBe(last, "the control: a pass runs to the end");
@@ -4388,13 +4389,15 @@ public sealed class ViewerSessionTests
 
             if (rig.Session.Presenter.Skipping)
             {
-                between++;
                 posedBetween += spent;
+
+                // Between batches, not held: a held frame poses nothing either way, so it would meet the control alone.
+                between += rig.Session.Presenter.Effects.Holding ? 0 : 1;
             }
         }
 
         rig.Session.Presenter.Skipping.ShouldBeFalse("landed");
-        between.ShouldBeGreaterThan(1, "the control: frames between batches");
+        between.ShouldBeGreaterThan(1, "the control: frames between batches, the held ones not counted");
         posed.ShouldBeGreaterThan(0, "the control: the landing posed");
         posedBetween.ShouldBe(0);
     }

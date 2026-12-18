@@ -12610,3 +12610,8 @@ open beside this choice. The owner picked the second thread.
 **So.** The walk decodes once and publishes each frame; a posing thread follows it, never drives it, and fills
 `SceneCheckpoints` as today. Nothing decodes the recording a second time for the checkpoints.
 
+**Landed in two parts.** Step 2 (2026-12-17) removes the second decode: the pass reads the window's own timeline through
+`DemoTimeline.NewReader()`, a reader with its own sampling state over the same tracks, and each track keeps what the build
+said of its model per tick so two readers at different ticks read each its own model (finding 118). It still poses from
+the first tick on its own, not after the walk; following the walk is step 3's, when the recording is the walk's.
+

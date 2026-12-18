@@ -140,6 +140,35 @@ public sealed class LayerControllerReviewConformanceTests
     }
 
     /// <summary>
+    /// **A model with no studio header loops nothing** (`IsSequenceLooping` with no header, `animation.cpp:572-580`; D294 review
+    /// 1): the looping model at 0 replaced at 5 by a brush model; the pair 3 @10 → 4 @20 with prev 0.9 and cycle 0.1. Unlooped
+    /// the third sample is `Lerp( −1, 0.9, 0.1 )` = 1.7 and the spline a quarter of the way through 1.7, 0.9, 0.1 is
+    /// 0.84375 × 0.9 + 0.15625 × 0.1 + 0.140625 × −0.8 − 0.046875 × −0.8 = 0.7; the control keeps the looping model, 0.95
+    /// as above, which the earlier model's flag carried over would give.
+    /// </summary>
+    /// <param name="brush">Whether the model at 5 has no studio header; the control keeps the looping model.</param>
+    /// <param name="expected">The layer's cycle at 12.5.</param>
+    [TestCase(true, 0.7f)]
+    [TestCase(false, 0.95f)]
+    public void At_AModelWithNoHeaderAfterALoopingOne_GuardsUnlooped(bool brush, float expected)
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+
+        track.Add(0, Layered(new SceneAnimationLayer(0, 3, 0.5f, 1f)));
+        track.OnNewModel(Facts() with { SequenceLooping = _ => true }, at: 0);
+
+        if (brush)
+        {
+            track.NoStudioHeader(5);
+        }
+
+        track.Add(10, Layered(new SceneAnimationLayer(0, 3, 0.6f, 1f)) with { X = 1f });
+        track.Add(20, Layered(new SceneAnimationLayer(0, 4, 0.1f, 1f, PrevCycle: 0.9f)) with { X = 2f });
+
+        track.At(12.5d + Delay)!.Value.Layers.ShouldHaveSingleItem().Cycle.ShouldBe(expected, 1e-5f);
+    }
+
+    /// <summary>
     /// **A third sample the guard of ITS pair rewrote** (`pPrev1` of 3 @0 → 4 @10, `:243-248`): the later pair 4 @10 → 4 @20
     /// reads it as sequence 4 at the newer's prev cycle 0.1, so 0.1, 0.3, 0.5 on a line and 0.4 halfway. Unrewritten its
     /// 0.9 bends the spline. No view: a frame bracketed (0, 10), so the guard ran.

@@ -1061,7 +1061,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         // extra step (`docs/memory/fallbacks-do-not-make-guesses-safe.md`).
         if (timeline.TrackFor(entityIndex, _lastTick) is { } track)
         {
-            // **A drawn model restates the flags and nothing else** (B870): the history's resize is `OnNewModel`'s, which
+            // **A drawn model states the flags and nothing else, and only for a track the build named no model for** (B870,
+            // D294; `ScenePropTrack.Describe`): the history's resize is `OnNewModel`'s, which
             // the build ran inside the update that set the model. Resizing here, at view time, seeded the end of the
             // recording after entries that arrived later.
             string model = track.FactsAt(_lastTick).ModelPath;

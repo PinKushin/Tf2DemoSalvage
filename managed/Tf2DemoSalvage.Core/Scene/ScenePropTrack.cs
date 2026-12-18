@@ -2653,9 +2653,9 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
         // or clamp for the sequence it played, so a non-looping one stops at 1 before the next adds. Everything before the
         // trailing run of the current sequence goes to the seed in order, a flip's first advance with the run it fell in;
         // with the model's looping unknown nothing is clamped, as before.
-        ModelDescription model = BuiltAt(now);
-
-        if (model.CycleRate is { } cycleRate && _rates.Count > 0)
+        // **Each run at the model it played under** (D294): a frame's `FrameAdvance` reads its own model's rate and looping, so
+        // a run before a model change keeps the model it had. A run whose model has no facts stays on the clock, as before.
+        if (_rates.Count > 0)
         {
             int first = RateIndexAt(from, now);
             int last = RateIndexAt(since, now);
@@ -2668,7 +2668,14 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
 
             for (int index = first; index < trailing; index++)
             {
-                (_, _, float rate, _, int sequence, IReadOnlyList<float> pose) = _rates[index];
+                (int runTick, _, float rate, _, int sequence, IReadOnlyList<float> pose) = _rates[index];
+                ModelDescription model = BuiltAt(runTick);
+
+                if (model.CycleRate is not { } cycleRate)
+                {
+                    continue;
+                }
+
                 double begin = Math.Max(RateOnClock(index).Seconds, from);
                 double end = index < last ? RateOnClock(index + 1).Seconds : since;
                 double span = (end > begin ? rate * (end - begin) : 0d) + (index == first ? lead : 0d);
@@ -7766,8 +7773,13 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     {
         ModelDescription built = BuiltAt(tick);
 
-        return built.Named ? built : _drawnDescription ?? built;
+        // **Only on a track the build never named a model for** (D294 review 1): a view informs every track it draws, so on
+        // a track that went from a `.mdl` to a brush model the drawn `.mdl` would answer for the brush span too.
+        return built.Named || _everNamed ? built : _drawnDescription ?? built;
     }
+
+    /// <summary>Whether the build named a model for this track at any tick; written by the build only.</summary>
+    private bool _everNamed;
 
     /// <summary>What the build said of the model at a tick, ignoring any view: the first model's before its first change.</summary>
     /// <param name="tick">The tick.</param>
@@ -7793,6 +7805,11 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     /// <summary>Records what the build says of the model at an arrival, replacing anything said at the same arrival.</summary>
     private void Said(int at, ModelDescription said)
     {
+        // `BuiltAt`'s backward scan needs arrival order, which the build's stream order gives.
+        System.Diagnostics.Debug.Assert(_described.Count == 0 || at >= _described[^1].At, "a model said out of arrival order");
+
+        _everNamed |= said.Named;
+
         if (_described.Count > 0 && _described[^1].At == at)
         {
             _described[^1] = (at, said);
@@ -7994,6 +8011,12 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     {
         ArgumentNullException.ThrowIfNull(looping);
 
+        // Unread on a track the build named (`DescribedAt`): keep every reader's kept frame targets.
+        if (_everNamed)
+        {
+            return;
+        }
+
         _drawnDescription = new ModelDescription(looping, staticPropModel, sequenceLoops, NoStudioHeader: false, Named: true);
 
         // A kept frame's targets may have read the description this replaces (B891 review 14's rule for `OnNewModel`).
@@ -8006,14 +8029,18 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     /// **The engine's answers then**: `OnNewModel` returns before `SetMaxCount` (`c_baseanimating.cpp:1042-1043`), so the
     /// pose history and its looping flags stand; `IsSequenceLooping` reads no header and says no
     /// (`game/shared/animation.cpp:572-580`); and the parity block's `if ( hdr &amp;&amp; … ) m_iv_flCycle.Reset()`
-    /// (`c_baseanimating.cpp:4744-4748`) resets nothing.
+    /// (`c_baseanimating.cpp:4744-4748`) resets nothing. The earlier model's looping and cycle rate are not this one's:
+    /// with no header `FrameAdvance` returns before the rate (`:5466-5468`), and the rate a dynamic prop's listing reads,
+    /// `1 / SequenceDuration`, is 10 (`:5594-5596`), non-zero, which is what no rate answers too.
     /// </remarks>
     public void NoStudioHeader(int at) =>
-        Said(at, LastSaid with { SequenceLoops = null, NoStudioHeader = true, Named = false });
+        Said(at, LastSaid with { SequenceLoops = null, NoStudioHeader = true, Named = false, SequenceLooping = null, CycleRate = null });
 
     /// <summary>The recording set a `.mdl` the install could not answer for (B873): no longer a headerless model.</summary>
     /// <param name="at">The update that set it.</param>
-    public void FactsUnknown(int at) => Said(at, LastSaid with { NoStudioHeader = false, Named = false });
+    /// <remarks>Its looping and cycle rate are unknown, as a track never told any; the earlier model's are not this one's.</remarks>
+    public void FactsUnknown(int at) =>
+        Said(at, LastSaid with { NoStudioHeader = false, Named = false, SequenceLooping = null, CycleRate = null });
 
     /// <summary>What the build last said, or the no-model answer.</summary>
     private ModelDescription LastSaid => _described.Count > 0 ? _described[^1].Said : ModelDescription.None;
@@ -9574,9 +9601,10 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
             }
 
             if (life.History.NewestReceivedBy(changes[index]) is int changed && changed >= 0 &&
-                FramesBracket(life.History, changes[index], tick, changed, older: null, schedule) is { } sequence)
+                FramesBracket(life.History, changes[index], tick, changed, older: null, schedule) is { } guard)
             {
-                return BuiltAt((int)Math.Floor(tick)).SequenceLooping?.Invoke(sequence) ?? false;
+                // The flag that guard's frame set, from the model it had then (`IsSequenceLooping`, D294).
+                return BuiltAt(guard.Frame).SequenceLooping?.Invoke(guard.Sequence) ?? false;
             }
         }
 
@@ -9592,7 +9620,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     /// <param name="before">The moment drawn; only frames before it count.</param>
     /// <param name="newer">The entry that ends the pair, which bounds the walk.</param>
     /// <param name="older">The pair's older index, or null for any pair playing two sequences.</param>
-    /// <returns>The newer entry's sequence at the last such frame, or null when none.</returns>
+    /// <returns>The newer entry's sequence at the last such frame, and that frame; null when none.</returns>
     /// <remarks>
     /// **Each frame under its own frame start, read from the CALLER's schedule** (review 2): the schedule the frame being
     /// drawn samples under — a predicted entity's, or the one a test passes — as each earlier frame started knowing it
@@ -9601,10 +9629,10 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     /// the engine's guard runs again for whichever pair the target then brackets.
     /// </remarks>
     /// <param name="schedule">The schedule the frame drawn samples under.</param>
-    private int? FramesBracket(
+    private (int Sequence, int Frame)? FramesBracket(
         InterpolatedHistory history, int from, double before, int newer, int? older, InterpolationSchedule schedule)
     {
-        int? found = null;
+        (int Sequence, int Frame)? found = null;
         int last = (int)Math.Ceiling(before) - 1;
         int ends = (int)history.ChangeTimeAt(newer);
 
@@ -9619,7 +9647,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
                 (int)history.ValuesAt(pair.Older)[LayerSequence] is int was &&
                 (int)history.ValuesAt(pair.Newer)[LayerSequence] is int playing && was != playing)
             {
-                found = playing;
+                found = (playing, frame);
             }
 
             // **Past the newer entry, only a delay change can bring the target back before it** (review 3): within one step

@@ -9628,6 +9628,9 @@ public sealed class DemoTimeline
     /// </remarks>
     public DemoTimeline NewReader()
     {
+        // Made before the copy, so every reader holds the ONE schedule: caches keyed on its reference match across them.
+        _predicted ??= InterpolationSchedule.Predicted(IntervalPerTick);
+
         DemoTimeline reader = (DemoTimeline)MemberwiseClone();
 
         reader._reader = new SampleState(_props.Count);
