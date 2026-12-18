@@ -5097,16 +5097,45 @@ builder changes its input:
    - **A model said out of order** asserted in a Debug build, which is what the owner runs (D176); it is now placed by
      its tick (`At_AModelSaidOutOfOrder_ReadsTheModelOfThatTick`, reddened by appending instead).
 
+   Review 3 (Sonnet, Fable, the lead; the Gemini seat returned a test count and no checks) found the second round's
+   fixes still leaking in five places, each fixed:
+
+   - **A view's description leaked onto the unknown `.mdl`**, and one reader was enough. The view tells a track only
+     models it has facts for, so after drawing the named model it says nothing when the unknown one starts, and the
+     single description it left answered for that span; a seek straight there read it untold, so the two disagreed
+     (D270). Descriptions are now kept by model, and the build records which `.mdl` it could not answer for, so that
+     span reads only what a view said of that same file; a track the build never named reads the last one told
+     (`Describe_AfterAChangeFromANamedModel_AnswersOnlyForAModelTheBuildCouldNotName` now describes the first door
+     before the second, and the leak reddens it).
+   - **The current sequence's run was never split** at a model change, so what it played under an earlier model was
+     left for the scene to multiply by the model now. It now goes to the seed up to the last model change
+     (`At_AModelChangeInsideTheCurrentRun_SeedsWhatTheEarlierModelPlayed`, 0.45 over the flip's 100-115; reddened by
+     skipping it).
+   - **The no-view walk named the wrong first frame.** Walked from the newest sequence change, it met an older pair
+     only from that change on, so a pair first bracketed before it took a later frame's model
+     (`At_AModelChangeBeforeALaterSequenceChange_KeepsTheFirstFramesFlag`). The flag's frame is now that pair's own
+     first, walked from its newer entry's arrival.
+   - **A delay step back to a pair guarded earlier ran its guard again**, with no view and with one. The entries were
+     rewritten the first time (`c_baseanimatingoverlay.cpp:243-248`), so the flag stays the later pair's. A walk now
+     skips a pair any earlier frame bracketed, and a view's record skips the pair before its last
+     (`At_ADelayStepBackToAnEarlierGuardedPair_KeepsTheLaterGuardsFlag`, which first passed under its own sabotage
+     because sequences 4 and 5 both looped and the two flags agreed; `At_AViewBroughtBackToAnEarlierGuardedPair_KeepsTheLaterGuardsFlag`).
+   - **A view's record dropped by a seek back** took the model at the setup, where the frame drawn takes the no-view
+     rule; it now takes that rule too (`At_AViewSeekingBackOntoAGuardedPair_DrawsAsNoViewDoes`).
+
+   Also: a model said out of order now amends the model in force at its tick, not the newest said.
+
    *Not established*: two costs are unmeasured: the window and the pass evict each other from a track's one-slot frame
    targets (B891 review 12's saving) for as long as the pass runs, and the pass, at below-normal priority, takes a
    track's listing lock unchunked where the window's classifier yields to frames (B933). `PoseParameterLoops` and
-   `StaticPropModel` are read only by `TimelineMomentsTests`, which goes with the timeline (D283). The view's
-   description is one per track, so on a track with a named model and an unknown one, a reader sampling the unknown
-   span while another draws the named one reads the named one's description; nothing measures how often a track has
-   both. A headerless run stays on the client clock where the engine advances it nothing (`:5466-5468`); and the
-   flags-only `OnNewModel` keeps the earlier model's layer looping and rate, which only tests call without facts. The
-   seed's trailing run, on the current sequence, is still multiplied on the clock by the model now. The posing thread
-   does not yet FOLLOW the walk: it still runs free from the first tick, which is step 3's, when the recording is the
+   `StaticPropModel` are read only by `TimelineMomentsTests`, which goes with the timeline (D283). A view's record
+   holds two guards, so a view brought back to a pair three guards ago guards it again. A headerless run stays on the
+   client clock, multiplied by the model drawn now; the engine defers it, since `FrameAdvance` returns before stamping
+   `m_flAnimTime` (`:5466-5468`, the stamp at `:5525`), so the next frame with a header advances the whole interval
+   at its own rate (`:5480`, `:5492-5493`), which is the model now only when no other model came between. The
+   flags-only `OnNewModel` keeps the earlier model's layer looping and rate, which only tests call without facts. A
+   model said out of order is not tested for what it carries over; the build never says one. The posing thread does
+   not yet FOLLOW the walk: it still runs free from the first tick, which is step 3's, when the recording is the
    walk's.
 3. **The builder observes the walker host**: the one remaining builder takes each command's messages and applied
    entities from the walker host, reading the host's table, precache and string tables, and its own decode state is

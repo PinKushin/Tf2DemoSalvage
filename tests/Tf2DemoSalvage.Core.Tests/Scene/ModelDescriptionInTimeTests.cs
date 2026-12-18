@@ -76,7 +76,7 @@ public sealed class ModelDescriptionInTimeTests
     {
         ScenePropTrack sentry = Upgrading();
 
-        sentry.Describe([], staticPropModel: false, sequenceLoops: null);
+        sentry.Describe("models/buildables/sentry3.mdl", [], staticPropModel: false, sequenceLoops: null);
 
         sentry.At(305d + Delay).ShouldNotBeNull().Cycle.ShouldBe(0f, 1e-4f);
     }
@@ -108,19 +108,23 @@ public sealed class ModelDescriptionInTimeTests
     }
 
     /// <summary>
-    /// **A view's description answers for a `.mdl` the build could not name, never for a brush model** (D294 reviews 1-2):
-    /// the build named the looping model at 300 and at 400 set either one with no studio header or a `.mdl` the install
-    /// lacks. Untold, neither keeps the first model's looping, so the spline through 0.5, 0.9 and 0.1, halfway, is unlooped:
-    /// 0.45 + 0.05 + 0.125 × 0.4 − 0.125 × −0.8 = 0.65. A view describing a looping model then loops the unknown `.mdl`'s
-    /// span, 0.1 read as 1.1: 0.45 + 0.55 + 0.125 × 0.4 − 0.125 × 0.2 = 1.025, wrapped to 0.025; the brush span stays.
+    /// **A view's description answers for the `.mdl` it drew when the build could not name it, never for a brush model**
+    /// (D294 reviews 1-3): the build named the looping door at 300 and at 400 set either one with no studio header or a
+    /// second `.mdl` the install lacks. Untold, neither keeps the first model's looping, so the spline through 0.5, 0.9 and
+    /// 0.1, halfway, is unlooped: 0.45 + 0.05 + 0.125 × 0.4 − 0.125 × −0.8 = 0.65. A view that drew the first door, and
+    /// could say nothing of the second, leaves that 0.65, as a seek straight to 415 would (D270). A view describing the
+    /// second as looping then loops its span, 0.1 read as 1.1: 0.45 + 0.55 + 0.125 × 0.4 − 0.125 × 0.2 = 1.025, wrapped
+    /// to 0.025; the brush span stays.
     /// </summary>
     /// <param name="brush">Whether the second model has no studio header, rather than facts the install lacks.</param>
-    /// <param name="described">The cycle once a view describes a looping model.</param>
+    /// <param name="described">The cycle once a view describes the second model as looping.</param>
     [TestCase(true, 0.65f)]
     [TestCase(false, 0.025f)]
     public void Describe_AfterAChangeFromANamedModel_AnswersOnlyForAModelTheBuildCouldNotName(bool brush, float described)
     {
-        ScenePropTrack door = new(entityIndex: 7, "models/props_gameplay/door.mdl");
+        const string First = "models/props_gameplay/door.mdl";
+        const string Second = "models/props_gameplay/door_b.mdl";
+        ScenePropTrack door = new(entityIndex: 7, First);
 
         door.Add(300, new ScenePose { Cycle = 0.9f, Sequence = 4 });
         door.OnNewModel([], 300, staticPropModel: true, sequenceLoops: sequence => sequence == 4);
@@ -132,7 +136,7 @@ public sealed class ModelDescriptionInTimeTests
         }
         else
         {
-            door.FactsUnknown(400);
+            door.FactsUnknown(400, Second);
         }
 
         door.Add(410, new ScenePose { Cycle = 0.9f, Sequence = 4 });
@@ -141,7 +145,11 @@ public sealed class ModelDescriptionInTimeTests
         door.At(415d + Delay).ShouldNotBeNull().Cycle.ShouldBe(0.65f, 1e-4f, "untold, the first model's looping is not this one's");
         door.StaticPropModel.ShouldBeFalse("nor its static-prop flag");
 
-        door.Describe([], staticPropModel: false, sequenceLoops: sequence => sequence == 4);
+        door.Describe(First, [], staticPropModel: true, sequenceLoops: sequence => sequence == 4);
+
+        door.At(415d + Delay).ShouldNotBeNull().Cycle.ShouldBe(0.65f, 1e-4f, "a view of the first door says nothing of the second");
+
+        door.Describe(Second, [], staticPropModel: false, sequenceLoops: sequence => sequence == 4);
 
         door.At(415d + Delay).ShouldNotBeNull().Cycle.ShouldBe(described, 1e-4f);
     }
@@ -161,7 +169,7 @@ public sealed class ModelDescriptionInTimeTests
 
         weapon.At(305d + Delay).ShouldNotBeNull().Cycle.ShouldBe(0.5f, 1e-4f, "the control: untold, nothing loops");
 
-        weapon.Describe([], staticPropModel: false, sequenceLoops: sequence => sequence == 4);
+        weapon.Describe("models/weapons/c_models/c_shotgun/c_shotgun.mdl", [], staticPropModel: false, sequenceLoops: sequence => sequence == 4);
 
         weapon.At(305d + Delay).ShouldNotBeNull().Cycle.ShouldBe(0f, 1e-4f);
     }

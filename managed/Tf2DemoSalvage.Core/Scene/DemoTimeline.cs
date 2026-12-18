@@ -9375,7 +9375,7 @@ public sealed class DemoTimeline
         else if (modelFacts is not null)
         {
             // A `.mdl` the install lacks: unknown, so an earlier brush model's no-header answer no longer stands (B873).
-            track.FactsUnknown(tick);
+            track.FactsUnknown(tick, model);
         }
     }
 

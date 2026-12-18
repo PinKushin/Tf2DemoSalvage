@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -170,6 +172,142 @@ public sealed class LayerControllerReviewConformanceTests
         Math.Abs(Cycle(loopsAtFirst: false, loopsNothingFrom21: false) - unchanged)
             .ShouldBeGreaterThan(1e-3f, "the control: the flag decides this pair");
         Cycle(loopsAtFirst: true, loopsNothingFrom21: true).ShouldBe(unchanged, 1e-5f);
+    }
+
+    /// <summary>
+    /// **The guard's frame is its pair's first, even before a later sequence change** (D294 review 3): 3 @0 → 4 @10 is
+    /// first bracketed by the frame at 10, under the model that loops 4; 5 @12 is a later change, and the frames from 12 on
+    /// still bracket 0 → 10 while the target trails. A model that loops nothing set at 11 does not reach the guard, so the
+    /// frame at 9.5 plus the delay draws as with no change. The control: that model from the start changes it.
+    /// </summary>
+    [Test]
+    public void At_AModelChangeBeforeALaterSequenceChange_KeepsTheFirstFramesFlag()
+    {
+        static float Cycle(bool loopsAtFirst, bool loopsNothingFrom11)
+        {
+            ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+
+            track.Add(0, Layered(new SceneAnimationLayer(0, 3, 0.5f, 1f)));
+            track.OnNewModel(Facts() with { SequenceLooping = sequence => loopsAtFirst && sequence == 4 }, at: 0);
+            track.Add(10, Layered(new SceneAnimationLayer(0, 4, 0.1f, 1f, PrevCycle: 0.9f)) with { X = 1f });
+
+            if (loopsNothingFrom11)
+            {
+                track.OnNewModel(Facts() with { SequenceLooping = _ => false }, at: 11);
+            }
+
+            track.Add(12, Layered(new SceneAnimationLayer(0, 5, 0.2f, 1f, PrevCycle: 0.1f)) with { X = 2f });
+
+            return track.At(9.5d + Delay)!.Value.Layers.ShouldHaveSingleItem().Cycle;
+        }
+
+        float unchanged = Cycle(loopsAtFirst: true, loopsNothingFrom11: false);
+
+        Math.Abs(Cycle(loopsAtFirst: false, loopsNothingFrom11: false) - unchanged)
+            .ShouldBeGreaterThan(1e-3f, "the control: the flag decides this pair");
+        Cycle(loopsAtFirst: true, loopsNothingFrom11: true).ShouldBe(unchanged, 1e-5f);
+    }
+
+    /// <summary>3 @0, 4 @10, 5 @20, 5 @30, under a first model looping <paramref name="loops"/>, then one looping nothing from <paramref name="loopsNothingFrom"/>.</summary>
+    private static ScenePropTrack ThreeFourFive(Func<int, bool> loops, int? loopsNothingFrom)
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+
+        track.Add(0, Layered(new SceneAnimationLayer(0, 3, 0.5f, 1f)));
+        track.OnNewModel(Facts() with { SequenceLooping = loops }, at: 0);
+        track.Add(10, Layered(new SceneAnimationLayer(0, 4, 0.1f, 1f, PrevCycle: 0.9f)) with { X = 1f });
+        track.Add(20, Layered(new SceneAnimationLayer(0, 5, 0.1f, 1f, PrevCycle: 0.9f)) with { X = 2f });
+
+        if (loopsNothingFrom is { } changed)
+        {
+            track.OnNewModel(Facts() with { SequenceLooping = _ => false }, at: changed);
+        }
+
+        track.Add(30, Layered(new SceneAnimationLayer(0, 5, 0.3f, 1f)) with { X = 3f });
+
+        return track;
+    }
+
+    /// <summary>
+    /// **A view brought back to a pair it guarded before the last runs no guard on it** (D294 review 3): set up at 12 on
+    /// 3 @0 → 4 @10 and at 22 on 4 @10 → 5 @20, both under the looping model, then at 28 under a delay twenty ticks long,
+    /// whose target is back on the first pair. Its entries were rewritten at 12 (`c_baseanimatingoverlay.cpp:243-248`), so
+    /// the flag stays the one 22 set, and a model that loops nothing set at 25 changes nothing drawn at 28.5. The control:
+    /// a first model that loops nothing changes it.
+    /// </summary>
+    [Test]
+    public void At_AViewBroughtBackToAnEarlierGuardedPair_KeepsTheLaterGuardsFlag()
+    {
+        InterpolationSchedule longer = InterpolationSchedule.Constant(ScenePropTrack.Tf2TickInterval, 20 * ScenePropTrack.Tf2TickInterval);
+
+        static float Drawn(ScenePropTrack track, InterpolationSchedule longer)
+        {
+            BoneSetups view = new();
+
+            view.NoteSetUp(track, 12, InterpolationSchedule.Tf2Default);
+            view.NoteSetUp(track, 22, InterpolationSchedule.Tf2Default);
+            view.NoteSetUp(track, 28, longer);
+
+            return track.At(28.5d, longer, view.For(track))!.Value.Layers.ShouldHaveSingleItem().Cycle;
+        }
+
+        float unchanged = Drawn(ThreeFourFive(sequence => sequence >= 4,loopsNothingFrom: null), longer);
+
+        Math.Abs(Drawn(ThreeFourFive(_ => false,loopsNothingFrom: null), longer) - unchanged)
+            .ShouldBeGreaterThan(1e-3f, "the control: the flag decides this pair");
+        Drawn(ThreeFourFive(sequence => sequence >= 4,loopsNothingFrom: 25), longer).ShouldBe(unchanged, 1e-5f);
+    }
+
+    /// <summary>
+    /// **With no view, a delay step back to a pair guarded earlier runs no guard** (D294 review 3): every frame sets up, so
+    /// 3 @0 → 4 @10 is guarded at 10 and 4 @10 → 5 @20 at 20, under the looping model; at 26 the watcher's delay rises from
+    /// 0.1 s to 20 ⁄ 66 s, so the frames from 27, the first to read it, bracket the first pair again. Its entries were
+    /// rewritten at 10, so the flag stays the one 20 set for sequence 5: under a model looping 4 alone, the frame at 28.5
+    /// draws as under one looping nothing, where re-running the first pair's guard would loop it. The control: a model
+    /// looping 5 too draws otherwise.
+    /// </summary>
+    [Test]
+    public void At_ADelayStepBackToAnEarlierGuardedPair_KeepsTheLaterGuardsFlag()
+    {
+        ServerConVars wider = new();
+        wider.Apply(new SetConVarMessage(
+        [
+            new KeyValuePair<string, string>("sv_client_min_interp_ratio", "20"),
+            new KeyValuePair<string, string>("sv_client_max_interp_ratio", "20"),
+        ]));
+
+        InterpolationSchedule stepped = InterpolationSchedule.From(
+            new ClientInterp(0.1f, 2f, 66f), new ServerConVars(), [(26, wider)], ScenePropTrack.Tf2TickInterval);
+
+        float Drawn(ScenePropTrack track) => track.At(28.5d, stepped, setup: null)!.Value.Layers.ShouldHaveSingleItem().Cycle;
+
+        float unlooped = Drawn(ThreeFourFive(_ => false, loopsNothingFrom: null));
+
+        Math.Abs(Drawn(ThreeFourFive(sequence => sequence >= 4, loopsNothingFrom: null)) - unlooped)
+            .ShouldBeGreaterThan(1e-3f, "the control: the flag decides this pair");
+        Drawn(ThreeFourFive(sequence => sequence == 4, loopsNothingFrom: null)).ShouldBe(unlooped, 1e-5f);
+    }
+
+    /// <summary>
+    /// **A view's record dropped by a seek back takes the no-view rule** (D294 review 3): set up at 22, then at 15, before
+    /// it, on 3 @0 → 4 @10, which the frame at 10 first bracketed, under the looping model; a model that loops nothing set at
+    /// 13 does not reach that frame. So the view draws at 15.5 what no view draws there.
+    /// </summary>
+    [Test]
+    public void At_AViewSeekingBackOntoAGuardedPair_DrawsAsNoViewDoes()
+    {
+        ScenePropTrack track = ThreeFourFive(sequence => sequence >= 4,loopsNothingFrom: 13);
+        BoneSetups view = new();
+
+        view.NoteSetUp(track, 22, InterpolationSchedule.Tf2Default);
+        view.NoteSetUp(track, 15, InterpolationSchedule.Tf2Default);
+
+        float unseen = track.At(15.5d)!.Value.Layers.ShouldHaveSingleItem().Cycle;
+        float control = ThreeFourFive(_ => false,loopsNothingFrom: null).At(15.5d)!.Value.Layers.ShouldHaveSingleItem().Cycle;
+
+        Math.Abs(control - unseen).ShouldBeGreaterThan(1e-3f, "the control: the flag decides this pair");
+        track.At(15.5d, InterpolationSchedule.Tf2Default, view.For(track))!.Value.Layers.ShouldHaveSingleItem().Cycle
+            .ShouldBe(unseen, 1e-5f);
     }
 
     /// <summary>

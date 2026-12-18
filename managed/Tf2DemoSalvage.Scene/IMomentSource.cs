@@ -1125,7 +1125,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <summary>One track told one drawn model's flags (B870: never its history's shape).</summary>
     private void Inform(ScenePropTrack track, string model, ModelFacts facts)
     {
-        track.Describe(facts.PoseParameterLoops, facts.StaticProp, facts.SequenceLoops);
+        track.Describe(model, facts.PoseParameterLoops, facts.StaticProp, facts.SequenceLoops);
         _informed[track] = model;
     }
 

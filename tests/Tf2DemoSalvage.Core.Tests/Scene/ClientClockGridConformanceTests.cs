@@ -192,6 +192,46 @@ public sealed class ClientClockGridConformanceTests
         (CycleAt125(1f, 3f) - plain).ShouldBe(0.15f, 1e-4f, "115 to 120 at the second locker's rate");
     }
 
+    /// <summary>
+    /// **The current sequence's run splits at a model change too** (D294 review 3): client-side from 110 on sequence 0 of
+    /// the locker, the second locker from 115 on the same sequence, and nothing after. The clock is multiplied by the model
+    /// the prop has now, so 100 to 115 — the flip's advance and the first locker's five ticks — goes to the seed at the
+    /// first locker's rate, and 115 to 125 stays on the clock for the scene to multiply by the second's: raising the first
+    /// from 1 to 3 adds 0.45 for fifteen ticks to the seed, and raising the second adds nothing to it, the control.
+    /// </summary>
+    [Test]
+    public void At_AModelChangeInsideTheCurrentRun_SeedsWhatTheEarlierModelPlayed()
+    {
+        const string Second = "models/props_gameplay/resupply_locker_second.mdl";
+
+        static float CycleAt125(float firstRate, float secondRate)
+        {
+            ModelResetConformanceTests.FixedFacts facts = new(new Dictionary<string, ModelFacts>(StringComparer.Ordinal)
+            {
+                [Locker] = new([], StaticProp: false, SequenceLoops: null) { SequenceCycleRate = (_, _) => firstRate },
+                [Second] = new([], StaticProp: false, SequenceLoops: null) { SequenceCycleRate = (_, _) => secondRate },
+            });
+
+            DemoTimeline timeline = DemoTimeline.Build(
+                SyntheticAnimatingProp.SlammedDemo(
+                    tick => tick,
+                    ["", Locker, Second],
+                    [false, true, true],
+                    [1f, 1f, 1f],
+                    [false, false, false],
+                    [0, 0, 0],
+                    (100, 1, [], 0.1f, null), (110, 1, [], 0.1f, null), (115, 2, [], 0.1f, null)),
+                models: facts);
+
+            return timeline.Props.ShouldHaveSingleItem().At(125)!.Value.Cycle;
+        }
+
+        float plain = CycleAt125(1f, 1f);
+
+        (CycleAt125(3f, 1f) - plain).ShouldBe(0.45f, 1e-4f, "the flip's advance from 100 and 110 to 115 at the first locker's rate");
+        CycleAt125(1f, 3f).ShouldBe(plain, 1e-6f, "115 to 125 stays on the clock, which the scene multiplies by the model now");
+    }
+
     /// <summary>A prop updated every tick 100 to 260, its cycle (tick − 100) / 200, server-animated until <paramref name="flip"/>.</summary>
     private static byte[] FlipDemo(int flip)
     {
