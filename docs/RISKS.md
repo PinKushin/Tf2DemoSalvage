@@ -50604,8 +50604,15 @@ moved, skip of 2 next frame; not carried: none) and `RunPrediction_ASecondPassBe
 his ORIGIN on a later pass. The port writes the command's recorded result, which assumes the commands before it ran from
 his restored state; before he is predictable nothing restores him, so the engine runs that command from where the earlier
 one left him. Only movement run on the host answers that, which is group G step 3b+3c (the builder driven by a host);
-a `ponytail:` note marks it in `Perform`. *Not verified*: that the engine's frame-end `CL_RunPrediction` shares the last
-delta packet's `tickcount`, as the host's `PlaybackTick` does (closed engine). *Not ported*: `Untouch` (`:1643`) and
+a `ponytail:` note marks it in `Perform`. His networked tick base has the same shape: `ClientEntityPackets` writes
+`m_nTickBase` from the accumulated state on every update of him, where the engine leaves the advanced value until a
+delta sends the field (Sonnet, round 2); same step. **The tick the guard compares** (*corrected in round 2*, the lead
+and Sonnet): `gpGlobals->tickcount`, which inside a packet read is that packet's `net_Tick` (`ProcessTick`, read from
+the binary, finding 54), so the in-packet pass passes `ServerTick`; after the frame's ticks it is the client tick,
+`ClientTick`, which holds while paused (*recalled* engine source, `CL_ReadPackets` writing it from the client tick; the
+Ghidra import is another build and was not read). Round 1 passed `PlaybackTick` to both. The engine's -1 for "never
+simulated" is null here, since a tick count can be -1. *Tested at the list only*: no host test asserts which tick each
+`DemoHost` call passes. *Not ported*: `Untouch` (`:1643`) and
 `RemoveStalePredictedEntities` (`:1778`) in that window; *not checked*: whether the host runs either anywhere.
 
 ## B957 — the view chooses a weapon's model apart from the build, without its team or style (2026-12-17) — OPEN

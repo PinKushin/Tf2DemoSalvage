@@ -150,7 +150,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     public bool ClientPredicts { get; set; }
 
     /// <summary>
-    /// `CPrediction::Update` for the local player (D205, B862): asked by <see cref="RunPrediction(int)"/> with the tick the
+    /// `CPrediction::Update` for the local player (D205, B862): asked by <see cref="RunPrediction(int, int)"/> with the tick the
     /// demo has read through, where `PerformPrediction` would run and after the original data is restored, it answers
     /// what prediction ran; null for no prediction (a SourceTV demo, or no map yet). It is handed the host's
     /// own <see cref="CommandBuffer"/>, as `CL_RunPrediction` reads `cl` (engine.dll `0x180092710`, D283 group E), and
@@ -453,8 +453,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             // ShutdownPredictable()` (`tf_weaponbase.cpp:3509-3512`, `c_baseentity.cpp:4547-4556`), an owner no longer his.
             if (entity.IsTfWeapon && entity.Predictable && entity.WeaponOwner != LocalPlayer)
             {
-                entity.Predictable = false;
-                entity.DestroyPredicted();
+                ShutdownPredictable(entity);
             }
 
             // `C_TFPlayer::OnDataChanged`, after the base, on an update that is not the creation (`c_tf_player.cpp:4455-4458`).
@@ -996,6 +995,11 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// `FinishMove` wrote, which `EstimateAbsVelocity` reads.
     /// </summary>
     /// <param name="tick">The whole tick the demo has read through, which <see cref="LocalPrediction"/> is asked with.</param>
+    /// <param name="tickCount">
+    /// `gpGlobals->tickcount`, which his simulation guard compares (`c_baseplayer.cpp:2351-2355`) and prediction never sets:
+    /// inside a packet read the packet's `net_Tick` (`CClientState::ProcessTick`, finding 54), after the frame's ticks the
+    /// client tick.
+    /// </param>
     /// <remarks>
     /// First the reset an acknowledgement with errors asks for (<see cref="PostNetworkDataReceived"/>).
     /// **Not ported:** `CheckError`'s own `ResetLatched` from `NotePredictionError` (`prediction.cpp:128-200`,
@@ -1003,15 +1007,16 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// the engine would have predicted. Only his origin is set from the command; every other latched variable, his and every
     /// other predictable's, keeps its networked value, as the restore leaves it for what this port does not predict.
     /// </remarks>
-    public void RunPrediction(int tick) => RunPrediction(tick, null);
+    public void RunPrediction(int tick, int tickCount) => RunPrediction(tick, tickCount, null);
 
     /// <summary>
-    /// <see cref="RunPrediction(int)"/> with the frame's prediction asked of <paramref name="predict"/>, after the original
+    /// <see cref="RunPrediction(int, int)"/> with the frame's prediction asked of <paramref name="predict"/>, after the original
     /// data is restored (`prediction.cpp:1781-1784`) and before `ComputeFirstCommandToExecute` spends the acknowledgement
     /// its `skipahead` is counted from, so it reads what the packet left on every predictable.
     /// </summary>
     /// <param name="predict">The frame's prediction; null, or a null answer, when the port declines to run it.</param>
-    internal void RunPrediction(Func<PredictedFrame?>? predict) => RunPrediction(0, predict ?? NoPrediction);
+    /// <remarks>Every call is at tick count 0, so a second call is a second pass at the same tick.</remarks>
+    internal void RunPrediction(Func<PredictedFrame?>? predict) => RunPrediction(0, 0, predict ?? NoPrediction);
 
     /// <summary>The ask that declines, so a null one given to the test form never reaches <see cref="LocalPrediction"/>.</summary>
     private static readonly Func<PredictedFrame?> NoPrediction = () => null;
@@ -1021,7 +1026,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <paramref name="tick"/>. No delegate is held on the list: a checkpoint shares delegates (`StateCopy.Immutable`), so
     /// one closed over this list would ask a resumed copy's prediction of the list it was copied from.
     /// </summary>
-    private void RunPrediction(int tick, Func<PredictedFrame?>? predict)
+    private void RunPrediction(int tick, int tickCount, Func<PredictedFrame?>? predict)
     {
         if (Get(LocalPlayer) is not { } local)
         {
@@ -1073,7 +1078,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
         if (frame is { Commands.Count: > 0 } predicted)
         {
-            Perform(local, predicted, skip, tick);
+            Perform(local, predicted, skip, tickCount);
         }
 
         // "Overwrite predicted angles with the actual view angles" (`:1790-1791`), whether or not a command ran.
@@ -1081,10 +1086,10 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     }
 
     /// <summary>
-    /// `PerformPrediction`'s loop (`prediction.cpp:1611-1679`) from <paramref name="skip"/>, at <paramref name="tick"/>, the
-    /// `gpGlobals->tickcount` his simulation guard compares, which prediction never changes.
+    /// `PerformPrediction`'s loop (`prediction.cpp:1611-1679`) from <paramref name="skip"/>, at <paramref name="tickCount"/>,
+    /// the `gpGlobals->tickcount` his simulation guard compares, which prediction never changes.
     /// </summary>
-    private void Perform(ClientEntity local, PredictedFrame predicted, int skip, int tick)
+    private void Perform(ClientEntity local, PredictedFrame predicted, int skip, int tickCount)
     {
         // Before he is predictable his command reaches him only through a predictable carried on him: its
         // `PhysicsSimulate` simulates its move parent first (`physics_main_shared.cpp:1794-1797`), and his
@@ -1122,18 +1127,16 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
             // `RunSimulation` resets the guard on every predictable for each command (`:1213-1220`), him included once he
             // is one; his `PhysicsSimulate` then runs only where it does not hold the tick (`c_baseplayer.cpp:2351-2355`).
-            foreach (ClientEntity entity in All)
+            // Only his guard is held: the port simulates no other entity through `PhysicsSimulate`.
+            if (local.Predictable)
             {
-                if (entity.Predictable)
-                {
-                    entity.SimulationTick = -1;
-                }
+                local.SimulationTick = null;
             }
 
-            bool runsHim = reachesHim && local.SimulationTick != tick;
+            bool runsHim = reachesHim && local.SimulationTick != tickCount;
             if (runsHim)
             {
-                local.SimulationTick = tick;
+                local.SimulationTick = tickCount;
 
                 // ponytail: his origin is the command's recorded result, which assumes the commands before it ran from his
                 // restored state. Before he is predictable that holds only for the first command to reach him; a later
@@ -1236,7 +1239,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// acknowledged, and where that is above 0 the local player's networked state checked against the state his prediction
     /// left after the newest of them (`C_BaseEntity::PostNetworkDataReceived`, `c_baseentity.cpp:4666-4717`). A component of
     /// `m_vecNetworkOrigin` more than `2 / 32` off, or of `m_vecVelocity` more than 0.5 (`:487`, `:498`, `:519`;
-    /// `predictioncopy.cpp:900-934`), is an error, which the next <see cref="RunPrediction(int)"/> answers.
+    /// `predictioncopy.cpp:900-934`), is an error, which the next <see cref="RunPrediction(int, int)"/> answers.
     /// </summary>
     /// <param name="commandAck">`command_ack`: the packet's acknowledged sequence (`CClientState::PacketStart`, `0x1801f9070`).</param>
     /// <param name="origin">His networked `m_vecOrigin`.</param>
@@ -1378,9 +1381,15 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
         foreach (ClientEntity entity in All)
         {
-            entity.Predictable = false;
-            entity.DestroyPredicted();
+            ShutdownPredictable(entity);
         }
+    }
+
+    /// <summary>`C_BaseEntity::ShutdownPredictable` (`c_baseentity.cpp:4547-4556`): its slots destroyed, no longer predictable.</summary>
+    private static void ShutdownPredictable(ClientEntity entity)
+    {
+        entity.Predictable = false;
+        entity.DestroyPredicted();
     }
 
     /// <summary>
@@ -1527,7 +1536,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <summary>
     /// `CPrediction::OnReceivedUncompressedPacket` (`prediction.cpp:276-283`), which `ProcessPacketEntities` calls for a full
     /// packet (engine.dll `0x1801f9620`): nothing counts as predicted or acknowledged. Its `m_nPreviousStartFrame = -1` makes
-    /// the next frame a new world update, which decides nothing here (<see cref="RunPrediction(int)"/>).
+    /// the next frame a new world update, which decides nothing here (<see cref="RunPrediction(int, int)"/>).
     /// </summary>
     public void OnReceivedUncompressedPacket()
     {
@@ -1565,7 +1574,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
     /// <summary>
     /// `C_BaseEntity::EstimateAbsVelocity` (`c_baseentity.cpp:5852-5864`): the local player's `GetAbsVelocity()` — networked,
-    /// or what prediction wrote (<see cref="RunPrediction(int)"/>) — anyone else's origin history differentiated at the frame's
+    /// or what prediction wrote (<see cref="RunPrediction(int, int)"/>) — anyone else's origin history differentiated at the frame's
     /// time. Its own `CInterpolationContext` allows extrapolation, and its last timestamp is the one the context stack
     /// restored: `InterpolateServerEntities`' context is gone by then and no other is open (`cdll_client_int.cpp:2154-2189`),
     /// so it is the initial 0 (`interpolatedvar.cpp:24`).

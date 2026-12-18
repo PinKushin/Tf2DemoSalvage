@@ -941,13 +941,19 @@ public sealed class ClientEntityPredictionConformanceTests
     /// across passes (B958): a host frame calls `CL_RunPrediction` before each delta packet and again after its ticks, all
     /// before his `OnDataChanged`. A second pass at the same tick runs nothing of his; one at the next tick runs its first
     /// walked command, here the third, after the first pass's three set `skipahead` to two (`:1450-1452`). Nothing restores
-    /// him, so each runs at the tick base the last left (`:1635`), one past it after (`:975-978`), from his networked 0.
+    /// him, so each runs at the tick base the last left (`:1635`), one past it after (`:975-978`), from his networked 0, and
+    /// not past it for a paused command. The first pass is at tick count -1, the engine's "never simulated", which must not
+    /// read as already simulated.
     /// </summary>
-    [TestCase(5, new[] { 1 }, 1)]
-    [TestCase(6, new[] { 1, 3 }, 2)]
-    public void RunPrediction_ASecondPassBeforeHeIsPredictable_RunsHimOnlyAtANewTick(int secondTick, int[] simulated, int tickBase)
+    [TestCase(-1, false, new[] { 1 }, 1)]
+    [TestCase(0, false, new[] { 1, 3 }, 2)]
+    [TestCase(0, true, new[] { 1, 3 }, 0)]
+    public void RunPrediction_ASecondPassBeforeHeIsPredictable_RunsHimOnlyAtANewTick(
+        int secondTickCount, bool paused, int[] simulated, int tickBase)
     {
-        (ClientEntityList list, ClientEntity him, _) = HisWindow(true, (_, _, _) => Commands((1, 100f), (2, 200f), (3, 300f)));
+        PredictedFrame frame = Commands((1, 100f), (2, 200f), (3, 300f));
+        frame = frame with { Commands = frame.Commands.Select(command => command with { Paused = paused }).ToList() };
+        (ClientEntityList list, ClientEntity him, _) = HisWindow(true, (_, _, _) => frame);
         List<int> ran = [];
         List<float> times = [];
         list.CommandSimulation = (_, command, _) =>
@@ -956,11 +962,11 @@ public sealed class ClientEntityPredictionConformanceTests
             times.Add(command.ChangeTime(Tick));
         };
 
-        list.RunPrediction(5);
-        list.RunPrediction(secondTick);
+        list.RunPrediction(5, -1);
+        list.RunPrediction(5, secondTickCount);
 
         ran.ShouldBe(simulated);
-        times.ShouldBe(simulated.Select((_, index) => index * Tick));
+        times.ShouldBe(simulated.Select((_, index) => paused ? 0f : index * Tick));
         (him.TickBase, him.FinalPredictedTime ?? -1f).ShouldBe((tickBase, tickBase * Tick));
     }
 

@@ -413,7 +413,9 @@ public sealed class DemoHost : IDisposable
             predicted.InterpolationFraction = (float)(_remainder / IntervalPerTick);
             if (!_reader.IsSkipping)
             {
-                predicted.RunPrediction(PlaybackTick);
+                // `gpGlobals->tickcount` is the client tick again after the read (`CL_ReadPackets` writes it from the client
+                // tick; the read's `ProcessTick` had set the packet's): recalled engine source, not read from this binary.
+                predicted.RunPrediction(PlaybackTick, ClientTick);
             }
         }
 
@@ -998,7 +1000,9 @@ public sealed class DemoHost : IDisposable
                 // Then `PreEntityPacketReceived` (`0x1800881dd`, `0x1800881ff`).
                 if (!_reader.IsSkipping)
                 {
-                    predicting.RunPrediction(PlaybackTick);
+                    // `gpGlobals->tickcount` is this packet's `net_Tick`, written by `ProcessTick` before its entities
+                    // (finding 54).
+                    predicting.RunPrediction(PlaybackTick, ServerTick);
                 }
 
                 predicting.PreEntityPacketReceived(_commandAck);
