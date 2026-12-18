@@ -942,14 +942,15 @@ public sealed class ClientEntityPredictionConformanceTests
     /// before his `OnDataChanged`. A second pass at the same tick runs nothing of his; one at the next tick runs its first
     /// walked command, here the third, after the first pass's three set `skipahead` to two (`:1450-1452`). Nothing restores
     /// him, so each runs at the tick base the last left (`:1635`), one past it after (`:975-978`), from his networked 0, and
-    /// not past it for a paused command. The first pass is at tick count -1, the engine's "never simulated", which must not
-    /// read as already simulated.
+    /// not past it for a paused command. The engine's "never simulated" is -1 in band (`c_baseentity.cpp:943`), so at a
+    /// tick count of -1 the guard holds before he has run at all.
     /// </summary>
-    [TestCase(-1, false, new[] { 1 }, 1)]
-    [TestCase(0, false, new[] { 1, 3 }, 2)]
-    [TestCase(0, true, new[] { 1, 3 }, 0)]
+    [TestCase(4, 4, false, new[] { 1 }, 1)]
+    [TestCase(4, 5, false, new[] { 1, 3 }, 2)]
+    [TestCase(4, 5, true, new[] { 1, 3 }, 0)]
+    [TestCase(-1, -1, false, new int[0], 0)]
     public void RunPrediction_ASecondPassBeforeHeIsPredictable_RunsHimOnlyAtANewTick(
-        int secondTickCount, bool paused, int[] simulated, int tickBase)
+        int firstTickCount, int secondTickCount, bool paused, int[] simulated, int tickBase)
     {
         PredictedFrame frame = Commands((1, 100f), (2, 200f), (3, 300f));
         frame = frame with { Commands = frame.Commands.Select(command => command with { Paused = paused }).ToList() };
@@ -962,7 +963,7 @@ public sealed class ClientEntityPredictionConformanceTests
             times.Add(command.ChangeTime(Tick));
         };
 
-        list.RunPrediction(5, -1);
+        list.RunPrediction(5, firstTickCount);
         list.RunPrediction(5, secondTickCount);
 
         ran.ShouldBe(simulated);

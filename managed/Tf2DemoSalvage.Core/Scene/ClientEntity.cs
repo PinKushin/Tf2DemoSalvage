@@ -663,10 +663,9 @@ public sealed class ClientEntity
 
     /// <summary>
     /// `m_nSimulationTick` (`c_baseentity.cpp:943`): the tick his `PhysicsSimulate` last ran at, so he runs at most once a
-    /// tick (`c_baseplayer.cpp:2351-2355`); `RunSimulation` resets it only on predictables (`prediction.cpp:1213-1220`). The
-    /// engine's -1 is null here, since the tick it is compared with can be any value.
+    /// tick (`c_baseplayer.cpp:2351-2355`); `RunSimulation` resets it only on predictables (`prediction.cpp:1213-1220`).
     /// </summary>
-    internal int? SimulationTick { get; set; }
+    internal int SimulationTick { get; set; } = -1;
 
     /// <summary>`GetFinalPredictedTime()` (`c_baseplayer.cpp:2636-2639`); null until prediction has run a command.</summary>
     internal float? FinalPredictedTime { get; set; }

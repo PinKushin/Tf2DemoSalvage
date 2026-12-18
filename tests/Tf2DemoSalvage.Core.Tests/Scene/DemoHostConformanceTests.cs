@@ -1351,6 +1351,31 @@ public sealed class DemoHostConformanceTests
         host.ClientTick.ShouldBe(clientTick);
     }
 
+    /// <summary>
+    /// `gpGlobals->tickcount` is the last value written (B958): `CL_ReadPackets` writes the client tick before the read
+    /// (`0x18008d1f0` in the imported build), `ProcessTick` the packet's `net_Tick` (finding 54), and `_Host_RunFrame`
+    /// (`0x1801a4570`) writes nothing after the ticks before its `CL_RunPrediction`. So with a `net_Tick` ten ahead and no
+    /// slam, the frame ends on the packet's tick, not the client's. The control: the client tick the read began at.
+    /// </summary>
+    [Test]
+    public void RunFrame_ANetTickAheadWithoutASlam_LeavesTheTickCountAtThePacketsTick()
+    {
+        (int, int, int?, float?, bool)[] frames =
+        [
+            (1, 1001, 1001, 0f, true),
+            (2, 1002, 1002, 10f, true),
+            (3, 1013, 1003, 20f, true),
+        ];
+        using DemoHost host = Host(SyntheticProp.DemoWithMotion(frames), TwoTicks);
+
+        for (int frame = 0; frame < 3; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        (host.ClientTick, host.TickCount).ShouldBe((1003, 1013));
+    }
+
     [Test]
     public void RunFrame_ShorterThanATick_ReadsNothingAndDrawsBetweenTwoPackets()
     {

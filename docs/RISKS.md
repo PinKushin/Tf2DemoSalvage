@@ -50590,8 +50590,8 @@ host, so fixed before the merge (D289 addendum).
 **Fixed** (group G): the early return is gone. `Perform` walks every command: it marks each predicted, latches and
 stores the predictables, and counts `m_nCommandsPredicted`; his command runs (origin, `CommandSimulation`, tick base)
 only when he is predictable, or when a predictable has him as its move parent and his `m_nSimulationTick`
-(`ClientEntity.SimulationTick`, -1 from creation, `c_baseentity.cpp:943`) is not the host tick; `RunSimulation`'s reset
-(`:1213-1220`) is ported for every predictable. Before he is predictable his command runs at the tick base where his
+(`ClientEntity.SimulationTick`, -1 from creation, `c_baseentity.cpp:943`) is not `gpGlobals->tickcount`; `RunSimulation`'s
+reset (`:1213-1220`) is ported for him only, the one entity the port simulates through `PhysicsSimulate`. Before he is predictable his command runs at the tick base where his
 networked one and the commands that reached him left it, one past after, and the weapon's simulation is handed that
 curtime too (`:1635`, `:975-978`); latch time and `m_nFinalPredictedTick` read the same (`:1650-1653`). *Corrected in
 review* (all four seats): the first version held the guard as "the first walked command" of each pass, on the claim
@@ -50600,19 +50600,24 @@ that the window is one tick. It is one render frame, but the host calls `RunPred
 the same tick ran him again, and one at a later tick took the recorded tick base. Tested by
 `RunPrediction_BeforeHeIsPredictable_RunsHisFirstCommandOnlyThroughACarriedWeapon` (carried: one command, his origin
 moved, skip of 2 next frame; not carried: none) and `RunPrediction_ASecondPassBeforeHeIsPredictable_RunsHimOnlyAtANewTick`
-(same tick: nothing; next tick: the third command, at tick base 1, leaving 2). **Still open, before group G merges**:
+(same tick: nothing; next tick: the third command, at tick base 1, leaving 2, or 0 paused; at tick count -1 nothing).
+**Still open, before group G merges**:
 his ORIGIN on a later pass. The port writes the command's recorded result, which assumes the commands before it ran from
 his restored state; before he is predictable nothing restores him, so the engine runs that command from where the earlier
 one left him. Only movement run on the host answers that, which is group G step 3b+3c (the builder driven by a host);
 a `ponytail:` note marks it in `Perform`. His networked tick base has the same shape: `ClientEntityPackets` writes
 `m_nTickBase` from the accumulated state on every update of him, where the engine leaves the advanced value until a
-delta sends the field (Sonnet, round 2); same step. **The tick the guard compares** (*corrected in round 2*, the lead
-and Sonnet): `gpGlobals->tickcount`, which inside a packet read is that packet's `net_Tick` (`ProcessTick`, read from
-the binary, finding 54), so the in-packet pass passes `ServerTick`; after the frame's ticks it is the client tick,
-`ClientTick`, which holds while paused (*recalled* engine source, `CL_ReadPackets` writing it from the client tick; the
-Ghidra import is another build and was not read). Round 1 passed `PlaybackTick` to both. The engine's -1 for "never
-simulated" is null here, since a tick count can be -1. *Tested at the list only*: no host test asserts which tick each
-`DemoHost` call passes. *Not ported*: `Untouch` (`:1643`) and
+delta sends the field (Sonnet, round 2); same step. **The tick the guard compares** (*corrected twice*): `gpGlobals->tickcount`
+(`0x180470a68`), one global holding the last value written. *Read from the binary* (the imported build, round 3):
+`_Host_RunFrame` (`0x1801a4570`, single-threaded host) writes the client tick before each tick's
+`_Host_RunFrame_Client`; `CL_ReadPackets` (`0x18008d1f0`) advances the client tick and writes it again, both only unpaused,
+before the read; `ProcessTick` writes the packet's `net_Tick` (finding 54); and nothing writes it after the ticks before
+the frame-end `CL_RunPrediction` (`0x180092710`). So both passes read what was written last, which the host now holds as
+`DemoHost.TickCount`. Round 1 passed `PlaybackTick`; round 2 passed `ServerTick` in the packet and `ClientTick` at frame
+end, the second on a recollection that the read restores the client tick, which the binary refuted (the lead, Sonnet,
+Fable). Round 2 also made the engine's in-band -1 a null, which skipped no one at a tick count of -1 where the engine
+skips; reverted (the lead, Fable). Tested by `RunFrame_ANetTickAheadWithoutASlam_LeavesTheTickCountAtThePacketsTick`.
+*Not tested*: that each `DemoHost` call hands `TickCount` on, rather than another tick. *Not ported*: `Untouch` (`:1643`) and
 `RemoveStalePredictedEntities` (`:1778`) in that window; *not checked*: whether the host runs either anywhere.
 
 ## B957 — the view chooses a weapon's model apart from the build, without its team or style (2026-12-17) — OPEN

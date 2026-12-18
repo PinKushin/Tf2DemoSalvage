@@ -47,6 +47,14 @@ client is paused advances the client tick by one (and the server tick with it wh
 publishes the tick count to the client globals. **When a demo is playing back** it calls the net channel's
 `ProcessPlayback`; otherwise it reads the socket.
 
+**`gpGlobals->tickcount` is whatever was written last** (B958 round 3, *read from the binary*, the imported build:
+`_Host_RunFrame` `0x1801a4570`, `CL_ReadPackets` `0x18008d1f0`, the global `0x180470a68`). Four writers: `_Host_RunFrame`
+writes the client tick before each tick's `_Host_RunFrame_Client`; `CL_ReadPackets` writes it again after advancing it,
+both only unpaused; `ProcessTick` writes each packet's `net_Tick` (finding 54). Nothing writes it after the ticks before
+the frame-end `CL_RunPrediction` (`0x180092710`), so that pass sees the last packet's `net_Tick`, or the client tick
+when no packet was read. *Wrong first*: a recollection that the read restores the client tick afterwards, which round 2
+built on; the decompile has no write after `ProcessPlayback`.
+
 ## One packet at a time (`CNetChan::ProcessPlayback`, `0x1801d2870`)
 
 A loop: ask the demo player for a packet; while one comes back, count it as a received packet, tell the message handler

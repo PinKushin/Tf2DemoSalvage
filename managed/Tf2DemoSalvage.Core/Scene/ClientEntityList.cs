@@ -996,9 +996,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     /// <param name="tick">The whole tick the demo has read through, which <see cref="LocalPrediction"/> is asked with.</param>
     /// <param name="tickCount">
-    /// `gpGlobals->tickcount`, which his simulation guard compares (`c_baseplayer.cpp:2351-2355`) and prediction never sets:
-    /// inside a packet read the packet's `net_Tick` (`CClientState::ProcessTick`, finding 54), after the frame's ticks the
-    /// client tick.
+    /// `gpGlobals->tickcount`, which his simulation guard compares (`c_baseplayer.cpp:2351-2355`) and prediction never sets
+    /// (the host's <c>TickCount</c>).
     /// </param>
     /// <remarks>
     /// First the reset an acknowledgement with errors asks for (<see cref="PostNetworkDataReceived"/>).
@@ -1130,7 +1129,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             // Only his guard is held: the port simulates no other entity through `PhysicsSimulate`.
             if (local.Predictable)
             {
-                local.SimulationTick = null;
+                local.SimulationTick = -1;
             }
 
             bool runsHim = reachesHim && local.SimulationTick != tickCount;

@@ -175,6 +175,13 @@ public sealed class DemoHost : IDisposable
     /// <summary>The last `net_Tick`'s tick.</summary>
     public int ServerTick { get; private set; }
 
+    /// <summary>
+    /// `g_ClientGlobalVariables.tickcount` (`0x180470a68`), the last value written: the client tick at each host tick and by
+    /// `CL_ReadPackets` unless paused, a packet's `net_Tick` by `ProcessTick`. What the local player's simulation guard
+    /// compares (B958).
+    /// </summary>
+    public int TickCount { get; private set; }
+
     /// <summary>The demo tick being played (`GetPlaybackTick`, `0x180073230`).</summary>
     public int PlaybackTick => _reader.PlaybackTick(HostTickCount);
 
@@ -393,6 +400,10 @@ public sealed class DemoHost : IDisposable
         for (int tick = 0; tick < ticks; tick++)
         {
             HostTickCount++;
+
+            // `_Host_RunFrame` (`0x1801a4570`, single-threaded host) writes `g_ClientGlobalVariables.tickcount` from the
+            // client tick before each tick's `_Host_RunFrame_Client`.
+            TickCount = ClientTick;
             RunFrameClient();
         }
 
@@ -413,9 +424,9 @@ public sealed class DemoHost : IDisposable
             predicted.InterpolationFraction = (float)(_remainder / IntervalPerTick);
             if (!_reader.IsSkipping)
             {
-                // `gpGlobals->tickcount` is the client tick again after the read (`CL_ReadPackets` writes it from the client
-                // tick; the read's `ProcessTick` had set the packet's): recalled engine source, not read from this binary.
-                predicted.RunPrediction(PlaybackTick, ClientTick);
+                // Nothing writes `tickcount` between the ticks and this call (`_Host_RunFrame`, `0x1801a4570`), so it is the
+                // last value written: the last packet's `net_Tick`, else the client tick.
+                predicted.RunPrediction(PlaybackTick, TickCount);
             }
         }
 
@@ -733,6 +744,9 @@ public sealed class DemoHost : IDisposable
         if (!_paused)
         {
             ClientTick++;
+
+            // Then publishes it as `tickcount` (`DAT_180470a68`), still inside the unpaused branch.
+            TickCount = ClientTick;
         }
 
         while (_reader.ReadPacket(HostTickCount, _fullyConnected, Process) is { } packet)
@@ -897,6 +911,9 @@ public sealed class DemoHost : IDisposable
 
             case NetTickMessage netTick:
                 SetServerTick(netTick.Tick);
+
+                // `CClientState::ProcessTick` writes `tickcount = net_Tick` before the packet's entities (finding 54).
+                TickCount = netTick.Tick;
                 break;
 
             case SetPauseMessage pause:
@@ -1000,9 +1017,7 @@ public sealed class DemoHost : IDisposable
                 // Then `PreEntityPacketReceived` (`0x1800881dd`, `0x1800881ff`).
                 if (!_reader.IsSkipping)
                 {
-                    // `gpGlobals->tickcount` is this packet's `net_Tick`, written by `ProcessTick` before its entities
-                    // (finding 54).
-                    predicting.RunPrediction(PlaybackTick, ServerTick);
+                    predicting.RunPrediction(PlaybackTick, TickCount);
                 }
 
                 predicting.PreEntityPacketReceived(_commandAck);
