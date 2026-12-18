@@ -489,6 +489,9 @@ public sealed class ClientEntity
     /// <summary>Whether the client class is a `C_BasePlayer`: its send table descends from `DT_BasePlayer`.</summary>
     public bool IsPlayer { get; internal set; }
 
+    /// <summary>The server class it was created as (`GetClientClass()`, fixed for the object's life); null when unnamed.</summary>
+    public string? ClassName { get; internal set; }
+
     /// <summary>A `C_BaseViewModel`: the one class whose constructor sets `ENTCLIENTFLAG_ALWAYS_INTERPOLATE` (`baseviewmodel_shared.cpp:44`).</summary>
     public bool IsViewModel => AlwaysInterpolate;
 

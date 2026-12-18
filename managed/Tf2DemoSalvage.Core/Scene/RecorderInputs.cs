@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace Tf2DemoSalvage.Core.Scene;
@@ -114,6 +115,65 @@ public sealed record RecorderInputs
     /// <summary>`GetActiveTFWeapon()`'s item, as <see cref="ScenePlayer.ActiveWeaponItem"/>.</summary>
     /// <returns>The item, or null.</returns>
     public SceneItem? ActiveWeaponItem() => ScenePlayer.ActiveOf(Items, ActiveWeapon);
+
+    /// <summary>
+    /// The host's client entity's inputs (D283 group G step 3): what his `C_TFPlayer` received, as the engine's prediction
+    /// reads its own entity after `RestoreEntityToPredictedFrame` (`prediction.cpp:1781-1786`).
+    /// </summary>
+    /// <param name="player">His client entity.</param>
+    /// <param name="list">The list his handles resolve in: the active weapon's class, and `HasTheFlag()`'s `m_hItem`.</param>
+    /// <param name="items">
+    /// The providers his hooks visit. The timeline's, weapons then wearables, until step 4 moves the provider list to the
+    /// host with the vision flags that build it (`VisionStep`; D293: one builder).
+    /// </param>
+    /// <returns>His inputs.</returns>
+    public static RecorderInputs From(ClientEntity player, ClientEntityList list, IReadOnlyList<SceneItem>? items)
+    {
+        ArgumentNullException.ThrowIfNull(player);
+        ArgumentNullException.ThrowIfNull(list);
+
+        return new()
+        {
+            EntityIndex = player.Index,
+            X = player.NetworkOrigin[0],
+            Y = player.NetworkOrigin[1],
+            Z = player.NetworkOrigin[2],
+            Velocity = (player.Velocity[0], player.Velocity[1], player.Velocity[2]),
+            Flags = player.Flags,
+            MaxSpeed = player.MaxSpeed,
+
+            // `IsAlive()`: `m_lifeState == LIFE_ALIVE` (`c_baseentity.cpp`).
+            IsAlive = player.LifeState == 0,
+            PlayerClass = player.PlayerClass,
+            Conditions = player.Conditions,
+            PlayerState = player.PlayerState,
+            WaterLevel = player.WaterLevel,
+            Team = player.Team,
+            DisguiseTeam = player.DisguiseTeam,
+            Gravity = player.Gravity,
+            HypeMeter = player.HypeMeter,
+            ActiveWeapon = player.ActiveWeapon,
+            WeaponClass = player.ActiveWeapon is { } active ? list.Get(active)?.ClassName : null,
+            Items = items,
+            OwnAttributes = player.OwnAttributes,
+            Movement = player.Movement,
+            ViewOffsetZ = player.ViewOffsetZ,
+            StunIndex = player.StunIndex,
+            StunFlags = player.StunFlags,
+            MovementStunAmount = player.MovementStunAmount,
+            MovementStunTime = player.MovementStunTime,
+            MovementStunParity = player.MovementStunParity,
+
+            // `HasTheFlag()`: `m_hItem` is a `CCaptureFlag` (`tf_player_shared.cpp`).
+            HasTheFlag = player.HeldItem is { } held && list.Get(held)?.ClassName == "CCaptureFlag",
+            AllowMoveDuringTaunt = player.AllowMoveDuringTaunt,
+            ActiveTauntSlot = player.ActiveTauntSlot,
+            TauntItemDefIndex = player.TauntItemDefIndex,
+            CurrentTauntMoveSpeed = player.CurrentTauntMoveSpeed,
+            VehicleReverseTime = player.VehicleReverseTime,
+            GrapplingHookTarget = player.GrapplingHookTarget,
+        };
+    }
 
     /// <summary>The timeline's player's inputs. Goes with the timeline (D283 step 3c).</summary>
     /// <param name="player">The player.</param>

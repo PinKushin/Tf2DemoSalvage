@@ -5416,3 +5416,33 @@ a synthetic player and checks, by reflection, that each one arrives under its ow
 by one. Second, the host has to carry his weapon and wearable lists in order, and his wearables' items, because the
 hooks visit them; today it keeps items only on his weapons. Third, the record's builder from his client entity, a test
 that the two builders agree, and the host's path switched to it.
+
+The second step was wrong as stated, and reading the engine before writing it is what showed it. A player's hooks do
+not visit "his weapons, then his wearables". They visit `m_Providers`, a list on his attribute manager that each item
+joins and leaves on its own (`*read*`). An item re-checks its owner in its own `OnDataChanged` when the networked
+`m_iReapplyProvisionParity` has changed since its last check (`attribute_manager.cpp:146-160`; the server bumps it on
+every `ProvideTo` and `StopProvidingTo`, `:188`, `:204`). `CEconEntity::ReapplyProvision` leaves the old owner's list
+and joins `m_hOwnerEntity`'s when the two differ (`econ_entity.cpp:285-307`). `AddProvider` appends (`:224`), and
+`RemoveProvider` moves the last entry into the hole (`FindAndFastRemove`, `:246`), so the order depends on history. A
+disguise wearable or weapon never joins (`tf_item_wearable.cpp:710-722`, `tf_weaponbase.cpp:5709-5740`). A weapon whose
+`provide_on_active` is 1 joins only while its `m_iState` is active. A deleted item leaves through `UpdateOnRemove`
+(`econ_entity.cpp:274-280`). The visiting order matters only when one hook mixes a multiplier and an addition, but it is
+the engine's list, so it is a state machine to port, not a sort to compute.
+
+The port already exists: `VisionStep` (B873) keeps exactly this list, for the vision flags and the weapon models the
+timeline chooses with them. One builder per piece of state (D293) rules out a second list on the host. Moving that
+builder means moving its consumers, the timeline's weapon and wearable model choices, and those are drawn from the
+timeline until step 4 moves drawing. Moving vision alone would leave the drawn weapons without their vision input in
+between. The owner chose to fold it into step 4 (2026-12-18): the provider list, the vision flags and the weapon models
+move to the host together. Until then the host's prediction takes his items from the timeline's player.
+
+So the third step landed with that one exception. `RecorderInputs.From(ClientEntity, ClientEntityList, items)` reads
+everything else off his client entity: the networked origin, velocity, flags and the rest as received, `IsAlive()` from
+`m_lifeState`, the active weapon's class and `HasTheFlag()` through their handles, for which the client entity now keeps
+its class name from creation. The host's ask restores from it, where it read the timeline's player before. A test gives
+every member a value through a synthetic packet and checks each by reflection; offsetting the origin by one, or the
+class name, fails it. A second test gives his entity `FL_WATERJUMP` while the timeline's player has none: the host's ask
+declines, and without the flag it predicts. Sending the host's ask back to the timeline's player fails that test. Two
+differences from the timeline's player are the timeline's gaps, not this record's: its team and class come from the
+player resource, where the engine's prediction reads the entity's own, and an unsent velocity is null there and zero
+on the entity, as the engine's zeroed field is.

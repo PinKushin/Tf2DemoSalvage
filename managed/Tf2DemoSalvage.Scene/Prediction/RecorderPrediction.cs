@@ -330,7 +330,7 @@ public sealed class RecorderPrediction
     public PredictedFrame? FrameThrough(int tick, CommandBuffer input, ClientEntityList host)
     {
         ArgumentNullException.ThrowIfNull(host);
-        return Through(tick, input, (host.PredictionSkip, host.EnginePaused), new Globals(host.MaxClients, host.IntervalPerTick, host.FlagLayout));
+        return Through(tick, input, (host.PredictionSkip, host.EnginePaused), new Globals(host.MaxClients, host.IntervalPerTick, host.FlagLayout, host));
     }
 
     private PredictedFrame? Through(int tick, CommandBuffer? input, (Func<int, int> Skip, bool Paused)? host, Globals globals)
@@ -370,9 +370,10 @@ public sealed class RecorderPrediction
 
     /// <summary>
     /// The client globals prediction reads: `gpGlobals->maxClients`, `gpGlobals->interval_per_tick`, and the demo's
-    /// `m_fFlags` list. A host's list answers them (D283 group G); the timeline answers them until it goes.
+    /// `m_fFlags` list. A host's list answers them (D283 group G); the timeline answers them until it goes. With the host's
+    /// list, whose local player is the entity prediction restores (step 3); null for the timeline's player.
     /// </summary>
-    private readonly record struct Globals(int MaxClients, float IntervalPerTick, PlayerFlagLayout FlagLayout);
+    private readonly record struct Globals(int MaxClients, float IntervalPerTick, PlayerFlagLayout FlagLayout, ClientEntityList? Host = null);
 
     private Globals TimelineGlobals => new(_timeline.MaxClients, _timeline.IntervalPerTick, _timeline.FlagLayout);
 
@@ -410,7 +411,7 @@ public sealed class RecorderPrediction
     {
         using System.Threading.Lock.Scope held = _gate.EnterScope();
 
-        if (_timeline.RecorderEntityIndex is not { } recorderIndex)
+        if ((globals.Host is { } hostList ? hostList.LocalPlayer : _timeline.RecorderEntityIndex) is not { } recorderIndex)
         {
             return null;
         }
@@ -438,12 +439,24 @@ public sealed class RecorderPrediction
             }
         }
 
-        if (found is not { IsAlive: true, MaxSpeed: not null } networked)
+        // The host's ask reads his client entity (step 3), his items still the timeline's (step 4).
+        RecorderInputs? inputs = null;
+        if (globals.Host is { } host)
+        {
+            if (host.Get(recorderIndex) is { } own)
+            {
+                inputs = RecorderInputs.From(own, host, found?.Items);
+            }
+        }
+        else if (found is { } timelinePlayer)
+        {
+            inputs = RecorderInputs.From(timelinePlayer);
+        }
+
+        if (inputs is not { IsAlive: true, MaxSpeed: not null } recorder)
         {
             return null;
         }
-
-        RecorderInputs recorder = RecorderInputs.From(networked);
 
         if (!ReferenceEquals(_brushLevel, level))
         {

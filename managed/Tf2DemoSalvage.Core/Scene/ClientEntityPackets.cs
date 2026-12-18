@@ -148,6 +148,7 @@ public sealed class ClientEntityPackets(
             ClientEntity entity = created ? list.Create(index, animating?.Invoke(state) ?? false) : held!;
             if (created)
             {
+                entity.ClassName = state.ClassName;
                 entity.IsPlayer = player?.Invoke(state) ?? false;
                 if (entity.IsPlayer)
                 {

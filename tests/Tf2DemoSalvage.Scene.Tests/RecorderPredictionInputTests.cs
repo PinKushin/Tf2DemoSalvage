@@ -165,7 +165,7 @@ public sealed class RecorderPredictionInputTests
     public void FrameThrough_AHostsList_RunsAtItsPause(bool paused, float fallen)
     {
         CommandBuffer input = Buffer(6, 7);
-        ClientEntityList list = new(_ => false) { Input = input, EnginePaused = paused };
+        ClientEntityList list = WithRecorder(new(_ => false) { Input = input, EnginePaused = paused });
 
         PredictedFrame frame = Prediction().FrameThrough(102, input, list).ShouldNotBeNull();
 
@@ -181,7 +181,7 @@ public sealed class RecorderPredictionInputTests
     public void FrameThrough_AHostsListAtAnotherInterval_RunsAtItsInterval()
     {
         CommandBuffer input = Buffer(6, 7);
-        ClientEntityList list = new(_ => false) { Input = input, IntervalPerTick = 0.03f };
+        ClientEntityList list = WithRecorder(new(_ => false) { Input = input, IntervalPerTick = 0.03f });
 
         Prediction().FrameThrough(102, input, list).ShouldNotBeNull().Commands[^1].Velocity.Z.ShouldBe(-48f);
     }
@@ -198,13 +198,47 @@ public sealed class RecorderPredictionInputTests
     public void FrameThrough_AHostsListWithItsFlagLayout_ReadsTheWaterJumpThroughIt(bool nineBit, bool predicts)
     {
         CommandBuffer input = Buffer(6, 7);
-        ClientEntityList list = new(_ => false)
-        {
-            Input = input,
-            FlagLayout = nineBit ? PlayerFlagLayout.OrangeBox : PlayerFlagLayout.Current,
-        };
+        ClientEntityList list = WithRecorder(
+            new(_ => false)
+            {
+                Input = input,
+                FlagLayout = nineBit ? PlayerFlagLayout.OrangeBox : PlayerFlagLayout.Current,
+            },
+            flags: 1 << 3);
 
-        (Prediction(player: Recorder with { Flags = 1 << 3 }).FrameThrough(102, input, list) is not null).ShouldBe(predicts);
+        (Prediction().FrameThrough(102, input, list) is not null).ShouldBe(predicts);
+    }
+
+    /// <summary>
+    /// The host's ask restores the recorder from his own client entity (D283 group G step 3), as `CPrediction::_Update`
+    /// restores the local player's entity (`prediction.cpp:1781-1786`), not from the timeline's player. His entity carries
+    /// `FL_WATERJUMP` (`1&lt;&lt;3` in the current list), a move this port declines, where the timeline's player carries none;
+    /// the control is the same entity without it, which predicts.
+    /// </summary>
+    /// <param name="flags">His client entity's `m_fFlags`.</param>
+    /// <param name="predicts">Whether prediction answers.</param>
+    [TestCase(1 << 3, false)]
+    [TestCase(0, true)]
+    public void FrameThrough_AHostsList_RestoresHisClientEntityNotTheTimelinesPlayer(int flags, bool predicts)
+    {
+        CommandBuffer input = Buffer(6, 7);
+        ClientEntityList list = WithRecorder(new(_ => false) { Input = input }, flags);
+
+        (Prediction().FrameThrough(102, input, list) is not null).ShouldBe(predicts);
+    }
+
+    /// <summary>The list with the recorder's client entity as <see cref="Recorder"/> is on the timeline, his flags given.</summary>
+    private static ClientEntityList WithRecorder(ClientEntityList list, int flags = 0)
+    {
+        list.LocalPlayer = Recorder.EntityIndex;
+        ClientEntity recorder = list.Create(Recorder.EntityIndex);
+        recorder.IsPlayer = true;
+        recorder.NetworkOrigin[2] = Recorder.Z;
+        recorder.Team = 2;
+        recorder.PlayerClass = 1;
+        recorder.Flags = flags;
+        recorder.MaxSpeed = Recorder.MaxSpeed;
+        return list;
     }
 
     /// <summary>
