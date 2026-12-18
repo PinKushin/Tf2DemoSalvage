@@ -5132,7 +5132,8 @@ builder changes its input:
      the build's `FactsUnknown` names the client's pointer, the item's world model (`C_TFWeaponBase::ValidateModelIndex`).
      The view now passes the model it drew, the one its facts are of
      (`OnNewModel_AWeaponWhoseWorldModelTheInstallLacks_DescribesTheModelDrawn`; three probes that copied the presenter's
-     wiring now call it).
+     wiring now call `MomentPresenter.Hear`). That matches only where the view draws the build's pointer: the plain
+     item; review 5 below found the rest.
    - **A headerless span after a `.mdl` the install lacked** read that `.mdl`'s description on a track the build never
      named a known model for; with no header nothing loops (`game/shared/animation.cpp:572-580`). A lacked `.mdl` now
      counts as named (`Describe_AModelTheInstallLacksThenNoHeader_LeavesTheHeaderlessSpanUnlooped`).
@@ -5150,12 +5151,27 @@ builder changes its input:
    two sequences again and guards with the model then. The lead's pass found the view's side of the same thing: a
    view's first setup on a pair it holds no record for (a forward seek) takes the model at the setup, where the no-view
    walk takes the pair's first frame. And Fable's pre-existing one: a revisited pair is rewritten from its newer entry
-   as stored, where the engine's newer entry was itself rewritten. **All three are one defect: the guard is a per-frame
+   as stored, where the engine's newer entry was itself rewritten. **These, and a view's record holding two guards, are
+   one defect: the guard is a per-frame
    rewrite of the history, a state machine, and it is reconstructed here as a function of the tick by walking frames**
    (`docs/memory/a-state-machine-is-ported-as-a-state-machine.md`, B928). Each walk patch answers one more ordering and
    leaves the next. The method changes instead of a fifth patch: the guard's rewrites become state stepped frame by
    frame, the history as the guards left it, and that state belongs to the posing thread once it follows the walk, which
-   is step 3. These three stay open until then, are listed below, and are not merged open (D261: group G merges whole).
+   is step 3. They stay open until then, are listed below, and are not merged open (D261: group G merges whole).
+
+   Review 5 (all four seats) found the review-4 weapon fix half-made, and the same shape of cause one layer up:
+
+   - **A later weapon in the slot was never told** (the lead, Sonnet, Gemini). `OnNewModel` stored the facts under the
+     drawn model, while `InformOccupants`, which tells a later occupant of the slot, runs inside the source's `PropsAt`
+     before the scene substitutes the item's model, and looked them up under the source's. The source now keeps each
+     slot's last report as both paths and its facts, matched by the source's and told under the drawn
+     (`PropsAt_ASecondWeaponInTheSlotDrawingTheSameItem_IsToldTheModelDrawn`, reddened by telling the source's).
+   - **The view and the build choose a weapon's model apart** (Fable): the view asks the item alone, with no team or
+     style, where the build's pointer takes both and a dozen engine branches besides. Where they differ the view draws a
+     different model from the engine, and its description cannot match. **The cause, for round 5 (D269): two builders of
+     one fact, joined by a string.** Not patched by matching strings: B957, one builder, in step 3.
+   - `_everNamed` stays whole-track (the lead, Gemini): a headerless span's answer is the engine's wherever it falls; a
+     view's description stands in only on a track the build never set a model on.
 
    *Not established*: two costs are unmeasured: the window and the pass evict each other from a track's one-slot frame
    targets (B891 review 12's saving) for as long as the pass runs, and the pass, at below-normal priority, takes a
@@ -5176,7 +5192,8 @@ builder changes its input:
    entities from the walker host, reading the host's table, precache and string tables, and its own decode state is
    deleted. The host's duplicates of the builder's state (`_creationModels` beside `TfWeaponModels`) go in the same
    change. The posing thread follows the walk, and the layer guard's history rewrites become its stepped state,
-   replacing the walks (D294's review 4, in step 2 above).
+   replacing the walks (D294's review 4, in step 2 above). The view draws the weapon model the build set, and
+   `WeaponPropModels`' weapon route goes (B957).
 4. Then the timeline's remaining consumers move and it goes (D283).
 
 **Consumers to move** (exact, from `find_references`): in production, `ViewerPresenter.Frame` (`ShowMoment`,

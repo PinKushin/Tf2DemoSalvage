@@ -15,10 +15,10 @@ public sealed partial class EntityModelSet
     /// only consumer is the interpolator, which lives under the scene rather than beside it; the
     /// window wires the two together where it already registers every other system.
     ///
-    /// **Entity, then the model drawn (the one the facts are of), then which parameters wrap, then whether the model is a static prop** — the three things
-    /// `C_BaseAnimating::OnNewModel` and `PostDataUpdate` need from the studio header and cannot get
-    /// anywhere else (<c>c_baseanimating.cpp:1124</c>, <c>:4740</c>) — then whether each sequence loops, which
-    /// `Interpolate` sets the cycle interpolator's flag from every frame (<c>:4471-4472</c>, B726).
+    /// **Entity and the model drawn**, the one the facts are of (D294 review 4); **then which parameters wrap and
+    /// whether the model is a static prop** — what `C_BaseAnimating::OnNewModel` and `PostDataUpdate` need from the
+    /// studio header and cannot get anywhere else (<c>c_baseanimating.cpp:1124</c>, <c>:4740</c>) — then whether each
+    /// sequence loops, which `Interpolate` sets the cycle interpolator's flag from every frame (<c>:4471-4472</c>, B726).
     /// </remarks>
     public Action<int, string, IReadOnlyList<bool>, bool, Func<int, bool>>? ModelResolved { get; set; }
 

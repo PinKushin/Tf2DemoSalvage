@@ -239,6 +239,39 @@ public sealed class TimelineMomentsTests
     }
 
     /// <remarks>
+    /// **A later weapon in the slot drawing the same item is told the drawn model too** (D294 review 5, the lead): the
+    /// model set reports once per slot and drawn model, so the second weapon is the source's to tell, and its props name the
+    /// wire's model while the view's facts are the item's. Told under the wire's, the second weapon never matched what the
+    /// build recorded and blended straight, 0.5 where the loop's is 0.
+    /// </remarks>
+    [Test]
+    public void PropsAt_ASecondWeaponInTheSlotDrawingTheSameItem_IsToldTheModelDrawn()
+    {
+        const string Wire = "models/weapons/v_models/v_shotgun_soldier.mdl";
+        const string World = "models/weapons/c_models/c_shotgun/c_shotgun.mdl";
+        int delay = ScenePropTrack.DelayTicksFor(ScenePropTrack.Tf2TickInterval);
+
+        ScenePropTrack early = new(entityIndex: 7, Wire);
+        early.Add(100, new ScenePose { Sequence = 4 });
+        early.FactsUnknown(100, World);
+        early.End(200);
+
+        ScenePropTrack late = new(entityIndex: 7, Wire);
+        late.Add(300, new ScenePose { Cycle = 0.9f, Sequence = 4 });
+        late.FactsUnknown(300, World);
+        late.Add(310, new ScenePose { Cycle = 0.1f, Sequence = 4 });
+
+        TimelineMoments moments = new(DemoTimeline.ForTracks([early, late]));
+
+        moments.PropsAt(150, new List<SceneProp>());
+        moments.OnNewModel(7, World, [], staticProp: false, sequenceLoops: sequence => sequence == 4);
+
+        moments.PropsAt(305 + delay, new List<SceneProp>());
+
+        late.At(305d + delay).ShouldNotBeNull().Cycle.ShouldBe(0f, 1e-4f);
+    }
+
+    /// <remarks>
     /// **The wiring, which is the only level that could catch this one** (B395).
     /// `RagdollBodygroupConformanceTests` proves `RagdollProps.Fill` computes a corpse's
     /// `m_nBody` when it is handed an appearance and a part table; it says nothing about whether

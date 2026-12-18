@@ -7865,6 +7865,12 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     /// Whether the build set a `.mdl` on this track at any tick, one the install answered for or not (D294 review 4); written
     /// by the build only.
     /// </summary>
+    /// <remarks>
+    /// **The whole track, not up to a tick** (review 5): a headerless span's own answer, nothing loops
+    /// (`game/shared/animation.cpp:572-580`), is the engine's whenever it falls. A view's description stands in only on a
+    /// track the build never set a model on at all, a weapon whose model it could not resolve; once it sets one, its
+    /// headerless spans are real ones, before that model as after.
+    /// </remarks>
     private bool _everNamed;
 
     /// <summary>What the build said of the model at a tick, ignoring any view: the first model's before its first change.</summary>

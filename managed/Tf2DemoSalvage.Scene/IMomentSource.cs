@@ -1071,13 +1071,21 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
             // `FactsUnknown` names the pointer, which for a TF weapon is its item's world model, not the wire's.
             ModelFacts facts = new(looping, staticProp, sequenceLoops);
 
-            _modelFacts[model] = facts;
+            _modelFacts[entityIndex] = (track.FactsAt(_lastTick).ModelPath, model, facts);
             Inform(track, model, facts);
         }
     }
 
-    /// <summary>Each model's facts, by path, once any entity drawing it has been reported (B726).</summary>
-    private readonly Dictionary<string, ModelFacts> _modelFacts = new(StringComparer.Ordinal);
+    /// <summary>
+    /// Each slot's last report (B726): the model this source's props name, the model the view drew from it, and its facts.
+    /// </summary>
+    /// <remarks>
+    /// **Two paths, because the view resolves the source's** (D294 review 5): a TF weapon's prop names the wire's model and
+    /// the view draws its item's (`WeaponPropModels`), which is the one the facts are of and the one the build records.
+    /// **By slot**, because the model set reports once per slot and drawn model: another slot drawing the same model is
+    /// reported for itself, and only a later occupant of this slot drawing it again is the source's to tell.
+    /// </remarks>
+    private readonly Dictionary<int, (string Source, string Drawn, ModelFacts Facts)> _modelFacts = [];
 
     /// <summary>Which model each track was last told about.</summary>
     private readonly Dictionary<ScenePropTrack, string> _informed = [];
@@ -1103,7 +1111,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
         foreach (SceneProp prop in drawn)
         {
-            if (!_modelFacts.TryGetValue(prop.ModelPath, out ModelFacts? facts))
+            if (!_modelFacts.TryGetValue(prop.EntityIndex, out (string Source, string Drawn, ModelFacts Facts) reported)
+                || !string.Equals(reported.Source, prop.ModelPath, StringComparison.Ordinal))
             {
                 continue;
             }
@@ -1118,9 +1127,9 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
                 _occupants[prop.EntityIndex] = track = alive;
             }
 
-            if (!_informed.TryGetValue(track, out string? told) || !string.Equals(told, prop.ModelPath, StringComparison.Ordinal))
+            if (!_informed.TryGetValue(track, out string? told) || !string.Equals(told, reported.Drawn, StringComparison.Ordinal))
             {
-                Inform(track, prop.ModelPath, facts);
+                Inform(track, reported.Drawn, reported.Facts);
             }
         }
     }

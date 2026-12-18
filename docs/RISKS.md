@@ -50506,6 +50506,23 @@ an empty `dem_packet` and reported 0. *Not established why*: the likely reading 
 info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
 case.
 
+## B957 — the view chooses a weapon's model apart from the build, without its team or style (2026-12-17) — OPEN
+
+**Read** (this project; Fable, D294 review 5): two code paths choose a TF weapon's model. The build's
+(`TfWeaponModels`, `WeaponModels.cs:198-201`) is the client's pointer as `C_TFWeaponBase::ValidateModelIndex` sets it:
+`model_world`, else `GetPlayerDisplayModel( class, team )` with the item's style, plus the caber, bubble wand, guitar,
+taunt prop, disguise weapon, PASS Time gun, builder object, vision translation and `m_nModelIndexOverrides` branches
+(`TfWeaponModels.cs:768-838`). The view's (`WeaponPropModels.cs:118-129`) asks the item alone, with the owner's class and
+no team or style. So a styled item, or one whose model differs by team, draws a different model from the engine's, and on
+every other branch the two disagree whenever the build's differs from the item's. Visible wherever it fires; older than
+group G. It also leaves D294's description unmatched there, since a view's facts are keyed by the model it drew and the
+build records its pointer: one cause, two builders joined by a string. **The fix is one builder** (D293): the view draws
+the model the build set at the tick it samples, and `WeaponPropModels`' weapon route goes. Belongs to group G step 3,
+where the builder observes the walker host (finding 118). **Its test is the wiring nobody asserts yet** (the lead, Fable,
+D294 review 5): a weapon with an item driven through `MomentScene` and the model set to the track's drawn cycle, since
+every D294 test hands `OnNewModel` its path directly (D246: before group G merges). *Not checked*: how often a demo hits a styled or team-model
+weapon, and whether the view's other substitutions (vision, `ValidatedProps`) also duplicate the build.
+
 ## B956 — a chase camera's rebuild moves the host inside a paused frame (2026-12-17) — OPEN
 
 **Read** (this project; Fable, B944 review 5): `SpectatorView.Rebuilt` reads about three seconds of earlier ticks with
