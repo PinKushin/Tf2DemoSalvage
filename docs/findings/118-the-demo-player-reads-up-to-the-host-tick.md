@@ -5316,3 +5316,14 @@ packet in the builder; only packets with an entity update in the host, `PacketEn
 **The revised order:** the host's two rule bugs; 3a, the pre-read, with `DemoPlayer` built from it; prediction moved onto
 the host; then 3b and 3c as one change (the builder observes a host per message, `Build` drives one, the builder's own
 decode and resume paths and their windows go, the walk builds the window's timeline once the install is read); then 3d.
+
+**The two rules, settled (2026-12-17).** The stamp was the host's bug and is fixed: the host stamps its frame state,
+escort and the four entity feeds at `ReadAt`, as the builder does (`33e13a8fb`;
+`RunFrame_AFirstPacketPastTickZero_StampsTheFrameAtTheTickItIsRead`). The first try at that test could not fail:
+`SyntheticDemo.From` puts its own empty full snapshot at tick 0, so a packet at 100 is past signon state 6 and both
+sides stamp it 100. The test builds its demo with `AsRecorded` and asserts the builder's first frame is at 0 as its
+control. The other rule needs no change of its own. The builder reads only the first `dem_datatables` and keeps every
+packet's acknowledgement where the host takes each schema and only `PacketEnd`'s; both are in code this order deletes.
+The builder's decode goes in 3b and 3c, after which it sees the host's schema; and the acknowledgement list is
+`RecorderPrediction`'s input, which goes when prediction moves onto the host. Patching either first would be work spent
+on code that is to be ripped out (D155).
