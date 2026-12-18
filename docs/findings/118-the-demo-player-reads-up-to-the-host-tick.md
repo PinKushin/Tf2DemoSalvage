@@ -5229,3 +5229,50 @@ builder changes its input:
 (`Skip`), `FramePresenter` and `FramePresenter.Hud` (`Skip`, `Replaying`, `ViewLeaves`, `HudSound`), and
 `ViewerSession.Window` (`SkipsAcrossFrames`); three probes (`CheckpointPassProbe`, `SeekPoseProbe`,
 `RewindCostProbe`); and the tests of nine files plus one UI test (`TransportUiTests`, `RewindRebuiltLine`).
+
+### Group G, step 3: the census, and why the builder cannot observe the host as it stands (2026-12-17)
+
+*Read, this project* (a Sonnet census, every row cited; the lead checked the `DemoPlayer` and `DemoHost` rows). Step 3
+as planned above, "the one builder observes the walker host", is blocked in four places:
+
+1. **The host offers nothing to observe.** It keeps current state only. Its HUD streams are trimmed to a window, and
+   it raises nothing per command or per packet. The builder needs every command, in order, with its decoded messages
+   and each snapshot's applied entities.
+2. **A host steps by frame, the builder by command.** The walker runs one host frame a tick and renders each. Facts
+   the builder grids itself (its frame grid from read ticks, `EndFrame`) still need each command's own read tick,
+   which a per-command hook gives. Facts the host keeps per frame (corpses, soundscape) are the host's.
+3. **`DemoPlayer` needs the whole recording's view commands before any host runs.** `ServerTimed` places each
+   packet's origin by the delay most packets arrive with over the 333 packets either side (D238, above Valve, the
+   owner's), and `Simple` scans from the file's end. Both read `DemoTimeline.ViewCommands`, which only the timeline's
+   build makes. A walk cannot make the list it needs to start.
+4. **The host lacks most of what the builder records.** It has no weapon client state or vision history, no effect
+   feeds, no light styles, no convar history, no `everyone` roster. Those are not duplicates: the builder is their one
+   builder and stays so. What the host keeps that the builder also keeps (corpses, tonemap, shadow control, suns,
+   point cameras, escort, the precaches, the convars, the class sets, `_creationModels`) is the duplicate list for
+   step 4, where the timeline's consumers move.
+
+The two decodes also differ in rules the census found, each needing a verdict before one replaces the other: the
+command tick the feeds are stamped with (the builder rewrites to `ReadAt`; the host stamps its frame state, feeds and
+escort with the raw tick), early baselines (the builder routes at once; the host holds them until `dem_datatables`),
+`dem_datatables` read again later (the host parses each; the builder only the first), and the acknowledgement (every
+packet in the builder; only packets with an entity update in the host, `PacketEnd`).
+
+**The design that follows** (the lead's, not built, for review before code):
+
+- **3a. The messages are parsed once.** One object holds the recording's commands with their parsed messages, in file
+  order, built once at open; the view commands come from it, and every host (playback, walker, recorder, a restored
+  snapshot) and the builder take a command's messages from it instead of calling `MessagesOf`. That removes the
+  second parse and gives `DemoPlayer` its lookahead without a built timeline. *Not measured*: the parse's time and
+  memory on f12 against today's open.
+- **3b. The host raises each command it processes** with its read tick, messages and each snapshot's applied entities,
+  synchronously, after its own handling, so the observer reads the host's table as the packet left it. The builder
+  becomes that observer: its `NetDecodeState`, `EntityDecoder` and `EntityStateTable` go and it reads the host's. The
+  rule differences above are settled first, one test each.
+- **3c. The walk builds the timeline.** The walker host (with the builder observing) runs before the window draws, and
+  the timeline is the builder's when the walk ends; the walk's snapshots are the seek's, as today. `DecodedDemo` then
+  builds no timeline of its own, and `DemoTimeline.Build(bytes)` for tests runs a host with no entity list over the same
+  path. *Cost*: opening waits for the walk (97.3 s on f12, measured above) where it waits for the build today (about
+  72 s), until step 4 lets the window draw behind the walk. Group G merges whole (D261), so that wait reaches no
+  release; it is recorded here so step 4 is held to removing it.
+- **3d. The posing thread follows the walk, the layer guard becomes stepped state, and B957's one builder** — as
+  listed in step 3 above, after 3a-3c.
