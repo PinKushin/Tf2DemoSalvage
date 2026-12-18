@@ -1643,32 +1643,6 @@ public sealed class DemoTimeline
         return found;
     }
 
-    /// <summary>The recorder's <c>DT_Local</c> movement state (<see cref="SceneLocalMovement"/>); null when it is not sent.</summary>
-    private static SceneLocalMovement? LocalMovement(EntityState player)
-    {
-        if (player.Number("DT_Local.m_flDucktime") is not { } duckTime)
-        {
-            return null;
-        }
-
-        return new SceneLocalMovement
-        {
-            Ducked = player.Integer("DT_Local.m_bDucked") is > 0,
-            Ducking = player.Integer("DT_Local.m_bDucking") is > 0,
-            InDuckJump = player.Integer("DT_Local.m_bInDuckJump") is > 0,
-            DuckTime = duckTime,
-            DuckJumpTime = player.Number("DT_Local.m_flDuckJumpTime") ?? 0f,
-            JumpTime = player.Number("DT_Local.m_flJumpTime") ?? 0f,
-            FallVelocity = player.Number("DT_Local.m_flFallVelocity") ?? 0f,
-            AllowAutoMovement = player.Integer("DT_Local.m_bAllowAutoMovement") is not 0,
-            BaseVelocity = player.Vector("DT_LocalPlayerExclusive.m_vecBaseVelocity") ?? default,
-            TickBase = player.Integer("DT_LocalPlayerExclusive.m_nTickBase"),
-            DuckTimer = player.Number("DT_TFPlayerShared.m_flDuckTimer") ?? 0f,
-            AirDucked = player.Integer("DT_TFPlayerShared.m_nAirDucked") ?? 0,
-            AirDash = player.Integer(AirDashProperty) ?? player.Integer(LaunchAirDashProperty) ?? 0,
-        };
-    }
-
     /// <summary>An entity's networked solidity, or null when its <c>m_Collision</c> states no solid type.</summary>
     private static SceneCollision? Collision(EntityState entity) =>
         entity.Integer("DT_CollisionProperty.m_nSolidType") is { } solidType
@@ -5686,7 +5660,7 @@ public sealed class DemoTimeline
                     IsLoser: IsLoser(player, rulesNow, alwaysLoserNow),
                     IsAiming: IsAiming(player, wielded?.ClassName),
                     AimsMinigun: string.Equals(wielded?.ClassName, MinigunClass, StringComparison.Ordinal),
-                    AirDashing: (player.Integer(AirDashProperty) ?? player.Integer(LaunchAirDashProperty) ?? 0) > 0);
+                    AirDashing: player.AirDash() > 0);
 
                 // **A custom model without the class's animations returns before the feet** (B765): `Update` sets
                 // `m_angRender` from the model's own rotation or the eyes, clears the animation state and returns
@@ -5987,7 +5961,7 @@ public sealed class DemoTimeline
                     OwnAttributes = player.EconAttributes(EconAttributeList.Local) is { Count: > 0 } own ? own : null,
                     DisguiseTarget = EntityState.Slot(player.Integer("DT_TFPlayerShared.m_hDisguiseTarget")),
                     DisguiseHealth = player.Integer("DT_TFPlayerShared.m_iDisguiseHealth"),
-                    PlayerState = player.Integer("DT_TFPlayerShared.m_nPlayerState"),
+                    PlayerState = player.PlayerState(),
                     DeadFlag = player.Integer("DT_PlayerState.deadflag") is > 0,
                     ModelScale = player.ModelScale(),
                     CarryingObject = player.Integer(CarryingObjectProperty) is > 0,
@@ -6001,7 +5975,7 @@ public sealed class DemoTimeline
                     Student = Student(entities, player),
                     IsMiniBoss = player.Integer("DT_TFPlayer.m_bIsMiniBoss") is > 0,
                     ActiveWeaponClip = player.Integer("DT_TFSendHealersDataTable.m_nActiveWpnClip"),
-                    Gravity = player.Number("DT_BaseEntity.m_flGravity") ?? 0f,
+                    Gravity = player.Gravity() ?? 0f,
                     KillStreak = player.Integer("m_nStreaks.000"),
                     InvisChangeCompleteTime = player.Number("DT_TFPlayerShared.m_flInvisChangeCompleteTime"),
                     ScreenOverlayMaterial = player.EntityIndex == recorderSlot + 1 ? screenOverlay : null,
@@ -6014,7 +5988,7 @@ public sealed class DemoTimeline
                     ItemChargeMeter = ItemChargeMeters(player),
                     // Local data: only the recorder's arrives, so only his is looked for.
                     DominatingMe = player.EntityIndex == recorderSlot + 1 ? DominatingMe(player) : null,
-                    HypeMeter = player.Number("DT_TFPlayerShared.m_flHypeMeter"),
+                    HypeMeter = player.HypeMeter(),
                     ChargeMeter = player.Number("DT_TFPlayerShared.m_flChargeMeter"),
                     NextMeleeCrit = player.Integer("DT_TFPlayerShared.m_iNextMeleeCrit"),
                     HolsterAnimTime = player.Number("DT_TFPlayerShared.m_flHolsterAnimTime"),
@@ -6041,7 +6015,7 @@ public sealed class DemoTimeline
                         ? unchecked((uint)account)
                         : null,
                     WeaponQuality = active?.Integer("DT_ScriptCreatedItem.m_iEntityQuality"),
-                    HasTheFlag = EntityState.Slot(player.Integer("DT_TFPlayer.m_hItem")) is { } heldItem
+                    HasTheFlag = player.HeldItem() is { } heldItem
                         && entities.TryGet(heldItem, out EntityState? heldEntity)
                         && heldEntity.ClassName == "CCaptureFlag",
                     Medigun = MedigunOf(player, entities),
@@ -6055,14 +6029,14 @@ public sealed class DemoTimeline
                     FovTime = player.Number("DT_BasePlayer.m_flFOVTime"),
                     FovRate = player.Number("DT_Local.m_flFOVRate"),
                     DefaultFov = player.Integer("DT_BasePlayer.m_iDefaultFOV"),
-                    ViewOffsetZ = player.Number("DT_LocalPlayerExclusive.m_vecViewOffset[2]"),
+                    ViewOffsetZ = player.ViewOffsetZ(),
                     MovementStunTime = player.Number("DT_TFPlayerShared.m_flMovementStunTime"),
-                    MovementStunAmount = player.Integer("DT_TFPlayerShared.m_iMovementStunAmount"),
+                    MovementStunAmount = player.MovementStunAmount(),
                     MovementStunParity = player.Integer("DT_TFPlayerShared.m_iMovementStunParity"),
-                    AllowMoveDuringTaunt = player.Integer("DT_TFPlayer.m_bAllowMoveDuringTaunt") is > 0,
-                    CurrentTauntMoveSpeed = player.Number("DT_TFPlayer.m_flCurrentTauntMoveSpeed"),
-                    VehicleReverseTime = player.Number("DT_TFPlayer.m_flVehicleReverseTime"),
-                    GrapplingHookTarget = EntityState.Slot(player.Integer("DT_TFPlayer.m_hGrapplingHookTarget")),
+                    AllowMoveDuringTaunt = player.AllowMoveDuringTaunt(),
+                    CurrentTauntMoveSpeed = player.CurrentTauntMoveSpeed(),
+                    VehicleReverseTime = player.VehicleReverseTime(),
+                    GrapplingHookTarget = EntityState.Slot(player.GrapplingHookTarget()),
                     TauntItemDefIndex = player.Integer("DT_TFPlayer.m_iTauntItemDefIndex"),
                     ActiveTauntSlot = player.Integer("DT_TFPlayer.m_nActiveTauntSlot"),
                     // Received under both names (c_tf_player.cpp:3803-3804); a demo carries one.
@@ -6079,7 +6053,7 @@ public sealed class DemoTimeline
                     // Inline, not in the shared half: on a SourceTV demo they change almost every tick (D217).
                     Velocity = player.LocalVelocity(),
                     GroundEntity = entities.Resolve(player.GroundEntityHandle()),
-                    Movement = LocalMovement(player),
+                    Movement = player.LocalMovement(),
                 });
             }
 
@@ -7272,7 +7246,7 @@ public sealed class DemoTimeline
                 IsLoser: IsLoser(state, rules, alwaysLoser),
                 IsAiming: IsAiming(state, weapon),
                 AimsMinigun: string.Equals(weapon, MinigunClass, StringComparison.Ordinal),
-                AirDashing: (state.Integer(AirDashProperty) ?? state.Integer(LaunchAirDashProperty) ?? 0) > 0,
+                AirDashing: state.AirDash() > 0,
                 LacksCrouchWalk: !crouchWalks),
             FiringHeavy: state.PlayerClass() == HeavyClass && state.Conditions().Has(PlayerConditions.Aiming),
             Grappling: entities.Resolve(state.GrapplingHookTarget()) is not null,
@@ -7290,11 +7264,6 @@ public sealed class DemoTimeline
     /// <summary>`TF_WEAPON_SNIPERRIFLE_CLASSIC`'s server class.</summary>
     private const string ClassicSniperRifleClass = "CTFSniperRifleClassic";
 
-    /// <summary>`m_Shared.m_iAirDash`.</summary>
-    private const string AirDashProperty = "DT_TFPlayerShared.m_iAirDash";
-
-    /// <summary>The launch era's `m_bAirDash`.</summary>
-    private const string LaunchAirDashProperty = "DT_TFPlayerShared.m_bAirDash";
 
     /// <summary>`m_Shared.m_bCarryingObject`, which the HUD and the activity table both read.</summary>
     private const string CarryingObjectProperty = "DT_TFPlayerShared.m_bCarryingObject";

@@ -455,6 +455,17 @@ public sealed class ClientEntityPackets(
         entity.AllowMoveDuringTaunt = state.AllowMoveDuringTaunt();
         entity.ActiveTauntSlot = state.ActiveTauntSlot() ?? 0;
         entity.TauntItemDefIndex = state.TauntItemDefIndex() ?? 0;
+        entity.CurrentTauntMoveSpeed = state.CurrentTauntMoveSpeed();
+        entity.VehicleReverseTime = state.VehicleReverseTime();
+        entity.MaxSpeed = state.MaxSpeed();
+        entity.Gravity = state.Gravity() ?? 0f;
+        entity.HypeMeter = state.HypeMeter();
+        entity.PlayerState = state.PlayerState();
+        entity.ViewOffsetZ = state.ViewOffsetZ();
+        entity.MovementStunAmount = state.MovementStunAmount();
+        entity.HeldItem = table.Resolve(state.HeldItemHandle());
+        entity.GrapplingHookTarget = table.Resolve(state.GrapplingHookTarget());
+        entity.Movement = state.LocalMovement();
         entity.GroundEntity = table.Resolve(state.GroundEntityHandle());
         entity.DisguiseClass = state.DisguiseClass() ?? 0;
         entity.CustomModel = state.CustomModel();

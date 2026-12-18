@@ -5370,3 +5370,14 @@ reorder: `FrameThrough` asks `PredictionSkip(outstanding)`, which reads `_server
 `FirstCommandToExecute` zeroes it. The skip has to be worked out first and handed in, so that waits for the step that
 makes prediction read the host's entities, where the order starts to matter. `maxClients` in prediction itself is
 untested: it decides `CheckStuck`'s interval and which hits are players, and neither shows in an empty world.
+
+**The recorder's movement fields on his client entity (2026-12-18).** The design for the restore: prediction reads the
+`C_TFPlayer` members, which here is the recorder's `ClientEntity`, as weapon prediction already does (B862). It does
+not read a `ScenePlayer` rebuilt for the host. The members it lacked are now received with the rest of the player:
+max speed, gravity, hype meter, player state, eye height, movement stun amount, taunt move speed, kart reverse time,
+held item, grapple target, and the `DT_Local` movement block. Each send prop is read by one `EntityState` method that
+the timeline builder now calls too, so the two cannot read a field differently. One difference is kept on purpose:
+the client entity resolves `m_hItem` and `m_hGrapplingHookTarget` through their serial, as `Get()` does, where the
+timeline takes the bare slot. That gap is the timeline's alone (D283). Next: `PredictFrom` reads one record of these
+inputs, built from the client entity when a host asks and from the `ScenePlayer` until the timeline goes, with a test
+that the two agree on a synthetic player.

@@ -115,6 +115,50 @@ public sealed class ClientEntityPlayerConformanceTests
         list.Get(Player)!.NewSequenceParity.ShouldBe(expected);
     }
 
+    /// <summary>
+    /// The `C_TFPlayer` members `CPrediction` reads to run his movement (`tf_gamemovement.cpp`, `gamemovement.cpp`), received
+    /// as the unpack writes them (D283 group G): each from its own send prop, the handles through their serial as `Get()`
+    /// resolves them, and `DT_Local`'s fields together.
+    /// </summary>
+    [Test]
+    public void Apply_APlayersMovementFields_ReachHisClientEntity()
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture(player: true);
+        DecodedProperty Number(int index, string from, string name, float value) =>
+            Property(index, from, name, PropertyValue.FromFloat(value), SendPropType.Float);
+        Send(
+            packets,
+            table,
+            Clock,
+            new DecodedEntity(Weapon, 2, Serial, EntityUpdateType.Enter, []),
+            new DecodedEntity(
+                Player,
+                1,
+                Serial,
+                EntityUpdateType.Enter,
+                [
+                    Number(1, "DT_BasePlayer", "m_flMaxspeed", 300f),
+                    Number(2, "DT_BaseEntity", "m_flGravity", 0.5f),
+                    Number(3, "DT_TFPlayerShared", "m_flHypeMeter", 25f),
+                    Property(4, "DT_TFPlayerShared", "m_nPlayerState", PropertyValue.FromInt(1)),
+                    Number(5, "DT_LocalPlayerExclusive", "m_vecViewOffset[2]", 68f),
+                    Property(6, "DT_TFPlayerShared", "m_iMovementStunAmount", PropertyValue.FromInt(40)),
+                    Number(7, "DT_TFPlayer", "m_flCurrentTauntMoveSpeed", 100f),
+                    Number(8, "DT_TFPlayer", "m_flVehicleReverseTime", 3f),
+                    Property(9, "DT_TFPlayer", "m_hItem", PropertyValue.FromInt(Weapon | (Serial << 11))),
+                    Property(10, "DT_TFPlayer", "m_hGrapplingHookTarget", PropertyValue.FromInt(Weapon | ((Serial + 1) << 11))),
+                    Number(11, "DT_Local", "m_flDucktime", 200f),
+                    Property(12, "DT_Local", "m_bDucked", PropertyValue.FromInt(1)),
+                ]));
+
+        ClientEntity entity = list.Get(Player)!;
+        (entity.MaxSpeed, entity.Gravity, entity.HypeMeter, entity.PlayerState, entity.ViewOffsetZ, entity.MovementStunAmount)
+            .ShouldBe((300f, 0.5f, 25f, 1, 68f, 40));
+        (entity.CurrentTauntMoveSpeed, entity.VehicleReverseTime, entity.HeldItem, entity.GrapplingHookTarget)
+            .ShouldBe((100f, 3f, Weapon, null));
+        (entity.Movement?.DuckTime, entity.Movement?.Ducked).ShouldBe((200f, true));
+    }
+
     private static DecodedProperty Parity(int parity) =>
         Property(0, "DT_BaseAnimating", "m_nNewSequenceParity", PropertyValue.FromInt(parity));
 

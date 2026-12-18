@@ -174,7 +174,7 @@ public sealed record SceneFlags(IReadOnlyList<SceneFlag> Flags, IReadOnlyList<Sc
     {
         foreach (EntityState player in entities.OfClass("CTFPlayer"))
         {
-            if (EntityState.Slot(player.Integer("DT_TFPlayer.m_hItem")) == flag)
+            if (player.HeldItem() == flag)
             {
                 return player.EntityIndex;
             }

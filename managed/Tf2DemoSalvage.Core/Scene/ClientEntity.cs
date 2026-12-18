@@ -372,6 +372,39 @@ public sealed class ClientEntity
     /// <summary>`m_iTauntItemDefIndex`, 0 when unsent.</summary>
     public int TauntItemDefIndex { get; set; }
 
+    /// <summary>`m_flCurrentTauntMoveSpeed`, a moving taunt's speed; null when unsent.</summary>
+    public float? CurrentTauntMoveSpeed { get; set; }
+
+    /// <summary>`m_flVehicleReverseTime`, when a kart began reversing; null when unsent.</summary>
+    public float? VehicleReverseTime { get; set; }
+
+    /// <summary>`m_flMaxspeed`; null when unsent.</summary>
+    public float? MaxSpeed { get; set; }
+
+    /// <summary>`m_flGravity`, the gravity scale; 0 when unsent.</summary>
+    public float Gravity { get; set; }
+
+    /// <summary>`m_Shared.m_flHypeMeter`; null when unsent.</summary>
+    public float? HypeMeter { get; set; }
+
+    /// <summary>`m_Shared.m_nPlayerState`; null when unsent.</summary>
+    public int? PlayerState { get; set; }
+
+    /// <summary>`m_vecViewOffset[2]`, the eye height, sent only to the player himself; null when unsent.</summary>
+    public float? ViewOffsetZ { get; set; }
+
+    /// <summary>`m_Shared.m_iMovementStunAmount`; null when unsent.</summary>
+    public int? MovementStunAmount { get; set; }
+
+    /// <summary>`m_hItem.Get()`'s index: the flag or other item he carries; null for none.</summary>
+    public int? HeldItem { get; set; }
+
+    /// <summary>`m_hGrapplingHookTarget.Get()`'s index; null for none.</summary>
+    public int? GrapplingHookTarget { get; set; }
+
+    /// <summary>His own `DT_Local` movement fields (<see cref="EntityState.LocalMovement"/>); null when never sent.</summary>
+    public SceneLocalMovement? Movement { get; set; }
+
     /// <summary>`m_nPrevTauntSlot` and `m_iPrevTauntItemDefIndex`, taken in `OnPreDataChanged` (`c_tf_player.cpp:4392-4393`).</summary>
     internal (int Slot, int Definition) PrevTauntItem { get; set; }
 

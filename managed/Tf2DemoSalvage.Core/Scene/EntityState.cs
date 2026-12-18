@@ -2137,6 +2137,66 @@ public sealed partial class EntityState
     /// <summary><c>m_bAllowMoveDuringTaunt</c>, which <c>CanMoveDuringTaunt</c> reads (<c>tf_player_shared.cpp:13097-13125</c>).</summary>
     public bool AllowMoveDuringTaunt() => Integer($"{TfPlayerTable}.m_bAllowMoveDuringTaunt") is > 0;
 
+    /// <summary><c>m_flCurrentTauntMoveSpeed</c>, a moving taunt's speed; null when unsent.</summary>
+    public float? CurrentTauntMoveSpeed() => Number($"{TfPlayerTable}.m_flCurrentTauntMoveSpeed");
+
+    /// <summary><c>m_flVehicleReverseTime</c>, when a kart taunt began reversing; null when unsent.</summary>
+    public float? VehicleReverseTime() => Number($"{TfPlayerTable}.m_flVehicleReverseTime");
+
+    /// <summary><c>m_hItem</c>, the handle as the wire carried it, for <see cref="EntityStateTable.Resolve"/>.</summary>
+    public int? HeldItemHandle() => Integer($"{TfPlayerTable}.m_hItem");
+
+    /// <summary>The slot <c>m_hItem</c> names, the flag or other item the player carries; null for none.</summary>
+    public int? HeldItem() => Slot(HeldItemHandle());
+
+    /// <summary><c>m_flGravity</c>, the entity's gravity scale; null when unsent.</summary>
+    public float? Gravity() => Number($"{BaseEntityTable}.m_flGravity");
+
+    /// <summary><c>m_Shared.m_flHypeMeter</c>; null when unsent.</summary>
+    public float? HypeMeter() => Number($"{PlayerSharedTable}.m_flHypeMeter");
+
+    /// <summary><c>m_Shared.m_nPlayerState</c> (<c>TF_STATE_*</c>); null when unsent.</summary>
+    public int? PlayerState() => Integer($"{PlayerSharedTable}.m_nPlayerState");
+
+    /// <summary><c>m_Shared.m_iMovementStunAmount</c>, the slow a movement stun applies; null when unsent.</summary>
+    public int? MovementStunAmount() => Integer($"{PlayerSharedTable}.m_iMovementStunAmount");
+
+    /// <summary>The eye height, <c>m_vecViewOffset[2]</c>, sent only to the player himself; null when unsent.</summary>
+    public float? ViewOffsetZ() => Number("DT_LocalPlayerExclusive.m_vecViewOffset[2]");
+
+    /// <summary>
+    /// The local player's own movement fields (`DT_Local`, `DT_LocalPlayerExclusive`, the shared air-dash and duck timer),
+    /// which only his own recording carries; null when `m_flDucktime` was never sent.
+    /// </summary>
+    /// <returns>The fields, or null.</returns>
+    public SceneLocalMovement? LocalMovement()
+    {
+        if (Number($"{LocalDataTable}.m_flDucktime") is not { } duckTime)
+        {
+            return null;
+        }
+
+        return new SceneLocalMovement
+        {
+            Ducked = Integer($"{LocalDataTable}.m_bDucked") is > 0,
+            Ducking = Integer($"{LocalDataTable}.m_bDucking") is > 0,
+            InDuckJump = Integer($"{LocalDataTable}.m_bInDuckJump") is > 0,
+            DuckTime = duckTime,
+            DuckJumpTime = Number($"{LocalDataTable}.m_flDuckJumpTime") ?? 0f,
+            JumpTime = Number($"{LocalDataTable}.m_flJumpTime") ?? 0f,
+            FallVelocity = Number($"{LocalDataTable}.m_flFallVelocity") ?? 0f,
+            AllowAutoMovement = Integer($"{LocalDataTable}.m_bAllowAutoMovement") is not 0,
+            BaseVelocity = Vector("DT_LocalPlayerExclusive.m_vecBaseVelocity") ?? default,
+            TickBase = Integer("DT_LocalPlayerExclusive.m_nTickBase"),
+            DuckTimer = Number($"{PlayerSharedTable}.m_flDuckTimer") ?? 0f,
+            AirDucked = Integer($"{PlayerSharedTable}.m_nAirDucked") ?? 0,
+            AirDash = AirDash(),
+        };
+    }
+
+    /// <summary>`m_Shared.m_iAirDash`, or the older `m_bAirDash`; 0 when neither was sent.</summary>
+    public int AirDash() => Integer($"{PlayerSharedTable}.m_iAirDash") ?? Integer($"{PlayerSharedTable}.m_bAirDash") ?? 0;
+
     /// <summary><c>m_nActiveTauntSlot</c>: <c>LOADOUT_POSITION_INVALID</c> (−1) when the taunt names an item definition.</summary>
     public int? ActiveTauntSlot() => Integer($"{TfPlayerTable}.m_nActiveTauntSlot");
 
