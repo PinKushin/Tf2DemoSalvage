@@ -185,6 +185,12 @@ public sealed class EntityStateTable
     /// <returns>The tick.</returns>
     public int ReadAt(DemoCommandType type, int demoTick) => _reads.ReadAt(type, demoTick);
 
+    /// <summary>A command's stamp: a signon's block tick, otherwise <see cref="ReadAt"/> (<see cref="ReadTicks.StampAt"/>).</summary>
+    /// <param name="type">The command.</param>
+    /// <param name="demoTick">Its block tick.</param>
+    /// <returns>The stamp.</returns>
+    public int StampAt(DemoCommandType type, int demoTick) => _reads.StampAt(type, demoTick);
+
     /// <summary>A <c>net_Tick</c> read: the server tick for what follows, and the clock it sets.</summary>
     /// <param name="serverTick">The tick the message carries.</param>
     /// <param name="type">The command carrying it.</param>

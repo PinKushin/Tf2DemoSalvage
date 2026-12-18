@@ -67,4 +67,13 @@ internal sealed class ReadTicks
 
         return LastPacketTick == int.MinValue ? int.MinValue : LastPacketTick + 1;
     }
+
+    /// <summary>
+    /// The tick a command's records are stamped with: a signon keeps its block tick, anything else the tick it is read on
+    /// (<see cref="ReadAt"/>). The convar history and the clock place a signon by <see cref="ReadAt"/> instead.
+    /// </summary>
+    /// <param name="type">The command.</param>
+    /// <param name="demoTick">Its block tick.</param>
+    /// <returns>The stamp.</returns>
+    public int StampAt(DemoCommandType type, int demoTick) => type == DemoCommandType.Signon ? demoTick : ReadAt(type, demoTick);
 }

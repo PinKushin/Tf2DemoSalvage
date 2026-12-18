@@ -139,7 +139,7 @@ public sealed class DemoPreRead
 
             views.Add(new DemoViewCommand(
                 command.Type,
-                command.Type == DemoCommandType.Signon ? command.Tick : readAt,
+                ticks.StampAt(command.Type, command.Tick),
                 command.Prologue.Length >= RecordedView.SizeBytes ? RecordedView.Parse(command.Prologue.Span) : default,
                 serverTick));
         }

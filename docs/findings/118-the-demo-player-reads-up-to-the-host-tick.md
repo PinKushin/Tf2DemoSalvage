@@ -5337,3 +5337,24 @@ catch first written for D224 could never run and went. And the first convar test
 the never-backwards stamp, because none of its stamps fell behind; it now has a packet repeating a tick after a late
 signon. Not yet done: nothing in production builds the player from the pre-read, because the host still runs after the
 timeline; that wiring is 3c's. The build pays a second message parse until its decode goes (1.8 s on f12).
+
+**The review of steps 1 and 3a (2026-12-18).** Four seats: the lead's pass, Sonnet, Fable and Gemini. None found a bug in
+the rule. What they found:
+
+- **The stamp rule was written in four places**: the host, the builder, the pre-read and the table, each with its own
+  "a signon keeps its block tick". It is now one method, `ReadTicks.StampAt`, which the others call. The host uses a
+  table-less `ReadTicks` before its first `dem_datatables`. The builder's own `isSourceTv` went the same way: it now
+  reads the pre-read's.
+- **Tests that could not fail.** The pre-read's tests did not pin five things: the signon's tick, the sync tick
+  stamped where it is read rather than at its raw tick, the last `net_Tick` of a packet rather than the first, a
+  `ServerInfo` interval out of range being refused, and the interval reaching the player. The last one was an
+  overclaim: the player test ran at 0.015 s, which a missing interval also gives. It now runs a 0.03 s server, where
+  the rollback is 8 ticks and the line is at 450. Each was sabotaged once and reddened only its own test.
+- **Gemini's "a full snapshot is noted without checking its length"** was rejected. The old builder noted the clock
+  before the length check too, and the host counts an empty full snapshot as well.
+- **Timeline-only, not fixed (D283):** a prefix or window timeline now publishes the whole file's lists; the pre-read
+  reports no progress and cannot be cancelled; `ClockPass` is a third parse.
+- **Queued for the D246 list, not this change.** The host's feed stamps (tonemap, shadow control, suns, point cameras,
+  escort) need a test with a synthetic entity, because the host test checks only `Frame.Tick`. And the host diverges
+  from the engine: `DemoHost.ReadDataTables` builds a new `EntityStateTable` on each `dem_datatables`. That resets the
+  signon state, the latch and the clock, which the engine keeps.

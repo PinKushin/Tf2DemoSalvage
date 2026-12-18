@@ -1033,7 +1033,7 @@ public sealed class DemoHost : IDisposable
         // **The tick the packet is read at, not its stamp** (group G step 3): a packet through the first full update is read
         // on playback's first frame (`ReadAt`, `CDemoPlayer::ReadPacket` `0x1800741e0`); a signon keeps its block tick, as
         // the timeline's builder stamps both.
-        int read = command.Type == DemoCommandType.Signon ? command.Tick : ReadAt(command);
+        int read = StampAt(command);
         EntityStateTable table = _table;
         ClientEntityList? received = Entities;
         Frame = DemoTimeline.ReadFrame(
@@ -1102,6 +1102,13 @@ public sealed class DemoHost : IDisposable
     /// </summary>
     private int ReadAt(DemoCommand command) => _table?.ReadAt(command.Type, command.Tick) ?? Math.Min(command.Tick, 0);
 
+    /// <summary>A command's stamp (<see cref="ReadTicks.StampAt"/>); before `dem_datatables`, as a fresh table answers.</summary>
+    private int StampAt(DemoCommand command) =>
+        _table?.StampAt(command.Type, command.Tick) ?? BeforeAnyTable.StampAt(command.Type, command.Tick);
+
+    /// <summary>The read ticks before any packet: never written.</summary>
+    private static readonly ReadTicks BeforeAnyTable = new();
+
     /// <summary>
     /// What the HUD hears of a message as it is read (D283 group C): the roster the listeners resolve names with
     /// (`userinfo`), each game event with that roster, and each user message the HUD keeps, as the timeline records them.
@@ -1109,7 +1116,7 @@ public sealed class DemoHost : IDisposable
     private void Hear(INetMessage message, DemoCommand command)
     {
         // A signon's messages carry the command's own tick; a packet's, the tick it is read at.
-        int tick = command.Type == DemoCommandType.Signon ? command.Tick : ReadAt(command);
+        int tick = StampAt(command);
 
         // The precache callbacks fire inside the read (D283 group D, `DataChanged`, `0x1801e6810`).
         bool signon = PrecacheArrivals.AtLevelLoad(command.Type);

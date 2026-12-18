@@ -4369,7 +4369,7 @@ public sealed class DemoTimeline
 
             return new OverheadInputs(
                 IsLocal: slot == recorderSlot + 1,
-                SourceTv: isSourceTv,
+                SourceTv: preRead.IsSourceTv,
                 Team: team,
                 DisguiseTeam: player.DisguiseTeam(),
                 IsEnemy: IsEnemyTeam(recorderTeam, team),
@@ -4438,7 +4438,6 @@ public sealed class DemoTimeline
         }
 
         private uint? mapCrc;
-        private bool isSourceTv;
         private string? levelName;
         private IReadOnlyList<byte>? mapHash;
         private readonly ServerConVars serverConVars;
@@ -4696,7 +4695,6 @@ public sealed class DemoTimeline
         packetAcknowledgements = [];
         recorderSlot = null;
         mapCrc = null;
-        isSourceTv = false;
         levelName = null;
         mapHash = null;
 
@@ -4749,7 +4747,7 @@ public sealed class DemoTimeline
                 entities.NotePacket(read.Tick);
             }
 
-            DemoCommand command = read.Type == DemoCommandType.Signon ? read : read with { Tick = entities.ReadAt(read.Type, read.Tick) };
+            DemoCommand command = read with { Tick = entities.StampAt(read.Type, read.Tick) };
 
             if (progress is not null && walked++ % reportEvery == 0)
             {
@@ -4858,7 +4856,6 @@ public sealed class DemoTimeline
                         // D113, which cost an evening of chasing rendering defects that were a
                         // mismatched map (finding 41).
                         mapCrc = server.MapCrc;
-                        isSourceTv = server.IsSourceTv;
                         levelName = server.Map;
                         mapHash = server.MapHash;
 
@@ -5193,7 +5190,7 @@ public sealed class DemoTimeline
                     WeaponStatesReceived(decoded, entities, combatWeapons, weaponModels);
                     weaponModels.Packet(
                         decoded,
-                        new WeaponContext(entities, precache, tracks, protocol, recorderSlot, isSourceTv, serverConVars.Lookup(), modelFacts, weaponModels),
+                        new WeaponContext(entities, precache, tracks, protocol, recorderSlot, preRead.IsSourceTv, serverConVars.Lookup(), modelFacts, weaponModels),
                         predictsForOwner,
                         combatWeapons);
                 }
@@ -5288,7 +5285,7 @@ public sealed class DemoTimeline
                     RecordProp(
                         entity, entities, precache, tracks, props, playerTracks,
                         mergesItself, combatWeapons, noIk, predictsForOwner, protocol, command.Tick, interval,
-                        simulationLag, animationLag, clockGap, lagByClass, recorderSlot, isSourceTv, serverConVars.Lookup(), modelFacts, weaponModels, weaponCalls,
+                        simulationLag, animationLag, clockGap, lagByClass, recorderSlot, preRead.IsSourceTv, serverConVars.Lookup(), modelFacts, weaponModels, weaponCalls,
                         serverConVars.GetInt(ClientPredictConVar) != 0, animationLatches);
                 }
 
@@ -6472,7 +6469,7 @@ public sealed class DemoTimeline
                 props.Concat(playerTracks),
                 new TrackSlots(props.Concat(playerTracks))
                 {
-                    SourceTv = isSourceTv,
+                    SourceTv = preRead.IsSourceTv,
                     IsLocalPlayer = index => index == local,
                 });
 
@@ -9093,7 +9090,7 @@ public sealed class DemoTimeline
         }
 
         WeaponContext frameContext = new(
-            entities, precache, tracks, protocol, recorderSlot, isSourceTv, serverConVars.Lookup(), modelFacts, weaponModels);
+            entities, precache, tracks, protocol, recorderSlot, preRead.IsSourceTv, serverConVars.Lookup(), modelFacts, weaponModels);
 
         // The build's own frame, for the model choices it makes; the drawn frames' flags are the playback side's, which
         // replays the inputs `TfWeaponModels.Packet` recorded once per render (B873 review 12d).

@@ -45,25 +45,47 @@ public sealed class DemoPreReadConformanceTests
     }
 
     /// <summary>
-    /// Every packet and signon is kept, with each packet's last <c>net_Tick</c> (the server tick `demo_retimeview` places
-    /// the view on, D238); `dem_synctick` and `dem_stop` are kept where they sit, as `ParseAheadForInterval` reads them.
+    /// Every packet and signon is kept, with each packet's LAST <c>net_Tick</c> (the server tick `demo_retimeview` places
+    /// the view on, D238); `dem_synctick` and `dem_stop` are kept where they sit, as `ParseAheadForInterval` reads them, a
+    /// sync tick before the first full update on frame 0 like the packets around it, and a signon at its block tick.
     /// </summary>
     [Test]
-    public void Read_APacketWithANetTickBetweenSyncAndStop_KeepsEveryCommandInOrderWithItsServerTick()
+    public void Read_APacketWithTwoNetTicksBetweenSyncAndStop_KeepsEveryCommandInOrderWithItsLastServerTick()
     {
-        DemoPreRead read = DemoPreRead.Read(SyntheticViews.Demo(
-            SyntheticViews.SyncTick(0),
-            SyntheticViews.Packet(10, (1f, 2f, 3f), serverTick: 5010),
+        DemoCommand twoTicks = SyntheticViews.Packet(10, (1f, 2f, 3f)) with
+        {
+            Payload = SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 10, new NetTickMessage(5000, 0, 0), new NetTickMessage(5010, 0, 0)).Payload,
+        };
+
+        DemoPreRead read = DemoPreRead.Read(Demo(
+            SyntheticViews.Signon(3_000),
+            SyntheticViews.SyncTick(5),
+            Full(SyntheticViews.Packet(6, default)),
+            twoTicks,
             SyntheticViews.Stop(11)));
 
         read.ViewCommands.Select(static command => (command.Type, command.Tick, command.ServerTick)).ShouldBe(
         [
-            (DemoCommandType.Packet, 0, null),
-            (DemoCommandType.Packet, 0, null),
+            (DemoCommandType.Signon, 3_000, null),
             (DemoCommandType.SyncTick, 0, null),
+            (DemoCommandType.Packet, 0, null),
             (DemoCommandType.Packet, 10, 5010),
             (DemoCommandType.Stop, 11, null),
         ]);
+    }
+
+    /// <summary>
+    /// `ProcessServerInfo` refuses an interval outside its range and keeps the one it had, while the rest of the message
+    /// still sets `cl.m_nMaxClients` (`DemoHost.AcceptsTickInterval`).
+    /// </summary>
+    [Test]
+    public void Read_ALaterServerInfoWithAnIntervalOutOfRange_KeepsTheIntervalAndTakesTheMaxClients()
+    {
+        ServerInfoMessage refused = SyntheticViews.ServerInfo(9, sourceTv: false) with { IntervalPerTick = 0.5f };
+
+        DemoPreRead read = DemoPreRead.Read(SyntheticViews.Demo(7, [SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 10, refused)]));
+
+        (read.IntervalPerTick, read.MaxClients).ShouldBe((SyntheticViews.Interval, 9));
     }
 
     /// <summary>`ProcessServerInfo`'s three: the interval, `cl.m_nMaxClients` and `IsHLTV`.</summary>
@@ -107,6 +129,7 @@ public sealed class DemoPreReadConformanceTests
             (10, "520", "600"),
             (10, "520", "700"),
         ]);
+        read.ViewCommands.Single(static command => command.Type == DemoCommandType.Signon).Tick.ShouldBe(70_000, "a signon's own record keeps its block tick");
     }
 
     /// <summary>
@@ -129,9 +152,10 @@ public sealed class DemoPreReadConformanceTests
 
     /// <summary>
     /// A demo player built from the pre-read alone, before any timeline, plays as the engine does: on a single-player
-    /// server whose `sv_client_min_interp_ratio` rises to 4 at tick 110, the view at 120.5 rolls back 1 + (int)(0.2 / 0.015
-    /// + 0.5) = 14 ticks, to 106.5, where the line is at 426 (`CDemoPlayer::InterpolateViewpoint`, B849). That needs every
-    /// value the pre-read holds: the view commands, `cl.m_nMaxClients`, the interval, and the convar history's schedule.
+    /// 33-tick server (0.03 s, not the 0.015 a missing interval falls back to) whose `sv_client_min_interp_ratio` rises to 4
+    /// at tick 110, the view at 120.5 rolls back 1 + (int)(0.2 / 0.03 + 0.5) = 8 ticks, to 112.5, where the line is at 450
+    /// (`CDemoPlayer::InterpolateViewpoint`, B849). That needs every value the pre-read holds: the view commands,
+    /// `cl.m_nMaxClients`, the interval, and the convar history's schedule.
     /// </summary>
     [Test]
     public void DemoPlayer_BuiltFromThePreReadOnASinglePlayerServerAfterTheBoundsRose_RollsBackByTheAmountThen()
@@ -140,13 +164,15 @@ public sealed class DemoPreReadConformanceTests
         commands.Insert(
             commands.FindIndex(command => command.Tick >= 110),
             SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 110, Set("sv_client_min_interp_ratio", "4")));
+        commands.Insert(0, SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, SyntheticViews.ServerInfo(1, sourceTv: false) with { IntervalPerTick = 0.03f }));
         DemoPreRead read = DemoPreRead.Read(SyntheticViews.Demo(1, commands));
         DemoPlayer player = new(read, read.Interpolation(new ClientInterp()))
         {
             ConVars = () => DemoViewConVars.Defaults with { RetimeView = false },
         };
 
-        player.InterpolateViewpoint(120.5).ShouldNotBeNull().Origin.X.ShouldBe(426f, 1e-3f);
+        read.IntervalPerTick.ShouldBe(0.03f);
+        player.InterpolateViewpoint(120.5).ShouldNotBeNull().Origin.X.ShouldBe(450f, 1e-3f);
     }
 
     private static int[] PacketTicks(DemoPreRead read) =>
