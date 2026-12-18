@@ -176,9 +176,9 @@ public sealed class DemoHost : IDisposable
     public int ServerTick { get; private set; }
 
     /// <summary>
-    /// `g_ClientGlobalVariables.tickcount` (`0x180470a68`), the last value written: the client tick at each host tick and by
-    /// `CL_ReadPackets` unless paused, a packet's `net_Tick` by `ProcessTick`. What the local player's simulation guard
-    /// compares (B958).
+    /// `g_ClientGlobalVariables.tickcount` (`0x180470a68` in the imported build, finding 118), the last value written: the
+    /// client tick at each host tick and by `CL_ReadPackets` unless paused, a packet's `net_Tick` by `ProcessTick`. What the
+    /// local player's simulation guard compares (B958).
     /// </summary>
     public int TickCount { get; private set; }
 
@@ -401,8 +401,8 @@ public sealed class DemoHost : IDisposable
         {
             HostTickCount++;
 
-            // `_Host_RunFrame` (`0x1801a4570`, single-threaded host) writes `g_ClientGlobalVariables.tickcount` from the
-            // client tick before each tick's `_Host_RunFrame_Client`.
+            // `_Host_RunFrame` (`0x1801a4570` in the imported build, single-threaded host) writes
+            // `g_ClientGlobalVariables.tickcount` from the client tick before each tick's `_Host_RunFrame_Client`, paused or not.
             TickCount = ClientTick;
             RunFrameClient();
         }
@@ -424,8 +424,8 @@ public sealed class DemoHost : IDisposable
             predicted.InterpolationFraction = (float)(_remainder / IntervalPerTick);
             if (!_reader.IsSkipping)
             {
-                // Nothing writes `tickcount` between the ticks and this call (`_Host_RunFrame`, `0x1801a4570`), so it is the
-                // last value written: the last packet's `net_Tick`, else the client tick.
+                // Nothing writes `tickcount` between the ticks and this call (`_Host_RunFrame`, `0x1801a4570` in the imported
+                // build), so it is the last value written (finding 118).
                 predicted.RunPrediction(PlaybackTick, TickCount);
             }
         }
@@ -745,7 +745,7 @@ public sealed class DemoHost : IDisposable
         {
             ClientTick++;
 
-            // Then publishes it as `tickcount` (`DAT_180470a68`), still inside the unpaused branch.
+            // Then publishes it as `tickcount` (`0x180470a68` in the imported build), still inside the unpaused branch.
             TickCount = ClientTick;
         }
 

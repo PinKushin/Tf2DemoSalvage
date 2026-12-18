@@ -1376,6 +1376,34 @@ public sealed class DemoHostConformanceTests
         (host.ClientTick, host.TickCount).ShouldBe((1003, 1013));
     }
 
+    /// <summary>
+    /// The other two writers of `tickcount` (B958), each on a tick that reads no packet after a `net_Tick` ten ahead: unpaused,
+    /// `CL_ReadPackets` writes the client tick it has just advanced to (`0x18008d1f0`, imported build); paused it neither
+    /// advances nor writes, and the write `_Host_RunFrame` makes before each tick (`0x1801a4570`, imported build) leaves
+    /// the held client tick. Either way the frame ends on the client tick, not the stale `net_Tick`.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RunFrame_ATickWithNoPacketAfterANetTickAhead_LeavesTheTickCountAtTheClientTick(bool paused)
+    {
+        (int, int, int?, float?, bool)[] frames =
+        [
+            (1, 1001, 1001, 0f, true),
+            (2, 1002, 1002, 10f, true),
+            (3, 1013, 1003, 20f, true),
+            (5, 1005, 1005, 40f, true),
+        ];
+        using DemoHost host = Host(SyntheticProp.DemoWithMotionAndPauses(paused ? [(3, true)] : [], frames), TwoTicks);
+
+        for (int frame = 0; frame < 4; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        int clientTick = paused ? 1003 : 1004;
+        (host.ClientTick, host.TickCount).ShouldBe((clientTick, clientTick));
+    }
+
     [Test]
     public void RunFrame_ShorterThanATick_ReadsNothingAndDrawsBetweenTwoPackets()
     {

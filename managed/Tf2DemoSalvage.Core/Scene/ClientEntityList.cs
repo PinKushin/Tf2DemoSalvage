@@ -997,7 +997,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <param name="tick">The whole tick the demo has read through, which <see cref="LocalPrediction"/> is asked with.</param>
     /// <param name="tickCount">
     /// `gpGlobals->tickcount`, which his simulation guard compares (`c_baseplayer.cpp:2351-2355`) and prediction never sets
-    /// (the host's <c>TickCount</c>).
+    /// (<see cref="DemoHost.TickCount"/>).
     /// </param>
     /// <remarks>
     /// First the reset an acknowledgement with errors asks for (<see cref="PostNetworkDataReceived"/>).
