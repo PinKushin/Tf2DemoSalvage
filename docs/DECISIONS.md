@@ -12654,3 +12654,17 @@ its entities (D89), one builder per piece of state (D293), the timeline goes (D2
 provenance is the lead's, from those rules, not a pick. Order-of-work and structure questions go to the rules, not to him
 (`docs/memory/the-valve-design-is-the-point.md`).
 
+**Addendum, same day: a timeline workaround is deleted, not ported.** The owner asked whether this is the right
+refactoring. The lead answered that it is, and named the one way it would go wrong: carrying the timeline's workarounds
+onto the host. The owner: *"ok good, lets go and make note of that stuff so you don't forget it"*. In force:
+
+- The vision code's replay layer (`ConVarPlayback`, `VisionRenders`, `LocalVisionHistory`'s per-render replay, the
+  per-read input record) exists only because the timeline is built ahead of time and cannot know the watcher's frames
+  (B882). The host draws its own frames, as the engine's client does, so that layer is deleted with its readers, not
+  moved onto the host. The host's flags are its `VisionStep`'s at its own frame, and a weapon's model is translated at
+  its own update with the flags and `tf_spectate_pyrovision` of that frame, as `UpdateModelIndex` does.
+- Running both systems is an interim state only. Each timeline builder goes as soon as its readers read the host, and
+  group G merges whole (D261), so no release carries both.
+- The test for every next step: does the host now hold the state where the engine's client holds it, and did the
+  timeline's copy of it go? Something that keeps the timeline's shape, but now on the host, is the wrong turn.
+

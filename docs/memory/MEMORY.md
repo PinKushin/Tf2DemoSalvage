@@ -76,6 +76,7 @@
 - [[sound-the-demo-does-not-carry]]; [[a-loop-is-state-not-an-event]]; [[a-pass-must-establish-its-own-state]]; [[a-budget-rule-must-not-gate-a-correctness-rule]]; [[a-parity-rule-may-bound-the-cost]].
 - [[the-engine-decides-not-the-owner]] (D259).
 - [[the-valve-design-is-the-point]] — D283: moving state to where Valve keeps it IS the goal; no design-review gate, no "too big".
+- [[a-timeline-workaround-is-deleted-not-ported]] (D295) — vision replay etc. dies with its readers; never moved onto the host.
 - [[valve-parity-is-the-first-principle]] (D89/D143/D148/D172); [[valve-shape-beyond-parity]] (D163); [[never-assume-valve-is-broken]]; [[an-addition-above-valve-is-allowed]]; [[parity-is-the-search-not-the-defence]]; [[a-valve-comment-is-not-its-code]] (B463); [[a-reading-that-makes-valve-absurd-is-the-reading]] (B523).
 - [[the-fat-column-is-the-subtracted-one]]; [[custom-folder-and-choosable-huds]] — deliberate; [[a-partial-thin-view-is-worse-than-none]]; [[ask-if-the-view-must-hold-it]]; [[a-callee-signature-is-the-callers-typeref]] (B540).
 - [[ask-which-input-differs-before-bisecting]]; [[the-first-step-of-a-sequence-is-not-the-culprit]]; [[rewind-is-ours-parity-first]]; [[a-corpus-sweep-holds-one-demo-at-a-time]] (B439); [[a-streamed-demo-is-read-per-enumeration]] (B449); [[a-corpus-selection-outlives-its-corpus]] (B440).
