@@ -42,8 +42,7 @@
          in `FrameParticles` read a dropped first keyframe and threw, which only a trimmed track can show. -->
     <InternalsVisibleTo Include="Tf2DemoSalvage.Presentation.Tests" />
 
-    <!-- The probes read Core's internal instruments on real demos (D126: the production path). The first was
-         `DemoTimeline.BuildThroughSnapshot`, for the `timeline-resume` probe that D283 group H deleted (finding 118). -->
+    <!-- The probes read Core's internal instruments on real demos (D126: the production path). -->
     <InternalsVisibleTo Include="Tf2DemoSalvage.Probe" />
 
     <!-- `DemoPlayer.CommandsRead`, an instrument rather than an API: `CorpusDemoPlayerRewindTests` counts a real demo's

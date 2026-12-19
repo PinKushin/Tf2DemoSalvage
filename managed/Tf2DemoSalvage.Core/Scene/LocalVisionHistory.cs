@@ -122,7 +122,7 @@ public sealed class LocalVisionHistory
             return 0;
         }
 
-        IReadOnlyList<int> ticks = Ticks;
+        List<int> ticks = Ticks;
 
         if (tick >= int.MaxValue)
         {
@@ -186,7 +186,7 @@ public sealed class LocalVisionHistory
             read = grid.ReadsThrough(tick);
         }
 
-        IReadOnlyList<int> entityReads = grid.EntityReads;
+        List<int> entityReads = grid.EntityReads;
         int low = 0;
         int high = entityReads.Count;
 
@@ -213,29 +213,11 @@ public sealed class LocalVisionHistory
     /// <summary>Every read holding entities, in order, handed to windows with <see cref="ReadTicks"/>.</summary>
     internal IReadOnlyList<int> EntityReadOrdinals => _entityReads;
 
-    /// <summary>The whole recording's reads, for a window decoded short of the file's end; null for a whole build.</summary>
-    private IReadOnlyList<int>? _recordingReads;
+    /// <summary>The reads holding entities.</summary>
+    private List<int> EntityReads => _entityReads;
 
-    /// <summary>The whole recording's reads holding entities, beside <see cref="_recordingReads"/>.</summary>
-    private IReadOnlyList<int>? _recordingEntityReads;
-
-    /// <summary>Hands a window the whole recording's reads, of which its own are the first (B876 "Window vs whole").</summary>
-    /// <param name="reads">The walk's <see cref="ReadTicks"/>, final.</param>
-    /// <param name="entityReads">The walk's <see cref="EntityReadOrdinals"/>, final.</param>
-    internal void KnowRecording(IReadOnlyList<int> reads, IReadOnlyList<int> entityReads)
-    {
-        _recordingReads = reads;
-        _recordingEntityReads = entityReads;
-    }
-
-    /// <summary>The reads holding entities: the whole recording's in a window, this history's own otherwise.</summary>
-    private IReadOnlyList<int> EntityReads => _recordingEntityReads ?? _entityReads;
-
-    /// <summary>
-    /// The grid's reads: the whole recording's in a window, so a loop its decode stops inside ends, and is counted, where the
-    /// whole recording's does; this history's own otherwise. Equal through the window's last command.
-    /// </summary>
-    private IReadOnlyList<int> Ticks => _recordingReads ?? _readTicks;
+    /// <summary>The grid's reads.</summary>
+    private List<int> Ticks => _readTicks;
 
     /// <summary>The tick of the last command among the first <paramref name="read"/>; negative infinity for none.</summary>
     internal double TickOfRead(int read) => read > 0 ? Ticks[Math.Min(read, Ticks.Count) - 1] : double.NegativeInfinity;

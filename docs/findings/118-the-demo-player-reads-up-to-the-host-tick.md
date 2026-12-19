@@ -5860,3 +5860,33 @@ null ground as anything else reddened the null case. `PlayersAt_ALandedHostsPred
 recorder's `FL_ONGROUND` and `FL_DUCKING` are the packet's, as they were. The error check compares neither field
 (B946). The seek scan's `VelocityThrough` still predicts from the timeline for ticks no host has landed on; it goes with
 3b+3c.
+
+### Group G, 3b+3c begins: the timeline's windows and resume paths go (2026-12-19)
+
+**Why first.** Step 3b makes the timeline's builder observe the host's decode instead of running its own. The builder
+could snapshot itself and resume (`BuildThroughSnapshot`, `BuildResumingTwice`, `Builder.Snapshot`/`Resume`), and
+`DemoTimeline.Checkpoints` walked a demo once, trimmed a builder copy at each checkpoint and built a short "window"
+timeline from it (D217 step 3). Every one of those copied the builder's own `NetDecodeState`, decoder and entity table,
+which is exactly what 3b removes. None had a production caller: the viewer seeks through the host's
+`SceneCheckpoints`, and these were read only by tests and the deleted `timeline-resume` probe (D180: unread by
+production is dead). D295 settles it: a timeline workaround is deleted, not ported.
+
+**Deleted.** `TimelineWindows`, `DemoTimeline.Checkpoints` (walks, clock pass, cuts, census, cost), `BuilderSnapshot`,
+the builder's snapshot, resume, trim, checkpoint and lease members, `WindowEquivalence` and `TimelineAnswers` (whose
+only caller was `WindowEquivalence`), `LocalVisionHistory.KnowRecording` (a window's view of the whole recording's
+reads), and `WindowReach`'s record half (`For`, `Covers`, `TrackTicks`, `OutputTicks`). `WindowReach` is now a static
+class holding the HUD's two tick conversions, which production reads.
+
+**Tests.** Gone with the code: `WindowReachTests`, `CheckpointSettleCarryConformanceTests`,
+`TimelineBuilderSnapshotTests`, `TimelineCheckpointsTests`, `TrimmedTrackCorpusTests`, the lease case
+`Trim_AfterTheOutputIsHandedOut_IsRefused`, and every `Window_*` or resume case in the mixed suites. `CheckpointWindowSweepConformanceTests` loses its sweep and its window cases, and keeps the
+seeded generator and its three whole-timeline cases, because the interpolation oracle and the playback suites draw
+their tracks from it. Two whole-build cases moved to the new `DemoTimelineBuildTests`. `EveryPathConformanceTests`'s
+oracle no longer walks windows; its playthrough, seek and rewind paths are unchanged.
+
+**Still here, and dead in production.** `ScenePropTrack.TrimBefore` and `CarryListingAt`, the `DropBefore` family under
+them, and the suites that test trimmed tracks (`TrimmedLatestChangeConformanceTests`, `SharedTargetsTests`,
+`PrunedFloorConformanceTests` and some cases of others). They have no production caller now that windows are gone.
+They go in their own commit, because the suites around them also test untrimmed behaviour.
+
+Not verified by looking: nothing drawn changes, since no production path read any of this.

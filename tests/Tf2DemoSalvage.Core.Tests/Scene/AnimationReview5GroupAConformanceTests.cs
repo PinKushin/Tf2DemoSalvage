@@ -46,42 +46,6 @@ public sealed class AnimationReview5GroupAConformanceTests
     }
 
     /// <summary>
-    /// **A window draws a flip's seed as the whole timeline does, the flip noted after the checkpoint's trim** (A3): a prop
-    /// server-animated every tick 100 to 196, cycle (tick − 100) / 200, silent until it flips to client-side at 230. Its
-    /// seed is the cycle drawn the frame before the flip (`c_baseanimating.cpp:4648`, `:4689-4692`), sampled the
-    /// interpolation delay behind it. The checkpoint at 230 trims the track to one tick before it, before the flip's
-    /// packet is read; the window resumes there, notes the flip, and must not sample on what the trim kept. **And a flip
-    /// read before the trim but after its cut** (five ticks of track history, the window from a later checkpoint): its
-    /// sample is behind the cut too. The control is a flip at 150, read long before the trim.
-    /// </summary>
-    [TestCase(230, 1, 232)]
-    [TestCase(230, 5, 235)]
-    [TestCase(150, 1, 232)]
-    public void Window_AFlipAfterACheckpoint_SeedsWhatTheWholeTimelineSeeds(int flip, int lookback, int at)
-    {
-        int[] ticks = [.. Enumerable.Range(100, 97), .. Enumerable.Range(230, 11)];
-        byte[] demo = SyntheticAnimatingProp.SlammedDemo(
-            tick => tick,
-            ["", "models/props_gameplay/resupply_locker.mdl"],
-            [.. ticks.Select(tick => (bool?)(tick >= flip))],
-            [.. ticks.Select(_ => (float?)1f)],
-            [.. ticks.Select(_ => (bool?)false)],
-            [.. ticks.Select(_ => (int?)0)],
-            [.. ticks.Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)((tick - 100) / 200f), (int?)0))]);
-
-        DemoTimeline whole = DemoTimeline.Build(demo);
-        DemoTimeline.Checkpoints checkpoints = DemoTimeline.Checkpoints.Walk(demo, 2, 16, trackLookbackTicks: lookback)!;
-        List<SceneProp> drawn = [];
-
-        whole.PropsAt(at, drawn);
-        float expected = drawn.ShouldHaveSingleItem().Pose.Cycle;
-        drawn.Clear();
-        checkpoints.Window(at, at + 1).PropsAt(at, drawn);
-
-        drawn.ShouldHaveSingleItem().Pose.Cycle.ShouldBe(expected);
-    }
-
-    /// <summary>
     /// **Two latches at one tick are two `ShouldInterpolate` questions** (A5, Sonnet 7, Gemini 3, Fable 6): a crate at 0,
     /// then two packets at 14 — the first moving it to 100 and turning it `kRenderNone`, the second moving it to 200 and
     /// back to `kRenderNormal`. Each `PostDataUpdate` latches (`c_baseentity.cpp:2579-2591`) and asks
@@ -106,36 +70,6 @@ public sealed class AnimationReview5GroupAConformanceTests
         DemoTimeline.ForTracks([track]).PropsAt(14d, props);
 
         props.ShouldHaveSingleItem().Pose.X.ShouldBe(100f * 6f / 13f, 1e-4f);
-    }
-
-    /// <summary>
-    /// **A trim keeps what its oldest listing's question needs** (A4, Gemini 1): a sentry 0.2 at 10, latched 0.6 at 40 (a
-    /// new time, so listed under 10's visible state), then 42 and 44 writing the pose without a new time — keyframes, no
-    /// latch. The checkpoint at 44 trims one tick of track history: it keeps the keyframes from 40 and the listing at 40,
-    /// and drops 10, the state 40's question reads (`StatedBeforeUpdateAt`). The window's track must be on the list at 45
-    /// as the whole's is; re-asked when the window rebinds, it fell off. *Not output-level*: this prop's origin never moves
-    /// and the settle carry already draws its pose, so nothing drawn differs here — the listing is the observable.
-    /// </summary>
-    [Test]
-    public void Window_AListingWhosePredecessorTheTrimDropped_StaysListed()
-    {
-        byte[] demo = SyntheticAnimatingProp.EffectsDemo(
-            ["", "models/buildables/sentry1.mdl"],
-            [0, 0, 0, 0, 0],
-            [null, null, 40, 40, 40],
-            (10, 1, [0.2f, 0f], null, null),
-            (40, 1, [0.6f, 0f], null, null),
-            (42, 1, [0.7f, 0f], null, null),
-            (44, 1, [0.8f, 0f], null, null),
-            (60, 1, [0.8f, 0f], null, null));
-        DemoTimeline whole = DemoTimeline.Build(demo);
-        DemoTimeline.Checkpoints checkpoints = DemoTimeline.Checkpoints.Walk(demo, 2, 16, trackLookbackTicks: 1)!;
-        ScenePropTrack wholeTrack = whole.Props.ShouldHaveSingleItem();
-        ScenePropTrack windowed = checkpoints.Window(45, 46).Props.ShouldHaveSingleItem();
-
-        windowed.Keyframes.Count.ShouldBe(3, "the instrument: the trim dropped 10");
-        wholeTrack.OnTheListAt(45, wholeTrack.Interpolation).ShouldBeTrue("the control: listed at 40");
-        windowed.OnTheListAt(45, windowed.Interpolation).ShouldBeTrue();
     }
 
     /// <summary>A clock whose every frame lags the stamps by <paramref name="lag"/>: one slam past the drift limit.</summary>

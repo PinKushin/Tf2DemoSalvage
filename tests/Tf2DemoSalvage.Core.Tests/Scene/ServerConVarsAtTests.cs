@@ -93,26 +93,6 @@ public sealed class ServerConVarsAtTests
     }
 
     /// <remarks>
-    /// **A builder resumed from any cut stamps the late signon the same** (B843 review 7, Fable, Sonnet): the last packet
-    /// tick read is a builder field a snapshot must carry. The fingerprint cannot see the ConVar history, so the history is
-    /// read directly. A field the copy dropped would restart at its default and stamp the signon from the wrong tick.
-    /// </remarks>
-    [Test]
-    public void ServerConVarsAt_ALateSignonAfterAResumeFromAnyCut_IsStampedAsAStraightBuild()
-    {
-        byte[] demo = LateSignonDemo();
-        int commands = DemoTimeline.CommandCount(demo);
-
-        for (int at = 0; at <= commands; at++)
-        {
-            DemoTimeline resumed = DemoTimeline.BuildThroughSnapshot(demo, at, commands);
-
-            (resumed.ServerConVarsAt(7).Number("sv_gravity"), resumed.ServerConVarsAt(8).Number("sv_gravity"))
-                .ShouldBe((200f, 100f), $"resumed after command {at} of {commands}");
-        }
-    }
-
-    /// <remarks>
     /// **The history stays in tick order whatever the stream does** (B843 review 8, Fable, Sonnet): a packet that repeats
     /// tick 7 after a late signon sets 50; stamped 7 it would sit behind the signon's 8. Clamped, it takes 8. The search
     /// answers this unsorted `[2, 8, 7]` the same as the sorted history at every tick asked (review 10, run), so the

@@ -140,78 +140,11 @@ public sealed class AnimationReview5RestConformanceTests
         crate.At(60)!.Value.X.ShouldBe(x);
     }
 
-    /// <summary>
-    /// **A window answers a creation's clock as the whole timeline does** (B876 "Window vs whole"; z1800's entity 656): a
-    /// client-side prop created at 100 is first advanced by the played frame that creates it
-    /// (<c>c_baseanimating.cpp:5487-5490</c>), drawn from a window decoded to 103 as from the whole file. (Under the skip
-    /// grid this frame was the end of the creating read loop, past the window's decode; D270 put every path on the played
-    /// frames, and the equality stands.)
-    /// </summary>
-    [Test]
-    public void Window_ACreationWhoseLoopEndsAfterTheMoment_AnswersTheClockAsTheWholeTimeline()
-    {
-        int[] ticks = [.. Enumerable.Range(100, 201)];
-        byte[] demo = SyntheticAnimatingProp.SlammedDemo(
-            tick => tick,
-            ["", "models/props_gameplay/resupply_locker.mdl"],
-            [.. ticks.Select(_ => (bool?)true)],
-            [.. ticks.Select(_ => (float?)1f)],
-            [.. ticks.Select(_ => (bool?)false)],
-            [.. ticks.Select(_ => (int?)0)],
-            [.. ticks.Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)null, (int?)0))]);
-
-        DemoTimeline whole = DemoTimeline.Build(demo);
-        DemoTimeline.Checkpoints checkpoints = DemoTimeline.Checkpoints.Walk(demo, 2, 16)!;
-        List<SceneProp> drawn = [];
-
-        whole.PropsAt(102.37, drawn);
-        ScenePose expected = drawn.ShouldHaveSingleItem().Pose;
-        checkpoints.Window(102, 103).PropsAt(102.37, drawn);
-
-        double.IsFinite(expected.PlayedAtSeconds).ShouldBeTrue("the instrument: the clock has started");
-        drawn.ShouldHaveSingleItem().Pose.PlayedAtSeconds.ShouldBe(expected.PlayedAtSeconds);
-    }
-
     private static ScenePlayer Drawn(DemoTimeline timeline, double moment)
     {
         List<ScenePlayer> players = [];
         timeline.PlayersAt(moment, players, interpolating: true, viewpoint: null);
 
         return players.ShouldHaveSingleItem();
-    }
-
-    /// <summary>
-    /// **A window draws a flip's seed under a view's unseen reset as the whole timeline does** (C2, A3's view half): a prop
-    /// server-animated every tick from 100, cycle (tick − 100) / 200, flipped to client-side at 290, so its seed is the
-    /// cycle drawn the frame before the flip (the fixture was silent 197-289 while the seed was a grid frame's, 196; D270) (<c>c_baseanimating.cpp:4648</c>). A view that never set the entity up has every
-    /// update reset its cycle history (B878), so the seed is sampled under that view's setup, which a trim cannot answer
-    /// ahead. The checkpoint at 292 trims to 16 ticks of track reach, 276. The control is the view-less draw.
-    /// </summary>
-    [TestCase(true)]
-    [TestCase(false)]
-    public void Window_AFlipAfterACheckpointUnderAnUnseenReset_SeedsWhatTheWholeTimelineSeeds(bool view)
-    {
-        int[] ticks = [.. Enumerable.Range(100, 201)];
-        byte[] demo = SyntheticAnimatingProp.SlammedDemo(
-            tick => tick,
-            ["", "models/props_gameplay/resupply_locker.mdl"],
-            [.. ticks.Select(tick => (bool?)(tick >= 290))],
-            [.. ticks.Select(_ => (float?)1f)],
-            [.. ticks.Select(_ => (bool?)false)],
-            [.. ticks.Select(_ => (int?)0)],
-            [.. ticks.Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)((tick - 100) / 200f), (int?)0))]);
-
-        DemoTimeline whole = DemoTimeline.Build(demo);
-        DemoTimeline.Checkpoints checkpoints = DemoTimeline.Checkpoints.Walk(demo, 2, 16)!;
-        List<SceneProp> drawn = [];
-
-        whole.PropsAt(293, drawn, setups: view ? new BoneSetups() : null);
-        float expected = drawn.ShouldHaveSingleItem().Pose.Cycle;
-        whole.PropsAt(293, drawn);
-        float plain = drawn.ShouldHaveSingleItem().Pose.Cycle;
-        (MathF.Abs(expected - plain) > 1e-4f).ShouldBe(view, "the instrument: the unseen reset seeds another cycle");
-        checkpoints.Window(293, 294).PropsAt(293, drawn, setups: view ? new BoneSetups() : null);
-
-        drawn.ShouldHaveSingleItem().Pose.Cycle.ShouldBe(expected);
     }
 }

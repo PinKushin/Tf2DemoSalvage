@@ -560,33 +560,6 @@ public sealed class DemoHostCorpseConformanceTests
     }
 
     /// <summary>
-    /// **A checkpoint carries the corpse feed mid-frame** (round 6, item 6; D270): a window from a checkpoint at every tick,
-    /// one taken just after each corpse's packet and before its frame's events, lists the corpses through its tick as the
-    /// whole build does, each described alike; a corpse still held at the window's end is compared to that tick.
-    /// </summary>
-    [Test]
-    public void Window_FromACheckpointAtEveryTick_ListsTheWholeBuildsCorpses()
-    {
-        byte[] demo = SyntheticPlayer.DemoOfACorpse(
-            Soldier, string.Empty, gear: true,
-            corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter), (108, EntityUpdateType.Delete), (109, EntityUpdateType.Enter)]);
-        DemoTimeline whole = DemoTimeline.Build(demo);
-        DemoTimeline.Checkpoints checkpoints = DemoTimeline.Checkpoints.Walk(demo, 1, 16).ShouldNotBeNull();
-
-        static List<string> Through(DemoTimeline timeline, int tick) =>
-        [
-            .. timeline.Corpses.Where(corpse => corpse.FirstTick <= tick)
-                .Select(corpse => $"{corpse.EntityIndex}/{corpse.Serial} {corpse.FirstTick}-{Math.Min(corpse.LastTick, tick)} {Gear(corpse, 0)}"),
-        ];
-
-        whole.Corpses.Count.ShouldBe(3, "the control: three corpses");
-        List<string> differ = [.. Enumerable.Range(100, 12)
-            .Where(tick => !Through(checkpoints.Window(tick, tick), tick).SequenceEqual(Through(whole, tick)))
-            .Select(tick => $"{tick}: {string.Join("; ", Through(checkpoints.Window(tick, tick), tick))}")];
-        differ.ShouldBeEmpty();
-    }
-
-    /// <summary>
     /// **A released object takes its queued event with it** (round 5, item 7; `~C_BaseEntity`, <c>c_baseentity.cpp:986</c>):
     /// a corpse updated by the frame's first packet, then replaced in its slot by a new one with a new serial beside the
     /// dying spy, gives the new corpse a place after the spy's, so his `UpdateWearables` runs first and the gear is

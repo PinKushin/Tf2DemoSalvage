@@ -22,23 +22,6 @@ public sealed class DemoTimelineServerInfoTests
         timeline.LevelName.ShouldBe("cp_process_final");
     }
 
-    /// <summary>
-    /// The checkpoint walk's clock pass reads `svc_ServerInfo` too, for the reach's interval: two refused intervals reach
-    /// as far as each other, since neither is taken. The control: a taken interval reaches differently, so the reach does
-    /// read the interval.
-    /// </summary>
-    [Test]
-    public void Walk_TwoRefusedServerInfoIntervals_ReachAlike()
-    {
-        WindowReach refused = Reach(0.1f);
-
-        Reach(0.0009f).ShouldBe(refused);
-        Reach(0.03f).ShouldNotBe(refused);
-    }
-
-    private static WindowReach Reach(float interval) =>
-        DemoTimeline.Checkpoints.Walk(Demo(interval), 2, new WindowSettings())!.Reach;
-
     private static byte[] Demo(float interval) => SyntheticPlayer.DemoOfInterpolationFrames(
         interval, new SyntheticPlayer.InterpolationSnapshot(0, Updated: true, NoInterp: 0));
 }

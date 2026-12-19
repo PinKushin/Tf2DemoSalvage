@@ -108,14 +108,12 @@ public sealed class FrameResetPerClockConformanceTests
         public void ShouldDrawThePlaythroughOnEveryPath(ScenePose played)
         {
             // Every path's clock is the playthrough's (D270; `ClockAfter`, which answered it, is gone): a timeline built afresh,
-            // and a checkpoint window, each drawing the landing first.
-            DemoTimeline window = DemoTimeline.Checkpoints.Walk(Bytes, 2, 16)!.Window(Landing, Landing + 1);
+            // drawing the landing first.
             DemoTimeline fresh = DemoTimeline.Build(Bytes);
 
             (string Path, ScenePose Pose)[] seeks =
             [
                 ("fresh", PoseOn(fresh, fresh.Clock)),
-                ("window", PoseOn(window, window.Clock)),
             ];
 
             foreach ((string path, ScenePose pose) in seeks)

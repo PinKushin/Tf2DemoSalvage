@@ -1341,16 +1341,6 @@ public sealed class WeaponWorldModelBranchConformanceTests
         straight.VisionSources.ShouldBe(
             [[], [7001, 7002, 7003], [7003, 7002], [7003, 7002, 7001]],
             "packet 0's frame (nothing registered, the control), then the frames after packets 0, 1 (A fast-removed), 2 (A appended)");
-
-        int commands = DemoTimeline.CommandCount(demo);
-
-        for (int at = 0; at <= commands; at++)
-        {
-            RecordingWeaponFacts resumed = facts.Copy();
-            _ = DemoTimeline.BuildThroughSnapshot(demo, at, commands, models: resumed);
-
-            resumed.VisionSources[^1].ShouldBe([7003, 7002, 7001], $"resumed after {at}");
-        }
     }
 
     /// <summary>
@@ -2891,85 +2881,6 @@ public sealed class WeaponWorldModelBranchConformanceTests
         (Rendered(timeline, 0d, 10d).Forced & VisionModels.PyroFlag, Rendered(timeline, 10d, 10d).Forced & VisionModels.PyroFlag, Rendered(timeline, 10d, 20d).Spectator, Rendered(timeline, 20d, 20d).Spectator)
             .ShouldBe((VisionModels.PyroFlag, VisionModels.PyroFlag, true, true));
     }
-
-    /// <summary>
-    /// **A checkpoint resumed equals a straight walk** (B438; review 4, item 10): the weapons' client state —
-    /// <c>_taunts</c>, <c>_forcedVision</c>, <c>_wasFreezeFraming</c>, <c>_weaponVision</c>, the provisions — is the
-    /// builder's and copied with it. Cut at every command, mid-taunt and mid-freeze among them, each stop's held model and
-    /// pose width equal the straight walk's. The control is that the straight walks themselves move through more than one
-    /// model, so a resume that lost the state would differ.
-    /// </summary>
-    [Test]
-    public void BuildThroughSnapshot_MidTauntAndMidFreeze_EqualsAStraightWalk()
-    {
-        RecordingWeaponFacts facts = new(Rainblower, FactsByModel(propStatic: true))
-        {
-            Props = new Dictionary<int, string> { [TauntItem] = TauntProp },
-            Pyrovision = new HashSet<int> { VisionItem },
-        };
-
-        byte[] demo = SyntheticAnimatingProp.Weapon(
-            Models,
-            new TfWeaponSpec
-            {
-                ClassName = SyntheticAnimatingProp.FlameThrowerClass,
-                Item = Item,
-                OwnerClass = 7,
-                GameRules = true,
-                RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
-                OwnedItem = (VisionItem, SyntheticAnimatingProp.OwnerSlot),
-
-                // The taunt item's view is set at 1, not taunting; the taunt reads it only at 3, after a cut at 2.
-                OwnerFrames = frame => frame switch
-                {
-                    0 => Taunt(NoTauntItem, taunting: false, tauntIndex: 1),
-                    1 => Taunt(TauntItem, taunting: false, tauntIndex: 1),
-                    3 => Taunt(TauntItem, taunting: true, tauntIndex: 1),
-                    _ => null,
-                },
-                WatcherFrames = frame => frame switch
-                {
-                    0 => new Dictionary<string, int> { ["m_iTeamNum"] = 2, ["m_iObserverMode"] = ObserverModes.None },
-                    1 => new Dictionary<string, int> { ["m_iObserverMode"] = ObserverModes.FreezeCam, ["m_hObserverTarget"] = OwnerHandle },
-                    4 => new Dictionary<string, int> { ["m_iObserverMode"] = ObserverModes.None },
-                    _ => null,
-                },
-            },
-            Frames(6));
-
-        int commands = DemoTimeline.CommandCount(demo);
-        HashSet<string?> seen = [];
-
-        for (int stop = 0; stop <= commands; stop++)
-        {
-            DemoTimeline straightTimeline = DemoTimeline.BuildThrough(demo, stop, facts);
-            (string? Model, int Width)? straight = Held(straightTimeline);
-            TimelineFingerprint straightPrint = TimelineFingerprint.Of(straightTimeline);
-            seen.Add(straight?.Model);
-
-            for (int at = 0; at <= stop; at++)
-            {
-                DemoTimeline resumed = DemoTimeline.BuildThroughSnapshot(demo, at, stop, models: facts);
-
-                // And the whole output, the vision choices and the local flags per packet included (review 7, S4).
-                (Held(resumed), TimelineFingerprint.Of(resumed))
-                    .ShouldBe((straight, straightPrint), $"snapshot after {at}, stopped after {stop} of {commands}");
-            }
-        }
-
-        DemoTimeline whole = DemoTimeline.BuildThrough(demo, commands, facts);
-        whole.LocalVision.Inputs.Select(input => input.Entity.FreezeCam).ShouldContain(true, "the control: the fingerprint has vision inputs to lose");
-
-        seen.ShouldSatisfyAllConditions(
-            () => seen.ShouldContain(Flamethrower),
-            () => seen.ShouldContain(Rainblower),
-            () => seen.ShouldContain(TauntProp));
-    }
-
-    private static (string? Model, int Width)? Held(DemoTimeline timeline) =>
-        timeline.Props.SingleOrDefault(track => track.EntityIndex == SyntheticAnimatingProp.EntityIndex) is { } track
-            ? (track.HeldModel, track.PoseParameterWidth)
-            : null;
 
     private static Dictionary<string, int> Owner(int conditions, int tauntIndex) => new()
     {

@@ -45,31 +45,6 @@ public sealed class AnimationReview6ConformanceTests
     }
 
     /// <summary>
-    /// **A window's grid answers past its own decode end** (R6, Fable 4): a window's reads are the whole recording's
-    /// (B876 "Window vs whole"), but its inputs are its own, so a vision replay reading past the window's last command
-    /// indexed past them; inputs the window never decoded are none. Re-pointed by D270: it also asserted a reload's own
-    /// clock past the decode end was the walk's, and a seek has no clock of its own now.
-    /// </summary>
-    [Test]
-    public void InputsOf_ReadsPastTheWindowsDecodeEnd_AreNone()
-    {
-        int[] ticks = [.. Enumerable.Range(100, 400)];
-        byte[] demo = SyntheticAnimatingProp.SlammedDemo(
-            tick => tick < 300 ? tick : tick + 30,
-            ["", "models/props_gameplay/resupply_locker.mdl"],
-            [.. ticks.Select(_ => (bool?)false)],
-            [.. ticks.Select(_ => (float?)1f)],
-            [.. ticks.Select(_ => (bool?)false)],
-            [.. ticks.Select(_ => (int?)0)],
-            [.. ticks.Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)0.5f, (int?)0))]);
-
-        DemoTimeline window = DemoTimeline.Checkpoints.Walk(demo, 2, 16)!.Window(150, 151);
-
-        window.LocalVision.ReadsThrough(450).ShouldBeGreaterThan(window.LocalVision.Reads, "the instrument: past the window's own reads");
-        window.LocalVision.InputsOf(window.LocalVision.Reads + 5).Length.ShouldBe(0);
-    }
-
-    /// <summary>
     /// **A frame-reset toggle is asked once per frame, after every packet of it** (R10, GLM F1): `OnPreDataChanged` saves
     /// `m_bLastClientSideFrameReset` at the frame's first update (`PreDataUpdate` registers the event once,
     /// <c>c_baseentity.cpp:2153-2157</c>; <c>c_baseanimating.cpp:4756-4761</c>) and `OnDataChanged` runs from

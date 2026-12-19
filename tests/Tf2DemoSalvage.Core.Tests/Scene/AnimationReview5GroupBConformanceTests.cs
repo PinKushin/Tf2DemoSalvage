@@ -154,39 +154,6 @@ public sealed class AnimationReview5GroupBConformanceTests
     }
 
     /// <summary>
-    /// **Every track's oldest kept listing is answered before any track is trimmed** (C5, A4's pre-pass in
-    /// `Builder.Trim`): a `kRenderNone` mover at slot 7 latches at 40 and is silent after; a crate hanging from it at slot
-    /// 6 is visible at 40 and hidden (`EF_NODRAW`) from 41. The mover's listing at 40 walks to the crate
-    /// (<c>c_baseentity.cpp:3038-3045</c>), which — a lower index, already post-updated — is seen as 40 left it: visible,
-    /// listed. The first checkpoint whose cut reaches 40 (42, cut 41) already drops the crate's 40 — two packets at 41 put
-    /// two keyframes behind the cut — so trimmed first, the crate would answer for its 41 and the mover would fall off the
-    /// list in the window. The whole timeline is the control.
-    /// </summary>
-    [Test]
-    public void Window_AListingWhoseChildTheTrimDropped_StaysListed()
-    {
-        const int NoDraw = 0x020;
-        byte[] demo = MoverAndCrate(
-            (10, 0f, 2f, 0),
-            (40, 10f, 3f, 0),
-            (41, null, 4f, NoDraw),
-            (41, null, 4.5f, NoDraw),
-            (42, null, 5f, NoDraw),
-            (44, null, 6f, NoDraw),
-            (60, null, 7f, NoDraw));
-        DemoTimeline whole = DemoTimeline.Build(demo);
-        DemoTimeline.Checkpoints checkpoints = DemoTimeline.Checkpoints.Walk(demo, 2, 16, trackLookbackTicks: 1)!;
-        DemoTimeline window = checkpoints.Window(45, 46);
-        ScenePropTrack wholeMover = whole.Props.Single(track => track.EntityIndex == MoverSlot);
-        ScenePropTrack mover = window.Props.Single(track => track.EntityIndex == MoverSlot);
-
-        window.Props.Single(track => track.EntityIndex == CrateSlot).Keyframes.Select(keyframe => keyframe.Tick)
-            .ShouldNotContain(40, "the instrument: the trim dropped the crate's 40");
-        wholeMover.OnTheListAt(45, wholeMover.Interpolation).ShouldBeTrue("the control: listed at 40 through the crate");
-        mover.OnTheListAt(45, mover.Interpolation).ShouldBeTrue();
-    }
-
-    /// <summary>
     /// **The walk does not pass through a dormant child** (B5, Sonnet 6): `SHOULDTRANSMIT_END` unlinks it
     /// (<c>c_baseentity.cpp:2116-2122</c>), and only its own `PostDataUpdate` links it again. A `kRenderNone` mover at 7, a
     /// crate at 6 hanging from it, and a visible box at 5 hanging from the crate; the crate leaves the PVS at 30 and the
@@ -325,35 +292,23 @@ public sealed class AnimationReview5GroupBConformanceTests
     private const int CrateSlot = 6;
 
     /// <summary>
-    /// A `kRenderNone` mover at <see cref="MoverSlot"/> and a crate parented to it at <see cref="CrateSlot"/>: each frame
-    /// the mover's X (null leaves it out of the packet), the crate's X and its `m_fEffects`.
-    /// </summary>
-    private static byte[] MoverAndCrate(params (int Tick, float? MoverX, float CrateX, int CrateEffects)[] frames) =>
-        Family(grandchild: false, [.. frames.Select(frame => (frame.Tick, frame.MoverX, (float?)frame.CrateX, frame.CrateEffects, false))]);
-
-    /// <summary>
     /// **A packet without `svc_PacketEntities` relinks nothing** (B891 round 12, Fable): only a read holding one runs
     /// `CL_ReadPreserveEnt` (engine.dll <c>0x1800a4b90</c>) and the `PostDataUpdate`s, and a point-of-view recording
     /// holds such packets (13 on `tf2-2007-build3258-spec-pov-cp_granary`, probe `packets-without-entities`). The
     /// crate leaves at 30; a packet at 35 holds only a `net_Tick`, and the mover's packet comes at 40. The build's
     /// grid names 40 as the read that relinks what the leave unlinked. The control adds a packet at 35 holding an
-    /// empty delta: 35. **A window opened at a checkpoint** (round 13, Sonnet), ending at 32 with the leave inside it
-    /// and the relink past it, names the same read: it is handed the recording's list (`EndFacts.EntityReads`).
+    /// empty delta: 35.
     /// </summary>
-    [TestCase(false, 40, false)]
-    [TestCase(true, 35, false)]
-    [TestCase(false, 40, true)]
-    [TestCase(true, 35, true)]
-    public void Build_APacketWithoutEntitiesAfterALeave_IsNotTheRelink(bool entities, int relinks, bool windowed)
+    [TestCase(false, 40)]
+    [TestCase(true, 35)]
+    public void Build_APacketWithoutEntitiesAfterALeave_IsNotTheRelink(bool entities, int relinks)
     {
         byte[] demo = Family(
             sourceTv: false,
             grandchild: false,
             [(10, 0f, 2f, 0, false), (30, null, null, 0, true), (40, 10f, null, 0, false), (60, null, null, 0, false)],
             (35, entities));
-        LocalVisionHistory grid = windowed
-            ? DemoTimeline.Checkpoints.Walk(demo, 2, 16).ShouldNotBeNull().Window(31, 32).LocalVision
-            : DemoTimeline.Build(demo).LocalVision;
+        LocalVisionHistory grid = DemoTimeline.Build(demo).LocalVision;
 
         LocalVisionHistory.RelinkAfter(grid, 30, grid.ReadsThrough(30)).ShouldNotBeNull().Tick.ShouldBe(relinks);
     }
@@ -361,7 +316,9 @@ public sealed class AnimationReview5GroupBConformanceTests
     private const int GrandchildSlot = 5;
 
     /// <summary>
-    /// <see cref="MoverAndCrate"/> with the crate left out of a frame (null), sent out of the PVS (<c>Leaves</c>), and,
+    /// A `kRenderNone` mover at <see cref="MoverSlot"/> and a crate parented to it at <see cref="CrateSlot"/> (each
+    /// frame the mover's X, null leaving it out of the packet, the crate's X and its `m_fEffects`), with the crate left
+    /// out of a frame (null), sent out of the PVS (<c>Leaves</c>), and,
     /// with <paramref name="grandchild"/>, a visible box at slot 5 hanging from the crate in every frame.
     /// </summary>
     private static byte[] Family(

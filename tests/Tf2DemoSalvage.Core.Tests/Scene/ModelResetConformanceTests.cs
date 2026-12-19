@@ -96,28 +96,6 @@ public sealed class ModelResetConformanceTests
         drawn[1].ShouldBe(drawn[0] + 0.2f, 1e-5f);
     }
 
-    /// <summary>
-    /// **A window walked with the same facts draws what the whole timeline draws** (B872): the window's builder runs the
-    /// same `OnNewModel` at the same update. The control is a window walked without them, which keeps the old history.
-    /// </summary>
-    [Test]
-    public void Window_WalkedWithTheModelFacts_DrawsTheResetAsTheWholeDoes()
-    {
-        byte[] demo = Demo((0, 3, [0.2f]), (10, 3, [0.6f]), (20, 1, [0.9f, 0.5f]), (30, 1, [0.9f, 0.5f]));
-        float whole = Track(DemoTimeline.Build(demo, models: Facts())).At(25d)!.Value.PoseParameters[0];
-
-        float With(IModelFacts? facts)
-        {
-            TimelineWindows walk = TimelineWindows.Walk(demo, 5, new WindowSettings(), models: facts).ShouldNotBeNull();
-            int start = walk.Ticks[walk.IndexAt(25d)];
-
-            return Track(walk.Window(start, 25)).At(25d)!.Value.PoseParameters[0];
-        }
-
-        With(Facts()).ShouldBe(whole);
-        With(null).ShouldNotBe(whole, "the control: without the facts the window blends across the model change");
-    }
-
     private static ScenePropTrack Track(DemoTimeline timeline) =>
         timeline.Props.Single(track => track.EntityIndex == PropEntityIndex);
 

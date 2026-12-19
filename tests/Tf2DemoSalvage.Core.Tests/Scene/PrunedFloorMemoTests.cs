@@ -226,7 +226,7 @@ public sealed class PrunedFloorMemoTests
 
     /// <summary>
     /// **A second reader extending one key between a replay and its merge** (B891 review 14): readers of one timeline overlap
-    /// (a trim never does: <see cref="Trim_AfterTheOutputIsHandedOut_IsRefused"/>), so the merge appends only past what the
+    /// (a trim never does: the builder that trimmed is gone), so the merge appends only past what the
     /// list holds by then. The hook runs a shorter ask of the same key inside a longer one's window, so the longer merges
     /// onto a list the shorter already began; every tick asked after equals a fresh replay under a new key. 100 histories.
     /// </summary>
@@ -257,25 +257,6 @@ public sealed class PrunedFloorMemoTests
                 history.PrunedFloor((new object(), 0, 1), tick - 1, tick, scenario.Rule, carried: null),
                 $"seed {seed}, tick {tick}");
         }
-    }
-
-    /// <summary>
-    /// **A handed-out timeline refuses a trim** (B891 review 14): `Builder.Trim` begins `lease.Refuse("trim")`, and `Finish`
-    /// hands the lease out, so no trim reaches a history any reader holds. Through reflection, the builder being private.
-    /// </summary>
-    [Test]
-    public void Trim_AfterTheOutputIsHandedOut_IsRefused()
-    {
-        const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.NonPublic;
-        Type lease = typeof(DemoTimeline).GetNestedType("Builder", Hidden)!.GetNestedType("OutputLease", Hidden)!;
-        object handed = Activator.CreateInstance(lease, nonPublic: true)!;
-        object fresh = Activator.CreateInstance(lease, nonPublic: true)!;
-
-        lease.GetMethod("Refuse")!.Invoke(fresh, ["trim"]);
-        lease.GetMethod("HandOut")!.Invoke(handed, null);
-
-        Should.Throw<System.Reflection.TargetInvocationException>(() => lease.GetMethod("Refuse")!.Invoke(handed, ["trim"]))
-            .InnerException.ShouldBeOfType<InvalidOperationException>();
     }
 
     /// <summary>

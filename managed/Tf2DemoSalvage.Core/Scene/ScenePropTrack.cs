@@ -6025,8 +6025,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponMode
 
     /// <summary>
     /// The per-frame latch's listings of a sealed track, made as far as asked; null until sealed. Set once, before the
-    /// timeline is handed out, so the plain write is published with it; nothing adds to a track after that (the
-    /// builder's lease refuses a snapshot, resume or trim, D217), and a mutation after sealing would leave these stale.
+    /// timeline is handed out, so the plain write is published with it; nothing adds to a track after that, and a mutation after sealing would leave these stale.
     /// </summary>
     private ListingRuns? _listingRuns;
 
