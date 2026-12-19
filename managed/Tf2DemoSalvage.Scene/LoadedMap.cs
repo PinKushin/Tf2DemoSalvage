@@ -94,17 +94,18 @@ public sealed class LoadedMap
     public (float Lowest, float Highest)? HeightRange { get; private set; }
 
     /// <summary>
-    /// Every medigun beam system the demo's beams can ask for — all six variants, and each item's custom one — and both
-    /// teams' overheal pluses, which any overhealed player shows (B538).
+    /// Every medigun beam variant for both teams, each carried medigun's custom system, and both teams' overheal pluses,
+    /// which any overhealed player shows (B538).
     /// </summary>
-    private static HashSet<string> HealBeamSystems(GameContent game, DemoTimeline? timeline)
+    /// <remarks>
+    /// **The variants are <c>CWeaponMedigun::Precache</c>'s** (tf_weapon_medigun.cpp:349-363), the targeted pair
+    /// included: a 2008 server precached no targeted beam, which this client draws, so the table alone would leave it
+    /// without textures. The custom system is the item's <c>custom_particlesystem</c> (econ_item_schema.cpp:2533), for each
+    /// medigun item the look-ahead saw (D287): no SDK code precaches it, and the client makes it beside the beam.
+    /// </remarks>
+    private static HashSet<string> HealBeamSystems(GameContent game, CarriedItems items)
     {
         HashSet<string> used = new(StringComparer.OrdinalIgnoreCase);
-
-        if (timeline is null)
-        {
-            return used;
-        }
 
         foreach (int team in (ReadOnlySpan<int>)[2, 3])
         {
@@ -112,46 +113,19 @@ public sealed class LoadedMap
             {
                 used.Add(pluses);
             }
-        }
 
-        foreach (SceneHealBeam beam in timeline.HealBeams.All)
-        {
-            used.Add(HealBeamFeed.EffectName(beam.Team, beam.ChargeRelease, targeted: false));
-            used.Add(HealBeamFeed.EffectName(beam.Team, beam.ChargeRelease, targeted: true));
-
-            if (beam.Item is { } item && game.Weapons.Items?.CustomParticle(item, beam.Team) is { } custom)
+            foreach (bool chargeRelease in (ReadOnlySpan<bool>)[false, true])
             {
-                used.Add(custom);
-            }
-        }
-
-        return used;
-    }
-
-    /// <summary>Every particle system a weapon muzzle flash in the demo starts, and the rocket launchers' backblast.</summary>
-    private static HashSet<string> WeaponMuzzleSystems(GameContent game, DemoTimeline? timeline)
-    {
-        HashSet<string> used = new(StringComparer.OrdinalIgnoreCase);
-
-        if (timeline is null)
-        {
-            return used;
-        }
-
-        WeaponMuzzleFlashes muzzles = new(game.Archives.Read, game.Weapons.Items);
-
-        foreach (SceneMuzzleFlash flash in timeline.MuzzleFlashes.All)
-        {
-            WeaponMuzzleFlash what = muzzles.For(flash.Item, flash.Team);
-
-            if (what.Particle is { } particle)
-            {
-                used.Add(particle);
+                used.Add(HealBeamFeed.EffectName(team, chargeRelease, targeted: false));
+                used.Add(HealBeamFeed.EffectName(team, chargeRelease, targeted: true));
             }
 
-            if (what.Backblast)
+            foreach ((string className, int item) in items)
             {
-                used.Add(WeaponMuzzleFlashes.BackblastSystem);
+                if (className == HealBeamFeed.MedigunClassName && game.Weapons.Items?.CustomParticle(item, team) is { } custom)
+                {
+                    used.Add(custom);
+                }
             }
         }
 
@@ -167,25 +141,31 @@ public sealed class LoadedMap
     /// systems our own effects name outside that table. A map read with no demo — the map viewer — wants none.
     /// </summary>
     /// <param name="game">What the install provides.</param>
-    /// <param name="timeline">The open demo, or null.</param>
+    /// <param name="precached">The open demo's precache table arrivals (<see cref="DemoPreRead.Precached"/>), or null.</param>
+    /// <param name="items">D287's look-ahead over the open demo's entities.</param>
     /// <param name="tracers">Every tracer the demo's shots draw.</param>
     /// <returns>The systems, children not expanded.</returns>
-    internal static List<string> ParticleSystemsUsed(GameContent game, DemoTimeline? timeline, IReadOnlyList<ShotTracer> tracers) =>
-        timeline is null
+    /// <remarks>
+    /// **No walk of the recorded explosions or muzzle flashes** (D283 group G 3c): their systems are the weapon scripts'
+    /// (`CTFWeaponBase::Precache`, tf_weaponbase.cpp:475-493), which the server precaches into the table for every weapon
+    /// it registers. *Measured* (`particle-walks-vs-table`): the walks named nothing beyond the table on a 2017 match
+    /// (2,610 names) and only the two targeted beams on a 2008 SourceTV demo (296 names).
+    /// </remarks>
+    internal static List<string> ParticleSystemsUsed(
+        GameContent game, IReadOnlyList<PrecacheArrival>? precached, CarriedItems items, IReadOnlyList<ShotTracer> tracers) =>
+        precached is null
             ? []
             : [
-                .. new ExplosionEffects(game.Archives.Read).Used(timeline.Explosions.All),
+                ExplosionEffects.DefaultEffect,
                 .. tracers.Select(static tracer => tracer.Effect).Distinct(StringComparer.OrdinalIgnoreCase),
                 .. BloodEffects.Systems,
                 .. SentryMuzzleFlash.Systems,
-                .. HealBeamSystems(game, timeline),
-                .. WeaponMuzzleSystems(game, timeline),
+                .. HealBeamSystems(game, items),
                 // Every name in `ParticleEffectNames`, which the client precaches as each arrives (`OnParticleSystemStringTable
                 // Changed`, cdll_client_int.cpp:1854-1858) — every dispatch and `TFParticleEffect` names its system by an
                 // index into it, and the server's precaches (`CTFPlayer::Precache`, tf_player.cpp:3003-3065) put there the
                 // systems the client makes with no message naming them (B905).
-                // The pre-read's arrivals (D283 group G 3c), which the timeline only hands on.
-                .. TableNames(timeline.Precached, PrecacheArrivals.ParticleTableName),
+                .. TableNames(precached, PrecacheArrivals.ParticleTableName),
                 .. BulletWater.Systems,
 
                 // Both teams' crit-boost glows (B903 part 5), which the server precaches (tf_player.cpp:3034-3035) and so are in
@@ -399,7 +379,7 @@ public sealed class LoadedMap
             // Timed on its own, as it was inside "reading textures" before the warm-up needed the list too.
             using (assetLog.Time("listing the particle systems used"))
             {
-                precached = ParticleSystemsUsed(game, timeline, tracers);
+                precached = ParticleSystemsUsed(game, timeline?.Precached, items, tracers);
             }
 
             using (assetLog.Time("reading textures"))

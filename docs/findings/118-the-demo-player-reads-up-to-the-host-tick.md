@@ -6075,3 +6075,18 @@ read through the pre-read; a sabotage that kept only the model tables reddened a
 its own: resolving a decal needs an install. The sounds still come from the timeline's schedule: the `soundprecache`
 table loads every entry (`PrecacheSound` always preloads, `SoundEmitterSystem.cpp:1507`), and how that sits under the
 sound cache's 512 MB cap is to be measured before it moves.
+
+**The effect walks for particle names go** (the fifth). The level load listed the systems of every recorded explosion,
+heal beam and muzzle flash. Those systems are the weapon scripts' and the weapons' own `Precache`
+(`CTFWeaponBase::Precache`, tf_weaponbase.cpp:475-519: muzzle flash, the three explosion effects, the tracers;
+`CWeaponMedigun::Precache`, tf_weapon_medigun.cpp:349-363), which is shared code: the server runs it for every weapon it
+registers and puts each name in `ParticleEffectNames`. *Measured* with a new probe, `particle-walks-vs-table`, its control
+the crit glow every player precaches (tf_player.cpp:3034): every gcor era from 2007 carries the table (224 names in 2007,
+391 in 2009), and the walks named nothing beyond it on a 2017 match (`20171113_2240_cp_badlands_red_blu`, 2,610 names)
+and only `medicgun_beam_red_targeted` and `_blue_targeted` on a 2008 SourceTV demo (296 names), whose server predates the
+targeted beam this client draws. So the list is now the table, the client's own lists as before, every beam variant
+`CWeaponMedigun::Precache` names for both teams (keeping the 2008 targeted pair), and each medigun item's
+`custom_particlesystem` for both teams, from the look-ahead (D287; no SDK code precaches it). `ExplosionEffects.Used`
+had no other reader and is deleted. Tested by `ParticleSystemsUsed_ADemoWithNoBeams_HasEveryBeamVariantForBothTeams`
+(the control: the demo's table names no beam); a sabotage dropping the targeted variant reddened it. The tracer names
+still come from the load's traced shots until tracing moves to the host.
