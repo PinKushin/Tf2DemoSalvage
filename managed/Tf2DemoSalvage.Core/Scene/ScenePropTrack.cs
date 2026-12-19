@@ -1141,7 +1141,7 @@ public readonly record struct ScenePropFacts(
 /// opened at tick 900 was shut at 899, and inventing a position halfway would be this project
 /// making up data it was not given.
 /// </remarks>
-public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
+public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponModelState
 {
     /// <summary>
     /// The STATE each update stated, by arrival — everything that is not interpolated (B382).
@@ -1887,6 +1887,14 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     /// reviews 2-3), "" for -1; null when it set none or a later update restated the field.
     /// </summary>
     internal string? CreatedViewModel { get; set; }
+
+    string? IWeaponModelState.HeldModel { get => HeldModel; set => HeldModel = value; }
+
+    string? IWeaponModelState.ClientModelIndex { get => ClientModelIndex; set => ClientModelIndex = value; }
+
+    string? IWeaponModelState.CachedWorldModel { get => CachedWorldModel; set => CachedWorldModel = value; }
+
+    string? IWeaponModelState.CreatedViewModel { get => CreatedViewModel; set => CreatedViewModel = value; }
 
     /// <summary>A TF weapon's client `m_nSequence`, which `SetSequence( 0 )` writes and only a received one replaces (B873 review 3).</summary>
     internal int ClientSequence { get; set; }

@@ -1018,6 +1018,11 @@ public sealed partial class EntityState
             return sent with { NextMeleeCrit = true };
         }
 
+        if (key.Equals($"{AnimatingTable}.{SequenceProperty}", StringComparison.Ordinal))
+        {
+            return sent with { Sequence = true };
+        }
+
         // Either table `Effects()` reads: a viewmodel declares its own copy.
         if (key.Equals($"{BaseEntityTable}.{EffectsProperty}", StringComparison.Ordinal) ||
             key.Equals($"{ViewModelTable}.{EffectsProperty}", StringComparison.Ordinal))

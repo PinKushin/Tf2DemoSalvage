@@ -773,16 +773,64 @@ internal sealed class TfWeaponModels
     /// <summary>`VISION_MODE_ROME` (`shareddefs.h:987`), slot 3 (B873 review 6, item 5).</summary>
     private const int VisionModeRome = 3;
 
+    private const string ViewModelIndexProperty = "m_iViewModelIndex";
+
+    /// <summary>`C_TFWeaponBuilder` or `C_TFWeaponSapper` beneath it, whose `PostDataUpdate` sets the viewmodel at creation.</summary>
+    private static bool BuildsObjects(EntityState state) =>
+        string.Equals(state.ClassName, "CTFWeaponBuilder", StringComparison.Ordinal)
+        || string.Equals(state.ClassName, "CTFWeaponSapper", StringComparison.Ordinal);
+
+    /// <summary>`!pOwner->ShouldDrawThisPlayer()` for a weapon's owner, as far as the demo can say (B873).</summary>
+    /// <param name="owner">The owner's slot, resolved with its serial; null for none.</param>
+    /// <param name="entities">The entities as of this update.</param>
+    /// <param name="recorderSlot">The recorder's player slot, the POV demo's local player.</param>
+    /// <param name="isSourceTv">Whether the demo is a SourceTV recording.</param>
+    /// <returns>Whether the owner is seen in first person, so its weapon takes its viewmodel.</returns>
+    /// <remarks>
+    /// `ShouldDrawThisPlayer` is `!InFirstPersonView()` while `cl_first_person_uses_world_model` is 0, its default
+    /// (`c_baseplayer.cpp:1992-2011`). `InFirstPersonView`: the local player, or the one the local player watches
+    /// `OBS_MODE_IN_EYE`, when `LocalPlayerInFirstPersonView` — the local player's mode is `OBS_MODE_NONE` or
+    /// `OBS_MODE_IN_EYE` and the camera is not third person (`:1919-1986`). A null owner is no local player and no in-eye
+    /// target, so false. **What the demo cannot say, taken at its default and filed (B882)**: `input->CAM_IsThirdPerson()`
+    /// (the watcher's camera — a taunt's included), `m_Local.m_bForceLocalPlayerDraw`, the competitive match-summary
+    /// stage, the cvar; and a SourceTV demo, whose `GetObserverMode()` is the watcher's `HLTVCamera()->GetMode()`
+    /// (`:642-682`), takes every weapon's world model here.
+    ///
+    /// **The watched target is `m_hObserverTarget` resolved with its serial** (review 2, item 7), as `GetObserverTarget()`'s
+    /// `EHANDLE` is: a stale handle watches nobody.
+    ///
+    /// **A weapon with no owner** — *interpolated, not read*: `UpdateModelIndex` calls `pOwner->ShouldDrawThisPlayer()` on
+    /// `ToBasePlayer( GetOwner() )` with no null test (`tf_weaponbase.cpp:3467-3468`), undefined behaviour on a null owner.
+    /// Taken as the world-model branch, the answer `InFirstPersonView` gives anything that is neither the local player nor
+    /// the one it watches.
+    /// </remarks>
+    public static bool OwnerInFirstPerson(int? owner, EntityStateTable entities, int? recorderSlot, bool isSourceTv)
+    {
+        ArgumentNullException.ThrowIfNull(entities);
+        if (isSourceTv || owner is not { } holder || recorderSlot is not { } slot
+            || !entities.TryGet(slot + 1, out EntityState? local))
+        {
+            return false;
+        }
+
+        int mode = local.ObserverMode() ?? ObserverModes.None;
+
+        return holder == slot + 1
+            ? mode is ObserverModes.None or ObserverModes.InEye
+            : mode == ObserverModes.InEye && entities.Resolve(local.ObserverTargetHandle()) == holder;
+    }
+
     /// <summary>The B.A.S.E. Jumper's two packs, as `CTFWearable::GetWorldModelIndex` names them (`tf_item_wearable.cpp:475-476`).</summary>
     private const string ParachuteOpenModel = "models/workshop/weapons/c_models/c_paratooper_pack/c_paratrooper_pack_open.mdl";
 
     private const string ParachuteClosedModel = "models/workshop/weapons/c_models/c_paratooper_pack/c_paratrooper_pack.mdl";
 
     /// <summary>
-    /// `C_TFWeaponBuilder::PostDataUpdate` at creation, and what later updates do to it (B873 reviews 2-3).
+    /// `C_TFWeaponBuilder::PostDataUpdate` at creation, before its base (`c_tf_weapon_builder.cpp:175-190`), and what later
+    /// updates do to it (B873 reviews 2-3); nothing for any other weapon.
     /// </summary>
     /// <param name="call">The weapon's update.</param>
-    /// <param name="restatesViewModel">Whether this update carried `m_iViewModelIndex`.</param>
+    /// <param name="received">What this update received: a delta's wire, or a re-entry's baseline overlaid by its wire.</param>
     /// <remarks>
     /// **At `DATA_UPDATE_CREATED`**: `m_iViewModelIndex = CBaseEntity::PrecacheModel( GetViewModel( 0 ) )` for a non-empty
     /// name (`c_tf_weapon_builder.cpp:175-190`) — on the client `PrecacheModel` is `modelinfo->GetModelIndex( name )`
@@ -791,8 +839,14 @@ internal sealed class TfWeaponModels
     /// re-entry, which decodes the baseline and its delta whether or not the delta names the field (review 4, item 2; the
     /// review-3 wording, a re-entry "restating" the value, read the delta alone and was wrong).
     /// </remarks>
-    public static void NoteViewModel(ref WeaponCall call, bool restatesViewModel)
+    public static void NoteViewModel(ref WeaponCall call, IReadOnlyList<DecodedProperty> received)
     {
+        if (!BuildsObjects(call.State))
+        {
+            return;
+        }
+
+        bool restatesViewModel = Carries(received, DemoTimeline.CombatWeaponTable, ViewModelIndexProperty);
         if (call.State.JustCreated)
         {
             call.Track.CreatedViewModel = call.Context.Facts.CreatedViewModel(call.Question) is { Length: > 0 } name
@@ -831,7 +885,7 @@ internal sealed class TfWeaponModels
     /// </list>
     /// **Lookups are `modelinfo->GetModelIndex`** (<see cref="Index"/>); none of the hard-coded models is translated.
     /// </remarks>
-    private bool WorldModelIndex(ref WeaponCall call, EntityState weapon, ScenePropTrack? track, out string? model)
+    private bool WorldModelIndex(ref WeaponCall call, EntityState weapon, IWeaponModelState? track, out string? model)
     {
         ModelPrecache precache = call.Context.Precache;
 
@@ -898,7 +952,7 @@ internal sealed class TfWeaponModels
             {
                 // `pDisguiseWeapon->GetWorldModelIndex()`, virtual: its own class's overrides, its own cache.
                 return WorldModelIndex(
-                    ref call, disguiseWeapon, call.Context.Tracks.GetValueOrDefault(disguise), out model);
+                    ref call, disguiseWeapon, call.Context.StateOf(disguise), out model);
             }
         }
 
@@ -917,7 +971,7 @@ internal sealed class TfWeaponModels
     /// no answer at all, which leaves the cache at 0 to be asked next time — the build's own state, not the engine's.
     /// Asked once per update for <paramref name="call"/>'s own weapon, whichever of the two calls comes first.
     /// </remarks>
-    private static bool CachedWorldModel(ref WeaponCall call, EntityState weapon, ScenePropTrack? track, out string? cached)
+    private static bool CachedWorldModel(ref WeaponCall call, EntityState weapon, IWeaponModelState? track, out string? cached)
     {
         if (track?.CachedWorldModel is { } held)
         {
@@ -957,7 +1011,7 @@ internal sealed class TfWeaponModels
     }
 
     /// <summary>Keeps a computed index unless it is 0 (an empty name's), and answers it.</summary>
-    private static bool Cache(ScenePropTrack? track, string? index, out string? cached)
+    private static bool Cache(IWeaponModelState? track, string? index, out string? cached)
     {
         if (index is not { Length: 0 } && track is not null)
         {
@@ -1250,16 +1304,26 @@ internal readonly record struct WeaponContext(
     bool IsSourceTv,
     Func<string, string?> ServerConVar,
     IModelFacts Facts,
-    TfWeaponModels Weapons);
+    TfWeaponModels Weapons,
+    ClientEntityList? Host = null)
+{
+    /// <summary>Another weapon's client model state: the host's entity, or the timeline's track while it builds (D295).</summary>
+    /// <param name="index">The weapon's entity index.</param>
+    /// <returns>Its state; null for none.</returns>
+    public IWeaponModelState? StateOf(int index) => Host is { } host ? host.Get(index) : Tracks.GetValueOrDefault(index);
+}
 
 /// <summary>One TF weapon update: its inputs, and what it asked the install, so neither is asked twice (review 3, item 11).</summary>
-internal struct WeaponCall(EntityState state, ScenePropTrack track, int? owner, bool firstPerson, WeaponContext context)
+internal struct WeaponCall(EntityState state, IWeaponModelState track, int? owner, bool firstPerson, WeaponContext context)
 {
     /// <summary>The weapon.</summary>
     public EntityState State { get; } = state;
 
-    /// <summary>Its track.</summary>
-    public ScenePropTrack Track { get; } = track;
+    /// <summary>Its client model state: the host's entity, or the timeline's track.</summary>
+    public IWeaponModelState Track { get; } = track;
+
+    /// <summary>The timeline's track, which its own build stamps; null on the host.</summary>
+    public ScenePropTrack? Prop { get; init; }
 
     /// <summary>`GetOwner()`'s slot, resolved with its serial.</summary>
     public int? Owner { get; } = owner;

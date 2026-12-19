@@ -75,6 +75,9 @@ public sealed class DemoHost : IDisposable
     private double _remainder;
     private bool _fullyConnected;
     private int _playerSlot;
+
+    /// <summary>Whether the connection is a SourceTV relay, from `svc_ServerInfo`.</summary>
+    private bool _isSourceTv;
     private int _maxClients;
     private int _viewEntity;
 
@@ -256,12 +259,40 @@ public sealed class DemoHost : IDisposable
         weapons.UseFacts(install);
         weapons.StatesReceived(applied, _table, Props.CombatWeapons);
 
-        // ponytail: `IsSourceTv` false and no tracks: `Packet` reads neither, only the model choices the host does not run yet.
-        weapons.Packet(
-            applied,
-            new WeaponContext(_table, _precache, Props.Tracks, _state.NetworkProtocol, _playerSlot, false, _conVars.Lookup(), install, weapons),
-            Props.PredictsForOwner,
-            Props.CombatWeapons);
+        weapons.Packet(applied, WeaponContextFor(install), Props.PredictsForOwner, Props.CombatWeapons);
+    }
+
+    /// <summary>The recording as a weapon update on the host finds it: its model state is the host entity's (D295).</summary>
+    private WeaponContext WeaponContextFor(IModelFacts install) => new(
+        _table!, _precache, Props!.Tracks, _state.NetworkProtocol, _playerSlot, _isSourceTv, _conVars.Lookup(), install, Props.Weapons, Entities);
+
+    /// <summary>
+    /// `CTFWeaponBase::UpdateModelIndex` for one TF weapon in the packet's `PostDataUpdate`s (`tf_weaponbase.cpp:3455-3484`),
+    /// with the flags the last render computed; its update is kept for the frame's `OnDataChanged` (<see cref="ProvisionDataChanged"/>).
+    /// </summary>
+    /// <returns>The model wanted, null when nothing can name one; and whether it is the world model's branch.</returns>
+    private (string? Model, bool World) WeaponModel(ClientEntity entity, EntityState state, IReadOnlyList<DecodedProperty> received)
+    {
+        int? owner = _table!.Resolve(state.WeaponOwnerHandle());
+        bool firstPerson = TfWeaponModels.OwnerInFirstPerson(owner, _table, _playerSlot, _isSourceTv);
+        if (Entities?.Install?.Invoke() is not { } install || Props is not { Weapons.Step: not null })
+        {
+            return (null, !firstPerson);
+        }
+
+        if (state.JustCreated)
+        {
+            // A new object's `m_nModelIndex` and `m_iCachedModelIndex` are the constructor's (`tf_weaponbase.cpp:335`).
+            entity.ModelPath = null;
+            entity.ClientModelIndex = null;
+            entity.CachedWorldModel = null;
+        }
+
+        WeaponCall call = new(state, entity, owner, firstPerson, WeaponContextFor(install));
+        TfWeaponModels.NoteViewModel(ref call, received);
+        string? desired = Props.Weapons.BeforeLatch(ref call);
+        Props.WeaponCalls[entity.Index] = call;
+        return (desired, !firstPerson);
     }
 
     /// <summary>
@@ -293,8 +324,16 @@ public sealed class DemoHost : IDisposable
             }
 
             weapons.DataChanged(queued.Index);
+
+            // `C_BaseCombatWeapon::OnDataChanged` after the whole of `PostDataUpdate` (`c_basecombatweapon.cpp:134-164`).
+            if (Props.WeaponCalls.Remove(queued.Index, out WeaponCall call) && weapons.AfterUpdate(ref call) is { } world)
+            {
+                queued.ModelPath = world;
+            }
         }
 
+        // A weapon's update not queued this frame — released before it — asks nothing more.
+        Props.WeaponCalls.Clear();
         weapons.DataChangedDone();
 
         // Each player's `m_Providers` is his own: an item's `OnDataChanged` changes its owner's list, queued or not.
@@ -941,6 +980,7 @@ public sealed class DemoHost : IDisposable
                 }
 
                 _playerSlot = info.PlayerSlot;
+                _isSourceTv = info.IsSourceTv;
                 _viewEntity = info.PlayerSlot + 1;
                 _maxClients = info.MaxPlayers;
                 if (Entities is not null)
@@ -1128,9 +1168,10 @@ public sealed class DemoHost : IDisposable
         // A packet is read on the server's clock: `CClientState::ProcessTick` (engine.dll x64 `0x1801fb8c0`) sets
         // `gpGlobals->curtime` to `net_Tick · interval` before the packet's entities are read, so a latch's fallback
         // changetime and its prune are the server tick's, not the client tick's.
-        _packets.Apply(applied, _table, new ClientFrameClock(LastTimeStamp, _interpolation, LastTimeStamp));
-        _entityUpdates++;
+        // The packet's vision inputs first, as the decode leaves them, then each weapon's `PostDataUpdate` reads them.
         ProvisionReceived(applied);
+        _packets.Apply(applied, _table, new ClientFrameClock(LastTimeStamp, _interpolation, LastTimeStamp), WeaponModel);
+        _entityUpdates++;
         NoteReceived(applied);
 
         // Each corpse its packet creates, built at the frame's data-change events (`RunFrame`, D283 group F), and each

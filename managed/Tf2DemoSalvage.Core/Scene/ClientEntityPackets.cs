@@ -55,7 +55,7 @@ public sealed class ClientEntityPackets(
     /// <summary>The class `tf_gamerules` networks as, whose table carries `DT_TFGameRules` (`tf_gamerules.cpp`).</summary>
     private const string GameRulesProxyClass = "CTFGameRulesProxy";
 
-    private readonly List<(ClientEntity Entity, bool Created)> _written = [];
+    private readonly List<(ClientEntity Entity, bool Created, EntityState State, IReadOnlyList<DecodedProperty> Received)> _written = [];
     private readonly HashSet<int> _mentioned = [];
     private readonly List<(ClientEntity Entity, int? Parent)> _unchanged = [];
 
@@ -114,13 +114,22 @@ public sealed class ClientEntityPackets(
     /// <param name="applied">What the table applied, in its order: a full packet's releases first.</param>
     /// <param name="table">The table holding each entity's received state.</param>
     /// <param name="clock">The clocks a latch reads.</param>
+    /// <param name="weaponModel">
+    /// A TF weapon's `CTFWeaponBase::UpdateModelIndex`, the first thing its `PostDataUpdate` does (`tf_weaponbase.cpp:3455-3484`):
+    /// the model it wants, null when nothing can name one, and whether it is the world model, which `SetSequence( 0 )`s.
+    /// Handed per packet by the host, so a copy of the host runs its own (D295). Null leaves the wire's model.
+    /// </param>
     /// <remarks>
     /// A `Leave` runs no `PreDataUpdate` (`NotifyShouldTransmit( SHOULDTRANSMIT_END )` only, `c_baseentity.cpp:2073-2134`),
     /// so it writes nothing here; a `Delete` destroys the entity. A new object is the table's
     /// <see cref="EntityState.JustCreated"/>: a new serial, or any `Enter` of a full packet (`CL_CopyNewEntity`,
     /// `0x180088f40`).
     /// </remarks>
-    public void Apply(IReadOnlyList<DecodedEntity> applied, EntityStateTable table, ClientFrameClock clock)
+    public void Apply(
+        IReadOnlyList<DecodedEntity> applied,
+        EntityStateTable table,
+        ClientFrameClock clock,
+        Func<ClientEntity, EntityState, IReadOnlyList<DecodedProperty>, (string? Model, bool World)>? weaponModel = null)
     {
         ArgumentNullException.ThrowIfNull(applied);
         ArgumentNullException.ThrowIfNull(table);
@@ -208,7 +217,7 @@ public sealed class ClientEntityPackets(
             IReadOnlyList<DecodedProperty> received =
                 decoded.UpdateType == EntityUpdateType.Enter && !created ? table.Received(decoded) : decoded.Properties;
             AnimationSent sent = created ? AnimationSent.Everything : EntityState.AnimationSentBy(received);
-            Receive(entity, state, table, sent);
+            Receive(entity, state, table, sent, ownWeaponModel: weaponModel is not null);
             if (entity.IsAnimating)
             {
                 ReceiveAnimating(entity, state, sent);
@@ -219,7 +228,7 @@ public sealed class ClientEntityPackets(
                 ReceiveViewModel(entity, state, clock.CurTime);
             }
 
-            _written.Add((entity, created));
+            _written.Add((entity, created, state, received));
         }
 
         // ponytail: an explicit delete (`ReadDeletions`) sits last in the list, so an unchanged entity above its index is
@@ -227,13 +236,18 @@ public sealed class ClientEntityPackets(
         // matches. Ordering the explicit deletes after this flush would close it.
         PreserveBelow(preserved, int.MaxValue);
 
-        foreach ((ClientEntity entity, bool created) in _written)
+        foreach ((ClientEntity entity, bool created, EntityState state, IReadOnlyList<DecodedProperty> received) in _written)
         {
             // `C_TFPlayer::ValidateModelIndex` runs inside `PostDataUpdate` (`c_baseentity.cpp:2609`), after every entity's
             // receive, so the local player's team it compares against is this packet's.
             if (entity.IsPlayer)
             {
                 entity.ModelPath = PlayerModel(entity);
+            }
+
+            if (entity.IsTfWeapon && weaponModel is not null)
+            {
+                UpdateModelIndex(entity, state, received, weaponModel);
             }
 
             list.PostDataUpdate(entity, created, clock);
@@ -252,8 +266,42 @@ public sealed class ClientEntityPackets(
         }
     }
 
-    /// <summary>The receive: what `RecvTable_Decode` and the proxies leave in the entity's networked fields.</summary>
-    private void Receive(ClientEntity entity, EntityState state, EntityStateTable table, AnimationSent sent)
+    /// <summary>
+    /// `CTFWeaponBase::UpdateModelIndex` (`tf_weaponbase.cpp:3462-3484`): the world model takes `SetSequence( 0 )`, and the
+    /// wanted model is set when the client's `m_nModelIndex` differs. When nothing can name one, the wire's stands.
+    /// </summary>
+    private void UpdateModelIndex(
+        ClientEntity entity,
+        EntityState state,
+        IReadOnlyList<DecodedProperty> received,
+        Func<ClientEntity, EntityState, IReadOnlyList<DecodedProperty>, (string? Model, bool World)> weaponModel)
+    {
+        (string? desired, bool world) = weaponModel(entity, state, received);
+        if (world)
+        {
+            entity.Sequence = 0;
+        }
+
+        if (desired is null)
+        {
+            entity.ModelPath = WireModel(state);
+        }
+        else if (!string.Equals(desired, entity.ClientModelIndex, StringComparison.Ordinal))
+        {
+            entity.ClientModelIndex = desired;
+            entity.ModelPath = desired;
+        }
+    }
+
+    /// <summary>The model the wire's `m_nModelIndex` names; null for none.</summary>
+    private string? WireModel(EntityState state) =>
+        state.ModelIndex() is { } model ? models?.Path(ModelPrecache.Unpack(model, protocol)) : null;
+
+    /// <summary>
+    /// The receive: what `RecvTable_Decode` and the proxies leave in the entity's networked fields. With `ownWeaponModel` a
+    /// TF weapon's model is its own `UpdateModelIndex`'s, not the wire's.
+    /// </summary>
+    private void Receive(ClientEntity entity, EntityState state, EntityStateTable table, AnimationSent sent, bool ownWeaponModel)
     {
         // `DT_SceneEntity` (`c_sceneentity.cpp:44-54`); the name is `GetSceneFileName()`'s table lookup, read on creation.
         if (entity.Scene is { } scene)
@@ -311,7 +359,12 @@ public sealed class ClientEntityPackets(
         // `IsFollowingEntity` (`:3176-3179`) asks the move parent itself when called.
         entity.BoneMergedWithoutMoveType = boneMerged(state) && (state.MoveType ?? MoveTypeNone) == MoveTypeNone;
 
-        entity.ModelPath = state.ModelIndex() is { } model ? models?.Path(ModelPrecache.Unpack(model, protocol)) : null;
+        // A TF weapon's `m_nModelIndex` is the viewmodel the server's `Equip` set (`basecombatweapon_shared.cpp:1012-1015`);
+        // its own `UpdateModelIndex` sets the client's over it before anything reads it (`tf_weaponbase.cpp:3455-3484`).
+        if (!(entity.IsTfWeapon && ownWeaponModel))
+        {
+            entity.ModelPath = WireModel(state);
+        }
 
         // `m_nRenderMode` is received before `m_fEffects` (`baseentity.cpp:277-278`), so the effects proxy's
         // `UpdateVisibility` sees this update's render mode.
@@ -573,8 +626,9 @@ public sealed class ClientEntityPackets(
             WriteIfSent(live, ClientEntity.LayerOrder, layer.Order, sent.Layer(element, 4));
         }
 
-        // `RecvProxy_Sequence` marks the sequence received (`c_baseanimating.cpp:6540-6543`).
-        if (state.AnimationSequence() is { } sequence)
+        // `RecvProxy_Sequence` marks the sequence received (`c_baseanimating.cpp:6540-6543`), and runs only for a carried one,
+        // so a client's own `SetSequence( 0 )` (`tf_weaponbase.cpp:3480`) stays until the server restates it.
+        if (sent.Sequence && state.AnimationSequence() is { } sequence)
         {
             entity.Sequence = sequence;
             entity.ReceivedSequence = true;

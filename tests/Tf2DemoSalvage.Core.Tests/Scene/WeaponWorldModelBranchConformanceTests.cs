@@ -969,6 +969,152 @@ public sealed class WeaponWorldModelBranchConformanceTests
     }
 
     /// <summary>
+    /// **The host's weapon sets its own model in each update's `PostDataUpdate`** (`tf_weaponbase.cpp:3455-3484`; D295):
+    /// `GetWorldModelIndex` translates with the flags the last render computed, so goggles registered in the first frame's
+    /// `OnDataChanged` reach the flags at the second render and the weapon's model at the third packet — the plain
+    /// flamethrower until then, the Rainblower after. The control: goggles that never provide leave the flamethrower.
+    /// </summary>
+    /// <param name="parity">The goggles' parity as they enter.</param>
+    /// <param name="expected">The weapon's distinct models on the host, in order.</param>
+    [TestCase(1, new[] { Flamethrower, Rainblower })]
+    [TestCase(0, new[] { Flamethrower })]
+    public void RunFrame_AWeaponUnderGogglesRegisteredLater_TakesTheRainblowerAtItsNextUpdate(int parity, string[] expected)
+    {
+        RecordingWeaponFacts facts = new(Rainblower, FactsByModel()) { Pyrovision = new HashSet<int> { VisionItem } };
+        byte[] demo = SyntheticAnimatingProp.Weapon(
+            Models,
+            new TfWeaponSpec
+            {
+                ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                Item = Item,
+                OwnerClass = 7,
+                GameRules = true,
+                RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                OwnedItem = (VisionItem, SyntheticAnimatingProp.WatcherSlot),
+                OwnedItemParity = parity,
+            },
+            Frames(3));
+
+        HostWeapon(demo, facts, weapon => weapon.ModelPath).ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **`SetSequence( 0 )` persists on the host** (`tf_weaponbase.cpp:3480`; review 3, item 10): a weapon drawn by its
+    /// world model writes 0 into the client's `m_nSequence`, which only a received sequence overwrites (`RecvProxy_Sequence`
+    /// runs for a carried field alone), so a weapon turning first person keeps 0. The control restates 7 at frame 2.
+    /// </summary>
+    /// <param name="restatedAt2">Whether frame 2 restates `m_nSequence`.</param>
+    /// <param name="expected">The weapon's distinct sequences on the host, in order.</param>
+    [TestCase(false, new[] { 0 })]
+    [TestCase(true, new[] { 0, 7 })]
+    public void RunFrame_AWeaponTurningFirstPerson_KeepsSequenceZeroUntilRestated(bool restatedAt2, int[] expected)
+    {
+        byte[] demo = SyntheticAnimatingProp.Weapon(
+            Models,
+            new TfWeaponSpec
+            {
+                Item = Item,
+                OwnerClass = 5,
+                RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                ViewModelIndex = 1,
+                SequenceFrames = [5, null, restatedAt2 ? 7 : null],
+                WatcherFrames = frame => frame switch
+                {
+                    0 => new Dictionary<string, int> { ["m_iObserverMode"] = 5, ["m_hObserverTarget"] = OwnerHandle },
+                    1 => new Dictionary<string, int> { ["m_iObserverMode"] = ObserverModes.InEye },
+                    _ => null,
+                },
+            },
+            Frames(3));
+
+        HostWeapon(demo, Facts(), weapon => weapon.Sequence).ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A weapon watched in-eye takes its world model back in its `OnDataChanged`** (`c_basecombatweapon.cpp:134-164`):
+    /// its `PostDataUpdate` sets the viewmodel (`tf_weaponbase.cpp:3468-3471`), and since it is not the local player's own,
+    /// `CalcOverrideModelIndex` sets the world model again in the same frame — so no render of the host sees the viewmodel
+    /// (`m_iViewModelIndex` 1, the wire model). The control is the recorder's own weapon in first person, whose
+    /// `OnDataChanged` skips the branch (`:138-139`) and keeps it.
+    /// </summary>
+    /// <param name="recorderOwns">Whether the recorder owns the weapon, rather than watching its owner in-eye.</param>
+    /// <param name="expected">The weapon's distinct models on the host, in order.</param>
+    [TestCase(false, new[] { ItemModel })]
+    [TestCase(true, new[] { WireModel })]
+    public void RunFrame_AWeaponWatchedInEye_TakesItsWorldModelBackInItsOnDataChanged(bool recorderOwns, string[] expected)
+    {
+        byte[] demo = SyntheticAnimatingProp.Weapon(
+            Models,
+            new TfWeaponSpec
+            {
+                Item = Item,
+                OwnerClass = 5,
+                OwnerObserverMode = ObserverModes.None,
+                RecorderSlot = (recorderOwns ? SyntheticAnimatingProp.OwnerSlot : SyntheticAnimatingProp.WatcherSlot) - 1,
+                ViewModelIndex = 1,
+                WatcherFrames = frame => frame == 0
+                    ? new Dictionary<string, int> { ["m_iObserverMode"] = ObserverModes.InEye, ["m_hObserverTarget"] = OwnerHandle }
+                    : null,
+            },
+            Frames(3));
+
+        HostWeapon(demo, Facts(), weapon => weapon.ModelPath).ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **The recorder's own builder in first person takes its viewmodel on the host** (`tf_weaponbase.cpp:3468-3471`,
+    /// `c_tf_weapon_builder.cpp:175-190`): the creation's override, until an update that receives `m_iViewModelIndex`
+    /// writes the wire's over it. The control states the field only at creation.
+    /// </summary>
+    /// <param name="restatedAt2">Whether frame 2 carries `m_iViewModelIndex` again.</param>
+    /// <param name="expected">The builder's distinct models on the host, in order.</param>
+    [TestCase(false, new[] { DisguiseModel })]
+    [TestCase(true, new[] { DisguiseModel, WireModel })]
+    public void RunFrame_TheRecordersOwnBuilder_TakesItsCreatedViewModelUntilRestated(bool restatedAt2, string[] expected)
+    {
+        byte[] demo = SyntheticAnimatingProp.Weapon(
+            Models,
+            new TfWeaponSpec
+            {
+                ClassName = SyntheticAnimatingProp.BuilderClass,
+                Item = Item,
+                OwnerClass = 9,
+                OwnerObserverMode = ObserverModes.None,
+                RecorderSlot = SyntheticAnimatingProp.OwnerSlot - 1,
+                ViewModelIndexFrames = [1, null, restatedAt2 ? 1 : null],
+            },
+            Frames(3));
+
+        HostWeapon(demo, Facts().Building(DisguiseModel), weapon => weapon.ModelPath).ShouldBe(expected);
+    }
+
+    /// <summary>The weapon's value on the host after each frame, each change once, in order.</summary>
+    private static List<T> HostWeapon<T>(byte[] demo, RecordingWeaponFacts facts, Func<ClientEntity, T> read)
+    {
+        ReadOnlyMemory<byte> file = demo;
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false, facts.FactsOf) { Install = () => facts });
+        List<T> seen = [];
+
+        // Past the last of `Frames(3)`'s packets, at tick 23.
+        for (int frame = 0; frame < 40; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+            if (host.Entities?.Get(SyntheticAnimatingProp.EntityIndex) is { } weapon
+                && (seen.Count == 0 || !EqualityComparer<T>.Default.Equals(seen[^1], read(weapon))))
+            {
+                seen.Add(read(weapon));
+            }
+        }
+
+        return seen;
+    }
+
+    /// <summary>
     /// **A provision is registered only when `m_iReapplyProvisionParity` changes** (`attribute_manager.cpp:146-160`; review
     /// 5, item 3): the client's old value is a new object's zeroed 0, so goggles created with parity 0 provide nothing —
     /// the Rainblower is translated to the plain flamethrower — and with the server's first `ProvideTo`'s 1 they provide.

@@ -14,7 +14,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// (`c_baseentity.cpp:905-906`; velocity is commented out at `:907-912`). A derived class adds its own to
 /// <see cref="Vars"/>. Prediction and client-created entities are not ported: a demo plays with neither.
 /// </remarks>
-public sealed class ClientEntity
+public sealed class ClientEntity : IWeaponModelState
 {
     /// <summary>`LATCH_ANIMATION_VAR` (`interpolatedvar.h:30`).</summary>
     public const int LatchAnimationVar = 1 << 0;
@@ -193,7 +193,30 @@ public sealed class ClientEntity
     internal float OldCycle { get; set; }
 
     /// <summary>The model `m_nModelIndex` names, as the precache table resolves it.</summary>
+    /// <remarks>
+    /// A TF weapon's is the model its own `UpdateModelIndex` and `OnDataChanged` set (`tf_weaponbase.cpp:3455-3484`,
+    /// `c_basecombatweapon.cpp:157-164`), translated by the weapon flags of that update; the wire's only when nothing could
+    /// name one (<see cref="TfWeaponModels.BeforeLatch"/>).
+    /// </remarks>
     public string? ModelPath { get; set; }
+
+    /// <summary>A TF weapon's client `m_nModelIndex` apart from the pointer (<see cref="IWeaponModelState.ClientModelIndex"/>).</summary>
+    internal string? ClientModelIndex { get; set; }
+
+    /// <summary>A TF weapon's `m_iCachedModelIndex` (<see cref="IWeaponModelState.CachedWorldModel"/>), 0 from its constructor.</summary>
+    internal string? CachedWorldModel { get; set; }
+
+    /// <summary>A builder's creation `m_iViewModelIndex` (<see cref="IWeaponModelState.CreatedViewModel"/>).</summary>
+    internal string? CreatedViewModel { get; set; }
+
+    // The pointer is `ModelPath`: the host's `PostDataUpdate` loads whatever it names (D295).
+    string? IWeaponModelState.HeldModel { get => ModelPath; set => ModelPath = value; }
+
+    string? IWeaponModelState.ClientModelIndex { get => ClientModelIndex; set => ClientModelIndex = value; }
+
+    string? IWeaponModelState.CachedWorldModel { get => CachedWorldModel; set => CachedWorldModel = value; }
+
+    string? IWeaponModelState.CreatedViewModel { get => CreatedViewModel; set => CreatedViewModel = value; }
 
     /// <summary>The model `SetModelPointer` last took, which `OnNewModel` ran for.</summary>
     internal string? LoadedModelPath { get; set; }

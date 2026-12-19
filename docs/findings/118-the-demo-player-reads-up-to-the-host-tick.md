@@ -5669,3 +5669,47 @@ So on the host the weapon's model belongs on its entity, fixed at its update. Th
 `ConVarPlayback.PlayedBy`/`PlayedWith` exist only to recover after the fact which render played the update. They have
 no host equivalent and go with the replay (D295 addendum). The weapon choice is still tied to the timeline's
 `ScenePropTrack` (`TfWeaponModels.AfterUpdate`, `WeaponCall.Track`). Moving it onto `ClientEntity` is the next part.
+
+### Group G, the weapon's model on the host (2026-12-18)
+
+A TF weapon's client model state now lives on the host's `ClientEntity`. That state is `m_nModelIndex`, the held
+pointer, `m_iCachedModelIndex`, and a builder's created viewmodel. `TfWeaponModels` reads it through one narrow
+interface, `IWeaponModelState`. The timeline's `ScenePropTrack` implements the same interface until it is deleted, so
+both paths run one model-choice code (D293).
+
+The host runs the engine's two steps at the engine's two places:
+- **`UpdateModelIndex`** runs in the packet's `PostDataUpdate` loop (`ClientEntityPackets.Apply`), before the
+  latch. It reads the flags the last render computed (`tf_weaponbase.cpp:3455-3484`). The host hands it to `Apply` per
+  packet as a function, not as a stored delegate. A stored delegate would carry the original host into a checkpoint
+  copy. A TF weapon's wire `m_nModelIndex` is the viewmodel set by the server's `Equip`
+  (`basecombatweapon_shared.cpp:1012-1015`). The receive no longer copies that model onto a TF weapon. Only when the
+  weapon cannot name a model (no install) does the wire model stand, as in the timeline.
+- **`C_BaseCombatWeapon::OnDataChanged`** runs in the frame's `OnDataChanged` loop, after this render's flags
+  (`c_basecombatweapon.cpp:134-164`). A weapon watched in-eye therefore takes its world model back within the frame.
+
+The packet's vision inputs (`TfWeaponModels.Packet`) now run before `Apply`. They read only the decoded table, so the
+weapons' `PostDataUpdate`s see them, in the same order as the timeline.
+
+**A received-only `m_nSequence`.** The host's receive used to write the held `m_nSequence` into every animating
+entity on every update. `RecvProxy_Sequence` runs only for a carried field. So the `SetSequence( 0 )` of a weapon's
+world-model branch (`tf_weaponbase.cpp:3480`) must survive an update that does not carry the sequence. `AnimationSent`
+gained `Sequence`, and the receive writes the sequence and `ReceivedSequence` only when the field is carried. This
+applies to every entity, not only weapons, because the proxy behaves that way for every class.
+
+`OwnerInFirstPerson` and the builder's created-viewmodel rule moved from the timeline's private `Builder` into
+`TfWeaponModels`. `NoteViewModel` now takes the received list and decides for itself whether the class builds objects.
+
+Tests on the host, each with its control:
+- Goggles registered in frame 1 reach the weapon at the third packet: flamethrower, then Rainblower. Goggles that
+  never provide keep the flamethrower.
+- A builder in first person takes its created viewmodel until a restatement.
+- A weapon turning first person keeps sequence 0 until the server restates 7.
+- A weapon watched in-eye shows only its world model. The recorder's own weapon keeps its viewmodel.
+
+Three sabotages, each reddening only its own cases:
+- Setting the wire model in place of the wanted one reddened the four model cases.
+- Writing a sequence that was not received reddened both sequence cases.
+- Dropping `OnDataChanged`'s model reddened only the in-eye case.
+
+Still on the timeline, next: wearables, whose model is chosen at each draw with the plain flags plus the watcher's
+`tf_spectate_pyrovision`. Also drawing the host's weapons and wearables (`PlayedClasses`), and deleting the replay.

@@ -8450,7 +8450,7 @@ public sealed class DemoTimeline
             received = entity.UpdateType == EntityUpdateType.Enter && !state.JustCreated ? entities.Received(entity) : entity.Properties;
 
             int? weaponOwner = entities.Resolve(state.WeaponOwnerHandle());
-            firstPerson = OwnerInFirstPerson(weaponOwner, entities, recorderSlot, isSourceTv);
+            firstPerson = TfWeaponModels.OwnerInFirstPerson(weaponOwner, entities, recorderSlot, isSourceTv);
 
             if (modelFacts is not null)
             {
@@ -8463,16 +8463,13 @@ public sealed class DemoTimeline
                         entities, precache, tracks, protocol, recorderSlot, isSourceTv, serverConVar, modelFacts, weaponModels))
                 {
                     Read = weaponModels.Vision.Reads,
+                    Prop = track,
                 };
                 asksWeapon = true;
 
-                if (BuildsObjects(state))
-                {
-                    // `C_TFWeaponBuilder::PostDataUpdate` at `DATA_UPDATE_CREATED`, before its base (`c_tf_weapon_builder.cpp:175-190`).
-                    // A later update writes `m_iViewModelIndex` over the override only when it RECEIVES the field — a
-                    // PVS re-entry when its baseline or its wire names it (review 5, item 7; review 4 took any `Enter`).
-                    TfWeaponModels.NoteViewModel(ref weapon, Carries(received, CombatWeaponTable, ViewModelIndexProperty));
-                }
+                // A later update writes `m_iViewModelIndex` over a builder's override only when it RECEIVES the field — a
+                // PVS re-entry when its baseline or its wire names it (review 5, item 7; review 4 took any `Enter`).
+                TfWeaponModels.NoteViewModel(ref weapon, received);
             }
         }
 
@@ -9114,10 +9111,11 @@ public sealed class DemoTimeline
                 continue;
             }
 
+            ScenePropTrack track = weapon.Prop!;
             if (weaponModels.AfterUpdate(ref weapon) is { } world)
             {
                 // No `SetSequence( 0 )` on this path.
-                SetModel(weapon.Track, world, tick, modelFacts);
+                SetModel(track, world, tick, modelFacts);
             }
 
             // **The translation this update made, both ways, for the view** (B873 review 6, item 3): `m_nModelIndex` holds
@@ -9130,9 +9128,9 @@ public sealed class DemoTimeline
                     (weaponModels.WeaponVisionFlags & VisionModels.PyroFlag) != 0 ? translation.Pyro : translation.Plain,
                     StringComparison.Ordinal))
             {
-                weapon.Track.Vision = (weapon.Track.Vision ?? new VisionModels(null, null, null, null, null, null))
+                track.Vision = (track.Vision ?? new VisionModels(null, null, null, null, null, null))
                     with { World = translation.Plain, WorldPyro = translation.Pyro, Updated = new VisionUpdate(tick, weapon.Read) };
-                weapon.Track.Stamp(tick);
+                track.Stamp(tick);
             }
         }
 
@@ -9187,15 +9185,8 @@ public sealed class DemoTimeline
         return applied;
     }
 
-    /// <summary>`C_TFWeaponBuilder` or `C_TFWeaponSapper` beneath it, whose `PostDataUpdate` sets the viewmodel at creation.</summary>
-    private static bool BuildsObjects(EntityState state) =>
-        string.Equals(state.ClassName, "CTFWeaponBuilder", StringComparison.Ordinal)
-        || string.Equals(state.ClassName, "CTFWeaponSapper", StringComparison.Ordinal);
-
     private static bool Carries(IReadOnlyList<DecodedProperty> received, string table, string property) =>
         TfWeaponModels.Carries(received, table, property);
-
-    private const string ViewModelIndexProperty = "m_iViewModelIndex";
 
     private const string BaseAnimatingTable = "DT_BaseAnimating";
 
@@ -9228,45 +9219,6 @@ public sealed class DemoTimeline
             // A `.mdl` the install lacks: unknown, so an earlier brush model's no-header answer no longer stands (B873).
             track.FactsUnknown(tick, model);
         }
-    }
-
-    /// <summary>`!pOwner->ShouldDrawThisPlayer()` for a weapon's owner, as far as the demo can say (B873).</summary>
-    /// <param name="owner">The owner's slot, resolved with its serial; null for none.</param>
-    /// <param name="entities">The entities as of this update.</param>
-    /// <param name="recorderSlot">The recorder's player slot, the POV demo's local player.</param>
-    /// <param name="isSourceTv">Whether the demo is a SourceTV recording.</param>
-    /// <returns>Whether the owner is seen in first person, so its weapon takes its viewmodel.</returns>
-    /// <remarks>
-    /// `ShouldDrawThisPlayer` is `!InFirstPersonView()` while `cl_first_person_uses_world_model` is 0, its default
-    /// (`c_baseplayer.cpp:1992-2011`). `InFirstPersonView`: the local player, or the one the local player watches
-    /// `OBS_MODE_IN_EYE`, when `LocalPlayerInFirstPersonView` — the local player's mode is `OBS_MODE_NONE` or
-    /// `OBS_MODE_IN_EYE` and the camera is not third person (`:1919-1986`). A null owner is no local player and no in-eye
-    /// target, so false. **What the demo cannot say, taken at its default and filed (B882)**: `input->CAM_IsThirdPerson()`
-    /// (the watcher's camera — a taunt's included), `m_Local.m_bForceLocalPlayerDraw`, the competitive match-summary
-    /// stage, the cvar; and a SourceTV demo, whose `GetObserverMode()` is the watcher's `HLTVCamera()->GetMode()`
-    /// (`:642-682`), takes every weapon's world model here.
-    ///
-    /// **The watched target is `m_hObserverTarget` resolved with its serial** (review 2, item 7), as `GetObserverTarget()`'s
-    /// `EHANDLE` is: a stale handle watches nobody.
-    ///
-    /// **A weapon with no owner** — *interpolated, not read*: `UpdateModelIndex` calls `pOwner->ShouldDrawThisPlayer()` on
-    /// `ToBasePlayer( GetOwner() )` with no null test (`tf_weaponbase.cpp:3467-3468`), undefined behaviour on a null owner.
-    /// Taken as the world-model branch, the answer `InFirstPersonView` gives anything that is neither the local player nor
-    /// the one it watches.
-    /// </remarks>
-    private static bool OwnerInFirstPerson(int? owner, EntityStateTable entities, int? recorderSlot, bool isSourceTv)
-    {
-        if (isSourceTv || owner is not { } holder || recorderSlot is not { } slot
-            || !entities.TryGet(slot + 1, out EntityState? local))
-        {
-            return false;
-        }
-
-        int mode = local.ObserverMode() ?? ObserverModes.None;
-
-        return holder == slot + 1
-            ? mode is ObserverModes.None or ObserverModes.InEye
-            : mode == ObserverModes.InEye && entities.Resolve(local.ObserverTargetHandle()) == holder;
     }
     }
 
