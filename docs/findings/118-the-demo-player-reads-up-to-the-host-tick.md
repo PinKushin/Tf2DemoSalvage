@@ -5525,3 +5525,16 @@ keeps the parity leaves the mirror. On the host's ask, the mirror stops his step
 flags without `TF_STUN_MOVEMENT` let him step. A fade the last run left 0.1 s ago halves his step. Each written-back
 member is asserted. Sabotage reddened only its own case each time: reading the current flags, the networked amount, or
 a zero fade start; stamping on every update; dropping the index check; stamping on creation.
+
+**The deploy time, on the weapon entity.** `m_flLastDeployTime` is a member of the weapon, 0 from its constructor
+(`tf_weaponbase.cpp:317`). Only `Deploy` sets it, to curtime (`:1319`), and no table sends or predicts it. On the client
+the only caller is prediction's weapon switch (`Weapon_Switch`, `basecombatcharacter_shared.cpp:38-65`); the re-deploy
+in `tf_player_shared.cpp:5478` is server-only. So a stamp outlives the run that made it. The timeline's ask rebuilt it
+by walking back through the commands and asking the timeline for the active weapon before each one. The host's ask now
+reads `ClientEntity.LastDeployTime` off the active weapon's entity, and a switch in the walk stamps that entity. After
+this, the host's prediction reads only his items off the timeline (step 4); the timeline's pause, which the host's ask
+never used, is no longer read on its path. Tests: a bat deployed 0.72 s before the jump lets the Atomizer's third jump
+dash and 0.69 s does not (`tf_player_shared.cpp:12867-12873`), with no switch on the timeline. A switch stamps the
+bat with its command's curtime, and a select of the weapon already held leaves the stamp. Reading another entity's stamp
+reddened only the 0.69 case, and a wrong stamp only the switch case. Not ported, as before: the `Weapon_Switch` branch
+that re-deploys a weapon already held while it is holstered or invisible.

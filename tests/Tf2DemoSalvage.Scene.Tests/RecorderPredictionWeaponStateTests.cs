@@ -171,6 +171,78 @@ public sealed class RecorderPredictionWeaponStateTests
         frame.Commands[^1].Velocity.Z.ShouldBe(dashes ? 268.3281572999747f - 6f : -12f * (after + 3), 1e-3f);
     }
 
+    /// <summary>
+    /// The host's weapon carries its own `m_flLastDeployTime` (D283 group G): no table sends or predicts it
+    /// (`tf_weaponbase.cpp:169-248`), and only `Deploy` sets it (`:1319`). At tick base 100, curtime 1.5, a bat deployed at
+    /// 0.78 is 0.72 s old, outside the Atomizer's window, and he dashes; at 0.81 it is 0.69 s old and he falls 12. The
+    /// timeline holds no switch, so its rebuild would find none and let him dash.
+    /// </summary>
+    /// <param name="deployed">The bat entity's stamp.</param>
+    /// <param name="dashes">Whether the jump air-dashes.</param>
+    [TestCase(0.78f, true)]
+    [TestCase(0.81f, false)]
+    public void FrameThrough_AHostsWeapon_ReadsItsOwnDeployTime(float deployed, bool dashes)
+    {
+        (RecorderPrediction prediction, CommandBuffer input, ClientEntityList list) = HostScout(active: 30, select: 0);
+        list.Get(30)!.LastDeployTime = deployed;
+
+        PredictedFrame frame = prediction.FrameThrough(101, input, list).ShouldNotBeNull();
+
+        frame.Commands[^1].Velocity.Z.ShouldBe(dashes ? 268.3281572999747f - 6f : -12f, 1e-3f);
+    }
+
+    /// <summary>
+    /// A switch the host's prediction runs stamps the weapon entity with that command's curtime, 1.5 at tick base 100, and the
+    /// stamp outlives the run (`tf_weaponbase.cpp:1319`), as the engine's member does. A select of the weapon already held
+    /// deploys nothing (`SelectItem`), so the stamp stays.
+    /// </summary>
+    /// <param name="active">The weapon he holds before the command.</param>
+    /// <param name="stamp">The bat's stamp after.</param>
+    [TestCase(31, 1.5f)]
+    [TestCase(30, 0.25f)]
+    public void FrameThrough_AHostsSwitch_StampsTheWeaponEntity(int active, float stamp)
+    {
+        (RecorderPrediction prediction, CommandBuffer input, ClientEntityList list) = HostScout(active, select: 30);
+        list.Get(30)!.LastDeployTime = 0.25f;
+
+        prediction.FrameThrough(101, input, list).ShouldNotBeNull();
+
+        list.Get(30)!.LastDeployTime.ShouldBe(stamp);
+    }
+
+    /// <summary>
+    /// A scout on the host's list with one air dash used at tick base 100, his bat 30 and a shotgun 31, and command 6
+    /// jumping after the packet at 100 acknowledges 5; the timeline carries his items (step 4) and no switch.
+    /// </summary>
+    private static (RecorderPrediction Prediction, CommandBuffer Input, ClientEntityList List) HostScout(int active, int select)
+    {
+        SceneItem bat = new(30, "CTFBat", 450, new EconAttributeWire([], [], false), IsWeapon: true);
+        SceneItem shotgun = new(31, "CTFShotgun", 13, new EconAttributeWire([], [], false), IsWeapon: true);
+        ScenePlayer scout = new(1, 0f, 0f, 1000f, 2, 125, 1, Flags: 0, MaxSpeed: 400f, ActiveWeapon: active) { Items = [bat, shotgun] };
+        RecordedUserCommand jump = new(101, 6, new UserCommand(6, 101, 0f, 0f, 0f, 450f, 0f, 0f, 1u << 1, 0, select, 0, 0, 0, 0));
+        CommandBuffer input = new();
+        input.ReadPacket(100, 5);
+        input.ReadUserCmd(jump);
+
+        ClientEntityList list = new(_ => false) { Input = input, LocalPlayer = 1 };
+        ClientEntity recorder = list.Create(1);
+        recorder.IsPlayer = true;
+        recorder.NetworkOrigin[2] = 1000f;
+        recorder.Team = 2;
+        recorder.PlayerClass = 1;
+        recorder.MaxSpeed = 400f;
+        recorder.ActiveWeapon = active;
+        recorder.Movement = new SceneLocalMovement { AirDash = 1, TickBase = 100 };
+        list.Create(30).ClassName = "CTFBat";
+        list.Create(31).ClassName = "CTFShotgun";
+
+        DemoTimeline timeline = DemoTimeline.ForRecorder(
+            [new TimelineFrame(100, [scout])], PlayerFlagLayout.Current, [jump], [(100, 5)], Interval, new ClientClock());
+        MapLevel level = RecorderPredictionFlagLayoutTests.EmptyWorld();
+        AttributeHooks hooks = new(ItemSchema.Read(Encoding.UTF8.GetBytes(AtomizerSchema)));
+        return (new RecorderPrediction(timeline, () => level) { Hooks = () => hooks }, input, list);
+    }
+
     /// <summary>`items_game.txt`'s attribute 250; item 450 is the Atomizer's definition, given only that attribute.</summary>
     private const string AtomizerSchema = """
         "items_game"

@@ -420,6 +420,13 @@ public sealed class ClientEntity
     /// <summary>`m_bStunNeedsFadeOut`, kept by `StunMove` likewise (`tf_player_shared.cpp:884`).</summary>
     public bool StunNeedsFadeOut { get; set; }
 
+    /// <summary>
+    /// A weapon's `m_flLastDeployTime`: 0 from the constructor (`tf_weaponbase.cpp:317`), set to curtime by `Deploy`
+    /// (`:1319`), which on the client only prediction's weapon switch calls. Not networked and not predicted, so it keeps
+    /// the last run's stamp.
+    /// </summary>
+    public float LastDeployTime { get; set; }
+
     /// <summary>`m_Shared.GetDisguiseTeam()` (<see cref="EntityState.DisguiseTeam"/>); null when unsent.</summary>
     public int? DisguiseTeam { get; set; }
 

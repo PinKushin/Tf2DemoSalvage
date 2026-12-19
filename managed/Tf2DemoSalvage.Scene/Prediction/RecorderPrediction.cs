@@ -521,7 +521,7 @@ public sealed class RecorderPrediction
 
         // `CPrediction::Update` takes `m_bEnginePaused = engine->IsPaused()` (`prediction.cpp:1714`), and a command run
         // paused moves at a frame time of 0 (`:895`) and leaves his tick base where it was (`:975-978`; B949).
-        bool timelinePaused = _timeline.ServerPausedAt(tick);
+        bool timelinePaused = pausedAt is null && _timeline.ServerPausedAt(tick);
         bool[] paused = new bool[pending.Count];
         int lastTickBase = player.TickBase;
         for (int i = 0; i < pending.Count; i++)
@@ -561,6 +561,17 @@ public sealed class RecorderPrediction
             return null;
         }
 
+        // The host's weapon carries its own stamp, as the client's does (D283 group G); the timeline's ask rebuilds it.
+        float? lastDeployTime = null;
+        if (recorder.ActiveWeapon is { } active)
+        {
+            lastDeployTime = globals.Host is { } weapons
+                ? weapons.Get(active)?.LastDeployTime
+                : LastDeployTime(
+                    read.Commands, packet.Acknowledged, active, sequence => ActiveBefore(read.Packets, sequence), player.TickBase,
+                    globals.IntervalPerTick, ranPaused);
+        }
+
         player = player with
         {
             ViewOffsetZ = recorder.ViewOffsetZ ?? 0f,
@@ -580,11 +591,7 @@ public sealed class RecorderPrediction
             IsLoser = globals.Host is { } ruled
                 ? IsLoserOn(ruled.GameRules, serverConVars, recorder)
                 : IsLoserAt(_timeline, recorder, packet.Tick, tick),
-            LastDeployTime = recorder.ActiveWeapon is { } active
-                ? LastDeployTime(
-                    read.Commands, packet.Acknowledged, active, sequence => ActiveBefore(read.Packets, sequence), player.TickBase,
-                    globals.IntervalPerTick, ranPaused)
-                : null,
+            LastDeployTime = lastDeployTime,
         };
 
         if (own is not null)
@@ -621,6 +628,10 @@ public sealed class RecorderPrediction
                 movement.Items = ItemsOf(recorder, hooks);
                 player.ActiveWeaponFiring = IsFiring(weapon);
                 player.LastDeployTime = player.CurTime;
+                if (globals.Host?.Get(selected) is { } deployed)
+                {
+                    deployed.LastDeployTime = player.CurTime;
+                }
             }
 
             if (!movement.ProcessMovement(ref player, command.Command, globals.IntervalPerTick, frametime, first, command.Sequence))
