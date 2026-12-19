@@ -1937,7 +1937,7 @@ public sealed class TfGameMovement
 
     /// <summary><c>GetAmountStunned( TF_STUN_MOVEMENT )</c> (<c>tf_player_shared.cpp:9938</c>).</summary>
     private float AmountStunned() =>
-        _player.StunActive && _player.Conditions.Has(CondStunned) && (_player.StunFlags & StunMovement) != 0 &&
+        _player.StunActive && _player.Conditions.Has(CondStunned) && (_player.ActiveStunFlags & StunMovement) != 0 &&
         _player.StunExpireTime > _player.CurTime
             ? Math.Clamp(_player.StunAmount, 0, 255) * (1f / 255f)
             : 0f;
@@ -2006,7 +2006,7 @@ public sealed class TfGameMovement
         _forwardMove *= 1f - amount;
         _sideMove *= 1f - amount;
 
-        if ((_player.StunFlags & StunForwardOnly) != 0)
+        if ((_player.ActiveStunFlags & StunForwardOnly) != 0)
         {
             _forwardMove = 0f;
         }

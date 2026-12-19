@@ -50506,6 +50506,20 @@ an empty `dem_packet` and reported 0. *Not established why*: the likely reading 
 info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
 case.
 
+## B961 — the stun animation state machine is not ported, so a control stun's end is never moved (2026-12-18) — OPEN
+
+**Read** (`tf_playeranimstate.cpp:662-717`): `CTFPlayerAnimState::CheckStunAnimation` keeps `m_iStunAnimState` on the
+client. It starts the loop while a control stun runs, and once `curtime` passes `m_flStunFade` it starts the end
+animation and calls `SetStunExpireTime( curtime + SequenceDuration( ACT_MP_STUN_END ) )`, which rewrites the active
+stun's `flExpireTime`. `CTFPlayerShared::OnDataChanged` adds `CONTROL_STUN_ANIM_TIME` to a new stun's end only while the
+state is `STUN_ANIM_NONE` (`tf_player_shared.cpp:1444-1447`). Neither port runs the state machine: the host's
+`ClientEntityList.StunDataChanged` takes the state as `STUN_ANIM_NONE` every time, and the timeline's
+`RecorderPrediction.StunExpireTime` always adds the 1.5 s for a control stun. So a control stun that also slows movement
+ends at the wrong time in prediction: 1.5 s past the fade instead of one end-sequence past it, and a second control
+stun that lands during the loop gets 1.5 s it should not. The timeline had the same gap, so this is filed and not fixed
+for D283 (owner, 2026-12-18: a bug the old timeline shared is filed). *Not measured*: how often a demo shows a control
+stun with `TF_STUN_MOVEMENT`; the fix belongs with the anim state's port of the stun activities.
+
 ## B960 — the host's prediction never moves his ground entity chain back to its last received position (2026-12-18) — OPEN
 
 **Read** (`prediction.cpp`; Sonnet, group G step 3 review round 3): `PerformPrediction` first walks the local player's

@@ -5504,3 +5504,24 @@ origin is set far off) and not a teammate, a dead or dormant player, a blueprint
 enemy half a unit ahead stops his first step and a dormant one does not; his hook on a host player runs and on a dormant
 one declines. Dropping the dormancy check, offsetting the door, and handing the world an empty list each reddened their
 own case.
+
+**The stun, as client state on his entity.** The timeline's ask rebuilt `m_flStunEnd` by walking back through its
+packets to find where the stun parity last changed. It also declined to predict inside the 0.2-second fade, because the
+fade's start is `StunMove`'s own state, which no packet carries. The engine keeps all of it on the player. On a
+non-creating update, `CTFPlayerShared::OnDataChanged` (`tf_player_shared.cpp:1440-1450`, called at
+`c_tf_player.cpp:4589`) compares the parity with the one latched in `OnPreDataChanged` (`:1424`). When it moved, the
+function stamps the end at this frame's curtime plus `m_flMovementStunTime`, adding 1.5 s for a control stun. Then
+`UpdateLegacyStunSystem` (`:7458-7463`) mirrors the end, the amount and the flags into `m_ActiveStunInfo`.
+`GetAmountStunned` and `GetStunFlags()` read that mirror, not the networked fields (`:9938-9946`,
+`tf_player_shared.h:570`). `IsControlStunned` and `IsLoserStateStunned` read the current `m_iStunFlags`. `StunMove`
+(`tf_gamemovement.cpp:563-608`) keeps the lerp target, the last change and the fade-out flag on the player, and
+prediction does not restore them. So the host's list now stamps the mirror in `ProcessOnDataChangedEvents`, and the
+host's prediction reads it. It starts `StunMove` from the members the last run left and writes them back after the walk.
+It no longer declines inside the fade. `PredictedPlayer.ActiveStunFlags` is the mirror's flags; the timeline's ask fills
+it with the networked flags, which is what it used before. Not ported: `m_iStunAnimState`, which decides the 1.5 s and
+can move the end (B961; the timeline shared it). Tests: a moved parity stamps (8, 128, flags) at curtime 5 with a 3 s
+stun, 9.5 for a control stun, 8 for one with no active index. The creating packet stamps nothing, and an update that
+keeps the parity leaves the mirror. On the host's ask, the mirror stops his step where the networked amount is 0. Mirror
+flags without `TF_STUN_MOVEMENT` let him step. A fade the last run left 0.1 s ago halves his step. Each written-back
+member is asserted. Sabotage reddened only its own case each time: reading the current flags, the networked amount, or
+a zero fade start; stamping on every update; dropping the index check; stamping on creation.

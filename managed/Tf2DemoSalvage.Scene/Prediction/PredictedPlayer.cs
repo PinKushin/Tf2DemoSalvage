@@ -151,6 +151,12 @@ public record struct PredictedPlayer
     /// <summary><c>m_iStunFlags</c>: <c>TF_STUN_*</c>.</summary>
     public int StunFlags { get; set; }
 
+    /// <summary>
+    /// <c>GetStunFlags()</c>: the active stun's <c>iStunFlags</c>, mirrored from <c>m_iStunFlags</c> only when the parity
+    /// changes (<c>tf_player_shared.cpp:7463</c>), and 0 without an active stun (<c>tf_player_shared.h:570</c>).
+    /// </summary>
+    public int ActiveStunFlags { get; set; }
+
     /// <summary><c>m_flStunEnd</c>: the client's curtime when the stun parity changed plus its duration (<c>:1440-1449</c>).</summary>
     public float StunExpireTime { get; set; }
 

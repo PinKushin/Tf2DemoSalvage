@@ -317,6 +317,50 @@ public sealed class RecorderPredictionInputTests
         (Prediction().FrameThrough(102, input, list) is not null).ShouldBe(predicts);
     }
 
+    /// <summary>
+    /// The host's player carries his active stun and `StunMove`'s own members (D283 group G): `GetAmountStunned` reads the
+    /// mirror `UpdateLegacyStunSystem` left (`tf_player_shared.cpp:9938-9946`), not the networked amount, which is 0 here,
+    /// and `StunMove` (`tf_gamemovement.cpp:563-608`) starts from the lerp state the last prediction left and leaves its own.
+    /// At tick base 1000 (curtime 15) a full stun stops his first step and starts a fade there; with none he steps 60
+    /// (`sv_accelerate` 10 × 0.015 × 400); 0.1 s into a fade left by an earlier run he steps half that.
+    /// </summary>
+    /// <param name="expire">The mirror's `flExpireTime`.</param>
+    /// <param name="lastChange">`m_flLastMovementStunChange` as the last run left it.</param>
+    /// <param name="velocity">His velocity after the command.</param>
+    /// <param name="lerp">`m_flStunLerpTarget` after.</param>
+    /// <param name="change">`m_flLastMovementStunChange` after.</param>
+    /// <param name="fadeOut">`m_bStunNeedsFadeOut` after.</param>
+    /// <param name="mirroredFlags">The mirror's `iStunFlags`; the networked `m_iStunFlags` is `TF_STUN_MOVEMENT` throughout.</param>
+    [TestCase(100f, 1, 0f, 0f, 1f, 15f, true)]
+    [TestCase(100f, 0, 0f, 60f, 0f, 0f, false)]
+    [TestCase(0f, 1, 0f, 60f, 0f, 0f, false)]
+    [TestCase(0f, 1, 14.9f, 30f, 1f, 14.9f, false)]
+    public void FrameThrough_AHostsListWithHisStun_RunsTheHostsStunState(
+        float expire, int mirroredFlags, float lastChange, float velocity, float lerp, float change, bool fadeOut)
+    {
+        CommandBuffer input = new();
+        input.ReadPacket(100, 5);
+        RecordedUserCommand command = Command(101, 6);
+        input.ReadUserCmd(command with { Command = command.Command with { ForwardMove = 400f } });
+        ClientEntityList list = WithRecorder(new(_ => false) { Input = input }, flags: 1);
+        ClientEntity recorder = list.Get(Recorder.EntityIndex)!;
+        recorder.NetworkOrigin[2] = 0.03125f;
+        recorder.Movement = new SceneLocalMovement { TickBase = 1000 };
+        recorder.StunIndex = 0;
+        recorder.StunFlags = 1; // TF_STUN_MOVEMENT, tf_shareddefs.h
+        recorder.MovementStunAmount = 0;
+        recorder.Conditions = new PlayerConditions(1 << PlayerConditions.Stunned, 0, 0, 0, 0);
+        recorder.ActiveStun = (expire, 255, mirroredFlags);
+        recorder.StunLerpTarget = lastChange == 0f ? 0f : 1f;
+        recorder.LastMovementStunChange = lastChange;
+
+        PredictedCommand ran = Prediction(level: Floor()).FrameThrough(101, input, list).ShouldNotBeNull().Commands.ShouldHaveSingleItem();
+
+        ran.Velocity.X.ShouldBe(velocity, tolerance: 0.001f);
+        (recorder.StunLerpTarget, recorder.StunNeedsFadeOut).ShouldBe((lerp, fadeOut));
+        recorder.LastMovementStunChange.ShouldBe(change, tolerance: 0.0001f);
+    }
+
     /// <summary>A floor: everything below z = 0 is solid.</summary>
     private static MapLevel Floor() => new(
         null, null, null, new Dictionary<int, string>(), TfGameMovementConformanceTests.HalfSpace(0f, 0f, 1f, 0f), null, null,

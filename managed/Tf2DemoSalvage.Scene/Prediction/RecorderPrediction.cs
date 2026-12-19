@@ -444,9 +444,10 @@ public sealed class RecorderPrediction
 
         // The host's ask reads his client entity (step 3), his items still the timeline's (step 4).
         RecorderInputs? inputs = null;
+        ClientEntity? own = globals.Host?.Get(recorderIndex);
         if (globals.Host is { } host)
         {
-            if (host.Get(recorderIndex) is { } own)
+            if (own is not null)
             {
                 inputs = RecorderInputs.From(own, host, found?.Items);
             }
@@ -536,9 +537,26 @@ public sealed class RecorderPrediction
 
         Func<int, bool>? ranPaused = read.Buffer is { } ring ? ring.RanPaused : null;
 
-        if (!TryGrapple(hookedAt, recorder, out GrapplingTarget? grapple) ||
-            StunExpireTime(packet.Tick, recorder) is not { } stunExpireTime ||
-            StunFadeUnknown(packet.Tick, recorder, stunExpireTime, lastCommandTime))
+        // The host's player carries the active stun and StunMove's own state as the client does (D283 group G); the
+        // timeline's reconstructs the stamp from its packets and declines where the fade is unknown.
+        if (!TryGrapple(hookedAt, recorder, out GrapplingTarget? grapple))
+        {
+            return null;
+        }
+
+        bool stunActive = recorder.StunIndex is >= 0;
+        (float ExpireTime, int Amount, int Flags) activeStun;
+        if (own is not null)
+        {
+            // `GetStunFlags()` is 0 without an active stun (`tf_player_shared.h:570`).
+            activeStun = stunActive ? own.ActiveStun : (own.ActiveStun.ExpireTime, own.ActiveStun.Amount, 0);
+        }
+        else if (StunExpireTime(packet.Tick, recorder) is { } reconstructed &&
+            !StunFadeUnknown(packet.Tick, recorder, reconstructed, lastCommandTime))
+        {
+            activeStun = (reconstructed, recorder.MovementStunAmount ?? 0, recorder.StunFlags ?? 0);
+        }
+        else
         {
             return null;
         }
@@ -547,10 +565,11 @@ public sealed class RecorderPrediction
         {
             ViewOffsetZ = recorder.ViewOffsetZ ?? 0f,
             WaterJumpUnknown = WaterJumping(flags, globals.FlagLayout),
-            StunActive = recorder.StunIndex is >= 0,
-            StunAmount = recorder.MovementStunAmount ?? 0,
+            StunActive = stunActive,
+            StunAmount = activeStun.Amount,
             StunFlags = recorder.StunFlags ?? 0,
-            StunExpireTime = stunExpireTime,
+            ActiveStunFlags = activeStun.Flags,
+            StunExpireTime = activeStun.ExpireTime,
             ActiveWeaponIsMinigun = recorder.WeaponClass == "CTFMinigun",
             HasTheFlag = recorder.HasTheFlag,
             AllowMoveDuringTaunt = recorder.AllowMoveDuringTaunt,
@@ -568,10 +587,20 @@ public sealed class RecorderPrediction
                 : null,
         };
 
-        // A stun already running when the packet arrived was seen by every earlier prediction: its lerp target is set.
-        player.StunLerpTarget = player.StunActive && player.StunExpireTime > packetTime
-            ? Math.Clamp(player.StunAmount, 0, 255) / 255f
-            : 0f;
+        if (own is not null)
+        {
+            // `StunMove`'s own members, which prediction does not restore: as the last run left them.
+            player.StunLerpTarget = own.StunLerpTarget;
+            player.LastMovementStunChange = own.LastMovementStunChange;
+            player.StunNeedsFadeOut = own.StunNeedsFadeOut;
+        }
+        else
+        {
+            // A stun already running when the packet arrived was seen by every earlier prediction: its lerp target is set.
+            player.StunLerpTarget = player.StunActive && player.StunExpireTime > packetTime
+                ? Math.Clamp(player.StunAmount, 0, 255) / 255f
+                : 0f;
+        }
 
         bool first = true;
 
@@ -611,6 +640,13 @@ public sealed class RecorderPrediction
             }
 
             first = false;
+        }
+
+        if (own is not null)
+        {
+            own.StunLerpTarget = player.StunLerpTarget;
+            own.LastMovementStunChange = player.LastMovementStunChange;
+            own.StunNeedsFadeOut = player.StunNeedsFadeOut;
         }
 
         return new PredictedMotion((player.Velocity.X, player.Velocity.Y, player.Velocity.Z), player.OnGround);
@@ -865,9 +901,7 @@ public sealed class RecorderPrediction
         float extra = ((recorder.StunFlags ?? 0) & StunControls) != 0 ? ControlStunAnimTime : 0f;
         int limit = packetTick - (int)MathF.Ceiling((duration + extra) / _timeline.IntervalPerTick) - 1;
 
-        // The timeline's packets even on the host's path: the engine's m_flStunEnd is player state stamped in
-        // OnDataChanged (tf_player_shared.cpp:1440-1450), not prediction input, and a stun outlasts the host's 90
-        // packets. Filed for the player's port (finding 118, group E).
+        // The timeline's path only: the host's player carries the stamp (ClientEntityList.StunDataChanged).
         IReadOnlyList<(int Tick, int Acknowledged)> packets = _timeline.PacketAcknowledgements;
         int changed = packetTick;
 

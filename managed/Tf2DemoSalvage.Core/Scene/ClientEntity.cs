@@ -402,6 +402,24 @@ public sealed class ClientEntity
     /// <summary>`m_Shared.m_iMovementStunParity`; null when unsent.</summary>
     public int? MovementStunParity { get; set; }
 
+    /// <summary>`m_iOldMovementStunParity`, latched in `CTFPlayerShared::OnPreDataChanged` (`tf_player_shared.cpp:1424`).</summary>
+    internal int? OldMovementStunParity { get; set; }
+
+    /// <summary>
+    /// `m_ActiveStunInfo` as `UpdateLegacyStunSystem` last mirrored it (`tf_player_shared.cpp:7458-7463`): `flExpireTime`
+    /// (`m_flStunEnd`), `flStunAmount` and `iStunFlags`, which `GetAmountStunned` and `GetStunFlags` read.
+    /// </summary>
+    public (float ExpireTime, int Amount, int Flags) ActiveStun { get; set; }
+
+    /// <summary>`m_flStunLerpTarget`: client state `StunMove` keeps across predictions (`tf_gamemovement.cpp:569-607`).</summary>
+    public float StunLerpTarget { get; set; }
+
+    /// <summary>`m_flLastMovementStunChange`, kept by `StunMove` likewise; 0 when no fade runs (`tf_player_shared.cpp:883`).</summary>
+    public float LastMovementStunChange { get; set; }
+
+    /// <summary>`m_bStunNeedsFadeOut`, kept by `StunMove` likewise (`tf_player_shared.cpp:884`).</summary>
+    public bool StunNeedsFadeOut { get; set; }
+
     /// <summary>`m_Shared.GetDisguiseTeam()` (<see cref="EntityState.DisguiseTeam"/>); null when unsent.</summary>
     public int? DisguiseTeam { get; set; }
 

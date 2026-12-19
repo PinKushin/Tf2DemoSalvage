@@ -378,6 +378,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             // `C_TFPlayer::OnPreDataChanged` (`c_tf_player.cpp:4390-4393`).
             entity.PrevTauntYaw = entity.TauntYaw;
             entity.PrevTauntItem = (entity.ActiveTauntSlot, entity.TauntItemDefIndex);
+
+            // `CTFPlayerShared::OnPreDataChanged` (`tf_player_shared.cpp:1424`).
+            entity.OldMovementStunParity = entity.MovementStunParity;
         }
 
         // "DATA_UPDATE_CREATED always overrides DATA_UPDATE_CHANGED." (`cdll_client_int.cpp:2028-2030`)
@@ -462,6 +465,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 UpdateTauntItem(entity);
             }
 
+            // `m_Shared.OnDataChanged()`, later in the same branch (`c_tf_player.cpp:4589`).
+            if (!created && entity.IsPlayer)
+            {
+                StunDataChanged(entity, curtime);
+            }
+
             if (created && entity.Projectile is ProjectileKind.Grenade or ProjectileKind.Pipebomb)
             {
                 // `C_TFWeaponBaseGrenadeProj::OnDataChanged` (`tf_weaponbase_grenadeproj.cpp:179-199`): the origin only.
@@ -477,6 +486,37 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             entity.DataChangeEventQueued = false;
             entity.DataChangeEventCreated = false;
         }
+    }
+
+    /// <summary>
+    /// `CTFPlayerShared::OnDataChanged`'s stun half (`tf_player_shared.cpp:1440-1450`): when the parity moved, the fade and
+    /// the end are stamped from this curtime, a control stun's end 1.5 s later (`CONTROL_STUN_ANIM_TIME`,
+    /// `tf_player_shared.h:202`) while its animation has not begun, and `UpdateLegacyStunSystem` mirrors the networked amount
+    /// and flags into the active stun (`:7458-7463`).
+    /// </summary>
+    /// <param name="player">The player updated.</param>
+    /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
+    /// <remarks>
+    /// ponytail: `m_iStunAnimState` is taken as `STUN_ANIM_NONE`. The animation state machine that moves it, and that
+    /// rewrites the end as the stun animation finishes (`tf_playeranimstate.cpp:673-716`), is not ported, here or in the
+    /// timeline (B961).
+    /// </remarks>
+    internal static void StunDataChanged(ClientEntity player, float curtime)
+    {
+        const float ControlStunAnimTime = 1.5f;
+        const int StunControls = 1 << 1;
+
+        if (player.OldMovementStunParity == player.MovementStunParity)
+        {
+            return;
+        }
+
+        // `m_flStunFade`, read only by the stun animation (`tf_playeranimstate.cpp:693`), which is not ported.
+        float fade = curtime + (player.MovementStunTime ?? 0f);
+        bool controlStunned = player.StunIndex >= 0 && player.Conditions.Has(PlayerConditions.Stunned) &&
+            (player.StunFlags & StunControls) != 0;
+        float end = fade + (controlStunned ? ControlStunAnimTime : 0f);
+        player.ActiveStun = (end, player.MovementStunAmount ?? 0, player.StunFlags);
     }
 
     /// <summary>

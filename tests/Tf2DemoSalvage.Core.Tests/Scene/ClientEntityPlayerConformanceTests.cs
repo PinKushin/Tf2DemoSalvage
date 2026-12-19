@@ -354,6 +354,53 @@ public sealed class ClientEntityPlayerConformanceTests
     }
 
     /// <summary>
+    /// `CTFPlayerShared::OnDataChanged` (`tf_player_shared.cpp:1440-1450`), run from `C_TFPlayer::OnDataChanged`'s update
+    /// branch only (`c_tf_player.cpp:4589`): a moved `m_iMovementStunParity` stamps the end at this curtime plus
+    /// `m_flMovementStunTime`, 1.5 s later for a control stun with an active index, and mirrors the amount and flags
+    /// (`:7458-7463`). The creating packet stamps nothing, and an update that keeps the parity leaves the mirror alone.
+    /// </summary>
+    [TestCase(1, 0, 8f)]
+    [TestCase(3, 0, 9.5f)]
+    [TestCase(3, -1, 8f)]
+    public void ProcessOnDataChangedEvents_AMovedStunParity_StampsTheActiveStun(int flags, int stunIndex, float end)
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture(player: true);
+        DecodedProperty Stun(int index, string name, PropertyValue value, SendPropType type = SendPropType.Int) =>
+            Property(index, "DT_TFPlayerShared", name, value, type);
+        DecodedProperty Parity(int parity) => Stun(0, "m_iMovementStunParity", PropertyValue.FromInt(parity));
+        DecodedProperty Amount(int amount) => Stun(2, "m_iMovementStunAmount", PropertyValue.FromInt(amount));
+
+        Send(packets, table, Clock, new DecodedEntity(Player, 1, Serial, EntityUpdateType.Enter, [Parity(1)]));
+        list.ProcessOnDataChangedEvents(1f);
+        ClientEntity entity = list.Get(Player)!;
+        (float, int, int) created = entity.ActiveStun;
+
+        Send(
+            packets,
+            table,
+            Clock,
+            new DecodedEntity(
+                Player,
+                1,
+                0,
+                EntityUpdateType.Delta,
+                [
+                    Parity(2),
+                    Stun(1, "m_flMovementStunTime", PropertyValue.FromFloat(3f), SendPropType.Float),
+                    Amount(128),
+                    Stun(3, "m_iStunFlags", PropertyValue.FromInt(flags)),
+                    Stun(4, "m_iStunIndex", PropertyValue.FromInt(stunIndex)),
+                    Stun(5, "m_nPlayerCond", PropertyValue.FromInt(1 << PlayerConditions.Stunned)),
+                ]));
+        list.ProcessOnDataChangedEvents(5f);
+        (float, int, int) stamped = entity.ActiveStun;
+        Send(packets, table, Clock, new DecodedEntity(Player, 1, 0, EntityUpdateType.Delta, [Amount(200)]));
+        list.ProcessOnDataChangedEvents(6f);
+
+        (created, stamped, entity.ActiveStun).ShouldBe(((0f, 0, 0), (end, 128, flags), (end, 128, flags)));
+    }
+
+    /// <summary>
     /// `CTFPlayerAnimState::Update` (`tf_playeranimstate.cpp:425-486`): taunting forces the aim yaw and puts the eye yaw on
     /// `m_flTauntYaw`; a kart forces it but keeps the eyes. A forced aim yaw snaps the feet to the eye yaw
     /// (`multiplayer_animstate.cpp:1737-1741`), so the body is drawn at it; unforced and standing, a turn of the eyes inside

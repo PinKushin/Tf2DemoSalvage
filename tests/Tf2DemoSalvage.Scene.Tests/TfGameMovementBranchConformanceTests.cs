@@ -905,6 +905,7 @@ public sealed class TfGameMovementBranchConformanceTests
         StunActive = true,
         StunAmount = amount,
         StunFlags = flags,
+        ActiveStunFlags = flags,
         StunExpireTime = 100f,
     };
 

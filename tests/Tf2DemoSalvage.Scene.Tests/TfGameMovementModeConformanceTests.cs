@@ -371,6 +371,7 @@ public sealed class TfGameMovementModeConformanceTests
         StunActive = true,
         StunAmount = amount,
         StunFlags = flags,
+        ActiveStunFlags = flags,
         StunExpireTime = 100f,
     };
 
