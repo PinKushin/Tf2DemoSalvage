@@ -230,7 +230,7 @@ internal sealed class TfWeaponModels
 
     /// <summary>
     /// Whether an unchanged player's active weapon handle may resolve differently from his last queued `OnDataChanged`:
-    /// its slot's object was released since — a delete, or a new object, which `ApplyPacket` releases before this packet's
+    /// its slot's object was released since — a delete, or a new object, which the packet's apply releases before this packet's
     /// facts are read.
     /// </summary>
     private bool ActiveWeaponMayHaveChanged(in VisionEntity player) =>

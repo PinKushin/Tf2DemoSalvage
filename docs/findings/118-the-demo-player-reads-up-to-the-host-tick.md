@@ -5946,3 +5946,50 @@ Still read off the timeline by tests only: `RecorderInputs.From(ScenePlayer)`, `
 
 Not verified by looking: what the viewer draws changes only on ticks no host has landed on, which the playthrough
 never draws.
+
+### Group G, 3b: the timeline's builder observes a host (2026-12-19)
+
+**The engine.** The client decodes a demo once: `CDemoPlayer::ReadPacket` hands each command to the client state,
+whose handlers apply each message and `CL_ProcessPacketEntities` each snapshot to the one entity list. Nothing reads
+the file a second time with a decoder of its own.
+
+**Now.** The timeline's builder has no `NetDecodeState`, `EntityDecoder` or `EntityStateTable` of its own. It reads
+the host's (`DemoHost.NetState`, `Decoder`, `Table`), and the host tells it five things as it reads, in order:
+
+- `Command`, each command before its messages, after the host has noted a packet's tick, so the stamp and read tick
+  are the host's own (`DemoHost.StampAt`, `ReadAt`);
+- `Message`, each message the instance baselines do not take, before the host handles it;
+- `Applying`, a kept snapshot decoded and not yet applied, where the builder ends the frame before and a full packet
+  releases its weapons' client state;
+- `Applied`, the entities the host's table applied, which the builder releases and records from;
+- `CommandRead`, after a command's last message, where the builder samples and records its frame.
+
+The host no longer has a step of its own for the builder: it notes the clock (`net_Tick`, `svc_SetPause`, the full
+snapshot's signon state), drops a delta before the first full update, and applies, and the builder's copies of those
+went (its `ApplyPacket`, its `NoteClock` calls, its `Drops`). The observer is a `[StateCopy.NotCopied]` field, so a
+checkpoint or a resumed copy reads on without it.
+
+`DemoTimeline.Build` drives such a host to `dem_stop`: a plain `ClientEntityList`, read as a skip from the start reads
+(`DemoHost.ReadToEnd`), so nothing waits and prediction does not run. `BuildThrough` gives the host the prefix. The
+builder still parses the schema once at its start, from the same `dem_datatables` bytes, because the feeds made from it
+(`PropFeed`, the effect class names) observe messages read before the host reaches that command; the class ids agree.
+Before the host's `dem_datatables` the builder fires no gestures and samples nothing, as there are no entities.
+
+**Measured** (`decode-cost`, `demostf-cp_process_f12-2026-08-08-2207`, Release, with the install's facts, one rep
+each): `6e6ca3d01`, the builder's own decode, **67.9 s, 8.45 GB** allocated; this change, **107.0 s, 11.34 GB**. Both
+ran 121,310 attribute hooks, the same count, so the vision step saw the same packets. The extra 39 s is the host's own
+work per packet: its client entity list, its prop feed, corpses and HUD streams, which the builder duplicates until
+step 4 moves the timeline's consumers onto the host and deletes the builder's copies. Group G merges whole (D261), so
+that cost reaches no release; it is recorded here so step 4 is held to removing it. The test suites barely moved:
+`Core.Tests`' Scene and Schema run took 42 s against 39 s before.
+
+**Tests.** No test changed. Every `DemoTimeline.Build` in the suites now goes through a host, and the first run failed
+in two ways, each fixed: the builder fired gestures and sampled entities for commands read before `dem_datatables`
+(synthetic demos write packets there), and a prefix ending before it asked the host for a table it never made.
+
+**Still the timeline's:** `messageTicks` is now 0, since the host parses the messages (`TimelinePhases.Messages`); the
+load progress counts commands as the host reads them. `DemoTimeline.UserCommands` and `PacketAcknowledgements` are read
+only by tests and stay as the builder's record of the host's commands until step 4. The walk (D284) and this build are
+still two hosts; 3c makes them one.
+
+Not verified by looking: nothing drawn changed in any test, and no screenshot was taken.

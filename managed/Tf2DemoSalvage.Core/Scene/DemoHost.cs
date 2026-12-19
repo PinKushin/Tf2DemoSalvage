@@ -204,6 +204,39 @@ public sealed class DemoHost : IDisposable
     public ClientEntityList? Entities { get; private set; }
 
     /// <summary>
+    /// The timeline's builder, told each command, message and applied snapshot as this host reads it (D283 group G, 3b).
+    /// Not copied: a checkpoint or a resumed copy reads on without it, so only the host it was attached to feeds it.
+    /// </summary>
+    [StateCopy.NotCopied]
+    private DemoTimeline.Builder? _observer;
+
+    /// <summary>Attaches <see cref="_observer"/>; null detaches it.</summary>
+    internal DemoTimeline.Builder? Observer
+    {
+        get => _observer;
+        set => _observer = value;
+    }
+
+    /// <summary>The string tables as read so far.</summary>
+    internal NetDecodeState NetState => _state;
+
+    /// <summary>The decoder, once `dem_datatables` is read.</summary>
+    internal EntityDecoder? Decoder => _decoder;
+
+    /// <summary>
+    /// Reads every command to `dem_stop` (or the commands' end) as a skip from the start reads them, a frame at a time:
+    /// nothing waits for its tick and prediction does not run (`IsSkipping`). The timeline's build (D283 group G, 3b).
+    /// </summary>
+    internal void ReadToEnd()
+    {
+        _reader.SkipToTick(int.MaxValue);
+        while (!Stopped)
+        {
+            RunFrame(IntervalPerTick);
+        }
+    }
+
+    /// <summary>
     /// What this frame's `InterpolateViewpoint` set (finding 68): the view `SCR_UpdateScreen` hands the camera and the local
     /// player's `pl.v_angle`, one call a rendered frame on the client's one `demoplayer`; null while it sets nothing.
     /// </summary>
@@ -972,15 +1005,16 @@ public sealed class DemoHost : IDisposable
     /// <summary>One command: `dem_datatables` builds the schema; any other is its messages, in order.</summary>
     private void Process(DemoCommand command)
     {
+        if (command.Type == DemoCommandType.Packet)
+        {
+            _table?.NotePacket(command.Tick);
+        }
+
+        _observer?.Command(command);
         if (command.Type == DemoCommandType.DataTables)
         {
             ReadDataTables(command);
             return;
-        }
-
-        if (command.Type == DemoCommandType.Packet)
-        {
-            _table?.NotePacket(command.Tick);
         }
 
         // Every `ReadPacket` that returns a command (`LocalVisionHistory.NoteRead`): its ordinal is each event's `Read`.
@@ -1009,6 +1043,8 @@ public sealed class DemoHost : IDisposable
         {
             Process(message, command);
         }
+
+        _observer?.CommandRead();
 
         // `CClientState::PacketEnd` (`0x1801f9010`): only a packet that carried the entity update moves `last_command_ack`
         // to it, which prediction reads, and hands prediction the acknowledgement with the local player's state as the
@@ -1046,6 +1082,7 @@ public sealed class DemoHost : IDisposable
             return;
         }
 
+        _observer?.Message(message);
         Hear(message, command);
 
         switch (message)
@@ -1208,8 +1245,10 @@ public sealed class DemoHost : IDisposable
         }
 
         IReadOnlyList<DecodedEntity> wire = _decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
+        _observer?.Applying(snapshot.IsDelta);
+
         // A full packet destroys every client object first, and with each its provision (`CEconEntity::UpdateOnRemove`,
-        // `econ_entity.cpp:274-280`), as the timeline's `ApplyPacket` does.
+        // `econ_entity.cpp:274-280`), as the timeline's builder does (`Builder.Applying`, `Builder.Applied`).
         if (!snapshot.IsDelta)
         {
             Props!.Weapons.ReleasedAll();
@@ -1224,6 +1263,9 @@ public sealed class DemoHost : IDisposable
                 Props!.Weapons.Released(released.EntityIndex);
             }
         }
+
+        // The timeline's builder reads the table as the packet left it, before any client entity's update runs.
+        _observer?.Applied(applied);
 
         // `cl_predict` as this packet reads it, and before a delta's entities `CL_PreprocessEntities` (engine.dll
         // `0x1800881c0`, from `ProcessPacketEntities`, `0x1801f9620`), which shuts prediction down where it is off (B862).
@@ -1338,11 +1380,11 @@ public sealed class DemoHost : IDisposable
     /// The tick a command is placed at as it is read (`EntityStateTable.ReadAt`), as the timeline places it. Before
     /// `dem_datatables` there is no table, so a fresh one's answer.
     /// </summary>
-    private int ReadAt(DemoCommand command) =>
+    internal int ReadAt(DemoCommand command) =>
         _table?.ReadAt(command.Type, command.Tick) ?? BeforeAnyTable.ReadAt(command.Type, command.Tick);
 
     /// <summary>A command's stamp (<see cref="ReadTicks.StampAt"/>); before `dem_datatables`, as a fresh table answers.</summary>
-    private int StampAt(DemoCommand command) =>
+    internal int StampAt(DemoCommand command) =>
         _table?.StampAt(command.Type, command.Tick) ?? BeforeAnyTable.StampAt(command.Type, command.Tick);
 
     /// <summary>The read ticks before any packet: never written.</summary>

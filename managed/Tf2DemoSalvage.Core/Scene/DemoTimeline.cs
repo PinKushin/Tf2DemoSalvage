@@ -1528,7 +1528,7 @@ public sealed class DemoTimeline
     private const string TeamClass = "CTFTeam";
 
     // The pass's own helpers, read only by it: part of the builder, left where they stood (D217).
-    private sealed partial class Builder
+    internal sealed partial class Builder
     {
     /// <summary>Every round timer, as the time panel reads it; null when there is none, which costs no allocation.</summary>
     private static List<SceneRoundTimer>? RoundTimers(EntityStateTable entities)
@@ -1763,7 +1763,7 @@ public sealed class DemoTimeline
             ? unchecked(((ulong)(uint)high << 32) | (uint)low)
             : SceneItem.InvalidItemId;
 
-    private sealed partial class Builder
+    internal sealed partial class Builder
     {
     /// <summary>`MedicGetChargeLevel`'s medigun (tf_player_shared.cpp:13038): the first `CWeaponMedigun` in `m_hMyWeapons`.</summary>
     /// <remarks>
@@ -1913,7 +1913,7 @@ public sealed class DemoTimeline
             ChargeResistType = item.Integer("DT_WeaponMedigun.m_nChargeResistType") ?? 0,
         };
 
-    private sealed partial class Builder
+    internal sealed partial class Builder
     {
     /// <summary>`m_Shared.GetDisguiseWeapon()`'s item (tf_hud_playerstatus.cpp:457), or null.</summary>
     private static SceneItem? DisguiseWeaponItem(EntityState player, EntityStateTable entities) =>
@@ -3516,12 +3516,12 @@ public sealed class DemoTimeline
         IClassAnimationScripts? classes,
         IModelFacts? models)
     {
-        if (Start(file, progress, client, classes, models, out List<DemoCommand> commands) is not { } builder)
+        if (Start(file, progress, client, classes, models, int.MaxValue, out List<DemoCommand> commands) is not { } builder)
         {
             return Undecoded(commands);
         }
 
-        builder.Run(commands);
+        builder.Run();
         return builder.Finish();
     }
 
@@ -3532,12 +3532,12 @@ public sealed class DemoTimeline
     /// <returns>The timeline of that prefix — what a resumed build stopped at the same command must equal.</returns>
     internal static DemoTimeline BuildThrough(ReadOnlyMemory<byte> file, int stopAfter, IModelFacts? models = null)
     {
-        if (Start(file, null, new ClientInterp(), null, models, out List<DemoCommand> commands) is not { } builder)
+        if (Start(file, null, new ClientInterp(), null, models, stopAfter, out List<DemoCommand> commands) is not { } builder)
         {
             return Undecoded(commands);
         }
 
-        builder.Run(commands.Take(Math.Clamp(stopAfter, 0, commands.Count)));
+        builder.Run();
         return builder.Finish();
     }
 
@@ -3552,6 +3552,7 @@ public sealed class DemoTimeline
         ClientInterp client,
         IClassAnimationScripts? classes,
         IModelFacts? models,
+        int stopAfter,
         out List<DemoCommand> commands)
     {
         long buildFrom = Stopwatch.GetTimestamp();
@@ -3578,9 +3579,21 @@ public sealed class DemoTimeline
         DemoCommand dataTables = commands.FirstOrDefault(
             command => command.Type == DemoCommandType.DataTables);
 
-        return dataTables.Type != DemoCommandType.DataTables
-            ? null
-            : new Builder(header, commands, dataTables, progress, client, classes, models, buildFrom, commandTicks);
+        if (dataTables.Type != DemoCommandType.DataTables)
+        {
+            return null;
+        }
+
+        // **The timeline is the observer of a host** (D283 group G, 3b): the host reads the file, decodes it into its own
+        // table, and the builder records what each message and packet left. Its entity list draws nothing.
+        DemoHost host = new(
+            commands.Take(Math.Clamp(stopAfter, 0, commands.Count)),
+            (ushort)header.NetworkProtocol,
+            client,
+            _ => new ClientEntityList(_ => false));
+        Builder builder = new(header, commands, dataTables, progress, client, classes, models, buildFrom, commandTicks, host);
+        host.Observer = builder;
+        return builder;
     }
 
     /// <summary>
@@ -3591,7 +3604,7 @@ public sealed class DemoTimeline
     /// **The body is indented as it was when it was a method**, one level shallower than a nested class would put it, so
     /// this commit's diff shows only what changed. A whitespace-only reindent is a separate pass.
     /// </remarks>
-    private sealed partial class Builder
+    internal sealed partial class Builder
     {
         private readonly Action<double>? progress;
         private readonly ClientInterp client;
@@ -3619,14 +3632,43 @@ public sealed class DemoTimeline
         private long viewmodelTicks;
         private readonly List<int> viewmodelEntities;
         private readonly HashSet<int> touchedEntities;
-
-        /// <summary>A snapshot's entities as applied (`ApplyPacket`), reused packet to packet.</summary>
-        private readonly List<DecodedEntity> appliedEntities = [];
         private readonly Dictionary<int, int> viewmodelWeapon;
-        private readonly NetDecodeState state;
+
+        /// <summary>
+        /// The host whose reading this pass observes (D283 group G, 3b): its string tables, its decoder and its entity table
+        /// are the ones read here, as each message and packet leaves them. The pass decodes nothing of its own.
+        /// </summary>
+        private readonly DemoHost host;
         private readonly DemoSchema schema;
-        private readonly EntityDecoder decoder;
-        private readonly EntityStateTable entities;
+
+        /// <summary>The host's string tables as read so far.</summary>
+        private NetDecodeState state => host.NetState;
+
+        /// <summary>The host's decoder, made at its `dem_datatables`.</summary>
+        private EntityDecoder decoder => host.Decoder ?? throw new InvalidOperationException(NoTableYet);
+
+        /// <summary>The host's entity table, made at its `dem_datatables`; nothing here reads it before.</summary>
+        private EntityStateTable entities => host.Table ?? throw new InvalidOperationException(NoTableYet);
+
+        private const string NoTableYet = "The host has read no dem_datatables yet.";
+
+        /// <summary>The command whose messages the host is reading, at its stamp (<see cref="ReadTicks.StampAt"/>).</summary>
+        private DemoCommand command;
+
+        /// <summary>Whether <see cref="command"/> is one this pass reads: a packet, a signon or the string tables block.</summary>
+        private bool reading;
+
+        /// <summary>Whether <see cref="command"/> is the `dem_stringtables` block, read as a packet of creates (B452).</summary>
+        private bool block;
+
+        /// <summary>The playback tick the engine reads <see cref="command"/> on (`EntityStateTable.ReadAt`).</summary>
+        private int readTick;
+
+        /// <summary>Whether <see cref="command"/> applied a snapshot, which a frame is recorded for.</summary>
+        private bool moved;
+
+        /// <summary>When the snapshot being applied was decoded, for <see cref="entityTicks"/>.</summary>
+        private long entityFrom;
         private readonly HashSet<int> mergesItself;
         private readonly HashSet<int> combatWeapons;
         private readonly HashSet<int> noIk;
@@ -3887,7 +3929,8 @@ public sealed class DemoTimeline
             IClassAnimationScripts? classes,
             IModelFacts? models,
             long buildFrom,
-            long commandTicks)
+            long commandTicks,
+            DemoHost host)
         {
         this.header = header;
         this.commands = commands;
@@ -3913,26 +3956,17 @@ public sealed class DemoTimeline
         touchedEntities = [];
         viewmodelWeapon = [];
 
-        state = new() { NetworkProtocol = (ushort)header.NetworkProtocol };
+        this.host = host;
 
         long phaseFrom = Stopwatch.GetTimestamp();
 
+        // The schema the host reads at the same `dem_datatables`, parsed here too because the feeds below are made before
+        // the host reaches it: the same bytes give the same class ids. Its entities are the host's (`entities`).
         schema = SendTableParser.Parse(
             dataTables.Payload.Span, (ushort)header.NetworkProtocol);
 
         schemaTicks = Stopwatch.GetTimestamp() - phaseFrom;
 
-        decoder = new(
-            schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
-
-        // **Given the decoder, because an entering entity is a delta against its class baseline.**
-        // Without it every entity whose whole state equals its baseline accumulates as an empty
-        // one - see IEntityBaselines, and B132, which is what that cost.
-        entities = new(decoder);
-
-        // **Class names come from dem_datatables, not from svc_ClassInfo.** TF2 sets the
-        // "create on client" flag and sends no names, so a reader waiting for that message names
-        // nothing and finds no players while decoding every entity correctly.
         // The prop and player tracks' client-entity state, one feed (D283 group G, step 2b): its per-class facts are
         // computed from the schema as it is made.
         propFeed = new(schema);
@@ -3959,7 +3993,6 @@ public sealed class DemoTimeline
 
         foreach (ServerClass serverClass in schema.ServerClasses)
         {
-            entities.SetClassName(serverClass.Id, serverClass.ClassName);
             effectClassNames[serverClass.Id] = serverClass.ClassName;
         }
 
@@ -4092,24 +4125,30 @@ public sealed class DemoTimeline
         reportEvery = Math.Max(1, commands.Count / ProgressReports);
         }
 
-        /// <summary>Walks commands, continuing from wherever the pass stands.</summary>
-        /// <param name="batch">The next commands of the demo, in order.</param>
-        public void Run(IEnumerable<DemoCommand> batch)
+        /// <summary>
+        /// Has the host read the recording to `dem_stop`, as a skip from its start reads it: nothing waits, and nothing a
+        /// frame runs reaches this pass, which hears only the host's reading (D283 group G, 3b).
+        /// </summary>
+        public void Run()
         {
-        // **Read as the demo player reads** (D283 step 2): this whole-recording pass reads through the same
-        // `DemoPacketReader` rules as the host, reading ahead as the sign-on phase does. The host reads the file a
-        // second time on its own clock until step 6 removes this pass.
-        foreach (DemoCommand read in DemoPacketReader.ReadAhead(batch))
+            using (host)
+            {
+                host.ReadToEnd();
+            }
+        }
+
+        /// <summary>
+        /// A command the host reads, before its messages (D283 group G, 3b): the host has noted a packet's tick, so the
+        /// stamp and read tick are its own.
+        /// </summary>
+        /// <param name="read">The command, at the tick its writer stamped.</param>
+        public void Command(DemoCommand read)
         {
             // **Every reader at the playback tick the engine reads the command on** (B880 review 13b, item 4;
             // `EntityStateTable.ReadAt`): through the first full snapshot, frame 0. A signon keeps its block tick, which
             // the readers that take one place themselves.
-            if (read.Type == DemoCommandType.Packet)
-            {
-                entities.NotePacket(read.Tick);
-            }
-
-            DemoCommand command = read with { Tick = entities.StampAt(read.Type, read.Tick) };
+            command = read with { Tick = host.StampAt(read) };
+            reading = false;
 
             if (progress is not null && walked++ % reportEvery == 0)
             {
@@ -4130,12 +4169,14 @@ public sealed class DemoTimeline
             // **The tables as they stood when recording began** (B452) are walked like a packet of
             // creates: the engine rebuilds every client table from the block, and a recording
             // started mid-match finds a player baseline, a precache or a roster entry only here.
-            bool block = command.Type == DemoCommandType.StringTables;
+            block = command.Type == DemoCommandType.StringTables;
 
             if (!block && command.Type is not (DemoCommandType.Signon or DemoCommandType.Packet))
             {
-                continue;
+                return;
             }
+
+            reading = true;
 
             // Every `ReadPacket` a skip from the file's start makes, for its batch grid (B873 review 10, item 3). A later
             // tick's command is read after the frame before rendered, so that frame's `OnDataChanged`s and its frame start
@@ -4145,7 +4186,7 @@ public sealed class DemoTimeline
             // carry 70718, past its last packet (57549), so noted at their own tick they clamped every later command to it and
             // no drawn frame ever read past the signon. Stamped as the ConVar history stamps one (B843): before every packet,
             // or just after the last for a late signon — `EntityStateTable.ReadAt`, the one rule (B873 review 14, item 10).
-            int readTick = entities.ReadAt(read.Type, read.Tick);
+            readTick = host.ReadAt(read);
             if (!block)
             {
                 if (FrameEndsBefore(readTick))
@@ -4156,48 +4197,39 @@ public sealed class DemoTimeline
                 weaponModels.Vision.NoteRead(readTick);
             }
 
-            bool moved = false;
+            moved = false;
 
-            // The events due on frames between the last packet and this one, against the last packet (B437).
-            if (command.Type == DemoCommandType.Packet)
+            // The events due on frames between the last packet and this one, against the last packet (B437). Before the
+            // host's `dem_datatables` nothing has been decoded, so nothing is queued.
+            if (command.Type == DemoCommandType.Packet && host.Table is { } table)
             {
                 FireGestures(
-                    queuedGestures, command.Tick - 1, interval, entities, AlwaysLoser(serverConVars), classes, gestures);
+                    queuedGestures, command.Tick - 1, interval, table, AlwaysLoser(serverConVars), classes, gestures);
             }
 
             // Per packet, because "did the demo mention this entity" is a question about THIS
             // packet and nothing earlier.
             touchedEntities.Clear();
+        }
 
-            // Materialised so the decode is timed here rather than being spread through the
-            // switch below by lazy enumeration, which would attribute it to whichever case
-            // happened to pull the next message.
-            long readFrom = Stopwatch.GetTimestamp();
+        /// <summary>
+        /// A message of <see cref="command"/> the host reads, before the host handles it; the instance baselines, which the
+        /// host's decoder takes, never arrive (D283 group G, 3b).
+        /// </summary>
+        /// <param name="message">The message.</param>
+        public void Message(INetMessage message)
+        {
+                if (!reading)
+                {
+                    return;
+                }
 
-            IReadOnlyList<INetMessage> messages = DemoStringTables.MessagesOf(command, state)!;
-
-            messageTicks += Stopwatch.GetTimestamp() - readFrom;
-
-            foreach (INetMessage message in messages)
-            {
                 // Which reads can relink a move child (B891 round 12), an empty snapshot included.
                 if (!block && message is PacketEntitiesMessage)
                 {
                     weaponModels.Vision.NoteEntities();
                 }
 
-                // **A create — and the dem_stringtables block, read as one — is a fresh table**
-                // (`NameTable.Replace`, B452): every create replaces, every update merges.
-                if (BaselineBuilder.Route(message, state, decoder))
-                {
-                    continue;
-                }
-
-                // **Instance baselines, because an entering entity is a delta against its class.**
-                // Applying them changed no count on any file in the corpus, era or modern - but
-                // "it changed nothing measurable here" is not evidence that it never will, and the
-                // format says an entity entering the visible set is sent against this rather than
-                // in full.
                 switch (message)
                 {
                     // **The server's own tick rate, not a constant.** Early servers ran 33 tick,
@@ -4207,8 +4239,8 @@ public sealed class DemoTimeline
                         // `ProcessServerInfo`'s range (`DemoHost.AcceptsTickInterval`); the rest is read either way.
                         if (DemoHost.AcceptsTickInterval(server.IntervalPerTick))
                         {
+                            // The table's clock takes it from the host.
                             interval = server.IntervalPerTick;
-                            entities.Clock.IntervalPerTick = interval;
                         }
 
                         // **Which map, and WHICH VERSION of it.** The name alone does not identify
@@ -4226,7 +4258,7 @@ public sealed class DemoTimeline
                         // eye height, and picking whichever player moves like the camera would be
                         // an instrument that agrees with its own hypothesis.
                         recorderSlot = server.PlayerSlot;
-                        continue;
+                        return;
 
                     // **What the server changed, which for a mod is the whole of how it plays.**
                     // Decoded and round-tripped since the container work and consumed by nothing
@@ -4244,7 +4276,7 @@ public sealed class DemoTimeline
                             widestBounds = setNow;
                         }
 
-                        continue;
+                        return;
 
                     // **The director telling the camera how to frame this shot** — `hltv_chase`,
                     // which `C_HLTVCamera::FireGameEvent` (`hltvcamera.cpp:776`) reads to set the
@@ -4253,7 +4285,7 @@ public sealed class DemoTimeline
                     // could ask for a wider shot or a different angle and be ignored.
                     case GameEventMessage { Name: DirectorShot.ChaseEvent } chase:
                         director.Add((command.Tick, DirectorShot.From(chase.Values, director.Count > 0 ? director[^1].Shot : null)));
-                        continue;
+                        return;
 
                     // **Every other event, for the HUD's listeners** — the death notices first. The
                     // roster goes with it as it stands now, because the listener resolves user ids and
@@ -4270,44 +4302,44 @@ public sealed class DemoTimeline
                             touchChanges.Add((command.Tick, touch.Player, touch.Area));
                         }
 
-                        continue;
+                        return;
 
                     // `CHudControlPointIcons::Reset` (:753) at `CHud::ResetHUD`: the recorder no longer stands on a point.
                     case UserMessage { Name: ResetHudMessage }:
                         touchChanges.Add((command.Tick, AnyPlayer, -1));
-                        continue;
+                        return;
 
                     // **The chat's user messages, bodies kept** — the reader parses `SayText2` into a chat line, but the
                     // HUD needs what `CBaseHudChat::MsgFunc_SayText2` reads, colour codes and all.
                     // **Voice, for the client's voice path** — `CClientState::ProcessVoiceData` and `Voice_Init`.
                     case VoiceDataMessage { BodyBits: > 0 } spoken:
                         voice.Add(VoiceOf(spoken, command.Tick, voiceInits.Count - 1, bySlot));
-                        continue;
+                        return;
 
                     case VoiceInitMessage init:
                         voiceInits.Add(VoiceInitOf(init, command.Tick, protocol));
-                        continue;
+                        return;
 
                     case ChatMessage or UserMessage when HudMessageOf(message, command.Tick) is { } chat:
                         userMessages.Add(chat);
-                        continue;
+                        return;
 
                     // **`ShowViewPortPanel( "specgui", ... )`** — the server opening or closing the spectator GUI for the
                     // recorder (player.cpp:2260, :2294; tf_player.cpp:13992 after the freeze cam), as `__MsgFunc_VGUIMenu`
                     // reads it (B516). SourceTV is never sent one; it shows the panel itself at `game_newmap`.
                     case UserMessage menu when SpectatorGuiShow(menu) is { } show:
                         spectatorGuiChanges.Add((command.Tick, show));
-                        continue;
+                        return;
 
                     // The names `m_iTeamIcons` and `m_iTeamOverlays` index (B709): `GetMaterialNameFromIndex`.
                     case CreateStringTableMessage { Name: SceneObjectives.MaterialsTable } materialTable:
                         materials.Replace(materialTable.Entries);
-                        continue;
+                        return;
 
                     case UpdateStringTableMessage materialUpdate
                         when state.StringTableName(materialUpdate.TableId) == SceneObjectives.MaterialsTable:
                         materials.Apply(materialUpdate.Entries);
-                        continue;
+                        return;
 
                     // Which model each m_nModelIndex names. Without this every entity carrying a
                     // model resolves to nothing and the scene is players on an empty map.
@@ -4315,7 +4347,7 @@ public sealed class DemoTimeline
                         precache.Replace(models.Entries);
                         precached.AddRange(precacheArrivals.Read(
                             models.Name, models.Entries, replace: true, command.Tick, PrecacheArrivals.AtLevelLoad(command.Type)));
-                        continue;
+                        return;
 
                     // **The same arrangement for sounds, and it needs both messages.** A table is
                     // created once and then updated as the round goes on — a sound first played
@@ -4333,13 +4365,13 @@ public sealed class DemoTimeline
                     case CreateStringTableMessage { Name: RosterBuilder.TableName } roster:
                         RosterBuilder.Replace(roster.Entries, bySlot, everyone);
                         rosterAtEvent = null;
-                        continue;
+                        return;
 
                     case UpdateStringTableMessage rosterUpdate
                         when state.StringTableName(rosterUpdate.TableId) == RosterBuilder.TableName:
                         RosterBuilder.Apply(rosterUpdate.Entries, bySlot, everyone);
                         rosterAtEvent = null;
-                        continue;
+                        return;
 
                     // **Which compiled scene each `m_nSceneStringIndex` names**, and the only thing
                     // on the wire that says which taunt played (B351). Both messages, for the
@@ -4347,21 +4379,21 @@ public sealed class DemoTimeline
                     // round goes on.
                     case CreateStringTableMessage { Name: ScenePrecache.TableName } sceneTable:
                         scenePrecache.Replace(sceneTable.Entries);
-                        continue;
+                        return;
 
                     case UpdateStringTableMessage sceneUpdate
                         when state.StringTableName(sceneUpdate.TableId) == ScenePrecache.TableName:
                         scenePrecache.Apply(sceneUpdate.Entries);
-                        continue;
+                        return;
 
                     case CreateStringTableMessage { Name: SoundNames.TableName } soundTable:
                         soundNames.Add(soundTable);
-                        continue;
+                        return;
 
                     case UpdateStringTableMessage soundUpdate
                         when state.StringTableName(soundUpdate.TableId) == SoundNames.TableName:
                         soundNames.Add(soundUpdate, SoundNames.TableName);
-                        continue;
+                        return;
 
                     // **Every sound the server plays, placed at the tick it was sent on.** Decoded
                     // here rather than at playback because the body is a delta-compressed bit
@@ -4373,26 +4405,10 @@ public sealed class DemoTimeline
                             sounds.Add(sound);
                         }
 
-                        continue;
+                        return;
 
-                    // **The SERVER's tick, which is not the demo's** (B273). `net_Tick` carries
-                    // `gpGlobals->tickcount` as the server had it, and that is the number
-                    // `m_flSimulationTime`'s offset was encoded against — a demo's own command tick
-                    // starts near zero while a server has been up for hours.
-                    // **The SERVER's tick, which is not the demo's.** `net_Tick` carries
-                    // `gpGlobals->tickcount` as the server had it — the number
-                    // `m_flSimulationTime` and `m_flAnimTime` are encoded against — while a demo's
-                    // own commands are numbered from the start of the recording. The two axes are
-                    // never mixed: what leaves this decode is a LAG, the difference between two
-                    // server-axis numbers, which is then applied to a demo tick (B273).
-                    // **A signon's is read where the convars' is** (B880 review 11, item 9; `EntityStateTable.ReadAt`):
-                    // filed at its block tick (`tf2-2008-build3420-spec-pov-cp_granary`: 3,822 against a first packet at
-                    // 0) the first packet's slam held only from 3,822, so every tick before it drew on the wrong clock.
-                    // A server pause holds the client tick (`CL_ReadPackets`, B880 review 12b item 3); both through the
-                    // route every walker shares (review 12c item 1).
-                    case NetTickMessage or SetPauseMessage:
-                        entities.NoteClock(message, read.Type, read.Tick);
-                        continue;
+                    // `net_Tick` and `svc_SetPause` move the host's table clock (`EntityStateTable.NoteClock`), which
+                    // this pass reads; it notes nothing itself (D283 group G, 3b).
 
                     // **A player's gestures arrive here and nowhere else** (B282). TF2 excludes
                     // `overlay_vars` from the player's send table (`tf_player.cpp:774`), so the
@@ -4414,7 +4430,7 @@ public sealed class DemoTimeline
                             entities,
                             queuedGestures,
                             feeds);
-                        continue;
+                        return;
 
                     // **A rope's impulse** (`C_RopeKeyframe::ReceiveMessage`, `c_rope.cpp:2082-2095`, B478): dispatched to
                     // the entity at that index, and taken only when the class id is the rope's own.
@@ -4424,42 +4440,42 @@ public sealed class DemoTimeline
                             ropeImpulses.Record(entityMessage, addressed.ClassName, addressed.ClassId, command.Tick);
                         }
 
-                        continue;
+                        return;
 
                     // **The decal names**, which `m_nIndex` points into. Both messages, as every precache table needs.
                     case CreateStringTableMessage { Name: DecalFeed.TableName } decalTable:
                         feeds.Decals.Names.Replace(decalTable.Entries);
-                        continue;
+                        return;
 
                     case UpdateStringTableMessage decalUpdate
                         when state.StringTableName(decalUpdate.TableId) == DecalFeed.TableName:
                         feeds.Decals.Names.Apply(decalUpdate.Entries);
-                        continue;
+                        return;
 
                     // **The effect names**, which `m_iEffectName` points into.
                     case CreateStringTableMessage { Name: EffectDispatchFeed.TableName } effectTable:
                         feeds.Dispatches.Names.Replace(effectTable.Entries);
-                        continue;
+                        return;
 
                     case UpdateStringTableMessage effectUpdate
                         when state.StringTableName(effectUpdate.TableId) == EffectDispatchFeed.TableName:
                         feeds.Dispatches.Names.Apply(effectUpdate.Entries);
-                        continue;
+                        return;
 
                     // **The particle system names**, which a `"ParticleEffect"` dispatch's `m_nHitBox` points into.
                     case CreateStringTableMessage { Name: EffectDispatchFeed.ParticleTableName } particleTable:
                         feeds.Dispatches.ParticleNames.Replace(particleTable.Entries);
-                        continue;
+                        return;
 
                     case UpdateStringTableMessage particleUpdate
                         when state.StringTableName(particleUpdate.TableId) == EffectDispatchFeed.ParticleTableName:
                         feeds.Dispatches.ParticleNames.Apply(particleUpdate.Entries);
-                        continue;
+                        return;
 
                     // **The light style patterns**, which animate the world's switchable and flickering lights.
                     case CreateStringTableMessage { Name: LightStyleFeed.TableName } styleTable:
                         lightStyles.Replace(styleTable.Entries);
-                        continue;
+                        return;
 
                     case UpdateStringTableMessage styleUpdate
                         when state.StringTableName(styleUpdate.TableId) == LightStyleFeed.TableName:
@@ -4467,14 +4483,14 @@ public sealed class DemoTimeline
                         // 7,170), so what arrives there holds from the start.
                         lightStyles.Apply(
                             styleUpdate.Entries, command.Type == DemoCommandType.Signon ? null : command.Tick);
-                        continue;
+                        return;
 
                     case UpdateStringTableMessage update
                         when state.StringTableName(update.TableId) == ModelPrecache.TableName:
                         precache.Apply(update.Entries);
                         precached.AddRange(precacheArrivals.Read(
                             ModelPrecache.TableName, update.Entries, replace: false, command.Tick, PrecacheArrivals.AtLevelLoad(command.Type)));
-                        continue;
+                        return;
 
                     // The second model table, which is where every cosmetic lives. A negative
                     // m_nModelIndex is a dynamic model, and the even ones are networked through
@@ -4483,7 +4499,7 @@ public sealed class DemoTimeline
                         precache.ReplaceDynamic(dynamic.Entries);
                         precached.AddRange(precacheArrivals.Read(
                             dynamic.Name, dynamic.Entries, replace: true, command.Tick, PrecacheArrivals.AtLevelLoad(command.Type)));
-                        continue;
+                        return;
 
                     case UpdateStringTableMessage update
                         when state.StringTableName(update.TableId) == ModelPrecache.DynamicTableName:
@@ -4491,37 +4507,27 @@ public sealed class DemoTimeline
                         precached.AddRange(precacheArrivals.Read(
                             ModelPrecache.DynamicTableName, update.Entries, replace: false, command.Tick,
                             PrecacheArrivals.AtLevelLoad(command.Type)));
-                        continue;
+                        return;
 
                     default:
                         break;
                 }
+        }
 
-                // A full snapshot sets signon state 6 (`EntityStateTable.ReadAt`), whether or not it lists anything.
-                entities.NoteClock(message, read.Type, read.Tick);
-
-                // Stryker disable once : a mutant that empties the guard body leaves 'snapshot'
-                // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
-                if (message is not PacketEntitiesMessage snapshot || snapshot.LengthBits <= 0)
-                {
-                    continue;
-                }
-
-                // A delta before any full snapshot is dropped unread (B880 review 14, item 7; `EntityStateTable.Drops`).
-                if (entities.Drops(snapshot))
-                {
-                    continue;
-                }
-
-                long entityFrom = Stopwatch.GetTimestamp();
-
-                // **The engine's two phases** (B873 review 4, item 1): `CL_ProcessPacketEntities` decodes the WHOLE packet
-                // into its entities before any `PostDataUpdate` runs, and every `OnDataChanged` runs after the last
-                // `PostDataUpdate` (`iclientnetworkable.h:68-69`; `AddDataChangeEvent`, `c_baseentity.cpp:2154-2157`). So an
-                // update that reads ANOTHER entity — a weapon's owner, its disguise weapon, the Gunslinger the owner carries —
-                // reads that entity as the packet left it, whatever their order in it. Each index appears once a packet, so an
-                // entity's own state is the same either way.
-                IReadOnlyList<DecodedEntity> wire = decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
+        /// <summary>
+        /// A snapshot of <see cref="command"/> the host has decoded and is about to apply: the host has noted its clock and
+        /// kept it (`EntityStateTable.Drops`), so it holds entities (D283 group G, 3b).
+        /// </summary>
+        /// <param name="isDelta">Whether it is a delta; a full one releases every weapon's client state.</param>
+        /// <remarks>
+        /// **The engine's two phases** (B873 review 4, item 1): `CL_ProcessPacketEntities` decodes the WHOLE packet into its
+        /// entities before any `PostDataUpdate` runs, and every `OnDataChanged` runs after the last `PostDataUpdate`
+        /// (`iclientnetworkable.h:68-69`; `AddDataChangeEvent`, `c_baseentity.cpp:2154-2157`). So an update that reads
+        /// ANOTHER entity reads that entity as the packet left it, whatever their order in it.
+        /// </remarks>
+        public void Applying(bool isDelta)
+        {
+                entityFrom = Stopwatch.GetTimestamp();
 
                 // A later tick is a later frame: the frame before renders, and runs its `OnDataChanged`s, first (B873 review
                 // 11, item 3).
@@ -4530,10 +4536,30 @@ public sealed class DemoTimeline
                     EndFrame();
                 }
 
-                // The one snapshot route (B880 review 13, item 3), applied whole before any observer: a full packet releases
-                // every entity it omits first, as the engine destroys all (B880 review 9, B877); a refused update created
-                // nothing and is left out, so nothing observes it (B880 review 10).
-                IReadOnlyList<DecodedEntity> decoded = ApplyPacket(wire, snapshot.IsDelta, entities, weaponModels, appliedEntities);
+                // A full packet destroys every client object, and the weapons' client state with it (B873 review 6, item 8).
+                if (!isDelta)
+                {
+                    weaponModels.ReleasedAll();
+                }
+        }
+
+        /// <summary>
+        /// The entities the host's table applied from a snapshot of <see cref="command"/>: a full packet's releases first,
+        /// refused updates left out (B880 review 13, item 3; D283 group G, 3b).
+        /// </summary>
+        /// <param name="decoded">The entities applied.</param>
+        public void Applied(IReadOnlyList<DecodedEntity> decoded)
+        {
+                // **A released client object takes its provision with it** (`CEconEntity::UpdateOnRemove`, B873 review 5,
+                // item 3): a delete, or a new object in the slot — a new serial, or any `Enter` of a full packet.
+                foreach (DecodedEntity entity in decoded)
+                {
+                    if (entity.UpdateType == EntityUpdateType.Delete
+                        || (entities.TryGet(entity.EntityIndex, out EntityState? made) && made.JustCreated))
+                    {
+                        weaponModels.Released(entity.EntityIndex);
+                    }
+                }
 
                 // The corpses, through the host's one state machine (D283 group F round 5): created, left, released, and their
                 // dead players' gear as each packet leaves it, built at the frame's end (`EndFrame`).
@@ -4668,6 +4694,15 @@ public sealed class DemoTimeline
                 entityTicks += Stopwatch.GetTimestamp() - entityFrom;
 
                 moved = true;
+        }
+
+        /// <summary>The host has read every message of <see cref="command"/> (D283 group G, 3b).</summary>
+        public void CommandRead()
+        {
+            // Before the host's `dem_datatables` there are no entities to sample.
+            if (!reading || host.Table is null)
+            {
+                return;
             }
 
             // **After the packet's messages, not before.** Sampling first reads the table as it
@@ -4868,7 +4903,7 @@ public sealed class DemoTimeline
 
             if (!moved)
             {
-                continue;
+                return;
             }
 
             long frameFrom = Stopwatch.GetTimestamp();
@@ -5474,7 +5509,7 @@ public sealed class DemoTimeline
             if (lastFrame is { } sameTick && sameTick.Tick >= command.Tick)
             {
                 frames[^1] = frame with { Tick = sameTick.Tick };
-                continue;
+                return;
             }
 
             // The frame before is final now — only the last frame is ever replaced — so the roster may read it.
@@ -5484,7 +5519,6 @@ public sealed class DemoTimeline
             }
 
             frames.Add(frame);
-        }
         }
 
     /// <summary>
@@ -5599,7 +5633,7 @@ public sealed class DemoTimeline
             }
 
             return new EndFacts(
-                serverConVars, firstStated, everyone, widestBounds, weaponModels.Vision.ReadTicks, entities.Clock,
+                serverConVars, firstStated, everyone, widestBounds, weaponModels.Vision.ReadTicks, host.Table?.Clock ?? new ClientClock(),
                 weaponModels.Vision.EntityReadOrdinals, DemoPacketReader.LastWaitedTick(commands));
         }
 
@@ -5672,8 +5706,8 @@ public sealed class DemoTimeline
         {
             MaxClients = preRead.MaxClients,
             Interpolation = interpolation,
-            Clock = entities.Clock,
-            ReadAFullSnapshot = entities.SignonFull,
+            Clock = end.Clock,
+            ReadAFullSnapshot = host.Table?.SignonFull ?? false,
             ViewmodelUpdates = viewmodelUpdates,
             FogControllersSeen = fogControllersSeen,
             FogControllerProperties = fogProperties,
@@ -5960,7 +5994,7 @@ public sealed class DemoTimeline
         return arrival + (int)Math.Floor(((delay + interpolation) / seconds) + 1e-6d);
     }
 
-    private sealed partial class Builder
+    internal sealed partial class Builder
     {
     /// <summary>`C_BaseEntity::Instance( hEntity )->IsPlayer()` — the entity at an index exists and is a player.</summary>
     /// <remarks>
@@ -6141,7 +6175,7 @@ public sealed class DemoTimeline
             player.PlayerClass(), table, weapon?.ClassName, weapon?.ItemDefinitionIndex(), First(player, TeamProperties) ?? 0);
     }
 
-    private sealed partial class Builder
+    internal sealed partial class Builder
     {
     /// <summary>`CTFPlayerShared::IsAiming` (`tf_player_shared.cpp:11429-11441`).</summary>
     /// <param name="player">The player.</param>
@@ -6212,7 +6246,7 @@ public sealed class DemoTimeline
     /// <summary>The server class of the weapon <c>bIsMinigun</c> tests for.</summary>
     private const string MinigunClass = "CTFMinigun";
 
-    private sealed partial class Builder
+    internal sealed partial class Builder
     {
     /// <summary>Whether a weapon class is one <c>WeaponID_IsSniperRifleOrBow</c> accepts.</summary>
     /// <param name="weaponClass">The weapon entity's server class, or null.</param>
@@ -6232,7 +6266,7 @@ public sealed class DemoTimeline
     /// <summary>`DT_TFPlayer.m_bFlipViewModels`, the player's `cl_flipviewmodels` as the server copied it (B515).</summary>
     private const string FlipViewModelsProperty = "DT_TFPlayer.m_bFlipViewModels";
 
-    private sealed partial class Builder
+    internal sealed partial class Builder
     {
     private static void RecordViewmodels(
         EntityStateTable entities,
@@ -6515,7 +6549,7 @@ public sealed class DemoTimeline
         child.ClassName.Contains("Wearable", StringComparison.Ordinal) ||
         child.ClassName.Contains("PowerupBottle", StringComparison.Ordinal);
 
-    private sealed partial class Builder
+    internal sealed partial class Builder
     {
     /// <summary>What a player was wearing, for the corpse being made of them.</summary>
     /// <param name="children">Every entity hanging off the player, described at the corpse's build (<see cref="PlayerChild.Describe"/>).</param>
@@ -8087,52 +8121,6 @@ public sealed class DemoTimeline
         weaponModels.DataChangedDone();
     }
 
-    /// <summary>
-    /// `CL_ProcessPacketEntities`' first phase: the packet decoded into the client entities, and every client object it
-    /// releases (B873 review 7, item 8).
-    /// </summary>
-    /// <param name="decoded">The packet's entities.</param>
-    /// <param name="isDelta">Whether it is a delta packet; a full one releases every weapon's client state.</param>
-    /// <param name="entities">The table.</param>
-    /// <param name="weaponModels">The weapons' client state.</param>
-    /// <param name="applied">Cleared and filled with what the table applied, the list returned.</param>
-    /// <returns>The entities the table applied (B880: a delta before the first full packet applies none).</returns>
-    /// <remarks>
-    /// **The full-packet rule is one call site**: a full packet destroys every client entity, those it omits included
-    /// (`IClientNetworkable::SetDestroyedOnRecreateEntities`, `iclientnetworkable.h:99-101`; B873 review 6, item 8), and
-    /// recreates what it lists. The table's `ApplySnapshot` (B880) destroys what a full packet omits;
-    /// <see cref="TfWeaponModels.ReleasedAll"/> is the same rule for the weapons' client state.
-    /// </remarks>
-    private static List<DecodedEntity> ApplyPacket(
-        IReadOnlyList<DecodedEntity> decoded,
-        bool isDelta,
-        EntityStateTable entities,
-        TfWeaponModels weaponModels,
-        List<DecodedEntity> applied)
-    {
-        if (!isDelta)
-        {
-            weaponModels.ReleasedAll();
-        }
-
-        applied.Clear();
-
-        // `ApplySnapshot` applies each as it is enumerated: the full packet's releases first, refused updates left out.
-        foreach (DecodedEntity entity in entities.ApplySnapshot(decoded, isDelta))
-        {
-            applied.Add(entity);
-
-            // **A released client object takes its provision with it** (`CEconEntity::UpdateOnRemove`, B873 review 5,
-            // item 3): a delete, or a new object in the slot — a new serial, or any `Enter` of a full packet.
-            if (entity.UpdateType == EntityUpdateType.Delete
-                || (entities.TryGet(entity.EntityIndex, out EntityState? made) && made.JustCreated))
-            {
-                weaponModels.Released(entity.EntityIndex);
-            }
-        }
-
-        return applied;
-    }
 
     private static bool Carries(IReadOnlyList<DecodedProperty> received, string table, string property) =>
         TfWeaponModels.Carries(received, table, property);
@@ -9839,7 +9827,7 @@ public sealed class DemoTimeline
             ExtraWearableViewModel: facts.ExtraWearableViewModel,
             Vision: facts.Vision);
 
-    private sealed partial class Builder
+    internal sealed partial class Builder
     {
     /// <summary>Whether an update carried <c>DT_BaseEntity.m_fEffects</c> — a receive, whatever its value (B69 h).</summary>
     private static bool CarriesEffects(DecodedEntity entity)
