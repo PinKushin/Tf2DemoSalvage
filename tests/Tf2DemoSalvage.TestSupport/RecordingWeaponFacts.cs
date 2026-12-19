@@ -4,7 +4,7 @@ using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
 
-namespace Tf2DemoSalvage.Core.Tests.Scene;
+namespace Tf2DemoSalvage.Core.Tests;
 
 /// <summary>
 /// Fixed facts that name one item model for every weapon — null for an install that cannot say — and record what they

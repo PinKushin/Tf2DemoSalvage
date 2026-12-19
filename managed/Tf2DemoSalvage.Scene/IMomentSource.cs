@@ -362,13 +362,22 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// </remarks>
     public VisionFrame? VisionFrameAt(double frameRead, double tick, long? hostFrame = null)
     {
+        bool spectatePyrovision = LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision));
+
+        // **The host's own `OnRenderStart` computed this render's flags** (`cdll_client_int.cpp:2151`, D295): a frame it
+        // drew reads them, with the watcher's cvar as read now. Its props carry no update to replay.
+        if (Playback is { Host.VisionFlags: { } hostFlags } && Drew(tick))
+        {
+            (int vision, int weaponVision) = hostFlags.With(spectatePyrovision);
+            return new VisionFrame(vision, weaponVision, _spectatePyrovision);
+        }
+
         // A timeline built without the install's facts computed no flags: no frame, so the scene falls back to the holiday.
         if (!timeline.LocalVision.Computed)
         {
             return null;
         }
 
-        bool spectatePyrovision = LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision));
 
         return timeline.LocalVision.FrameAt(frameRead, tick, spectatePyrovision, _spectatePyrovision, hostFrame);
     }
@@ -557,6 +566,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
             SceneProp prop = drawn[index];
             if (!PlayedClasses.Contains(prop.ClassName))
             {
+                drawn[index] = HostModel(prop, playback.Host);
                 continue;
             }
 
@@ -571,13 +581,36 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
             {
                 // The host ran this frame's `FrameAdvance` (`ClientEntityList.UpdateClientSideAnimations`), so the renderer
                 // takes the cycle as drawn and advances nothing more.
-                drawn[index] = prop with { Pose = entity.Placed(prop.Pose), ClientSideAnimated = false };
+                drawn[index] = HostModel(prop, playback.Host) with { Pose = entity.Placed(prop.Pose), ClientSideAnimated = false };
             }
             else
             {
                 drawn.RemoveAt(index);
             }
         }
+    }
+
+    /// <summary>
+    /// A prop whose model the host chooses (D295), whoever places it: a TF weapon, whose own `UpdateModelIndex`
+    /// and `OnDataChanged` set it (`tf_weaponbase.cpp:3455-3484`, `c_basecombatweapon.cpp:157-164`), or an entity with
+    /// per-draw choices (<see cref="ClientEntity.Vision"/>), which the scene resolves by this render's flags
+    /// (<see cref="VisionFrameAt"/>). The host's entity of the prop's class at its index, or the prop unchanged.
+    /// </summary>
+    private static SceneProp HostModel(SceneProp prop, DemoHost host)
+    {
+        if (host.Entities?.Get(prop.EntityIndex) is not { } entity
+            || !(entity.IsTfWeapon || entity.Vision is not null)
+            || host.Table is not { } table
+            || !table.TryGet(prop.EntityIndex, out EntityState? state)
+            || !string.Equals(state.ClassName, prop.ClassName, StringComparison.Ordinal))
+        {
+            return prop;
+        }
+
+        string model = entity.ModelPath ?? string.Empty;
+        return string.Equals(model, prop.ModelPath, StringComparison.Ordinal) && Equals(entity.Vision, prop.Vision)
+            ? prop
+            : prop with { ModelPath = model, Kind = ScenePropTrack.Classify(model), Vision = entity.Vision };
     }
 
     /// <summary>

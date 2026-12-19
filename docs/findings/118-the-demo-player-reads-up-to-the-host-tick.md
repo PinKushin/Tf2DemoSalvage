@@ -5742,3 +5742,26 @@ All 16 cases pass. Three sabotages, each reddening only its own cases:
 
 Next: the view draws weapons and wearables from the host entity (`PlayedClasses`, `DrawnModel`). Then the timeline's
 replay goes.
+
+### Group G, the view takes model choices and flags from the host (2026-12-18)
+
+When the host draws a frame, the scene now gets that frame's model choices and vision flags from the host:
+- **The model choice.** A prop whose model the host chooses takes the host entity's model and choices
+  (`TimelineMoments.HostModel`), whichever list places it. That means a TF weapon, or any entity with per-draw choices.
+  A played class takes its pose from the host as before, and now its model too.
+- **The flags.** `VisionFrameAt` returns the host's `OnRenderStart` flags, with the watcher's `tf_spectate_pyrovision`
+  as read now (`cdll_client_int.cpp:2151`). The host's props carry no update to replay, so the timeline's
+  `VisionUpdate` and `ConVarPlayback` are not read on a host frame.
+
+**Pose still from the timeline.** A weapon's or wearable's pose still comes from the timeline. Both are bone-merged
+to their owner, whose pose the host already draws. Moving their placement is not part of this step.
+
+**The first test could not fail.** It compared the host's choices with the prop's by reference. The two paths give
+equal records, and the no-copy shortcut keeps the timeline's object, so the comparison said "not the host's" either way.
+The kept test runs the timeline and the host on different demos: the host's wearable is a Demoman's bombs and the
+timeline's is a hat no row translates. So only the host's path can draw the Pyroland bottle. Two sabotages each
+reddened only the hosted case:
+- `HostModel` not taking the host's choice.
+- The host frame handing weapon flags 0.
+
+`RecordingWeaponFacts` moved to TestSupport, so a Scene test can give a host an install.

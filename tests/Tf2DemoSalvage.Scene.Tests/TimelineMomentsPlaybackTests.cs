@@ -411,6 +411,63 @@ public sealed class TimelineMomentsPlaybackTests
         moments.CorpsesAt().ShouldHaveSingleItem().PlayerClass.ShouldBe(expectedClass);
     }
 
+    /// <summary>
+    /// **A frame the host drew takes its models' choices and its flags from the host** (D295; `cdll_client_int.cpp:2151`,
+    /// `c_baseanimating.cpp:3194-3196`): the host's demo creates a Demoman's bombs, translated each draw by the render's
+    /// weapon flags, and the scene resolves the host entity's choices by the host's flags to the Pyroland bottle. The
+    /// timeline's demo creates the same wearable with a hat no row translates, so the control, with no host, draws the hat.
+    /// </summary>
+    /// <param name="hosted">Whether a host draws the frame.</param>
+    /// <param name="expected">The model the scene resolves.</param>
+    [TestCase(true, "models/player/items/all_class/mtp_bottle_demo.mdl")]
+    [TestCase(false, "models/player/items/plain_hat.mdl")]
+    public void PropsAt_AWearableUnderPyrovision_TakesTheHostsChoicesAndFlags(bool hosted, string expected)
+    {
+        const string Bombs = "models/player/items/demo/demo_bombs.mdl";
+        const string Bottle = "models/player/items/all_class/mtp_bottle_demo.mdl";
+        const string Hat = "models/player/items/plain_hat.mdl";
+        const int Goggles = 7777;
+        string[] models = [string.Empty, Bombs, Bottle, Hat];
+        RecordingWeaponFacts facts = new(null, models.Where(name => name.Length > 0).ToDictionary(
+            name => name, _ => new ModelFacts([false, false], StaticProp: false, SequenceLoops: null), StringComparer.Ordinal))
+        {
+            Pyrovision = new HashSet<int> { Goggles },
+        };
+        byte[] Wearing(int model) => SyntheticAnimatingProp.Weapon(
+            models,
+            new TfWeaponSpec
+            {
+                ClassName = SyntheticAnimatingProp.WearableClass,
+                GameRules = true,
+                RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                OwnedItem = (Goggles, SyntheticAnimatingProp.WatcherSlot),
+            },
+            [.. Enumerable.Range(0, 20).Select(tick => (tick, model, new[] { 0.5f, 0.5f }, (float?)null, (int?)null))]);
+        using DemoPlayback? playback = hosted
+            ? new DemoPlayback(
+                SyntheticDemo.Synced(Wearing(1)), SyntheticDemo.DefaultProtocol, TwoTicks,
+                _ => new ClientEntityList(_ => false, facts.FactsOf) { Install = () => facts }, 0.25)
+            : null;
+        TimelineMoments moments = new(DemoTimeline.Build(Wearing(3), models: facts))
+        {
+            Playback = playback,
+            PlayedClasses = new HashSet<string>(StringComparer.Ordinal),
+        };
+        List<SceneProp> props = [];
+        for (double tick = 1; tick <= 10; tick++)
+        {
+            props.Clear();
+            moments.PropsAt(tick, props);
+        }
+
+        SceneProp wearable = props.Single(prop => prop.EntityIndex == SyntheticAnimatingProp.EntityIndex);
+        VisionFrame frame = moments.VisionFrameAt(9, 10).ShouldNotBeNull();
+        string drawn = wearable.Vision is { } choices ? frame.Resolve(wearable.ModelPath, choices, false) : wearable.ModelPath;
+
+        drawn.ShouldBe(expected);
+    }
+
     [Test]
     public void PropsAt_APlayedClass_IsDrawnWhereTheHostDrawsIt()
     {

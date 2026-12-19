@@ -4,7 +4,7 @@ using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
 
-using Recording = Tf2DemoSalvage.Core.Tests.Scene.RecordingWeaponFacts;
+using Recording = Tf2DemoSalvage.Core.Tests.RecordingWeaponFacts;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
