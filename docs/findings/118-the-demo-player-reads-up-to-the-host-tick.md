@@ -6170,3 +6170,15 @@ replaced. Every test built its content fresh per step, so none could see it. The
 drawn host's list is another one (a new host, or a seek's copy), clearing the props' decals with it. Tested by a step
 with no bullets, then the host's, then a copy of them: one prop decal after each; a sabotage that kept the first list
 reddened it.
+
+**The doors are the host's as they stand** (the tenth, step (C)'s first part). `LoadedMap.Doors` was built at load from
+the timeline's prop tracks and asked "where was door N at tick T". Every reader is now answered from the drawn host's
+entities: `SolidBrushEntities.From(table, modelOf, models)` is every `CBaseDoor` on a brush submodel at its networked
+origin, which the footstep's ground trace (`MASK_PLAYERSOLID_BRUSHONLY`), the freeze panel's callout trace and the decal
+mesh's riding doors read per frame through `TimelineMoments.DoorsOn`. A bullet's decal on a door needs the door where it
+stood at the FIRE, not now, so `ClientShots` keeps it on the impact (`ShotImpact.Brush`) and `DecalReplay` shoots into
+that, in the model's frame (`R_DecalShoot` into the brush model); the replay's tick-indexed door lookup is gone.
+`LoadedMap.Read` now reads the timeline only for its precache tables. Tested by two `SolidBrushEntities` cases (a brush
+door at its origin with its submodel's head node; a studio-model door and a dynamic prop on a brush model as controls);
+a sabotage admitting dynamic props reddened both. *Not tested:* the `Brush` capture in `ClientShots`, which needs a map
+level to trace; the tracer differential covers it only in count.

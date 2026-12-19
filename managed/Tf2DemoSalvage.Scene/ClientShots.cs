@@ -86,15 +86,15 @@ public sealed class ClientShots(Func<ShotWorld?> world) : ITempEntityReceiver
             Reliable = effect.IsReliable,
         };
 
-        IReadOnlyList<SolidBrush> doors = at.Level.BrushModels is { } models
-            ? SolidBrushEntities.Standing(table, entity => host.Entities?.Get(entity)?.ModelPath, models)
-            : [];
+        SolidBrushEntities doors = at.Level.BrushModels is { } models
+            ? SolidBrushEntities.From(table, entity => host.Entities?.Get(entity)?.ModelPath, models)
+            : SolidBrushEntities.None;
         bool fixedSpread = TimelineMoments.FixedWeaponSpreadFor(host.Frame?.Rules.MatchGroup ?? -1, host.ConVars.GetBool(FixedSpreadConVar));
 
         List<ShotImpact> stopped = [];
         List<ShotTracer> drawn = [];
         _tracerCount = at.Tracing.TraceShot(
-            index, shot, (from, to) => at.Level.Trace(from, to, 0f, doors), fixedSpread, _tracerCount, stopped, drawn);
+            index, shot, (from, to) => at.Level.Trace(from, to, 0f, doors.Standing), fixedSpread, _tracerCount, stopped, drawn);
 
         foreach (ShotTracer tracer in drawn)
         {
@@ -104,7 +104,11 @@ public sealed class ClientShots(Func<ShotWorld?> world) : ITempEntityReceiver
         // **A bullet into water splashes and does nothing else** (`FireBullet`, `tf_player_shared.cpp:10513`).
         foreach (ShotImpact impact in stopped)
         {
-            _impacts.Add(BulletWater.Mark(impact with { Reliable = shot.Reliable }, shot.WeaponId, Contents(at.Level)));
+            // A door's decal is shot into its model where the door stood at the fire (`R_DecalShoot`, model space).
+            _impacts.Add(BulletWater.Mark(
+                impact with { Reliable = shot.Reliable, Brush = impact.BrushEntity >= 0 ? doors.Of(impact.BrushEntity) : null },
+                shot.WeaponId,
+                Contents(at.Level)));
         }
     }
 

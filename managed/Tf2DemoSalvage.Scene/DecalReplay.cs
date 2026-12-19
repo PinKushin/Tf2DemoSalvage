@@ -36,9 +36,6 @@ public sealed class DecalReplay
     /// <param name="events">Every decal temp entity, in tick order.</param>
     /// <param name="impactMaterial">The decal a bullet leaves, or null for none.</param>
     /// <param name="eventMaterial">A <c>decalprecache</c> index's material, or null.</param>
-    /// <param name="brushOf">
-    /// Where the brush entity an impact stopped on stood at its tick, or null — a door's model is shot in its own frame.
-    /// </param>
     /// <param name="props">
     /// A static prop's triangles in the world and a decal's drawn model material, or null to leave props bare (B421).
     /// </param>
@@ -53,7 +50,6 @@ public sealed class DecalReplay
         IReadOnlyList<SceneDecal> events,
         Func<ShotImpact, DecalMaterial?> impactMaterial,
         Func<int, DecalMaterial?> eventMaterial,
-        Func<int, int, SolidBrush?>? brushOf = null,
         StaticPropDecalSource? props = null,
         ModelDecals? propDecals = null)
     {
@@ -71,10 +67,8 @@ public sealed class DecalReplay
         _events = events;
         _impactMaterial = impactMaterial;
         _eventMaterial = eventMaterial;
-        _brushOf = brushOf;
     }
 
-    private readonly Func<int, int, SolidBrush?>? _brushOf;
     private readonly StaticPropDecalSource? _props;
 
     /// <summary>The pool.</summary>
@@ -163,7 +157,7 @@ public sealed class DecalReplay
                 {
                     Vector3 end = new(impact.End.X, impact.End.Y, impact.End.Z);
 
-                    if (impact.BrushEntity >= 0 && _brushOf?.Invoke(impact.BrushEntity, impact.Tick) is { } brush)
+                    if (impact.Brush is { } brush)
                     {
                         Decals.Shoot(material, end - brush.Origin, brush.HeadNode, brush.Entity);
                     }

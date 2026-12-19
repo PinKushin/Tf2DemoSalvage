@@ -88,6 +88,9 @@ public readonly record struct ShotImpact(
     /// <summary>For a client bullet stopped by a brush entity's own model, such as a door, its entity index; −1 otherwise.</summary>
     public int BrushEntity { get; init; } = -1;
 
+    /// <summary>That brush entity as it stood when the bullet fired, which its decal is shot into; null otherwise.</summary>
+    public SolidBrush? Brush { get; init; }
+
     /// <summary>For a client bullet stopped by a static prop, its index in the map's lump; −1 otherwise.</summary>
     public int StaticProp { get; init; } = -1;
 

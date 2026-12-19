@@ -104,7 +104,7 @@ public sealed class SoundPresenterClientSoundsTests
     }
 
     private static ClientSoundWorld World(Dictionary<int, Vector3>? roots = null) =>
-        new(Empty, null, SolidBrushEntities.None, Surfaces, Surfaces, roots ?? []);
+        new(Empty, null, Surfaces, Surfaces, roots ?? []);
 
     private static ClientSoundFrame Frame(int tick = Tick, bool silent = false, IMomentSource? source = null, double seconds = 0.015d) =>
         new(null, null, null, tick, Vector3.Zero, source, tick + 0.5d, true, silent, seconds);

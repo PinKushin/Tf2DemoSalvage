@@ -42,14 +42,12 @@ public readonly record struct ClientSoundFrame(
 /// <summary>What the map, the install and the corpse pass hold that these sounds read, as data (D214).</summary>
 /// <param name="Level">The map's geometry, or null with no map.</param>
 /// <param name="ImpactDecals">The map's surfaces by trace, or null when its content would not load.</param>
-/// <param name="Doors">The map's solid brush entities, which are ground underfoot.</param>
 /// <param name="GameSurfaces">The install's surface properties, or null with no install.</param>
 /// <param name="CorpseSurfaces">The surface properties the corpse pass simulates with.</param>
 /// <param name="CorpseRoots">Where each simulated corpse's root body is.</param>
 internal sealed record ClientSoundWorld(
     MapLevel? Level,
     ImpactDecals? ImpactDecals,
-    SolidBrushEntities Doors,
     VphysicsSurfaceProps? GameSurfaces,
     VphysicsSurfaceProps CorpseSurfaces,
     IReadOnlyDictionary<int, Vector3> CorpseRoots)
@@ -62,7 +60,7 @@ internal sealed record ClientSoundWorld(
     /// <returns>The world.</returns>
     public static ClientSoundWorld Of(
         LoadedMap? loaded, GameContent? game, VphysicsSurfaceProps corpseSurfaces, IReadOnlyDictionary<int, Vector3> corpseRoots) =>
-        new(loaded?.Level, loaded?.ImpactDecals, loaded?.Doors ?? SolidBrushEntities.None, game?.Surfaces, corpseSurfaces, corpseRoots);
+        new(loaded?.Level, loaded?.ImpactDecals, game?.Surfaces, corpseSurfaces, corpseRoots);
 }
 
 /// <summary>
@@ -93,7 +91,7 @@ public sealed partial class SoundPresenter
     private ClientSoundWorld _world = NoWorld;
 
     /// <summary>No map, no install, no corpses: what a presenter steps against before its first frame.</summary>
-    private static readonly ClientSoundWorld NoWorld = new(null, null, SolidBrushEntities.None, null, new VphysicsSurfaceProps([]), new Dictionary<int, Vector3>());
+    private static readonly ClientSoundWorld NoWorld = new(null, null, null, new VphysicsSurfaceProps([]), new Dictionary<int, Vector3>());
 
     /// <summary>The posed entities the frame's events fired on.</summary>
     private IPosedEntities? _models;
@@ -450,13 +448,14 @@ public sealed partial class SoundPresenter
     private StepSurface? GroundSurface(ScenePlayer player)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_world is not { Level: { } level, ImpactDecals: { } decals } loaded)
+        if (_world is not { Level: { } level, ImpactDecals: { } decals })
         {
             return null;
         }
 
-        // `MASK_PLAYERSOLID_BRUSHONLY` keeps brush entities — a door underfoot is ground.
-        BspTrace trace = level.GroundTrace((player.X, player.Y, player.Z), loaded.Doors.At(_frame.Tick));
+        // `MASK_PLAYERSOLID_BRUSHONLY` keeps brush entities — a door underfoot is ground, where the drawn host has it.
+        SolidBrushEntities doors = (_frame.Source as TimelineMoments)?.DoorsOn(level.BrushModels) ?? SolidBrushEntities.None;
+        BspTrace trace = level.GroundTrace((player.X, player.Y, player.Z), doors.Standing);
 
         _lastGround = trace;
 

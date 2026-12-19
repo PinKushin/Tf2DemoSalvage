@@ -58,9 +58,9 @@ internal sealed record DecalAssets(
 
 /// <summary>What a loaded map holds that the decals read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="Level">The map's geometry.</param>
-/// <param name="Impacts">Every bullet the map stops.</param>
+/// <param name="Impacts">Every bullet the drawn host's shots stopped so far.</param>
 /// <param name="ImpactDecals">The decal a struck surface takes, or null when the map's content would not load.</param>
-/// <param name="Doors">The map's solid brush entities.</param>
+/// <param name="Doors">The doors as the drawn host's entities stand.</param>
 /// <param name="Assets">The map's assets, or null when they would not load.</param>
 internal sealed record DecalMap(
     MapLevel Level,
@@ -346,9 +346,17 @@ public sealed class DecalEffects
             _map = frame.Loaded is { } loaded ? MapOf(loaded) : null;
         }
 
-        // The bullets are the drawn host's, made as each fired (D283 group G): the map holds none.
+        // The bullets and the doors are the drawn host's, made as each fired and standing now (D283 group G): the map holds none.
         return new DecalContent(
-            _map is null ? null : _map with { Impacts = frame.Bullets.Shots?.Impacts ?? [] }, frame.Game?.Surfaces, frame.Scripts?.Entries);
+            _map is null
+                ? null
+                : _map with
+                {
+                    Impacts = frame.Bullets.Shots?.Impacts ?? [],
+                    Doors = frame.Bullets.DoorsOn(_map.Level.BrushModels),
+                },
+            frame.Game?.Surfaces,
+            frame.Scripts?.Entries);
     }
 
     private static DecalMap MapOf(LoadedMap loaded) =>
@@ -356,7 +364,7 @@ public sealed class DecalEffects
             loaded.Level,
             [],
             loaded.ImpactDecals,
-            loaded.Doors,
+            SolidBrushEntities.None,
             loaded.Assets is { } assets
                 ? new DecalAssets(assets.DecalMaterials, assets.Shaders, assets.Lightmaps.Rectangles, assets.PlacedProps)
                 : null);
@@ -1276,7 +1284,7 @@ public sealed class DecalEffects
 
         foreach (PlacedDecal placed in _placedDecals)
         {
-            if (placed.Entity >= 0 && loaded.Doors.Of(placed.Entity, tick) is { } door)
+            if (placed.Entity >= 0 && loaded.Doors.Of(placed.Entity) is { } door)
             {
                 doorsAt += door.Origin;
             }
@@ -1327,7 +1335,7 @@ public sealed class DecalEffects
 
             foreach (PlacedDecal placed in _placedDecals.Where(static placed => placed.Entity >= 0))
             {
-                Vector3 at = placed.Polygon[0].Position + (loaded.Doors.Of(placed.Entity, tick)?.Origin ?? Vector3.Zero);
+                Vector3 at = placed.Polygon[0].Position + (loaded.Doors.Of(placed.Entity)?.Origin ?? Vector3.Zero);
 
                 // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
                 _renderLog.LogDebug(
@@ -1343,7 +1351,7 @@ public sealed class DecalEffects
             assets.Lightmaps,
             _decalVertices,
             _decalBatches,
-            entity => loaded.Doors.Of(entity, tick)?.Origin,
+            entity => loaded.Doors.Of(entity)?.Origin,
             _entityDecalBatches);
 
         device.UploadShotDecals(_decalVertices, _decalBatches, _entityDecalBatches);
@@ -1392,7 +1400,6 @@ public sealed class DecalEffects
             timeline.Decals.All,
             impacts.For,
             index => timeline.Decals.Names.Name(index) is { } name ? impacts.Materials.Resolve(name) : null,
-            loaded.Doors.Of,
             new StaticPropDecalSource(
                 prop => assets.PlacedProps.TryGetValue(prop, out PlacedProp placed) ? PropInWorld(placed) : (IReadOnlyList<WorldVertex>?)null,
                 material => assets.DecalMaterials.TryGetValue(material.ModelMaterial ?? material.Draws ?? material.Name, out int index)

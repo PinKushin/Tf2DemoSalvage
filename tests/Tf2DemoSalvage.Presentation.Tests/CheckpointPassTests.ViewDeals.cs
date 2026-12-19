@@ -172,7 +172,7 @@ public sealed partial class CheckpointPassTests
 
     /// <summary>No map, no install, no corpse: where the frame's client sounds are stepped.</summary>
     private static readonly ClientSoundWorld NoSoundWorld =
-        new(null, null, SolidBrushEntities.None, null, new VphysicsSurfaceProps([]), new Dictionary<int, Vector3>());
+        new(null, null, null, new VphysicsSurfaceProps([]), new Dictionary<int, Vector3>());
 
     /// <summary>
     /// One played frame at <paramref name="tick"/> through the sound presenter's production steps: the client sounds of the

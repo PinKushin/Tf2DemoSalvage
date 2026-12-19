@@ -74,9 +74,6 @@ public sealed class LoadedMap
     /// <summary>The map's raw lightmap data, which impact debris is tinted by; null for a map read without a demo.</summary>
     public BspLightSamples? LightSamples { get; private init; }
 
-    /// <summary>The demo's solid brush entities, for traces that meet them where they stand; none without a demo.</summary>
-    public SolidBrushEntities Doors { get; private init; } = SolidBrushEntities.None;
-
     /// <summary>What went wrong loading the content, or null when nothing did.</summary>
     public string? Problem { get; }
 
@@ -245,11 +242,6 @@ public sealed class LoadedMap
         BspLightSamples? lightSamples = null;
         HashSet<string> decalMaterials = new(StringComparer.OrdinalIgnoreCase);
 
-        // The doors where each stood at its tick: the ground under a footstep, and the door a decal rides.
-        SolidBrushEntities doors = timeline is not null && level.BrushModels is { } models
-            ? SolidBrushEntities.From(timeline.Props, models)
-            : SolidBrushEntities.None;
-
         if (timeline is not null)
         {
             // **Every decal the demo can place, resolved now so their materials load with the map's** (B415): the
@@ -391,7 +383,6 @@ public sealed class LoadedMap
                 Shots = shots,
                 ImpactDecals = impactDecals,
                 LightSamples = lightSamples,
-                Doors = doors,
             };
         }
         catch (Exception failure) when (failure is IOException or InvalidDataException)
@@ -409,7 +400,6 @@ public sealed class LoadedMap
                 Shots = shots,
                 ImpactDecals = impactDecals,
                 LightSamples = lightSamples,
-                Doors = doors,
             };
         }
     }

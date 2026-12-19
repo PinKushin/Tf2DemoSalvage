@@ -20,6 +20,12 @@ public readonly record struct BulletScene(
 {
     /// <summary>What the drawn host's shots made as they fired (D283 group G); null with no host, the checkpoint pass's case.</summary>
     public ClientShots? Shots => (Source as TimelineMoments)?.Shots;
+
+    /// <summary>The doors as the drawn host's entities stand (<see cref="TimelineMoments.DoorsOn"/>).</summary>
+    /// <param name="models">The map's models, or null.</param>
+    /// <returns>The doors; none without a host or a map.</returns>
+    public SolidBrushEntities DoorsOn(IReadOnlyList<BspModel>? models) =>
+        (Source as TimelineMoments)?.DoorsOn(models) ?? SolidBrushEntities.None;
 }
 
 /// <summary>

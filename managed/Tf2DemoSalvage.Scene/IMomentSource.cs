@@ -348,6 +348,17 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// </summary>
     public ClientShots? Shots => Playback?.Host.Entities?.TempEntities as ClientShots;
 
+    /// <summary>
+    /// The doors as the drawn host's entities stand (D283 group G): what a footstep's ground trace and a decal riding a door
+    /// meet now.
+    /// </summary>
+    /// <param name="models">The map's models, or null with no map.</param>
+    /// <returns>The doors; none without a host or a map.</returns>
+    public SolidBrushEntities DoorsOn(IReadOnlyList<Content.Bsp.BspModel>? models) =>
+        Playback?.Host is { Table: { } table } host && models is not null
+            ? SolidBrushEntities.From(table, entity => host.Entities?.Get(entity)?.ModelPath, models)
+            : SolidBrushEntities.None;
+
     /// <summary>The watcher's own cvars, read each frame — `tf_spectate_pyrovision` (B873 review 6, item 3); null for defaults.</summary>
     public Func<string, string?>? WatcherConVar { get; set; }
 
