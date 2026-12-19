@@ -12631,3 +12631,19 @@ open beside this choice. The owner picked the second thread.
 said of its model per tick so two readers at different ticks read each its own model (finding 118). It still poses from
 the first tick on its own, not after the walk; following the walk is step 3's, when the recording is the walk's.
 
+## D295 — the items move to the host before step 3b+3c, not in step 4 (2026-12-18)
+
+**The question.** On 2026-12-18 the owner chose to fold the provider list, the vision flags and the weapon models into
+step 4, with the host's prediction taking the recorder's items from the timeline until then (finding 118). Once the rest
+of prediction had moved onto the host, step 3c (the walk builds the timeline) met that choice: during the walk no
+finished timeline exists for the walk's own prediction to read the items from.
+
+**Provenance: picked from two options the lead offered**, not voiced. Offered: move the items now, before 3b+3c, so
+prediction reads them from the host (the lead's recommendation), or keep them on the timeline and have prediction read
+the timeline being built, up to the tick already walked, as a bridge step 4 deletes. The owner picked moving them now.
+No reason was given beyond the pick.
+
+**So.** The provider list (`VisionStep`), the vision flags and the weapon model choices that read them move to the host
+as one piece, with their consumers, before 3b+3c. One builder per piece of state still holds (D293): the timeline stops
+building them when the host does. This reverses the order, not the scope, of the earlier choice.
+
