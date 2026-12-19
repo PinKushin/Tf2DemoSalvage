@@ -334,7 +334,6 @@ public sealed class DemoSystems
                 ClassModels = CorpseModels,
                 Items = CorpseItems,
                 Gibs = Gibs,
-                Arrows = () => Arrows?.Invoke(),
 
                 // **The watcher's cvars, read per frame as `GetVisionFilterFlags` reads `tf_spectate_pyrovision`** (B873 review
                 // 6, item 3): through the property, so a store attached later is the one read.
@@ -471,9 +470,6 @@ public sealed class DemoSystems
     /// rather than a graceful degradation.
     /// </remarks>
     public Func<string, IReadOnlyList<PhysicsBreakPiece>>? Gibs { get; set; }
-
-    /// <summary>The arrows the loaded map found bolts leaving (B415), set by whoever owns the map; null before one loads.</summary>
-    public Func<IReadOnlyList<StuckArrow>?>? Arrows { get; set; }
 
     /// <summary>
     /// The recorder's prediction <see cref="Bind"/> made (D205), which the host's local player is predicted by too (B862);

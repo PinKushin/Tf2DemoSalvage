@@ -45,6 +45,22 @@ public sealed class ShotFeed
             return false;
         }
 
+        _shots.Add(Decode(effect, tick, shooter) with { TempEntity = tempEntity, Reliable = reliable });
+
+        return true;
+    }
+
+    /// <summary>One `CTEFireBullets` as a shot: the timeline's record and the host's fire read it alike (D293).</summary>
+    /// <param name="effect">The decoded effect.</param>
+    /// <param name="tick">The tick it fires on.</param>
+    /// <param name="shooter">The player at an entity index as the client's list has them now, or null.</param>
+    /// <returns>The shot.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static SceneShot Decode(DecodedTempEntity effect, int tick, Func<int, ShotShooter?> shooter)
+    {
+        ArgumentNullException.ThrowIfNull(effect);
+        ArgumentNullException.ThrowIfNull(shooter);
+
         (float X, float Y, float Z) origin = default;
         float pitch = 0f;
         float yaw = 0f;
@@ -75,9 +91,7 @@ public sealed class ShotFeed
         // `FX_FireBullets( NULL, m_iPlayer + 1, … )` — the wire carries the player one below the entity.
         int entity = player + 1;
 
-        _shots.Add(new SceneShot(tick, entity, origin, pitch, yaw, weapon, mode, seed, spread, critical, shooter(entity)) { TempEntity = tempEntity, Reliable = reliable });
-
-        return true;
+        return new SceneShot(tick, entity, origin, pitch, yaw, weapon, mode, seed, spread, critical, shooter(entity));
     }
 
     /// <summary>Every shot that fired in a window of ticks, both ends included, with its index in <see cref="All"/>.</summary>

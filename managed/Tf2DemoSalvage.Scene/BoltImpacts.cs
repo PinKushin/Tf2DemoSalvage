@@ -92,35 +92,53 @@ public static class BoltImpacts
 
         for (int index = 0; index < dispatches.Count; index++)
         {
-            SceneEffectDispatch dispatch = dispatches[index];
-
-            if (!string.Equals(name(dispatch.Name), BoltEffect, StringComparison.Ordinal) ||
-                ArrowFor(dispatch.Flags) is not { } arrow)
+            if (Arrow(index, dispatches[index], name(dispatches[index].Name), hitsSky) is { } arrow)
             {
-                continue;
+                arrows.Add(arrow);
             }
-
-            Vector3 origin = new(dispatch.Origin.X, dispatch.Origin.Y, dispatch.Origin.Z);
-            Vector3 direction = new(dispatch.Normal.X, dispatch.Normal.Y, dispatch.Normal.Z);
-            Vector3 start = origin - (direction * 16f);
-            Vector3 reach = origin + (direction * 64f);
-
-            if (hitsSky((start.X, start.Y, start.Z), (reach.X, reach.Y, reach.Z)))
-            {
-                continue;
-            }
-
-            Vector3 at = origin - (direction * arrow.Back);
-
-            // `VectorAngles( forward, angles )`: yaw from x and y, pitch the negated elevation, no roll.
-            float yaw = direction.X == 0f && direction.Y == 0f ? 0f : float.RadiansToDegrees(MathF.Atan2(direction.Y, direction.X));
-            float pitch = float.RadiansToDegrees(
-                MathF.Atan2(-direction.Z, MathF.Sqrt((direction.X * direction.X) + (direction.Y * direction.Y))));
-
-            arrows.Add(new StuckArrow(index, dispatch.Tick, arrow.Model, (at.X, at.Y, at.Z), pitch, yaw, dispatch.Colour, arrow.Scale, arrow.Life));
         }
 
         return arrows;
+    }
+
+    /// <summary>The arrow one dispatch leaves standing, or null for any other dispatch, an unlisted type, or sky.</summary>
+    /// <param name="index">The dispatch's number among every dispatch fired.</param>
+    /// <param name="dispatch">The dispatch.</param>
+    /// <param name="name">Its effect's name.</param>
+    /// <param name="hitsSky">Whether the trace from <c>origin − dir · 16</c> to <c>origin + dir · 64</c> struck sky.</param>
+    /// <returns>The arrow, or null.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="hitsSky"/> is null.</exception>
+    public static StuckArrow? Arrow(
+        int index,
+        SceneEffectDispatch dispatch,
+        string? name,
+        Func<(float X, float Y, float Z), (float X, float Y, float Z), bool> hitsSky)
+    {
+        ArgumentNullException.ThrowIfNull(hitsSky);
+
+        if (!string.Equals(name, BoltEffect, StringComparison.Ordinal) || ArrowFor(dispatch.Flags) is not { } arrow)
+        {
+            return null;
+        }
+
+        Vector3 origin = new(dispatch.Origin.X, dispatch.Origin.Y, dispatch.Origin.Z);
+        Vector3 direction = new(dispatch.Normal.X, dispatch.Normal.Y, dispatch.Normal.Z);
+        Vector3 start = origin - (direction * 16f);
+        Vector3 reach = origin + (direction * 64f);
+
+        if (hitsSky((start.X, start.Y, start.Z), (reach.X, reach.Y, reach.Z)))
+        {
+            return null;
+        }
+
+        Vector3 at = origin - (direction * arrow.Back);
+
+        // `VectorAngles( forward, angles )`: yaw from x and y, pitch the negated elevation, no roll.
+        float yaw = direction.X == 0f && direction.Y == 0f ? 0f : float.RadiansToDegrees(MathF.Atan2(direction.Y, direction.X));
+        float pitch = float.RadiansToDegrees(
+            MathF.Atan2(-direction.Z, MathF.Sqrt((direction.X * direction.X) + (direction.Y * direction.Y))));
+
+        return new StuckArrow(index, dispatch.Tick, arrow.Model, (at.X, at.Y, at.Z), pitch, yaw, dispatch.Colour, arrow.Scale, arrow.Life);
     }
 
     /// <summary>Where the arrows' entity indices start: past the corpses' gibs, free of every networked index.</summary>
@@ -211,29 +229,52 @@ public static class BoltImpacts
 
         for (int index = 0; index < dispatches.Count; index++)
         {
-            SceneEffectDispatch dispatch = dispatches[index];
-
-            if (!string.Equals(name(dispatch.Name), BoltEffect, StringComparison.Ordinal))
+            if (Impact(index, dispatches[index], name(dispatches[index].Name), trace) is { } impact)
             {
-                continue;
+                into.Add(impact);
             }
-
-            Vector3 origin = new(dispatch.Origin.X, dispatch.Origin.Y, dispatch.Origin.Z);
-            Vector3 direction = new(dispatch.Normal.X, dispatch.Normal.Y, dispatch.Normal.Z);
-            Vector3 start = origin - (direction * 16f);
-            Vector3 reach = origin + (direction * 64f);
-            BspTrace hit = trace((start.X, start.Y, start.Z), (reach.X, reach.Y, reach.Z));
-
-            if (hit.Fraction >= 1f)
-            {
-                continue;
-            }
-
-            Vector3 end = start + ((reach - start) * hit.Fraction);
-
-            into.Add(new ShotImpact(
-                FirstShot - index, 0, dispatch.Tick, -1, 0, (start.X, start.Y, start.Z), (end.X, end.Y, end.Z),
-                (reach.X, reach.Y, reach.Z), hit.Texinfo, hit.Normal, BrushOnly: true));
         }
+    }
+
+    /// <summary>One bolt's impact on the world's brushes, or null for any other dispatch or a trace that met nothing.</summary>
+    /// <param name="index">The dispatch's number among every dispatch fired.</param>
+    /// <param name="dispatch">The dispatch.</param>
+    /// <param name="name">Its effect's name.</param>
+    /// <param name="trace">The world trace against brushes.</param>
+    /// <returns>The impact, or null.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="trace"/> is null.</exception>
+    public static ShotImpact? Impact(
+        int index,
+        SceneEffectDispatch dispatch,
+        string? name,
+        Func<(float X, float Y, float Z), (float X, float Y, float Z), BspTrace> trace)
+    {
+        ArgumentNullException.ThrowIfNull(trace);
+
+        if (!string.Equals(name, BoltEffect, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        Vector3 origin = new(dispatch.Origin.X, dispatch.Origin.Y, dispatch.Origin.Z);
+        Vector3 direction = new(dispatch.Normal.X, dispatch.Normal.Y, dispatch.Normal.Z);
+        Vector3 start = origin - (direction * 16f);
+        Vector3 reach = origin + (direction * 64f);
+        BspTrace hit = trace((start.X, start.Y, start.Z), (reach.X, reach.Y, reach.Z));
+
+        if (hit.Fraction >= 1f)
+        {
+            return null;
+        }
+
+        Vector3 end = start + ((reach - start) * hit.Fraction);
+
+        return new ShotImpact(
+            FirstShot - index, 0, dispatch.Tick, -1, 0, (start.X, start.Y, start.Z), (end.X, end.Y, end.Z),
+            (reach.X, reach.Y, reach.Z), hit.Texinfo, hit.Normal, BrushOnly: true)
+        {
+            Place = dispatch.TempEntity,
+            Reliable = dispatch.Reliable,
+        };
     }
 }

@@ -342,13 +342,15 @@ public sealed class DecalEffects
             _map = frame.Loaded is { } loaded ? MapOf(loaded) : null;
         }
 
-        return new DecalContent(_map, frame.Game?.Surfaces, frame.Scripts?.Entries);
+        // The bullets are the drawn host's, made as each fired (D283 group G): the map holds none.
+        return new DecalContent(
+            _map is null ? null : _map with { Impacts = frame.Bullets.Shots?.Impacts ?? [] }, frame.Game?.Surfaces, frame.Scripts?.Entries);
     }
 
     private static DecalMap MapOf(LoadedMap loaded) =>
         new(
             loaded.Level,
-            loaded.Impacts,
+            [],
             loaded.ImpactDecals,
             loaded.Doors,
             loaded.Assets is { } assets
@@ -488,8 +490,15 @@ public sealed class DecalEffects
             ShotImpact bullet = loaded.Impacts[at];
 
             // Into water: a splash and nothing else — no impact sound, no decal on whoever stood in it (`BulletWater`).
-            if (bullet.FromServer || bullet.WaterEntry is not null || bullet.Tick <= from || bullet.Tick > tick)
+            if (bullet.WaterEntry is not null || bullet.Tick <= from || bullet.Tick > tick)
             {
+                continue;
+            }
+
+            // The server's `Impact` on the world: `ImpactCallback` plays it as it arrives, outside any shot's sound group.
+            if (bullet.FromServer)
+            {
+                EmitLanding(bullet, _content.Surfaces is { } server ? WorldLanding(bullet, impacts, server) : null);
                 continue;
             }
 
@@ -670,10 +679,10 @@ public sealed class DecalEffects
     /// <param name="timeline">The loaded demo, or null.</param>
     /// <returns>The landings; empty without any of the three.</returns>
     /// <remarks>
-    /// The world's: every server impact `UTIL_ImpactTrace` lets through (not sky, not nodraw). An entity's: the server's
-    /// `Impact` dispatches, at their origin with their surfaceprop — `PlayImpactSound` takes the server's surfaceprop
-    /// whenever the client's trace hit the same entity, and its end is the hitbox a few units away. The client's own
-    /// bullets are not here: whether a player stopped one is known only once he is posed, so <see cref="Step"/> emits them.
+    /// An entity's only: the server's `Impact` dispatches, at their origin with their surfaceprop — `PlayImpactSound` takes
+    /// the server's surfaceprop whenever the client's trace hit the same entity, and its end is the hitbox a few units away.
+    /// The world's and the client's own bullets are not here: the host makes them as each fires, so <see cref="Step"/>
+    /// emits them.
     /// </remarks>
     public static IReadOnlyList<BulletLanding> Landings(LoadedMap? loaded, GameContent? game, DemoTimeline? timeline)
     {
@@ -682,33 +691,20 @@ public sealed class DecalEffects
             return [];
         }
 
-        return LandingsOver(loaded.Impacts, loaded.ImpactDecals, game.Surfaces, timeline);
+        return LandingsOver(game.Surfaces, timeline);
     }
 
-    /// <summary>The same over the map's impacts as data, which a test can supply (D214).</summary>
-    /// <param name="impacts">Every bullet the map stops.</param>
-    /// <param name="decals">The map's surfaces.</param>
+    /// <summary>The same over the game's surfaces as data, which a test can supply (D214).</summary>
     /// <param name="surfaces">The game's surface properties.</param>
     /// <param name="timeline">The loaded demo.</param>
     /// <returns>The landings, in tick order.</returns>
-    internal static IReadOnlyList<BulletLanding> LandingsOver(
-        IReadOnlyList<ShotImpact> impacts, ImpactDecals decals, VphysicsSurfaceProps surfaces, DemoTimeline timeline)
+    /// <remarks>
+    /// The server's impacts on the world are not here: the host makes them as each fires (D283 group G), and
+    /// <see cref="Step"/> sounds them with the client's own bullets.
+    /// </remarks>
+    internal static IReadOnlyList<BulletLanding> LandingsOver(VphysicsSurfaceProps surfaces, DemoTimeline timeline)
     {
         List<BulletLanding> landings = [];
-
-        foreach (ShotImpact impact in impacts)
-        {
-            if (impact.FromServer && WorldLanding(impact, decals, surfaces) is { } landing)
-            {
-                int dispatch = -1 - impact.Shot;
-
-                landings.Add(landing with
-                {
-                    Order = BulletStrikes.ShotOrder(timeline, impact.Shot, impact.Bullet),
-                    Reliable = dispatch < timeline.Dispatches.All.Count && timeline.Dispatches.All[dispatch].Reliable,
-                });
-            }
-        }
 
         foreach ((int _, SceneEffectDispatch hit) in ServerImpacts.OnEntities(timeline.Dispatches.All, timeline.Dispatches.Names.Name))
         {
@@ -731,7 +727,11 @@ public sealed class DecalEffects
     }
 
     /// <summary>A bullet's landing on the world, or null where `UTIL_ImpactTrace` refuses it (sky, nodraw).</summary>
-    private static BulletLanding? WorldLanding(ShotImpact impact, ImpactDecals decals, VphysicsSurfaceProps surfaces)
+    /// <param name="impact">The bullet.</param>
+    /// <param name="decals">The map's surfaces.</param>
+    /// <param name="surfaces">The game's surface properties.</param>
+    /// <returns>The landing, or null.</returns>
+    internal static BulletLanding? WorldLanding(ShotImpact impact, ImpactDecals decals, VphysicsSurfaceProps surfaces)
     {
         // Terrain's `surface.flags` is 0 (engine.dll `FUN_18016f290`): never sky, never nodraw.
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
@@ -757,15 +757,21 @@ public sealed class DecalEffects
         {
             // **One shot's pellets share a sound group** (`ImpactSoundGroup`, `tf_fx_shared.cpp:40`): the same impact
             // sound within 300 units of one this shot already played is not played again.
-            _shotSounds.Start(bullet.Shot);
-
-            if (l.ImpactSound is { } name && !_shotSounds.Allows(name, new Vector3(l.At.X, l.At.Y, l.At.Z)))
+            // The server's impacts are not a shot's: `StartGroupingSounds` brackets `FX_FireBullets` alone.
+            if (!bullet.FromServer)
             {
-                return;
+                _shotSounds.Start(bullet.Shot);
+
+                if (l.ImpactSound is { } name && !_shotSounds.Allows(name, new Vector3(l.At.X, l.At.Y, l.At.Z)))
+                {
+                    return;
+                }
             }
 
             foreach (SceneSound sound in ImpactSounds.For(
-                l with { Order = BulletStrikes.ShotOrder(_frame.Timeline, bullet.Shot, bullet.Bullet) }, ImpactSounds.SeedFor((bullet.Shot * 32) + bullet.Bullet), scripts))
+                l with { Order = BulletStrikes.ShotOrder(bullet.Place, bullet.Bullet), Reliable = bullet.Reliable },
+                ImpactSounds.SeedFor((bullet.Shot * 32) + bullet.Bullet),
+                scripts))
             {
                 _landed.Add(sound);
             }

@@ -109,6 +109,20 @@ public sealed class EffectDispatchFeed
             return false;
         }
 
+        _effects.Add(Decode(effect, tick) with { TempEntity = tempEntity, Reliable = reliable });
+
+        return true;
+    }
+
+    /// <summary>One `CTEEffectDispatch` as a dispatch: the timeline's record and the host's fire read it alike (D293).</summary>
+    /// <param name="effect">The decoded effect.</param>
+    /// <param name="tick">The tick it fires on.</param>
+    /// <returns>The dispatch.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="effect"/> is null.</exception>
+    public static SceneEffectDispatch Decode(DecodedTempEntity effect, int tick)
+    {
+        ArgumentNullException.ThrowIfNull(effect);
+
         Fields fields = new();
 
         foreach (DecodedProperty property in effect.State)
@@ -116,9 +130,7 @@ public sealed class EffectDispatchFeed
             fields.Read(property.Definition.Property.Name, property.Value);
         }
 
-        _effects.Add(fields.At(tick) with { TempEntity = tempEntity, Reliable = reliable });
-
-        return true;
+        return fields.At(tick);
     }
 
     /// <summary>The fields as they arrive, starting from zero through each proxy.</summary>

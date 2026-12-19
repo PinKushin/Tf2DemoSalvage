@@ -417,7 +417,7 @@ public sealed class DecalEffectsTests
     private static IReadOnlyList<SceneSound> FleshSounds(int bullet) => ImpactSounds.For(
         new BulletLanding(BulletTick, (0f, 0f, 0f), "Flesh.BulletImpact", false)
         {
-            Order = BulletStrikes.ShotOrder(Timeline, 0, bullet),
+            Order = BulletStrikes.ShotOrder(0, bullet),
         },
         ImpactSounds.SeedFor(bullet),
         Scripts);
@@ -561,7 +561,7 @@ public sealed class DecalEffectsTests
 
         heard.ShouldBe(
             ImpactSounds.For(
-                new BulletLanding(BulletTick, (-500f, 0f, 0f), "Default.BulletImpact", false) { Order = BulletStrikes.ShotOrder(Timeline, 0, 0) },
+                new BulletLanding(BulletTick, (-500f, 0f, 0f), "Default.BulletImpact", false) { Order = BulletStrikes.ShotOrder(0, 0) },
                 ImpactSounds.SeedFor(0),
                 Scripts),
             "the struck texinfo's surface, at the world's end");
@@ -881,23 +881,13 @@ public sealed class DecalEffectsTests
     }
 
     [Test]
-    public void LandingsOver_TheServersImpacts_AreTheWorldsItLetsThroughAndEveryOneOnAnEntityInTickOrder()
+    public void LandingsOver_TheServersImpacts_AreOnlyThoseOnAnEntity()
     {
-        ShotImpact onAWall = new(-1, 0, 50, Shooter, Red, (0f, 0f, 0f), (10f, 20f, 30f), (40f, 0f, 0f), 0, SurfaceProp: Flesh);
-        ShotImpact onTheSky = onAWall with { Texinfo = 1 };
-
-        IReadOnlyList<BulletLanding> landings = DecalEffects.LandingsOver([onTheSky, onAWall, Pellet()], Decals(), Surfaces, Timeline);
-
         SceneEffectDispatch dispatch = Timeline.Dispatches.All.Single();
 
         // The surface file's reader lowercases what it reads; the soundscripts are looked up without regard to case.
-        landings.ShouldBe(
+        DecalEffects.LandingsOver(Surfaces, Timeline).ShouldBe(
         [
-            new BulletLanding(50, (10f, 20f, 30f), "flesh.bulletimpact", false)
-            {
-                Order = BulletStrikes.ShotOrder(Timeline, -1, 0),
-                Reliable = dispatch.Reliable,
-            },
             new BulletLanding(ImpactTick, (0f, 0f, 0f), "flesh.bulletimpact", true)
             {
                 Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, dispatch.TempEntity, 0),
@@ -907,16 +897,42 @@ public sealed class DecalEffectsTests
     }
 
     /// <remarks>
+    /// D283 group G: the server's `Impact` on the world sounds as the host makes it, through <see cref="DecalEffects.Step"/>,
+    /// at its own place in the stream and with its own reliability, outside any shot's sound group; `UTIL_ImpactTrace` lets
+    /// nothing through on the sky. The control: the same impact on the sky beside it, at the same tick.
+    /// </remarks>
+    [Test]
+    public void StepOver_AServerImpactOnTheWorld_SoundsAtItsPlaceAndTheSkyIsSilent()
+    {
+        (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
+        ShotImpact onAWall = new(-1, 0, 50, Shooter, Red, (0f, 0f, 0f), (10f, 20f, 30f), (40f, 0f, 0f), 0, SurfaceProp: Flesh)
+        {
+            Place = 7,
+            Reliable = true,
+        };
+
+        decals.StepOver(Frame(50), Content([onAWall with { Shot = -2, Texinfo = 1 }, onAWall]), device).ShouldBe(
+            ImpactSounds.For(
+                new BulletLanding(50, (10f, 20f, 30f), "flesh.bulletimpact", false)
+                {
+                    Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 7, 0),
+                    Reliable = true,
+                },
+                ImpactSounds.SeedFor(-32),
+                Scripts));
+    }
+
+    /// <remarks>
     /// B796: `ImpactCallback` (`tf_fx_impacts.cpp:35`) plays nothing when `m_nDamageType` — the damage BITS — equals the
     /// struck entity's team number; `DMG_BULLET` is 2, `TF_TEAM_RED`. The fixture's bits are <see cref="Red"/>.
     /// </remarks>
     [Test]
     public void LandingsOver_AServerImpactWhoseDamageBitsEqualTheStruckPlayersTeam_IsSilent() =>
-        DecalEffects.LandingsOver([], Decals(), Surfaces, ImpactTimeline(Red)).ShouldBeEmpty();
+        DecalEffects.LandingsOver(Surfaces, ImpactTimeline(Red)).ShouldBeEmpty();
 
     [Test]
     public void LandingsOver_AServerImpactWhoseDamageBitsNameAnotherTeam_Sounds() =>
-        DecalEffects.LandingsOver([], Decals(), Surfaces, ImpactTimeline(Blue)).ShouldHaveSingleItem();
+        DecalEffects.LandingsOver(Surfaces, ImpactTimeline(Blue)).ShouldHaveSingleItem();
 
     /// <summary>A non-player entity — a weapon, standing in for a building — on a team, and the server's impact on it.</summary>
     private static DemoTimeline EntityImpactTimeline(int entityTeam)
@@ -960,7 +976,7 @@ public sealed class DecalEffectsTests
         // The control: the struck entity's track is alive at the impact and states the team asked for.
         timeline.TrackFor(5, timeline.Dispatches.All.Single().Tick).ShouldNotBeNull().TeamNumber.ShouldBe(entityTeam);
 
-        DecalEffects.LandingsOver([], Decals(), Surfaces, timeline).Count.ShouldBe(expected);
+        DecalEffects.LandingsOver(Surfaces, timeline).Count.ShouldBe(expected);
     }
 
     [Test]
@@ -982,17 +998,16 @@ public sealed class DecalEffectsTests
         };
 
     [Test]
-    public void LandingsOver_AServerImpactOnAStaticProp_SoundsWithTheDispatchsSurfaceAtItsOrigin()
+    public void StepOver_AServerImpactOnAStaticProp_SoundsWithTheDispatchsSurfaceAtItsOrigin()
     {
-        IReadOnlyList<BulletLanding> landings = DecalEffects.LandingsOver([OnStaticPropZero(Flesh)], Decals(), Surfaces, Timeline);
+        (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
 
         // `PlayImpactSound` with the server's surfaceprop, which the trace's own does not replace on the same entity.
-        landings[0].ShouldBe(
-            new BulletLanding(50, (0f, 0f, 0f), "flesh.bulletimpact", false)
-            {
-                Order = BulletStrikes.ShotOrder(Timeline, -1, 0),
-                Reliable = Timeline.Dispatches.All[0].Reliable,
-            });
+        decals.StepOver(Frame(50), Content([OnStaticPropZero(Flesh)]), device).ShouldBe(
+            ImpactSounds.For(
+                new BulletLanding(50, (0f, 0f, 0f), "flesh.bulletimpact", false) { Order = BulletStrikes.ShotOrder(0, 0) },
+                ImpactSounds.SeedFor(-32),
+                Scripts));
     }
 
     /// <remarks>
@@ -1002,9 +1017,9 @@ public sealed class DecalEffectsTests
     /// </remarks>
     [TestCase(0, ExpectedResult = "flesh.bulletimpact")]
     [TestCase(Flesh, ExpectedResult = "flesh.bulletimpact")]
-    public string? LandingsOver_AServerPropImpactNamingNoSurface_SoundsAsThePropsOwn(int serverSurface) =>
-        DecalEffects.LandingsOver(
-            [OnStaticPropZero(serverSurface) with { StudioSurfaceProp = serverSurface == 0 ? Flesh : 0 }], Decals(), Surfaces, Timeline)[0]
+    public string? WorldLanding_AServerPropImpactNamingNoSurface_SoundsAsThePropsOwn(int serverSurface) =>
+        DecalEffects.WorldLanding(
+            OnStaticPropZero(serverSurface) with { StudioSurfaceProp = serverSurface == 0 ? Flesh : 0 }, Decals(), Surfaces)?
             .ImpactSound;
 
     [Test]

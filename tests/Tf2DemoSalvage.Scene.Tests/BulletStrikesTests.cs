@@ -62,6 +62,6 @@ public sealed class BulletStrikesTests
     }
 
     [Test]
-    public void ShotOrder_WithNoDemo_IsTheTempEntityPhaseAtPlaceZeroThenThePellet() =>
-        BulletStrikes.ShotOrder(null, 3, 5).ShouldBe(new ClientSoundOrder(ClientSoundPhase.TempEntities, 0, 5));
+    public void ShotOrder_APlaceAndAPellet_IsTheTempEntityPhaseAtThatPlaceThenThePellet() =>
+        BulletStrikes.ShotOrder(3, 5).ShouldBe(new ClientSoundOrder(ClientSoundPhase.TempEntities, 3, 5));
 }

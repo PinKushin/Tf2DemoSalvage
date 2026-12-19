@@ -16,7 +16,11 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="ShownTick">The moment the frame showed, fraction included.</param>
 /// <param name="Playing">Whether playback is running, which decides whether that sample is interpolated.</param>
 public readonly record struct BulletScene(
-    DemoTimeline? Timeline, MapLevel? Level, IMomentSource? Source, double ShownTick, bool Playing);
+    DemoTimeline? Timeline, MapLevel? Level, IMomentSource? Source, double ShownTick, bool Playing)
+{
+    /// <summary>What the drawn host's shots made as they fired (D283 group G); null with no host, the checkpoint pass's case.</summary>
+    public ClientShots? Shots => (Source as TimelineMoments)?.Shots;
+}
 
 /// <summary>
 /// Where a client bullet stops once the players are counted, and which bullets a player stopped (B415) — moved out of
@@ -101,32 +105,12 @@ public sealed class BulletStrikes
 
     /// <summary>
     /// Where a bullet's sounds fall on its tick's frame: its temp entity's place in the stream — a client shot's
-    /// `CTEFireBullets`, or for a negative <paramref name="shot"/> the server's `CTEEffectDispatch` — then the pellet (B505).
+    /// `CTEFireBullets`, or the server's `CTEEffectDispatch` — then the pellet (B505).
     /// </summary>
-    /// <param name="timeline">The loaded demo, or null.</param>
-    /// <param name="shot">The shot's index, or minus one minus a dispatch's.</param>
+    /// <param name="place">The temp entity's place among every one fired (<see cref="ShotImpact.Place"/>).</param>
     /// <param name="bullet">The pellet.</param>
     /// <returns>The order.</returns>
-    public static ClientSoundOrder ShotOrder(DemoTimeline? timeline, int shot, int bullet)
-    {
-        int place = 0;
-        int dispatch = -1 - shot;
-
-        if (timeline is null)
-        {
-            place = 0;
-        }
-        else if (shot >= 0 && shot < timeline.Shots.All.Count)
-        {
-            place = timeline.Shots.All[shot].TempEntity;
-        }
-        else if (shot < 0 && dispatch < timeline.Dispatches.All.Count)
-        {
-            place = timeline.Dispatches.All[dispatch].TempEntity;
-        }
-
-        return new ClientSoundOrder(ClientSoundPhase.TempEntities, place, bullet);
-    }
+    public static ClientSoundOrder ShotOrder(int place, int bullet) => new(ClientSoundPhase.TempEntities, place, bullet);
 
     /// <summary>A player's hitboxes against a ray, as <see cref="PlayerBulletTrace.ClipRayToEntity"/> asks for them.</summary>
     /// <param name="entity">The player.</param>

@@ -5843,7 +5843,7 @@ public sealed class DemoTimeline
                         effect,
                         fires,
                         index => IsPlayer(entities, index),
-                        index => Shooter(entities, index),
+                        index => ShotShooter.Of(entities, index),
                         reliable: message.Count == 0))
                 {
                     continue;
@@ -5954,23 +5954,6 @@ public sealed class DemoTimeline
     private static bool IsPlayer(EntityStateTable entities, int index) =>
         entities.TryGet(index, out EntityState? entity) &&
         PlayerClass.Equals(entity.ClassName, StringComparison.Ordinal);
-
-    /// <summary>`ToTFPlayer( GetBaseEntity( iPlayer ) )` for a shot, with what the tracer asks of it, or null.</summary>
-    private static ShotShooter? Shooter(EntityStateTable entities, int index)
-    {
-        if (!entities.TryGet(index, out EntityState? player) ||
-            !PlayerClass.Equals(player.ClassName, StringComparison.Ordinal))
-        {
-            return null;
-        }
-
-        int? weapon = entities.Resolve(player.ActiveWeaponHandle());
-        int? item = weapon is { } held && entities.TryGet(held, out EntityState? holding)
-            ? holding.ItemDefinitionIndex()
-            : null;
-
-        return new ShotShooter(First(player, TeamProperties) ?? 0, weapon, item);
-    }
 
     /// <summary>What the player named by a gesture event was doing when it fired (B437).</summary>
     /// <param name="effect">The gesture event.</param>

@@ -144,42 +144,63 @@ public static class ServerImpacts
 
         for (int index = 0; index < dispatches.Count; index++)
         {
-            SceneEffectDispatch dispatch = dispatches[index];
-
-            // The world with a hitbox is a static prop, the hitbox its index plus one (B797).
-            if (dispatch.Entity != 0 || !string.Equals(name(dispatch.Name), ImpactEffect, StringComparison.Ordinal))
+            if (Impact(index, dispatches[index], name(dispatches[index].Name), trace) is { } impact)
             {
-                continue;
+                into.Add(impact);
             }
-
-            Vector3 start = new(dispatch.Start.X, dispatch.Start.Y, dispatch.Start.Z);
-            Vector3 origin = new(dispatch.Origin.X, dispatch.Origin.Y, dispatch.Origin.Z);
-            Vector3 shot = origin - start;
-            float length = shot.Length();
-
-            if (length <= 0f)
-            {
-                continue;
-            }
-
-            Vector3 extended = start + (shot / length * (length + 8f));
-            Vector3 end = start + ((extended - start) * 1.1f);
-            BspTrace hit = trace(dispatch.Start, (end.X, end.Y, end.Z));
-
-            if (hit.Fraction >= 1f)
-            {
-                continue;
-            }
-
-            into.Add(new ShotImpact(
-                -1 - index, 0, dispatch.Tick, -1, 0, dispatch.Start, dispatch.Origin, (end.X, end.Y, end.Z), hit.Texinfo,
-                hit.Normal, dispatch.SurfaceProp, dispatch.DamageType)
-            {
-                StaticProp = dispatch.HitBox - 1,
-
-                // The trace's own surface, which `PlayImpactSound` takes when the server named none (B797 review 1).
-                StudioSurfaceProp = hit.StudioSurfaceProp,
-            });
         }
+    }
+
+    /// <summary>One dispatch's impact on the world's brushes, or null for any other dispatch or a trace that met nothing.</summary>
+    /// <param name="index">The dispatch's number among every dispatch fired: its impact's <see cref="ShotImpact.Shot"/> is −1 − it.</param>
+    /// <param name="dispatch">The dispatch.</param>
+    /// <param name="name">Its effect's name.</param>
+    /// <param name="trace">The world trace.</param>
+    /// <returns>The impact, or null.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="trace"/> is null.</exception>
+    public static ShotImpact? Impact(
+        int index,
+        SceneEffectDispatch dispatch,
+        string? name,
+        Func<(float X, float Y, float Z), (float X, float Y, float Z), BspTrace> trace)
+    {
+        ArgumentNullException.ThrowIfNull(trace);
+
+        // The world with a hitbox is a static prop, the hitbox its index plus one (B797).
+        if (dispatch.Entity != 0 || !string.Equals(name, ImpactEffect, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        Vector3 start = new(dispatch.Start.X, dispatch.Start.Y, dispatch.Start.Z);
+        Vector3 origin = new(dispatch.Origin.X, dispatch.Origin.Y, dispatch.Origin.Z);
+        Vector3 shot = origin - start;
+        float length = shot.Length();
+
+        if (length <= 0f)
+        {
+            return null;
+        }
+
+        Vector3 extended = start + (shot / length * (length + 8f));
+        Vector3 end = start + ((extended - start) * 1.1f);
+        BspTrace hit = trace(dispatch.Start, (end.X, end.Y, end.Z));
+
+        if (hit.Fraction >= 1f)
+        {
+            return null;
+        }
+
+        return new ShotImpact(
+            -1 - index, 0, dispatch.Tick, -1, 0, dispatch.Start, dispatch.Origin, (end.X, end.Y, end.Z), hit.Texinfo,
+            hit.Normal, dispatch.SurfaceProp, dispatch.DamageType)
+        {
+            StaticProp = dispatch.HitBox - 1,
+
+            // The trace's own surface, which `PlayImpactSound` takes when the server named none (B797 review 1).
+            StudioSurfaceProp = hit.StudioSurfaceProp,
+            Place = dispatch.TempEntity,
+            Reliable = dispatch.Reliable,
+        };
     }
 }

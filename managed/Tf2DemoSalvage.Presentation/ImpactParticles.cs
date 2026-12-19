@@ -269,7 +269,8 @@ public sealed class ImpactParticles
             _map = frame.Loaded is { } loaded ? Unpack(loaded, frame.Walk) : null;
         }
 
-        return _map;
+        // The bullets are the drawn host's, made as each fired (D283 group G): the map holds none.
+        return _map is null ? null : _map with { Impacts = frame.Bullets.Shots?.Impacts ?? [] };
     }
 
     private static ImpactMap Unpack(LoadedMap loaded, Func<LoadedMap, DecalWorld> walk)
@@ -278,7 +279,7 @@ public sealed class ImpactParticles
 
         return new ImpactMap(
             loaded.Level,
-            loaded.Impacts,
+            [],
             loaded.ImpactDecals,
             loaded.LightSamples,
             loaded.Lighting,

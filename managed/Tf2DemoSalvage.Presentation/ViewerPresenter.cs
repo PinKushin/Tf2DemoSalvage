@@ -388,7 +388,6 @@ public sealed partial class ViewerPresenter : IDisposable
         // **Read ONCE per model per install, as precache is once.** This called `BreakPiecesOf` on
         // every frame for every gibbed corpse, which reopened the archive and reparsed the `.phy`
         // each time — measured at 3.5% of a Debug frame, and most of the 3 ms `sample` column.
-        _demoSystems.Arrows = () => _loaded?.Arrows;
         _demoSystems.World = () => _loaded?.Level;
 
         // The ground's surface data, through the same texinfo-to-surfaceprop route a footstep and an impact take.
@@ -1854,6 +1853,9 @@ public sealed partial class ViewerPresenter : IDisposable
                     // Read per frame: `Bind` makes the prediction after the playback (B862).
                     LocalPrediction = (tick, input, list) => _demoSystems.Prediction?.FrameThrough(tick, input, list),
                     CommandSimulation = WeaponPrediction(),
+
+                    // Each fired shot and dispatch traced against the loaded map as it fires (D283 group G).
+                    TempEntities = new ClientShots(() => _loaded?.Shots),
                 },
                 SnapshotSpacing.ForMachine(_demo.LastTick * preRead.IntervalPerTick),
                 () => new DemoPlayer(preRead, schedule) { ConVars = _demoSystems.ViewConVars });

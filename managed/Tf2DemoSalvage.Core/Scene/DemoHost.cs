@@ -59,6 +59,7 @@ public sealed class DemoHost : IDisposable
     private readonly Dictionary<int, string> _classNames = [];
     private readonly DemoPlayer? _view;
     private readonly NameTable _materials = new();
+    private readonly NameTable _effectNames = new();
     private readonly EscortPanels _escort = new();
     private PlayerFog _fog = new();
     /// <summary>`DT_Local`'s `m_skybox3d.fog.dirPrimary`, a `SENDINFO_STRUCTELEM` named with its dots.</summary>
@@ -893,15 +894,29 @@ public sealed class DemoHost : IDisposable
         return (handle, controller);
     }
 
-    /// <summary>A due event's `PostDataUpdate`: only the player animation event has a receiver here yet.</summary>
+    /// <summary>
+    /// A due event's `PostDataUpdate( DATA_UPDATE_CREATED )`, which `CL_FireEvents` runs as it fires: the player animation
+    /// event here, everything else in the client's receiver (<see cref="ClientEntityList.TempEntities"/>).
+    /// </summary>
     private void Fire(DecodedTempEntity effect)
     {
-        if (Entities is not null && _table is not null && _classNames.TryGetValue(effect.ClassId, out string? name) &&
-            name == PlayerGestureFeed.EventClassName)
+        if (Entities is null || _table is null || !_classNames.TryGetValue(effect.ClassId, out string? name))
+        {
+            return;
+        }
+
+        if (name == PlayerGestureFeed.EventClassName)
         {
             Entities.PlayerAnimEvent(effect, _table, CurTime, _conVars.GetBool(LoserState.AlwaysLoserConVar), ClientTick);
         }
+
+        Entities.TempEntities?.Receive(this, name, effect);
     }
+
+    /// <summary>The `EffectDispatch` string table's name at an index, as `CEffectData::m_iEffectName` is looked up; null for none.</summary>
+    /// <param name="index">The index.</param>
+    /// <returns>The effect's name.</returns>
+    public string? EffectName(int index) => _effectNames.Name(index);
 
     /// <summary>
     /// A copy of the host at the end of a frame, which playing on leaves untouched (D283 step 4; above Valve, whose seek
@@ -1226,6 +1241,15 @@ public sealed class DemoHost : IDisposable
 
             case UpdateStringTableMessage update when _state.StringTableName(update.TableId) == SceneObjectives.MaterialsTable:
                 _materials.Apply(update.Entries);
+                break;
+
+            // The names `CTEEffectDispatch`'s `m_iEffectName` indexes (`GetEffectNameFromIndex`).
+            case CreateStringTableMessage { Name: EffectDispatchFeed.TableName } effectNames:
+                _effectNames.Replace(effectNames.Entries);
+                break;
+
+            case UpdateStringTableMessage update when _state.StringTableName(update.TableId) == EffectDispatchFeed.TableName:
+                _effectNames.Apply(update.Entries);
                 break;
 
             default:

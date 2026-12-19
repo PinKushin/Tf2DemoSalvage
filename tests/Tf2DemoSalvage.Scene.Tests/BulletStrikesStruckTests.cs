@@ -157,27 +157,4 @@ public sealed class BulletStrikesStruckTests
 
         strikes.StruckPlayer(Bullet() with { BrushOnly = true }, ShotTick, Scene).ShouldBeFalse("MASK_SOLID_BRUSHONLY holds no player");
     }
-
-    [Test]
-    public void ShotOrder_AClientShot_IsItsFireBulletsPlaceInTheStreamThenThePellet()
-    {
-        int place = Timeline.Shots.All.ShouldHaveSingleItem().TempEntity;
-
-        place.ShouldBeGreaterThan(0, "the control: a blood event precedes it, so its place is not the default");
-        BulletStrikes.ShotOrder(Timeline, 0, 5).ShouldBe(new ClientSoundOrder(ClientSoundPhase.TempEntities, place, 5));
-    }
-
-    [Test]
-    public void ShotOrder_AServerImpact_IsItsDispatchsPlaceInTheStream()
-    {
-        int place = Timeline.Dispatches.All.ShouldHaveSingleItem().TempEntity;
-
-        place.ShouldBeGreaterThan(Timeline.Shots.All[0].TempEntity, "the control: it follows the shot");
-        BulletStrikes.ShotOrder(Timeline, -1, 0).ShouldBe(new ClientSoundOrder(ClientSoundPhase.TempEntities, place, 0));
-    }
-
-    [TestCase(1, TestName = "ShotOrder_AShotPastTheFeed_IsPlaceZero")]
-    [TestCase(-2, TestName = "ShotOrder_ADispatchPastTheFeed_IsPlaceZero")]
-    public void ShotOrder_AnIndexTheFeedDoesNotHold_IsPlaceZero(int shot) =>
-        BulletStrikes.ShotOrder(Timeline, shot, 0).ShouldBe(new ClientSoundOrder(ClientSoundPhase.TempEntities, 0, 0));
 }

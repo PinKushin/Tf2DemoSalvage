@@ -342,9 +342,11 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// </remarks>
     public Func<IModelBodygroups?>? Bodygroups { get; set; }
 
-    /// <summary>The arrows bolts left standing, which the map load finds (B415); null before a map is read.</summary>
-    /// <remarks>A supplier read per call, for the reason every other one here is: the map is read on its own schedule.</remarks>
-    public Func<IReadOnlyList<StuckArrow>?>? Arrows { get; set; }
+    /// <summary>
+    /// What the drawn host's shots made as they fired (D283 group G): tracers, impacts and arrows, the playthrough's to
+    /// this host's tick. Not gated on a landing, unlike <see cref="LandedHost"/>: it is the whole history, read by window.
+    /// </summary>
+    public ClientShots? Shots => Playback?.Host.Entities?.TempEntities as ClientShots;
 
     /// <summary>The watcher's own cvars, read each frame — `tf_spectate_pyrovision` (B873 review 6, item 3); null for defaults.</summary>
     public Func<string, string?>? WatcherConVar { get; set; }
@@ -879,7 +881,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         _lastTick = tick;
 
         // **Temp models are drawn by the client like any studio model**, so they join the props after the timeline's.
-        if (Arrows?.Invoke() is { Count: > 0 } arrows)
+        if (Shots?.Arrows is { Count: > 0 } arrows)
         {
             BoltImpacts.Fill(arrows, tick, timeline.IntervalPerTick, into, Clock);
         }

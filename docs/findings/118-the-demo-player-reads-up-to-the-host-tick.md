@@ -6129,3 +6129,36 @@ read*; this viewer holds decoded samples, so the played list stays the load's, a
 recording makes possible. Tested by six `Play` cases (the old list's: once, every one in order, case, a stop, a stop beside
 a play, an empty name) and two look-ahead cases (a signon hum and packet shots, the hum's stop and the repeat named once;
 the control, no sound messages). Sabotages admitting stops and skipping signon sounds each reddened their one case.
+
+**Shots, impacts and arrows are made on the host as each fires** (the ninth). *Read from published source:*
+`C_TEFireBullets::PostDataUpdate` (c_tf_fx.cpp:48-58) runs `FX_FireBullets` (tf_fx_shared.cpp:158-405) on
+`DATA_UPDATE_CREATED`, which `CL_FireEvents` hands it when the event fires, and the shooter is
+`ToTFPlayer( ClientEntityList().GetBaseEntity( iPlayer ) )` as the table stands then. The timeline's `ShotFeed` read the
+shooter when the shot ARRIVED, and `LoadedMap.Read` traced every shot once at load against the doors' recorded track. Both
+go: `DemoHost.Fire` now hands every fired temp entity to an `ITempEntityReceiver` on the client list, and the viewer's,
+`ClientShots`, decodes and traces it there (the shooter, his weapon and item, the doors where they stand, and
+`tf_use_fixed_weaponspreads` with the match group, all read at the fire), keeping the client's `tracerCount` and its own
+fire-order place counter. Its histories are `EffectLog`s, whose full 64-entry chunks `StateCopy` shares, so a checkpoint
+copies one chunk at most. `TimelineMoments.Shots` and `BulletScene.Shots` reach it from the playback's host; the decal,
+impact-particle and burst consumers read it per frame. The server's world `Impact` landings left the load-time sound list
+(`DecalEffects.Landings` keeps only the entity ones) and sound in `Step` at their own place and reliability, outside any
+shot's sound group, because `StartGroupingSounds` brackets `FX_FireBullets` alone (tf_fx_shared.cpp:99). The tracer
+particle precache is every system a weapon's `Precache` names (tf_weaponbase.cpp:495-520): red, blue, and both crits.
+
+*Measured, differential*, with the `tracers` probe on `demostf-cp_process_f12-2026-08-08-2207` against the commit before
+it: 1,425 shots both; impacts 11,453 both, one moving from concrete to terrain; tracers 5,619 against 5,609, the ten all
+blue scattergun. **The ten are not explained yet**: equal impacts with fewer tracers means the counter's phase differs,
+not the hits, and the fire-time shooter and doors are the expected cause but no one tracer has been traced to either.
+Open beside it: an event in a demo's last packet is not fired at all on the host (found writing the receiver's test,
+whose fixture now ends on a tail effect); whether `CL_FireEvents` runs after the stop command in the engine is unread.
+
+*Not ported*, filed here: `FX_FireBullets`' client `DoAnimationEvent` for a non-local shooter, and
+`mult_bullets_per_shot`, which neither the load's trace nor this applies. *Timeline-only gap*: the checkpoint pass plays
+no `ClientShots`, so a seek's pre-roll hears no landings or whizzes; it goes with the timeline (D283).
+
+Tested by three receiver cases on a played synthetic demo (every fired temp entity in stream order; the shooter read off
+the host's table, with a slot holding nobody as the control; the dispatch's name through the host's `EffectDispatch`
+table), three `EffectLog` cases (indexing across two chunks and a tail, out of range, and a `StateCopy` left as it was
+while the original grows), `StepOver` cases for the server's world impact (its place and reliability, the sky beside it
+silent) and on a static prop, and `ShotOrder` over a place. Sabotages renaming the class handed over, reading the tail's
+first entry and dropping the reliability each reddened their cases.

@@ -484,8 +484,8 @@ public sealed class BurstEffects
     /// <summary>What a frame's map and game hold, as data.</summary>
     private BurstWorld WorldOf(in BurstFrame frame) => Given ?? new BurstWorld(
             frame.Loaded?.Assets?.ParticleSystemsByName,
-            frame.Loaded?.Tracers,
-            frame.Loaded?.Impacts,
+            (frame.Source as TimelineMoments)?.Shots?.Tracers,
+            (frame.Source as TimelineMoments)?.Shots?.Impacts,
             frame.Loaded?.Level,
             _read,
             frame.Game?.Weapons.Items,
@@ -812,7 +812,7 @@ public sealed class BurstEffects
                     // was made in a stretch nobody heard.
                     if (tick - tracer.Tick <= 1 && tracer.Tick >= _tracersHeardFrom)
                     {
-                        Whiz(tracer.Tick, path.From, path.To, eye, BulletStrikes.ShotOrder(_frame.Timeline, tracer.Shot, tracer.Bullet));
+                        Whiz(tracer.Tick, path.From, path.To, eye, BulletStrikes.ShotOrder(tracer.Place, tracer.Bullet));
                     }
                 }
 

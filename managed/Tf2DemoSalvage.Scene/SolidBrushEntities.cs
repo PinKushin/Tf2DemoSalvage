@@ -51,17 +51,50 @@ public sealed class SolidBrushEntities
 
         foreach (ScenePropTrack track in props)
         {
-            if (string.Equals(track.ClassName, DoorClass, StringComparison.Ordinal) &&
-                track.ModelPath.Length > 1 && track.ModelPath[0] == '*' &&
-                int.TryParse(track.ModelPath.AsSpan(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int model) &&
-                model > 0 && model < models.Count)
+            if (string.Equals(track.ClassName, DoorClass, StringComparison.Ordinal) && HeadNode(track.ModelPath, models) is { } head)
             {
-                brushes.Add((track, models[model].HeadNode));
+                brushes.Add((track, head));
             }
         }
 
         return new SolidBrushEntities([.. brushes]);
     }
+
+    /// <summary>
+    /// The doors as the client's entities stand now — what `FireBullet`'s trace meets as a shot fires (D283 group G): each
+    /// at its networked origin.
+    /// </summary>
+    /// <param name="entities">The client's entities.</param>
+    /// <param name="modelOf">An entity's model path, as the client resolved its `m_nModelIndex`.</param>
+    /// <param name="models">The map's models, by index.</param>
+    /// <returns>The doors standing.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static IReadOnlyList<SolidBrush> Standing(
+        EntityStateTable entities, Func<int, string?> modelOf, IReadOnlyList<BspModel> models)
+    {
+        ArgumentNullException.ThrowIfNull(entities);
+        ArgumentNullException.ThrowIfNull(modelOf);
+        ArgumentNullException.ThrowIfNull(models);
+
+        List<SolidBrush> standing = [];
+        foreach (EntityState door in entities.OfClass(DoorClass))
+        {
+            if (modelOf(door.EntityIndex) is { } path && HeadNode(path, models) is { } head && door.Origin() is { } at)
+            {
+                standing.Add(new SolidBrush(head, new Vector3(at.X, at.Y, at.Z), door.EntityIndex));
+            }
+        }
+
+        return standing;
+    }
+
+    /// <summary>A brush model's head node from its `*N` path, or null for any other path.</summary>
+    private static int? HeadNode(string path, IReadOnlyList<BspModel> models) =>
+        path.Length > 1 && path[0] == '*' &&
+        int.TryParse(path.AsSpan(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int model) &&
+        model > 0 && model < models.Count
+            ? models[model].HeadNode
+            : null;
 
     /// <summary>Where each brush entity stands at a tick, as the demo last stated it.</summary>
     /// <param name="tick">The tick.</param>

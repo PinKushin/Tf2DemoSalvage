@@ -14,8 +14,9 @@ namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>Every tracer a demo's shots draw on its map, and where to stand to see one (B415).</summary>
 /// <remarks>
-/// **Through `LoadedMap.Read`, the viewer's own load**, so the tracers reported are the list the viewer draws
-/// (B243) — not a second run of `HitscanTracers` that could be fed a different sweep or a different convar.
+/// **Through the viewer's own receiver, `ClientShots`, on a host played to the end** (D283 group G), so the tracers
+/// reported are the list the viewer draws (B243) — not a second run of `HitscanTracers` that could be fed a different
+/// sweep or a different convar.
 ///
 /// <code>
 ///   tracers &lt;demo&gt; &lt;map&gt; [n]   — the census by effect, then n tracers with a TF2VIEW_CAMERA line each
@@ -52,15 +53,20 @@ public sealed class TracerProbe : IProbe
 
         int shown = arguments.Count > 2 ? int.Parse(arguments[2], CultureInfo.InvariantCulture) : 5;
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
-        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline, ItemLookAhead.Collect(File.ReadAllBytes(path)), 256, NullLoggerFactory.Instance, mapPath);
+        byte[] demo = File.ReadAllBytes(path);
+        DemoTimeline timeline = ProbeInstall.Timeline(demo, game);
+        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline, ItemLookAhead.Collect(demo), 256, NullLoggerFactory.Instance, mapPath);
 
-        IReadOnlyList<ShotTracer> tracers = map.Tracers;
+        // **Played on the host with the viewer's own receiver** (D283 group G): the shots are made as each fires.
+        ClientShots made = new(() => map.Shots);
+        int frames = HostTicks.Frames(demo, ProbeInstall.LevelFacts(demo, game), ProbeInstall.Interp(), made).Count();
+
+        IReadOnlyList<ShotTracer> tracers = made.Tracers;
         IReadOnlyList<SceneShot> shots = timeline.Shots.All;
 
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"{Path.GetFileName(path)}: {shots.Count} shots, {shots.Count(one => one.By is null)} from nobody, " +
+            $"{Path.GetFileName(path)}: {frames} host frames, {shots.Count} shots, {shots.Count(one => one.By is null)} from nobody, " +
             $"{tracers.Count} tracers"));
 
         foreach (IGrouping<int, SceneShot> weapon in shots.GroupBy(one => one.WeaponId).OrderByDescending(one => one.Count()))
@@ -102,7 +108,7 @@ public sealed class TracerProbe : IProbe
 
         // **The impacts, and what each resolves to through the production chain** (B415): the decal counts are the
         // values `ImpactDecals.For` returned, not a second reading of the surface.
-        IReadOnlyList<ShotImpact> impacts = map.Impacts;
+        IReadOnlyList<ShotImpact> impacts = made.Impacts;
         List<(ShotImpact Impact, DecalMaterial? Decal)> resolved =
             [.. impacts.Select(one => (one, map.ImpactDecals?.For(one)))];
 
@@ -124,9 +130,9 @@ public sealed class TracerProbe : IProbe
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"{timeline.Dispatches.All.Count} effect dispatches; {impacts.Count(one => one.FromServer)} server impacts on the world, " +
-            $"{impacts.Count(one => one.BrushOnly)} bolt impacts, {map.Arrows.Count} arrows left standing"));
+            $"{impacts.Count(one => one.BrushOnly)} bolt impacts, {made.Arrows.Count} arrows left standing"));
 
-        foreach (StuckArrow arrow in map.Arrows.Take(shown))
+        foreach (StuckArrow arrow in made.Arrows.Take(shown))
         {
             // A camera 40 units behind the arrow's own flight, looking along it.
             (float fx, float fy, float fz) = AngleVectors.Forward(arrow.Pitch, arrow.Yaw);

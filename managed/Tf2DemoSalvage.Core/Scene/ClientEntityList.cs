@@ -158,6 +158,10 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     public Func<int, CommandBuffer, ClientEntityList, PredictedFrame?>? LocalPrediction { get; init; }
 
+    /// <summary>What the client makes of each temp entity as it fires (D283 group G); null makes nothing.</summary>
+    /// <remarks>Copied with the list: what it made is this client's state, and a checkpoint keeps it.</remarks>
+    public ITempEntityReceiver? TempEntities { get; init; }
+
     /// <summary>
     /// The install's model facts as the client has them loaded: what the attribute provision and vision step reads (D283
     /// group G). Asked, not held, since the install can arrive after the demo; null before one.

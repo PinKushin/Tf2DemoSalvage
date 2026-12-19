@@ -16,7 +16,7 @@ public static class HostTicks
     /// <summary>Plays the demo at <paramref name="path"/> with the install's level facts and the watcher's interp.</summary>
     /// <param name="path">The demo, read once.</param>
     /// <param name="game">The install, for the level's model facts.</param>
-    /// <returns>As <see cref="Frames(byte[], IModelFacts?, ClientInterp)"/>.</returns>
+    /// <returns>As <see cref="Frames(byte[], IModelFacts?, ClientInterp, ITempEntityReceiver?)"/>.</returns>
     public static IEnumerable<(DemoHost Host, TimelineFrame Frame)> Frames(string path, GameContent game)
     {
         byte[] file = File.ReadAllBytes(path);
@@ -33,6 +33,7 @@ public static class HostTicks
     /// <param name="file">The demo's bytes.</param>
     /// <param name="facts">The model facts the client entity list reads, or null for none.</param>
     /// <param name="client">The watcher's interp.</param>
+    /// <param name="effects">What the client makes of each fired temp entity, as the viewer's playback holds one; null for none.</param>
     /// <returns>The host and its frame state. The host is disposed when the walk ends.</returns>
     /// <exception cref="InvalidOperationException">
     /// A frame's tick is neither the one after the last nor the 0 a <c>dem_synctick</c> restarts at, so the walk skipped.
@@ -43,13 +44,14 @@ public static class HostTicks
     /// <c>dem_synctick</c>, which is read once. Every frame either reads a command or waits for the rising tick, so the walk
     /// ends for every packet tick the host count can reach (one near <see cref="int.MaxValue"/> is never reached).
     /// </remarks>
-    public static IEnumerable<(DemoHost Host, TimelineFrame Frame)> Frames(byte[] file, IModelFacts? facts, ClientInterp client)
+    public static IEnumerable<(DemoHost Host, TimelineFrame Frame)> Frames(
+        byte[] file, IModelFacts? facts, ClientInterp client, ITempEntityReceiver? effects = null)
     {
         DemoHeader header = DemoHeader.Parse(file);
 
         using DemoHost host = new(
             DemoCommandReader.Read(file.AsMemory(DemoHeader.SizeBytes)), (ushort)header.NetworkProtocol, client,
-            _ => new ClientEntityList(_ => false, facts is null ? null : facts.FactsOf));
+            _ => new ClientEntityList(_ => false, facts is null ? null : facts.FactsOf) { TempEntities = effects });
 
         int last = int.MinValue;
         while (!host.Stopped)
