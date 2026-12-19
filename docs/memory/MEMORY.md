@@ -7,7 +7,7 @@
 - [[the-timeline-is-coming-out]] — timeline-only gaps close by D283, not fixed in place; every review brief says so.
 - [[playback-at-100-before-anything-else]] (D277) — no new front ends or features until playback matches TF2 completely.
 - [[never-release-a-worse-product]] (D285) — no release of any kind till D283 done (main carries step 5, no cage); nothing worse than beta.71; release talk = work longer.
-- [[handoff-2026-12-19]] — group G at `2f6f9b029`: trim, timeline prediction, builder's own decode gone; builder observes a host; next 3c, 3d, step 4.
+- [[handoff-2026-12-19]] — group G at `e27328df3`: builder observes a host; 3c blocked by map-read order; next precaches to pre-read, load lists, effects to host.
 - [[handoff-2026-12-18]] — group G at `a61ce11aa`: step 3 rule bugs + 3a pre-read done; next prediction onto host.
 - [[handoff-2026-12-17]] — D283 head `d46c19ead`; group G at `4c03655df`: steps 1, 2a, D294 step 2 done; next step 3 (one builder on the walk).
 - [[handoff-2026-12-16]] — D283 head `00a70f972`: B862 merged (18 rounds), B948 filed, GLM seat out till 2027-01-01; next B932 cleanup.
