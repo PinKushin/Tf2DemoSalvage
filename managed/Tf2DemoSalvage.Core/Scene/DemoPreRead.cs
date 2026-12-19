@@ -44,6 +44,17 @@ public sealed class DemoPreRead
     /// </remarks>
     internal IReadOnlyList<(int Tick, ServerConVars ConVars)> ConVarChanges { get; }
 
+    /// <summary>
+    /// Each <c>modelprecache</c> and <c>DynamicModels</c> entry as the engine's table callback fires on it, at the tick it is
+    /// read: what the level loads, as the engine loads it (D286, `SetModel` <c>0x1800a3d10</c>), and what D287's look-ahead
+    /// holds above it.
+    /// </summary>
+    /// <remarks>
+    /// Read from every command whose messages carry a table: a signon's, a packet's, and the <c>dem_stringtables</c> block
+    /// (<see cref="PrecacheArrivals.AtLevelLoad"/>).
+    /// </remarks>
+    public IReadOnlyList<PrecacheArrival> Precached { get; private init; } = [];
+
     /// <summary>Whether `svc_ServerInfo` said SourceTV: `engine->IsHLTV()`.</summary>
     public bool IsSourceTv { get; private init; }
 
@@ -84,6 +95,8 @@ public sealed class DemoPreRead
         float interval = 0f;
         bool sourceTv = false;
         int maxClients = 0;
+        PrecacheArrivals arrivals = new();
+        List<PrecacheArrival> precached = [];
 
         foreach (DemoCommand command in DemoPacketReader.ReadAhead(commands))
         {
@@ -100,19 +113,34 @@ public sealed class DemoPreRead
                 continue;
             }
 
-            if (command.Type is not (DemoCommandType.Signon or DemoCommandType.Packet))
+            // The `dem_stringtables` block carries tables only: its precaches, and nothing the demo player reads.
+            bool viewed = command.Type is DemoCommandType.Signon or DemoCommandType.Packet;
+            if (!viewed && command.Type != DemoCommandType.StringTables)
             {
                 continue;
             }
 
             int? serverTick = null;
+            int stamp = ticks.StampAt(command.Type, command.Tick);
+            bool levelLoad = PrecacheArrivals.AtLevelLoad(command.Type);
 
             // A packet that cannot be read to its end gives what was read before the fault (`NetMessageReader` reports a
             // stop rather than throwing), so a broken packet costs only itself (D224), as it does the host.
-            foreach (INetMessage message in DemoStringTables.MessagesOf(command, state)!)
+            foreach (INetMessage message in DemoStringTables.MessagesOf(command, state) ?? [])
             {
                 switch (message)
                 {
+                    // The two model tables' callbacks, in the order read (`SetModel` and the dynamic loader's).
+                    case CreateStringTableMessage { Name: ModelPrecache.TableName or ModelPrecache.DynamicTableName } created:
+                        precached.AddRange(arrivals.Read(created.Name, created.Entries, replace: true, stamp, levelLoad));
+                        break;
+
+                    case UpdateStringTableMessage updated
+                        when state.StringTableName(updated.TableId) is ModelPrecache.TableName or ModelPrecache.DynamicTableName:
+                        precached.AddRange(arrivals.Read(
+                            state.StringTableName(updated.TableId)!, updated.Entries, replace: false, stamp, levelLoad));
+                        break;
+
                     case NetTickMessage netTick:
                         serverTick = netTick.Tick;
                         break;
@@ -137,6 +165,11 @@ public sealed class DemoPreRead
                 }
             }
 
+            if (!viewed)
+            {
+                continue;
+            }
+
             views.Add(new DemoViewCommand(
                 command.Type,
                 ticks.StampAt(command.Type, command.Tick),
@@ -144,6 +177,9 @@ public sealed class DemoPreRead
                 serverTick));
         }
 
-        return new DemoPreRead(views, changes) { IntervalPerTick = interval, IsSourceTv = sourceTv, MaxClients = maxClients };
+        return new DemoPreRead(views, changes)
+        {
+            IntervalPerTick = interval, IsSourceTv = sourceTv, MaxClients = maxClients, Precached = precached,
+        };
     }
 }

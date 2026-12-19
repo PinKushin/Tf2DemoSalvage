@@ -2767,7 +2767,8 @@ public sealed class DemoTimeline
 
     /// <summary>
     /// Every <c>modelprecache</c> and <c>DynamicModels</c> entry the tables' callbacks fired on, in stream order, signon and
-    /// mid-match alike (<see cref="PrecacheArrivals"/>): the level's model list, as the engine's is (D283 group D).
+    /// mid-match alike (<see cref="PrecacheArrivals"/>): the level's model list, as the engine's is (D283 group D). The
+    /// pre-read's (<see cref="DemoPreRead.Precached"/>), its one builder.
     /// </summary>
     public IReadOnlyList<PrecacheArrival> Precached { get; private init; } = [];
 
@@ -3802,9 +3803,6 @@ public sealed class DemoTimeline
         private readonly Dictionary<int, ScenePlayerDetail> detailBefore;
         private readonly ModelPrecache precache;
 
-        /// <summary>The two model tables' callbacks (D283 group D): what <see cref="DemoTimeline.Precached"/> hands out.</summary>
-        private readonly PrecacheArrivals precacheArrivals = new();
-        private readonly List<PrecacheArrival> precached = [];
         private readonly NameTable materials = new();
         private readonly LightStyleFeed lightStyles;
         private readonly int protocol;
@@ -4352,8 +4350,6 @@ public sealed class DemoTimeline
                     // model resolves to nothing and the scene is players on an empty map.
                     case CreateStringTableMessage { Name: ModelPrecache.TableName } models:
                         precache.Replace(models.Entries);
-                        precached.AddRange(precacheArrivals.Read(
-                            models.Name, models.Entries, replace: true, command.Tick, PrecacheArrivals.AtLevelLoad(command.Type)));
                         return;
 
                     // **The same arrangement for sounds, and it needs both messages.** A table is
@@ -4495,8 +4491,6 @@ public sealed class DemoTimeline
                     case UpdateStringTableMessage update
                         when state.StringTableName(update.TableId) == ModelPrecache.TableName:
                         precache.Apply(update.Entries);
-                        precached.AddRange(precacheArrivals.Read(
-                            ModelPrecache.TableName, update.Entries, replace: false, command.Tick, PrecacheArrivals.AtLevelLoad(command.Type)));
                         return;
 
                     // The second model table, which is where every cosmetic lives. A negative
@@ -4504,16 +4498,11 @@ public sealed class DemoTimeline
                     // here - see ModelPrecache.Path.
                     case CreateStringTableMessage { Name: ModelPrecache.DynamicTableName } dynamic:
                         precache.ReplaceDynamic(dynamic.Entries);
-                        precached.AddRange(precacheArrivals.Read(
-                            dynamic.Name, dynamic.Entries, replace: true, command.Tick, PrecacheArrivals.AtLevelLoad(command.Type)));
                         return;
 
                     case UpdateStringTableMessage update
                         when state.StringTableName(update.TableId) == ModelPrecache.DynamicTableName:
                         precache.ApplyDynamic(update.Entries);
-                        precached.AddRange(precacheArrivals.Read(
-                            ModelPrecache.DynamicTableName, update.Entries, replace: false, command.Tick,
-                            PrecacheArrivals.AtLevelLoad(command.Type)));
                         return;
 
                     default:
@@ -5724,7 +5713,7 @@ public sealed class DemoTimeline
             UserMessages = userMessages.HandOut(),
             Voice = voice.HandOut(),
             VoiceInits = voiceInits.HandOut(),
-            Precached = [.. precached],
+            Precached = preRead.Precached,
             SpectatorGuiChanges = [.. spectatorGuiChanges],
             TouchChanges = [.. touchChanges],
             EscortChanges = [.. escortChanges],

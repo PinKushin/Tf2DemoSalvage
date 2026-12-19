@@ -6030,3 +6030,12 @@ InterpolationSchedule)`). The snapshot spacing now budgets over the header's len
 the timeline's last frame; both are only the memory budget's estimate of the demo's span. The test
 (`DecodedDemoTests.Read_ADemoWithServerInfo_KeepsThePreReadTheTimelineWasBuiltFrom`) asserts the timeline's view
 commands are the same list as the read's; a sabotage that read again inside `Build` reddened it.
+
+**The model tables move into the pre-read** (the first of the load-time readers). `DemoPreRead.Precached` is the one
+builder of the `modelprecache` and `DynamicModels` arrivals, read from every signon, packet and `dem_stringtables`
+block as the table callbacks fire (`ReadStringTables`, `0x1801e86a0`, fires `SetModel`, `0x1800a3d10`, before the first
+frame), stamped where the host stamps the command. The timeline hands out that list and keeps only its `ModelPrecache`
+resolver. A prefix build (`BuildThrough`) now carries the whole file's arrivals, as it already did the view commands:
+timeline-only. The test `Precached_APreloadInTheBlock_IsThePreReadsAndTheTimelinePublishesIt` asserts the pre-read's
+entry (preload, at level load, tick 0) and that the timeline's list is the same object; a sabotage that skipped the
+`dem_stringtables` block reddened it and two older timeline tests.

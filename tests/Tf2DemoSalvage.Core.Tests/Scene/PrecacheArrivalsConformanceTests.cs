@@ -204,6 +204,24 @@ public sealed class PrecacheArrivalsConformanceTests
             .ShouldBe([(true, true)]);
     }
 
+    [Test]
+    public void Precached_APreloadInTheBlock_IsThePreReadsAndTheTimelinePublishesIt()
+    {
+        // One builder (D293, D283 group G 3c): the pre-read reads the tables at open, before any host, and the timeline
+        // hands out that list rather than building its own.
+        byte[] file = SyntheticDemo.From(
+            SyntheticDemo.DefaultProtocol,
+            SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
+            new DemoCommand(DemoCommandType.StringTables, 0, SyntheticDemo.StringTablesBlock(
+                (ModelPrecache.TableName, [(string.Empty, null), ("maps/cp_x.bsp", null), ("models/block.mdl", Preload)]))));
+        DemoPreRead read = DemoPreRead.Read(file);
+
+        read.Precached.Where(arrival => arrival.Name == "models/block.mdl")
+            .Select(arrival => (arrival.Preload, arrival.Signon, arrival.Tick))
+            .ShouldBe([(true, true, 0)]);
+        DemoTimeline.Build(file, preRead: read).Precached.ShouldBeSameAs(read.Precached);
+    }
+
     private static StringTableEntry[] Entries(params string[] names) =>
         [.. names.Select((name, index) => new StringTableEntry(index, name, Array.Empty<byte>()))];
 }
