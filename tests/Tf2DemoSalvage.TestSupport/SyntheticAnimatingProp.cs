@@ -866,7 +866,7 @@ internal static class SyntheticAnimatingProp
             properties.Add(Property(flat, "m_bInitialized", PropertyValue.FromInt(initialized ? 1 : 0)));
         }
 
-        if (weapon.WireAttribute is { } attribute)
+        if (weapon.WireAttribute is { } attribute && index >= weapon.WireAttributeFromFrame)
         {
             properties.Add(Property(flat, "lengthprop20", PropertyValue.FromInt(1)));
             properties.Add(Property(flat, "m_iAttributeDefinitionIndex", PropertyValue.FromInt(attribute.Definition)));
@@ -1447,6 +1447,9 @@ internal sealed record TfWeaponSpec
 
     /// <summary>One attribute in the item's own networked list every frame states; null for none.</summary>
     public (int Definition, float Value)? WireAttribute { get; init; }
+
+    /// <summary>The first frame that states <see cref="WireAttribute"/>; the frames before it send none.</summary>
+    public int WireAttributeFromFrame { get; init; }
 
     /// <summary>Whether the recording's `svc_ServerInfo` says SourceTV.</summary>
     public bool SourceTv { get; init; }

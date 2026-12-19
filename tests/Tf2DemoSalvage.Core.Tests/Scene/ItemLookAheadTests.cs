@@ -262,6 +262,39 @@ public sealed class ItemLookAheadTests
         carried.EntityModels.ShouldBe(["cable/a.vmt", "models/props/b.mdl"], ignoreOrder: true, "the control: the prop's model");
     }
 
+    /// <remarks>
+    /// **An item's wire is what its war paint is composited from** (B754), held from level load (D287): read when the entity
+    /// is created and again on an update carrying an attribute element, and kept once per distinct wire however many
+    /// updates restate it (the wire's equality is structural). An attribute first sent by a later update adds that wire
+    /// beside the creation's. The control: the same weapon with no attribute holds one empty wire, its creation's.
+    /// </remarks>
+    [TestCase(0, 1, TestName = "Collect_AWeaponWithAWireAttribute_HoldsItsWireOnce")]
+    [TestCase(1, 2, TestName = "Collect_AWeaponWhoseAttributeComesLater_HoldsBothWires")]
+    [TestCase(null, 0, TestName = "Collect_AWeaponWithNoWireAttribute_HoldsOneEmptyWire")]
+    public void Collect_AnItemsWire_IsHeldOncePerDistinctWire(int? fromFrame, int withAttribute)
+    {
+        byte[] demo = SyntheticAnimatingProp.Weapon(
+            [string.Empty, "models/weapons/w_test.mdl"],
+            new TfWeaponSpec
+            {
+                ClassName = "CTFRocketLauncher",
+                Item = 18,
+                WireAttribute = fromFrame is null ? null : (542, 1f),
+                WireAttributeFromFrame = fromFrame ?? 0,
+            },
+            (0, 1, [0.5f, 0.5f], null, null),
+            (10, 1, [0.5f, 0.5f], null, null),
+            (20, 1, [0.5f, 0.5f], null, null));
+
+        CarriedItems carried = ItemLookAhead.Collect(demo);
+
+        EconAttributeValue[] expected = [new EconAttributeValue(542, BitConverter.SingleToInt32Bits(1f))];
+        carried.ItemWires.Select(static pair => pair.Item).Distinct().ShouldBe([18]);
+        carried.ItemWires.Count(pair => pair.Wire.Local.Concat(pair.Wire.NetworkedForDemos).SequenceEqual(expected))
+            .ShouldBe(withAttribute == 0 ? 0 : 1);
+        carried.ItemWires.Count.ShouldBe(withAttribute == 0 ? 1 : withAttribute);
+    }
+
     private static DecodedProperty Item(IReadOnlyList<FlatProperty> flat, int definition) =>
         SyntheticFog.Property(flat, "m_iItemDefinitionIndex", PropertyValue.FromInt(definition));
 }

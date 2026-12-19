@@ -1745,7 +1745,7 @@ public sealed class DemoTimeline
     /// `INVALID_ITEM_ID` is `(itemid_t)-1` (`econ_item_constants.h:443`): both networked halves all-ones. Never-sent reads
     /// as invalid, which routes an era demo — no econ system at all — to the definition's own attributes at resolve time.
     /// </remarks>
-    private static EconAttributeWire EconWire(EntityState state) =>
+    internal static EconAttributeWire EconWire(EntityState state) =>
         new(
             state.EconAttributes(EconAttributeList.Local),
             state.EconAttributes(EconAttributeList.NetworkedForDemos),

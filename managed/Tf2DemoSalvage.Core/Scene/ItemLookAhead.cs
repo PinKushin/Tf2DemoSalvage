@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
@@ -45,6 +46,12 @@ public sealed class CarriedItems : HashSet<(string ClassName, int Item)>
     /// does, by handle and serial.
     /// </summary>
     public HashSet<(int? Item, string? WeaponClass, int PlayerClass)> HeldWeapons { get; } = [];
+
+    /// <summary>
+    /// Every item entity's definition with its wire attributes, read when it is created and whenever an update touches an
+    /// attribute: what its war paint is composited from when the client makes it (B754), held from level load (D287).
+    /// </summary>
+    public HashSet<(int Item, EconAttributeWire Wire)> ItemWires { get; } = [];
 
     /// <summary>
     /// Every distinct item a player carried (<c>m_hMyWeapons</c>, then <c>m_hMyWearables</c>, while he has a weapon) or
@@ -214,6 +221,14 @@ public static class ItemLookAhead
                     if (entity.ItemDefinitionIndex() is { } item && entity.ClassName is { } name)
                     {
                         pairs.Add((name, item));
+
+                        // The wire as created, and again when an update carries an attribute element (B234, B754): a walk
+                        // of the whole bag on every positional delta is what the timeline's track skips too.
+                        if (applied.UpdateType == EntityUpdateType.Enter
+                            || applied.Properties.Any(static property => property.Definition.ElementScoped))
+                        {
+                            pairs.ItemWires.Add((item, DemoTimeline.EconWire(entity)));
+                        }
 
                         // An item entity is never a rope, so its model is the first two choices.
                         if (model is { Length: > 0 })

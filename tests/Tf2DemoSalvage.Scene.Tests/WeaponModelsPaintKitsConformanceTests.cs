@@ -112,15 +112,8 @@ public sealed class WeaponModelsPaintKitsConformanceTests
     public void PaintedIn_ADemoWithAPaintedItem_ListsItsMaterialsAndTheTexturesItsCompositeReads()
     {
         // Loaded before playback (D86): the kit's material, the definition's per team, and the recipe's one lookup texture.
-        ScenePropTrack weapon = new(entityIndex: 9, "models/weapons/c_models/c_test.mdl")
-        {
-            ItemDefinitionIndex = Item,
-            Econ = Painted().Econ,
-        };
-
-        weapon.Add(0, new ScenePose());
-
-        (IReadOnlyList<string> materials, IReadOnlyList<string> textures) = Weapons().PaintedIn(DemoTimeline.ForEverything(props: [weapon]));
+        (IReadOnlyList<string> materials, IReadOnlyList<string> textures) =
+            Weapons().PaintedIn([(Item, Painted().Econ.ShouldNotBeNull())]);
 
         materials.ShouldBe(["models/own.vmt", "models/blu_own.vmt", KitMaterial + ".vmt"], ignoreOrder: true);
         textures.ShouldBe(["patterns/test"]);

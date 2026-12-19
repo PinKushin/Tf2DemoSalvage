@@ -6090,3 +6090,12 @@ targeted beam this client draws. So the list is now the table, the client's own 
 had no other reader and is deleted. Tested by `ParticleSystemsUsed_ADemoWithNoBeams_HasEveryBeamVariantForBothTeams`
 (the control: the demo's table names no beam); a sabotage dropping the targeted variant reddened it. The tracer names
 still come from the load's traced shots until tracing moves to the host.
+
+**War paint reads the look-ahead's item wires** (the sixth). `PaintedIn` walked every prop track's item and wire; it now
+takes `CarriedItems.ItemWires`, each item entity's definition with its wire attributes, read by the look-ahead when the
+entity is created and again on an update that carries an attribute element: the same two moments the timeline's track
+read its wire (B234, B754), held once per distinct wire, whose equality is structural. Tested by three look-ahead cases (a
+wire sent from creation, held once over three updates; one first sent by a later update, held beside the creation's
+empty wire; and the control, no attribute, one empty wire) and the existing `PaintedIn` conformance case, now over a
+wire list. A sabotage that read the wire only at creation reddened the later-attribute case alone. The fixture gained
+`TfWeaponSpec.WireAttributeFromFrame` for it.

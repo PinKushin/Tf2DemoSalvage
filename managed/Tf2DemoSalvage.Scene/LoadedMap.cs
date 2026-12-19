@@ -443,7 +443,7 @@ public sealed class LoadedMap
                     effectMaterials: timeline is null ? [] : ImpactEffects.Materials,
 
                     // The demo's war painted items' forced materials and composite textures (B754).
-                    painted: timeline is null ? null : game.Weapons.PaintedIn(timeline));
+                    painted: timeline is null ? null : game.Weapons.PaintedIn(items.ItemWires));
             }
 
             Report(level, assets, textureQuality, assetLog);
