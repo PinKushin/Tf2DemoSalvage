@@ -649,11 +649,11 @@ public sealed partial class ViewerPresenter : IDisposable
             bool drawn = ReadDemoMap(mapName).Drawn;
 
             // The open demo's level set up again, as its load did (B814), keeping the schedule it made.
-            if (_demo is not null && _timeline is { } timeline)
+            if (_demo is not null && _precached is not null)
             {
                 try
                 {
-                    PrecacheTheDemosLevel(timeline, _precached, _items);
+                    PrecacheTheDemosLevel(_precached, _items);
                 }
                 catch (Exception failure) when (failure is IOException or InvalidDataException)
                 {
@@ -684,8 +684,7 @@ public sealed partial class ViewerPresenter : IDisposable
     /// What the open demo asks of the level once its map is read: its models packed, its sounds precached, and its corpses
     /// recorded.
     /// </summary>
-    /// <param name="timeline">The open demo.</param>
-    /// <param name="precached">The open demo's precache table arrivals (<see cref="DemoPreRead.Precached"/>).</param>
+    /// <param name="precached">The open demo's precache table arrivals (<see cref="DemoPreRead.Precached"/>); null with none open.</param>
     /// <param name="items">The open demo's look-ahead (<see cref="DecodedDemo.Items"/>).</param>
     /// <remarks>
     /// **Run by every load and by the reload after a lost world** (B814): the reload's `ClearMap` shuts the level's
@@ -697,7 +696,7 @@ public sealed partial class ViewerPresenter : IDisposable
     /// the whole level is this viewer's (B819); that Source keeps its precache tables across a device reset is recalled,
     /// *not read*.
     /// </remarks>
-    private void PrecacheTheDemosLevel(DemoTimeline? timeline, IReadOnlyList<PrecacheArrival>? precached, CarriedItems items)
+    private void PrecacheTheDemosLevel(IReadOnlyList<PrecacheArrival>? precached, CarriedItems items)
     {
         DemoModels.Precache(_models, precached, items, _game, _renderLog);
 
@@ -710,7 +709,7 @@ public sealed partial class ViewerPresenter : IDisposable
 
         // Cheap to call twice: `SoundCache.Precache` skips every name an earlier precache of this level listed, evicted or
         // not, so on the async path this decodes only the emitted ones, which the worker could not know yet (B570).
-        DemoSounds.Precache(_sounds, timeline, _game, _soundscape, _audioLog, _emitted, _sound.Scripts?.Entries, _models.AnimationEvents());
+        DemoSounds.Precache(_sounds, precached is null ? null : items.PlayedSounds, _game, _soundscape, _audioLog, _emitted, _sound.Scripts?.Entries, _models.AnimationEvents());
 
         // **After the map and the models, because the pass reads both** (D181): the environment is the map's, and a corpse's
         // bones come from its model.
@@ -1509,7 +1508,7 @@ public sealed partial class ViewerPresenter : IDisposable
                 // the map read above set the level's (`LevelSystems.Load`, on this thread), so the
                 // surfaces' sounds — 385 more names, 85–763 ms on f12 — decode on this worker,
                 // behind the barrier, rather than in `Apply` on the UI thread (finding 84).
-                DemoSounds.Precache(_sounds, decoded.Timeline, game, _soundscape, _audioLog, emitted: [], _sound.Scripts?.Entries, _models.AnimationEvents());
+                DemoSounds.Precache(_sounds, decoded.Items.PlayedSounds, game, _soundscape, _audioLog, emitted: [], _sound.Scripts?.Entries, _models.AnimationEvents());
 
                 // **The HUD's scheme and layout too, behind the same barrier** (B941): `CHud::Init` loads its icons and lays
                 // its elements out at the client DLL's load (hud.cpp:395-475), so TF2's first frame loads no HUD texture.
@@ -1960,7 +1959,7 @@ public sealed partial class ViewerPresenter : IDisposable
         // **Every explosion's sound, which the client emits and no demo carries** (B415), scheduled here by the load alone
         // (B814 review 1): after the map read, because that is what opens the install whose scripts name them.
         _emitted = _demoSystems.AddEffectSounds(_game, DecalEffects.Landings(_loaded, _game, _timeline));
-        PrecacheTheDemosLevel(_timeline, _precached, _items);
+        PrecacheTheDemosLevel(_precached, _items);
 
         // **Where the memory is, once everything is loaded** (B407): the process held ~16 GB after a map load and nobody could say
         // whether that was the managed heap or native memory (textures, the device). The two numbers answer it.

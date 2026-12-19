@@ -60,6 +60,38 @@ public sealed class CarriedItems : HashSet<(string ClassName, int Item)>
         }
     }
 
+    /// <summary>
+    /// Every sound an <c>svc_Sounds</c> started, named through the <c>soundprecache</c> table as read so far, once each and
+    /// in the order first played: what the level load decodes (<c>DemoSounds.Precache</c>; D86, D87). A stop plays nothing,
+    /// and an unresolved number names nothing.
+    /// </summary>
+    /// <remarks>
+    /// **The played list, not the table** (D283 group G 3c): the engine precaches every table entry
+    /// (<c>CBaseEntity::PrecacheSound</c>, SoundEmitterSystem.cpp:1507), but its audio cache streams (*recalled, not read*);
+    /// this viewer decodes whole, and the table decoded is 2.36 GB on a modern match against a 512 MB cap (finding 118, "the eighth").
+    ///
+    /// **Up front because Valve refuses to load audio later** (D87, B163): <c>SoundEmitterSystem.cpp:1497</c> is
+    /// <c>if ( !CBaseEntity::IsPrecacheAllowed() )</c> followed by <c>Assert( !"CBaseEntity::PrecacheSound:  too late" )</c>.
+    /// Measured 2026-08-25: of eleven slow frames, six were the sound step at 27-91 ms against posing and drawing at 1.7-2.6
+    /// ms, and only one decode logged a stall, because a frame starting three sounds pays three decodes each under the
+    /// 30 ms threshold. **Names, not paths**: a name may be a script (<c>SoundScript</c>), resolved by the caller as at play.
+    /// </remarks>
+    public IReadOnlyList<string> PlayedSounds => _played;
+
+    private readonly List<string> _played = [];
+
+    private readonly HashSet<string> _playedOnce = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Holds a sound the server played, unless it is a stop, names nothing, or was held already.</summary>
+    /// <param name="sound">The sound.</param>
+    internal void Play(SceneSound sound)
+    {
+        if (!sound.IsStop && sound.Name is { Length: > 0 } name && _playedOnce.Add(name))
+        {
+            _played.Add(name);
+        }
+    }
+
     /// <summary>Whether any player was ever in <c>TF_COND_HALLOWEEN_GHOST_MODE</c> (B767).</summary>
     public bool HasGhosts { get; internal set; }
 
@@ -156,6 +188,7 @@ public static class ItemLookAhead
         List<INetMessage> early = [];
         CarriedItems pairs = [];
         ModelPrecache precache = new();
+        SoundNames soundNames = new();
 
         foreach (DemoCommand command in commands)
         {
@@ -195,6 +228,27 @@ public static class ItemLookAhead
                         break;
                     case UpdateStringTableMessage updated when state.StringTableName(updated.TableId) == ModelPrecache.DynamicTableName:
                         precache.ApplyDynamic(updated.Entries);
+                        break;
+                    default:
+                        break;
+                }
+
+                // The sounds played, named as the host names them (`DemoHost`'s `svc_Sounds` case).
+                switch (message)
+                {
+                    case CreateStringTableMessage { Name: SoundNames.TableName } created:
+                        soundNames.Add(created);
+                        break;
+                    case UpdateStringTableMessage updated:
+                        soundNames.Add(updated, state.StringTableName(updated.TableId));
+                        break;
+                    case SoundsMessage { Count: > 0 } played:
+                        foreach (SceneSound sound in DemoTimeline.SoundsOf(
+                            played, soundNames, protocol, command.Tick, command.Type == DemoCommandType.Signon))
+                        {
+                            pairs.Play(sound);
+                        }
+
                         break;
                     default:
                         break;

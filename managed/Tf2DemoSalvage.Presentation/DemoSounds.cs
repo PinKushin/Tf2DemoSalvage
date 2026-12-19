@@ -41,14 +41,14 @@ public static class DemoSounds
 {
     /// <summary>Decode every sound a demo will ask for, before it asks.</summary>
     /// <param name="cache">Where decoded sounds live.</param>
-    /// <param name="timeline">The demo, or null when none is open.</param>
+    /// <param name="played">The demo's played sounds (<see cref="CarriedItems.PlayedSounds"/>), or null when none is open.</param>
     /// <param name="game">The installed game's content, or null when it is not available.</param>
     /// <param name="soundscape">Supplies the ambient tracks a map wants.</param>
     /// <param name="audio">The audio log.</param>
     /// <param name="emitted">
     /// What the client emits itself — every explosion's and bullet landing's sound, from
     /// <see cref="DemoSystems.AddEffectSounds(GameContent?, IReadOnlyList{BulletLanding})"/> — which
-    /// the timeline cannot list because no demo message names it. Empty until the schedule has them.
+    /// the look-ahead cannot list because no demo message names it. Empty until the schedule has them.
     /// </param>
     /// <param name="scripts">The loaded scripts, whose every wave a script sound may deal is precached; null for none.</param>
     /// <param name="modelEvents">The packed models' animation events, whose sounds are precached with the model (<see cref="ModelWaves"/>).</param>
@@ -80,7 +80,7 @@ public static class DemoSounds
     /// </remarks>
     public static void Precache(
         SoundCache cache,
-        DemoTimeline? timeline,
+        IReadOnlyList<string>? played,
         GameContent? game,
         SoundscapeSystem soundscape,
         ILogger audio,
@@ -94,7 +94,7 @@ public static class DemoSounds
         ArgumentNullException.ThrowIfNull(audio);
         ArgumentNullException.ThrowIfNull(emitted);
 
-        if (timeline is null || game is null)
+        if (played is null || game is null)
         {
             return;
         }
@@ -120,7 +120,7 @@ public static class DemoSounds
                     // **Then the packed models' event sounds**, as the server's `PrecacheModelComponents` does with each model
                     // (finding 87; the client's route is the soundprecache table, B568): a viewmodel's draw and reload are the
                     // client's own sounds, so no sound message names them.
-                    SurfaceWaves(game.Surfaces, scripts).Concat(ModelWaves(modelEvents, scripts)).Concat(timeline.SoundsToPrecache()).Concat(
+                    SurfaceWaves(game.Surfaces, scripts).Concat(ModelWaves(modelEvents, scripts)).Concat(played).Concat(
                         emitted.Select(sound => sound.Name)
                             .Concat(ScriptWaves(emitted, scripts))
                             .Distinct(StringComparer.OrdinalIgnoreCase)),

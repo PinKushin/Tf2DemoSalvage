@@ -6114,3 +6114,18 @@ lists carry everything. The probe compared against the code this step deletes, s
 look-ahead cases (an attached hat with a Pyro override holds both; no override, only the hat; no gear, nothing) and four
 on the filter (a brush, "", none, and a Studio model held once whatever its case). Sabotages dropping the reachable models
 and the Studio filter each reddened their one case.
+
+**The sound precache list is the look-ahead's played list** (the eighth). `DemoSounds.Precache` took the timeline's
+`SoundsToPrecache`, every non-stop named sound its recorded `svc_Sounds` played; the look-ahead now reads the same
+messages through the same `SoundsOf`, with the `soundprecache` table read as the host reads it, and holds
+`CarriedItems.PlayedSounds` in first-played order (the order the cache lets go at its cap). `SoundsToPrecache` and its
+test-only factory are deleted. *Measured, differential*, with the `sound-table-vs-played` probe: the look-ahead's list
+equals the timeline's, name for name and in order, on four demos (334, 507, 244 and 71 names; 2017 and 2008 badlands, a
+2026 public POV, a live SourceTV granary). **The table itself was the first candidate and was measured out**: every table
+entry decoded is 2,362 to 2,368 MB on the three modern demos and 547 MB on the 2008 one, against the cache's 512 MB, where
+the played lists are 14 to 110 MB. The engine precaches every entry (`PrecacheSound` with preload,
+SoundEmitterSystem.cpp:1507), but that its audio cache then streams rather than holds them decoded is *recalled, not
+read*; this viewer holds decoded samples, so the played list stays the load's, an addition above Valve that the whole
+recording makes possible. Tested by six `Play` cases (the old list's: once, every one in order, case, a stop, a stop beside
+a play, an empty name) and two look-ahead cases (a signon hum and packet shots, the hum's stop and the repeat named once;
+the control, no sound messages). Sabotages admitting stops and skipping signon sounds each reddened their one case.
