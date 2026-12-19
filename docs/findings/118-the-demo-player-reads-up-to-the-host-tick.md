@@ -5539,7 +5539,7 @@ bat with its command's curtime, and a select of the weapon already held leaves t
 reddened only the 0.69 case, and a wrong stamp only the switch case. Not ported, as before: the `Weapon_Switch` branch
 that re-deploys a weapon already held while it is holstered or invisible.
 
-### Group G, the items move to the host before 3b+3c: the design (2026-12-18, for review before code)
+### Group G, the items move to the host before 3b+3c: the design (2026-12-18)
 
 D295 moves the provider list, the vision flags and the weapon model choices to the host before 3b+3c. The owner picked
 that over a bridge that reads the timeline as it is built. After the stun and the deploy time, the items are the only
@@ -5582,14 +5582,13 @@ local player owns. It holds no `m_hMyWeapons`, no `m_hMyWearables`, no parity an
    inputs and the host's items, not its own `TfWeaponModels.Packet`. `LocalVisionHistory`'s replay then has no builder of
    its own, and its readers (`IMomentSource.VisionFrameAt` and the rest) move to the host's flags in step 4.
 
-**The D293 question, and the answer this design proposes.** Between parts 1 and 4, two `TfWeaponModels` run: the
-timeline's and the host's. That is two builders of one piece of state, which D293 forbids. The design accepts it only
-inside group G, which merges whole (D261), so no release or merge to main ever carries both. The alternative is to land
-1-4 as one change, together with 3b+3c. That change already deletes the builder's decode and resume paths and touches
-thirteen conformance files. Folding the items into it makes a single change too large to review. *Open for the review*:
-whether that interim is acceptable, or whether parts 1-3 must wait for 3b+3c.
+**Getting to Valve's shape is the point.** The first draft of this section called the move a design change to hold for
+review, and folding it into 3b+3c "too large". The owner corrected that: *"the design change is the fucking point"*,
+*"the point is to get the design to valve"*. The engine's client keeps the provider list, the vision flags and the items on
+its entities, and runs them per frame; it has no timeline. So the host takes them, and each timeline builder goes as soon
+as its readers read the host. D261 means no merge ever carries the interim.
 
-**Questions the review should check against the engine before code:**
+**Engine reads, before each part's code:**
 
 - Does `ClientEntityList.ProcessOnDataChangedEvents`'s order match where the engine runs `CEconEntity::OnDataChanged` and
   `ReapplyProvision` (`attribute_manager.cpp:146-160`, `econ_entity.cpp:285-307`) relative to the player's own
