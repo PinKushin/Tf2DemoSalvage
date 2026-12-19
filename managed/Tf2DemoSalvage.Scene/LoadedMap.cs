@@ -184,7 +184,8 @@ public sealed class LoadedMap
                 // Changed`, cdll_client_int.cpp:1854-1858) — every dispatch and `TFParticleEffect` names its system by an
                 // index into it, and the server's precaches (`CTFPlayer::Precache`, tf_player.cpp:3003-3065) put there the
                 // systems the client makes with no message naming them (B905).
-                .. timeline.Dispatches.ParticleNames.Names.Distinct(StringComparer.OrdinalIgnoreCase),
+                // The pre-read's arrivals (D283 group G 3c), which the timeline only hands on.
+                .. TableNames(timeline.Precached, PrecacheArrivals.ParticleTableName),
                 .. BulletWater.Systems,
 
                 // Both teams' crit-boost glows (B903 part 5), which the server precaches (tf_player.cpp:3034-3035) and so are in
@@ -193,6 +194,12 @@ public sealed class LoadedMap
                 CritBoostEffects.EffectName(2),
                 CritBoostEffects.EffectName(3),
             ];
+
+    /// <summary>Every distinct name one precache table's callback fired on.</summary>
+    private static IEnumerable<string> TableNames(IReadOnlyList<PrecacheArrival> precached, string table) =>
+        precached.Where(arrival => arrival.Table == table && arrival.Name.Length > 0)
+            .Select(static arrival => arrival.Name)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Reads a map and everything drawing it needs.</summary>
     /// <param name="bytes">The whole BSP.</param>
@@ -354,10 +361,11 @@ public sealed class LoadedMap
                 impacts = [.. impacts.OrderBy(static impact => impact.Tick)];
                 decalMaterials.UnionWith(impactDecals.Drawn());
 
-                foreach (SceneDecal decal in timeline.Decals.All)
+                // Every `decalprecache` entry, as `SetDecal` (`0x1800a3bf0`) takes each on arrival (finding 118, "Group D,
+                // precache"), from the pre-read's arrivals the timeline hands on: not only the decals a recorded event placed.
+                foreach (string name in TableNames(timeline.Precached, PrecacheArrivals.DecalTableName))
                 {
-                    if (timeline.Decals.Names.Name(decal.Index) is { } name &&
-                        impactDecals.Materials.Resolve(name)?.Draws is { } drawn)
+                    if (impactDecals.Materials.Resolve(name)?.Draws is { } drawn)
                     {
                         decalMaterials.Add(drawn);
                     }

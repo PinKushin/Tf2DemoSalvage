@@ -6062,3 +6062,16 @@ items and not the hat in neither list, a disguise handle carries its scattergun 
 beside a prop lists only the rope's material as one. One sabotage of the three rules reddened exactly those three cases.
 `LoadedMap.Read` still receives the precache list through the timeline, which only hands on the pre-read's list until the
 map read takes the pre-read itself; nobody has looked at a level loaded this way.
+
+**Every precache table is the pre-read's** (the fourth). `DemoPreRead.Precached` now carries each table with a callback,
+not only the two model tables: the sound, generic, decal, `ParticleEffectNames` and `Materials` arrivals too, each
+reader picking its table by name. The level load's particle systems take the `ParticleEffectNames` arrivals in place of
+the timeline's dispatch feed, and its decal materials resolve every `decalprecache` entry, as `SetDecal` (`0x1800a3bf0`)
+takes each on arrival, in place of only the decals a recorded event placed; that is more materials, and the same picture.
+*Read, engine* for the callbacks (the table above); *not measured* how many more decal materials a real match loads.
+Tested by a pre-read conformance case (particle, decal and sound arrivals, `SetSound`'s guard skipping index 0, and
+`EffectDispatch`, which has no callback, as the control) and the two existing `ParticleSystemsUsed` table tests, which now
+read through the pre-read; a sabotage that kept only the model tables reddened all three. The decal route has no test of
+its own: resolving a decal needs an install. The sounds still come from the timeline's schedule: the `soundprecache`
+table loads every entry (`PrecacheSound` always preloads, `SoundEmitterSystem.cpp:1507`), and how that sits under the
+sound cache's 512 MB cap is to be measured before it moves.

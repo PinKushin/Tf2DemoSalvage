@@ -175,6 +175,30 @@ public sealed class DemoPreReadConformanceTests
         player.InterpolateViewpoint(120.5).ShouldNotBeNull().Origin.X.ShouldBe(450f, 1e-3f);
     }
 
+    /// <summary>
+    /// **Every table with a callback is the pre-read's, not only the model tables** (D283 group G 3c): the level load's
+    /// particle systems and decal materials are the <c>ParticleEffectNames</c> and <c>decalprecache</c> callbacks'
+    /// (<c>OnParticleSystemStringTableChanged</c>, cdll_client_int.cpp:1854-1859; <c>SetDecal</c> <c>0x1800a3bf0</c>), and
+    /// <c>SetSound</c>'s guard skips index 0. The control: <c>EffectDispatch</c> has no callback and arrives as nothing.
+    /// </summary>
+    [Test]
+    public void Read_EveryPrecacheTable_ArrivesAndATableWithNoCallbackDoesNot()
+    {
+        DemoPreRead read = DemoPreRead.Read(SyntheticDemo.From(
+            SyntheticDemo.DefaultProtocol,
+            SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
+            SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol,
+                0,
+                SyntheticDemo.StringTable("ParticleEffectNames", [("healthgained_red", [])]),
+                SyntheticDemo.StringTable("decalprecache", [("decals/scorch1", [])]),
+                SyntheticDemo.StringTable("soundprecache", [("", []), ("weapons/a.wav", [])]),
+                SyntheticDemo.StringTable("EffectDispatch", [("ParticleEffect", [])]))));
+
+        read.Precached.Select(static arrival => (arrival.Table, arrival.Name)).ShouldBe(
+            [("ParticleEffectNames", "healthgained_red"), ("decalprecache", "decals/scorch1"), ("soundprecache", "weapons/a.wav")]);
+    }
+
     private static int[] PacketTicks(DemoPreRead read) =>
         [.. read.ViewCommands.Where(static command => command.Type == DemoCommandType.Packet).Select(static command => command.Tick)];
 

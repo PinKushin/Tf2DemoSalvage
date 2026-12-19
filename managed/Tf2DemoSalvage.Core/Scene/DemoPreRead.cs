@@ -45,9 +45,10 @@ public sealed class DemoPreRead
     internal IReadOnlyList<(int Tick, ServerConVars ConVars)> ConVarChanges { get; }
 
     /// <summary>
-    /// Each <c>modelprecache</c> and <c>DynamicModels</c> entry as the engine's table callback fires on it, at the tick it is
-    /// read: what the level loads, as the engine loads it (D286, `SetModel` <c>0x1800a3d10</c>), and what D287's look-ahead
-    /// holds above it.
+    /// Each entry of a table with a callback (<see cref="PrecacheArrivals"/>: models, dynamic models, sounds, generic,
+    /// decals, particle system names, materials) as the engine's callback fires on it, at the tick it is read: what the
+    /// level loads, as the engine loads it (D286, `SetModel` <c>0x1800a3d10</c>), and what D287's look-ahead holds above it.
+    /// Each reader picks its table by <see cref="PrecacheArrival.Table"/>.
     /// </summary>
     /// <remarks>
     /// Read from every command whose messages carry a table: a signon's, a packet's, and the <c>dem_stringtables</c> block
@@ -130,15 +131,14 @@ public sealed class DemoPreRead
             {
                 switch (message)
                 {
-                    // The two model tables' callbacks, in the order read (`SetModel` and the dynamic loader's).
-                    case CreateStringTableMessage { Name: ModelPrecache.TableName or ModelPrecache.DynamicTableName } created:
+                    // Every precache table's callback, in the order read (`SetModel`, the dynamic loader's, `SetSound`, the
+                    // decal's, the client's `ParticleEffectNames` and `Materials`); a table with none reads nothing.
+                    case CreateStringTableMessage created:
                         precached.AddRange(arrivals.Read(created.Name, created.Entries, replace: true, stamp, levelLoad));
                         break;
 
-                    case UpdateStringTableMessage updated
-                        when state.StringTableName(updated.TableId) is ModelPrecache.TableName or ModelPrecache.DynamicTableName:
-                        precached.AddRange(arrivals.Read(
-                            state.StringTableName(updated.TableId)!, updated.Entries, replace: false, stamp, levelLoad));
+                    case UpdateStringTableMessage updated when state.StringTableName(updated.TableId) is { } table:
+                        precached.AddRange(arrivals.Read(table, updated.Entries, replace: false, stamp, levelLoad));
                         break;
 
                     case NetTickMessage netTick:
