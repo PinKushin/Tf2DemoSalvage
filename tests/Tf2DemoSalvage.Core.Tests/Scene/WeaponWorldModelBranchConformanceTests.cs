@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
+using Tf2DemoSalvage.TestSupport;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
@@ -1009,6 +1012,66 @@ public sealed class WeaponWorldModelBranchConformanceTests
 
             resumed.VisionSources[^1].ShouldBe([7003, 7002, 7001], $"resumed after {at}");
         }
+    }
+
+    /// <summary>
+    /// **The host keeps each player's `m_Providers` on his own client entity** (D295), as the engine keeps it on his
+    /// `CAttributeManager` (`attribute_manager.cpp:223`, `:245`): the same three items as above, played by the host, leave
+    /// the recorder's list [A, B, C], then [C, B] (A fast-removed), then [C, B, A]. A, B and C are entities 8, 9 and 10.
+    /// The control is the install: without its facts nothing provides, and the list stays empty.
+    /// </summary>
+    /// <param name="installed">Whether the list is handed the install's facts.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void RunFrame_AProviderRemovedThenAdded_KeepsTheEnginesOrderOnThePlayer(bool installed)
+    {
+        RecordingWeaponFacts facts = new(Rainblower, FactsByModel());
+        int recorder = SyntheticAnimatingProp.WatcherSlot;
+        byte[] demo = SyntheticAnimatingProp.Weapon(
+            Models,
+            new TfWeaponSpec
+            {
+                ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                Item = Item,
+                OwnerClass = 7,
+                GameRules = true,
+                RecorderSlot = recorder - 1,
+                WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                ExtraItems =
+                [
+                    new ExtraItem(8, 7001, 0, frame => frame switch
+                    {
+                        0 => new ExtraItemFrame(recorder, 1),
+                        1 => new ExtraItemFrame(null, 2),
+                        2 => new ExtraItemFrame(recorder, 3),
+                        _ => null,
+                    }),
+                    new ExtraItem(9, 7002, 0, frame => frame == 0 ? new ExtraItemFrame(recorder, 1) : null),
+                    new ExtraItem(10, 7003, 0, frame => frame == 0 ? new ExtraItemFrame(recorder, 1) : null),
+                ],
+            },
+            Frames(4));
+        ReadOnlyMemory<byte> file = demo;
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false, facts.FactsOf) { Install = () => installed ? facts : null });
+        List<int[]> seen = [];
+
+        for (int frame = 0; frame < 20; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+            if (host.Entities?.Get(recorder)?.Providers is { } providers && (seen.Count == 0 || !seen[^1].SequenceEqual(providers)))
+            {
+                seen.Add([.. providers]);
+            }
+        }
+
+        // The player and his items enter in one packet, whose frame's `OnDataChanged`s register all three before it ends.
+        // Each provider's own entity carries its item, a wearable as much as a weapon, as prediction's hooks read them.
+        host.Entities!.Get(8).ShouldNotBeNull().Item.ShouldNotBeNull().DefinitionIndex.ShouldBe(7001);
+        seen.ShouldBe(installed ? [[8, 9, 10], [10, 9], [10, 9, 8]] : [[]]);
     }
 
     /// <summary>

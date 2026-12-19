@@ -214,11 +214,32 @@ public sealed class RecorderPredictionWeaponStateTests
     /// A scout on the host's list with one air dash used at tick base 100, his bat 30 and a shotgun 31, and command 6
     /// jumping after the packet at 100 acknowledges 5; the timeline carries his items (step 4) and no switch.
     /// </summary>
+    /// <summary>
+    /// The host's items are his own `m_Providers`' (D295), which `CAttributeManager`'s hooks walk
+    /// (`attribute_manager.cpp:358-385`): the Atomizer bat entity, providing and deployed at 0.78, gives his spent air dash
+    /// back; not in his list it gives no attribute and he does not dash, though it is his entity and his active weapon. The
+    /// timeline's player carries no items, so a read of the timeline would give none either way.
+    /// </summary>
+    /// <param name="provides">Whether the bat is in his provider list.</param>
+    /// <param name="dashes">Whether the jump air-dashes.</param>
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void FrameThrough_AHostsItemOutsideHisProviders_GivesNoAttribute(bool provides, bool dashes)
+    {
+        (RecorderPrediction prediction, CommandBuffer input, ClientEntityList list) = HostScout(active: 30, select: 0);
+        list.Get(30)!.LastDeployTime = 0.78f;
+        list.Get(1)!.Providers = provides ? [31, 30] : [31];
+
+        PredictedFrame frame = prediction.FrameThrough(101, input, list).ShouldNotBeNull();
+
+        frame.Commands[^1].Velocity.Z.ShouldBe(dashes ? 268.3281572999747f - 6f : -12f, 1e-3f);
+    }
+
     private static (RecorderPrediction Prediction, CommandBuffer Input, ClientEntityList List) HostScout(int active, int select)
     {
         SceneItem bat = new(30, "CTFBat", 450, new EconAttributeWire([], [], false), IsWeapon: true);
         SceneItem shotgun = new(31, "CTFShotgun", 13, new EconAttributeWire([], [], false), IsWeapon: true);
-        ScenePlayer scout = new(1, 0f, 0f, 1000f, 2, 125, 1, Flags: 0, MaxSpeed: 400f, ActiveWeapon: active) { Items = [bat, shotgun] };
+        ScenePlayer scout = new(1, 0f, 0f, 1000f, 2, 125, 1, Flags: 0, MaxSpeed: 400f, ActiveWeapon: active);
         RecordedUserCommand jump = new(101, 6, new UserCommand(6, 101, 0f, 0f, 0f, 450f, 0f, 0f, 1u << 1, 0, select, 0, 0, 0, 0));
         CommandBuffer input = new();
         input.ReadPacket(100, 5);
@@ -233,8 +254,13 @@ public sealed class RecorderPredictionWeaponStateTests
         recorder.MaxSpeed = 400f;
         recorder.ActiveWeapon = active;
         recorder.Movement = new SceneLocalMovement { AirDash = 1, TickBase = 100 };
-        list.Create(30).ClassName = "CTFBat";
-        list.Create(31).ClassName = "CTFShotgun";
+        recorder.Providers = [30, 31];
+        ClientEntity batEntity = list.Create(30);
+        batEntity.ClassName = "CTFBat";
+        batEntity.Item = bat;
+        ClientEntity shotgunEntity = list.Create(31);
+        shotgunEntity.ClassName = "CTFShotgun";
+        shotgunEntity.Item = shotgun;
 
         DemoTimeline timeline = DemoTimeline.ForRecorder(
             [new TimelineFrame(100, [scout])], PlayerFlagLayout.Current, [jump], [(100, 5)], Interval, new ClientClock());

@@ -405,6 +405,11 @@ internal sealed class VisionStep(IModelFacts facts)
         _provisionStates[slot] = state;
     }
 
+    /// <summary>A player's `m_Providers`, in the list's own order.</summary>
+    /// <param name="slot">The player.</param>
+    /// <returns>The providers' slots; empty before any joined.</returns>
+    public IReadOnlyList<int> Providers(int slot) => _providers.TryGetValue(slot, out List<int>? providers) ? providers : [];
+
     /// <summary>A player's attribute lists, as `CAttributeContainerPlayer` walks them: his own, then each provider in order.</summary>
     /// <param name="slot">The player.</param>
     /// <param name="own">His own `m_AttributeList`.</param>

@@ -5602,3 +5602,42 @@ as its readers read the host. D261 means no merge ever carries the interim.
 
 *Not measured*: the cost of running `VisionStep` per host frame against today's per-render replay. Both do the same
 work once per render, so no change is expected, but it has not been measured.
+
+### Group G, the items on the host: parts 1 to 3 landed (2026-12-18)
+
+**The host drives its own `TfWeaponModels`.** `DemoHost` hands each applied packet to it: a full packet releases every
+provision first, a delete or a re-entered slot releases its own (`iclientnetworkable.h:99-101`), then the received
+`m_iState`s and `Packet`. The `m_iState` rule moved out of the timeline's builder into `TfWeaponModels.StatesReceived`,
+so both callers run one rule (D293). Before the frame's `ProcessOnDataChangedEvents`, the host runs the provision half
+of the `OnDataChanged`s in the queue's order: `UpdateVisionFlags`, then `PlayerChanged` and `DataChanged` per queued
+entity, then `DataChangedDone` and `UpdateVisionFlags` again, where the timeline's `EndFrame` runs them. The host's own
+copy keeps no input history (`KeepsHistory` false), because nothing replays it. The install's facts reach the list
+through `ClientEntityList.Install`, asked per packet as `CorpseModels` is, and are added to the checkpoint's shared set
+the first time (B870). Nothing runs before they exist.
+
+**Each player carries his `m_Providers`.** After that loop every player entity takes his list from `VisionStep`, in the
+engine's order: `AddProvider` appends and `RemoveProvider` fast-removes (`attribute_manager.cpp:223`, `:245`).
+`ClientEntity.Item` is now set for every econ entity, a TF weapon whoever owns it or anything carrying
+`DT_AttributeContainer`'s parity, a wearable included, as every `CEconEntity` holds its item. Before, it was only the
+local player's TF weapons. `TfWeaponPrediction`, the one earlier reader, filters by owner, so the widening changes
+nothing it reads.
+
+**Prediction reads the host's items.** `RecorderPrediction`'s host path builds his items from his providers' entities in
+list order. It no longer calls `PlayersAt`. That was its last read of the timeline's players. This also closes the
+divergence noted above: the timeline hands "weapons, then wearables", the engine's hooks walk `m_Providers`.
+
+Tests:
+- The host plays the timeline's own order demo and leaves [8, 9, 10], then [10, 9], then [10, 9, 8] on the recorder's
+  entity. Without the install's facts it stays empty.
+- An Atomizer bat deployed at 0.78 gives the spent dash back when it is in his list. Left out of the list, it gives
+  nothing, even though it is his entity and his active weapon. His timeline player carries no items in either case.
+- A weapon owned by another player and a wearable each keep their item. An entity with neither a weapon class nor a
+  parity keeps none.
+
+Each test reddened under its own sabotage: the order reversed on the host, a fixed list in prediction, and the `Item`
+limited to weapons. Each sabotage reddened only its own cases. The first host assertion compared a tuple holding a list,
+which compares by reference and could never pass. It was found because the control case reddened under a sabotage that
+should not reach it.
+
+*Not done yet*: the host computes the vision flags, but nothing reads them. Moving `LocalVisionHistory`'s readers and
+the weapon model choices to the host comes next, and so does deleting the timeline's own builders (part 4).

@@ -5154,7 +5154,7 @@ public sealed class DemoTimeline
                     // The packet's inputs to the vision step, as it is applied (B873 review 12d): a received `m_iState` is
                     // written at the receive (review 6, item 9), then each entity's facts, then the local `PostDataUpdate`.
                     weaponModels.UseFacts(modelFacts);
-                    WeaponStatesReceived(decoded, entities, combatWeapons, weaponModels);
+                    weaponModels.StatesReceived(decoded, entities, combatWeapons);
                     weaponModels.Packet(
                         decoded,
                         new WeaponContext(entities, precache, tracks, protocol, recorderSlot, preRead.IsSourceTv, serverConVars.Lookup(), modelFacts, weaponModels),
@@ -9067,40 +9067,6 @@ public sealed class DemoTimeline
         weaponModels.UpdateVisionFlags();
     }
 
-    /// <summary>
-    /// A received `m_iState` is written at the receive, before any `OnDataChanged` (B873 review 6, item 9). **Received,
-    /// not entered** (review 7, S1; B895): a PVS re-entry keeps what its buffer omits, so only a new object — a creation,
-    /// which a full packet's every `Enter` is — or an update carrying the field replaces the client's own state. Only a
-    /// class that declares `m_iState` (`DT_BaseCombatWeapon`) can receive it (review 8, item 1c).
-    /// </summary>
-    /// <param name="decoded">The packet's entities.</param>
-    /// <param name="entities">The table as the packet left it.</param>
-    /// <param name="combatWeapons">The classes that declare `m_iState`.</param>
-    /// <param name="weaponModels">The weapons' client state.</param>
-    private static void WeaponStatesReceived(
-        IReadOnlyList<DecodedEntity> decoded, EntityStateTable entities, HashSet<int> combatWeapons, TfWeaponModels weaponModels)
-    {
-        foreach (DecodedEntity entity in decoded)
-        {
-            if (!combatWeapons.Contains(entity.ClassId))
-            {
-                continue;
-            }
-
-            bool created = entity.UpdateType is EntityUpdateType.Enter
-                && entities.TryGet(entity.EntityIndex, out EntityState? entered) && entered.JustCreated;
-
-            // A re-entry receives its baseline overlaid by its wire (`RecordProp`'s rule, B880).
-            IReadOnlyList<DecodedProperty> received = entity.UpdateType is EntityUpdateType.Enter && !created
-                ? entities.Received(entity)
-                : entity.Properties;
-
-            if (created || Carries(received, CombatWeaponTable, WeaponStateProperty))
-            {
-                weaponModels.WeaponStateReceived(entity.EntityIndex);
-            }
-        }
-    }
 
     /// <summary>
     /// A frame's `OnDataChanged`s, one per entity in queued order, after all of its `PostDataUpdate`s (B873 review 4, item 1): a player's
@@ -9226,24 +9192,10 @@ public sealed class DemoTimeline
         string.Equals(state.ClassName, "CTFWeaponBuilder", StringComparison.Ordinal)
         || string.Equals(state.ClassName, "CTFWeaponSapper", StringComparison.Ordinal);
 
-    /// <summary>Whether an update received a property — a receive, whatever its value.</summary>
-    private static bool Carries(IReadOnlyList<DecodedProperty> received, string table, string property)
-    {
-        foreach (DecodedProperty carried in received)
-        {
-            if (string.Equals(carried.Definition.Property.Name, property, StringComparison.Ordinal) &&
-                string.Equals(carried.Definition.OwnerTable, table, StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    private static bool Carries(IReadOnlyList<DecodedProperty> received, string table, string property) =>
+        TfWeaponModels.Carries(received, table, property);
 
     private const string ViewModelIndexProperty = "m_iViewModelIndex";
-
-    private const string WeaponStateProperty = "m_iState";
 
     private const string BaseAnimatingTable = "DT_BaseAnimating";
 

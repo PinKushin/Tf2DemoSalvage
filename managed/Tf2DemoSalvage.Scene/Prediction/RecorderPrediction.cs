@@ -431,30 +431,35 @@ public sealed class RecorderPrediction
             _lastPending = pending[^1].Sequence;
         }
 
-        IReadOnlyList<ScenePlayer> players = _timeline.PlayersAt(packet.Tick);
-        ScenePlayer? found = null;
-
-        foreach (ScenePlayer each in players)
-        {
-            if (each.EntityIndex == recorderIndex)
-            {
-                found = each;
-            }
-        }
-
-        // The host's ask reads his client entity (step 3), his items still the timeline's (step 4).
+        // The host's ask reads his client entity and his own `m_Providers`, in their order: `CAttributeManager`'s hooks walk
+        // that list (`attribute_manager.cpp:224`, `:246`), so the items are the providers' (D295).
         RecorderInputs? inputs = null;
         ClientEntity? own = globals.Host?.Get(recorderIndex);
         if (globals.Host is { } host)
         {
             if (own is not null)
             {
-                inputs = RecorderInputs.From(own, host, found?.Items);
+                List<SceneItem> items = new(own.Providers.Count);
+                foreach (int provider in own.Providers)
+                {
+                    if (host.Get(provider)?.Item is { } item)
+                    {
+                        items.Add(item);
+                    }
+                }
+
+                inputs = RecorderInputs.From(own, host, items);
             }
         }
-        else if (found is { } timelinePlayer)
+        else
         {
-            inputs = RecorderInputs.From(timelinePlayer);
+            foreach (ScenePlayer each in _timeline.PlayersAt(packet.Tick))
+            {
+                if (each.EntityIndex == recorderIndex)
+                {
+                    inputs = RecorderInputs.From(each);
+                }
+            }
         }
 
         if (inputs is not { IsAlive: true, MaxSpeed: not null } recorder)
@@ -482,6 +487,7 @@ public sealed class RecorderPrediction
             }
 
             world = MovementWorld.At(_timeline, _brushTracks, level, packet.Tick, recorder);
+            IReadOnlyList<ScenePlayer> players = _timeline.PlayersAt(packet.Tick);
             hookedAt = index => Find(players, index) is { } player
                 ? new Hooked(new Vector3(player.X, player.Y, player.Z), player.Flags, player.GrapplingHookTarget)
                 : null;

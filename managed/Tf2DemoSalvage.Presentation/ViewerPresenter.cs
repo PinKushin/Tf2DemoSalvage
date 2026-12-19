@@ -1832,6 +1832,7 @@ public sealed partial class ViewerPresenter : IDisposable
                 _ => new ClientEntityList(_ => false, DecodedWith is { } models ? models.FactsOf : null)
                 {
                     // Asked per player, not captured: the install can arrive after the demo (as `CorpseModels`).
+                    Install = () => DecodedWith,
                     ClassModel = playerClass => _game?.Classes?.Model(playerClass),
                     ClassScripts = () => _game?.ClassAnimation,
                     TranslateActivity = (holder, activity, declared) =>

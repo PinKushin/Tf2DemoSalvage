@@ -364,9 +364,13 @@ public sealed class ClientEntityPackets(
             entity.ObservedCritChance = state.Number("DT_LocalTFWeaponData.m_flObservedCritChance") ?? entity.ObservedCritChance;
             entity.PipebombCount = state.Integer("DT_PipebombLauncherLocalData.m_iPipebombCount") ?? entity.PipebombCount;
 
-            // The econ item his weapons' attribute hooks read, kept only for the weapons prediction runs (B862).
-            entity.Item = entity.WeaponOwner == list.LocalPlayer ? DemoTimeline.ItemOf(entity.Index, state, isWeapon: true) : null;
         }
+
+        // Every econ entity's item, which a player's hooks read through his `m_Providers` (`CAttributeContainer`,
+        // `attribute_manager.cpp:730-745`): a TF weapon, and anything with an attribute container (D283 group G).
+        entity.Item = entity.IsTfWeapon || state.Integer(TfWeaponModels.ContainerParityProperty) is not null
+            ? DemoTimeline.ItemOf(entity.Index, state, isWeapon: entity.IsTfWeapon)
+            : null;
     }
 
     /// <summary>

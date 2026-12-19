@@ -158,6 +158,25 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     public Func<int, CommandBuffer, ClientEntityList, PredictedFrame?>? LocalPrediction { get; init; }
 
+    /// <summary>
+    /// The install's model facts as the client has them loaded: what the attribute provision and vision step reads (D283
+    /// group G). Asked, not held, since the install can arrive after the demo; null before one.
+    /// </summary>
+    public Func<IModelFacts?>? Install { get; init; }
+
+    /// <summary>The entities whose `OnDataChanged` this frame runs, in <see cref="ProcessOnDataChangedEvents"/>'s order.</summary>
+    /// <returns>The queued entities.</returns>
+    public IEnumerable<ClientEntity> QueuedDataChanges()
+    {
+        foreach (ClientEntity entity in _entities.Values)
+        {
+            if (entity.DataChangeEventQueued)
+            {
+                yield return entity;
+            }
+        }
+    }
+
     /// <summary>`gpGlobals->interval_per_tick`.</summary>
     public float IntervalPerTick { get; set; } = (float)ScenePropTrack.Tf2TickInterval;
 

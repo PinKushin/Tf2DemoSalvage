@@ -557,10 +557,16 @@ public sealed class ClientEntity
     public int NumHealers { get; set; }
 
     /// <summary>
-    /// A local player's TF weapon as an econ item: its class, definition and attributes, which its attribute hooks read
-    /// (`CAttributeContainer::ApplyAttributeFloat`, `attribute_manager.cpp:730-745`); null for anyone else's (B862).
+    /// An econ entity as an item: its class, definition and attributes, which its attribute hooks read
+    /// (`CAttributeContainer::ApplyAttributeFloat`, `attribute_manager.cpp:730-745`); null for anything that is none.
     /// </summary>
     public SceneItem? Item { get; set; }
+
+    /// <summary>
+    /// A player's `m_Providers` (`CAttributeManager`, `attribute_manager.cpp:224`, `:246`): the items whose attributes his
+    /// hooks visit after his own, in the list's own order, as the frame's `OnDataChanged`s left it.
+    /// </summary>
+    public IReadOnlyList<int> Providers { get; set; } = [];
 
     /// <summary>The local player's own `m_AttributeList` (`DT_AttributeList`), which every hook he owns reads; null for anyone else.</summary>
     public IReadOnlyList<EconAttributeValue>? OwnAttributes { get; set; }

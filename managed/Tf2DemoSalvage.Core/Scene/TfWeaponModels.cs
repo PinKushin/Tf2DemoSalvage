@@ -246,9 +246,27 @@ internal sealed class TfWeaponModels
             return;
         }
 
-        Vision.Record(input);
+        if (KeepsHistory)
+        {
+            Vision.Record(input);
+        }
+
         Step.Apply(input);
     }
+
+    /// <summary>
+    /// Whether the inputs are kept for a replay (<see cref="Vision"/>): the timeline's build, which cannot know the watcher's
+    /// frames. The host runs its step at its own frames, as the engine's client does, and keeps no history (D283 group G).
+    /// </summary>
+    public bool KeepsHistory { get; set; } = true;
+
+    /// <summary>
+    /// A player's `m_Providers` as his attribute manager holds them, in the list's own order: what his hooks visit after
+    /// his own list (`CAttributeContainerPlayer`, `attribute_manager.cpp`).
+    /// </summary>
+    /// <param name="player">The player's entity index.</param>
+    /// <returns>The providers' entity indices; empty before any joined.</returns>
+    public IReadOnlyList<int> Providers(int player) => Step?.Providers(player) ?? [];
 
     /// <summary>Starts the build's step and the record once the install's facts are known.</summary>
     /// <param name="facts">The install's facts.</param>
@@ -267,6 +285,58 @@ internal sealed class TfWeaponModels
 
     /// <summary>The frame's `OnDataChanged`s are done.</summary>
     public void DataChangedDone() => Step?.ClearChanged();
+
+    /// <summary>
+    /// A received `m_iState` is written at the receive, before any `OnDataChanged` (B873 review 6, item 9). **Received,
+    /// not entered** (review 7, S1; B895): a PVS re-entry keeps what its buffer omits, so only a new object — a creation,
+    /// which a full packet's every `Enter` is — or an update carrying the field replaces the client's own state. Only a
+    /// class that declares `m_iState` (`DT_BaseCombatWeapon`) can receive it (review 8, item 1c).
+    /// </summary>
+    /// <param name="decoded">The packet's entities.</param>
+    /// <param name="entities">The table as the packet left it.</param>
+    /// <param name="combatWeapons">The classes that declare `m_iState`.</param>
+    public void StatesReceived(IReadOnlyList<DecodedEntity> decoded, EntityStateTable entities, HashSet<int> combatWeapons)
+    {
+        foreach (DecodedEntity entity in decoded)
+        {
+            if (!combatWeapons.Contains(entity.ClassId))
+            {
+                continue;
+            }
+
+            bool created = entity.UpdateType is EntityUpdateType.Enter
+                && entities.TryGet(entity.EntityIndex, out EntityState? entered) && entered.JustCreated;
+
+            // A re-entry receives its baseline overlaid by its wire (`RecordProp`'s rule, B880).
+            IReadOnlyList<DecodedProperty> received = entity.UpdateType is EntityUpdateType.Enter && !created
+                ? entities.Received(entity)
+                : entity.Properties;
+
+            if (created || Carries(received, DemoTimeline.CombatWeaponTable, "m_iState"))
+            {
+                WeaponStateReceived(entity.EntityIndex);
+            }
+        }
+    }
+
+    /// <summary>Whether an update received a property — a receive, whatever its value.</summary>
+    /// <param name="received">The properties received.</param>
+    /// <param name="table">The declaring table.</param>
+    /// <param name="property">The property.</param>
+    /// <returns>Whether it was received.</returns>
+    internal static bool Carries(IReadOnlyList<DecodedProperty> received, string table, string property)
+    {
+        foreach (DecodedProperty carried in received)
+        {
+            if (string.Equals(carried.Definition.Property.Name, property, StringComparison.Ordinal) &&
+                string.Equals(carried.Definition.OwnerTable, table, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>A weapon's received `m_iState` replaces the client's own (review 6, item 9).</summary>
     /// <param name="weapon">The weapon's slot.</param>
@@ -1118,7 +1188,7 @@ internal sealed class TfWeaponModels
 
     private const string ProvideOnActive = "provide_on_active";
 
-    private const string ContainerParityProperty = "DT_AttributeContainer.m_iReapplyProvisionParity";
+    internal const string ContainerParityProperty = "DT_AttributeContainer.m_iReapplyProvisionParity";
 
     /// <summary>A player's own manager's parity: keyed `DT_AttributeManager` on the wire (z1800's trace, review 6).</summary>
     private const string PlayerParityProperty = "DT_AttributeManager.m_iReapplyProvisionParity";

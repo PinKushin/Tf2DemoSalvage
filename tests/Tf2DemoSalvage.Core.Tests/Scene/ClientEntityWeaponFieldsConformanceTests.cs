@@ -82,13 +82,17 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
     }
 
     /// <summary>
-    /// The local player's weapon keeps its econ item, which its attribute hooks read (`CAttributeContainer::ApplyAttributeFloat`,
-    /// `attribute_manager.cpp:730-745`), and he keeps his own attribute list; the control is a weapon another player owns.
+    /// Every econ entity keeps its item, which its attribute hooks read (`CAttributeContainer::ApplyAttributeFloat`,
+    /// `attribute_manager.cpp:730-745`) and its owner's `m_Providers` walk (D295): a TF weapon whoever owns it, and a
+    /// wearable, which is no weapon but carries `CEconEntity`'s attribute container. Only the local player keeps his own
+    /// attribute list. The control is an entity with neither, which keeps no item.
     /// </summary>
-    [TestCase(Player, 13, true)]
-    [TestCase(Player + 1, null, false)]
-    public void Apply_ALocalPlayersWeapon_KeepsItsEconItem(int localPlayer, int? definition, bool ownList)
+    [TestCase(Player, true)]
+    [TestCase(Player + 1, false)]
+    public void Apply_AnEconEntity_KeepsItsItemWhoeverOwnsIt(int localPlayer, bool ownList)
     {
+        const int Wearable = 71;
+        const int Plain = 72;
         ClientEntityList list = new(_ => true) { LocalPlayer = localPlayer };
         ClientEntityPackets packets = new(list, _ => false, player: state => state.EntityIndex == Player, tfWeapon: state => state.EntityIndex == Weapon);
         EntityStateTable table = new(EntityBaselines.None);
@@ -102,11 +106,27 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
                 Property(0, "DT_BaseCombatWeapon", "m_hOwner", PropertyValue.FromInt(Player | (5 << 11))),
                 Property(1, "DT_ScriptCreatedItem", "m_iItemDefinitionIndex", PropertyValue.FromInt(13)),
             ]);
-        table.Apply(player);
-        table.Apply(weapon);
-        packets.Apply([player, weapon], table, Clock);
+        DecodedEntity wearable = new(
+            Wearable,
+            2,
+            5,
+            EntityUpdateType.Enter,
+            [
+                Property(0, "DT_ScriptCreatedItem", "m_iItemDefinitionIndex", PropertyValue.FromInt(30)),
+                Property(1, "DT_AttributeContainer", "m_iReapplyProvisionParity", PropertyValue.FromInt(1)),
+            ]);
+        DecodedEntity plain = new(Plain, 3, 5, EntityUpdateType.Enter, [Property(0, "DT_ScriptCreatedItem", "m_iItemDefinitionIndex", PropertyValue.FromInt(40))]);
+        DecodedEntity[] all = [player, weapon, wearable, plain];
+        foreach (DecodedEntity each in all)
+        {
+            table.Apply(each);
+        }
 
-        (list.Get(Weapon)!.Item?.DefinitionIndex, list.Get(Player)!.OwnAttributes is not null).ShouldBe((definition, ownList));
+        packets.Apply(all, table, Clock);
+
+        (list.Get(Weapon)!.Item?.DefinitionIndex, list.Get(Wearable)!.Item?.DefinitionIndex, list.Get(Wearable)!.Item?.IsWeapon,
+            list.Get(Plain)!.Item, list.Get(Player)!.OwnAttributes is not null)
+            .ShouldBe((13, 30, false, null, ownList));
     }
 
     /// <summary>

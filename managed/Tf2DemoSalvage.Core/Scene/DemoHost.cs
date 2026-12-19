@@ -235,6 +235,71 @@ public sealed class DemoHost : IDisposable
     /// <summary>Each wearable's `m_nWorldModelIndex` model, with its serial.</summary>
     private readonly Dictionary<int, (int Serial, string? Model)> _creationModels = [];
 
+    /// <summary>
+    /// A packet's inputs to the attribute provision and vision step, as it is applied (D283 group G): a received `m_iState`
+    /// first, then each entity's facts (<see cref="TfWeaponModels.Packet"/>). Nothing runs before the install's facts exist.
+    /// </summary>
+    private void ProvisionReceived(List<DecodedEntity> applied)
+    {
+        if (Entities?.Install?.Invoke() is not { } install || _table is null)
+        {
+            return;
+        }
+
+        TfWeaponModels weapons = Props!.Weapons;
+        if (weapons.Step is null)
+        {
+            // A cache every copy reads and none owns (B870), as the timeline builder's checkpoints share it.
+            _shared.Add(install);
+        }
+
+        weapons.UseFacts(install);
+        weapons.StatesReceived(applied, _table, Props.CombatWeapons);
+
+        // ponytail: `IsSourceTv` false and no tracks: `Packet` reads neither, only the model choices the host does not run yet.
+        weapons.Packet(
+            applied,
+            new WeaponContext(_table, _precache, Props.Tracks, _state.NetworkProtocol, _playerSlot, false, _conVars.Lookup(), install, weapons),
+            Props.PredictsForOwner,
+            Props.CombatWeapons);
+    }
+
+    /// <summary>
+    /// The frame's `OnDataChanged`s as far as provision goes (`attribute_manager.cpp:146-160`, `econ_entity.cpp:285-307`),
+    /// each queued entity once in the queue's order, between the vision flags before and after them, where the timeline's
+    /// `EndFrame` runs them (B873 review 6, item 2).
+    /// </summary>
+    private void ProvisionDataChanged()
+    {
+        if (Props?.Weapons is not { Step: not null } weapons || Entities is null || _table is null)
+        {
+            return;
+        }
+
+        weapons.UpdateVisionFlags();
+        foreach (ClientEntity queued in Entities.QueuedDataChanges())
+        {
+            if (queued.IsPlayer && _table.TryGet(queued.Index, out EntityState? player))
+            {
+                weapons.PlayerChanged(player);
+            }
+
+            weapons.DataChanged(queued.Index);
+        }
+
+        weapons.DataChangedDone();
+        weapons.UpdateVisionFlags();
+
+        // Each player's `m_Providers` is his own: an item's `OnDataChanged` changes its owner's list, queued or not.
+        foreach (ClientEntity player in Entities.All)
+        {
+            if (player.IsPlayer)
+            {
+                player.Providers = weapons.Providers(player.Index);
+            }
+        }
+    }
+
     /// <summary>An entity as a corpse's gear is walked (<see cref="PlayerChild.Describe"/>).</summary>
     private PlayerChild Child(EntityState state) => PlayerChild.Describe(
         _table!,
@@ -469,6 +534,7 @@ public sealed class DemoHost : IDisposable
             _fog.DataChanged(handle, controller, changed.DataChangeEventCreated, frame.CurTime);
         }
 
+        ProvisionDataChanged();
         Entities?.ProcessOnDataChangedEvents(frame.CurTime);
 
         // `C_TFRagdoll::OnDataChanged( DATA_UPDATE_CREATED )` in the same queue (`cdll_client_int.cpp:2194`): each corpse this
@@ -1009,7 +1075,22 @@ public sealed class DemoHost : IDisposable
         }
 
         IReadOnlyList<DecodedEntity> wire = _decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
+        // A full packet destroys every client object first, and with each its provision (`CEconEntity::UpdateOnRemove`,
+        // `econ_entity.cpp:274-280`), as the timeline's `ApplyPacket` does.
+        if (!snapshot.IsDelta)
+        {
+            Props!.Weapons.ReleasedAll();
+        }
+
         List<DecodedEntity> applied = _table.ApplySnapshot(wire, snapshot.IsDelta).ToList();
+        foreach (DecodedEntity released in applied)
+        {
+            if (released.UpdateType == EntityUpdateType.Delete
+                || (_table.TryGet(released.EntityIndex, out EntityState? remade) && remade.JustCreated))
+            {
+                Props!.Weapons.Released(released.EntityIndex);
+            }
+        }
 
         // `cl_predict` as this packet reads it, and before a delta's entities `CL_PreprocessEntities` (engine.dll
         // `0x1800881c0`, from `ProcessPacketEntities`, `0x1801f9620`), which shuts prediction down where it is off (B862).
@@ -1040,6 +1121,7 @@ public sealed class DemoHost : IDisposable
         // changetime and its prune are the server tick's, not the client tick's.
         _packets.Apply(applied, _table, new ClientFrameClock(LastTimeStamp, _interpolation, LastTimeStamp));
         _entityUpdates++;
+        ProvisionReceived(applied);
         NoteReceived(applied);
 
         // Each corpse its packet creates, built at the frame's data-change events (`RunFrame`, D283 group F), and each
@@ -1300,6 +1382,7 @@ public sealed class DemoHost : IDisposable
 
         // The prop tracks' client state, with the per-class facts the timeline's feed computes (D283 group G, step 2b).
         Props = new PropFeed(schema);
+        Props.Weapons.KeepsHistory = false;
 
         // A new schema makes a new entity list (`Entities`, below): every corpse and wearable goes with the old one.
         Corpses = new CorpseFeed();
