@@ -30,27 +30,18 @@ public sealed class DemoModelsTests
     // needs an install, so it belongs with the suites that skip without one, alongside the three
     // timeline sources named above.
 
+    /// <remarks>
+    /// B548: only a material a rope held gets its `_back` anti-aliasing material (`c_rope.cpp:1323`); which materials those
+    /// are is the look-ahead's rule (<c>ItemLookAheadTests</c>). Both table sprites load either way.
+    /// </remarks>
     [Test]
-    public void Sprites_ARopeThatChangesMaterial_BacksOnlyTheMaterialItHeldAsARope()
+    public void Sprites_TheLookAheadsRopeMaterial_IsBackedAndTheOtherIsNot()
     {
-        // B548: a cable that is a rope under `cable/a.vmt`, then under `cable/b.vmt` is no rope. Both sprites load;
-        // only the one held at a rope keyframe gets its `_back` anti-aliasing material.
-        Core.Scene.ScenePropTrack cable = new(7, "cable/a.vmt");
-        cable.Add(0, new Core.Scene.ScenePose
-        {
-            Rope = new Core.Scene.SceneRope(
-                StartPoint: 1, StartAttachment: 0, EndPoint: 2, EndAttachment: 0, Slack: 120, Length: 300,
-                LockedPoints: 3, Flags: 104, Segments: 10, ConstrainBetweenEndpoints: false, Subdiv: 2,
-                TextureScale: 1f, Width: 2f, ScrollSpeed: 0f),
-        });
-        cable.Stamp(0);
-        cable.Add(10, new Core.Scene.ScenePose { X = 1f });
-        cable.Follow("cable/b.vmt");
-        cable.Stamp(10);
+        Core.Scene.CarriedItems carried = [];
+        carried.RopeMaterials.Add("cable/a.vmt");
 
         // The two materials come from the table, as the server's `PrecacheModel` of a rope material puts them there.
-        HashSet<string> sprites = DemoModels.Sprites(Core.Scene.DemoTimeline.ForPrecaches(
-            [Arrival(2, "cable/a.vmt"), Arrival(3, "cable/b.vmt")], [cable]));
+        HashSet<string> sprites = DemoModels.Sprites([Arrival(2, "cable/a.vmt"), Arrival(3, "cable/b.vmt")], carried);
 
         sprites.ShouldContain("cable/a.vmt");
         sprites.ShouldContain("cable/b.vmt");
@@ -71,13 +62,13 @@ public sealed class DemoModelsTests
     /// An entry without <c>RES_PRELOAD</c>, a <c>DynamicModels</c> entry and a studio model arriving mid-match are not loaded
     /// at level load: <see cref="ModelLoader"/> loads each when the engine does. A mid-match sprite is, having no late loader.
     /// This is the engine's list, without D287's step (<see cref="DemoModels.LookAhead"/>, which adds the dynamic entry).
-    /// The control: the same timeline with no arrivals lists none of them.
+    /// The control: no arrivals lists none of them.
     /// </remarks>
     [Test]
     public void NeededAndSprites_ModelsOnlyThePrecacheTablesPreload_AreListedByKind()
     {
         GameContent game = Empty();
-        Core.Scene.DemoTimeline timeline = Core.Scene.DemoTimeline.ForPrecaches(
+        Core.Scene.PrecacheArrival[] arrivals =
         [
             Arrival(2, "models/props/unused.mdl"),
             Arrival(3, "*1"),
@@ -89,13 +80,13 @@ public sealed class DemoModelsTests
             // Mid-match: the studio model loads in the frame that reads it (`ModelLoader.Arrive`), the sprite at level load.
             new(Core.Scene.ModelPrecache.TableName, 7, "models/props/midmatch.mdl", Preload: true, Tick: 900),
             new(Core.Scene.ModelPrecache.TableName, 8, "sprites/midmatch.vmt", Preload: true, Tick: 900),
-        ]);
-        Core.Scene.DemoTimeline none = Core.Scene.DemoTimeline.ForPrecaches([]);
+        ];
+        Core.Scene.PrecacheArrival[] none = [];
 
-        DemoModels.Needed(timeline, [], game, lookAhead: false).ShouldBe(["models/props/unused.mdl"]);
-        DemoModels.Sprites(timeline).ShouldBe(["sprites/glow.vmt", "sprites/midmatch.vmt", .. HeadLabelMaterials], ignoreOrder: true);
+        DemoModels.Needed(arrivals, [], game, lookAhead: false).ShouldBe(["models/props/unused.mdl"]);
+        DemoModels.Sprites(arrivals, []).ShouldBe(["sprites/glow.vmt", "sprites/midmatch.vmt", .. HeadLabelMaterials], ignoreOrder: true);
         DemoModels.Needed(none, [], game, lookAhead: false).ShouldBeEmpty("the control: no arrivals");
-        DemoModels.Sprites(none).ShouldBe(HeadLabelMaterials, ignoreOrder: true, "the control: no arrivals, only the client's own");
+        DemoModels.Sprites(none, []).ShouldBe(HeadLabelMaterials, ignoreOrder: true, "the control: no arrivals, only the client's own");
     }
 
     /// <remarks>
@@ -105,16 +96,16 @@ public sealed class DemoModelsTests
     [Test]
     public void Dynamic_TheDynamicTablesStudioModels_AreListed()
     {
-        Core.Scene.DemoTimeline timeline = Core.Scene.DemoTimeline.ForPrecaches(
+        Core.Scene.PrecacheArrival[] arrivals =
         [
             Arrival(2, "models/props/static.mdl"),
             Arrival(0, "models/items/dynamic.mdl", Core.Scene.ModelPrecache.DynamicTableName),
             Arrival(1, "sprites/dynamic.vmt", Core.Scene.ModelPrecache.DynamicTableName),
-        ]);
+        ];
 
-        DemoModels.Dynamic(timeline).ShouldBe(["models/items/dynamic.mdl"]);
-        DemoModels.Dynamic(timeline).Contains("MODELS/ITEMS/DYNAMIC.MDL").ShouldBeTrue("compared without case");
-        DemoModels.Dynamic(Core.Scene.DemoTimeline.ForPrecaches([])).ShouldBeEmpty("the control: no arrivals");
+        DemoModels.Dynamic(arrivals).ShouldBe(["models/items/dynamic.mdl"]);
+        DemoModels.Dynamic(arrivals).Contains("MODELS/ITEMS/DYNAMIC.MDL").ShouldBeTrue("compared without case");
+        DemoModels.Dynamic([]).ShouldBeEmpty("the control: no arrivals");
         DemoModels.Dynamic(null).ShouldBeEmpty();
     }
 
@@ -129,23 +120,23 @@ public sealed class DemoModelsTests
     public void Needed_WithAndWithoutTheLookAhead_DifferByTheLookAheadAlone()
     {
         GameContent game = Empty();
-        Core.Scene.ScenePropTrack prop = new(5, "models/props/dynamic_prop.mdl");
-        prop.Add(1, new Core.Scene.ScenePose());
-        Core.Scene.DemoTimeline timeline = Core.Scene.DemoTimeline.ForPrecaches(
+        Core.Scene.PrecacheArrival[] arrivals =
         [
             Arrival(2, "models/props/static.mdl"),
             Arrival(0, "models/props/dynamic_prop.mdl", Core.Scene.ModelPrecache.DynamicTableName),
             Arrival(1, "models/props/dynamic_unnamed.mdl", Core.Scene.ModelPrecache.DynamicTableName),
-        ],
-        [prop]);
+        ];
         Core.Scene.CarriedItems carried = [("CTFWearable", 30168)];
         carried.WireModels.Add(StyledHat);
 
-        HashSet<string> without = DemoModels.Needed(timeline, carried, game, lookAhead: false);
+        // A prop the look-ahead's entity pass saw name the dynamic entry.
+        carried.EntityModels.Add("models/props/dynamic_prop.mdl");
+
+        HashSet<string> without = DemoModels.Needed(arrivals, carried, game, lookAhead: false);
 
         without.ShouldBe(["models/props/static.mdl"]);
-        DemoModels.LookAhead(timeline, carried, game).ShouldBe(["models/props/dynamic_prop.mdl", StyledHat], ignoreOrder: true);
-        DemoModels.Needed(timeline, carried, game).ShouldBe([.. without, "models/props/dynamic_prop.mdl", StyledHat], ignoreOrder: true);
+        DemoModels.LookAhead(arrivals, carried, game).ShouldBe(["models/props/dynamic_prop.mdl", StyledHat], ignoreOrder: true);
+        DemoModels.Needed(arrivals, carried, game).ShouldBe([.. without, "models/props/dynamic_prop.mdl", StyledHat], ignoreOrder: true);
     }
 
     /// <remarks>
@@ -157,14 +148,14 @@ public sealed class DemoModelsTests
     [Test]
     public void SpritesAndNeeded_AMidMatchArrival_OnlyTheSpriteIsHeldFromTheLevelLoad()
     {
-        Core.Scene.DemoTimeline timeline = Core.Scene.DemoTimeline.ForPrecaches(
+        Core.Scene.PrecacheArrival[] arrivals =
         [
             new(Core.Scene.ModelPrecache.TableName, 2, "sprites/late_glow.vmt", Preload: true, Tick: 900, Signon: false),
             new(Core.Scene.ModelPrecache.TableName, 3, "models/props/late.mdl", Preload: true, Tick: 900, Signon: false),
-        ]);
+        ];
 
-        (DemoModels.Sprites(timeline).Contains("sprites/late_glow.vmt"),
-            DemoModels.Needed(timeline, [], Empty()).Contains("models/props/late.mdl")).ShouldBe((true, false));
+        (DemoModels.Sprites(arrivals, []).Contains("sprites/late_glow.vmt"),
+            DemoModels.Needed(arrivals, [], Empty()).Contains("models/props/late.mdl")).ShouldBe((true, false));
     }
 
     /// <remarks>
@@ -181,12 +172,12 @@ public sealed class DemoModelsTests
         Core.Scene.CarriedItems carried = [("CTFWearable", 30168)];
         carried.WireModels.Add(StyledHat);
         carried.WireModels.Add("sprites/glow.vmt");
-        HashSet<(string ClassName, int Item)> plain = [("CTFWearable", 30168)];
+        Core.Scene.CarriedItems plain = [("CTFWearable", 30168)];
 
-        (DemoModels.Needed(timeline, carried, game).Contains(StyledHat), DemoModels.Worn(timeline, carried, game).Contains(StyledHat))
+        (DemoModels.Needed(timeline.Precached, carried, game).Contains(StyledHat), DemoModels.Worn(timeline, carried, game).Contains(StyledHat))
             .ShouldBe((true, true));
-        DemoModels.Needed(timeline, carried, game).ShouldNotContain("sprites/glow.vmt");
-        DemoModels.Needed(timeline, plain, game).ShouldNotContain(StyledHat, "the control: no wire models");
+        DemoModels.Needed(timeline.Precached, carried, game).ShouldNotContain("sprites/glow.vmt");
+        DemoModels.Needed(timeline.Precached, plain, game).ShouldNotContain(StyledHat, "the control: no wire models");
     }
 
     private const string StyledHat = "models/workshop/player/items/all_class/fall2013_the_special_eyes_style1/fall2013_the_special_eyes_style1_pyro.mdl";
@@ -205,7 +196,7 @@ public sealed class DemoModelsTests
         Core.Scene.DemoTimeline silent = Core.Scene.DemoTimeline.ForPrecaches([]);
 
         silent.Voice.ShouldBeEmpty("the condition: no voice");
-        DemoModels.Sprites(silent).ShouldBe(HeadLabelMaterials, ignoreOrder: true);
+        DemoModels.Sprites(silent.Precached, []).ShouldBe(HeadLabelMaterials, ignoreOrder: true);
     }
 
     [Test]
@@ -218,7 +209,7 @@ public sealed class DemoModelsTests
         RecordingLogger log = new();
 
         DemoModels.Precache(
-            new EntityModelSet(new RecordingLoggerFactory()), timeline: null, items: [], game: null, log);
+            new EntityModelSet(new RecordingLoggerFactory()), precached: null, items: [], game: null, log);
 
         log.Lines.ShouldBeEmpty("nothing was precached, so nothing should be reported");
     }
@@ -232,7 +223,7 @@ public sealed class DemoModelsTests
         GameContent game = GameContent.Open(folder: null, new RecordingLoggerFactory());
 
         DemoModels.Precache(
-            new EntityModelSet(new RecordingLoggerFactory()), timeline: null, items: [], game, log);
+            new EntityModelSet(new RecordingLoggerFactory()), precached: null, items: [], game, log);
 
         log.Lines.ShouldBeEmpty();
     }
@@ -258,7 +249,7 @@ public sealed class DemoModelsTests
                 return null;
             },
         };
-        Core.Scene.DemoTimeline timeline = Core.Scene.DemoTimeline.ForPrecaches(
+        Core.Scene.PrecacheArrival[] arrivals =
         [
             Arrival(2, "models/props/a.mdl"),
             Arrival(3, "*1"),
@@ -266,9 +257,9 @@ public sealed class DemoModelsTests
             new(Core.Scene.ModelPrecache.TableName, 5, "*3", Preload: true, Tick: 900, Signon: false),
             Arrival(1, "maps/cp_test.bsp"),
             Arrival(0, "*4", Core.Scene.ModelPrecache.DynamicTableName),
-        ]);
+        ];
 
-        DemoModels.Precache(models, timeline, [], Empty(), new RecordingLogger());
+        DemoModels.Precache(models, arrivals, [], Empty(), new RecordingLogger());
 
         asked.ShouldBe(["models/props/a.mdl", "*1", "*2", "*3"], ignoreOrder: true);
     }
@@ -277,7 +268,7 @@ public sealed class DemoModelsTests
     public void Precache_WithoutAModelSet_Refuses()
     {
         Should.Throw<ArgumentNullException>(() => DemoModels.Precache(
-            models: null!, timeline: null, items: [], game: null, new RecordingLogger()));
+            models: null!, precached: null, items: [], game: null, new RecordingLogger()));
     }
 
     [Test]
@@ -287,7 +278,7 @@ public sealed class DemoModelsTests
         // nothing packs, which is correct: there is nothing to pack from.
         GameContent game = GameContent.Open(folder: null, new RecordingLoggerFactory());
 
-        DemoModels.Needed(timeline: null, items: [], game).ShouldBeEmpty();
+        DemoModels.Needed(precached: null, items: [], game).ShouldBeEmpty();
     }
 
     [Test]
@@ -296,7 +287,7 @@ public sealed class DemoModelsTests
         // A demo names models as the server sent them and the archives are case-insensitive, so a
         // set that treated `Models/Player/Scout.mdl` and `models/player/scout.mdl` as two would pack
         // the same geometry twice and grow the vertex buffer for nothing.
-        HashSet<string> needed = DemoModels.Needed(timeline: null, items: [], Empty());
+        HashSet<string> needed = DemoModels.Needed(precached: null, items: [], Empty());
 
         needed.Comparer.ShouldBe(StringComparer.OrdinalIgnoreCase);
     }
@@ -312,7 +303,7 @@ public sealed class DemoModelsTests
     public void Needed_WithNoInstallSupplied_Refuses()
     {
         // A real object rather than null (D83): the install always answers, even when it is empty.
-        Should.Throw<ArgumentNullException>(() => DemoModels.Needed(timeline: null, items: [], game: null!));
+        Should.Throw<ArgumentNullException>(() => DemoModels.Needed(precached: null, items: [], game: null!));
     }
 
     [Test]
@@ -373,10 +364,10 @@ public sealed class DemoModelsTests
             File.WriteAllBytes(Path.Combine(bots, "bot_spy.phy"), Breaking(@"bots\gibs\spybot_gib_head"));
 
             GameContent game = GameContent.Open(tf.FullName, new RecordingLoggerFactory());
-            Core.Scene.DemoTimeline timeline = Core.Scene.DemoTimeline.Build(Core.Tests.SyntheticPlayer.DemoOfACorpse(8, custom));
+            byte[] demo = Core.Tests.SyntheticPlayer.DemoOfACorpse(8, custom);
             string piece = Content.Assets.PhysicsModel.GibPath(@"bots\gibs\spybot_gib_head");
 
-            HashSet<string> set = DemoModels.Needed(timeline, WeaponModels.ItemsOf(timeline), game);
+            HashSet<string> set = DemoModels.Needed(Core.Scene.DemoPreRead.Read(demo).Precached, Core.Scene.ItemLookAhead.Collect(demo), game);
             set.ShouldNotContain(PlayerProps.GhostBlu, "no ghost in the demo, so none loaded (B767)");
             set.Contains(piece).ShouldBe(held);
         }
@@ -410,16 +401,16 @@ public sealed class DemoModelsTests
             File.WriteAllBytes(Path.Combine(halloween, "ghost_no_hat.phy"), Breaking(@"props_halloween\blu_ghost_gib"));
 
             GameContent game = GameContent.Open(tf.FullName, new RecordingLoggerFactory());
-            Core.Scene.DemoTimeline timeline = Core.Scene.DemoTimeline.Build(Core.Tests.SyntheticPlayer.DemoOfGestures(
+            byte[] demo = Core.Tests.SyntheticPlayer.DemoOfGestures(
                 0.015f, Core.Scene.SceneTeams.Red, 3, rules: null, alwaysLoser: false,
                 new Core.Tests.SyntheticPlayer.GestureSnapshot(100, 0f, 0)
                 {
                     PlayerCondEx2 = ghost ? 1 << (Core.Scene.PlayerConditions.HalloweenGhostMode - 64) : 0,
-                }));
+                });
             string piece = Content.Assets.PhysicsModel.GibPath(@"props_halloween\ghost_gib");
             string bluPiece = Content.Assets.PhysicsModel.GibPath(@"props_halloween\blu_ghost_gib");
 
-            HashSet<string> set = DemoModels.Needed(timeline, WeaponModels.ItemsOf(timeline), game);
+            HashSet<string> set = DemoModels.Needed(Core.Scene.DemoPreRead.Read(demo).Precached, Core.Scene.ItemLookAhead.Collect(demo), game);
             (set.Contains(piece), set.Contains(bluPiece)).ShouldBe((ghost, ghost));
         }
         finally
@@ -579,48 +570,44 @@ public sealed class DemoModelsTests
         return tf;
     }
 
-    /// <summary>A timeline whose one frame has a scout carrying item 30.</summary>
-    private static Core.Scene.DemoTimeline Carrying() =>
-        Core.Scene.DemoTimeline.ForTracks(
-            [],
-            [
-                new Core.Scene.TimelineFrame(
-                    0,
-                    [
-                        new Core.Scene.ScenePlayer(1, 0f, 0f, 0f, Team: 2, Health: 125, PlayerClass: 1)
-                        {
-                            Items = [new(40, "CTFPistol", 30, new Core.Scene.EconAttributeWire([], [], HasValidItemId: false), IsWeapon: true)],
-                        },
-                    ]),
-            ]);
+    /// <summary>A look-ahead that saw a player carry item 30, a pistol in entity slot 40.</summary>
+    private static Core.Scene.CarriedItems Carrying()
+    {
+        Core.Scene.EntityState pistol = new(40, 0, 0, "CTFPistol");
+        pistol.Set("DT_ScriptCreatedItem.m_iItemDefinitionIndex", Core.Schema.PropertyValue.FromInt(30));
+        Core.Scene.CarriedItems carried = [];
+        carried.Carry(40, pistol, isWeapon: true);
+
+        return carried;
+    }
 
     /// <remarks>
-    /// **One carried-item walk serves the map read and the precache** (B779 review 21): `Needed` is asked at both, and each
-    /// walked every frame, about 0.5 s of f12's load. Here a timeline whose scout carries a non-base item — its model is in
-    /// no list but by the walk — and an install with its schema: both asks hold the carried model, the first walks and holds
-    /// its result, and the second gets that same result. The controls: nothing is held before the first ask; another
-    /// timeline under the same schema, and another schema, each walk again (review 21 item 9).
+    /// **One carried-item resolve serves the map read and the precache** (B779 review 21): `Needed` is asked at both, and each
+    /// walked every frame, about 0.5 s of f12's load. Here a look-ahead whose player carries a non-base item — its model is
+    /// in no list but by the carried items — and an install with its schema: both asks hold the carried model, the first
+    /// resolves and holds its result, and the second gets that same result. The controls: nothing is held before the first
+    /// ask; another look-ahead under the same schema, and another schema, each resolve again (review 21 item 9).
     /// </remarks>
     [Test]
-    public void Needed_AskedTwiceOfOneTimelineWithACarriedItem_SharesOneCarriedWalk()
+    public void Needed_AskedTwiceOfOneLookAheadWithACarriedItem_SharesOneResolve()
     {
         DirectoryInfo tf = CarryingInstall(classScripts: true);
 
         try
         {
             GameContent game = GameContent.Open(tf.FullName, new RecordingLoggerFactory());
-            Core.Scene.DemoTimeline timeline = Carrying();
-            DemoModels.CarriedWalked(timeline).ShouldBeNull("the control: nothing walked yet");
+            Core.Scene.CarriedItems carried = Carrying();
+            DemoModels.CarriedWalked(carried).ShouldBeNull("the control: nothing resolved yet");
 
-            HashSet<string> needed = DemoModels.Needed(timeline, [], game);
-            IReadOnlySet<string> walked = DemoModels.CarriedWalked(timeline).ShouldNotBeNull();
-            HashSet<string> again = DemoModels.Needed(timeline, [], game);
+            HashSet<string> needed = DemoModels.Needed(null, carried, game);
+            IReadOnlySet<string> walked = DemoModels.CarriedWalked(carried).ShouldNotBeNull();
+            HashSet<string> again = DemoModels.Needed(null, carried, game);
 
             (needed.Contains(CarriedModel), again.Contains(CarriedModel), walked.Contains(CarriedModel)).ShouldBe((true, true, true));
-            DemoModels.CarriedWalked(timeline).ShouldBeSameAs(walked);
+            DemoModels.CarriedWalked(carried).ShouldBeSameAs(walked);
             DemoModels.CarriedPanelModels(Carrying(), game.Weapons.Items.ShouldNotBeNull())
-                .ShouldNotBeSameAs(walked, "the control: another timeline under the same schema walks again");
-            DemoModels.CarriedPanelModels(timeline, CarriedSchema()).ShouldNotBeSameAs(walked, "the control: another schema walks again");
+                .ShouldNotBeSameAs(walked, "the control: another look-ahead under the same schema resolves again");
+            DemoModels.CarriedPanelModels(carried, CarriedSchema()).ShouldNotBeSameAs(walked, "the control: another schema resolves again");
         }
         finally
         {
@@ -642,11 +629,11 @@ public sealed class DemoModelsTests
         {
             GameContent game = GameContent.Open(tf.FullName, new RecordingLoggerFactory());
             Core.Scene.DemoTimeline timeline = Core.Scene.DemoTimeline.ForTracks([], []);
-            (string ClassName, int Item)[] pairs = [("CTFWearable", 30)];
+            Core.Scene.CarriedItems pairs = [("CTFWearable", 30)];
 
-            (DemoModels.Needed(timeline, pairs, game).Contains(CarriedModel),
+            (DemoModels.Needed(timeline.Precached, pairs, game).Contains(CarriedModel),
                 DemoModels.Worn(timeline, pairs, game).Contains(CarriedModel)).ShouldBe((true, true));
-            (DemoModels.Needed(timeline, [], game).Contains(CarriedModel),
+            (DemoModels.Needed(timeline.Precached, [], game).Contains(CarriedModel),
                 DemoModels.Worn(timeline, [], game).Contains(CarriedModel)).ShouldBe((false, false), "the control: no pairs");
         }
         finally
@@ -668,9 +655,7 @@ public sealed class DemoModelsTests
         try
         {
             GameContent game = GameContent.Open(tf.FullName, new RecordingLoggerFactory());
-            Core.Scene.DemoTimeline timeline = Carrying();
-
-            HashSet<string> set = DemoModels.Needed(timeline, WeaponModels.ItemsOf(timeline), game);
+            HashSet<string> set = DemoModels.Needed(null, Carrying(), game);
             (set.Contains(CarriedModel), set.Contains("models/weapons/c_scattergun.mdl"), set.Contains("models/player/scout.mdl"))
                 .ShouldBe((true, true, false));
         }
@@ -849,8 +834,8 @@ public sealed class DemoModelsTests
     }
 
     /// <remarks>
-    /// **What players carry, and a spy's disguise weapon** (B779 review 20 items 3 and 4): every frame's players' items and
-    /// disguise weapons are walked, each instance once, and each model-deciding item once — keyed after its view is made, so
+    /// **What players carry, and a spy's disguise weapon** (B779 review 20 items 3 and 4): every item the look-ahead saw
+    /// carried, a disguise weapon among them, is resolved, each instance once, and each model-deciding item once — keyed after its view is made, so
     /// two rows of one definition with different styles or paint kits are both resolved. Here one player carrying the
     /// scattergun and disguised with the pistol, then the same definition again with a paint kit.
     /// </remarks>
@@ -870,14 +855,8 @@ public sealed class DemoModelsTests
             new Core.Scene.EconAttributeWire([new(542, BitConverter.SingleToInt32Bits(0f))], [], HasValidItemId: false),
             IsWeapon: true);
 
-        DemoModels.AddCarriedItemModels(
-            [
-                new Core.Scene.ScenePlayer(1, 0f, 0f, 0f, Team: 2, Health: 100, PlayerClass: 8) { Items = [scattergun], DisguiseWeaponItem = pistol },
-                new Core.Scene.ScenePlayer(2, 0f, 0f, 0f, Team: 3, Health: 100, PlayerClass: 6) { Items = [plainMinigun, kitMinigun] },
-                new Core.Scene.ScenePlayer(3, 0f, 0f, 0f, Team: 2, Health: 100, PlayerClass: 3) { Items = [plainRocket, styledRocket] },
-            ],
-            schema,
-            paths);
+        // The look-ahead lists a disguise weapon among the carried items (`ItemLookAheadTests`).
+        DemoModels.AddCarriedItemModels([scattergun, pistol, plainMinigun, kitMinigun, plainRocket, styledRocket], schema, paths);
 
         paths.ShouldContain("models/weapons/c_scattergun.mdl");
         paths.ShouldContain("models/weapons/pistol_scout.mdl", "the disguise weapon");

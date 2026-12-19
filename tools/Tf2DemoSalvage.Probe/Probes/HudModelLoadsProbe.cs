@@ -76,33 +76,33 @@ public sealed class HudModelLoadsProbe : IProbe
         // no vision flags at all, and every event resolved 0 — the control below caught it.
         byte[] demoBytes = File.ReadAllBytes(arguments[0]);
         DemoTimeline timeline = ProbeInstall.Timeline(demoBytes, game);
-        IReadOnlySet<(string ClassName, int Item)> pairs = ItemLookAhead.Collect(demoBytes);
+        CarriedItems pairs = ItemLookAhead.Collect(demoBytes);
 
         // The level's list asked twice, as a load asks it (map read, then precache; review 21 item 6, one method): a FRESH
-        // timeline each run, so the first ask walks the carried items as a load's does and the second takes the held walk;
-        // one discarded warm-up, then the median of three of each ask and of the two together. The walk alone is timed the
-        // same way. "ToPack" below names the second ask.
-        HashSet<string> needed = DemoModels.Needed(timeline, pairs, game);
-        HashSet<string> toPack = DemoModels.Needed(timeline, pairs, game);
+        // look-ahead each run, so the first ask resolves the carried items as a load's does and the second takes the held
+        // result; one discarded warm-up, then the median of three of each ask and of the two together. The resolve alone is
+        // timed the same way. "ToPack" below names the second ask.
+        HashSet<string> needed = DemoModels.Needed(timeline.Precached, pairs, game);
+        HashSet<string> toPack = DemoModels.Needed(timeline.Precached, pairs, game);
         System.Diagnostics.Stopwatch clock = new();
         List<(double Needed, double ToPack, double Walk)> runs = [];
         HashSet<string> carried = new(StringComparer.OrdinalIgnoreCase);
 
         for (int run = 0; run < 4; run++)
         {
-            DemoTimeline fresh = ProbeInstall.Timeline(demoBytes, game);
+            CarriedItems fresh = ItemLookAhead.Collect(demoBytes);
             clock.Restart();
-            DemoModels.Needed(fresh, pairs, game);
+            DemoModels.Needed(timeline.Precached, fresh, game);
             double neededRun = clock.Elapsed.TotalMilliseconds;
             clock.Restart();
-            DemoModels.Needed(fresh, pairs, game);
+            DemoModels.Needed(timeline.Precached, fresh, game);
             double toPackRun = clock.Elapsed.TotalMilliseconds;
             carried.Clear();
             clock.Restart();
 
             if (game.Weapons.Items is { } walkSchema)
             {
-                DemoModels.AddCarriedItemModels(fresh.Frames.SelectMany(static frame => frame.Players), walkSchema, carried);
+                DemoModels.AddCarriedItemModels(fresh.Carried, walkSchema, carried);
             }
 
             double walkRun = clock.Elapsed.TotalMilliseconds;

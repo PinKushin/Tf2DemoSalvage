@@ -83,7 +83,7 @@ public sealed class ViewerCensusProbe : IProbe
                 : 50;
 
         DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
-        IReadOnlySet<(string ClassName, int Item)> items = ItemLookAhead.Collect(File.ReadAllBytes(path));
+        CarriedItems items = ItemLookAhead.Collect(File.ReadAllBytes(path));
 
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
@@ -198,7 +198,7 @@ public sealed class ViewerCensusProbe : IProbe
         // (`docs/memory/precache-what-the-engine-precaches.md#a-lookup-is-not-a-loader`), answers
         // null in silence. A clean load report and thirteen undrawn cosmetics a frame are the same
         // fact seen from two ends.
-        HashSet<string> asked = DemoModels.Needed(timeline, items, game);
+        HashSet<string> asked = DemoModels.Needed(timeline.Precached, items, game);
 
         List<string> unasked =
         [

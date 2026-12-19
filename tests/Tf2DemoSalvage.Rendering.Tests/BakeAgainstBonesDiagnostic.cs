@@ -54,7 +54,7 @@ public sealed class BakeAgainstBonesDiagnostic
 
         try
         {
-            assets = MapAssets.Load(map, SharedGame.Archives, maximumTextureSize: 16, entityModels: DemoModels.Needed(timeline, timeline is null ? [] : WeaponModels.ItemsOf(timeline), SharedGame.Content));
+            assets = MapAssets.Load(map, SharedGame.Archives, maximumTextureSize: 16, entityModels: DemoModels.Needed(timeline?.Precached, timeline is null ? [] : [.. WeaponModels.ItemsOf(timeline)], SharedGame.Content));
         }
         finally
         {

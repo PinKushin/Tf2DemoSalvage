@@ -307,7 +307,7 @@ public sealed class LevelSystems
         ReadOnlyMemory<byte> bytes,
         GameContent game,
         DemoTimeline? timeline,
-        IEnumerable<(string ClassName, int Item)> items,
+        CarriedItems items,
         int textureQuality,
         string mapName)
     {

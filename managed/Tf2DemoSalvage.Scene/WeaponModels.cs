@@ -754,44 +754,28 @@ public sealed partial class WeaponModels : IWeaponModelFacts
     private static readonly int[] Teams = [2, 3];
 
     /// <summary>Every weapon model any player holds at any point in a demo.</summary>
-    /// <param name="timeline">The decoded demo.</param>
-    /// <returns>Distinct model paths, in the order they are first seen.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="timeline"/> is null.</exception>
-    public IEnumerable<string> AllIn(DemoTimeline timeline)
+    /// <param name="items">D287's look-ahead, whose entity pass read every weapon in hand (<see cref="CarriedItems.HeldWeapons"/>).</param>
+    /// <returns>Distinct model paths.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> is null.</exception>
+    public IEnumerable<string> AllIn(CarriedItems items)
     {
         // **Checked here rather than in the iterator below, which is not a style rule.** An
         // iterator's body does not run until something enumerates it, so a guard inside one throws
         // at the `foreach` rather than at the call — pointing at the consumer instead of the caller
         // that passed null.
-        ArgumentNullException.ThrowIfNull(timeline);
+        ArgumentNullException.ThrowIfNull(items);
 
-        return Resolve(timeline);
+        return Resolve(items);
     }
 
-    /// <summary>The walk itself, once the argument is known good.</summary>
-    private IEnumerable<string> Resolve(DemoTimeline timeline)
+    /// <summary>The resolve itself, once the argument is known good.</summary>
+    private IEnumerable<string> Resolve(CarriedItems items)
     {
-        if (Schema() is null)
+        foreach ((int? item, string? weaponClass, int playerClass) in items.HeldWeapons)
         {
-            yield break;
-        }
-
-        HashSet<(int? Item, string? Weapon, int Class)> seen = [];
-
-        foreach (TimelineFrame frame in timeline.Frames)
-        {
-            foreach (ScenePlayer player in frame.Players)
+            if (For(item, weaponClass, playerClass) is { Length: > 0 } model)
             {
-                if (player.ActiveWeapon is null ||
-                    !seen.Add((player.WeaponItem, player.WeaponClass, player.PlayerClass ?? 0)))
-                {
-                    continue;
-                }
-
-                if (For(player) is { Length: > 0 } model)
-                {
-                    yield return model;
-                }
+                yield return model;
             }
         }
     }

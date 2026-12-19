@@ -198,7 +198,7 @@ public sealed class LoadedMap
     /// <param name="bytes">The whole BSP.</param>
     /// <param name="game">What the install provides.</param>
     /// <param name="timeline">The open demo, whose models are loaded with the map.</param>
-    /// <param name="items">Every (class, item) the open demo's entities carry (<see cref="DecodedDemo.Items"/>); empty with none.</param>
+    /// <param name="items">D287's look-ahead over the open demo's entities (<see cref="DecodedDemo.Items"/>); empty with none.</param>
     /// <param name="textureQuality">The largest texture edge to decode to.</param>
     /// <param name="loggers">Where each stage reports itself, by category (D83).</param>
     /// <param name="mapName">
@@ -213,7 +213,7 @@ public sealed class LoadedMap
         ReadOnlyMemory<byte> bytes,
         GameContent game,
         DemoTimeline? timeline,
-        IEnumerable<(string ClassName, int Item)> items,
+        CarriedItems items,
         int textureQuality,
         ILoggerFactory loggers,
         string mapName)
@@ -404,14 +404,16 @@ public sealed class LoadedMap
                     bytes,
                     game.Archives,
                     textureQuality,
-                    DemoModels.Needed(timeline, items, game),
+                    // The tables are the pre-read's (D283 group G 3c); the timeline only hands its list on, until the map
+                    // read takes the pre-read itself.
+                    DemoModels.Needed(timeline?.Precached, items, game),
                     DemoModels.Worn(timeline, items, game),
 
                     // **Named, because everything after it is positional and a sprite list is not a
                     // model list.** Adding a parameter in the middle of a positional call is how the
                     // brush-model factory and the logger factory silently became each other's
                     // argument for one build.
-                    spriteMaterials: DemoModels.Sprites(timeline),
+                    spriteMaterials: DemoModels.Sprites(timeline?.Precached, items),
 
                     particleSystemsUsed: precached,
 
@@ -448,7 +450,7 @@ public sealed class LoadedMap
 
                     // The level's name, for its own particle manifest (B554).
                     mapName: mapName,
-                    dynamicModels: DemoModels.Dynamic(timeline),
+                    dynamicModels: DemoModels.Dynamic(timeline?.Precached),
                     decalMaterials: decalMaterials,
                     effectMaterials: timeline is null ? [] : ImpactEffects.Materials,
 

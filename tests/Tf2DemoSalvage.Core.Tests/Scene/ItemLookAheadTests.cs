@@ -177,6 +177,91 @@ public sealed class ItemLookAheadTests
         carried.HeldWeapons.ShouldBe(item is null ? [] : [(item, "CTFRocketLauncher", 3)]);
     }
 
+    /// <remarks>
+    /// **The items a frame's player carries are what the HUD's item panels can show** (D283 group G 3c): his
+    /// <c>m_hMyWeapons</c> (12 then 11, items 200 and 199) and his <c>m_hMyWearables</c> (10 then 13, items 30 and 31). The
+    /// hat at 14 hangs off him in neither list and is not carried. The control: the same gear with no lists in the schema.
+    /// </remarks>
+    [TestCase(true, TestName = "Collect_APlayersWeaponAndWearableLists_CarryEachListedItem")]
+    [TestCase(false, TestName = "Collect_APlayerWithNoGearLists_CarriesNothing")]
+    public void Collect_APlayersGearLists_CarryEachListedItem(bool lists)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(3, string.Empty, gear: true, gearLists: lists);
+
+        CarriedItems carried = ItemLookAhead.Collect(demo);
+
+        carried.Carried.Select(item => (item.DefinitionIndex, item.ClassName)).ShouldBe(
+            lists ? [(200, "CTFShotgun"), (199, "CTFShotgun"), (30, "CTFWearable"), (31, "CTFWearable")] : [],
+            ignoreOrder: true);
+    }
+
+    /// <remarks>
+    /// **A spy's disguise weapon is carried as a weapon** (<c>m_Shared.GetDisguiseWeapon()</c>, tf_hud_playerstatus.cpp:457):
+    /// the scattergun at 30, item 13. The control: a handle naming an empty slot carries nothing.
+    /// </remarks>
+    [TestCase(30, TestName = "Collect_ADisguiseWeapon_IsCarried")]
+    [TestCase(40, TestName = "Collect_ADisguiseWeaponInAnEmptySlot_CarriesNothing")]
+    public void Collect_TheDisguiseWeapon_IsCarried(int disguiseWeapon)
+    {
+        byte[] demo = SyntheticPlayer.DemoWithPlayerClassHud(0f, 0f, disguiseWeapon, (0f, 0f, 0f), 7u, 6);
+
+        CarriedItems carried = ItemLookAhead.Collect(demo);
+
+        carried.Carried.Select(item => (item.DefinitionIndex, item.ClassName)).ShouldBe(
+            disguiseWeapon == 30 ? [(13, "CTFScatterGun")] : []);
+    }
+
+    /// <remarks>
+    /// **A rope's material is the model index it sends** (<c>C_RopeKeyframe::OnDataChanged</c>, c_rope.cpp:1294-1309), and
+    /// only a rope's is a rope material: <c>m_nSegments</c> marks the class (rope.cpp:41). The control: a prop's model is
+    /// an entity model and not a rope material.
+    /// </remarks>
+    [Test]
+    public void Collect_ARopeBesideAProp_ListsOnlyTheRopesMaterialAsARopeMaterial()
+    {
+        DemoSchema schema = new(
+            [
+                new SendTable("DT_BaseEntity", NeedsDecoder: false, [new SendProperty(SendPropType.Int, "m_nModelIndex", 0, string.Empty, 0f, 0f, 13, 0)]),
+                new SendTable(
+                    "DT_RopeKeyframe",
+                    NeedsDecoder: true,
+                    [SyntheticFog.Int("m_nSegments", 4), SyntheticFog.Int("m_iRopeMaterialModelIndex", 16)]),
+                new SendTable(
+                    "DT_Plain",
+                    NeedsDecoder: true,
+                    [new SendProperty(SendPropType.DataTable, "baseclass", 1, "DT_BaseEntity", 0f, 0f, 0, 0)]),
+            ],
+            [new ServerClass(WearableClass, "CRopeKeyframe", "DT_RopeKeyframe"), new ServerClass(PropClass, "CDynamicProp", "DT_Plain")]);
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+        IReadOnlyList<FlatProperty> rope = decoder.FlattenedFor(WearableClass);
+        IReadOnlyList<FlatProperty> plain = decoder.FlattenedFor(PropClass);
+
+        byte[] demo = SyntheticDemo.From(
+            SyntheticDemo.DefaultProtocol,
+            SyntheticDemo.DataTables(schema),
+            SyntheticFog.Entities(
+                decoder,
+                1,
+                null,
+                [
+                    new DecodedEntity(10, WearableClass, Serial, EntityUpdateType.Enter,
+                        [
+                            SyntheticFog.Property(rope, "m_nSegments", PropertyValue.FromInt(4)),
+                            SyntheticFog.Property(rope, "m_iRopeMaterialModelIndex", PropertyValue.FromInt(1)),
+                        ]),
+                    new DecodedEntity(12, PropClass, Serial, EntityUpdateType.Enter,
+                        [SyntheticFog.Property(plain, "m_nModelIndex", PropertyValue.FromInt(2))]),
+                ],
+                SyntheticDemo.StringTable(ModelPrecache.TableName, [string.Empty, "cable/a.vmt", "models/props/b.mdl"])),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 2));
+
+        ReadOnlyMemory<byte> file = demo;
+        CarriedItems carried = ItemLookAhead.Collect(DemoCommandReader.Read(file[DemoHeader.SizeBytes..]), SyntheticDemo.DefaultProtocol);
+
+        carried.RopeMaterials.ShouldBe(["cable/a.vmt"]);
+        carried.EntityModels.ShouldBe(["cable/a.vmt", "models/props/b.mdl"], ignoreOrder: true, "the control: the prop's model");
+    }
+
     private static DecodedProperty Item(IReadOnlyList<FlatProperty> flat, int definition) =>
         SyntheticFog.Property(flat, "m_iItemDefinitionIndex", PropertyValue.FromInt(definition));
 }

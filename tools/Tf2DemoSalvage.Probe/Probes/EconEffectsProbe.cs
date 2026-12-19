@@ -209,7 +209,7 @@ public sealed class EconEffectsProbe : IProbe
 
     /// <summary>The demo's map as the viewer reads it, or null with why: not named, not installed, or failing to parse.</summary>
     private static (MapAssets? Assets, string State) ReadMap(
-        string mapName, GameContent game, DemoTimeline timeline, IReadOnlySet<(string ClassName, int Item)> items)
+        string mapName, GameContent game, DemoTimeline timeline, CarriedItems items)
     {
         if (mapName.Length == 0 || ProbeInstall.Map(mapName) is not { } mapPath)
         {

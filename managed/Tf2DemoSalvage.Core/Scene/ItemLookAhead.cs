@@ -45,6 +45,43 @@ public sealed class CarriedItems : HashSet<(string ClassName, int Item)>
     /// does, by handle and serial.
     /// </summary>
     public HashSet<(int? Item, string? WeaponClass, int PlayerClass)> HeldWeapons { get; } = [];
+
+    /// <summary>
+    /// Every distinct item a player carried (<c>m_hMyWeapons</c>, then <c>m_hMyWearables</c>, while he has a weapon) or
+    /// disguised with (<c>m_hDisguiseWeapon</c>), as a frame's player lists them: what the HUD's item panels can show.
+    /// </summary>
+    public IEnumerable<SceneItem> Carried => _carried.Values;
+
+    /// <summary>The items, one per everything a panel reads of one (<c>TfItemView.From</c>) and its class.</summary>
+    private readonly Dictionary<CarriedKey, SceneItem> _carried = [];
+
+    /// <summary>Each slot's state and version when it was last made into an item, so an unchanged one is not made again.</summary>
+    private readonly Dictionary<(int Slot, bool IsWeapon), (EntityState State, long Version)> _made = [];
+
+    /// <summary>Adds the item in a slot, unless the slot is unchanged since it was last read.</summary>
+    /// <param name="slot">The item's entity slot.</param>
+    /// <param name="item">The item's entity.</param>
+    /// <param name="isWeapon">Whether it is carried as a weapon.</param>
+    internal void Carry(int slot, EntityState item, bool isWeapon)
+    {
+        if (_made.TryGetValue((slot, isWeapon), out (EntityState State, long Version) made)
+            && ReferenceEquals(made.State, item) && made.Version == item.Version)
+        {
+            return;
+        }
+
+        _made[(slot, isWeapon)] = (item, item.Version);
+        SceneItem carried = DemoTimeline.ItemOf(slot, item, isWeapon);
+        _carried.TryAdd(
+            new CarriedKey(
+                carried.ClassName, carried.DefinitionIndex, carried.Quality, carried.Level, carried.AccountId, carried.ItemId,
+                carried.TeamNumber, carried.Wire, isWeapon),
+            carried);
+    }
+
+    private readonly record struct CarriedKey(
+        string? ClassName, int? Definition, int? Quality, int Level, uint AccountId, ulong ItemId, int TeamNumber,
+        EconAttributeWire Wire, bool IsWeapon);
 }
 
 /// <summary>
@@ -217,6 +254,29 @@ public static class ItemLookAhead
         {
             EntityState? active = table.TryGet(slot, out EntityState? held) ? held : null;
             pairs.HeldWeapons.Add((active?.ItemDefinitionIndex(), active?.ClassName, player.PlayerClass() ?? 0));
+        }
+
+        // The items a frame's player carries (the timeline's `CarriedItems`: none listed without a weapon) and his disguise
+        // weapon (`m_Shared.GetDisguiseWeapon()`, tf_hud_playerstatus.cpp:457).
+        IReadOnlyList<int> weapons = player.MyWeapons();
+        if (weapons.Count > 0)
+        {
+            foreach ((IReadOnlyList<int> slots, bool isWeapon) in new[] { (weapons, true), (player.MyWearables(), false) })
+            {
+                foreach (int itemSlot in slots)
+                {
+                    if (table.TryGet(itemSlot, out EntityState? item))
+                    {
+                        pairs.Carry(itemSlot, item, isWeapon);
+                    }
+                }
+            }
+        }
+
+        if (EntityState.Slot(player.Integer("DT_TFPlayerShared.m_hDisguiseWeapon")) is { } disguise
+            && table.TryGet(disguise, out EntityState? disguised))
+        {
+            pairs.Carry(disguise, disguised, isWeapon: true);
         }
     }
 }

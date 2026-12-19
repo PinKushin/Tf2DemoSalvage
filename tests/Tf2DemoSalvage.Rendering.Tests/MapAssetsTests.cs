@@ -343,7 +343,7 @@ public sealed class MapAssetsTests
         Core.Scene.DemoTimeline? timeline = TestContext.Parameters.Get("demo") is { Length: > 0 } demo && File.Exists(demo)
             ? Core.Scene.DemoTimeline.Build(File.ReadAllBytes(demo))
             : null;
-        MapAssets assets = MapAssets.Load(map, SharedGame.Archives, maximumTextureSize: 16, entityModels: DemoModels.Needed(timeline, timeline is null ? [] : WeaponModels.ItemsOf(timeline), SharedGame.Content));
+        MapAssets assets = MapAssets.Load(map, SharedGame.Archives, maximumTextureSize: 16, entityModels: DemoModels.Needed(timeline?.Precached, timeline is null ? [] : [.. WeaponModels.ItemsOf(timeline)], SharedGame.Content));
 
         foreach ((string model, PropModels.ModelFrames frames) in assets.EntityModels.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {

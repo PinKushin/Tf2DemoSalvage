@@ -6048,5 +6048,17 @@ player's custom model, whether any player was ever a ghost (`TF_COND_HALLOWEEN_G
 as `GetActiveWeapon` dereferences it, with its item, class and the holder's class (`GetPlayerDisplayModel`,
 econ_entity.cpp:1167). The players are read after every snapshot, not only when they change, because a weapon can change
 under a player who sends nothing. Tested on synthetic demos, each with its control, and for custom models and ghosts
-against the timeline's own answer; a sabotage that read no player reddened exactly the three positive cases. Measured
-evidence for the rope material is the decode path alone: no synthetic rope demo exists yet.
+against the timeline's own answer; a sabotage that read no player reddened exactly the three positive cases.
+
+**The level load then reads the pre-read and the look-ahead, and no timeline frame** (the third). `DemoModels` takes the
+precache tables from `DemoPreRead.Precached` and every entity-named list from `CarriedItems`: the `DynamicModels` entries
+D287 holds are the ones an entity named, rope materials get their `_back` twin, ghosts and custom models add the client's
+gibs, and a held weapon's model comes from its `(item, class, holder's class)` triple rather than a walk of every frame.
+The HUD's item panels need every item a player carried, so the pass also keeps each distinct item a frame's player lists
+(`m_hMyWeapons`, then `m_hMyWearables` while he has a weapon, as the timeline's list did) and his disguise weapon
+(`m_Shared.GetDisguiseWeapon()`, tf_hud_playerstatus.cpp:457). A slot is made into an item again only when its state's
+version moved. Tested on synthetic demos with controls: the corpse specimen's two lists carry exactly its four listed
+items and not the hat in neither list, a disguise handle carries its scattergun and an empty slot nothing, and a rope
+beside a prop lists only the rope's material as one. One sabotage of the three rules reddened exactly those three cases.
+`LoadedMap.Read` still receives the precache list through the timeline, which only hands on the pre-read's list until the
+map read takes the pre-read itself; nobody has looked at a level loaded this way.

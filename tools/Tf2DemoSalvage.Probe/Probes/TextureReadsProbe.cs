@@ -50,8 +50,7 @@ public sealed class TextureReadsProbe : IProbe
 
         byte[] demoBytes = arguments.Count > 1 && arguments[1] != "-" ? File.ReadAllBytes(arguments[1]) : [];
         DemoTimeline? timeline = demoBytes.Length > 0 ? ProbeInstall.Timeline(demoBytes, game) : null;
-        IReadOnlySet<(string ClassName, int Item)> items =
-            demoBytes.Length > 0 ? ItemLookAhead.Collect(demoBytes) : new HashSet<(string ClassName, int Item)>();
+        CarriedItems items = demoBytes.Length > 0 ? ItemLookAhead.Collect(demoBytes) : [];
         TextureReadTally tally = new();
         MapAssets.TextureReads = tally;
 

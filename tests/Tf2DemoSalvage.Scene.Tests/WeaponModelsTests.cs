@@ -574,7 +574,7 @@ public sealed class WeaponModelsTests
         hat.Add(0, new ScenePose());
 
         DemoTimeline timeline = DemoTimeline.ForEverything(props: [hat]);
-        HashSet<string> worn = DemoModels.Worn(timeline, WeaponModels.ItemsOf(timeline), Weapons());
+        HashSet<string> worn = DemoModels.Worn(timeline, [.. WeaponModels.ItemsOf(timeline)], Weapons());
 
         worn.ShouldContain(ScoutHatModel);
         worn.ShouldContain(SoldierHatModel);

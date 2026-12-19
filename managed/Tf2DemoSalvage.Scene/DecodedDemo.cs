@@ -29,7 +29,7 @@ public sealed record DecodedDemo(LoadedDemo Demo, DemoTimeline? Timeline)
     /// what the worn and attachment models are resolved from at level load. Empty when the timeline could not be built.
     /// </summary>
     /// <remarks>Above Valve (D287): the client registers an item's models when an entity first carries it; this holds them from level load.</remarks>
-    public IReadOnlySet<(string ClassName, int Item)> Items { get; init; } = new HashSet<(string ClassName, int Item)>();
+    public CarriedItems Items { get; init; } = [];
 
     /// <summary>
     /// The quick pre-read (D283 group G, 3a), which the demo player is made from before any host has run; null when the file
@@ -84,7 +84,7 @@ public sealed record DecodedDemo(LoadedDemo Demo, DemoTimeline? Timeline)
 
         DemoTimeline? timeline = null;
         DemoPreRead? preRead = null;
-        IReadOnlySet<(string ClassName, int Item)> items = new HashSet<(string ClassName, int Item)>();
+        CarriedItems items = [];
         byte[] bytes = [];
 
         try

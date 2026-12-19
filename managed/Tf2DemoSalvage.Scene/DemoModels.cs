@@ -35,39 +35,24 @@ public static class DemoModels
     /// `hud-model-loads` probe on `20150119_2240_cp_process_final_(ovo)_blu.dem`: the recorder's spy revolver,
     /// `c_revolver.mdl`, missing. The item panels (freeze panel, spectator) show an item a player carries too.
     /// </remarks>
-    /// <param name="players">Every frame's players.</param>
+    /// <param name="items">Every item a player carried or disguised with (<see cref="CarriedItems.Carried"/>).</param>
     /// <param name="schema">The schema.</param>
     /// <param name="paths">The list.</param>
-    internal static void AddCarriedItemModels(IEnumerable<ScenePlayer> players, ItemSchema schema, HashSet<string> paths)
+    internal static void AddCarriedItemModels(IEnumerable<SceneItem> items, ItemSchema schema, HashSet<string> paths)
     {
-        ArgumentNullException.ThrowIfNull(players);
+        ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(schema);
         ArgumentNullException.ThrowIfNull(paths);
 
-        // **Each item instance read once**: a frame keeps the last frame's list and items when nothing changed (B433), so
-        // by reference most frames add nothing. **Each model-deciding item resolved once**, keyed only after the item view
-        // is made (review 19 item 4: a rejected row must not stand for its definition), on what decides the panels' models:
-        // the definition, its style, whether it is a paint kit and whether its strings come from the definition.
-        // **Each item list read once**, too: the same sharing hands most frames the last frame's list itself, so a list seen
-        // before is skipped whole (review 21: the per-item check over every frame was most of the walk's cost).
+        // **Each model-deciding item resolved once**, keyed only after the item view is made (review 19 item 4: a rejected
+        // row must not stand for its definition), on what decides the panels' models: the definition, its style, whether it
+        // is a paint kit and whether its strings come from the definition.
         HashSet<SceneItem> visited = new(ReferenceEqualityComparer.Instance);
-        HashSet<IReadOnlyList<SceneItem>> lists = new(ReferenceEqualityComparer.Instance);
         HashSet<(int Definition, int? Style, bool PaintKit, bool Iterates)> resolved = [];
 
-        foreach (ScenePlayer player in players)
+        foreach (SceneItem item in items)
         {
-            if (player.Items is { } items && lists.Add(items))
-            {
-                foreach (SceneItem item in items)
-                {
-                    AddCarried(item, schema, visited, resolved, paths);
-                }
-            }
-
-            if (player.DisguiseWeaponItem is { } disguise)
-            {
-                AddCarried(disguise, schema, visited, resolved, paths);
-            }
+            AddCarried(item, schema, visited, resolved, paths);
         }
     }
 
@@ -140,7 +125,7 @@ public static class DemoModels
     /// <c>EndLevelLoad</c> after its <c>Apply</c> — they read the same HUD view (<see cref="GameContent.LevelHudArchives"/>)
     /// and the same carried walk, so they agree on it. Outside a load they read the HUD as it is at each call.
     /// </summary>
-    private static void AddPanelModels(DemoTimeline? demo, GameContent game, HashSet<string> paths)
+    private static void AddPanelModels(CarriedItems items, GameContent game, HashSet<string> paths)
     {
         // **The HUD's own models, which no track names** (B812): the engine's panels load them from the install on demand
         // (basemodelpanel.cpp:407, mdlpanel.cpp:185); ours read this preload. Read from the HUD the viewer draws — the chosen
@@ -163,52 +148,50 @@ public static class DemoModels
             }
         }
 
-        if (demo is not null)
-        {
-            paths.UnionWith(CarriedPanelModels(demo, schema));
-        }
+        paths.UnionWith(CarriedPanelModels(items, schema));
     }
 
     /// <summary>
-    /// Every carried item's panel models over a demo, walked once per timeline and schema and handed to both of B195's lists
-    /// (review 21: `Needed` at the map read and `ToPack` at the precache each walked every frame — about 0.5 s of f12's load).
+    /// Every carried item's panel models over a demo, resolved once per look-ahead and schema and handed to both of B195's
+    /// lists (review 21: `Needed` at the map read and `ToPack` at the precache each walked every frame — about 0.5 s of f12's
+    /// load).
     /// </summary>
-    /// <param name="demo">The decoded demo.</param>
+    /// <param name="items">The demo's look-ahead.</param>
     /// <param name="schema">The schema.</param>
-    /// <returns>The paths; the same set for every ask with this timeline and schema.</returns>
-    internal static IReadOnlySet<string> CarriedPanelModels(DemoTimeline demo, ItemSchema schema)
+    /// <returns>The paths; the same set for every ask with this look-ahead and schema.</returns>
+    internal static IReadOnlySet<string> CarriedPanelModels(CarriedItems items, ItemSchema schema)
     {
-        // A lock, so the map read and the precache never both walk: the second waits for the first's result.
+        // A lock, so the map read and the precache never both resolve: the second waits for the first's result.
         lock (CarriedLock)
         {
-            if (CarriedByTimeline.TryGetValue(demo, out CarriedWalk? known) && ReferenceEquals(known.Schema, schema))
+            if (CarriedByLookAhead.TryGetValue(items, out CarriedWalk? known) && ReferenceEquals(known.Schema, schema))
             {
                 return known.Paths;
             }
             HashSet<string> paths = new(StringComparer.OrdinalIgnoreCase);
-            AddCarriedItemModels(demo.Frames.SelectMany(static frame => frame.Players), schema, paths);
-            CarriedByTimeline.AddOrUpdate(demo, new CarriedWalk(schema, paths));
+            AddCarriedItemModels(items.Carried, schema, paths);
+            CarriedByLookAhead.AddOrUpdate(items, new CarriedWalk(schema, paths));
 
             return paths;
         }
     }
 
-    /// <summary>The walk held for a timeline, or null when none was made — what a test reads to see one walk serve both lists.</summary>
-    /// <param name="demo">The decoded demo.</param>
+    /// <summary>The paths held for a look-ahead, or null when none were made — what a test reads to see one resolve serve both lists.</summary>
+    /// <param name="items">The demo's look-ahead.</param>
     /// <returns>The held paths, or null.</returns>
-    internal static IReadOnlySet<string>? CarriedWalked(DemoTimeline demo)
+    internal static IReadOnlySet<string>? CarriedWalked(CarriedItems items)
     {
         lock (CarriedLock)
         {
-            return CarriedByTimeline.TryGetValue(demo, out CarriedWalk? known) ? known.Paths : null;
+            return CarriedByLookAhead.TryGetValue(items, out CarriedWalk? known) ? known.Paths : null;
         }
     }
 
-    /// <summary>One timeline's walk, and the schema it was walked with.</summary>
+    /// <summary>One look-ahead's paths, and the schema they were resolved with.</summary>
     private sealed record CarriedWalk(ItemSchema Schema, IReadOnlySet<string> Paths);
 
-    /// <summary>The walks, held as long as their timeline is.</summary>
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DemoTimeline, CarriedWalk> CarriedByTimeline = new();
+    /// <summary>The paths, held as long as their look-ahead is.</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CarriedItems, CarriedWalk> CarriedByLookAhead = new();
 
     private static readonly System.Threading.Lock CarriedLock = new();
 
@@ -220,8 +203,8 @@ public static class DemoModels
 
     /// <summary>Pack every model a demo will show, before anything is drawn.</summary>
     /// <param name="models">Where packed models live.</param>
-    /// <param name="timeline">The decoded demo, or null when none is open.</param>
-    /// <param name="items">Every (class, item) the demo's entities carry, D287's look-ahead (<see cref="DecodedDemo.Items"/>).</param>
+    /// <param name="precached">The demo's precache table arrivals (<see cref="DemoPreRead.Precached"/>), or null when none is open.</param>
+    /// <param name="items">D287's look-ahead over the demo's entities (<see cref="DecodedDemo.Items"/>).</param>
     /// <param name="game">What the install provides, or null when it is not available.</param>
     /// <param name="render">The render log.</param>
     /// <exception cref="ArgumentNullException"><paramref name="models"/>, <paramref name="items"/> or <paramref name="render"/> is null.</exception>
@@ -255,13 +238,13 @@ public static class DemoModels
     /// longer a walk of what the recording shows: the owner, *"its literally called a PREchache"*.
     /// </remarks>
     public static void Precache(
-        EntityModelSet models, DemoTimeline? timeline, IEnumerable<(string ClassName, int Item)> items, GameContent? game, ILogger render)
+        EntityModelSet models, IReadOnlyList<PrecacheArrival>? precached, CarriedItems items, GameContent? game, ILogger render)
     {
         ArgumentNullException.ThrowIfNull(models);
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(render);
 
-        if (timeline is null || game is null)
+        if (precached is null || game is null)
         {
             return;
         }
@@ -270,13 +253,13 @@ public static class DemoModels
         {
             long packedAt = Stopwatch.GetTimestamp();
 
-            HashSet<string> packing = Needed(timeline, items, game);
+            HashSet<string> packing = Needed(precached, items, game);
 
             // **And the level's inline models, which are the map's and not a file** (B933 part 1): `Map_LoadModel`
             // (engine-2011.dll 0x1013ab80) builds every `*N` with the world, and `FindModel` (0x1013b050) answers one without a
             // load. Not on `Needed`, which is the asset loader's file list (B195). Only `*N`: `maps/<map>.bsp`, also a brush
             // name, is the world, which the world pass draws and `BrushModels` builds no entity model for.
-            packing.UnionWith(timeline.Precached
+            packing.UnionWith(precached
                 .Where(arrival => arrival.Table == ModelPrecache.TableName)
                 .Select(arrival => arrival.Name)
                 .Where(name => name.StartsWith(BrushModels.SubmodelPrefix)));
@@ -314,8 +297,8 @@ public static class DemoModels
     }
 
     /// <summary>Every studio model the level loads: the precache tables', the items', the HUD panels', and the client's gibs.</summary>
-    /// <param name="timeline">The decoded demo, or null when none is open.</param>
-    /// <param name="items">Every (class, item) the demo's entities carry, D287's look-ahead (<see cref="DecodedDemo.Items"/>).</param>
+    /// <param name="precached">The demo's precache table arrivals (<see cref="DemoPreRead.Precached"/>), or null when none is open.</param>
+    /// <param name="items">D287's look-ahead over the demo's entities (<see cref="DecodedDemo.Items"/>).</param>
     /// <param name="game">What the install provides.</param>
     /// <param name="lookAhead">Whether to add D287's step (<see cref="LookAhead"/>); false only to test the engine's timing.</param>
     /// <returns>Distinct model paths, compared without regard to case.</returns>
@@ -340,7 +323,7 @@ public static class DemoModels
     /// player's drawn model (<see cref="AddClientGibs"/>).
     /// </remarks>
     public static HashSet<string> Needed(
-        DemoTimeline? timeline, IEnumerable<(string ClassName, int Item)> items, GameContent game, bool lookAhead = true)
+        IReadOnlyList<PrecacheArrival>? precached, CarriedItems items, GameContent game, bool lookAhead = true)
     {
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(game);
@@ -348,20 +331,20 @@ public static class DemoModels
         HashSet<string> paths = new(StringComparer.OrdinalIgnoreCase);
 
         // The engine's panels have no condition on a demo (B779 review 21 item 3); this reads only the install's HUD files
-        // and schema, so it adds nothing without them.
-        AddPanelModels(timeline, game, paths);
+        // and schema, and the look-ahead's carried items, which are none without a demo.
+        AddPanelModels(items, game, paths);
 
-        if (timeline is not { } demo)
+        if (precached is null)
         {
             return paths;
         }
 
-        paths.UnionWith(TableModels(demo, SceneModelKind.Studio, signonOnly: true));
-        AddClientGibs(demo, game, paths);
+        paths.UnionWith(TableModels(precached, SceneModelKind.Studio, signonOnly: true));
+        AddClientGibs(items, game, paths);
 
         if (lookAhead)
         {
-            paths.UnionWith(LookAhead(demo, items, game));
+            paths.UnionWith(LookAhead(precached, items, game));
         }
 
         return paths;
@@ -371,27 +354,28 @@ public static class DemoModels
     /// D287's one step above Valve: every model the dynamic loader would read during the recording, held from level load so
     /// none draws a frame late. Everything else about how each is loaded and drawn stays the engine's.
     /// </summary>
-    /// <param name="demo">The decoded demo.</param>
-    /// <param name="items">Every (class, item) the demo's entities carry (<see cref="DecodedDemo.Items"/>).</param>
+    /// <param name="precached">The demo's precache table arrivals (<see cref="DemoPreRead.Precached"/>).</param>
+    /// <param name="items">D287's look-ahead over the demo's entities (<see cref="DecodedDemo.Items"/>).</param>
     /// <param name="game">What the install provides.</param>
     /// <returns>Distinct model paths, compared without regard to case.</returns>
     /// <remarks>
     /// Without it, each of these loads through <see cref="ModelLoader"/> as the engine's does: a <c>DynamicModels</c> entry
     /// a frame or more after an entity first names it, anything else in the frame that asks.
     /// </remarks>
-    public static HashSet<string> LookAhead(DemoTimeline demo, IEnumerable<(string ClassName, int Item)> items, GameContent game)
+    public static HashSet<string> LookAhead(IReadOnlyList<PrecacheArrival> precached, CarriedItems items, GameContent game)
     {
-        ArgumentNullException.ThrowIfNull(demo);
+        ArgumentNullException.ThrowIfNull(precached);
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(game);
 
         HashSet<string> paths = new(StringComparer.OrdinalIgnoreCase);
 
-        // **Every `DynamicModels` entry an entity of the recording names** (finding 118): the items' and any other entity's.
-        // Only those: the engine reads an entry when an entity references it, so one no entity names is never loaded, and
-        // holding it would be heap the engine does not spend (z1800 registers 20 such, f12 3).
-        HashSet<string> dynamic = Dynamic(demo);
-        paths.UnionWith(demo.Props.SelectMany(track => track.ModelPaths).Where(dynamic.Contains));
+        // **Every `DynamicModels` entry an entity of the recording names** (finding 118): the items' and any other entity's,
+        // as the look-ahead's entity pass saw them. Only those: the engine reads an entry when an entity references it, so
+        // one no entity names is never loaded, and holding it would be heap the engine does not spend (z1800 registers 20
+        // such, f12 3).
+        HashSet<string> dynamic = Dynamic(precached);
+        paths.UnionWith(items.EntityModels.Where(dynamic.Contains));
 
         // **The extra models an item hangs on itself, which appear in no track and no string
         // table.** `attached_models` names them in the item schema and the entity networks only its
@@ -420,14 +404,12 @@ public static class DemoModels
         return paths;
     }
 
-    /// <summary>The studio models the look-ahead saw on an item entity's wire; none for pairs that came from elsewhere.</summary>
-    private static IEnumerable<string> WireModels(IEnumerable<(string ClassName, int Item)> items) =>
-        items is CarriedItems carried
-            ? carried.WireModels.Where(name => ScenePropTrack.Classify(name) == SceneModelKind.Studio)
-            : [];
+    /// <summary>The studio models the look-ahead saw on an item entity's wire.</summary>
+    private static IEnumerable<string> WireModels(CarriedItems items) =>
+        items.WireModels.Where(name => ScenePropTrack.Classify(name) == SceneModelKind.Studio);
 
     /// <summary>The models of one kind the engine loads as they arrive: <c>modelprecache</c> entries with <c>RES_PRELOAD</c>.</summary>
-    /// <param name="demo">The demo, for its arrivals.</param>
+    /// <param name="precached">The demo's arrivals.</param>
     /// <param name="kind">Studio for <see cref="Needed"/>, sprite for <see cref="Sprites"/>; a brush entry (<c>*N</c>) is neither, and <see cref="Precache"/> takes every one.</param>
     /// <param name="signonOnly">
     /// Only the signon's, which the engine loads while the level loads; a later studio arrival loads in the frame that reads
@@ -439,30 +421,31 @@ public static class DemoModels
     /// user data carries <c>RES_PRELOAD</c>; anything else, and every <c>DynamicModels</c> entry, loads on first use. The
     /// dynamic ones are the items worn (<c>econ_item_inventory.cpp:391</c>), which D287's look-ahead lists instead.
     /// </remarks>
-    private static IEnumerable<string> TableModels(DemoTimeline demo, SceneModelKind kind, bool signonOnly) =>
-        demo.Precached
+    private static IEnumerable<string> TableModels(IReadOnlyList<PrecacheArrival> precached, SceneModelKind kind, bool signonOnly) =>
+        precached
             .Where(arrival => arrival.Preload && arrival.Table == ModelPrecache.TableName && (arrival.Signon || !signonOnly))
             .Select(arrival => arrival.Name)
             .Where(name => name.Length > 0 && ScenePropTrack.Classify(name) == kind);
 
     /// <summary>Every studio model the demo's <c>DynamicModels</c> table names, which the engine loads through its queue.</summary>
-    /// <param name="timeline">The decoded demo, or null when none is open.</param>
+    /// <param name="precached">The demo's precache table arrivals (<see cref="DemoPreRead.Precached"/>), or null when none is open.</param>
     /// <returns>Distinct model paths, compared without regard to case; empty with no demo.</returns>
     /// <remarks>
     /// `CModelInfoClient::GetModel` (engine.dll x64 <c>0x1801c9d90</c>) answers an even index below −1 from this table's
     /// record, and the record's data arrives through the dynamic loader, a frame or more after an entity references it
     /// (finding 118, "the worn items").
     /// </remarks>
-    public static HashSet<string> Dynamic(DemoTimeline? timeline) =>
+    public static HashSet<string> Dynamic(IReadOnlyList<PrecacheArrival>? precached) =>
         new(
-            timeline?.Precached
+            precached?
                 .Where(arrival => arrival.Table == ModelPrecache.DynamicTableName && arrival.Name.Length > 0)
                 .Select(arrival => arrival.Name)
                 .Where(name => ScenePropTrack.Classify(name) == SceneModelKind.Studio) ?? [],
             StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Every entity sprite's material, which is in no other load list (B378).</summary>
-    /// <param name="timeline">The decoded demo, or null when none is open.</param>
+    /// <param name="precached">The demo's precache table arrivals (<see cref="DemoPreRead.Precached"/>), or null when none is open.</param>
+    /// <param name="items">D287's look-ahead, for the ropes' materials.</param>
     /// <returns>Distinct model paths of kind <see cref="SceneModelKind.Sprite"/>.</returns>
     /// <remarks>
     /// **A sprite is not in <see cref="Needed"/> and should not be.** That list holds only studio
@@ -472,11 +455,13 @@ public static class DemoModels
     /// The client's own loads are added at their engine moment, both at signon: a rope's `_back` material when the rope is
     /// created (`C_RopeKeyframe::OnDataChanged`, `c_rope.cpp:1283-1325`), the head labels when the local player is.
     /// </remarks>
-    public static HashSet<string> Sprites(DemoTimeline? timeline)
+    public static HashSet<string> Sprites(IReadOnlyList<PrecacheArrival>? precached, CarriedItems items)
     {
+        ArgumentNullException.ThrowIfNull(items);
+
         HashSet<string> paths = new(StringComparer.OrdinalIgnoreCase);
 
-        if (timeline is not { } demo)
+        if (precached is null)
         {
             return paths;
         }
@@ -485,25 +470,19 @@ public static class DemoModels
         // and sun material (`CSun::Activate` precaches both as models, `sun.cpp:173-174`) is a `modelprecache` entry, so the
         // tables name them whether or not a track does.
         // Every arrival, mid-match too: a sprite has no late loader here, so it is held from the level load.
-        paths.UnionWith(TableModels(demo, SceneModelKind.Sprite, signonOnly: false));
+        paths.UnionWith(TableModels(precached, SceneModelKind.Sprite, signonOnly: false));
 
-        foreach (ScenePropTrack track in demo.Props)
+        // **A rope's translucent anti-aliasing material is the CLIENT's**, `<material>_back` (`c_rope.cpp:1323`), so it comes
+        // from the ropes the look-ahead saw: of the material each held while it was a rope, not of every material its slot
+        // ever named (B548).
+        foreach (string material in items.RopeMaterials)
         {
-            foreach ((int at, ScenePose pose) in track.Keyframes)
-            {
-                // **A rope's translucent anti-aliasing material is the CLIENT's**, `<material>_back` (`c_rope.cpp:1323`),
-                // so it comes from the rope's own track: of the material it held while it was a rope, not of every
-                // material the slot ever named (B548).
-                if (pose.Rope is not null && track.FactsAt(at).ModelPath is { Length: > 0 } material)
-                {
-                    paths.Add(EntityRopes.BackMaterialPath(material));
+            paths.Add(EntityRopes.BackMaterialPath(material));
 
-                    // And, for the holiday lights, Pyrovision's solid material and the two light sprites (B478).
-                    paths.Add(EntityRopes.PureWhiteMaterial);
-                    paths.Add(RopeHolidayLights.BulbMaterial);
-                    paths.Add(RopeHolidayLights.FluffMaterial);
-                }
-            }
+            // And, for the holiday lights, Pyrovision's solid material and the two light sprites (B478).
+            paths.Add(EntityRopes.PureWhiteMaterial);
+            paths.Add(RopeHolidayLights.BulbMaterial);
+            paths.Add(RopeHolidayLights.FluffMaterial);
         }
 
         // **The two speaking head labels** (`SetupHeadLabelMaterials`, c_tf_player.cpp:9549, B549), at the engine's moment:
@@ -526,7 +505,7 @@ public static class DemoModels
     /// live. This supplies the two sources: the demo's own prop tracks, and the first-person
     /// weapons, which are built by the viewer and appear in no timeline.
     /// </remarks>
-    public static HashSet<string> Worn(DemoTimeline? timeline, IEnumerable<(string ClassName, int Item)> items, GameContent game)
+    public static HashSet<string> Worn(DemoTimeline? timeline, CarriedItems items, GameContent game)
     {
         ArgumentNullException.ThrowIfNull(game);
 
@@ -539,7 +518,7 @@ public static class DemoModels
     /// <param name="weapons">What resolves an item to its model.</param>
     /// <returns>The worn set, which is empty when no demo is open.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="items"/> or <paramref name="weapons"/> is null.</exception>
-    internal static HashSet<string> Worn(DemoTimeline? timeline, IEnumerable<(string ClassName, int Item)> items, WeaponModels weapons)
+    internal static HashSet<string> Worn(DemoTimeline? timeline, CarriedItems items, WeaponModels weapons)
     {
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(weapons);
@@ -549,7 +528,7 @@ public static class DemoModels
             return [];
         }
 
-        HashSet<string> worn = WornModels.From(demo.Props, weapons.AllIn(demo));
+        HashSet<string> worn = WornModels.From(demo.Props, weapons.AllIn(items));
 
         // **And every model an ITEM names for itself** (B406). `WeaponPropModels.Resolve` gives a worn non-wearable prop (a
         // weapon, a `CTFWearable` excepted) its item's model at draw time (`econ_entity.cpp:411`), and a headset wearer's
@@ -604,7 +583,7 @@ public static class DemoModels
         [.. BreakPiecesOf(model, game).Select(piece => PhysicsModel.GibPath(piece.Model))];
 
     /// <summary>The break pieces the CLIENT lists for a player's drawn model that is not a class model (B763, B766).</summary>
-    /// <param name="demo">The demo, for its custom models and whether it has a ghost.</param>
+    /// <param name="items">The look-ahead, for the custom models and whether the demo has a ghost.</param>
     /// <param name="game">The install, for the break lists.</param>
     /// <param name="paths">The set added to.</param>
     /// <remarks>
@@ -613,9 +592,9 @@ public static class DemoModels
     /// custom model (`c_tf_player.cpp:7362`), and a gibbed ghost breaks his drawn model (`CreatePlayerGibs`, `:7453-7454`).
     /// The server's own `PrecacheGibsForModel` puts a class model's pieces in the table; nothing puts these there.
     /// </remarks>
-    private static void AddClientGibs(DemoTimeline demo, GameContent game, HashSet<string> paths)
+    private static void AddClientGibs(CarriedItems items, GameContent game, HashSet<string> paths)
     {
-        IEnumerable<string> drawn = demo.HasGhosts ? [.. demo.CustomModels, PlayerProps.GhostBlu, PlayerProps.GhostRed] : demo.CustomModels;
+        IEnumerable<string> drawn = items.HasGhosts ? [.. items.CustomModels, PlayerProps.GhostBlu, PlayerProps.GhostRed] : items.CustomModels;
 
         foreach (string model in drawn)
         {

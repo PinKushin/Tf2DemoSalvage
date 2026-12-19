@@ -53,9 +53,9 @@ public sealed class LevelLoadProbe : IProbe
         }
 
         byte[] mapBytes = File.ReadAllBytes(mapPath);
-        IReadOnlySet<(string ClassName, int Item)> items = ItemLookAhead.Collect(file);
-        int listed = DemoModels.Needed(timeline, items, game).Count;
-        int sprites = DemoModels.Sprites(timeline).Count;
+        CarriedItems items = ItemLookAhead.Collect(file);
+        int listed = DemoModels.Needed(timeline.Precached, items, game).Count;
+        int sprites = DemoModels.Sprites(timeline.Precached, items).Count;
 
         long before = Settled();
         Stopwatch taken = Stopwatch.StartNew();
@@ -63,7 +63,7 @@ public sealed class LevelLoadProbe : IProbe
         EntityModelSet models = new();
         MomentScene moment = new(models, new ViewmodelScene(), NullLogger.Instance);
         LevelSystems.Bind(moment, models, map, LevelLighting.Unlit(NullLogger.Instance));
-        DemoModels.Precache(models, timeline, items, game, NullLogger.Instance);
+        DemoModels.Precache(models, timeline.Precached, items, game, NullLogger.Instance);
         double seconds = taken.Elapsed.TotalSeconds;
         long after = Settled();
 
