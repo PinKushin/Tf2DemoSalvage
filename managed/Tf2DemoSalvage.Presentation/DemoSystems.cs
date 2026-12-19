@@ -304,10 +304,10 @@ public sealed class DemoSystems
         moment.SequenceEra = timeline is { } era ? SequenceEras.Shipped.EraFor(era.NetworkProtocol) : null;
         // What `modelinfo->GetModelIndex` finds by a tick, for a draw-time model swap such as the TF2VRH's (D283 group D).
         moment.ModelTables = timeline is { } tables ? MomentScene.FirstModelArrivals(tables.Precached) : null;
-        // **The recorder's velocity from prediction** (D205), against the map the viewer has loaded, asked per frame; the
-        // host predicts its local player with the same one (B862).
-        Prediction = timeline is { } predicted
-            ? new RecorderPrediction(predicted, () => World?.Invoke())
+        // **The recorder's prediction** (D205), against the map the viewer has loaded, asked per frame: the host predicts its
+        // local player with it (B862), reading only the host's own state (D283 group G).
+        Prediction = timeline is not null
+            ? new RecorderPrediction(() => World?.Invoke())
             {
                 Hooks = RecorderHooks,
                 GroundSurface = trace => GroundSurface?.Invoke(trace),
@@ -322,8 +322,6 @@ public sealed class DemoSystems
                 Player = player,
                 Playback = playback,
                 Jumps = () => _playback.Jumps,
-
-                Prediction = Prediction,
                 ClassModels = CorpseModels,
                 Items = CorpseItems,
                 Gibs = Gibs,

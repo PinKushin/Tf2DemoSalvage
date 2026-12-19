@@ -10,8 +10,8 @@ using Tf2DemoSalvage.Scene.Prediction;
 namespace Tf2DemoSalvage.Scene.Tests;
 
 /// <summary>
-/// B501's wiring: <see cref="RecorderPrediction.PredictFrom"/> reads <c>FL_WATERJUMP</c> through the TIMELINE's flag
-/// layout, not the current one.
+/// B501's wiring: <see cref="RecorderPrediction.FrameThrough(int, CommandBuffer, ClientEntityList)"/> reads
+/// <c>FL_WATERJUMP</c> through the host's flag layout, not the current one.
 /// </summary>
 /// <remarks>
 /// A nine-bit (orangebox) recorder in an empty world, airborne, two commands past the packet with no input. A water
@@ -21,28 +21,31 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// </remarks>
 public sealed class RecorderPredictionFlagLayoutTests
 {
-    private const float Interval = 0.015f;
-
     [Test]
-    public void PredictFrom_WaterJumpingInANineBitDemo_IsDeclined() =>
+    public void FrameThrough_WaterJumpingInANineBitDemo_IsDeclined() =>
         Predict(1 << 2).ShouldBeNull();
 
     [Test]
-    public void PredictFrom_OnATrainInANineBitDemo_FallsTwoTicks() =>
-        Predict(1 << 3).ShouldBe((0f, 0f, -24f));
+    public void FrameThrough_OnATrainInANineBitDemo_FallsTwoTicks() =>
+        Predict(1 << 3).ShouldBe(-24f);
 
-    private static (float X, float Y, float Z)? Predict(int flags)
+    private static float? Predict(int flags)
     {
-        ScenePlayer recorder = new(1, 0f, 0f, 1000f, 2, 125, 1, Flags: flags, MaxSpeed: 400f);
-        DemoTimeline timeline = DemoTimeline.ForRecorder(
-            [new TimelineFrame(100, [recorder])],
-            PlayerFlagLayout.OrangeBox,
-            [Command(101, 6), Command(102, 7)],
-            [(100, 5)],
-            Interval);
+        CommandBuffer input = new();
+        input.ReadPacket(100, 5);
+        input.ReadUserCmd(Command(101, 6));
+        input.ReadUserCmd(Command(102, 7));
+        ClientEntityList list = new(_ => false) { Input = input, FlagLayout = PlayerFlagLayout.OrangeBox, LocalPlayer = 1 };
+        ClientEntity recorder = list.Create(1);
+        recorder.IsPlayer = true;
+        recorder.NetworkOrigin[2] = 1000f;
+        recorder.Team = 2;
+        recorder.PlayerClass = 1;
+        recorder.Flags = flags;
+        recorder.MaxSpeed = 400f;
         MapLevel level = EmptyWorld();
 
-        return new RecorderPrediction(timeline, () => level).PredictFrom((100, 5), 102);
+        return new RecorderPrediction(() => level).FrameThrough(102, input, list)?.Commands[^1].Velocity.Z;
     }
 
     private static RecordedUserCommand Command(int tick, int sequence) =>

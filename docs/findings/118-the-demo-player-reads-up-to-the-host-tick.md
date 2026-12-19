@@ -5911,3 +5911,38 @@ stream is otherwise the same, because the test still draws the random numbers th
 fallback that test said only a trim reaches has no route in from the suite now.
 
 Not verified by looking: nothing drawn changes, since no production path trimmed a track.
+
+### Group G, 3b: prediction is the host's alone (2026-12-19)
+
+**The engine.** `CL_RunPrediction` reads the client's own `cl` and entities (engine x64 `0x180092710`, D205); there is
+no second prediction over a whole recording. `RecorderPrediction` still had one: a timeline path that read
+`DemoTimeline.UserCommands`, `PacketAcknowledgements`, `PlayersAt`, `Props`, `ServerConVarsAt`, `RulesAt` and
+`ServerPausedAt`. The design review of 3b+3c found it circular: a walk that builds the timeline cannot predict from it.
+
+**Now.** `RecorderPrediction` takes only the map. Its one entry is `FrameThrough(tick, input, list)`, the host's
+`LocalPrediction`; everything else it reads is the asking list's. Deleted with the timeline path: `VelocityAt`,
+`MotionAt` and its cache, `VelocityThrough`, the public `PredictFrom`, the tuple `FrameThrough`, `IsLoserAt`, the stun
+stamp and fade reconstruction (`StunExpireTime`, `StunFadeUnknown`, *interpolated* and this port's own), the deploy time
+rebuilt from the command list (`LastDeployTime`, `ActiveBefore`), and the list form of `Pending`. In `MovementWorld`
+the timeline's `At`, `BrushTracks` and `Boxes` went; the host's `At` holds their rules. `TimelineMoments.Prediction`
+went. Where no host has landed on a tick, `PlayersAt` now leaves the recorder on his packet velocity, and the seek
+scan's `ActivityPlayerAt` reads the landed host's motion or the networked velocity; the scan itself goes in step 4.
+That is a timeline-only path (D295), and group G merges whole.
+
+**Probes deleted**, since their subject is gone: `recorder-seek-scan`, `recorder-speed-gate` and
+`recorder-prediction-gaps`, with `RecorderGate` and `PovMatch`. Their measurement document says so at its top.
+
+**Tests.** The timeline's controls and reconstructions were deleted: the timeline-versus-buffer agreement, the
+`MotionAt` cache, the timeline's pause, the stun fade (two), the deploy-time rebuild (seven cases), `IsLoserAt`'s
+command-tick convars, the three `Boxes` cases, the list `Pending` bound, and the corpus check that the moment source
+drew the timeline's prediction. Converted to the host's list: the last-sent, outstanding, restored-command pause
+(through an internal `skipAhead` seam), large tick base and no-packet cases; the flag layout pair; the in-run weapon
+switch; `IsLoserOn`'s `GetBool`; four `Pending` cases onto the ring; and a new own-sentry case in the host's
+`MovementWorld.At` test. The corpus accuracy test now plays the badlands POV through a host and compares, per packet
+gap, the run that re-ran exactly the commands the next packet acknowledges against that packet's velocity.
+
+Still read off the timeline by tests only: `RecorderInputs.From(ScenePlayer)`, `DemoTimeline.UserCommands` and
+`PacketAcknowledgements`. The last two go with the builder's own decode.
+
+Not verified by looking: what the viewer draws changes only on ticks no host has landed on, which the playthrough
+never draws.

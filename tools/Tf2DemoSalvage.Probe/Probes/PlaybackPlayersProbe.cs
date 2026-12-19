@@ -100,7 +100,7 @@ public sealed class PlaybackPlayersProbe : IProbe
         AttributeHooks? hooks = game.Weapons.Items is { } schema ? new AttributeHooks(schema) : null;
         prediction = map is null
             ? null
-            : new RecorderPrediction(timeline, () => map.Level)
+            : new RecorderPrediction(() => map.Level)
             {
                 Hooks = () => hooks,
                 GroundSurface = trace => map.ImpactDecals is { } decals
@@ -111,7 +111,6 @@ public sealed class PlaybackPlayersProbe : IProbe
         {
             Playback = playback,
             Player = new DemoPlayer(timeline),
-            Prediction = prediction,
         };
         (int Hosted, int Eligible, int ModelMismatch, double YawSum, float YawMax, int YawShown, double EyeSum, int Alive, int EyeOver5) hosting = default;
         (int Poses, double YawSum, float YawMax, double EyeSum) recorder = default;

@@ -68,46 +68,6 @@ public sealed class MovementWorld
         _boxes = boxes;
     }
 
-    /// <summary>The world as it stood at a packet's tick.</summary>
-    /// <param name="timeline">The demo.</param>
-    /// <param name="brushTracks">Its brush entity tracks with their models' head nodes.</param>
-    /// <param name="level">The map.</param>
-    /// <param name="tick">The packet's tick.</param>
-    /// <param name="recorder">The recorder, as networked then.</param>
-    /// <returns>The world.</returns>
-    public static MovementWorld At(
-        DemoTimeline timeline,
-        IReadOnlyList<(ScenePropTrack Track, int HeadNode)> brushTracks,
-        MapLevel level,
-        int tick,
-        RecorderInputs recorder)
-    {
-        ArgumentNullException.ThrowIfNull(timeline);
-        ArgumentNullException.ThrowIfNull(brushTracks);
-        ArgumentNullException.ThrowIfNull(recorder);
-
-        List<(SolidBrush, string, SceneCollision, int?)> brushes = [];
-
-        foreach ((ScenePropTrack track, int headNode) in brushTracks)
-        {
-            if (track.Alive(tick) && track.AtKeyframe(tick) is { } pose && track.CollisionAt(tick) is { } collision)
-            {
-                brushes.Add((
-                    new SolidBrush(
-                        headNode,
-                        new Vector3(pose.X, pose.Y, pose.Z),
-                        track.EntityIndex,
-                        new Vector3(pose.Pitch, pose.Yaw, pose.Roll)),
-                    track.ClassName,
-                    collision,
-                    track.FactsAt(tick).TeamNumber));
-            }
-        }
-
-        return new MovementWorld(
-            level, brushes, timeline.RoundStateAt(tick), Boxes(timeline.PlayersAt(tick), timeline.BuildingsAt(tick), recorder));
-    }
-
     /// <summary>
     /// The world as the host's client entities stand when prediction runs (D283 group G): each entity's current origin
     /// and angles, which are the network values for one updated this frame (<c>MoveToLastReceivedPosition</c> in
@@ -171,32 +131,10 @@ public sealed class MovementWorld
 
     private static Vector3 Position((float X, float Y, float Z) value) => new(value.X, value.Y, value.Z);
 
-    /// <summary>The buildings the timeline lists (`DemoTimeline.Buildings`), by server class.</summary>
+    /// <summary>The buildings, by server class.</summary>
     private const string SentrygunClass = "CObjectSentrygun";
     private const string DispenserClass = "CObjectDispenser";
     private const string TeleporterClass = "CObjectTeleporter";
-
-    /// <summary>The brush entity tracks a movement trace can meet: every one whose model is a <c>*N</c> submodel.</summary>
-    /// <param name="props">Every prop track.</param>
-    /// <param name="models">The map's models.</param>
-    /// <returns>Each with its model's head node.</returns>
-    public static IReadOnlyList<(ScenePropTrack Track, int HeadNode)> BrushTracks(IReadOnlyList<ScenePropTrack> props, IReadOnlyList<BspModel> models)
-    {
-        ArgumentNullException.ThrowIfNull(props);
-        ArgumentNullException.ThrowIfNull(models);
-
-        List<(ScenePropTrack, int)> found = [];
-
-        foreach (ScenePropTrack track in props)
-        {
-            if (HeadNode(track.ModelPath, models) is { } headNode)
-            {
-                found.Add((track, headNode));
-            }
-        }
-
-        return found;
-    }
 
     /// <summary>The head node of a <c>*N</c> submodel, or null for any other model.</summary>
     private static int? HeadNode(string? modelPath, IReadOnlyList<BspModel> models) =>
@@ -332,43 +270,11 @@ public sealed class MovementWorld
         _ => true, // PASSABLE_DOOR refuses COLLISION_GROUP_PLAYER alone (:710); RESPAWNROOMS takes movement (:18062)
     };
 
-    /// <summary>The boxes at a tick: every enemy player, and every solid building of either team.</summary>
-    /// <param name="players">The players then.</param>
-    /// <param name="buildings">The buildings then.</param>
-    /// <param name="recorder">The recorder.</param>
-    /// <returns>The boxes.</returns>
+    /// <summary>An enemy player's box, or null for the recorder, the dead, a teammate or a player on no team.</summary>
     /// <remarks>
     /// A player blocks another's movement only through <c>C_TFPlayer::ShouldCollide</c>'s team contents, which
-    /// <c>PlayerSolidMask</c> adds for the enemy (<c>tf_gamemovement.cpp:269-283</c>). A building is <c>SOLID_BBOX</c>
-    /// with its <c>UTIL_SetSize</c> bounds, world-aligned, and is met whatever its team: <c>CTraceFilterObject</c> hits the
-    /// recorder's own (<c>:2234-2255</c>) and <c>CTraceFilterSimple</c> everyone else's, since no rule refuses
-    /// <c>TFCOLLISION_GROUP_OBJECT</c> or <c>_SOLIDTOPLAYERMOVEMENT</c> (<c>tf_obj.cpp:3368-3379</c>) to player movement.
+    /// <c>PlayerSolidMask</c> adds for the enemy (<c>tf_gamemovement.cpp:269-283</c>).
     /// </remarks>
-    internal static List<MovementBox> Boxes(IReadOnlyList<ScenePlayer> players, IReadOnlyList<SceneBuilding> buildings, RecorderInputs recorder)
-    {
-        List<MovementBox> boxes = [];
-
-        foreach (ScenePlayer other in players)
-        {
-            if (PlayerBox(other.EntityIndex, other.IsAlive, other.Team, other.Flags ?? 0, new Vector3(other.X, other.Y, other.Z), recorder) is { } box)
-            {
-                boxes.Add(box);
-            }
-        }
-
-        foreach (SceneBuilding building in buildings)
-        {
-            if (building is { Position: { } at, Mins: { } mins, Maxs: { } maxs } &&
-                BuildingBox(building.EntityIndex, building.SolidType, building.SolidFlags, new Vector3(at.X, at.Y, at.Z), mins, maxs) is { } box)
-            {
-                boxes.Add(box);
-            }
-        }
-
-        return boxes;
-    }
-
-    /// <summary>An enemy player's box, or null for the recorder, the dead, a teammate or a player on no team.</summary>
     private static MovementBox? PlayerBox(int index, bool alive, int? team, int flags, Vector3 origin, RecorderInputs recorder)
     {
         if (index == recorder.EntityIndex || !alive || team is not (TeamRed or TeamBlue) || team == recorder.Team)
@@ -387,6 +293,12 @@ public sealed class MovementWorld
     }
 
     /// <summary>A solid building's world-aligned box, or null for one not <c>SOLID_BBOX</c> or not solid.</summary>
+    /// <remarks>
+    /// A building is <c>SOLID_BBOX</c> with its <c>UTIL_SetSize</c> bounds, world-aligned, and is met whatever its team:
+    /// <c>CTraceFilterObject</c> hits the recorder's own (<c>tf_gamemovement.cpp:2234-2255</c>) and
+    /// <c>CTraceFilterSimple</c> everyone else's, since no rule refuses <c>TFCOLLISION_GROUP_OBJECT</c> or
+    /// <c>_SOLIDTOPLAYERMOVEMENT</c> (<c>tf_obj.cpp:3368-3379</c>) to player movement.
+    /// </remarks>
     private static MovementBox? BuildingBox(
         int index, int solidType, int solidFlags, Vector3 origin, (float X, float Y, float Z) mins, (float X, float Y, float Z) maxs) =>
         solidType != SolidBbox || (solidFlags & FsolidNotSolid) != 0

@@ -42,19 +42,26 @@ public sealed class CorpusRecorderPredictionTests
     /// <summary>The specimen's map, as today's install ships it (interpolated: not the 2009 build's).</summary>
     private const string Map = "cp_badlands.bsp";
 
+    /// <remarks>
+    /// Played through a host as the viewer plays it (D283 group G): every prediction the host's list runs is kept by the
+    /// acknowledgement it ran from and the last command it ran, which is the value the host used, carried out of the run.
+    /// A packet gap is compared where some frame ran exactly the commands the next packet acknowledges; a gap no frame ran
+    /// whole is counted as not predicted.
+    /// </remarks>
     [Test]
-    public void VelocityAt_BetweenPackets_LandsCloserToTheNextPacketThanHoldingTheLastOne()
+    public void FrameThrough_BetweenPackets_LandsCloserToTheNextPacketThanHoldingTheLastOne()
     {
         string game = SdkReference.GameInstall.Require();
         byte[] map = File.ReadAllBytes(Path.Combine(game, "maps", Map));
-        DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(Corpus.Demo(Specimen)));
+        byte[] file = File.ReadAllBytes(Corpus.Demo(Specimen));
+        DemoTimeline timeline = DemoTimeline.Build(file);
         MapLevel level = MapLevel.Read(map, NullLogger.Instance);
 
         // The viewer's wiring (B450): items_game.txt's attribute hooks, and the ground's surface data by the texinfo route.
         GameContent content = GameContent.Open(game, NullLoggerFactory.Instance);
         ImpactDecals decals = ImpactDecals.Load(map, content.Archives, content.Surfaces);
         AttributeHooks? hooks = content.Weapons.Items is { } items ? new AttributeHooks(items) : null;
-        RecorderPrediction prediction = new(timeline, () => level)
+        RecorderPrediction prediction = new(() => level)
         {
             Hooks = () => hooks,
             GroundSurface = trace => content.Surfaces.GetSurfaceData(decals.SurfacePropOfTrace(trace)),
@@ -65,8 +72,33 @@ public sealed class CorpusRecorderPredictionTests
         content.Surfaces.Surfaces.Count.ShouldBeGreaterThan(80);
         int recorder = timeline.RecorderEntityIndex.ShouldNotBeNull();
 
+        // What each run left on him, by (acknowledged, last command run).
+        Dictionary<(int Acknowledged, int Last), (float X, float Y, float Z)> ran = [];
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file.AsMemory()[DemoHeader.SizeBytes..])],
+            (ushort)DemoHeader.Parse(file).NetworkProtocol,
+            new ClientInterp(Interp: 0.1f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false)
+            {
+                LocalPrediction = (tick, input, list) =>
+                {
+                    PredictedFrame? frame = prediction.FrameThrough(tick, input, list);
+                    if (frame is { Commands.Count: > 0 } commands &&
+                        commands.Commands[0].Sequence is { } first && commands.Commands[^1].Sequence is { } last)
+                    {
+                        ran[(first - 1, last)] = commands.Commands[^1].Velocity;
+                    }
+
+                    return frame;
+                },
+            });
+
+        for (int frame = 0; !host.Stopped && frame < 10_000_000; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
         IReadOnlyList<(int Tick, int Acknowledged)> packets = timeline.PacketAcknowledgements;
-        IReadOnlyList<RecordedUserCommand> commands = timeline.UserCommands;
 
         List<float> predictedError = [];
         List<float> heldError = [];
@@ -76,22 +108,15 @@ public sealed class CorpusRecorderPredictionTests
         {
             (int tick, int acknowledged) = packets[index];
             (int nextTick, int nextAcknowledged) = packets[index + 1];
-            // The usercmd at the next packet's tick is read before it, so the commands up to and including that tick
-            // are the ones its acknowledgement covers.
-            IReadOnlyList<RecordedUserCommand> pending = RecorderPrediction.Pending(commands, acknowledged, nextTick);
 
-            if (pending.Count == 0 || pending[^1].Sequence != nextAcknowledged)
-            {
-                continue;
-            }
-
-            if (Velocity(timeline, recorder, tick) is not { } held ||
+            if (nextAcknowledged <= acknowledged ||
+                Velocity(timeline, recorder, tick) is not { } held ||
                 Velocity(timeline, recorder, nextTick) is not { } truth)
             {
                 continue;
             }
 
-            if (prediction.PredictFrom((tick, acknowledged), nextTick) is not { } predicted)
+            if (!ran.TryGetValue((acknowledged, nextAcknowledged), out (float X, float Y, float Z) predicted))
             {
                 declined++;
                 continue;
@@ -103,7 +128,7 @@ public sealed class CorpusRecorderPredictionTests
 
         string report = string.Create(
             CultureInfo.InvariantCulture,
-            $"{predictedError.Count} packet gaps compared, {declined} declined; |Δv| horizontal, predicted: mean " +
+            $"{predictedError.Count} packet gaps compared, {declined} not predicted whole; |Δv| horizontal, predicted: mean " +
             $"{predictedError.DefaultIfEmpty().Average():0.###} median {Median(predictedError):0.###} max " +
             $"{predictedError.DefaultIfEmpty().Max():0.###}; held: mean {heldError.DefaultIfEmpty().Average():0.###} median " +
             $"{Median(heldError):0.###} max {heldError.DefaultIfEmpty().Max():0.###}");
@@ -116,40 +141,6 @@ public sealed class CorpusRecorderPredictionTests
         // StepMove's road choice took the mean to 16.4, which "better than holding" alone let through.
         predictedError.Average().ShouldBeLessThan(heldError.Average() / 2f, report);
         Median(predictedError).ShouldBe(0f, report);
-    }
-
-    [Test]
-    public void PlayersAt_ThroughTheMomentSource_DrawsTheRecorderWithPredictionsVelocity()
-    {
-        // B450, the output: the body TimelineMoments hands the scene carries prediction's velocity as its Velocity —
-        // the one GetAbsVelocity() every reader asks, motion cloak included — wherever it differs from the networked.
-        string game = SdkReference.GameInstall.Require();
-        MapLevel level = MapLevel.Read(File.ReadAllBytes(Path.Combine(game, "maps", Map)), NullLogger.Instance);
-        DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(Corpus.Demo(Specimen)));
-        int recorder = timeline.RecorderEntityIndex.ShouldNotBeNull();
-        RecorderPrediction prediction = new(timeline, () => level);
-        TimelineMoments moments = new(timeline) { Player = new DemoPlayer(timeline), Prediction = prediction };
-
-        int compared = 0;
-
-        for (int tick = timeline.FirstTick; tick < timeline.LastTick && compared < 50; tick++)
-        {
-            if (Velocity(timeline, recorder, tick) is not { } networked ||
-                new RecorderPrediction(timeline, () => level).VelocityAt(tick) is not { } predicted ||
-                Horizontal(predicted, networked) < 1f)
-            {
-                continue;
-            }
-
-            List<ScenePlayer> players = [];
-            moments.PlayersAt(tick, players);
-
-            players.Single(player => player.EntityIndex == recorder).Velocity.ShouldBe(predicted);
-            compared++;
-        }
-
-        // The control: ticks where the two differ exist, or the assertion above never ran.
-        compared.ShouldBe(50);
     }
 
     [Test]
@@ -168,7 +159,7 @@ public sealed class CorpusRecorderPredictionTests
         GameContent content = GameContent.Open(game, NullLoggerFactory.Instance);
         ImpactDecals decals = ImpactDecals.Load(map, content.Archives, content.Surfaces);
         int recorder = timeline.RecorderEntityIndex.ShouldNotBeNull();
-        RecorderPrediction prediction = new(timeline, () => level)
+        RecorderPrediction prediction = new(() => level)
         {
             GroundSurface = trace => content.Surfaces.GetSurfaceData(decals.SurfacePropOfTrace(trace)),
         };

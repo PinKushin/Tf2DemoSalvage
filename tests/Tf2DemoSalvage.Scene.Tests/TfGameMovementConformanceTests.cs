@@ -437,28 +437,25 @@ public sealed class TfGameMovementConformanceTests
 public sealed class RecorderPredictionPendingTests
 {
     [Test]
-    public void Pending_AfterAPacket_IsEveryCommandPastItsAcknowledgementReadByNow()
+    public void Pending_AfterAPacket_IsEveryCommandPastItsAcknowledgement()
     {
         // prediction.cpp:1611-1679: from incoming_acknowledged + 1 to the last command made, in order.
-        List<RecordedUserCommand> commands =
-        [
-            Recorded(100, 10), Recorded(101, 11), Recorded(102, 12), Recorded(103, 13),
-        ];
+        CommandBuffer ring = Ring(Recorded(100, 10), Recorded(101, 11), Recorded(102, 12));
 
-        RecorderPrediction.Pending(commands, acknowledged: 10, tick: 102).ShouldBe([commands[1], commands[2]]);
+        RecorderPrediction.Pending(ring, acknowledged: 10).Select(command => command.Sequence).ShouldBe([11, 12]);
     }
 
     [Test]
     public void Pending_WhenThePacketAcknowledgesEverything_IsEmpty() =>
-        RecorderPrediction.Pending([Recorded(100, 10)], acknowledged: 10, tick: 100).ShouldBeEmpty();
+        RecorderPrediction.Pending(Ring(Recorded(100, 10)), acknowledged: 10).ShouldBeEmpty();
 
     /// <summary>`GetUserCmd` answers NULL for a sequence the client does not hold, and the loop breaks (`prediction.cpp:1623-1628`).</summary>
     [Test]
     public void Pending_AMissingSequence_StopsBeforeIt()
     {
-        List<RecordedUserCommand> commands = [Recorded(100, 11), Recorded(101, 12), Recorded(102, 14)];
+        CommandBuffer ring = Ring(Recorded(100, 11), Recorded(101, 12), Recorded(102, 14));
 
-        RecorderPrediction.Pending(commands, acknowledged: 10, tick: 102).ShouldBe([commands[0], commands[1]]);
+        RecorderPrediction.Pending(ring, acknowledged: 10).Select(command => command.Sequence).ShouldBe([11, 12]);
     }
 
     /// <summary>
@@ -469,10 +466,20 @@ public sealed class RecorderPredictionPendingTests
     public void Pending_AnUnnumberedCommand_StopsBeforeIt()
     {
         RecordedUserCommand unnumbered = Recorded(101, 12);
-        List<RecordedUserCommand> commands =
-            [Recorded(100, 11), unnumbered with { Command = unnumbered.Command with { RawCommandNumber = null } }, Recorded(102, 13)];
+        CommandBuffer ring = Ring(Recorded(100, 11), unnumbered with { Command = unnumbered.Command with { RawCommandNumber = null } }, Recorded(102, 13));
 
-        RecorderPrediction.Pending(commands, acknowledged: 10, tick: 102).ShouldBe([commands[0]]);
+        RecorderPrediction.Pending(ring, acknowledged: 10).Select(command => command.Sequence).ShouldBe([11]);
+    }
+
+    private static CommandBuffer Ring(params RecordedUserCommand[] commands)
+    {
+        CommandBuffer ring = new();
+        foreach (RecordedUserCommand command in commands)
+        {
+            ring.ReadUserCmd(command);
+        }
+
+        return ring;
     }
 
     /// <summary>
@@ -528,19 +535,9 @@ public sealed class RecorderPredictionPendingTests
         RecorderPrediction.Pending(ring, acknowledged).Select(command => command.Sequence).ShouldBe(expected);
     }
 
-    /// <summary>`if ( i >= MULTIPLAYER_BACKUP ) break;` with `i` from 1 (`prediction.cpp:1620-1621`): at most 89 commands.</summary>
-    [Test]
-    public void Pending_MoreThanTheBackupPastTheAcknowledgement_Is89Commands()
-    {
-        List<RecordedUserCommand> commands = [.. Enumerable.Range(11, 120).Select(sequence => Recorded(sequence, sequence))];
-
-        RecorderPrediction.Pending(commands, acknowledged: 10, tick: 200).Select(command => command.Sequence)
-            .ShouldBe(Enumerable.Range(11, 89));
-    }
-
     /// <summary>
-    /// The same bound on the host's ring: it holds 11 to 100, a full ring, and 100 is the last sent, so only the backup
-    /// stops the walk, at 99.
+    /// `if ( i >= MULTIPLAYER_BACKUP ) break;` with `i` from 1 (`prediction.cpp:1620-1621`): the ring holds 11 to 100, a
+    /// full ring, and 100 is the last sent, so only the backup stops the walk, at 99.
     /// </summary>
     [Test]
     public void Pending_AFullRingPastTheAcknowledgement_Is89Commands()

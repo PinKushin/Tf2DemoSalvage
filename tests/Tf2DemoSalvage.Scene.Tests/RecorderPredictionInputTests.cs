@@ -8,49 +8,13 @@ using Tf2DemoSalvage.Scene.Prediction;
 namespace Tf2DemoSalvage.Scene.Tests;
 
 /// <summary>
-/// D283 group E: prediction reads the commands and acknowledgements the host has read (<see cref="CommandBuffer"/>), as
-/// `CL_RunPrediction` reads `cl` (engine.dll `0x180092710`), where it is given one, and the timeline's lists, the control,
-/// where not. A recorder in an empty world, airborne, a packet at 100 acknowledging command 5, commands 6 and 7 read at
-/// 101 and 102: two ticks of gravity, <c>800 × 0.015 × 2 = 24</c> down; one tick, 12.
+/// D283 group E and G: prediction reads the commands and acknowledgements the host has read (<see cref="CommandBuffer"/>)
+/// and the host's own entity list, as `CL_RunPrediction` reads `cl` (engine.dll `0x180092710`). A recorder in an empty
+/// world, airborne, a packet at 100 acknowledging command 5, commands 6 and 7 read at 101 and 102: two ticks of gravity,
+/// <c>800 × 0.015 × 2 = 24</c> down; one tick, 12.
 /// </summary>
 public sealed class RecorderPredictionInputTests
 {
-    private const float Interval = 0.015f;
-
-    [Test]
-    public void VelocityThrough_TheHostsBufferHoldingWhatTheTimelineHolds_AgreesWithTheTimeline()
-    {
-        RecorderPrediction prediction = Prediction();
-        CommandBuffer input = Buffer(6, 7);
-
-        (prediction.VelocityThrough(102), prediction.VelocityThrough(102, input)).ShouldBe(((0f, 0f, -24f), (0f, 0f, -24f)));
-    }
-
-    [Test]
-    public void FrameThrough_TheHostsBufferHoldingOneCommand_RunsOnlyThatOne()
-    {
-        RecorderPrediction prediction = Prediction();
-
-        (prediction.FrameThrough(102)?.Commands.Count, prediction.FrameThrough(102, Buffer(6))?.Commands[^1].Velocity.Z).ShouldBe((2, -12f));
-    }
-
-    /// <summary>
-    /// The answer is cached per tick AND per inputs: the same tick asked of the timeline, then of a buffer holding one
-    /// command, then of that buffer once it has read the second, predicts each afresh (two ticks, one, two).
-    /// </summary>
-    [Test]
-    public void MotionAt_TheSameTickFromOtherOrChangedInputs_PredictsAgain()
-    {
-        RecorderPrediction prediction = Prediction();
-        CommandBuffer input = Buffer(6);
-        float? fromTimeline = prediction.MotionAt(102)?.Velocity.Z;
-        float? fromOne = prediction.MotionAt(102, input)?.Velocity.Z;
-
-        input.ReadUserCmd(Command(102, 7));
-
-        (fromTimeline, fromOne, prediction.MotionAt(102, input)?.Velocity.Z).ShouldBe((-24f, -12f, -24f));
-    }
-
     /// <summary>
     /// The host's path stops past `lastoutgoingcommand` (`prediction.cpp:1617`): 7 read before 6 leaves 6 the last sent, so
     /// one command runs, 12 down. The control: read in order, both run, 24.
@@ -60,8 +24,12 @@ public sealed class RecorderPredictionInputTests
     /// <param name="fallen">The vertical velocity prediction leaves.</param>
     [TestCase(7, 6, -12f)]
     [TestCase(6, 7, -24f)]
-    public void FrameThrough_AHostWhoseLastSentIsNotItsHighest_StopsPastTheLastSent(int first, int second, float fallen) =>
-        (Prediction().FrameThrough(102, Buffer(first, second))?.Commands[^1].Velocity.Z).ShouldBe(fallen);
+    public void FrameThrough_AHostWhoseLastSentIsNotItsHighest_StopsPastTheLastSent(int first, int second, float fallen)
+    {
+        CommandBuffer input = Buffer(first, second);
+
+        (Prediction().FrameThrough(102, input, Host(input))?.Commands[^1].Velocity.Z).ShouldBe(fallen);
+    }
 
     /// <summary>
     /// `skipahead` counts from `outgoing_command − incoming_acknowledged` (`prediction.cpp:1448-1450`), not from the commands
@@ -72,27 +40,10 @@ public sealed class RecorderPredictionInputTests
     [TestCase(6, 1, 1)]
     public void FrameThrough_TheHostsBuffer_CountsOutstandingFromTheLastSent(int held, int reached, int outstanding)
     {
-        PredictedFrame? frame = Prediction().FrameThrough(102, Buffer(held));
+        CommandBuffer input = Buffer(held);
+        PredictedFrame? frame = Prediction().FrameThrough(102, input, Host(input));
 
         (frame?.Commands.Count, frame?.Outstanding).ShouldBe((reached, outstanding));
-    }
-
-    /// <summary>
-    /// **A paused frame predicts at a frame time of 0** (B949): `CPrediction::Update` takes `m_bEnginePaused =
-    /// engine->IsPaused()` (`prediction.cpp:1714`) and `RunCommand` sets `gpGlobals->frametime` to 0 under it (`:895`), so
-    /// both commands re-run and gravity takes nothing: he keeps the 0 he had. The control, not paused, falls 24.
-    /// </summary>
-    /// <param name="paused">Whether the server paused at 101.</param>
-    /// <param name="fallen">The vertical velocity prediction leaves.</param>
-    [TestCase(false, -24f)]
-    [TestCase(true, 0f)]
-    public void FrameThrough_APausedFrame_MovesAtAFrameTimeOfZero(bool paused, float fallen)
-    {
-        RecorderPrediction prediction = Prediction(paused ? 101 : null);
-
-        PredictedFrame frame = prediction.FrameThrough(102).ShouldNotBeNull();
-
-        (frame.Commands.Count, frame.Commands[^1].Velocity.Z).ShouldBe((2, fallen));
     }
 
     /// <summary>
@@ -123,35 +74,12 @@ public sealed class RecorderPredictionInputTests
             input.MarkPredicted(6, ran);
         }
 
-        PredictedFrame frame = Prediction().FrameThrough(102, input, (_ => skip, paused)).ShouldNotBeNull();
+        ClientEntityList list = WithRecorder(new(_ => false) { Input = input, EnginePaused = paused });
+        PredictedFrame frame = Prediction().FrameThrough(102, input, list, _ => skip).ShouldNotBeNull();
 
         // 7's curtime is 6's plus the frame time 6 ran at, in ticks.
         (frame.Commands[^1].Velocity.Z, frame.Commands[0].Paused, frame.Commands[1].Paused,
             frame.Commands[1].TickBase - frame.Commands[0].TickBase).ShouldBe((fallen, sixPaused, sevenPaused, sixPaused ? 0 : 1));
-    }
-
-    /// <summary>
-    /// **A paused command does not move the stun fade's clock** (B949): prediction declines inside `StunMove`'s 0.2-second
-    /// fade, measured from the last command's curtime, and a command run paused leaves his tick base, so curtime, where it
-    /// was (`prediction.cpp:975-978`). A movement stun from the packet at 100 lasting 0.215 ends at 1.715: two ticks of
-    /// commands reach 1.53, inside the fade, and it declines; paused they reach 1.5, outside, and it predicts.
-    /// </summary>
-    /// <param name="paused">Whether the server paused at 101.</param>
-    /// <param name="predicts">Whether prediction runs.</param>
-    [TestCase(false, false)]
-    [TestCase(true, true)]
-    public void FrameThrough_AStunEndingNearTheLastCommand_DeclinesOnlyInsideTheFade(bool paused, bool predicts)
-    {
-        ScenePlayer stunned = Recorder with
-        {
-            StunIndex = 0,
-            Conditions = new PlayerConditions(1 << PlayerConditions.Stunned, 0, 0, 0, 0),
-            StunFlags = 1, // TF_STUN_MOVEMENT, tf_shareddefs.h
-            MovementStunTime = 0.215f,
-            MovementStunParity = 1,
-        };
-
-        (Prediction(paused ? 101 : null, stunned).FrameThrough(102) is not null).ShouldBe(predicts);
     }
 
     /// <summary>
@@ -175,7 +103,7 @@ public sealed class RecorderPredictionInputTests
 
     /// <summary>
     /// The host's own list answers `gpGlobals->interval_per_tick` (D283 group G): asked with a list at 0.03 s, both
-    /// commands run at its frame time, `800 × 0.03 × 2 = 48` down, where the timeline's 0.015 gives 24 (the control,
+    /// commands run at its frame time, `800 × 0.03 × 2 = 48` down, where 0.015 gives 24 (the control,
     /// <see cref="FrameThrough_AHostsList_RunsAtItsPause"/>).
     /// </summary>
     [Test]
@@ -391,76 +319,34 @@ public sealed class RecorderPredictionInputTests
     public void FrameThrough_ALargeTickBase_CountsEveryCommandExactly()
     {
         const int Base = 2_208_000;
-        ScenePlayer recorder = Recorder with { Movement = new SceneLocalMovement { TickBase = Base } };
         CommandBuffer input = Buffer([.. Enumerable.Range(6, 20)]);
+        ClientEntityList list = Host(input);
+        list.Get(Recorder.EntityIndex)!.Movement = new SceneLocalMovement { TickBase = Base };
 
-        PredictedFrame frame = Prediction(player: recorder).FrameThrough(102, input, (_ => 0, false)).ShouldNotBeNull();
+        PredictedFrame frame = Prediction().FrameThrough(102, input, list).ShouldNotBeNull();
 
         frame.Commands.Select(command => command.TickBase).ShouldBe(Enumerable.Range(Base, 20));
     }
 
-    /// <summary>
-    /// **The stun fade's last command time is the integer tick base's** (B949): at a packet and tick base of 2,208,000,
-    /// twenty unpaused commands end at tick base 2,208,020, curtime 33,120.3, so the fade reaches 33,120.5. A movement
-    /// stun lasting 0.507 from the packet ends past it and prediction runs; 0.493 ends inside it and prediction declines.
-    /// Both sit two units in the last place (1/256 at that magnitude) from the boundary. Accumulated as a float instead,
-    /// each 0.015 rounds to 1/64, the sum lands 0.0125 late, and both decline.
-    /// </summary>
-    /// <param name="duration">`m_flMovementStunTime`.</param>
-    /// <param name="predicts">Whether prediction runs.</param>
-    [TestCase(0.493f, false)]
-    [TestCase(0.507f, true)]
-    public void FrameThrough_AStunAtALargeTickBase_DeclinesOnlyInsideTheFade(float duration, bool predicts)
-    {
-        const int Base = 2_208_000;
-        ScenePlayer stunned = Recorder with
-        {
-            StunIndex = 0,
-            Conditions = new PlayerConditions(1 << PlayerConditions.Stunned, 0, 0, 0, 0),
-            StunFlags = 1, // TF_STUN_MOVEMENT, tf_shareddefs.h
-            MovementStunTime = duration,
-            MovementStunParity = 1,
-            Movement = new SceneLocalMovement { TickBase = Base },
-        };
-        DemoTimeline timeline = DemoTimeline.ForRecorder(
-            [new TimelineFrame(Base, [stunned])],
-            PlayerFlagLayout.Current,
-            [.. Enumerable.Range(1, 20).Select(offset => Command(Base + offset, 5 + offset))],
-            [(Base, 5)],
-            Interval,
-            new ClientClock());
-        MapLevel level = RecorderPredictionFlagLayoutTests.EmptyWorld();
-
-        (new RecorderPrediction(timeline, () => level).FrameThrough(Base + 20) is not null).ShouldBe(predicts);
-    }
-
     [Test]
-    public void FrameThrough_TheHostsBufferWithNoPacket_IsNull() =>
-        Prediction().FrameThrough(102, new CommandBuffer()).ShouldBeNull();
+    public void FrameThrough_TheHostsBufferWithNoPacket_IsNull()
+    {
+        CommandBuffer input = new();
+
+        Prediction().FrameThrough(102, input, Host(input)).ShouldBeNull();
+    }
 
     private static readonly ScenePlayer Recorder = new(1, 0f, 0f, 1000f, 2, 125, 1, Flags: 0, MaxSpeed: 400f);
 
-    private static RecorderPrediction Prediction(int? pausedFrom = null, ScenePlayer? player = null, MapLevel? level = null)
+    private static RecorderPrediction Prediction(MapLevel? level = null)
     {
-        ScenePlayer recorder = player ?? Recorder;
-        ClientClock clock = new();
-        if (pausedFrom is { } from)
-        {
-            clock.Pause(from, paused: true);
-        }
-
-        DemoTimeline timeline = DemoTimeline.ForRecorder(
-            [new TimelineFrame(100, [recorder])],
-            PlayerFlagLayout.Current,
-            [Command(101, 6), Command(102, 7)],
-            [(100, 5)],
-            Interval,
-            clock);
-
         MapLevel world = level ?? RecorderPredictionFlagLayoutTests.EmptyWorld();
 
-        return new RecorderPrediction(timeline, () => world);
+        return new RecorderPrediction(() => world);
     }
+
+    /// <summary>A host's list over the inputs, holding the recorder, at its defaults.</summary>
+    private static ClientEntityList Host(CommandBuffer input) => WithRecorder(new(_ => false) { Input = input });
 
     private static CommandBuffer Buffer(params int[] sequences)
     {

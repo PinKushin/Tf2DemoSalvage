@@ -781,19 +781,14 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <inheritdoc />
     public float IntervalPerTick => timeline.IntervalPerTick;
 
-    /// <summary>Prediction of the recorder's velocity (D205); null leaves him on the networked one.</summary>
-    public Prediction.RecorderPrediction? Prediction { get; init; }
-
     /// <inheritdoc />
     public void PlayersAt(double tick, ICollection<ScenePlayer> into, bool interpolating = true)
     {
         // The viewpoint first: it advances the host, whose inputs prediction then reads once landed (D283 group E).
-        // The recorder's velocity and ground are what the landed host's prediction left on him (D283 group G); the
-        // timeline's own prediction only where no host has landed.
+        // The recorder's velocity and ground are what the landed host's prediction left on him (D283 group G); where no
+        // host has landed he keeps the packet's, as prediction is the host's alone.
         Core.Container.RecordedView? viewpoint = ViewpointAt(tick, interpolating);
-        PredictedMotion? motion = LandedHost((int)Math.Floor(tick)) is { Entities: { } list }
-            ? list.LocalMotion
-            : Prediction?.MotionAt(tick);
+        PredictedMotion? motion = LandedHost((int)Math.Floor(tick)) is { Entities: { } list } ? list.LocalMotion : null;
         timeline.PlayersAt(tick, into, interpolating, viewpoint, _playerFeet, motion, Clock);
         PlayPlayers(tick, into, interpolating);
     }
@@ -812,18 +807,17 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <remarks>
     /// The timeline's own sampler, never the viewpoint, prediction or carried feet <see cref="PlayersAt"/> reads, whose
     /// caches the scan would reset. **A viewed recorder still moves as the frame moves him** (B584, batch-31 review 7):
-    /// his speed is <c>LocalPlayer</c>'s, from the cache-free <see cref="Prediction.RecorderPrediction.VelocityThrough"/>
-    /// or the networked velocity, and whether he is viewed is <see cref="DemoPlayer.ViewsAt"/>; read off his track
-    /// instead, the scan judged him on differenced positions and could break an activity the frame never left. One
-    /// movement prediction per recorder probe: 14 ms of a seek on a POV match, mean, and 102 ms at the 2048-tick cap
-    /// (measurements/2026-10-26-pov-recorder-seek-scan.md) — OPEN, B602.
+    /// his speed is <c>LocalPlayer</c>'s, the velocity a landed host's prediction left on him or the networked one, and
+    /// whether he is viewed is <see cref="DemoPlayer.ViewsAt"/>; read off his track instead, the scan judged him on
+    /// differenced positions and could break an activity the frame never left. A tick no host has landed on has no
+    /// prediction since prediction became the host's alone (D283 group G, 3b); the scan goes in step 4.
     /// </remarks>
     public ScenePlayer? ActivityPlayerAt(double tick, int entityIndex)
     {
         int whole = (int)Math.Floor(tick);
 
         return entityIndex == timeline.RecorderEntityIndex && Player?.ViewsAt(whole) == true
-            ? timeline.PlayerAt(tick, entityIndex, recorderViewed: true, Prediction?.VelocityThrough(whole, LandedHost(whole)?.Input))
+            ? timeline.PlayerAt(tick, entityIndex, recorderViewed: true, LandedHost(whole)?.Entities?.LocalMotion?.Velocity)
             : timeline.PlayerAt(tick, entityIndex);
     }
 

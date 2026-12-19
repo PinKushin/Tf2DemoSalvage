@@ -1,5 +1,9 @@
 # Measurement 2026-10-26: what the seek scan costs for a point-of-view demo's recorder (B584, batch-31 review 2)
 
+> **Historical.** The probes below (`recorder-seek-scan`, `recorder-speed-gate`, `recorder-prediction-gaps`) and
+> `RecorderPrediction.VelocityThrough` were deleted in D283 group G 3b (2026-12-19), when prediction became the host's
+> alone (finding 118). They are in the git history before that commit.
+
 ## Observation
 
 Fable's second review of batch 31 (read, not measured): since batch-31 review 7, `TimelineMoments.ActivityPlayerAt` answers

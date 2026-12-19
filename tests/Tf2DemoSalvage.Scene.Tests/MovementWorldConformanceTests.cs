@@ -103,45 +103,6 @@ public sealed class MovementWorldConformanceTests
     }
 
     [Test]
-    public void Boxes_AStandingBuildingOfEitherTeam_IsABoxAtItsOrigin()
-    {
-        // CTraceFilterObject (tf_gamemovement.cpp:2234-2255) hits his own buildings, and CTraceFilterSimple everyone
-        // else's: TFCOLLISION_GROUP_OBJECT is refused to no group of player movement. SOLID_BBOX (2, const.h:240) is world-aligned.
-        ScenePlayer recorder = Player(1, team: 2);
-        SceneBuilding sentry = Building(40, team: 3) with { Position = (100f, 0f, 0f) };
-        SceneBuilding own = Building(41, team: 2) with { Position = (-100f, 0f, 0f) };
-
-        List<MovementBox> boxes = MovementWorld.Boxes([recorder], [sentry, own], RecorderInputs.From(recorder));
-
-        boxes.ShouldBe(
-        [
-            new MovementBox(new Vector3(80f, -20f, 0f), new Vector3(120f, 20f, 66f), 40, 0),
-            new MovementBox(new Vector3(-120f, -20f, 0f), new Vector3(-80f, 20f, 66f), 41, 0),
-        ]);
-    }
-
-    [Test]
-    public void Boxes_ABlueprintBeingPlaced_IsNoBox()
-    {
-        // tf_obj.cpp:881: a building being placed is FSOLID_NOT_SOLID.
-        ScenePlayer recorder = Player(1, team: 2);
-
-        MovementWorld.Boxes([recorder], [Building(40, team: 3) with { SolidFlags = 4 }], RecorderInputs.From(recorder)).ShouldBeEmpty();
-    }
-
-    [Test]
-    public void Boxes_AnEnemyAndATeamMate_OnlyTheEnemyIsABoxAndOnlyForHisTeamsContents()
-    {
-        // C_TFPlayer::ShouldCollide passes a player to PLAYER_MOVEMENT only when the mask has his team's contents.
-        ScenePlayer recorder = Player(1, team: 2);
-        ScenePlayer enemy = Player(2, team: 3) with { X = 50f };
-        ScenePlayer mate = Player(3, team: 2) with { X = -50f };
-
-        MovementWorld.Boxes([recorder, enemy, mate], [], RecorderInputs.From(recorder)).ShouldBe(
-            [new MovementBox(new Vector3(26f, -24f, 0f), new Vector3(74f, 24f, 82f), 2, MovementWorld.ContentsBlueTeam)]);
-    }
-
-    [Test]
     public void Sweep_FromInsideABoxStayingInside_IsAllSolid()
     {
         // CM_ClipBoxToBrush: never out at either end is allsolid, fraction 0, and the entity is the trace's.
@@ -269,7 +230,8 @@ public sealed class MovementWorldConformanceTests
     /// is set elsewhere and never met): a red recorder's box swept along x through
     /// entity 50, 100 units ahead, meets an alive enemy, a standing sentry and a solid door brush (`*1`, the slab of
     /// <see cref="RotatedBrushTraceConformanceTests.Level"/>), and nothing for a teammate, a dead or dormant enemy (out of
-    /// the partition), a blueprint being placed (`FSOLID_NOT_SOLID`, `tf_obj.cpp:881`) or a dormant door.
+    /// the partition), a blueprint being placed (`FSOLID_NOT_SOLID`, `tf_obj.cpp:881`) or a dormant door. A building is
+    /// met whatever its team: `CTraceFilterObject` hits his own (`tf_gamemovement.cpp:2234-2255`).
     /// </summary>
     /// <param name="what">The entity at 50.</param>
     /// <param name="hit">The entity the trace names; -1 for the world's clear trace.</param>
@@ -278,6 +240,7 @@ public sealed class MovementWorldConformanceTests
     [TestCase("dead", -1)]
     [TestCase("dormant enemy", -1)]
     [TestCase("sentry", 50)]
+    [TestCase("own sentry", 50)]
     [TestCase("blueprint", -1)]
     [TestCase("door", 50)]
     [TestCase("dormant door", -1)]
@@ -302,9 +265,10 @@ public sealed class MovementWorldConformanceTests
             entity.ModelPath = "*1";
             entity.Collision = Bsp();
         }
-        else if (what is "sentry" or "blueprint")
+        else if (what is "sentry" or "own sentry" or "blueprint")
         {
             entity.ClassName = "CObjectSentrygun";
+            entity.Team = what == "own sentry" ? 2 : 3;
             entity.Collision = new SceneCollision(SolidType: 2, SolidFlags: what == "blueprint" ? 4 : 0, CollisionGroup: 21)
             {
                 Mins = (-20f, -20f, 0f),
@@ -325,19 +289,6 @@ public sealed class MovementWorldConformanceTests
     }
 
     private static SceneCollision Bsp() => new(SolidType: 1, SolidFlags: 0, CollisionGroup: 0);
-
-    private static ScenePlayer Player(int index, int team) =>
-        new(index, 0f, 0f, 0f, team, Health: 100, PlayerClass: 3, LifeState: 0);
-
-    private static SceneBuilding Building(int index, int team) => new(index)
-    {
-        Team = team,
-        Mins = (-20f, -20f, 0f),
-        Maxs = (20f, 20f, 66f),
-        SolidType = 2,
-        SolidFlags = 0,
-        Position = (0f, 0f, 0f),
-    };
 }
 
 /// <summary>What prediction restores from the recorder's last networked state (<c>CPrediction::_Update</c>).</summary>
