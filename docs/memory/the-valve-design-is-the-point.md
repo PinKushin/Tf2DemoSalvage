@@ -20,3 +20,9 @@ does, and those are answered by reading the engine, not by holding a design revi
 Read the engine first, then build. Do not stop to ask whether to match Valve, and do not offer a smaller step that keeps
 the old shape longer. Code review still happens before a merge, but there is no design-review gate in front of moving to
 Valve's shape. Related: [[valve-parity-is-the-first-principle]], [[one-builder-not-one-rule-two-callers]].
+
+**Do not hand him order-of-work or structure questions.** Same day: *"I'm not understanding any of the decisions you have
+been giving me either, they are not really my decisions, you have the rules and what is the problem, I shouldn't be
+having to make minuscule decisions that I really am not sure of"*. The items-order question (D295) was one: the rules
+(Valve's shape, D293 one builder, D283 the timeline goes) answered it. Ask him only what he can see, or what the engine
+leaves ambiguous.

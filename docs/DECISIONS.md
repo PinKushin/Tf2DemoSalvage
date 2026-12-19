@@ -12647,3 +12647,10 @@ No reason was given beyond the pick.
 as one piece, with their consumers, before 3b+3c. One builder per piece of state still holds (D293): the timeline stops
 building them when the host does. This reverses the order, not the scope, of the earlier choice.
 
+**Correction, same day: the question should not have been his.** The owner: *"they are not really my decisions, you have
+the rules and what is the problem, I shouldn't be having to make minuscule decisions that I really am not sure of"*, and
+earlier, *"the point is to get the design to valve"*. The standing rules settle the order: the engine keeps the items on
+its entities (D89), one builder per piece of state (D293), the timeline goes (D283). The outcome is the same; the
+provenance is the lead's, from those rules, not a pick. Order-of-work and structure questions go to the rules, not to him
+(`docs/memory/the-valve-design-is-the-point.md`).
+
