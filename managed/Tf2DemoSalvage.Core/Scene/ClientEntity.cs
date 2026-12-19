@@ -200,6 +200,13 @@ public sealed class ClientEntity : IWeaponModelState
     /// </remarks>
     public string? ModelPath { get; set; }
 
+    /// <summary>
+    /// What `ValidateModelIndex` chooses among at each draw (`c_baseanimating.cpp:3194-3196`), as the last update left it:
+    /// the `m_nModelIndexOverrides`, and a wearable's or ammo pack's translated `m_nWorldModelIndex`; null when no vision flag
+    /// changes the model (<see cref="TfWeaponModels.VisionOf"/>).
+    /// </summary>
+    public VisionModels? Vision { get; internal set; }
+
     /// <summary>A TF weapon's client `m_nModelIndex` apart from the pointer (<see cref="IWeaponModelState.ClientModelIndex"/>).</summary>
     internal string? ClientModelIndex { get; set; }
 

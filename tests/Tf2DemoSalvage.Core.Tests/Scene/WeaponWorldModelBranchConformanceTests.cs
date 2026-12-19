@@ -1089,6 +1089,148 @@ public sealed class WeaponWorldModelBranchConformanceTests
         HostWeapon(demo, Facts().Building(DisguiseModel), weapon => weapon.ModelPath).ShouldBe(expected);
     }
 
+    /// <summary>
+    /// **The host's update validates with the flags the last render computed** (`c_baseentity.cpp:2494-2532`, `:2609`):
+    /// the cases of <see cref="Build_AnEntitysModelIndexOverrides_AreTheModelByTheLocalVisionFlags"/>, on the host's entity.
+    /// </summary>
+    /// <param name="overrides">`m_nModelIndexOverrides` by mode, as precache indices into the fixture's table.</param>
+    /// <param name="pyrovision">Whether the recorder carries Pyrovision goggles.</param>
+    /// <param name="holiday">Whether the holiday is active.</param>
+    /// <param name="expected">The prop's model at the end.</param>
+    [TestCase(new[] { 0, 0, 0, 0 }, false, false, WireModel)]
+    [TestCase(new[] { 2, 0, 0, 0 }, false, false, ItemModel)]
+    [TestCase(new[] { 0, 3, 0, 0 }, true, false, BubbleWand)]
+    [TestCase(new[] { 0, 3, 0, 0 }, false, false, WireModel)]
+    [TestCase(new[] { 2, 3, 4, 0 }, true, true, Guitar)]
+    [TestCase(new[] { 2, 3, 4, 0 }, false, false, ItemModel)]
+    public void RunFrame_AnEntitysModelIndexOverrides_AreTheModelByTheLastRendersFlags(
+        int[] overrides, bool pyrovision, bool holiday, string expected)
+    {
+        RecordingWeaponFacts facts = new(ItemModel, FactsByModel())
+        {
+            Pyrovision = pyrovision ? new HashSet<int> { VisionItem } : new HashSet<int>(),
+            Holiday = holiday,
+        };
+        byte[] demo = SyntheticAnimatingProp.Weapon(
+            Models,
+            new TfWeaponSpec
+            {
+                ClassName = SyntheticAnimatingProp.DynamicPropClass,
+                GameRules = true,
+                RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                OwnedItem = (VisionItem, SyntheticAnimatingProp.WatcherSlot),
+                Overrides = _ => overrides,
+            },
+            [.. Enumerable.Range(0, 3).Select(frame => (frame * 10, 1, new[] { 0.5f, 0.5f }, (float?)null, (int?)null))]);
+
+        HostWeapon(demo, facts, prop => prop.ModelPath)[^1].ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **The host validates again at every draw, with that render's flags** (`c_baseanimating.cpp:3194-3196`): the cases of
+    /// <see cref="Draw_APickupCreatedAndNeverUpdated_TakesTheFramesPyroOverride"/>, drawn from the host's entity once a
+    /// render after the packet has computed the goggles. The update's own validation read the render before and holds the
+    /// wire's model.
+    /// </summary>
+    /// <param name="goggles">Whether the recorder carries Pyrovision goggles, registered in packet 0.</param>
+    /// <param name="team">The recorder's team: 1 a spectator, 2 a player.</param>
+    /// <param name="spectatePyrovision">The watcher's `tf_spectate_pyrovision` at the draw.</param>
+    /// <param name="drawn">The model drawn.</param>
+    [TestCase(true, 2, false, BubbleWand)]
+    [TestCase(false, 2, false, WireModel)]
+    [TestCase(false, 1, true, BubbleWand)]
+    [TestCase(false, 1, false, WireModel)]
+    [TestCase(false, 2, true, WireModel)]
+    public void DrawnModel_APickupCreatedAndNeverUpdated_TakesTheRendersPyroOverride(
+        bool goggles, int team, bool spectatePyrovision, string drawn)
+    {
+        RecordingWeaponFacts facts = new(ItemModel, FactsByModel())
+        {
+            Pyrovision = goggles ? new HashSet<int> { VisionItem } : new HashSet<int>(),
+        };
+        byte[] demo = SyntheticAnimatingProp.Weapon(
+            Models,
+            new TfWeaponSpec
+            {
+                ClassName = SyntheticAnimatingProp.DynamicPropClass,
+                GameRules = true,
+                RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = team } : null,
+                OwnedItem = (VisionItem, SyntheticAnimatingProp.WatcherSlot),
+                Overrides = _ => [0, 3, 0, 0],
+            },
+            (0, 1, new[] { 0.5f, 0.5f }, (float?)null, (int?)null));
+
+        (string? held, string? shown) = HostDraw(demo, facts, spectatePyrovision);
+
+        held.ShouldSatisfyAllConditions(
+            () => held.ShouldBe(WireModel, "the update validated with the render before it"),
+            () => shown.ShouldBe(drawn));
+    }
+
+    /// <summary>
+    /// **A wearable and an ammo pack draw their creation model translated by the render's weapon flags**
+    /// (`tf_item_wearable.cpp:510-516`, `c_tf_ammo_pack.cpp:112-118`): the cases of
+    /// <see cref="Draw_AWearableOrAmmoPack_IsItsCreationModelTranslatedByTheFrame"/>, on the host. The creating update's own
+    /// validation is untranslated.
+    /// </summary>
+    /// <param name="className">The entity's class.</param>
+    /// <param name="model">The model it is created with.</param>
+    /// <param name="goggles">Whether the recorder carries Pyrovision goggles.</param>
+    /// <param name="drawn">The model drawn.</param>
+    [TestCase(SyntheticAnimatingProp.AmmoPackClass, Rainblower, false, Flamethrower)]
+    [TestCase(SyntheticAnimatingProp.AmmoPackClass, Rainblower, true, Rainblower)]
+    [TestCase(SyntheticAnimatingProp.WearableClass, DemoBombs, true, DemoBottle)]
+    [TestCase(SyntheticAnimatingProp.WearableClass, DemoBombs, false, DemoBombs)]
+    [TestCase(SyntheticAnimatingProp.DynamicPropClass, Rainblower, false, Rainblower)]
+    public void DrawnModel_AWearableOrAmmoPack_IsItsCreationModelTranslatedByTheRender(
+        string className, string model, bool goggles, string drawn)
+    {
+        string[] models = [.. Models, DemoBombs, DemoBottle];
+        RecordingWeaponFacts facts = new(ItemModel, models.Where(name => name.Length > 0).ToDictionary(
+            name => name, _ => new ModelFacts([false, false], StaticProp: false, SequenceLoops: null), StringComparer.Ordinal))
+        {
+            Pyrovision = goggles ? new HashSet<int> { VisionItem } : new HashSet<int>(),
+        };
+        byte[] demo = SyntheticAnimatingProp.Weapon(
+            models,
+            new TfWeaponSpec
+            {
+                ClassName = className,
+                GameRules = true,
+                RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                OwnedItem = (VisionItem, SyntheticAnimatingProp.WatcherSlot),
+            },
+            (0, Array.IndexOf(models, model), new[] { 0.5f, 0.5f }, (float?)null, (int?)null));
+
+        (string? held, string? shown) = HostDraw(demo, facts, spectatePyrovision: false);
+
+        held.ShouldSatisfyAllConditions(
+            () => held.ShouldBe(model, "the creating update validates untranslated"),
+            () => shown.ShouldBe(drawn));
+    }
+
+    /// <summary>The prop's held model and its draw on the host, a few renders after its one packet.</summary>
+    private static (string? Held, string? Drawn) HostDraw(byte[] demo, RecordingWeaponFacts facts, bool spectatePyrovision)
+    {
+        ReadOnlyMemory<byte> file = demo;
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false, facts.FactsOf) { Install = () => facts });
+
+        for (int frame = 0; frame < 5; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        ClientEntity prop = host.Entities!.Get(SyntheticAnimatingProp.EntityIndex).ShouldNotBeNull();
+        return (prop.ModelPath, host.DrawnModel(prop, spectatePyrovision));
+    }
+
     /// <summary>The weapon's value on the host after each frame, each change once, in order.</summary>
     private static List<T> HostWeapon<T>(byte[] demo, RecordingWeaponFacts facts, Func<ClientEntity, T> read)
     {

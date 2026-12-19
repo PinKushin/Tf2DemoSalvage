@@ -235,8 +235,6 @@ public sealed class DemoHost : IDisposable
     /// </summary>
     internal PropFeed? Props { get; private set; }
 
-    /// <summary>Each wearable's `m_nWorldModelIndex` model, with its serial.</summary>
-    private readonly Dictionary<int, (int Serial, string? Model)> _creationModels = [];
 
     /// <summary>
     /// A packet's inputs to the attribute provision and vision step, as it is applied (D283 group G): a received `m_iState`
@@ -296,6 +294,84 @@ public sealed class DemoHost : IDisposable
     }
 
     /// <summary>
+    /// Each updated entity's `ValidateModelIndex` in its `PostDataUpdate` (`c_baseentity.cpp:2609`), with the flags the last
+    /// render computed, and what every later draw chooses among (<see cref="ClientEntity.Vision"/>).
+    /// </summary>
+    /// <remarks>
+    /// A wearable or ammo pack first sets `m_nModelIndex = GetWorldModelIndex()` (`tf_item_wearable.cpp:510-516`,
+    /// `c_tf_ammo_pack.cpp:112-118`), whose `m_nWorldModelIndex` is the creating update's model, kept by its creating
+    /// `OnDataChanged` (`tf_item_wearable.cpp:796-806`) and untranslated in the creating update's own validation
+    /// (<see cref="VisionModels.AtCreation"/>). Every entity but a player then takes an `m_nModelIndexOverrides` entry the
+    /// flags select (`c_baseentity.cpp:2494-2532`). A TF weapon's `m_nModelIndex` is its own `UpdateModelIndex`'s
+    /// (<see cref="WeaponModel"/>); the pointer is set to the override, or back to `m_nModelIndex`, alone.
+    /// </remarks>
+    private void ValidateModels(List<DecodedEntity> applied)
+    {
+        if (Entities is null || _table is null || Props is null)
+        {
+            return;
+        }
+
+        TfWeaponModels weapons = Props.Weapons;
+        int protocol = _state.NetworkProtocol;
+        foreach (DecodedEntity decoded in applied)
+        {
+            if (decoded.UpdateType is not (EntityUpdateType.Enter or EntityUpdateType.Delta)
+                || !_table.TryGet(decoded.EntityIndex, out EntityState? state)
+                || Entities.Get(decoded.EntityIndex) is not { IsPlayer: false } entity)
+            {
+                continue;
+            }
+
+            if (entity.IsTfWeapon)
+            {
+                entity.Vision = TfWeaponModels.VisionOf(state, null, false, false, null, _precache, protocol, _table);
+                if (entity.ClientModelIndex is { } index)
+                {
+                    entity.ModelPath = TfWeaponModels.ModelIndexOverride(state, _precache, protocol, weapons.VisionFlags) ?? index;
+                }
+
+                continue;
+            }
+
+            bool translates = weapons.TranslatesEachDraw.Contains(state.ClassId);
+            string? creationModel = translates ? weapons.CreationModel(state, entity.ModelPath) : null;
+            entity.Vision = TfWeaponModels.VisionOf(
+                state,
+                creationModel,
+                translates,
+                weapons.Wearables.Contains(state.ClassId),
+                // "" for a wire index no table holds: `SetModelByIndex` of it is the NULL model (B873 review 8, item 3).
+                entity.ModelPath ?? string.Empty,
+                _precache,
+                protocol,
+                _table);
+            entity.ModelPath = TfWeaponModels.Validated(
+                state, entity.ModelPath, entity.Vision, _table, weapons.VisionFlags, weapons.WeaponVisionFlags);
+        }
+    }
+
+    /// <summary>
+    /// An entity's `ValidateModelIndex` at its draw (`c_baseanimating.cpp:3194-3196`): its choices
+    /// (<see cref="ClientEntity.Vision"/>) by this render's flags, with the watcher's `tf_spectate_pyrovision`.
+    /// </summary>
+    /// <param name="entity">The entity drawn.</param>
+    /// <param name="spectatePyrovision">The watcher's `tf_spectate_pyrovision`.</param>
+    /// <returns>The model drawn; "" for the NULL pointer, null for none.</returns>
+    public string? DrawnModel(ClientEntity entity, bool spectatePyrovision)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        if (entity.Vision is not { } choices || _table is null)
+        {
+            return entity.ModelPath;
+        }
+
+        (int vision, int weaponVision) = (VisionFlags ?? default).With(spectatePyrovision);
+        return choices.Resolve(
+            entity.ModelPath ?? string.Empty, vision, weaponVision, TfWeaponModels.ParachuteActive(choices, _table));
+    }
+
+    /// <summary>
     /// `g_nLocalPlayerVisionFlags` and its weapons check as this render computed them, without the watcher's
     /// `tf_spectate_pyrovision` (<see cref="LocalVisionFlags.With"/>); null before the install's facts.
     /// </summary>
@@ -350,10 +426,8 @@ public sealed class DemoHost : IDisposable
     private PlayerChild Child(EntityState state) => PlayerChild.Describe(
         _table!,
         state,
-        _creationModels.TryGetValue(state.EntityIndex, out (int Serial, string? Model) created) && created.Serial == state.SerialNumber
-            ? created.Model
-            : null,
-        Props!.Weapons.Wearables.Contains(state.ClassId),
+        Props!.Weapons.CreatedModel(state),
+        Props.Weapons.Wearables.Contains(state.ClassId),
         Props.MergesItself.Contains(state.ClassId),
         _precache,
         _state.NetworkProtocol);
@@ -1172,19 +1246,12 @@ public sealed class DemoHost : IDisposable
         ProvisionReceived(applied);
         _packets.Apply(applied, _table, new ClientFrameClock(LastTimeStamp, _interpolation, LastTimeStamp), WeaponModel);
         _entityUpdates++;
+        ValidateModels(applied);
         NoteReceived(applied);
 
-        // Each corpse its packet creates, built at the frame's data-change events (`RunFrame`, D283 group F), and each
-        // wearable's `m_nWorldModelIndex`, its wire model as its creating `OnDataChanged` leaves it (`tf_item_wearable.cpp:800-805`).
-        // At the tick of the frame that reads it, `ReadAt`, as the timeline's feed: a signon command is read before any frame.
+        // Each corpse its packet creates, built at the frame's data-change events (`RunFrame`, D283 group F), at the tick of
+        // the frame that reads it, `ReadAt`, as the timeline's feed: a signon command is read before any frame.
         Corpses.Observe(applied, _table, ReadAt(command));
-        foreach (DecodedEntity entity in applied)
-        {
-            if (_table.TryGet(entity.EntityIndex, out EntityState? made) && made.JustCreated && Props!.Weapons.Wearables.Contains(made.ClassId))
-            {
-                _creationModels[entity.EntityIndex] = (made.SerialNumber, DemoTimeline.TrackModel(made, _precache, _state.NetworkProtocol));
-            }
-        }
 
         // The HUD's entities change as they are received: `RecvProxy_CappingTeam` calls `SetCappingTeam`, which stamps
         // `gpGlobals->curtime` and fires `controlpoint_updatecapping` to the icons (`c_team_objectiveresource.cpp:36-40`,
@@ -1436,7 +1503,6 @@ public sealed class DemoHost : IDisposable
 
         // A new schema makes a new entity list (`Entities`, below): every corpse and wearable goes with the old one.
         Corpses = new CorpseFeed();
-        _creationModels.Clear();
         HashSet<int> animating = [];
         HashSet<int> players = [];
         HashSet<int> viewModels = [];

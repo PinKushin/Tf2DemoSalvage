@@ -5713,3 +5713,32 @@ Three sabotages, each reddening only its own cases:
 
 Still on the timeline, next: wearables, whose model is chosen at each draw with the plain flags plus the watcher's
 `tf_spectate_pyrovision`. Also drawing the host's weapons and wearables (`PlayedClasses`), and deleting the replay.
+
+### Group G, every entity's vision models on the host (2026-12-18)
+
+The host now validates each updated entity's model in its `PostDataUpdate` (`DemoHost.ValidateModels`,
+`c_baseentity.cpp:2609`). It uses the flags the last render computed, and keeps what every later draw chooses among on
+the entity (`ClientEntity.Vision`). The rules are the timeline's own (`TfWeaponModels.VisionOf`, `Validated`), so one
+code serves both:
+- A wearable or ammo pack takes its creation model (`m_nWorldModelIndex`), untranslated in its creating update
+  (`tf_item_wearable.cpp:510-516`, `:796-806`; `c_tf_ammo_pack.cpp:112-118`).
+- Every entity but a player takes the `m_nModelIndexOverrides` entry the flags select (`c_baseentity.cpp:2494-2532`).
+- A TF weapon's pointer is the override, or its own `m_nModelIndex` again.
+
+At draw, `DemoHost.DrawnModel` resolves those choices with this render's flags and the watcher's
+`tf_spectate_pyrovision` (`c_baseanimating.cpp:3194-3196`).
+
+The host's own map of wearable creation models is gone. Its corpse gear reads `TfWeaponModels.CreatedModel` (D293).
+
+Tests: the timeline's three cases, run on the host:
+- overrides by flags;
+- a pickup created and never updated taking the render's Pyro override, including from the watcher's cvar;
+- a wearable or ammo pack drawing its translated creation model.
+
+All 16 cases pass. Three sabotages, each reddening only its own cases:
+- Drawing with no flags reddened the four Pyro draws.
+- Keeping no creation model reddened the two translations.
+- Validating the update with no flags reddened the two flag-selected overrides.
+
+Next: the view draws weapons and wearables from the host entity (`PlayedClasses`, `DrawnModel`). Then the timeline's
+replay goes.
