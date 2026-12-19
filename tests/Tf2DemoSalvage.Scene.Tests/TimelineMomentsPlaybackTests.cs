@@ -883,4 +883,38 @@ public sealed class TimelineMomentsPlaybackTests
             prop.Origin[0].ShouldBe(interpolated);
         }
     }
+
+    /// <summary>
+    /// The recorder is drawn with the velocity and ground the landed host's prediction left on him (D283 group G:
+    /// `m_vecVelocity` and `m_hGroundEntity` are predicted fields, `c_baseentity.cpp:498`, `c_baseplayer.cpp:405`), not
+    /// with a second prediction of the timeline's. Each host frame predicts one new command moving him at 40 units a
+    /// second, on the ground or off it. The control: the demo's own networked velocity is not 40.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void PlayersAt_ALandedHostsPrediction_DrawsTheRecordersVelocityAndGround(bool onGround)
+    {
+        const int Recorder = 1;
+        byte[] demo = SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, 0f);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        int sequence = 0;
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, TwoTicks,
+            _ => new ClientEntityList(_ => false)
+            {
+                LocalPrediction = (tick, _, _) => new PredictedFrame(
+                    [new PredictedCommand(tick, (0f, 0f, 0f), ++sequence, (40f, 0f, 0f)) { OnGround = onGround }]),
+            },
+            0.25,
+            () => new DemoPlayer(timeline));
+        TimelineMoments moments = new(timeline) { Playback = playback, Player = new DemoPlayer(timeline) };
+        List<ScenePlayer> players = [];
+
+        moments.PlayersAt(105, players);
+
+        ScenePlayer recorder = players.Single(player => player.EntityIndex == Recorder);
+        moments.LandedHost(105).ShouldNotBeNull("the control: the host landed on the tick");
+        timeline.PlayerAt(105, Recorder)?.Velocity.ShouldNotBe((40f, 0f, 0f), "the control: the networked velocity differs");
+        (recorder.Velocity, recorder.GroundEntity is not null).ShouldBe(((40f, 0f, 0f), onGround));
+    }
 }

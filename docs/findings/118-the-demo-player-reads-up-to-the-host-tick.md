@@ -5833,3 +5833,30 @@ frames and only the first keeps it. The corpus test
 seven at the same command ticks as the 2026-10-07 measurement. `StepClientSoundsOver_AHostFramesLanding_SoundsOnceForThatFrame`
 (Presentation) draws each host frame twice and hears its landing once. Each of the three was reddened by its own
 sabotage: the first-time check dropped, the once-per-host-frame check broken, and the `Landing` fill emptied.
+
+### Group G, the recorder's drawn velocity and ground come from the host (2026-12-19)
+
+**The engine.** `m_vecVelocity` (`DEFINE_PRED_FIELD_TOL`, `c_baseentity.cpp:498`) and `m_hGroundEntity`
+(`DEFINE_PRED_FIELD`, `c_baseplayer.cpp:405`) are predicted fields. The pass restores the packet's values before it
+runs anything (`prediction.cpp:1781-1784`), and each command's move leaves its own on him. Whatever reads
+`GetAbsVelocity()` or `GetGroundEntity()` on the local player after prediction reads those.
+
+**Before.** The host's list already took each command's velocity, but not its ground. The drawn recorder then ignored
+the host: `TimelineMoments.PlayersAt` asked `RecorderPrediction.MotionAt` for a second prediction, run with the
+timeline's globals.
+
+**Now.** `PredictedSlot` holds `m_hGroundEntity`, saved and restored with the networked part. Each `PredictedCommand`
+carries whether its move ended on the ground, and `Perform` writes it through the timeline's existing rule
+(`DemoTimeline.PredictedGround`, now shared): the ground he had, the world's where he had none, none off the ground.
+*Interpolated*: the port's movement says only whether he is on the ground, not which entity its trace hit.
+`ClientEntityList.LocalMotion` reads the local player's velocity and ground. `PlayersAt` takes it wherever a host has
+landed on the tick. `MotionAt` is now read only where no host has landed.
+
+**Tests.** `RunPrediction_ACommandsMove_LeavesItsGroundAndVelocityTillTheNextPass` (Core, three cases): restoring a
+null ground as anything else reddened the null case. `PlayersAt_ALandedHostsPrediction_DrawsTheRecordersVelocityAndGround`
+(Scene, two cases): reading the timeline's prediction instead of the host's reddened both.
+
+**Still open.** `m_fFlags` (`DEFINE_PRED_FIELD`, `c_baseentity.cpp:504`) is not predicted on the host, so the
+recorder's `FL_ONGROUND` and `FL_DUCKING` are the packet's, as they were. The error check compares neither field
+(B946). The seek scan's `VelocityThrough` still predicts from the timeline for ticks no host has landed on; it goes with
+3b+3c.

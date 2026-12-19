@@ -594,6 +594,7 @@ public sealed class RecorderPrediction
                 (player.Velocity.X, player.Velocity.Y, player.Velocity.Z), command.Command, paused[index])
             {
                 Landing = movement.LandingVolume is { } landed ? (landed, player.Surface?.Name) : null,
+                OnGround = player.OnGround,
             };
             player.TickBase = ran.TickBaseAfter;
             commands?.Add(ran);

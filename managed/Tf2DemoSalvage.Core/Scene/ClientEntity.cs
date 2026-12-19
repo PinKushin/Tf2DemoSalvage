@@ -1076,7 +1076,8 @@ public sealed class ClientEntity : IWeaponModelState
             (Velocity[0], Velocity[1], Velocity[2]),
             (Angles[0], Angles[1], Angles[2]),
             (NetworkAngles[0], NetworkAngles[1], NetworkAngles[2]),
-            TickBase);
+            TickBase,
+            GroundEntity);
 
     /// <summary>
     /// `RestoreData` of one part of <paramref name="from"/> (`predictioncopy.cpp:1050-1056`): its copied fields, its networked
@@ -1092,6 +1093,7 @@ public sealed class ClientEntity : IWeaponModelState
             (NetworkAngles[0], NetworkAngles[1], NetworkAngles[2]) = from.NetworkAngles;
             (Velocity[0], Velocity[1], Velocity[2]) = from.Velocity;
             TickBase = from.TickBase;
+            GroundEntity = from.GroundEntity;
         }
 
         if (part != PredictionCopy.NetworkedOnly)

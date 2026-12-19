@@ -11585,7 +11585,15 @@ public sealed class DemoTimeline
     /// <summary>Worldspawn's entity index.</summary>
     private const int WorldEntity = 0;
 
-    private static int? PredictedGround(int? networked, bool onGround) => onGround ? networked ?? WorldEntity : null;
+    /// <summary>
+    /// The ground entity a predicted move leaves: the one he had where it ends on the ground, the world's where he had
+    /// none, and none where it ends off it. *Interpolated*: the port's movement says only whether he is on the ground,
+    /// not which entity its trace hit.
+    /// </summary>
+    /// <param name="networked">The ground entity before the move.</param>
+    /// <param name="onGround">Whether the move ended on the ground.</param>
+    /// <returns>The ground entity's index, or null for none.</returns>
+    internal static int? PredictedGround(int? networked, bool onGround) => onGround ? networked ?? WorldEntity : null;
 
     /// <summary>
     /// The drawn yaw of a custom model without the class's animations, which `CTFPlayerAnimState::Update` writes to

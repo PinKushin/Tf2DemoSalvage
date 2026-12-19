@@ -1090,6 +1090,15 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
     private readonly List<PredictedCommand> _landings = [];
 
+    /// <summary>
+    /// The local player's `m_vecVelocity` and whether `GetGroundEntity()` holds one, as this frame's prediction left them
+    /// on him, or as the packet left them where none ran; null with no local player.
+    /// </summary>
+    public PredictedMotion? LocalMotion =>
+        Get(LocalPlayer) is { } local
+            ? new PredictedMotion((local.Velocity[0], local.Velocity[1], local.Velocity[2]), local.GroundEntity is not null)
+            : null;
+
     /// <summary>The <see cref="FrameCount"/> <see cref="_landings"/> was predicted in.</summary>
     private int _landingsFrame;
 
@@ -1224,6 +1233,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 local.Velocity[0] = command.Velocity.X;
                 local.Velocity[1] = command.Velocity.Y;
                 local.Velocity[2] = command.Velocity.Z;
+
+                // The move's `SetGroundEntity` into the predicted `m_hGroundEntity` (`c_baseplayer.cpp:405`).
+                if (command.OnGround is { } grounded)
+                {
+                    local.GroundEntity = DemoTimeline.PredictedGround(local.GroundEntity, grounded);
+                }
 
                 // His `PhysicsSimulate` runs the command (`RunCommand`, `prediction.cpp:882-980`) at its curtime, its
                 // effects only the first time it is predicted (`:1208`, `:1632`, `:1675`).

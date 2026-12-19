@@ -94,6 +94,30 @@ public sealed class ClientEntityPredictedFieldsConformanceTests
     }
 
     /// <summary>
+    /// `m_hGroundEntity` and `m_vecVelocity` are predicted fields (`DEFINE_PRED_FIELD`, `c_baseplayer.cpp:405`;
+    /// `DEFINE_PRED_FIELD_TOL`, `c_baseentity.cpp:498`): a command's move leaves them on him, and the next pass restores
+    /// the packet's before it runs anything (`prediction.cpp:1781-1784`). A move onto the ground keeps the networked ground
+    /// entity, else the world's; a move off it clears it. The control: a pass with no command leaves the packet's.
+    /// </summary>
+    [TestCase(0, false, null)]
+    [TestCase(null, true, 0)]
+    [TestCase(7, true, 7)]
+    public void RunPrediction_ACommandsMove_LeavesItsGroundAndVelocityTillTheNextPass(int? networked, bool onGround, int? predicted)
+    {
+        (ClientEntityList list, _) = WithPredictedViewModel();
+        ClientEntity local = list.Get(list.LocalPlayer)!;
+        local.GroundEntity = networked;
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(100, (0f, 0f, 0f), 10, (5f, 0f, 0f)) { OnGround = onGround }]));
+        (int? Ground, PredictedMotion? Motion) moved = (local.GroundEntity, list.LocalMotion);
+        list.RunPrediction(new PredictedFrame([]));
+
+        moved.ShouldBe((predicted, new PredictedMotion((5f, 0f, 0f), predicted is not null)));
+        (local.GroundEntity, list.LocalMotion).ShouldBe((networked, new PredictedMotion((0f, 0f, 0f), networked is not null)));
+    }
+
+    /// <summary>
     /// A second `dem_datatables` replaces the list, but `cmd->hasbeenpredicted` is on the command, in the usercmd ring the
     /// new list takes over: after the old list predicted 10 and 11, the new one runs them again not for the first time, and
     /// 12 for the first. `last_command_ack` and where the vstdlib stream is come with it

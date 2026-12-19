@@ -49,6 +49,12 @@ public readonly record struct PredictedCommand(
     /// first time the command is predicted (<see cref="ClientEntityList.Landings"/>).
     /// </summary>
     public (float Volume, string? Surface)? Landing { get; init; }
+
+    /// <summary>
+    /// Whether its move left him on the ground: `SetGroundEntity` from `CategorizePosition` (`gamemovement.cpp`), into
+    /// the predicted `m_hGroundEntity` (`c_baseplayer.cpp:405`). Null where a test states no move, which leaves it.
+    /// </summary>
+    public bool? OnGround { get; init; }
 }
 
 /// <summary>What <c>CPrediction::Update</c> left on the local player in one frame (D205, B862).</summary>

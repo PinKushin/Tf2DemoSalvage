@@ -788,10 +788,13 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public void PlayersAt(double tick, ICollection<ScenePlayer> into, bool interpolating = true)
     {
         // The viewpoint first: it advances the host, whose inputs prediction then reads once landed (D283 group E).
+        // The recorder's velocity and ground are what the landed host's prediction left on him (D283 group G); the
+        // timeline's own prediction only where no host has landed.
         Core.Container.RecordedView? viewpoint = ViewpointAt(tick, interpolating);
-        timeline.PlayersAt(
-            tick, into, interpolating, viewpoint, _playerFeet,
-            Prediction?.MotionAt(tick, LandedHost((int)Math.Floor(tick))?.Input), Clock);
+        PredictedMotion? motion = LandedHost((int)Math.Floor(tick)) is { Entities: { } list }
+            ? list.LocalMotion
+            : Prediction?.MotionAt(tick);
+        timeline.PlayersAt(tick, into, interpolating, viewpoint, _playerFeet, motion, Clock);
         PlayPlayers(tick, into, interpolating);
     }
 
