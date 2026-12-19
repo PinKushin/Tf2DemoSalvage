@@ -100,68 +100,6 @@ public sealed class AnimationReview4ConformanceTests
     }
 
     /// <summary>
-    /// **A trim's carry serves every step of the track's schedule** (item 2, Fable, the cavecrew reviewer): the fixture of
-    /// <see cref="AnimationReview3ConformanceTests.At_AfterATrimPastAnOldArm_DrawsWhatTheUntrimmedTrackDraws"/> under a
-    /// schedule that raises `sv_client_min_interp_ratio` at 1500. `At(1000)` samples under `AsOf(999)`, the prefix before
-    /// that step — another instance than the track's own — and the frames it asks are ones every prefix answers alike
-    /// (a frame's target is <c>AsOf( frame − 1 )</c>'s). Untrimmed and trimmed both draw 610's live 0.9. The control is the
-    /// one-step schedule, whose `AsOf` is the track's own instance.
-    /// </summary>
-    [TestCase(true)]
-    [TestCase(false)]
-    public void At_AfterATrimUnderAMultiStepSchedule_DrawsWhatTheUntrimmedTrackDraws(bool stepped)
-    {
-        InterpolationSchedule schedule = stepped
-            ? InterpolationSchedule.From(new ClientInterp(), new ServerConVars(), [(1500, MinimumRatio(4))], Interval)
-            : InterpolationSchedule.Tf2Default;
-        ScenePropTrack untrimmed = AnimationReview3ConformanceTests.ArmedLongAgo();
-        ScenePropTrack trimmed = AnimationReview3ConformanceTests.ArmedLongAgo();
-        untrimmed.Interpolation = schedule;
-        trimmed.Interpolation = schedule;
-
-        trimmed.TrimBefore(1000);
-
-        ReferenceEquals(schedule.AsOf(999), schedule).ShouldBe(!stepped, "the control: only the stepped schedule samples under a prefix");
-        float[] drawn = [untrimmed.At(1000d)!.Value.PoseParameters[0], trimmed.At(1000d)!.Value.PoseParameters[0]];
-        drawn.ShouldBe([0.9f, 0.9f]);
-    }
-
-    /// <summary>
-    /// **A trim carries the listing the real gate gives** (item 3, Sonnet): the fixture of
-    /// <see cref="AnimationReview3ConformanceTests.PropsAt_ALatchOnAnUpdateThatHidTheEntity_ListsNothing"/>, the track
-    /// trimmed at 41 after a timeline bound its `ShouldInterpolate` — as `Builder.Trim` now binds before trimming. Hidden at
-    /// 40's latch, nothing lists it and the live 0.6 draws at 41, trimmed or not; an unbound trim took every listing as
-    /// made and carried the blend. The control is visible at 40: still blending below 0.6.
-    /// </summary>
-    [TestCase(true)]
-    [TestCase(false)]
-    public void PropsAt_ATrimAfterALatchTheGateRefused_ListsNothing(bool hidden)
-    {
-        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
-        ScenePose latched = new() { X = 1f, PoseParameters = [0.6f] };
-
-        track.Add(0, new ScenePose { PoseParameters = [0.2f] }, 0, 0, 0, AnimationSent.Everything, predictable: false);
-        track.ResetLatched(0);
-        track.Add(
-            40, latched with { Hidden = hidden }, 40, 40, 40,
-            new AnimationSent(0, UInt128.Zero) { PoseParameters = 1, AnimationTime = true }, predictable: false);
-        track.Add(41, latched, 40, 40, 40, default, predictable: false);
-
-        _ = DemoTimeline.ForTracks([track]);
-        track.TrimBefore(41);
-        float drawn = Drawn(DemoTimeline.ForTracks([track]), 41).PoseParameters[0];
-
-        if (hidden)
-        {
-            drawn.ShouldBe(0.6f);
-        }
-        else
-        {
-            drawn.ShouldBeLessThan(0.6f);
-        }
-    }
-
-    /// <summary>
     /// **A new sequence keeps a client-side cycle** (item 5(c), Fable, Sonnet, the cavecrew reviewer): created at 100, the
     /// parity changes at 110 with no frame-reset toggle. `ResetSequence`'s parity path resets `m_iv_flCycle` alone
     /// (<c>c_baseanimating.cpp:4737-4748</c>) and the client's cycle is kept across the update (<c>:4648</c>,
@@ -271,13 +209,6 @@ public sealed class AnimationReview4ConformanceTests
 
             seen.ShouldAllBe(cycle => BitConverter.SingleToInt32Bits(cycle) == BitConverter.SingleToInt32Bits(alone));
         }
-    }
-
-    private static ServerConVars MinimumRatio(int ratio)
-    {
-        ServerConVars server = new();
-        server.Apply(new SetConVarMessage([new KeyValuePair<string, string>("sv_client_min_interp_ratio", $"{ratio}")]));
-        return server.Snapshot();
     }
 
     private static ScenePose Drawn(DemoTimeline timeline, int tick)

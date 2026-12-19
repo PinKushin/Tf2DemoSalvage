@@ -277,121 +277,6 @@ public sealed class InterpolatedHistory
     /// <summary>How many entries the history holds.</summary>
     public int Count => _changeTimes.Count;
 
-    /// <summary>
-    /// Drops entries received before <paramref name="cut"/>, keeping <paramref name="tail"/> of them (D217 step 3).
-    /// </summary>
-    /// <param name="cut">The earliest tick a later question can be asked at, less its lookback.</param>
-    /// <param name="tail">How many entries before the cut to keep, for the spline's older samples.</param>
-    /// <remarks>
-    /// **Indices here are relative and that is safe**: <see cref="Bracketing"/> is produced and consumed within one call
-    /// on the same history, never held across a trim. A generation that began before the cut starts at the first kept
-    /// entry, which every answer at or after the cut already reaches no lower than.
-    /// </remarks>
-    internal void DropReceivedBefore(int cut, int tail)
-    {
-        int drop = DropCount(cut, tail);
-
-        if (drop > 0)
-        {
-            RemoveOldest(drop);
-        }
-
-        _held = null;
-    }
-
-    /// <summary>
-    /// Keeps, at the next trim at <paramref name="cut"/>, every entry the engine's list still held there too: from the first
-    /// of its generation, unflushed by the cut, at or above <paramref name="floor"/> (B920 lead's review, the trim property
-    /// test's seed 65). Every question about that trim's drop then answers it (<see cref="DropCount"/>).
-    /// </summary>
-    /// <param name="cut">The trim's cut.</param>
-    /// <param name="floor">The lowest changetime the list held at the cut, its pruned floor over every variable.</param>
-    /// <remarks>
-    /// A later entry stamped below every kept one flushes them (`AddToHead`, <c>interpolatedvar.h:707-718</c>), and the
-    /// spline's third sample is then the entry below it in the engine's list, which no prune had removed: a tail counted
-    /// by arrival alone dropped it.
-    /// </remarks>
-    internal void HoldFrom(int cut, double floor) => _held = (cut, floor);
-
-    /// <summary>The held floor <see cref="HoldFrom"/> set for the next trim, or null.</summary>
-    private (int Cut, double Floor)? _held;
-
-    /// <summary>
-    /// The arrival of the oldest entry <see cref="DropReceivedBefore"/> would keep, or null for an empty history.
-    /// </summary>
-    /// <param name="cut">As <see cref="DropReceivedBefore"/>.</param>
-    /// <param name="tail">As <see cref="DropReceivedBefore"/>.</param>
-    /// <returns>That arrival tick.</returns>
-    internal int? OldestKeptBy(int cut, int tail) =>
-        _changeTimes.Count == 0 ? null : _received[Math.Max(0, DropCount(cut, tail))];
-
-    /// <summary>
-    /// Whether <see cref="DropReceivedBefore"/> would drop anything, and if so the entry a spline whose older sample is
-    /// the first one kept reads as its third (B920 round 7): the newest older entry of that entry's run.
-    /// </summary>
-    /// <param name="cut">As <see cref="DropReceivedBefore"/>.</param>
-    /// <param name="tail">As <see cref="DropReceivedBefore"/>.</param>
-    /// <param name="previous">
-    /// The anchor the last trim carried, which still stands when every entry dropped now was flushed and the run
-    /// reaches the first entry (round 8, item 2).
-    /// </param>
-    /// <param name="before">That entry as an anchor, or null when the kept entry starts its run.</param>
-    /// <returns>True when entries would be dropped.</returns>
-    /// <remarks>
-    /// An entry live at the trim is flushed later only by an append that flushes every live entry kept after it: an
-    /// append flushes newest-first and stops at the first older changetime (<see cref="Add"/>). That append's
-    /// changetime is then at or below the anchor's, below the cut, which sets the reader's floor. A changetime off the
-    /// tick grid has no anchor (its time is an int).
-    /// </remarks>
-    internal bool DropsBefore(int cut, int tail, HistoryAnchor? previous, out HistoryAnchor? before)
-    {
-        int drop = DropCount(cut, tail);
-
-        if (drop <= 0)
-        {
-            before = previous;
-            return false;
-        }
-
-        // The previous trim's anchor is not judged again here: an append that flushed it flushed every kept entry too,
-        // and is stamped below the cut, so the reader's floor drops the third sample then (`SmoothVelocityAt`,
-        // B920 round 10).
-        before = _generationStarts[drop] == 0 ? previous : null;
-
-        // **Live now, not at the cut** (B920 round 9, the sweep): a window asks from its checkpoint on, after every
-        // arrival the trim saw, so an entry a re-send flushed between the cut and the checkpoint is flushed for every
-        // question.
-        for (int index = drop - 1; index >= _generationStarts[drop]; index--)
-        {
-            if (_flushedAt[index] == Never)
-            {
-                double time = _changeTimes[index];
-                before = Math.Floor(time) < time ? null : new HistoryAnchor((int)time, 0, ValuesAt(index).ToArray());
-                break;
-            }
-        }
-
-        return true;
-    }
-
-    // Nothing is received before `int.MinValue`, and `cut − 1` would wrap to `int.MaxValue` and drop all but the tail.
-    private int DropCount(int cut, int tail)
-    {
-        int drop = cut == int.MinValue ? 0 : Math.Min(LastReceivedAtOrBefore(cut - 1) + 1 - tail, _changeTimes.Count - 1);
-        int last = LastReceivedAtOrBefore(cut);
-
-        // Every entry the engine's list still held at the cut is kept too (<see cref="HoldFrom"/>).
-        for (int index = 0; _held is { } held && held.Cut == cut && last >= 0 && index < drop; index++)
-        {
-            if (_generationStarts[index] == _generationStarts[last] && _flushedAt[index] >= cut && _changeTimes[index] >= held.Floor)
-            {
-                return index;
-            }
-        }
-
-        return drop;
-    }
-
     /// <summary>`RemoveEntriesPreviousTo`: deletes what the engine's prune deletes, for a history appended live (B876 session 5g).</summary>
     /// <param name="time">The cut, `curtime − interpolation_amount − EXTRA_INTERPOLATION_HISTORY_STORED`.</param>
     /// <remarks>
@@ -1288,9 +1173,7 @@ public sealed class InterpolatedHistory
     /// <summary>
     /// When the generation holding the newest entry received by <paramref name="arrivedBy"/> began: its first entry's
     /// arrival — for a `Reset()` or a `SetMaxCount`, the `ClearHistory` before which no frame's prune reached this list;
-    /// for a history's first-ever entry, an arrival before which nothing had arrived to prune anyway; and for a generation
-    /// a trim cut into, its first kept entry's arrival (<see cref="DropReceivedBefore"/> clamps the start there), a real
-    /// pruning frame whose earlier prunes reached only entries the trim dropped (B891).
+    /// for a history's first-ever entry, an arrival before which nothing had arrived to prune anyway.
     /// </summary>
     /// <param name="arrivedBy">The tick being played.</param>
     /// <returns>The arrival, or null when nothing has arrived.</returns>
@@ -1895,12 +1778,6 @@ public sealed class InterpolatedHistory
         /// </remarks>
         public Dictionary<SettleKey, (int Through, int? Settled)> Cursors { get; } = [];
 
-        /// <summary>
-        /// The cursors a trim carried from the untrimmed history (<see cref="PrimeSettle"/>), started from when none is
-        /// kept: under the track's own schedule, whichever instance holds it (B920 round 5).
-        /// </summary>
-        public Dictionary<(int First, int Count, int Changed), (int Through, int? Settled)> Primed { get; } = [];
-
         /// <summary>The pruned floor's replay, the start after each frame from the generation's first or a trim's cut (B891 review 12).</summary>
         /// <remarks>One per schedule step, variable, generation and trim cut, freed only by a trim (B920 port, part 6).</remarks>
         public Dictionary<(object Schedule, int First, int Count, int Generation, int Carried), FloorStarts> Floors { get; } = [];
@@ -1982,7 +1859,7 @@ public sealed class InterpolatedHistory
     /// an incremental build would have to clear the memos on such an append.
     /// </remarks>
     /// <param name="own">
-    /// Whether <paramref name="schedule"/> is the track's own, the one a trim primed under (<see cref="PrimeSettle"/>).
+    /// Whether <paramref name="schedule"/> is the track's own.
     /// </param>
     internal int? SettleFrame<TState>(
         object schedule, int first, int count, int changed, int last, TState state, Func<int, TState, bool> settles,
@@ -1998,8 +1875,7 @@ public sealed class InterpolatedHistory
         {
             read = _memos ??= new Memos();
             int? settled;
-            (through, settled) = read.Cursors.TryGetValue(key, out (int Through, int? Settled) known) ||
-                (own && read.Primed.TryGetValue((first, count, changed), out known))
+            (through, settled) = read.Cursors.TryGetValue(key, out (int Through, int? Settled) known)
                 ? known
                 : (Math.Max(changed, askedFrom) - 1, null);
 
@@ -2065,30 +1941,6 @@ public sealed class InterpolatedHistory
     }
 
     private int _lowestSettleAsked = int.MaxValue;
-
-    /// <summary>
-    /// Restores a <see cref="SettleFrame{TState}"/> cursor a trim cleared, as the untrimmed history answered it (B876 review
-    /// 3, item 5): a variable armed before the cut and scanned from there would otherwise rescan entries the trim dropped.
-    /// </summary>
-    /// <param name="first">The variable's first component.</param>
-    /// <param name="count">Its component count.</param>
-    /// <param name="changed">The arming tick the scan starts at.</param>
-    /// <param name="through">The last frame the scan asked.</param>
-    /// <param name="settled">The settle frame it found, or null.</param>
-    /// <remarks>
-    /// **Under the track's own schedule, not an instance of it** (B920 round 5): a checkpoint trims before the
-    /// window's `Finish` builds the schedule it samples under, a new instance, so a key on the trim's instance was
-    /// never read. The trim computes the cursor under the schedule of the con vars read by then
-    /// (`DemoTimeline.Builder.Trim`), which gives every frame through the cut the delay the finished schedule gives it;
-    /// only a scan asked under its own schedule (<see cref="SettleFrame{TState}"/>'s <c>own</c>) starts from it.
-    /// </remarks>
-    internal void PrimeSettle(int first, int count, int changed, int through, int? settled)
-    {
-        lock (_memoLock)
-        {
-            (_memos ??= new Memos()).Primed[(first, count, changed)] = (through, settled);
-        }
-    }
 
     /// <summary>A settle cursor's schedule key: the whole schedule a prefix belongs to (B876 review 4, item 2).</summary>
     private static object KeyOf(object schedule) => schedule is InterpolationSchedule stepped ? stepped.Family : schedule;
@@ -2442,8 +2294,7 @@ public sealed class InterpolatedHistory
     /// <param name="carried">
     /// What a trim answered for the frames before its cut (B920 round 12; main keeps no floor across a trim): the cut,
     /// and the floor then (negative infinity for none). An entry received before the cut and below that floor is gone;
-    /// only frames from the cut on are asked of the kept entries, which hold every one the list still held
-    /// (<see cref="HoldFrom"/>).
+    /// only frames from the cut on are asked of the kept entries, which hold every one the list still held.
     /// </param>
     /// <remarks>
     /// **The drawn frame's own latches prune before it interpolates** (B920 round 14, the engine model's seed 93): when
@@ -2659,7 +2510,7 @@ public sealed class InterpolatedHistory
     /// <summary>
     /// What a trim answers for the frames before its cut (B920 round 12): the cut and the
     /// oldest entry the engine's list held then (negative infinity for none). The trim keeps every entry the list still
-    /// holds (<see cref="HoldFrom"/>, B920 lead's review), so no dropped entry needs carrying.
+    /// holds (B920 lead's review), so no dropped entry needs carrying. No trim is left to make one (D283 group G, 3b).
     /// </summary>
     /// <param name="Cut">The trim's cut.</param>
     /// <param name="Floor">The oldest entry held at the cut, after the cut's own latches pruned.</param>

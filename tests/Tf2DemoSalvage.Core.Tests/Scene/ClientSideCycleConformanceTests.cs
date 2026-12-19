@@ -1575,82 +1575,6 @@ public sealed class ClientSideCycleConformanceTests
     }
 
     /// <summary>
-    /// **A flip's arm is resolved once, carried across a trim** (the B891 merge forward's review, item 3): the cycle
-    /// last changed at 500; updates 580-584 client-side, then 585 server-side, each restating 0.60 at its own time.
-    /// The flip back at 585 lists the entity and arms the cycle, interpolated through frame 592, which settles: its
-    /// target, 584, pairs the head at 585 with an older entry of the same value (<c>interpolatedvar.h:865-871</c>). The
-    /// update at 600 restates it and lists the entity again. Trimmed at 600, the listing at 585 is gone and
-    /// the arm's answer is carried (`TrimBefore`, `EffectiveArm`'s carry); resolving that answer a second time without
-    /// the carry found no listing at 585 and took the next kept one, 600: a frame 600 that "starts" there, listed. The
-    /// untrimmed track is the control: listed at 592, settled there, not listed at 600.
-    /// </summary>
-    /// <remarks>
-    /// **`Listed` is the only reading that can differ here** (round 5, item 12; *measured*): with the second
-    /// resolution put back, `Motion(600).Changing` stayed false on both tracks, because every entry holds 0.60, the
-    /// schedule never rises (no pruned floor), and 600 is an arrival, which prunes whether or not the cycle is listed.
-    /// Frame 600 is the only one the wrong answer reaches (from 601 the pair 585-600 holds one value with the head
-    /// newer, so it settles at once, <c>interpolatedvar.h:865-871</c>), so no schedule draws it (*reasoned*).
-    /// </remarks>
-    [Test]
-    public void Listed_AFlipArmWhoseListingATrimDropped_AnswersAsUntrimmed()
-    {
-        ScenePropTrack whole = FlippedBackThenRestated();
-        ScenePropTrack trimmed = FlippedBackThenRestated();
-        trimmed.TrimBefore(600);
-
-        whole.Listed(whole.Animation, 592, ScheduleAt(whole, 592), ScenePropTrack.CycleVariable)
-            .ShouldBeTrue("the arm at 585");
-        whole.Listed(whole.Animation, 600, ScheduleAt(whole, 600), ScenePropTrack.CycleVariable)
-            .ShouldBeFalse("control");
-        trimmed.Listed(trimmed.Animation, 600, ScheduleAt(trimmed, 600), ScenePropTrack.CycleVariable).ShouldBeFalse();
-    }
-
-    /// <summary>
-    /// **A carried arm with no listing yet is asked again once one arrives** (B920 lead's review, item 1): the origin
-    /// moves 0 to 10 over 0-10 and settles (frame 18), then changes to 20 at 30 while `ShouldInterpolate()` refuses every
-    /// latch from 30 to 64, which arms it without listing (<c>c_baseentity.cpp:2832-2835</c>); the latch at 66 lists
-    /// the entity, so frame 66 interpolates the origin. Trimmed at 50 mid-build, as a walk trims a checkpoint, the
-    /// carry was taken before 66 arrived and answered "no listing", which it kept: the frame answered as never listed.
-    /// The control is the untrimmed track.
-    /// </summary>
-    [Test]
-    public void Listed_ACarriedArmWhoseListingArrivesAfterTheTrim_AnswersAsUntrimmed()
-    {
-        ScenePropTrack whole = Built(trimAt: null);
-        ScenePropTrack trimmed = Built(trimAt: 50);
-
-        whole.Listed(whole.Simulation, 66, ScheduleAt(whole, 66), ScenePropTrack.OriginVariable)
-            .ShouldBeTrue("the control: the latch at 66 lists the arm at 30");
-        trimmed.Listed(trimmed.Simulation, 66, ScheduleAt(trimmed, 66), ScenePropTrack.OriginVariable).ShouldBeTrue();
-
-        static ScenePropTrack Built(int? trimAt)
-        {
-            ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
-            {
-                ShouldInterpolateAt = (arrival, _) => arrival is < 30 or > 64,
-            };
-
-            for (int tick = 0; tick <= 80; tick += tick < 30 ? 1 : 2)
-            {
-                if (tick is > 10 and < 30)
-                {
-                    continue;
-                }
-
-                if (tick == 56 && trimAt is { } cut)
-                {
-                    track.CarryListingAt(cut);
-                    track.TrimBefore(cut);
-                }
-
-                Update(track, tick, 0f, 0, clientSide: false, simulationTime: tick, x: tick <= 10 ? tick : 20);
-            }
-
-            return track;
-        }
-    }
-
-    /// <summary>
     /// **The last listed frame counts a flip's arm as `Listed` does** (the merge forward's review round 5, item 3): in
     /// the flip fixture the cycle's value has not changed since 500, but the flip back at 585 re-adds it with
     /// `m_bNeedsToInterpolate` (<c>c_baseentity.cpp:6380-6404</c>), and it is interpolated until frame 592, whose
@@ -1721,7 +1645,7 @@ public sealed class ClientSideCycleConformanceTests
         track.LastEntityListedFrameBefore(40, ScheduleAt(track, 40)).ShouldBe(17);
     }
 
-    /// <summary>The fixture of <see cref="Listed_AFlipArmWhoseListingATrimDropped_AnswersAsUntrimmed"/>.</summary>
+    /// <summary>The fixture of <see cref="LastEntityListedFrameBefore_AFlipArmStillInterpolating_IsItsSettleFrame"/>.</summary>
     private static ScenePropTrack FlippedBackThenRestated()
     {
         ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")

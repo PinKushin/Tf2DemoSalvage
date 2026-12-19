@@ -1633,9 +1633,6 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponMode
     /// </remarks>
     private readonly List<UpdateRun> _updates = [];
 
-    /// <summary>How many runs of updates this track holds — what a trim bounds (B878 review 5).</summary>
-    internal int UpdateRunCount => _updates.Count;
-
     /// <summary>
     /// Updates every <c>Stride</c> ticks from <c>First</c> to <c>Last</c> (0 for a single update), stating one parity, and
     /// <c>Before</c>, the newest update stating a different parity before this run's stretch of it — null for none (B878).
@@ -2013,9 +2010,6 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponMode
 
         return Math.Max(Math.Max(tick, _updateArrival), read);
     }
-
-    /// <summary>How many flag changes the track holds — for the trim's test (B880 review 6).</summary>
-    internal int NoInterpolationFlagsHeld => _noInterpolationFrames.Count;
 
     /// <summary>The flag the newest data update at or before a tick left; false before the first.</summary>
     private bool NoInterpolationFrameAt(int tick) =>
@@ -2479,9 +2473,6 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponMode
         /// <summary>Publishes a sampled seed.</summary>
         public void Publish(float seed) => Volatile.Write(ref _seed, new StrongBox<float>(seed));
 
-        /// <summary>The seed a trim read from the untrimmed track because the frame it samples is gone (A3).</summary>
-        public float? Primed { get; set; }
-
         /// <summary>The join its stamp counts from: <see cref="FlipSeconds"/>'s input (C1).</summary>
         public int Join { get; init; }
 
@@ -2896,7 +2887,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponMode
             return CycleDrawnAt(before, setup);
         }
 
-        if ((flip.Seed ?? flip.Primed) is { } seed)
+        if (flip.Seed is { } seed)
         {
             return seed;
         }
@@ -2912,9 +2903,6 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponMode
     /// <summary>The cycle drawn at a moment, under the schedule a frame there ran (null when nothing is drawn: 0).</summary>
     private float CycleDrawnAt(double moment, BoneSetup? setup) =>
         At(moment, Interpolation.AsOf(UnannouncedRead(moment)), setup)?.Cycle ?? 0f;
-
-    /// <summary>Whether a trim at <paramref name="cut"/> drops history a sample at <paramref name="frame"/> reads: its target is behind the cut.</summary>
-    private bool SampleReachedBy(double frame, int cut) => frame - Interpolation.TicksAt(frame) < cut;
 
     /// <summary>The demo tick the entity joined the client-side animation list (<see cref="ScenePose.AnimationJoinTick"/>).</summary>
     internal int AnimationJoinTick { get; set; } = int.MinValue;
@@ -3128,9 +3116,6 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponMode
     /// tallies) and the trim test that compares the two on purpose.
     /// </remarks>
     public int KeyframeCount => _keyframes.Count;
-
-    /// <summary>How many keyframes this track still holds — fewer than <see cref="KeyframeCount"/> once trimmed (D217 step 3).</summary>
-    internal int HeldKeyframeCount => _keyframes.Count - _keyframes.Dropped;
 
     /// <summary>Whether this track can ever answer a different pose — B259 fix 3, stage A.</summary>
     /// <remarks>
@@ -4234,531 +4219,6 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponMode
     /// </remarks>
     public void End(int tick) => _endTick = tick;
 
-    /// <summary>
-    /// Drops what no question at or after <paramref name="cut"/> can read, keeping indices absolute (D217 step 3).
-    /// </summary>
-    /// <param name="cut">The earliest tick still to be answered, already moved back by the caller's lookback.</param>
-    /// <remarks>
-    /// **What survives**: the keyframe at or before the cut and one before it (the spline's third sample), every
-    /// history entry received from the cut on and <see cref="HistoryTail"/> before it, every older one the engine's list
-    /// still held at the cut (<see cref="InterpolatedHistory.HoldFrom"/>), the networked cycle and sequence of the dropped
-    /// updates a view's unseen reset can still seed from (<see cref="CycleAnchor"/>), the collision in force at the cut,
-    /// and every scalar — the birth tick, the end tick and the last-received values <see cref="Add(int, ScenePose, int, int)"/>
-    /// compares against. The builder writes only the LAST keyframe's held-until, which is always kept.
-    /// </remarks>
-    internal void TrimBefore(int cut)
-    {
-        // The kept frame's targets were read off the histories this trims, as their memos were (B891 review 13, Sonnet F3).
-        _frameTargets = null;
-
-        if (_keyframes.Count == 0)
-        {
-            return;
-        }
-
-        // **What the kept arms answer, from the untrimmed track** (review 3, item 5, B438): an arm older than the entries
-        // kept would otherwise be rescanned against a history missing them, and settle — or list — on another frame.
-        List<SettleCarry> carries = CarriesAt(cut);
-
-        // The same for the simulation variables, which have no writes record: their arm is the latest change (B920
-        // round 4, item 1), and a settle inside the dropped span would otherwise be found later, or not at all.
-        // Only a scan that would start before the oldest entry kept needs its cursor: one from a kept change brackets
-        // what it always did (round 4, item 5: scanning and priming every track cost the z1800 walk 90 MB and about
-        // 6 s).
-        List<(InterpolatedHistory History, HistoryVariable Variable, int Changed, int? Settled)> primes = [];
-        List<((int Slot, int From) History, HistoryVariable Variable, int Settled, int Rearm)> holds = [];
-
-        // The pruned floor at the cut, from the untrimmed track (B920 round 12): every frame before the cut that
-        // pruned, as `TargetFor` asks it of each variable.
-        Dictionary<((int Slot, int From) History, HistoryVariable Variable), InterpolatedHistory.TrimCarry> floors = [];
-
-        // Per history, the lowest of its variables' floors: the drop keeps every entry the engine's list still holds.
-        Dictionary<InterpolatedHistory, double> held = [];
-
-        foreach ((InterpolatedHistory history, HistoryVariable variable) in VarMap)
-        {
-            CarryFloor(history, variable);
-        }
-
-        CarryFloor(_controllers, WholeVariable);
-
-        for (int element = 0; element < SceneAnimationLayers.MaximumOverlays; element++)
-        {
-            for (int index = 0; _layerLives[element] is { } lives && index < lives.Count; index++)
-            {
-                if (lives[index].Until > cut)
-                {
-                    CarryFloor(lives[index].History, WholeVariable);
-                }
-            }
-        }
-
-        _floorCarries = floors;
-
-        // Before anything asks where the drop falls (B920 lead's review, seed 65): every entry the list still holds is kept.
-        foreach ((InterpolatedHistory history, double floor) in held)
-        {
-            history.HoldFrom(cut, floor);
-        }
-
-        CarryHeldVelocity(cut);
-
-        // Each var-map variable's latest change at the cut is still asked when it was first listed (`Listed`, the
-        // re-arm walk's frames after the cut), and the listings that answer it are dropped below (round 8, item 3).
-        // Only an arm before the first listing kept needs it, and only the current arms are kept: a carry is asked only
-        // of a latest change, and a key per trim cost the z1800 walk 3.5 million dictionary entries.
-        int listingAt = _listings.BinarySearch(cut);
-        listingAt = listingAt >= 0 ? listingAt : ~listingAt - 1;
-        int keptListing = listingAt >= 0 ? _listings[listingAt] : int.MinValue;
-        // The controllers and the layers too (B920 round 12): `TargetFor`'s held answer asks every history's arm when
-        // it was first listed.
-        Span<int> arms = stackalloc int[VarMap.Length + 1 + SceneAnimationLayers.MaximumOverlays];
-        int armCount = 0;
-
-        foreach ((InterpolatedHistory history, HistoryVariable variable) in VarMap)
-        {
-            CarryArm(history, variable, arms, ref armCount);
-        }
-
-        CarryArm(_controllers, WholeVariable, arms, ref armCount);
-
-        for (int element = 0; element < SceneAnimationLayers.MaximumOverlays; element++)
-        {
-            if (_layerLives[element] is { Count: > 0 } lives && lives[^1].Until > cut)
-            {
-                CarryArm(lives[^1].History, WholeVariable, arms, ref armCount);
-            }
-        }
-
-        if (_carriedArms is { } carriedArms)
-        {
-            foreach (int key in carriedArms.Keys)
-            {
-                if (!arms[..armCount].Contains(key))
-                {
-                    carriedArms.Remove(key);
-                }
-            }
-        }
-
-        foreach (HistoryVariable variable in (ReadOnlySpan<HistoryVariable>)[OriginVariable, AnglesVariable])
-        {
-            // `Listed` scans from the arm's first listing, which a refused latch moves later.
-            if (CarryHeld(_simulation, variable) is { } changed &&
-                EffectiveArm(null, changed, cut, Interpolation) is { } from && from != changed)
-            {
-                primes.Add((_simulation, variable, from, SettleFrame(_simulation, from, cut, Interpolation, variable)));
-            }
-        }
-
-        // The animation variables as `TargetFor` asks them (round 7): from the latest change under the generic settle,
-        // a layer element by its whole entry, as every layer `TargetFor` asks.
-        CarryHeld(_animation, CycleVariable);
-        CarryHeld(_poseParameters, WholeVariable);
-        CarryHeld(_controllers, WholeVariable);
-
-        for (int element = 0; element < SceneAnimationLayers.MaximumOverlays; element++)
-        {
-            // A life removed by the cut answers nothing from it on (round 8, item 4).
-            for (int index = 0; _layerLives[element] is { } lives && index < lives.Count; index++)
-            {
-                if (lives[index].Until > cut)
-                {
-                    CarryHeld(lives[index].History, WholeVariable);
-                }
-            }
-        }
-
-        // A flip's seed reads the frame before it, which the trim may drop: read from the untrimmed track (item 8(a)) for every
-        // flip whose sample the cut reaches (B876 review 5, A3; review 6, R1) — its target, the interpolation delay behind it,
-        // behind the cut (`c_baseanimating.cpp:4648`, the target `curtime − lerp`).
-        foreach (ClientSideFlip flip in _flips)
-        {
-            if (SampleReachedBy(FlipSampleAt(flip), cut))
-            {
-                flip.Primed ??= FlipSeed(flip);
-            }
-        }
-
-        int keep = Math.Max(_keyframes.Dropped, KeyframeAtOrBefore(cut) - 1);
-
-        // **The networked cycle and sequence of every dropped update from the oldest cycle entry kept** (B920 lead's review,
-        // the trim property test's seeds 113 and 184): a view's unseen reset at an update seeds `Reset()` with them
-        // (`CycleAnchor`, `interpolatedvar.h:745`), and the anchored walk differs from the plain one only while a kept entry
-        // arrived by the reset (`BracketAnchored`'s guard), so a reset older than every kept entry is never asked for.
-        // Stored where they change only (a held cycle under a stream of position updates would otherwise carry one per
-        // update), each answering every update from its tick to the next; the last before the oldest kept entry stays.
-        int seedsFrom = _animation.OldestKeptBy(cut, HistoryTail) ?? cut;
-        int stale = 0;
-
-        while (_resetSeeds is { } old && stale + 1 < old.Count && old[stale + 1].Tick <= seedsFrom)
-        {
-            stale++;
-        }
-
-        _resetSeeds?.RemoveRange(0, stale);
-
-        for (int index = _keyframes.Dropped; index < keep; index++)
-        {
-            ScenePose seeded = _keyframes[index].Pose;
-            int tick = _keyframes.TickAt(index);
-
-            if ((tick >= seedsFrom || _keyframes.TickAt(index + 1) > seedsFrom) &&
-                (_resetSeeds is not { Count: > 0 } seeds ||
-                 BitConverter.SingleToInt32Bits(seeds[^1].Cycle) != BitConverter.SingleToInt32Bits(seeded.Cycle) ||
-                 seeds[^1].Sequence != seeded.Sequence))
-            {
-                (_resetSeeds ??= []).Add((tick, seeded.Cycle, seeded.Sequence));
-            }
-        }
-
-        _resetSeeds?.TrimIfSparse();
-        int before = _keyframes.Dropped;
-        _keyframes.DropBefore(keep);
-        int dropped = _keyframes.Dropped - before;
-
-        if (dropped > 0)
-        {
-            _heldUntil.RemoveRange(0, Math.Min(dropped, _heldUntil.Count));
-            _appliedAt.RemoveRange(0, Math.Min(dropped, _appliedAt.Count));
-            _animationAppliedAt.RemoveRange(0, Math.Min(dropped, _animationAppliedAt.Count));
-
-            // A copy copies a list's capacity, not its count; this runs before every checkpoint (D217 step 4).
-            _heldUntil.TrimIfSparse();
-            _appliedAt.TrimIfSparse();
-            _animationAppliedAt.TrimIfSparse();
-        }
-
-        // The update runs from the cut on and a tail before it: a reset older than that is out of every bracket's reach (B878).
-        // What a wrapped parity looks back to travels in each run's `Before`, so no run is kept for it (review 5).
-        int firstKept = Math.Max(0, NewestRunAtOrBefore(cut) - HistoryTail);
-        _updates.RemoveRange(0, firstKept);
-        _updates.TrimIfSparse();
-
-        _simulation.DropReceivedBefore(cut, HistoryTail);
-        _animation.DropReceivedBefore(cut, HistoryTail);
-        _poseParameters.DropReceivedBefore(cut, HistoryTail);
-        _controllers.DropReceivedBefore(cut, HistoryTail);
-        _controllerWrites.DropBefore(cut);
-        _poseWrites.DropBefore(cut);
-        _cycleWrites.DropBefore(cut);
-
-        // The var-map state in force at the cut is the last change before it (review 3).
-        int removalsBefore = 0;
-
-        while (removalsBefore + 1 < _removals.Count && _removals[removalsBefore + 1].At <= cut)
-        {
-            removalsBefore++;
-        }
-
-        _removals.RemoveRange(0, removalsBefore);
-        _removals.TrimIfSparse();
-
-        // The listings from the last at or before the cut on: an arm before the cut asks only whether it was listed then —
-        // answered now, as its question reads states the keyframe drop above removed (A4; `Builder.Trim` asks first).
-        int listingIndex = _listings.BinarySearch(cut);
-        int listingsBefore = listingIndex >= 0 ? listingIndex : Math.Max(0, ~listingIndex - 1);
-
-        if (listingsBefore < _listings.Count)
-        {
-            int oldestKept = _listings[listingsBefore];
-
-            DropKeysBefore(_carriedListings, oldestKept);
-            DropKeysBefore(_latchesAtOneTick, oldestKept);
-            DropKeysBefore(_newModelListings, oldestKept);
-
-            // A model set before a latch is asked only at a latch the kept listings still answer (B876 review 6, lead).
-            int setIndex = _modelsSetBeforeLatch.BinarySearch(oldestKept);
-            _modelsSetBeforeLatch.RemoveRange(0, setIndex >= 0 ? setIndex : ~setIndex);
-            _modelsSetBeforeLatch.TrimIfSparse();
-        }
-
-        _listings.RemoveRange(0, listingsBefore);
-        _listings.TrimIfSparse();
-        ForgetListedAnswers();
-
-        // A parent's latch after the cut walks this track's packets at its tick (R9); the one at or before is carried.
-        DropKeysBefore(_updatesInBursts, cut);
-
-        // A layer watcher removed before the cut answers nothing from it on (B876). No lambda and no empty list per slot
-        // (review 1): this runs before every checkpoint for every track.
-        foreach (List<LayerLife>? lives in _layerLives)
-        {
-            if (lives is null)
-            {
-                continue;
-            }
-
-            for (int index = lives.Count - 1; index >= 0; index--)
-            {
-                if (lives[index].Until <= cut)
-                {
-                    lives.RemoveAt(index);
-                    continue;
-                }
-
-                lives[index].History.DropReceivedBefore(cut, HistoryTail);
-                lives[index].Writes.DropBefore(cut);
-            }
-        }
-
-        _collisions.DropBefore(cut);
-        _facts.DropBefore(cut);
-        _noInterpolationFrames.DropBefore(cut);
-        // **The packet clock from the oldest entry any history kept** (B920 lead's review, item 5): a kept latch's floor
-        // cut reads its arrival's packet `curtime` (round 14), and an offset in force only before the cut is not the
-        // one at it.
-        int packetsFrom = cut;
-
-        foreach (InterpolatedHistory history in (ReadOnlySpan<InterpolatedHistory>)[_simulation, _animation, _poseParameters, _controllers])
-        {
-            packetsFrom = history.Count > 0 ? Math.Min(packetsFrom, history.ArrivalAt(0).Received) : packetsFrom;
-        }
-
-        foreach (List<LayerLife>? lives in _layerLives)
-        {
-            for (int index = 0; lives is not null && index < lives.Count; index++)
-            {
-                InterpolatedHistory life = lives[index].History;
-                packetsFrom = life.Count > 0 ? Math.Min(packetsFrom, life.ArrivalAt(0).Received) : packetsFrom;
-            }
-        }
-
-        _packetCurtimes.DropBefore(packetsFrom);
-
-        foreach (SettleCarry carry in carries)
-        {
-            carry.Writes.Carried = (carry.Arm, carry.Effective);
-
-            if (carry.Effective is { } from)
-            {
-                carry.History.PrimeSettle(carry.Variable.First, carry.Variable.Count, from, cut, carry.SettledAt);
-            }
-        }
-
-        foreach ((InterpolatedHistory history, HistoryVariable variable, int changed, int? settled) in primes)
-        {
-            history.PrimeSettle(variable.First, variable.Count, changed, cut, settled);
-        }
-
-        foreach (((int Slot, int From) history, HistoryVariable variable, int settled, int rearm) in holds)
-        {
-            (_heldCarries ??= [])[(history, variable, settled)] = rearm;
-        }
-
-        // A dropped change's settle, and the last re-arm since with its re-settle, as `TargetFor` and `HeldThrough`
-        // walk them (round 5, item 2): a back-step inside the dropped span re-arms a variable whose re-settle reads
-        // entries the trim drops, and the listings that find the re-arm are dropped too. Only a scan that would start
-        // before the oldest entry kept needs its cursor (round 4, item 5: scanning and priming every track cost the
-        // z1800 walk 90 MB and about 6 s). Returns the change carried, or null.
-        void CarryArm(InterpolatedHistory history, HistoryVariable variable, Span<int> arms, ref int armCount)
-        {
-            if (history.LatestChange(cut, variable.First, variable.Count) is { } armed && armed < keptListing)
-            {
-                arms[armCount++] = armed;
-
-                // A carry that found no listing yet is asked again (B920 lead's review, item 1): the walk had read only
-                // to the checkpoint, and the listing that answers it may come after.
-                if (_carriedArms?.TryGetValue(armed, out (int? First, bool Listed, int Cut) kept) != true || kept.First is null)
-                {
-                    (_carriedArms ??= [])[armed] =
-                        (EffectiveArm(null, armed, int.MaxValue, Interpolation), ListedAt(armed), cut);
-                }
-            }
-        }
-
-        // The engine's list at the cut, from the untrimmed history: its oldest entry. The drop keeps every entry the list
-        // still holds from there (B920 lead's review, seed 65), so no dropped one is carried.
-        void CarryFloor(InterpolatedHistory history, HistoryVariable variable)
-        {
-            FloorQuery query = FloorQueryAt(history, Interpolation, variable, cut);
-            double floor = history.PrunedFloor(query.Variable, query.LastFrame, query.Now, query.Rule, query.Carried, query.Seed) ??
-                double.NegativeInfinity;
-
-            floors[(HistorySlot(history), variable)] = new InterpolatedHistory.TrimCarry(cut, floor);
-            held[history] = held.TryGetValue(history, out double lowest) ? Math.Min(lowest, floor) : floor;
-        }
-
-        int? CarryHeld(InterpolatedHistory history, HistoryVariable variable)
-        {
-            // A kept change is walked too when the clock changed after it by the cut (round 8, item 3): a re-arm is
-            // found only at a clock change (`ReArmFrameAfter`), and the walk reads listings and every var-map history's
-            // arrivals around it, which the trim drops whichever history keeps the change.
-            if (history.LatestChange(cut, variable.First, variable.Count) is not { } changed ||
-                (changed >= (history.OldestKeptBy(cut, HistoryTail) ?? int.MinValue) &&
-                 !(Clock.NextChangeAfter(changed) is { } step && step <= cut)))
-            {
-                return null;
-            }
-
-            int? settled = SettleFrame(history, changed, cut, Interpolation, variable);
-            primes.Add((history, variable, changed, settled));
-
-            if (settled is { } first &&
-                HeldChain(history, first, cut, Interpolation, variable) is { Rearm: { } rearm } chain)
-            {
-                primes.Add((history, variable, rearm, chain.Held));
-                holds.Add((HistorySlot(history), variable, first, rearm));
-            }
-
-            return changed;
-        }
-    }
-
-    /// <summary>
-    /// Per history, variable and settle frame, the last re-arm a trim found after it through its cut (B920 round 5,
-    /// item 2; the animation variables, round 6, item 3), for <see cref="HeldChain"/> to start from under the track's
-    /// own schedule.
-    /// </summary>
-    // ponytail: never pruned; one entry per back-step that re-armed a dropped change, a few per match. A removed
-    // layer life's entries stay, and no later life can match them: its arrival differs.
-    private Dictionary<((int Slot, int From) History, HistoryVariable Variable, int Settled), int>? _heldCarries;
-
-    /// <summary>
-    /// Per history and variable, the last trim's cut and the oldest entry the engine still held then (B920 round 12): the
-    /// frames before the cut deleted what they deleted, and the trim drops the listings that answer it. Every entry the
-    /// list still held is kept (B920 lead's review). Replaced at each trim; one entry per interpolated variable.
-    /// </summary>
-    private Dictionary<((int Slot, int From) History, HistoryVariable Variable), InterpolatedHistory.TrimCarry>?
-        _floorCarries;
-
-    /// <summary>
-    /// A history's identity in the track, the same in a resumed copy, whose histories are new objects (B920 round 7):
-    /// the four fixed histories by place, each layer life by its element and the arrival that made it, which no
-    /// removal or later life changes.
-    /// </summary>
-    private (int Slot, int From) HistorySlot(InterpolatedHistory history)
-    {
-        ReadOnlySpan<InterpolatedHistory> fixedHistories = [_simulation, _animation, _poseParameters, _controllers];
-
-        for (int slot = 0; slot < fixedHistories.Length; slot++)
-        {
-            if (ReferenceEquals(fixedHistories[slot], history))
-            {
-                return (slot, 0);
-            }
-        }
-
-        for (int element = 0; element < SceneAnimationLayers.MaximumOverlays; element++)
-        {
-            for (int index = 0; _layerLives[element] is { } lives && index < lives.Count; index++)
-            {
-                if (ReferenceEquals(lives[index].History, history))
-                {
-                    return (fixedHistories.Length + element, lives[index].From);
-                }
-            }
-        }
-
-        return (-1, 0);
-    }
-
-    /// <summary>
-    /// Before a trim drops entries: the origin's velocity at its held target, the latest change's changetime, as the
-    /// history before the trim answers it (B920 round 5, item 3), and the entry before the oldest kept (round 7).
-    /// </summary>
-    /// <remarks>
-    /// A target the history before the trim already held before every entry keeps the carry an earlier trim took for
-    /// it: the entries its bracket read are gone from both.
-    /// </remarks>
-    private void CarryHeldVelocity(int cut)
-    {
-        if (!_simulation.DropsBefore(cut, HistoryTail, _beforeKept, out HistoryAnchor? before))
-        {
-            return;
-        }
-
-        if (_simulation.LatestChangeTime(cut, OriginVariable.First, OriginVariable.Count) is not { } heldAt ||
-            _simulation.Bracket(heldAt, cut) is not { } pair)
-        {
-            _heldVelocity = null;
-        }
-        else if (!BeforeEveryEntryKept(pair))
-        {
-            _heldVelocity = (
-                heldAt,
-                _simulation.ChangeTimeAt(pair.Older),
-                SmoothVelocityAt(heldAt, null, cut, Interpolation),
-                SmoothVelocityAt(heldAt, int.MaxValue, cut, Interpolation));
-        }
-        else if (_heldVelocity is { } carried &&
-                 BitConverter.DoubleToInt64Bits(carried.Target) != BitConverter.DoubleToInt64Bits(heldAt))
-        {
-            _heldVelocity = null;
-        }
-
-        _beforeKept = before;
-    }
-
-    /// <summary>
-    /// Whether a bracket is `GetInterpolationInfo`'s "didn't find any" for a target before every live entry of the run
-    /// that reaches the oldest entry kept (round 8, item 1): the only answer with one entry and no `bNoMoreChanges`
-    /// (<see cref="InterpolatedHistory.BracketVariable"/>), at the run's oldest LIVE entry, which a flushed entry kept
-    /// before it does not move.
-    /// </summary>
-    private bool BeforeEveryEntryKept(Bracketing pair) =>
-        pair.Older == pair.Newer && !pair.NoMoreChanges && _simulation.RunStartOf(pair.Older) == 0;
-
-    /// <summary>Removes every tick key below <paramref name="tick"/> (removal while enumerating a dictionary is allowed).</summary>
-    private static void DropKeysBefore<T>(Dictionary<int, T>? byTick, int tick)
-    {
-        if (byTick is null)
-        {
-            return;
-        }
-
-        foreach (int key in byTick.Keys)
-        {
-            if (key < tick)
-            {
-                byTick.Remove(key);
-            }
-        }
-    }
-
-    /// <summary>One variable's kept arm and what it answered at a trim's cut (review 3, item 5).</summary>
-    private readonly record struct SettleCarry(
-        InterpolatedHistory History, LiveValue Writes, HistoryVariable Variable, int Arm, int? Effective,
-        int? SettledAt);
-
-    /// <summary>For every animation variable armed by the cut: its arm, when it was first interpolated, and its settle frame.</summary>
-    private List<SettleCarry> CarriesAt(int cut)
-    {
-        List<SettleCarry> carries = [];
-
-        Collect(_animation, _cycleWrites, CycleVariable);
-        Collect(_poseParameters, _poseWrites, WholeVariable);
-        Collect(_controllers, _controllerWrites, WholeVariable);
-
-        for (int element = 0; element < SceneAnimationLayers.MaximumOverlays; element++)
-        {
-            for (int index = 0; _layerLives[element] is { } lives && index < lives.Count; index++)
-            {
-                Collect(lives[index].History, lives[index].Writes, LayerVariable, lives[index], element);
-            }
-        }
-
-        return carries;
-
-        void Collect(InterpolatedHistory history, LiveValue writes, HistoryVariable variable, LayerLife? layer = null, int element = -1)
-        {
-            if (writes.ArmedBy(cut) is not { } armed)
-            {
-                return;
-            }
-
-            int? effective = EffectiveArm(writes, armed, cut, Interpolation);
-            int? settled = effective is { } from
-                ? SettleFrameOf(history, variable, layer, element, from, cut, Interpolation)
-                : null;
-
-            carries.Add(new SettleCarry(history, writes, variable, armed, effective, settled));
-        }
-    }
-
-    /// <summary>History entries kept from before a trim's cut: the spline's older samples and a flushed run's.</summary>
-    private const int HistoryTail = 8;
-
     /// <summary>The last keyframe at or before a tick by tick alone, ignoring life; the first kept when none is.</summary>
     private int KeyframeAtOrBefore(int tick)
     {
@@ -5098,7 +4558,6 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponMode
     /// **A paused frame interpolates nothing, and the entity stays off the list until a latch** (B920 round 12, seed
     /// 183): `BaseInterpolatePart1` answers `INTERPOLATE_STOP` before `Interp_Interpolate` (<c>c_baseentity.cpp:2841-2849</c>)
     /// and the entity leaves the list (<see cref="OffTheListAfterAPause"/>), so its listing prunes nothing.
-    /// **A trim's carry answers the frames before its cut** (B920 round 12; <see cref="_floorCarries"/>).
     /// Memoized per schedule step and variable, so a sample replays only the frames since the last (B891 review 12).
     /// </remarks>
     private int? PrunedFloor(
@@ -5120,10 +4579,8 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponMode
     {
         int now = (int)Math.Floor(tick);
         int lastFrame = (int)Math.Ceiling(tick) - 1;
-        InterpolatedHistory.TrimCarry? carried = IsOwn(schedule) && _floorCarries is { } carries &&
-            carries.TryGetValue((HistorySlot(history), variable), out InterpolatedHistory.TrimCarry kept)
-            ? kept
-            : null;
+        // No trim carries a floor any more (D283 group G, 3b); the parameter goes with this track.
+        InterpolatedHistory.TrimCarry? carried = null;
 
         // `EXTRA_INTERPOLATION_HISTORY_STORED` is 0.05 s (`interpolatedvar.h:41`).
         double interval = schedule.IntervalPerTick > 0d ? schedule.IntervalPerTick : Tf2TickInterval;
@@ -5792,20 +5249,12 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponMode
     /// <summary>
     /// <see cref="HeldThrough"/>'s walk: the last re-arm after <paramref name="settled"/> through
     /// <paramref name="now"/>, or null for none, and the frame it settled again at, or null while still interpolated.
-    /// Under the track's own schedule it starts from the re-arm a trim carried (<see cref="_heldCarries"/>).
     /// </summary>
     private (int? Rearm, int? Held) HeldChain(
         InterpolatedHistory history, int settled, int now, InterpolationSchedule schedule, HistoryVariable variable)
     {
         int? rearm = null;
         int? held = settled;
-
-        if (IsOwn(schedule) && _heldCarries is { } carries &&
-            carries.TryGetValue((HistorySlot(history), variable, settled), out int carried))
-        {
-            rearm = carried;
-            held = SettleFrame(history, carried, now, schedule, variable);
-        }
 
         while (held is { } at && ReArmFrameAfter(at, now, schedule) is { } next)
         {
@@ -6610,32 +6059,8 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponMode
     {
         double target = TargetFor(_simulation, tick, schedule, OriginVariable, out int? floor, out _);
 
-        // A held target before every entry kept answers what the untrimmed history did (B920 round 5, item 3): its
-        // bracket there is dropped entries, and no later arrival with a changetime above the target moves it (round 7).
-        // One at or below it ends the case, and the window's own bracket answers.
-        if (_heldVelocity is { } carried && IsOwn(schedule) &&
-            BitConverter.DoubleToInt64Bits(carried.Target) == BitConverter.DoubleToInt64Bits(target) &&
-            _simulation.Bracket(target, (int)Math.Floor(tick)) is { } pair && BeforeEveryEntryKept(pair))
-        {
-            // `oldestindex` exists only above the pruned floor, as the private overload reads it.
-            return floor is { } held && !(carried.Older > held) ? carried.Linear : carried.Spline;
-        }
-
         return SmoothVelocityAt(target, floor, tick, schedule);
     }
-
-    /// <summary>
-    /// The origin's velocity at the held target, as the history before a trim answered it (B920 round 5, item 3): the
-    /// target, the changetime of the older entry bracketing it, and the velocity with and without its third sample.
-    /// </summary>
-    private (double Target, double Older, (float X, float Y, float Z) Spline, (float X, float Y, float Z) Linear)?
-        _heldVelocity;
-
-    /// <summary>
-    /// The entry before the oldest the last trim kept, as an anchor (B920 round 7): the untrimmed history's third
-    /// sample for a pair whose older entry is the oldest kept.
-    /// </summary>
-    private HistoryAnchor? _beforeKept;
 
     /// <summary><see cref="SmoothVelocityAt(double, InterpolationSchedule)"/> at a target already taken.</summary>
     private (float X, float Y, float Z) SmoothVelocityAt(
@@ -6649,20 +6074,8 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponMode
         const double Epsilon = 0.0001d;
         double older = _simulation.ChangeTimeAt(pair.Older);
         double newer = _simulation.ChangeTimeAt(pair.Newer);
+        // No anchor: only a trim carried the entry before the oldest kept (D283 group G, 3b).
         HistoryAnchor? anchor = null;
-
-        // **The entry before the oldest kept is the untrimmed history's third sample** (B920 round 7): a trim dropped
-        // it, so it is carried (`_beforeKept`). The older entry is the run's oldest LIVE one, which a flushed entry
-        // kept before it does not move (round 8, item 1). An append at or below the anchor, which flushed it in the
-        // untrimmed history, is stamped below the cut that kept it and so sets the floor, which drops the third sample
-        // (round 10: the `before.Time < older` guard here reddened nothing without it, D180). Not for a target before
-        // every entry, whose untrimmed bracket is dropped entries (`_heldVelocity`).
-        if (pair.Oldest == pair.Older && !BeforeEveryEntryKept(pair) && _simulation.RunStartOf(pair.Older) == 0 &&
-            _beforeKept is { } before)
-        {
-            anchor = before;
-            pair = pair with { Oldest = InterpolatedHistory.AnchorSlot };
-        }
 
         // `oldestindex = i+1` exists only above the pruned floor (`Truncate( i + 3 )`, as `Sample` reads it).
         bool hasOldest = pair.Oldest != pair.Older && (floor is not { } held || older > held);
@@ -7579,39 +6992,6 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponMode
             animationFraction);
     }
 
-    /// <summary>
-    /// The networked cycle and sequence a view's unseen reset at an update a trim dropped seeds (<see cref="CycleAnchor"/>,
-    /// B920 lead's review), oldest first, one where they changed: each answers the updates from its tick to the next.
-    /// </summary>
-    private List<(int Tick, float Cycle, int Sequence)>? _resetSeeds;
-
-    /// <summary>The carried seed in force at a dropped update, or null where none is carried.</summary>
-    private (float Cycle, int Sequence)? SeedAtOrBefore(int at)
-    {
-        if (_resetSeeds is not { Count: > 0 } seeds || seeds[0].Tick > at)
-        {
-            return null;
-        }
-
-        int low = 0;
-        int high = seeds.Count - 1;
-
-        while (low < high)
-        {
-            int middle = low + ((high - low + 1) / 2);
-
-            if (seeds[middle].Tick <= at)
-            {
-                low = middle;
-            }
-            else
-            {
-                high = middle - 1;
-            }
-        }
-
-        return (seeds[low].Cycle, seeds[low].Sequence);
-    }
 
     /// <summary>A view's unseen reset of the cycle history at a moment (B878), or null — none, or a model it cannot apply to.</summary>
     /// <param name="tick">The moment.</param>
@@ -7632,24 +7012,16 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponMode
         }
 
         // `m_pValue` at the reset: the update's networked cycle and sequence, which latched an entry only if its animation
-        // time changed (B878 review 2) — the keyframe holds them either way, a restatement included. Where a trim dropped
-        // that keyframe, its carried seed (B920 lead's review); none where no kept entry arrived by it.
+        // time changed (B878 review 2) — the keyframe holds them either way, a restatement included.
         int keyframe = KeyframeAtOrBefore(at);
-        (float Cycle, int Sequence) stated;
 
-        if (_keyframes.TickAt(keyframe) <= at)
-        {
-            ScenePose pose = _keyframes[keyframe].Pose;
-            stated = (pose.Cycle, pose.Sequence);
-        }
-        else if (SeedAtOrBefore(at) is { } carried)
-        {
-            stated = carried;
-        }
-        else
+        if (_keyframes.TickAt(keyframe) > at)
         {
             return null;
         }
+
+        ScenePose pose = _keyframes[keyframe].Pose;
+        (float Cycle, int Sequence) stated = (pose.Cycle, pose.Sequence);
 
         // **Its own array** (B891 review 14): the anchor is handed to `CycleSettled`, `CycleTargetFor`, `At` and kept frame
         // targets, and `AnchoredCopy` memoizes the copy it builds under the anchor's values; a track-wide scratch shared by
@@ -8477,19 +7849,6 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponMode
                 return before;
             }
         }
-        else if (writes is null && _carriedArms?.TryGetValue(armed, out (int? First, bool Listed, int Cut) kept) == true &&
-            (IsOwn(schedule) || kept.Listed))
-        {
-            // A latch that listed is its own arm under any schedule (B920 round 12, the foreign schedule): only the
-            // still-listed question asks one. With none by the walk's checkpoint, the first listing after the cut, which
-            // the trim kept (B920 lead's review, item 1); the untrimmed walk found none through the cut itself.
-            if (kept.First is not { } first)
-            {
-                return NextListingFrameAfter(kept.Cut, now);
-            }
-
-            return first <= now ? first : null;
-        }
         else if (ListingAt(armed) || StillListed(armed, schedule))
         {
             return armed;
@@ -8497,13 +7856,6 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponMode
 
         return NextListingFrameAfter(armed, now);
     }
-
-    /// <summary>
-    /// A var-map variable's latest change at a trim's cut, and its <see cref="EffectiveArm"/> under the track's own
-    /// schedule then, with no bound (B920 round 8, item 3): the listings that answer it are dropped. And whether its
-    /// own latch listed, which no schedule changes.
-    /// </summary>
-    private Dictionary<int, (int? First, bool Listed, int Cut)>? _carriedArms;
 
     /// <summary>
     /// Whether the entity is still on `g_InterpolationList` when a variable is armed at <paramref name="armed"/>: under the
@@ -8686,27 +8038,6 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponMode
         index >= _keyframes.Dropped && index < _keyframes.Count ? _keyframes[index] : null;
 
     /// <summary>
-    /// The answers a trim carried for the listing at or before its cut (A4, Gemini 1), whose question reads states the trim
-    /// drops; never forgotten by a rebind, since nothing after the trim can ask it again.
-    /// </summary>
-    private Dictionary<int, bool>? _carriedListings;
-
-    /// <summary>
-    /// Answers the newest listing at or before <paramref name="cut"/> while every track still holds what it reads (A4):
-    /// `Builder.Trim` calls this for every track before trimming any, since the question walks the move children.
-    /// </summary>
-    internal void CarryListingAt(int cut)
-    {
-        int index = _listings.BinarySearch(cut);
-        index = index >= 0 ? index : ~index - 1;
-
-        if (index >= 0 && ShouldInterpolateAt is not null && _carriedListings?.ContainsKey(_listings[index]) != true)
-        {
-            (_carriedListings ??= [])[_listings[index]] = ListingCounts(_listings[index]);
-        }
-    }
-
-    /// <summary>
     /// `ShouldInterpolate()` at each listing arrival, asked once (B876 item 10): the timeline's answer walks the move
     /// children, and a chain of unlisted arms asks it again at every level. Fixed once bound; forgotten when the predicate,
     /// the listings or a trim change. Concurrent because two threads may sample one track; made on first use and dropped
@@ -8730,11 +8061,6 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponMode
         if (Volatile.Read(ref _listingAnswers) is not { } bound)
         {
             return true;
-        }
-
-        if (_carriedListings is { } carried && carried.TryGetValue(at, out bool kept))
-        {
-            return kept;
         }
 
         return bound.Answers.GetOrAdd(at, AskedAt, (bound.Asked, _latchesAtOneTick, _newModelListings));

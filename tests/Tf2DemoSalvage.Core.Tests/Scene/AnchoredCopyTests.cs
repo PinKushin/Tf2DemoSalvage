@@ -161,39 +161,6 @@ public sealed class AnchoredCopyTests
     }
 
     /// <summary>
-    /// **A trimmed reset whose remaining entries a same-tick latch flushed** (review 6, Fable; the case review 5's record
-    /// names): a reset at 35, a latch received and changed at 35 holding the seed (flushing the three), and a trim that
-    /// drops the reset's first entry. The generation is reset, reset, latch — the anchor's seed is its third, each is
-    /// received and changed at 35 with the seed's bits, and only the two flushed at 35 tell it from a reset.
-    /// </summary>
-    [Test]
-    public void AnchoredCopy_ATrimmedResetASameTickLatchFlushed_IsBuilt()
-    {
-        InterpolatedHistory history = new(width: 2);
-        history.Reset(35, Seed);
-        history.Add(35, 35, Seed);
-        history.DropReceivedBefore(cut: 36, tail: 3);
-
-        history.AnchoredCopy(history.AnchorAt(35, Seed)!.Value, arrivedBy: 40).ShouldNotBeNull();
-    }
-
-    /// <summary>
-    /// **A reset a trim cut into is not the engine's three** (review 5, Fable): a stored reset at 35, a latch at 40, and a
-    /// trim that drops the reset's first entry. The generation now starts at its second, so the anchor's seed is not its
-    /// third (and the latch at 40 was not received at the anchor's tick either), and the copy rebuilds the three.
-    /// </summary>
-    [Test]
-    public void AnchoredCopy_AStoredResetCutByATrim_IsBuilt()
-    {
-        InterpolatedHistory history = new(width: 2);
-        history.Reset(35, Seed);
-        history.Add(40, 40, [0.40f, 0f]);
-        history.DropReceivedBefore(cut: 36, tail: 2);
-
-        history.AnchoredCopy(history.AnchorAt(35, Seed)!.Value, arrivedBy: 40).ShouldNotBeNull();
-    }
-
-    /// <summary>
     /// **The arrival is checked** (review 5, Sonnet): three unflushed entries changed at 35 holding the seed, but received
     /// at 34 — not the reset at 35, whose entries carry its `curtime` as both.
     /// </summary>

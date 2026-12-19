@@ -12,7 +12,8 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// instrument B592 used. Every output bit of every sample of thousands of seeded tracks is folded into one
 /// FNV-1a hash, so a single ulp anywhere reddens it.
 ///
-/// **The trim is what reaches the no-animation-bracket fallback**, and nothing else does: the first `Add`
+/// **The trim was what reached the no-animation-bracket fallback**, and nothing else did; the trim went in D283
+/// group G 3b, so that fallback has no caller here now and goes with <c>ScenePropTrack</c>. Its history: the first `Add`
 /// always appends to both histories at one arrival tick, so the animation history can be empty-by-now only
 /// after <c>TrimBefore</c> kept fewer early animation entries than simulation ones and a moment before the
 /// cut is asked. Control: dropping that fallback's third sample — fd33bc3f's cut — reddens this test
@@ -40,9 +41,12 @@ public sealed class ScenePropTrackAtBitIdentityTests
     /// draw live again the hash returned to 0x218063165807FBC5. **Re-recorded for the B920 lead's review** (2026-12-07): a
     /// trim keeps every entry the engine's list still held at its cut (`InterpolatedHistory.HoldFrom`), and these tracks
     /// sample moments before the cut, which read those entries. Control: with the held floor made infinite the hash
-    /// returned to 0x2BB5C52B0DDD663F.
+    /// returned to 0x2BB5C52B0DDD663F. **Re-recorded for D283 group G 3b** (2026-12-19): <c>TrimBefore</c> is gone with the
+    /// timeline's windows, so <see cref="Build"/> no longer trims; it still draws the same random numbers, so every track
+    /// is the same one minus its cut. No control: the trim cannot be put back without restoring the deleted code, and the
+    /// value before was 0xC60ACAD152A44106. The no-animation-bracket fallback the trim reached is unreachable from here now.
     /// </remarks>
-    private const ulong ExpectedWindowsX64 = 0xC60ACAD152A44106UL;
+    private const ulong ExpectedWindowsX64 = 0xFA23A7EA9659576AUL;
 
 
     [Test]
@@ -163,9 +167,10 @@ public sealed class ScenePropTrackAtBitIdentityTests
                 animated);
         }
 
+        // The draws the trim made, kept so every later track is seeded as it was (the trim went with D283 group G, 3b).
         if (random.Next(2) == 0)
         {
-            track.TrimBefore(random.Next(0, tick + 1));
+            _ = random.Next(0, tick + 1);
         }
 
         return track;

@@ -22,7 +22,7 @@ public sealed class InterpolatedHistoryTests
     /// **A settle scan carries on from where the last one stopped** (B860 merge review): a variable that never settles was
     /// scanned from its last change on every call. Frames 10 to 50 asked (41), then 10 to 60 settling at 55: the second
     /// asks only 51 to 55 (5).
-    /// A scan that found its frame answers again without asking anything, and a trim starts over.
+    /// A scan that found its frame answers again without asking anything, before its frame as after it.
     /// </summary>
     [Test]
     public void SettleFrame_AskedAgainFurther_ScansOnlyTheNewFrames()
@@ -39,18 +39,15 @@ public sealed class InterpolatedHistoryTests
         int thirdScan = asked.Count - firstScan - secondScan;
         history.SettleFrame(schedule, 0, -1, 10, 54, asked, static (frame, list) => { list.Add(frame); return true; }).ShouldBeNull();
 
-        history.DropReceivedBefore(5, tail: 2);
-        history.SettleFrame(schedule, 0, -1, 10, 12, asked, static (frame, list) => { list.Add(frame); return false; }).ShouldBeNull();
-
-        (firstScan, secondScan, thirdScan, asked[^1]).ShouldBe((41, 5, 0, 12));
+        (firstScan, secondScan, thirdScan, asked.Count).ShouldBe((41, 5, 0, 46));
     }
 
     /// <summary>
-    /// **The latest change is memoized and a trim does not corrupt it** (B860 merge review): twenty entries where 11 to 20
-    /// restate 10, asked at 20 (10), then trimmed and asked again (still 10, now at a shifted index).
+    /// **The latest change is memoized** (B860 merge review): twenty entries where 11 to 20 restate 10, asked at 20 (10),
+    /// then asked again after an append.
     /// </summary>
     [Test]
-    public void LatestChange_AfterARunOfRestatementsAndATrim_IsTheLastRealChange()
+    public void LatestChange_AfterARunOfRestatements_IsTheLastRealChange()
     {
         InterpolatedHistory history = new(1);
 
@@ -64,11 +61,9 @@ public sealed class InterpolatedHistoryTests
         int? before = history.LatestChange(20, 0, -1);
         history.Add(21, 21, [21]);
         int? appended = history.LatestChange(21, 0, -1);
-        history.DropReceivedBefore(5, tail: 2);
 
-        // The trim shifted the history by two (review 19, Codex), so the answers after it come from moved indices.
         (early, before, appended, history.Count, history.LatestChange(20, 0, -1), history.LatestChange(9, 0, -1))
-            .ShouldBe((9, 10, 21, 19, 10, 9));
+            .ShouldBe((9, 10, 21, 21, 10, 9));
     }
 
     /// <summary>
@@ -591,13 +586,6 @@ public sealed class InterpolatedHistoryTests
             .ShouldBe((4000, 2000, 1, 3, 1502L, 4000, 3, 1502L));
     }
 
-    private static (float Older, float Newer) Pair(InterpolatedHistory history, double target, int arrivedBy)
-    {
-        Bracketing pair = history.Bracket(target, arrivedBy).ShouldNotBeNull();
-
-        return (history.ValuesAt(pair.Older)[0], history.ValuesAt(pair.Newer)[0]);
-    }
-
     /// <remarks>
     /// **A latch is compared with the head before it flushes anything** (B860 review 6, Sonnet): `NoteChanged` `memcmp`s the
     /// new value with `m_VarHistory[0]` and only then `AddToHead` drops the newer entries (`interpolatedvar.h:633-649`).
@@ -614,73 +602,6 @@ public sealed class InterpolatedHistoryTests
         history.Add(11, 12, [200f]);
 
         history.LatestChange(12, 0, 1).ShouldBe(11);
-    }
-
-    /// <remarks>
-    /// **A cut at 15 with a tail of 2** drops the twelve entries before 13 (entries 1..14 precede the cut; 14 − 2 = 12),
-    /// and the pair bracketing 16.5 is the same two values.
-    /// </remarks>
-    [Test]
-    public void DropReceivedBefore_CutAt15Tail2_KeepsTwoBeforeTheCutAndTheSameAnswers()
-    {
-        InterpolatedHistory history = Twenty();
-        (float, float) before = Pair(history, 16.5, 17);
-
-        history.DropReceivedBefore(15, 2);
-
-        (history.Count, history.ChangeTimeAt(0)).ShouldBe((8, 13));
-        Pair(history, 16.5, 17).ShouldBe(before);
-    }
-
-    /// <remarks>**The last entry is never dropped**, however late the cut: the value in force must stay.</remarks>
-    [Test]
-    public void DropReceivedBefore_CutPastTheEnd_KeepsTheLast()
-    {
-        InterpolatedHistory history = Twenty();
-
-        history.DropReceivedBefore(100, 0);
-
-        (history.Count, history.ChangeTimeAt(0), history.ValuesAt(0)[0]).ShouldBe((1, 20, 20f));
-    }
-
-    /// <remarks>
-    /// **A cut at <c>int.MinValue</c> drops nothing** (B876 review 5, C2's "first loop keeps everything" cut): no entry is
-    /// received before it. Read as <c>cut − 1</c> it wrapped to <c>int.MaxValue</c> and dropped all but the tail of 8 —
-    /// the window answer that moved (X 36 for 26 at 45 in <c>Walk_BoundsRaisedMidRecordingThenLowered</c>).
-    /// </remarks>
-    [Test]
-    public void DropReceivedBefore_CutAtIntMinValue_KeepsEveryEntry()
-    {
-        InterpolatedHistory history = Twenty();
-
-        history.DropReceivedBefore(int.MinValue, 8);
-
-        (history.Count, history.ChangeTimeAt(0)).ShouldBe((20, 1));
-    }
-
-    /// <remarks>
-    /// **A trim gives back the capacity** (D217 step 4): a copy copies a list's whole backing array, so a history grown to
-    /// 1,000 and cut to its last 2 must copy four int lists of 2 and two float lists of 2 (the values, and the changetimes —
-    /// floats since B876 session 5g), not of 1,024 — and the empty list of reset starts (B891 review 13), a fifth int array
-    /// of no elements. Plus what the trim carries for the dropped entries (B920): one int per component, the latest
-    /// change dropped, and the values of the entry before the oldest kept, one float; and one float per component, the
-    /// changetime that change is held at (B920 round 4): six int arrays of 9, four float arrays of 6.
-    /// </remarks>
-    [Test]
-    public void DropReceivedBefore_AfterAThousand_CopiesOnlyWhatIsKept()
-    {
-        InterpolatedHistory history = new(1);
-
-        for (int tick = 1; tick <= 1000; tick++)
-        {
-            history.Add(tick, tick, [tick]);
-        }
-
-        history.DropReceivedBefore(999, 0);
-        System.Collections.Generic.Dictionary<System.Type, (long Objects, long Elements)> created = [];
-        StateCopy.Of(history, new System.Collections.Generic.HashSet<object>(), prior: null, out _, created);
-
-        (history.Count, created[typeof(int[])], created[typeof(float[])]).ShouldBe((2, (6L, 9L), (4L, 6L)));
     }
 
     /// <summary>

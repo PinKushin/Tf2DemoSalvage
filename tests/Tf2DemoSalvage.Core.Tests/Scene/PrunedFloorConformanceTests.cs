@@ -165,32 +165,6 @@ public sealed class PrunedFloorConformanceTests
     }
 
     /// <summary>
-    /// **A trimmed generation starts at its first kept entry's arrival, and that frame is a real cutting frame**, not a
-    /// `ClearHistory` (B891, Fable): the no-reset fixture trimmed at 58 keeps every entry the engine's list still held
-    /// there, from the one received at 48 (the B920 lead's review; `TrimBefore`'s tail alone kept from 50), so its
-    /// generation starts at 48 — asserted — and the walk's bound includes the furthest-aiming frame. Its cut keeps only 30 of what the trim left (29 and 28 were dropped), and frames 51-75 then cut
-    /// as untrimmed: 0.55 from 76 to 90, as the untrimmed history answers. Frame 50's cut alone drew 0.50.
-    /// **What it cannot tell** (B891 review 11): the first kept frame holds one entry of the trimmed generation, and a
-    /// prune needs four below its cut, so that frame's own prune removes nothing here and `frame &gt;= cleared` against
-    /// `frame &gt; cleared` draws alike — and would on any fixture, because `CutBefore` asks every frame from the third
-    /// newer arrival on, not from the walk's bound. That the replay includes its start frame's prune is pinned by
-    /// <see cref="At_ARiseWhoseFurthestFrameBinds_HoldsItsCut"/>: starting the replay one frame later reddens it.
-    /// </summary>
-    [Test]
-    public void At_ATrimmedGenerationWhoseFirstKeptFrameCuts_HoldsTheLaterFramesCut()
-    {
-        ScenePropTrack track = SecondRise();
-        track.TrimBefore(58);
-
-        track.Animation.GenerationArrival(76).ShouldBe(48);
-
-        for (int tick = 76; tick <= 90; tick++)
-        {
-            PoseAt(track, tick, null).Cycle.ShouldBe(0.55f, $"tick {tick}");
-        }
-    }
-
-    /// <summary>
     /// Changetimes 1-6 received at ticks 1-6, then two latches on tick 10: A stamped 10, B stamped 4 (the cavecrew
     /// reviewer's fixture, B891 review 11).
     /// </summary>

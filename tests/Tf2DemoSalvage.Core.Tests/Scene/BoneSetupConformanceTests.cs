@@ -172,15 +172,14 @@ public sealed class BoneSetupConformanceTests
     }
 
     /// <summary>
-    /// **Runs of updates, a restated run after the wrap, a nonzero first parity, a seen run, and a trim** (B878 review 3):
+    /// **Runs of updates, a restated run after the wrap, a nonzero first parity, and a seen run** (B878 review 3):
     /// parity 5 from 100 to 104 (one run of consecutive updates), 6 at 110, then eight starts at 120 to 190 (7, 0, 1, …, 5,
     /// 6), with 190's 6 restated every tick to 195. A setup at 104 saw 5, so 195's 6 differs: the reset is 195. A setup at
     /// 110 saw 6: after eight starts the parity is 6 again, so the newest reset is the end of the run before (180). A setup
     /// at 192 saw 190's 6 (review 4: a setup the parity history can produce), so nothing is new and its kept anchor stands.
-    /// Trimmed at 192, inside the last run, the run before survives — and the answer stands.
     /// </summary>
     [Test]
-    public void UnseenResetAt_RunsWrapsAndATrim_FindTheNewestUnseenReset()
+    public void UnseenResetAt_RunsAndWraps_FindTheNewestUnseenReset()
     {
         ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl");
 
@@ -205,10 +204,6 @@ public sealed class BoneSetupConformanceTests
         track.UnseenResetAt(195, new BoneSetup(104, 5, null)).ShouldBe(195, "parity 6 differs from the setup's 5");
         track.UnseenResetAt(195, new BoneSetup(110, 6, null)).ShouldBe(180, "back at 6 after eight starts: the run before");
         track.UnseenResetAt(195, new BoneSetup(192, 6, 150)).ShouldBe(150, "the control: the run before was seen; the kept anchor");
-
-        track.TrimBefore(192);
-
-        track.UnseenResetAt(195, new BoneSetup(110, 6, null)).ShouldBe(180, "the run before survives the trim's tail");
     }
 
     /// <summary>
@@ -312,31 +307,6 @@ public sealed class BoneSetupConformanceTests
     }
 
     /// <summary>
-    /// **A trim bounds the runs of a prop that never starts a sequence** (B878 review 5, Sonnet, the cavecrew reviewer):
-    /// parity 0 throughout, at gaps of one and two ticks, so fifty runs. Trimmed inside the last, it keeps that run and a
-    /// tail of eight — a search for the run before the parity kept all fifty, since none differs.
-    /// </summary>
-    [Test]
-    public void TrimBefore_AParityThatNeverChanges_KeepsOnlyTheTail()
-    {
-        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl");
-
-        for (int run = 0; run < 50; run++)
-        {
-            foreach (int tick in new[] { 100 + (run * 3), 101 + (run * 3) })
-            {
-                track.Add(tick, new ScenePose { X = tick }, appliedAt: tick, animationAppliedAt: tick - 3);
-            }
-        }
-
-        track.UpdateRunCount.ShouldBe(50, "the control: one run per pair");
-
-        track.TrimBefore(248);
-
-        track.UpdateRunCount.ShouldBe(9);
-    }
-
-    /// <summary>
     /// **Two updates at one tick with different parities** (B878 review 5, Codex): 0 at 100 and 110, then 1 at 110 as
     /// well. The newer states the parity a setup then stores, and a setup at 105 that saw 0 has a reset at 110; one at 110
     /// saw 1.
@@ -352,40 +322,6 @@ public sealed class BoneSetupConformanceTests
         track.SequenceParityAt(110).ShouldBe(1, "the newer of the two");
         track.UnseenResetAt(112, new BoneSetup(105, 0, null)).ShouldBe(110);
         track.UnseenResetAt(112, new BoneSetup(110, 1, null)).ShouldBeNull("the control: a setup at 110 saw it");
-    }
-
-    /// <summary>
-    /// **A trim keeps the run before a wrapped parity however many runs back it is** (B878 review 4, the cavecrew reviewer):
-    /// a setup at 100 saw 0; eight starts at 110 to 180 (1 to 7, then 0); 0 then restated at 180, 181, 183, 184, … 207, 208 —
-    /// gaps of one and two, so ten runs. The newest reset is 170, the run before the count. Trimmed at 207, ten runs past
-    /// it, the run is dropped, and the answer rides on the newest run's `Before` (review 6, Fable).
-    /// </summary>
-    [Test]
-    public void TrimBefore_ManyRunsAfterAWrap_StillAnswersTheUpdateBeforeTheWrap()
-    {
-        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl");
-        track.Add(100, new ScenePose { NewSequenceParity = 0 }, appliedAt: 100, animationAppliedAt: 97);
-
-        for (int step = 1; step <= 7; step++)
-        {
-            int tick = 100 + (step * 10);
-            track.Add(tick, new ScenePose { NewSequenceParity = step, X = tick }, appliedAt: tick, animationAppliedAt: tick - 3);
-        }
-
-        for (int run = 0; run < 10; run++)
-        {
-            foreach (int tick in new[] { 180 + (run * 3), 181 + (run * 3) })
-            {
-                track.Add(tick, new ScenePose { NewSequenceParity = 0, X = tick }, appliedAt: tick, animationAppliedAt: tick - 3);
-            }
-        }
-
-        BoneSetup seen = new(100, 0, null);
-        track.UnseenResetAt(208, seen).ShouldBe(170, "the control: before the trim");
-
-        track.TrimBefore(207);
-
-        track.UnseenResetAt(208, seen).ShouldBe(170);
     }
 
     /// <summary>

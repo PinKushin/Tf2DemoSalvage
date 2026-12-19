@@ -5890,3 +5890,24 @@ them, and the suites that test trimmed tracks (`TrimmedLatestChangeConformanceTe
 They go in their own commit, because the suites around them also test untrimmed behaviour.
 
 Not verified by looking: nothing drawn changes, since no production path read any of this.
+
+### Group G, 3b: the trim goes (2026-12-19)
+
+`ScenePropTrack.TrimBefore` went, with everything only it wrote: `CarryListingAt`, the held and floor carries, the
+reset seeds, the carried arms, the held velocity, the entry before the oldest kept, `ClientSideFlip.Primed`, and in
+`InterpolatedHistory` `DropReceivedBefore`, `HoldFrom`, `OldestKeptBy`, `DropsBefore`, `PrimeSettle` and the primed memo.
+The readers of those fields stay where unwinding them would reach deep into `ScenePropTrack`, which itself goes later
+in D283: `FloorQueryAt` passes a null `TrimCarry` and `SmoothVelocityAt` a null anchor, each with a comment. The
+`DropBefore` methods on `PoseKeyframes`, `HeldValues` and `TailList` are left too; they have no production caller and go
+with the track.
+
+Suites: `TrimmedLatestChangeConformanceTests` is deleted whole, and the trim cases of ten others, including one
+200-seed `[Range]` case — Core Scene|Schema went from 5,472 to 5,215, Presentation from 999 to 998. Four cases that
+also tested untrimmed behaviour kept that half under a new name.
+
+`ScenePropTrackAtBitIdentityTests` was re-recorded, 0xC60ACAD152A44106 to 0xFA23A7EA9659576A: its seeded tracks were
+trimmed, and now are not. There is no control, since the trim cannot come back without the deleted code; the input
+stream is otherwise the same, because the test still draws the random numbers the trim used. The no-animation-bracket
+fallback that test said only a trim reaches has no route in from the suite now.
+
+Not verified by looking: nothing drawn changes, since no production path trimmed a track.
