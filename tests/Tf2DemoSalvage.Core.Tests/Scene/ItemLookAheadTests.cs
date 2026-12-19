@@ -196,6 +196,42 @@ public sealed class ItemLookAheadTests
     }
 
     /// <remarks>
+    /// **An attached entity's model, and every vision override a draw can choose, is worn** (<c>ValidateModelIndex</c>,
+    /// c_baseentity.cpp:2494-2532; B548): the dead player's hat hangs off him, and with <c>pyroHat</c> sends its Pyro model as
+    /// its <c>VISION_MODE_PYRO</c> override. The controls: no override names no Pyro hat, and no gear attaches nothing.
+    /// </remarks>
+    [TestCase(true, true, true, true, TestName = "Collect_AnAttachedHatWithAPyroOverride_HoldsBothModels")]
+    [TestCase(true, false, true, false, TestName = "Collect_AnAttachedHatWithNoOverride_HoldsOnlyItsModel")]
+    [TestCase(false, false, false, false, TestName = "Collect_NoGear_HoldsNoAttachedModel")]
+    public void Collect_AnAttachedEntity_HoldsEveryModelItCanDraw(bool gear, bool pyroHat, bool hat, bool pyro)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(3, string.Empty, gear: gear, pyroHat: pyroHat);
+
+        CarriedItems carried = ItemLookAhead.Collect(demo);
+
+        (carried.AttachedModels.Contains(SyntheticPlayer.CorpseHat), carried.AttachedModels.Contains(SyntheticPlayer.CorpsePyroHat),
+            carried.AttachedModels.Count > 0).ShouldBe((hat, pyro, gear));
+    }
+
+    /// <remarks>
+    /// Only a Studio model with a path is held as worn: a brush entity (<c>*27</c>) has no skeleton to merge onto, and "" is
+    /// the NULL model. The control: a hat's <c>.mdl</c>, held once whatever its case.
+    /// </remarks>
+    [TestCase("*27", 0, TestName = "Wear_ABrushModel_IsNotHeld")]
+    [TestCase("", 0, TestName = "Wear_AnEmptyPath_IsNotHeld")]
+    [TestCase(null, 0, TestName = "Wear_NoModel_IsNotHeld")]
+    [TestCase("models/player/items/spy/spy_hat.mdl", 1, TestName = "Wear_AStudioModel_IsHeldOnceWhateverItsCase")]
+    public void Wear_AModel_IsHeldOnlyWhenStudio(string? model, int expected)
+    {
+        CarriedItems carried = [];
+
+        carried.Wear(model);
+        carried.Wear(model?.ToUpperInvariant());
+
+        carried.AttachedModels.Count.ShouldBe(expected);
+    }
+
+    /// <remarks>
     /// **A spy's disguise weapon is carried as a weapon** (<c>m_Shared.GetDisguiseWeapon()</c>, tf_hud_playerstatus.cpp:457):
     /// the scattergun at 30, item 13. The control: a handle naming an empty slot carries nothing.
     /// </remarks>

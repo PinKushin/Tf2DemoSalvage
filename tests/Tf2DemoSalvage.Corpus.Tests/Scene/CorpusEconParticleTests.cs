@@ -113,7 +113,7 @@ public sealed class CorpusEconParticleTests
         // `Geometry` answers no entity model, so nothing packs, nothing draws, and no bone is ever set up.
         CarriedItems items = ItemLookAhead.Collect(bytes);
         MapAssets assets = MapAssets.Load(
-            System.IO.File.ReadAllBytes(map), game.Archives, 64, DemoModels.Needed(timeline.Precached, items, game), DemoModels.Worn(timeline, items, game),
+            System.IO.File.ReadAllBytes(map), game.Archives, 64, DemoModels.Needed(timeline.Precached, items, game), DemoModels.Worn(items, game),
             mapName: map);
 
         EntityModelSet models = new() { Geometry = assets.Geometry };

@@ -27,59 +27,29 @@ namespace Tf2DemoSalvage.Scene;
 public static class WornModels
 {
     /// <summary>Every model path that must be loaded skinned rather than baked.</summary>
-    /// <param name="props">The scene's prop tracks, of which the attached ones are worn.</param>
+    /// <param name="items">The look-ahead, whose attached models are worn (<see cref="CarriedItems.AttachedModels"/>).</param>
     /// <param name="heldWeapons">
-    /// The first-person weapon models, which are worn but are NOT prop tracks.
+    /// The first-person weapon models, which are worn but are NOT entities in the demo.
     /// </param>
     /// <returns>Paths, compared without case like every other model path here.</returns>
     /// <exception cref="ArgumentNullException">Either argument is null.</exception>
     /// <remarks>
     /// **The second argument exists because the first cannot see it.** The weapon drawn in first
     /// person is created by the CLIENT (<c>econ_entity.cpp:1153</c>,
-    /// <c>InitializeAsClientEntity</c>), so no demo carries it and it is not in the timeline at all —
-    /// the viewer builds it from the item definition and attaches it to the viewmodel. A rule that
-    /// walked only the prop tracks was therefore correct about every model the demo describes and
-    /// blind to the one place the consequence is most visible.
+    /// <c>InitializeAsClientEntity</c>), so no demo carries it — the viewer builds it from the item
+    /// definition and attaches it to the viewmodel. A rule that read only the demo's entities was
+    /// therefore correct about every model the demo describes and blind to the one place the
+    /// consequence is most visible. A TF weapon's own model is its item's for the same reason, and
+    /// is named here through the item schema the engine uses.
     /// </remarks>
     public static HashSet<string> From(
-        IEnumerable<ScenePropTrack> props,
+        CarriedItems items,
         IEnumerable<string> heldWeapons)
     {
-        ArgumentNullException.ThrowIfNull(props);
+        ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(heldWeapons);
 
-        HashSet<string> paths = new(StringComparer.OrdinalIgnoreCase);
-
-        foreach (ScenePropTrack track in props)
-        {
-            // Studio only: a brush entity has no skeleton to merge onto and asking for one would
-            // force a pointless skinned load of map geometry.
-            //
-            // **And a path, because a Studio track can now lack one.** A weapon whose model the
-            // wire never carried is attached, is Studio — every `model_player` is a `.mdl` — and
-            // has an empty path until the Scene layer resolves its item. `heldWeapons` below is the
-            // list that names those, resolved through the same item schema the engine uses.
-            // Every model the item named WHILE attached, per stamp: one attached early and dropped by the demo's
-            // end still drew merged then (B548).
-            foreach ((int _, ScenePropFacts facts) in track.FactsHistory)
-            {
-                if (facts.AttachedTo is null)
-                {
-                    continue;
-                }
-
-                // And every model its `ValidateModelIndex` can choose at a draw (`c_baseentity.cpp:2494-2532`): an override
-                // or translation is drawn merged on the same parent, and a corpse's gear is resolved among the same choices.
-                // Only the choices the item has and a draw can reach (`VisionModels.Reachable`).
-                foreach (string? model in (string?[])[facts.ModelPath, .. facts.Vision?.Reachable() ?? []])
-                {
-                    if (model is { Length: > 0 } path && ScenePropTrack.Classify(path) == SceneModelKind.Studio)
-                    {
-                        paths.Add(path);
-                    }
-                }
-            }
-        }
+        HashSet<string> paths = new(items.AttachedModels, StringComparer.OrdinalIgnoreCase);
 
         foreach (string weapon in heldWeapons)
         {

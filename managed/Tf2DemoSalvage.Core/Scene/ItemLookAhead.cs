@@ -37,6 +37,29 @@ public sealed class CarriedItems : HashSet<(string ClassName, int Item)>
     /// <summary>Every custom model a player carried (<c>SetCustomModel</c>, tf_playerclass_shared.cpp:95-101; B763).</summary>
     public HashSet<string> CustomModels { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Every Studio model an entity drew while attached to another (its <c>moveparent</c>, resolved by handle and serial,
+    /// B231), with every model its <c>ValidateModelIndex</c> can choose at a draw (<see cref="VisionModels.Reachable"/>,
+    /// c_baseentity.cpp:2494-2532): what must load skinned, never baked (<c>WornModels</c>, B548). A TF weapon's own model is
+    /// its item's, which the item lists name.
+    /// </summary>
+    public HashSet<string> AttachedModels { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Holds a model an attached entity can draw, when it is a Studio model with a path.</summary>
+    /// <param name="model">The model; null or "" for none.</param>
+    /// <remarks>
+    /// Studio only: a brush entity has no skeleton to merge onto, and asking for one forces a pointless skinned load of map
+    /// geometry. And a path: "" is the NULL model, and asking the loader for it reports a missing model (it once crashed
+    /// <c>PakFile.ReadFile</c>).
+    /// </remarks>
+    internal void Wear(string? model)
+    {
+        if (model is { Length: > 0 } path && ScenePropTrack.Classify(path) == SceneModelKind.Studio)
+        {
+            AttachedModels.Add(path);
+        }
+    }
+
     /// <summary>Whether any player was ever in <c>TF_COND_HALLOWEEN_GHOST_MODE</c> (B767).</summary>
     public bool HasGhosts { get; internal set; }
 
@@ -129,6 +152,7 @@ public static class ItemLookAhead
         NetDecodeState state = new() { NetworkProtocol = protocol };
         EntityDecoder? decoder = null;
         EntityStateTable? table = null;
+        PropFeed? feed = null;
         List<INetMessage> early = [];
         CarriedItems pairs = [];
         ModelPrecache precache = new();
@@ -140,6 +164,7 @@ public static class ItemLookAhead
                 DemoSchema schema = SendTableParser.Parse(command.Payload.Span, protocol);
                 decoder = new EntityDecoder(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
                 table = new EntityStateTable(decoder);
+                feed = new PropFeed(schema);
                 foreach (ServerClass serverClass in schema.ServerClasses)
                 {
                     table.SetClassName(serverClass.Id, serverClass.ClassName);
@@ -218,6 +243,12 @@ public static class ItemLookAhead
                         }
                     }
 
+                    if (feed is not null && applied.UpdateType is EntityUpdateType.Enter or EntityUpdateType.Delta
+                        && applied.EntityIndex != 0)
+                    {
+                        NoteAttached(entity, model, feed, precache, protocol, table, pairs);
+                    }
+
                     if (entity.ItemDefinitionIndex() is { } item && entity.ClassName is { } name)
                     {
                         pairs.Add((name, item));
@@ -252,6 +283,36 @@ public static class ItemLookAhead
 
     /// <summary>The class every player entity has.</summary>
     private const string PlayerClassName = "CTFPlayer";
+
+    /// <summary>
+    /// An update's models when the entity is attached: the host's own `ValidateModelIndex` inputs (<c>DemoHost.ValidateModels</c>),
+    /// with a wearable's or ammo pack's <c>m_nWorldModelIndex</c> noted at its creating update whether attached or not
+    /// (tf_item_wearable.cpp:796-806).
+    /// </summary>
+    private static void NoteAttached(
+        EntityState entity, string? model, PropFeed feed, ModelPrecache precache, int protocol, EntityStateTable table,
+        CarriedItems pairs)
+    {
+        TfWeaponModels weapons = feed.Weapons;
+        bool translates = weapons.TranslatesEachDraw.Contains(entity.ClassId);
+        string? createdWire = entity.JustCreated ? model : null;
+        string? creationModel = translates ? weapons.CreationModel(entity, createdWire) : null;
+        if (table.Resolve(entity.AttachmentHandle()) is null)
+        {
+            return;
+        }
+
+        bool tfWeapon = feed.PredictsForOwner.Contains(entity.ClassId);
+        VisionModels? vision = tfWeapon
+            ? TfWeaponModels.VisionOf(entity, null, false, false, null, precache, protocol, table)
+            : TfWeaponModels.VisionOf(
+                entity, creationModel, translates, weapons.Wearables.Contains(entity.ClassId), model ?? string.Empty, precache,
+                protocol, table);
+        foreach (string? path in (string?[])[tfWeapon ? null : model, .. vision?.Reachable() ?? []])
+        {
+            pairs.Wear(path);
+        }
+    }
 
     /// <summary>What a player's state names for the level load: his custom model, a ghost, and the weapon in hand.</summary>
     private static void Observe(EntityState player, EntityStateTable table, CarriedItems pairs)

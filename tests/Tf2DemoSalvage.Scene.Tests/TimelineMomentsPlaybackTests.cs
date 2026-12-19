@@ -363,18 +363,6 @@ public sealed class TimelineMomentsPlaybackTests
             .ShouldBe(($"{SecondCorpseTick}", SecondCorpseTick, true));
     }
 
-    /// <summary>
-    /// **A vision override is loaded as worn too** (`c_baseentity.cpp:2494-2532`): it is drawn bone-merged on the same parent,
-    /// a corpse's hat among them, so it needs its skeleton. The control: the wire's hat.
-    /// </summary>
-    [Test]
-    public void From_AWearableWithAPyroOverride_ListsTheOverride()
-    {
-        HashSet<string> worn = WornModels.From(DemoTimeline.Build(SpectatedPyroHat()).Props, []);
-
-        (worn.Contains(SyntheticPlayer.CorpseHat), worn.Contains(SyntheticPlayer.CorpsePyroHat)).ShouldBe((true, true));
-    }
-
     private static bool Drawn(TimelineMoments moments, double tick)
     {
         List<SceneProp> props = [];

@@ -495,40 +495,33 @@ public static class DemoModels
     }
 
     /// <summary>The models the demo ever hangs off another entity's skeleton.</summary>
-    /// <param name="timeline">The decoded demo, or null when none is open.</param>
-    /// <param name="items">Every (class, item) the demo's entities carry, D287's look-ahead (<see cref="DecodedDemo.Items"/>).</param>
+    /// <param name="items">D287's look-ahead (<see cref="DecodedDemo.Items"/>); empty when no demo is open.</param>
     /// <param name="game">What the install provides.</param>
     /// <returns>The worn set, which is empty when no demo is open.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="items"/> or <paramref name="game"/> is null.</exception>
     /// <remarks>
     /// The rule itself is <see cref="WornModels.From"/>, which is where its reasoning and its tests
-    /// live. This supplies the two sources: the demo's own prop tracks, and the first-person
-    /// weapons, which are built by the viewer and appear in no timeline.
+    /// live. This supplies the two sources: the look-ahead's attached models (D283 group G 3c), and
+    /// the first-person weapons, which are built by the viewer and appear in no demo.
     /// </remarks>
-    public static HashSet<string> Worn(DemoTimeline? timeline, CarriedItems items, GameContent game)
+    public static HashSet<string> Worn(CarriedItems items, GameContent game)
     {
         ArgumentNullException.ThrowIfNull(game);
 
-        return Worn(timeline, items, game.Weapons);
+        return Worn(items, game.Weapons);
     }
 
     /// <summary>The worn set, from the install's item resolver alone.</summary>
-    /// <param name="timeline">The decoded demo, or null when none is open.</param>
-    /// <param name="items">Every (class, item) the demo's entities carry, D287's look-ahead.</param>
+    /// <param name="items">D287's look-ahead; empty when no demo is open.</param>
     /// <param name="weapons">What resolves an item to its model.</param>
     /// <returns>The worn set, which is empty when no demo is open.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="items"/> or <paramref name="weapons"/> is null.</exception>
-    internal static HashSet<string> Worn(DemoTimeline? timeline, CarriedItems items, WeaponModels weapons)
+    internal static HashSet<string> Worn(CarriedItems items, WeaponModels weapons)
     {
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(weapons);
 
-        if (timeline is not { } demo)
-        {
-            return [];
-        }
-
-        HashSet<string> worn = WornModels.From(demo.Props, weapons.AllIn(items));
+        HashSet<string> worn = WornModels.From(items, weapons.AllIn(items));
 
         // **And every model an ITEM names for itself** (B406). `WeaponPropModels.Resolve` gives a worn non-wearable prop (a
         // weapon, a `CTFWearable` excepted) its item's model at draw time (`econ_entity.cpp:411`), and a headset wearer's

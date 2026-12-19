@@ -111,8 +111,9 @@ public sealed class PrecacheVersusNeededProbe : IProbe
     {
         CarriedItems tracked = [.. WeaponModels.ItemsOf(timeline)];
         HashSet<string> fromTimeline = DemoModels.Needed(timeline.Precached, tracked, game);
-        HashSet<string> wornFromPairs = DemoModels.Worn(timeline, items, game);
-        HashSet<string> wornFromTimeline = DemoModels.Worn(timeline, tracked, game);
+        tracked.AttachedModels.UnionWith(items.AttachedModels);
+        HashSet<string> wornFromPairs = DemoModels.Worn(items, game);
+        HashSet<string> wornFromTimeline = DemoModels.Worn(tracked, game);
         int itemModels = game.Weapons.AllWornIn(items).Concat(game.Weapons.AllAttachmentsIn(items))
             .Distinct(StringComparer.OrdinalIgnoreCase).Count();
 

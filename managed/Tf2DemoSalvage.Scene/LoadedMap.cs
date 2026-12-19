@@ -395,7 +395,7 @@ public sealed class LoadedMap
                     // The tables are the pre-read's (D283 group G 3c); the timeline only hands its list on, until the map
                     // read takes the pre-read itself.
                     DemoModels.Needed(timeline?.Precached, items, game),
-                    DemoModels.Worn(timeline, items, game),
+                    DemoModels.Worn(items, game),
 
                     // **Named, because everything after it is positional and a sprite list is not a
                     // model list.** Adding a parameter in the middle of a positional call is how the

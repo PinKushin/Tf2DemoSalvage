@@ -6099,3 +6099,18 @@ wire sent from creation, held once over three updates; one first sent by a later
 empty wire; and the control, no attribute, one empty wire) and the existing `PaintedIn` conformance case, now over a
 wire list. A sabotage that read the wire only at creation reddened the later-attribute case alone. The fixture gained
 `TfWeaponSpec.WireAttributeFromFrame` for it.
+
+**The worn list reads the look-ahead's attached models** (the seventh). `WornModels.From` walked every prop track's facts
+history for a stamp with a parent and took its model and every model its `ValidateModelIndex` could reach
+(`VisionModels.Reachable`, c_baseentity.cpp:2494-2532; B548). The look-ahead now does the same at each `Enter` or
+`Delta`: the moveparent resolved by handle and serial (B231), the wire model as the timeline's `ModelFor` names it, and
+`TfWeaponModels.VisionOf` with the host's own inputs (`DemoHost.ValidateModels`), the wearable's or ammo pack's creation
+model noted at its creating update whether attached or not (tf_item_wearable.cpp:796-806). A TF weapon adds only its
+overrides: its own model is its item's, which the item lists already name. *Measured, differential*, with a one-off probe
+against the timeline's walk, every model the walk named that neither the look-ahead nor the item lists did, and the
+reverse: zero both ways on five demos (2008 SourceTV badlands, 2017 badlands, a 2026 public POV, a 2026 bot match, a live
+SourceTV granary). The 2008 and bot demos attach only TF weapons, so the look-ahead's own set is empty there and the item
+lists carry everything. The probe compared against the code this step deletes, so it went with it. Tested by three
+look-ahead cases (an attached hat with a Pyro override holds both; no override, only the hat; no gear, nothing) and four
+on the filter (a brush, "", none, and a Studio model held once whatever its case). Sabotages dropping the reachable models
+and the Studio filter each reddened their one case.

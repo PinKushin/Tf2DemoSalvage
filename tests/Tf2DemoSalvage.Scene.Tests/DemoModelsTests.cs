@@ -174,7 +174,7 @@ public sealed class DemoModelsTests
         carried.WireModels.Add("sprites/glow.vmt");
         Core.Scene.CarriedItems plain = [("CTFWearable", 30168)];
 
-        (DemoModels.Needed(timeline.Precached, carried, game).Contains(StyledHat), DemoModels.Worn(timeline, carried, game).Contains(StyledHat))
+        (DemoModels.Needed(timeline.Precached, carried, game).Contains(StyledHat), DemoModels.Worn(carried, game).Contains(StyledHat))
             .ShouldBe((true, true));
         DemoModels.Needed(timeline.Precached, carried, game).ShouldNotContain("sprites/glow.vmt");
         DemoModels.Needed(timeline.Precached, plain, game).ShouldNotContain(StyledHat, "the control: no wire models");
@@ -296,7 +296,7 @@ public sealed class DemoModelsTests
     public void Worn_WithNoDemoOpen_IsEmpty()
     {
         // Nothing is worn by nobody. Empty rather than null, so the caller hands it straight on.
-        DemoModels.Worn(timeline: null, items: [], Empty()).ShouldBeEmpty();
+        DemoModels.Worn(items: [], Empty()).ShouldBeEmpty();
     }
 
     [Test]
@@ -309,7 +309,7 @@ public sealed class DemoModelsTests
     [Test]
     public void Worn_WithNoInstallSupplied_Refuses()
     {
-        Should.Throw<ArgumentNullException>(() => DemoModels.Worn(timeline: null, items: [], game: null!));
+        Should.Throw<ArgumentNullException>(() => DemoModels.Worn(items: [], game: null!));
     }
 
     /// <remarks>
@@ -632,9 +632,9 @@ public sealed class DemoModelsTests
             Core.Scene.CarriedItems pairs = [("CTFWearable", 30)];
 
             (DemoModels.Needed(timeline.Precached, pairs, game).Contains(CarriedModel),
-                DemoModels.Worn(timeline, pairs, game).Contains(CarriedModel)).ShouldBe((true, true));
+                DemoModels.Worn(pairs, game).Contains(CarriedModel)).ShouldBe((true, true));
             (DemoModels.Needed(timeline.Precached, [], game).Contains(CarriedModel),
-                DemoModels.Worn(timeline, [], game).Contains(CarriedModel)).ShouldBe((false, false), "the control: no pairs");
+                DemoModels.Worn([], game).Contains(CarriedModel)).ShouldBe((false, false), "the control: no pairs");
         }
         finally
         {
