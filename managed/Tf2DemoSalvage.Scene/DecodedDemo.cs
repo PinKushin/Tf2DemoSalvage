@@ -31,6 +31,15 @@ public sealed record DecodedDemo(LoadedDemo Demo, DemoTimeline? Timeline)
     /// <remarks>Above Valve (D287): the client registers an item's models when an entity first carries it; this holds them from level load.</remarks>
     public IReadOnlySet<(string ClassName, int Item)> Items { get; init; } = new HashSet<(string ClassName, int Item)>();
 
+    /// <summary>
+    /// The quick pre-read (D283 group G, 3a), which the demo player is made from before any host has run; null when the file
+    /// could not be read.
+    /// </summary>
+    public DemoPreRead? PreRead { get; init; }
+
+    /// <summary>The watcher's interpolation under the server's bounds (<see cref="DemoPreRead.Interpolation"/>); null with no pre-read.</summary>
+    public InterpolationSchedule? Interpolation { get; init; }
+
     /// <summary>The class scripts the timeline was built with, which a window walk of the same bytes must use too (B872).</summary>
     public IClassAnimationScripts? Classes { get; init; }
 
@@ -74,6 +83,7 @@ public sealed record DecodedDemo(LoadedDemo Demo, DemoTimeline? Timeline)
             (loaded.LengthWasMeasured ? ", length measured (truncated)" : string.Empty));
 
         DemoTimeline? timeline = null;
+        DemoPreRead? preRead = null;
         IReadOnlySet<(string ClassName, int Item)> items = new HashSet<(string ClassName, int Item)>();
         byte[] bytes = [];
 
@@ -87,7 +97,8 @@ public sealed record DecodedDemo(LoadedDemo Demo, DemoTimeline? Timeline)
             using (demo.Time("building the position timeline"))
             {
                 bytes = File.ReadAllBytes(path);
-                timeline = DemoTimeline.Build(bytes, Logged(progress, demo, Path.GetFileName(path)), interp, classes, models);
+                preRead = DemoPreRead.Read(bytes);
+                timeline = DemoTimeline.Build(bytes, Logged(progress, demo, Path.GetFileName(path)), interp, classes, models, preRead);
             }
 
             TimeSpan gcPaused = GC.GetTotalPauseDuration() - gcBefore;
@@ -157,6 +168,8 @@ public sealed record DecodedDemo(LoadedDemo Demo, DemoTimeline? Timeline)
         return new DecodedDemo(loaded, timeline)
         {
             Items = items,
+            PreRead = preRead,
+            Interpolation = preRead?.Interpolation(interp ?? new ClientInterp()),
             Classes = classes,
             Models = models,
         };

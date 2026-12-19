@@ -61,6 +61,31 @@ public sealed class DecodedDemoTests
         }
     }
 
+    /// <summary>
+    /// **The demo player is made from the pre-read, read once** (D283 group G, 3c): the read keeps it, and the timeline
+    /// publishes that same read's lists rather than reading the file a second time.
+    /// </summary>
+    [Test]
+    public void Read_ADemoWithServerInfo_KeepsThePreReadTheTimelineWasBuiltFrom()
+    {
+        string path = Temporary(SyntheticViews.Demo(9, [SyntheticViews.Packet(5, (1f, 2f, 3f))]));
+
+        try
+        {
+            DecodedDemo decoded = DecodedDemo.Read(path, NullLogger.Instance);
+
+            decoded.PreRead.ShouldNotBeNull();
+            decoded.PreRead.MaxClients.ShouldBe(9);
+            decoded.Interpolation.ShouldNotBeNull();
+            decoded.Timeline.ShouldNotBeNull();
+            decoded.Timeline.ViewCommands.ShouldBeSameAs(decoded.PreRead.ViewCommands);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     private sealed class NoFacts : Tf2DemoSalvage.Core.Scene.IModelFacts
     {
         public Tf2DemoSalvage.Core.Scene.ModelFacts? FactsOf(string modelPath) => null;

@@ -3483,6 +3483,7 @@ public sealed class DemoTimeline
     /// The installed game's model facts, which `OnNewModel` reads when an update sets a model (B870); null for none, which
     /// is the engine's answer for a model with no studio header — nothing is resized.
     /// </param>
+    /// <param name="preRead">The file's pre-read when the caller has read it (<see cref="DemoPreRead.Read(ReadOnlyMemory{byte})"/>); null reads it here.</param>
     /// <returns>The timeline, empty when the demo carries no schema or no entities.</returns>
     /// <exception cref="ArgumentException">The file is too short to hold a header.</exception>
     /// <remarks>
@@ -3495,9 +3496,10 @@ public sealed class DemoTimeline
         Action<double>? progress = null,
         ClientInterp? client = null,
         IClassAnimationScripts? classes = null,
-        IModelFacts? models = null)
+        IModelFacts? models = null,
+        DemoPreRead? preRead = null)
     {
-        DemoTimeline built = BuildTimeline(file, progress, client ?? new ClientInterp(), classes, models);
+        DemoTimeline built = BuildTimeline(file, progress, client ?? new ClientInterp(), classes, models, preRead);
         progress?.Invoke(1d);
         return built;
     }
@@ -3514,9 +3516,10 @@ public sealed class DemoTimeline
         Action<double>? progress,
         ClientInterp client,
         IClassAnimationScripts? classes,
-        IModelFacts? models)
+        IModelFacts? models,
+        DemoPreRead? preRead)
     {
-        if (Start(file, progress, client, classes, models, int.MaxValue, out List<DemoCommand> commands) is not { } builder)
+        if (Start(file, progress, client, classes, models, int.MaxValue, out List<DemoCommand> commands, preRead) is not { } builder)
         {
             return Undecoded(commands);
         }
@@ -3532,7 +3535,7 @@ public sealed class DemoTimeline
     /// <returns>The timeline of that prefix — what a resumed build stopped at the same command must equal.</returns>
     internal static DemoTimeline BuildThrough(ReadOnlyMemory<byte> file, int stopAfter, IModelFacts? models = null)
     {
-        if (Start(file, null, new ClientInterp(), null, models, stopAfter, out List<DemoCommand> commands) is not { } builder)
+        if (Start(file, null, new ClientInterp(), null, models, stopAfter, out List<DemoCommand> commands, preRead: null) is not { } builder)
         {
             return Undecoded(commands);
         }
@@ -3553,7 +3556,8 @@ public sealed class DemoTimeline
         IClassAnimationScripts? classes,
         IModelFacts? models,
         int stopAfter,
-        out List<DemoCommand> commands)
+        out List<DemoCommand> commands,
+        DemoPreRead? preRead)
     {
         long buildFrom = Stopwatch.GetTimestamp();
         DemoHeader header = DemoHeader.Parse(file.Span);
@@ -3591,7 +3595,9 @@ public sealed class DemoTimeline
             (ushort)header.NetworkProtocol,
             client,
             _ => new ClientEntityList(_ => false));
-        Builder builder = new(header, commands, dataTables, progress, client, classes, models, buildFrom, commandTicks, host);
+        Builder builder = new(
+            header, commands, dataTables, progress, client, classes, models, buildFrom, commandTicks, host,
+            preRead ?? DemoPreRead.Read(header.NetworkProtocol, commands));
         host.Observer = builder;
         return builder;
     }
@@ -3930,11 +3936,12 @@ public sealed class DemoTimeline
             IModelFacts? models,
             long buildFrom,
             long commandTicks,
-            DemoHost host)
+            DemoHost host,
+            DemoPreRead preRead)
         {
         this.header = header;
         this.commands = commands;
-        preRead = DemoPreRead.Read(header.NetworkProtocol, commands);
+        this.preRead = preRead;
         this.progress = progress;
         this.client = client;
         this.classes = classes;

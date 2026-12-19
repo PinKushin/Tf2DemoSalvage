@@ -1822,8 +1822,10 @@ public sealed partial class ViewerPresenter : IDisposable
 
         // **The doors, drawn by the demo player being rebuilt as TF2's** (D283 step 5): it reads the file again, one command
         // at a time, and runs to the tick each frame draws. The rest of the scene stays on the timeline until step 6.
+        // **The view half is the pre-read's, not the timeline's** (D283 group G, 3c): the demo player's own lists, read
+        // before any host runs. Only with a timeline until the scene's readers move to the host.
         ClosePlayback();
-        _playback = _timeline is not { } played
+        _playback = _timeline is null || decoded.PreRead is not { } preRead || decoded.Interpolation is not { } schedule
             ? null
             : new DemoPlayback(
                 Tf2DemoSalvage.Core.Container.DemoCommandReader.ReadFile(_demo.Path),
@@ -1849,8 +1851,8 @@ public sealed partial class ViewerPresenter : IDisposable
                     LocalPrediction = (tick, input, list) => _demoSystems.Prediction?.FrameThrough(tick, input, list),
                     CommandSimulation = WeaponPrediction(),
                 },
-                SnapshotSpacing.ForMachine(played.LastTick * played.IntervalPerTick),
-                () => new DemoPlayer(played) { ConVars = _demoSystems.ViewConVars });
+                SnapshotSpacing.ForMachine(_demo.LastTick * preRead.IntervalPerTick),
+                () => new DemoPlayer(preRead, schedule) { ConVars = _demoSystems.ViewConVars });
 
         // The walk ahead (D284), so a jump past what has played lands from a snapshot near it rather than replaying up to
         // it on this thread. A failure is logged; a jump then lands from the snapshots it made, else replays here.
@@ -1910,7 +1912,10 @@ public sealed partial class ViewerPresenter : IDisposable
             _audio,
             autoPlay,
             autoPlayReason,
-            _playback);
+            _playback,
+            decoded.PreRead is { } viewed && decoded.Interpolation is { } interpolated
+                ? new DemoPlayer(viewed, interpolated) { ConVars = _demoSystems.ViewConVars }
+                : null);
 
         _view.DemoOpened();
         _camera.DemoOpened();

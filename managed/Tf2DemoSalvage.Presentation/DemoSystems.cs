@@ -230,6 +230,9 @@ public sealed class DemoSystems
     /// <param name="autoPlay">Whether playback starts as soon as the clock exists.</param>
     /// <param name="autoPlayReason">What asked for it, for the log.</param>
     /// <param name="playback">The demo player being rebuilt as TF2's (D283), owned by the caller; null for none.</param>
+    /// <param name="player">
+    /// The view half of the demo player, made from the demo's pre-read (D283 group G, 3c); unused without a timeline.
+    /// </param>
     /// <returns>The playback clock, or null when there is no timeline to run one over.</returns>
     /// <remarks>
     /// **Every source is set on BOTH paths, including the null one.** A demo whose schema failed to
@@ -241,7 +244,13 @@ public sealed class DemoSystems
     /// updated; carrying one across a load indexes the previous demo's sounds.
     /// </remarks>
     public void Open(
-        DemoTimeline? timeline, int lastTick, AudioOutput? audio, bool autoPlay, string autoPlayReason, DemoPlayback? playback = null)
+        DemoTimeline? timeline,
+        int lastTick,
+        AudioOutput? audio,
+        bool autoPlay,
+        string autoPlayReason,
+        DemoPlayback? playback = null,
+        DemoPlayer? player = null)
     {
         // **Silenced BEFORE the schedule changes.** Loops in flight belong to the demo being closed;
         // replacing the schedule first leaves them playing over the new one with no owner.
@@ -249,12 +258,12 @@ public sealed class DemoSystems
         _loops.Clear();
 
         // **One demo player, shared by the camera and the recorder's body** (B56), as the engine has one `demoplayer`.
-        DemoPlayer? player = timeline is { } played ? new DemoPlayer(played) { ConVars = ViewConVars } : null;
-        Bind(_moment, _moments, _appearances, timeline, player, playback);
+        DemoPlayer? viewing = timeline is null ? null : player;
+        Bind(_moment, _moments, _appearances, timeline, viewing, playback);
 
         // The eyes are borrowed from the players the host places (D283 step 6, group A players, step 5).
-        _spectator.Eyes = timeline is { } eyes && player is not null
-            ? new TimelineEyes(eyes, player, _moments.Source as TimelineMoments)
+        _spectator.Eyes = timeline is { } eyes && viewing is not null
+            ? new TimelineEyes(eyes, viewing, _moments.Source as TimelineMoments)
             : null;
         _spectator.SecondsPerTick =
             timeline is { IntervalPerTick: > 0f } timed ? timed.IntervalPerTick : PlaybackClock.DefaultIntervalPerTick;

@@ -5993,3 +5993,40 @@ only by tests and stay as the builder's record of the host's commands until step
 still two hosts; 3c makes them one.
 
 Not verified by looking: nothing drawn changed in any test, and no screenshot was taken.
+
+### Group G, 3c: what stands between the walk and the timeline (2026-12-19)
+
+**The plan was** for the walker host, with the builder observing it, to build the timeline before the window draws.
+**It cannot yet, and the reason is an ordering the plan did not list.** The walk's snapshots must be what playing drew
+(D270), and playing predicts the recorder's movement against the world: `CGameMovement::TracePlayerBBox` traces the
+player's box with `UTIL_TraceRay` (`gamemovement.cpp:772-779`), which here is `RecorderPrediction`'s world, the loaded
+map's level (`DemoSystems.World`). So the walk must run after the map is read. But the map read takes the timeline.
+
+*Read, this project* (a Sonnet census of the open path, every row cited; the lead checked the `LoadedMap.Read` and
+`Apply` rows). Before the first frame the open reads the timeline in about sixty places. They fall in three kinds:
+
+- **What the engine precaches from its string tables.** The model and dynamic-model tables (`Precached`, through
+  `DemoModels.Needed`, `Sprites`, `Dynamic` and `Precache`), `ParticleEffectNames`, the effect-dispatch and decal names,
+  and the sound names. D286 already says the source of what loads is the engine's precache tables, not the timeline.
+- **Whole-recording precomputations done with the map.** Every shot traced into tracers and impacts (with `RulesAt`,
+  `ServerConVarsAt` and the doors' positions per shot), every dispatch into impacts and stuck arrows, every decal,
+  explosion, heal beam and muzzle flash walked for its particle or material, the door brushes
+  (`SolidBrushEntities.From(Props)`), the painted items, and the worn and carried models walked over every frame's
+  players. The engine does none of these at load: the client makes each effect in the frame it fires.
+- **The scene itself.** `DemoSystems.Open` binds `TimelineMoments`, `TimelineEyes`, `TimelineViewmodels`, the sound
+  schedule and the appearance (`DemoAppearance.Ensure` walks every frame's players); `AddEffectSounds`,
+  `DecalEffects.Landings` and the camera's first mode read it too. These are step 4's and step 6's consumers.
+
+So the order changes: the load-time consumers move first, each to where the engine keeps it (the precache tables, read
+at signon, with D287's look-ahead above them; each effect made by the host in the frame it fires). Once the map read
+needs no timeline, the walk follows the map read, the builder observes it, and `DecodedDemo` builds none. The two-phase
+`Apply` the plan implied (open, wait for the walk, then the timeline's half) would be built only for step 4 to remove
+(D155), so it is not built.
+
+**Landed with this section: the demo player is made from the pre-read.** `DecodedDemo.Read` reads the pre-read once
+and hands it to `DemoTimeline.Build`, which publishes its lists rather than reading the file again; the window's
+`DemoPlayback` hosts and `DemoSystems.Open` make their `DemoPlayer` from it (`DemoPlayer(DemoPreRead,
+InterpolationSchedule)`). The snapshot spacing now budgets over the header's length (`LoadedDemo.LastTick`) rather than
+the timeline's last frame; both are only the memory budget's estimate of the demo's span. The test
+(`DecodedDemoTests.Read_ADemoWithServerInfo_KeepsThePreReadTheTimelineWasBuiltFrom`) asserts the timeline's view
+commands are the same list as the read's; a sabotage that read again inside `Build` reddened it.
