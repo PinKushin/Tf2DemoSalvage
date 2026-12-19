@@ -265,10 +265,19 @@ public sealed class DemoHost : IDisposable
     }
 
     /// <summary>
-    /// The frame's `OnDataChanged`s as far as provision goes (`attribute_manager.cpp:146-160`, `econ_entity.cpp:285-307`),
-    /// each queued entity once in the queue's order, between the vision flags before and after them, where the timeline's
-    /// `EndFrame` runs them (B873 review 6, item 2).
+    /// `g_nLocalPlayerVisionFlags` and its weapons check as this render computed them, without the watcher's
+    /// `tf_spectate_pyrovision` (<see cref="LocalVisionFlags.With"/>); null before the install's facts.
     /// </summary>
+    public LocalVisionFlags? VisionFlags => Props?.Weapons.Step?.Flags;
+
+    /// <summary>
+    /// The frame's `OnDataChanged`s as far as provision goes (`attribute_manager.cpp:146-160`, `econ_entity.cpp:285-307`),
+    /// each queued entity once in the queue's order, after this render's vision flags (<see cref="RunFrame"/>).
+    /// </summary>
+    /// <remarks>
+    /// The timeline computes the flags again after this loop, for a next frame whose timing it cannot know (B882); the host
+    /// runs that frame itself, so it does not (D295 addendum).
+    /// </remarks>
     private void ProvisionDataChanged()
     {
         if (Props?.Weapons is not { Step: not null } weapons || Entities is null || _table is null)
@@ -276,7 +285,6 @@ public sealed class DemoHost : IDisposable
             return;
         }
 
-        weapons.UpdateVisionFlags();
         foreach (ClientEntity queued in Entities.QueuedDataChanges())
         {
             if (queued.IsPlayer && _table.TryGet(queued.Index, out EntityState? player))
@@ -288,7 +296,6 @@ public sealed class DemoHost : IDisposable
         }
 
         weapons.DataChangedDone();
-        weapons.UpdateVisionFlags();
 
         // Each player's `m_Providers` is his own: an item's `OnDataChanged` changes its owner's list, queued or not.
         foreach (ClientEntity player in Entities.All)
@@ -511,8 +518,10 @@ public sealed class DemoHost : IDisposable
             list.LocalViewAngles = (viewpoint.LocalAngles.Pitch, viewpoint.LocalAngles.Yaw, viewpoint.LocalAngles.Roll);
         }
 
-        // `OnRenderStart`: the interpolation, the client-side animation, the data-change events, then `SimulateEntities`
-        // (`cdll_client_int.cpp:2156`, `:2189`, `:2194`, `:2207`).
+        // `OnRenderStart`: `UpdateLocalPlayerVisionFlags` once per render (`cdll_client_int.cpp:2151`, its only caller), then
+        // the interpolation, the client-side animation, the data-change events and `SimulateEntities` (`:2156`, `:2189`,
+        // `:2194`, `:2207`). An `OnDataChanged` that registers a provider is seen by the next render's flags, not this one's.
+        Props?.Weapons.UpdateVisionFlags();
         // `engine->IsPaused()` clears `s_bInterpolate` and extrapolation (`c_baseentity.cpp:3226-3229`, `:3257`; B949).
         Entities?.InterpolateServerEntities(frame, interpolate: !_paused, extrapolate: !_paused);
 

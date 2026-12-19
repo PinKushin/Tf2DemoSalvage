@@ -5641,3 +5641,31 @@ should not reach it.
 
 *Not done yet*: the host computes the vision flags, but nothing reads them. Moving `LocalVisionHistory`'s readers and
 the weapon model choices to the host comes next, and so does deleting the timeline's own builders (part 4).
+
+### Group G, the host's vision flags: once per render (2026-12-18)
+
+**The first cut ported a timeline workaround.** It computed the flags before and after the frame's `OnDataChanged`s,
+as the timeline's `EndFrame` does. The engine has one caller of `UpdateLocalPlayerVisionFlags`: `OnRenderStart`, before
+the interpolation and before `ProcessOnDataChangedEvents` (`cdll_client_int.cpp:2151`, `:2156`, `:2194`; read
+2026-12-18 with a control: `IsLocalPlayerUsingVisionFilterFlags` found about 25 callers, so the search was not empty
+by accident). The timeline's second call exists because it cannot know when the watcher's next frame comes (B882).
+The host runs that frame itself. So the host now computes the flags once, at the start of `OnRenderStart`, and
+exposes them as `DemoHost.VisionFlags`. An item registering in a frame's `OnDataChanged` reaches the next render.
+
+Test: goggles entering in the first packet give that render 0 and the next one Pyro. The control is goggles with parity
+0, which never provide, so every render reads 0. Putting the second call back reddened only the providing case, which
+read [1] instead of [0, 1].
+
+**What the engine does with the flags** (read the same day, quotes in the session's scratch file, not the repo):
+- A TF weapon's world model is translated with the weapons-check flags when `GetWorldModelIndex` is called. The result
+  is stored by `SetModelIndex` at its update, in `CTFWeaponBase::PostDataUpdate` → `UpdateModelIndex`
+  (`tf_weaponbase.cpp:3457-3482`) and in `C_BaseCombatWeapon::OnDataChanged` (`c_basecombatweapon.cpp:157-164`).
+  Neither class overrides `ValidateModelIndex`.
+- A wearable or ammo pack is translated at every draw, with the plain flags: `DrawModel` → `ValidateModelIndex`
+  (`c_baseanimating.cpp:3195`), whose `CTFWearable` and `C_TFAmmoPack` overrides set `m_nModelIndex` from
+  `GetWorldModelIndex()` first (`tf_item_wearable.cpp:511`).
+
+So on the host the weapon's model belongs on its entity, fixed at its update. The timeline's `VisionUpdate` and
+`ConVarPlayback.PlayedBy`/`PlayedWith` exist only to recover after the fact which render played the update. They have
+no host equivalent and go with the replay (D295 addendum). The weapon choice is still tied to the timeline's
+`ScenePropTrack` (`TfWeaponModels.AfterUpdate`, `WeaponCall.Track`). Moving it onto `ClientEntity` is the next part.

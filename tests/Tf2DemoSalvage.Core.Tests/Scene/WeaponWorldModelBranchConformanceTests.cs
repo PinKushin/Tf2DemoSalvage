@@ -922,6 +922,53 @@ public sealed class WeaponWorldModelBranchConformanceTests
     }
 
     /// <summary>
+    /// **The host computes the flags once per render, before its `OnDataChanged`s** (`cdll_client_int.cpp:2151`, `:2194`;
+    /// D295 addendum): goggles entering in the first packet register with the recorder in that frame's `OnDataChanged`, after
+    /// the frame's flags were computed, so that render reads 0 and the next reads Pyro. The control: goggles with parity 0
+    /// never provide, and every render reads 0.
+    /// </summary>
+    /// <param name="parity">The goggles' parity as they enter.</param>
+    /// <param name="expected">The distinct Pyro bits of the host's renders, in order.</param>
+    [TestCase(1, new[] { 0, 1 })]
+    [TestCase(0, new[] { 0 })]
+    public void RunFrame_GogglesRegisteredThisFrame_ReachTheNextRendersFlags(int parity, int[] expected)
+    {
+        RecordingWeaponFacts facts = new(Rainblower, FactsByModel()) { Pyrovision = new HashSet<int> { VisionItem } };
+        byte[] demo = SyntheticAnimatingProp.Weapon(
+            Models,
+            new TfWeaponSpec
+            {
+                ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                Item = Item,
+                OwnerClass = 7,
+                GameRules = true,
+                RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                OwnedItem = (VisionItem, SyntheticAnimatingProp.WatcherSlot),
+                OwnedItemParity = parity,
+            },
+            Frames(3));
+        ReadOnlyMemory<byte> file = demo;
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false, facts.FactsOf) { Install = () => facts });
+        List<int> seen = [];
+
+        for (int frame = 0; frame < 12; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+            if (host.VisionFlags is { } flags && (seen.Count == 0 || seen[^1] != (flags.Vision & VisionModels.PyroFlag)))
+            {
+                seen.Add(flags.Vision & VisionModels.PyroFlag);
+            }
+        }
+
+        seen.ShouldBe(expected);
+    }
+
+    /// <summary>
     /// **A provision is registered only when `m_iReapplyProvisionParity` changes** (`attribute_manager.cpp:146-160`; review
     /// 5, item 3): the client's old value is a new object's zeroed 0, so goggles created with parity 0 provide nothing —
     /// the Rainblower is translated to the plain flamethrower — and with the server's first `ProvideTo`'s 1 they provide.
