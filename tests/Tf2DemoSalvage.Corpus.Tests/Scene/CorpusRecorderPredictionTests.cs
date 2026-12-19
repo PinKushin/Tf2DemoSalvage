@@ -7,6 +7,7 @@ using System.Linq;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Scene;
 using Tf2DemoSalvage.Scene.Prediction;
@@ -152,15 +153,17 @@ public sealed class CorpusRecorderPredictionTests
     }
 
     [Test]
-    public void TakeLandings_PlayingThroughAPovDemo_SoundsEachHardLandingTheServerSawOnce()
+    public void RunPrediction_PlayingThroughAPovDemo_SoundsEachHardLandingTheServerSawOnce()
     {
-        // B172, the output: played tick by tick as the viewer does, prediction's CheckFalling hands out landing sounds, each
-        // command's once. The control is the server's own m_flFallVelocity (DT_Local): it is zeroed by the server's
-        // CheckFalling on the landing, so a packet with it at or past 350 followed by one on the ground with it zero is a
-        // hard landing the server made from the same commands.
+        // B172, the output: played frame by frame through the host as the viewer does, the list keeps each landing its
+        // first-time prediction made (`PlayStepSound`, baseplayer_shared.cpp:673-676), each command's once. The control is
+        // the server's own m_flFallVelocity (DT_Local): it is zeroed by the server's CheckFalling on the landing, so a
+        // packet with it at or past 350 followed by one on the ground with it zero is a hard landing the server made from
+        // the same commands.
         string game = SdkReference.GameInstall.Require();
         byte[] map = File.ReadAllBytes(Path.Combine(game, "maps", Map));
-        DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(Corpus.Demo(Specimen)));
+        byte[] file = File.ReadAllBytes(Corpus.Demo(Specimen));
+        DemoTimeline timeline = DemoTimeline.Build(file);
         MapLevel level = MapLevel.Read(map, NullLogger.Instance);
         GameContent content = GameContent.Open(game, NullLoggerFactory.Instance);
         ImpactDecals decals = ImpactDecals.Load(map, content.Archives, content.Surfaces);
@@ -169,16 +172,21 @@ public sealed class CorpusRecorderPredictionTests
         {
             GroundSurface = trace => content.Surfaces.GetSurfaceData(decals.SurfacePropOfTrace(trace)),
         };
-        TimelineMoments moments = new(timeline) { Player = new DemoPlayer(timeline), Prediction = prediction };
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file.AsMemory()[DemoHeader.SizeBytes..])],
+            (ushort)DemoHeader.Parse(file).NetworkProtocol,
+            new ClientInterp(Interp: 0.1f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false)
+            {
+                LocalPrediction = (tick, input, list) => prediction.FrameThrough(tick, input, list),
+            });
 
-        List<PredictedLanding> landings = [];
-        List<ScenePlayer> players = [];
+        List<(int Sequence, float Volume, string? Surface)> landings = [];
 
-        for (int tick = timeline.FirstTick; tick < timeline.LastTick; tick++)
+        for (int frame = 0; !host.Stopped && frame < 10_000_000; frame++)
         {
-            players.Clear();
-            moments.PlayersAt(tick, players);
-            prediction.TakeLandings(landings);
+            host.RunFrame(host.IntervalPerTick);
+            landings.AddRange(host.Entities?.Landings.Select(landed => (landed.Sequence ?? -1, landed.Landing!.Value.Volume, landed.Landing.Value.Surface)) ?? []);
         }
 
         // The server's hard landings: the field is a low-precision float, so its zero arrives as 0.03125.

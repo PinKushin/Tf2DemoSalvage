@@ -463,37 +463,40 @@ public sealed partial class SoundPresenter
         return trace.Fraction >= 1f ? null : SurfaceAt(decals.SurfacePropOfTrace(trace));
     }
 
-    /// <summary>The landings prediction ran for the first time this frame (B172).</summary>
-    private readonly List<PredictedLanding> _landings = [];
+    /// <summary>The host frame whose landings were last sounded: its entity list and its `gpGlobals->framecount`.</summary>
+    private (ClientEntityList? List, int Frame) _landingsHeard;
 
     /// <summary>
-    /// The POV recorder's landing sounds: prediction's <c>CheckFalling</c> → <c>PlayStepSound</c> (B172). Only the recorder —
-    /// no client runs movement for anyone else, and the server sends their landings only beyond the PVS
+    /// The POV recorder's landing sounds: prediction's <c>CheckFalling</c> → <c>PlayStepSound</c> (B172), as the drawn host's
+    /// prediction ran them for the first time (<see cref="ClientEntityList.Landings"/>), each host frame's once. Only the
+    /// recorder — no client runs movement for anyone else, and the server sends their landings only beyond the PVS
     /// (<c>baseplayer_shared.cpp:717-722</c>), which the demo already carries.
     /// </summary>
     private void StepLandingSounds(int tick)
     {
-        _landings.Clear();
-
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Source is not TimelineMoments { Prediction: { } prediction })
+        if (_frame.Source is not TimelineMoments { Playback.Host.Entities: { } list } ||
+            (ReferenceEquals(list, _landingsHeard.List) && list.FrameCount == _landingsHeard.Frame))
         {
             return;
         }
 
-        prediction.TakeLandings(_landings);
+        _landingsHeard = (list, list.FrameCount);
 
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Silent || Scripts is not { } scripts || _frame.Timeline?.RecorderEntityIndex is not { } recorder)
+        if (_frame.Silent || Scripts is not { } scripts)
         {
             return;
         }
 
-        foreach (PredictedLanding landing in _landings)
-        {
-            StepSurface? surface = landing.Surface is { } s ? new StepSurface(s.GameMaterial, s.Sounds.StepLeft, s.Sounds.StepRight) : null;
+        int recorder = list.LocalPlayer;
 
-            if (_footsteps.Land(tick, recorder, (landing.Origin.X, landing.Origin.Y, landing.Origin.Z), surface, landing.Volume, scripts.Entries) is { } sound)
+        foreach (PredictedCommand landed in list.Landings)
+        {
+            (float volume, string? surfaceName) = landed.Landing!.Value;
+            StepSurface? surface = surfaceName is { } name ? NamedSurface(name) : null;
+
+            if (_footsteps.Land(tick, recorder, landed.Origin, surface, volume, scripts.Entries) is { } sound)
             {
                 Emit(sound);
             }

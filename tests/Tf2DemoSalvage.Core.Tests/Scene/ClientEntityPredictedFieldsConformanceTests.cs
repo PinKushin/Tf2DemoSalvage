@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
 
@@ -60,6 +61,36 @@ public sealed class ClientEntityPredictedFieldsConformanceTests
         list.RunPrediction(Frame(10, 11, 12));
 
         runs.ShouldBe([(10, true), (11, true), (10, false), (11, false), (12, true)]);
+    }
+
+    /// <summary>
+    /// **A landing sounds once, the frame its command is first predicted** (`PlayStepSound` returns in prediction unless
+    /// `IsFirstTimePredicted`, `baseplayer_shared.cpp:673-676`; `m_bFirstTimePredicted = !cmd->hasbeenpredicted`,
+    /// `prediction.cpp:1632`): command 11 lands. The first frame runs 10 and 11 for the first time and keeps 11's landing.
+    /// After a full packet the next runs 10 to 12 again, none of them landing for the first time, and keeps none.
+    /// </summary>
+    [Test]
+    public void RunPrediction_ALandingPredictedAgain_SoundsOnlyTheFirstTime()
+    {
+        (ClientEntityList list, _) = WithPredictedViewModel();
+        static PredictedFrame Landing(params int[] sequences)
+        {
+            List<PredictedCommand> commands = [];
+            foreach (int sequence in sequences)
+            {
+                commands.Add(new PredictedCommand(sequence, (sequence, 0f, 0f), sequence) { Landing = sequence == 11 ? (0.85f, "concrete") : null });
+            }
+
+            return new PredictedFrame(commands);
+        }
+
+        list.RunPrediction(Landing(10, 11));
+        List<(int?, (float, string?)?)> first = [.. list.Landings.Select(command => (command.Sequence, command.Landing))];
+        list.OnReceivedUncompressedPacket();
+        list.RunPrediction(Landing(10, 11, 12));
+
+        first.ShouldBe([(11, (0.85f, "concrete"))]);
+        list.Landings.ShouldBeEmpty();
     }
 
     /// <summary>

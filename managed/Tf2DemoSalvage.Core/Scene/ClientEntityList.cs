@@ -1082,6 +1082,17 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <remarks>Every call is at tick count 0, so a second call is a second pass at the same tick.</remarks>
     internal void RunPrediction(Func<PredictedFrame?>? predict) => RunPrediction(0, 0, predict ?? NoPrediction);
 
+    /// <summary>
+    /// The commands whose landing this frame's prediction ran for the first time (<see cref="PredictedCommand.Landing"/>),
+    /// oldest first: the local player's landing sounds. Empty in a frame that ran no prediction, a skip's.
+    /// </summary>
+    public IReadOnlyList<PredictedCommand> Landings => _landingsFrame == FrameCount ? _landings : [];
+
+    private readonly List<PredictedCommand> _landings = [];
+
+    /// <summary>The <see cref="FrameCount"/> <see cref="_landings"/> was predicted in.</summary>
+    private int _landingsFrame;
+
     /// <summary>The ask that declines, so a null one given to the test form never reaches <see cref="LocalPrediction"/>.</summary>
     private static readonly Func<PredictedFrame?> NoPrediction = () => null;
 
@@ -1092,6 +1103,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     private void RunPrediction(int tick, int tickCount, Func<PredictedFrame?>? predict)
     {
+        _landings.Clear();
+        _landingsFrame = FrameCount;
         if (Get(LocalPlayer) is not { } local)
         {
             return;
@@ -1216,6 +1229,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 // effects only the first time it is predicted (`:1208`, `:1632`, `:1675`).
                 bool first = command.Sequence is not { } sequence || !Input.HasBeenPredicted(sequence);
                 CommandSimulation?.Invoke(this, command, first);
+
+                // `PlayStepSound` plays in prediction only `IsFirstTimePredicted` (`baseplayer_shared.cpp:673-676`).
+                if (first && command.Landing is not null)
+                {
+                    _landings.Add(command);
+                }
             }
 
             // `cmd->hasbeenpredicted = true` for every walked command, whether it reached him or not (`:1675`).

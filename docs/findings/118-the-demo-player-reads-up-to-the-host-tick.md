@@ -5809,3 +5809,27 @@ frame, and the helper now does too.
 later replay's. A seek that lands after such a corpse keeps the walk's flags. TF2 would replay those frames with the
 cvar as it is at the seek. *Interpolated*: no demo has been measured for it. The timeline's replay layer
 (`ConVarPlayback`, `VisionRenders`, `PlayedBefore`) now has readers only on the timeline-only path (no `Playback`).
+
+### Group G, landing sounds come from the host's first-time prediction (2026-12-19)
+
+**The engine.** `CBasePlayer::PlayStepSound` returns at once when `prediction->InPrediction() &&
+!prediction->IsFirstTimePredicted()` (`baseplayer_shared.cpp:673-676`). `IsFirstTimePredicted` is
+`!cmd->hasbeenpredicted` (`prediction.cpp:1632`). The landing's call is `PlayerRoughLandingEffects` from `CheckFalling`
+(`gamemovement.cpp:3996`). So a landing sounds once: in the frame whose prediction runs its command for the first time.
+A re-prediction of the same command after the next packet makes no sound.
+
+**Before.** `RecorderPrediction` kept its own record of which sequences had sounded (`_landings`, `_lastPending`,
+`_predictedThrough`), and the sound presenter drained it with `TakeLandings`. That record was a second copy of
+`hasbeenpredicted`, which the host's list already keeps per command.
+
+**Now.** Each `PredictedCommand` carries its movement's landing (volume and surfaceprop name). `ClientEntityList`
+keeps, per `RunPrediction`, the commands it ran for the first time that landed (`Landings`). The sound presenter reads
+the host list's `Landings` once per host frame. `TakeLandings`, `PredictedLanding` and the private record are deleted.
+
+**Tests.** `RunPrediction_ALandingPredictedAgain_SoundsOnlyTheFirstTime` (Core): the same landing command runs in two
+frames and only the first keeps it. The corpus test
+`RunPrediction_PlayingThroughAPovDemo_SoundsEachHardLandingTheServerSawOnce` now plays the badlands POV through a
+`DemoHost` and compares against the server's own hard landings, as before. It predicts the same four of the server's
+seven at the same command ticks as the 2026-10-07 measurement. `StepClientSoundsOver_AHostFramesLanding_SoundsOnceForThatFrame`
+(Presentation) draws each host frame twice and hears its landing once. Each of the three was reddened by its own
+sabotage: the first-time check dropped, the once-per-host-frame check broken, and the `Landing` fill emptied.

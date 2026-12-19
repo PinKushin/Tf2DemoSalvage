@@ -10,7 +10,9 @@ using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Scene;
 
@@ -27,8 +29,8 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// `PhysicsFrictionSoundsConformanceTests`); asserted here is which events and reports a frame turns into sounds, from
 /// where, and that each reaches <see cref="SoundPresenter.Emit"/>.
 ///
-/// **Not here:** the recorder's predicted landing, which needs a prediction that has run a fall; and a footstep on
-/// ground a trace found, which needs a map with a floor and its surface properties.
+/// **Not here:** the fall that makes the recorder's landing (the host list's, stated here); and a footstep on ground a
+/// trace found, which needs a map with a floor and its surface properties.
 /// </remarks>
 public sealed class SoundPresenterClientSoundsTests
 {
@@ -184,6 +186,45 @@ public sealed class SoundPresenterClientSoundsTests
             int entityIndex, int serial, string model, IReadOnlyList<bool> looping, bool staticProp, Func<int, bool>? sequenceLoops = null)
         {
         }
+    }
+
+    /// <summary>
+    /// The recorder's landing is the host list's: what its prediction ran for the first time this host frame
+    /// (`PlayStepSound`, `baseplayer_shared.cpp:673-676`), heard once however many presenter frames draw that host frame.
+    /// Each host frame here predicts one new landing command, so two host frames are two sounds.
+    /// </summary>
+    [Test]
+    public void StepClientSoundsOver_AHostFramesLanding_SoundsOnceForThatFrame()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(3, string.Empty, damageCustom: 20, corpseLater: [(104, EntityUpdateType.Delete)]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        int sequence = 0;
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false)
+            {
+                LocalPrediction = (_, _, _) => new PredictedFrame(
+                    [new PredictedCommand(0, (1f, 2f, 3f), ++sequence) { Landing = (0.85f, "water") }]),
+            },
+            0.25);
+        TimelineMoments moments = new(timeline) { Playback = playback };
+        SoundPresenter presenter = Presenter();
+        List<int> heard = [];
+
+        for (int tick = 101; tick <= 103; tick++)
+        {
+            moments.PropsAt(tick, new List<SceneProp>());
+            presenter.StepClientSoundsOver(Frame(tick, source: moments), World(), new FakePosedEntities());
+            presenter.StepClientSoundsOver(Frame(tick, source: moments), World(), new FakePosedEntities());
+            heard.Add(presenter.Emitted.Count);
+        }
+
+        int recorder = playback.Host.Entities.ShouldNotBeNull().LocalPlayer;
+        sequence.ShouldBeGreaterThan(0, "the control: the host predicted");
+        recorder.ShouldBePositive("the control: the demo names a local player");
+        heard.ShouldBe([1, 2, 3]);
+        presenter.Emitted.ShouldAllBe(sound => sound.Name.StartsWith("player/footsteps/slosh_", StringComparison.Ordinal) && sound.EntityIndex == recorder);
+        (presenter.Emitted[0].OriginX, presenter.Emitted[0].OriginY, presenter.Emitted[0].OriginZ).ShouldBe((1f, 2f, 3f));
     }
 
     private static ScenePlayer Walking(int waterLevel) =>

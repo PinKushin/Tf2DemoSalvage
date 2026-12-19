@@ -42,6 +42,13 @@ public readonly record struct PredictedCommand(
 
     /// <summary>His tick base after it: <c>m_nTickBase++</c> only <c>if ( gpGlobals-&gt;frametime &gt; 0 )</c> (<c>:975-978</c>).</summary>
     public int TickBaseAfter => TickBase + (Paused ? 0 : 1);
+
+    /// <summary>
+    /// The landing its movement made, at <see cref="Origin"/>: `PlayerRoughLandingEffects`' `PlayStepSound` volume and the
+    /// ground's surfaceprop name, `m_pSurfaceData` (`gamemovement.cpp:3996`); null for none. The host sounds it only the
+    /// first time the command is predicted (<see cref="ClientEntityList.Landings"/>).
+    /// </summary>
+    public (float Volume, string? Surface)? Landing { get; init; }
 }
 
 /// <summary>What <c>CPrediction::Update</c> left on the local player in one frame (D205, B862).</summary>

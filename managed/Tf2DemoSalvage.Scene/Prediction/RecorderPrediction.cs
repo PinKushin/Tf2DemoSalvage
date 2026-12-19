@@ -48,48 +48,6 @@ public sealed class RecorderPrediction
     private int _askedVersion;
     private PredictedMotion? _answer;
 
-    /// <summary>The last frame's landings, by command (B172).</summary>
-    private readonly List<PredictedLanding> _landings = [];
-
-    /// <summary>The last frame's newest pending command; null when it had none.</summary>
-    private int? _lastPending;
-
-    /// <summary>The newest command whose landing has been handed out — <c>IsFirstTimePredicted</c>'s line; null until re-based.</summary>
-    private int? _predictedThrough;
-
-    /// <summary>
-    /// The landing sounds commands predicted for the FIRST time this frame made (B172): <c>PlayStepSound</c> returns on a
-    /// re-prediction (<c>baseplayer_shared.cpp:672-674</c>), so each command's landing plays once, on the frame it is first run.
-    /// </summary>
-    /// <param name="into">Receives them, oldest first.</param>
-    /// <remarks>
-    /// A step back in time re-bases the line without playing, as the engine predicts nothing while it skips or seeks
-    /// (<c>CL_RunPrediction</c>, D205); so does the first frame.
-    /// </remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="into"/> is null.</exception>
-    public void TakeLandings(ICollection<PredictedLanding> into)
-    {
-        ArgumentNullException.ThrowIfNull(into);
-
-        if (_lastPending is not { } newest)
-        {
-            return;
-        }
-
-        if (_predictedThrough is { } through)
-        {
-            foreach (PredictedLanding landing in _landings)
-            {
-                if (landing.Sequence > through)
-                {
-                    into.Add(landing);
-                }
-            }
-        }
-
-        _predictedThrough = Math.Max(newest, _predictedThrough ?? newest);
-    }
-
     /// <summary>Prediction over a decoded demo and the map its world is read from.</summary>
     /// <param name="timeline">The demo.</param>
     /// <param name="world">The loaded map, asked per frame because it is read on its own schedule; null for none.</param>
@@ -278,21 +236,14 @@ public sealed class RecorderPrediction
             return _answer;
         }
 
-        if (tick < _askedTick)
-        {
-            _predictedThrough = null;
-        }
-
         _askedTick = tick;
         (_askedInput, _askedVersion) = (input, input?.Version ?? 0);
-        _landings.Clear();
-        _lastPending = null;
         _answer = Predict((int)Math.Floor(tick), Read(input));
 
         return _answer;
     }
 
-    /// <summary><see cref="VelocityAt"/>'s answer for a whole tick, asked without touching its cache or its landings.</summary>
+    /// <summary><see cref="VelocityAt"/>'s answer for a whole tick, asked without touching its cache.</summary>
     /// <param name="tick">The whole playback tick; every fraction of it predicts the same.</param>
     /// <param name="input">The landed host's inputs; null reads the timeline's.</param>
     /// <returns>The velocity, or null as for <see cref="VelocityAt"/>.</returns>
@@ -300,12 +251,12 @@ public sealed class RecorderPrediction
     public (float X, float Y, float Z)? VelocityThrough(int tick, CommandBuffer? input = null)
     {
         Inputs read = Read(input);
-        return LastPacket(read.Packets, tick) is { } packet ? PredictFrom(packet, tick, null, null, read, null, TimelineGlobals)?.Velocity : null;
+        return LastPacket(read.Packets, tick) is { } packet ? PredictFrom(packet, tick, null, read, null, TimelineGlobals)?.Velocity : null;
     }
 
     /// <summary>
     /// What prediction leaves on the recorder for the host (B862): every command read by <paramref name="tick"/> past the
-    /// last packet, each with its origin and `curtime`, without touching <see cref="MotionAt"/>'s cache or its landings.
+    /// last packet, each with its origin and `curtime`, without touching <see cref="MotionAt"/>'s cache.
     /// </summary>
     /// <param name="tick">The whole tick the demo has read through.</param>
     /// <param name="input">The asking host's own inputs, as `CL_RunPrediction` reads `cl`; null reads the timeline's.</param>
@@ -368,7 +319,7 @@ public sealed class RecorderPrediction
         }
 
         List<PredictedCommand> commands = [];
-        return PredictFrom(packet, tick, null, commands, read, pausedAt, globals) is not null ? new PredictedFrame(commands, outstanding) : null;
+        return PredictFrom(packet, tick, commands, read, pausedAt, globals) is not null ? new PredictedFrame(commands, outstanding) : null;
     }
 
     /// <summary>
@@ -381,20 +332,19 @@ public sealed class RecorderPrediction
     private Globals TimelineGlobals => new(_timeline.MaxClients, _timeline.IntervalPerTick, _timeline.FlagLayout);
 
     private PredictedMotion? Predict(int tick, Inputs read) =>
-        LastPacket(read.Packets, tick) is { } packet ? PredictFrom(packet, tick, _landings, null, read, null, TimelineGlobals) : null;
+        LastPacket(read.Packets, tick) is { } packet ? PredictFrom(packet, tick, null, read, null, TimelineGlobals) : null;
 
     /// <summary>The velocity prediction reaches from one packet's state, over the timeline's lists.</summary>
     /// <param name="packet">The packet's tick and acknowledgement.</param>
     /// <param name="tick">The tick whose commands are read; later than the packet's for there to be any.</param>
     /// <returns>The velocity, or null as for <see cref="VelocityAt"/>.</returns>
     public (float X, float Y, float Z)? PredictFrom((int Tick, int Acknowledged) packet, int tick) =>
-        PredictFrom(packet, tick, null, null, Read(null), null, TimelineGlobals)?.Velocity;
+        PredictFrom(packet, tick, null, Read(null), null, TimelineGlobals)?.Velocity;
 
     /// <summary>The velocity prediction reaches from one packet's state, with every command read by a tick re-run on it.</summary>
     /// <param name="packet">The packet's tick and acknowledgement.</param>
     /// <param name="tick">The tick whose commands are read; later than the packet's for there to be any.</param>
     /// <returns>The velocity, or null as for <see cref="VelocityAt"/>.</returns>
-    /// <param name="landings">Receives each command's landing; null for none. Also records the newest pending command.</param>
     /// <remarks>Public so the next packet can be compared with it: its state includes exactly these commands.</remarks>
     /// <param name="commands">Receives each command's latch (<see cref="FrameThrough(int, CommandBuffer, ClientEntityList)"/>); null for none.</param>
     /// <param name="read">The commands and acknowledgements read (<see cref="Read"/>).</param>
@@ -406,7 +356,6 @@ public sealed class RecorderPrediction
     private PredictedMotion? PredictFrom(
         (int Tick, int Acknowledged) packet,
         int tick,
-        List<PredictedLanding>? landings,
         List<PredictedCommand>? commands,
         Inputs read,
         Func<int, int, bool>? pausedAt,
@@ -424,11 +373,6 @@ public sealed class RecorderPrediction
         if (pending.Count == 0 || _world() is not { } level)
         {
             return null;
-        }
-
-        if (landings is not null)
-        {
-            _lastPending = pending[^1].Sequence;
         }
 
         // The host's ask reads his client entity and his own `m_Providers`, in their order: `CAttributeManager`'s hooks walk
@@ -647,15 +591,12 @@ public sealed class RecorderPrediction
 
             PredictedCommand ran = new(
                 tickBase, (player.Origin.X, player.Origin.Y, player.Origin.Z), command.Sequence,
-                (player.Velocity.X, player.Velocity.Y, player.Velocity.Z), command.Command, paused[index]);
+                (player.Velocity.X, player.Velocity.Y, player.Velocity.Z), command.Command, paused[index])
+            {
+                Landing = movement.LandingVolume is { } landed ? (landed, player.Surface?.Name) : null,
+            };
             player.TickBase = ran.TickBaseAfter;
             commands?.Add(ran);
-
-            if (movement.LandingVolume is { } volume)
-            {
-                landings?.Add(new PredictedLanding(command.Sequence, volume, player.Origin, player.Surface));
-            }
-
             first = false;
         }
 
