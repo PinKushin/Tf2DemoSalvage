@@ -108,6 +108,74 @@ public sealed class MovementWorld
             level, brushes, timeline.RoundStateAt(tick), Boxes(timeline.PlayersAt(tick), timeline.BuildingsAt(tick), recorder));
     }
 
+    /// <summary>
+    /// The world as the host's client entities stand when prediction runs (D283 group G): each entity's current origin
+    /// and angles, which are the network values for one updated this frame (<c>MoveToLastReceivedPosition</c> in
+    /// <c>PostDataUpdate</c>, <c>c_baseentity.cpp:2544-2552</c>) and the last frame's interpolation for the rest, since the
+    /// frame's prediction runs before <c>OnRenderStart</c> interpolates. A dormant entity is out of the partition.
+    /// </summary>
+    /// <param name="host">The host's entity list.</param>
+    /// <param name="level">The map.</param>
+    /// <param name="recorder">The recorder, as networked.</param>
+    /// <returns>The world.</returns>
+    /// <remarks>
+    /// ponytail: local origins, where the engine traces <c>GetAbsOrigin()</c>; a parented brush entity or building is
+    /// placed off its parent. Add the hierarchy when one turns up.
+    /// </remarks>
+    public static MovementWorld At(ClientEntityList host, MapLevel level, RecorderInputs recorder)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(level);
+        ArgumentNullException.ThrowIfNull(recorder);
+
+        List<(SolidBrush, string, SceneCollision, int?)> brushes = [];
+        List<MovementBox> boxes = [];
+        IReadOnlyList<BspModel> models = level.BrushModels ?? [];
+        List<ClientEntity> entities = [.. host.All];
+        entities.Sort((left, right) => left.Index.CompareTo(right.Index));
+
+        // Players first, then buildings, as the timeline's boxes are listed.
+        foreach (ClientEntity entity in entities)
+        {
+            if (!entity.IsDormant && entity.IsPlayer &&
+                PlayerBox(entity.Index, entity.LifeState == 0, entity.Team, entity.Flags, Position(entity.LocalOrigin), recorder) is { } box)
+            {
+                boxes.Add(box);
+            }
+        }
+
+        foreach (ClientEntity entity in entities)
+        {
+            if (entity.IsDormant || entity.Collision is not { } collision)
+            {
+                continue;
+            }
+
+            if (HeadNode(entity.ModelPath, models) is { } headNode)
+            {
+                brushes.Add((
+                    new SolidBrush(headNode, Position(entity.LocalOrigin), entity.Index, Position(entity.LocalAngles)),
+                    entity.ClassName ?? string.Empty,
+                    collision,
+                    entity.Team));
+            }
+            else if (entity.ClassName is SentrygunClass or DispenserClass or TeleporterClass &&
+                BuildingBox(entity.Index, collision.SolidType, collision.SolidFlags, Position(entity.LocalOrigin), collision.Mins, collision.Maxs) is { } box)
+            {
+                boxes.Add(box);
+            }
+        }
+
+        return new MovementWorld(level, brushes, host.GameRules.Exists ? host.GameRules.RoundState : null, boxes);
+    }
+
+    private static Vector3 Position((float X, float Y, float Z) value) => new(value.X, value.Y, value.Z);
+
+    /// <summary>The buildings the timeline lists (`DemoTimeline.Buildings`), by server class.</summary>
+    private const string SentrygunClass = "CObjectSentrygun";
+    private const string DispenserClass = "CObjectDispenser";
+    private const string TeleporterClass = "CObjectTeleporter";
+
     /// <summary>The brush entity tracks a movement trace can meet: every one whose model is a <c>*N</c> submodel.</summary>
     /// <param name="props">Every prop track.</param>
     /// <param name="models">The map's models.</param>
@@ -121,16 +189,22 @@ public sealed class MovementWorld
 
         foreach (ScenePropTrack track in props)
         {
-            if (track.ModelPath.Length > 1 && track.ModelPath[0] == '*' &&
-                int.TryParse(track.ModelPath.AsSpan(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int model) &&
-                model > 0 && model < models.Count)
+            if (HeadNode(track.ModelPath, models) is { } headNode)
             {
-                found.Add((track, models[model].HeadNode));
+                found.Add((track, headNode));
             }
         }
 
         return found;
     }
+
+    /// <summary>The head node of a <c>*N</c> submodel, or null for any other model.</summary>
+    private static int? HeadNode(string? modelPath, IReadOnlyList<BspModel> models) =>
+        modelPath is { Length: > 1 } && modelPath[0] == '*' &&
+        int.TryParse(modelPath.AsSpan(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int model) &&
+        model > 0 && model < models.Count
+            ? models[model].HeadNode
+            : null;
 
     /// <summary><c>UTIL_TraceRay</c> of a player box through this world, with <c>CTraceFilterObject</c>.</summary>
     /// <param name="start">The box's origin at the start.</param>
@@ -276,39 +350,48 @@ public sealed class MovementWorld
 
         foreach (ScenePlayer other in players)
         {
-            if (other.EntityIndex == recorder.EntityIndex || !other.IsAlive || other.Team is not (TeamRed or TeamBlue) ||
-                other.Team == recorder.Team)
+            if (PlayerBox(other.EntityIndex, other.IsAlive, other.Team, other.Flags ?? 0, new Vector3(other.X, other.Y, other.Z), recorder) is { } box)
             {
-                continue;
+                boxes.Add(box);
             }
-
-            // VEC_HULL and VEC_DUCK_HULL (tf_gamerules.cpp:1313-1317).
-            float top = ((other.Flags ?? 0) & 2) != 0 ? 62f : 82f;
-            Vector3 origin = new(other.X, other.Y, other.Z);
-
-            boxes.Add(new MovementBox(
-                origin + new Vector3(-24f, -24f, 0f),
-                origin + new Vector3(24f, 24f, top),
-                other.EntityIndex,
-                other.Team == TeamBlue ? ContentsBlueTeam : ContentsRedTeam));
         }
 
         foreach (SceneBuilding building in buildings)
         {
-            if (building.SolidType != SolidBbox || (building.SolidFlags & FsolidNotSolid) != 0 ||
-                building is not { Position: { } at, Mins: { } mins, Maxs: { } maxs })
+            if (building is { Position: { } at, Mins: { } mins, Maxs: { } maxs } &&
+                BuildingBox(building.EntityIndex, building.SolidType, building.SolidFlags, new Vector3(at.X, at.Y, at.Z), mins, maxs) is { } box)
             {
-                continue;
+                boxes.Add(box);
             }
-
-            Vector3 origin = new(at.X, at.Y, at.Z);
-
-            boxes.Add(new MovementBox(
-                origin + new Vector3(mins.X, mins.Y, mins.Z), origin + new Vector3(maxs.X, maxs.Y, maxs.Z), building.EntityIndex, 0));
         }
 
         return boxes;
     }
+
+    /// <summary>An enemy player's box, or null for the recorder, the dead, a teammate or a player on no team.</summary>
+    private static MovementBox? PlayerBox(int index, bool alive, int? team, int flags, Vector3 origin, RecorderInputs recorder)
+    {
+        if (index == recorder.EntityIndex || !alive || team is not (TeamRed or TeamBlue) || team == recorder.Team)
+        {
+            return null;
+        }
+
+        // VEC_HULL and VEC_DUCK_HULL (tf_gamerules.cpp:1313-1317).
+        float top = (flags & 2) != 0 ? 62f : 82f;
+
+        return new MovementBox(
+            origin + new Vector3(-24f, -24f, 0f),
+            origin + new Vector3(24f, 24f, top),
+            index,
+            team == TeamBlue ? ContentsBlueTeam : ContentsRedTeam);
+    }
+
+    /// <summary>A solid building's world-aligned box, or null for one not <c>SOLID_BBOX</c> or not solid.</summary>
+    private static MovementBox? BuildingBox(
+        int index, int solidType, int solidFlags, Vector3 origin, (float X, float Y, float Z) mins, (float X, float Y, float Z) maxs) =>
+        solidType != SolidBbox || (solidFlags & FsolidNotSolid) != 0
+            ? null
+            : new MovementBox(origin + new Vector3(mins.X, mins.Y, mins.Z), origin + new Vector3(maxs.X, maxs.Y, maxs.Z), index, 0);
 
     /// <summary>
     /// A player box swept against a world-aligned box: Source's <c>IntersectRayWithBox</c> with

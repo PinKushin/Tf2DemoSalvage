@@ -2059,6 +2059,22 @@ public sealed partial class EntityState
     /// <summary>The entity's team, `m_iTeamNum`, from whichever table this era declares it in.</summary>
     public int? Team() => TeamProperties.Select(Integer).FirstOrDefault(team => team is not null);
 
+    /// <summary>
+    /// The entity's networked solidity, or null when its `m_Collision` states no solid type: what the recorder's movement
+    /// trace meets (B450). One reader for the timeline's tracks and the host's client entities (D293).
+    /// </summary>
+    public SceneCollision? Collision() =>
+        Integer("DT_CollisionProperty.m_nSolidType") is { } solidType
+            ? new SceneCollision(
+                solidType,
+                Integer("DT_CollisionProperty.m_usSolidFlags") ?? 0,
+                Integer("DT_BaseEntity.m_CollisionGroup") ?? 0)
+            {
+                Mins = Vector("DT_CollisionProperty.m_vecMins") ?? default,
+                Maxs = Vector("DT_CollisionProperty.m_vecMaxs") ?? default,
+            }
+            : null;
+
     /// <summary>The tables that declare `m_iTeamNum`, newest first.</summary>
     internal static readonly string[] TeamProperties =
     [

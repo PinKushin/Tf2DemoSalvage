@@ -303,6 +303,7 @@ public sealed class ClientEntityPackets(
 
         entity.Team = state.Team() ?? 0;
         entity.LifeState = state.LifeState() ?? 0;
+        entity.Collision = state.Collision();
         entity.MoveType = state.MoveType ?? MoveTypeNone;
         entity.InterpolationFrame = (byte)state.HeldNoInterpolationParity;
         entity.IsRagdollRenderFx = state.RenderFx() == RenderFxRagdoll;

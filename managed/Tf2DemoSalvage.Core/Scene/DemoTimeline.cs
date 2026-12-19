@@ -1649,19 +1649,6 @@ public sealed class DemoTimeline
         return found;
     }
 
-    /// <summary>An entity's networked solidity, or null when its <c>m_Collision</c> states no solid type.</summary>
-    private static SceneCollision? Collision(EntityState entity) =>
-        entity.Integer("DT_CollisionProperty.m_nSolidType") is { } solidType
-            ? new SceneCollision(
-                solidType,
-                entity.Integer("DT_CollisionProperty.m_usSolidFlags") ?? 0,
-                entity.Integer("DT_BaseEntity.m_CollisionGroup") ?? 0)
-            {
-                Mins = entity.Vector("DT_CollisionProperty.m_vecMins") ?? default,
-                Maxs = entity.Vector("DT_CollisionProperty.m_vecMaxs") ?? default,
-            }
-            : null;
-
     /// <summary>What every <see cref="SceneIdEntity"/> shares: team, placement and collision.</summary>
     private static SceneIdEntity IdEntity(EntityState entity, SceneIdEntityKind kind) => new(entity.EntityIndex, kind)
     {
@@ -8227,7 +8214,7 @@ public sealed class DemoTimeline
         track.TeamNumber = First(state, TeamProperties) ?? track.TeamNumber;
 
         // Kept per tick, because a door can turn non-solid and back: what the recorder's movement trace meets (B450).
-        if (Collision(state) is { } collision)
+        if (state.Collision() is { } collision)
         {
             track.Collide(tick, collision);
         }

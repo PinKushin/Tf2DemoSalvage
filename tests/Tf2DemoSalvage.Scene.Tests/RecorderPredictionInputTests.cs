@@ -257,14 +257,70 @@ public sealed class RecorderPredictionInputTests
             new(_ => false) { Input = input, GameRules = new GameRulesState(5, SceneTeams.Blu, false, -1, rulesReceived) },
             flags: OnGroundDucking);
         list.Get(Recorder.EntityIndex)!.NetworkOrigin[2] = 0.03125f; // standing on the floor, as TfGameMovementConformanceTests.Standing
-        MapLevel floor = new(
-            null, null, null, new Dictionary<int, string>(), TfGameMovementConformanceTests.HalfSpace(0f, 0f, 1f, 0f), null, null,
-            [], [], [], [], null, default);
 
-        PredictedCommand ran = Prediction(level: floor).FrameThrough(101, input, list).ShouldNotBeNull().Commands.ShouldHaveSingleItem();
+        PredictedCommand ran = Prediction(level: Floor()).FrameThrough(101, input, list).ShouldNotBeNull().Commands.ShouldHaveSingleItem();
 
         (ran.Velocity.X != 0f).ShouldBe(moves);
     }
+
+    /// <summary>
+    /// The host's own entities are the world his movement meets (D283 group G): a blue player standing half a unit past
+    /// his box stops a red recorder's first step on a floor, which would carry him 0.9 units (`sv_accelerate` 10 ×
+    /// 0.015 × 400 = 60 a second). The timeline holds no such player. The control: the same player out of the
+    /// partition, dormant, and he walks.
+    /// </summary>
+    /// <param name="dormant">Whether the blue player is dormant.</param>
+    /// <param name="blocked">Whether the step is stopped.</param>
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void FrameThrough_AHostsListWithAnEnemyAhead_IsStoppedByHim(bool dormant, bool blocked)
+    {
+        CommandBuffer input = new();
+        input.ReadPacket(100, 5);
+        RecordedUserCommand command = Command(101, 6);
+        input.ReadUserCmd(command with { Command = command.Command with { ForwardMove = 400f } });
+        ClientEntityList list = WithRecorder(new(_ => false) { Input = input }, flags: 1);
+        list.Get(Recorder.EntityIndex)!.NetworkOrigin[2] = 0.03125f;
+        ClientEntity enemy = list.Create(2);
+        enemy.IsPlayer = true;
+        enemy.IsDormant = dormant;
+        enemy.Team = 3;
+        enemy.Origin[0] = 48.5f;
+        enemy.Origin[2] = 0.03125f;
+
+        PredictedCommand ran = Prediction(level: Floor()).FrameThrough(101, input, list)
+            .ShouldNotBeNull().Commands.ShouldHaveSingleItem();
+
+        (ran.Velocity.X < 1f).ShouldBe(blocked);
+    }
+
+    /// <summary>
+    /// The player his grappling hook holds is the host's own entity (D283 group G): with player 2 in the partition
+    /// prediction places the hook and runs; with him dormant it cannot place it and declines (B450), where the timeline
+    /// holds neither.
+    /// </summary>
+    /// <param name="dormant">Whether player 2 is dormant.</param>
+    /// <param name="predicts">Whether prediction answers.</param>
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void FrameThrough_AHostsListWithHisHookOnAPlayer_PlacesItOnTheHostsPlayer(bool dormant, bool predicts)
+    {
+        CommandBuffer input = Buffer(6, 7);
+        ClientEntityList list = WithRecorder(new(_ => false) { Input = input });
+        list.Get(Recorder.EntityIndex)!.GrapplingHookTarget = 2;
+        ClientEntity hooked = list.Create(2);
+        hooked.IsPlayer = true;
+        hooked.IsDormant = dormant;
+        hooked.Team = 3;
+        hooked.Origin[0] = 500f;
+
+        (Prediction().FrameThrough(102, input, list) is not null).ShouldBe(predicts);
+    }
+
+    /// <summary>A floor: everything below z = 0 is solid.</summary>
+    private static MapLevel Floor() => new(
+        null, null, null, new Dictionary<int, string>(), TfGameMovementConformanceTests.HalfSpace(0f, 0f, 1f, 0f), null, null,
+        [], [], [], [], null, default);
 
     /// <summary>The list with the recorder's client entity as <see cref="Recorder"/> is on the timeline, his flags given.</summary>
     private static ClientEntityList WithRecorder(ClientEntityList list, int flags = 0)

@@ -5486,3 +5486,21 @@ old snapshot until the next frame start, so a prediction later in the same frame
 message. The host now hands the list each new snapshot as the message is read, and the host test checks both the old
 snapshot unchanged and the new value on the list; dropping the handover reddens it. The other reads (world, stun, deploy
 time) are client state or entities and come next.
+
+**The world, from the host's entities.** The engine's movement trace meets the client entities where they stand when
+prediction runs. Prediction runs at the frame's end, before `OnRenderStart` interpolates (`DemoHost` keeps that order), so
+an entity updated this frame sits at its network origin, put there by `MoveToLastReceivedPosition` in `PostDataUpdate`
+(`c_baseentity.cpp:2544-2552`, `:3020-3027`), and every other entity where the last frame's interpolation left it. The
+timeline's world placed everything at the packet's networked pose, which differs for an entity not updated this frame.
+So `MovementWorld.At(ClientEntityList, …)` reads each non-dormant entity's current local origin and angles: brush
+entities by their `*N` model, enemy players, and the three building classes, with the same filters as the timeline's
+(the player and building boxes and the head-node lookup are now one helper each, shared by both). The client entity
+now receives `m_Collision`'s solidity and `m_CollisionGroup` through one `EntityState.Collision()` that the timeline's
+tracks read too. The grappling hook's held player comes from the host's entities as well. Not ported: the engine traces
+`GetAbsOrigin()`, and a parented brush entity or building is placed here off its local origin; and the engine meets
+every solid entity the filter passes, where this port, like the timeline, meets only the three building classes besides
+players and brushes. Tests: a swept box meets an enemy, a sentry and a door at their current origin (their network
+origin is set far off) and not a teammate, a dead or dormant player, a blueprint or a dormant door; on the host's ask an
+enemy half a unit ahead stops his first step and a dormant one does not; his hook on a host player runs and on a dormant
+one declines. Dropping the dormancy check, offsetting the door, and handing the world an empty list each reddened their
+own case.

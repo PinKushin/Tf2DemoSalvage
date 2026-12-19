@@ -441,8 +441,17 @@ public sealed class ClientEntity
     /// <summary>`m_iTeamNum`.</summary>
     public int Team { get; set; }
 
+    /// <summary>`GetLocalOrigin()` as it stands now, for a reader outside this assembly (the recorder's movement trace).</summary>
+    public (float X, float Y, float Z) LocalOrigin => (Origin[0], Origin[1], Origin[2]);
+
+    /// <summary>`GetLocalAngles()` as they stand now.</summary>
+    public (float X, float Y, float Z) LocalAngles => (Angles[0], Angles[1], Angles[2]);
+
     /// <summary>`m_lifeState`; `LIFE_ALIVE` is 0, which `C_BasePlayer::IsAlive` asks for.</summary>
     public int LifeState { get; set; }
+
+    /// <summary>`m_Collision`'s solidity and `m_CollisionGroup`, which a movement trace meets (B450); null when unsent.</summary>
+    public SceneCollision? Collision { get; set; }
 
     /// <summary>`m_MoveType`; `MOVETYPE_NONE`, 0, until one is received (`c_baseentity.cpp:1023`).</summary>
     public int MoveType { get; set; }

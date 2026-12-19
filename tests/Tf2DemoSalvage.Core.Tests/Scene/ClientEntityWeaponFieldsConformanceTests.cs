@@ -512,6 +512,38 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
     }
 
     /// <summary>
+    /// Every entity carries `m_Collision`'s solid type and flags and `m_CollisionGroup` (`collisionproperty.cpp:388-389`,
+    /// `c_baseentity.cpp:459`) into the list, which the host's movement trace reads (B450, D283 group G); the control is an
+    /// entity whose collision never arrived, which holds none.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Apply_AnEntitysCollision_IsWhatTheMovementTraceReads(bool sent)
+    {
+        ClientEntityList list = new(_ => true);
+        ClientEntityPackets packets = new(list, _ => false);
+        EntityStateTable table = new(EntityBaselines.None);
+        DecodedEntity door = new(
+            60,
+            1,
+            5,
+            EntityUpdateType.Enter,
+            sent
+                ?
+                [
+                    Property(0, "DT_CollisionProperty", "m_nSolidType", PropertyValue.FromInt(1)),
+                    Property(1, "DT_CollisionProperty", "m_usSolidFlags", PropertyValue.FromInt(4)),
+                    Property(2, "DT_BaseEntity", "m_CollisionGroup", PropertyValue.FromInt(15)),
+                ]
+                : []);
+        table.SetClassName(1, "CBaseDoor");
+        table.Apply(door);
+        packets.Apply([door], table, Clock);
+
+        list.Get(60).ShouldNotBeNull().Collision.ShouldBe(sent ? new SceneCollision(1, 4, 15) : null);
+    }
+
+    /// <summary>
     /// A TF weapon is made with `m_flCritTokenBucket = tf_weapon_criticals_bucket_default` and `m_nCritChecks = 1`
     /// (`basecombatweapon_shared.cpp:104-105`): the server's value where it sent one, else the declared 300.
     /// </summary>

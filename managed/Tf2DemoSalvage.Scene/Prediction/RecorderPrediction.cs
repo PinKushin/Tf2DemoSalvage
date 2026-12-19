@@ -461,14 +461,30 @@ public sealed class RecorderPrediction
             return null;
         }
 
-        if (!ReferenceEquals(_brushLevel, level))
-        {
-            _brushTracks = level.BrushModels is { } models ? MovementWorld.BrushTracks(_timeline.Props, models) : [];
-            _brushLevel = level;
-        }
-
         AttributeHooks? hooks = Hooks?.Invoke();
-        MovementWorld world = MovementWorld.At(_timeline, _brushTracks, level, packet.Tick, recorder);
+        MovementWorld world;
+        Func<int, Hooked?> hookedAt;
+        if (globals.Host is { } entities)
+        {
+            // The host's own entities as they stand now (D283 group G).
+            world = MovementWorld.At(entities, level, recorder);
+            hookedAt = index => entities.Get(index) is { IsDormant: false, IsPlayer: true } player
+                ? new Hooked(new Vector3(player.LocalOrigin.X, player.LocalOrigin.Y, player.LocalOrigin.Z), player.Flags, player.GrapplingHookTarget)
+                : null;
+        }
+        else
+        {
+            if (!ReferenceEquals(_brushLevel, level))
+            {
+                _brushTracks = level.BrushModels is { } models ? MovementWorld.BrushTracks(_timeline.Props, models) : [];
+                _brushLevel = level;
+            }
+
+            world = MovementWorld.At(_timeline, _brushTracks, level, packet.Tick, recorder);
+            hookedAt = index => Find(players, index) is { } player
+                ? new Hooked(new Vector3(player.X, player.Y, player.Z), player.Flags, player.GrapplingHookTarget)
+                : null;
+        }
         // The host's convars as read so far, as the engine's are global state (D283 group G); the timeline's at the tick.
         ServerConVars serverConVars = globals.Host is { } global ? global.ConVars ?? NoConVars : _timeline.ServerConVarsAt(tick);
 
@@ -520,7 +536,7 @@ public sealed class RecorderPrediction
 
         Func<int, bool>? ranPaused = read.Buffer is { } ring ? ring.RanPaused : null;
 
-        if (!TryGrapple(players, recorder, out GrapplingTarget? grapple) ||
+        if (!TryGrapple(hookedAt, recorder, out GrapplingTarget? grapple) ||
             StunExpireTime(packet.Tick, recorder) is not { } stunExpireTime ||
             StunFadeUnknown(packet.Tick, recorder, stunExpireTime, lastCommandTime))
         {
@@ -768,7 +784,7 @@ public sealed class RecorderPrediction
     /// <c>GetGrapplingHookTarget()</c> resolved; false when the hook's target is one this class cannot place — a hook
     /// projectile, whose position the timeline does not hand it (B450) — so prediction declines.
     /// </summary>
-    private static bool TryGrapple(IReadOnlyList<ScenePlayer> players, RecorderInputs recorder, out GrapplingTarget? target)
+    private static bool TryGrapple(Func<int, Hooked?> players, RecorderInputs recorder, out GrapplingTarget? target)
     {
         target = null;
 
@@ -777,27 +793,34 @@ public sealed class RecorderPrediction
             return true;
         }
 
-        if (Find(players, slot) is not { } hooked)
+        if (players(slot) is not { } hooked)
         {
             return false;
         }
 
-        Vector3 center = Center(hooked);
+        Vector3 center = hooked.Center;
         Vector3? direction = null;
 
-        if (hooked.GrapplingHookTarget is { } theirs)
+        if (hooked.Target is { } theirs)
         {
-            if (Find(players, theirs) is not { } theirTarget)
+            if (players(theirs) is not { } theirTarget)
             {
                 return false;
             }
 
-            Vector3 toward = Center(theirTarget) - center;
+            Vector3 toward = theirTarget.Center - center;
             direction = toward.LengthSquared() > 0f ? Vector3.Normalize(toward) : Vector3.Zero;
         }
 
-        target = new GrapplingTarget(center, new Vector3(hooked.X, hooked.Y, hooked.Z), IsPlayer: true, direction);
+        target = new GrapplingTarget(center, hooked.Origin, IsPlayer: true, direction);
         return true;
+    }
+
+    /// <summary>A player a grappling hook can hold: his origin, <c>m_fFlags</c> and his own hook's target.</summary>
+    private readonly record struct Hooked(Vector3 Origin, int? Flags, int? Target)
+    {
+        /// <summary><c>WorldSpaceCenter()</c>: the middle of his standing or ducked hull.</summary>
+        public Vector3 Center => Origin + new Vector3(0f, 0f, PlayerHull.CenterHeight(Flags));
     }
 
     private static ScenePlayer? Find(IReadOnlyList<ScenePlayer> players, int entityIndex)
@@ -812,10 +835,6 @@ public sealed class RecorderPrediction
 
         return null;
     }
-
-    /// <summary><c>WorldSpaceCenter()</c> of a player: the middle of his standing or ducked hull.</summary>
-    private static Vector3 Center(ScenePlayer player) =>
-        new(player.X, player.Y, player.Z + PlayerHull.CenterHeight(player.Flags));
 
     private static bool MovementStunned(int? stunIndex, PlayerConditions conditions, int? stunFlags) =>
         stunIndex is >= 0 && conditions.Has(CondStunned) && ((stunFlags ?? 0) & StunMovement) != 0;
