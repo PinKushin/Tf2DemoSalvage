@@ -6162,3 +6162,11 @@ table), three `EffectLog` cases (indexing across two chunks and a tail, out of r
 while the original grows), `StepOver` cases for the server's world impact (its place and reliability, the sky beside it
 silent) and on a static prop, and `ShotOrder` over a place. Sabotages renaming the class handed over, reading the tail's
 first entry and dropping the reliability each reddened their cases.
+
+**The first cut shipped a decal bug, caught reading the next step's code.** `DecalEffects` built its world decal replay
+once a map over whatever bullet list the first frame held, which is the empty one before playback has a host, so no bullet
+would ever have decaled the world or a static prop, and after a seek it would have kept walking the host the seek
+replaced. Every test built its content fresh per step, so none could see it. The replay now starts again whenever the
+drawn host's list is another one (a new host, or a seek's copy), clearing the props' decals with it. Tested by a step
+with no bullets, then the host's, then a copy of them: one prop decal after each; a sabotage that kept the first list
+reddened it.

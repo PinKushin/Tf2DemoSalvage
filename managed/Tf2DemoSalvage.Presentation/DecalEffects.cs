@@ -156,6 +156,9 @@ public sealed class DecalEffects
     /// <summary>The world's decals, replayed from the demo — built on the first frame of a map, dropped with it.</summary>
     private DecalReplay? _decalReplay;
 
+    /// <summary>The host's bullets <see cref="_decalReplay"/> walks: another host's (a seek's copy, or the first) starts it again.</summary>
+    private IReadOnlyList<ShotImpact>? _decalImpacts;
+
     /// <summary>The map as both engine walks see it — the decal walk and `R_LightVec` — built once per map.</summary>
     private DecalWorld? _decalWorld;
 
@@ -263,6 +266,7 @@ public sealed class DecalEffects
     {
         // The decal pool is the map's; the device's copy goes with ClearWorld.
         _decalReplay = null;
+        _decalImpacts = null;
         _decalVersion = -1;
         _decalWorld = null;
 
@@ -1370,6 +1374,16 @@ public sealed class DecalEffects
         if (_frame.Timeline is not { } timeline || _content.Map is not { Assets: { } assets, ImpactDecals: { } impacts } loaded)
         {
             return null;
+        }
+
+        // **The replay walks the drawn host's bullets** (D283 group G), which a seek replaces with its checkpoint's copy and
+        // which is empty before playback has a host: a list it was not built over starts the pool again, from the first.
+        if (!ReferenceEquals(loaded.Impacts, _decalImpacts))
+        {
+            _decalImpacts = loaded.Impacts;
+            _decalReplay = null;
+            _decalVersion = -1;
+            _modelDecals.ClearWhere(DecalReplay.IsStaticPropKey);
         }
 
         return _decalReplay ??= new DecalReplay(

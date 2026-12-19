@@ -596,26 +596,7 @@ public sealed class DecalEffectsTests
         // Nobody is in the way: the victim is posed and the ray misses his hitboxes.
         models.Fractions.Clear();
 
-        // The prop is the one triangle facing +x at the origin; the bullet stops on it, coming along −x.
-        DecalAssets assets = Assets() with
-        {
-            Shaders = [string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, "DecalModulate"],
-            PlacedProps = new Dictionary<int, PlacedProp>
-            {
-                [0] = new PlacedProp(
-                    new PropShape(
-                        [new Vector3(0f, 2f, 0f), new Vector3(0f, 0f, 2f), new Vector3(0f, -2f, -2f)],
-                        [Vector3.UnitX, Vector3.UnitX, Vector3.UnitX]),
-                    PropTransform.Identity),
-            },
-        };
-        ShotImpact onTheProp = new(0, 0, 50, Shooter, Red, (100f, 0f, 0f), (0f, 0f, 0f), (-900f, 0f, 0f), -1, Normal: (1f, 0f, 0f))
-        {
-            StaticProp = 0,
-        };
-
-        decals.StepOver(
-            Frame(50), new DecalContent(new DecalMap(Empty, [onTheProp], Decals(), SolidBrushEntities.None, assets), Surfaces, Scripts), device);
+        decals.StepOver(Frame(50), PropContent([OnTheProp()]), device);
 
         (WorldVertex[] vertices, WorldBatch[] batches, WorldBatch[] entityBatches) = device.Uploads[^1];
 
@@ -634,6 +615,53 @@ public sealed class DecalEffectsTests
             "studiorender's decal corners are white (0x1800096c0); the light comes from the draw (B642)");
         decals.ModelDecalCount.ShouldBe(1, "one pool for every model: the prop's decal is held with the players'");
     }
+
+    /// <remarks>
+    /// **The replay walks the drawn host's bullets** (D283 group G): the first frame has no host and so no bullets, and a
+    /// seek hands over its checkpoint's copy. A replay built over the first list never saw a bullet; one that kept its place
+    /// over a new list would shoot the prop twice. The control: one decal, after both.
+    /// </remarks>
+    [Test]
+    public void StepOver_TheHostsBulletsArriveAfterTheFirstFrameThenACopy_ShootsThePropOnce()
+    {
+        (DecalEffects decals, FakeDecalUpload device, FakePosedEntities models, _) = Presenter();
+
+        models.Fractions.Clear();
+
+        decals.StepOver(Frame(40), PropContent([]), device);
+        decals.StepOver(Frame(50), PropContent([OnTheProp()]), device);
+        decals.ModelDecalCount.ShouldBe(1, "the bullets the host made after the first frame");
+
+        decals.StepOver(Frame(51), PropContent([OnTheProp()]), device);
+        decals.ModelDecalCount.ShouldBe(1, "a seek's copy of the same bullets");
+    }
+
+    /// <summary>The prop is the one triangle facing +x at the origin.</summary>
+    private static DecalContent PropContent(IReadOnlyList<ShotImpact> bullets) =>
+        new(
+            new DecalMap(
+                Empty,
+                bullets,
+                Decals(),
+                SolidBrushEntities.None,
+                Assets() with
+                {
+                    Shaders = [string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, "DecalModulate"],
+                    PlacedProps = new Dictionary<int, PlacedProp>
+                    {
+                        [0] = new PlacedProp(
+                            new PropShape(
+                                [new Vector3(0f, 2f, 0f), new Vector3(0f, 0f, 2f), new Vector3(0f, -2f, -2f)],
+                                [Vector3.UnitX, Vector3.UnitX, Vector3.UnitX]),
+                            PropTransform.Identity),
+                    },
+                }),
+            Surfaces,
+            Scripts);
+
+    /// <summary>A bullet that stops on the prop, coming along −x.</summary>
+    private static ShotImpact OnTheProp() =>
+        new(0, 0, 50, Shooter, Red, (100f, 0f, 0f), (0f, 0f, 0f), (-900f, 0f, 0f), -1, Normal: (1f, 0f, 0f)) { StaticProp = 0 };
 
     /// <remarks>
     /// **The light is built AFTER the step places the decal** (B642 review 3): the replay places a static prop's decal in
