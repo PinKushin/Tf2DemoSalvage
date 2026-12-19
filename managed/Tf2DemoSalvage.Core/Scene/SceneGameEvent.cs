@@ -19,6 +19,13 @@ public sealed record SceneGameEvent(int Tick, string Name, IReadOnlyDictionary<s
     /// </summary>
     public required int Read { get; init; }
 
+    /// <summary>
+    /// `GetLocalPlayerVisionFilterFlags()` as its listeners find it: the flags of the render before the frame that read it,
+    /// whose packets fire their events before that frame's `UpdateLocalPlayerVisionFlags` (`cdll_client_int.cpp:2151`).
+    /// Stamped by the host that read it (D283 group G); null from the timeline's build.
+    /// </summary>
+    public int? Vision { get; init; }
+
     /// <summary>`IGameEvent::GetInt`: a whole-number field, or <paramref name="fallback"/> when absent.</summary>
     /// <param name="key">The field.</param>
     /// <param name="fallback">The default.</param>

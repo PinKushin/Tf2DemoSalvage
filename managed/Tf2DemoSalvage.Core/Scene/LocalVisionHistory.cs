@@ -14,6 +14,9 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="Forced">`m_nForceVisionFilterFlags`, the freeze cam's.</param>
 public readonly record struct LocalVisionFlags(int Vision, bool Spectator, int Forced)
 {
+    /// <summary>The watcher's cvar `GetVisionFilterFlags` reads for a spectator (`c_tf_player.cpp:8083`).</summary>
+    public const string SpectatePyrovision = "tf_spectate_pyrovision";
+
     /// <summary>`g_nLocalPlayerVisionFlags` and `g_nLocalPlayerVisionFlagsWeaponsCheck` with the cvar as read.</summary>
     /// <param name="spectatePyrovision">The watcher's `tf_spectate_pyrovision`.</param>
     /// <returns>Both flag sets.</returns>

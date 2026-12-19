@@ -454,13 +454,14 @@ internal sealed class TfWeaponModels
     /// viewer's target; a slower frame, a timescale above 1 or a skip folds several into one — the watcher's frame timing,
     /// which the build cannot know (B882).
     /// </remarks>
-    public void UpdateVisionFlags()
+    /// <param name="spectatePyrovision">The watcher's `tf_spectate_pyrovision` as the render reads it (`:8080-8087`); the build's own reads none.</param>
+    public void UpdateVisionFlags(bool spectatePyrovision = false)
     {
         // `g_nLocalPlayerVisionFlags = GetVisionFilterFlags( false )`; the weapons' check returns the forced flags first
         // (`if ( bWeaponsCheck && m_nForceVisionFilterFlags != 0 )`, `c_tf_player.cpp:8048-8051`), else the same flags. The
         // local player's hook result comes from his manager's cache while it stands (`attribute_manager.cpp:358-385`), so the
         // frame that reads a parity change still sees the old value; its `OnDataChanged` clears it (review 9, item 6).
-        Step?.Render();
+        Step?.Render(spectatePyrovision);
         Step?.CommitRender();
     }
 

@@ -5765,3 +5765,47 @@ reddened only the hosted case:
 - The host frame handing weapon flags 0.
 
 `RecordingWeaponFacts` moved to TestSupport, so a Scene test can give a host an install.
+
+### Group G, corpse gear and HUD events take their flags from the host (2026-12-19)
+
+The timeline's vision replay had two readers left on a host frame. Both now read the host.
+
+**The host reads the cvar where the engine does.** `GetVisionFilterFlags` reads the watcher's `tf_spectate_pyrovision`
+inside `UpdateLocalPlayerVisionFlags` (`c_tf_player.cpp:8080-8087`, called at `cdll_client_int.cpp:2151`). The host's
+client now asks for it there, through `ClientEntityList.ClientConVars`, and the step's `Vision` and `WeaponVision` include
+it (`VisionStep.Render(spectatePyrovision)`). Before this, the host's flags left the cvar out and the view added it at
+the draw. So a spectator's host-side `ValidateModelIndex` at `PostDataUpdate`, and a weapon's translation at
+`OnDataChanged`, ran without it. `DemoHost.RenderVision` is the one value: `VisionFrameAt`, `DrawnModel`, the corpses
+and the HUD stamp all read it. The view no longer reads the cvar a second time on a host frame.
+
+**Corpse gear.** `CreateBoneAttachmentsFromWearables` copies each wearable's model name into a gib with no overrides
+(`c_tf_player.cpp:10219`, `:10232`). So the gear keeps whatever the wearable's last validation chose. The host builds
+corpses at its frame's data-change events, after this render's `UpdateLocalPlayerVisionFlags`. It therefore keeps the
+render before's flags (`renderBefore`, read just before the update) and bakes one onto each corpse it builds
+(`SceneRagdoll.GearVision`): the render before, or this frame's own for a spy whose `UpdateWearables` revalidated the
+gear in the corpse's frame (`GearRevalidated`). `CorpseGearVision` returns the baked flags when present. A rewind or a
+jump replays host frames from a checkpoint, so a remade corpse bakes with the cvar of its replay.
+
+**HUD events.** A frame's packets fire their game events before that frame's `OnRenderStart`. So the host stamps each
+event it reads with `RenderVision` at the read, which is the render before (`SceneGameEvent.Vision`).
+`HudEventFeed.ResolveFrame` takes the stamp ahead of the playthrough's answer and the frame before's. An event from the
+timeline's build has no stamp and falls back as before.
+
+**The test helper drew no host frames.** The existing hosted corpse tests drew frames with `VisionFrameAt` only. The
+host ran only at the last `PropsAt`, so every one of its renders saw the final cvar. The presenter calls both every
+frame, and the helper now does too.
+
+**Tests and sabotage.**
+- `PropsAt_AHostCorpsesHat_TakesTheHostsRenderBeforeItAndKeepsIt`: the host's cvar is the opposite of the view's, and
+  the host's flips after the corpse. Ignoring the baked flags reddened both cases and nothing else.
+- Baking this render for every corpse reddened only the undisguised hosted case.
+- Reading no cvar on the host reddened the three cvar-on hosted corpse cases and the host's `DrawnModel` Pyro case.
+- `RunFrame_AGameEvent_IsStampedWithTheRenderBeforeItsRead`: the cvar turns off in the frame that reads the event.
+  Stamping 0 reddened the cvar-on case. A stamp taken from that frame's own render would be 0. That is argued from the
+  test's shape, not sabotaged, because the stamp is taken at the read and has no other place to move to.
+- `ResolveFrame_AHostsEvent_TakesItsStamp`: ignoring the stamp in a reset window reddened only that case.
+
+**Still open.** A corpse or event the walk built before a checkpoint carries the cvar of the walk's frames, not of a
+later replay's. A seek that lands after such a corpse keeps the walk's flags. TF2 would replay those frames with the
+cvar as it is at the seek. *Interpolated*: no demo has been measured for it. The timeline's replay layer
+(`ConVarPlayback`, `VisionRenders`, `PlayedBefore`) now has readers only on the timeline-only path (no `Playback`).

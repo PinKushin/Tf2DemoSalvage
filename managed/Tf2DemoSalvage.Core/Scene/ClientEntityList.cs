@@ -164,6 +164,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     public Func<IModelFacts?>? Install { get; init; }
 
+    /// <summary>
+    /// The watcher's own cvars, read when the client reads them — `tf_spectate_pyrovision` at each render's
+    /// `UpdateLocalPlayerVisionFlags` (`c_tf_player.cpp:8080-8087`); null for defaults.
+    /// </summary>
+    public Func<string, string?>? ClientConVars { get; init; }
+
     /// <summary>The entities whose `OnDataChanged` this frame runs, in <see cref="ProcessOnDataChangedEvents"/>'s order.</summary>
     /// <returns>The queued entities.</returns>
     public IEnumerable<ClientEntity> QueuedDataChanges()

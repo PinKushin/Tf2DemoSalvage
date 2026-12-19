@@ -1255,6 +1255,11 @@ public readonly record struct SceneGameRules(bool MannVsMachine, int HalloweenSc
 /// copied them: a spy whose disguise the death ended (`UpdateWearables`, `c_tf_player.cpp:4591-4597`). The drawn scene then
 /// resolves <paramref name="Worn"/> with that frame's own render, not the one before (D283 group F round 4).
 /// </param>
+/// <param name="GearVision">
+/// The flags <paramref name="Worn"/> was copied with, baked by the host that built the corpse: its render before the corpse's
+/// frame, or that frame's own when <paramref name="GearRevalidated"/>, each with the watcher's cvar as that render read it
+/// (`c_tf_player.cpp:10219`, `:10232`: the gib keeps the model name it was given). Null on the timeline's path (D283 group G).
+/// </param>
 /// <remarks>
 /// **The reason corpses are invisible is that they were never DESCRIBED, not that they were lost.**
 /// `DT_TFRagdoll` is `NOBASE`, so it inherits no model index, no skin, no body and no angles; a prop
@@ -1293,7 +1298,8 @@ public readonly record struct SceneRagdoll(
     int? GibDisguiseClass = null,
     bool GibGhost = false,
     bool GibDispenser = false,
-    bool GearRevalidated = false);
+    bool GearRevalidated = false,
+    (int Vision, int WeaponVision)? GearVision = null);
 
 /// <summary>One thing a corpse was wearing when it died.</summary>
 /// <param name="Model">The model to draw, bone-merged onto the corpse, with no vision flag.</param>

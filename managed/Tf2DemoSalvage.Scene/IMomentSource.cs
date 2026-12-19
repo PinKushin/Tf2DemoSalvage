@@ -362,15 +362,15 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// </remarks>
     public VisionFrame? VisionFrameAt(double frameRead, double tick, long? hostFrame = null)
     {
-        bool spectatePyrovision = LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision));
-
-        // **The host's own `OnRenderStart` computed this render's flags** (`cdll_client_int.cpp:2151`, D295): a frame it
-        // drew reads them, with the watcher's cvar as read now. Its props carry no update to replay.
-        if (Playback is { Host.VisionFlags: { } hostFlags } && Drew(tick))
+        // **The host's own `OnRenderStart` computed this render's flags** (`cdll_client_int.cpp:2151`, D295), with the watcher's
+        // cvar as its client read it there: a frame it drew reads them. Its props carry no update to replay.
+        if (Playback is { Host: { VisionFlags: not null } host } && Drew(tick))
         {
-            (int vision, int weaponVision) = hostFlags.With(spectatePyrovision);
+            (int vision, int weaponVision) = host.RenderVision;
             return new VisionFrame(vision, weaponVision, _spectatePyrovision);
         }
+
+        bool spectatePyrovision = LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision));
 
         // A timeline built without the install's facts computed no flags: no frame, so the scene falls back to the holiday.
         if (!timeline.LocalVision.Computed)
@@ -415,6 +415,12 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <returns><c>g_nLocalPlayerVisionFlags</c> and <c>…WeaponsCheck</c>; 0 without the install's facts.</returns>
     public (int Vision, int WeaponVision) CorpseGearVision(SceneRagdoll corpse)
     {
+        // A host's corpse carries the flags its host baked at its creation (D283 group G).
+        if (corpse.GearVision is { } baked)
+        {
+            return baked;
+        }
+
         if (!timeline.LocalVision.Computed)
         {
             return (0, 0);
@@ -431,7 +437,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <summary>The playthrough's renders, never drawn: what a seek's HUD events found (B876).</summary>
     private readonly ConVarPlayback _playthrough = new();
 
-    private const string SpectatePyrovision = "tf_spectate_pyrovision";
+    private const string SpectatePyrovision = LocalVisionFlags.SpectatePyrovision;
 
     /// <summary>The viewer's demo player, whose viewpoint places a point-of-view demo's recorder (B56, B442).</summary>
     /// <remarks>

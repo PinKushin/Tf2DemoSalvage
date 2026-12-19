@@ -231,13 +231,15 @@ public sealed class HudEventFeed
     /// The events of a played frame's packets fire as they are read, before this frame's computation
     /// (`cdll_client_int.cpp:2151`), so they find the frame before's (B873 review 8, item 4). A reset window — a rewind's,
     /// a forward skip's, or the first overlay of a demo opened part-way — is heard as the playthrough one frame a tick heard
-    /// it, each event finding the frame before its own tick (D270, above Valve; B876), not TF2's skip loops.
+    /// it, each event finding the frame before its own tick (D270, above Valve; B876), not TF2's skip loops. **An event a host
+    /// read carries the flags it found** (<see cref="SceneGameEvent.Vision"/>, D283 group G), stamped by that host's render
+    /// before, whichever window it is heard in; the rest is the timeline's.
     /// </remarks>
     public static IReadOnlyList<HudGameEvent> ResolveFrame(
         DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, bool reset, IMomentSource? source, VisionFrame? held) =>
         reset
-            ? Resolve(timeline, events, mapName, fired => source?.VisionPlayedBefore(fired) ?? held?.Vision ?? 0)
-            : Resolve(timeline, events, mapName, held?.Vision ?? 0);
+            ? Resolve(timeline, events, mapName, fired => fired.Vision ?? source?.VisionPlayedBefore(fired) ?? held?.Vision ?? 0)
+            : Resolve(timeline, events, mapName, fired => fired.Vision ?? held?.Vision ?? 0);
 
     /// <summary>The recording server's tick interval, or TF2's when the demo does not say.</summary>
     internal static float Interval(DemoTimeline timeline) =>

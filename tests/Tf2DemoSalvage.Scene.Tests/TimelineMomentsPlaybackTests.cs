@@ -96,6 +96,20 @@ public sealed class TimelineMomentsPlaybackTests
         paused.ShouldBe(-170f, 0.001f);
     }
 
+    /// <summary>A playback with the install's facts whose client reads <c>tf_spectate_pyrovision</c> from <paramref name="pyrovision"/>.</summary>
+    private static DemoPlayback Hosted(byte[] demo, Func<string?> pyrovision)
+    {
+        StudioModelFacts facts = new(_ => null);
+        return new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, TwoTicks,
+            _ => new ClientEntityList(_ => false)
+            {
+                Install = () => facts,
+                ClientConVars = name => name == LocalVisionFlags.SpectatePyrovision ? pyrovision() : null,
+            },
+            0.25);
+    }
+
     private static TimelineMoments Spectating(byte[] demo, Func<string?> pyrovision, DemoPlayback? playback = null, Func<int>? jumps = null) =>
         new(DemoTimeline.Build(demo, models: new StudioModelFacts(_ => null)))
         {
@@ -117,18 +131,23 @@ public sealed class TimelineMomentsPlaybackTests
         return [.. props.Where(prop => prop.AttachedTo == RagdollProps.FirstCorpseEntityIndex + 1).Select(prop => prop.ModelPath)];
     }
 
-    /// <summary>Frames to <paramref name="tick"/>: a jump there from negative infinity, else one a tick from <paramref name="from"/>.</summary>
+    /// <summary>
+    /// Frames to <paramref name="tick"/>, each its flags and then its props as the presenter draws one, so a host renders
+    /// each: a jump there from negative infinity, else one a tick from <paramref name="from"/>.
+    /// </summary>
     private static void Draw(TimelineMoments moments, double from, double tick)
     {
         if (double.IsNegativeInfinity(from))
         {
             moments.VisionFrameAt(from, tick);
+            moments.PropsAt(tick, []);
             return;
         }
 
         for (double drawn = from + 1; drawn <= tick; drawn++)
         {
             moments.VisionFrameAt(drawn - 1, drawn);
+            moments.PropsAt(drawn, []);
         }
     }
 
@@ -150,9 +169,7 @@ public sealed class TimelineMomentsPlaybackTests
     public void PropsAt_ACorpsesHat_WearsTheFlagsOfItsCreation(string pyrovision, bool hosted, string expected)
     {
         byte[] demo = SpectatedPyroHat();
-        using DemoPlayback? playback = hosted
-            ? new DemoPlayback(SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => false), 0.25)
-            : null;
+        using DemoPlayback? playback = hosted ? Hosted(demo, () => pyrovision) : null;
         TimelineMoments moments = Spectating(demo, () => pyrovision, playback);
         Draw(moments, double.NegativeInfinity, FirstEntityTick);
 
@@ -160,6 +177,34 @@ public sealed class TimelineMomentsPlaybackTests
 
         (moments.CorpsesAt() == moments.Playback?.Host.Corpses.All).ShouldBe(hosted);
         drawn.ShouldBe([SyntheticPlayer.CorpseSecondHat, expected]);
+    }
+
+    /// <summary>
+    /// **A host corpse's gear takes the flags the host's own render before it computed, and keeps them** (D283 group G;
+    /// `cdll_client_int.cpp:2151`; `c_tf_player.cpp:8080-8087`, `:10219`, `:10232`): the host's client reads
+    /// <c>tf_spectate_pyrovision</c> in its `UpdateLocalPlayerVisionFlags`, and the corpse copies the model that render
+    /// chose. The view's own cvar is the opposite, so a corpse resolved by the timeline's replay wears the other hat; the
+    /// host's cvar flipped after the corpse changes nothing.
+    /// </summary>
+    /// <param name="hostCvar">The host client's cvar; the view's is the other.</param>
+    /// <param name="expected">The hat drawn.</param>
+    [TestCase("1", SyntheticPlayer.CorpsePyroHat)]
+    [TestCase("0", SyntheticPlayer.CorpseHat)]
+    public void PropsAt_AHostCorpsesHat_TakesTheHostsRenderBeforeItAndKeepsIt(string hostCvar, string expected)
+    {
+        byte[] demo = SpectatedPyroHat();
+        string? store = hostCvar;
+        using DemoPlayback playback = Hosted(demo, () => store);
+        TimelineMoments moments = Spectating(demo, () => hostCvar == "1" ? "0" : "1", playback);
+        Draw(moments, double.NegativeInfinity, FirstEntityTick);
+        List<string> made = DrawnModels(moments, SecondCorpseTick + 1, FirstEntityTick);
+        store = hostCvar == "1" ? "0" : "1";
+
+        List<string> later = DrawnModels(moments, SecondCorpseTick + 2, SecondCorpseTick + 1);
+
+        (moments.CorpsesAt() == playback.Host.Corpses.All).ShouldBeTrue();
+        made.ShouldBe([SyntheticPlayer.CorpseSecondHat, expected]);
+        later.ShouldBe(made);
     }
 
     /// <summary>
@@ -247,10 +292,8 @@ public sealed class TimelineMomentsPlaybackTests
         byte[] demo = SyntheticPlayer.DemoOfACorpse(
             8, string.Empty, disguised: disguised, disguiseClass: 3, gear: true, pyroHat: true, recorderTeam: 1, undisguisedLater: true,
             corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter)], turnsLater: [(105, 0f), (110, 0f)]);
-        using DemoPlayback? playback = hosted
-            ? new DemoPlayback(SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => false), 0.25)
-            : null;
         string? store = "0";
+        using DemoPlayback? playback = hosted ? Hosted(demo, () => store) : null;
         TimelineMoments moments = Spectating(demo, () => store, playback);
         Draw(moments, double.NegativeInfinity, FirstEntityTick);
         Draw(moments, FirstEntityTick, SecondCorpseTick - 1);

@@ -248,8 +248,12 @@ internal sealed class VisionStep(IModelFacts facts)
     /// its `OnDataChanged`s. A hook the cache does not hold is computed and its fill held until <see cref="CommitRender"/>,
     /// so a render the playback replaces leaves no fill behind.
     /// </summary>
+    /// <param name="spectatePyrovision">
+    /// The watcher's `tf_spectate_pyrovision` as this render reads it, which <see cref="Vision"/> and
+    /// <see cref="WeaponVision"/> include (<see cref="LocalVisionFlags.With"/>); the timeline's build reads none.
+    /// </param>
     /// <returns>The flags, without the watcher's cvar.</returns>
-    public LocalVisionFlags Render()
+    public LocalVisionFlags Render(bool spectatePyrovision = false)
     {
         _fills.Clear();
         VisionEntity? local = LocalEntity();
@@ -266,9 +270,8 @@ internal sealed class VisionStep(IModelFacts facts)
             vision = VisionFilterFlags(optIn);
         }
 
-        Vision = vision;
-        WeaponVision = local is not null && _forcedVision != 0 ? _forcedVision : vision;
         Flags = new LocalVisionFlags(vision, local?.Team == SpectatorTeam, local is null ? 0 : _forcedVision);
+        (Vision, WeaponVision) = Flags.With(spectatePyrovision);
 
         return Flags;
     }
@@ -572,7 +575,7 @@ internal sealed class VisionStep(IModelFacts facts)
     /// <list type="bullet">
     /// <item>`vision_opt_in_flags` hooked on the player: its own list, then what provides to it (<see cref="Sources"/>).</item>
     /// <item>For the local player on `TEAM_SPECTATOR`, `tf_spectate_pyrovision` — the WATCHER's cvar (`:8080-8087`), read
-    /// every frame: added by the view (<see cref="LocalVisionFlags.With"/>), never here (review 6, item 3).</item>
+    /// every frame: added by <see cref="Render"/> (<see cref="LocalVisionFlags.With"/>), never here (review 6, item 3).</item>
     /// <item>`TF_VISION_FILTER_HALLOWEEN` while `IsHolidayActive( kHoliday_HalloweenOrFullMoon )` (`:8092-8095`), for ANY
     /// player — so a killer's forced flags carry it, and a nonzero forced value replaces the recorder's own (`:8048`): a
     /// holiday-only killer suppresses the recorder's Pyrovision (B873 review 5, item 2). `ValidateModelIndex` tests it too.</item>

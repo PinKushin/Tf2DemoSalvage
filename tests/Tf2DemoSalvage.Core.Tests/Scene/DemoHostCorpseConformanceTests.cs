@@ -88,7 +88,8 @@ public sealed class DemoHostCorpseConformanceTests
         (expected.FirstTick, expected.PlayerIndex).ShouldBe((100, 2), "the control: born at 100, of player 2");
         expected.Yaw.ShouldBe(90f, 0.05f, "the control: facing his yaw, as the wire quantised it");
         SceneRagdoll actual = host.Corpses.All.ShouldHaveSingleItem();
-        actual.ShouldBe(expected with { LastTick = CorpseFeed.Open });
+        // The host bakes its gear's flags, 0 here with no install; the timeline resolves them at the draw.
+        actual.ShouldBe(expected with { LastTick = CorpseFeed.Open, GearVision = (0, 0) });
         $"{actual.CustomModel}|{actual.DrawnAsDisguise}|{actual.GibDisguiseClass}|{actual.GibGhost}|{actual.GibDispenser}".ShouldBe(controls);
     }
 

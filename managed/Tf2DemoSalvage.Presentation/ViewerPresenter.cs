@@ -1833,6 +1833,9 @@ public sealed partial class ViewerPresenter : IDisposable
                 {
                     // Asked per player, not captured: the install can arrive after the demo (as `CorpseModels`).
                     Install = () => DecodedWith,
+
+                    // The watcher's cvars, read where the client reads them (`tf_spectate_pyrovision` each render).
+                    ClientConVars = name => _demoSystems.ClientConVars?.Invoke(name),
                     ClassModel = playerClass => _game?.Classes?.Model(playerClass),
                     ClassScripts = () => _game?.ClassAnimation,
                     TranslateActivity = (holder, activity, declared) =>

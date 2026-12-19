@@ -353,12 +353,11 @@ public sealed class DemoHost : IDisposable
 
     /// <summary>
     /// An entity's `ValidateModelIndex` at its draw (`c_baseanimating.cpp:3194-3196`): its choices
-    /// (<see cref="ClientEntity.Vision"/>) by this render's flags, with the watcher's `tf_spectate_pyrovision`.
+    /// (<see cref="ClientEntity.Vision"/>) by this render's flags (<see cref="RenderVision"/>).
     /// </summary>
     /// <param name="entity">The entity drawn.</param>
-    /// <param name="spectatePyrovision">The watcher's `tf_spectate_pyrovision`.</param>
     /// <returns>The model drawn; "" for the NULL pointer, null for none.</returns>
-    public string? DrawnModel(ClientEntity entity, bool spectatePyrovision)
+    public string? DrawnModel(ClientEntity entity)
     {
         ArgumentNullException.ThrowIfNull(entity);
         if (entity.Vision is not { } choices || _table is null)
@@ -366,7 +365,7 @@ public sealed class DemoHost : IDisposable
             return entity.ModelPath;
         }
 
-        (int vision, int weaponVision) = (VisionFlags ?? default).With(spectatePyrovision);
+        (int vision, int weaponVision) = RenderVision;
         return choices.Resolve(
             entity.ModelPath ?? string.Empty, vision, weaponVision, TfWeaponModels.ParachuteActive(choices, _table));
     }
@@ -376,6 +375,13 @@ public sealed class DemoHost : IDisposable
     /// `tf_spectate_pyrovision` (<see cref="LocalVisionFlags.With"/>); null before the install's facts.
     /// </summary>
     public LocalVisionFlags? VisionFlags => Props?.Weapons.Step?.Flags;
+
+    /// <summary>
+    /// `g_nLocalPlayerVisionFlags` and `g_nLocalPlayerVisionFlagsWeaponsCheck` as this render's `UpdateLocalPlayerVisionFlags`
+    /// computed them, with the watcher's `tf_spectate_pyrovision` as it read it (<see cref="ClientEntityList.ClientConVars"/>);
+    /// 0 before the install's facts.
+    /// </summary>
+    public (int Vision, int WeaponVision) RenderVision => (Props?.Weapons.VisionFlags ?? 0, Props?.Weapons.WeaponVisionFlags ?? 0);
 
     /// <summary>
     /// The frame's `OnDataChanged`s as far as provision goes (`attribute_manager.cpp:146-160`, `econ_entity.cpp:285-307`),
@@ -634,7 +640,11 @@ public sealed class DemoHost : IDisposable
         // `OnRenderStart`: `UpdateLocalPlayerVisionFlags` once per render (`cdll_client_int.cpp:2151`, its only caller), then
         // the interpolation, the client-side animation, the data-change events and `SimulateEntities` (`:2156`, `:2189`,
         // `:2194`, `:2207`). An `OnDataChanged` that registers a provider is seen by the next render's flags, not this one's.
-        Props?.Weapons.UpdateVisionFlags();
+        // `GetVisionFilterFlags` reads the watcher's `tf_spectate_pyrovision` there (`c_tf_player.cpp:8080-8087`). The render
+        // before's flags are what a wearable not validated since chose, which a corpse made this frame copies.
+        (int Vision, int WeaponVision) renderBefore = RenderVision;
+        Props?.Weapons.UpdateVisionFlags(
+            LocalVisionHistory.IsTrue(Entities?.ClientConVars?.Invoke(LocalVisionFlags.SpectatePyrovision)));
         // `engine->IsPaused()` clears `s_bInterpolate` and extrapolation (`c_baseentity.cpp:3226-3229`, `:3257`; B949).
         Entities?.InterpolateServerEntities(frame, interpolate: !_paused, extrapolate: !_paused);
 
@@ -665,7 +675,7 @@ public sealed class DemoHost : IDisposable
         if (_table is { } described)
         {
             // No delegate made in a frame that builds none; none is cached either, as a checkpoint shares delegates (`StateCopy`).
-            Corpses.DataChanged(described, _playerSlot, Corpses.Building ? Child : null);
+            Corpses.DataChanged(described, _playerSlot, Corpses.Building ? Child : null, (renderBefore, RenderVision));
         }
 
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`), the local
@@ -1372,7 +1382,7 @@ public sealed class DemoHost : IDisposable
 
             case GameEventMessage { Name: { } eventName } fired:
                 _rosterAtEvent ??= new Dictionary<int, PlayerInfo>(_roster);
-                HudHeard.Add(new SceneGameEvent(tick, eventName, fired.Values, _rosterAtEvent) { Read = _reads });
+                HudHeard.Add(new SceneGameEvent(tick, eventName, fired.Values, _rosterAtEvent) { Read = _reads, Vision = RenderVision.Vision });
                 break;
 
             case ChatMessage or UserMessage when DemoTimeline.HudMessageOf(message, tick) is { } kept:

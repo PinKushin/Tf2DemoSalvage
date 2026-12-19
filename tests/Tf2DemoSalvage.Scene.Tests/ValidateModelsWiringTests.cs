@@ -1,6 +1,10 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Tests;
 
@@ -252,5 +256,58 @@ public sealed class ValidateModelsWiringTests
 
         (moments.VisionPlayedBefore(fired), drawnAtFour, new TimelineMoments(DemoTimeline.Build(demo)).VisionPlayedBefore(fired))
             .ShouldBe(((int?)VisionModels.PyroFlag, (int?)VisionModels.PyroFlag, (int?)null));
+    }
+
+    /// <summary>
+    /// **A game event the host reads finds the flags of the render before it** (D283 group G; `cdll_client_int.cpp:2151`):
+    /// the frame's packets fire their events before its `OnRenderStart` computes this render's flags, so the host stamps
+    /// each with the last render's, the watcher's `tf_spectate_pyrovision` as that render read it. The cvar turns off in the
+    /// very frame that reads the event, so a stamp taken from that frame's own render would be 0. The control: off
+    /// throughout, 0.
+    /// </summary>
+    /// <param name="pyrovisionBefore">The cvar until the event is read.</param>
+    /// <param name="expected">The event's flags.</param>
+    [TestCase(true, VisionModels.PyroFlag)]
+    [TestCase(false, 0)]
+    public void RunFrame_AGameEvent_IsStampedWithTheRenderBeforeItsRead(bool pyrovisionBefore, int expected)
+    {
+        byte[] weapon = SyntheticAnimatingProp.Weapon(
+            ["", Wire],
+            new TfWeaponSpec
+            {
+                ClassName = SyntheticAnimatingProp.DynamicPropClass,
+                GameRules = true,
+                SourceTv = true,
+                RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 1 } : null,
+            },
+            (0, 1, new[] { 0.5f, 0.5f }, (float?)null, (int?)null),
+            (10, 1, new[] { 0.5f, 0.5f }, (float?)null, (int?)null));
+        List<DemoCommand> commands =
+            [.. DemoCommandReader.Read(weapon.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+        commands.Add(SyntheticDemo.Packet(
+            SyntheticDemo.DefaultProtocol,
+            commands[^1].Tick + 2,
+            new GameEventListMessage([new GameEventDefinition(1, "player_death", [new GameEventField("userid", GameEventValueType.Short)])]),
+            new GameEventMessage(1, "player_death", new Dictionary<string, object?> { ["userid"] = (short)7 })));
+        DemoHost? hosted = null;
+        StudioModelFacts facts = new(_ => null);
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]).AsMemory(DemoHeader.SizeBytes))],
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false)
+            {
+                Install = () => facts,
+                ClientConVars = name => name == LocalVisionFlags.SpectatePyrovision && pyrovisionBefore && hosted!.HudHeard.Events.Count == 0 ? "1" : null,
+            });
+        hosted = host;
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        (host.HudHeard.Events.ShouldHaveSingleItem().Vision, host.RenderVision.Vision).ShouldBe(((int?)expected, 0));
     }
 }

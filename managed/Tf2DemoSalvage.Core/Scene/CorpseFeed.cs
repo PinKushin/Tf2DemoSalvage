@@ -378,7 +378,15 @@ public sealed class CorpseFeed
     /// <param name="table">The entity table.</param>
     /// <param name="recorderSlot">The local player's slot.</param>
     /// <param name="child">An entity as a child of a player (<see cref="PlayerChild.Describe"/>); null when not <see cref="Building"/>.</param>
-    internal void DataChanged(EntityStateTable table, int? recorderSlot, Func<EntityState, PlayerChild>? child)
+    /// <param name="renders">
+    /// The host's flags, the render before this frame's and this frame's own, which a corpse's gear is baked with
+    /// (<see cref="SceneRagdoll.GearVision"/>); null on the timeline's path, which resolves them at the draw.
+    /// </param>
+    internal void DataChanged(
+        EntityStateTable table,
+        int? recorderSlot,
+        Func<EntityState, PlayerChild>? child,
+        ((int Vision, int WeaponVision) Before, (int Vision, int WeaponVision) Now)? renders = null)
     {
         // Built in creation order, so each is appended in place (a frame's ticks follow the frames before); a slot's released
         // corpse before the one made in it after, the order being stable.
@@ -412,7 +420,15 @@ public sealed class CorpseFeed
                 .Where(entity => dead is not null && table.Resolve(entity.AttachmentHandle()) == dead)
                 .Select(child!);
             _held[index] = _all.Count;
-            _all.Add(DemoTimeline.CorpseOf(state, table, first, recorderSlot, _lastHeld, children, _gear) with { LastTick = last });
+            SceneRagdoll built = DemoTimeline.CorpseOf(state, table, first, recorderSlot, _lastHeld, children, _gear);
+            (int Vision, int WeaponVision)? gearVision = null;
+            if (renders is { } flags)
+            {
+                // The wearables' last validation: this frame's `UpdateWearables` for a revalidated spy, else the draw before.
+                gearVision = built.GearRevalidated ? flags.Now : flags.Before;
+            }
+
+            _all.Add(built with { LastTick = last, GearVision = gearVision });
         }
 
         _created.Clear();

@@ -1220,7 +1220,11 @@ public sealed class WeaponWorldModelBranchConformanceTests
             [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
             SyntheticDemo.DefaultProtocol,
             new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
-            _ => new ClientEntityList(_ => false, facts.FactsOf) { Install = () => facts });
+            _ => new ClientEntityList(_ => false, facts.FactsOf)
+            {
+                Install = () => facts,
+                ClientConVars = name => name == LocalVisionFlags.SpectatePyrovision && spectatePyrovision ? "1" : null,
+            });
 
         for (int frame = 0; frame < 5; frame++)
         {
@@ -1228,7 +1232,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
         }
 
         ClientEntity prop = host.Entities!.Get(SyntheticAnimatingProp.EntityIndex).ShouldNotBeNull();
-        return (prop.ModelPath, host.DrawnModel(prop, spectatePyrovision));
+        return (prop.ModelPath, host.DrawnModel(prop));
     }
 
     /// <summary>The weapon's value on the host after each frame, each change once, in order.</summary>

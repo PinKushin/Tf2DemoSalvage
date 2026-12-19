@@ -1110,6 +1110,32 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>
+    /// **An event a host read keeps the flags the host stamped on it** (<see cref="SceneGameEvent.Vision"/>, D283 group G),
+    /// over the playthrough's answer in a reset window and the frame before's in a played one. The control: unstamped, the
+    /// playthrough's 4 and the frame before's 2.
+    /// </summary>
+    /// <param name="reset">Whether the window is a reset's.</param>
+    /// <param name="stamp">The host's stamp, or null for an event of the timeline's.</param>
+    /// <param name="expected">The flags the event carries.</param>
+    [TestCase(true, 8, 8)]
+    [TestCase(false, 8, 8)]
+    [TestCase(true, null, 4)]
+    [TestCase(false, null, 2)]
+    public void ResolveFrame_AHostsEvent_TakesItsStamp(bool reset, int? stamp, int expected)
+    {
+        MomentPresenterTests.StubSource source = new() { Recorder = null, PlayedBefore = _ => 4 };
+        SceneGameEvent fired = new(Timeline.FirstTick + 5, "object_destroyed", new Dictionary<string, object?>(), new Dictionary<int, PlayerInfo>())
+        {
+            Read = 0,
+            Vision = stamp,
+        };
+
+        IReadOnlyList<HudGameEvent> events = HudEventFeed.ResolveFrame(Timeline, [fired], "cp_test", reset, source, new VisionFrame(2, 2, new ConVarPlayback()));
+
+        events.Single().LocalVisionFlags.ShouldBe(expected);
+    }
+
+    /// <summary>
     /// **End to end through the production source: a seek's event hears the playthrough** (D270, above Valve; B876): a POV
     /// demo writes two packets a tick; the game rules turn Halloween on at tick 20 and off at 110 (`m_nMapHolidayType`,
     /// `c_tf_player.cpp:8092-8095`), and an `object_destroyed` at 85 (`tf_hud_deathnotice.cpp:790`) resolves, after a seek
