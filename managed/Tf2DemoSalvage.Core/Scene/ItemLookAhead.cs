@@ -22,6 +22,29 @@ public sealed class CarriedItems : HashSet<(string ClassName, int Item)>
 {
     /// <summary>Every model an item entity's <c>m_iWorldModelIndex</c> or <c>m_nModelIndex</c> named, through the precache tables.</summary>
     public HashSet<string> WireModels { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Every model any entity's model index named: <c>m_iWorldModelIndex</c>, else <c>m_nModelIndex</c>, else a rope's
+    /// <c>m_iRopeMaterialModelIndex</c> (D283 group G 3c): the entity-named <c>DynamicModels</c> entries D287 holds from
+    /// level load are among them.
+    /// </summary>
+    public HashSet<string> EntityModels { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Every material a rope was drawn with (<c>C_RopeKeyframe::OnDataChanged</c>, c_rope.cpp:1294-1325).</summary>
+    public HashSet<string> RopeMaterials { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Every custom model a player carried (<c>SetCustomModel</c>, tf_playerclass_shared.cpp:95-101; B763).</summary>
+    public HashSet<string> CustomModels { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether any player was ever in <c>TF_COND_HALLOWEEN_GHOST_MODE</c> (B767).</summary>
+    public bool HasGhosts { get; internal set; }
+
+    /// <summary>
+    /// Every weapon a player held: its item, its entity class and the holder's class, the three
+    /// <c>GetPlayerDisplayModel</c> reads (econ_entity.cpp:1167); the active weapon dereferenced as <c>GetActiveWeapon</c>
+    /// does, by handle and serial.
+    /// </summary>
+    public HashSet<(int? Item, string? WeaponClass, int PlayerClass)> HeldWeapons { get; } = [];
 }
 
 /// <summary>
@@ -132,24 +155,68 @@ public static class ItemLookAhead
                 IReadOnlyList<DecodedEntity> wire = decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
                 foreach (DecodedEntity applied in table.ApplySnapshot(wire, snapshot.IsDelta))
                 {
-                    if (table.TryGet(applied.EntityIndex, out EntityState? entity) &&
-                        entity.ItemDefinitionIndex() is { } item &&
-                        entity.ClassName is { } name)
+                    if (!table.TryGet(applied.EntityIndex, out EntityState? entity))
+                    {
+                        continue;
+                    }
+
+                    // The model the wire names, the index the timeline's `ModelFor` reads for a track: a weapon's world
+                    // model, else its model, else a rope's material (c_rope.cpp:1294-1309).
+                    string? model = (entity.WorldModelIndex() ?? entity.ModelIndex() ?? entity.RopeMaterialIndex()) is { } index
+                        ? precache.Path(ModelPrecache.Unpack(index, protocol))
+                        : null;
+                    if (model is { Length: > 0 })
+                    {
+                        pairs.EntityModels.Add(model);
+                        if (entity.Rope() is not null)
+                        {
+                            pairs.RopeMaterials.Add(model);
+                        }
+                    }
+
+                    if (entity.ItemDefinitionIndex() is { } item && entity.ClassName is { } name)
                     {
                         pairs.Add((name, item));
 
-                        // The model the wire names, the index the timeline's `ModelFor` reads for a track (an item entity
-                        // is never a rope, its third choice).
-                        if ((entity.WorldModelIndex() ?? entity.ModelIndex()) is { } index &&
-                            precache.Path(ModelPrecache.Unpack(index, protocol)) is { Length: > 0 } model)
+                        // An item entity is never a rope, so its model is the first two choices.
+                        if (model is { Length: > 0 })
                         {
                             pairs.WireModels.Add(model);
                         }
                     }
                 }
+
+                // Every player each snapshot, not only the changed ones: his weapon can change hands or items while he
+                // sends nothing, as a frame reads him.
+                foreach (EntityState player in table.OfClass(PlayerClassName))
+                {
+                    Observe(player, table, pairs);
+                }
             }
         }
 
         return pairs;
+    }
+
+    /// <summary>The class every player entity has.</summary>
+    private const string PlayerClassName = "CTFPlayer";
+
+    /// <summary>What a player's state names for the level load: his custom model, a ghost, and the weapon in hand.</summary>
+    private static void Observe(EntityState player, EntityStateTable table, CarriedItems pairs)
+    {
+        if (player.CustomModel() is { } custom)
+        {
+            pairs.CustomModels.Add(custom);
+        }
+
+        pairs.HasGhosts |= player.Conditions().Has(PlayerConditions.HalloweenGhostMode);
+
+        // `GetActiveWeapon()`: the handle's slot when its serial matches the occupant (B231); a slot with no weapon in it
+        // still counts as one held, with no item or class, as a frame's player does.
+        if (table.Resolve(player.ActiveWeaponHandle()) is { } slot)
+        {
+            EntityState? active = table.TryGet(slot, out EntityState? held) ? held : null;
+            pairs.HeldWeapons.Add((active?.ItemDefinitionIndex(), active?.ClassName, player.PlayerClass() ?? 0));
+        }
     }
 }

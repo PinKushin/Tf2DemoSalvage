@@ -117,6 +117,64 @@ public sealed class ItemLookAheadTests
 
         carried.ShouldBe([("CTFWearable", 30168)], "the condition: the wearable's pair");
         carried.WireModels.ShouldBe(["models/hat/style1.mdl"]);
+        carried.EntityModels.ShouldBe(
+            ["models/hat/style1.mdl", "models/props/other.mdl"], ignoreOrder: true, "every entity's model, the prop's included");
+    }
+
+    /// <remarks>
+    /// **A player's custom model is on the level load's list from the entity pass** (D283 group G 3c): the timeline's
+    /// <c>CustomModels</c> was the one reader, and it is the same set. The control: no custom model sent, none listed.
+    /// </remarks>
+    [TestCase("models/bots/soldier/bot_soldier.mdl", TestName = "Collect_APlayerWithACustomModel_ListsIt")]
+    [TestCase("", TestName = "Collect_APlayerWithNoCustomModel_ListsNone")]
+    public void Collect_APlayersCustomModel_ListsItAsTheTimelineDid(string custom)
+    {
+        ArgumentNullException.ThrowIfNull(custom);
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(3, custom);
+
+        CarriedItems carried = ItemLookAhead.Collect(demo);
+
+        carried.CustomModels.ShouldBe(custom.Length == 0 ? [] : [custom]);
+        carried.CustomModels.ShouldBe(DemoTimeline.Build(demo).CustomModels, ignoreOrder: true);
+    }
+
+    /// <remarks>
+    /// **A ghost anywhere in the recording is seen by the entity pass** (B767): <c>TF_COND_HALLOWEEN_GHOST_MODE</c> is bit
+    /// 13 of <c>m_nPlayerCondEx2</c>. The control: the same player out of ghost mode.
+    /// </remarks>
+    [TestCase(true, TestName = "Collect_APlayerInGhostMode_HasGhosts")]
+    [TestCase(false, TestName = "Collect_APlayerOutOfGhostMode_HasNoGhosts")]
+    public void Collect_AGhost_HasGhostsAsTheTimelineDid(bool ghost)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfGestures(
+            0.015f, SceneTeams.Red, 3, rules: null, alwaysLoser: false,
+            new SyntheticPlayer.GestureSnapshot(100, 0f, 0)
+            {
+                PlayerCondEx2 = ghost ? 1 << (PlayerConditions.HalloweenGhostMode - 64) : 0,
+            });
+
+        CarriedItems carried = ItemLookAhead.Collect(demo);
+
+        carried.HasGhosts.ShouldBe(ghost);
+        carried.HasGhosts.ShouldBe(DemoTimeline.Build(demo).HasGhosts);
+    }
+
+    /// <remarks>
+    /// **The weapon in hand is read as <c>GetActiveWeapon</c> reads it** — by handle and serial — with its item, its class
+    /// and the holder's class, the three <c>GetPlayerDisplayModel</c> reads (econ_entity.cpp:1167). The control: no weapon
+    /// in hand, nothing held.
+    /// </remarks>
+    [TestCase(18, TestName = "Collect_APlayerHoldingARocketLauncher_HoldsIt")]
+    [TestCase(null, TestName = "Collect_APlayerHoldingNothing_HoldsNothing")]
+    public void Collect_TheActiveWeapon_IsHeldWithItsHoldersClass(int? item)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfGestures(
+            0.015f, SceneTeams.Red, 3, rules: null, alwaysLoser: false,
+            new SyntheticPlayer.GestureSnapshot(100, 0f, 0) { WeaponItem = item });
+
+        CarriedItems carried = ItemLookAhead.Collect(demo);
+
+        carried.HeldWeapons.ShouldBe(item is null ? [] : [(item, "CTFRocketLauncher", 3)]);
     }
 
     private static DecodedProperty Item(IReadOnlyList<FlatProperty> flat, int definition) =>

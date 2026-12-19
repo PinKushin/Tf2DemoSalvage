@@ -6039,3 +6039,14 @@ resolver. A prefix build (`BuildThrough`) now carries the whole file's arrivals,
 timeline-only. The test `Precached_APreloadInTheBlock_IsThePreReadsAndTheTimelinePublishesIt` asserts the pre-read's
 entry (preload, at level load, tick 0) and that the timeline's list is the same object; a sabotage that skipped the
 `dem_stringtables` block reddened it and two older timeline tests.
+
+**The entity-named load lists move into the item look-ahead's pass** (the second). D287's `ItemLookAhead.Collect` already
+decodes every snapshot with the host's own steps and no timeline, so it now also lists what the level load read off the
+timeline's tracks and frames: every model any entity's index names (`m_iWorldModelIndex`, else `m_nModelIndex`, else a
+rope's `m_iRopeMaterialModelIndex`, the order the timeline's `ModelFor` reads), the rope materials among them, each
+player's custom model, whether any player was ever a ghost (`TF_COND_HALLOWEEN_GHOST_MODE`, B767), and each weapon in hand
+as `GetActiveWeapon` dereferences it, with its item, class and the holder's class (`GetPlayerDisplayModel`,
+econ_entity.cpp:1167). The players are read after every snapshot, not only when they change, because a weapon can change
+under a player who sends nothing. Tested on synthetic demos, each with its control, and for custom models and ghosts
+against the timeline's own answer; a sabotage that read no player reddened exactly the three positive cases. Measured
+evidence for the rope material is the decode path alone: no synthetic rope demo exists yet.
