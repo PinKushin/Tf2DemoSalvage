@@ -5538,3 +5538,68 @@ dash and 0.69 s does not (`tf_player_shared.cpp:12867-12873`), with no switch on
 bat with its command's curtime, and a select of the weapon already held leaves the stamp. Reading another entity's stamp
 reddened only the 0.69 case, and a wrong stamp only the switch case. Not ported, as before: the `Weapon_Switch` branch
 that re-deploys a weapon already held while it is holstered or invisible.
+
+### Group G, the items move to the host before 3b+3c: the design (2026-12-18, for review before code)
+
+D295 moves the provider list, the vision flags and the weapon model choices to the host before 3b+3c. The owner picked
+that over a bridge that reads the timeline as it is built. After the stun and the deploy time, the items are the only
+thing the host's prediction still reads off the timeline. A census (Sonnet, read-only) found what each side holds.
+
+**What exists.** `VisionStep` is already the port of the engine's state machine. It keeps `m_Providers` per player in
+the list's own order (`AddToTail`, `FindAndFastRemove`), each item's old parity and providee, the old active weapons, the
+weapons' client state and the opt-in caches. `VisionStep.DataChanged(slot)` is `ReapplyProvision` on a moved parity.
+`TfWeaponModels` feeds it:
+
+- `Packet` runs after each packet's apply. It builds one `VisionEntity` per decoded entity that has an attribute
+  container, is a TF weapon, has `m_iState`, or is a player.
+- `DataChanged` runs per changed entity.
+- `UpdateVisionFlags` runs `Render` and `CommitRender` around that loop.
+
+Today only the timeline drives it. `DemoTimeline.EndFrame` runs `UpdateVisionFlags`, then the `DataChanged` loop, then
+`UpdateVisionFlags` again (`DemoTimeline.cs:9045-9068`). The timeline also records every input into `LocalVisionHistory`.
+The playback side then replays those inputs once per render to get the drawn frame's flags, because the build cannot know
+the watcher's frame timing (B882). The host already owns a `TfWeaponModels` through its `PropFeed`, but it only reads the
+wearable classes from it. Its `ClientEntity.Item` is built with the timeline's own `ItemOf`, and only for TF weapons the
+local player owns. It holds no `m_hMyWeapons`, no `m_hMyWearables`, no parity and no provider list.
+
+**What moves, in this order:**
+
+1. **The host drives its `TfWeaponModels`, as the engine's client does.**
+   - `Packet` runs after `ClientEntityPackets.Apply` in `DemoHost`'s packet path, over the entities that packet applied.
+   - `DataChanged(slot)` runs from `ClientEntityList.ProcessOnDataChangedEvents`, in its per-entity loop.
+   - `UpdateVisionFlags` runs where the timeline's `EndFrame` placed it: before and after that loop, once per host frame.
+
+   The host runs one frame per render, so the drawn frame's flags become the host's own, computed at the watcher's frame
+   timing. No replay is needed for that. The engine places for each call are the ones `TfWeaponModels` already cites;
+   each is checked against the host's frame order before code.
+2. **The host's player carries his items in provider order.** Items come from his provider list (`VisionStep.Sources`)
+   rather than from "weapons, then wearables". Each item's `SceneItem` comes from the same `ItemOf`, now for every item in
+   the list, not only the local player's TF weapons. This fixes the prediction divergence noted earlier: the engine's
+   hooks visit `m_Providers`, which the timeline's sort does not match.
+3. **Prediction reads the host's items.** After this, `RecorderPrediction`'s host path reads nothing off the timeline,
+   which removes the circular dependency the design review found.
+4. **The timeline stops building its own, in 3b+3c.** When the builder observes the host, it records the host's vision
+   inputs and the host's items, not its own `TfWeaponModels.Packet`. `LocalVisionHistory`'s replay then has no builder of
+   its own, and its readers (`IMomentSource.VisionFrameAt` and the rest) move to the host's flags in step 4.
+
+**The D293 question, and the answer this design proposes.** Between parts 1 and 4, two `TfWeaponModels` run: the
+timeline's and the host's. That is two builders of one piece of state, which D293 forbids. The design accepts it only
+inside group G, which merges whole (D261), so no release or merge to main ever carries both. The alternative is to land
+1-4 as one change, together with 3b+3c. That change already deletes the builder's decode and resume paths and touches
+thirteen conformance files. Folding the items into it makes a single change too large to review. *Open for the review*:
+whether that interim is acceptable, or whether parts 1-3 must wait for 3b+3c.
+
+**Questions the review should check against the engine before code:**
+
+- Does `ClientEntityList.ProcessOnDataChangedEvents`'s order match where the engine runs `CEconEntity::OnDataChanged` and
+  `ReapplyProvision` (`attribute_manager.cpp:146-160`, `econ_entity.cpp:285-307`) relative to the player's own
+  `OnDataChanged`?
+- Where does the client compute `g_nLocalPlayerVisionFlags` in a frame, and does `DemoHost`'s frame have the matching
+  point?
+- `m_hMyWeapons` and `m_hMyWearables` are networked on the player. The host must receive both as handles and resolve
+  them through their serial.
+- What else reads `ClientEntity.Item` today? Widening it from local TF weapons to every item must not change those
+  readers.
+
+*Not measured*: the cost of running `VisionStep` per host frame against today's per-render replay. Both do the same
+work once per render, so no change is expected, but it has not been measured.
