@@ -346,7 +346,12 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// What the drawn host's shots made as they fired (D283 group G): tracers, impacts and arrows, the playthrough's to
     /// this host's tick. Not gated on a landing, unlike <see cref="LandedHost"/>: it is the whole history, read by window.
     /// </summary>
-    public ClientShots? Shots => Playback?.Host.Entities?.TempEntities as ClientShots;
+    public ClientShots? Shots => ShotsOf(Playback?.Host);
+
+    /// <summary>What a host's shots made as they fired: <see cref="Shots"/> of any host, the checkpoint pass's walk's included.</summary>
+    /// <param name="host">The host, or null.</param>
+    /// <returns>Its shots; null with no host.</returns>
+    public static ClientShots? ShotsOf(DemoHost? host) => host?.Entities?.TempEntities as ClientShots;
 
     /// <summary>
     /// Every one-shot temp entity the drawn host fired (D283 group G), each at its fire tick: the whole history to this
@@ -363,8 +368,14 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// </summary>
     /// <param name="models">The map's models, or null with no map.</param>
     /// <returns>The doors; none without a host or a map.</returns>
-    public SolidBrushEntities DoorsOn(IReadOnlyList<Content.Bsp.BspModel>? models) =>
-        Playback?.Host is { Table: { } table } host && models is not null
+    public SolidBrushEntities DoorsOn(IReadOnlyList<Content.Bsp.BspModel>? models) => DoorsOf(Playback?.Host, models);
+
+    /// <summary>The doors as a host's entities stand: <see cref="DoorsOn"/> of any host.</summary>
+    /// <param name="host">The host, or null.</param>
+    /// <param name="models">The map's models, or null with no map.</param>
+    /// <returns>The doors; none without a host or a map.</returns>
+    public static SolidBrushEntities DoorsOf(DemoHost? host, IReadOnlyList<Content.Bsp.BspModel>? models) =>
+        host is { Table: { } table } && models is not null
             ? SolidBrushEntities.From(table, entity => host.Entities?.Get(entity)?.ModelPath, models)
             : SolidBrushEntities.None;
 

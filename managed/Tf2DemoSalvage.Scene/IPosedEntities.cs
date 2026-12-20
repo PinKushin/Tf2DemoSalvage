@@ -114,6 +114,14 @@ public interface IPosedEntities
     /// <returns>The vertices, or null for a model not packed.</returns>
     public IReadOnlyList<WorldVertex>? PackedVertices(string modelPath);
 
+    /// <summary>
+    /// A model's first frame's runs, indexing <see cref="PackedVertices"/> — which body parts a decal may take; the model set's
+    /// own, so a decal placed where nothing draws (the checkpoint pass) takes what a drawn frame's would.
+    /// </summary>
+    /// <param name="modelPath">The model.</param>
+    /// <returns>The runs, or empty for a model not packed.</returns>
+    public IReadOnlyList<WorldBatch> PackedBatches(string modelPath);
+
     /// <summary>How far a point is from one of an entity's hitboxes, for a log that says why a ray missed.</summary>
     /// <param name="entity">The entity.</param>
     /// <param name="box">The hitbox's index.</param>

@@ -121,8 +121,8 @@ public sealed class BurstEffectsStepTests
         return (new BurstEffects(particles, models, new BulletStrikes(models, new RecordingLogger()), new RecordingLogger()), models, particles);
     }
 
-    private static BurstFrame Frame(DemoTimeline timeline, int tick, FreeCamera? viewing = null, bool silent = false, bool firstPerson = false, int? followed = null, bool drawViewmodel = true) =>
-        new(timeline, null, null, tick, viewing ?? FarAway, [], null, tick, true, firstPerson, followed, drawViewmodel, false, null, silent,
+    private static BurstFrame Frame(DemoTimeline timeline, int tick, FreeCamera? viewing = null, bool firstPerson = false, int? followed = null, bool drawViewmodel = true) =>
+        new(timeline, null, null, tick, viewing ?? FarAway, [], null, tick, true, firstPerson, followed, drawViewmodel, false, null,
             Effects: Hosted.Fired(timeline), HealBeams: Hosted.Host(timeline)?.HealBeams, MuzzleFlashes: Hosted.Host(timeline)?.MuzzleFlashes, Dormancy: Hosted.Host(timeline)?.Dormancy);
 
     private static BurstWorld World(IReadOnlyList<ShotTracer>? tracers = null, IReadOnlyList<ShotImpact>? impacts = null) =>
@@ -335,14 +335,6 @@ public sealed class BurstEffectsStepTests
         SceneSound whiz = bursts.StepOver(Frame(timeline, 100, BesideThePath), World([Tracer(100, bullet: 4)])).ShouldHaveSingleItem();
 
         whiz.ShouldBe(TracerWhiz.SoundAt(100, (0f, 0f, 64f), Scripts, new ClientSoundOrder(ClientSoundPhase.TempEntities, 0, 4)).ShouldNotBeNull());
-    }
-
-    [Test]
-    public void StepOver_ATracerPassingTheListenerInASeeksReplay_IsSilent()
-    {
-        (BurstEffects bursts, _, _) = Presenter();
-
-        bursts.StepOver(Frame(Timeline(), 100, BesideThePath, silent: true), World([Tracer(100)])).ShouldBeEmpty();
     }
 
     [Test]

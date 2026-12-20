@@ -28,13 +28,16 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="DrawViewmodel">`r_drawviewmodel`.</param>
 /// <param name="HealTargetMarker">`hud_medichealtargetmarker`.</param>
 /// <param name="Scripts">The soundscripts the game loaded, or null.</param>
-/// <param name="Silent">Whether this pass is a seek's replay, which nobody hears.</param>
 /// <param name="Seeked">Whether this frame landed by a seek, the frame's one skip decision, a transport jump (`FrameSkip`) — what rebuilds a burst (D221).</param>
 /// <param name="Reloads">The sound side's reload count (`SoundPresenter.Reloads`), which the CritPower loops read (B903).</param>
 /// <param name="Effects">The one-shot temp entities the drawn host fired (D283 group G); null starts none.</param>
 /// <param name="HealBeams">The medigun beams the drawn host received (D283 group G); null draws none.</param>
 /// <param name="MuzzleFlashes">The muzzle flashes the drawn host received (D283 group G); null starts none.</param>
 /// <param name="Dormancy">When each entity was dormant or deleted, as the drawn host received it (D283 group G); null for none.</param>
+/// <param name="Shots">
+/// The client's shots of a host the frame's <paramref name="Source"/> does not run — the checkpoint pass's walk; null reads
+/// the source's (D283).
+/// </param>
 public readonly record struct BurstFrame(
     DemoTimeline? Timeline,
     LoadedMap? Loaded,
@@ -50,13 +53,13 @@ public readonly record struct BurstFrame(
     bool DrawViewmodel,
     bool HealTargetMarker,
     SoundScriptCatalog? Scripts,
-    bool Silent,
     bool Seeked = false,
     int Reloads = 0,
     EffectFeeds? Effects = null,
     HealBeamFeed? HealBeams = null,
     MuzzleFlashFeed? MuzzleFlashes = null,
-    EntityDormancy? Dormancy = null);
+    EntityDormancy? Dormancy = null,
+    ClientShots? Shots = null);
 
 /// <summary>What a frame's map and game hold that the bursts read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="Systems">The map's particle systems by name.</param>
@@ -489,8 +492,8 @@ public sealed class BurstEffects
     /// <summary>What a frame's map and game hold, as data.</summary>
     private BurstWorld WorldOf(in BurstFrame frame) => Given ?? new BurstWorld(
             frame.Loaded?.Assets?.ParticleSystemsByName,
-            (frame.Source as TimelineMoments)?.Shots?.Tracers,
-            (frame.Source as TimelineMoments)?.Shots?.Impacts,
+            (frame.Shots ?? (frame.Source as TimelineMoments)?.Shots)?.Tracers,
+            (frame.Shots ?? (frame.Source as TimelineMoments)?.Shots)?.Impacts,
             frame.Loaded?.Level,
             _read,
             frame.Game?.Weapons.Items,
@@ -533,7 +536,7 @@ public sealed class BurstEffects
 
         if (timeline is null || read is null || systems is null || systems.Count <= 0)
         {
-            PassCritPower(frame.Tick, frame.Silent, frame.Seeked, frame.Reloads);
+            PassCritPower(frame.Tick, frame.Seeked, frame.Reloads);
 
             return _whizzes;
         }
@@ -694,7 +697,7 @@ public sealed class BurstEffects
     {
         IReadOnlyDictionary<string, SoundScriptEntry>? scripts = _world.Scripts;
 
-        if (_frame.Silent || scripts is null)
+        if (scripts is null)
         {
             return;
         }
@@ -1403,7 +1406,7 @@ public sealed class BurstEffects
             _critDormantAt,
             timeline.DormantPlayersAt);
 
-        StepCritPower(tick, _world.Scripts, _frame.Silent, _frame.Seeked, _frame.Reloads);
+        StepCritPower(tick, _world.Scripts, _frame.Seeked, _frame.Reloads);
     }
 
     /// <summary>
@@ -1421,16 +1424,15 @@ public sealed class BurstEffects
     /// </summary>
     /// <param name="tick">The tick <see cref="AddCritBoosts(DemoTimeline, int, IReadOnlyDictionary{string, ParticleSystem})"/> replayed to.</param>
     /// <param name="scripts">The sound scripts, or null without an install, which starts nothing.</param>
-    /// <param name="silent">Whether the frame is a seek's replay.</param>
     /// <param name="seeked">Whether the frame landed by a seek.</param>
     /// <param name="reloads">The sound side's reload count (<see cref="SoundPresenter.Reloads"/>).</param>
     /// <remarks>
     /// Stepped without scripts too, against none, so a landing held there is heard and never left for a later recording's
     /// first frame (B903 review 16, Sonnet); none starts nothing.
     /// </remarks>
-    internal void StepCritPower(int tick, IReadOnlyDictionary<string, SoundScriptEntry>? scripts, bool silent, bool seeked, int reloads = 0) =>
+    internal void StepCritPower(int tick, IReadOnlyDictionary<string, SoundScriptEntry>? scripts, bool seeked, int reloads = 0) =>
         CritPowerSounds = _critPower.Step(
-            tick, _critBoosts.Loops(tick), _critPowerAt ??= CritPowerAt, scripts ?? NoScripts, silent, seeked, reloads, _critBoosts.ChargeCrits);
+            tick, _critBoosts.Loops(tick), _critPowerAt ??= CritPowerAt, scripts ?? NoScripts, seeked, reloads, _critBoosts.ChargeCrits);
 
     /// <summary>The scripts of no install.</summary>
     private static readonly Dictionary<string, SoundScriptEntry> NoScripts = [];
@@ -1451,18 +1453,17 @@ public sealed class BurstEffects
     /// which only the display ending or a refresh does (`tf_player_shared.cpp:7541-7547`).
     /// </summary>
     /// <param name="tick">The frame's tick.</param>
-    /// <param name="silent">Whether the frame is a seek's replay.</param>
     /// <param name="seeked">Whether the frame landed by a seek.</param>
     /// <param name="reloads">The sound side's reload count (<see cref="SoundPresenter.Reloads"/>).</param>
-    internal void PassCritPower(int tick, bool silent, bool seeked, int reloads)
+    internal void PassCritPower(int tick, bool seeked, int reloads)
     {
         if (_critPower.Landing || seeked)
         {
-            CritPowerSounds = _critPower.Step(tick, [], _critPowerAt ??= CritPowerAt, NoScripts, silent, seeked, reloads);
+            CritPowerSounds = _critPower.Step(tick, [], _critPowerAt ??= CritPowerAt, NoScripts, seeked, reloads);
         }
         else
         {
-            _critPower.PassCharges(tick, silent);
+            _critPower.PassCharges(tick);
         }
     }
 
@@ -1642,7 +1643,7 @@ public sealed class BurstEffects
                 bursts.DrawnPlayers(recorded, tick);
                 bursts.AddCritBoosts(_ => recorded, null, static _ => [], paused: false, static _ => true, tick, systems);
                 glows = Math.Max(glows, bursts.Bursts.Count);
-                bursts.StepCritPower(tick, scripts, silent: false, seeked: false);
+                bursts.StepCritPower(tick, scripts, seeked: false);
                 particles.Bursts(bursts.Bursts, PlaybackClock.DefaultIntervalPerTick, systems, tick);
 
                 foreach (SceneSound sound in bursts.CritPowerSounds)
@@ -1712,6 +1713,8 @@ public sealed class BurstEffects
         public (string Model, IReadOnlyList<float[]> Bones, int Body, IReadOnlyList<(int Base, int Count)>? Parts)? SkinningOf(int entity) => null;
 
         public IReadOnlyList<WorldVertex>? PackedVertices(string modelPath) => null;
+
+        public IReadOnlyList<WorldBatch> PackedBatches(string modelPath) => [];
 
         public (float Outside, Vector3 FromCentre)? HitboxGap(int entity, int box, Vector3 point) => null;
 

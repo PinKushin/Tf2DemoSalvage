@@ -3934,11 +3934,6 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <summary>The decals on entities' models, drawn after each model with its bones (B415); null for none.</summary>
     public ModelDecals? ModelDecals { get; set { Lock(); field = value; } }
 
-    /// <summary>A model's batches at its first frame, which index its vertices.</summary>
-    /// <param name="modelPath">The model.</param>
-    /// <returns>Its runs, or empty.</returns>
-    public IReadOnlyList<WorldBatch> ModelBatches(string modelPath) => LockThen(() => _world?.ModelBatches(modelPath) ?? []);
-
     /// <summary>Gives the 2D skybox its six faces, replacing whichever it had.</summary>
     /// <param name="faces">
     /// The six textures in <c>SkyboxGeometry</c>'s order, or empty for a map whose sky would not

@@ -18,24 +18,11 @@ public sealed class EconDecisionGateTests
         EconDecisionGate gate = new();
         FrameSkip skip = new(500, 2, 2) { Skipped = true };
 
-        bool? skipping = gate.Next(skip, skipping: true, replaying: false, hasSystems: true);
-        bool? landing = gate.Next(skip, skipping: false, replaying: false, hasSystems: true);
-        bool? after = gate.Next(skip with { Generation = 3 }, skipping: false, replaying: false, hasSystems: true);
+        bool? skipping = gate.Next(skip, skipping: true, hasSystems: true);
+        bool? landing = gate.Next(skip, skipping: false, hasSystems: true);
+        bool? after = gate.Next(skip with { Generation = 3 }, skipping: false, hasSystems: true);
 
         (skipping, landing, after).ShouldBe((null, true, false));
-    }
-
-    /// <summary>A seek's replay poses decide nothing and do not spend the landing; the control is the frame that follows.</summary>
-    [Test]
-    public void Next_AReplayPose_DecidesNothingAndKeepsTheLanding()
-    {
-        EconDecisionGate gate = new();
-        FrameSkip skip = new(500, 2, 2) { Skipped = true };
-
-        bool? replay = gate.Next(skip, skipping: false, replaying: true, hasSystems: true);
-        bool? landing = gate.Next(skip, skipping: false, replaying: false, hasSystems: true);
-
-        (replay, landing).ShouldBe((null, true));
     }
 
     /// <summary>A level with no particle systems decides nothing and keeps the landing for the first frame that can.</summary>
@@ -45,7 +32,7 @@ public sealed class EconDecisionGateTests
         EconDecisionGate gate = new();
         FrameSkip skip = new(500, 2, 2) { Skipped = true };
 
-        (gate.Next(skip, false, false, hasSystems: false), gate.Next(skip, false, false, hasSystems: true)).ShouldBe((null, true));
+        (gate.Next(skip, false, hasSystems: false), gate.Next(skip, false, hasSystems: true)).ShouldBe((null, true));
     }
 
     /// <summary>The control: played frames decide as played.</summary>
@@ -55,6 +42,6 @@ public sealed class EconDecisionGateTests
         EconDecisionGate gate = new();
         FrameSkip played = new(500, 2, 0);
 
-        (gate.Next(played, false, false, true), gate.Next(played with { Generation = 3 }, false, false, true)).ShouldBe((false, false));
+        (gate.Next(played, false, true), gate.Next(played with { Generation = 3 }, false, true)).ShouldBe((false, false));
     }
 }

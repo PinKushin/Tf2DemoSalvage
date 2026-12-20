@@ -165,7 +165,10 @@ public sealed class CheckpointPass : IDisposable
 
                 // Before the tick is published, as its checkpoint is (`Reached`).
                 shots?[tick - timeline.FirstTick] = posing.Step.Shot;
-                kept += Into.Keep(tick, posing.Models, posing.Moments.Source, LightStep.SaveDecks(posing.Deals, posing.ViewDeals), drawn: shots is not null) ? 1 : 0;
+                kept += Into.Keep(
+                    tick, posing.Models, posing.Moments.Source, LightStep.SaveDecks(posing.Deals, posing.ViewDeals), drawn: shots is not null, decals: posing.Decals)
+                    ? 1
+                    : 0;
                 Volatile.Write(ref _reached, tick);
             }
 
@@ -207,12 +210,18 @@ public sealed record Posing(DemoTimeline Timeline, EntityModelSet Models, Moment
     /// </summary>
     public SoundPresenter? ViewDeals { get; init; }
 
-    /// <summary>The client bullets landing at a tick as the demo's camera posed it (`DecalEffects.LandingSounds` of the pass's own); null hears none.</summary>
+    /// <summary>
+    /// The decal step at a tick, as the demo's camera posed it (`DecalEffects.Advance` of the pass's own, D270): its decals
+    /// placed, and its client bullets' landing sounds dealt; null places and hears none.
+    /// </summary>
     public Func<int, IReadOnlyList<SceneSound>>? Landings
     {
         get => Step.Landings;
         init => Step.Landings = value;
     }
+
+    /// <summary>Copies the decals <see cref="Landings"/> placed, for each checkpoint (`DecalEffects.SaveDecals`, D270); null keeps none.</summary>
+    public Func<object?>? Decals { get; init; }
 
     /// <summary>
     /// What the walk read and made through a tick, for its decks (D283; `DemoPlayback.WalkedThrough`): the pass's moments have

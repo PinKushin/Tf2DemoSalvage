@@ -85,7 +85,7 @@ public sealed class MomentPresenterBoneSetupTests
             return Frame(shown);
         }
 
-        frames.ShowMomentOver(Frame(800d), 800d, null, Shows, 1);
+        frames.ShowMomentOver(Frame(800d), 800d, Shows, 1);
         presenter.PoseNow();
         presenter.NextFrame(null);
         presenter.Show(800d, View() with { Playing = true });
@@ -97,7 +97,7 @@ public sealed class MomentPresenterBoneSetupTests
 
         int before = source.Reports.Count;
 
-        frames.ShowMomentOver(Frame(500d), 500d, null, Shows, 2);
+        frames.ShowMomentOver(Frame(500d), 500d, Shows, 2);
 
         source.Reports.Skip(before).ShouldNotContain(report => report.Tick > 500d);
     }

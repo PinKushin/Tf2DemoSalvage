@@ -22,7 +22,7 @@ public sealed record StaticPropDecalSource(Func<int, IReadOnlyList<WorldVertex>?
 /// </remarks>
 public sealed class DecalReplay
 {
-    private readonly IReadOnlyList<ShotImpact> _impacts;
+    private IReadOnlyList<ShotImpact> _impacts;
     private readonly IReadOnlyList<SceneDecal> _events;
     private readonly Func<ShotImpact, DecalMaterial?> _impactMaterial;
     private readonly Func<int, DecalMaterial?> _eventMaterial;
@@ -73,6 +73,30 @@ public sealed class DecalReplay
 
     /// <summary>The pool.</summary>
     public WorldDecals Decals { get; }
+
+    /// <summary>
+    /// The bullets walked, in tick order (D283 group G): **another host's copy reads on from the same place** — every host
+    /// of one demo appends the same bullets in the same order, so a checkpoint's host and the window's agree on each one
+    /// both have.
+    /// </summary>
+    /// <exception cref="ArgumentNullException">Set to null.</exception>
+    public IReadOnlyList<ShotImpact> Impacts
+    {
+        get => _impacts;
+        set => _impacts = value ?? throw new ArgumentNullException(nameof(value));
+    }
+
+    /// <summary>Where the walk stands and the world's pool it shot, for a checkpoint (D270); the props' pool is saved with the models'.</summary>
+    /// <returns>The copy.</returns>
+    public SavedDecalWalk Save() => new(Decals.Save(), _impact, _event, _tick);
+
+    /// <summary>Puts back what <see cref="Save"/> copied, or the walk before its first shot for null.</summary>
+    /// <param name="saved">The copy, or null.</param>
+    public void Restore(SavedDecalWalk? saved)
+    {
+        Decals.Restore(saved?.World);
+        (_impact, _event, _tick) = saved is null ? (0, 0, int.MinValue) : (saved.Impact, saved.Event, saved.Tick);
+    }
 
     /// <summary>The model decal pool the static props' decals go into, under <see cref="StaticPropKey"/> (B421).</summary>
     public ModelDecals PropDecals { get; }
@@ -214,6 +238,7 @@ public sealed class DecalReplay
     }
 
     /// <summary>Why static prop hits placed no decal, counted by reason — the control that a missing decal was refused.</summary>
+    /// <remarks>An instrument, not state: a restored walk keeps counting on from its own.</remarks>
     public Dictionary<string, int> PropRefusals { get; } = [];
 
     /// <remarks>
@@ -231,3 +256,10 @@ public sealed class DecalReplay
         }
     }
 }
+
+/// <summary>A world decal walk as <see cref="DecalReplay.Save"/> copied it (D270).</summary>
+/// <param name="World">The world's pool.</param>
+/// <param name="Impact">The next bullet to shoot.</param>
+/// <param name="Event">The next decal event to shoot.</param>
+/// <param name="Tick">The tick it was brought to.</param>
+public sealed record SavedDecalWalk(SavedWorldDecals World, int Impact, int Event, int Tick);

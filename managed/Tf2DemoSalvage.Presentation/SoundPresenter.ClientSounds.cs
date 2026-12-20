@@ -25,7 +25,6 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Source">Where the shown moment's players come from, and the recorder's prediction.</param>
 /// <param name="ShownTick">The tick the moment was sampled at.</param>
 /// <param name="Playing">Whether the demo is playing.</param>
-/// <param name="Silent">Whether this pass is one nobody hears, a replay for the decals.</param>
 /// <param name="DemoFrameSeconds">The demo time this frame covered: zero while paused.</param>
 public readonly record struct ClientSoundFrame(
     DemoTimeline? Timeline,
@@ -36,7 +35,6 @@ public readonly record struct ClientSoundFrame(
     IMomentSource? Source,
     double ShownTick,
     bool Playing,
-    bool Silent,
     double DemoFrameSeconds);
 
 /// <summary>What the map, the install and the corpse pass hold that these sounds read, as data (D214).</summary>
@@ -223,7 +221,7 @@ public sealed partial class SoundPresenter
         _models?.TakeFiredEvents(_firedEvents);
 
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Silent || Scripts is not { } scripts || _firedEvents.Count == 0)
+        if (Scripts is not { } scripts || _firedEvents.Count == 0)
         {
             return;
         }
@@ -336,7 +334,7 @@ public sealed partial class SoundPresenter
     /// </remarks>
     private void StepCorpseSounds(int tick)
     {
-        if (!_frame.Silent && Scripts is { } scripts)
+        if (Scripts is { } scripts)
         {
             // **One list for the frame**, as `CPhysicsSystem::PhysicsSimulate` keeps `m_impactSounds` across every tick its
             // `Simulate( frametime )` crosses and plays it once — merged per tick instead, f12 played 29 impacts to TF2's 12.
@@ -402,7 +400,7 @@ public sealed partial class SoundPresenter
         }
 
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Silent || Scripts is not { } scripts || _world.CorpseSurfaces is not { } surfaces)
+        if (Scripts is not { } scripts || _world.CorpseSurfaces is not { } surfaces)
         {
             return;
         }
@@ -483,7 +481,7 @@ public sealed partial class SoundPresenter
         _landingsHeard = (list, list.FrameCount);
 
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Silent || Scripts is not { } scripts)
+        if (Scripts is not { } scripts)
         {
             return;
         }

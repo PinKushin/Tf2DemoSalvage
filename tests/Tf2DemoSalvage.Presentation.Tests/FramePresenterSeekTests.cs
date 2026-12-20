@@ -143,7 +143,7 @@ public sealed class FramePresenterSeekTests
         public List<double> Shown { get; } = [];
 
         /// <summary>What was held still each time the window was asked to show a tick.</summary>
-        public List<(bool Corpses, bool EntitiesOnly, bool SimulatesOnly, bool PlayersOnly, bool WalksEvents, bool Replaying)> Held { get; } = [];
+        public List<(bool Corpses, bool EntitiesOnly, bool SimulatesOnly, bool PlayersOnly, bool WalksEvents)> Held { get; } = [];
 
         /// <summary>Called each time the window is asked to show a tick, for a test that reads the presenter there.</summary>
         public Action? InShow { get; set; }
@@ -163,11 +163,10 @@ public sealed class FramePresenterSeekTests
         public List<bool> InFlight { get; } = [];
 
         /// <summary>Shows a moment; <paramref name="jump"/> is whether the transport jumped there, which is what a skip is (D221).</summary>
-        public void Show(double tick, IDecalUpload? device = null, double demoFrameSeconds = 0d, bool jump = true) =>
+        public void Show(double tick, double demoFrameSeconds = 0d, bool jump = true) =>
             Frames.ShowMomentOver(
                 Frame(tick, demoFrameSeconds),
                 tick,
-                device,
                 shown =>
                 {
                     if (ThrowAt is { } failing && (int)shown == failing)
@@ -178,7 +177,7 @@ public sealed class FramePresenterSeekTests
 
                     InFlight.Add(Queue?.InFlight ?? false);
                     Shown.Add(shown);
-                    Held.Add((Models.HoldsCorpses, Moment.EntitiesOnly, Models.SimulatesOnly, Moments.PlayersOnly, Models.WalksEvents, Frames.Replaying));
+                    Held.Add((Models.HoldsCorpses, Moment.EntitiesOnly, Models.SimulatesOnly, Moments.PlayersOnly, Models.WalksEvents));
                     Paused.Add(Models.Paused);
                     InShow?.Invoke();
 
@@ -329,7 +328,7 @@ public sealed class FramePresenterSeekTests
         seek.Frames.FinishSkip();
 
         (seek.Models.HoldsCorpses, seek.Models.WalksEvents).ShouldBe((false, true), "released at the landing");
-        seek.Held[^1].ShouldBe((false, false, false, false, true, false));
+        seek.Held[^1].ShouldBe((false, false, false, false, true));
     }
 
     /// <summary>
@@ -343,7 +342,7 @@ public sealed class FramePresenterSeekTests
         FakeFrameDevice device = new();
 
         seek.Frames.SkipsAcrossFrames = true;
-        seek.Show(150d, device: new FakeFrameDevice());
+        seek.Show(150d);
         seek.Step();
         seek.Frames.Skipping.ShouldBeTrue("the control: a seek under way");
 
@@ -366,7 +365,7 @@ public sealed class FramePresenterSeekTests
         FakeFrameDevice device = new();
 
         seek.Frames.SkipsAcrossFrames = true;
-        seek.Show(150d, device: new FakeFrameDevice());
+        seek.Show(150d);
         seek.Step();
         seek.Frames.Skipping.ShouldBeTrue("the control: a seek under way");
 
@@ -452,7 +451,7 @@ public sealed class FramePresenterSeekTests
         seek.Held[..^1].ShouldAllBe(held => held.EntitiesOnly && !held.SimulatesOnly && held.WalksEvents && held.Corpses);
 
         // Everything put back as it was before the rewind: the target is shown whole, walking its events, its corpses stepped.
-        seek.Held[^1].ShouldBe((false, false, false, false, true, false), "the target is shown with nothing held");
+        seek.Held[^1].ShouldBe((false, false, false, false, true), "the target is shown with nothing held");
     }
 
     /// <summary>
@@ -554,7 +553,7 @@ public sealed class FramePresenterSeekTests
         // A drawn frame between two batches shows the tick its batch posed last, so the window's ticks repeat but never go back.
         seek.Shown[posed..].ShouldBeInOrder();
         seek.Shown[posed..].Distinct().ShouldBe([.. Enumerable.Range(410 - SceneCheckpoints.PreRollTicks, SceneCheckpoints.PreRollTicks + 1).Select(static tick => (double)tick)]);
-        seek.Held[^1].ShouldBe((false, false, false, false, true, false), "the target is shown with nothing held");
+        seek.Held[^1].ShouldBe((false, false, false, false, true), "the target is shown with nothing held");
         seek.Frames.Skipping.ShouldBeFalse();
     }
 
@@ -734,9 +733,9 @@ public sealed class FramePresenterSeekTests
             Seeking seek = new(scripts) { Queue = queue };
 
             queue.Submit(gate.Wait);
-            seek.Show(500d, device: new FakeFrameDevice());
+            seek.Show(500d);
 
-            seek.Render.Count("model decals: a seek to 500 replayed ticks ").ShouldBe(1, "the control: the decals replayed");
+            seek.Shown.Count.ShouldBeGreaterThan(2, "the control: the seek showed its pre-roll");
             seek.InFlight.ShouldAllBe(inFlight => !inFlight);
             drainedBy.ShouldBe("BeginRebuild");
         }
@@ -777,8 +776,8 @@ public sealed class FramePresenterSeekTests
 
         // The window's shows set bones up as played frames do, so not SimulatesOnly (B876 review 7 A).
         seek.Held.Take(seek.Held.Count - 1).Distinct()
-            .ShouldBe([(true, true, false, false, true, false)], "every window show: HoldsCorpses, EntitiesOnly, its bones set up");
-        seek.Held[^1].ShouldBe((false, false, false, false, true, false), "and the moment itself is shown with nothing held");
+            .ShouldBe([(true, true, false, false, true)], "every window show: HoldsCorpses, EntitiesOnly, its bones set up");
+        seek.Held[^1].ShouldBe((false, false, false, false, true), "and the moment itself is shown with nothing held");
     }
 
     [Test]
@@ -904,21 +903,5 @@ public sealed class FramePresenterSeekTests
         seek.Frames.HudSound(321, HudScript, hudReplaying: true);
 
         seek.Sound.Emitted.ShouldBeEmpty();
-    }
-
-    [Test]
-    public void ShowMomentOver_WithADevice_HasTheDecalsReplayTheSeekAndLeavesNothingHeld()
-    {
-        Seeking seek = new();
-        FakeFrameDevice device = new();
-
-        seek.Show(500d, device: device);
-
-        // No map, so the decals pose no tick; what they were asked and what is left afterwards is all there is to see.
-        seek.Render.Count("model decals: a seek to 500 replayed ticks ").ShouldBe(1);
-        seek.Render.Count("posing 0 of them").ShouldBe(1);
-        seek.Frames.Replaying.ShouldBeFalse();
-        seek.Held[^1].ShouldBe((false, false, false, false, true, false), "the moment itself is shown with nothing held");
-        (seek.Models.HoldsCorpses, seek.Moments.PlayersOnly, seek.Models.PlayersOnly, seek.Models.WalksEvents).ShouldBe((false, false, false, true));
     }
 }

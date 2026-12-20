@@ -74,7 +74,6 @@ public sealed class CritPowerSounds
     /// <param name="loops">The loops alive at it (<see cref="CritBoostEffects.Loops"/>).</param>
     /// <param name="at">Where a player is drawn.</param>
     /// <param name="scripts">The sound scripts.</param>
-    /// <param name="silent">Whether this is a seek's replay, which nobody hears and which changes nothing.</param>
     /// <param name="seeked">Whether the frame landed by a seek, whose emitted sounds are not started.</param>
     /// <param name="reloads">
     /// The sound side's reload count (<see cref="SoundPresenter.Reloads"/>): a change since the last heard frame silenced
@@ -91,7 +90,6 @@ public sealed class CritPowerSounds
         IReadOnlyList<CritPowerLoop> loops,
         Func<int, (float X, float Y, float Z)> at,
         IReadOnlyDictionary<string, SoundScriptEntry> scripts,
-        bool silent,
         bool seeked,
         int reloads = 0,
         IReadOnlyList<ChargeCritEdge>? charges = null)
@@ -102,11 +100,6 @@ public sealed class CritPowerSounds
 
         _changed.Clear();
         _seeking |= seeked;
-
-        if (silent)
-        {
-            return _changed;
-        }
 
         // A reload since the last heard frame stopped every loop (`S_StopAllSounds`); a seek ahead left them playing.
         if (reloads != _reloadsHeard)
@@ -171,17 +164,10 @@ public sealed class CritPowerSounds
 
     /// <summary>
     /// A frame whose effects do not run and so hands no charges: the changes up to it are passed, never heard on a later
-    /// frame in one burst (review). A seek's replay hears nothing and passes nothing.
+    /// frame in one burst (review).
     /// </summary>
     /// <param name="tick">The frame's tick.</param>
-    /// <param name="silent">Whether the frame is a seek's replay.</param>
-    public void PassCharges(int tick, bool silent)
-    {
-        if (!silent)
-        {
-            _chargesHeardTo = tick;
-        }
-    }
+    public void PassCharges(int tick) => _chargesHeardTo = tick;
 
     /// <summary>`m_pOuter->StopSound( "DemoCharge.ChargeCritOn" )` then `EmitSound` of `…On` or `…Off` for each charge reached.</summary>
     private void EmitCharges(

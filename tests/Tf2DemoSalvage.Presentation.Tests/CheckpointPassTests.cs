@@ -1307,6 +1307,40 @@ public sealed partial class CheckpointPassTests
     }
 
     /// <summary>
+    /// **Each checkpoint keeps the decals as its tick's landings left them** (D270): the pass saves them after stepping the
+    /// tick, so a seek restores what a playthrough held there. The save here names the last tick the landings stepped.
+    /// </summary>
+    [Test]
+    public void Pass_EveryCheckpointsDecals_AreSavedAfterItsTicksLandings()
+    {
+        using CheckpointPass pass = new(
+            DemoTimeline.Build(Bytes),
+            static _ =>
+            {
+                int stepped = int.MinValue;
+
+                return Pipe.Over(DemoTimeline.Build(Bytes)).Posing with
+                {
+                    Landings = tick =>
+                    {
+                        stepped = tick;
+                        return [];
+                    },
+                    Decals = () => stepped,
+                };
+            },
+            NullLogger.Instance);
+
+        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
+        pass.Failed.ShouldBeNull();
+
+        for (int tick = SceneCheckpoints.SpacingTicks; tick <= 900; tick += SceneCheckpoints.SpacingTicks)
+        {
+            pass.Into.DecalsAt(tick).ShouldBe(tick, $"the decals at {tick}");
+        }
+    }
+
+    /// <summary>
     /// **A seek lands with the playthrough's deck** (B876 items 4 and 6; D270): with the pass done, a cold seek forward to
     /// 450, a rewind from 800 to 450 and a forward skip from 450 to 800, each pre-rolled from the checkpoint before its window,
     /// leave after the landing's update the deck a playthrough's updates leave there. The host's blasts before a window are
@@ -1893,7 +1927,7 @@ public sealed partial class CheckpointPassTests
         /// <summary>Whether the transport plays: each frame then covers a tick of demo time, and its moment is a playing one.</summary>
         public bool Playing { get; set; }
 
-        public void Show(double tick) => Frames.ShowMomentOver(Window(tick), tick, null, Shows, ++_jumps);
+        public void Show(double tick) => Frames.ShowMomentOver(Window(tick), tick, Shows, ++_jumps);
 
         /// <summary>
         /// The client's running clock as production's window last placed it (`FlyCamera`), a frame behind the transport, or
@@ -1914,7 +1948,7 @@ public sealed partial class CheckpointPassTests
         }
 
         /// <summary>A played frame: the transport moved without a jump (D221).</summary>
-        public void Play(double tick) => Frames.ShowMomentOver(Window(tick), tick, null, Shows, _jumps);
+        public void Play(double tick) => Frames.ShowMomentOver(Window(tick), tick, Shows, _jumps);
 
         /// <summary>The frame's demo time, when not the transport's: a held frame's is zero while playing (D292).</summary>
         public double? DemoSeconds { get; set; }

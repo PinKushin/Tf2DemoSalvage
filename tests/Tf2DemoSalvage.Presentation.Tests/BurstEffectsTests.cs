@@ -517,7 +517,7 @@ public sealed class BurstEffectsTests
         }
 
         bursts.CritPowerLanding.ShouldBe(landed);
-        bursts.StepCritPower(1000, null, silent: false, seeked: false);
+        bursts.StepCritPower(1000, null, seeked: false);
 
         (bursts.CritPowerLanding, bursts.CritPowerSounds.Count).ShouldBe((false, 0));
     }
@@ -542,7 +542,7 @@ public sealed class BurstEffectsTests
 
         models.Hitboxes[PatientsGun] = Boxes;
         bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems);
-        bursts.StepCritPower(1000, scripts, silent: false, seeked: false);
+        bursts.StepCritPower(1000, scripts, seeked: false);
         bursts.CritPowerSounds.Count.ShouldBe(1);
 
         bursts.StepOver(
@@ -558,7 +558,7 @@ public sealed class BurstEffectsTests
         IReadOnlyList<SceneSound> GlowFrame(int tick, bool seeked)
         {
             bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, tick, systems);
-            bursts.StepCritPower(tick, scripts, silent: false, seeked, tick > 2001 ? reloads : 0);
+            bursts.StepCritPower(tick, scripts, seeked, tick > 2001 ? reloads : 0);
 
             return bursts.CritPowerSounds;
         }
@@ -583,18 +583,18 @@ public sealed class BurstEffectsTests
 
         models.Hitboxes[PatientsGun] = Boxes;
         bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems);
-        bursts.StepCritPower(1000, scripts, silent: false, seeked: false);
+        bursts.StepCritPower(1000, scripts, seeked: false);
         bursts.CritPowerSounds.Count.ShouldBe(1);
         bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1200, systems);
-        bursts.StepCritPower(1200, scripts, silent: false, seeked: false);
+        bursts.StepCritPower(1200, scripts, seeked: false);
         bursts.CritPowerSounds.ShouldBeEmpty();
 
         bursts.StepOver(
-            new BurstFrame(null, null, null, 1100, new FreeCamera(), [], null, 1100d, true, false, null, true, false, null, false, true, reloads),
+            new BurstFrame(null, null, null, 1100, new FreeCamera(), [], null, 1100d, true, false, null, true, false, null, true, reloads),
             new BurstWorld(null, null, null, null, null, null, scripts));
         bursts.CritPowerReloadsHeard.ShouldBe(reloads);
         bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1101, systems);
-        bursts.StepCritPower(1101, scripts, silent: false, seeked: false, reloads);
+        bursts.StepCritPower(1101, scripts, seeked: false, reloads);
 
         bursts.CritPowerSounds.Count.ShouldBe(started);
     }
@@ -625,7 +625,7 @@ public sealed class BurstEffectsTests
         charging.Has(PlayerConditions.CritBoostedDemoCharge).ShouldBeTrue("the control: condition 35");
         models.Hitboxes[PatientsGun] = Boxes;
         bursts.AddCritBoosts(charges, null, NobodyPlayed, paused: false, static _ => true, 999, systems);
-        bursts.StepCritPower(999, scripts, silent: false, seeked: false);
+        bursts.StepCritPower(999, scripts, seeked: false);
         bursts.AddCritBoosts(charges, null, NobodyPlayed, paused: false, static _ => true, 1000, systems);
 
         if (passed)
@@ -636,7 +636,7 @@ public sealed class BurstEffectsTests
         }
 
         bursts.AddCritBoosts(charges, null, NobodyPlayed, paused: false, static _ => true, 1001, systems);
-        bursts.StepCritPower(1001, scripts, silent: false, seeked: false);
+        bursts.StepCritPower(1001, scripts, seeked: false);
 
         int on = 0;
 
@@ -666,7 +666,7 @@ public sealed class BurstEffectsTests
 
         models.Hitboxes[PatientsGun] = Boxes;
         bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems);
-        bursts.StepCritPower(1000, scripted ? scripts : null, silent: false, seeked: false);
+        bursts.StepCritPower(1000, scripted ? scripts : null, seeked: false);
 
         bursts.CritPowerSounds.Count.ShouldBe(started);
 
@@ -738,7 +738,7 @@ public sealed class BurstEffectsTests
         models.Hitboxes[PatientsGun] = Boxes;
         bursts.AddCritBoosts(
             recordedAt, null, NobodyPlayed, paused: false, static _ => true, 1000, systems, dormantPlayersAt: dormantPlayersAt);
-        bursts.StepCritPower(1000, scripts, silent: false, seeked: false);
+        bursts.StepCritPower(1000, scripts, seeked: false);
 
         SceneSound loop = bursts.CritPowerSounds.ShouldHaveSingleItem();
 

@@ -14,7 +14,8 @@ namespace Tf2DemoSalvage.Presentation;
 /// <summary>What a seek rebuilds before the moment it lands on is shown (D214, thin view slice 5).</summary>
 /// <remarks>
 /// **Moved out of `MainForm` whole**, where it was `ReplaySkip`, `ReplayModelDecals`, the flag both set and the HUD
-/// sound's skip test: the same frames, the same flags held around them, the same two log lines. The window calls
+/// sound's skip test: the same frames, the same flags held around them, the same two log lines. The decals' own replay
+/// has gone since (D295): a seek's pre-roll advances them a tick at a time from the checkpoint's, as the pass did. The window calls
 /// <see cref="ShowMoment"/> once and is handed back to once — to show a tick (its own `ShowOnly`, which reads the
 /// camera and the settings). A skip frame of the HUD is this presenter's own, since the HUD is.
 /// </remarks>
@@ -23,16 +24,10 @@ public sealed partial class FramePresenter
     /// <summary>Shows a tick as the window shows it, and answers what the window knows of the frame afterwards.</summary>
     private Func<double, ViewFrame> _show = static _ => default;
 
-    /// <summary>The device a seek's decals are placed on, or null before there is one.</summary>
-    private IDecalUpload? _seekDevice;
-
     /// <summary>The animation events a pre-roll tick crossed; reused.</summary>
     private readonly List<FiredAnimationEvent> _firedEvents = [];
 
-    /// <summary>True while a seek replays the ticks it skipped, so nothing heard is emitted and nothing re-enters.</summary>
-    public bool Replaying { get; private set; }
-
-    /// <summary>Shows a moment: what a seek to it rebuilds first — its pre-roll, then the decals' — and then the moment.</summary>
+    /// <summary>Shows a moment: what a seek to it rebuilds first — its pre-roll — and then the moment.</summary>
     /// <param name="frame">What the window knows of the frame.</param>
     /// <param name="tick">The moment to show, which may fall between ticks.</param>
     /// <param name="device">The device, or null before there is one.</param>
@@ -40,7 +35,7 @@ public sealed partial class FramePresenter
     /// <param name="jumps">How many times the transport has jumped — a move is a skip only when this changed (D221).</param>
     /// <exception cref="ArgumentNullException"><paramref name="show"/> is null.</exception>
     public void ShowMoment(in ViewFrame frame, double tick, Device3D? device, Func<double, ViewFrame> show, int jumps) =>
-        ShowMomentOver(frame, tick, device, show, jumps, device?.Queue);
+        ShowMomentOver(frame, tick, show, jumps, device?.Queue);
 
     /// <summary>
     /// The render thread a replay drains before it poses (B581): a seek's replays pose the ticks they cross, rewriting the
@@ -67,14 +62,12 @@ public sealed partial class FramePresenter
     /// <summary>The same, over any device (D214).</summary>
     /// <param name="frame">What the window knows of the frame.</param>
     /// <param name="tick">The moment to show.</param>
-    /// <param name="device">The device, or null.</param>
     /// <param name="show">Shows a tick, and answers what the window knows afterwards.</param>
     /// <param name="jumps">How many times the transport has jumped.</param>
     /// <param name="queue">The render thread a replay drains before it poses, or null.</param>
     internal void ShowMomentOver(
         in ViewFrame frame,
         double tick,
-        IDecalUpload? device,
         Func<double, ViewFrame> show,
         int jumps = 0,
         QueuedRenderThread? queue = null)
@@ -86,7 +79,6 @@ public sealed partial class FramePresenter
         _jumpsNow = jumps;
         _frame = frame;
         _show = show;
-        _seekDevice = device;
 
         // `gpGlobals->frametime`, which is all `C_BaseAnimating::Simulate` asks before walking events (B541). Set before
         // the moment is shown because its pose follows, and reads it. A held frame covers no demo time, so it is paused here
@@ -97,14 +89,14 @@ public sealed partial class FramePresenter
         ShowMomentNow(tick);
     }
 
-    /// <summary>`MainForm.ShowMoment`, which the decals' replay re-enters for each tick it poses.</summary>
+    /// <summary>`MainForm.ShowMoment`.</summary>
     private void ShowMomentNow(double tick)
     {
         // **An approximate frame owed its exact rebuild goes where the transport goes** (D271): playing on from it carries its
         // state forward, so the rebuild owed is the tick shown when the pass gets there; another demo owes nothing. A jump
         // decides its own below. Not from inside a seek's own shows. A fraction of the same tick is another frame (review 7 F).
         // The adoption is a step of its own, not a guard's side effect (B876 review 9, Sonnet 4).
-        if (_snap is { } owed && _rebuild is null && _heldSeek is null && !_posingBatch && !Replaying && tick.CompareTo(owed.Tick) != 0)
+        if (_snap is { } owed && _rebuild is null && _heldSeek is null && !_posingBatch && tick.CompareTo(owed.Tick) != 0)
         {
             bool adopted = AdoptCrossed(owed, tick);
 
@@ -172,7 +164,6 @@ public sealed partial class FramePresenter
         // The frame's own moment, after any seek this show finished: posed with the frame's own pause as it was given, not
         // that landing's, nor one read again from a frame its shows replaced (Sonnet, the lead, step 2a reviews 7-8).
         _models.Paused = _framePaused;
-        ReplayModelDecals((int)tick);
         ShowOnly(tick);
     }
 
@@ -321,7 +312,7 @@ public sealed partial class FramePresenter
     /// </remarks>
     private bool ReplaySkip(int target, double tick, bool mayHold)
     {
-        if (Replaying || _posingBatch)
+        if (_posingBatch)
         {
             return false;
         }
@@ -533,6 +524,13 @@ public sealed partial class FramePresenter
         // The deck's flags are the checkpoint's from its tick on (`SoundPresenter.AdoptCheckpointDeck`): this frame's sounds
         // up to it are dealt from the deck playing built. The demo camera's deck for a frame watched with it (D272).
         _sound.AdoptCheckpointDeck(sounds as SavedDeals, at, demoCamera);
+
+        // And the decals the playthrough held there (D270), which this frame's step advances from the checkpoint's tick.
+        if (_checkpoints.DecalsAt(at) is SavedDecals decals)
+        {
+            _decals.RestoreDecals(decals);
+        }
+
         _snap = null;
 
         // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
@@ -751,6 +749,10 @@ public sealed partial class FramePresenter
             _snap = null;
         }
 
+        // **The decals the playthrough held at the checkpoint, or none from the first tick** (D270, D295): the pre-roll's every
+        // tick then places what a played frame there placed. An approximate seek starts its window with none.
+        _decals.RestoreDecals(!approximate && first > timeline.FirstTick ? _checkpoints.DecalsAt(first - 1) as SavedDecals : null);
+
         // So are the tracers' paths, each met on its own tick and its whiz decided there (fix 11); one fired before the
         // pre-roll was decided before it (review 10, Grok).
         _bursts.ForgetTracers(first);
@@ -965,7 +967,8 @@ public sealed partial class FramePresenter
                     SoundPresenter? viewDeals = _lightStep.Camera is null ? null : ViewDealsOf(rebuild);
 
                     _lightStep.Step(rebuild.Next, rebuild.Deals, viewDeals);
-                    _checkpoints.Keep(rebuild.Next, _models, _moments.Source, LightStep.SaveDecks(rebuild.Deals, viewDeals), drawn: _lightStep.Shot is not null);
+                    _checkpoints.Keep(
+                        rebuild.Next, _models, _moments.Source, LightStep.SaveDecks(rebuild.Deals, viewDeals), drawn: _lightStep.Shot is not null, decals: _decals.SaveDecals);
                     continue;
                 }
 
@@ -1023,11 +1026,13 @@ public sealed partial class FramePresenter
                 _models.TakeFiredEvents(_firedEvents);
                 rebuild.Deals?.EmitAnimationSounds(rebuild.Next, _firedEvents, _moments.Source);
 
-                // A client bullet's landing, decided by the hitboxes just posed under the camera, as the played frame's decal
-                // step decides it — the decals' own logic, placing nothing (B876, D270).
+                // The decals the played frame places, on the hitboxes just posed under the camera, and the landings its decal
+                // step hears — the same step, nothing uploaded (D270, D295).
+                IReadOnlyList<SceneSound> placed = _decals.Advance(DecalFrameAt(rebuild.Next));
+
                 if (rebuild.Deals is { } landings)
                 {
-                    foreach (SceneSound landed in _decals.LandingSounds(DecalFrameAt(rebuild.Next)))
+                    foreach (SceneSound landed in placed)
                     {
                         landings.Emit(landed);
                     }
@@ -1104,8 +1109,6 @@ public sealed partial class FramePresenter
                 CultureInfo.InvariantCulture,
                 $"{HudPreRollLine} {rebuild.WindowFirst - rebuild.HudFirst} ticks before the window of {rebuild.Target} in {rebuild.HudSpent.Total * 1000d / Stopwatch.Frequency:0.0} ms, at most {rebuild.HudSpent.Worst * 1000d / Stopwatch.Frequency:0.0} ms a frame"));
 
-        ReplayModelDecals(rebuild.Target);
-
         // **The deck is the pre-roll's** (B876): the frame's update lands it, dealing the target's own frame silently.
         if (rebuild.Deals is { } deals)
         {
@@ -1166,142 +1169,4 @@ public sealed partial class FramePresenter
 
     /// <summary>The start of the line a seek's landing writes with its HUD's ticks before the window (D275).</summary>
     public const string HudPreRollLine = "hud pre-roll: heard";
-
-    /// <summary>Begins the replay from a tick, its costs counted from nothing.</summary>
-    private void BeginDecals(DecalWalk walk, int start, long lookingBack)
-    {
-        _seekQueue?.Lock();
-
-        SkipCounts counts = walk.Counts;
-
-        counts.LookbackTicks = Stopwatch.GetTimestamp() - lookingBack;
-        counts.DecalStart = start;
-        counts.DecalTicks = 0;
-        counts.BuildingTicks = 0;
-        counts.PosingTicks = 0;
-        counts.DecalSimulate = 0;
-        counts.DecalSetup = 0;
-        counts.DecalSkin = 0;
-        _decals.BeginReplay(start, walk.Target);
-        walk.DecalsUnderWay = true;
-    }
-
-    /// <summary>Up to <paramref name="ticks"/> ticks of the decals' replay, none past <paramref name="through"/>.</summary>
-    private void StepDecalWalk(DecalWalk walk, int ticks, int through)
-    {
-        if (!walk.DecalsUnderWay)
-        {
-            return;
-        }
-
-        if (_seekDevice is not { } device)
-        {
-            walk.DecalsUnderWay = false;
-            _decals.AbandonReplay();
-
-            return;
-        }
-
-        _seekQueue?.Lock();
-
-        SkipCounts counts = walk.Counts;
-        long began = Stopwatch.GetTimestamp();
-        (long simulate, long setup, long skin) = (_models.SimulateTicks, _models.SetupTicks, _models.SkinTicks);
-        bool holds = _models.HoldsCorpses;
-        bool walks = _models.WalksEvents;
-
-        Replaying = true;
-        _models.HoldsCorpses = true;
-        _moments.PlayersOnly = true;
-
-        // Ours, not the engine's: its poses must not move the animation-event walk (B504).
-        _models.WalksEvents = false;
-
-        DecalReplayReport? replayed;
-
-        try
-        {
-            replayed = _decals.StepReplay(
-                ticks,
-                through,
-                device,
-                tick =>
-                {
-                    long phase = Stopwatch.GetTimestamp();
-                    ShowOnly(tick);
-                    counts.BuildingTicks += Stopwatch.GetTimestamp() - phase;
-
-                    // Simulated, not drawn: `CModelRender::AddDecal` sets up the struck player's bones itself (`SkinningOf`).
-                    phase = Stopwatch.GetTimestamp();
-                    _moments.PoseNow(ViewFrustum.Nothing);
-                    counts.PosingTicks += Stopwatch.GetTimestamp() - phase;
-
-                    return DecalFrameAt(tick);
-                });
-        }
-        finally
-        {
-            Replaying = false;
-            _models.HoldsCorpses = holds;
-            _moments.PlayersOnly = false;
-            _models.WalksEvents = walks;
-        }
-
-        // Added up step by step: a skip's frames run between these, and their poses are theirs.
-        counts.DecalTicks += Stopwatch.GetTimestamp() - began;
-        counts.DecalSimulate += _models.SimulateTicks - simulate;
-        counts.DecalSetup += _models.SetupTicks - setup;
-        counts.DecalSkin += _models.SkinTicks - skin;
-
-        if (replayed is not { } report)
-        {
-            return;
-        }
-
-        walk.DecalsUnderWay = false;
-
-        // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
-        _renderLog.LogInformation(
-            "{Message}",
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"model decals: a seek to {walk.Target} replayed ticks {counts.DecalStart}-{walk.Target - 1}, posing {report.Stepped} of them, in {Ms(counts.DecalTicks):0} ms " +
-                $"(lookback {Ms(counts.LookbackTicks):0}, skipped ticks {report.Skipping.TotalMilliseconds:0}, building {Ms(counts.BuildingTicks):0}, " +
-                $"posing {Ms(counts.PosingTicks):0} of which simulate {Ms(counts.DecalSimulate):0}, " +
-                $"bones {Ms(counts.DecalSetup):0}, skin {Ms(counts.DecalSkin):0}; " +
-                $"the rest placing decals); {report.Held} held"));
-
-        static double Ms(long ticks) => ticks * 1000d / Stopwatch.Frequency;
-    }
-
-    /// <summary>
-    /// A move that is no skip but is more than a second from the last decals: has them replay the ticks between in this call
-    /// (<see cref="DecalEffects.Replay"/>), showing and posing each tick they ask for, as a skip's walk does.
-    /// </summary>
-    private void ReplayModelDecals(int target)
-    {
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Timeline is null || _seekDevice is null)
-        {
-            return;
-        }
-
-        long lookingBack = Stopwatch.GetTimestamp();
-
-        // Every played frame asks, so the walk is made only for one that needs it.
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_decals.ReplayStart(DecalFrameAt(target), target) is not { } start)
-        {
-            return;
-        }
-
-        DecalWalk replay = new(target);
-
-        BeginDecals(replay, start, lookingBack);
-
-        while (replay.DecalsUnderWay)
-        {
-            StepDecalWalk(replay, int.MaxValue, int.MaxValue);
-        }
-    }
 }

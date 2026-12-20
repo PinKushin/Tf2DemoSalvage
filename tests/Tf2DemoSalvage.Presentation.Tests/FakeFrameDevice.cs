@@ -29,8 +29,6 @@ internal sealed class FakeFrameDevice : IFrameDevice
         set => Decals.ModelDecals = value;
     }
 
-    public IReadOnlyList<WorldBatch> ModelBatches(string modelPath) => Decals.ModelBatches(modelPath);
-
     public void UploadShotDecals(
         IReadOnlyList<WorldVertex> vertices, IReadOnlyList<WorldBatch> batches, IReadOnlyList<WorldBatch> entityBatches)
     {

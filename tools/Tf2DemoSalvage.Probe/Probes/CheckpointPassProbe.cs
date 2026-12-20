@@ -206,9 +206,9 @@ public sealed class CheckpointPassProbe : IProbe
     {
         DecalEffects decals = new(posing.Models, new BulletStrikes(posing.Models, NullLogger.Instance), NullLogger.Instance);
 
-        return tick => decals.LandingSounds(new DecalFrame(
+        return tick => decals.Advance(new DecalFrame(
             posing.Timeline, map, game, tick, posing.Moments.PlayersShownAt(tick),
-            new BulletScene(posing.Timeline, map.Level, posing.Moments.Source, tick, Playing: true), 0, 0, null, Silent: false));
+            new BulletScene(posing.Timeline, map.Level, posing.Moments.Source, tick, Playing: true), 0, 0, null));
     }
 
     /// <summary>Times a full and a light step over the same ticks and compares every checkpoint they keep.</summary>

@@ -560,6 +560,43 @@ public sealed class WorldDecals
         Version++;
     }
 
+    /// <summary>A copy of the pool, for a checkpoint (D270): its slots, each face's list and the ring's place.</summary>
+    /// <returns>The copy; a decal is never written again once placed, so it shares them.</returns>
+    public SavedWorldDecals Save()
+    {
+        Dictionary<int, Decal[]> byFace = [];
+
+        foreach ((int face, List<Decal> onFace) in _byFace)
+        {
+            byFace[face] = [.. onFace];
+        }
+
+        return new SavedWorldDecals([.. _slots], byFace, _dynamic, _last);
+    }
+
+    /// <summary>Puts back what <see cref="Save"/> copied, or empties the pool for null.</summary>
+    /// <param name="saved">The copy, or null.</param>
+    /// <remarks>ponytail: a copy from a pool of another `r_decals` keeps the slots that fit; neither the pass nor a seek changes it.</remarks>
+    public void Restore(SavedWorldDecals? saved)
+    {
+        Clear();
+
+        if (saved is null)
+        {
+            return;
+        }
+
+        Array.Copy(saved.Slots, _slots, Math.Min(saved.Slots.Length, _slots.Length));
+
+        foreach ((int face, Decal[] onFace) in saved.ByFace)
+        {
+            _byFace[face] = [.. onFace];
+        }
+
+        _dynamic = saved.Dynamic;
+        _last = saved.Last;
+    }
+
     /// <summary>`R_DecalShoot` on the world model, with no direction axis and no flags.</summary>
     /// <param name="material">The decal's material.</param>
     /// <param name="position">The decal's centre, in world space.</param>
@@ -1190,7 +1227,7 @@ public sealed class WorldDecals
     }
 
     /// <summary>A live decal: where it sits and how it is mapped.</summary>
-    private sealed record Decal(
+    internal sealed record Decal(
         int Slot, DecalFace Face, DecalMaterial Material, Vector3 S, Vector3 T, float Dx, float Dy, float Inverse)
     {
         public IReadOnlyList<DecalVertex> Polygon { get; set; } = [];
@@ -1201,4 +1238,33 @@ public sealed class WorldDecals
         /// <summary>The brush entity it rides, −1 for the world; its polygon is then in that model's own frame.</summary>
         public int Entity { get; init; } = -1;
     }
+}
+
+/// <summary>A world decal pool as <see cref="WorldDecals.Save"/> copied it (D270).</summary>
+public sealed class SavedWorldDecals
+{
+    /// <summary>A copy.</summary>
+    /// <param name="slots">The slots.</param>
+    /// <param name="byFace">Each face's decals, oldest first.</param>
+    /// <param name="dynamic">How many slots are taken.</param>
+    /// <param name="last">The ring's last slot taken.</param>
+    internal SavedWorldDecals(WorldDecals.Decal?[] slots, Dictionary<int, WorldDecals.Decal[]> byFace, int dynamic, int last)
+    {
+        Slots = slots;
+        ByFace = byFace;
+        Dynamic = dynamic;
+        Last = last;
+    }
+
+    /// <summary>The slots.</summary>
+    internal WorldDecals.Decal?[] Slots { get; }
+
+    /// <summary>Each face's decals, oldest first.</summary>
+    internal Dictionary<int, WorldDecals.Decal[]> ByFace { get; }
+
+    /// <summary>How many slots are taken.</summary>
+    internal int Dynamic { get; }
+
+    /// <summary>The ring's last slot taken.</summary>
+    internal int Last { get; }
 }

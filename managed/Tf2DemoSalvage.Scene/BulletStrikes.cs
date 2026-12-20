@@ -15,17 +15,22 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="Source">Where the frame's players came from, for the same sample the hitboxes were posed at.</param>
 /// <param name="ShownTick">The moment the frame showed, fraction included.</param>
 /// <param name="Playing">Whether playback is running, which decides whether that sample is interpolated.</param>
+/// <param name="Host">
+/// The host whose shots and doors are read, or null for the source's drawn host: the checkpoint pass's walk, since its own
+/// moments run no host (D270).
+/// </param>
 public readonly record struct BulletScene(
-    DemoTimeline? Timeline, MapLevel? Level, IMomentSource? Source, double ShownTick, bool Playing)
+    DemoTimeline? Timeline, MapLevel? Level, IMomentSource? Source, double ShownTick, bool Playing, DemoHost? Host = null)
 {
-    /// <summary>What the drawn host's shots made as they fired (D283 group G); null with no host, the checkpoint pass's case.</summary>
-    public ClientShots? Shots => (Source as TimelineMoments)?.Shots;
+    /// <summary>What the host's shots made as they fired (D283 group G); null with no host.</summary>
+    public ClientShots? Shots => TimelineMoments.ShotsOf(HostRead);
 
-    /// <summary>The doors as the drawn host's entities stand (<see cref="TimelineMoments.DoorsOn"/>).</summary>
+    /// <summary>The doors as the host's entities stand (<see cref="TimelineMoments.DoorsOn"/>).</summary>
     /// <param name="models">The map's models, or null.</param>
     /// <returns>The doors; none without a host or a map.</returns>
-    public SolidBrushEntities DoorsOn(IReadOnlyList<BspModel>? models) =>
-        (Source as TimelineMoments)?.DoorsOn(models) ?? SolidBrushEntities.None;
+    public SolidBrushEntities DoorsOn(IReadOnlyList<BspModel>? models) => TimelineMoments.DoorsOf(HostRead, models);
+
+    private DemoHost? HostRead => Host ?? (Source as TimelineMoments)?.Playback?.Host;
 }
 
 /// <summary>

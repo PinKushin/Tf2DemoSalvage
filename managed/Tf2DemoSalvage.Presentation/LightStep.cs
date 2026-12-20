@@ -52,7 +52,10 @@ internal sealed class LightStep(MomentPresenter moments, MomentScene moment, Ent
     /// <summary>The level's main-view walk the camera's tick collates over, or null for every leaf (B876).</summary>
     public ViewLeaves? Leaves { get; set; }
 
-    /// <summary>The client bullets landing at a tick as the demo's camera posed it, their sounds only (`DecalEffects.LandingSounds`); null hears none.</summary>
+    /// <summary>
+    /// The decal step at a tick, as the played frame steps it (`DecalEffects.Advance`, D270): every tick places its decals,
+    /// and under the demo's camera the client bullets' landing sounds it answers are dealt. Null places and hears none.
+    /// </summary>
     public Func<int, IReadOnlyList<SceneSound>>? Landings { get; set; }
 
     /// <summary>
@@ -116,8 +119,10 @@ internal sealed class LightStep(MomentPresenter moments, MomentScene moment, Ent
             _fired.Clear();
             models.TakeFiredEvents(_fired);
 
-            // After the pose, as the played frame's decal step: its hitbox traces set up whom they test, deck or none.
-            IReadOnlyList<SceneSound> landed = shot is not null && Landings is { } landings ? landings(tick) : [];
+            // After the pose, as the played frame's decal step: its hitbox traces set up whom they test, deck or none. Every
+            // tick, since it places the decals a checkpoint keeps; heard only under the demo's camera, whose deck it is.
+            IReadOnlyList<SceneSound> stepped = Landings?.Invoke(tick) ?? [];
+            IReadOnlyList<SceneSound> landed = shot is not null ? stepped : [];
 
             // What a host read and made through the tick, whose sounds the decks deal (D283).
             HostReads? hosted = Heard is { } reads ? reads(tick) : HostReads.Of((moments.Source as TimelineMoments)?.DrawnHost(tick));

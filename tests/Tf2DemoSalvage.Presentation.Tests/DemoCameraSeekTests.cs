@@ -275,7 +275,7 @@ public sealed class DemoCameraSeekTests
             return Frame(shown);
         }
 
-        frames.ShowMomentOver(Frame(100), 100, null, Show, jumps: 1);
+        frames.ShowMomentOver(Frame(100), 100, Show, jumps: 1);
         pipe.Moments.PoseNow(Sees.Frustum(), default, eye: Sees.Origin);
 
         string[] full = [.. pipe.Moment.Instances.Select(static instance => instance.ModelPath)];
@@ -292,7 +292,7 @@ public sealed class DemoCameraSeekTests
         drawn.ShouldContain(static prop => prop.EntityIndex == SyntheticProp.PropEntityIndex, "the control: the minigun at 100");
 
         frames.SkipsAcrossFrames = true;
-        frames.ShowMomentOver(Frame(Target), Target, null, Show, jumps: 2);
+        frames.ShowMomentOver(Frame(Target), Target, Show, jumps: 2);
         frames.StepSkip(Frame(Target));
 
         frames.Skipping.ShouldBeTrue("the control: between batches, after light ticks");
@@ -377,7 +377,7 @@ public sealed class DemoCameraSeekTests
 
         foreach (int target in (int[])[790, 620])
         {
-            frames.ShowMomentOver(Frame(target), target, null, Show, jumps: ++jumps);
+            frames.ShowMomentOver(Frame(target), target, Show, jumps: ++jumps);
 
             while (frames.PreRollLeft is not null)
             {
@@ -449,7 +449,6 @@ public sealed class DemoCameraSeekTests
         frames.ShowMomentOver(
             Frame(Target),
             Target,
-            null,
             shown =>
             {
                 pipe.Moments.Show(shown, LightStep.View((int)shown));

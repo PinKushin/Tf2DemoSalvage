@@ -95,9 +95,6 @@ public sealed class DecalEffectsTests
             ["m_nHitBox"] = PropertyValue.FromInt(3),
         }));
 
-    /// <summary>The tick the server's impact fires on: an interpolation window after it arrives.</summary>
-    private static readonly int ImpactTick = Timeline.Dispatches.All.Single().Tick;
-
     /// <summary>The playback tick of the host frame that fired it, where it lands (D283): a tick after it, due inside the tick before.</summary>
     private static readonly int ImpactLands = Hosted.Fired(Timeline)!.Dispatches.All.Single().LandsAt;
 
@@ -139,7 +136,7 @@ public sealed class DecalEffectsTests
     internal static DecalContent Content(IReadOnlyList<ShotImpact>? bullets = null, bool blood = true) =>
         new(new DecalMap(Empty, bullets ?? [], Decals(), SolidBrushEntities.None, Assets(blood)), Surfaces, Scripts);
 
-    private static DecalFrame Frame(int tick, bool silent = false, params ScenePlayer[] shown) =>
+    private static DecalFrame Frame(int tick, params ScenePlayer[] shown) =>
         new(
             Timeline,
             null,
@@ -150,7 +147,6 @@ public sealed class DecalEffectsTests
             2048,
             50,
             null,
-            silent,
             Hosted.Fired(Timeline)?.Dispatches);
 
     /// <summary>The presenter over a victim posed and skinned, a device holding his model, and what was logged.</summary>
@@ -162,11 +158,9 @@ public sealed class DecalEffectsTests
             Fractions = { [Victim] = 0.1f },
             Skinning = { [Victim] = (VictimModel, [Identity], 0, null) },
             Vertices = { [VictimModel] = Face },
-        };
-        FakeDecalUpload device = new()
-        {
             Batches = { [VictimModel] = [new WorldBatch(0, 0, 3)] },
         };
+        FakeDecalUpload device = new();
         RecordingLogger log = new();
 
         return (new DecalEffects(models, new BulletStrikes(models, new RecordingLogger()), log), device, models, log);
@@ -328,7 +322,7 @@ public sealed class DecalEffectsTests
     {
         (DecalEffects decals, FakeDecalUpload device, _, RecordingLogger log) = Presenter();
 
-        decals.StepOver(Frame(ImpactLands, false, VictimShown with { Team = Red }), Content(), device);
+        decals.StepOver(Frame(ImpactLands, VictimShown with { Team = Red }), Content(), device);
 
         decals.ModelDecalCount.ShouldBe(0);
         log.Count("none, same team").ShouldBe(1, "ImpactCallback: m_nDamageType carries the shooter's team");
@@ -342,7 +336,7 @@ public sealed class DecalEffectsTests
         (DecalEffects decals, FakeDecalUpload device, _, RecordingLogger log) = Presenter();
         ScenePlayer hidden = VictimShown with { Conditions = new PlayerConditions(1 << condition, 0, 0, 0, 0) };
 
-        decals.StepOver(Frame(ImpactLands, false, hidden), Content(), device);
+        decals.StepOver(Frame(ImpactLands, hidden), Content(), device);
 
         decals.ModelDecalCount.ShouldBe(0);
         log.Count("none, stealthed, disguised or invulnerable").ShouldBe(1);
@@ -390,7 +384,7 @@ public sealed class DecalEffectsTests
         (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
 
         // An enemy of the shooter's is shown, and he is not the one the impact names.
-        decals.StepOver(Frame(ImpactLands, false, VictimShown with { EntityIndex = 9 }), Content(), device);
+        decals.StepOver(Frame(ImpactLands, VictimShown with { EntityIndex = 9 }), Content(), device);
 
         decals.ModelDecalCount.ShouldBe(0);
     }
@@ -401,7 +395,7 @@ public sealed class DecalEffectsTests
         (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
 
         decals.StepOver(Frame(ImpactLands), Content(), device);
-        decals.StepOver(Frame(ImpactLands + 1, false, VictimShown with { Health = 150 }), Content(), device);
+        decals.StepOver(Frame(ImpactLands + 1, VictimShown with { Health = 150 }), Content(), device);
 
         decals.ModelDecalCount.ShouldBe(0, "C_TFPlayer calls RemoveAllDecals on a heal to full");
     }
@@ -412,7 +406,7 @@ public sealed class DecalEffectsTests
         (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
 
         decals.StepOver(Frame(ImpactLands), Content(), device);
-        decals.StepOver(Frame(ImpactLands + 1, false, VictimShown with { Health = 149 }), Content(), device);
+        decals.StepOver(Frame(ImpactLands + 1, VictimShown with { Health = 149 }), Content(), device);
 
         decals.ModelDecalCount.ShouldBe(1);
     }
@@ -442,13 +436,12 @@ public sealed class DecalEffectsTests
     }
 
     /// <remarks>
-    /// **A pre-roll tick hears the landings a played frame at that tick hears, and places nothing** (B876, D270): the same
-    /// landing logic over the one tick's bullets, the decals' state left to the landing's replay. Two enemies' pellets a tick
-    /// apart, stepped one frame a tick on one presenter and asked tick by tick of another — whose frames say silent, which a
-    /// pre-roll tick is heard through all the same.
+    /// **A pre-roll tick steps the decals as a played frame at that tick does** (D270): no device, so nothing is uploaded,
+    /// but the same landings are heard and the same decals placed, so the landing draws the playthrough's. Two enemies'
+    /// pellets a tick apart, stepped one frame a tick on one presenter with a device and on another without.
     /// </remarks>
     [Test]
-    public void LandingSoundsOver_EachTick_HearsWhatAPlayedFrameHearsAndPlacesNoDecal()
+    public void StepOver_WithoutADevice_HearsAndPlacesWhatAPlayedFrameDoes()
     {
         (DecalEffects played, FakeDecalUpload device, _, _) = Presenter();
         (DecalEffects preRoll, _, _, _) = Presenter();
@@ -459,13 +452,41 @@ public sealed class DecalEffectsTests
         for (int tick = BulletTick - 2; tick <= BulletTick + 2; tick++)
         {
             heard.AddRange(played.StepOver(Frame(tick), content, device));
-            dealt.AddRange(preRoll.LandingSoundsOver(Frame(tick, silent: true), content));
+            dealt.AddRange(preRoll.StepOver(Frame(tick), content, device: null));
         }
 
         heard.Select(static sound => sound.Tick).Distinct().ShouldBe([BulletTick, BulletTick + 1], "the control: both pellets heard, each at its tick");
         played.ModelDecalCount.ShouldBe(2, "the control: the played frames decal both");
         dealt.ShouldBe(heard);
-        preRoll.ModelDecalCount.ShouldBe(0);
+        preRoll.ModelDecalCount.ShouldBe(2);
+    }
+
+    /// <remarks>
+    /// **A seek restores the decals a playthrough held** (D270): saved after the first pellet and restored into a fresh
+    /// presenter, the second pellet steps onto them as it does on the playthrough. The control: unrestored, only one is held.
+    /// </remarks>
+    [Test]
+    public void RestoreDecals_APlaythroughsSave_StepsOnAsThePlaythroughDoes()
+    {
+        (DecalEffects played, FakeDecalUpload device, _, _) = Presenter();
+        (DecalEffects restored, _, _, _) = Presenter();
+        (DecalEffects fresh, _, _, _) = Presenter();
+        const int Later = BulletTick + 20;
+        DecalContent content = Content([Pellet(), Pellet() with { Shot = 1, Tick = Later }]);
+
+        for (int tick = BulletTick - 2; tick <= BulletTick; tick++)
+        {
+            played.StepOver(Frame(tick), content, device);
+        }
+
+        restored.RestoreDecals(played.SaveDecals());
+        played.StepOver(Frame(Later), content, device);
+        restored.StepOver(Frame(Later), content, device: null);
+        fresh.StepOver(Frame(Later), content, device: null);
+
+        played.ModelDecalCount.ShouldBe(2, "the control: the playthrough decals both");
+        restored.ModelDecalCount.ShouldBe(2);
+        fresh.ModelDecalCount.ShouldBe(1, "the control: without the save only the second is placed");
     }
 
     [Test]
@@ -497,16 +518,6 @@ public sealed class DecalEffectsTests
 
         decals.ModelDecalCount.ShouldBe(1);
         decals.ModelDecalExamined.ShouldBe((0, 2), "a list out of tick order cannot be searched, so it is walked whole");
-    }
-
-    [Test]
-    public void StepOver_AClientBulletInASeeksReplay_DecalsAndIsNotHeard()
-    {
-        (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
-
-        decals.StepOver(Frame(BulletTick, silent: true), Content([Pellet()]), device).ShouldBeEmpty("TF2's fast-forward is heard no more than ours");
-
-        decals.ModelDecalCount.ShouldBe(1);
     }
 
     [Test]
@@ -766,34 +777,6 @@ public sealed class DecalEffectsTests
         DecalEffects.WipesDecals(Was(conditions: cloaked), Was(conditions: cloaked)).ShouldBeFalse("still cloaked: the cloak is not new");
     }
 
-    [TestCase(72f, true, TestName = "Reaches_ABulletPassingSeventyTwoUnitsFromAnEnemysCentre_Can")]
-    [TestCase(73f, false, TestName = "Reaches_ABulletPassingSeventyThreeUnitsFromAnEnemysCentre_Cannot")]
-    public void Reaches_ABulletsPath_MustComeWithinReachOfTheHullsCentre(float beside, bool expected)
-    {
-        // His hull's centre is 41 up; the path runs along x at that height, `beside` units to one side.
-        ShotImpact bullet = new(0, 0, 100, Shooter, Red, (-500f, beside, 41f), (500f, beside, 41f), (900f, beside, 41f), 0);
-
-        DecalEffects.Reaches(bullet, Was()).ShouldBe(expected);
-    }
-
-    [Test]
-    public void Reaches_ATeammateOrADeadMan_IsNeverReached()
-    {
-        ShotImpact bullet = new(0, 0, 100, Shooter, Red, (-500f, 0f, 41f), (500f, 0f, 41f), (900f, 0f, 41f), 0);
-
-        DecalEffects.Reaches(bullet, Was()).ShouldBeTrue("the control: a living enemy on the path");
-        DecalEffects.Reaches(bullet, Was() with { Team = Red }).ShouldBeFalse("FireBullet decals nobody on the shooter's team");
-        DecalEffects.Reaches(bullet, Was() with { LifeState = 1 }).ShouldBeFalse();
-    }
-
-    [Test]
-    public void Reaches_ABulletThatStopsShortOfHim_CannotReachHim()
-    {
-        ShotImpact bullet = new(0, 0, 100, Shooter, Red, (-500f, 0f, 41f), (-100f, 0f, 41f), (900f, 0f, 41f), 0);
-
-        DecalEffects.Reaches(bullet, Was()).ShouldBeFalse("the path ends at the world's end, a hundred units before him");
-    }
-
     [Test]
     public void DrawnVertices_ABodyNumber_DrawsOnlyTheAlternativeItChoosesOfEachPart()
     {
@@ -803,116 +786,6 @@ public sealed class DecalEffectsTests
 
         Enumerable.Range(-1, 8).Where(drawn).ShouldBe([3, 4, 5], "body 1 of a part with two alternatives is the second");
         Enumerable.Range(0, 6).Where(DecalEffects.DrawnVertices(batches, 6, body: 0, null)).ShouldBe([0, 1, 2, 3, 4, 5], "no parts: every run");
-    }
-
-    [Test]
-    public void LastWipes_APlayerWhoWasDeadAndOneWhoNeverWas_AreHisLastDeadTickAndTheFloor()
-    {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticEffects.Demo(
-            [
-                new(Shooter, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(100f, 0f, 0f, Red)),
-                new(Victim, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, Blue)),
-            ],
-            [],
-            [],
-            [
-                new SyntheticEffects.Change(150, Victim, new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { ["m_lifeState"] = PropertyValue.FromInt(1) }),
-                new SyntheticEffects.Change(160, Victim, new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { ["m_lifeState"] = PropertyValue.FromInt(0) }),
-            ]));
-
-        Dictionary<int, int> wiped = DecalEffects.LastWipes(timeline, target: 300, floor: 20);
-
-        wiped[Victim].ShouldBe(159, "the last tick he was dead: nothing before it can still show");
-        wiped[Shooter].ShouldBe(20, "nothing wiped him that far back");
-    }
-
-    [Test]
-    public void ReplayStartOver_AJumpPastAnImpactOnALivingPlayer_StartsItsWarmUpBeforeIt()
-    {
-        (DecalEffects decals, _, _, _) = Presenter();
-
-        decals.ReplayStartOver(Frame(300), Content(), 300).ShouldBe(ImpactTick - 16 - 1, "sixteen ticks of warm-up, and the tick before");
-    }
-
-    [Test]
-    public void ReplayStartOver_AStepForwardOfASecondOrLess_NeedsNoReplay()
-    {
-        (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
-
-        decals.StepOver(Frame(300), Content(), device);
-
-        decals.ReplayStartOver(Frame(366), Content(), 366).ShouldBeNull("the ordinary step covers it");
-        decals.ReplayStartOver(Frame(367), Content(), 367).ShouldNotBeNull("the control: one tick more is a seek");
-        decals.ReplayStartOver(Frame(299), Content(), 299).ShouldNotBeNull("and so is any step back");
-    }
-
-    [Test]
-    public void ReplayOver_ASeekPastAnImpact_PosesItsWarmUpAndItsArrivalAndLandsIt()
-    {
-        (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
-        List<int> posed = [];
-        int start = decals.ReplayStartOver(Frame(300), Content(), 300).ShouldNotBeNull();
-
-        DecalReplayReport report = decals.ReplayOver(
-            start,
-            300,
-            device,
-            tick =>
-            {
-                posed.Add(tick);
-
-                // The demo's own players, as a posed tick shows them: a state that differs from the demo's would
-                // read as a change of class on the ticks between, which wipes.
-                return (Frame(tick, silent: true, [.. Timeline.PlayersAt(tick)]), Content());
-            });
-
-        posed.ShouldBe(Enumerable.Range(ImpactTick - 16, 25), "sixteen ticks before the landing to eight after, and no others");
-        report.Stepped.ShouldBe(25);
-        report.Held.ShouldBe(1, "the impact landed on the pose of its own tick");
-        device.ModelDecals.ShouldNotBeNull().For(Victim).ShouldNotBeNull();
-    }
-
-    /// <remarks>A skip's batches take the replay with them, so the tick posed never passes the batch that read it (B708); in pieces it lands the same.</remarks>
-    [Test]
-    public void StepReplayOver_ThroughABatchsLastTick_PosesNothingPastItAndFinishesTheSameLater()
-    {
-        (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
-        List<int> posed = [];
-        int start = decals.ReplayStartOver(Frame(300), Content(), 300).ShouldNotBeNull();
-
-        (DecalFrame, DecalContent) Pose(int tick)
-        {
-            posed.Add(tick);
-
-            return (Frame(tick, silent: true, [.. Timeline.PlayersAt(tick)]), Content());
-        }
-
-        decals.BeginReplay(start, 300);
-
-        decals.StepReplayOver(int.MaxValue, ImpactTick - 10, device, Pose).ShouldBeNull();
-        posed.ShouldBe(Enumerable.Range(ImpactTick - 16, 7));
-        decals.StepReplayOver(3, int.MaxValue, device, Pose).ShouldBeNull("the most a step may take");
-        posed.Count.ShouldBe(10);
-
-        DecalReplayReport report = decals.StepReplayOver(int.MaxValue, int.MaxValue, device, Pose).ShouldNotBeNull();
-
-        posed.ShouldBe(Enumerable.Range(ImpactTick - 16, 25));
-        report.Held.ShouldBe(1);
-    }
-
-    [Test]
-    public void ReplayOver_ASeek_ForgetsWhatTheModelsHeldBefore()
-    {
-        (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
-
-        decals.StepOver(Frame(BulletTick), Content([Pellet()]), device);
-        decals.ModelDecalCount.ShouldBe(1);
-
-        // Back to before anything landed: the replay finds nothing to pose and the pellet's decal is gone.
-        int start = decals.ReplayStartOver(Frame(50), Content(), 50).ShouldNotBeNull();
-        DecalReplayReport report = decals.ReplayOver(start, 50, device, tick => (Frame(tick, silent: true), Content()));
-
-        report.ShouldBe(new DecalReplayReport(0, report.Skipping, 0));
     }
 
     /// <remarks>

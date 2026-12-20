@@ -342,6 +342,32 @@ public sealed class ModelDecals
         }
     }
 
+    /// <summary>A copy of every decal held, oldest first, for a checkpoint (D270): what a seek puts back.</summary>
+    /// <returns>The copy; the decals themselves are never written again, so it shares them.</returns>
+    public SavedModelDecals Save() => new([.. _age]);
+
+    /// <summary>
+    /// Puts back what <see cref="Save"/> copied, or empties the pool for null. **Oldest first, as they were placed**: each
+    /// model's list and the pool's age order are the same walk, so the limits retire what playing on would have retired.
+    /// </summary>
+    /// <param name="saved">The copy, or null.</param>
+    public void Restore(SavedModelDecals? saved)
+    {
+        ClearAll();
+
+        foreach ((int entity, Decal decal) in saved?.Age ?? [])
+        {
+            if (!_byEntity.TryGetValue(entity, out List<Decal>? held))
+            {
+                held = [];
+                _byEntity[entity] = held;
+            }
+
+            held.Add(decal);
+            _age.AddLast((entity, decal));
+        }
+    }
+
     /// <summary>Every model's decals gone — a seek backwards, or a new map.</summary>
     public void ClearAll()
     {
@@ -450,5 +476,22 @@ public sealed class ModelDecals
         }
     }
 
-    private sealed record Decal(int Material, WorldVertex[] Vertices);
+    /// <summary>One placed decal: its material and its corners, never written after it is kept.</summary>
+    /// <param name="Material">The drawn material's table index.</param>
+    /// <param name="Vertices">Its corners.</param>
+    internal sealed record Decal(int Material, WorldVertex[] Vertices);
+}
+
+/// <summary>Every model decal a pool held, oldest first (<see cref="ModelDecals.Save"/>, D270).</summary>
+public sealed class SavedModelDecals
+{
+    /// <summary>A copy.</summary>
+    /// <param name="age">Each decal under its model's key, in the order it was placed.</param>
+    internal SavedModelDecals((int Entity, ModelDecals.Decal Decal)[] age) => Age = age;
+
+    /// <summary>Each decal under its model's key, in the order it was placed.</summary>
+    internal (int Entity, ModelDecals.Decal Decal)[] Age { get; }
+
+    /// <summary>How many decals it holds.</summary>
+    public int Count => Age.Length;
 }

@@ -294,7 +294,7 @@ public sealed partial class SoundPresenter
             return;
         }
 
-        _frame = new ClientSoundFrame(_dealsTimeline, null, null, tick, Vector3.Zero, source, tick, Playing: true, Silent: false, 0d);
+        _frame = new ClientSoundFrame(_dealsTimeline, null, null, tick, Vector3.Zero, source, tick, Playing: true, 0d);
         SoundEvents(tick, Vector3.Zero, fired, scripts);
     }
 

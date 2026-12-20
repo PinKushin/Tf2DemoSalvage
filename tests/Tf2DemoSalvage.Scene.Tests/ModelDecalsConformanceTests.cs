@@ -100,6 +100,45 @@ public sealed class ModelDecalsConformanceTests
         decals.Count.ShouldBe(1);
     }
 
+    /// <remarks>
+    /// **A restored pool retires as the saved one would** (D270): the cap counts every model's decals oldest first, so a seek
+    /// that put back only some, or in another order, would retire another decal than the playthrough. 75 across three
+    /// models, saved, restored into a fresh pool, then one more on each: both retire entity 1's first.
+    /// </remarks>
+    [Test]
+    public void Restore_ASavedPool_RetiresTheSameDecalAsTheOriginal()
+    {
+        ModelDecals played = new();
+
+        for (int shot = 0; shot < 75; shot++)
+        {
+            Shoot(played, entity: 1 + (shot / 25), material: shot);
+        }
+
+        ModelDecals restored = new();
+        Shoot(restored, entity: 7, material: 70);
+        restored.Restore(played.Save());
+
+        Shoot(played, entity: 9, material: 99);
+        Shoot(restored, entity: 9, material: 99);
+
+        restored.Count.ShouldBe(75);
+        restored.For(7).ShouldBeNull("what the pool held before the restore is gone");
+        restored.For(1)!.Value.Batches[0].MaterialIndex.ShouldBe(played.For(1)!.Value.Batches[0].MaterialIndex);
+        restored.For(1)!.Value.Batches[0].MaterialIndex.ShouldBe(1, "the control: material 0 was the oldest");
+    }
+
+    [Test]
+    public void Restore_Null_HoldsNothing()
+    {
+        ModelDecals decals = new();
+        Shoot(decals, entity: 1, material: 0);
+
+        decals.Restore(null);
+
+        decals.Count.ShouldBe(0);
+    }
+
     private static bool Shoot(ModelDecals decals, int entity, int material) =>
         decals.Add(entity, Face, [Identity], new Vector3(100f, 0f, 0f), new Vector3(-110f, 0f, 0f), 4f, material);
 }

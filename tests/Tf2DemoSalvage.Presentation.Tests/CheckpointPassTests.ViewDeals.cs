@@ -191,7 +191,7 @@ public sealed partial class CheckpointPassTests
         FakePosedEntities models = new();
 
         models.Fired.AddRange(fired);
-        sound.StepClientSoundsOver(new ClientSoundFrame(null, null, null, tick, Vector3.Zero, null, tick, true, false, 0.015d), NoSoundWorld, models);
+        sound.StepClientSoundsOver(new ClientSoundFrame(null, null, null, tick, Vector3.Zero, null, tick, true, 0.015d), NoSoundWorld, models);
         sound.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d, host: heard ?? BytesHeard.Value);
     }
 
@@ -335,7 +335,7 @@ public sealed partial class CheckpointPassTests
 
     /// <summary>What a frame's bursts are stepped against at a tick, heard from <paramref name="camera"/>, else <see cref="Listening"/>.</summary>
     private static BurstFrame Bursting(Seeker seeker, int tick, bool seeked = false, FreeCamera? camera = null) =>
-        new(seeker.Timeline, null, null, tick, camera ?? Listening, [], null, tick, true, false, null, false, false, null, false, seeked);
+        new(seeker.Timeline, null, null, tick, camera ?? Listening, [], null, tick, true, false, null, false, false, null, seeked);
 
     /// <summary>The ticks a playthrough one frame a tick with <see cref="Listening"/> hears a whiz at, from <paramref name="after"/> to <paramref name="through"/>: the played frames' own burst step.</summary>
     private static List<int> PlayedWhizzes(BurstWorld world, int after, int through) => PlayedWhizzes(world, after, through, static _ => Listening);

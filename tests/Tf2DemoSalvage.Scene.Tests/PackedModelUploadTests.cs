@@ -137,5 +137,23 @@ public sealed class PackedModelUploadTests
         models.VertexBase.ShouldBe(first + batch.VertexCount);
     }
 
+    /// <remarks>
+    /// **A model's batches as its own upload numbers them** (D270): frame 0's, rebased by the lowest first vertex as
+    /// `Device3D.UploadModels` rebases, so a decal is placed without asking the device. A model packed second starts past
+    /// the first's vertices; its packed batches start at zero.
+    /// </remarks>
+    [Test]
+    public void PackedBatches_AModelPackedSecond_StartAtItsOwnFirstVertex()
+    {
+        EntityModelSet models = new() { Geometry = ModelFramesFixture.OneTriangle };
+
+        models.Precache(["models/a.mdl", "models/b.mdl"]);
+        WorldBatch global = models.AllFrames("models/b.mdl")[0][0];
+
+        global.FirstVertex.ShouldBeGreaterThan(0, "the control: packed after a.mdl");
+        models.PackedBatches("models/b.mdl").ShouldBe([global with { FirstVertex = 0 }]);
+        models.PackedBatches("models/never.mdl").ShouldBeEmpty();
+    }
+
     private const string Path = "models/props_foliage/grass_02_detailmodel.mdl";
 }

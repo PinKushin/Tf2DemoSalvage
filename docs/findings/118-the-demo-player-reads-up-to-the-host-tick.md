@@ -6563,3 +6563,53 @@ frame before, not what is stamped with the frame's tick, so the presenter now ke
 (`TimelineMoments.DrawnHost`) rather than one standing exactly on it. Voice steps by the same tick. *Tested by*
 `SoundPresenterHeardCursorTests` (sabotaged: a cursor that ignores the host's tick drops the second sound); the voice
 wiring has no test of its own yet. Not verified by listening.
+
+**The seek's decal replay goes: decals ride the checkpoint** (D270, D295). A seek used to rebuild model decals by a
+second walk of its own (`DecalWalk`, `ReplayStart`, `StepReplay`): it chose a start a "warm-up" before the oldest decal a
+player could still wear, posed every tick from there silently, and asked the device for each model's batches. That
+replay was a reconstruction of a state the engine simply carries. TF2 holds its decals as state and plays through them;
+nothing in `CDemoPlayer::SkipToTick` rebuilds them. A seek to T here now draws what playing to T drew, the same way the
+deck does. The checkpoint pass steps the decals every tick, as a played frame steps them (`DecalEffects.Advance`, with
+no device). Each checkpoint keeps the whole decal state (`SaveDecals`):
+- the model pool, static props included, oldest first;
+- the world walk's slots, per-face lists, dynamic list and cursors;
+- the holders;
+- the model-decal tick.
+
+A seek restores the checkpoint's state at `first - 1` and pre-rolls from there. An approximate seek, or one from the
+demo's first tick, starts empty. Adopting a crossed checkpoint restores its decals too.
+
+**Why the whole pool and not each entity's own decals.** `CStudioRender::AddDecal` retires the oldest decal *of any
+model* once the total passes one and a half times `r_maxmodeldecal`. That count includes the static props. A save that
+kept each entity's decals but lost their order, or kept no static-prop decals, would retire a different decal on the
+next shot than the playthrough does. *Tested by* `ModelDecalsConformanceTests.Restore_ASavedPool_RetiresTheSameDecalAsTheOriginal`.
+
+**The pass's decals had no bullets.** The pass's bullet scene read the shots through its moments, which run no host. So
+every checkpoint's landings, and every whiz the pass heard, came from an empty list. This is the same defect the blasts
+had above. *Fixed*: the pass's decal frame, and now its whiz frame (`BurstFrame.Shots`), take the shots, doors and
+dispatches of the walk's host copy at the tick (`DemoPlayback.WalkedThrough`).
+
+**Placing a decal no longer asks the device.** The decal step read each model's batches back from `Device3D`. Those
+batches existed only once the window had uploaded that model, so the result depended on the device's history. The pass
+has no device at all. `IPosedEntities.PackedBatches` now answers from the packed set itself: frame 0's batches, rebased by
+the lowest first vertex across the model's frames, as `Device3D.UploadModels` rebases them. `IDecalUpload.ModelBatches`
+is deleted.
+
+With the replay gone, every `silent`/`replaying` flag it alone set true went with it: `DecalFrame.Silent`,
+`ClientSoundFrame.Silent`, `BurstFrame.Silent`, `EconDecisionGate`'s `replaying`, and `CritPowerSounds`' `silent`. Each was
+false on every other path, so this changes no behaviour (D180).
+
+*Not established:*
+- `BulletStrikes`' struck-player memory is not checkpointed.
+- A change of `r_decals` mid-demo keeps only the slots that fit.
+- The eight-tick reach of a model-decal step over a long frame is not read against the engine.
+- During a spread-out pre-roll, the window draws a pool reset to the checkpoint until the landing.
+
+*Tested by*:
+- `DecalEffectsTests.StepOver_WithoutADevice_HearsAndPlacesWhatAPlayedFrameDoes`
+- `DecalEffectsTests.RestoreDecals_APlaythroughsSave_StepsOnAsThePlaythroughDoes`
+- `DecalReplayTests.Restore_*`
+- `PackedModelUploadTests.PackedBatches_*`
+- `CheckpointPassTests.Pass_EveryCheckpointsDecals_AreSavedAfterItsTicksLandings`
+
+Not verified by looking.

@@ -811,9 +811,29 @@ public sealed partial class ViewerPresenter : IDisposable
                         medigunMode)
                     : null;
 
-            // The landings the demo's camera hears, through decals of the pass's own over its own models (D272).
+            // The decals each tick places and the landings the demo's camera hears, through decals of the pass's own over its own
+            // models (D270, D272), each checkpoint keeping the pools.
             BulletStrikes strikes = new(models, NullLogger.Instance);
             DecalEffects decals = new(models, strikes, NullLogger.Instance);
+
+            // **The bullets, the doors and the dispatches are the walk's** (D283): the pass's moments run no host, so without it
+            // every bullet and impact it stepped would be none.
+            DecalFrame Placing(int tick)
+            {
+                DemoHost? walked = walk?.WalkedThrough(tick, token);
+
+                return new DecalFrame(
+                    timeline,
+                    map,
+                    game,
+                    tick,
+                    moments.PlayersShownAt(tick),
+                    new BulletScene(timeline, map.Level, moments.Source, tick, Playing: true, walked),
+                    settings.Decals,
+                    settings.MaxModelDecals,
+                    deck,
+                    walked?.Effects.Dispatches);
+            }
 
             // And the tracers' whizzes it hears, through bursts of the pass's own offering nothing (B876 fix 11).
             BurstEffects bursts = new(new ParticleEffects(), models, strikes, NullLogger.Instance);
@@ -826,9 +846,12 @@ public sealed partial class ViewerPresenter : IDisposable
                 Deals = Dealing(),
                 ViewDeals = Dealing(),
                 Heard = tick => HostReads.Of(walk?.WalkedThrough(tick, token)),
-                Landings = tick => decals.LandingSounds(new DecalFrame(
-                    timeline, map, game, tick, moments.PlayersShownAt(tick), new BulletScene(timeline, map.Level, moments.Source, tick, Playing: true), 0, 0, deck, Silent: false)),
-                Whizzes = (tick, camera, gate) => bursts.WhizzesAt(FramePresenter.LightBurstFrame(timeline, map, game, tick, camera, moments.Source, deck), gate),
+                Landings = tick => decals.Advance(Placing(tick)),
+                Decals = decals.SaveDecals,
+                Whizzes = (tick, camera, gate) => bursts.WhizzesAt(
+                    FramePresenter.LightBurstFrame(
+                        timeline, map, game, tick, camera, moments.Source, deck, TimelineMoments.ShotsOf(walk?.WalkedThrough(tick, token))),
+                    gate),
             };
         }
 

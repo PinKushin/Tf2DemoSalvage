@@ -26,7 +26,6 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="MaxDecals">`r_decals`.</param>
 /// <param name="MaxModelDecals">`r_maxmodeldecal`.</param>
 /// <param name="Scripts">The soundscripts the game loaded, or null.</param>
-/// <param name="Silent">Whether this pass is a seek's replay, which nobody hears.</param>
 /// <param name="Dispatches">The drawn host's fired effect dispatches (D283 group G), whose impacts on entities decal them; null for none.</param>
 public readonly record struct DecalFrame(
     DemoTimeline? Timeline,
@@ -38,14 +37,14 @@ public readonly record struct DecalFrame(
     int MaxDecals,
     int MaxModelDecals,
     SoundScriptCatalog? Scripts,
-    bool Silent,
     EffectDispatchFeed? Dispatches = null);
 
-/// <summary>What a seek's replay of the model decals did, for the view's log of what it cost.</summary>
-/// <param name="Stepped">How many ticks were posed.</param>
-/// <param name="Skipping">The time spent on ticks nothing landed in.</param>
-/// <param name="Held">How many model decals are held afterwards.</param>
-public readonly record struct DecalReplayReport(int Stepped, TimeSpan Skipping, int Held);
+/// <summary>Every decal a playthrough held at a tick, as <see cref="DecalEffects.SaveDecals"/> copied it (D270).</summary>
+/// <param name="Models">The model pool, the static props' share included, oldest first.</param>
+/// <param name="World">The world's walk and pool, or null before it was made.</param>
+/// <param name="Holders">Each player as the last step saw him, whose next change may wipe his decals.</param>
+/// <param name="Tick">The tick the model decals were brought to.</param>
+public sealed record SavedDecals(SavedModelDecals Models, SavedDecalWalk? World, IReadOnlyDictionary<int, ScenePlayer> Holders, int Tick);
 
 /// <summary>What a map's assets hold that the decals read, as data (D214).</summary>
 /// <param name="DecalMaterials">Decal material names to their table indices.</param>
@@ -87,8 +86,11 @@ internal readonly record struct DecalContent(
 /// <remarks>
 /// **Moved out of `MainForm` whole** (D214, thin view slice 2), where it was `StepDecals`, `StepModelDecals`,
 /// `ReplayModelDecals` and the twenty methods they called: the same arithmetic, the same order, the same seeds. The
-/// view's side is the constructor, one <see cref="Step"/> a frame, <see cref="ReplayStart"/> and <see cref="Replay"/>
-/// on a seek, and <see cref="ClearMap"/>.
+/// view's side is the constructor, one <see cref="Step"/> a frame, and <see cref="ClearMap"/>.
+///
+/// **A seek lands with the playthrough's decals** (D270, D295): the checkpoint pass steps every tick as a played frame does
+/// (<see cref="Advance"/>) and keeps the pools (<see cref="SaveDecals"/>); a seek puts the newest back and advances its
+/// pre-roll the same way. A seek-time replay over the ticks skipped stood in for that until D283 and is gone.
 ///
 /// **A presenter (D90): it decides WHICH decals exist and where.** Clipping one to the world is `WorldDecals`,
 /// projecting one onto a model is `ModelDecals`, both Scene's; drawing them is the device's, reached through
@@ -101,32 +103,6 @@ public sealed class DecalEffects
 {
     /// <summary>How far behind the frame an impact may be and still be projected: a frame's worth at any playback rate this runs.</summary>
     private const int ModelDecalArrivalTicks = 8;
-
-    /// <summary>A jump further than this replays the model decals it passed over; a second of demo.</summary>
-    /// <remarks>
-    /// Past the per-frame <see cref="ModelDecalArrivalTicks"/> on purpose: at 8x a frame advances about nine ticks, and
-    /// replaying on every frame of fast playback would redo work the ordinary step already does.
-    /// </remarks>
-    private const int ModelDecalSeekTicks = 66;
-
-    /// <summary>
-    /// How far back a seek's replay may start: two minutes. *Interpolated:* no life in f12 keeps a decal that long (the
-    /// full heal on spawn wipes every one); ponytail: raise it if a demo shows a decal older than this surviving.
-    /// </summary>
-    private const int ModelDecalLookbackTicks = 66 * 120;
-
-    /// <summary>
-    /// How many ticks before a landing the replay poses from, so the sequence transitions the landing sees have run: 16,
-    /// past the 0.2 s `fadeouttime` most sequences blend over. *Interpolated:* a longer fade poses slightly short.
-    /// </summary>
-    private const int ModelDecalWarmupTicks = 16;
-
-    /// <summary>How near a bullet's path must come to a player's hull centre to be able to reach his hitboxes, in units.</summary>
-    /// <remarks>
-    /// A player's hitboxes lie inside his hull, whose corners are 53 units from its centre (24 across, 41 up); the rest
-    /// covers a limb or a hat reaching past it. Generous on purpose: a bullet let through is only posed for nothing.
-    /// </remarks>
-    private const float ReachOfAPlayer = 72f;
 
     /// <summary>`DMG_BULLET` — the only damage type `ImpactCallback` offers the ricochet, which no TF gun has.</summary>
     private const int Bullet = 1 << 1;
@@ -158,8 +134,11 @@ public sealed class DecalEffects
     /// <summary>The world's decals, replayed from the demo — built on the first frame of a map, dropped with it.</summary>
     private DecalReplay? _decalReplay;
 
-    /// <summary>The host's bullets <see cref="_decalReplay"/> walks: another host's (a seek's copy, or the first) starts it again.</summary>
-    private IReadOnlyList<ShotImpact>? _decalImpacts;
+    /// <summary>The demo <see cref="_decalReplay"/> walks: another demo starts it again; another host of this one reads on.</summary>
+    private DemoTimeline? _decalTimeline;
+
+    /// <summary>The walk a restore put back before the walk was made, for <see cref="DecalReplayOf"/> to take (D270).</summary>
+    private SavedDecalWalk? _restoredWalk;
 
     /// <summary>The map as both engine walks see it — the decal walk and `R_LightVec` — built once per map.</summary>
     private DecalWorld? _decalWorld;
@@ -193,9 +172,6 @@ public sealed class DecalEffects
 
     /// <summary>The shot whose pellets are landing now, and the impact sounds it has played.</summary>
     private readonly ShotSoundGroup _shotSounds = new();
-
-    /// <summary>The interpolated half of <see cref="PlayersABulletMayMeet"/>, reused.</summary>
-    private readonly List<ScenePlayer> _interpolatedThen = [];
 
     /// <summary>The pool version last uploaded, so an unchanged pool costs nothing.</summary>
     private int _decalVersion = -1;
@@ -261,7 +237,8 @@ public sealed class DecalEffects
     /// <summary>
     /// `RemoveAllDecalsFromAllModels`, which the engine's restore calls on `MATERIAL_RESTORE_VERTEX_FORMAT_CHANGED`
     /// (`engine.dll` `FUN_1800f7b40`, `CModelRender` +0x50): a `mat_bumpmap` or `mat_phong` change takes every model's
-    /// decals, the static props' too, and nothing places them again until a seek replays them (B720).
+    /// decals, the static props' too, and nothing places them again until a seek puts back a playthrough's (B720) — as
+    /// TF2's own way back, a reload and a skip, places them again.
     /// </summary>
     public void RemoveAllModelDecals()
     {
@@ -269,12 +246,46 @@ public sealed class DecalEffects
         _decalHolders.Clear();
     }
 
+    /// <summary>
+    /// A copy of every decal and what places the next (D270): the model pool, the world's walk and pool, and each player as
+    /// last seen, for a checkpoint — kept by the checkpoint pass, which advances every tick as a played frame steps.
+    /// </summary>
+    /// <returns>The copy.</returns>
+    public SavedDecals SaveDecals() =>
+        new(_modelDecals.Save(), _decalReplay?.Save(), new Dictionary<int, ScenePlayer>(_decalHolders), _modelDecalTick);
+
+    /// <summary>
+    /// Puts back what <see cref="SaveDecals"/> copied — or, for null, the decals of a demo's first frame: none — so a seek's
+    /// pre-roll advances on from the playthrough's state (D270).
+    /// </summary>
+    /// <param name="saved">The copy, or null.</param>
+    /// <remarks>
+    /// The world's walk reads on over whichever host the next step draws (<see cref="DecalReplay.Impacts"/>); made later, it
+    /// takes the copy when it is made.
+    /// </remarks>
+    public void RestoreDecals(SavedDecals? saved)
+    {
+        _modelDecals.Restore(saved?.Models);
+        _decalHolders.Clear();
+
+        foreach ((int entity, ScenePlayer player) in saved?.Holders ?? new Dictionary<int, ScenePlayer>())
+        {
+            _decalHolders[entity] = player;
+        }
+
+        _modelDecalTick = saved?.Tick ?? int.MinValue;
+        _restoredWalk = _decalReplay is null ? saved?.World : null;
+        _decalReplay?.Restore(saved?.World);
+        _decalVersion = -1;
+    }
+
     /// <summary>Forgets what belonged to the map that is going: its decal pool and its walk.</summary>
     public void ClearMap()
     {
         // The decal pool is the map's; the device's copy goes with ClearWorld.
         _decalReplay = null;
-        _decalImpacts = null;
+        _decalTimeline = null;
+        _restoredWalk = null;
         _decalVersion = -1;
         _decalWorld = null;
 
@@ -313,12 +324,20 @@ public sealed class DecalEffects
         return StepOver(frame, ContentOf(frame), device);
     }
 
+    /// <summary>
+    /// The same for a tick nobody draws — a seek's pre-roll or the checkpoint pass (D270): every decal placed as the played
+    /// frame places it, nothing uploaded. **One step for both**, so a seek's pool is the playthrough's.
+    /// </summary>
+    /// <param name="frame">The tick, posed as the played frame's would be.</param>
+    /// <returns>The landing sounds, as <see cref="Step"/> returns them.</returns>
+    public IReadOnlyList<SceneSound> Advance(in DecalFrame frame) => StepOver(frame, ContentOf(frame), device: null);
+
     /// <summary>The same, over what the frame's map and game hold as data and any device (D214).</summary>
     /// <param name="frame">What this frame is stepped against; its map, game and scripts are not read here.</param>
     /// <param name="content">What they hold.</param>
-    /// <param name="device">The device that draws them.</param>
+    /// <param name="device">The device that draws them; null uploads nothing (<see cref="Advance"/>).</param>
     /// <returns>The landing sounds, as <see cref="Step"/> returns them.</returns>
-    internal IReadOnlyList<SceneSound> StepOver(in DecalFrame frame, in DecalContent content, IDecalUpload device)
+    internal IReadOnlyList<SceneSound> StepOver(in DecalFrame frame, in DecalContent content, IDecalUpload? device)
     {
         _frame = frame;
         _content = content;
@@ -388,10 +407,10 @@ public sealed class DecalEffects
     /// CModelRender::AddDecal: radius = max( w, h ) · $decalScale / 2; no `$decalFadeDuration` decal; the bones now
     /// </code>
     /// And the clears `C_TFPlayer` makes: a heal to full, an übercharge, a new class (a new model), a cloak, a new
-    /// disguise class. A seek replays what it skipped (<see cref="Replay"/>). *Not built:* the invulnerable
+    /// disguise class. A seek lands with the pool a playthrough held (<see cref="SaveDecals"/>, D270). *Not built:* the invulnerable
     /// ricochet; a building's decal.
     /// </remarks>
-    private void StepModelDecals(int tick, IDecalUpload device)
+    private void StepModelDecals(int tick, IDecalUpload? device)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
         if (_frame.Timeline is not { } timeline ||
@@ -400,7 +419,7 @@ public sealed class DecalEffects
             return;
         }
 
-        device.ModelDecals = _modelDecals;
+        device?.ModelDecals = _modelDecals;
         _modelDecals.PerModel = _frame.MaxModelDecals;
 
         if (tick < _modelDecalTick)
@@ -461,50 +480,10 @@ public sealed class DecalEffects
                 continue;
             }
 
-            PlaceModelDecal(impact, struck, SeededDraw.For(SeededDraw.Of(-1 - index, 0)), impacts, assets, device);
+            PlaceModelDecal(impact, struck, SeededDraw.For(SeededDraw.Of(-1 - index, 0)), impacts, assets);
         }
 
-        ModelDecalExamined = (impactsEnd - firstImpact, LandBullets(from, tick, players, loaded, impacts, assets, device));
-    }
-
-    /// <summary>
-    /// The client bullets that land in a pre-roll tick, their landing sounds only (B876, D270): what <see cref="Step"/> hands
-    /// back for a played frame at <paramref name="frame"/>'s tick — the same landing logic over the bullets of that one tick —
-    /// placing no decal and moving none of the decals' state, which the landing's replay rebuilds (<see cref="Replay"/>).
-    /// </summary>
-    /// <param name="frame">The pre-roll tick, posed as the played frame's would be; heard whatever its <see cref="DecalFrame.Silent"/>.</param>
-    /// <returns>The landing sounds, as <see cref="Step"/> returns them.</returns>
-    public IReadOnlyList<SceneSound> LandingSounds(in DecalFrame frame) => LandingSoundsOver(frame, ContentOf(frame));
-
-    /// <summary>The same, over what the frame's map and game hold as data (D214).</summary>
-    /// <param name="frame">The pre-roll tick.</param>
-    /// <param name="content">What its map and game hold.</param>
-    /// <returns>The landing sounds.</returns>
-    internal IReadOnlyList<SceneSound> LandingSoundsOver(in DecalFrame frame, in DecalContent content)
-    {
-        _frame = frame with { Silent = false };
-        _content = content;
-        _landed.Clear();
-
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Timeline is { } timeline && _content.Map is { ImpactDecals: { } impacts, Assets: { } assets } loaded)
-        {
-            List<(int Index, SceneEffectDispatch Dispatch)> entityImpacts = EntityImpacts();
-            (int firstImpact, int impactsEnd) = LandedWindow.Landed(
-                entityImpacts, static impact => impact.Dispatch.LandsAt, ref _impactsOrderOf, ref _impactsInOrder, frame.Tick - 1, frame.Tick);
-
-            for (int at = firstImpact; at < impactsEnd; at++)
-            {
-                if (entityImpacts[at].Dispatch.LandsAt == frame.Tick)
-                {
-                    EmitEntityImpact(entityImpacts[at].Index, entityImpacts[at].Dispatch);
-                }
-            }
-
-            LandBullets(frame.Tick - 1, frame.Tick, _frame.PlayersShown ?? timeline.PlayersAt(frame.Tick), loaded, impacts, assets, device: null);
-        }
-
-        return _landed;
+        ModelDecalExamined = (impactsEnd - firstImpact, LandBullets(from, tick, players, loaded, impacts, assets));
     }
 
     /// <summary>
@@ -515,7 +494,7 @@ public sealed class DecalEffects
     /// </summary>
     private void EmitEntityImpact(int index, SceneEffectDispatch impact)
     {
-        if (_frame.Silent || _content.Scripts is not { } scripts || !ServerImpacts.Impacts(impact))
+        if (_content.Scripts is not { } scripts || !ServerImpacts.Impacts(impact))
         {
             return;
         }
@@ -531,10 +510,10 @@ public sealed class DecalEffects
         _landed.AddRange(ImpactSounds.For(landing, ImpactSounds.SeedFor((-1 - index) * 32), scripts));
     }
 
-    /// <summary>The client's own bullets landing in (<paramref name="from"/>, <paramref name="tick"/>]: their sounds, and their decals on a device.</summary>
+    /// <summary>The client's own bullets landing in (<paramref name="from"/>, <paramref name="tick"/>]: their sounds, and their decals.</summary>
     /// <returns>How many bullets the window held.</returns>
     private int LandBullets(
-        int from, int tick, IReadOnlyList<ScenePlayer> players, DecalMap loaded, ImpactDecals impacts, DecalAssets assets, IDecalUpload? device)
+        int from, int tick, IReadOnlyList<ScenePlayer> players, DecalMap loaded, ImpactDecals impacts, DecalAssets assets)
     {
         (int firstBullet, int bulletsEnd) = LandedWindow.Landed(
             loaded.Impacts, static bullet => bullet.LandsAt, ref _bulletsOrderOf, ref _bulletsInOrder, from, tick);
@@ -588,19 +567,13 @@ public sealed class DecalEffects
                 bullet,
                 new BulletLanding(bullet.Tick, hit.End, _content.Surfaces?.GetSurfaceData(flesh)?.BulletImpactSound, bullet.DamageType == Bullet));
 
-            if (device is null)
-            {
-                continue;
-            }
-
             PlaceModelDecal(
                 new SceneEffectDispatch(
                     bullet.Tick, 0, hit.End, bullet.Start, default, default, 0, 0f, 0, flesh, 0, bullet.DamageType, 0, who, 0),
                 victim,
                 SeededDraw.For(SeededDraw.Of(bullet.Shot, bullet.Bullet)),
                 impacts,
-                assets,
-                device);
+                assets);
         }
 
         // **A shot's group closes with its landing** (`EndGroupingSounds`, `tf_fx_shared.cpp:99`): its pellets all land on
@@ -616,8 +589,7 @@ public sealed class DecalEffects
         ScenePlayer struck,
         Func<float, float, float> draw,
         ImpactDecals impacts,
-        DecalAssets assets,
-        IDecalUpload device)
+        DecalAssets assets)
     {
         (ModelDecalShot? shot, string refused) = ModelDecalFor(draw, impact, struck, impacts, assets);
 
@@ -643,7 +615,7 @@ public sealed class DecalEffects
             s.Delta,
             radius,
             s.Material,
-            DrawnVertices(device.ModelBatches(s.Model), s.Vertices.Count, s.Body, s.Parts));
+            DrawnVertices(_models.PackedBatches(s.Model), s.Vertices.Count, s.Body, s.Parts));
 
         string census = string.Empty;
 
@@ -765,8 +737,7 @@ public sealed class DecalEffects
     /// <summary>Plays one of the client's own bullets where it landed (B415).</summary>
     private void EmitLanding(ShotImpact bullet, BulletLanding? landing)
     {
-        // A seek's replay reaches bullets that landed seconds ago; TF2's fast-forward is heard no more than ours.
-        if (!_frame.Silent && landing is { } l && _content.Scripts is { } scripts)
+        if (landing is { } l && _content.Scripts is { } scripts)
         {
             // **One shot's pellets share a sound group** (`ImpactSoundGroup`, `tf_fx_shared.cpp:40`): the same impact
             // sound within 300 units of one this shot already played is not played again.
@@ -848,208 +819,6 @@ public sealed class DecalEffects
         now.PlayerClass != was.PlayerClass || (now.Conditions.IsStealthed && !was.Conditions.IsStealthed) ||
         now.DisguiseClass != was.DisguiseClass;
 
-    /// <summary>Where a seek's replay of the model decals must start, or null when the jump needs none.</summary>
-    /// <param name="frame">The frame at the target, for its demo and map.</param>
-    /// <param name="target">The tick sought.</param>
-    /// <returns>The tick to replay from, or null: no demo, or a step forward of a second or less from the last one.</returns>
-    public int? ReplayStart(in DecalFrame frame, int target)
-    {
-        _frame = frame;
-        _content = ContentOf(frame);
-
-        return ReplayStartNow(target);
-    }
-
-    /// <summary>The same, over what the frame's map and game hold as data (D214).</summary>
-    /// <param name="frame">The frame at the target.</param>
-    /// <param name="content">What its map and game hold.</param>
-    /// <param name="target">The tick sought.</param>
-    /// <returns>The tick to replay from, or null.</returns>
-    internal int? ReplayStartOver(in DecalFrame frame, in DecalContent content, int target)
-    {
-        _frame = frame;
-        _content = content;
-
-        return ReplayStartNow(target);
-    }
-
-    private int? ReplayStartNow(int target)
-    {
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Timeline is not { } timeline ||
-            (_modelDecalTick != int.MinValue && target >= _modelDecalTick && target - _modelDecalTick <= ModelDecalSeekTicks))
-        {
-            return null;
-        }
-
-        return OldestDecalLife(timeline, target);
-    }
-
-    /// <summary>
-    /// After a seek, runs the scene forward over the ticks it skipped so their impacts land on the poses they met — what
-    /// TF2 does, since it cannot seek at all: it replays the demo up to the tick (`demo_gototick`).
-    /// </summary>
-    /// <param name="start">Where to replay from — <see cref="ReplayStart"/>'s answer.</param>
-    /// <param name="target">The tick sought.</param>
-    /// <param name="device">The device that draws the decals.</param>
-    /// <param name="pose">Shows a tick and poses its players, then answers that tick's frame.</param>
-    /// <returns>What the replay did.</returns>
-    /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    /// <remarks>
-    /// **Bounded by the decals that could still be on a model**: the replay starts at the latest tick where every player
-    /// playing at the target had his decals wiped (<see cref="WipesDecals"/>) or was not yet alive, so nothing earlier can
-    /// show. Each posed tick is a full moment and a model decal step, the same path playback takes.
-    /// </remarks>
-    public DecalReplayReport Replay(int start, int target, IDecalUpload device, Func<int, DecalFrame> pose)
-    {
-        ArgumentNullException.ThrowIfNull(device);
-        ArgumentNullException.ThrowIfNull(pose);
-
-        return ReplayOver(
-            start,
-            target,
-            device,
-            tick =>
-            {
-                DecalFrame frame = pose(tick);
-
-                return (frame, ContentOf(frame));
-            });
-    }
-
-    /// <summary>The same over any device, each posed tick answering its frame and what its map and game hold (D214).</summary>
-    /// <param name="start">Where to replay from.</param>
-    /// <param name="target">The tick sought.</param>
-    /// <param name="device">The device that draws the decals.</param>
-    /// <param name="pose">Shows a tick and poses its players, then answers that tick's frame and content.</param>
-    /// <returns>What the replay did.</returns>
-    internal DecalReplayReport ReplayOver(int start, int target, IDecalUpload device, Func<int, (DecalFrame Frame, DecalContent Content)> pose)
-    {
-        BeginReplay(start, target);
-
-        DecalReplayReport? report;
-
-        do
-        {
-            report = StepReplayOver(int.MaxValue, int.MaxValue, device, pose);
-        }
-        while (report is null);
-
-        return report.Value;
-    }
-
-    /// <summary>The replay under way, or null.</summary>
-    private (DemoTimeline Timeline, int Start, int Target, bool[] Needed, DecalReplay? Props)? _replay;
-
-    private int _replayTick;
-    private int _replayStepped;
-    private TimeSpan _replaySkipping;
-
-    /// <summary>Starts a replay that <see cref="StepReplay"/> runs in pieces, a frame's at a time (B708).</summary>
-    /// <param name="start">Where to replay from.</param>
-    /// <param name="target">The tick sought.</param>
-    public void BeginReplay(int start, int target)
-    {
-        _replayStepped = 0;
-        _replaySkipping = TimeSpan.Zero;
-        _replay = null;
-
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Timeline is not { } timeline)
-        {
-            return;
-        }
-
-        _modelDecals.ClearWhere(static key => !DecalReplay.IsStaticPropKey(key));
-        _decalHolders.Clear();
-        _modelDecalTick = start;
-
-        // **The props' decals up to the window first, and then tick by tick with the players'** (B421): the pool is
-        // shared and retires its oldest, so the two must arrive in the order they landed. A player judged only on his own
-        // tick is the world's answer here, as a replay's always is.
-        DecalReplay? props = DecalReplayOf();
-
-        props?.AdvanceTo(start, static _ => false);
-        _replayTick = start + 1;
-        _replay = (timeline, start, target, ReplayTicks(timeline, start, target), props);
-    }
-
-    /// <summary>Forgets a replay under way, and the demo it holds.</summary>
-    public void AbandonReplay() => _replay = null;
-
-    /// <summary>Runs up to <paramref name="ticks"/> ticks of the replay, none past <paramref name="through"/>.</summary>
-    /// <param name="ticks">How many ticks this step takes.</param>
-    /// <param name="through">The last tick it may reach: the batch of the skip it runs beside.</param>
-    /// <param name="device">The device that draws the decals.</param>
-    /// <param name="pose">Shows a tick and poses its players, then answers that tick's frame.</param>
-    /// <returns>What the replay did once it has finished, or null while it has not.</returns>
-    public DecalReplayReport? StepReplay(int ticks, int through, IDecalUpload device, Func<int, DecalFrame> pose)
-    {
-        ArgumentNullException.ThrowIfNull(pose);
-
-        return StepReplayOver(
-            ticks,
-            through,
-            device,
-            tick =>
-            {
-                DecalFrame frame = pose(tick);
-
-                return (frame, ContentOf(frame));
-            });
-    }
-
-    /// <summary>The same over any device, each posed tick answering its frame and what its map and game hold (D214).</summary>
-    /// <param name="ticks">How many ticks this step takes.</param>
-    /// <param name="through">The last tick it may reach.</param>
-    /// <param name="device">The device that draws the decals.</param>
-    /// <param name="pose">Shows a tick and poses its players, then answers that tick's frame and content.</param>
-    /// <returns>What the replay did once it has finished, or null while it has not.</returns>
-    internal DecalReplayReport? StepReplayOver(int ticks, int through, IDecalUpload device, Func<int, (DecalFrame Frame, DecalContent Content)> pose)
-    {
-        if (_replay is not { } replay)
-        {
-            return new DecalReplayReport(0, _replaySkipping, _modelDecals.Count);
-        }
-
-        for (int taken = 0; taken < ticks && _replayTick < replay.Target && _replayTick <= through; taken++)
-        {
-            int tick = _replayTick++;
-
-            if (!replay.Needed[tick - replay.Start])
-            {
-                long skipped = Stopwatch.GetTimestamp();
-
-                // Nothing lands here: only the wipes are brought up to date, from the demo without posing anyone.
-                foreach (ScenePlayer player in replay.Timeline.PlayersAt(tick))
-                {
-                    ClearOnChange(player);
-                }
-
-                replay.Props?.AdvanceTo(tick, static _ => false);
-                _modelDecalTick = tick;
-                _replaySkipping += Stopwatch.GetElapsedTime(skipped);
-                continue;
-            }
-
-            // Simulated, not drawn: `CModelRender::AddDecal` sets up the struck player's bones itself (`SkinningOf`).
-            (_frame, _content) = pose(tick);
-
-            replay.Props?.AdvanceTo(tick, bullet => _strikes.StruckPlayer(bullet, tick, _frame.Bullets));
-            StepModelDecals(tick, device);
-            _replayStepped++;
-        }
-
-        if (_replayTick < replay.Target)
-        {
-            return null;
-        }
-
-        _replay = null;
-
-        return new DecalReplayReport(_replayStepped, _replaySkipping, _modelDecals.Count);
-    }
-
     /// <summary>
     /// The server's impacts on entities the drawn host has fired (D283 group G), read on from where the last frame stopped; a
     /// host restored from a checkpoint is another feed and is read from its start. None without a host.
@@ -1087,173 +856,6 @@ public sealed class DecalEffects
         return _entityImpacts;
     }
 
-    /// <summary>Which ticks of a replay must be posed: every bullet or impact landing, with its warm-up before it.</summary>
-    private bool[] ReplayTicks(DemoTimeline timeline, int start, int target)
-    {
-        bool[] needed = new bool[target - start + 1];
-
-        void Land(int tick)
-        {
-            for (int t = Math.Max(start + 1, tick - ModelDecalWarmupTicks); t <= Math.Min(target - 1, tick + ModelDecalArrivalTicks); t++)
-            {
-                needed[t - start] = true;
-            }
-        }
-
-        foreach ((int _, SceneEffectDispatch impact) in EntityImpacts())
-        {
-            if (impact.Tick > start && impact.Tick < target)
-            {
-                Land(impact.Tick);
-            }
-        }
-
-        foreach (ShotImpact bullet in _content.Map?.Impacts ?? [])
-        {
-            if (!bullet.FromServer && !bullet.BrushOnly && bullet.Tick > start && bullet.Tick < target &&
-                PassesAnEnemy(bullet, PlayersABulletMayMeet(timeline, bullet.Tick)))
-            {
-                Land(bullet.Tick);
-            }
-        }
-
-        return needed;
-    }
-
-    /// <summary>Both places a player may be when a past tick's bullet is judged: the recording's newest frame, and where
-    /// a playing frame draws him — an interpolation delay behind it (B526).</summary>
-    /// <remarks>
-    /// **A filter must not be narrower than what it filters for.** The replay judges a bullet against hitboxes posed
-    /// where the frame draws the player; this pre-filter measured from the recording's origin alone, which for anyone
-    /// running is up to his speed times the interpolation delay away — more than the 19 units of slack
-    /// <see cref="ReachOfAPlayer"/> leaves. Either sample reaching is enough to replay the tick: "a bullet let through is
-    /// only posed for nothing".
-    /// </remarks>
-    private List<ScenePlayer> PlayersABulletMayMeet(DemoTimeline timeline, int tick)
-    {
-        _interpolatedThen.Clear();
-        timeline.PlayersAt((double)tick, _interpolatedThen);
-        _interpolatedThen.AddRange(timeline.PlayersAt(tick));
-
-        return _interpolatedThen;
-    }
-
-    /// <summary>
-    /// Whether a bullet's path passes close enough to an enemy to hit his hitboxes — decided from the demo's origins,
-    /// without posing, so the replay poses only for bullets that could leave a decal. `FireBullet` decals only an
-    /// entity not on the shooter's team (`tf_player_shared.cpp:10524`).
-    /// </summary>
-    private static bool PassesAnEnemy(ShotImpact bullet, IReadOnlyList<ScenePlayer> players)
-    {
-        foreach (ScenePlayer player in players)
-        {
-            if (Reaches(bullet, player))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>Whether a bullet could decal this player: he is a living enemy and its path passes within reach of him.</summary>
-    internal static bool Reaches(ShotImpact bullet, ScenePlayer player)
-    {
-        if (!player.IsAlive || player.Team == bullet.Team)
-        {
-            return false;
-        }
-
-        Vector3 from = new(bullet.Start.X, bullet.Start.Y, bullet.Start.Z);
-        Vector3 path = new Vector3(bullet.End.X, bullet.End.Y, bullet.End.Z) - from;
-        float length = path.LengthSquared();
-        Vector3 centre = new(player.X, player.Y, player.Z + 41f);
-        float along = length > 0f ? Math.Clamp(Vector3.Dot(centre - from, path) / length, 0f, 1f) : 0f;
-
-        return Vector3.DistanceSquared(from + (path * along), centre) <= ReachOfAPlayer * ReachOfAPlayer;
-    }
-
-    /// <summary>Where a seek's replay must start: just before the earliest landing that could still show on someone.</summary>
-    /// <remarks>
-    /// **A landing matters only if it came after its victim's last wipe** (<see cref="WipesDecals"/>): anything before
-    /// that is gone however it landed. So each player's last wipe is found walking back from the target, then the
-    /// earliest server impact or client bullet that could have reached him after it — less the warm-up its pose needs.
-    /// Players nobody could have hit since their wipe do not hold the replay back at all.
-    /// </remarks>
-    private int OldestDecalLife(DemoTimeline timeline, int target)
-    {
-        int floor = Math.Max(0, target - ModelDecalLookbackTicks);
-        Dictionary<int, int> wipedAt = LastWipes(timeline, target, floor);
-        int earliest = target;
-
-        foreach ((int _, SceneEffectDispatch impact) in EntityImpacts())
-        {
-            if (impact.Tick < earliest && impact.Tick < target &&
-                wipedAt.TryGetValue(impact.Entity, out int wiped) && impact.Tick > wiped)
-            {
-                earliest = impact.Tick;
-            }
-        }
-
-        foreach (ShotImpact bullet in _content.Map?.Impacts ?? [])
-        {
-            if (bullet.FromServer || bullet.BrushOnly || bullet.Tick >= earliest || bullet.Tick <= floor)
-            {
-                continue;
-            }
-
-            foreach (ScenePlayer player in PlayersABulletMayMeet(timeline, bullet.Tick))
-            {
-                if (wipedAt.TryGetValue(player.EntityIndex, out int wiped) && bullet.Tick > wiped && Reaches(bullet, player))
-                {
-                    earliest = bullet.Tick;
-                    break;
-                }
-            }
-        }
-
-        return Math.Max(floor, earliest - ModelDecalWarmupTicks - 1);
-    }
-
-    /// <summary>Each player's last decal wipe before the target — or the floor, when none is found that far back.</summary>
-    internal static Dictionary<int, int> LastWipes(DemoTimeline timeline, int target, int floor)
-    {
-        Dictionary<int, ScenePlayer> later = [];
-        Dictionary<int, int> wipedAt = [];
-        HashSet<int> open = [];
-
-        foreach (ScenePlayer player in timeline.PlayersAt(target))
-        {
-            if (player.IsAlive && player.IsPlaying)
-            {
-                later[player.EntityIndex] = player;
-                wipedAt[player.EntityIndex] = floor;
-                open.Add(player.EntityIndex);
-            }
-        }
-
-        for (int tick = target - 1; tick > floor && open.Count > 0; tick--)
-        {
-            foreach (ScenePlayer player in timeline.PlayersAt(tick))
-            {
-                if (!open.Contains(player.EntityIndex))
-                {
-                    continue;
-                }
-
-                if (!player.IsAlive || WipesDecals(player, later[player.EntityIndex]))
-                {
-                    open.Remove(player.EntityIndex);
-                    wipedAt[player.EntityIndex] = tick;
-                }
-
-                later[player.EntityIndex] = player;
-            }
-        }
-
-        return wipedAt;
-    }
-
     /// <summary>Which of a model's vertices its body number draws, as the model pass chooses body parts.</summary>
     internal static Func<int, bool> DrawnVertices(
         IReadOnlyList<WorldBatch> batches, int count, int body, IReadOnlyList<(int Base, int Count)>? parts)
@@ -1274,14 +876,14 @@ public sealed class DecalEffects
         return vertex => vertex >= 0 && vertex < drawn.Length && drawn[vertex];
     }
 
-    /// <summary>Brings the world's decals to this tick and uploads them when they changed (B415).</summary>
+    /// <summary>Brings the world's decals to this tick and uploads them when they changed (B415); with no device, only brings them.</summary>
     /// <remarks>
     /// **Players are judged only for a bullet met on its own tick**, as a tracer's are: then this frame's bones are the
-    /// ones the engine traced against. Met later — a seek, or a replay after one — the world's answer stands, and a
-    /// bullet a player took leaves a hole in the wall behind them. That is the stated cost of replaying without
-    /// re-posing every player at every shot.
+    /// ones the engine traced against. Every tick a playthrough, the checkpoint pass or a seek's pre-roll steps meets its
+    /// own; met later — an approximate seek's window, walked from the start — the world's answer stands, and a bullet a
+    /// player took leaves a hole in the wall behind them, until the checkpoint is adopted (D271).
     /// </remarks>
-    private void StepDecals(int tick, IDecalUpload device)
+    private void StepDecals(int tick, IDecalUpload? device)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
         if (_content.Map is not { Assets: { } assets } loaded || DecalReplayOf() is not { } replay)
@@ -1290,6 +892,11 @@ public sealed class DecalEffects
         }
 
         replay.AdvanceTo(tick, bullet => _strikes.StruckPlayer(bullet, tick, _frame.Bullets));
+
+        if (device is null)
+        {
+            return;
+        }
 
         if (!_reportedPropRefusals && replay.PropRefusals.Count + replay.PropDecals.Count > 0)
         {
@@ -1406,17 +1013,38 @@ public sealed class DecalEffects
             return null;
         }
 
-        // **The replay walks the drawn host's bullets** (D283 group G), which a seek replaces with its checkpoint's copy and
-        // which is empty before playback has a host: a list it was not built over starts the pool again, from the first.
-        if (!ReferenceEquals(loaded.Impacts, _decalImpacts))
+        // **The walk is the demo's** (D283 group G): another demo starts the pool again, from the first. It walks the drawn
+        // host's bullets, which a seek replaces with its checkpoint's copy and which are empty before playback has a host:
+        // every host of one demo holds the same bullets in the same order, so it reads on over whichever is drawn (D270).
+        if (!ReferenceEquals(timeline, _decalTimeline))
         {
-            _decalImpacts = loaded.Impacts;
+            _decalTimeline = timeline;
             _decalReplay = null;
             _decalVersion = -1;
             _modelDecals.ClearWhere(DecalReplay.IsStaticPropKey);
         }
 
-        return _decalReplay ??= new DecalReplay(
+        if (_decalReplay is { } walking)
+        {
+            walking.Impacts = loaded.Impacts;
+
+            return walking;
+        }
+
+        _decalReplay = MakeDecalReplay(timeline, loaded, assets, impacts);
+
+        // A restore made before there was a walk to put it into (D270).
+        if (_restoredWalk is { } restored)
+        {
+            _decalReplay.Restore(restored);
+            _restoredWalk = null;
+        }
+
+        return _decalReplay;
+    }
+
+    private DecalReplay MakeDecalReplay(DemoTimeline timeline, DecalMap loaded, DecalAssets assets, ImpactDecals impacts) =>
+        new(
             new WorldDecals(DecalWorldOf(loaded.Level), _frame.MaxDecals),
             loaded.Impacts,
             timeline.Decals.All,
@@ -1430,5 +1058,4 @@ public sealed class DecalEffects
 
             // **One pool for every model**, as `CStudioRender` keeps: a prop's decal and a player's share the limits.
             _modelDecals);
-    }
 }

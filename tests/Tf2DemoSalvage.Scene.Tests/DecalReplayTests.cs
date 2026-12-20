@@ -198,6 +198,41 @@ public sealed class DecalReplayTests
         DecalReplay.IsStaticPropKey(DecalReplay.KeyOf(entity)).ShouldBe(entity >= PropModels.FirstStaticPropEntityIndex);
     }
 
+    /// <remarks>
+    /// **A restored walk continues as the saved one does** (D270): its decals and its cursors come back, so the walk on from
+    /// the save places only what follows it. Saved at 15, restored into a fresh walk and advanced to 25: two decals, the
+    /// first not placed a second time. The control: the restore alone holds the first.
+    /// </remarks>
+    [Test]
+    public void Restore_AWalkSavedBetweenImpacts_ContinuesAsTheSavedOne()
+    {
+        DecalReplay played = Replay([]);
+        played.AdvanceTo(15, static _ => false);
+
+        DecalReplay restored = Replay([]);
+        restored.Restore(played.Save());
+        restored.Decals.Count.ShouldBe(1, "the control: the restore holds the first");
+
+        played.AdvanceTo(25, static _ => false);
+        restored.AdvanceTo(25, static _ => false);
+
+        restored.Decals.Count.ShouldBe(played.Decals.Count);
+        restored.Decals.Count.ShouldBe(2);
+    }
+
+    [Test]
+    public void Restore_Null_StartsTheWalkAgain()
+    {
+        DecalReplay replay = Replay([]);
+        replay.AdvanceTo(25, static _ => false);
+
+        replay.Restore(null);
+        replay.Decals.Count.ShouldBe(0);
+        replay.AdvanceTo(15, static _ => false);
+
+        replay.Decals.Count.ShouldBe(1);
+    }
+
     private static DecalReplay Replay(IReadOnlyList<SceneDecal> events) =>
         new(
             new WorldDecals(WorldDecalsConformanceTests.Wall()),

@@ -106,8 +106,8 @@ public sealed class SoundPresenterClientSoundsTests
     private static ClientSoundWorld World(Dictionary<int, Vector3>? roots = null) =>
         new(Empty, null, Surfaces, Surfaces, roots ?? []);
 
-    private static ClientSoundFrame Frame(int tick = Tick, bool silent = false, IMomentSource? source = null, double seconds = 0.015d) =>
-        new(null, null, null, tick, Vector3.Zero, source, tick + 0.5d, true, silent, seconds);
+    private static ClientSoundFrame Frame(int tick = Tick, IMomentSource? source = null, double seconds = 0.015d) =>
+        new(null, null, null, tick, Vector3.Zero, source, tick + 0.5d, true, seconds);
 
     private static FiredAnimationEvent PlaySound(int entity = 9) =>
         new(entity, new StudioEvent(0.5f, SoundPresenter.PlaySoundEvent, StudioEvent.ClientType, "Test.Reload"), (10f, 20f, 30f));
@@ -143,22 +143,6 @@ public sealed class SoundPresenterClientSoundsTests
         SceneSound sound = presenter.Emitted.ShouldHaveSingleItem();
 
         (sound.OriginX, sound.OriginY, sound.OriginZ).ShouldBe((10f, 20f, 30f));
-    }
-
-    [Test]
-    public void StepClientSoundsOver_APassNobodyHears_TakesItsEventsAndNeverSoundsThem()
-    {
-        SoundPresenter presenter = Presenter();
-        FakePosedEntities models = new() { Fired = { PlaySound() } };
-
-        presenter.StepClientSoundsOver(Frame(silent: true), World(), models);
-
-        models.Fired.ShouldBeEmpty("taken before any early return: an event is crossed once");
-        presenter.Emitted.ShouldBeEmpty();
-
-        presenter.StepClientSoundsOver(Frame(Tick + 1), World(), models);
-
-        presenter.Emitted.ShouldBeEmpty("dropped, never sounded later");
     }
 
     /// <summary>The shown moment's players: one walker, and what the presenter asked with.</summary>

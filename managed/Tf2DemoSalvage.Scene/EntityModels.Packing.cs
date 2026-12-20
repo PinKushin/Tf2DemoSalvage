@@ -684,6 +684,36 @@ public sealed partial class EntityModelSet
         return packed;
     }
 
+    /// <inheritdoc/>
+    /// <remarks>Rebased as the device rebases a model's slice (`Device3D.UploadModels`): its lowest vertex over every frame is 0.</remarks>
+    public IReadOnlyList<WorldBatch> PackedBatches(string modelPath)
+    {
+        IReadOnlyList<IReadOnlyList<WorldBatch>> frames = AllFrames(modelPath);
+        int lowest = int.MaxValue;
+
+        foreach (IReadOnlyList<WorldBatch> frame in frames)
+        {
+            foreach (WorldBatch batch in frame)
+            {
+                lowest = Math.Min(lowest, batch.FirstVertex);
+            }
+        }
+
+        if (frames.Count == 0 || lowest == int.MaxValue)
+        {
+            return [];
+        }
+
+        List<WorldBatch> rebased = new(frames[0].Count);
+
+        foreach (WorldBatch batch in frames[0])
+        {
+            rebased.Add(batch with { FirstVertex = batch.FirstVertex - lowest });
+        }
+
+        return rebased;
+    }
+
     /// <summary>The packed vertices rebuilt for models a decal has struck, by path (finding 80).</summary>
     private readonly Dictionary<string, WorldVertex[]> _packedRebuilt = new(StringComparer.OrdinalIgnoreCase);
 

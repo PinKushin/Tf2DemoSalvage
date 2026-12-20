@@ -245,8 +245,9 @@ public sealed partial class FramePresenter
         _styleScale = _lights.Scale;
         _lightStep = new LightStep(moments, moment, models)
         {
-            // A light tick's landings under the demo's camera, as the window's pre-roll hears its own (D272, B876 fix 8c item 2).
-            Landings = tick => _decals.LandingSounds(LightDecalFrameAt(tick)),
+            // A light tick's decals, and its landings under the demo's camera, as the window's pre-roll steps its own (D270,
+            // D272, B876 fix 8c item 2).
+            Landings = tick => _decals.Advance(LightDecalFrameAt(tick)),
 
             // And its tracers' whizzes, through the pre-roll deck's wait (B876 fix 11).
             Whizzes = (tick, camera, gate) => _bursts.WhizzesAt(
@@ -268,10 +269,12 @@ public sealed partial class FramePresenter
     /// <param name="camera">The ears.</param>
     /// <param name="source">Where the tick's players come from, for a tracer's hitbox test.</param>
     /// <param name="scripts">The level's catalog.</param>
+    /// <param name="shots">The shots of a host <paramref name="source"/> does not run, or null for its own.</param>
     /// <returns>The frame.</returns>
     internal static BurstFrame LightBurstFrame(
-        DemoTimeline? timeline, LoadedMap? loaded, GameContent? game, int tick, FreeCamera camera, IMomentSource? source, SoundScriptCatalog? scripts) =>
-        new(timeline, loaded, game, tick, camera, [], source, tick, Playing: true, FirstPerson: false, Followed: null, DrawViewmodel: false, HealTargetMarker: false, scripts, Silent: false);
+        DemoTimeline? timeline, LoadedMap? loaded, GameContent? game, int tick, FreeCamera camera, IMomentSource? source, SoundScriptCatalog? scripts,
+        ClientShots? shots = null) =>
+        new(timeline, loaded, game, tick, camera, [], source, tick, Playing: true, FirstPerson: false, Followed: null, DrawViewmodel: false, HealTargetMarker: false, scripts, Shots: shots);
 
     /// <summary>Whether every glow's brightness has settled, for a capture that waits on it.</summary>
     public bool GlowsSettled => _frameParticles.GlowsSettled;
@@ -481,7 +484,7 @@ public sealed partial class FramePresenter
     {
         IReadOnlyDictionary<string, ParticleSystem>? systems = _frame.Loaded?.Assets?.ParticleSystemsByName;
 
-        if (_econGate.Next(Skip, Skipping, Replaying, systems is { Count: > 0 }) is not { } landed || systems is null)
+        if (_econGate.Next(Skip, Skipping, systems is { Count: > 0 }) is not { } landed || systems is null)
         {
             // Nothing decided is nothing offered: the last decision belongs to a frame before this one (B69 review).
             _bursts.ForgetEconDecision();
@@ -535,7 +538,6 @@ public sealed partial class FramePresenter
             _frame.MaxDecals,
             _frame.MaxModelDecals,
             _sound.Scripts,
-            Replaying,
             DrawnHost?.Effects.Dispatches);
 
     /// <summary>The same for a light tick, which shows no frame of its own: its bullets traced at the tick, playing.</summary>
@@ -675,7 +677,6 @@ public sealed partial class FramePresenter
                 _moments.Source,
                 _frame.ShownTick,
                 _frame.Playing,
-                Replaying,
                 _frame.DemoFrameSeconds),
             _models);
 
@@ -741,7 +742,6 @@ public sealed partial class FramePresenter
                          _frame.DrawViewmodel,
                          _frame.HealTargetMarker,
                          _sound.Scripts,
-                         Replaying,
                          seeked,
                          _sound.Reloads,
                          HostEffects,
@@ -783,7 +783,7 @@ public sealed partial class FramePresenter
         {
             // No effects run, but the CritPower loops still take a landing held (B903 reviews 19, 20): the seek stays pending
             // for the effects, which may never run on this map.
-            _bursts.PassCritPower(tick, Replaying, seeked, _sound.Reloads);
+            _bursts.PassCritPower(tick, seeked, _sound.Reloads);
         }
 
         batches = _impacts.With(batches, impacts);

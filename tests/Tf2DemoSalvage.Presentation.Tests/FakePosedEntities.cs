@@ -126,6 +126,11 @@ internal sealed class FakePosedEntities : IPosedEntities
 
     public IReadOnlyList<Tf2DemoSalvage.Scene.WorldVertex>? PackedVertices(string modelPath) => Vertices.GetValueOrDefault(modelPath);
 
+    /// <summary>Models' first frames' runs by path, which body parts a decal may take.</summary>
+    public Dictionary<string, IReadOnlyList<Tf2DemoSalvage.Scene.WorldBatch>> Batches { get; } = [];
+
+    public IReadOnlyList<Tf2DemoSalvage.Scene.WorldBatch> PackedBatches(string modelPath) => Batches.GetValueOrDefault(modelPath) ?? [];
+
     public (float Outside, Vector3 FromCentre)? HitboxGap(int entity, int box, Vector3 point) =>
         Posed.Contains(entity) ? (7.5f, new Vector3(1f, 2f, 3f)) : null;
 
