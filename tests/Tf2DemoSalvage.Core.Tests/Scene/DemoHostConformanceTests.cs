@@ -1673,4 +1673,38 @@ public sealed class DemoHostConformanceTests
             return new EntityMessage(entity, classId, 96, body);
         }
     }
+
+    /// <summary>
+    /// **The owner's deletion stops its particle effects** (finding 118): an entity's own `"ParticleEffect"` lives in its
+    /// `ParticleProp()`, which goes with it, so the host writes the stop when it deletes the owner. The control: an effect
+    /// on an entity never deleted is never stopped.
+    /// </summary>
+    [Test]
+    public void RunFrame_AnOwnedEffectsOwnerDeleted_StopsItAtTheDelete()
+    {
+        const int Owner = 40;
+        const int Kept = 41;
+        Dictionary<string, PropertyValue> none = new(StringComparer.Ordinal);
+        byte[] built = SyntheticEffects.Demo(
+            [new(Owner, SyntheticEffects.WeaponClass, none), new(Kept, SyntheticEffects.WeaponClass, none)],
+            ["ParticleEffect"],
+            [],
+            [new(50, Owner, none, EntityUpdateType.Delete)],
+            Owned(20, Owner),
+            Owned(21, Kept));
+
+        using DemoHost host = SyntheticEffects.Played(built);
+
+        host.Effects.Dispatches.Stops.ShouldBe([50, null]);
+
+        static SyntheticEffects.Effect Owned(int tick, int entity) => new(
+            tick,
+            EffectDispatchFeed.EventClassName,
+            new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+            {
+                ["m_iEffectName"] = PropertyValue.FromInt(0),
+                ["m_fFlags"] = PropertyValue.FromInt(1),
+                ["entindex"] = PropertyValue.FromInt(entity),
+            });
+    }
 }

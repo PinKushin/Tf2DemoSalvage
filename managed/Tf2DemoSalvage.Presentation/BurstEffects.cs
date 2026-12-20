@@ -34,6 +34,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Effects">The one-shot temp entities the drawn host fired (D283 group G); null starts none.</param>
 /// <param name="HealBeams">The medigun beams the drawn host received (D283 group G); null draws none.</param>
 /// <param name="MuzzleFlashes">The muzzle flashes the drawn host received (D283 group G); null starts none.</param>
+/// <param name="Dormancy">When each entity was dormant or deleted, as the drawn host received it (D283 group G); null for none.</param>
 public readonly record struct BurstFrame(
     DemoTimeline? Timeline,
     LoadedMap? Loaded,
@@ -54,7 +55,8 @@ public readonly record struct BurstFrame(
     int Reloads = 0,
     EffectFeeds? Effects = null,
     HealBeamFeed? HealBeams = null,
-    MuzzleFlashFeed? MuzzleFlashes = null);
+    MuzzleFlashFeed? MuzzleFlashes = null,
+    EntityDormancy? Dormancy = null);
 
 /// <summary>What a frame's map and game hold that the bursts read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="Systems">The map's particle systems by name.</param>
@@ -318,17 +320,14 @@ public sealed class BurstEffects
     /// <summary>Every `CTETFParticleEffect` in the particle window this tick, reused.</summary>
     private readonly List<(int Index, SceneEffectDispatch Dispatch)> _tfParticlesNow = [];
 
-    /// <summary>The timeline <see cref="_stops"/> was computed for.</summary>
-    private DemoTimeline? _stopsOf;
+    /// <summary>The host's dispatches <see cref="_owned"/> was read from; a seek's restored host is another.</summary>
+    private EffectDispatchFeed? _ownedOf;
 
-    /// <summary>Each `"ParticleEffect"` dispatch's stop tick (<see cref="DispatchStops"/>), by its index.</summary>
-    private int?[] _stops = [];
+    /// <summary>How many of <see cref="_ownedOf"/>'s dispatches <see cref="_owned"/> has looked at.</summary>
+    private int _ownedScanned;
 
-    /// <summary>Each owned dispatch's dormancy question by its index, made on first offer for <see cref="_stopsOf"/>.</summary>
-    /// <remarks>Keyed on the timeline alone, like <see cref="_stops"/>: `DemoTimeline.Dormancy` and `Dispatches` are
-    /// `private init`, so neither changes under an existing timeline (held by
-    /// `Timeline_TheMembersBurstEffectsCachesPerTimeline_AreInitOnly`).</remarks>
-    private Func<int, bool>?[] _dormantAt = [];
+    /// <summary>Each owned dispatch's dormancy question by its index, made on first offer for <see cref="_ownedOf"/>.</summary>
+    private readonly Dictionary<int, Func<int, bool>> _dormantAt = [];
 
     /// <summary>The `"ParticleEffect"` dispatches made from an entity, by index — each runs until Valve ends it.</summary>
     private readonly List<int> _owned = [];
@@ -606,7 +605,7 @@ public sealed class BurstEffects
         partAt = Part("camera particles/bursts/splashes", partAt);
         AddSentryMuzzleFlashes(tick, systems);
         partAt = Part("camera particles/bursts/sentries", partAt);
-        AddParticleDispatches(timeline, tick, systems);
+        AddParticleDispatches(tick, systems);
         partAt = Part("camera particles/bursts/dispatches", partAt);
         AddWeaponMuzzleFlashes(timeline, tick, systems);
         partAt = Part("camera particles/bursts/muzzles", partAt);
@@ -625,7 +624,7 @@ public sealed class BurstEffects
         AddOverheadIcons(timeline, tick, systems);
         partAt = Part("camera particles/bursts/overhead", partAt);
         // Decided at the start of the frame's pose (`DecideEconParticles`, B69 g); offered here, placed by that pose.
-        DrawEconParticles(tick, systems, timeline.Dormancy.IsDormant);
+        DrawEconParticles(tick, systems, _frame.Dormancy is { } dormancy ? dormancy.IsDormant : static (_, _) => false);
         _ = Part("camera particles/bursts/econ", partAt);
 
         long steppingAt = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -2536,38 +2535,46 @@ public sealed class BurstEffects
     /// the origin and root-bone attach types, a following effect's `m_vStart` offset, `PARTICLE_DISPATCH_RESET_PARTICLES`,
     /// custom colours, and the Pyrovision translation.
     /// </remarks>
-    private void AddParticleDispatches(DemoTimeline timeline, int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
+    private void AddParticleDispatches(int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
     {
-        TickWindow.Between(
-            timeline.Dispatches.All, static dispatch => dispatch.Tick, tick - ParticleDispatchWindowTicks, tick, _particleDispatchesNow);
-
-        // **An entity's effect runs until Valve's own stop reaches it** — `ParticleEffectStop`, or a later dispatch on the
-        // entity with RESET (`DispatchStops`) — so one stopped later than the window is still offered until it is.
-        if (!ReferenceEquals(_stopsOf, timeline))
+        if (_frame.Effects is not { } effects)
         {
-            _stopsOf = timeline;
-            _stops = DispatchStops.Compute(timeline.Dispatches.All, timeline.Dispatches.Names.Name, timeline.Dormancy.DeletedAfter);
-            _dormantAt = new Func<int, bool>?[_stops.Length];
+            return;
+        }
+
+        EffectDispatchFeed dispatches = effects.Dispatches;
+
+        TickWindow.Between(
+            dispatches.All, static dispatch => dispatch.Tick, tick - ParticleDispatchWindowTicks, tick, _particleDispatchesNow);
+
+        // **An entity's effect runs until Valve's own stop reaches it** — `ParticleEffectStop`, a later dispatch on the
+        // entity with RESET, or the owner's deletion (`EffectDispatchFeed.Stops`, written by the host as each happens) — so
+        // one stopped later than the window is still offered until it is. A restored host is another feed: start again.
+        if (!ReferenceEquals(_ownedOf, dispatches))
+        {
+            _ownedOf = dispatches;
+            _ownedScanned = 0;
+            _dormantAt.Clear();
             _owned.Clear();
             _liveOwned.Clear();
             _ownedFired = 0;
+        }
 
-            for (int index = 0; index < _stops.Length; index++)
+        for (; _ownedScanned < dispatches.All.Count; _ownedScanned++)
+        {
+            SceneEffectDispatch dispatch = dispatches.All[_ownedScanned];
+
+            if ((dispatch.Flags & DispatchFromEntity) != 0 &&
+                string.Equals(dispatches.Names.Name(dispatch.Name), "ParticleEffect", StringComparison.Ordinal))
             {
-                SceneEffectDispatch dispatch = timeline.Dispatches.All[index];
-
-                if ((dispatch.Flags & DispatchFromEntity) != 0 &&
-                    string.Equals(timeline.Dispatches.Names.Name(dispatch.Name), "ParticleEffect", StringComparison.Ordinal))
+                // The walk below stops at the first dispatch not yet fired, which is only right in fire order.
+                if (_owned.Count > 0 && dispatch.Tick < dispatches.All[_owned[^1]].Tick)
                 {
-                    // The walk below stops at the first dispatch not yet fired, which is only right in fire order.
-                    if (_owned.Count > 0 && dispatch.Tick < timeline.Dispatches.All[_owned[^1]].Tick)
-                    {
-                        throw new InvalidOperationException(
-                            string.Create(CultureInfo.InvariantCulture, $"dispatch {index} at tick {dispatch.Tick} is out of fire order"));
-                    }
-
-                    _owned.Add(index);
+                    throw new InvalidOperationException(
+                        string.Create(CultureInfo.InvariantCulture, $"dispatch {_ownedScanned} at tick {dispatch.Tick} is out of fire order"));
                 }
+
+                _owned.Add(_ownedScanned);
             }
         }
 
@@ -2578,14 +2585,14 @@ public sealed class BurstEffects
             // Finished, it is offered as it last was (B577): a point fixed at first sight, so a fresh build offers the same.
             if ((dispatch.Flags & DispatchFromEntity) == 0 &&
                 !Reoffer(ParticleDispatchKeys + index) &&
-                string.Equals(timeline.Dispatches.Names.Name(dispatch.Name), "ParticleEffect", StringComparison.Ordinal))
+                string.Equals(dispatches.Names.Name(dispatch.Name), "ParticleEffect", StringComparison.Ordinal))
             {
-                AddParticleEffect(ParticleDispatchKeys + index, dispatch, timeline.Dispatches.ParticleNames, systems, remember: true);
+                AddParticleEffect(ParticleDispatchKeys + index, dispatch, dispatches.ParticleNames, systems, remember: true);
             }
         }
 
         // **An entity's effect runs until Valve ends it** — a `ParticleEffectStop`, a later RESET dispatch on it, or the
-        // owner's deletion (`DispatchStops`) — and is offered until its fade is past, so a seek into the fade builds it fading
+        // owner's deletion (`EffectDispatchFeed.Stops`) — and is offered until its fade is past, so a seek into the fade builds it fading
         // exactly as playing through does. **Dormancy stops its emission, and does not end it** (`OwnerSetDormantTo`,
         // particle_property.cpp:465; `CParticleCollection::SetDormant`, particles.obj).
         // In fire order, so the first not yet fired ends the walk.
@@ -2607,7 +2614,7 @@ public sealed class BurstEffects
             _ownedFired = 0;
         }
 
-        while (_ownedFired < _owned.Count && timeline.Dispatches.All[_owned[_ownedFired]].Tick <= tick)
+        while (_ownedFired < _owned.Count && dispatches.All[_owned[_ownedFired]].Tick <= tick)
         {
             _liveOwned.Add(_owned[_ownedFired++]);
         }
@@ -2623,28 +2630,28 @@ public sealed class BurstEffects
                 continue;
             }
 
-            if (_stops[index] is { } stop && tick >= stop + ParticleDispatchWindowTicks)
+            int? stopped = dispatches.Stops[index];
+
+            if (stopped is { } stop && tick >= stop + ParticleDispatchWindowTicks)
             {
                 continue;
             }
 
             _liveOwned[kept++] = index;
 
-            SceneEffectDispatch dispatch = timeline.Dispatches.All[index];
+            SceneEffectDispatch dispatch = dispatches.All[index];
 
-            AddParticleEffect(
-                ParticleDispatchKeys + index, dispatch, timeline.Dispatches.ParticleNames, systems, _stops[index],
-                _dormantAt[index] ??= DormantAt(timeline.Dormancy, dispatch.Entity));
+            if (!_dormantAt.TryGetValue(index, out Func<int, bool>? dormantAt))
+            {
+                _dormantAt[index] = dormantAt = DormantAt(_frame.Dormancy, dispatch.Entity);
+            }
+
+            AddParticleEffect(ParticleDispatchKeys + index, dispatch, dispatches.ParticleNames, systems, stopped, dormantAt);
         }
 
         _liveOwned.RemoveRange(kept, _liveOwned.Count - kept);
 
         // `C_TETFParticleEffect::PostDataUpdate` is the same dispatch, built on the client as the host fires it.
-        if (_frame.Effects is not { } effects)
-        {
-            return;
-        }
-
         TickWindow.Between(
             effects.TfParticleEffects.All, static dispatch => dispatch.Tick, tick - ParticleDispatchWindowTicks, tick, _tfParticlesNow);
 
@@ -2664,7 +2671,8 @@ public sealed class BurstEffects
     }
 
     /// <summary>An owned dispatch's dormancy question, made once per dispatch and timeline rather than once a frame (B577).</summary>
-    private static Func<int, bool> DormantAt(EntityDormancy dormancy, int owner) => at => dormancy.IsDormant(owner, at);
+    private static Func<int, bool> DormantAt(EntityDormancy? dormancy, int owner) =>
+        dormancy is null ? static _ => false : at => dormancy.IsDormant(owner, at);
 
     /// <summary>One `"ParticleEffect"` dispatch's burst, under a key unique across both sources.</summary>
     private void AddParticleEffect(

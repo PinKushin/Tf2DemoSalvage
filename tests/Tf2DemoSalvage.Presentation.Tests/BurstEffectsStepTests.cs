@@ -123,7 +123,7 @@ public sealed class BurstEffectsStepTests
 
     private static BurstFrame Frame(DemoTimeline timeline, int tick, FreeCamera? viewing = null, bool silent = false, bool firstPerson = false, int? followed = null, bool drawViewmodel = true) =>
         new(timeline, null, null, tick, viewing ?? FarAway, [], null, tick, true, firstPerson, followed, drawViewmodel, false, null, silent,
-            Effects: Hosted.Fired(timeline), HealBeams: Hosted.Host(timeline)?.HealBeams, MuzzleFlashes: Hosted.Host(timeline)?.MuzzleFlashes);
+            Effects: Hosted.Fired(timeline), HealBeams: Hosted.Host(timeline)?.HealBeams, MuzzleFlashes: Hosted.Host(timeline)?.MuzzleFlashes, Dormancy: Hosted.Host(timeline)?.Dormancy);
 
     private static BurstWorld World(IReadOnlyList<ShotTracer>? tracers = null, IReadOnlyList<ShotImpact>? impacts = null) =>
         new(Systems, tracers, impacts, null, static path => Files.GetValueOrDefault(path), Items, Scripts);

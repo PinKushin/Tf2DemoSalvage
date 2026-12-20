@@ -6316,3 +6316,24 @@ impulses 0 on both sides, which is no reading. No corpus demo carries one (findi
 by a synthetic rope (`RunFrame_ARopesSetForceMessage_IsItsImpulseOnTheHost`), with a message for another class id and
 one for an empty index as the controls. Still on the timeline's lists: the medigun SOUNDS and the explosion sounds,
 which `DemoSystems` builds once per demo into the sound schedule, so they move with the schedule itself.
+
+**The owned particle stops are written as they happen, not computed from the whole recording.** An entity's own
+`"ParticleEffect"` dispatch (`PARTICLE_DISPATCH_FROM_ENTITY`) lives in its `ParticleProp()` until something calls
+`StopEmission()` on it. Three things do: a `"ParticleEffectStop"` sent to it (`c_particle_system.cpp:269`), a later
+dispatch on it with `PARTICLE_DISPATCH_RESET_PARTICLES` (`:193`, read only inside the FROM_ENTITY branch), and the
+entity's deletion, which takes its particle property with it. The timeline knew all three in advance: `DispatchStops`
+walked the whole list and asked `Dormancy.DeletedAfter` when the owner would be deleted. The host has none of that
+future. It keeps what the client keeps: each entity's running owned dispatches (`EffectDispatchFeed`'s `_running`), and
+writes the stop tick into `EffectDispatchFeed.Stops` when a stop or reset arrives, or when the host deletes the owner
+(`StopEmission`, called from the entity loop when `EntityDormancy.DeleteCount` moves). The host now keeps its own
+`EntityDormancy` for that and for the econ particles' dormancy, which `BurstEffects` reads as `BurstFrame.Dormancy`.
+
+Why reading the stop late is the same as knowing it early: every reader acts only once the frame's tick is at or past
+the stop (`_burstShown >= stopTick`, `tick >= stop + window`), and by then the host has met it. *Measured* on f12 before
+`DispatchStops` was deleted, the host's stops against the timeline's computed ones: 1,878 of 1,878 equal, 286 of them
+stopped (the control: a reading of nothing would be zero). The cases `DispatchStops`' tests held moved onto the feed
+(`EffectDispatchFeedConformanceTests.Stops_*`, `StopEmission_*`). The host's half, calling `StopEmission` when it deletes
+the owner, had no test at first: sabotaged, every Core and Presentation test stayed green. It is held now by
+`RunFrame_AnOwnedEffectsOwnerDeleted_StopsItAtTheDelete`, a synthetic demo that deletes one owner, with an owner never
+deleted as the control. Not measured: a deletion and a stop on the same tick,
+in either order, on real bytes.

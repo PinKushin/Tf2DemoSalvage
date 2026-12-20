@@ -95,7 +95,9 @@ internal static class SyntheticEffects
     /// <param name="Tick">The tick the snapshot arrives on.</param>
     /// <param name="EntityIndex">The entity.</param>
     /// <param name="Values">The properties that changed.</param>
-    internal sealed record Change(int Tick, int EntityIndex, IReadOnlyDictionary<string, PropertyValue> Values);
+    /// <param name="Update">How it arrives: a delta, or <see cref="EntityUpdateType.Delete"/>, which sends no properties.</param>
+    internal sealed record Change(
+        int Tick, int EntityIndex, IReadOnlyDictionary<string, PropertyValue> Values, EntityUpdateType Update = EntityUpdateType.Delta);
 
     /// <summary>One temp entity: the tick its message arrives on, its class, and its fields by name.</summary>
     /// <param name="Tick">The tick the message arrives on.</param>
@@ -361,8 +363,8 @@ internal static class SyntheticEffects
                 change.EntityIndex,
                 classId,
                 SerialNumber: change.EntityIndex,
-                EntityUpdateType.Delta,
-                Properties(decoder, classId, change.Values));
+                change.Update,
+                change.Update == EntityUpdateType.Delete ? [] : Properties(decoder, classId, change.Values));
 
             byte[] body = decoder.EncodeEntities([changed], [], isDelta: true, 0, out int bits);
 

@@ -951,6 +951,9 @@ public sealed class DemoHost : IDisposable
     /// <summary>Every medigun beam, from the medigun's state as received (B396).</summary>
     public HealBeamFeed HealBeams { get; } = new();
 
+    /// <summary>When each entity was dormant or deleted, as the packets said (B478), kept whole so a seek back finds it.</summary>
+    public EntityDormancy Dormancy { get; } = new();
+
     /// <summary>
     /// A received entity's medigun beam and muzzle flash counters, read from the table as the packet left it: the one
     /// builder the timeline's walk calls too (D293).
@@ -1495,6 +1498,15 @@ public sealed class DemoHost : IDisposable
             Tonemap.Observe(entity.EntityIndex, state, entity.UpdateType);
             ShadowControl.Observe(state, entity.UpdateType);
             Suns.Observe(entity.EntityIndex, state, entity.UpdateType);
+
+            // A deletion, or a slot entered under a new serial, ends the old entity and the effects it owns.
+            int ends = Dormancy.DeleteCount(entity.EntityIndex);
+            Dormancy.Observe(entity.EntityIndex, entity.UpdateType, command.Tick, entity.SerialNumber);
+            if (Dormancy.DeleteCount(entity.EntityIndex) != ends)
+            {
+                Effects.Dispatches.StopEmission(entity.EntityIndex, command.Tick);
+            }
+
             ObserveWeaponFeeds(entity, table, Props!.CombatWeapons, command.Tick, HealBeams, MuzzleFlashes);
         }
 

@@ -77,10 +77,38 @@ public sealed class EffectDispatchFeed
     /// <summary>The string table <c>m_iEffectName</c> points into.</summary>
     public const string TableName = "EffectDispatch";
 
+    /// <summary>`PARTICLE_DISPATCH_FROM_ENTITY`, particle_parse.h:37.</summary>
+    private const int FromEntity = 1 << 0;
+
+    /// <summary>`PARTICLE_DISPATCH_RESET_PARTICLES`, particle_parse.h:38.</summary>
+    private const int ResetParticles = 1 << 1;
+
     private readonly ChunkedList<SceneEffectDispatch> _effects = [];
+
+    private readonly ChunkedList<int?> _stops = [];
+
+    /// <summary>Each entity's owned `"ParticleEffect"` dispatches not yet stopped, by index: what its `ParticleProp()` holds.</summary>
+    private readonly Dictionary<int, List<int>> _running = [];
 
     /// <summary>Every dispatch, in tick order.</summary>
     public IReadOnlyList<SceneEffectDispatch> All => _effects;
+
+    /// <summary>
+    /// Each dispatch's stop tick as the client has met it so far, by index: null while nothing has stopped it, and for every
+    /// dispatch but an entity's own `"ParticleEffect"`.
+    /// </summary>
+    /// <remarks>
+    /// <code>
+    /// // particle_parse.cpp:500-519  StopParticleEffects( pEntity ) → DispatchEffect( "ParticleEffectStop", data )
+    /// // c_particle_system.cpp:269   ParticleEffectStopCallback: pEnt->ParticleProp()->StopEmission()   — every effect it owns
+    /// // c_particle_system.cpp:193   PARTICLE_DISPATCH_RESET_PARTICLES: StopEmission() before Create
+    /// </code>
+    /// **The owner's deletion ends them too** (<see cref="StopEmission"/>, which the host calls as it deletes), and an index
+    /// used again after it is another entity, whose stops are not these. Dormancy is not a stop: it hides the effect
+    /// (`OwnerSetDormantTo`). An effect from no entity is `CNewParticleEffect::Create( NULL, … )`, nobody's to stop. A stop
+    /// is written when it happens, never in advance: a frame reads only stops at or before its own tick.
+    /// </remarks>
+    public IReadOnlyList<int?> Stops => _stops;
 
     /// <summary>The <c>EffectDispatch</c> table: an effect's name by its index.</summary>
     public NameTable Names { get; } = new();
@@ -109,9 +137,46 @@ public sealed class EffectDispatchFeed
             return false;
         }
 
-        _effects.Add(Decode(effect, tick) with { TempEntity = tempEntity, Reliable = reliable });
+        SceneEffectDispatch dispatch = Decode(effect, tick) with { TempEntity = tempEntity, Reliable = reliable };
+        string? name = Names.Name(dispatch.Name);
+
+        if (string.Equals(name, "ParticleEffectStop", StringComparison.Ordinal) ||
+            (string.Equals(name, "ParticleEffect", StringComparison.Ordinal) && (dispatch.Flags & (FromEntity | ResetParticles)) == (FromEntity | ResetParticles)))
+        {
+            StopEmission(dispatch.Entity, tick);
+        }
+
+        _effects.Add(dispatch);
+        _stops.Add(null);
+
+        if (string.Equals(name, "ParticleEffect", StringComparison.Ordinal) && (dispatch.Flags & FromEntity) != 0)
+        {
+            if (!_running.TryGetValue(dispatch.Entity, out List<int>? running))
+            {
+                _running[dispatch.Entity] = running = [];
+            }
+
+            running.Add(_effects.Count - 1);
+        }
 
         return true;
+    }
+
+    /// <summary>
+    /// `ParticleProp()->StopEmission()`: stops every effect the entity at this index still runs, at this tick — a stop sent
+    /// to it, or its deletion.
+    /// </summary>
+    /// <param name="entity">The entity's index.</param>
+    /// <param name="tick">The tick it stopped on.</param>
+    public void StopEmission(int entity, int tick)
+    {
+        if (_running.Remove(entity, out List<int>? running))
+        {
+            foreach (int index in running)
+            {
+                _stops[index] = tick;
+            }
+        }
     }
 
     /// <summary>One `CTEEffectDispatch` as a dispatch: the timeline's record and the host's fire read it alike (D293).</summary>

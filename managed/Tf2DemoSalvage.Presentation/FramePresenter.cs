@@ -745,7 +745,8 @@ public sealed partial class FramePresenter
                          _sound.Reloads,
                          HostEffects,
                          DrawnHost?.HealBeams,
-                         DrawnHost?.MuzzleFlashes)))
+                         DrawnHost?.MuzzleFlashes,
+                         DrawnHost?.Dormancy)))
             {
                 _sound.Emit(whiz, view: true);
             }
