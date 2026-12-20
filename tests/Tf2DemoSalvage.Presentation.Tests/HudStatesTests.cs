@@ -120,6 +120,26 @@ public sealed class HudStatesTests
         HudStates.For(Hosted.At(demo, 20)).ConVars.GetString("mp_timelimit").ShouldBe(expected);
     }
 
+    /// <summary>
+    /// **A cap pulse is stamped on the clock the icons compare it with.** `SetCappingTeam` stamps `gpGlobals->curtime`
+    /// (`c_team_objectiveresource.cpp:324-343`), which during a packet's entity read is the packet's `net_Tick`
+    /// (`CClientState::ProcessTick`, `0x1801fb8c0`), and `CControlPointIcon` compares it with curtime
+    /// (`hud_controlpointicons.cpp:845-865`), which <see cref="HudState.CurTime"/> carries. The demo's tick, 100, is a
+    /// thousand ticks off the server's, so a stamp on the demo's clock lands 1000 ticks in the past.
+    /// </summary>
+    [Test]
+    public void For_ACapStartedInAPacket_StampsThePulseOnTheServersClock()
+    {
+        DemoHost host = Hosted.At(SyntheticPlayer.DemoWithCapping(100, 1100), 100);
+        float interval = host.IntervalPerTick;
+        HudState state = HudStates.For(host);
+
+        float start = state.Objectives!.Points[0].Pulse.Start;
+
+        start.ShouldBe(1100 * interval);
+        ((state.CurTime - start) / interval).ShouldBeInRange(0f, 1f);
+    }
+
     [Test]
     public void ServerConVars_NoTimeline_Throws() =>
         Should.Throw<System.ArgumentNullException>(() => HudStates.ServerConVars(null!, 0));

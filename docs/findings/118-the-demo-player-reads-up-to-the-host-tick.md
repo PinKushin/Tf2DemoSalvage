@@ -6665,3 +6665,21 @@ one; the tests that need a tick use fixtures that carry entities.
   `VoiceStatusCorpusTests`) on `HostTicks` walks.
 
 Not verified by looking.
+
+### A cap pulse is stamped on the server's clock
+
+The move above left one clock behind. The host stamped each packet's cap pulse (`SetCappingTeam`) and escort events with
+the demo tick the packet was read at, because the timeline's `HudState.CurTime` counted demo ticks. The HUD's curtime is
+now the host's, which counts the server's ticks. So on a real demo every stamp landed about a server's tick count in the
+past, and a pulse ended before it was drawn.
+
+The engine's stamp is `gpGlobals->curtime` during the packet's entity read. `CClientState::ProcessTick` (`0x1801fb8c0`)
+sets that to the packet's `net_Tick` before the entities unpack (read from the decompile, as recorded in the memory entry
+`a-latch-prunes-on-the-packet-clock`). The host already keeps that value as `LastTimeStamp`. The stamps now use it.
+
+*Measured* on a synthetic capping demo at demo tick 100 with `net_Tick` 1100: before the fix the pulse started at 1.50 s
+(tick 100). After it, 16.50 s (tick 1100), within a tick of the HUD's curtime.
+
+*Tested by*: `HudStatesTests.For_ACapStartedInAPacket_StampsThePulseOnTheServersClock`, which failed on the old stamp.
+
+Not verified by looking.

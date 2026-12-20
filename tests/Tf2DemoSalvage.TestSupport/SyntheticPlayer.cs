@@ -2732,6 +2732,66 @@ internal static class SyntheticPlayer
                     Body: body)));
     }
 
+    /// <summary>
+    /// A point-of-view recorder on RED (entity 1) and a `CTFObjectiveResource` whose one point BLU is capping, created in
+    /// one full update at <paramref name="tick"/> after a `net_Tick` naming <paramref name="serverTick"/>: the capping
+    /// team's arrival runs `SetCappingTeam`, which stamps `gpGlobals->curtime` (`c_team_objectiveresource.cpp:324-343`).
+    /// </summary>
+    /// <param name="tick">The demo's tick for the packet.</param>
+    /// <param name="serverTick">The server's tick the packet's `net_Tick` names.</param>
+    /// <returns>A demo's bytes.</returns>
+    public static byte[] DemoWithCapping(int tick, int serverTick)
+    {
+        const int ObjectiveClassId = 1;
+        DemoSchema baseline = Schema(OriginTable.NonLocal);
+        DemoSchema schema = new(
+            [
+                .. baseline.Tables,
+                ArrayTable("m_iCappingTeam"),
+                new SendTable(
+                    "DT_BaseTeamObjectiveResource",
+                    NeedsDecoder: true,
+                    [UnsignedInt("m_iNumControlPoints", bits: 4), Table("m_iCappingTeam", "m_iCappingTeam")]),
+                new SendTable("DT_TFObjectiveResource", NeedsDecoder: true, [Table("baseclass", "DT_BaseTeamObjectiveResource")]),
+            ],
+            [.. baseline.ServerClasses, new ServerClass(ObjectiveClassId, "CTFObjectiveResource", "DT_TFObjectiveResource")]);
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+
+        List<DecodedEntity> entities =
+        [
+            Entity(decoder, PlayerClassId, 1, new Dictionary<string, PropertyValue>
+            {
+                ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(SceneTeams.Red),
+                ["m_lifeState"] = PropertyValue.FromInt(0),
+            }),
+            Entity(decoder, ObjectiveClassId, 43, new Dictionary<string, PropertyValue>
+            {
+                ["m_iNumControlPoints"] = PropertyValue.FromInt(1),
+                ["m_iCappingTeam.000"] = PropertyValue.FromInt(SceneTeams.Blu),
+            }),
+        ];
+
+        byte[] body = decoder.EncodeEntities(entities, [], isDelta: false, 0, out int bits);
+
+        return SyntheticDemo.From(
+            SyntheticDemo.DefaultProtocol,
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo(sourceTv: false)),
+            SyntheticDemo.DataTables(schema),
+            SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol,
+                tick,
+                new NetTickMessage(serverTick, 0, 0),
+                new PacketEntitiesMessage(
+                    MaxEntries: 64,
+                    IsDelta: false,
+                    DeltaFromTick: null,
+                    BaselineIndex: false,
+                    UpdatedEntries: entities.Count,
+                    LengthBits: bits,
+                    UpdateBaseline: false,
+                    Body: body)));
+    }
+
     /// <summary>A demo carrying one player (the builder) and one `CObjectSentrygun`, every field of the object set to a distinctive value.</summary>
     /// <param name="rebuilt">
     /// When set, a delta at that tick re-creates the sentry at the same index with a new serial, moved along X, and an empty

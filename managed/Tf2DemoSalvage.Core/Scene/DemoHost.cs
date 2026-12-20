@@ -1556,22 +1556,21 @@ public sealed class DemoHost : IDisposable
 
         // The HUD's entities change as they are received: `RecvProxy_CappingTeam` calls `SetCappingTeam`, which stamps
         // `gpGlobals->curtime` and fires `controlpoint_updatecapping` to the icons (`c_team_objectiveresource.cpp:36-40`,
-        // `:324-343`; `hud_controlpointicons.cpp:845-865`). So the frame state is read per packet. The stamp is on the clock
-        // the HUD compares it with, `HudState.CurTime`, which counts demo ticks (`ClientClock.CurTickAt`, B880): the packet's
-        // own tick. That clock's pause and slam corrections are not applied to the stamp, as the timeline's walk applies none.
-        // **The tick the packet is read at, not its stamp** (group G step 3): a packet through the first full update is read
-        // on playback's first frame (`ReadAt`, `CDemoPlayer::ReadPacket` `0x1800741e0`); a signon keeps its block tick, as
-        // the timeline's builder stamps both.
+        // `:324-343`; `hud_controlpointicons.cpp:845-865`). So the frame state is read per packet. The stamp is
+        // `gpGlobals->curtime` during the entity read, which `CClientState::ProcessTick` (`0x1801fb8c0`) has set to the
+        // packet's `net_Tick`: `LastTimeStamp`, on the server's clock `HudState.CurTime` carries (`DemoHost.CurTime`).
+        // The frame's own tick stays the tick the packet is read at (group G step 3, `ReadAt`).
         int read = StampAt(command);
+        float stamp = LastTimeStamp;
         EntityStateTable table = _table;
         ClientEntityList? received = Entities;
         Frame = DemoTimeline.ReadFrame(
             read, table, Frame, [], DemoTimeline.LocalTeam(table, _playerSlot),
             index => received?.Get(index) is { IsDormant: true }, index => _precache.Path(ModelPrecache.Unpack(index, _state.NetworkProtocol)),
-            _materials, read * IntervalPerTick, null);
+            _materials, stamp, null);
 
         // `C_TeamTrainWatcher::OnDataChanged`'s client-side events, as received, on the same clock as the cap pulse.
-        _escort.Note(table, read * IntervalPerTick);
+        _escort.Note(table, stamp);
 
         // The four entity feeds, observed per received entity and sampled per packet, as the timeline's walk does.
         foreach (DecodedEntity entity in applied)
