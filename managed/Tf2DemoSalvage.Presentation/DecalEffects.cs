@@ -27,6 +27,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="MaxModelDecals">`r_maxmodeldecal`.</param>
 /// <param name="Scripts">The soundscripts the game loaded, or null.</param>
 /// <param name="Silent">Whether this pass is a seek's replay, which nobody hears.</param>
+/// <param name="Dispatches">The drawn host's fired effect dispatches (D283 group G), whose impacts on entities decal them; null for none.</param>
 public readonly record struct DecalFrame(
     DemoTimeline? Timeline,
     LoadedMap? Loaded,
@@ -37,7 +38,8 @@ public readonly record struct DecalFrame(
     int MaxDecals,
     int MaxModelDecals,
     SoundScriptCatalog? Scripts,
-    bool Silent);
+    bool Silent,
+    EffectDispatchFeed? Dispatches = null);
 
 /// <summary>What a seek's replay of the model decals did, for the view's log of what it cost.</summary>
 /// <param name="Stepped">How many ticks were posed.</param>
@@ -165,8 +167,14 @@ public sealed class DecalEffects
     /// <summary>Every entity's model decals, drawn by the device after each model.</summary>
     private readonly ModelDecals _modelDecals = new();
 
-    /// <summary>The server's impacts on entities, found once per timeline.</summary>
-    private IReadOnlyList<(int Index, SceneEffectDispatch Dispatch)>? _entityImpacts;
+    /// <summary>The server's impacts on entities the drawn host has fired, in fire order.</summary>
+    private readonly List<(int Index, SceneEffectDispatch Dispatch)> _entityImpacts = [];
+
+    /// <summary>The dispatch feed <see cref="_entityImpacts"/> was read from.</summary>
+    private EffectDispatchFeed? _entityImpactsOf;
+
+    /// <summary>How much of that feed has been read.</summary>
+    private int _entityImpactsRead;
 
     /// <summary>The impact and bullet lists last checked for tick order, and whether each was in it.</summary>
     private object? _impactsOrderOf;
@@ -431,7 +439,7 @@ public sealed class DecalEffects
         // places a decal as its event arrives, and walking the whole match each frame to find this frame's (12,518 client
         // bullets on f12) is a cost it never pays. Both lists are in tick order, so the window is found by search; a list
         // that is not is walked whole, which visits the same items in the same order, since the guards below still run.
-        IReadOnlyList<(int Index, SceneEffectDispatch Dispatch)> entityImpacts = EntityImpacts(timeline);
+        List<(int Index, SceneEffectDispatch Dispatch)> entityImpacts = EntityImpacts();
         (int firstImpact, int impactsEnd) = LandedWindow.Landed(
             entityImpacts, static impact => impact.Dispatch.Tick, ref _impactsOrderOf, ref _impactsInOrder, from, tick);
         for (int at = firstImpact; at < impactsEnd; at++)
@@ -1049,17 +1057,38 @@ public sealed class DecalEffects
         return new DecalReplayReport(_replayStepped, _replaySkipping, _modelDecals.Count);
     }
 
-    /// <summary>The server's impacts on entities, selected once per demo.</summary>
-    private IReadOnlyList<(int Index, SceneEffectDispatch Dispatch)> EntityImpacts(DemoTimeline timeline)
+    /// <summary>
+    /// The server's impacts on entities the drawn host has fired (D283 group G), read on from where the last frame stopped; a
+    /// host restored from a checkpoint is another feed and is read from its start. None without a host.
+    /// </summary>
+    private List<(int Index, SceneEffectDispatch Dispatch)> EntityImpacts()
     {
-        if (_entityImpacts is null)
+        if (_frame.Dispatches is not { } dispatches)
         {
-            _entityImpacts = ServerImpacts.OnEntities(timeline.Dispatches.All, timeline.Dispatches.Names.Name);
+            _entityImpacts.Clear();
+            _entityImpactsOf = null;
 
-            // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
-            _renderLog.LogInformation(
-                "{Message}",
-                string.Create(CultureInfo.InvariantCulture, $"model decals: {_entityImpacts.Count} server impacts on entities"));
+            return _entityImpacts;
+        }
+
+        if (!ReferenceEquals(dispatches, _entityImpactsOf))
+        {
+            _entityImpacts.Clear();
+            _entityImpactsOf = dispatches;
+            _entityImpactsRead = 0;
+        }
+
+        int had = _entityImpacts.Count;
+        ServerImpacts.CollectOnEntities(dispatches.All, dispatches.Names.Name, _entityImpactsRead, _entityImpacts);
+        _entityImpactsRead = dispatches.All.Count;
+
+        // The list grows in place, so the window's cached tick-order answer is asked again when what was added breaks it.
+        for (int at = Math.Max(1, had); at < _entityImpacts.Count; at++)
+        {
+            if (_entityImpacts[at - 1].Dispatch.Tick > _entityImpacts[at].Dispatch.Tick)
+            {
+                _impactsOrderOf = null;
+            }
         }
 
         return _entityImpacts;
@@ -1078,7 +1107,7 @@ public sealed class DecalEffects
             }
         }
 
-        foreach ((int _, SceneEffectDispatch impact) in EntityImpacts(timeline))
+        foreach ((int _, SceneEffectDispatch impact) in EntityImpacts())
         {
             if (impact.Tick > start && impact.Tick < target)
             {
@@ -1164,7 +1193,7 @@ public sealed class DecalEffects
         Dictionary<int, int> wipedAt = LastWipes(timeline, target, floor);
         int earliest = target;
 
-        foreach ((int _, SceneEffectDispatch impact) in EntityImpacts(timeline))
+        foreach ((int _, SceneEffectDispatch impact) in EntityImpacts())
         {
             if (impact.Tick < earliest && impact.Tick < target &&
                 wipedAt.TryGetValue(impact.Entity, out int wiped) && impact.Tick > wiped)

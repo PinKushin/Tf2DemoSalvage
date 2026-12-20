@@ -36,22 +36,34 @@ public static class ServerImpacts
     public static IReadOnlyList<(int Index, SceneEffectDispatch Dispatch)> OnEntities(
         IReadOnlyList<SceneEffectDispatch> dispatches, Func<int, string?> name)
     {
+        List<(int Index, SceneEffectDispatch Dispatch)> found = [];
+        CollectOnEntities(dispatches, name, 0, found);
+
+        return found;
+    }
+
+    /// <summary>The same, from one index of a feed still growing, added to a list: a frame reads only what fired since the last.</summary>
+    /// <param name="dispatches">The dispatch feed, in tick order.</param>
+    /// <param name="name">A dispatch's name by its index in the <c>EffectDispatch</c> table.</param>
+    /// <param name="from">The first index not yet read.</param>
+    /// <param name="into">The list the impacts are added to.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static void CollectOnEntities(
+        IReadOnlyList<SceneEffectDispatch> dispatches, Func<int, string?> name, int from, ICollection<(int Index, SceneEffectDispatch Dispatch)> into)
+    {
         ArgumentNullException.ThrowIfNull(dispatches);
         ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(into);
 
-        List<(int, SceneEffectDispatch)> found = [];
-
-        for (int index = 0; index < dispatches.Count; index++)
+        for (int index = from; index < dispatches.Count; index++)
         {
             SceneEffectDispatch dispatch = dispatches[index];
 
             if (dispatch.Entity > 0 && string.Equals(name(dispatch.Name), ImpactEffect, StringComparison.Ordinal))
             {
-                found.Add((index, dispatch));
+                into.Add((index, dispatch));
             }
         }
-
-        return found;
     }
 
     /// <summary>`Impact`'s ray against an entity: from `vecStart` to 8 units past `vecOrigin`, bloated by 1.1 — `AddDecal`.</summary>

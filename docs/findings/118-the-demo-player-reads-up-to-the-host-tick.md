@@ -6337,3 +6337,12 @@ the owner, had no test at first: sabotaged, every Core and Presentation test sta
 `RunFrame_AnOwnedEffectsOwnerDeleted_StopsItAtTheDelete`, a synthetic demo that deletes one owner, with an owner never
 deleted as the control. Not measured: a deletion and a stop on the same tick,
 in either order, on real bytes.
+
+**The model decals' server impacts followed.** `DecalEffects` picked the `"Impact"` dispatches on entities out of the
+timeline's whole list once per demo. It now reads them from the drawn host's dispatch feed (`DecalFrame.Dispatches`), from
+where the last frame stopped; a host restored from a checkpoint is another feed and is read from its start. Each impact
+keeps its index in the feed, which seeds its decal pick, and the host's feed matches the timeline's entry for entry on f12
+(the `host-effects` count above), so the picks are the same. The seek's decal replay reads the same list: at the landing
+the host has fired everything up to the target. The replay itself is still the timeline-era layer D295 deletes; this
+moves only its input. Tested by the decal suite against a hosted synthetic demo (17 of its tests redden when the feed
+is not read), and by `DecalFrameAt_WithAHostedPlayback_CarriesTheHostsDispatches` for the presenter's wiring.

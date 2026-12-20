@@ -524,7 +524,7 @@ public sealed partial class FramePresenter
     private BulletScene BulletSceneNow => new(_frame.Timeline, _frame.Loaded?.Level, _moments.Source, _frame.ShownTick, _moments.SamplesPlaying(_frame.Playing));
 
     /// <summary>What the decals are stepped against at a tick this frame shows.</summary>
-    private DecalFrame DecalFrameAt(int tick) =>
+    internal DecalFrame DecalFrameAt(int tick) =>
         new(
             _frame.Timeline,
             _frame.Loaded,
@@ -535,7 +535,8 @@ public sealed partial class FramePresenter
             _frame.MaxDecals,
             _frame.MaxModelDecals,
             _sound.Scripts,
-            Replaying);
+            Replaying,
+            DrawnHost?.Effects.Dispatches);
 
     /// <summary>The same for a light tick, which shows no frame of its own: its bullets traced at the tick, playing.</summary>
     private DecalFrame LightDecalFrameAt(int tick) =>

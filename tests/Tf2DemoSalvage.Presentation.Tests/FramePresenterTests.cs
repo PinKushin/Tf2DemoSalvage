@@ -196,6 +196,23 @@ public sealed class FramePresenterTests
             "light styles first, because the decals and the particles are lit by them; the particles last, with the impacts joined");
     }
 
+    /// <summary>
+    /// The model decals read the drawn host's fired dispatches (D283 group G), so the impacts on players are the ones it fired;
+    /// the control: with no playback there are none.
+    /// </summary>
+    [Test]
+    public void DecalFrameAt_WithAHostedPlayback_CarriesTheHostsDispatches()
+    {
+        DemoTimeline timeline = SyntheticEffects.TimelineWrittenWith(PlayerFlagLayout.Current);
+        byte[] demo = SyntheticEffects.Demo([new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))], [], [], []);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => false), 0.25);
+
+        Presenter().DecalFrameAt(100).Dispatches.ShouldBeNull();
+        Presenter(new TimelineMoments(timeline) { Playback = playback }).DecalFrameAt(100).Dispatches
+            .ShouldBeSameAs(playback.Host.Effects.Dispatches);
+    }
+
     /// <remarks>
     /// **The seek is the frame's one decision, and a frame that runs no effects keeps it** (D221): with no trail
     /// definition — every CI run — no burst steps, and the seek waits for the frame that does.

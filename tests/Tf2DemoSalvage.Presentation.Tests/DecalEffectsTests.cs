@@ -74,7 +74,7 @@ public sealed class DecalEffectsTests
     private static readonly DemoTimeline Timeline = ImpactTimeline(Blue);
 
     /// <summary>The same with the victim on <paramref name="victimTeam"/>, and the impact's damage bits <see cref="Red"/>.</summary>
-    private static DemoTimeline ImpactTimeline(int victimTeam) => DemoTimeline.Build(SyntheticEffects.Demo(
+    private static DemoTimeline ImpactTimeline(int victimTeam) => Hosted.Build(SyntheticEffects.Demo(
         [
             new(Shooter, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(100f, 0f, -40f, Red)),
             new(Victim, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, -40f, victimTeam)),
@@ -144,7 +144,8 @@ public sealed class DecalEffectsTests
             2048,
             50,
             null,
-            silent);
+            silent,
+            Hosted.Fired(Timeline)?.Dispatches);
 
     /// <summary>The presenter over a victim posed and skinned, a device holding his model, and what was logged.</summary>
     private static (DecalEffects Decals, FakeDecalUpload Device, FakePosedEntities Models, RecordingLogger Log) Presenter()
