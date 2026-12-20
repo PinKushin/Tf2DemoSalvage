@@ -6714,3 +6714,30 @@ resolves at 1.50 s.
 reddened at 1.50 s against 16.50 s.
 
 Not verified by looking.
+
+### A seek's HUD pre-roll is frames of the one walk
+
+A seek's HUD hears a reach of ticks before the target, a frame a tick (D275). It used to hear them in a loop of its own,
+ahead of the scene's pre-roll, reading the timeline. Once the HUD's state came from the host alone, that loop found no host
+on those ticks: the seek holds the host until the scene's window (D292), so every HUD tick before the window read a default
+state. *Measured* on the checkpoint pass's demo, seeking to 1000: 667 of the 800 HUD ticks had no host standing on them.
+
+The pre-roll is now one walk. The seek restores the newest checkpoint before the HUD's first tick, not only a pre-roll
+before the target. The host's hold ends at the HUD's first tick, so the jump lands there and each light tick after it is
+a frame the host plays. The HUD hears each light tick right after the host stands on it, on what that host read. The HUD
+loop, `HudTicksPerFrame` and the HUD's own spread are gone; the HUD's ticks spread with the walk's, `RewindTicksPerFrame` a
+frame.
+
+*Costs it adds:* a seek walks from a checkpoint before the HUD's reach, up to the reach plus a checkpoint spacing of light
+ticks, where before it walked a spacing plus a pre-roll. Not measured.
+
+*Not established:*
+- A light tick the host plays keeps no checkpoint. The background pass's light step poses the timeline, so a checkpoint
+  kept from a host-played tick would differ from the pass's. Which one the playthrough's state is was not settled here.
+- The overlay's own pre-roll (`HudPreRollBefore`, a reset with no seek) still runs HUD ticks with no walk, so it still reads
+  no host. That moves next.
+
+*Tested by*: `CheckpointPassTests.Seek_WithAHud_HearsEachTickOfItsReachOnTheHostStandingOnIt` (red at 667 hostless ticks
+before the hold moved). `FramePresenterHudTests.ShowMoment_ASeekInAHostFrame_*` moved its targets past the reach.
+
+Not verified by looking.

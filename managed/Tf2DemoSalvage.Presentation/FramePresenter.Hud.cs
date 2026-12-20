@@ -591,7 +591,9 @@ public sealed partial class FramePresenter
             return;
         }
 
-        (bool reset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, IReadOnlyList<Core.Scene.SceneUserMessage> messages) = _hudEvents.Advance(timeline, tick);
+        // What the host standing on the tick read (D283 group G), as a played frame's HUD hears it.
+        (bool reset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, IReadOnlyList<Core.Scene.SceneUserMessage> messages) =
+            _hudEvents.Advance(timeline, LandedHost(tick)?.HudHeard, tick);
 
         HudEventsHeard = HudEventFeed.ResolveFrame(timeline, crossed, _window?.MapName() ?? string.Empty, reset || !window, _moments.Source, _moments.VisionHeld);
         _preRollHud = window;

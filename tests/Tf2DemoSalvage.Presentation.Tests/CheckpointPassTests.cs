@@ -150,6 +150,54 @@ public sealed partial class CheckpointPassTests
     }
 
     /// <summary>
+    /// **A seek's HUD hears each tick of its reach on the host standing on that tick** (D275, D283 group G): the HUD's
+    /// listeners read the world as the frame at that tick left it, so its pre-roll is frames of the one walk, which starts
+    /// at a checkpoint before the reach. Seeking to 1000 with the pass's checkpoints, every tick the HUD asks the window for,
+    /// from a reach before the target, has the walk's host landed on it. Before group G the HUD's ticks before the scene's
+    /// window ran ahead of the walk, with no host on them.
+    /// </summary>
+    [Test]
+    public void Seek_WithAHud_HearsEachTickOfItsReachOnTheHostStandingOnIt()
+    {
+        using CheckpointPass pass = new(DemoTimeline.Build(Bytes), static _ => Pipe.Over(DemoTimeline.Build(Bytes)).Posing, NullLogger.Instance);
+
+        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
+
+        using DemoPlayback playback = Walked();
+        Seeker seek = new(playback: playback) { Playing = true };
+        List<(int Tick, int? Landed)> asked = [];
+        TimelineMoments moments = (TimelineMoments)seek.Moments.Source!;
+
+        seek.Frames.Follow(pass);
+        seek.Frames.AttachHud(new HudWindow(
+            new FpsPanelTests.SolidGdi(),
+            static () => GameContent.Open(null, NullLoggerFactory.Instance),
+            static () => "cp_test",
+            tick =>
+            {
+                asked.Add((tick, moments.LandedHost(tick)?.PlaybackTick));
+
+                return (new HudView(seek.Timeline, tick, null, null, null, null, 1f, 90f, CameraMode.Free, null), [], seek.Frame(tick));
+            },
+            static () => default,
+            static () => 2.5d,
+            static () => null,
+            static _ => null));
+        seek.Frames.BuildOverlay(
+            new OverlayFrame(seek.Timeline, null, "cp_test", seek.Timeline.FirstTick, 1280, 720, new CrosshairSettings(), 0, false, 0.016d, false, null), null);
+        asked.Clear();
+
+        seek.Show(1000d);
+
+        int reach = WindowReach.HudTicks(new WindowSettings(), seek.Timeline.IntervalPerTick);
+        int from = Math.Max(seek.Timeline.FirstTick, 1000 - reach);
+        List<(int Tick, int? Landed)> heard = [.. asked.Where(pair => pair.Tick < 1000)];
+
+        heard.Select(pair => pair.Tick).ShouldBe(Enumerable.Range(from, 1000 - from), "the control: the HUD heard its reach");
+        heard.Where(pair => pair.Landed != pair.Tick).ShouldBeEmpty();
+    }
+
+    /// <summary>
     /// A seek past the pass's progress draws at once — every entity forgotten, nothing restored, the target's own window posed
     /// (133 ticks) — keeps nothing, and is owed its exact frame; once the pass has reached it, the next frame rebuilds it from
     /// the pass's checkpoint at 266 (183 ticks) and redraws 450 with nothing more asked. A seek behind the pass is exact at

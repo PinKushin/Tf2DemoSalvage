@@ -770,7 +770,7 @@ public sealed class FramePresenterHudTests
 
     /// <summary>
     /// **A seek spread over frames hears its HUD reach a frame's share at a time, and a frame between hears nothing** (D275):
-    /// with `SkipsAcrossFrames`, the HUD's ticks before the window take at most `HudTicksPerFrame` a frame, and an overlay
+    /// with `SkipsAcrossFrames`, the HUD hears each tick of the one walk, at most `RewindTicksPerFrame` a frame, and an overlay
     /// drawn between batches asks the window nothing — a frame at the transport's tick would be heard out of order. The landing
     /// hears every tick once, in order, as the one-call seek does. The control: the one-call seek asks the same ticks.
     /// </summary>
@@ -803,7 +803,7 @@ public sealed class FramePresenterHudTests
         }
 
         frames.ShouldBeGreaterThan(4, "the control: the seek was spread");
-        mostInAFrame.ShouldBeLessThanOrEqualTo(FramePresenter.HudTicksPerFrame);
+        mostInAFrame.ShouldBeLessThanOrEqualTo(FramePresenter.RewindTicksPerFrame);
         // The last frame's overlay, after its landing, asks at the target once more.
         spread.Asked.ShouldBe([.. once.Asked, target]);
     }
@@ -1005,8 +1005,8 @@ public sealed class FramePresenterHudTests
     /// <summary>
     /// **Every pre-roll tick in a host frame reads on from the one before, as the pass's do** (D271; B876 review 7 D): the
     /// seek's batch is posed inside one host frame, but each light tick, like each window tick, is its own frame of the
-    /// playthrough. A cold seek to 400 starts as a jump (the pass's first frame); a rewind to 350, restored from the checkpoint
-    /// at 133, reads its first tick on from 133, as the pass did when it reached 134; each landing reads on from the tick
+    /// playthrough. A cold seek to 1500 starts as a jump (the pass's first frame); a rewind to 1400, restored from the newest
+    /// checkpoint before the HUD's reach, reads its first tick on from it, as the pass did; each landing reads on from the tick
     /// before, as the playthrough's frame there does. The control: the seeks posed light ticks.
     /// </summary>
     [Test]
@@ -1027,9 +1027,11 @@ public sealed class FramePresenterHudTests
             return [.. source.FrameStarts.Skip(before).Zip(source.FrameTicks.Skip(before))];
         }
 
-        int coldTarget = Timeline.FirstTick + 400;
-        int rewindTarget = Timeline.FirstTick + 350;
-        int restored = (rewindTarget - SceneCheckpoints.PreRollTicks) / SceneCheckpoints.SpacingTicks * SceneCheckpoints.SpacingTicks;
+        // The walk starts before the HUD's reach (D283 group G), so the rewind restores the newest checkpoint before it.
+        int reach = WindowReach.HudTicks(new WindowSettings(), Timeline.IntervalPerTick);
+        int coldTarget = Timeline.FirstTick + 1500;
+        int rewindTarget = Timeline.FirstTick + 1400;
+        int restored = (rewindTarget - reach - 1) / SceneCheckpoints.SpacingTicks * SceneCheckpoints.SpacingTicks;
 
         // The landing included: it is the playthrough's frame at the target, reading on as well (review 7 G).
         List<(double Read, double Tick)> cold = Seek(coldTarget);
