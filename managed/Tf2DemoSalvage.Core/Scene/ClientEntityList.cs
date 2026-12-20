@@ -575,7 +575,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
     /// <param name="frameTime">The frame's `gpGlobals->frametime`, which a scene's clock advances by.</param>
-    public void PerformThinkFunctions(float curtime, float frameTime = 0f)
+    /// <param name="tick">The frame's whole tick, which an overhead icon a think adds is made at.</param>
+    public void PerformThinkFunctions(float curtime, float frameTime = 0f, int tick = 0)
     {
         foreach (ClientEntity entity in _entities.Values)
         {
@@ -583,6 +584,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             {
                 ArrowThink(entity, curtime);
             }
+
+            // A player's `ClientThink` for his overhead icons, dormant or not (`c_tf_player.cpp:6109-6111`, B765).
+            entity.Overhead?.Think(entity.OverheadInputs, tick);
 
             // `C_SceneEntity::ClientThink`, at `CLIENT_THINK_ALWAYS` from its creation (`c_sceneentity.cpp:317`, `:995-998`).
             entity.Scene?.DoThink(this, frameTime);

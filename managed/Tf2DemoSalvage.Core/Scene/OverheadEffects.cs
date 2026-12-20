@@ -107,9 +107,26 @@ public sealed class OverheadEffects
     /// <param name="tick">The update's tick, which an icon it adds is made at.</param>
     public void Step(in OverheadInputs inputs, int tick = 0)
     {
+        DataChanged(inputs, tick);
+        Think(inputs);
+    }
+
+    /// <summary>`OnDataChanged`'s icons, at a data update the player received (the host's half of <see cref="Step"/>).</summary>
+    /// <param name="inputs">What the update reads.</param>
+    /// <param name="tick">The update's tick, which an icon it adds is made at.</param>
+    public void DataChanged(in OverheadInputs inputs, int tick)
+    {
         _now = tick;
         _dormant = false;
         DataChanged(inputs);
+    }
+
+    /// <summary>`ClientThink`'s icons, once a frame, dormant or not (`client_thinklist.cpp:186-220`).</summary>
+    /// <param name="inputs">What he last received.</param>
+    /// <param name="tick">The frame's tick, which an icon it adds is made at.</param>
+    public void Think(in OverheadInputs inputs, int tick)
+    {
+        _now = tick;
         Think(inputs);
     }
 

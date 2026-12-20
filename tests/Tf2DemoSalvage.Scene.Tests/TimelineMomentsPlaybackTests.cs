@@ -32,13 +32,12 @@ public sealed class TimelineMomentsPlaybackTests
         return SyntheticProp.DemoWithMotion(frames);
     }
 
-    private static (TimelineMoments Moments, DemoPlayback Playback) Moments(
-        IReadOnlySet<string> played, byte[]? hosted = null, Func<int>? jumps = null)
+    private static (TimelineMoments Moments, DemoPlayback Playback) Moments(byte[]? hosted = null, Func<int>? jumps = null)
     {
         byte[] demo = Stepping();
         DemoPlayback playback = new(
             SyntheticDemo.Synced(hosted ?? demo), SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => false), 0.25);
-        return (new TimelineMoments(DemoTimeline.Build(demo)) { Playback = playback, PlayedClasses = played, Jumps = jumps }, playback);
+        return (new TimelineMoments(DemoTimeline.Build(demo)) { Playback = playback, Jumps = jumps }, playback);
     }
 
     /// <summary>
@@ -483,7 +482,6 @@ public sealed class TimelineMomentsPlaybackTests
         TimelineMoments moments = new(DemoTimeline.Build(Wearing(3), models: facts))
         {
             Playback = playback,
-            PlayedClasses = new HashSet<string>(StringComparer.Ordinal),
         };
         List<SceneProp> props = [];
         for (double tick = 1; tick <= 10; tick++)
@@ -502,7 +500,7 @@ public sealed class TimelineMomentsPlaybackTests
     [Test]
     public void PropsAt_APlayedClass_IsDrawnWhereTheHostDrawsIt()
     {
-        (TimelineMoments moments, DemoPlayback playback) = Moments(new HashSet<string>(StringComparer.Ordinal) { "CDynamicProp" });
+        (TimelineMoments moments, DemoPlayback playback) = Moments();
         using (playback)
         {
             List<(double Tick, float Drawn, float Host)> frames = [];
@@ -523,7 +521,7 @@ public sealed class TimelineMomentsPlaybackTests
     [Test]
     public void PropsAt_APlayedClass_IsNotWhereTheTimelineDrawsIt()
     {
-        (TimelineMoments moments, DemoPlayback playback) = Moments(new HashSet<string>(StringComparer.Ordinal) { "CDynamicProp" });
+        (TimelineMoments moments, DemoPlayback playback) = Moments();
         using (playback)
         {
             DemoTimeline timeline = DemoTimeline.Build(Stepping());
@@ -555,8 +553,7 @@ public sealed class TimelineMomentsPlaybackTests
                 hostClass,
                 [.. Enumerable.Range(0, 40).Select(tick => (tick, 1000 + tick, (int?)(1000 + tick), (float?)(tick * 10f), true))]);
 
-        (TimelineMoments moments, DemoPlayback playback) =
-            Moments(new HashSet<string>(StringComparer.Ordinal) { SyntheticProp.PropClassName }, hosted);
+        (TimelineMoments moments, DemoPlayback playback) = Moments(hosted);
         using (playback)
         {
             // The control: the same timeline with no host draws it.
@@ -576,7 +573,7 @@ public sealed class TimelineMomentsPlaybackTests
     [TestCase(true, false)]
     public void PropsAt_APlayedEntityOutOfTheRenderList_IsNotDrawn(bool dormant, bool drawn)
     {
-        (TimelineMoments moments, DemoPlayback playback) = Moments(new HashSet<string>(StringComparer.Ordinal) { "CDynamicProp" });
+        (TimelineMoments moments, DemoPlayback playback) = Moments();
         using (playback)
         {
             Drawn(moments, 12d).ShouldBeTrue();
@@ -586,22 +583,6 @@ public sealed class TimelineMomentsPlaybackTests
             }
 
             Drawn(moments, 12.6d).ShouldBe(drawn);
-        }
-    }
-
-    /// <summary>
-    /// Every class is the host's once it draws the frame (D283 group G): the props are its leaf system's, with no list of
-    /// classes left on the timeline. The control above shows the host and the timeline draw this prop sixty units apart.
-    /// </summary>
-    [Test]
-    public void PropsAt_AClassOutsideThePlayedList_IsDrawnWhereTheHostDrawsIt()
-    {
-        (TimelineMoments moments, DemoPlayback playback) = Moments(new HashSet<string>(StringComparer.Ordinal));
-        using (playback)
-        {
-            float drawn = DrawnX(moments, 20d);
-
-            BitConverter.SingleToInt32Bits(drawn).ShouldBe(BitConverter.SingleToInt32Bits(playback.Host.Entities!.Get(Prop)!.Origin[0]));
         }
     }
 
@@ -620,7 +601,7 @@ public sealed class TimelineMomentsPlaybackTests
     {
         int jumps = 0;
         (TimelineMoments moments, DemoPlayback playback) =
-            Moments(new HashSet<string>(StringComparer.Ordinal) { "CDynamicProp" }, jumps: () => jumps);
+            Moments(jumps: () => jumps);
         using (playback)
         {
             List<SceneProp> props = [];
@@ -671,9 +652,8 @@ public sealed class TimelineMomentsPlaybackTests
     [Test]
     public void PropsAt_APausedFrame_IsTheHostsLastReceivedAndPlaysNothing()
     {
-        HashSet<string> played = new(StringComparer.Ordinal) { "CDynamicProp" };
-        (TimelineMoments moments, DemoPlayback playback) = Moments(played, Stepping(20f));
-        (TimelineMoments straight, DemoPlayback control) = Moments(played, Stepping(20f));
+        (TimelineMoments moments, DemoPlayback playback) = Moments(Stepping(20f));
+        (TimelineMoments straight, DemoPlayback control) = Moments(Stepping(20f));
         using (playback)
         using (control)
         {
@@ -697,9 +677,8 @@ public sealed class TimelineMomentsPlaybackTests
     [Test]
     public void PropsAt_APauseBetweenTicks_HoldsTheFrameDrawnAndReplaysNothing()
     {
-        HashSet<string> played = new(StringComparer.Ordinal) { "CDynamicProp" };
-        (TimelineMoments moments, DemoPlayback playback) = Moments(played, Stepping(20f));
-        (TimelineMoments straight, DemoPlayback control) = Moments(played, Stepping(20f));
+        (TimelineMoments moments, DemoPlayback playback) = Moments(Stepping(20f));
+        (TimelineMoments straight, DemoPlayback control) = Moments(Stepping(20f));
         using (playback)
         using (control)
         {
@@ -732,8 +711,7 @@ public sealed class TimelineMomentsPlaybackTests
     [TestCase(21d)]
     public void PropsAt_APausedShowOffTheTickDrawn_IsTheTimelinesAndLeavesTheHost(double tick)
     {
-        HashSet<string> played = new(StringComparer.Ordinal) { "CDynamicProp" };
-        (TimelineMoments moments, DemoPlayback playback) = Moments(played, Stepping(20f));
+        (TimelineMoments moments, DemoPlayback playback) = Moments(Stepping(20f));
         TimelineMoments timeline = new(DemoTimeline.Build(Stepping()));
         using (playback)
         {
@@ -760,13 +738,12 @@ public sealed class TimelineMomentsPlaybackTests
     [TestCase(30d)]
     public void PropsAt_APausedJump_IsTheTimelinesAndLeavesTheJumpToPlay(double target)
     {
-        HashSet<string> played = new(StringComparer.Ordinal) { "CDynamicProp" };
         float timeline = DrawnX(new TimelineMoments(DemoTimeline.Build(Stepping())), target, interpolating: false);
         int[] replayed = new int[2];
         for (int paused = 0; paused < 2; paused++)
         {
             int jumps = 0;
-            (TimelineMoments moments, DemoPlayback playback) = Moments(played, Stepping(20f), () => jumps);
+            (TimelineMoments moments, DemoPlayback playback) = Moments(Stepping(20f), () => jumps);
             using (playback)
             {
                 DrawnX(moments, 30d);
@@ -801,13 +778,12 @@ public sealed class TimelineMomentsPlaybackTests
     [Test]
     public void PropsAt_APausedReadOfAJumpLandedShort_IsTheHosts()
     {
-        HashSet<string> played = new(StringComparer.Ordinal) { "CDynamicProp" };
         int shortOf = 0;
         float timeline = DrawnX(new TimelineMoments(DemoTimeline.Build(Stepping())), 19d, interpolating: false);
         for (int rate = 1; rate <= 40; rate++)
         {
             int jumps = 0;
-            (TimelineMoments moments, DemoPlayback playback) = Moments(played, Stepping(20f), () => jumps);
+            (TimelineMoments moments, DemoPlayback playback) = Moments(Stepping(20f), () => jumps);
             using (playback)
             {
                 for (double tick = 5d; tick < 10d; tick += rate / 100d)
@@ -836,8 +812,7 @@ public sealed class TimelineMomentsPlaybackTests
     [Test]
     public void PropsAt_AResumeOnTheHeldTick_DrawsPlayingAgain()
     {
-        HashSet<string> played = new(StringComparer.Ordinal) { "CDynamicProp" };
-        (TimelineMoments moments, DemoPlayback playback) = Moments(played, Stepping(20f));
+        (TimelineMoments moments, DemoPlayback playback) = Moments(Stepping(20f));
         using (playback)
         {
             DrawnX(moments, 20d);
@@ -858,8 +833,7 @@ public sealed class TimelineMomentsPlaybackTests
     public void Advance_AResumeIntoAWaitingJump_GivesThePauseHoldBack()
     {
         int jumps = 0;
-        HashSet<string> played = new(StringComparer.Ordinal) { "CDynamicProp" };
-        (TimelineMoments moments, DemoPlayback playback) = Moments(played, Stepping(20f), () => jumps);
+        (TimelineMoments moments, DemoPlayback playback) = Moments(Stepping(20f), () => jumps);
         using (playback)
         {
             DrawnX(moments, 5d);
@@ -909,5 +883,26 @@ public sealed class TimelineMomentsPlaybackTests
         moments.LandedHost(105).ShouldNotBeNull("the control: the host landed on the tick");
         timeline.PlayerAt(105, Recorder)?.Velocity.ShouldNotBe((40f, 0f, 0f), "the control: the networked velocity differs");
         (recorder.Velocity, recorder.GroundEntity is not null).ShouldBe(((40f, 0f, 0f), onGround));
+    }
+
+    /// <summary>
+    /// Every player is the host's once it stands on the tick (D283 group G, `DemoHost.PlayersInto`): the host's demo stands
+    /// him at 200 and the timeline's at 100, so the answer names its source. The control: with no host, the timeline's.
+    /// </summary>
+    [Test]
+    public void PlayersAt_ALandedHost_DrawsItsPlayersNotTheTimelines()
+    {
+        static byte[] StandingAt(float x) => SyntheticPlayer.DemoOfPlayersOverTicks(
+            0.015f, [.. Enumerable.Range(1, 30).Select(tick => (tick, new[] { (1, x, 0) }))]);
+        byte[] timelineDemo = StandingAt(100f);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(StandingAt(200f)), SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => false), 0.25);
+        List<ScenePlayer> hosted = [];
+        List<ScenePlayer> control = [];
+
+        new TimelineMoments(DemoTimeline.Build(timelineDemo)) { Playback = playback }.PlayersAt(20d, hosted);
+        new TimelineMoments(DemoTimeline.Build(timelineDemo)).PlayersAt(20d, control);
+
+        (hosted.Single().X, control.Single().X).ShouldBe((200f, 100f));
     }
 }

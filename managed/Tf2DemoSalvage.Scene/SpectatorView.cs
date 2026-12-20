@@ -110,8 +110,10 @@ public sealed class TimelineEyes(DemoTimeline timeline, DemoPlayer player, Timel
     /// <inheritdoc/>
     public void PlayersAt(double tick, ICollection<ScenePlayer> into, bool interpolating = true)
     {
-        timeline.PlayersAt(tick, into, interpolating);
-        moments?.PlayPlayers(tick, into, interpolating, posed: false);
+        if (moments?.HostPlayers(tick, into, interpolating) != true)
+        {
+            timeline.PlayersAt(tick, into, interpolating);
+        }
     }
 
     /// <inheritdoc/>

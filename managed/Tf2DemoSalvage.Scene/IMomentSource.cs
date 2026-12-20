@@ -461,8 +461,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public DemoPlayer? Player { get; init; }
 
     /// <summary>
-    /// The demo player being rebuilt as TF2's (D283), whose host draws every prop and the players in
-    /// <see cref="PlayedClasses"/>; null draws everything off the timeline.
+    /// The demo player being rebuilt as TF2's (D283), whose host draws every prop and player; null draws everything off the
+    /// timeline.
     /// </summary>
     public DemoPlayback? Playback { get; init; }
 
@@ -531,13 +531,6 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public bool JumpWaits(double tick) =>
         Playback is { } playback && Jumps?.Invoke() is { } jumps && jumps != _jumps &&
         (_waitingThisFrame == jumps || playback.WaitsFor(tick));
-
-    /// <summary>
-    /// Gates only the players now: every prop is drawn off the host's render list whenever <see cref="Advance"/> stands
-    /// on the tick (<see cref="Play"/>), and the players follow (`PlayPlayers`, which names those still drawn off the
-    /// timeline). Goes when the players do (D283).
-    /// </summary>
-    public IReadOnlySet<string> PlayedClasses { get; init; } = new HashSet<string>(StringComparer.Ordinal) { PlayerClass };
 
     /// <summary>
     /// Runs <see cref="Playback"/> to the drawn tick and draws the host's props in place of the timeline's; false when the
@@ -634,40 +627,30 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     }
 
     /// <summary>
-    /// Puts each player the host holds where it draws him, with the eyes it sees through (step 5, `ClientEntityList.Placed`),
-    /// and when <paramref name="posed"/> gives him the pose it left him in (D283 step 6, group A players, step 4). Every
-    /// player the host has is posed by it, a custom model included. The recorder of a point-of-view demo is posed on his
-    /// `EyeAngles()` (`ClientEntityList.LocalEyeAngles`, B936), built from the `pl.v_angle` the host's own demo player hands
-    /// him (finding 68).
+    /// Runs <see cref="Playback"/> to the drawn tick and hands over the host's players (D283 group G, `DemoHost.PlayersInto`):
+    /// placed and posed as its frame left them, the recorder of a point-of-view demo on his `EyeAngles()`
+    /// (`ClientEntityList.LocalEyeAngles`, B936). False when the host does not stand on the tick, which leaves them to the
+    /// timeline (a jump the walk has yet to reach, D284).
     /// </summary>
     /// <param name="tick">The drawn tick.</param>
-    /// <param name="into">The timeline's players, replaced in place.</param>
+    /// <param name="into">The players, replaced.</param>
     /// <param name="interpolating">False while paused, drawn at the host's last received positions (B399).</param>
-    /// <param name="posed">Whether to hand over the pose too; the eye view reads none.</param>
-    internal void PlayPlayers(double tick, ICollection<ScenePlayer> into, bool interpolating, bool posed = true)
+    /// <returns>Whether the host drew them.</returns>
+    internal bool HostPlayers(double tick, ICollection<ScenePlayer> into, bool interpolating)
     {
-        if (!PlayedClasses.Contains(PlayerClass) || into is not IList<ScenePlayer> drawn || !Advance(tick, interpolating) ||
-            Playback is not { Host.Entities: { } list } playback)
+        if (into is not IList<ScenePlayer> drawn || !Advance(tick, interpolating) || Playback is not { } playback)
         {
-            return;
+            return false;
         }
 
-        for (int index = 0; index < drawn.Count; index++)
-        {
-            ScenePlayer player = drawn[index];
-            if (playback.Host.Table?.TryGet(player.EntityIndex, out EntityState? state) == true &&
-                string.Equals(state.ClassName, PlayerClass, StringComparison.Ordinal))
-            {
-                ScenePlayer placed = list.Placed(player);
-                drawn[index] = posed && list.Get(player.EntityIndex)?.PlayerPose() is { } pose ? placed with { HostPose = pose } : placed;
-            }
-        }
+        playback.Host.PlayersInto(drawn);
+        return true;
     }
 
     /// <summary>
     /// The recorder's `EyeAngles()` on <paramref name="viewAngles"/>, his `pl.v_angle`: turned by his move parent's
     /// `EntityToWorldTransform` in the host (`ClientEntityList.EyeAngles`, B936), the frame landed first as
-    /// <see cref="PlayPlayers"/> lands it: the frame drawn or paused (B399), whose `pl.v_angle` the view's own
+    /// <see cref="HostPlayers"/> lands it: the frame drawn or paused (B399), whose `pl.v_angle` the view's own
     /// <c>ViewpointAt</c> hands in. A jump the walk has yet to reach, no host frame, or no local player in it gives the
     /// angles themselves; a viewer seek holds the last frame landed instead while its jump waits (D292, <see cref="SeekHolds"/>).
     /// </summary>
@@ -680,8 +663,6 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         Advance(tick, interpolating) && Playback is { Host.Entities: { } list } && list.Get(list.LocalPlayer) is { } local
             ? ClientEntityList.EyeAngles(local, viewAngles)
             : viewAngles;
-
-    private const string PlayerClass = "CTFPlayer";
 
     /// <summary>
     /// A viewmodel as the host animated it this frame (D283 step 6, group A players, step 5): its sequence, rate and the cycle
@@ -723,13 +704,16 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <inheritdoc />
     public void PlayersAt(double tick, ICollection<ScenePlayer> into, bool interpolating = true)
     {
-        // The viewpoint first: it advances the host, whose inputs prediction then reads once landed (D283 group E).
-        // The recorder's velocity and ground are what the landed host's prediction left on him (D283 group G); where no
-        // host has landed he keeps the packet's, as prediction is the host's alone.
+        // The viewpoint first: it advances the host, whose inputs prediction then reads once landed (D283 group E). The host's
+        // players carry its prediction (D283 group G); where no host has landed the recorder keeps the packet's motion, as
+        // prediction is the host's alone.
         Core.Container.RecordedView? viewpoint = ViewpointAt(tick, interpolating);
-        PredictedMotion? motion = LandedHost((int)Math.Floor(tick)) is { Entities: { } list } ? list.LocalMotion : null;
-        timeline.PlayersAt(tick, into, interpolating, viewpoint, _playerFeet, motion, Clock);
-        PlayPlayers(tick, into, interpolating);
+        if (HostPlayers(tick, into, interpolating))
+        {
+            return;
+        }
+
+        timeline.PlayersAt(tick, into, interpolating, viewpoint, _playerFeet, predicted: null, Clock);
     }
 
     /// <summary>
@@ -962,10 +946,27 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         (LandedHost((int)Math.Floor(tick))?.Frame?.Rules ?? timeline.RulesAt((int)Math.Floor(tick))).HalloweenScenario;
 
     /// <inheritdoc />
-    public IReadOnlyList<SceneDormantPlayer> DormantPlayersAt(double tick) => timeline.DormantPlayersAt((int)Math.Floor(tick));
+    public IReadOnlyList<SceneDormantPlayer> DormantPlayersAt(double tick)
+    {
+        // The host's where it drew the frame (D283 group G): read after the frame's players, which ran it. The timeline's while
+        // a jump waits on the walk (D284).
+        if (Drew(tick) && Playback is { } playback)
+        {
+            playback.Host.DormantPlayersInto(_dormant);
+            return _dormant;
+        }
+
+        return timeline.DormantPlayersAt((int)Math.Floor(tick));
+    }
+
+    /// <summary>The host's dormant players, refilled per call.</summary>
+    private readonly List<SceneDormantPlayer> _dormant = [];
 
     /// <inheritdoc />
-    public bool IsDormantAt(int entity, double tick) => timeline.Dormancy.IsDormant(entity, (int)Math.Floor(tick));
+    public bool IsDormantAt(int entity, double tick) =>
+        Drew(tick) && Playback is { Host.Entities: { } list }
+            ? list.Get(entity) is { IsDormant: true }
+            : timeline.Dormancy.IsDormant(entity, (int)Math.Floor(tick));
 
     /// <inheritdoc />
     public int? DormantSinceAt(int entity, double tick) => timeline.Dormancy.DormantSince(entity, (int)Math.Floor(tick));

@@ -660,6 +660,7 @@ public sealed class DemoHost : IDisposable
         FrameTime = _paused ? 0f : (float)frameTime;
         ClientFrameClock frame = new((ClientTick * IntervalPerTick) + (_paused ? 0f : (float)_remainder), _interpolation, LastTimeStamp);
         CurTime = frame.CurTime;
+        _frameClock = frame;
 
         // `SCR_UpdateScreen` runs `InterpolateViewpoint` before `FRAME_RENDER_START` (finding 68): `SetViewOrigin`,
         // `SetViewAngles`, then `SetLocalViewAngles`, the local player's `pl.v_angle` (engine.dll `0x180072180`, vtable
@@ -714,7 +715,7 @@ public sealed class DemoHost : IDisposable
 
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`), the local
         // player's running `UpdateFogController` (`c_baseplayer.cpp:2174-2180`). The render's fog is RenderView's.
-        Entities?.PerformThinkFunctions(frame.CurTime, FrameTime);
+        Entities?.PerformThinkFunctions(frame.CurTime, FrameTime, PlaybackTick);
         Entities?.Simulate(frame, FrameTime);
         if (hasLocal)
         {
@@ -1389,6 +1390,10 @@ public sealed class DemoHost : IDisposable
             if (held && entity.UpdateType != EntityUpdateType.Delete && Entities?.Get(entity.EntityIndex) is { } stamped)
             {
                 Stamp(stamped, observed!, entity, tick, seconds);
+                if (stamped.IsPlayer)
+                {
+                    StampPlayer(stamped, observed!, entity.UpdateType == EntityUpdateType.Leave, tick, seconds);
+                }
             }
 
             if (!held || entity.EntityIndex != _playerSlot + 1 || entity.UpdateType == EntityUpdateType.Delete)
@@ -1428,6 +1433,147 @@ public sealed class DemoHost : IDisposable
             entity.EffectsReceived = tick;
         }
     }
+
+    /// <summary>
+    /// What a player's client keeps from an update he received (D283 group G): `SyncConditions`' burn clock and, for the local
+    /// player, the screen overlay (`tf_player_shared.cpp:7295-7306`, `:6884`; <see cref="ScreenOverlay"/>), and
+    /// `OnDataChanged`'s overhead icons, or `SetDormant`'s on a PVS exit (B765).
+    /// </summary>
+    private void StampPlayer(ClientEntity player, EntityState state, bool left, int tick, double seconds)
+    {
+        PlayerConditions conditions = state.Conditions();
+        player.BurnStartSeconds = conditions.Has(PlayerConditions.Burning) ? player.BurnStartSeconds ?? seconds : null;
+
+        player.OverheadInputs = DemoTimeline.Builder.HostOverheadInputs(state, _table!, _playerSlot, _isSourceTv, ConVars);
+        player.Overhead ??= new OverheadEffects();
+        if (left)
+        {
+            player.Overhead.Dormant(player.OverheadInputs, tick);
+        }
+        else
+        {
+            player.Overhead.DataChanged(player.OverheadInputs, tick);
+        }
+
+        if (state.EntityIndex == _playerSlot + 1)
+        {
+            _screenOverlay = ScreenOverlay.Step(_screenOverlay, _overlayConditions, conditions, DemoTimeline.TeamOf(state));
+            _overlayConditions = conditions;
+        }
+    }
+
+    /// <summary>
+    /// Every player the client holds in the PVS this frame, as a scene player (D283 group G): the wire's fields by the one
+    /// builder (<see cref="DemoTimeline.Builder.ReceivedPlayers"/>, D293), placed and posed as the host's frame left him
+    /// (<see cref="ClientEntityList.Placed"/>, `UpdateClientSideAnimation`), with what his client keeps: the overhead icons,
+    /// the burn clock, the local player's overlay, `EstimateAbsVelocity`, and the local player's predicted motion.
+    /// </summary>
+    /// <param name="into">The players, cleared first, in entity order.</param>
+    public void PlayersInto(IList<ScenePlayer> into)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        into.Clear();
+
+        if (Entities is not { } list || _table is not { } table)
+        {
+            return;
+        }
+
+        _players.Begin(table, _playerSlot, ConVars);
+        IClassAnimationScripts? classes = list.ClassScripts?.Invoke();
+        bool alwaysLoser = _conVars.GetBool(LoserState.AlwaysLoserConVar);
+        PredictedMotion? predicted = list.LocalMotion;
+
+        foreach (ClientEntity entity in list.All)
+        {
+            if (!entity.IsPlayer || entity.IsDormant || !table.TryGet(entity.Index, out EntityState? state) ||
+                !string.Equals(state.ClassName, DemoTimeline.PlayerClassName, StringComparison.Ordinal) || state.Origin() is null)
+            {
+                continue;
+            }
+
+            HostPlayerPose? pose = entity.PlayerPose();
+            DemoTimeline.Builder.PlayerClientDetail client = new(
+                list.Gestures.MainRestarts(entity.Index),
+                _screenOverlay,
+                entity.Overhead is { Carried.Count: > 0 } icons ? icons.Carried : null,
+                pose?.RenderAngles.Pitch ?? 0f,
+                pose?.RenderAngles.Roll ?? 0f,
+                DemoTimeline.BodyOf(entity.Index, table, alwaysLoser, classes)?.Posture ?? default);
+
+            ScenePlayer received = _players.Of(state, (entity.Origin[0], entity.Origin[1], entity.Origin[2]), client);
+            bool local = entity.Index == list.LocalPlayer;
+            (float X, float Y, float Z) velocity = list.EstimateAbsVelocity(entity, _frameClock);
+
+            _drawnPlayers.Add(list.Placed(received) with
+            {
+                HostPose = pose,
+                Yaw = pose?.RenderAngles.Yaw ?? received.Yaw,
+                BurningFor = entity.BurnStartSeconds is { } since ? (float)(CurTime - since) : null,
+                Speed = MathF.Sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y)),
+                Velocity = local ? predicted?.Velocity ?? received.Velocity : received.Velocity,
+                GroundEntity = local && predicted is { } motion
+                    ? DemoTimeline.PredictedGround(received.GroundEntity, motion.OnGround)
+                    : received.GroundEntity,
+                ViewAngles = local && Viewpoint is { } view ? (view.Angles.Pitch, view.Angles.Yaw) : received.ViewAngles,
+            });
+        }
+
+        _drawnPlayers.Sort(static (left, right) => left.EntityIndex.CompareTo(right.EntityIndex));
+        foreach (ScenePlayer player in _drawnPlayers)
+        {
+            into.Add(player);
+        }
+
+        _drawnPlayers.Clear();
+    }
+
+    /// <summary>
+    /// Every player the client holds out of the PVS (B725): `UTIL_PlayerByIndex` still returns him, at his last place, with the
+    /// overhead icons his think keeps bringing back (B765).
+    /// </summary>
+    /// <param name="into">The players, cleared first, in entity order.</param>
+    public void DormantPlayersInto(IList<SceneDormantPlayer> into)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        into.Clear();
+
+        if (Entities is not { } list || _table is not { } table)
+        {
+            return;
+        }
+
+        foreach (ClientEntity entity in list.All)
+        {
+            if (entity.IsPlayer && entity.IsDormant && table.TryGet(entity.Index, out EntityState? state) &&
+                string.Equals(state.ClassName, DemoTimeline.PlayerClassName, StringComparison.Ordinal))
+            {
+                // An origin never received is the zeroed one the entity was allocated with.
+                (float X, float Y, float Z) last = state.Origin() ?? default;
+                into.Add(new SceneDormantPlayer(entity.Index, last.X, last.Y, last.Z, state.LifeState() is null or 0)
+                {
+                    OverheadEffects = entity.Overhead is { Carried.Count: > 0 } icons ? icons.Carried : null,
+                    PlayerClass = state.PlayerClass(),
+                    ModelScale = state.ModelScale(),
+                });
+            }
+        }
+    }
+
+    /// <summary>The frame's players, sorted before they are handed on.</summary>
+    private readonly List<ScenePlayer> _drawnPlayers = [];
+
+    /// <summary>The players' received half and the copies it shares across frames (D293).</summary>
+    private readonly DemoTimeline.Builder.ReceivedPlayers _players = new();
+
+    /// <summary>The frame's clocks, which `EstimateAbsVelocity` reads.</summary>
+    private ClientFrameClock _frameClock;
+
+    /// <summary>The local player's screen overlay material, as his condition hooks left it (<see cref="ScreenOverlay"/>).</summary>
+    private string? _screenOverlay;
+
+    /// <summary>The local player's conditions at his last update, which the overlay's hooks step from.</summary>
+    private PlayerConditions _overlayConditions;
 
     /// <summary>
     /// Every entity the client's leaf system draws this frame, as a scene prop (D283 group G): in the render list

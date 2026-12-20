@@ -6236,3 +6236,24 @@ model index is 0 (no model, so `ShouldDraw` is false); and four brush `CBaseEnti
 defects and leave with it (D295). Two decode bugs were found on the way and fixed: the NULL model `""` crashed the studio
 header read (`OnNewModel_TheNullModel_ReadsNoHeader`), and B962, which had left every cosmetic precached after signon
 without a model on both readers.
+
+**Every player is now drawn off the host too, and `PlayedClasses` is gone.** `DemoHost.PlayersInto` walks the client
+entity list for each player in the PVS and builds him with the same `Received` and `ReceivedDetail` the timeline's walk
+calls (D293), placed and posed as the host's frame left him. What the client keeps on `C_TFPlayer` and the wire does
+not carry is stamped on the host's entity as his updates arrive: `OnAddBurning`'s start time (`curtime` when
+`TF_COND_BURNING` is added, cleared by `OnRemoveBurning`, `tf_player_shared.cpp:7295-7306`, `:6884`), the overhead icons
+(`OnDataChanged` on an update, `SetDormant`'s stop on a PVS exit, and `ClientThink` once a frame from the think list,
+which runs dormant or not), and the local player's screen overlay. The speed is `EstimateAbsVelocity`, the drawn yaw
+`m_angRender`, and the recorder's velocity and ground are prediction's. `DemoHost.DormantPlayersInto` lists those out of
+the PVS at their last received origin (B725), and `IsDormantAt` asks the host's entity. The timeline answers only where
+the host does not stand on the tick (a jump waiting on the walk, D284).
+
+*Measured* by the `host-players` probe, which compares every public field of the player and his detail by reflection,
+a list by its elements. On `demostf-cp_process_f12-2026-08-08-2207`, every tick (96,629 frames, 1,255,864 players): no
+player held by one side and not the other, no dormant set that differs, and every wire field, item, overhead icon and
+burn state the same. Three fields differ, each one the host's anim state replaces: the host's pose (the timeline has
+none), `MainRestarts` on 1,102,943 (the two anim states are separate counters, and the host's is the one whose pose is
+drawn), and `Posture` on 229,734 (the host's carries `LacksCrouchWalk` from `BodyOf`, the timeline stored it unset). f12
+has no burning player, so the burn clock on real bytes is **not established**; the synthetic tests
+(`DemoHostPlayersConformanceTests`) predict it exactly. Sabotaging `HostPlayers` to hand the timeline's players back
+reddens `PlayersAt_ALandedHost_DrawsItsPlayersNotTheTimelines` and the prediction tests.

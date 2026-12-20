@@ -225,6 +225,18 @@ public sealed class ClientEntity : IWeaponModelState
     /// <summary>The last update that carried `m_fEffects`, or the creation or a PVS re-entry (B69 h).</summary>
     internal int EffectsReceived { get; set; }
 
+    /// <summary>A player's `m_mapOverheadEffects` (B765), made at his first update; null for anything else.</summary>
+    internal OverheadEffects? Overhead { get; set; }
+
+    /// <summary>What a player's overhead icons last received, which `ClientThink` reads every frame (B765).</summary>
+    internal OverheadInputs OverheadInputs { get; set; }
+
+    /// <summary>
+    /// A player's `m_flBurnEffectStartTime` in seconds: `OnAddBurning` stamps `gpGlobals->curtime`, `OnRemoveBurning` clears it
+    /// (`tf_player_shared.cpp:7295-7306`, `:6884`); null while he is not burning (B336).
+    /// </summary>
+    internal double? BurnStartSeconds { get; set; }
+
     /// <summary>A TF weapon's client `m_nModelIndex` apart from the pointer (<see cref="IWeaponModelState.ClientModelIndex"/>).</summary>
     internal string? ClientModelIndex { get; set; }
 
@@ -822,7 +834,7 @@ public sealed class ClientEntity : IWeaponModelState
     /// read, so it holds only while one thread walks an entity at a time. Each host has its own entities (the walk and
     /// recorder hosts too, through `StateCopy`), and its three readers through `LocalEyeAngles` run on the thread that
     /// drives that host: the fog and the anim state inside its frame, and `Placed`, whose only callers
-    /// (`TimelineMoments.PlayPlayers`) run on the frame thread; the off-thread checkpoint pass binds no playback, so it
+    /// (`DemoHost.PlayersInto`, from `TimelineMoments.HostPlayers`) run on the frame thread; the off-thread checkpoint pass binds no playback, so it
     /// never reaches `Placed`.
     /// </summary>
     private bool _calculatingAbsolute;

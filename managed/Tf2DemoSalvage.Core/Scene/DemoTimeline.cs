@@ -2091,6 +2091,72 @@ public sealed class DemoTimeline
             Posture = client.Posture,
         };
     }
+
+    /// <summary>A received player's overhead icon inputs for the host (B765, D293): this update's frame-wide half, then his own.</summary>
+    /// <param name="player">His entity.</param>
+    /// <param name="entities">The entity table as the client holds it.</param>
+    /// <param name="recorderSlot">The local player's slot.</param>
+    /// <param name="sourceTv">Whether the demo is SourceTV's.</param>
+    /// <param name="server">The server's convars.</param>
+    /// <returns>The inputs.</returns>
+    internal static OverheadInputs HostOverheadInputs(
+        EntityState player, EntityStateTable entities, int? recorderSlot, bool sourceTv, ServerConVars server)
+    {
+        EntityState? resource = entities.OfClass(ResourceClass).FirstOrDefault();
+        EntityState? rules = entities.OfClass(GameRulesClass).FirstOrDefault();
+        return OverheadInputsFor(
+            player, resource, recorderSlot, sourceTv, LocalTeam(entities, resource, recorderSlot),
+            OverheadFrameOf(entities, recorderSlot, rules, server));
+    }
+
+    /// <summary>
+    /// The host's players from the one builder (D293), with the copies the timeline's walk shares kept the same way: each item
+    /// remembered by its entity's version, and a list or detail unchanged since the last frame handed back as it was (B433, D217).
+    /// </summary>
+    internal sealed class ReceivedPlayers
+    {
+        private readonly Dictionary<int, RememberedItem> _items = [];
+        private readonly Dictionary<int, List<SceneItem>> _carried = [];
+        private readonly Dictionary<int, ScenePlayerDetail> _details = [];
+        private EntityStateTable? _entities;
+        private EntityState? _resource;
+        private EntityState? _rules;
+        private int? _recorderSlot;
+        private bool _alwaysLoser;
+
+        /// <summary>The local player's team this frame, which `IsEnemyPlayer` compares with.</summary>
+        internal int? RecorderTeam { get; private set; }
+
+        /// <summary>Reads the frame-wide inputs once: the player resource, the game rules and the local team.</summary>
+        /// <param name="entities">The entity table as the client holds it this frame.</param>
+        /// <param name="recorderSlot">The local player's slot.</param>
+        /// <param name="server">The server's convars, whose `tf_always_loser` the activity table reads.</param>
+        internal void Begin(EntityStateTable entities, int? recorderSlot, ServerConVars server)
+        {
+            _entities = entities;
+            _resource = entities.OfClass(ResourceClass).FirstOrDefault();
+            _rules = entities.OfClass(GameRulesClass).FirstOrDefault();
+            _recorderSlot = recorderSlot;
+            _alwaysLoser = AlwaysLoser(server);
+            RecorderTeam = LocalTeam(entities, _resource, recorderSlot);
+        }
+
+        /// <summary>One player as the wire and his client describe him, after <see cref="Begin"/>.</summary>
+        /// <param name="player">His entity.</param>
+        /// <param name="origin">Where the host placed him.</param>
+        /// <param name="client">What his client keeps.</param>
+        /// <returns>The player.</returns>
+        internal ScenePlayer Of(EntityState player, (float X, float Y, float Z) origin, PlayerClientDetail client)
+        {
+            EntityStateTable entities = _entities ?? throw new InvalidOperationException("Begin reads the frame first.");
+            int slot = player.EntityIndex;
+            ScenePlayerDetail detail = ReceivedDetail(
+                player, entities, _resource, _recorderSlot, SameAsBefore(_carried, slot, CarriedItems(player, entities, _items)), client);
+            return Received(
+                player, origin, entities, _resource, RecorderTeam, ActivityTableOf(player, _rules, _alwaysLoser),
+                SharedDetail(_details, slot, detail));
+        }
+    }
     }
 
     internal sealed partial class Builder
@@ -3862,14 +3928,30 @@ public sealed class DemoTimeline
         /// (`IsPlayerDominated`, tf_player_shared.cpp:7737-7756).
         /// </summary>
         private OverheadInputs OverheadInputsOf(
-            EntityState player, EntityState? resource, int? recorderTeam, OverheadFrame frame)
+            EntityState player, EntityState? resource, int? recorderTeam, OverheadFrame frame) =>
+            OverheadInputsFor(player, resource, recorderSlot, preRead.IsSourceTv, recorderTeam, frame);
+
+        /// <summary>
+        /// The overhead icons' frame-wide inputs (B765): whom the recorder's nemeses are (`m_bPlayerDominatingMe`), who is
+        /// IT (`m_itHandle`), and whether a tournament hides the domination icons.
+        /// </summary>
+        internal static OverheadFrame OverheadFrameOf(
+            EntityStateTable entities, int? recorderSlot, EntityState? rules, ServerConVars server) =>
+            new(
+                recorderSlot is { } local && entities.TryGet(local + 1, out EntityState? localPlayer) ? DominatingMe(localPlayer) : null,
+                entities.Resolve(rules?.Integer(ItHandleProperty)),
+                HidesDominationIcons(server));
+
+        /// <summary>What one update hands a player's overhead icons (B765), for the timeline and the host alike (D293).</summary>
+        internal static OverheadInputs OverheadInputsFor(
+            EntityState player, EntityState? resource, int? recorderSlot, bool sourceTv, int? recorderTeam, OverheadFrame frame)
         {
             int slot = player.EntityIndex;
             int? team = PlayerTeam(player, resource);
 
             return new OverheadInputs(
                 IsLocal: slot == recorderSlot + 1,
-                SourceTv: preRead.IsSourceTv,
+                SourceTv: sourceTv,
                 Team: team,
                 DisguiseTeam: player.DisguiseTeam(),
                 IsEnemy: IsEnemyTeam(recorderTeam, team),
@@ -5017,10 +5099,7 @@ public sealed class DemoTimeline
 
             // The overhead icons' frame-wide inputs (B765): whom the recorder's nemeses are (`m_bPlayerDominatingMe`), who is
             // IT (`m_itHandle`), and whether a tournament hides the domination icons.
-            OverheadFrame overheadFrame = new(
-                recorderSlot is { } local && entities.TryGet(local + 1, out EntityState? localPlayer) ? DominatingMe(localPlayer) : null,
-                entities.Resolve(rulesNow?.Integer(ItHandleProperty)),
-                HidesDominationIcons(serverConVars));
+            OverheadFrame overheadFrame = OverheadFrameOf(entities, recorderSlot, rulesNow, serverConVars);
 
             foreach (EntityState player in entities.OfClass(PlayerClass))
             {
