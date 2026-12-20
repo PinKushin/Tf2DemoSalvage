@@ -75,4 +75,29 @@ public static class HostTicks
             yield return (host, frame);
         }
     }
+
+    /// <summary>A walk of the demo at <paramref name="path"/> with no install's facts and the default interp, as the corpus tests build timelines.</summary>
+    /// <param name="path">The demo.</param>
+    /// <returns>The walk, not started; dispose it to dispose the host.</returns>
+    public static IEnumerator<(DemoHost Host, TimelineFrame Frame)> Walk(string path) =>
+        Frames(File.ReadAllBytes(path), null, new ClientInterp()).GetEnumerator();
+
+    /// <summary>Moves a walk of <see cref="Frames(string, GameContent)"/> on to the first frame at or past <paramref name="tick"/>.</summary>
+    /// <param name="walk">The walk, started or not.</param>
+    /// <param name="tick">The tick asked for.</param>
+    /// <returns>The host there, or the last one where the demo ends first; null where it has no frame at all.</returns>
+    public static DemoHost? WalkTo(IEnumerator<(DemoHost Host, TimelineFrame Frame)> walk, int tick)
+    {
+        ArgumentNullException.ThrowIfNull(walk);
+
+        while (walk.Current.Host is not { } host || host.PlaybackTick < tick)
+        {
+            if (!walk.MoveNext())
+            {
+                break;
+            }
+        }
+
+        return walk.Current.Host;
+    }
 }

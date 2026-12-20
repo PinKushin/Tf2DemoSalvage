@@ -17,9 +17,11 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// </summary>
 public sealed class ClientFrameTimeTests
 {
-    private static readonly DemoTimeline Paused = DemoTimeline.Build(SyntheticProp.DemoWithMotionAndPauses(
+    private static readonly byte[] PausedDemo = SyntheticProp.DemoWithMotionAndPauses(
         [(3, true), (7, false)],
-        [.. Enumerable.Range(1, 10).Select(tick => (tick, 1000 + (tick is > 3 and < 7 ? 3 : tick), (int?)null, (float?)tick, true))]));
+        [.. Enumerable.Range(1, 10).Select(tick => (tick, 1000 + (tick is > 3 and < 7 ? 3 : tick), (int?)null, (float?)tick, true))]);
+
+    private static readonly DemoTimeline Paused = DemoTimeline.Build(PausedDemo);
 
     /// <summary>A fractional moment inside the pause: curtime the whole tick, frametime 0, not running — every consumer the
     /// viewer's own pause holds (cycles, events, interpolation, client sounds) holds.</summary>
@@ -312,42 +314,53 @@ public sealed class ClientFrameTimeTests
     }
 
     /// <summary>
-    /// The HUD's `gpGlobals->curtime` is curtime, which a slam moves (B880 review 14, item 5): on <see cref="Slammed"/>, 19
-    /// → 19, 20 → −5 (back 25), 35 → 25 (lag 10). The client's run time, the control, never steps: 20 → 20.
+    /// The HUD's `gpGlobals->curtime` is the host's, which a slam moves (B880 review 14, item 5): on <see cref="Slammed"/>
+    /// the client runs a tick ahead of the server at 19 (1020), the `net_Tick` at 20 sets it to the server's 995, 25 back,
+    /// and the one at 35 to 1025, 5 on from 19. Before and after each slam the HUD reads the host's own curtime.
     /// </summary>
-    [TestCase(19, 19d)]
-    [TestCase(20, -5d)]
-    [TestCase(35, 25d)]
-    public void For_AcrossASlam_TheHudsCurTimeSteps(int tick, double client)
+    [TestCase(19, 0f)]
+    [TestCase(20, -25f)]
+    [TestCase(35, 5f)]
+    public void For_AcrossASlam_TheHudsCurTimeSteps(int tick, float ticksFrom19)
     {
-        HudStates.For(Slammed, tick).CurTime.ShouldBe((float)(client * Slammed.IntervalPerTick));
-        Slammed.ClientTickAt(20).ShouldBe(20d, "the control: the run time does not step");
+        float interval = Slammed.IntervalPerTick;
+        float from = HudStates.For(Hosted.At(SlammedDemo, 19)).CurTime;
+        DemoHost host = Hosted.At(SlammedDemo, tick);
+        float curTime = HudStates.For(host).CurTime;
+
+        curTime.ShouldBe(host.CurTime);
+        ((curTime - from) / interval).ShouldBe(ticksFrom19, 1e-3f);
     }
 
     /// <summary>
     /// **A panel tells a seek by the run clock** (B880 review 15, item 3): across the slam's back-step at 20 the HUD's
-    /// <c>HudState.SeekClock</c> runs on, 19 → 20, where curtime steps 19 → −5 — so no panel resets, re-arms its
-    /// throttle or replays an unlock line, as the engine keeps `m_flNextThink` through it. The control: a seek from 30 back
-    /// to 19 sets the seek clock back.
+    /// <c>HudState.SeekClock</c> runs on a tick where curtime steps 25 back — so no panel resets, re-arms its throttle or
+    /// replays an unlock line, as the engine keeps `m_flNextThink` through it. The control: a seek from 30 back to 19 sets
+    /// the seek clock back.
     /// </summary>
     [Test]
     public void For_AcrossASlam_TheHudsSeekClockRunsOnWhereCurtimeStepsBack()
     {
         float interval = Slammed.IntervalPerTick;
 
-        (HudStates.For(Slammed, 19).SeekClock, HudStates.For(Slammed, 20).SeekClock, HudStates.For(Slammed, 20).CurTime)
-            .ShouldBe((19 * interval, 20 * interval, -5 * interval));
-        HudStates.For(Slammed, 19).SeekClock.ShouldBeLessThan(HudStates.For(Slammed, 30).SeekClock, "the control: a seek back");
+        Scene.Hud.HudState before = HudStates.For(Hosted.At(SlammedDemo, 19));
+        Scene.Hud.HudState at = HudStates.For(Hosted.At(SlammedDemo, 20));
+
+        ((at.SeekClock - before.SeekClock) / interval).ShouldBe(1f, 1e-3f);
+        ((at.CurTime - before.CurTime) / interval).ShouldBe(-25f, 1e-3f);
+        before.SeekClock.ShouldBeLessThan(HudStates.For(Hosted.At(SlammedDemo, 30)).SeekClock, "the control: a seek back");
     }
 
     /// <summary>
     /// Frames 1 to 40 of a client-animated prop, restarted at 10, whose `net_Tick`s slam the client back 25 at 20 (offset
     /// −1000 to −975) and forward 15 at 35 (−990).
     /// </summary>
-    private static readonly DemoTimeline Slammed = DemoTimeline.Build(SyntheticProp.DemoWithFrameResetsAndPauses(
+    private static readonly byte[] SlammedDemo = SyntheticProp.DemoWithFrameResetsAndPauses(
         [],
         Enumerable.Range(1, 40).ToDictionary(frame => frame, frame => frame >= 10 ? 1 : 0),
-        [.. Enumerable.Range(1, 40).Select(frame => (frame, frame + ServerOffset(frame), (int?)null, (float?)frame, true))]));
+        [.. Enumerable.Range(1, 40).Select(frame => (frame, frame + ServerOffset(frame), (int?)null, (float?)frame, true))]);
+
+    private static readonly DemoTimeline Slammed = DemoTimeline.Build(SlammedDemo);
 
     /// <summary>Server minus demo tick: 1000, then 975 from the back-step at 20, then 990 from the fall at 35.</summary>
     private static int ServerOffset(int frame)
@@ -360,11 +373,18 @@ public sealed class ClientFrameTimeTests
         return frame < 35 ? 975 : 990;
     }
 
-    /// <summary>The HUD's `gpGlobals->curtime` is the client's clock (B880 review 14, item 1): 9 → 5 past the pause, 2 → 2 before it.</summary>
-    [TestCase(9, 5d)]
-    [TestCase(2, 2d)]
-    public void For_AroundAServerPause_TheHudsCurTimeIsTheClientsClock(int tick, double client) =>
-        HudStates.For(Paused, tick).CurTime.ShouldBe((float)(client * Paused.IntervalPerTick));
+    /// <summary>
+    /// The HUD's `gpGlobals->curtime` is the client's clock (B880 review 14, item 1), which a server pause holds: from tick 2,
+    /// 9 is 3 ticks on, the pause from 3 to 7 taking 4; 3, before the pause holds anything, is 1 on.
+    /// </summary>
+    [TestCase(3, 1d)]
+    [TestCase(9, 3d)]
+    public void For_AroundAServerPause_TheHudsCurTimeIsTheClientsClock(int tick, double ticksFrom2)
+    {
+        float from = HudStates.For(Hosted.At(PausedDemo, 2)).CurTime;
+
+        ((HudStates.For(Hosted.At(PausedDemo, tick)).CurTime - from) / Paused.IntervalPerTick).ShouldBe((float)ticksFrom2, 1e-3f);
+    }
 
     /// <summary>
     /// The viewer's own pause (B399): no frame time, and the whole tick — `IsPaused` (<c>0x1800a47c0</c>) is true under

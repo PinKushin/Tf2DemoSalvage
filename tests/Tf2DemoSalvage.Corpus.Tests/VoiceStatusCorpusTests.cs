@@ -26,9 +26,9 @@ public sealed class VoiceStatusCorpusTests
     [Test]
     public void Frame_ASpeakerOnTheStockLayout_PaintsATeamRowWithTheVoiceIcon()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("cp_process_f12"));
+        string demo = Corpus.Demo("cp_process_f12");
         GameArchives archives = GameArchives.Open(GameInstall.Require()).WithoutCustom();
-        HudState state = HudStates.For(timeline, Tick);
+        HudState state = HostStates.At(demo, Tick);
         // Alive, so the only textured quad in the row can be the voice icon, not the dead icon.
         SceneScoreboardPlayer speaker = state.ScoreboardPlayers!.First(player => player.Connected && player.Alive && player.Team == SceneTeams.Red);
 

@@ -34,7 +34,7 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// </remarks>
 public sealed class FramePresenterHudTests
 {
-    private static readonly DemoTimeline Timeline = DemoTimeline.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
+    private static readonly DemoTimeline Timeline = Hosted.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
         [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
         [],
         [],
@@ -84,7 +84,7 @@ public sealed class FramePresenterHudTests
                     Asked.Add(tick);
                     InAsk?.Invoke(tick);
 
-                    return (new HudView(_timeline, tick, null, null, null, null, (float)Wall, 90f, Mode, FollowedAt(tick)) with { ClientConVars = ClientConVars }, [], Frame(tick));
+                    return (new HudView(_timeline, tick, null, null, null, null, (float)Wall, 90f, Mode, FollowedAt(tick)) with { ClientConVars = ClientConVars, Host = HostAt(tick) }, [], Frame(tick));
                 },
                 () =>
                 {
@@ -197,6 +197,27 @@ public sealed class FramePresenterHudTests
         private int _jumps;
 
         private readonly DemoTimeline _timeline;
+
+        private Hosted.Walk? _walk;
+
+        /// <summary>
+        /// The host the window hands the HUD at a tick, as production's is the host landed there (D283): one walked forward
+        /// over the timeline's bytes, started again for a tick behind it; none for a timeline not built by <see cref="Hosted"/>.
+        /// </summary>
+        private DemoHost? HostAt(int tick)
+        {
+            if (Hosted.DemoOf(_timeline) is not { } demo)
+            {
+                return null;
+            }
+
+            if (_walk is null || _walk.Played.PlaybackTick > tick)
+            {
+                _walk = new Hosted.Walk(demo);
+            }
+
+            return _walk.To(tick);
+        }
 
         private ViewFrame Frame(double shown) =>
             new(_timeline, null, null, (int)shown, shown, PlaysFrames, false, null, 1280, 720, 0.016f, PlaysFrames ? _timeline.IntervalPerTick : 0d, true, true, true, 2048, 50) { ViewerPaused = ViewerPaused, TransportPaused = !PlaysFrames };
@@ -799,7 +820,7 @@ public sealed class FramePresenterHudTests
         byte[] demo = SyntheticPlayer.DemoOfACorpse(
             3, string.Empty, damageCustom: 20,
             corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter), (106, EntityUpdateType.Delete)]);
-        DemoTimeline timeline = DemoTimeline.Build(demo);
+        DemoTimeline timeline = Hosted.Build(demo);
         using DemoPlayback playback = new(
             SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
             _ => new ClientEntityList(_ => false), 0.25);
@@ -827,7 +848,7 @@ public sealed class FramePresenterHudTests
         byte[] demo = SyntheticPlayer.DemoOfACorpse(
             3, string.Empty, damageCustom: 20,
             corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter), (106, EntityUpdateType.Delete)]);
-        DemoTimeline timeline = DemoTimeline.Build(demo);
+        DemoTimeline timeline = Hosted.Build(demo);
         using DemoPlayback playback = new(
             SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
             _ => new ClientEntityList(_ => false), 0.25);
@@ -1563,7 +1584,7 @@ public sealed class FramePresenterHudTests
     [Test]
     public void ShowMoment_APovSeekWithTheHudHearing_WalksTheTipInputsFromTheFirstTickOnce()
     {
-        DemoTimeline pov = DemoTimeline.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.PointOfViewDemo(
+        DemoTimeline pov = Hosted.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.PointOfViewDemo(
             [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
             [])));
         Window window = new(pov, hud: SchemeHud());
@@ -1589,7 +1610,7 @@ public sealed class FramePresenterHudTests
     [Test]
     public void Seek_OnAPovDemoPastItsLastTick_ReplaysTheItemWalkFromTheWholeLedger()
     {
-        DemoTimeline pov = DemoTimeline.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.PointOfViewDemo(
+        DemoTimeline pov = Hosted.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.PointOfViewDemo(
             [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
             [])));
         Window window = new(pov, hud: SchemeHud());
@@ -1600,42 +1621,6 @@ public sealed class FramePresenterHudTests
         window.Frames.Hud.ShouldNotBeNull().LastItemWalk.ShouldSatisfyAllConditions(
             walk => walk.Ticks.ShouldBe(1),
             walk => walk.Target.ShouldBe(0));
-    }
-
-    /// <summary>
-    /// **A ledger step read straight from the demo is the one a whole HUD state gives** (B876 fix 15): `HudStates.Step`, with a
-    /// SourceTV camera's target put in by `ObserverTargetOf`, equals `HudStep.Of( HudStates.At( … ) )` at every tick of a
-    /// point-of-view demo, a SourceTV one, and one whose local player sends `m_iDesiredPlayerClass` 4, the observer target in
-    /// first person following player 1. Red with the cheap route handed no players (desired class 0 at tick 100).
-    /// </summary>
-    [Test]
-    public void Step_AtEveryTickOfPovAndSourceTv_EqualsTheWholeStates()
-    {
-        DemoTimeline pov = DemoTimeline.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.PointOfViewDemo(
-            [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
-            [])));
-        DemoTimeline desired = DemoTimeline.Build(SyntheticPlayer.DemoWithItemEffectMeterFields());
-
-        HudStep.Of(HudStates.For(desired, desired.LastTick)).DesiredClass.ShouldBe(4, "the control: a recorder whose fields the step reads");
-
-        foreach (DemoTimeline demo in new[] { pov, desired, Timeline })
-        {
-            for (int tick = demo.FirstTick; tick <= demo.LastTick; tick++)
-            {
-                HudStep whole = HudStep.Of(HudStates.At(
-                    new HudView(demo, tick, null, null, null, null, 0f, 90f, CameraMode.FirstPerson, 1), null, []));
-                HudStep cheap = HudStates.Step(demo, tick, null);
-
-                if (!demo.HasRecordedView)
-                {
-                    cheap = cheap with { ObserverTarget = HudStates.ObserverTargetOf(CameraMode.FirstPerson, 1) };
-                }
-
-                cheap.ShouldBe(whole, $"tick {tick} of the demo with first tick {demo.FirstTick}, recorded view {demo.HasRecordedView}");
-            }
-        }
-
-        HudStates.Step(Timeline, Timeline.FirstTick, null).Hltv.ShouldBeTrue("the control: the second demo is SourceTV's");
     }
 
     /// <summary>
@@ -1837,6 +1822,6 @@ public sealed class FramePresenterHudTests
             commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, messages));
         }
 
-        return DemoTimeline.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands])));
+        return Hosted.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands])));
     }
 }

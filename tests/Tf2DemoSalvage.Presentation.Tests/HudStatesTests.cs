@@ -47,7 +47,7 @@ public sealed class HudStatesTests
     {
         KeyBindings bindings = new();
         string jump = bindings.KeyFor(KeyBindings.ActionOf("+jump")!.Value);
-        HudState state = HudStates.For(Timeline(), 0, bindings: bindings);
+        HudState state = HudStates.For(Hosted.At(Demo(), 0), bindings: bindings);
 
         jump.ShouldNotBeNullOrEmpty("the control: the viewer binds +jump by default");
         state.KeyLookupBinding!("jump").ShouldBe(jump);
@@ -60,11 +60,14 @@ public sealed class HudStatesTests
     [TestCase("cp_process_f12", "cp_process_f12")]
     [TestCase("workshop/cp_example.ugc12345", "cp_example.ugc12345")]
     public void For_ADemosServerInfoMap_IsTheLevelsFileBase(string map, string expected) =>
-        HudStates.For(Timeline(map), 0).LevelBaseName.ShouldBe(expected);
+        HudStates.For(Hosted.At(Demo(map), 0)).LevelBaseName.ShouldBe(expected);
 
-    /// <summary>A timeline over an empty schema whose ServerInfo names this map.</summary>
-    private static DemoTimeline Timeline(string map = "cp_process_f12") =>
-        DemoTimeline.Build(SyntheticDemo.From(
+    [Test]
+    public void For_NoHost_IsTheDefaultState() => HudStates.For(null).ShouldBe(default(HudState));
+
+    /// <summary>A demo over an empty schema whose ServerInfo names this map.</summary>
+    private static byte[] Demo(string map = "cp_process_f12") =>
+        SyntheticDemo.From(
             SyntheticDemo.DefaultProtocol,
             SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
             SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, new Core.Net.ServerInfoMessage(
@@ -83,83 +86,38 @@ public sealed class HudStatesTests
                 Map: map,
                 Skybox: "sky",
                 ServerName: "synthetic",
-                IsReplay: false))));
+                IsReplay: false)));
 
     /// <remarks>
-    /// `engine->IsPaused()` for the crosshair (B949): a demo pausing at tick 10 is paused at 15 and not at 5 on the timeline;
-    /// given a host, the host's pause is read instead and the timeline's not at all: over the timeline of the paused demo, a
-    /// host played past the recorded pause answers paused at tick 5, where the timeline is not, and a host over the same
-    /// demo without the pause answers unpaused at 15, where the timeline is paused.
+    /// `engine->IsPaused()` for the crosshair (B949): the host's pause as its frames left it. When each packet is read is
+    /// the host's (`DemoHostConformanceTests`); this is that the HUD reads it. The control: the same demo without the pause.
     /// </remarks>
-    /// <param name="hostRecordedPause">Whether the host's demo carries `svc_SetPause` at tick 10.</param>
-    /// <param name="tick">The timeline tick asked.</param>
-    [TestCase(false, 15)]
-    [TestCase(true, 5)]
-    public void For_ARecordedPause_IsTheEnginesPause(bool hostRecordedPause, int tick)
+    /// <param name="recordedPause">Whether the demo carries `svc_SetPause`.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void For_ARecordedPause_IsTheEnginesPause(bool recordedPause)
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithMessagesAt((10, [new Core.Net.SetPauseMessage(true)])));
+        DemoHost host = Hosted.At(SyntheticPlayer.DemoWithMessagesAt((10, recordedPause ? [new Core.Net.SetPauseMessage(true)] : [])), 10);
+
+        HudStates.For(host).EnginePaused.ShouldBe(recordedPause);
+    }
+
+    /// <remarks>
+    /// **The HUD reads the server's ConVars as the host's packets left them** (B843, D283): the last `net_SetConVar` read,
+    /// not the first. When each is read is the host's; the default with none read is the control that the lookup is the
+    /// host's.
+    /// </remarks>
+    /// <param name="sets">Whether the demo sends `mp_timelimit` 30 and then 20.</param>
+    /// <param name="expected">`mp_timelimit` once both are read.</param>
+    [TestCase(true, "20")]
+    [TestCase(false, "0")]
+    public void For_AHostThatReadTwoSets_ReadsTheLatest(bool sets, string expected)
+    {
         byte[] demo = SyntheticPlayer.DemoWithMessagesAt(
-            (10, hostRecordedPause ? [new Core.Net.SetPauseMessage(true)] : []));
-        System.ReadOnlyMemory<byte> file = demo;
-        using DemoHost host = new(
-            [.. Core.Container.DemoCommandReader.Read(file[Core.Container.DemoHeader.SizeBytes..])],
-            SyntheticDemo.DefaultProtocol,
-            new Core.Net.ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
-            _ => new ClientEntityList(_ => false));
-        for (int frame = 0; frame < 100 && !host.Stopped; frame++)
-        {
-            host.RunFrame(host.IntervalPerTick);
-        }
+            (10, sets ? [SetConVar("mp_timelimit", "30")] : []),
+            (20, sets ? [SetConVar("mp_timelimit", "20")] : []));
 
-        (HudStates.For(timeline, 5).EnginePaused, HudStates.For(timeline, 15).EnginePaused,
-            HudStates.For(timeline, tick, host: host).EnginePaused).ShouldBe((false, true, hostRecordedPause));
-    }
-
-    /// <remarks>
-    /// **The HUD reads the server's ConVars as of its tick, and an event as of its own** (B843): the client applies each
-    /// `net_SetConVar` as its packet is read (`DemoTimeline.ServerConVarsAt`, B450), so a frame at tick 15 runs under the
-    /// 30 sent at tick 10, not the 20 the recording ends with; an event of tick 12 hears 30 and one of tick 25 hears 20.
-    /// The default before either is the control that the lookup reaches the start.
-    /// </remarks>
-    [Test]
-    public void For_ATickBetweenTwoSets_ReadsTheServersValueAtThatTick()
-    {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithMessagesAt(
-            (10, [SetConVar("mp_timelimit", "30")]),
-            (20, [SetConVar("mp_timelimit", "20")])));
-        HudConVars conVars = HudStates.For(timeline, 15).ConVars;
-
-        (conVars.GetString("mp_timelimit"), conVars.At(12).GetString("mp_timelimit"), conVars.At(25).GetString("mp_timelimit"),
-            conVars.ServerAt(5).GetString("mp_timelimit")).ShouldBe(("30", "30", "20", "0"));
-    }
-
-    /// <remarks>
-    /// **The frame's own tick at a set's boundary** (B843 review 3, Fable): a set read at tick 10 is in force at 10 and not
-    /// at 9, so a frame asking a tick early or late reads the wrong side.
-    /// </remarks>
-    [TestCase(9, "0")]
-    [TestCase(10, "30")]
-    public void For_AFrameAtASetsTick_ReadsItFromThatTickOn(int tick, string expected)
-    {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithMessagesAt((10, [SetConVar("mp_timelimit", "30")])));
-
-        HudStates.For(timeline, tick).ConVars.GetString("mp_timelimit").ShouldBe(expected);
-    }
-
-    /// <remarks>
-    /// **The window's override keeps the server's per-tick half** (B843 review 1, Fable): `HudStates.At` replaces the client
-    /// ConVars and must leave `FindAt`, or every event falls back to the frame's server values. The view's tick is 100,
-    /// between the sets at 10 and 200.
-    /// </remarks>
-    [Test]
-    public void At_AWindowOverAServerThatChangedMidRecording_KeepsEachEventsServerValues()
-    {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithMessagesAt(
-            (10, [SetConVar("mp_timelimit", "30")]),
-            (200, [SetConVar("mp_timelimit", "20")])));
-        HudConVars conVars = HudStates.At(View(timeline), null, []).ConVars;
-
-        (conVars.GetString("mp_timelimit"), conVars.At(250).GetString("mp_timelimit")).ShouldBe(("30", "20"));
+        HudStates.For(Hosted.At(demo, 20)).ConVars.GetString("mp_timelimit").ShouldBe(expected);
     }
 
     [Test]
@@ -219,13 +177,13 @@ public sealed class HudStatesTests
         HudStates.WithDrawnPositions(state, null).Players.ShouldBeSameAs(state.Players);
     }
 
-    private static readonly DemoTimeline NoRecordedView = SyntheticEffects.TimelineWrittenWith(PlayerFlagLayout.Current);
+    private static DemoHost SourceTv => Hosted.At(SyntheticPlayer.DemoWithMessagesAt((100, [])), 100);
 
-    private static readonly DemoTimeline Pov = DemoTimeline.Build(SyntheticPlayer.DemoWithRecordedViews(
-        (0, (0f, 0f, 64f)), (200, (0f, 0f, 64f))));
+    private static DemoHost Pov => Hosted.At(SyntheticPlayer.DemoWithRecordedViews(
+        (0, (0f, 0f, 64f)), (200, (0f, 0f, 64f))), 100);
 
-    private static HudView View(DemoTimeline timeline, CameraMode mode = CameraMode.Free, int? followed = null) =>
-        new(timeline, 100, null, null, null, static name => name == "cl_hud" ? "1" : null, 12.5f, 106f, mode, followed);
+    private static HudView View(DemoHost host, CameraMode mode = CameraMode.Free, int? followed = null) =>
+        new(null, 100, null, null, null, static name => name == "cl_hud" ? "1" : null, 12.5f, 106f, mode, followed, Host: host);
 
     /// <remarks>
     /// What the window adds to a tick's HUD state: its own clock (`gpGlobals->realtime`), the local player's `GetFOV()`,
@@ -235,7 +193,7 @@ public sealed class HudStatesTests
     public void At_ATick_CarriesTheWindowsClockFovProjectionAndClientConVars()
     {
         float[] projection = [1f, 2f, 3f];
-        HudState state = HudStates.At(View(NoRecordedView), null, projection);
+        HudState state = HudStates.At(View(SourceTv), null, projection);
 
         state.InGame.ShouldBeTrue("the control: a demo is open");
         state.RealTime.ShouldBe(12.5f);
@@ -253,7 +211,7 @@ public sealed class HudStatesTests
     public void At_ATickWithTheWindowsPerTickConVars_CarriesThemToTheHud()
     {
         HudState state = HudStates.At(
-            View(NoRecordedView) with { ClientConVarsAt = static tick => tick == 10 ? static _ => "0" : null }, null, []);
+            View(SourceTv) with { ClientConVarsAt = static tick => tick == 10 ? static _ => "0" : null }, null, []);
 
         state.ConVars.At(10).Client.ShouldNotBeNull()("cl_hud").ShouldBe("0");
         state.ConVars.At(11).Client.ShouldNotBeNull()("cl_hud").ShouldBe("1", "the control: no record, the ConVars now");
@@ -265,8 +223,8 @@ public sealed class HudStatesTests
     {
         System.Collections.Generic.HashSet<int> speaking = [3, 5];
 
-        HudStates.At(View(NoRecordedView) with { Speaking = speaking }, null, []).Speaking.ShouldBeSameAs(speaking);
-        HudStates.At(View(NoRecordedView), null, []).Speaking.ShouldBeNull("the control: no voice, no speakers");
+        HudStates.At(View(SourceTv) with { Speaking = speaking }, null, []).Speaking.ShouldBeSameAs(speaking);
+        HudStates.At(View(SourceTv), null, []).Speaking.ShouldBeNull("the control: no voice, no speakers");
     }
 
     /// <remarks>
@@ -278,7 +236,7 @@ public sealed class HudStatesTests
     [TestCase(CameraMode.Free, ObserverModes.Roaming, 0)]
     public void At_ADemoWithNoRecordedView_TakesItsObserverModeAndTargetFromTheCamera(CameraMode mode, int observerMode, int target)
     {
-        HudState state = HudStates.At(View(NoRecordedView, mode, followed: 7), null, []);
+        HudState state = HudStates.At(View(SourceTv, mode, followed: 7), null, []);
 
         state.ObserverMode.ShouldBe(observerMode);
         state.ObserverTarget.ShouldBe(target, "a target only while the camera follows somebody");
@@ -286,33 +244,35 @@ public sealed class HudStatesTests
 
     [Test]
     public void At_ACameraFollowingNobodyYet_HasNoObserverTarget() =>
-        HudStates.At(View(NoRecordedView, CameraMode.FirstPerson, followed: null), null, []).ObserverTarget.ShouldBe(0);
+        HudStates.At(View(SourceTv, CameraMode.FirstPerson, followed: null), null, []).ObserverTarget.ShouldBe(0);
 
     [Test]
     public void At_APointOfViewDemo_LeavesTheObserverModeTheDemoGave()
     {
-        Pov.HasRecordedView.ShouldBeTrue("the control");
+        Pov.IsHltv.ShouldBeFalse("the control");
 
         HudState state = HudStates.At(View(Pov, CameraMode.ThirdPerson, followed: 7), null, []);
 
-        state.ObserverMode.ShouldBe(HudStates.For(Pov, 100).ObserverMode);
-        state.ObserverTarget.ShouldBe(HudStates.For(Pov, 100).ObserverTarget);
+        state.ObserverMode.ShouldBe(HudStates.For(Pov).ObserverMode);
+        state.ObserverTarget.ShouldBe(HudStates.For(Pov).ObserverTarget);
     }
 
     [Test]
     public void At_PlayersTheFrameDrew_ArePlacedWhereItDrewThem()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticEffects.Demo(
+        DemoHost host = Hosted.At(SyntheticEffects.Demo(
             [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(100f, 0f, 0f, 2))],
             [],
             [],
             [],
-            new SyntheticEffects.Effect(300, "CTETFBlood", new System.Collections.Generic.Dictionary<string, Core.Schema.PropertyValue>(System.StringComparer.Ordinal))));
-        ScenePlayer recorded = timeline.PlayersAt(100).ShouldHaveSingleItem();
+            new SyntheticEffects.Effect(300, "CTETFBlood", new System.Collections.Generic.Dictionary<string, Core.Schema.PropertyValue>(System.StringComparer.Ordinal))), 100);
+        System.Collections.Generic.List<ScenePlayer> players = [];
+        host.PlayersInto(players);
+        ScenePlayer recorded = players.ShouldHaveSingleItem();
 
-        HudState state = HudStates.At(View(timeline), [recorded with { X = 60f }], []);
+        HudState state = HudStates.At(View(host), [recorded with { X = 60f }], []);
 
-        state.Players.ShouldNotBeNull().ShouldHaveSingleItem().X.ShouldBe(60f);
+        (recorded.X, state.Players.ShouldNotBeNull().ShouldHaveSingleItem().X).ShouldBe((100f, 60f));
     }
 
     private static ScenePlayer Player() => new(1, 0f, 0f, 0f, 2, Health: 99, PlayerClass: 3);

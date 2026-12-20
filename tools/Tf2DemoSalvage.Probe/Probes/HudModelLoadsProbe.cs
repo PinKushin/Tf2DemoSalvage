@@ -184,10 +184,13 @@ public sealed class HudModelLoadsProbe : IProbe
 
         int from = arguments.Count >= 3 ? int.Parse(arguments[2], CultureInfo.InvariantCulture) : timeline.FirstTick;
 
+        // The HUD's state from a host played to each tick, as the viewer's HUD reads it (D283).
+        using IEnumerator<(DemoHost Host, TimelineFrame Frame)> walk = HostTicks.Frames(arguments[0], game).GetEnumerator();
+
         for (int tick = from; tick <= timeline.LastTick; tick += stride)
         {
             (bool reset, IReadOnlyList<SceneGameEvent> crossed, IReadOnlyList<SceneUserMessage> messages) = feed.Advance(timeline, tick);
-            HudState state = HudStates.For(timeline, tick, scripts, hooks);
+            HudState state = HudStates.For(HostTicks.WalkTo(walk, tick), scripts, hooks);
 
             // The watcher's ConVars at their engine defaults, as a fresh config has them (`cl_hud_playerclass_use_playermodel`
             // "1" draws the class panel's model).

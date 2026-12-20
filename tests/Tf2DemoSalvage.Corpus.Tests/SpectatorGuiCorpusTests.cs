@@ -28,9 +28,9 @@ public sealed class SpectatorGuiCorpusTests
     [Test]
     public void Frame_AnStvTournamentDemoWithTheSpecGuiConVar_PaintsACardPerPlayer()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("cp_process_f12"));
+        string demo = Corpus.Demo("cp_process_f12");
         GameArchives archives = GameArchives.Open(GameInstall.Require()).WithoutCustom();
-        HudState state = HudStates.For(timeline, Tick);
+        HudState state = HostStates.At(demo, Tick);
 
         state.IsHltv.ShouldBeTrue("the specimen is a SourceTV recording");
         state.ConVars.GetBool("mp_tournament").ShouldBeTrue("the specimen is a tournament match");
@@ -83,9 +83,10 @@ public sealed class SpectatorGuiCorpusTests
     [Test]
     public void Frame_AnStvDemoOnTheStockLayout_LabelsTheDemosOwnMap()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("cp_process_f12"));
+        string demo = Corpus.Demo("cp_process_f12");
+        DemoTimeline timeline = TimelineCache.For(demo);
         GameArchives archives = GameArchives.Open(GameInstall.Require()).WithoutCustom();
-        HudState state = HudStates.For(timeline, Tick);
+        HudState state = HostStates.At(demo, Tick);
 
         timeline.LevelName.ShouldBe("cp_process_f12", "the ServerInfo's map, carried");
 
@@ -108,9 +109,9 @@ public sealed class SpectatorGuiCorpusTests
     [Test]
     public void Frame_AnStvDemoInEyeOnAPlayer_PaintsTheControlPointsOverTheBarAndTheTargetsHealth()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("cp_process_f12"));
+        string demo = Corpus.Demo("cp_process_f12");
         GameArchives archives = GameArchives.Open(GameInstall.Require()).WithoutCustom();
-        HudState state = HudStates.For(timeline, Tick);
+        HudState state = HostStates.At(demo, Tick);
         // A living, undisguised player: a spy's target ID may show his disguise's health instead.
         ScenePlayer target = state.Players!.First(player =>
             player.IsAlive && player.Team is SceneTeams.Red or SceneTeams.Blu && player.PlayerClass != 8 && player.EntityHealth > 0);
@@ -160,11 +161,12 @@ public sealed class SpectatorGuiCorpusTests
     [Test]
     public void Frame_APovSpectatorRecorderOnTheStockLayout_ShowsAShippedTip()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo(PovSpecimen));
+        string demo = Corpus.Demo(PovSpecimen);
+        DemoTimeline timeline = TimelineCache.For(demo);
         GameArchives archives = GameArchives.Open(GameInstall.Require()).WithoutCustom();
         // The last `VGUIMenu` opening of `specgui`, which no close follows (tick 17200 of this specimen).
         (int opened, _) = timeline.SpectatorGuiChanges.Last(change => change.Show);
-        HudState state = HudStates.For(timeline, opened);
+        HudState state = HostStates.At(demo, opened);
 
         state.IsHltv.ShouldBeFalse();
         TfSpectatorGui.IsShown(state).ShouldBeTrue();
@@ -198,20 +200,21 @@ public sealed class SpectatorGuiCorpusTests
     [Test]
     public void SpectatorGuiShownAt_APovMatchRecorderWhoDies_FollowsTheServersVguiMenus()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("rgl-pug-2026-08-10-pov"));
+        string demo = Corpus.Demo("rgl-pug-2026-08-10-pov");
+        DemoTimeline timeline = TimelineCache.For(demo);
 
         timeline.IsSourceTv.ShouldBeFalse();
         timeline.SpectatorGuiChanges.ShouldContain(change => change.Show, "a recorder in a real match dies at least once");
         timeline.SpectatorGuiChanges.ShouldContain(change => !change.Show, "and spawns again");
 
         (int opened, _) = timeline.SpectatorGuiChanges.First(change => change.Show);
-        HudState state = HudStates.For(timeline, opened);
+        HudState state = HostStates.At(demo, opened);
 
         state.SpectatorGuiShown.ShouldBeTrue();
         TfSpectatorGui.IsShown(state).ShouldBeTrue();
 
         // The control: the tick before it opened, from a closed panel or none at all.
-        TfSpectatorGui.IsShown(HudStates.For(timeline, opened - 1)).ShouldBe(timeline.SpectatorGuiShownAt(opened - 1));
+        TfSpectatorGui.IsShown(HostStates.At(demo, opened - 1)).ShouldBe(timeline.SpectatorGuiShownAt(opened - 1));
         timeline.SpectatorGuiShownAt(timeline.FirstTick - 1).ShouldBeFalse();
     }
 

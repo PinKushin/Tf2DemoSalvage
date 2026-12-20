@@ -49,7 +49,12 @@ public sealed class HudProbe : IProbe
             Tf2DemoSalvage.Core.Scene.DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(arguments[0]), output);
             int tick = int.Parse(arguments[1], CultureInfo.InvariantCulture);
 
-            state = HudStates.For(timeline, tick, new TfWeaponData(archives.Read), hooks);
+            // The host played to the tick, as the viewer's HUD reads it (D283).
+            using (IEnumerator<(Tf2DemoSalvage.Core.Scene.DemoHost Host, Tf2DemoSalvage.Core.Scene.TimelineFrame Frame)> walk =
+                HostTicks.Frames(arguments[0], ProbeInstall.Game(output)).GetEnumerator())
+            {
+                state = HudStates.For(HostTicks.WalkTo(walk, tick), new TfWeaponData(archives.Read), hooks);
+            }
 
             // `spectate <entity>`: SourceTV's in-eye camera on that player, as the viewer's first-person camera sets it.
             int spectate = arguments.ToList().IndexOf("spectate");

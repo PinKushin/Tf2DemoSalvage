@@ -6613,3 +6613,55 @@ false on every other path, so this changes no behaviour (D180).
 - `CheckpointPassTests.Pass_EveryCheckpointsDecals_AreSavedAfterItsTicksLandings`
 
 Not verified by looking.
+
+**The HUD's state is read from the host alone** (D283, D295). `HudStates.For` took the timeline and a tick and asked it for
+the players, the clocks, the recorder, the roster, the level, the ConVars, the pause and the touched point, using the
+host only where one had landed on the tick. It now takes the host that drew the frame (`TimelineMoments.DrawnHost`, else
+the one landed on the tick) and nothing else. With no host there is no state, as before a demo is open.
+
+The host gained the four things the HUD asked the timeline for, each set where `CClientState::ProcessServerInfo`
+(engine.dll `0x1801f9720`) sets the engine's:
+- `LocalPlayer`: the player slot plus one (`engine->GetLocalPlayer()`).
+- `IsHltv`: `is_hltv` (`engine->IsHLTV()`).
+- `LevelName`: the map as written (`engine->GetLevelName()` answers `maps/NAME.bsp`).
+- `Roster`: the `userinfo` table by slot as read so far (`engine->GetPlayerInfo`).
+
+Three readings changed with the source:
+- **Names and account IDs are the slot's holder now.** The timeline's roster kept every player by user ID, so a slot
+  two players held in turn answered with the later one for the whole demo; that interpolation is gone.
+- **SourceTV is `IsHLTV`.** The camera's observer mode and target replace the recorded ones when the host is SourceTV's
+  (`C_BasePlayer::GetObserverMode`, c_baseplayer.cpp:645). The old test was "no recorded view", which also caught a
+  point-of-view demo missing its view packets.
+- **The seek clock is `host_tickcount`.** Panels tell a seek by a clock that only a seek sets back (B880 review 15). The
+  timeline's was its client tick with server pauses taken out. The host's client tick is the engine's, and a `net_Tick`
+  slam sets it to the server's (measured on the slam fixture: 1020 at tick 19, 995 at tick 20). So the seek clock is now
+  the host tick count, which runs on through a slam.
+
+**Removed with it:** the per-event server ConVars (`HudConVars.FindAt` from `DemoTimeline.ServerLookupAt`). They answered
+"what did the server's ConVars hold at this event's tick" for events replayed in a window. The host hands the HUD each
+event in the frame that reads it, so the values at the event are the values now.
+
+**The ledger-equals-state test is deleted.** `HudStates.Step` still reads the timeline for the seek's item-walk ledger,
+which is the next piece to come out. It can no longer equal a state read from the host: the timeline's curtime is
+counted from the demo's first tick, the host's from the server's.
+
+*Found while testing:* a synthetic demo with no full snapshot never reaches signon state 6. Its host then reads every
+packet in its first frame (`DemoPacketReader` waits only once fully connected). So a host cannot be stood mid-demo on
+one; the tests that need a tick use fixtures that carry entities.
+
+*Not established:*
+- The HUD event feed still resolves each event against the timeline (`HudEventFeed.Resolve`), and the HUD pre-roll and
+  ledger still hear the timeline's lists. Those are next.
+- A frame drawn before any host has landed (the first frames of a seek) now shows no HUD state where it showed the
+  timeline's. Not looked at.
+
+*Tested by*:
+- `HudStatesTests`: no host, the level's file base, the key binding, the pause, the ConVars, and the `At_*` window
+  tests, now on hosts.
+- `ClientFrameTimeTests.For_AcrossASlam_*` and `For_AroundAServerPause_*`. Sabotaged: a seek clock on the client tick
+  reddens `For_AcrossASlam_TheHudsSeekClockRunsOnWhereCurtimeStepsBack`.
+- `FramePresenterHudTests`, with the window handing a host walked to each tick.
+- The corpus HUD tests (`CorpusFreezePanelTests`, `CorpusSpectatorItemPanelTests`, `SpectatorGuiCorpusTests`,
+  `VoiceStatusCorpusTests`) on `HostTicks` walks.
+
+Not verified by looking.

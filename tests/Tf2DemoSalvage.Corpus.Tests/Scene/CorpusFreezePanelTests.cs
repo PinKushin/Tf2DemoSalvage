@@ -24,13 +24,15 @@ public sealed class CorpusFreezePanelTests
     [Test]
     public void Advance_ARealFreezeCam_ShowsAPlayerKillerThenStartsThenHides()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo(PovDemo));
+        using IEnumerator<(DemoHost Host, TimelineFrame Frame)> walk = Probe.HostTicks.Walk(Corpus.Demo(PovDemo));
         FreezeEvents events = new();
         List<(int Tick, SceneGameEvent Event, HudState State)> fired = [];
+        Dictionary<int, HudState> states = [];
 
         for (int tick = 1990; tick <= 2130; tick++)
         {
-            HudState state = HudStates.For(timeline, tick);
+            HudState state = HudStates.For(Probe.HostTicks.WalkTo(walk, tick));
+            states[tick] = state;
 
             fired.AddRange(events.Advance(state, reset: tick == 1990).Select(e => (tick, e, state)));
         }
@@ -44,7 +46,7 @@ public sealed class CorpusFreezePanelTests
         // `spec_freeze_traveltime` after the entry, and not a frame sooner.
         (int startTick, _, HudState started) = fired[1];
         (started.CurTime - at.CurTime).ShouldBeGreaterThanOrEqualTo(ObserverCamera.FreezeTravelTime);
-        (HudStates.For(timeline, startTick - 1).CurTime - at.CurTime).ShouldBeLessThan(ObserverCamera.FreezeTravelTime);
+        (states[startTick - 1].CurTime - at.CurTime).ShouldBeLessThan(ObserverCamera.FreezeTravelTime);
     }
 
     [Test]
@@ -60,8 +62,8 @@ public sealed class CorpusFreezePanelTests
             Assert.Ignore("the game is not present");
         }
 
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("rgl-pug-2026-08-10-pov"));
-        HudState state = HudStates.For(timeline, 32800);
+        string demo = Corpus.Demo("rgl-pug-2026-08-10-pov");
+        HudState state = HostStates.At(demo, 32800);
         ScenePlayer killer = state.Player(state.ObserverTarget).ShouldNotBeNull("the freeze cam's target is a player");
         SceneItem weapon = killer.Items.ShouldNotBeNull().Single(item => item.IsWeapon && item.EntityIndex == killer.ActiveWeapon);
         Content.Assets.ItemSchema schema = Content.Assets.ItemSchema.Read(System.IO.File.ReadAllBytes(schemaPath));
@@ -114,8 +116,8 @@ public sealed class CorpusFreezePanelTests
         localize.AddFile("resource/tf_%language%.txt", archives.Read).ShouldBeTrue();
         localize.AddFile("resource/tf_proto_obj_defs_%language%.txt", archives.Read).ShouldBeTrue();
 
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("rgl-pug-2026-08-10-pov"));
-        HudState state = HudStates.For(timeline, 32800);
+        string demo = Corpus.Demo("rgl-pug-2026-08-10-pov");
+        HudState state = HostStates.At(demo, 32800);
         ScenePlayer killer = state.Player(state.ObserverTarget).ShouldNotBeNull("the freeze cam's target is a player");
         SceneItem weapon = killer.Items.ShouldNotBeNull().Single(item => item.IsWeapon && item.EntityIndex == killer.ActiveWeapon);
         TfItemView item = TfItemView.From(weapon, schema).ShouldNotBeNull();
@@ -154,8 +156,9 @@ public sealed class CorpusFreezePanelTests
             return;
         }
 
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("rgl-pug-2026-08-10-pov"));
-        HudState state = HudStates.For(timeline, 32800);
+        string demo = Corpus.Demo("rgl-pug-2026-08-10-pov");
+        DemoTimeline timeline = TimelineCache.For(demo);
+        HudState state = HostStates.At(demo, 32800);
         ScenePlayer killer = state.Player(state.ObserverTarget).ShouldNotBeNull();
         SceneItem carried = killer.Items.ShouldNotBeNull().Single(item => item.IsWeapon && item.EntityIndex == killer.ActiveWeapon);
         WeaponModels weapons = new(archives.Read, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
@@ -181,7 +184,8 @@ public sealed class CorpusFreezePanelTests
     public void PlayersAt_APointOfViewRecorder_CarriesHisDominatingMeArray()
     {
         // The nemesis input is local data, sent to the recorder alone: present for him on a POV demo (B748).
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo(PovDemo));
+        string demo = Corpus.Demo(PovDemo);
+        DemoTimeline timeline = TimelineCache.For(demo);
         int recorder = timeline.RecorderEntityIndex.ShouldNotBeNull();
 
         timeline.PlayersAt(2050).Single(player => player.EntityIndex == recorder).DominatingMe.ShouldNotBeNull();

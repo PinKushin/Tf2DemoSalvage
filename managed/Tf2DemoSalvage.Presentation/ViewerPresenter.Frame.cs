@@ -159,7 +159,7 @@ public sealed partial class ViewerPresenter
             _lastViewing,
             SpeakingAtHud(hudTick),
             Window.ClientConVarsAt,
-            Host: (_moments.Source as TimelineMoments)?.LandedHost(hudTick)),
+            Host: _moments.Source is TimelineMoments moments ? moments.DrawnHost(hudTick) ?? moments.LandedHost(hudTick) : null),
          _camera.ViewMatrix(),
          ViewFrameNow);
 

@@ -103,6 +103,21 @@ public sealed class DemoHost : IDisposable
     /// <summary>The `userinfo` table by slot, as read.</summary>
     private readonly Dictionary<int, PlayerInfo> _roster = [];
 
+    /// <summary>
+    /// The `userinfo` table by slot as read so far: who holds each slot now, which `GetPlayerName` and `GetSteamID` answer
+    /// from (`engine->GetPlayerInfo`, D283).
+    /// </summary>
+    public IReadOnlyDictionary<int, PlayerInfo> Roster => _roster;
+
+    /// <summary>`engine->GetLocalPlayer()`: `svc_ServerInfo`'s player slot plus one, or null before one is read.</summary>
+    public int? LocalPlayer { get; private set; }
+
+    /// <summary>`engine->IsHLTV()`: `svc_ServerInfo`'s `is_hltv`, false before one is read.</summary>
+    public bool IsHltv => _isSourceTv;
+
+    /// <summary>`svc_ServerInfo`'s map name as written, which `engine->GetLevelName()` answers as `maps/NAME.bsp`; null before one.</summary>
+    public string? LevelName { get; private set; }
+
     /// <summary>The roster events read since its last change carry, shared between them as the timeline shares it.</summary>
     private Dictionary<int, PlayerInfo>? _rosterAtEvent;
 
@@ -1290,6 +1305,8 @@ public sealed class DemoHost : IDisposable
 
                 _playerSlot = info.PlayerSlot;
                 _isSourceTv = info.IsSourceTv;
+                LocalPlayer = info.PlayerSlot + 1;
+                LevelName = info.Map;
                 _viewEntity = info.PlayerSlot + 1;
                 _maxClients = info.MaxPlayers;
                 if (Entities is not null)
