@@ -26,6 +26,12 @@ public sealed record SceneGameEvent(int Tick, string Name, IReadOnlyDictionary<s
     /// </summary>
     public int? Vision { get; init; }
 
+    /// <summary>
+    /// The world its listeners read while it is handled, stamped by the host that read it (D283 group G); null from the
+    /// timeline's build. `ProcessGameEvent` (engine.dll x64 `0x1801f9510`) fires it inside the packet's read.
+    /// </summary>
+    public EventWorld? World { get; init; }
+
     /// <summary>`IGameEvent::GetInt`: a whole-number field, or <paramref name="fallback"/> when absent.</summary>
     /// <param name="key">The field.</param>
     /// <param name="fallback">The default.</param>
@@ -85,3 +91,10 @@ public sealed record SceneGameEvent(int Tick, string Name, IReadOnlyDictionary<s
         return 0;
     }
 }
+
+/// <summary>What a game event's listeners read of the world while the packet that carried it is read.</summary>
+/// <param name="CurTime">`gpGlobals->curtime`: the packet's `net_Tick` (`CClientState::ProcessTick`, `0x1801fb8c0`).</param>
+/// <param name="Players">`UTIL_PlayerByIndex` over the client's entities as they stand.</param>
+/// <param name="Rules">The game rules as they stand.</param>
+/// <param name="LocalPlayer">`GetLocalPlayerIndex()`: the recording slot plus one, or 0 before `svc_ServerInfo`.</param>
+public sealed record EventWorld(float CurTime, IReadOnlyList<ScenePlayer> Players, SceneGameRules Rules, int LocalPlayer);

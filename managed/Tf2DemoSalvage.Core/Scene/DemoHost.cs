@@ -121,6 +121,12 @@ public sealed class DemoHost : IDisposable
     /// <summary>The roster events read since its last change carry, shared between them as the timeline shares it.</summary>
     private Dictionary<int, PlayerInfo>? _rosterAtEvent;
 
+    /// <summary>
+    /// The world events read since it last changed carry (<see cref="SceneGameEvent.World"/>): forgotten by a frame, a
+    /// `net_Tick`, a snapshot and `svc_ServerInfo`, each of which moves something in it.
+    /// </summary>
+    private EventWorld? _worldAtEvent;
+
     /// <summary>The `soundprecache` table as read, which names each sound's number.</summary>
     private readonly SoundNames _soundNames = new();
 
@@ -729,6 +735,7 @@ public sealed class DemoHost : IDisposable
         ClientFrameClock frame = new((ClientTick * IntervalPerTick) + (_paused ? 0f : (float)_remainder), _interpolation, LastTimeStamp);
         CurTime = frame.CurTime;
         _frameClock = frame;
+        _worldAtEvent = null;
 
         // `SCR_UpdateScreen` runs `InterpolateViewpoint` before `FRAME_RENDER_START` (finding 68): `SetViewOrigin`,
         // `SetViewAngles`, then `SetLocalViewAngles`, the local player's `pl.v_angle` (engine.dll `0x180072180`, vtable
@@ -1938,12 +1945,26 @@ public sealed class DemoHost : IDisposable
     /// <summary>The read ticks before any packet: never written.</summary>
     private static readonly ReadTicks BeforeAnyTable = new();
 
+    /// <summary>The world a game event's listeners read now, inside a packet's read (<see cref="EventWorld"/>).</summary>
+    private EventWorld WorldNow()
+    {
+        List<ScenePlayer> players = [];
+        PlayersInto(players);
+
+        return new EventWorld(LastTimeStamp, players, Frame?.Rules ?? SceneGameRules.Unsent, LocalPlayer ?? 0);
+    }
+
     /// <summary>
     /// What the HUD hears of a message as it is read (D283 group C): the roster the listeners resolve names with
     /// (`userinfo`), each game event with that roster, and each user message the HUD keeps, as the timeline records them.
     /// </summary>
     private void Hear(INetMessage message, DemoCommand command)
     {
+        if (message is NetTickMessage or PacketEntitiesMessage or ServerInfoMessage)
+        {
+            _worldAtEvent = null;
+        }
+
         // A signon's messages carry the command's own tick; a packet's, the tick it is read at.
         int tick = StampAt(command);
 
@@ -1972,7 +1993,12 @@ public sealed class DemoHost : IDisposable
 
             case GameEventMessage { Name: { } eventName } fired:
                 _rosterAtEvent ??= new Dictionary<int, PlayerInfo>(_roster);
-                HudHeard.Add(new SceneGameEvent(tick, eventName, fired.Values, _rosterAtEvent) { Read = _reads, Vision = RenderVision.Vision });
+                HudHeard.Add(new SceneGameEvent(tick, eventName, fired.Values, _rosterAtEvent)
+                {
+                    Read = _reads,
+                    Vision = RenderVision.Vision,
+                    World = _worldAtEvent ??= WorldNow(),
+                });
                 break;
 
             case ChatMessage or UserMessage when DemoTimeline.HudMessageOf(message, tick) is { } kept:

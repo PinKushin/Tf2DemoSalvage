@@ -16,6 +16,30 @@ public sealed class HudEventFeedTests
     private static readonly IReadOnlyList<SceneGameEvent> Events =
         [.. Enumerable.Range(1, 20).Select(i => new SceneGameEvent(i * 100, "player_death", new Dictionary<string, object?>(), new Dictionary<int, PlayerInfo>()) { Read = i })];
 
+    /// <summary>
+    /// **An event a host read is heard with the world its listener read** (D283 group G): `ProcessGameEvent`
+    /// (`0x1801f9510`) fires it inside the packet's read, where `gpGlobals->curtime` is the packet's `net_Tick`
+    /// (`ProcessTick`, `0x1801fb8c0`) — the clock the HUD's curtime runs on, which a death notice's creation time is
+    /// compared with. The demo's tick, 100, is a thousand off the server's 1100; the timeline's tick would put it there.
+    /// </summary>
+    [Test]
+    public void Resolve_AnEventAHostRead_IsAtThePacketsServerTime()
+    {
+        byte[] demo = SyntheticPlayer.DemoWithMessagesAt(
+            (100,
+            [
+                new NetTickMessage(1100, 0, 0),
+                new GameEventListMessage([new GameEventDefinition(1, "player_death", [new GameEventField("userid", GameEventValueType.Short)])]),
+                new GameEventMessage(1, "player_death", new Dictionary<string, object?> { ["userid"] = (short)7 }),
+            ]));
+        DemoHost host = Hosted.At(demo, 100);
+
+        Scene.Hud.HudGameEvent heard = HudEventFeed.Resolve(DemoTimeline.Build(demo), [.. host.HudHeard.Events], "cp_test", 0).ShouldHaveSingleItem();
+
+        heard.CurTime.ShouldBe(1100 * host.IntervalPerTick);
+        heard.LocalPlayerIndex.ShouldBe(host.LocalPlayer ?? 0);
+    }
+
     [TestCase("player_death")]
     [TestCase("teamplay_update_timer")]
     [TestCase("teamplay_timer_time_added")]

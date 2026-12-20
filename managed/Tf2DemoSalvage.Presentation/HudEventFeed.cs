@@ -201,16 +201,12 @@ public sealed class HudEventFeed
                 continue;
             }
 
-            IReadOnlyList<ScenePlayer> players = timeline.PlayersAt(fired.Tick);
-
-            float interval = Interval(timeline);
+            // A host's event carries the world it was read in (D283 group G); the timeline's is looked up at its tick.
+            EventWorld world = fired.World
+                ?? new EventWorld(fired.Tick * Interval(timeline), timeline.PlayersAt(fired.Tick), timeline.RulesAt(fired.Tick), local);
 
             resolved.Add(new HudGameEvent(
-                fired, fired.Tick * interval, players, local, timeline.RulesAt(fired.Tick), $"maps/{mapName}.bsp", localVisionFlags(fired))
-            {
-                // `HudStates.For`'s `CurTime` at the event's tick.
-                Client = ((float)(timeline.CurTickAt(fired.Tick) * interval), interval),
-            });
+                fired, world.CurTime, world.Players, world.LocalPlayer, world.Rules, $"maps/{mapName}.bsp", localVisionFlags(fired)));
         }
 
         return resolved;

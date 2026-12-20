@@ -6683,3 +6683,34 @@ sets that to the packet's `net_Tick` before the entities unpack (read from the d
 *Tested by*: `HudStatesTests.For_ACapStartedInAPacket_StampsThePulseOnTheServersClock`, which failed on the old stamp.
 
 Not verified by looking.
+
+### A game event carries the world it was read in
+
+The same clock break reached the game events. The feed resolved each event against the timeline: its curtime was the
+demo tick times the interval, its players and rules the timeline's at that tick. A death notice's creation time and the
+crosshair's hide time are compared with the HUD's curtime, which is now the host's server clock. So a notice expired the
+frame it was made.
+
+`ProcessGameEvent` (`0x1801f9510`) fires each event inside the packet's read. Its listeners read `gpGlobals->curtime`
+(the packet's `net_Tick`), `UTIL_PlayerByIndex` (the client's entities as they stand) and the game rules as they stand.
+The host now stamps each event it reads with those (`SceneGameEvent.World`, an `EventWorld`), shared by the events of one
+read until a frame, a `net_Tick`, a snapshot or `svc_ServerInfo` changes something in it. `HudEventFeed.Resolve` takes
+the stamp.
+
+*Removed:* `HudGameEvent.Client`. Production set it and nothing read it (D180).
+
+*Measured*: a `player_death` read at demo tick 100 after `net_Tick` 1100 resolves at 16.50 s. With the stamp ignored, it
+resolves at 1.50 s.
+
+*Not established:*
+- A seek's HUD pre-roll still hears the timeline's events, which carry no stamp, so their curtime is still the demo's.
+  A played frame whose window reaches past what the host kept does the same. Both go with the pre-roll's move onto the
+  host, which is next.
+- The players at an event are the host's interpolated entities as they stood at the read. Whether the engine's
+  `UTIL_PlayerByIndex` answers an origin from before or after that frame's interpolation was not read; the HUD's listeners
+  read team, name and class from it, not position.
+
+*Tested by*: `HudEventFeedTests.Resolve_AnEventAHostRead_IsAtThePacketsServerTime`. Sabotaged by ignoring the stamp; it
+reddened at 1.50 s against 16.50 s.
+
+Not verified by looking.

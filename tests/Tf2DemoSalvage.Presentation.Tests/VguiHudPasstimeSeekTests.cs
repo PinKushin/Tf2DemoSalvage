@@ -104,10 +104,7 @@ public sealed class VguiHudPasstimeSeekTests
         1,
         default,
         "maps/pass_test.bsp",
-        0)
-    {
-        Client = (tick * Interval, Interval),
-    };
+        0);
 
     /// <summary>The recorder and the two passers, all on RED.</summary>
     private static readonly IReadOnlyList<ScenePlayer> Players =
