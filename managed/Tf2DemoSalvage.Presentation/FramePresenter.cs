@@ -517,6 +517,9 @@ public sealed partial class FramePresenter
     /// <summary>The temp entities the drawn host fired, its whole history read by window (D283 group G).</summary>
     private EffectFeeds? HostEffects => (_moments.Source as TimelineMoments)?.Effects;
 
+    /// <summary>The drawn host, whose received feeds are read by window (D283 group G); null with none.</summary>
+    private DemoHost? DrawnHost => (_moments.Source as TimelineMoments)?.Playback?.Host;
+
     /// <summary>What a bullet is traced against this frame.</summary>
     private BulletScene BulletSceneNow => new(_frame.Timeline, _frame.Loaded?.Level, _moments.Source, _frame.ShownTick, _moments.SamplesPlaying(_frame.Playing));
 
@@ -648,7 +651,7 @@ public sealed partial class FramePresenter
         // counter named, even in an empty view (finding 86).
         long partAt = Parts is null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
 
-        _lights.Step(new LightStyleFrame(_frame.Timeline, _frame.Loaded, tick, _moment.WorldLights, _moment.Drawn, _walk), device);
+        _lights.Step(new LightStyleFrame(_frame.Timeline, _frame.Loaded, tick, _moment.WorldLights, _moment.Drawn, _walk, DrawnHost?.LightStyles), device);
 
         partAt = Part("camera particles/lights", partAt);
 
@@ -740,7 +743,9 @@ public sealed partial class FramePresenter
                          Replaying,
                          seeked,
                          _sound.Reloads,
-                         HostEffects)))
+                         HostEffects,
+                         DrawnHost?.HealBeams,
+                         DrawnHost?.MuzzleFlashes)))
             {
                 _sound.Emit(whiz, view: true);
             }
@@ -757,7 +762,7 @@ public sealed partial class FramePresenter
 
             EffectEntityFrame strips = new(
                 _frame.Timeline, _frame.Loaded, tick, viewing, _moment.Drawn, _frame.ViewportWidth, _moment.ViewerVisionFlags,
-                HostEffects?.Dispatches);
+                HostEffects?.Dispatches, DrawnHost?.RopeImpulses);
 
             _frameParticles.Parts = Parts;
             _effectEntities.Parts = Parts;

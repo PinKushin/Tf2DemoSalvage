@@ -41,20 +41,24 @@ public sealed class HostEffectsProbe : IProbe
         int shown = arguments.Count > 1 ? int.Parse(arguments[1], CultureInfo.InvariantCulture) : 2;
         GameContent game = ProbeInstall.Game(output);
         DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), game);
-        EffectFeeds? hosted = null;
+        DemoHost? played = null;
         int frames = 0;
+        int lastTick = 0;
 
         foreach ((DemoHost host, TimelineFrame _) in HostTicks.Frames(path, game))
         {
-            hosted = host.Effects;
+            played = host;
+            lastTick = host.PlaybackTick;
             frames++;
         }
 
-        if (hosted is null)
+        if (played is null)
         {
             output.WriteLine("The host drew no frame.");
             return;
         }
+
+        EffectFeeds hosted = played.Effects;
 
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileName(path)}: {frames} host frames"));
         Compare(output, shown, "dispatches", hosted.Dispatches.All, timeline.Dispatches.All, one => one.Tick, one => one with { Tick = 0 });
@@ -64,6 +68,32 @@ public sealed class HostEffectsProbe : IProbe
         Compare(output, shown, "blood", hosted.Blood.All, timeline.Blood.All, one => one.Tick, one => one with { Tick = 0 });
         Compare(output, shown, "tf particles", hosted.TfParticleEffects.All, timeline.TfParticleEffects.All, one => one.Tick, one => one with { Tick = 0 });
         Compare(output, shown, "sparks", hosted.Sparks.All, timeline.Sparks.All, one => one.Tick, one => one with { Tick = 0 });
+        Compare(output, shown, "muzzle flashes", played.MuzzleFlashes.All, timeline.MuzzleFlashes.All, one => one.Tick, one => one with { Tick = 0 });
+        Compare(output, shown, "rope impulses", played.RopeImpulses.All, timeline.RopeImpulses.All, one => one.Tick, one => one with { Tick = 0 });
+        Compare(output, shown, "heal beams", played.HealBeams.All, timeline.HealBeams.All, one => one.Start, one => one with { Start = 0 });
+        Compare(output, shown, "healing stops", played.HealBeams.HealingStops, timeline.HealBeams.HealingStops, one => one.Tick, one => one with { Tick = 0 });
+
+        // The light styles are a table, not a list: every style's pattern compared at every tenth tick the host played.
+        int samples = 0;
+        int differ = 0;
+        for (int tick = 0; tick <= lastTick; tick += 10)
+        {
+            for (int style = 0; style < 64; style++)
+            {
+                samples++;
+                if (!string.Equals(played.LightStyles.PatternAt(style, tick), timeline.LightStyles.PatternAt(style, tick), StringComparison.Ordinal) &&
+                    differ++ < shown)
+                {
+                    output.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"    style {style} at {tick}: host '{played.LightStyles.PatternAt(style, tick)}', tl '{timeline.LightStyles.PatternAt(style, tick)}'"));
+                }
+            }
+        }
+
+        string nonEmpty = played.LightStyles.PatternAt(0, lastTick);
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture, $"  light styles: {samples} samples, {differ} differ; control: style 0 at the end is '{nonEmpty}'"));
     }
 
     private static void Compare<T>(

@@ -123,7 +123,7 @@ public sealed class BurstEffectsStepTests
 
     private static BurstFrame Frame(DemoTimeline timeline, int tick, FreeCamera? viewing = null, bool silent = false, bool firstPerson = false, int? followed = null, bool drawViewmodel = true) =>
         new(timeline, null, null, tick, viewing ?? FarAway, [], null, tick, true, firstPerson, followed, drawViewmodel, false, null, silent,
-            Effects: Hosted.Fired(timeline));
+            Effects: Hosted.Fired(timeline), HealBeams: Hosted.Host(timeline)?.HealBeams, MuzzleFlashes: Hosted.Host(timeline)?.MuzzleFlashes);
 
     private static BurstWorld World(IReadOnlyList<ShotTracer>? tracers = null, IReadOnlyList<ShotImpact>? impacts = null) =>
         new(Systems, tracers, impacts, null, static path => Files.GetValueOrDefault(path), Items, Scripts);
@@ -830,7 +830,7 @@ public sealed class BurstEffectsStepTests
     public void StepOver_AWeaponThatFired_FlashesItsScriptsParticleOnItsMuzzle()
     {
         DemoTimeline timeline = Firing(item: 200);
-        SceneMuzzleFlash flash = timeline.MuzzleFlashes.All.ShouldHaveSingleItem();
+        SceneMuzzleFlash flash = Hosted.Host(timeline).ShouldNotBeNull().MuzzleFlashes.All.ShouldHaveSingleItem();
         (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
         ParticleControlPoint muzzle = ParticleControlPoint.Unoriented(new Vector3(20f, 0f, 60f));
 
@@ -915,10 +915,10 @@ public sealed class BurstEffectsStepTests
         {
             case OneShot.WeaponFlash:
                 DemoTimeline firing = Firing(item: 200);
-                return (firing, firing.MuzzleFlashes.All.ShouldHaveSingleItem().Tick);
+                return (firing, Hosted.Host(firing).ShouldNotBeNull().MuzzleFlashes.All.ShouldHaveSingleItem().Tick);
             case OneShot.SentryFlash:
                 DemoTimeline sentry = Timeline(SentryFlash(100, 1));
-                return (sentry, sentry.Dispatches.All.ShouldHaveSingleItem().Tick);
+                return (sentry, Hosted.Fired(sentry).ShouldNotBeNull().Dispatches.All.ShouldHaveSingleItem().Tick);
             case OneShot.EntitylessDispatch:
                 DemoTimeline dispatched = Timeline(Effect(
                     100, "CTEEffectDispatch", Number("m_iEffectName", 1), Number("m_nHitBox", 3), Number("m_fFlags", 0),
@@ -1223,7 +1223,7 @@ public sealed class BurstEffectsStepTests
     [Test]
     public void StepOver_AViewmodelFlashInItsOwnersEyes_StartsOnTheWeaponAttachedToTheHands()
     {
-        SceneMuzzleFlash flash = FiringInFirstPerson.MuzzleFlashes.All.ShouldHaveSingleItem();
+        SceneMuzzleFlash flash = Hosted.Host(FiringInFirstPerson).ShouldNotBeNull().MuzzleFlashes.All.ShouldHaveSingleItem();
         (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
 
         flash.ShouldBe(new SceneMuzzleFlash(100, Weapon, 200, Blue) { Viewmodel = Viewmodel, Owner = Scout }, "the control: the feed's own reading");

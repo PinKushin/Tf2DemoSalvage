@@ -6291,7 +6291,7 @@ entity (D293): `DemoHost.Effects` records each fired one, with `bIsPlayer` and t
 fires (`CL_FireEvents` runs `PostDataUpdate` then). The host's place counter is the feeds' own (`EffectFeeds.Offered`).
 The explosion bursts, the blood, the `CTETFParticleEffect` bursts and the sparks read it next to the dispatches, through
 `BurstFrame.Effects` and `ImpactFrame.Effects`. The tests play each synthetic demo on a host as well (`Hosted.Build`,
-`SyntheticEffects.Fired`, which adds a tail packet so an effect in the demo's last ticks still fires).
+`SyntheticEffects.Played`, which adds a tail packet so an effect in the demo's last ticks still fires).
 
 *Measured*, the probe now `host-effects`, on f12, every feed paired by position: dispatches 1,878, explosions 2,629,
 decals 2,333, blood 2,812, TF particles 75, sparks 230, every one equal on both sides, ticks included. Shots 1,425, of
@@ -6299,3 +6299,20 @@ which 3 differ, and only in the shooter's weapon. The timeline read it when the 
 it FIRES, an interp window later: twice a different weapon (the shooter switched inside the window), once none. The
 engine reads it at the fire (`FX_FireBullets` from `C_TEFireBullets::PostDataUpdate`), so the host's are the right
 ones. The viewer's shots already came from `ClientShots` at the fire, so nothing drawn changes.
+
+**The received feeds followed: light styles, rope impulses, muzzle flashes, medigun beams.** None of the four is a temp
+entity. Each is read as its message or its entity arrives, so the host records it where it reads the packet. The
+`lightstyles` table is read in its string-table cases, and a signon update holds from the start, as on the timeline. A
+rope's `svc_EntityMessage` goes to the entity at its index, and only the rope's own class id is an impulse
+(`c_rope.cpp:2082-2095`). The medigun's beam and the weapon and viewmodel muzzle-flash counters are read in the
+packet's entity loop. That last one is one method, `DemoHost.ObserveWeaponFeeds`, which the timeline's walk now calls
+too (D293), so the two cannot drift before the timeline goes. The light styles, the rope kicks, the beams and the weapon
+flashes read the drawn host's feeds (`LightStyleFrame.Styles`, `EffectEntityFrame.RopeImpulses`, `BurstFrame.HealBeams`
+and `.MuzzleFlashes`). With no host they step nothing.
+
+*Measured*, `host-effects` on f12, 96,629 frames: muzzle flashes 8,530, beams 915, healing stops 705, all equal, ticks
+included; light styles equal on all 618,432 samples (every style at every tenth tick; control: style 0 ends `m`). Rope
+impulses 0 on both sides, which is no reading. No corpus demo carries one (finding 73). So the host's routing is held
+by a synthetic rope (`RunFrame_ARopesSetForceMessage_IsItsImpulseOnTheHost`), with a message for another class id and
+one for an empty index as the controls. Still on the timeline's lists: the medigun SOUNDS and the explosion sounds,
+which `DemoSystems` builds once per demo into the sound schedule, so they move with the schedule itself.

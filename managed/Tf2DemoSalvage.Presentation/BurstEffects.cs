@@ -32,6 +32,8 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Seeked">Whether this frame landed by a seek, the frame's one skip decision, a transport jump (`FrameSkip`) — what rebuilds a burst (D221).</param>
 /// <param name="Reloads">The sound side's reload count (`SoundPresenter.Reloads`), which the CritPower loops read (B903).</param>
 /// <param name="Effects">The one-shot temp entities the drawn host fired (D283 group G); null starts none.</param>
+/// <param name="HealBeams">The medigun beams the drawn host received (D283 group G); null draws none.</param>
+/// <param name="MuzzleFlashes">The muzzle flashes the drawn host received (D283 group G); null starts none.</param>
 public readonly record struct BurstFrame(
     DemoTimeline? Timeline,
     LoadedMap? Loaded,
@@ -50,7 +52,9 @@ public readonly record struct BurstFrame(
     bool Silent,
     bool Seeked = false,
     int Reloads = 0,
-    EffectFeeds? Effects = null);
+    EffectFeeds? Effects = null,
+    HealBeamFeed? HealBeams = null,
+    MuzzleFlashFeed? MuzzleFlashes = null);
 
 /// <summary>What a frame's map and game hold that the bursts read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="Systems">The map's particle systems by name.</param>
@@ -1070,7 +1074,7 @@ public sealed class BurstEffects
         ItemSchema? items = _world.Items;
 
         AddHealBeams(
-            timeline.HealBeams.All,
+            _frame.HealBeams?.All ?? [],
             timeline.RecorderEntityIndex,
             then => PlayedAt(timeline, then),
             beam => beam.Item is { } item ? items?.CustomParticle(item, beam.Team) : null,
@@ -2430,7 +2434,7 @@ public sealed class BurstEffects
         _weaponMuzzles ??= new WeaponMuzzleFlashes(read, _world.Items);
 
         TickWindow.Between(
-            timeline.MuzzleFlashes.All, static flash => flash.Tick, tick - WeaponFlashWindowTicks, tick, _weaponFlashesNow);
+            _frame.MuzzleFlashes?.All ?? [], static flash => flash.Tick, tick - WeaponFlashWindowTicks, tick, _weaponFlashesNow);
 
         foreach ((int index, SceneMuzzleFlash flash) in _weaponFlashesNow)
         {

@@ -128,6 +128,9 @@ internal static class SyntheticEffects
 
             // A monitor's camera: what `PointCamera` needs to call it one, its FOV and whether it is active (B736).
             new(PointCameraFeed.Table, NeedsDecoder: true, [Table("baseclass", "DT_BaseEntity"), Float("m_FOV"), Int("m_bActive")]),
+
+            // A rope, which takes `SetForce`'s entity message as its impulse (B478).
+            new("DT_RopeKeyframe", NeedsDecoder: true, [Table("baseclass", "DT_BaseEntity")]),
         ];
 
         return new DemoSchema(
@@ -150,6 +153,7 @@ internal static class SyntheticEffects
                 .. EffectTables.Select((effect, index) =>
                     new ServerClass(players.ServerClasses.Count + 2 + index, effect.Class, effect.Table.Name)),
                 new ServerClass(players.ServerClasses.Count + 2 + EffectTables.Length, PointCameraFeed.ClassName, PointCameraFeed.Table),
+                new ServerClass(players.ServerClasses.Count + 3 + EffectTables.Length, RopeImpulseFeed.RopeClassName, "DT_RopeKeyframe"),
             ]);
     }
 
@@ -170,23 +174,23 @@ internal static class SyntheticEffects
         DemoWithLightStyles(entities, effectNames, particleNames, [], changes, effects);
 
     /// <summary>
-    /// The one-shot temp entities a host fires playing <paramref name="demo"/> to its end (D283 group G), at the default
-    /// interp: what the viewer's presenters read in place of the timeline's lists.
+    /// A host played through <paramref name="demo"/> to its end (D283 group G), at the default interp: its feeds are what
+    /// the viewer's presenters read in place of the timeline's lists.
     /// </summary>
     /// <param name="demo">The demo's bytes.</param>
-    /// <returns>The host's feeds.</returns>
+    /// <returns>The host, stopped at the demo's end; the caller owns it.</returns>
     /// <remarks>
     /// **An empty packet is added an interp window and more past the last**, so an effect in the demo's last packets
     /// fires: the host stops at the demo's end with any event still queued unfired, as the client does.
     /// </remarks>
-    public static EffectFeeds Fired(ReadOnlyMemory<byte> demo)
+    public static DemoHost Played(ReadOnlyMemory<byte> demo)
     {
         List<DemoCommand> read = [.. DemoCommandReader.Read(demo[DemoHeader.SizeBytes..]).Where(command => command.Type != DemoCommandType.Stop)];
         int last = read.Where(command => command.Type == DemoCommandType.Packet).Max(command => command.Tick);
         read.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, last + 20));
         byte[] tailed = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. read]);
 
-        using DemoHost host = new(
+        DemoHost host = new(
             [.. DemoCommandReader.Read(tailed.AsMemory(DemoHeader.SizeBytes))],
             SyntheticDemo.DefaultProtocol,
             new ClientInterp(),
@@ -197,7 +201,7 @@ internal static class SyntheticEffects
             host.RunFrame(host.IntervalPerTick);
         }
 
-        return host.Effects;
+        return host;
     }
 
     /// <summary>A demo with an empty packet at every tick its own packets leave out, up to its last.</summary>

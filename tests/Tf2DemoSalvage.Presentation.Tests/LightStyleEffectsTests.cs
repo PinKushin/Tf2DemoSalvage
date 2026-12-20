@@ -26,7 +26,7 @@ public sealed class LightStyleEffectsTests
     private static readonly MapLevel Empty = new(
         null, null, null, new Dictionary<int, string>(), null, null, null, [], [], [], [], null, new VertexNormals([], []));
 
-    private static readonly DemoTimeline Timeline = DemoTimeline.Build(SyntheticEffects.DemoWithLightStyles(
+    private static readonly (LightStyleFeed Styles, float Interval) Played = StylesOf(SyntheticEffects.DemoWithLightStyles(
         [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
         [],
         [],
@@ -60,8 +60,15 @@ public sealed class LightStyleEffectsTests
             });
     }
 
+    /// <summary>The `lightstyles` table a host received playing <paramref name="demo"/>, and its tick interval (D283 group G).</summary>
+    private static (LightStyleFeed Styles, float Interval) StylesOf(byte[] demo)
+    {
+        using DemoHost host = SyntheticEffects.Played(demo);
+        return (host.LightStyles, host.IntervalPerTick);
+    }
+
     private static void Step(LightStyleEffects lights, Map map, FakeFrameDevice device, int tick) =>
-        lights.StepOver(Timeline, map.Data(), tick, new DynamicLights(), [], device);
+        lights.StepOver(Played.Styles, Played.Interval, map.Data(), tick, new DynamicLights(), [], device);
 
     [Test]
     public void StepOver_TheFirstFrame_SetsEveryStyleFromTheDemosTableAndRebuildsEveryStyledFace()
@@ -110,7 +117,7 @@ public sealed class LightStyleEffectsTests
         Map map = new();
         FakeFrameDevice device = new();
 
-        lights.StepOver(Timeline, map.Data(lightmaps: false), 0, new DynamicLights(), [], device);
+        lights.StepOver(Played.Styles, Played.Interval, map.Data(lightmaps: false), 0, new DynamicLights(), [], device);
 
         device.Lightmaps.ShouldBeEmpty();
         lights.Scale(0).ShouldBe(0f, "the styles were never advanced");
@@ -162,7 +169,7 @@ public sealed class LightStyleEffectsTests
     }
 
     /// <summary>Style 3 `az` steps every tenth of a second; style 4 `aazz` every second tenth.</summary>
-    private static readonly DemoTimeline TwoAnimatedStyles = DemoTimeline.Build(SyntheticEffects.DemoWithLightStyles(
+    private static readonly (LightStyleFeed Styles, float Interval) TwoAnimatedStyles = StylesOf(SyntheticEffects.DemoWithLightStyles(
         [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
         [],
         [],
@@ -194,7 +201,7 @@ public sealed class LightStyleEffectsTests
         };
         FakeFrameDevice device = new();
 
-        void At(int tick) => lights.StepOver(TwoAnimatedStyles, map.Data(), tick, new DynamicLights(), [], device);
+        void At(int tick) => lights.StepOver(TwoAnimatedStyles.Styles, TwoAnimatedStyles.Interval, map.Data(), tick, new DynamicLights(), [], device);
 
         At(0);
         map.Lighting.StaticPlusDynamicLights(1000, 0f, 0f, 100f).Locals.ShouldBeEmpty("style 4 is a at time zero");

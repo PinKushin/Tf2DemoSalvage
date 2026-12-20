@@ -939,6 +939,85 @@ public sealed class DemoHost : IDisposable
     /// </summary>
     public EffectFeeds Effects { get; } = new();
 
+    /// <summary>Every light style's pattern, from the `lightstyles` table as received, kept whole so a seek back finds it.</summary>
+    public LightStyleFeed LightStyles { get; } = new();
+
+    /// <summary>Every rope's `SetForce` impulse, as `C_RopeKeyframe::ReceiveMessage` takes it (B478).</summary>
+    public RopeImpulseFeed RopeImpulses { get; } = new();
+
+    /// <summary>Every weapon and viewmodel muzzle flash, from the parity counters as received (B415).</summary>
+    public MuzzleFlashFeed MuzzleFlashes { get; } = new();
+
+    /// <summary>Every medigun beam, from the medigun's state as received (B396).</summary>
+    public HealBeamFeed HealBeams { get; } = new();
+
+    /// <summary>
+    /// A received entity's medigun beam and muzzle flash counters, read from the table as the packet left it: the one
+    /// builder the timeline's walk calls too (D293).
+    /// </summary>
+    internal static void ObserveWeaponFeeds(
+        DecodedEntity entity,
+        EntityStateTable entities,
+        HashSet<int> combatWeapons,
+        int tick,
+        HealBeamFeed healBeams,
+        MuzzleFlashFeed muzzleFlashes)
+    {
+        if (entity.UpdateType is EntityUpdateType.Leave or EntityUpdateType.Delete)
+        {
+            healBeams.Leave(entity.EntityIndex, tick);
+        }
+
+        if (combatWeapons.Contains(entity.ClassId) &&
+            entities.TryGet(entity.EntityIndex, out EntityState? weaponState))
+        {
+            // Every medigun item is the one server class, the Kritzkrieg and Quick-Fix included.
+            if (entity.UpdateType is not (EntityUpdateType.Leave or EntityUpdateType.Delete) &&
+                string.Equals(weaponState.ClassName, HealBeamFeed.MedigunClassName, StringComparison.Ordinal))
+            {
+                healBeams.Observe(
+                    entity.EntityIndex,
+                    entity.UpdateType == EntityUpdateType.Enter,
+                    EntityState.Slot(weaponState.Integer(HealBeamFeed.TargetKey)),
+                    weaponState.Integer(HealBeamFeed.ChargeReleaseKey) is 1,
+                    weaponState.Integer("DT_BaseEntity.m_iTeamNum") ?? 0,
+                    tick,
+                    weaponState.ItemDefinitionIndex(),
+                    weaponState.Owner(),
+                    weaponState.Integer(HealBeamFeed.HealingKey) is { } healingBit ? healingBit != 0 : null);
+            }
+
+            muzzleFlashes.Observe(
+                entity.EntityIndex,
+                entity.UpdateType == EntityUpdateType.Enter,
+                isWeapon: true,
+                weaponState.Integer(MuzzleFlashFeed.ParityKey),
+                weaponState.ItemDefinitionIndex(),
+                weaponState.Integer("DT_BaseEntity.m_iTeamNum") ?? 0,
+                tick,
+                weaponState.Owner());
+        }
+
+        // **The first-person flash travels in the VIEWMODEL's own counter** (B415), which the server bumps beside the
+        // weapon's and sends only to the owner.
+        if (entities.TryGet(entity.EntityIndex, out EntityState? viewmodelState) &&
+            viewmodelState.ViewmodelMuzzleFlashParity() is { } viewmodelParity)
+        {
+            int? flashing = viewmodelState.ViewmodelWeapon();
+            EntityState? held = flashing is { } w && entities.TryGet(w, out EntityState? found) ? found : null;
+
+            muzzleFlashes.ObserveViewmodel(
+                entity.EntityIndex,
+                entity.UpdateType == EntityUpdateType.Enter,
+                viewmodelParity,
+                flashing,
+                viewmodelState.ViewmodelOwner(),
+                held?.ItemDefinitionIndex(),
+                held?.Integer("DT_BaseEntity.m_iTeamNum") ?? 0,
+                tick);
+        }
+    }
+
     /// <summary>The `EffectDispatch` string table's name at an index, as `CEffectData::m_iEffectName` is looked up; null for none.</summary>
     /// <param name="index">The index.</param>
     /// <returns>The effect's name.</returns>
@@ -1296,6 +1375,22 @@ public sealed class DemoHost : IDisposable
                 Effects.Decals.Names.Apply(update.Entries);
                 break;
 
+            // The light style patterns, which animate the world's switchable and flickering lights.
+            case CreateStringTableMessage { Name: LightStyleFeed.TableName } styles:
+                LightStyles.Replace(styles.Entries);
+                break;
+
+            case UpdateStringTableMessage update when _state.StringTableName(update.TableId) == LightStyleFeed.TableName:
+                // A signon packet's tick is not a playback tick, so what arrives there holds from the start.
+                LightStyles.Apply(update.Entries, command.Type == DemoCommandType.Signon ? null : command.Tick);
+                break;
+
+            // **A rope's impulse** (`C_RopeKeyframe::ReceiveMessage`, `c_rope.cpp:2082-2095`, B478): dispatched to the entity
+            // at that index, and taken only when the class id is the rope's own.
+            case EntityMessage entityMessage when _table is not null && _table.TryGet(entityMessage.EntityIndex, out EntityState? addressed):
+                RopeImpulses.Record(entityMessage, addressed.ClassName, addressed.ClassId, command.Tick);
+                break;
+
             default:
                 break;
         }
@@ -1400,6 +1495,7 @@ public sealed class DemoHost : IDisposable
             Tonemap.Observe(entity.EntityIndex, state, entity.UpdateType);
             ShadowControl.Observe(state, entity.UpdateType);
             Suns.Observe(entity.EntityIndex, state, entity.UpdateType);
+            ObserveWeaponFeeds(entity, table, Props!.CombatWeapons, command.Tick, HealBeams, MuzzleFlashes);
         }
 
         Tonemap.Sample(read);

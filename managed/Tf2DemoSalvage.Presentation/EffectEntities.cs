@@ -21,6 +21,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="ViewportWidth">The viewport's width in pixels, which a rope's width is measured against.</param>
 /// <param name="ViewerVisionFlags">The local player's vision filter flags, for Pyrovision's holiday lights.</param>
 /// <param name="Dispatches">The effect dispatches the drawn host fired (D283 group G), whose `ShakeRopes` shake; null shakes none.</param>
+/// <param name="RopeImpulses">The rope impulses the drawn host received (D283 group G); null kicks none.</param>
 public readonly record struct EffectEntityFrame(
     DemoTimeline? Timeline,
     LoadedMap? Loaded,
@@ -29,7 +30,8 @@ public readonly record struct EffectEntityFrame(
     IReadOnlyList<SceneProp> Drawn,
     int ViewportWidth,
     int ViewerVisionFlags,
-    EffectDispatchFeed? Dispatches = null);
+    EffectDispatchFeed? Dispatches = null,
+    RopeImpulseFeed? RopeImpulses = null);
 
 /// <summary>What a loaded map holds that the effect entities read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="SpriteMaterials">The entity sprite materials by path; null when the map's assets would not load.</param>
@@ -607,13 +609,12 @@ public sealed class EffectEntities
     /// </summary>
     private void KickRopes(int fromTick, int toTick)
     {
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Timeline is not { } timeline || toTick < fromTick)
+        if (toTick < fromTick)
         {
             return;
         }
 
-        TickWindow.Between(timeline.RopeImpulses.All, static impulse => impulse.Tick, fromTick, toTick, _ropeImpulsesNow);
+        TickWindow.Between(_frame.RopeImpulses?.All ?? [], static impulse => impulse.Tick, fromTick, toTick, _ropeImpulsesNow);
 
         foreach ((int _, SceneRopeImpulse impulse) in _ropeImpulsesNow)
         {

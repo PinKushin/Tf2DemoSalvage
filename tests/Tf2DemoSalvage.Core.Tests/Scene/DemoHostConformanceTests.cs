@@ -4,6 +4,7 @@ using System.Linq;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.TestSupport;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -1634,5 +1635,42 @@ public sealed class DemoHostConformanceTests
         }
 
         (seen.SequenceEqual(expected), expected.Distinct().Count() > 10).ShouldBe((true, true));
+    }
+
+    /// <summary>
+    /// `CClientState::ProcessEntityMessage` hands the message to the entity at its index, and `C_RopeKeyframe::ReceiveMessage`
+    /// takes it as the impulse only when the class id is the rope's own (`c_rope.cpp:2082-2095`, B478): so the host records
+    /// the rope's, at the tick its packet arrived, and neither the message for another class id nor one for an index the
+    /// client holds nothing at.
+    /// </summary>
+    [Test]
+    public void RunFrame_ARopesSetForceMessage_IsItsImpulseOnTheHost()
+    {
+        const int Rope = 40;
+        int ropeClass = SyntheticEffects.Schema().ServerClasses
+            .First(entry => string.Equals(entry.ClassName, RopeImpulseFeed.RopeClassName, StringComparison.Ordinal)).Id;
+        byte[] built = SyntheticEffects.Demo(
+            [new(Rope, RopeImpulseFeed.RopeClassName, new Dictionary<string, PropertyValue>(StringComparer.Ordinal))], [], [], []);
+        List<DemoCommand> commands =
+            [.. DemoCommandReader.Read(built.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+        commands.Add(SyntheticDemo.Packet(
+            SyntheticDemo.DefaultProtocol,
+            20,
+            Force(Rope, ropeClass, 1.5f, -2f, 40f),
+            Force(Rope, ropeClass + 1, 9f, 9f, 9f),
+            Force(Rope + 1, ropeClass, 7f, 7f, 7f)));
+
+        using DemoHost host = SyntheticEffects.Played(SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]));
+
+        host.RopeImpulses.All.ShouldBe([new SceneRopeImpulse(20, Rope, (1.5f, -2f, 40f))]);
+
+        static EntityMessage Force(int entity, int classId, float x, float y, float z)
+        {
+            byte[] body = new byte[12];
+            System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(body.AsSpan(0), x);
+            System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(body.AsSpan(4), y);
+            System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(body.AsSpan(8), z);
+            return new EntityMessage(entity, classId, 96, body);
+        }
     }
 }

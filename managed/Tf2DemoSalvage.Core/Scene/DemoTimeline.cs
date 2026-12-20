@@ -2816,9 +2816,6 @@ public sealed class DemoTimeline
     /// <summary>The <c>env_sun</c>s the client holds, tick by tick (B378).</summary>
     public SunFeed Suns { get; private init; } = new();
 
-    /// <summary>The medigun's server class — every medigun item is one, the Kritzkrieg and Quick-Fix included.</summary>
-    private const string MedigunClass = HealBeamFeed.MedigunClassName;
-
     /// <summary>Every `CTETFParticleEffect`, as its `"ParticleEffect"` dispatch, in fire order (B415).</summary>
     public TfParticleEffectFeed TfParticleEffects { get; private init; } = new();
 
@@ -4770,58 +4767,7 @@ public sealed class DemoTimeline
 
                     touchedEntities.Add(entity.EntityIndex);
 
-                    if (entity.UpdateType is EntityUpdateType.Leave or EntityUpdateType.Delete)
-                    {
-                        healBeams.Leave(entity.EntityIndex, command.Tick);
-                    }
-
-                    if (combatWeapons.Contains(entity.ClassId) &&
-                        entities.TryGet(entity.EntityIndex, out EntityState? weaponState))
-                    {
-                        if (entity.UpdateType is not (EntityUpdateType.Leave or EntityUpdateType.Delete) &&
-                            string.Equals(weaponState.ClassName, MedigunClass, StringComparison.Ordinal))
-                        {
-                            healBeams.Observe(
-                                entity.EntityIndex,
-                                entity.UpdateType == EntityUpdateType.Enter,
-                                EntityState.Slot(weaponState.Integer(HealBeamFeed.TargetKey)),
-                                weaponState.Integer(HealBeamFeed.ChargeReleaseKey) is 1,
-                                weaponState.Integer("DT_BaseEntity.m_iTeamNum") ?? 0,
-                                command.Tick,
-                                weaponState.ItemDefinitionIndex(),
-                                weaponState.Owner(),
-                                weaponState.Integer(HealBeamFeed.HealingKey) is { } healingBit ? healingBit != 0 : null);
-                        }
-
-                        muzzleFlashes.Observe(
-                            entity.EntityIndex,
-                            entity.UpdateType == EntityUpdateType.Enter,
-                            isWeapon: true,
-                            weaponState.Integer(MuzzleFlashFeed.ParityKey),
-                            weaponState.ItemDefinitionIndex(),
-                            weaponState.Integer("DT_BaseEntity.m_iTeamNum") ?? 0,
-                            command.Tick,
-                            weaponState.Owner());
-                    }
-
-                    // **The first-person flash travels in the VIEWMODEL's own counter** (B415), which the server bumps beside
-                    // the weapon's and sends only to the owner.
-                    if (entities.TryGet(entity.EntityIndex, out EntityState? viewmodelState) &&
-                        viewmodelState.ViewmodelMuzzleFlashParity() is { } viewmodelParity)
-                    {
-                        int? flashing = viewmodelState.ViewmodelWeapon();
-                        EntityState? held = flashing is { } w && entities.TryGet(w, out EntityState? found) ? found : null;
-
-                        muzzleFlashes.ObserveViewmodel(
-                            entity.EntityIndex,
-                            entity.UpdateType == EntityUpdateType.Enter,
-                            viewmodelParity,
-                            flashing,
-                            viewmodelState.ViewmodelOwner(),
-                            held?.ItemDefinitionIndex(),
-                            held?.Integer("DT_BaseEntity.m_iTeamNum") ?? 0,
-                            command.Tick);
-                    }
+                    DemoHost.ObserveWeaponFeeds(entity, entities, combatWeapons, command.Tick, healBeams, muzzleFlashes);
 
                     // **Noticed here, where the cost is proportional to what the demo said**
                     // (B265). An entity is a viewmodel for its whole life, so this asks once per

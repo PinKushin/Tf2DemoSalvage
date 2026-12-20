@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Audio;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Scene;
@@ -26,11 +27,11 @@ public sealed class FramePresenterTests
 {
     private static readonly FreeCamera AlongX = new() { Origin = (0f, 0f, 0f), Angles = (0f, 0f, 0f) };
 
-    private static FramePresenter Presenter()
+    private static FramePresenter Presenter(IMomentSource? source = null)
     {
         EntityModelSet models = new();
         MomentScene moment = new(models, new ViewmodelScene(), NullLogger.Instance);
-        MomentPresenter moments = new(moment, new FrameLedger(), NullLogger.Instance);
+        MomentPresenter moments = new(moment, new FrameLedger(), NullLogger.Instance) { Source = source };
         SoundPresenter sound = new(
             new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance),
             new ActiveLoops(),
@@ -178,7 +179,13 @@ public sealed class FramePresenterTests
     {
         DemoTimeline timeline = SyntheticEffects.TimelineWrittenWith(PlayerFlagLayout.Current);
         LoadedMap map = SyntheticMap.Read(timeline.Precached);
-        FramePresenter frames = Presenter();
+
+        // The light styles are the drawn host's (D283 group G), so the frame has one: a demo of one player, not yet played.
+        byte[] demo = SyntheticEffects.DemoWithLightStyles(
+            [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))], [], [], ["m"], []);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => false), 0.25);
+        FramePresenter frames = Presenter(new TimelineMoments(timeline) { Playback = playback });
         FakeFrameDevice device = new();
 
         frames.LevelInit(map, doPixelVisibility: true);

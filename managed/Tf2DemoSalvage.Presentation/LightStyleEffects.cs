@@ -18,13 +18,15 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="WorldLights">The dynamic lights as the frame drew them.</param>
 /// <param name="Drawn">The entities the frame drew, for the brush models the dynamic lights reach.</param>
 /// <param name="Walk">The map as the engine's light walk sees it, built once per map by whoever owns it.</param>
+/// <param name="Styles">The `lightstyles` table as the drawn host received it (D283 group G); null steps nothing.</param>
 public readonly record struct LightStyleFrame(
     DemoTimeline? Timeline,
     LoadedMap? Loaded,
     int Tick,
     DynamicLights WorldLights,
     IReadOnlyList<SceneProp> Drawn,
-    Func<LoadedMap, DecalWorld> Walk);
+    Func<LoadedMap, DecalWorld> Walk,
+    LightStyleFeed? Styles = null);
 
 /// <summary>What a loaded map holds that the light styles read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="Lightmaps">The lightmap atlas, or null when the map's assets would not load.</param>
@@ -94,7 +96,7 @@ public sealed class LightStyleEffects
     {
         ArgumentNullException.ThrowIfNull(device);
 
-        if (frame.Timeline is null || frame.Loaded is null)
+        if (frame.Timeline is null || frame.Loaded is null || frame.Styles is null)
         {
             return;
         }
@@ -109,7 +111,8 @@ public sealed class LightStyleEffects
         }
 
         StepOver(
-            frame.Timeline,
+            frame.Styles,
+            frame.Timeline.IntervalPerTick,
             new LightStyleMap(frame.Loaded.Assets?.Lightmaps, frame.Loaded.Lighting, frame.Loaded.Level, _walk),
             frame.Tick,
             frame.WorldLights,
@@ -118,14 +121,16 @@ public sealed class LightStyleEffects
     }
 
     /// <summary>The same, over what the map holds as data and any device (D214).</summary>
-    /// <param name="timeline">The loaded demo.</param>
+    /// <param name="styles">The `lightstyles` table as received.</param>
+    /// <param name="intervalPerTick">The demo's tick interval, in seconds.</param>
     /// <param name="map">What the map holds.</param>
     /// <param name="tick">The whole tick being shown.</param>
     /// <param name="worldLights">The dynamic lights as the frame drew them.</param>
     /// <param name="drawn">The entities the frame drew.</param>
     /// <param name="device">The device that holds the lightmaps.</param>
     internal void StepOver(
-        DemoTimeline timeline,
+        LightStyleFeed styles,
+        float intervalPerTick,
         in LightStyleMap map,
         int tick,
         DynamicLights worldLights,
@@ -140,10 +145,10 @@ public sealed class LightStyleEffects
 
         for (int style = 0; style < LightStyleValues.Count; style++)
         {
-            _lightStyles.Set(style, timeline.LightStyles.PatternAt(style, tick));
+            _lightStyles.Set(style, styles.PatternAt(style, tick));
         }
 
-        IReadOnlyList<int> changed = _lightStyles.Advance(tick * timeline.IntervalPerTick);
+        IReadOnlyList<int> changed = _lightStyles.Advance(tick * intervalPerTick);
 
         // The world lights answer to the same values (`0x1801b8e20`), so a model under a switched lamp samples again.
         LevelLighting lighting = map.Lighting;
