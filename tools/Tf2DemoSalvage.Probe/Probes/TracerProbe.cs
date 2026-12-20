@@ -69,6 +69,14 @@ public sealed class TracerProbe : IProbe
             $"{Path.GetFileName(path)}: {frames} host frames, {shots.Count} shots, {shots.Count(one => one.By is null)} from nobody, " +
             $"{tracers.Count} tracers"));
 
+        // The frame each impact lands in, against the tick it fired on (D283): null means a stamp was missed.
+        string landing = string.Join(
+            ", ",
+            made.Impacts.GroupBy(static one => one.FrameTick is { } frame ? (frame - one.Tick).ToString(CultureInfo.InvariantCulture) : "none")
+                .OrderBy(static group => group.Key, StringComparer.Ordinal)
+                .Select(static group => string.Create(CultureInfo.InvariantCulture, $"{group.Key}: {group.Count()}")));
+        output.WriteLine("impacts' frame tick minus fire tick: " + landing);
+
         foreach (IGrouping<int, SceneShot> weapon in shots.GroupBy(one => one.WeaponId).OrderByDescending(one => one.Count()))
         {
             output.WriteLine(string.Create(

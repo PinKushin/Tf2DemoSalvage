@@ -673,9 +673,6 @@ public sealed partial class ViewerPresenter : IDisposable
         }
     }
 
-    /// <summary>The sounds the client emits for the open demo, kept from its load so a reload can precache them again.</summary>
-    private IReadOnlyList<SceneSound> _emitted = [];
-
     /// <summary>The open demo's sound schedule, so a test can see a reload keep it (B814 review 1).</summary>
     internal SoundSchedule? SoundSchedule => _sound.Schedule;
 
@@ -708,7 +705,7 @@ public sealed partial class ViewerPresenter : IDisposable
 
         // Cheap to call twice: `SoundCache.Precache` skips every name an earlier precache of this level listed, evicted or
         // not, so on the async path this decodes only the emitted ones, which the worker could not know yet (B570).
-        DemoSounds.Precache(_sounds, precached is null ? null : items.PlayedSounds, _game, _soundscape, _audioLog, _emitted, _demoSystems.ClientScripts, _sound.Scripts?.Entries, _models.AnimationEvents());
+        DemoSounds.Precache(_sounds, precached is null ? null : items.PlayedSounds, _game, _soundscape, _audioLog, _demoSystems.ClientScripts, _sound.Scripts?.Entries, _models.AnimationEvents());
 
         // **After the map and the models, because the pass reads both** (D181): the environment is the map's, and a corpse's
         // bones come from its model.
@@ -1515,7 +1512,7 @@ public sealed partial class ViewerPresenter : IDisposable
                 // the map read above set the level's (`LevelSystems.Load`, on this thread), so the
                 // surfaces' sounds — 385 more names, 85–763 ms on f12 — decode on this worker,
                 // behind the barrier, rather than in `Apply` on the UI thread (finding 84).
-                DemoSounds.Precache(_sounds, decoded.Items.PlayedSounds, game, _soundscape, _audioLog, emitted: [], emittedScripts: [], _sound.Scripts?.Entries, _models.AnimationEvents());
+                DemoSounds.Precache(_sounds, decoded.Items.PlayedSounds, game, _soundscape, _audioLog, emittedScripts: [], _sound.Scripts?.Entries, _models.AnimationEvents());
 
                 // **The HUD's scheme and layout too, behind the same barrier** (B941): `CHud::Init` loads its icons and lays
                 // its elements out at the client DLL's load (hud.cpp:395-475), so TF2's first frame loads no HUD texture.
@@ -1809,9 +1806,6 @@ public sealed partial class ViewerPresenter : IDisposable
         StopCheckpointPass();
         _demo = decoded.Demo;
         DecodedWith = decoded.Models;
-
-        // The previous demo's effect sounds go with it, until this load schedules its own (B814 review 2, Fable, Gemini).
-        _emitted = [];
         _timeline = decoded.Timeline;
         _items = decoded.Items;
         _precached = decoded.PreRead?.Precached;
@@ -1968,9 +1962,9 @@ public sealed partial class ViewerPresenter : IDisposable
         // The comment above is the whole of the guarantee here, which is exactly why the other call
         // site was changed to carry it structurally instead.
         //
-        // **Every explosion's sound, which the client emits and no demo carries** (B415), scheduled here by the load alone
-        // (B814 review 1): after the map read, because that is what opens the install whose scripts name them.
-        _emitted = _demoSystems.AddEffectSounds(_game, DecalEffects.Landings(_loaded, _game, _timeline), _items.Carried);
+        // **The scripts of every sound the client emits and no demo carries** (B415), set here by the load alone (B814 review
+        // 1): after the map read, because that is what opens the install whose scripts name them.
+        _demoSystems.AddEffectSounds(_game, _items.Carried);
         PrecacheTheDemosLevel(_precached, _items);
 
         // **Where the memory is, once everything is loaded** (B407): the process held ~16 GB after a map load and nobody could say
@@ -2026,7 +2020,6 @@ public sealed partial class ViewerPresenter : IDisposable
         _timeline = null;
         _items = [];
         _precached = null;
-        _emitted = [];
         ClosePlayback();
 
         // **`DemoSystems.Open` with no timeline IS "close the demo", and calling it is what makes

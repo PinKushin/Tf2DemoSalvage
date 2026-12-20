@@ -45,14 +45,9 @@ public static class DemoSounds
     /// <param name="game">The installed game's content, or null when it is not available.</param>
     /// <param name="soundscape">Supplies the ambient tracks a map wants.</param>
     /// <param name="audio">The audio log.</param>
-    /// <param name="emitted">
-    /// What the client emits itself — every bullet landing's, medigun's and decapitation's sound, from
-    /// <see cref="DemoSystems.AddEffectSounds(GameContent?, IReadOnlyList{BulletLanding}, IEnumerable{SceneItem})"/> — which
-    /// the look-ahead cannot list because no demo message names it. Empty until the schedule has them.
-    /// </param>
     /// <param name="emittedScripts">
-    /// The scripts the client emits by name, each precached whole (<see cref="Waves"/>): every blast's and medigun patch's
-    /// (<see cref="DemoSystems.ClientScripts"/>).
+    /// The scripts the client emits by name, which no demo message names, each precached whole (<see cref="Waves"/>): every
+    /// blast's, medigun patch's, decapitation's and bullet ricochet's (<see cref="DemoSystems.ClientScripts"/>).
     /// </param>
     /// <param name="scripts">The loaded scripts, whose every wave a script sound may deal is precached; null for none.</param>
     /// <param name="modelEvents">The packed models' animation events, whose sounds are precached with the model (<see cref="ModelWaves"/>).</param>
@@ -88,7 +83,6 @@ public static class DemoSounds
         GameContent? game,
         SoundscapeSystem soundscape,
         ILogger audio,
-        IReadOnlyList<SceneSound> emitted,
         IEnumerable<string> emittedScripts,
         IReadOnlyDictionary<string, SoundScriptEntry>? scripts,
         IEnumerable<StudioEvent> modelEvents)
@@ -97,7 +91,6 @@ public static class DemoSounds
         ArgumentNullException.ThrowIfNull(modelEvents);
         ArgumentNullException.ThrowIfNull(soundscape);
         ArgumentNullException.ThrowIfNull(audio);
-        ArgumentNullException.ThrowIfNull(emitted);
         ArgumentNullException.ThrowIfNull(emittedScripts);
 
         if (played is null || game is null)
@@ -127,10 +120,7 @@ public static class DemoSounds
                     // (finding 87; the client's route is the soundprecache table, B568): a viewmodel's draw and reload are the
                     // client's own sounds, so no sound message names them.
                     SurfaceWaves(game.Surfaces, scripts).Concat(ModelWaves(modelEvents, scripts)).Concat(played).Concat(
-                        emitted.Select(sound => sound.Name)
-                            .Concat(ScriptWaves(emitted, scripts))
-                            .Concat(Waves(emittedScripts, scripts))
-                            .Distinct(StringComparer.OrdinalIgnoreCase)),
+                        Waves(emittedScripts, scripts).Distinct(StringComparer.OrdinalIgnoreCase)),
                     soundscape));
 
             // Stryker disable all : the String mutator wraps the interpolated literal in a ternary

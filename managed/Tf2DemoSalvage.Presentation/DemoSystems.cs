@@ -115,23 +115,20 @@ public sealed class DemoSystems
     }
 
     /// <summary>
-    /// Adds what the client emits itself to the demo's schedule (B415), and sets the picker each blast the host fires is
-    /// sounded with (<see cref="SoundPresenter.ExplosionSound"/>, D283).
+    /// Sets what the client sounds itself from the install (B415): the picker each blast the host fires is sounded with
+    /// (<see cref="SoundPresenter.ExplosionSound"/>, D283), each medigun's mode, and the scripts to precache for them.
     /// </summary>
     /// <param name="game">The install, or null when none is open.</param>
-    /// <param name="landings">Where the demo's bullets land, in tick order — the map's to know.</param>
     /// <param name="carried">The items the recording's players carry (<see cref="CarriedItems.Carried"/>), for <see cref="ClientScripts"/>.</param>
-    /// <returns>The scheduled client sounds, which a precache wants; empty when the demo or the install is missing.</returns>
-    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="carried"/> is null.</exception>
     /// <remarks>
     /// **Two lifetimes meet here, as they do for the appearance.** The recording is the demo's; the sounds come from
     /// the install's weapon scripts, item schema and soundscripts. So this runs once both are known — after the map
-    /// read that opens the install — and it rebuilds the schedule from the demo's own list, so a second call replaces
-    /// rather than doubles.
+    /// read that opens the install — and a second call replaces rather than doubles. Every client-made sound comes from
+    /// the host's frame as it is made (D283), so the demo's schedule holds only what the demo carries.
     /// </remarks>
-    public IReadOnlyList<SceneSound> AddEffectSounds(GameContent? game, IReadOnlyList<BulletLanding> landings, IEnumerable<SceneItem> carried)
+    public void AddEffectSounds(GameContent? game, IEnumerable<SceneItem> carried)
     {
-        ArgumentNullException.ThrowIfNull(landings);
         ArgumentNullException.ThrowIfNull(carried);
 
         // An earlier install's picker sounds nothing of this one's.
@@ -139,9 +136,9 @@ public sealed class DemoSystems
         _sound.MedigunMode = null;
         ClientScripts = [];
 
-        if (game is null || _appearances.Timeline is not { } timeline || _sound.Scripts is not { } scripts)
+        if (game is null || _appearances.Timeline is null || _sound.Scripts is null)
         {
-            return [];
+            return;
         }
 
         ItemSchema? items = game.Weapons.Items;
@@ -160,18 +157,14 @@ public sealed class DemoSystems
 
             // `CTFPlayer::Precache` (`tf_player.cpp:2950`): the server's precache, which the client loads with the level.
             DecapitationSounds.Name,
+
+            // `ClientPrecache` (`client.cpp:412`), for `ImpactCallback`'s ricochet; the surfaces' own impact sounds are
+            // `PrecachePhysicsSounds`' at level init (`physics.cpp:385`, `DemoSounds.SurfaceWaves`).
+            ImpactSounds.Shrapnel,
         ];
 
-        IReadOnlyList<SceneSound> impacts = ImpactSounds.For(landings, scripts.Entries);
-        IReadOnlyList<SceneSound> scheduled = impacts;
-
-        _sound.Schedule = new SoundSchedule(ExplosionSounds.Merged(timeline.Sounds, scheduled));
-
         _audioLog.LogInformation(
-            "{Message}",
-            $"{ClientScripts.Count} blast, medigun and decapitation scripts to precache; {impacts.Count} impact sounds from {landings.Count} landings");
-
-        return scheduled;
+            "{Message}", $"{ClientScripts.Count} blast, medigun, decapitation and ricochet scripts to precache");
     }
 
     /// <summary>

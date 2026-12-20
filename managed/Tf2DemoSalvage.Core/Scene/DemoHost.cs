@@ -967,6 +967,7 @@ public sealed class DemoHost : IDisposable
 
         FiredTick = tick;
         EntityStateTable table = _table;
+        ClientEntityList entities = Entities;
         Effects.Record(
             name,
             effect,
@@ -975,7 +976,8 @@ public sealed class DemoHost : IDisposable
             index => ShotShooter.Of(table, index),
             effect.IsReliable,
             Frame?.RecorderTeam,
-            PlaybackTick);
+            PlaybackTick,
+            entities.Get);
         Entities.TempEntities?.Receive(this, name, effect);
     }
 

@@ -246,6 +246,68 @@ public sealed class EffectDispatchFeedConformanceTests
         feed.Stops[0].ShouldBe(260);
     }
 
+    /// <remarks>
+    /// D283: `ImpactCallback` reads the struck entity as the dispatch fires (`tf_fx_impacts.cpp:30-49`), so the host stamps
+    /// what it read then, with its frame. Only an `"Impact"` on an entity is stamped; the world, another effect and an index
+    /// the client holds nothing at are not, and the last is the callback's `if ( !pEntity ) return` (`:32`).
+    /// </remarks>
+    [TestCase("Impact", Struck, 3, TestName = "Record_AnImpactOnAnEntity_StampsTheStruckEntity")]
+    [TestCase("Impact", 0, null, TestName = "Record_AnImpactOnTheWorld_StampsNothing")]
+    [TestCase("Impact", Struck + 1, null, TestName = "Record_AnImpactOnAnIndexTheClientHoldsNothingAt_StampsNothing")]
+    [TestCase("ParticleEffect", Struck, null, TestName = "Record_AnotherEffectOnAnEntity_StampsNothing")]
+    public void Record_OnTheHost_StampsTheFrameAndOnlyAnImpactsStruckEntity(string effect, int entity, int? team)
+    {
+        EffectDispatchFeed feed = new();
+        feed.Names.Apply([new StringTableEntry(1, "Impact", []), new StringTableEntry(2, "ParticleEffect", [])]);
+        ClientEntity struck = new(Struck) { Team = 3 };
+
+        feed.Record(
+            EffectDispatchFeed.EventClassName,
+            Effect(Int("m_iEffectName", effect == "Impact" ? 1 : 2), Int("entindex", entity)),
+            40,
+            frameTick: 42,
+            entity: index => index == Struck ? struck : null);
+
+        feed.All[0].FrameTick.ShouldBe(42);
+        feed.All[0].Struck.ShouldBe(team is { } t ? new StruckEntity(t, null) : null);
+    }
+
+    [Test]
+    public void Record_OffTheHost_StampsNoFrameAndNoStruckEntity()
+    {
+        EffectDispatchFeed feed = new();
+        feed.Names.Apply([new StringTableEntry(1, "Impact", [])]);
+
+        feed.Record(EffectDispatchFeed.EventClassName, Effect(Int("m_iEffectName", 1), Int("entindex", Struck)), 40);
+
+        feed.All[0].FrameTick.ShouldBeNull();
+        feed.All[0].Struck.ShouldBeNull();
+    }
+
+    /// <remarks>
+    /// `ImpactCallback` asks `GetDisguiseTeam()` only of a player `InCond( TF_COND_DISGUISED )` (`tf_fx_impacts.cpp:44-48`).
+    /// </remarks>
+    [TestCase(true, true, 2, TestName = "Of_ADisguisedPlayer_CarriesHisDisguiseTeam")]
+    [TestCase(true, false, null, TestName = "Of_AnUndisguisedPlayer_CarriesNoDisguiseTeam")]
+    [TestCase(false, true, null, TestName = "Of_ANonPlayerWithTheBitSet_CarriesNoDisguiseTeam")]
+    public void Of_AStruckEntity_CarriesItsTeamAndADisguisedPlayersDisguise(bool player, bool disguised, int? expected)
+    {
+        ClientEntity struck = new(Struck)
+        {
+            Team = 3,
+            DisguiseTeam = 2,
+            Conditions = new PlayerConditions(disguised ? 1 << PlayerConditions.Disguised : 0, 0, 0, 0, 0),
+        };
+        struck.IsPlayer = player;
+
+        StruckEntity.Of(struck).ShouldBe(new StruckEntity(3, expected));
+    }
+
+    [Test]
+    public void Of_NoEntity_IsNull() => StruckEntity.Of(null).ShouldBeNull();
+
+    private const int Struck = 5;
+
     private static EffectDispatchFeed Fed(params (int Tick, int Name, int Entity, int Flags)[] dispatches)
     {
         EffectDispatchFeed feed = new();

@@ -48,26 +48,6 @@ public static class ImpactSounds
     /// <summary>Where each landing's draws start, clear of the explosions' seeds.</summary>
     private const int FirstSeed = 1 << 20;
 
-    /// <summary>The sounds for every landing, in their order.</summary>
-    /// <param name="landings">The bullets, in tick order.</param>
-    /// <param name="scripts">Every soundscript entry the game loaded, by name.</param>
-    /// <returns>Their sounds, each gated to the camera.</returns>
-    /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public static IReadOnlyList<SceneSound> For(IReadOnlyList<BulletLanding> landings, IReadOnlyDictionary<string, SoundScriptEntry> scripts)
-    {
-        ArgumentNullException.ThrowIfNull(landings);
-        ArgumentNullException.ThrowIfNull(scripts);
-
-        List<SceneSound> sounds = [];
-
-        for (int index = 0; index < landings.Count; index++)
-        {
-            sounds.AddRange(For(landings[index], SeedFor(index), scripts));
-        }
-
-        return sounds;
-    }
-
     /// <summary>One landing's sounds, drawn from its own seed — for a bullet the client decides at play time.</summary>
     /// <param name="landing">The bullet.</param>
     /// <param name="seed">Its generator's seed.</param>
@@ -118,8 +98,8 @@ public static class ImpactSounds
         return sounds;
     }
 
-    /// <summary>The seed the list form gives its landing at <paramref name="index"/>.</summary>
-    /// <param name="index">The landing's place in its list, or any number unique to a landing emitted alone.</param>
+    /// <summary>The seed of the landing numbered <paramref name="index"/>.</summary>
+    /// <param name="index">Any number unique to the landing.</param>
     /// <returns>The generator's seed.</returns>
     public static int SeedFor(int index) => FirstSeed + index;
 }

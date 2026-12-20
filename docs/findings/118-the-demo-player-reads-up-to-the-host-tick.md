@@ -6492,3 +6492,33 @@ the engine's.
 each at offset 0 ticks from its packet; the POV pug, 389, the same. Neither demo holds a decapitation (0 on either
 side), so the sound itself is held by the synthetic tests (`DecapitationSoundsConformanceTests`,
 `SoundPresenterDecapitationDealsTests`, `ViewerSessionTests.PlaySoundsOver_ADecapitation_*`), not by a real demo.
+
+**The server's impact on an entity sounds from the frame that fired it.** `ImpactCallback` (`tf_fx_impacts.cpp:23-136`)
+reads the struck entity as the dispatch fires: it returns when there is none (`:32`), refuses when the damage bits equal
+its team or a disguised player's disguise team (`:35-49`), and only then plays the ricochet and `PlayImpactSound`. The
+timeline built every such landing for the whole demo at load, gating each with the player list or the track at its
+tick, and the schedule played them (`DecalEffects.Landings`). The host now stamps each `"Impact"` on an entity with what
+the callback reads, as it fires (`SceneEffectDispatch.Struck`, `StruckEntity.Of` over the host's client entity), and
+the decal step sounds it beside the model decal it already placed from the same dispatch, as the server's impact on
+the world already was. The landings, `AddEffectSounds`' schedule rebuild and the precache list of scheduled sounds are
+deleted (D295); `Bounce.Shrapnel` is precached with the level as the server's `ClientPrecache` does (`client.cpp:412`),
+the surfaces' impact sounds already were (`PrecachePhysicsSounds`, `physics.cpp:385`). The schedule now holds only what
+the demo carries.
+
+**And a wrong turn the frame-by-frame test caught: every host-made impact landed one frame too late to be met.** Each
+impact the host makes carries the tick it fired on (`DemoHost.FiredTick`), which for an event due inside the tick
+before is the previous tick, while it enters the host's log only in the frame that fired it. The decal step looks at
+`(last frame's tick, this frame's tick]`, so a frame on a whole tick never saw it: the impact was not in the log at the
+earlier frame and outside the window at the later one. The unit tests stepped a host that had already played the whole
+demo, so they could not see it. A test stepping the decals beside a playing host, one frame per playback tick as
+`FramePresenter` does, heard nothing; so did the model decals from the same window, the client's own bullets and the
+server's world impacts. Every host-made impact now also carries the frame that fired it (`FrameTick`, `LandsAt`), and
+the step's windows key on it, as the presenter's blasts already did. The world's decal mesh was unaffected: it places
+everything at or before the frame's tick. The seek replay still keys on the fire tick; it goes with the replay (D295).
+
+*Measured*, `impact-gate` (the host's stamped impacts against the timeline's gate): f12, 123 impacts on entities each
+side, 123 sound on each, 0 with no entity, 0 gates differ; the POV pug, 155, the same. The frame minus the fire tick:
+f12, 1 for all 123; pug, 0 for 8 and 1 for 147. `tracers` on f12: 11,453 host shot impacts, every one landing a tick
+after its fire tick. Neither demo's impacts hit a refusal, so the refusing branches are held by the synthetic tests
+(`ServerImpactsConformanceTests.Impacts_AHost*`, `EffectDispatchFeedConformanceTests`, `DecalEffectsTests.StepOver_*`).
+Not verified by listening.

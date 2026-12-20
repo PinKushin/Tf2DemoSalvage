@@ -108,6 +108,15 @@ public readonly record struct ShotImpact(
 
     /// <summary>Whether its temp entity came reliably, which a skip still fires (B504).</summary>
     public bool Reliable { get; init; }
+
+    /// <summary>
+    /// The playback tick of the host frame whose `CL_FireEvents` fired it (<see cref="SceneEffectDispatch.FrameTick"/>): the
+    /// frame it lands in, a tick after <see cref="Tick"/> when it was due inside the tick before. Null off the host.
+    /// </summary>
+    public int? FrameTick { get; init; }
+
+    /// <summary>The tick of the frame it lands in: <see cref="FrameTick"/>, or <see cref="Tick"/> off the host.</summary>
+    public int LandsAt => FrameTick ?? Tick;
 }
 
 /// <summary>Which bullets of a demo's shots draw a tracer, and where each ends (B415).</summary>

@@ -41,6 +41,7 @@ public sealed class EffectFeeds
     /// <param name="reliable">Whether its message came reliably — a zero count (B504).</param>
     /// <param name="localTeam">The local player's team as it fires, or null (<see cref="SceneExplosion.LocalTeam"/>).</param>
     /// <param name="frameTick">The firing frame's playback tick (<see cref="SceneExplosion.FrameTick"/>), or null for the stamp's.</param>
+    /// <param name="entity">The host's client entity at an index (<see cref="SceneEffectDispatch.Struck"/>), or null off the host.</param>
     /// <returns>Whether a feed took it.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
@@ -56,7 +57,8 @@ public sealed class EffectFeeds
         Func<int, ShotShooter?> shooter,
         bool reliable = false,
         int? localTeam = null,
-        int? frameTick = null)
+        int? frameTick = null,
+        Func<int, ClientEntity?>? entity = null)
     {
         int place = ++_offered;
 
@@ -64,7 +66,7 @@ public sealed class EffectFeeds
             Shots.Record(className, effect, tick, shooter, place, reliable) ||
             Decals.Record(className, effect, tick) ||
             Blood.Record(className, effect, tick, isPlayer) ||
-            Dispatches.Record(className, effect, tick, place, reliable) ||
+            Dispatches.Record(className, effect, tick, place, reliable, frameTick, entity) ||
             TfParticleEffects.Record(className, effect, tick) ||
             Sparks.Record(className, effect, tick);
     }

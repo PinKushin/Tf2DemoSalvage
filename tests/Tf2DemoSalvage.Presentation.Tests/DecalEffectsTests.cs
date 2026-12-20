@@ -74,7 +74,10 @@ public sealed class DecalEffectsTests
     private static readonly DemoTimeline Timeline = ImpactTimeline(Blue);
 
     /// <summary>The same with the victim on <paramref name="victimTeam"/>, and the impact's damage bits <see cref="Red"/>.</summary>
-    private static DemoTimeline ImpactTimeline(int victimTeam) => Hosted.Build(SyntheticEffects.Demo(
+    private static DemoTimeline ImpactTimeline(int victimTeam) => Hosted.Build(ImpactBytes(victimTeam));
+
+    /// <summary>The demo <see cref="ImpactTimeline"/> is built from.</summary>
+    private static byte[] ImpactBytes(int victimTeam) => SyntheticEffects.Demo(
         [
             new(Shooter, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(100f, 0f, -40f, Red)),
             new(Victim, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, -40f, victimTeam)),
@@ -90,10 +93,13 @@ public sealed class DecalEffectsTests
             ["m_nSurfaceProp"] = PropertyValue.FromInt(Flesh + 1),
             ["m_nDamageType"] = PropertyValue.FromInt(Red),
             ["m_nHitBox"] = PropertyValue.FromInt(3),
-        })));
+        }));
 
     /// <summary>The tick the server's impact fires on: an interpolation window after it arrives.</summary>
     private static readonly int ImpactTick = Timeline.Dispatches.All.Single().Tick;
+
+    /// <summary>The playback tick of the host frame that fired it, where it lands (D283): a tick after it, due inside the tick before.</summary>
+    private static readonly int ImpactLands = Hosted.Fired(Timeline)!.Dispatches.All.Single().LandsAt;
 
     private static readonly ScenePlayer VictimShown = new(Victim, 0f, 0f, -40f, Blue, 100, 2, LifeState: 0) { MaxHealth = 150 };
 
@@ -213,7 +219,7 @@ public sealed class DecalEffectsTests
     {
         (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
 
-        decals.StepOver(Frame(ImpactTick), Content(), device);
+        decals.StepOver(Frame(ImpactLands), Content(), device);
         ModelDecals pool = device.ModelDecals.ShouldNotBeNull();
         WorldVertex[] face =
         [
@@ -241,7 +247,7 @@ public sealed class DecalEffectsTests
     {
         (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
 
-        decals.StepOver(Frame(ImpactTick), Content(), device);
+        decals.StepOver(Frame(ImpactLands), Content(), device);
         decals.ModelDecalCount.ShouldBe(1, "the control: the step placed one");
 
         // A static prop's decal too, whose key is the lump index that would collide on the next map (review): a clear of
@@ -269,7 +275,7 @@ public sealed class DecalEffectsTests
     {
         (DecalEffects decals, FakeDecalUpload device, _, RecordingLogger log) = Presenter();
 
-        decals.StepOver(Frame(ImpactTick), Content(), device).ShouldBeEmpty("the server's impact has its own sound, in the landings");
+        decals.StepOver(Frame(ImpactLands), Content(), device).ShouldHaveSingleItem("the server's impact sounds where it decals (D283)");
 
         ModelDecals pool = device.ModelDecals.ShouldNotBeNull();
 
@@ -284,8 +290,8 @@ public sealed class DecalEffectsTests
     {
         (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
 
-        decals.StepOver(Frame(ImpactTick), Content(), device);
-        decals.StepOver(Frame(ImpactTick + 1), Content(), device);
+        decals.StepOver(Frame(ImpactLands), Content(), device);
+        decals.StepOver(Frame(ImpactLands + 1), Content(), device);
 
         decals.ModelDecalCount.ShouldBe(1);
     }
@@ -296,7 +302,7 @@ public sealed class DecalEffectsTests
     {
         (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
 
-        decals.StepOver(Frame(ImpactTick + behind), Content(), device);
+        decals.StepOver(Frame(ImpactLands + behind), Content(), device);
 
         decals.ModelDecalCount.ShouldBe(expected, "the poses of the ticks passed over were never built");
     }
@@ -306,13 +312,13 @@ public sealed class DecalEffectsTests
     {
         (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
 
-        decals.StepOver(Frame(ImpactTick), Content(), device);
-        decals.StepOver(Frame(ImpactTick - 1), Content(), device);
+        decals.StepOver(Frame(ImpactLands), Content(), device);
+        decals.StepOver(Frame(ImpactLands - 1), Content(), device);
 
         decals.ModelDecalCount.ShouldBe(0);
 
         // And the tick it stepped back to is where it is now: the impact lands again when playback reaches it.
-        decals.StepOver(Frame(ImpactTick), Content(), device);
+        decals.StepOver(Frame(ImpactLands), Content(), device);
 
         decals.ModelDecalCount.ShouldBe(1);
     }
@@ -322,7 +328,7 @@ public sealed class DecalEffectsTests
     {
         (DecalEffects decals, FakeDecalUpload device, _, RecordingLogger log) = Presenter();
 
-        decals.StepOver(Frame(ImpactTick, false, VictimShown with { Team = Red }), Content(), device);
+        decals.StepOver(Frame(ImpactLands, false, VictimShown with { Team = Red }), Content(), device);
 
         decals.ModelDecalCount.ShouldBe(0);
         log.Count("none, same team").ShouldBe(1, "ImpactCallback: m_nDamageType carries the shooter's team");
@@ -336,7 +342,7 @@ public sealed class DecalEffectsTests
         (DecalEffects decals, FakeDecalUpload device, _, RecordingLogger log) = Presenter();
         ScenePlayer hidden = VictimShown with { Conditions = new PlayerConditions(1 << condition, 0, 0, 0, 0) };
 
-        decals.StepOver(Frame(ImpactTick, false, hidden), Content(), device);
+        decals.StepOver(Frame(ImpactLands, false, hidden), Content(), device);
 
         decals.ModelDecalCount.ShouldBe(0);
         log.Count("none, stealthed, disguised or invulnerable").ShouldBe(1);
@@ -349,7 +355,7 @@ public sealed class DecalEffectsTests
 
         // Posed, and the ray meets no box: a miss is a miss, the collision box does not answer for him.
         models.Fractions.Clear();
-        decals.StepOver(Frame(ImpactTick), Content(), device);
+        decals.StepOver(Frame(ImpactLands), Content(), device);
 
         decals.ModelDecalCount.ShouldBe(0);
         log.Count("the ray misses the hitboxes, the hit 0 across from the networked origin, 40 up; the server's box 3 is 7.5 outside it").ShouldBe(1);
@@ -361,7 +367,7 @@ public sealed class DecalEffectsTests
         (DecalEffects decals, FakeDecalUpload device, FakePosedEntities models, RecordingLogger log) = Presenter();
 
         models.Vertices.Clear();
-        decals.StepOver(Frame(ImpactTick), Content(), device);
+        decals.StepOver(Frame(ImpactLands), Content(), device);
 
         decals.ModelDecalCount.ShouldBe(0);
         log.Count("none, no skinned model").ShouldBe(1);
@@ -372,7 +378,7 @@ public sealed class DecalEffectsTests
     {
         (DecalEffects decals, FakeDecalUpload device, _, RecordingLogger log) = Presenter();
 
-        decals.StepOver(Frame(ImpactTick), Content(blood: false), device);
+        decals.StepOver(Frame(ImpactLands), Content(blood: false), device);
 
         decals.ModelDecalCount.ShouldBe(0);
         log.Count("none, no decal material loaded").ShouldBe(1);
@@ -384,7 +390,7 @@ public sealed class DecalEffectsTests
         (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
 
         // An enemy of the shooter's is shown, and he is not the one the impact names.
-        decals.StepOver(Frame(ImpactTick, false, VictimShown with { EntityIndex = 9 }), Content(), device);
+        decals.StepOver(Frame(ImpactLands, false, VictimShown with { EntityIndex = 9 }), Content(), device);
 
         decals.ModelDecalCount.ShouldBe(0);
     }
@@ -394,8 +400,8 @@ public sealed class DecalEffectsTests
     {
         (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
 
-        decals.StepOver(Frame(ImpactTick), Content(), device);
-        decals.StepOver(Frame(ImpactTick + 1, false, VictimShown with { Health = 150 }), Content(), device);
+        decals.StepOver(Frame(ImpactLands), Content(), device);
+        decals.StepOver(Frame(ImpactLands + 1, false, VictimShown with { Health = 150 }), Content(), device);
 
         decals.ModelDecalCount.ShouldBe(0, "C_TFPlayer calls RemoveAllDecals on a heal to full");
     }
@@ -405,8 +411,8 @@ public sealed class DecalEffectsTests
     {
         (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
 
-        decals.StepOver(Frame(ImpactTick), Content(), device);
-        decals.StepOver(Frame(ImpactTick + 1, false, VictimShown with { Health = 149 }), Content(), device);
+        decals.StepOver(Frame(ImpactLands), Content(), device);
+        decals.StepOver(Frame(ImpactLands + 1, false, VictimShown with { Health = 149 }), Content(), device);
 
         decals.ModelDecalCount.ShouldBe(1);
     }
@@ -726,7 +732,7 @@ public sealed class DecalEffectsTests
     {
         (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
 
-        decals.StepOver(Frame(ImpactTick), new DecalContent(new DecalMap(Empty, [], Decals(), SolidBrushEntities.None, null), Surfaces, Scripts), device);
+        decals.StepOver(Frame(ImpactLands), new DecalContent(new DecalMap(Empty, [], Decals(), SolidBrushEntities.None, null), Surfaces, Scripts), device);
 
         device.Uploads.ShouldBeEmpty();
         device.ModelDecals.ShouldBeNull();
@@ -909,21 +915,67 @@ public sealed class DecalEffectsTests
         report.ShouldBe(new DecalReplayReport(0, report.Skipping, 0));
     }
 
+    /// <remarks>
+    /// D283: the server's `Impact` on an entity sounds as the host fires it, through <see cref="DecalEffects.Step"/>, at its
+    /// origin with its surfaceprop, at its own place in the stream, drawn from its number among the dispatches fired as a
+    /// server impact on the world is, in the frame that fired it (<see cref="SceneEffectDispatch.LandsAt"/>). The control:
+    /// the frame before it hears nothing.
+    /// </remarks>
     [Test]
-    public void LandingsOver_TheServersImpacts_AreOnlyThoseOnAnEntity()
+    public void StepOver_AServerImpactOnAnEntity_SoundsInTheFrameItFiresIn()
     {
-        SceneEffectDispatch dispatch = Timeline.Dispatches.All.Single();
+        (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
+        SceneEffectDispatch dispatch = Hosted.Fired(Timeline).ShouldNotBeNull().Dispatches.All.Single();
+
+        decals.StepOver(Frame(dispatch.LandsAt - 1), Content(), device).ShouldBeEmpty();
 
         // The surface file's reader lowercases what it reads; the soundscripts are looked up without regard to case.
-        DecalEffects.LandingsOver(Surfaces, Timeline).ShouldBe(
-        [
-            new BulletLanding(ImpactTick, (0f, 0f, 0f), "flesh.bulletimpact", true)
-            {
-                Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, dispatch.TempEntity, 0),
-                Reliable = dispatch.Reliable,
-            },
-        ]);
+        decals.StepOver(Frame(dispatch.LandsAt), Content(), device).ShouldBe(
+            ImpactSounds.For(
+                new BulletLanding(dispatch.Tick, (0f, 0f, 0f), "flesh.bulletimpact", true)
+                {
+                    Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, dispatch.TempEntity, 0),
+                    Reliable = dispatch.Reliable,
+                },
+                ImpactSounds.SeedFor(-32),
+                Scripts));
     }
+
+    /// <remarks>
+    /// D283: the step runs beside the drawn host, one frame at each of its playback ticks, as `FramePresenter` steps it, so
+    /// the impact is in the feed only from the frame that fired it — a tick after its fire tick when it was due inside the
+    /// tick before (`DemoHost.FiredTick`). It sounds once, in that frame. The control: the host fired it, stamped.
+    /// </remarks>
+    [Test]
+    public void StepOver_BesideAPlayingHost_SoundsAServerImpactOnAnEntityOnceInTheFrameThatFiredIt()
+    {
+        (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
+        List<(int Frame, int Sounds)> heard = [];
+
+        DemoHost host = SyntheticEffects.Played(
+            ImpactBytes(Blue),
+            played =>
+            {
+                if (played.Frame is not null)
+                {
+                    DecalFrame frame = Frame(played.PlaybackTick) with { Dispatches = played.Effects.Dispatches };
+                    heard.Add((played.PlaybackTick, decals.StepOver(frame, Content(), device).Count));
+                }
+            });
+
+        SceneEffectDispatch fired = host.Effects.Dispatches.All.Single();
+        fired.Struck.ShouldNotBeNull("the control: the host stamped it");
+        heard.Where(static frame => frame.Sounds > 0).ShouldBe([(fired.FrameTick.ShouldNotBeNull(), 1)], string.Join(" ", heard));
+    }
+
+    /// <summary>A frame of <paramref name="timeline"/>, reading its host's fired dispatches.</summary>
+    private static DecalFrame FrameOf(DemoTimeline timeline, int tick) =>
+        Frame(tick) with
+        {
+            Timeline = timeline,
+            Bullets = new BulletScene(timeline, Empty, null, tick, true),
+            Dispatches = Hosted.Fired(timeline)?.Dispatches,
+        };
 
     /// <remarks>
     /// D283 group G: the server's `Impact` on the world sounds as the host makes it, through <see cref="DecalEffects.Step"/>,
@@ -955,20 +1007,26 @@ public sealed class DecalEffectsTests
     /// B796: `ImpactCallback` (`tf_fx_impacts.cpp:35`) plays nothing when `m_nDamageType` — the damage BITS — equals the
     /// struck entity's team number; `DMG_BULLET` is 2, `TF_TEAM_RED`. The fixture's bits are <see cref="Red"/>.
     /// </remarks>
-    [Test]
-    public void LandingsOver_AServerImpactWhoseDamageBitsEqualTheStruckPlayersTeam_IsSilent() =>
-        DecalEffects.LandingsOver(Surfaces, ImpactTimeline(Red)).ShouldBeEmpty();
+    [TestCase(Red, 0, TestName = "StepOver_AServerImpactWhoseDamageBitsEqualTheStruckPlayersTeam_IsSilent")]
+    [TestCase(Blue, 1, TestName = "StepOver_AServerImpactWhoseDamageBitsNameAnotherTeam_Sounds")]
+    public void StepOver_AServerImpactOnAPlayer_IsGatedByHisTeam(int victimTeam, int expected) =>
+        StepAtTheImpact(ImpactTimeline(victimTeam)).Count.ShouldBe(expected);
 
-    [Test]
-    public void LandingsOver_AServerImpactWhoseDamageBitsNameAnotherTeam_Sounds() =>
-        DecalEffects.LandingsOver(Surfaces, ImpactTimeline(Blue)).ShouldHaveSingleItem();
+    /// <summary>What one step at <paramref name="timeline"/>'s one dispatch hears.</summary>
+    private static IReadOnlyList<SceneSound> StepAtTheImpact(DemoTimeline timeline)
+    {
+        (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
+        int tick = Hosted.Fired(timeline).ShouldNotBeNull().Dispatches.All.Single().LandsAt;
+
+        return decals.StepOver(FrameOf(timeline, tick), Content(), device);
+    }
 
     /// <summary>A non-player entity — a weapon, standing in for a building — on a team, and the server's impact on it.</summary>
     private static DemoTimeline EntityImpactTimeline(int entityTeam)
     {
         const int Struck = 5;
 
-        return DemoTimeline.Build(SyntheticEffects.Demo(
+        return Hosted.Build(SyntheticEffects.Demo(
             [
                 new(Shooter, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(100f, 0f, -40f, Blue)),
                 new(Struck, SyntheticEffects.WeaponClass, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
@@ -995,17 +1053,17 @@ public sealed class DecalEffectsTests
             })));
     }
 
-    [TestCase(Red, 0, TestName = "LandingsOver_AServerImpactOnAnEntityOfTheDamageBitsTeam_IsSilent")]
-    [TestCase(Blue, 1, TestName = "LandingsOver_AServerImpactOnAnEntityOfAnotherTeam_Sounds")]
-    [TestCase(1, 1, TestName = "LandingsOver_AServerImpactOnAnEntityBelowTheFirstGameTeam_Sounds")]
-    public void LandingsOver_AServerImpactOnANonPlayer_IsGatedByItsTeam(int entityTeam, int expected)
+    [TestCase(Red, 0, TestName = "StepOver_AServerImpactOnAnEntityOfTheDamageBitsTeam_IsSilent")]
+    [TestCase(Blue, 1, TestName = "StepOver_AServerImpactOnAnEntityOfAnotherTeam_Sounds")]
+    [TestCase(1, 1, TestName = "StepOver_AServerImpactOnAnEntityBelowTheFirstGameTeam_Sounds")]
+    public void StepOver_AServerImpactOnANonPlayer_IsGatedByItsTeam(int entityTeam, int expected)
     {
         DemoTimeline timeline = EntityImpactTimeline(entityTeam);
 
-        // The control: the struck entity's track is alive at the impact and states the team asked for.
-        timeline.TrackFor(5, timeline.Dispatches.All.Single().Tick).ShouldNotBeNull().TeamNumber.ShouldBe(entityTeam);
+        // The control: the host read the struck entity as it fired, on the team asked for.
+        Hosted.Fired(timeline).ShouldNotBeNull().Dispatches.All.Single().Struck.ShouldBe(new StruckEntity(entityTeam, null));
 
-        DecalEffects.LandingsOver(Surfaces, timeline).Count.ShouldBe(expected);
+        StepAtTheImpact(timeline).Count.ShouldBe(expected);
     }
 
     [Test]

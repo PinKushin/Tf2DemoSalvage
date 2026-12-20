@@ -105,37 +105,17 @@ public static class ServerImpacts
     public static bool Impacts(int damageType, ScenePlayer struck) =>
         Impacts(damageType, struck.Team, struck.Conditions.Has(PlayerConditions.Disguised) ? struck.DisguiseTeam : null);
 
-    /// <summary>The same for a server impact on an entity, its team and disguise read at the impact's tick.</summary>
+    /// <summary>The same for a server impact on an entity the host fired, over the struck entity it read as it fired.</summary>
     /// <param name="impact">The dispatch.</param>
-    /// <param name="timeline">The loaded demo.</param>
-    /// <returns>Whether the impact does anything.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="timeline"/> is null.</exception>
-    /// <remarks>
-    /// A player from the frame at the tick; anything else from its track alive then, whose team is the last it stated —
-    /// *interpolated*: a non-player entity is taken never to change team mid-life.
-    /// </remarks>
-    public static bool Impacts(SceneEffectDispatch impact, DemoTimeline timeline)
-    {
-        ArgumentNullException.ThrowIfNull(timeline);
-
-        IReadOnlyList<ScenePlayer> players = timeline.PlayersAt(impact.Tick);
-
-        for (int at = 0; at < players.Count; at++)
-        {
-            if (players[at].EntityIndex == impact.Entity)
-            {
-                return Impacts(impact.DamageType, players[at]);
-            }
-        }
-
-        return Impacts(impact.DamageType, timeline.TrackFor(impact.Entity, impact.Tick)?.TeamNumber, null);
-    }
+    /// <returns>Whether the impact does anything; false with no struck entity, where `ImpactCallback` returns (`tf_fx_impacts.cpp:32`).</returns>
+    public static bool Impacts(SceneEffectDispatch impact) =>
+        impact.Struck is { } struck && Impacts(impact.DamageType, struck.Team, struck.DisguiseTeam);
 
     /// <summary>`FIRST_GAME_TEAM`: unassigned and spectator are below it.</summary>
     private const int FirstGameTeam = 2;
 
     /// <summary>The effect name `CBaseEntity::ImpactTrace` dispatches.</summary>
-    public const string ImpactEffect = "Impact";
+    public const string ImpactEffect = EffectDispatchFeed.ImpactName;
 
     /// <summary>Every server impact on the world's brushes.</summary>
     /// <param name="dispatches">The dispatch feed, in tick order.</param>

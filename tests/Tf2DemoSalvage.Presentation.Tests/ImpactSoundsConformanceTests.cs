@@ -15,7 +15,8 @@ public sealed class ImpactSoundsConformanceTests
     public void For_ALanding_IsItsSurfacesSoundGatedTo1024()
     {
         SceneSound sound = ImpactSounds.For(
-            [new BulletLanding(50, (1f, 2f, 3f), "Concrete.BulletImpact", Ricochets: false)],
+            new BulletLanding(50, (1f, 2f, 3f), "Concrete.BulletImpact", Ricochets: false),
+            ImpactSounds.SeedFor(0),
             Scripts("Concrete.BulletImpact", "Bounce.Shrapnel")).ShouldHaveSingleItem();
 
         sound.Name.ShouldBe("Concrete.BulletImpact.wav");
@@ -28,12 +29,13 @@ public sealed class ImpactSoundsConformanceTests
     public void For_ADmgBulletLanding_RicochetsThreeTimesInTen()
     {
         // `random->RandomInt( 1, 10 ) <= 3`, offered only to exactly `DMG_BULLET`.
-        BulletLanding[] landings = [.. Enumerable.Range(0, 1000).Select(tick => new BulletLanding(tick, default, null, Ricochets: true))];
+        Dictionary<string, SoundScriptEntry> scripts = Scripts("Bounce.Shrapnel");
 
-        int bounces = ImpactSounds.For(landings, Scripts("Bounce.Shrapnel")).Count;
+        int bounces = Enumerable.Range(0, 1000)
+            .Sum(tick => ImpactSounds.For(new BulletLanding(tick, default, null, Ricochets: true), ImpactSounds.SeedFor(tick), scripts).Count);
 
         bounces.ShouldBeInRange(240, 360, "three in ten of a thousand");
-        ImpactSounds.For([new BulletLanding(1, default, null, Ricochets: false)], Scripts("Bounce.Shrapnel")).ShouldBeEmpty();
+        ImpactSounds.For(new BulletLanding(1, default, null, Ricochets: false), ImpactSounds.SeedFor(1), scripts).ShouldBeEmpty();
     }
 
     /// <remarks>
@@ -51,18 +53,6 @@ public sealed class ImpactSoundsConformanceTests
             .ShouldHaveSingleItem();
 
         impact.WaveDraw!.Stream.ShouldBe(new RandomStreamPosition(7, 1));
-    }
-
-    [Test]
-    public void For_OneLandingAndItsSeed_MatchesThatLandingInAList()
-    {
-        // The list form seeds landing `i` at FirstSeed + i; one landing given that seed draws the same sounds.
-        BulletLanding[] landings = [.. Enumerable.Range(0, 20).Select(tick => new BulletLanding(tick, default, "Concrete.BulletImpact", Ricochets: true))];
-        Dictionary<string, SoundScriptEntry> scripts = Scripts("Concrete.BulletImpact", "Bounce.Shrapnel");
-
-        SceneSound[] single = [.. landings.SelectMany((landing, index) => ImpactSounds.For(landing, ImpactSounds.SeedFor(index), scripts))];
-
-        single.ShouldBe(ImpactSounds.For(landings, scripts));
     }
 
     [Test]

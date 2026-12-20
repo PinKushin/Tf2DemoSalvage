@@ -59,6 +59,39 @@ public readonly record struct SceneEffectDispatch(
 
     /// <summary>`m_flRadius`, 0 unless sent — how far `ShakeRopes` reaches (`c_rope.cpp:859`, B478).</summary>
     public float Radius { get; init; }
+
+    /// <summary>
+    /// For an `"Impact"` on an entity the host fired, the struck entity as `ImpactCallback` read it then
+    /// (<see cref="StruckEntity.Of"/>); null where the client had no entity at that index — the callback returns
+    /// (`tf_fx_impacts.cpp:32`) — and for every other dispatch, and on the timeline's path, which reads no client entity (D283).
+    /// </summary>
+    public StruckEntity? Struck { get; init; }
+
+    /// <summary>The playback tick of the host frame that fired it (<see cref="SceneExplosion.FrameTick"/>); null on the timeline's path.</summary>
+    public int? FrameTick { get; init; }
+
+    /// <summary>The tick of the frame it lands in: <see cref="FrameTick"/>, or <see cref="Tick"/> off the host.</summary>
+    public int LandsAt => FrameTick ?? Tick;
+}
+
+/// <summary>What `ImpactCallback` reads of the entity an `"Impact"` names, as it fires (`tf_fx_impacts.cpp:30-49`).</summary>
+/// <param name="Team">`GetTeamNumber()`.</param>
+/// <param name="DisguiseTeam">`GetDisguiseTeam()` for a player `InCond( TF_COND_DISGUISED )`; null for anyone else, whom it never asks.</param>
+public readonly record struct StruckEntity(int Team, int? DisguiseTeam)
+{
+    /// <summary>The struck entity's state, or null when the client has none at that index.</summary>
+    /// <param name="entity">The client's entity at the dispatch's `entindex`, or null.</param>
+    /// <returns>The state, or null.</returns>
+    public static StruckEntity? Of(ClientEntity? entity)
+    {
+        if (entity is null)
+        {
+            return null;
+        }
+
+        return new StruckEntity(
+            entity.Team, entity.IsPlayer && entity.Conditions.Has(PlayerConditions.Disguised) ? entity.DisguiseTeam : null);
+    }
 }
 
 /// <summary>Every `CTEEffectDispatch` a demo carries, in fire order, and the table naming them (B415).</summary>
@@ -76,6 +109,9 @@ public sealed class EffectDispatchFeed
 
     /// <summary>The string table <c>m_iEffectName</c> points into.</summary>
     public const string TableName = "EffectDispatch";
+
+    /// <summary>The effect name `CBaseEntity::ImpactTrace` dispatches.</summary>
+    public const string ImpactName = "Impact";
 
     /// <summary>`PARTICLE_DISPATCH_FROM_ENTITY`, particle_parse.h:37.</summary>
     private const int FromEntity = 1 << 0;
@@ -125,9 +161,18 @@ public sealed class EffectDispatchFeed
     /// <param name="tick">The tick its packet arrived on.</param>
     /// <param name="tempEntity">Its place among all the demo's temp entities, or 0.</param>
     /// <param name="reliable">Whether it came reliably.</param>
+    /// <param name="frameTick">The firing host frame's playback tick, or null off the host.</param>
+    /// <param name="entity">The host's client entity at an index, read for an `"Impact"` on an entity; null off the host.</param>
     /// <returns><c>true</c> when it was a dispatch and was recorded.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public bool Record(string className, DecodedTempEntity effect, int tick, int tempEntity = 0, bool reliable = false)
+    public bool Record(
+        string className,
+        DecodedTempEntity effect,
+        int tick,
+        int tempEntity = 0,
+        bool reliable = false,
+        int? frameTick = null,
+        Func<int, ClientEntity?>? entity = null)
     {
         ArgumentNullException.ThrowIfNull(className);
         ArgumentNullException.ThrowIfNull(effect);
@@ -137,8 +182,13 @@ public sealed class EffectDispatchFeed
             return false;
         }
 
-        SceneEffectDispatch dispatch = Decode(effect, tick) with { TempEntity = tempEntity, Reliable = reliable };
+        SceneEffectDispatch dispatch = Decode(effect, tick) with { TempEntity = tempEntity, Reliable = reliable, FrameTick = frameTick };
         string? name = Names.Name(dispatch.Name);
+
+        if (entity is not null && dispatch.Entity > 0 && string.Equals(name, ImpactName, StringComparison.Ordinal))
+        {
+            dispatch = dispatch with { Struck = StruckEntity.Of(entity(dispatch.Entity)) };
+        }
 
         if (string.Equals(name, "ParticleEffectStop", StringComparison.Ordinal) ||
             (string.Equals(name, "ParticleEffect", StringComparison.Ordinal) && (dispatch.Flags & (FromEntity | ResetParticles)) == (FromEntity | ResetParticles)))

@@ -105,7 +105,12 @@ public sealed class ClientShots(Func<ShotWorld?> world) : ITempEntityReceiver
         {
             // A door's decal is shot into its model where the door stood at the fire (`R_DecalShoot`, model space).
             _impacts.Add(BulletWater.Mark(
-                impact with { Reliable = shot.Reliable, Brush = impact.BrushEntity >= 0 ? doors.Of(impact.BrushEntity) : null },
+                impact with
+                {
+                    Reliable = shot.Reliable,
+                    Brush = impact.BrushEntity >= 0 ? doors.Of(impact.BrushEntity) : null,
+                    FrameTick = host.PlaybackTick,
+                },
                 shot.WeaponId,
                 Contents(at.Level)));
         }
@@ -131,7 +136,7 @@ public sealed class ClientShots(Func<ShotWorld?> world) : ITempEntityReceiver
         if ((ServerImpacts.Impact(index, dispatch, name, (from, to) => level.Trace(from, to, 0f)) ??
              BoltImpacts.Impact(index, dispatch, name, (from, to) => level.Trace(from, to, 0f))) is { } impact)
         {
-            _impacts.Add(impact);
+            _impacts.Add(impact with { FrameTick = host.PlaybackTick });
         }
 
         if (BoltImpacts.Arrow(index, dispatch, name, (from, to) => HitsSky(at, from, to)) is { } arrow)

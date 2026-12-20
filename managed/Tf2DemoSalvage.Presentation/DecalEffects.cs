@@ -441,13 +441,22 @@ public sealed class DecalEffects
         // that is not is walked whole, which visits the same items in the same order, since the guards below still run.
         List<(int Index, SceneEffectDispatch Dispatch)> entityImpacts = EntityImpacts();
         (int firstImpact, int impactsEnd) = LandedWindow.Landed(
-            entityImpacts, static impact => impact.Dispatch.Tick, ref _impactsOrderOf, ref _impactsInOrder, from, tick);
+            entityImpacts, static impact => impact.Dispatch.LandsAt, ref _impactsOrderOf, ref _impactsInOrder, from, tick);
         for (int at = firstImpact; at < impactsEnd; at++)
         {
             (int index, SceneEffectDispatch impact) = entityImpacts[at];
 
+            // **In the frame that fired it** (`CL_FireEvents` runs the callback there), a tick after its fire tick when it
+            // was due inside the tick before: keyed on the fire tick, a frame on a whole tick never met it (D283).
+            if (impact.LandsAt <= from || impact.LandsAt > tick)
+            {
+                continue;
+            }
+
+            EmitEntityImpact(index, impact);
+
             // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-            if (impact.Tick <= from || impact.Tick > tick || Holder(players, impact.Entity) is not { } struck)
+            if (Holder(players, impact.Entity) is not { } struck)
             {
                 continue;
             }
@@ -480,10 +489,46 @@ public sealed class DecalEffects
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
         if (_frame.Timeline is { } timeline && _content.Map is { ImpactDecals: { } impacts, Assets: { } assets } loaded)
         {
+            List<(int Index, SceneEffectDispatch Dispatch)> entityImpacts = EntityImpacts();
+            (int firstImpact, int impactsEnd) = LandedWindow.Landed(
+                entityImpacts, static impact => impact.Dispatch.LandsAt, ref _impactsOrderOf, ref _impactsInOrder, frame.Tick - 1, frame.Tick);
+
+            for (int at = firstImpact; at < impactsEnd; at++)
+            {
+                if (entityImpacts[at].Dispatch.LandsAt == frame.Tick)
+                {
+                    EmitEntityImpact(entityImpacts[at].Index, entityImpacts[at].Dispatch);
+                }
+            }
+
             LandBullets(frame.Tick - 1, frame.Tick, _frame.PlayersShown ?? timeline.PlayersAt(frame.Tick), loaded, impacts, assets, device: null);
         }
 
         return _landed;
+    }
+
+    /// <summary>
+    /// The sounds of the server's `Impact` on an entity (B415): `ImpactCallback`'s gate on the struck entity as the host read
+    /// it firing, then the shrapnel and `PlayImpactSound` at the server's origin with its surfaceprop — `PlayImpactSound`
+    /// takes the server's whenever the client's trace hit the same entity, and that trace's end is the hitbox a few units
+    /// away. Outside any shot's sound group, as the server's impact on the world (`tf_fx_impacts.cpp:30-133`).
+    /// </summary>
+    private void EmitEntityImpact(int index, SceneEffectDispatch impact)
+    {
+        if (_frame.Silent || _content.Scripts is not { } scripts || !ServerImpacts.Impacts(impact))
+        {
+            return;
+        }
+
+        BulletLanding landing = new(
+            impact.Tick, impact.Origin, _content.Surfaces?.GetSurfaceData(impact.SurfaceProp)?.BulletImpactSound, impact.DamageType == Bullet)
+        {
+            Order = BulletStrikes.ShotOrder(impact.TempEntity, 0),
+            Reliable = impact.Reliable,
+        };
+
+        // The dispatch's number among every dispatch fired, as a server impact on the world draws by (`ShotImpact.Shot`).
+        _landed.AddRange(ImpactSounds.For(landing, ImpactSounds.SeedFor((-1 - index) * 32), scripts));
     }
 
     /// <summary>The client's own bullets landing in (<paramref name="from"/>, <paramref name="tick"/>]: their sounds, and their decals on a device.</summary>
@@ -492,7 +537,7 @@ public sealed class DecalEffects
         int from, int tick, IReadOnlyList<ScenePlayer> players, DecalMap loaded, ImpactDecals impacts, DecalAssets assets, IDecalUpload? device)
     {
         (int firstBullet, int bulletsEnd) = LandedWindow.Landed(
-            loaded.Impacts, static bullet => bullet.Tick, ref _bulletsOrderOf, ref _bulletsInOrder, from, tick);
+            loaded.Impacts, static bullet => bullet.LandsAt, ref _bulletsOrderOf, ref _bulletsInOrder, from, tick);
 
         // **The client's own bullets, where one ends on an enemy's hitboxes** — `FireBullet` calls `UTIL_ImpactTrace` on
         // any struck entity not on the shooter's team (`tf_player_shared.cpp:10524`), and `C_BaseEntity::ImpactTrace`
@@ -510,7 +555,8 @@ public sealed class DecalEffects
             ShotImpact bullet = loaded.Impacts[at];
 
             // Into water: a splash and nothing else — no impact sound, no decal on whoever stood in it (`BulletWater`).
-            if (bullet.WaterEntry is not null || bullet.Tick <= from || bullet.Tick > tick)
+            // In the frame that fired it, as an entity impact (D283).
+            if (bullet.WaterEntry is not null || bullet.LandsAt <= from || bullet.LandsAt > tick)
             {
                 continue;
             }
@@ -691,59 +737,6 @@ public sealed class DecalEffects
 
         return (new ModelDecalShot(
             ray.Start, ray.Delta, pose.Model, pose.Bones, pose.Body, pose.Parts, vertices, decal, material), string.Empty);
-    }
-
-    /// <summary>Where every bullet the loaded map stops lands, for its sounds (B415), in tick order.</summary>
-    /// <param name="loaded">The loaded map, or null.</param>
-    /// <param name="game">The game's content, or null.</param>
-    /// <param name="timeline">The loaded demo, or null.</param>
-    /// <returns>The landings; empty without any of the three.</returns>
-    /// <remarks>
-    /// An entity's only: the server's `Impact` dispatches, at their origin with their surfaceprop — `PlayImpactSound` takes
-    /// the server's surfaceprop whenever the client's trace hit the same entity, and its end is the hitbox a few units away.
-    /// The world's and the client's own bullets are not here: the host makes them as each fires, so <see cref="Step"/>
-    /// emits them.
-    /// </remarks>
-    public static IReadOnlyList<BulletLanding> Landings(LoadedMap? loaded, GameContent? game, DemoTimeline? timeline)
-    {
-        if (loaded?.ImpactDecals is null || game is null || timeline is null)
-        {
-            return [];
-        }
-
-        return LandingsOver(game.Surfaces, timeline);
-    }
-
-    /// <summary>The same over the game's surfaces as data, which a test can supply (D214).</summary>
-    /// <param name="surfaces">The game's surface properties.</param>
-    /// <param name="timeline">The loaded demo.</param>
-    /// <returns>The landings, in tick order.</returns>
-    /// <remarks>
-    /// The server's impacts on the world are not here: the host makes them as each fires (D283 group G), and
-    /// <see cref="Step"/> sounds them with the client's own bullets.
-    /// </remarks>
-    internal static IReadOnlyList<BulletLanding> LandingsOver(VphysicsSurfaceProps surfaces, DemoTimeline timeline)
-    {
-        List<BulletLanding> landings = [];
-
-        foreach ((int _, SceneEffectDispatch hit) in ServerImpacts.OnEntities(timeline.Dispatches.All, timeline.Dispatches.Names.Name))
-        {
-            // `ImpactCallback`'s team gate: nothing at all follows a refused one (B796).
-            if (!ServerImpacts.Impacts(hit, timeline))
-            {
-                continue;
-            }
-
-            landings.Add(new BulletLanding(
-                hit.Tick, hit.Origin, surfaces.GetSurfaceData(hit.SurfaceProp)?.BulletImpactSound, hit.DamageType == Bullet)
-            {
-                Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, hit.TempEntity, 0),
-                Reliable = hit.Reliable,
-            });
-        }
-
-        // Within a tick, the order `CL_FireEvents` fires their dispatches in (B505).
-        return [.. landings.OrderBy(static landing => landing.Tick).ThenBy(static landing => landing.Order)];
     }
 
     /// <summary>A bullet's landing on the world, or null where `UTIL_ImpactTrace` refuses it (sky, nodraw).</summary>
@@ -1085,7 +1078,7 @@ public sealed class DecalEffects
         // The list grows in place, so the window's cached tick-order answer is asked again when what was added breaks it.
         for (int at = Math.Max(1, had); at < _entityImpacts.Count; at++)
         {
-            if (_entityImpacts[at - 1].Dispatch.Tick > _entityImpacts[at].Dispatch.Tick)
+            if (_entityImpacts[at - 1].Dispatch.LandsAt > _entityImpacts[at].Dispatch.LandsAt)
             {
                 _impactsOrderOf = null;
             }
