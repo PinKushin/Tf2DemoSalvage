@@ -50506,6 +50506,23 @@ an empty `dem_packet` and reported 0. *Not established why*: the likely reading 
 info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
 case.
 
+## B962 — an update to a fixed user data table decoded nothing, so every cosmetic precached after signon had no model (2026-12-19) — FIXED
+
+Found by the `host-props` differential (group G): on `demostf-cp_process_f12-2026-08-08-2207`, about twenty
+`CTFWearable`s with model indices -84 to -144 (dynamic slots 41 to 71) resolved to no model on BOTH the host and the
+timeline. The `DynamicModels` create holds 41 entries, and its 75 later updates (115 entries) all decoded to
+"entry decode failed". `StringTableCodec.ReadUpdate` read every update as variable-size user data; an update carries no
+user data header of its own, and the engine reads its payloads at the width the table was created with
+(`m_bUserDataFixedSize`, `m_nUserDataSizeBits`; `CNetworkStringTable::ParseUpdate` is engine code, not in the published
+SDK). **Arithmetic** settles it on the demo: a one-entry `DynamicModels` update is 15 bits, which is 1 (index follows)
++ 11 (explicit index) + 1 (no text) + 1 (has data) + 1 (one fixed bit); a variable-size payload alone needs 14 bits of
+length. `StringTableAssembly.BuildUpdate` wrote updates back the same wrong way. Fix: `NetDecodeState` keeps each
+table's fixed width from its create, and both read it. After the fix f12 has no undecoded update. The viewer's
+item-schema model fallback had hidden this (it drew the item's own model for an entity with none), so it looked right
+on screen. Tested by `Update_ToAFixedUserDataTable_ReadsPayloadsAtTheCreatedWidth` and
+`BuildUpdate_ToAFixedUserDataTable_WritesPayloadsAtTheCreatedWidth`, each reddened by its own sabotage. Findings:
+`03-string-tables.md`.
+
 ## B961 — the stun animation state machine is not ported, so a control stun's end is never moved (2026-12-18) — OPEN
 
 **Read** (`tf_playeranimstate.cpp:662-717`): `CTFPlayerAnimState::CheckStunAnimation` keeps `m_iStunAnimState` on the

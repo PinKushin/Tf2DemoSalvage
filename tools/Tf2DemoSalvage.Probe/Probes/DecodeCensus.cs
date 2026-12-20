@@ -426,7 +426,7 @@ internal sealed class DemoCensus
             else if (message is CreateStringTableMessage table)
             {
                 // The model precache's capacity sizes svc_BspDecal's model index (B489).
-                write.AddStringTable(table.Name, table.MaxEntries);
+                write.AddStringTable(table);
             }
         }
 

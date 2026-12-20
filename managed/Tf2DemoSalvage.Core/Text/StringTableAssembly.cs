@@ -182,8 +182,9 @@ public static class StringTableAssembly
 
         // The capacity comes from the create message, exactly as it does when reading: an entry
         // index is sized from it, and an update does not carry it.
+        int? userDataBits = state.StringTableUserDataBits(tableId);
         (byte[] body, int written) = StringTableCodec.WriteEntries(
-            entries, state.StringTableCapacity(tableId), fixedUserData: false, userDataSizeBits: 0);
+            entries, state.StringTableCapacity(tableId), userDataBits is not null, userDataBits ?? 0);
 
         return new UpdateStringTableMessage(
             tableId,

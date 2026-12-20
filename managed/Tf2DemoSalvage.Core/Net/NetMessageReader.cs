@@ -239,7 +239,7 @@ public static class NetMessageReader
                     case NetMessageType.CreateStringTable:
                         {
                             CreateStringTableMessage table = StringTableCodec.ReadCreate(ref reader, state);
-                            state.AddStringTable(table.Name, table.MaxEntries);
+                            state.AddStringTable(table);
                             messages.Add(table);
                             break;
                         }
