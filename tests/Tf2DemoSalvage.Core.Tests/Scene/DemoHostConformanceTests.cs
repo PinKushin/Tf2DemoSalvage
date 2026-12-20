@@ -454,6 +454,37 @@ public sealed class DemoHostConformanceTests
         string.Join(" | ", timeline.Sounds.Select(Played))
             .ShouldBe("102 weapons/shot.wav 1 False False | 102 )ambient/hum.wav 6 False True | 104 weapons/shot.wav 1 False False", "the control");
         host.HudHeard.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
+        host.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
+    }
+
+    /// <summary>
+    /// The whole list keeps a sound the HUD's reach has forgotten (D283 group G): a skip still dispatches it and a seek's deck
+    /// still deals it, so `Sounds` holds every sound read since the file's start, as the timeline does.
+    /// </summary>
+    [Test]
+    public void Sounds_ASoundPastTheHudsReach_IsKept()
+    {
+        byte[] gestures = SyntheticPlayer.DemoOfGestures(
+            0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
+            new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround),
+            new SyntheticPlayer.GestureSnapshot(101, 0f, PlayerActivityState.OnGround));
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(gestures.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+
+        commands.Insert(0, SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, SyntheticDemo.StringTable(SoundNames.TableName, ["weapons/shot.wav"])));
+        commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 102, Sounds(Sound(0, 1, flags: 0))));
+        commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 5102, Sounds(Sound(0, 1, flags: 0))));
+        byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoHost host = Host(demo, TwoTicks);
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        timeline.Sounds.Select(Played).ShouldBe(["102 weapons/shot.wav 1 False False", "5102 weapons/shot.wav 1 False False"], "the control");
+        host.HudHeard.Sounds.Select(Played).ShouldBe(["5102 weapons/shot.wav 1 False False"], "the control: the HUD's reach forgot the first");
+        host.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
     }
 
     /// <summary>

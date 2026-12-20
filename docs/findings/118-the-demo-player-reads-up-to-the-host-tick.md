@@ -6346,3 +6346,18 @@ keeps its index in the feed, which seeds its decal pick, and the host's feed mat
 the host has fired everything up to the target. The replay itself is still the timeline-era layer D295 deletes; this
 moves only its input. Tested by the decal suite against a hosted synthetic demo (17 of its tests redden when the feed
 is not read), and by `DecalFrameAt_WithAHostedPlayback_CarriesTheHostsDispatches` for the presenter's wiring.
+
+**The host keeps every sound it reads, the first step of moving the sound schedule.** The schedule (`SoundSchedule`)
+is built once per demo from the timeline's whole `Sounds` list, merged with the client-made sounds the timeline's
+explosion, beam and corpse lists predict. Two of its readers reach past the HUD's reach (`HudHeard` forgets after
+it): a skip dispatches every static sound and stop in the ticks it crosses (B550), and a seek's pre-roll deals each
+script's deck from what it crossed (B876). So the host now keeps the whole list too, as `DemoHost.Sounds`. It takes each
+sound where `HudHeard` takes it: in read order, with a signon's sound placed at the first packet sound's tick, and a late
+signon's put after the sounds held at that tick. This is above Valve only in what it keeps. `CL_DispatchSounds` empties its
+queue once a frame, and the list exists so that we can seek.
+
+*Measured*, `host-effects` on f12: 23,772 sounds on both sides, 0 differ, ticks included. Held by
+`Sounds_ASoundPastTheHudsReach_IsKept` (two sounds 5,000 ticks apart; control: `HudHeard` has forgotten the first) and
+by the late-signon test, which now asserts the whole list too. With the first sound past tick 1,000 dropped, only the
+new test reddens. The schedule still reads the timeline. Next, the client-made sounds come off it, so it can read
+the drawn host's list.

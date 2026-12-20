@@ -259,6 +259,22 @@ public sealed class DemoHost : IDisposable
     /// <summary>The game events, HUD user messages and the demo's own sounds read, kept for the HUD's reach (D283 group C).</summary>
     public HudHeard HudHeard { get; } = new();
 
+    /// <summary>
+    /// Every one of the demo's own sounds (`svc_Sounds`) read since the file's start, in the order <see cref="HudHeard"/>
+    /// holds them, never forgotten (D283 group G): what a skip still dispatches and a seek's deck deals reach back past the
+    /// HUD's reach. Above Valve only in what it retains, as <see cref="HudHeard"/> is.
+    /// </summary>
+    public IReadOnlyList<SceneSound> Sounds => _sounds;
+
+    private readonly ChunkedList<SceneSound> _sounds = [];
+
+    /// <summary>A sound read: the HUD's reach and the whole list both take it.</summary>
+    private void KeepSound(SceneSound sound)
+    {
+        HudHeard.Add(sound);
+        _sounds.Add(sound);
+    }
+
     /// <summary>The corpses the received entities have created, in creation order (D283 group F).</summary>
     public CorpseFeed Corpses { get; private set; } = new();
 
@@ -1945,7 +1961,7 @@ public sealed class DemoHost : IDisposable
 
                 foreach (SceneSound waiting in _signonSounds)
                 {
-                    HudHeard.Add(waiting with { Tick = sound.Tick });
+                    KeepSound(waiting with { Tick = sound.Tick });
                 }
 
                 _signonSounds.Clear();
@@ -1953,13 +1969,27 @@ public sealed class DemoHost : IDisposable
 
             if (!sound.FromSignon)
             {
-                HudHeard.Add(sound);
+                KeepSound(sound);
             }
             else if (_firstPacketSoundTick is { } first)
             {
                 // A signon read after the first packet sound goes where the timeline's stable sort puts it: after every
                 // held sound at or before that tick. No demo has been seen to carry one.
-                HudHeard.AddInTickOrder(sound with { Tick = first });
+                SceneSound placed = sound with { Tick = first };
+                HudHeard.AddInTickOrder(placed);
+
+                List<SceneSound> later = [];
+                while (_sounds.Count > 0 && _sounds[_sounds.Count - 1].Tick > placed.Tick)
+                {
+                    later.Add(_sounds[_sounds.Count - 1]);
+                    _sounds.RemoveLast();
+                }
+
+                _sounds.Add(placed);
+                for (int index = later.Count - 1; index >= 0; index--)
+                {
+                    _sounds.Add(later[index]);
+                }
             }
             else
             {

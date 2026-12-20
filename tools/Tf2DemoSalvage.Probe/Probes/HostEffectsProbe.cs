@@ -72,6 +72,7 @@ public sealed class HostEffectsProbe : IProbe
         Compare(output, shown, "rope impulses", played.RopeImpulses.All, timeline.RopeImpulses.All, one => one.Tick, one => one with { Tick = 0 });
         Compare(output, shown, "heal beams", played.HealBeams.All, timeline.HealBeams.All, one => one.Start, one => one with { Start = 0 });
         Compare(output, shown, "healing stops", played.HealBeams.HealingStops, timeline.HealBeams.HealingStops, one => one.Tick, one => one with { Tick = 0 });
+        Compare(output, shown, "sounds", played.Sounds, timeline.Sounds, one => one.Tick, one => one with { Tick = 0 });
 
         // The light styles are a table, not a list: every style's pattern compared at every tenth tick the host played.
         int samples = 0;
