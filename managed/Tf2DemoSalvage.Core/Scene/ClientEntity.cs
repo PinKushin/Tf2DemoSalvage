@@ -207,6 +207,24 @@ public sealed class ClientEntity : IWeaponModelState
     /// </summary>
     public VisionModels? Vision { get; internal set; }
 
+    /// <summary>`m_flBarrelRotateBeginTime`, the chamber's clock in seconds (<see cref="ClientStamps.Chamber"/>, B348).</summary>
+    internal double ChamberStartedSeconds { get; set; }
+
+    /// <summary>`m_bCurrentAndGoalTubeEqual`, true until the tubes first differ (B348).</summary>
+    internal bool ChamberWasSettled { get; set; } = true;
+
+    /// <summary>A sprite's scale ramp as its think left it (<see cref="ClientStamps.Ramp"/>, B378).</summary>
+    internal SpriteRamp? SpriteScaleRamp { get; set; }
+
+    /// <summary>A sprite's brightness ramp as its think left it (B378).</summary>
+    internal SpriteRamp? SpriteBrightnessRamp { get; set; }
+
+    /// <summary>An econ item's last update tick, so each update of one is a stamp (B69); null for anything else.</summary>
+    internal int? ItemReceived { get; set; }
+
+    /// <summary>The last update that carried `m_fEffects`, or the creation or a PVS re-entry (B69 h).</summary>
+    internal int EffectsReceived { get; set; }
+
     /// <summary>A TF weapon's client `m_nModelIndex` apart from the pointer (<see cref="IWeaponModelState.ClientModelIndex"/>).</summary>
     internal string? ClientModelIndex { get; set; }
 

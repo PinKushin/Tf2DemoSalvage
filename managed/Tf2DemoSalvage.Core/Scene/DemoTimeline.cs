@@ -7186,26 +7186,9 @@ public sealed class DemoTimeline
 
         // A discontinuity (B346) is not a restart: `ReceivedPose.Of` carries it on the pose, read off the entity (B880 reviews 3-4).
 
-        // **The chamber's clock, stamped the frame the two tubes first differ** (B348), which is
-        // exactly what `OnDataChanged` does (`tf_weapon_grenadelauncher.cpp:626`):
-        //
-        //     if ( m_bCurrentAndGoalTubeEqual && m_iCurrentTube != m_iGoalTube )
-        //         m_flBarrelRotateBeginTime = gpGlobals->curtime;
-        //     m_bCurrentAndGoalTubeEqual = ( m_iCurrentTube == m_iGoalTube );
-        //
-        // **The `m_bCurrentAndGoalTubeEqual` half is the whole guard.** Stamping whenever they
-        // differ would restart the animation on every packet that still shows them apart, freezing
-        // the chamber a few degrees from where it set off.
-        if (state.ChamberTubes() is { } chamber)
-        {
-            if (track.ChamberWasSettled && chamber.Current != chamber.Goal)
-            {
-                track.ChamberStartedSeconds = clientSeconds;
-            }
-
-            track.ChamberWasSettled = chamber.Current == chamber.Goal;
-        }
-
+        // The chamber's clock (B348) and the sprite's ramps (B378), the client's stamps the host keeps too.
+        (track.ChamberStartedSeconds, track.ChamberWasSettled) =
+            ClientStamps.Chamber(state, track.ChamberStartedSeconds, track.ChamberWasSettled, clientSeconds);
         track.ThinkSprite(state, clientSeconds);
 
         // **The model, kept current for the same reason and on the engine's own adjacent line.**
@@ -7311,7 +7294,7 @@ public sealed class DemoTimeline
 
         // A PVS re-entry decodes the baseline and then the delta into the entity, so it receives `m_fEffects` whether or not
         // the delta names it (B69 review; *Interpolated* from the documented enter-PVS path — the engine is closed).
-        if (fresh || entity.UpdateType == EntityUpdateType.Enter || CarriesEffects(entity))
+        if (fresh || entity.UpdateType == EntityUpdateType.Enter || ClientStamps.CarriesEffects(entity))
         {
             track.EffectsReceived = tick;
         }
@@ -9429,6 +9412,22 @@ public sealed class DemoTimeline
 
     /// <summary>Builds the prop from the identity the entity held at the moment drawn (B548).</summary>
     private static SceneProp BuildProp(ScenePropTrack track, in ScenePropFacts facts, in ScenePose pose, int? recorderTeam) =>
+        PropOf(track.EntityIndex, track.SerialNumber, track.NoIk, track.TfWearable, facts, pose, recorderTeam);
+
+    /// <summary>
+    /// The one builder of a drawn prop from an entity's identity and pose (D293), for the timeline's tracks and the host's
+    /// entities both.
+    /// </summary>
+    /// <param name="entityIndex">The entity's slot.</param>
+    /// <param name="serialNumber">The occupant's serial.</param>
+    /// <param name="noIk">Whether its class gets no IK (B739).</param>
+    /// <param name="tfWearable">Whether it is a `CTFWearable`.</param>
+    /// <param name="facts">Its identity as held at the moment drawn.</param>
+    /// <param name="pose">Its pose as drawn.</param>
+    /// <param name="recorderTeam">The recorder's team, or null.</param>
+    /// <returns>The prop.</returns>
+    internal static SceneProp PropOf(
+        int entityIndex, int serialNumber, bool noIk, bool tfWearable, in ScenePropFacts facts, in ScenePose pose, int? recorderTeam) =>
         new(
             // **The pose as sampled, with no player-animation inputs derived from it** (B258).
             // `Moving` was called here for every prop, and it computes `move_x`, `move_y` and
@@ -9438,7 +9437,7 @@ public sealed class DemoTimeline
             // for one: a resupply locker does not have legs. And it never ran for a player here
             // anyway — player tracks live in `_playerTracks`, and `PlayerProps` carries the values
             // `PlayersAt` computes onto the player's own `SceneProp`.
-            track.EntityIndex, facts.ModelPath, facts.Kind, pose,
+            entityIndex, facts.ModelPath, facts.Kind, pose,
 
             // **From the POSE, because the weapon state is the one of these that changes while an
             // entity lives** (B244). The rest — the parent, the owner, the item, the model — come from
@@ -9450,9 +9449,9 @@ public sealed class DemoTimeline
             OfRecordersTeam: recorderTeam is { } mine && facts.TeamNumber == mine,
             Econ: facts.Econ,
             ClientSideAnimated: facts.ClientSideAnimated,
-            SerialNumber: track.SerialNumber,
-            NoIk: track.NoIk,
-            TfWearable: track.TfWearable,
+            SerialNumber: serialNumber,
+            NoIk: noIk,
+            TfWearable: tfWearable,
             ItemTeam: facts.ItemTeam,
             WeaponAssociatedWith: facts.WeaponAssociatedWith,
             RepurposedForTaunt: facts.RepurposedForTaunt,
@@ -9466,21 +9465,6 @@ public sealed class DemoTimeline
 
     internal sealed partial class Builder
     {
-    /// <summary>Whether an update carried <c>DT_BaseEntity.m_fEffects</c> — a receive, whatever its value (B69 h).</summary>
-    private static bool CarriesEffects(DecodedEntity entity)
-    {
-        foreach (DecodedProperty carried in entity.Properties)
-        {
-            if (string.Equals(carried.Definition.Property.Name, "m_fEffects", StringComparison.Ordinal) &&
-                string.Equals(carried.Definition.OwnerTable, "DT_BaseEntity", StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     /// <summary>Whether a player is on the opposite team from the recorder.</summary>
     /// <param name="recorderTeam">The recording player's team, or null when it is not known.</param>
     /// <param name="team">The player being asked about.</param>
@@ -10361,6 +10345,11 @@ public sealed class DemoTimeline
     /// <remarks>`GetEnemyTeam` (`tf_shareddefs.h:90`) and `IsEnemyPlayer`'s switch (`c_tf_player.cpp:5384`) both reduce to it.</remarks>
     private static bool IsEnemyTeam(int? ours, int? theirs) =>
         (ours, theirs) is (SceneTeams.Red, SceneTeams.Blu) or (SceneTeams.Blu, SceneTeams.Red);
+
+    /// <summary>An entity's team, the first of the team properties it states (`m_iTeamNum`, or a brush entity's own).</summary>
+    /// <param name="state">The entity.</param>
+    /// <returns>The team, or null when it states none.</returns>
+    internal static int? TeamOf(EntityState state) => First(state, TeamProperties);
 
     private static int? First(EntityState player, string[] keys)
     {

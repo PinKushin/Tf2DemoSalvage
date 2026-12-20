@@ -1323,7 +1323,8 @@ public sealed class DemoHost : IDisposable
         _packets.Apply(applied, _table, new ClientFrameClock(LastTimeStamp, _interpolation, LastTimeStamp), WeaponModel);
         _entityUpdates++;
         ValidateModels(applied);
-        NoteReceived(applied);
+        // On the stamp axis the timeline's tracks stamp on (`StampAt`).
+        NoteReceived(applied, StampAt(command));
 
         // Each corpse its packet creates, built at the frame's data-change events (`RunFrame`, D283 group F), at the tick of
         // the frame that reads it, `ReadAt`, as the timeline's feed: a signon command is read before any frame.
@@ -1375,12 +1376,20 @@ public sealed class DemoHost : IDisposable
     /// enter's baseline (<see cref="PlayerFog.SkyReceived"/>; `viewrender.cpp:1766-1768`'s write-back lasts only until then),
     /// whether or not the frame draws the sky.
     /// </summary>
-    private void NoteReceived(List<DecodedEntity> applied)
+    private void NoteReceived(List<DecodedEntity> applied, int tick)
     {
+        // `gpGlobals->curtime` for the client's stamps: the client's clock, as the timeline's tracks stamp them (B880 review 14).
+        double seconds = _table!.Clock.CurTickAt(tick) * (double)IntervalPerTick;
+
         foreach (DecodedEntity entity in applied)
         {
-            bool held = _table!.TryGet(entity.EntityIndex, out EntityState? observed);
+            bool held = _table.TryGet(entity.EntityIndex, out EntityState? observed);
             _cameras.Observe(entity.EntityIndex, held ? observed?.ClassName ?? string.Empty : string.Empty, entity.UpdateType);
+
+            if (held && entity.UpdateType != EntityUpdateType.Delete && Entities?.Get(entity.EntityIndex) is { } stamped)
+            {
+                Stamp(stamped, observed!, entity, tick, seconds);
+            }
 
             if (!held || entity.EntityIndex != _playerSlot + 1 || entity.UpdateType == EntityUpdateType.Delete)
             {
@@ -1398,6 +1407,143 @@ public sealed class DemoHost : IDisposable
                 _fog.SkyReceived(observed!.SkyboxFogParams().DirPrimary);
             }
         }
+    }
+
+    /// <summary>An entity's client stamps at a data update (<see cref="ClientStamps"/>), as the timeline's tracks keep them.</summary>
+    private static void Stamp(ClientEntity entity, EntityState state, DecodedEntity update, int tick, double seconds)
+    {
+        (entity.ChamberStartedSeconds, entity.ChamberWasSettled) =
+            ClientStamps.Chamber(state, entity.ChamberStartedSeconds, entity.ChamberWasSettled, seconds);
+        entity.SpriteScaleRamp = ClientStamps.Ramp(entity.SpriteScaleRamp, state.SpriteScale(), seconds);
+        entity.SpriteBrightnessRamp = ClientStamps.Ramp(entity.SpriteBrightnessRamp, state.SpriteBrightness(), seconds);
+
+        if (state.ItemDefinitionIndex() is not null)
+        {
+            entity.ItemReceived = tick;
+        }
+
+        // A PVS re-entry decodes the baseline and then the delta, so it receives `m_fEffects` whether or not the delta names it.
+        if (state.JustCreated || update.UpdateType == EntityUpdateType.Enter || ClientStamps.CarriesEffects(update))
+        {
+            entity.EffectsReceived = tick;
+        }
+    }
+
+    /// <summary>
+    /// Every entity the client's leaf system draws this frame, as a scene prop (D283 group G): in the render list
+    /// (`UpdateVisibility`, `c_baseentity.cpp:1370`), not a player, a viewmodel or a projectile whose `DrawModel` draws nothing
+    /// yet, placed where the host's interpolation put it and posed as its `FrameAdvance` left it. The identity and the received
+    /// pose are the timeline's own builders' (<see cref="ReceivedPose.Of"/>, <see cref="DemoTimeline.PropOf"/>, D293).
+    /// </summary>
+    /// <param name="into">The props, cleared first, in entity order.</param>
+    public void PropsInto(IList<SceneProp> into)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        into.Clear();
+
+        if (Entities is not { } list || _table is not { } table || Props is not { } feed)
+        {
+            return;
+        }
+
+        int? recorderTeam = Frame?.RecorderTeam;
+        int protocol = _state.NetworkProtocol;
+        _drawn.Clear();
+
+        foreach (ClientEntity entity in list.All)
+        {
+            if (entity.HasRenderHandle && !entity.IsPlayer && !entity.HidesItsModel(CurTime) &&
+                table.TryGet(entity.Index, out EntityState? state) && state.ViewmodelModelIndex() is null &&
+                Prop(entity, state, table, feed, _precache, protocol, recorderTeam) is { } prop)
+            {
+                _drawn.Add(prop);
+            }
+        }
+
+        _drawn.Sort(static (left, right) => left.EntityIndex.CompareTo(right.EntityIndex));
+        foreach (SceneProp prop in _drawn)
+        {
+            into.Add(prop);
+        }
+    }
+
+    /// <summary>
+    /// An entity the leaf system does not draw, as a prop: a holstered weapon `EF_NODRAW` keeps out of the render list, whose
+    /// bones a crit glow's hitbox query sets up anyway (`particlesystemquery.cpp:392-417`, B903). Null when it is drawn —
+    /// <see cref="PropsInto"/> holds it — or is a player, a viewmodel, or has no place.
+    /// </summary>
+    /// <param name="index">The entity's slot.</param>
+    /// <returns>The prop, or null.</returns>
+    public SceneProp? HiddenProp(int index)
+    {
+        if (Entities?.Get(index) is not { HasRenderHandle: false, IsPlayer: false } entity || _table is not { } table ||
+            Props is not { } feed || !table.TryGet(index, out EntityState? state) || state.ViewmodelModelIndex() is not null)
+        {
+            return null;
+        }
+
+        return Prop(entity, state, table, feed, _precache, _state.NetworkProtocol, Frame?.RecorderTeam);
+    }
+
+    /// <summary>The frame's props, sorted before they are handed on.</summary>
+    private readonly List<SceneProp> _drawn = [];
+
+    /// <summary>One entity's prop, or null for one with no place: neither an origin nor a parent (`RecordProp`'s rule).</summary>
+    private static SceneProp? Prop(
+        ClientEntity entity,
+        EntityState state,
+        EntityStateTable table,
+        PropFeed feed,
+        ModelPrecache precache,
+        int protocol,
+        int? recorderTeam)
+    {
+        int? attachedTo = table.Resolve(state.AttachmentHandle());
+        if (attachedTo is null && state.Origin() is null)
+        {
+            return null;
+        }
+
+        int classId = state.ClassId;
+        bool boneMerged = state.IsBoneMerged || feed.MergesItself.Contains(classId);
+        int? item = state.ItemDefinitionIndex();
+        EconAttributeWire? econ = ItemFields.EconWire(state);
+        (int Entity, int Serial)? associated = state.WeaponAssociatedWith();
+
+        ScenePropFacts facts = new(
+            entity.ModelPath ?? string.Empty,
+            item,
+            state.ClassName ?? string.Empty,
+            state.OfDisguise(),
+            DemoTimeline.TeamOf(state),
+            attachedTo,
+            boneMerged,
+            state.Owner(),
+            state.ParentAttachment(),
+            econ is { Local.Count: > 0 } or { NetworkedForDemos.Count: > 0 } ? econ : null,
+            ClientSideAnimated: false,
+            ItemTeam: state.Integer(ItemFields.ItemTeamProperty),
+            // `CBaseHandle::Get`: a handle whose slot holds another serial names nothing (B770).
+            WeaponAssociatedWith: associated is { } handle && table.TryGet(handle.Entity, out EntityState? weapon) &&
+                weapon.SerialNumber == handle.Serial
+                ? associated
+                : null,
+            RepurposedForTaunt: state.RepurposedForTaunt(),
+            BoneMergeFastCull: state.IsBoneMergeFastCull || feed.MergesItself.Contains(classId),
+            Received: item is null ? null : entity.ItemReceived,
+            EffectsReceived: entity.EffectsReceived,
+            ExtraWearable: state.ExtraWearable(),
+            ExtraWearableViewModel: state.ExtraWearableViewModel(),
+            MoveType: state.MoveType ?? 0,
+            Vision: entity.Vision);
+
+        ScenePose received = ReceivedPose.Of(
+            state, precache, protocol, feed.CombatWeapons.Contains(classId), entity.ChamberStartedSeconds,
+            entity.SpriteScaleRamp, entity.SpriteBrightnessRamp);
+
+        return DemoTimeline.PropOf(
+            entity.Index, state.SerialNumber, feed.NoIk.Contains(classId), feed.Weapons.Wearables.Contains(classId), facts,
+            entity.Placed(received), recorderTeam);
     }
 
     /// <summary>

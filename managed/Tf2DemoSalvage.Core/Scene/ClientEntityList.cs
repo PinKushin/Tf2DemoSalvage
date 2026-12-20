@@ -883,7 +883,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     private void AnimatingOnNewModel(ClientEntity entity, float curtime)
     {
         entity.LoadedModelPath = entity.ModelPath;
-        entity.Model = entity.ModelPath is { } path ? modelFacts?.Invoke(path) : null;
+        // "" is the NULL model (`SetModelByIndex` of an index no table holds), which has no studio header to read.
+        entity.Model = entity.ModelPath is { Length: > 0 } path ? modelFacts?.Invoke(path) : null;
 
         // `C_BaseAnimatingOverlay::OnNewModel` after the base, header or not: "Clear out animation layers", the live
         // values only (`c_baseanimatingoverlay.cpp:554-566`, `C_AnimationLayer::Reset`, `client/animationlayer.h:64-76`).

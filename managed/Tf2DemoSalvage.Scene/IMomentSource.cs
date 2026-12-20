@@ -461,8 +461,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public DemoPlayer? Player { get; init; }
 
     /// <summary>
-    /// The demo player being rebuilt as TF2's (D283), whose host draws the classes in <see cref="PlayedClasses"/>; null
-    /// draws every class off the timeline.
+    /// The demo player being rebuilt as TF2's (D283), whose host draws every prop and the players in
+    /// <see cref="PlayedClasses"/>; null draws everything off the timeline.
     /// </summary>
     public DemoPlayback? Playback { get; init; }
 
@@ -533,103 +533,29 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         (_waitingThisFrame == jumps || playback.WaitsFor(tick));
 
     /// <summary>
-    /// The classes <see cref="Playback"/> draws: doors first (D283 step 5), then the projectiles whose client code is their
-    /// base's spawn rules alone (step 6, group A), then the dynamic props, whose client code is `C_BaseAnimating`'s
-    /// per-frame `FrameAdvance` under `C_DynamicProp`'s list flags (`c_props.cpp:104-117`; `C_BasePropDoor::OnDataChanged`
-    /// moves only its physics shadow, `:150-163`), then the arrow family, whose `ClientThink` hides a dormant arrow
-    /// (`c_tf_projectile_arrow.cpp:98-140`; the grappling hook's rope is not drawn), then the fireball, energy ring and arm
-    /// orb, whose drawn state is the server's render mode and model as received (`tf_projectile_dragons_fury.cpp:65-70`,
-    /// `tf_projectile_energy_ring.cpp:182-189`, `tf_weapon_mechanical_arm.cpp:586-596`). Their client-made temp entities,
-    /// particles and the fireball's dynamic light are not drawn here. Then the players, posed by the host's anim state
-    /// (`PlayPlayers`, which names the players still drawn off the timeline).
+    /// Gates only the players now: every prop is drawn off the host's render list whenever <see cref="Advance"/> stands
+    /// on the tick (<see cref="Play"/>), and the players follow (`PlayPlayers`, which names those still drawn off the
+    /// timeline). Goes when the players do (D283).
     /// </summary>
-    public IReadOnlySet<string> PlayedClasses { get; init; } = new HashSet<string>(StringComparer.Ordinal)
-    {
-        PlayerClass,
-        SolidBrushEntities.DoorClass,
-        "CDynamicProp",
-        "CBasePropDoor",
-        "CTFProjectile_Rocket",
-        "CTFProjectile_SentryRocket",
-        "CTFProjectile_Flare",
-        "CTFProjectile_EnergyBall",
-        "CTFGrenadePipebombProjectile",
-        "CTFProjectile_Jar",
-        "CTFProjectile_JarMilk",
-        "CTFProjectile_JarGas",
-        "CTFProjectile_Cleaver",
-        "CTFStunBall",
-        "CTFBall_Ornament",
-        "CTFProjectile_Arrow",
-        "CTFProjectile_HealingBolt",
-        "CTFProjectile_GrapplingHook",
-        "CTFProjectile_BallOfFire",
-        "CTFProjectile_EnergyRing",
-        "CTFProjectile_MechanicalArmOrb",
-    };
+    public IReadOnlySet<string> PlayedClasses { get; init; } = new HashSet<string>(StringComparer.Ordinal) { PlayerClass };
 
     /// <summary>
-    /// Runs <see cref="Playback"/> to the drawn tick and moves each played class's prop to where its host entity is drawn.
-    /// A paused frame draws the host's last received positions (B399, <see cref="DemoPlayback.DrawPaused"/>); a jump the
+    /// Runs <see cref="Playback"/> to the drawn tick and draws the host's props in place of the timeline's; false when the
+    /// host does not stand on the tick. A paused frame draws the host's last received positions (B399, <see cref="DemoPlayback.DrawPaused"/>); a jump the
     /// walk has yet to reach keeps the timeline's (D284).
     /// </summary>
-    private void Play(double tick, ICollection<SceneProp> into, bool interpolating)
+    private bool Play(double tick, ICollection<SceneProp> into, bool interpolating)
     {
         if (into is not IList<SceneProp> drawn || !Advance(tick, interpolating) || Playback is not { } playback)
         {
-            return;
+            return false;
         }
 
-        for (int index = drawn.Count - 1; index >= 0; index--)
-        {
-            SceneProp prop = drawn[index];
-            if (!PlayedClasses.Contains(prop.ClassName))
-            {
-                drawn[index] = HostModel(prop, playback.Host);
-                continue;
-            }
-
-            // The host is the client's entity list: no entity of the prop's class at its index is nothing for TF2 to draw,
-            // whatever the timeline's track holds (f12 `cp_process`: door 428's index taken by a `CSceneEntity` at 34486).
-            // Only an entity `UpdateVisibility` put in the render list is drawn (`c_baseentity.cpp:1370`): an arrow's think
-            // hides it client-side. A projectile's `DrawModel` draws nothing for its first moments (`ClientEntity.HidesItsModel`).
-            if (playback.Host.Table?.TryGet(prop.EntityIndex, out EntityState? state) == true &&
-                string.Equals(state.ClassName, prop.ClassName, StringComparison.Ordinal) &&
-                playback.Host.Entities?.Get(prop.EntityIndex) is { HasRenderHandle: true } entity &&
-                !entity.HidesItsModel(playback.Host.CurTime))
-            {
-                // The host ran this frame's `FrameAdvance` (`ClientEntityList.UpdateClientSideAnimations`), so the renderer
-                // takes the cycle as drawn and advances nothing more.
-                drawn[index] = HostModel(prop, playback.Host) with { Pose = entity.Placed(prop.Pose), ClientSideAnimated = false };
-            }
-            else
-            {
-                drawn.RemoveAt(index);
-            }
-        }
-    }
-
-    /// <summary>
-    /// A prop whose model the host chooses (D295), whoever places it: a TF weapon, whose own `UpdateModelIndex`
-    /// and `OnDataChanged` set it (`tf_weaponbase.cpp:3455-3484`, `c_basecombatweapon.cpp:157-164`), or an entity with
-    /// per-draw choices (<see cref="ClientEntity.Vision"/>), which the scene resolves by this render's flags
-    /// (<see cref="VisionFrameAt"/>). The host's entity of the prop's class at its index, or the prop unchanged.
-    /// </summary>
-    private static SceneProp HostModel(SceneProp prop, DemoHost host)
-    {
-        if (host.Entities?.Get(prop.EntityIndex) is not { } entity
-            || !(entity.IsTfWeapon || entity.Vision is not null)
-            || host.Table is not { } table
-            || !table.TryGet(prop.EntityIndex, out EntityState? state)
-            || !string.Equals(state.ClassName, prop.ClassName, StringComparison.Ordinal))
-        {
-            return prop;
-        }
-
-        string model = entity.ModelPath ?? string.Empty;
-        return string.Equals(model, prop.ModelPath, StringComparison.Ordinal) && Equals(entity.Vision, prop.Vision)
-            ? prop
-            : prop with { ModelPath = model, Kind = ScenePropTrack.Classify(model), Vision = entity.Vision };
+        // The host is the client's entity list, and what its leaf system draws is the props (D283 group G): an entity in the
+        // render list (`UpdateVisibility`, `c_baseentity.cpp:1370`), placed and posed as the host's frame left it, with the
+        // model its own `ValidateModelIndex` chose (D295). Nothing it does not hold is drawn, whatever a track says.
+        playback.Host.PropsInto(drawn);
+        return true;
     }
 
     /// <summary>
@@ -874,8 +800,13 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     {
         ArgumentNullException.ThrowIfNull(into);
 
-        timeline.PropsAt(tick, into, viewEntity, interpolating, _setups, Clock);
-        Play(tick, into, interpolating);
+        // The timeline's only while the host does not draw the frame: a jump the walk has yet to reach (D284) or a paused
+        // show that is not the frame drawn, until the seek path is the host's (D283 group G).
+        if (!Play(tick, into, interpolating))
+        {
+            timeline.PropsAt(tick, into, viewEntity, interpolating, _setups, Clock);
+        }
+
         InformOccupants(tick, into);
 
         // **A rewind forgets every corpse's timer**, for the reason `DemoTimeline.PropsAt`
@@ -1089,7 +1020,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     }
 
     /// <inheritdoc/>
-    public SceneProp? HiddenPropAt(int entity, double tick) => timeline.HiddenPropAt(entity, tick);
+    public SceneProp? HiddenPropAt(int entity, double tick) =>
+        Drew(tick) && Playback is { } playback ? playback.Host.HiddenProp(entity) : timeline.HiddenPropAt(entity, tick);
 
     /// <inheritdoc/>
     /// <remarks>The occupant covering the tick (<see cref="DemoTimeline.TrackFor(int, double)"/>), dormant or no-draw included.</remarks>

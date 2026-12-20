@@ -1,3 +1,4 @@
+using System;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -36,6 +37,21 @@ public sealed class ClientEntityOverlayConformanceTests
         }
 
         return (list, entity);
+    }
+
+    [Test]
+    public void OnNewModel_TheNullModel_ReadsNoHeader()
+    {
+        // "" is `SetModelByIndex` of an index no table holds: the NULL model, with no studio header to read. A map's pakfile
+        // reader refuses an empty path, so asking it killed the host on f12 (`host-props`, D283 group G).
+        ClientEntityList list = new(_ => true, path => path.Length == 0 ? throw new ArgumentException("empty", nameof(path)) : null);
+        ClientEntity entity = list.Create(5, animating: true);
+        ClientEntityList.PreDataUpdate(entity, created: true);
+        entity.ModelPath = string.Empty;
+
+        list.PostDataUpdate(entity, created: true, new ClientFrameClock(1f, 0.1f, 1f));
+
+        (entity.LoadedModelPath, entity.Model).ShouldBe((string.Empty, null));
     }
 
     [Test]

@@ -2947,17 +2947,8 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponMode
     /// </remarks>
     internal void ThinkSprite(EntityState state, double seconds)
     {
-        if (state.SpriteScale() is { } scale)
-        {
-            SpriteScaleRamp = SpriteScaleRamp is { } ramp ? ramp.Think(scale, seconds) : SpriteRamp.Created(scale);
-        }
-
-        if (state.SpriteBrightness() is { } brightness)
-        {
-            SpriteBrightnessRamp = SpriteBrightnessRamp is { } ramp
-                ? ramp.Think(brightness, seconds)
-                : SpriteRamp.Created(brightness);
-        }
+        SpriteScaleRamp = ClientStamps.Ramp(SpriteScaleRamp, state.SpriteScale(), seconds);
+        SpriteBrightnessRamp = ClientStamps.Ramp(SpriteBrightnessRamp, state.SpriteBrightness(), seconds);
     }
 
     /// <summary>The engine's serial for this occupant of the slot.</summary>

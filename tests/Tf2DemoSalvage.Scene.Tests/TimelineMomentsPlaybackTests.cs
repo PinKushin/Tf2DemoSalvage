@@ -537,14 +537,15 @@ public sealed class TimelineMomentsPlaybackTests
 
     /// <summary>
     /// The host is the client's entity list: where it holds no entity of the class at that index, TF2 has none to draw,
-    /// whatever the timeline's track says (f12 `cp_process`, door 428 whose index a `CSceneEntity` took at 34486).
+    /// whatever the timeline's track says (f12 `cp_process`, door 428 whose index a `CSceneEntity` took at 34486). What it
+    /// holds there instead is its own to draw, as its own class.
     /// </summary>
     /// <param name="hostClass">
     /// The class the host's demo networks at the index; null for a demo whose one entity is at another index.
     /// </param>
     [TestCase("CSceneEntity")]
     [TestCase(null)]
-    public void PropsAt_APlayedClassTheHostDoesNotHoldAtItsIndex_IsNotDrawn(string? hostClass)
+    public void PropsAt_AClassTheHostDoesNotHoldAtItsIndex_IsNotDrawn(string? hostClass)
     {
         byte[] hosted = hostClass is null
             ? SyntheticAnimatingProp.Demo(
@@ -558,10 +559,12 @@ public sealed class TimelineMomentsPlaybackTests
             Moments(new HashSet<string>(StringComparer.Ordinal) { SyntheticProp.PropClassName }, hosted);
         using (playback)
         {
-            // The control: the same timeline with the class not played draws it.
+            // The control: the same timeline with no host draws it.
             Drawn(new TimelineMoments(DemoTimeline.Build(Stepping())), 20d).ShouldBeTrue();
 
-            Drawn(moments, 20d).ShouldBeFalse();
+            List<SceneProp> props = [];
+            moments.PropsAt(20d, props);
+            props.ShouldNotContain(prop => prop.EntityIndex == Prop && prop.ClassName == SyntheticProp.PropClassName);
         }
     }
 
@@ -586,17 +589,19 @@ public sealed class TimelineMomentsPlaybackTests
         }
     }
 
+    /// <summary>
+    /// Every class is the host's once it draws the frame (D283 group G): the props are its leaf system's, with no list of
+    /// classes left on the timeline. The control above shows the host and the timeline draw this prop sixty units apart.
+    /// </summary>
     [Test]
-    public void PropsAt_AClassNotPlayed_IsDrawnOffTheTimeline()
+    public void PropsAt_AClassOutsideThePlayedList_IsDrawnWhereTheHostDrawsIt()
     {
         (TimelineMoments moments, DemoPlayback playback) = Moments(new HashSet<string>(StringComparer.Ordinal));
         using (playback)
         {
-            DemoTimeline timeline = DemoTimeline.Build(Stepping());
-            List<SceneProp> props = [];
-            timeline.PropsAt(20d, props);
+            float drawn = DrawnX(moments, 20d);
 
-            DrawnX(moments, 20d).ShouldBe(props.Single(prop => prop.EntityIndex == Prop).Pose.X);
+            BitConverter.SingleToInt32Bits(drawn).ShouldBe(BitConverter.SingleToInt32Bits(playback.Host.Entities!.Get(Prop)!.Origin[0]));
         }
     }
 

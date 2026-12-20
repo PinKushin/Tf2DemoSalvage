@@ -56,6 +56,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<ClassScripts>k__BackingField",
         "<TranslateActivity>k__BackingField",
         "<WeaponPoseParameters>k__BackingField",
+        "<TempEntities>k__BackingField",
         "<LocalPrediction>k__BackingField",
         "<CommandSimulation>k__BackingField",
         "<ScenePlans>k__BackingField",

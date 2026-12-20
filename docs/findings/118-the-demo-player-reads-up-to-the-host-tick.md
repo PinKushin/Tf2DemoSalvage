@@ -6212,3 +6212,27 @@ parameters, parities, skin, cycle, weapon state, visibility, effects) moved out 
 track keeps only what is its own clock: the animation start, a TF weapon's client `m_nSequence`, the chamber and the
 sprite ramps, applied with `with`. A pure move; the Core and Scene suites under the timeline, prop, pose, sprite, beam,
 weapon and host filters pass unchanged (1,291 of 1,293 with 2 skipped, and 1,766 of 1,766).
+
+**Every prop is now drawn off the host.** `DemoHost.PropsInto` walks the client entity list and keeps what the leaf
+system would draw: an entity with a render handle (`ShouldDraw` and not dormant), not a player, not a viewmodel, and
+not hidden by its own `ClientThink` (`HidesItsModel`). Each is built by the same `ReceivedPose.Of` and `PropOf` the
+timeline uses, placed where the host's frame left it, with the model its `ValidateModelIndex` chose. The client's own
+clocks (the chamber's start, the sprite ramps, when an item and its effects were received) are stamped on the host's
+entity as each packet lands, by the `ClientStamps` functions the timeline's tracks call too. `TimelineMoments.PropsAt`
+reads the timeline only when the host does not stand on the tick (a jump waiting on the walk, D284), and
+`PlayedClasses` gates the players alone.
+
+*Measured* by the `host-props` probe, which compares the two per prop and names why a prop one side draws is missing on
+the other. On `demostf-cp_process_f12-2026-08-08-2207`, every 10th tick (3,863,646 props): the host draws nothing the
+timeline does not. Identity fields agree except the model on 382 (one `CTFKatana`: the host takes the item's world
+display model, `c_shogun_katana.mdl`, as `CTFWeaponBase::GetWorldModel` does before any per-class model,
+`tf_weaponbase.cpp:681-700`; the timeline drew the wire's `c_shogun_katana_soldier.mdl`). Positions differ by more than
+half a unit on 13,984, mostly pipebombs, and the cycle on 9 sentry samples: **not established** which side is right;
+the host runs the engine's interpolation, the timeline its own. The timeline draws more, and every row was read:
+`kRenderNone` entities and projectiles hidden by their `ClientThink` (the engine draws neither); a `CTFWearable` whose
+model index is 0 (no model, so `ShouldDraw` is false); and four brush `CBaseEntity`s (`*41` to `*47`, indices 111 to
+117) plus three props in the first second, whose slots the signon re-enters as a new class (`CLightGlow`,
+`CSceneEntity`). The engine deletes the old entity on such an enter; the timeline kept drawing it. Those are timeline
+defects and leave with it (D295). Two decode bugs were found on the way and fixed: the NULL model `""` crashed the studio
+header read (`OnNewModel_TheNullModel_ReadsNoHeader`), and B962, which had left every cosmetic precached after signon
+without a model on both readers.
