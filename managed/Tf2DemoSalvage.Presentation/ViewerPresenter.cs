@@ -1864,14 +1864,6 @@ public sealed partial class ViewerPresenter : IDisposable
                 SnapshotSpacing.ForMachine(_demo.LastTick * preRead.IntervalPerTick),
                 () => new DemoPlayer(preRead, schedule) { ConVars = _demoSystems.ViewConVars });
 
-        // The walk ahead (D284), so a jump past what has played lands from a snapshot near it rather than replaying up to
-        // it on this thread. A failure is logged; a jump then lands from the snapshots it made, else replays here.
-        _playback?.WalkAhead().ContinueWith(
-            ended => _demoLog.LogError(ended.Exception, "{Message}", "The walk ahead of playback failed; a jump past its snapshots replays here"),
-            CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted,
-            TaskScheduler.Default);
-
         // The snapshots a seek lands from, copied off this thread (B940): a copy here was a hitch every spacing. A failure
         // is logged; a seek then replays from the snapshots taken before it.
         _playback?.RecordBehind().ContinueWith(
@@ -1940,6 +1932,16 @@ public sealed partial class ViewerPresenter : IDisposable
         // that and passes what it found; the synchronous `LoadDemo`, which only tests call, passes null
         // and reads it here.
         (bool haveMap, IReadOnlyList<string> mapSaid) = read ?? ReadDemoMap(_demo.MapName);
+
+        // The walk ahead (D284), so a jump past what has played lands from a snapshot near it rather than replaying up to
+        // it on this thread. A failure is logged; a jump then lands from the snapshots it made, else replays here.
+        // **After the map read** (D283 group G, step (C)): the walk's host traces each shot against the level as it fires
+        // (`ClientShots`), and a shot fired before the level is read traces nothing, so its snapshots would lack it.
+        _playback?.WalkAhead().ContinueWith(
+            ended => _demoLog.LogError(ended.Exception, "{Message}", "The walk ahead of playback failed; a jump past its snapshots replays here"),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted,
+            TaskScheduler.Default);
 
         // **Here as well as on the load worker, because there are TWO load paths and only one of
         // them went through the worker.** `LoadDemoAsync` is every production route today — the

@@ -6190,3 +6190,16 @@ demo is open (the decal system, the impact effects' materials, the war paint, th
 list being there. `LevelSystems.Load` still takes the timeline beside it for `SoundOrigins` alone, which moves once
 every class plays from the host. No behaviour changes, so no new test: the existing warm-up and frame cases run with the
 list in the timeline's place.
+
+**The walk starts after the map read** (step (C)'s last part). The walk's host traces each shot as it fires, so a walk
+begun before the level is read makes snapshots missing every shot fired until then. Production already read the map on
+the load worker before `Apply`; the synchronous load, which only tests call, read it inside `Apply` after the walk had
+started, and now starts the walk after. The device reload (`LoadMap`) still clears the level while a walk may be running,
+so a walk still under way through a lost device drops the shots it crosses in that window: named, not fixed (interpolated:
+a device lost while the walk still runs has not been seen in a log). *Not tested:* no viewer test loads a map with shots.
+
+**The plan's "the builder observes the walk" is dropped.** The handoff had the timeline's builder riding the walk's host
+so the decode stops running a host pass of its own (the f12 cost from 67.9 s to 107.0 s recorded above). That builds a
+timeline from a new place only for step 4 to delete the builder, which is the intermediate D155 rules out; and it would
+make the load wait for the whole walk, since every timeline reader expects a finished recording. The cost goes with the
+builder in step 4 instead.
