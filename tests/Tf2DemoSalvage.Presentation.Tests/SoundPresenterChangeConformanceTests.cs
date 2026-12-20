@@ -96,43 +96,16 @@ public sealed class SoundPresenterChangeConformanceTests
     [Test]
     public void Update_SoundsTheHostHeard_StartsEachOnceInOrder()
     {
-        HudHeard heard = new();
-        heard.Add(Sound(50, Other, volume: 1f) with { FromServer = true });
-        heard.Add(Sound(55, Loop, volume: 1f) with { FromServer = true });
-        heard.Add(Sound(60, Other, volume: 1f) with { FromServer = true });
+        SceneSound[] heard =
+        [
+            Sound(50, Other, volume: 1f) with { FromServer = true },
+            Sound(55, Loop, volume: 1f) with { FromServer = true },
+            Sound(60, Other, volume: 1f) with { FromServer = true },
+        ];
 
         PlayedWith([Sound(50, Loop, volume: 1f) with { FromServer = true }], heard: null)
             .ShouldBe([Loop], "the control: with no host, the schedule's own");
         PlayedWith([Sound(50, Loop, volume: 1f) with { FromServer = true }], heard).ShouldBe([Other, Loop, Other]);
-    }
-
-    /// <summary>
-    /// A span reaching back past what the host still holds is the schedule's (D283 group C): the host forgot through 55, so
-    /// the frames that begin at 40 and at 50 play the schedule's sound at 50 and nothing of the host's.
-    /// </summary>
-    [Test]
-    public void Update_ASpanThePrunedHostNoLongerCovers_PlaysTheSchedules()
-    {
-        HudHeard heard = new();
-        heard.Add(Sound(50, Other, volume: 1f) with { FromServer = true });
-        heard.Add(Sound(60, Other, volume: 1f) with { FromServer = true });
-        heard.Forget(55);
-
-        PlayedWith([Sound(50, Loop, volume: 1f) with { FromServer = true }], heard).ShouldBe([Loop]);
-    }
-
-    /// <summary>
-    /// A span starting exactly where the host forgot through is still the host's (D283 group C): the host forgot through
-    /// 50, so the frame from 50 to 60 plays the host's 55, not the schedule's.
-    /// </summary>
-    [Test]
-    public void Update_ASpanStartingAtWhatTheHostForgot_PlaysTheHosts()
-    {
-        HudHeard heard = new();
-        heard.Add(Sound(55, Other, volume: 1f) with { FromServer = true });
-        heard.Forget(50);
-
-        PlayedWith([Sound(55, Loop, volume: 1f) with { FromServer = true }], heard).ShouldBe([Other]);
     }
 
     /// <summary>
@@ -145,10 +118,12 @@ public sealed class SoundPresenterChangeConformanceTests
     [Test]
     public void Update_AClientMadeSoundBesideTheHosts_IsMergedInTickOrder()
     {
-        HudHeard heard = new();
-        heard.Add(Sound(50, Other, volume: 1f) with { FromServer = true });
-        heard.Add(Sound(55, Loop, volume: 1f) with { FromServer = true });
-        heard.Add(Sound(60, Other, volume: 1f) with { FromServer = true });
+        SceneSound[] heard =
+        [
+            Sound(50, Other, volume: 1f) with { FromServer = true },
+            Sound(55, Loop, volume: 1f) with { FromServer = true },
+            Sound(60, Other, volume: 1f) with { FromServer = true },
+        ];
 
         PlayedWith([Sound(50, Loop, volume: 1f) with { FromServer = true }, Sound(55, Third, volume: 1f)], heard)
             .ShouldBe([Other, Loop, Third, Other]);
@@ -158,46 +133,39 @@ public sealed class SoundPresenterChangeConformanceTests
     /// **A decapitation plays only for a corpse the landed host built** (D283 group F, round 6-7): a host frame slower than
     /// the tick rate never makes a corpse made and deleted inside it (`OnDataChanged` runs once a frame,
     /// `cdll_client_int.cpp:2020-2041`), so it emits no `TFPlayer.Decapitated` (`c_tf_player.cpp:1239-1245`); the host lists
-    /// it as a placeholder ending before it starts. Held on a span the host covers and on one it no longer does, where the
-    /// schedule's own sounds play (D270). The control: the same corpse built.
+    /// it as a placeholder ending before it starts. Held with a landed host and with none, where the schedule's own sounds
+    /// play (D270). The control: the same corpse built.
     /// </summary>
     /// <param name="tick">The decapitation's tick.</param>
-    /// <param name="forgetThrough">What the host forgot through, or null for nothing.</param>
+    /// <param name="hosted">Whether a landed host's sounds are handed over.</param>
     /// <param name="built">Whether the host built the corpse.</param>
     /// <param name="expected">The waves played.</param>
-    [TestCase(55, null, false, new[] { Other, Other }, TestName = "Update_ADecapitationOfACorpseTheHostNeverBuilt_IsNotPlayed")]
-    [TestCase(55, null, true, new[] { Other, Third, Other }, TestName = "Update_ADecapitationOfACorpseTheHostBuilt_IsPlayed")]
-    [TestCase(50, 55, false, new string[0], TestName = "Update_ADecapitationOfANeverBuiltCorpseOnASpanTheHostForgot_IsNotPlayed")]
-    [TestCase(50, 55, true, new[] { Third }, TestName = "Update_ADecapitationOfABuiltCorpseOnASpanTheHostForgot_IsPlayed")]
-    public void Update_ADecapitation_PlaysOnlyForACorpseTheHostBuilt(int tick, int? forgetThrough, bool built, string[] expected)
+    [TestCase(55, true, false, new[] { Other, Other }, TestName = "Update_ADecapitationOfACorpseTheHostNeverBuilt_IsNotPlayed")]
+    [TestCase(55, true, true, new[] { Other, Third, Other }, TestName = "Update_ADecapitationOfACorpseTheHostBuilt_IsPlayed")]
+    [TestCase(50, false, false, new string[0], TestName = "Update_ADecapitationOfANeverBuiltCorpseWithNoLandedHost_IsNotPlayed")]
+    [TestCase(50, false, true, new[] { Third }, TestName = "Update_ADecapitationOfABuiltCorpseWithNoLandedHost_IsPlayed")]
+    public void Update_ADecapitation_PlaysOnlyForACorpseTheHostBuilt(int tick, bool hosted, bool built, string[] expected)
     {
-        HudHeard heard = new();
-        heard.Add(Sound(50, Other, volume: 1f) with { FromServer = true });
-        heard.Add(Sound(60, Other, volume: 1f) with { FromServer = true });
-        if (forgetThrough is { } forgotten)
-        {
-            heard.Forget(forgotten);
-        }
+        SceneSound[] heard = [Sound(50, Other, volume: 1f) with { FromServer = true }, Sound(60, Other, volume: 1f) with { FromServer = true }];
 
         SceneRagdoll corpse = new(
             Entity, 1, null, null, 0f, 0f, 0f, false, false, false, false, tick, built ? int.MaxValue : tick - 1);
 
-        PlayedWith([Sound(tick, Third, volume: 1f) with { Script = DecapitationSounds.Name }], heard, [corpse]).ShouldBe(expected);
+        PlayedWith([Sound(tick, Third, volume: 1f) with { Script = DecapitationSounds.Name }], hosted ? heard : null, [corpse]).ShouldBe(expected);
     }
 
     /// <summary>Only the decapitation is held to the host's corpses: another client sound from the same entity at the same tick plays.</summary>
     [Test]
     public void Update_AnotherClientSoundOfANeverBuiltCorpsesEntityAndTick_IsPlayed()
     {
-        HudHeard heard = new();
-        heard.Add(Sound(50, Other, volume: 1f) with { FromServer = true });
+        SceneSound[] heard = [Sound(50, Other, volume: 1f) with { FromServer = true }];
         SceneRagdoll placeholder = new(Entity, 1, null, null, 0f, 0f, 0f, false, false, false, false, 55, 54);
 
         PlayedWith([Sound(55, Third, volume: 1f)], heard, [placeholder]).ShouldBe([Other, Third]);
     }
 
     /// <summary>Frames at 40, 50, 60 and 60 again (a pause), with what the host heard handed to each.</summary>
-    private static List<string> PlayedWith(SceneSound[] scheduled, HudHeard? heard, IReadOnlyList<SceneRagdoll>? corpses = null)
+    private static List<string> PlayedWith(SceneSound[] scheduled, IReadOnlyList<SceneSound>? heard, IReadOnlyList<SceneRagdoll>? corpses = null)
     {
         Recording sink = new(NameOf);
         SoundPresenter presenter = Presenter(scheduled);

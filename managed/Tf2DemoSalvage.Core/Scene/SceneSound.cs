@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+
 namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>One sound the recording plays, and when.</summary>
@@ -67,6 +70,34 @@ public readonly record struct SceneSound(
     bool IsStop = false,
     bool FromSignon = false)
 {
+    /// <summary>
+    /// The sounds of a tick-ordered list in the half-open span (<paramref name="after"/>, <paramref name="through"/>], as
+    /// the index range [Start, End): found from the end, since a played frame's span is at the tail of what the host has
+    /// read (`SoundPresenter.FromHost`, <see cref="DemoHost.Sounds"/>).
+    /// </summary>
+    /// <param name="sounds">The sounds, in tick order.</param>
+    /// <param name="after">The last tick already taken.</param>
+    /// <param name="through">The tick now played.</param>
+    /// <returns>The range; Start equals End when the span holds nothing.</returns>
+    public static (int Start, int End) Span(IReadOnlyList<SceneSound> sounds, int after, int through)
+    {
+        ArgumentNullException.ThrowIfNull(sounds);
+
+        int start = sounds.Count;
+        while (start > 0 && sounds[start - 1].Tick > after)
+        {
+            start--;
+        }
+
+        int end = start;
+        while (end < sounds.Count && sounds[end].Tick <= through)
+        {
+            end++;
+        }
+
+        return (start, end);
+    }
+
     /// <summary>
     /// How near the camera it must start to be played at all, or 0 for anywhere — a gate the CLIENT puts on a sound it
     /// emits, such as `ImpactCallback`'s `( MainViewOrigin() − vecOrigin ).LengthSqr() &lt; 1024²` (B415).

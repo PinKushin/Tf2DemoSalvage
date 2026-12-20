@@ -6373,3 +6373,14 @@ SourceTV result matches the memory note `sourcetv-has-a-local-player`: the Sourc
 on f12, so nothing heard changes. Held by `RunFrame_ABlastAfterATeamSwitch_CarriesTheLocalTeamAsItFired`: team 2, then
 3 after a switch. Its control is a recording whose local player entity was never sent, which gives no team. Stamping
 none reddens that test alone (1 of 6,652).
+
+**One list of the host's sounds, not two.** `HudHeard` kept the sounds for the HUD's reach, and the sound presenter took
+each played frame's span from that copy. When the copy had forgotten the span (`CoveredAfter`), the presenter fell back
+to the timeline's schedule. With `DemoHost.Sounds` whole, the copy was a second account of the same reads. It is gone:
+`HudHeard` keeps events, messages, voice and precaches, and the presenter takes its span from `DemoHost.Sounds`
+(`SceneSound.Span`). The coverage fallback went with it, because a list that forgets nothing always covers the span.
+With no landed host, the schedule's sounds still play; that path goes when the schedule does. The two presenter tests
+of the fallback were removed. The decapitation cases that ran on an uncovered span now run with no landed host, which
+exercises the same schedule path. Taking each frame's span one tick short reddens the five host-sound tests.
+*Measured*, `static-sounds` on f12 (the presenter's take, frame by frame, from the whole list): 23,772 sounds taken of
+the 23,772 the host read, over 96,629 frames.

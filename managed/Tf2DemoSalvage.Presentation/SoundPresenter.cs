@@ -487,7 +487,7 @@ public sealed partial class SoundPresenter(
     /// <param name="now">Seconds on the caller's audio clock, for the soundscape fade.</param>
     /// <param name="recorded">The recorder's networked soundscape when the ears are its own — <see cref="RecordedSoundscape"/>.</param>
     /// <param name="move">The frame's skip decision, or null to let the schedule decide.</param>
-    /// <param name="heard">What the host landed on <paramref name="tick"/> has read (<see cref="DemoHost.HudHeard"/>), or null to play the schedule's.</param>
+    /// <param name="heard">Every sound the host landed on <paramref name="tick"/> has read (<see cref="DemoHost.Sounds"/>), or null to play the schedule's.</param>
     /// <param name="corpses">The drawn corpses (<see cref="Tf2DemoSalvage.Scene.TimelineMoments.CorpsesAt"/>): a scheduled `TFPlayer.Decapitated` plays in the frame that list builds its corpse, never for one it never built, and every other sound plays as scheduled (<see cref="DecapitationSounds.BuildOf"/>).</param>
     /// <returns>What each phase cost, for the caller's own ledger.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="output"/> is null.</exception>
@@ -499,7 +499,7 @@ public sealed partial class SoundPresenter(
         double now,
         SceneSoundscape? recorded = null,
         FrameSkip? move = null,
-        HudHeard? heard = null,
+        IReadOnlyList<SceneSound>? heard = null,
         IReadOnlyList<SceneRagdoll>? corpses = null)
     {
         ArgumentNullException.ThrowIfNull(output);
@@ -714,11 +714,12 @@ public sealed partial class SoundPresenter(
 
     /// <summary>
     /// A played frame's sounds with the demo's own (`svc_Sounds`) taken from what the landed host read since the last pass
-    /// (D283 group C), when it still holds that span; otherwise, and on a skip, the schedule's as they are.
+    /// (D283 groups C and G, <see cref="DemoHost.Sounds"/>, which forgets nothing); with no landed host, and on a skip, the
+    /// schedule's as they are.
     /// </summary>
     /// <param name="scheduled">The schedule's sounds this frame crossed.</param>
     /// <param name="repositioned">Whether the schedule took the move for a skip (<see cref="SoundSchedule.Repositioned"/>).</param>
-    /// <param name="heard">What the host landed on <paramref name="tick"/> has read, or null for none.</param>
+    /// <param name="heard">Every sound the host landed on <paramref name="tick"/> has read, or null for none.</param>
     /// <param name="corpses">The drawn corpses, or null for none (<see cref="DecapitationSounds.Kept"/>).</param>
     /// <param name="tick">The tick now played.</param>
     /// <remarks>
@@ -728,20 +729,20 @@ public sealed partial class SoundPresenter(
     /// sounds stay on the schedule and are merged as it merges them (<see cref="ExplosionSounds.Merged"/>).
     /// </remarks>
     private IReadOnlyList<SceneSound> FromHost(
-        IReadOnlyList<SceneSound> scheduled, bool repositioned, HudHeard? heard, IReadOnlyList<SceneRagdoll>? corpses, int tick)
+        IReadOnlyList<SceneSound> scheduled, bool repositioned, IReadOnlyList<SceneSound>? heard, IReadOnlyList<SceneRagdoll>? corpses, int tick)
     {
         // On every branch, a skip's and an uncovered span's too (D270): the corpses are the host's whatever span it holds, and
         // a decapitation plays in the frame that builds its corpse.
         scheduled = DecapitationSounds.Kept(corpses, scheduled, _unreadDecapitations, repositioned);
 
-        if (repositioned || heard is null || _playedTo is not { } after || after < heard.CoveredAfter)
+        if (repositioned || heard is null || _playedTo is not { } after)
         {
             return scheduled;
         }
 
         // The span (after, tick] found from the end: the host's sounds are in tick order and a frame's span is at its tail.
-        IReadOnlyList<SceneSound> held = heard.Sounds;
-        (int start, int end) = heard.SoundSpan(after, tick);
+        IReadOnlyList<SceneSound> held = heard;
+        (int start, int end) = SceneSound.Span(heard, after, tick);
 
         // A silent frame, the usual one, allocates nothing.
         if (scheduled.Count == 0 && start == end)

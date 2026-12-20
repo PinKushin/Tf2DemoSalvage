@@ -346,7 +346,7 @@ public sealed class DemoHostConformanceTests
         string.Join(" | ", timeline.Sounds.Select(Played))
             .ShouldBe("102 )ambient/hum.wav 6 False True | 102 weapons/shot.wav 1 False False | 102 )ambient/hum.wav 6 True False | 104 weapons/shot.wav 1 False False",
                 "the control: the timeline names all four, the signon's at the first packet sound's tick");
-        host.HudHeard.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
+        host.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
     }
 
     /// <summary>
@@ -378,7 +378,7 @@ public sealed class DemoHostConformanceTests
         }
 
         timeline.Sounds.Select(Played).ShouldBe(["102 weapons/new.wav 1 False False"], "the control");
-        host.HudHeard.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
+        host.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
     }
 
     /// <summary>
@@ -416,7 +416,7 @@ public sealed class DemoHostConformanceTests
 
         timeline.Sounds.Select(Played).ShouldBe(["0 weapons/shot.wav 1 False False"], "the control: read at 0, not its demo tick 100");
         timeline.GameEvents.Select(Fired).ShouldBe(["0 player_death"], "the control: an event in the same packet, at 0 too");
-        host.HudHeard.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
+        host.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
         host.HudHeard.Events.Select(Fired).ShouldBe(timeline.GameEvents.Select(Fired));
 
         static string Fired(SceneGameEvent fired) => $"{fired.Tick} {fired.Name}";
@@ -453,7 +453,6 @@ public sealed class DemoHostConformanceTests
 
         string.Join(" | ", timeline.Sounds.Select(Played))
             .ShouldBe("102 weapons/shot.wav 1 False False | 102 )ambient/hum.wav 6 False True | 104 weapons/shot.wav 1 False False", "the control");
-        host.HudHeard.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
         host.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
     }
 
@@ -483,7 +482,7 @@ public sealed class DemoHostConformanceTests
         }
 
         timeline.Sounds.Select(Played).ShouldBe(["102 weapons/shot.wav 1 False False", "5102 weapons/shot.wav 1 False False"], "the control");
-        host.HudHeard.Sounds.Select(Played).ShouldBe(["5102 weapons/shot.wav 1 False False"], "the control: the HUD's reach forgot the first");
+        host.HudHeard.CoveredAfter.ShouldBeGreaterThan(102, "the control: the HUD's reach has passed the first");
         host.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
     }
 
@@ -520,7 +519,7 @@ public sealed class DemoHostConformanceTests
         }
 
         timeline.Sounds.Select(Played).ShouldBe(["102 weapons/shot.wav 1 False False"], "the control");
-        host.HudHeard.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
+        host.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
     }
 
     /// <summary>

@@ -260,20 +260,15 @@ public sealed class DemoHost : IDisposable
     public HudHeard HudHeard { get; } = new();
 
     /// <summary>
-    /// Every one of the demo's own sounds (`svc_Sounds`) read since the file's start, in the order <see cref="HudHeard"/>
-    /// holds them, never forgotten (D283 group G): what a skip still dispatches and a seek's deck deals reach back past the
-    /// HUD's reach. Above Valve only in what it retains, as <see cref="HudHeard"/> is.
+    /// Every one of the demo's own sounds (`svc_Sounds`) read since the file's start, in tick order, each as the timeline
+    /// records it, never forgotten (D283 group G): a played frame takes its span (<see cref="SceneSound.Span"/>), and what a
+    /// skip still dispatches and a seek's deck deals reach back further. `CClientState::ProcessSounds` (engine.dll x64
+    /// `0x1801f98b0`) queues each and `CL_DispatchSounds` (`0x18008bb10`) hands the queue on once a frame and empties it, so
+    /// this is above Valve only in what it retains.
     /// </summary>
     public IReadOnlyList<SceneSound> Sounds => _sounds;
 
     private readonly ChunkedList<SceneSound> _sounds = [];
-
-    /// <summary>A sound read: the HUD's reach and the whole list both take it.</summary>
-    private void KeepSound(SceneSound sound)
-    {
-        HudHeard.Add(sound);
-        _sounds.Add(sound);
-    }
 
     /// <summary>The corpses the received entities have created, in creation order (D283 group F).</summary>
     public CorpseFeed Corpses { get; private set; } = new();
@@ -1962,7 +1957,7 @@ public sealed class DemoHost : IDisposable
 
                 foreach (SceneSound waiting in _signonSounds)
                 {
-                    KeepSound(waiting with { Tick = sound.Tick });
+                    _sounds.Add(waiting with { Tick = sound.Tick });
                 }
 
                 _signonSounds.Clear();
@@ -1970,15 +1965,13 @@ public sealed class DemoHost : IDisposable
 
             if (!sound.FromSignon)
             {
-                KeepSound(sound);
+                _sounds.Add(sound);
             }
             else if (_firstPacketSoundTick is { } first)
             {
                 // A signon read after the first packet sound goes where the timeline's stable sort puts it: after every
                 // held sound at or before that tick. No demo has been seen to carry one.
                 SceneSound placed = sound with { Tick = first };
-                HudHeard.AddInTickOrder(placed);
-
                 List<SceneSound> later = [];
                 while (_sounds.Count > 0 && _sounds[_sounds.Count - 1].Tick > placed.Tick)
                 {
