@@ -58,6 +58,7 @@ public readonly record struct BurstFrame(
 /// <param name="Read">Opens a path out of the game's content; null without a game.</param>
 /// <param name="Items">The item schema.</param>
 /// <param name="Scripts">The soundscripts the game loaded.</param>
+/// <param name="Dispatches">The effect dispatches the drawn host fired (D283 group G); null fires none.</param>
 internal readonly record struct BurstWorld(
     IReadOnlyDictionary<string, ParticleSystem>? Systems,
     IReadOnlyList<ShotTracer>? Tracers,
@@ -65,7 +66,8 @@ internal readonly record struct BurstWorld(
     MapLevel? Level,
     Func<string, byte[]?>? Read,
     ItemSchema? Items,
-    IReadOnlyDictionary<string, SoundScriptEntry>? Scripts);
+    IReadOnlyDictionary<string, SoundScriptEntry>? Scripts,
+    EffectDispatchFeed? Dispatches = null);
 
 /// <summary>
 /// Every one-shot particle effect a demo starts — explosions, tracers, blood, splashes, muzzle flashes, dispatched
@@ -489,7 +491,8 @@ public sealed class BurstEffects
             frame.Loaded?.Level,
             _read,
             frame.Game?.Weapons.Items,
-            frame.Scripts?.Entries);
+            frame.Scripts?.Entries,
+            (frame.Source as TimelineMoments)?.Dispatches);
 
     /// <summary>The rate line's parts under `--measure`, else null.</summary>
     internal FrameParts? Parts { get; set; }
@@ -597,7 +600,7 @@ public sealed class BurstEffects
         partAt = Part("camera particles/bursts/blood", partAt);
         AddSplashes(tick, systems);
         partAt = Part("camera particles/bursts/splashes", partAt);
-        AddSentryMuzzleFlashes(timeline, tick, systems);
+        AddSentryMuzzleFlashes(tick, systems);
         partAt = Part("camera particles/bursts/sentries", partAt);
         AddParticleDispatches(timeline, tick, systems);
         partAt = Part("camera particles/bursts/dispatches", partAt);
@@ -948,10 +951,15 @@ public sealed class BurstEffects
     /// callback's `IsDormant` refusal — a sentry outside the recorder's view is not in the table, and one culled
     /// from this view would flash where nobody is looking.
     /// </remarks>
-    private void AddSentryMuzzleFlashes(DemoTimeline timeline, int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
+    private void AddSentryMuzzleFlashes(int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
     {
+        if (_world.Dispatches is not { } dispatches)
+        {
+            return;
+        }
+
         TickWindow.Between(
-            timeline.Dispatches.All, static dispatch => dispatch.Tick, tick - MuzzleFlashWindowTicks, tick, _dispatchesNow);
+            dispatches.All, static dispatch => dispatch.Tick, tick - MuzzleFlashWindowTicks, tick, _dispatchesNow);
 
         foreach ((int index, SceneEffectDispatch dispatch) in _dispatchesNow)
         {
@@ -959,7 +967,7 @@ public sealed class BurstEffects
             // barrel resolves, and that is the query a cache would skip — a sentry upgrade swaps the model mid-window.
             // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
             if (!string.Equals(
-                    timeline.Dispatches.Names.Name(dispatch.Name), SentryMuzzleFlash.EffectName, StringComparison.Ordinal) ||
+                    dispatches.Names.Name(dispatch.Name), SentryMuzzleFlash.EffectName, StringComparison.Ordinal) ||
                 !systems.TryGetValue(SentryMuzzleFlash.System(dispatch.Flags), out ParticleSystem? definition) ||
                 _models.AttachmentPoint(dispatch.Entity, dispatch.Attachment) is not { } barrel)
             {

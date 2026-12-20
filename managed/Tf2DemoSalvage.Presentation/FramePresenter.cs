@@ -514,6 +514,9 @@ public sealed partial class FramePresenter
     /// <summary>The host landed on a tick (D283 group B), whose received feeds stand in for the timeline's; null otherwise.</summary>
     private DemoHost? LandedHost(int tick) => (_moments.Source as TimelineMoments)?.LandedHost(tick);
 
+    /// <summary>The effect dispatches the drawn host fired, its whole history read by window (D283 group G).</summary>
+    private EffectDispatchFeed? HostDispatches => (_moments.Source as TimelineMoments)?.Dispatches;
+
     /// <summary>What a bullet is traced against this frame.</summary>
     private BulletScene BulletSceneNow => new(_frame.Timeline, _frame.Loaded?.Level, _moments.Source, _frame.ShownTick, _moments.SamplesPlaying(_frame.Playing));
 
@@ -676,7 +679,7 @@ public sealed partial class FramePresenter
 
         ImpactFrame impacts = new(
             _frame.Timeline, _frame.Loaded, tick, BulletSceneNow, viewing, _frame.ViewportWidth, _styleScale, _walk, device.DrawMonitors,
-            LandedHost(tick));
+            LandedHost(tick), HostDispatches);
 
         _impacts.Step(impacts);
 
@@ -752,7 +755,8 @@ public sealed partial class FramePresenter
             partAt = Part("camera particles/bursts", partAt);
 
             EffectEntityFrame strips = new(
-                _frame.Timeline, _frame.Loaded, tick, viewing, _moment.Drawn, _frame.ViewportWidth, _moment.ViewerVisionFlags);
+                _frame.Timeline, _frame.Loaded, tick, viewing, _moment.Drawn, _frame.ViewportWidth, _moment.ViewerVisionFlags,
+                HostDispatches);
 
             _frameParticles.Parts = Parts;
             _effectEntities.Parts = Parts;

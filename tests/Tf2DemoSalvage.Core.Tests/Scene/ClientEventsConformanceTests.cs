@@ -23,7 +23,7 @@ public sealed class ClientEventsConformanceTests
         events.Queue(Effect(4), now: 1f, interpolation: 0.1f);
         List<DecodedTempEntity> fired = [];
 
-        events.RunDue(now, fullyConnected: true, fired, static (into, effect) => into.Add(effect));
+        events.RunDue(now, fullyConnected: true, fired, static (into, effect, _) => into.Add(effect));
 
         fired.Count.ShouldBe(expected);
     }
@@ -38,10 +38,24 @@ public sealed class ClientEventsConformanceTests
         events.Queue(second, now: 1f, interpolation: 0.1f);
         List<DecodedTempEntity> fired = [];
 
-        events.RunDue(1.2f, fullyConnected: true, fired, static (into, effect) => into.Add(effect));
-        events.RunDue(1.6f, fullyConnected: true, fired, static (into, effect) => into.Add(effect));
+        events.RunDue(1.2f, fullyConnected: true, fired, static (into, effect, _) => into.Add(effect));
+        events.RunDue(1.6f, fullyConnected: true, fired, static (into, effect, _) => into.Add(effect));
 
         fired.ShouldBe([first, second, later]);
+    }
+
+    /// <summary>Each event fires with the tick it was queued with, whichever frame fires it.</summary>
+    [Test]
+    public void RunDue_TwoEventsFiredInOneFrame_HandEachBackItsQueuedTick()
+    {
+        ClientEvents events = new();
+        events.Queue(Effect(1), now: 1f, interpolation: 0.1f, tick: 7);
+        events.Queue(Effect(2), now: 1f, interpolation: 0.1f, tick: 9);
+        List<int> ticks = [];
+
+        events.RunDue(1.2f, fullyConnected: true, ticks, static (into, _, tick) => into.Add(tick));
+
+        ticks.ShouldBe([7, 9]);
     }
 
     private static DecodedTempEntity AnimEvent(int player, PlayerAnimEvent which)
@@ -84,8 +98,8 @@ public sealed class ClientEventsConformanceTests
         events.Queue(Effect(4), now: 1f, interpolation: 0.1f);
         List<DecodedTempEntity> fired = [];
 
-        events.RunDue(2f, fullyConnected: false, fired, static (into, effect) => into.Add(effect));
-        events.RunDue(2f, fullyConnected: true, fired, static (into, effect) => into.Add(effect));
+        events.RunDue(2f, fullyConnected: false, fired, static (into, effect, _) => into.Add(effect));
+        events.RunDue(2f, fullyConnected: true, fired, static (into, effect, _) => into.Add(effect));
 
         fired.ShouldBeEmpty();
     }

@@ -124,8 +124,9 @@ public sealed class BurstEffectsStepTests
     private static BurstFrame Frame(DemoTimeline timeline, int tick, FreeCamera? viewing = null, bool silent = false, bool firstPerson = false, int? followed = null, bool drawViewmodel = true) =>
         new(timeline, null, null, tick, viewing ?? FarAway, [], null, tick, true, firstPerson, followed, drawViewmodel, false, null, silent);
 
-    private static BurstWorld World(IReadOnlyList<ShotTracer>? tracers = null, IReadOnlyList<ShotImpact>? impacts = null) =>
-        new(Systems, tracers, impacts, null, static path => Files.GetValueOrDefault(path), Items, Scripts);
+    private static BurstWorld World(
+        IReadOnlyList<ShotTracer>? tracers = null, IReadOnlyList<ShotImpact>? impacts = null, EffectDispatchFeed? dispatches = null) =>
+        new(Systems, tracers, impacts, null, static path => Files.GetValueOrDefault(path), Items, Scripts, dispatches);
 
     private static SyntheticEffects.Effect Explosion(int tick) => Effect(
         tick,
@@ -458,7 +459,7 @@ public sealed class BurstEffectsStepTests
         ParticleControlPoint barrel = ParticleControlPoint.Facing(new Vector3(700f, 0f, 40f), 30f);
 
         models.Numbered[(Sentry, 3)] = barrel;
-        bursts.StepOver(Frame(timeline, fired), World());
+        bursts.StepOver(Frame(timeline, fired), World(dispatches: timeline.Dispatches));
 
         bursts.Bursts.ShouldHaveSingleItem().ShouldBe(new ParticleBurst(MuzzleFlashKeys, Systems[system], barrel, fired));
 
@@ -466,7 +467,7 @@ public sealed class BurstEffectsStepTests
         ParticleControlPoint turned = ParticleControlPoint.Facing(new Vector3(700f, 0f, 40f), 90f);
 
         models.Numbered[(Sentry, 3)] = turned;
-        bursts.StepOver(Frame(timeline, fired + 1), World());
+        bursts.StepOver(Frame(timeline, fired + 1), World(dispatches: timeline.Dispatches));
 
         bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(turned);
     }
@@ -601,7 +602,7 @@ public sealed class BurstEffectsStepTests
         DemoTimeline timeline = Timeline(SentryFlash(100, 1));
         (BurstEffects bursts, _, _) = Presenter();
 
-        bursts.StepOver(Frame(timeline, timeline.Dispatches.All[0].Tick), World());
+        bursts.StepOver(Frame(timeline, timeline.Dispatches.All[0].Tick), World(dispatches: timeline.Dispatches));
 
         bursts.Bursts.ShouldBeEmpty("which stands in for the callback's IsDormant refusal");
     }
@@ -945,15 +946,17 @@ public sealed class BurstEffectsStepTests
         (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
         (DemoTimeline timeline, int fired) = OneShotTimeline(kind, models);
 
-        bursts.StepOver(Frame(timeline, fired), World());
+        BurstWorld world = World(dispatches: timeline.Dispatches);
+
+        bursts.StepOver(Frame(timeline, fired), world);
         ParticleBurst first = bursts.Bursts.ShouldHaveSingleItem("the control: offered when it fires");
 
         // The creation frame simulates nothing (particlemgr.cpp:1572-1575), so it finishes on the next.
-        bursts.StepOver(Frame(timeline, fired + 1), World());
+        bursts.StepOver(Frame(timeline, fired + 1), world);
         bursts.Bursts.Count.ShouldBe(1, "the control: offered while it runs");
 
         PlaceOneShot(kind, models, 500f);
-        bursts.StepOver(Frame(timeline, fired + 2) with { Seeked = seeked }, World());
+        bursts.StepOver(Frame(timeline, fired + 2) with { Seeked = seeked }, world);
 
         ParticleBurst again = bursts.Bursts.ShouldHaveSingleItem();
         bool attached = kind is OneShot.WeaponFlash or OneShot.SentryFlash;
@@ -1015,7 +1018,7 @@ public sealed class BurstEffectsStepTests
             lastTick = played.At;
 
             BurstFrame step = Frame(timeline, played.At) with { Seeked = played.Seeked, ShownTick = shown };
-            BurstWorld world = World() with { Systems = FiniteSystems };
+            BurstWorld world = World(dispatches: timeline.Dispatches) with { Systems = FiniteSystems };
             string at = $"frame {frame} at tick {played.At}";
 
             reference.StepOver(step, world).ShouldBe(live.StepOver(step, world), at);
@@ -1348,8 +1351,8 @@ public sealed class BurstEffectsStepTests
 
             BurstFrame step = Frame(timeline, played.At) with { Seeked = played.Seeked };
 
-            reference.StepOver(step, World());
-            live.StepOver(step, World());
+            reference.StepOver(step, World(dispatches: timeline.Dispatches));
+            live.StepOver(step, World(dispatches: timeline.Dispatches));
 
             live.Bursts.Select(Comparable).ShouldBe(reference.Bursts.Select(Comparable), $"frame {frame} at tick {played.At}");
             liveParticles.Census().ShouldBe(referenceParticles.Census(), $"frame {frame} at tick {played.At}");

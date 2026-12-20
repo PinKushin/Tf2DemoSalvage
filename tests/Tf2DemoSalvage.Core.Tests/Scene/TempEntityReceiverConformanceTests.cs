@@ -55,12 +55,13 @@ public sealed class TempEntityReceiverConformanceTests
     {
         (Recorder recorder, EffectDispatchFeed fired) = Played();
 
-        // Logged at the tick it FIRES, which the receiver saw, not the tick its packet arrived on (30).
-        int firedAt = recorder.DispatchTicks.ShouldHaveSingleItem();
-        firedAt.ShouldBeGreaterThan(30);
+        // Logged at the tick its fire time falls in: it arrives on 30 and fires 1/66 s later (`cl_interp_ratio 1`,
+        // `cl_updaterate 66`), 1.01 ticks of 0.015 s, so inside 31 — though the frame that fires it is 32's.
+        (int stamped, int frame) = recorder.DispatchTicks.ShouldHaveSingleItem();
+        frame.ShouldBe(32, "the control: a whole-tick frame fires it a tick after its fire time");
         SceneEffectDispatch dispatch = fired.All.ShouldHaveSingleItem();
-        (dispatch.Tick, dispatch.TempEntity, fired.Names.Name(dispatch.Name), fired.ParticleNames.Name(dispatch.HitBox))
-            .ShouldBe((firedAt, 2, "Impact", "rockettrail"));
+        (dispatch.Tick, stamped, dispatch.TempEntity, fired.Names.Name(dispatch.Name), fired.ParticleNames.Name(dispatch.HitBox))
+            .ShouldBe((31, 31, 2, "Impact", "rockettrail"));
     }
 
     private static Recorder Play() => Played().Recorder;
@@ -113,8 +114,8 @@ public sealed class TempEntityReceiverConformanceTests
 
         public List<string?> Names { get; } = [];
 
-        /// <summary>The host's tick at each dispatch's fire, which is an interpolation window after it arrived.</summary>
-        public List<int> DispatchTicks { get; } = [];
+        /// <summary>Each dispatch's stamp as the host handed it over, and the playback tick of the frame that fired it.</summary>
+        public List<(int Stamped, int Frame)> DispatchTicks { get; } = [];
 
         public void Receive(DemoHost host, string className, DecodedTempEntity effect)
         {
@@ -127,7 +128,7 @@ public sealed class TempEntityReceiverConformanceTests
             else if (className == EffectDispatchFeed.EventClassName)
             {
                 Names.Add(host.EffectName(EffectDispatchFeed.Decode(effect, host.PlaybackTick).Name));
-                DispatchTicks.Add(host.PlaybackTick);
+                DispatchTicks.Add((host.FiredTick, host.PlaybackTick));
             }
         }
     }

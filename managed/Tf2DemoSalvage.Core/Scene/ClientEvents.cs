@@ -17,27 +17,31 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// </remarks>
 public sealed class ClientEvents
 {
-    private readonly List<(float FireDelay, DecodedTempEntity Effect)> _events = [];
+    private readonly List<(float FireDelay, DecodedTempEntity Effect, int Tick)> _events = [];
 
     /// <summary>`CL_QueueEvent`: holds an event to fire an interpolation window after <paramref name="now"/>.</summary>
     /// <param name="effect">The decoded event; its <see cref="DecodedTempEntity.DelaySeconds"/> is the wire's delay.</param>
     /// <param name="now">`cl.GetTime()` as the packet is read: the whole client tick, since the client is in simulation.</param>
     /// <param name="interpolation">`GetClientInterpAmount()`.</param>
-    public void Queue(DecodedTempEntity effect, float now, float interpolation)
+    /// <param name="tick">
+    /// The tick its fire time falls in, handed back when it fires — not the engine's: a record's stamp, so the frame that
+    /// happens to fire it does not decide it (D283 group G).
+    /// </param>
+    public void Queue(DecodedTempEntity effect, float now, float interpolation, int tick = 0)
     {
         ArgumentNullException.ThrowIfNull(effect);
         float fireDelay = now + effect.DelaySeconds;
         fireDelay += interpolation;
-        _events.Add((fireDelay, effect));
+        _events.Add((fireDelay, effect, tick));
     }
 
     /// <summary>`CL_FireEvents`: fires every due event in arrival order and keeps the rest.</summary>
     /// <param name="now">`cl.GetTime()` at the render: the client tick plus its remainder.</param>
     /// <param name="fullyConnected">Sign-on state 6; below it the queue is emptied and nothing fires.</param>
     /// <param name="state">What <paramref name="fire"/> reads, so a static lambda allocates nothing per frame.</param>
-    /// <param name="fire">The event's `PostDataUpdate`.</param>
+    /// <param name="fire">The event's `PostDataUpdate`, handed the tick it was queued with.</param>
     /// <typeparam name="TState">The receiver's type.</typeparam>
-    public void RunDue<TState>(float now, bool fullyConnected, TState state, Action<TState, DecodedTempEntity> fire)
+    public void RunDue<TState>(float now, bool fullyConnected, TState state, Action<TState, DecodedTempEntity, int> fire)
     {
         ArgumentNullException.ThrowIfNull(fire);
         if (!fullyConnected)
@@ -49,14 +53,14 @@ public sealed class ClientEvents
         int kept = 0;
         for (int i = 0; i < _events.Count; i++)
         {
-            (float fireDelay, DecodedTempEntity effect) = _events[i];
+            (float fireDelay, DecodedTempEntity effect, int tick) = _events[i];
             if (fireDelay != 0f && now < fireDelay)
             {
                 _events[kept++] = _events[i];
                 continue;
             }
 
-            fire(state, effect);
+            fire(state, effect, tick);
         }
 
         _events.RemoveRange(kept, _events.Count - kept);

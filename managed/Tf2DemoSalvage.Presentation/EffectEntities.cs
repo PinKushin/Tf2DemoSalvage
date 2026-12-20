@@ -20,6 +20,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Drawn">The entities the frame drew.</param>
 /// <param name="ViewportWidth">The viewport's width in pixels, which a rope's width is measured against.</param>
 /// <param name="ViewerVisionFlags">The local player's vision filter flags, for Pyrovision's holiday lights.</param>
+/// <param name="Dispatches">The effect dispatches the drawn host fired (D283 group G), whose `ShakeRopes` shake; null shakes none.</param>
 public readonly record struct EffectEntityFrame(
     DemoTimeline? Timeline,
     LoadedMap? Loaded,
@@ -27,7 +28,8 @@ public readonly record struct EffectEntityFrame(
     FreeCamera Viewing,
     IReadOnlyList<SceneProp> Drawn,
     int ViewportWidth,
-    int ViewerVisionFlags);
+    int ViewerVisionFlags,
+    EffectDispatchFeed? Dispatches = null);
 
 /// <summary>What a loaded map holds that the effect entities read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="SpriteMaterials">The entity sprite materials by path; null when the map's assets would not load.</param>
@@ -618,11 +620,16 @@ public sealed class EffectEntities
             _ropes.Impulse(impulse.EntityIndex, new Vector3(impulse.Impulse.X, impulse.Impulse.Y, impulse.Impulse.Z));
         }
 
-        TickWindow.Between(timeline.Dispatches.All, static dispatch => dispatch.Tick, fromTick, toTick, _ropeShakesNow);
+        if (_frame.Dispatches is not { } dispatches)
+        {
+            return;
+        }
+
+        TickWindow.Between(dispatches.All, static dispatch => dispatch.Tick, fromTick, toTick, _ropeShakesNow);
 
         foreach ((int _, SceneEffectDispatch shake) in _ropeShakesNow)
         {
-            if (string.Equals(timeline.Dispatches.Names.Name(shake.Name), "ShakeRopes", StringComparison.Ordinal))
+            if (string.Equals(dispatches.Names.Name(shake.Name), "ShakeRopes", StringComparison.Ordinal))
             {
                 _ropes.Shake(new Vector3(shake.Origin.X, shake.Origin.Y, shake.Origin.Z), shake.Radius, shake.Magnitude);
             }

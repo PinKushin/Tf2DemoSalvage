@@ -724,7 +724,7 @@ public sealed class DemoHost : IDisposable
 
         // `engine->FireEvents()` (`cdll_client_int.cpp:2215`), on the frame's clock: `GetTime` adds the remainder outside
         // simulation. Only the player animation event has a receiver here yet.
-        _events.RunDue(frame.CurTime, _fullyConnected, this, static (host, effect) => host.Fire(effect));
+        _events.RunDue(frame.CurTime, _fullyConnected, this, static (host, effect, tick) => host.Fire(effect, tick));
     }
 
     /// <summary>
@@ -898,7 +898,7 @@ public sealed class DemoHost : IDisposable
     /// A due event's `PostDataUpdate( DATA_UPDATE_CREATED )`, which `CL_FireEvents` runs as it fires: the player animation
     /// event here, everything else in the client's receiver (<see cref="ClientEntityList.TempEntities"/>).
     /// </summary>
-    private void Fire(DecodedTempEntity effect)
+    private void Fire(DecodedTempEntity effect, int tick)
     {
         if (Entities is null || _table is null || !_classNames.TryGetValue(effect.ClassId, out string? name))
         {
@@ -911,7 +911,8 @@ public sealed class DemoHost : IDisposable
         }
 
         Fired++;
-        Dispatches.Record(name, effect, PlaybackTick, Fired, effect.IsReliable);
+        FiredTick = tick;
+        Dispatches.Record(name, effect, tick, Fired, effect.IsReliable);
         Entities.TempEntities?.Receive(this, name, effect);
     }
 
@@ -919,7 +920,14 @@ public sealed class DemoHost : IDisposable
     public int Fired { get; private set; }
 
     /// <summary>
-    /// Every `CTEEffectDispatch` this host fired, at the playback tick of its fire and in fire order, with the `EffectDispatch`
+    /// The playback tick the firing temp entity's fire time falls in (`DemoTimeline.FireTick` at its arrival), the stamp its
+    /// record carries. Not <see cref="PlaybackTick"/>: a frame on a whole tick fires an event due inside the tick before it,
+    /// so the frame would stamp it a tick late, and only on some frames.
+    /// </summary>
+    public int FiredTick { get; private set; }
+
+    /// <summary>
+    /// Every `CTEEffectDispatch` this host fired, at the tick its fire time falls in and in fire order, with the `EffectDispatch`
     /// and `ParticleEffectNames` tables as received (D283 group G): what `C_TEEffectDispatch::PostDataUpdate` hands
     /// `DispatchEffect` (`c_te_effect_dispatch.cpp`), kept whole so a seek back finds it.
     /// </summary>
@@ -1858,7 +1866,8 @@ public sealed class DemoHost : IDisposable
         float interpolation = (float)_client.Amount(_conVars);
         foreach (DecodedTempEntity effect in decoded)
         {
-            _events.Queue(effect, now, interpolation);
+            _events.Queue(
+                effect, now, interpolation, DemoTimeline.FireTick(PlaybackTick, effect.DelaySeconds, IntervalPerTick, interpolation));
         }
     }
 

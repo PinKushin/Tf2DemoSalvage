@@ -23,6 +23,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Walk">The map as the engine's light walk sees it, built once per map by whoever owns it.</param>
 /// <param name="DrawMonitors">`cl_drawmonitors`: whether the monitors' views run, and so their <c>DrawEffects</c> (B736).</param>
 /// <param name="Host">The host landed on this tick, whose received cameras stand in for the timeline's; null reads the timeline.</param>
+/// <param name="Dispatches">The effect dispatches the drawn host fired (D283 group G), whose tracers draw lines; null draws none.</param>
 public readonly record struct ImpactFrame(
     DemoTimeline? Timeline,
     LoadedMap? Loaded,
@@ -33,7 +34,8 @@ public readonly record struct ImpactFrame(
     Func<int, float> StyleScale,
     Func<LoadedMap, DecalWorld> Walk,
     bool DrawMonitors,
-    DemoHost? Host = null);
+    DemoHost? Host = null,
+    EffectDispatchFeed? Dispatches = null);
 
 /// <summary>What a loaded map holds that the impact effects read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="Level">The map's geometry.</param>
@@ -557,7 +559,7 @@ public sealed class ImpactParticles
     private void AddTracerLines(ImpactRenderables into, Vector3 eye, Vector3 forward, float halfWidth)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Timeline is not { } timeline)
+        if (_frame.Timeline is not { } timeline || _frame.Dispatches is not { } dispatches)
         {
             return;
         }
@@ -565,7 +567,7 @@ public sealed class ImpactParticles
         int tick = _frame.Tick;
 
         TickWindow.Between(
-            timeline.Dispatches.All, static dispatch => dispatch.Tick, tick - TracerLineWindowTicks, tick, _tracerDispatchesNow);
+            dispatches.All, static dispatch => dispatch.Tick, tick - TracerLineWindowTicks, tick, _tracerDispatchesNow);
 
         // A `CFXDiscreetLine` is a client-side effect, drawn after the view (B734).
         List<DetailSpriteVertex> corners = _tracerCorners;
@@ -574,7 +576,7 @@ public sealed class ImpactParticles
 
         foreach ((int index, SceneEffectDispatch dispatch) in _tracerDispatchesNow)
         {
-            if (!string.Equals(timeline.Dispatches.Names.Name(dispatch.Name), "Tracer", StringComparison.Ordinal))
+            if (!string.Equals(dispatches.Names.Name(dispatch.Name), "Tracer", StringComparison.Ordinal))
             {
                 continue;
             }

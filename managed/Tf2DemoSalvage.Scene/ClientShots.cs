@@ -79,7 +79,7 @@ public sealed class ClientShots(Func<ShotWorld?> world) : ITempEntityReceiver
             return;
         }
 
-        SceneShot shot = ShotFeed.Decode(effect, host.PlaybackTick, player => ShotShooter.Of(table, player)) with
+        SceneShot shot = ShotFeed.Decode(effect, host.FiredTick, player => ShotShooter.Of(table, player)) with
         {
             TempEntity = place,
             Reliable = effect.IsReliable,
@@ -118,7 +118,7 @@ public sealed class ClientShots(Func<ShotWorld?> world) : ITempEntityReceiver
             return;
         }
 
-        SceneEffectDispatch dispatch = EffectDispatchFeed.Decode(effect, host.PlaybackTick) with
+        SceneEffectDispatch dispatch = EffectDispatchFeed.Decode(effect, host.FiredTick) with
         {
             TempEntity = place,
             Reliable = effect.IsReliable,

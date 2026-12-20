@@ -349,6 +349,12 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public ClientShots? Shots => Playback?.Host.Entities?.TempEntities as ClientShots;
 
     /// <summary>
+    /// Every effect dispatch the drawn host fired (D283 group G), at its fire tick: the whole history to this host's tick,
+    /// read by window like <see cref="Shots"/>; null with no host.
+    /// </summary>
+    public EffectDispatchFeed? Dispatches => Playback?.Host.Dispatches;
+
+    /// <summary>
     /// The doors as the drawn host's entities stand (D283 group G): what a footstep's ground trace and a decal riding a door
     /// meet now.
     /// </summary>

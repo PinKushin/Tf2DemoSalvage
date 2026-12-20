@@ -6264,7 +6264,24 @@ The recorded effect lists come next, starting with `CTEEffectDispatch`. `DemoHos
 `DemoHost.Dispatches` when `CL_FireEvents` fires it, before the receiver sees it. The host holds the `EffectDispatch`
 and `ParticleEffectNames` tables as received, so it holds every name a dispatch needs. The place number
 (`DemoHost.Fired`) is the host's count of fired temp entities; `ClientShots` reads it and keeps no counter of its own.
-A dispatch logs the tick it FIRES, not the tick its packet arrived on: in the synthetic fixture it arrives on 30 and
-fires later. `Dispatches_APlayedDemo_LogsEachFiredDispatchWithItsPlaceAndNames` asserts the tick the receiver saw, and
-moving the stamp back one tick reddens it. Nothing reads the host's feed yet; the consumers (rope shakes, tracer lines,
-entity impacts, particle bursts) move onto it next.
+A dispatch logs the tick it FIRES, not the tick its packet arrived on.
+
+*Wrong first*: the stamp was the host's `PlaybackTick` in the frame that fired it. *Measured* by the new
+`host-dispatches` probe on `demostf-cp_process_f12-2026-08-08-2207`: 1,878 dispatches on each side, every field equal,
+and every host tick exactly one after the timeline's. The timeline's stamp is `DemoTimeline.FireTick`, the tick the fire
+TIME falls in (rounded down), and that one was checked against TF2: f12's scattergun impact plays at 13849, not 13850.
+A frame on a whole tick fires an event due inside the tick before it, so the firing frame's tick is one late there. A
+frame between ticks would stamp it right, so the stamp depended on frame timing, and a seek's whole-tick walk would have
+stamped it differently from playing. The stamp is now taken when the event is QUEUED (`ClientEvents.Queue` carries it
+and hands it back when the event fires, as `DemoHost.FiredTick`). It is `FireTick` of the arrival tick, the wire's
+delay and the watcher's interp, so the frame that fires it does not decide it. `ClientShots` stamps its shots and its
+impact dispatches with it too, so the shots had the same one-tick lag. *Measured after*, the same probe and demo:
+1,878 of 1,878 dispatches equal, the tick included. The shots' ticks after the change are not measured on real bytes.
+
+The consumers that only read a window move onto the host's feed in the same change: the tracer lines
+(`ImpactParticles`), the rope shakes (`EffectEntities`) and the sentry muzzle flashes (`BurstEffects`), through
+`TimelineMoments.Dispatches`. With no host (the checkpoint pass) they draw none, as the shots already do. Still on the
+timeline: the owned `"ParticleEffect"` dispatches, whose stops (`DispatchStops`) are computed from the whole recording
+with the owner's deletion known in advance (`Dormancy.DeletedAfter`), and the entity impacts of the model decals, read
+once per demo for the seek's replay. Both are future knowledge the host cannot hand over. They move with the client's
+own particle property and with the seek replay layer.

@@ -159,7 +159,7 @@ public sealed class ImpactParticlesTests
     private static ImpactFrame Frame(DemoTimeline timeline, int tick, int width = Width, bool drawMonitors = true) =>
         new(
             timeline, null, tick, new BulletScene(timeline, Empty, null, tick, true), Camera, width, static _ => 1f,
-            static _ => DecalWorld.Empty, drawMonitors);
+            static _ => DecalWorld.Empty, drawMonitors, Dispatches: timeline.Dispatches);
 
     private static (ImpactParticles Impacts, FakePosedEntities Models) Presenter()
     {
