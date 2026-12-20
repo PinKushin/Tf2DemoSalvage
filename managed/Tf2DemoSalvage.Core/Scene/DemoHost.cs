@@ -764,7 +764,7 @@ public sealed class DemoHost : IDisposable
         if (_table is { } described)
         {
             // No delegate made in a frame that builds none; none is cached either, as a checkpoint shares delegates (`StateCopy`).
-            Corpses.DataChanged(described, _playerSlot, Corpses.Building ? Child : null, (renderBefore, RenderVision));
+            Corpses.DataChanged(described, _playerSlot, Corpses.Building ? Child : null, (renderBefore, RenderVision), PlaybackTick);
         }
 
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`), the local

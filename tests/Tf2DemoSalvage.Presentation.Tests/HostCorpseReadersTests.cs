@@ -16,8 +16,8 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 
 /// <summary>
 /// **Every per-frame corpse reader takes the host's list once it has a frame** (D283 group F, round 6): the death camera and
-/// the freeze cam read <see cref="TimelineMoments.CorpsesAt"/>, and a scheduled sound from a corpse the host never built
-/// does not play (<see cref="DecapitationSounds.BuildOf"/>).
+/// the freeze cam read <see cref="TimelineMoments.CorpsesAt"/>, and a corpse the host never built makes no sound
+/// (<see cref="DecapitationSounds.Between"/>).
 /// </summary>
 /// <remarks>
 /// **Read from published source.** `C_TFRagdoll::OnDataChanged` runs once a client frame, for what the entity list holds at
@@ -61,8 +61,6 @@ public sealed class HostCorpseReadersTests
         IReadOnlyList<SceneRagdoll> hosted = moments.CorpsesAt();
         Dictionary<int, Vector3> roots = [];
 
-        IReadOnlyList<SceneSound> scheduled = DecapitationSounds.For(timeline.Corpses, Scripts);
-
         hosted.ShouldBeSameAs(playback.Host.Corpses.All);
 
         // Each host corpse stands in the timeline's place for the same creation, the placeholder included, which draws
@@ -72,9 +70,9 @@ public sealed class HostCorpseReadersTests
         (hosted.Count, hosted[^1].LastTick < hosted[^1].FirstTick).ShouldBe((timeline.Corpses.Count, true), "the placeholder in the timeline's place");
         (ObserverRagdolls.Of(timeline.Corpses, roots, DeadPlayer, MadeTick) is not null,
             ObserverRagdolls.Of(hosted, roots, DeadPlayer, MadeTick) is not null).ShouldBe((true, false));
-        (string.Join(",", scheduled.Select(sound => sound.Tick)),
-            string.Join(",", scheduled.Where(sound => DecapitationSounds.BuildOf(hosted, sound) == DecapitationSounds.CorpseBuild.Built).Select(sound => sound.Tick)))
-            .ShouldBe(("100,105", "100"));
+        (string.Join(",", timeline.Corpses.Select(static corpse => corpse.FirstTick)),
+            string.Join(",", DecapitationSounds.Between(hosted, int.MinValue, int.MaxValue, Scripts).Select(static sound => sound.Tick)))
+            .ShouldBe(("100,105", "0"), "the control: the timeline holds both; the first built in the host's first frame, playback tick 0");
     }
 
     /// <summary>
@@ -391,7 +389,7 @@ public sealed class HostCorpseReadersTests
     /// the same slot and tick, so a placeholder there must not drop the built one's sound.
     /// </summary>
     [Test]
-    public void Kept_ACorpseRemadeInOneFrame_PlaysTheBuiltOnesSoundOnce()
+    public void Between_ACorpseRemadeInOneFrame_SoundsTheBuiltOneOnce()
     {
         byte[] demo = SyntheticPlayer.DemoOfACorpse(
             Soldier, string.Empty, damageCustom: Decapitation, corpseLater: [(104, EntityUpdateType.Delete)], madeTwiceAt: MadeTick);
@@ -405,114 +403,9 @@ public sealed class HostCorpseReadersTests
         moments.PropsAt(MadeTick, props);
         IReadOnlyList<SceneRagdoll> hosted = moments.CorpsesAt();
 
-        IReadOnlyList<SceneSound> kept = DecapitationSounds.Kept(hosted, DecapitationSounds.For(timeline.Corpses, Scripts), [], repositioned: false);
+        IReadOnlyList<SceneSound> sounds = DecapitationSounds.Between(hosted, int.MinValue, int.MaxValue, Scripts);
 
-        (hosted.Count(static corpse => corpse.FirstTick == MadeTick), string.Join(",", kept.Select(static sound => sound.Tick)))
-            .ShouldBe((2, "100,105"), "the control: the placeholder and the built corpse both at 105");
-    }
-
-    /// <summary>
-    /// **Dropping a sound keeps every other, in order** (D283 group F, round 8, Sonnet): `Kept` is a loop that copies the
-    /// sounds before the first one dropped and then each kept one after it. A corpse made at 105 and deleted at 106 is a
-    /// placeholder in the host's list, so its decapitation goes; the first corpse's at 100 and a later sound of another
-    /// script stay, the later one after the earlier.
-    /// </summary>
-    [Test]
-    public void Kept_ASoundDroppedBetweenTwoOthers_KeepsBothInOrder()
-    {
-        byte[] demo = SyntheticPlayer.DemoOfACorpse(
-            Soldier, string.Empty, damageCustom: Decapitation,
-            corpseLater: [(104, EntityUpdateType.Delete), (MadeTick, EntityUpdateType.Enter), (MadeTick + 1, EntityUpdateType.Delete)]);
-        DemoTimeline timeline = DemoTimeline.Build(demo);
-        using DemoPlayback playback = new(
-            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
-            _ => new ClientEntityList(_ => false), 0.25);
-        TimelineMoments moments = new(timeline) { Playback = playback };
-        List<SceneProp> props = [];
-        moments.VisionFrameAt(double.NegativeInfinity, 104);
-        moments.PropsAt(104, props);
-        moments.VisionFrameAt(104, MadeTick + 1);
-        moments.PropsAt(MadeTick + 1, props);
-        IReadOnlyList<SceneSound> scheduled = DecapitationSounds.For(timeline.Corpses, Scripts);
-        SceneSound later = scheduled[0] with { Script = "Other.Sound", Tick = MadeTick + 2 };
-
-        IReadOnlyList<SceneSound> kept = DecapitationSounds.Kept(moments.CorpsesAt(), [.. scheduled, later], [], repositioned: false);
-
-        string.Join(",", scheduled.Select(static sound => sound.Tick)).ShouldBe("100,105", "the control: both scheduled");
-        string.Join(",", kept.Select(static sound => $"{sound.Script}@{sound.Tick}"))
-            .ShouldBe($"{DecapitationSounds.Name}@100,Other.Sound@107");
-    }
-
-    /// <summary>A built decapitated corpse in slot <paramref name="index"/> from <paramref name="first"/>.</summary>
-    private static SceneRagdoll Built(int index, int first) =>
-        new(index, index, 3, 3, 0f, 0f, 0f, false, false, false, false, first, int.MaxValue, DamageCustom: Decapitation, PlayerIndex: DeadPlayer);
-
-    /// <summary>The placeholder of a corpse in slot <paramref name="index"/> released before its data change at <paramref name="first"/>.</summary>
-    private static SceneRagdoll NeverBuilt(int index, int first) =>
-        new(index, index, null, null, 0f, 0f, 0f, false, false, false, false, first, first - 1, PlayerIndex: DeadPlayer);
-
-    /// <summary>Its decapitation, as the schedule holds it.</summary>
-    private static SceneSound Decapitated(int index, int first) => DecapitationSounds.For([Built(index, first)], Scripts).Single();
-
-    /// <summary>A sound of another script, at <paramref name="tick"/>.</summary>
-    private static SceneSound Other(int tick) => Decapitated(50, tick) with { Script = "Other.Sound" };
-
-    private static string Ticks(IReadOnlyList<SceneSound> sounds) =>
-        string.Join(",", sounds.Select(static sound => $"{sound.EntityIndex}@{sound.Tick}"));
-
-    private static readonly IReadOnlyList<SceneRagdoll> TwoNeverBuilt = [NeverBuilt(41, 105), NeverBuilt(42, 107), Built(43, 108)];
-
-    /// <summary>
-    /// **The first sound dropped, or two, and the rest kept in order** (D283 group F, round 9, Sonnet): `Kept`'s copy of the
-    /// sounds before the first drop, from the start, and past a second drop.
-    /// </summary>
-    [Test]
-    public void Kept_DropsAtTheStartAndTwice_KeepsTheRestInOrder()
-    {
-        IReadOnlyList<SceneSound> first = [Decapitated(41, 105), Other(106)];
-        IReadOnlyList<SceneSound> twice = [Decapitated(41, 105), Other(106), Decapitated(42, 107), Decapitated(43, 108)];
-
-        Ticks(DecapitationSounds.Kept(TwoNeverBuilt, first, [], repositioned: false)).ShouldBe("50@106");
-        Ticks(DecapitationSounds.Kept(TwoNeverBuilt, twice, [], repositioned: false)).ShouldBe("50@106,43@108");
-    }
-
-    /// <summary>**Nothing dropped hands back the same list** (D283 group F, round 9, Sonnet): no copy on a frame that drops nothing.</summary>
-    [Test]
-    public void Kept_NothingDropped_IsTheSameList()
-    {
-        IReadOnlyList<SceneSound> none = [Other(106), Decapitated(43, 108)];
-
-        DecapitationSounds.Kept(TwoNeverBuilt, none, [], repositioned: false).ShouldBeSameAs(none);
-    }
-
-    /// <summary>
-    /// **A decapitation the drawn list has not read yet waits for the frame that builds its corpse** (D283 group F, round 9,
-    /// Fable, Sonnet): `TFPlayer.Decapitated` is emitted from `C_TFRagdoll::OnDataChanged` alone (`c_tf_player.cpp:1239-1245`),
-    /// so a host still before the corpse's packet makes no sound for it, though the schedule has crossed its tick. The next
-    /// frame builds it, and the sound plays then, with the body; or makes it a placeholder, and it never plays. A skip
-    /// forgets what waits. The control: a list that builds it at once plays it at once.
-    /// </summary>
-    [Test]
-    public void Kept_ADecapitationNotReadYet_PlaysInTheFrameThatBuildsItsCorpse()
-    {
-        SceneSound sound = Decapitated(41, 105);
-        List<SceneSound> unread = [];
-        List<SceneSound> placeholder = [];
-        List<SceneSound> skipped = [];
-
-        Ticks(DecapitationSounds.Kept([Built(41, 105)], [sound], [], repositioned: false)).ShouldBe("41@105", "the control: built at once");
-
-        Ticks(DecapitationSounds.Kept([], [sound], unread, repositioned: false)).ShouldBeEmpty();
-        unread.ShouldHaveSingleItem();
-        Ticks(DecapitationSounds.Kept([Built(41, 105)], [Other(106)], unread, repositioned: false)).ShouldBe("41@105,50@106");
-        unread.ShouldBeEmpty();
-
-        DecapitationSounds.Kept([], [sound], placeholder, repositioned: false);
-        Ticks(DecapitationSounds.Kept([NeverBuilt(41, 105)], [], placeholder, repositioned: false)).ShouldBeEmpty();
-        placeholder.ShouldBeEmpty();
-
-        DecapitationSounds.Kept([], [sound], skipped, repositioned: false);
-        Ticks(DecapitationSounds.Kept([Built(41, 105)], [], skipped, repositioned: true)).ShouldBeEmpty();
-        skipped.ShouldBeEmpty();
+        (hosted.Count(static corpse => corpse.FirstTick == MadeTick), string.Join(",", sounds.Select(static sound => sound.Tick)))
+            .ShouldBe((2, "0,105"), "the control: the placeholder and the built corpse both at 105; the first corpse built in the host's first frame, playback tick 0");
     }
 }

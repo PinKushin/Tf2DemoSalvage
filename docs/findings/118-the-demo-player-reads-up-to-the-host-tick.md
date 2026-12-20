@@ -6470,3 +6470,25 @@ stops, 693 detaches, 692 detach stops); the beams begin 705 heals, each matched 
 matched at offset 0, 0 unmatched, 0 orphan stops, 0 unscripted; 234 acts have the recorder as the patient, which the
 schedule always sounded as `HealingWorld` from the medigun and the host now sounds, for an Uber or a Kritzkrieg, as
 `HealingTarget` from him.
+
+**A decapitation sounds from the frame that built its corpse.** `C_TFRagdoll::OnDataChanged` emits
+`TFPlayer.Decapitated` after `CreateTFRagdoll` when `IsDecapitation()` (`c_tf_player.cpp:1239-1245`), so the sound
+belongs to the host frame whose `ProcessOnDataChangedEvents` builds the corpse. The host's corpse feed now stamps each
+corpse with that frame's playback tick (`SceneRagdoll.BuiltTick`), and the presenter sounds it through
+`HostReads.Corpses` (`DecapitationSounds.Between`) on the played frame, the pre-roll's deals and a landing, as it does
+the blasts and the mediguns. That deleted the workaround the schedule needed (D295): the schedule held each
+decapitation at its packet tick, so the presenter had to hold it back until the drawn list built the corpse, keep the
+waiting ones across frames, hand them to a seek's landing and forget them on a skip or a new demo (`Kept`, `BuildOf`,
+the waiting lists). None of that has an engine counterpart; the host's frame is the answer it approximated. The
+script is precached with the level, as `CTFPlayer::Precache` does on the server (`tf_player.cpp:2950`): without it the
+first decapitation's wave loaded late and its one retry could miss, which `ViewerSessionTests` caught.
+
+*Changed, and why it is right:* a corpse built in the host's first frame — inside a demo's opening, which the viewer
+plays as a skip from nothing (B550) — is now silent, where the schedule played it at its packet tick. TF2 builds no
+ragdoll while skipping (`c_tf_player.cpp:1190-1193`); the host builds every one (D250, above Valve) but its sound stays
+the engine's.
+
+*Measured*, `decapitation-sounds` (the host's corpses against the timeline's): f12, 186 corpses each side, all built,
+each at offset 0 ticks from its packet; the POV pug, 389, the same. Neither demo holds a decapitation (0 on either
+side), so the sound itself is held by the synthetic tests (`DecapitationSoundsConformanceTests`,
+`SoundPresenterDecapitationDealsTests`, `ViewerSessionTests.PlaySoundsOver_ADecapitation_*`), not by a real demo.

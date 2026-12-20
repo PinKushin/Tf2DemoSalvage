@@ -70,9 +70,6 @@ public sealed partial class SoundPresenter
     /// <summary>Whether every deal is logged — a deals-only presenter's, whose checkpoints keep them — or only the view's.</summary>
     private bool _logsEveryDeal;
 
-    /// <summary>The adopted pre-roll's waiting decapitations, which its landing takes (<see cref="AdoptDeck"/>).</summary>
-    private readonly List<SceneSound> _rebuiltWaiting = [];
-
     /// <summary>A deals-only presenter's flags at the last checkpoint tick it dealt past, or null with none: a window's start.</summary>
     private SavedScriptWaves? _windowStart;
 
@@ -137,8 +134,6 @@ public sealed partial class SoundPresenter
         // dealt again by a later adoption.
         Whizzes.Restore(from.Whizzes.Save());
         _dealtLog.Clear();
-        _rebuiltWaiting.Clear();
-        _rebuiltWaiting.AddRange(from._unreadDecapitations);
         _rebuiltTo = dealtThrough;
         _checkpointDeck = null;
     }
@@ -310,13 +305,8 @@ public sealed partial class SoundPresenter
     /// as a played frame's is.
     /// </summary>
     /// <param name="tick">The tick.</param>
-    /// <param name="drawn">
-    /// The drawn corpses of the window's frame at the tick (<c>TimelineMoments.CorpsesAt</c>), or null outside a seek's window:
-    /// with them a decapitation waits for the frame that builds its corpse, as <see cref="Update"/> holds it, and the landing
-    /// adopts what still waits (round 15, Fable); without, the timeline's corpses decide (<see cref="Built"/>).
-    /// </param>
-    /// <param name="host">What this pass's host, landed on the tick, read and fired; null sounds no blast.</param>
-    public void DealOnly(int tick, IReadOnlyList<SceneRagdoll>? drawn = null, HostReads? host = null)
+    /// <param name="host">What this pass's host, landed on the tick, read and fired; null sounds nothing it made.</param>
+    public void DealOnly(int tick, HostReads? host = null)
     {
         if (Schedule is not { } schedule)
         {
@@ -342,47 +332,16 @@ public sealed partial class SoundPresenter
 
         int? after = _playedTo;
         _playedTo = tick;
-        IReadOnlyList<SceneSound> kept = drawn is null
-            ? Built(starting, _dealsTimeline?.Corpses)
-            : DecapitationSounds.Kept(drawn, starting, _unreadDecapitations, schedule.Repositioned);
+        IReadOnlyList<SceneSound> kept = starting;
 
-        // The host's blasts, merged as a played frame merges them (`FromHost`).
-        if (!schedule.Repositioned && after is { } played && HostMade(host, played, tick) is { Count: > 0 } blasts)
+        // What the host made, merged as a played frame merges it (`FromHost`).
+        if (!schedule.Repositioned && after is { } played && HostMade(host, played, tick) is { Count: > 0 } made)
         {
-            kept = ExplosionSounds.Merged(blasts, kept);
+            kept = ExplosionSounds.Merged(made, kept);
         }
 
         DealSilently(schedule.Repositioned ? [] : kept, schedule.Jumped ? [] : _emitted, tick);
         ClearEmitted();
-    }
-
-    /// <summary>
-    /// The scheduled sounds a played frame deals: a decapitation only for a corpse the list built, as <see cref="Update"/>
-    /// plays it (<see cref="DecapitationSounds.Kept"/>; D270, round 10). A deals-only presenter's list is its timeline's,
-    /// one read tick a frame as the pre-roll's ticks are, which holds every corpse by its tick: one it does not hold built is
-    /// never built. Null keeps every sound, as the played frame does with no list.
-    /// </summary>
-    private static IReadOnlyList<SceneSound> Built(IReadOnlyList<SceneSound> scheduled, IReadOnlyList<SceneRagdoll>? corpses)
-    {
-        if (corpses is null)
-        {
-            return scheduled;
-        }
-
-        List<SceneSound>? built = null;
-        for (int i = 0; i < scheduled.Count; i++)
-        {
-            bool deals = DecapitationSounds.BuildOf(corpses, scheduled[i]) == DecapitationSounds.CorpseBuild.Built;
-            if (deals)
-            {
-                built?.Add(scheduled[i]);
-                continue;
-            }
-
-            built ??= [.. scheduled.Take(i)];
-        }
-
-        return built ?? scheduled;
     }
 
     /// <summary>Deals one frame's sounds in its order (<see cref="InFrameOrder"/>), starting none: <see cref="Update"/>'s deal without its start.</summary>
@@ -407,10 +366,9 @@ public sealed partial class SoundPresenter
     /// </summary>
     /// <param name="schedule">The schedule.</param>
     /// <param name="tick">The landing's tick.</param>
-    /// <param name="corpses">The drawn corpses, whose decapitations alone are dealt (<see cref="DecapitationSounds.Kept"/>), or null for every sound.</param>
-    /// <param name="host">What the landed host read and fired, whose blasts after the pre-roll's last tick are dealt, or null for none.</param>
+    /// <param name="host">What the landed host read and made, whose sounds after the pre-roll's last tick are dealt, or null for none.</param>
     /// <returns>Whether the update lands such a seek.</returns>
-    private bool DealRebuiltLanding(SoundSchedule schedule, int tick, IReadOnlyList<SceneRagdoll>? corpses, HostReads? host)
+    private bool DealRebuiltLanding(SoundSchedule schedule, int tick, HostReads? host)
     {
         if (_rebuiltTo is not { } rebuilt)
         {
@@ -418,15 +376,6 @@ public sealed partial class SoundPresenter
         }
 
         _rebuiltTo = null;
-
-        // **The waiting decapitations are the pre-roll's** (round 15, Fable): its window's frames waited on the drawn list as
-        // the playthrough's do (`DealOnly`), so what waits at its last tick is what the playthrough's frame there left
-        // waiting. Taken in place of whatever waited here before the landing: a seek's skip forgot that already, and a
-        // paused snap, which lands with no skip (`CritPowerSounds`), forgets it only here. The landing's frame then waits or
-        // deals as a played frame does.
-        _unreadDecapitations.Clear();
-        _unreadDecapitations.AddRange(_rebuiltWaiting);
-        _rebuiltWaiting.Clear();
         List<SceneSound> scheduled = [];
 
         foreach (SceneSound sound in schedule.Through(tick))
@@ -437,11 +386,11 @@ public sealed partial class SoundPresenter
             }
         }
 
-        IReadOnlyList<SceneSound> kept = DecapitationSounds.Kept(corpses, scheduled, _unreadDecapitations, repositioned: false);
+        IReadOnlyList<SceneSound> kept = scheduled;
 
-        if (HostMade(host, rebuilt, tick) is { Count: > 0 } blasts)
+        if (HostMade(host, rebuilt, tick) is { Count: > 0 } made)
         {
-            kept = ExplosionSounds.Merged(blasts, kept);
+            kept = ExplosionSounds.Merged(made, kept);
         }
 
         DealSilently(kept, _emitted, tick);

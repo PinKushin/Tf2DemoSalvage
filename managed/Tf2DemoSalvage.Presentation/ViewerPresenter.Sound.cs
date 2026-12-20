@@ -158,8 +158,7 @@ public sealed partial class ViewerPresenter
         _sound.ViewEntity = eyes is { } viewer && viewer == _timeline?.RecorderEntityIndex ? viewer : null;
 
         // The records (what was heard, the soundscape) are the host's only on the tick it landed on, else the timeline's
-        // record of the same wire data. Whether a corpse was BUILT is state, not a record: the list the bodies, the blood
-        // and the death camera are drawn from, whatever tick the host stands on (D270).
+        // record of the same wire data.
         SoundPhases phases = _sound.Update(
             output,
             tick,
@@ -168,8 +167,7 @@ public sealed partial class ViewerPresenter
             _audioClock.Elapsed.TotalSeconds,
             recorded,
             _effects.Skip,
-            HostReads.Of(landed),
-            moments?.CorpsesAt());
+            HostReads.Of(landed));
 
         long voiceAt = Stopwatch.GetTimestamp();
         PlayVoice(output, tick, ears.Origin, ears.Right, landed?.HudHeard);

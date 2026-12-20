@@ -157,41 +157,28 @@ public sealed class DemoSystems
         [
             .. ExplosionSounds.Scripts(effects, items, carried.Select(static item => item.DefinitionIndex).OfType<int>()),
             .. MedigunSounds.Precached,
+
+            // `CTFPlayer::Precache` (`tf_player.cpp:2950`): the server's precache, which the client loads with the level.
+            DecapitationSounds.Name,
         ];
 
         IReadOnlyList<SceneSound> impacts = ImpactSounds.For(landings, scripts.Entries);
-        IReadOnlyList<SceneSound> scheduled = ClientMade(timeline, scripts.Entries, [], impacts);
+        IReadOnlyList<SceneSound> scheduled = impacts;
 
         _sound.Schedule = new SoundSchedule(ExplosionSounds.Merged(timeline.Sounds, scheduled));
 
         _audioLog.LogInformation(
             "{Message}",
-            $"{ClientScripts.Count} blast and medigun scripts to precache; {impacts.Count} impact sounds from {landings.Count} landings");
+            $"{ClientScripts.Count} blast, medigun and decapitation scripts to precache; {impacts.Count} impact sounds from {landings.Count} landings");
 
         return scheduled;
     }
 
     /// <summary>
-    /// Every script a blast or a medigun's patch can sound, for the level load to precache (<see cref="ExplosionSounds.Scripts"/>,
-    /// <see cref="MedigunSounds.Precached"/>); set by <see cref="AddEffectSounds"/>, empty before it or without an install.
+    /// Every script a blast, a medigun's patch or a decapitated corpse can sound, for the level load to precache
+    /// (<see cref="ExplosionSounds.Scripts"/>, <see cref="MedigunSounds.Precached"/>, <see cref="DecapitationSounds.Name"/>); set by <see cref="AddEffectSounds"/>, empty before it or without an install.
     /// </summary>
     public IReadOnlyList<string> ClientScripts { get; private set; } = [];
-
-    /// <summary>
-    /// The sounds the client makes from the demo's own records, merged in tick order: the blasts', the bullets' landings,
-    /// and the decapitated corpses' (B762).
-    /// </summary>
-    /// <param name="timeline">The demo, for its corpses.</param>
-    /// <param name="scripts">The sound scripts.</param>
-    /// <param name="explosions">The blasts' sounds.</param>
-    /// <param name="impacts">The landings' sounds.</param>
-    /// <returns>All of them.</returns>
-    internal static IReadOnlyList<SceneSound> ClientMade(
-        DemoTimeline timeline,
-        IReadOnlyDictionary<string, SoundScriptEntry> scripts,
-        IReadOnlyList<SceneSound> explosions,
-        IReadOnlyList<SceneSound> impacts) =>
-        ExplosionSounds.Merged(ExplosionSounds.Merged(explosions, impacts), DecapitationSounds.For(timeline.Corpses, scripts));
 
     /// <summary>Hands a newly-opened demo to everything that reads one.</summary>
     /// <param name="timeline">The decoded demo, or null when it carried no schema.</param>

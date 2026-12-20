@@ -35,20 +35,24 @@ public readonly record struct SoundPhases(
     long Voice = 0);
 
 /// <summary>
-/// What the sounds take from a host (D283): the `svc_Sounds` it read, the blasts it fired and its mediguns' sound acts,
-/// each in tick order.
+/// What the sounds take from a host (D283): the `svc_Sounds` it read, the blasts it fired, its mediguns' sound acts and
+/// the corpses it built, each in frame order.
 /// </summary>
 /// <param name="Sounds">Every sound it read (<see cref="DemoHost.Sounds"/>).</param>
 /// <param name="Blasts">Every blast it fired (<see cref="ExplosionFeed.All"/>), each sounded by `TFExplosionCallback`.</param>
 /// <param name="Mediguns">Every act of its mediguns' sound patches (<see cref="DemoHost.MedigunSounds"/>); null for none.</param>
+/// <param name="Corpses">Every corpse it built (<see cref="CorpseFeed.All"/>), a decapitation sounding (<see cref="DecapitationSounds"/>); null for none.</param>
 public readonly record struct HostReads(
-    IReadOnlyList<SceneSound> Sounds, IReadOnlyList<SceneExplosion> Blasts, IReadOnlyList<SceneMedigunSound>? Mediguns = null)
+    IReadOnlyList<SceneSound> Sounds,
+    IReadOnlyList<SceneExplosion> Blasts,
+    IReadOnlyList<SceneMedigunSound>? Mediguns = null,
+    IReadOnlyList<SceneRagdoll>? Corpses = null)
 {
     /// <summary>A host's reads, or null with no host: the client has read nothing, so nothing of it sounds.</summary>
     /// <param name="host">The host, or null.</param>
     /// <returns>Its reads, or null.</returns>
     public static HostReads? Of(DemoHost? host) =>
-        host is null ? null : new HostReads(host.Sounds, host.Effects.Explosions.All, host.MedigunSounds.All);
+        host is null ? null : new HostReads(host.Sounds, host.Effects.Explosions.All, host.MedigunSounds.All, host.Corpses.All);
 }
 
 /// <summary>Decides what should be audible at a tick, and tells a sink to make it so.</summary>
@@ -247,10 +251,9 @@ public sealed partial class SoundPresenter(
         {
             // A new demo plays from its start. The deck is NOT cleared: its flags live in soundemittersystem.dll for the
             // life of the process, across demos and maps alike (B504).
-            // The waiting decapitations are the old demo's: forgotten here, since a new schedule's first pass need not be a
-            // skip (a fresh move that was a played step, `FrameSkip.Take` false; round 11).
-            // So is an adopted pre-roll's landing, which the old demo's seek left for a frame that never came (round 16, all
-            // four seats): with no landing owed, its waiting list is never read, and the next adoption replaces it. And so are a
+            // An adopted pre-roll's landing is the old demo's: forgotten here, since the old demo's seek left it for a frame
+            // that never came (round 16, all four seats), and a new schedule's first pass need not be a skip (a fresh move
+            // that was a played step, `FrameSkip.Take` false; round 11). And so are a
             // checkpoint's deck not yet taken and the view's logged deals (round 17, Sonnet, Fable): the first would replace
             // the new demo's deck at its first sound past the old checkpoint's tick, the second merge the old demo's view deals
             // into the new demo's first adoption under another camera.
@@ -259,7 +262,6 @@ public sealed partial class SoundPresenter(
             // step cache, `C_BasePlayer` members gone with the entities; `iSkipStep`, a function static, stays.
             _schedule = value;
             _playedTo = null;
-            _unreadDecapitations.Clear();
             _rebuiltTo = null;
             _checkpointDeck = null;
             _dealtLog.Clear();
@@ -269,9 +271,6 @@ public sealed partial class SoundPresenter(
     }
 
     private SoundSchedule? _schedule;
-
-    /// <summary>Decapitations whose corpse the drawn list has not read yet, which play in the frame that builds it (<see cref="DecapitationSounds.Kept"/>).</summary>
-    private readonly List<SceneSound> _unreadDecapitations = [];
 
     /// <summary>The last tick a pass reached, or null before the first pass of a schedule.</summary>
     private int? _playedTo;
@@ -421,7 +420,8 @@ public sealed partial class SoundPresenter(
     /// <summary>
     /// What the host's client made in (<paramref name="after"/>, <paramref name="through"/>] (D283): the sounds
     /// `TFExplosionCallback` emits for its blasts (`tf_fx_explosions.cpp:162-163`), then its mediguns' patches
-    /// (<see cref="MedigunSounds"/>); none with no host or no catalog, and no blast with no picker.
+    /// (<see cref="MedigunSounds"/>), then its decapitated corpses' (<see cref="DecapitationSounds"/>); none with no host
+    /// or no catalog, and no blast with no picker.
     /// </summary>
     private IReadOnlyList<SceneSound> HostMade(HostReads? host, int after, int through)
     {
@@ -430,14 +430,21 @@ public sealed partial class SoundPresenter(
             return [];
         }
 
-        IReadOnlyList<SceneSound> blasts = ExplosionSound is { } soundFor
+        IReadOnlyList<SceneSound> made = ExplosionSound is { } soundFor
             ? ExplosionSounds.Between(reads.Blasts, after, through, soundFor, scripts.Entries)
             : [];
-        IReadOnlyList<SceneSound> mediguns = reads.Mediguns is { } acts
-            ? MedigunSounds.Between(acts, after, through, scripts.Entries, MedigunMode)
-            : [];
 
-        return mediguns.Count == 0 ? blasts : ExplosionSounds.Merged(blasts, mediguns);
+        if (reads.Mediguns is { } acts && MedigunSounds.Between(acts, after, through, scripts.Entries, MedigunMode) is { Count: > 0 } mediguns)
+        {
+            made = ExplosionSounds.Merged(made, mediguns);
+        }
+
+        if (reads.Corpses is { } corpses && DecapitationSounds.Between(corpses, after, through, scripts.Entries) is { Count: > 0 } heads)
+        {
+            made = ExplosionSounds.Merged(made, heads);
+        }
+
+        return made;
     }
 
     /// <summary>
@@ -539,7 +546,6 @@ public sealed partial class SoundPresenter(
     /// <param name="recorded">The recorder's networked soundscape when the ears are its own — <see cref="RecordedSoundscape"/>.</param>
     /// <param name="move">The frame's skip decision, or null to let the schedule decide.</param>
     /// <param name="host">What the host landed on <paramref name="tick"/> has read and fired, or null to play the schedule's.</param>
-    /// <param name="corpses">The drawn corpses (<see cref="Tf2DemoSalvage.Scene.TimelineMoments.CorpsesAt"/>): a scheduled `TFPlayer.Decapitated` plays in the frame that list builds its corpse, never for one it never built, and every other sound plays as scheduled (<see cref="DecapitationSounds.BuildOf"/>).</param>
     /// <returns>What each phase cost, for the caller's own ledger.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="output"/> is null.</exception>
     public SoundPhases Update(
@@ -550,8 +556,7 @@ public sealed partial class SoundPresenter(
         double now,
         SceneSoundscape? recorded = null,
         FrameSkip? move = null,
-        HostReads? host = null,
-        IReadOnlyList<SceneRagdoll>? corpses = null)
+        HostReads? host = null)
     {
         ArgumentNullException.ThrowIfNull(output);
 
@@ -586,11 +591,11 @@ public sealed partial class SoundPresenter(
             Pass(move);
         }
 
-        IReadOnlyList<SceneSound> starting = FromHost(schedule.Advance(tick, skipped), schedule.Repositioned, host, corpses, tick);
+        IReadOnlyList<SceneSound> starting = FromHost(schedule.Advance(tick, skipped), schedule.Repositioned, host, tick);
 
         // **A seek whose pre-roll dealt the deck lands here** (B876): its frame's deals are made silently, once, and no skip
         // batch deals on top of the playthrough's deck.
-        bool landsARebuild = DealRebuiltLanding(schedule, tick, corpses, host);
+        bool landsARebuild = DealRebuiltLanding(schedule, tick, host);
 
         // What waits is the pre-roll's (`DealRebuiltLanding`, round 15): nothing the presenter queued before the seek, since
         // the pre-roll dealt or queued its ticks again and a later tick is crossed again, and play crossing it again would
@@ -779,22 +784,16 @@ public sealed partial class SoundPresenter(
     /// <param name="scheduled">The schedule's sounds this frame crossed.</param>
     /// <param name="repositioned">Whether the schedule took the move for a skip (<see cref="SoundSchedule.Repositioned"/>).</param>
     /// <param name="host">What the host landed on <paramref name="tick"/> has read and fired, or null for none.</param>
-    /// <param name="corpses">The drawn corpses, or null for none (<see cref="DecapitationSounds.Kept"/>).</param>
     /// <param name="tick">The tick now played.</param>
     /// <remarks>
     /// `CClientState::ProcessSounds` (engine.dll x64 `0x1801f98b0`) queues each sound as it is read and `CL_DispatchSounds`
     /// (`0x18008bb10`) hands the queue on once a frame, in order, and empties it. A skip's dispatch (B550) stays on the
-    /// schedule: the static sounds and stops it starts can be older than anything the host still holds. The blasts' sounds
-    /// and the mediguns' are the host's too (<see cref="HostMade"/>); the other client-made sounds stay on the schedule, all merged as one
-    /// list merges them (<see cref="ExplosionSounds.Merged"/>), the blasts' first on a tie as they were.
+    /// schedule: the static sounds and stops it starts can be older than anything the host still holds. The blasts' sounds,
+    /// the mediguns' and the decapitations' are the host's too (<see cref="HostMade"/>); the other client-made sounds stay on the
+    /// schedule, all merged as one list merges them (<see cref="ExplosionSounds.Merged"/>), the blasts' first on a tie as they were.
     /// </remarks>
-    private IReadOnlyList<SceneSound> FromHost(
-        IReadOnlyList<SceneSound> scheduled, bool repositioned, HostReads? host, IReadOnlyList<SceneRagdoll>? corpses, int tick)
+    private IReadOnlyList<SceneSound> FromHost(IReadOnlyList<SceneSound> scheduled, bool repositioned, HostReads? host, int tick)
     {
-        // On every branch, a skip's and an uncovered span's too (D270): the corpses are the host's whatever span it holds, and
-        // a decapitation plays in the frame that builds its corpse.
-        scheduled = DecapitationSounds.Kept(corpses, scheduled, _unreadDecapitations, repositioned);
-
         if (repositioned || host is not { } reads || _playedTo is not { } after)
         {
             return scheduled;

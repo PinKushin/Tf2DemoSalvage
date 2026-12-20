@@ -382,11 +382,13 @@ public sealed class CorpseFeed
     /// The host's flags, the render before this frame's and this frame's own, which a corpse's gear is baked with
     /// (<see cref="SceneRagdoll.GearVision"/>); null on the timeline's path, which resolves them at the draw.
     /// </param>
+    /// <param name="frameTick">The host frame's playback tick (<see cref="SceneRagdoll.BuiltTick"/>); null on the timeline's path.</param>
     internal void DataChanged(
         EntityStateTable table,
         int? recorderSlot,
         Func<EntityState, PlayerChild>? child,
-        ((int Vision, int WeaponVision) Before, (int Vision, int WeaponVision) Now)? renders = null)
+        ((int Vision, int WeaponVision) Before, (int Vision, int WeaponVision) Now)? renders = null,
+        int? frameTick = null)
     {
         // Built in creation order, so each is appended in place (a frame's ticks follow the frames before); a slot's released
         // corpse before the one made in it after, the order being stable.
@@ -411,7 +413,8 @@ public sealed class CorpseFeed
                 // a built corpse uses it after every packet of the frame, so a player who arrives later in it is found.
                 (int? handle, int? playerIndex, bool feign) = _madeAs.GetValueOrDefault((index, serial));
                 int? player = DemoTimeline.DeadPlayer(handle, playerIndex, table);
-                _all.Add(new SceneRagdoll(index, serial, null, null, 0f, 0f, 0f, false, false, feign, false, first, first - 1, PlayerIndex: player));
+                _all.Add(new SceneRagdoll(
+                    index, serial, null, null, 0f, 0f, 0f, false, false, feign, false, first, first - 1, PlayerIndex: player, BuiltTick: frameTick));
                 continue;
             }
 
@@ -428,7 +431,7 @@ public sealed class CorpseFeed
                 gearVision = built.GearRevalidated ? flags.Now : flags.Before;
             }
 
-            _all.Add(built with { LastTick = last, GearVision = gearVision });
+            _all.Add(built with { LastTick = last, GearVision = gearVision, BuiltTick = frameTick });
         }
 
         _created.Clear();

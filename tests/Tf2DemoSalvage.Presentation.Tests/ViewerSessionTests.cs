@@ -4033,10 +4033,12 @@ public sealed class ViewerSessionTests
     }
 
     /// <summary>
-    /// **The session plays a decapitation only for a corpse the host built** (D283 group F, round 7): the install carries a
-    /// `TFPlayer.Decapitated` script, so the schedule holds the second corpse's sound where it is made. One played frame
-    /// reads 105 and 106, so the host never makes a corpse deleted at 106 and its sound is not played; one deleted at 115 is made,
-    /// and its sound is (`c_tf_player.cpp:1239-1245`, `OnDataChanged` once a frame, `cdll_client_int.cpp:2020-2041`).
+    /// **The session plays a decapitation only for a corpse the host built, in the frame that built it** (D283 group F, round
+    /// 7; group G): the install carries a `TFPlayer.Decapitated` script, which the level load precaches as the server does
+    /// (`tf_player.cpp:2950`). One played frame reads 105 and 106, so the host never makes a corpse deleted at 106 and it is
+    /// silent; one deleted at 115 is made, and sounds once (`c_tf_player.cpp:1239-1245`, `OnDataChanged` once a frame,
+    /// `cdll_client_int.cpp:2020-2041`). The first corpse, read in the host's first frame inside the opening's skip, is
+    /// silent: TF2 builds no ragdoll while skipping (`c_tf_player.cpp:1190-1193`).
     /// Through `ViewerSession.RenderFrame` and `PlaySoundsOver` at the tick the transport was shown, which is what the
     /// session's own frame asks at (`_transport.CurrentTick`, the scrubber's tick; the rig's fake records it as shown).
     /// </summary>
@@ -4049,15 +4051,15 @@ public sealed class ViewerSessionTests
     /// The control: the frame that crossed the sound was on the host's tick (measured, B937: no frame of 0.015 to 0.09
     /// seconds leaves one off it, so the off-tick frame was the stop's).
     /// </remarks>
-    /// <param name="made">The tick the second corpse is made at, whose sound the schedule holds.</param>
+    /// <param name="made">The tick the second corpse is made at.</param>
     /// <param name="deleted">The tick the second corpse is deleted at.</param>
     /// <param name="expected">How many decapitations the corpse's entity started.</param>
-    [TestCase(105, 106, 1, TestName = "PlaySoundsOver_ADecapitationOfACorpseTheHostNeverMade_IsNotPlayed")]
-    [TestCase(105, 115, 2, TestName = "PlaySoundsOver_ADecapitationOfACorpseTheHostMade_IsPlayed")]
-    [TestCase(117, 118, 1, TestName = "PlaySoundsOver_ADecapitationTheHostNeverMadeInTheFrameAcrossTheHeadersEnd_IsNotPlayed")]
-    [TestCase(117, 125, 2, TestName = "PlaySoundsOver_ADecapitationTheHostMadeInTheFrameAcrossTheHeadersEnd_IsPlayed")]
-    [TestCase(120, 125, 2, TestName = "PlaySoundsOver_ADecapitationAtTheHeadersLastTick_IsPlayed")]
-    [TestCase(124, 128, 2, TestName = "PlaySoundsOver_ADecapitationPastTheHeadersLastTick_IsPlayed")]
+    [TestCase(105, 106, 0, TestName = "PlaySoundsOver_ADecapitationOfACorpseTheHostNeverMade_IsNotPlayed")]
+    [TestCase(105, 115, 1, TestName = "PlaySoundsOver_ADecapitationOfACorpseTheHostMade_IsPlayed")]
+    [TestCase(117, 118, 0, TestName = "PlaySoundsOver_ADecapitationTheHostNeverMadeInTheFrameAcrossTheHeadersEnd_IsNotPlayed")]
+    [TestCase(117, 125, 1, TestName = "PlaySoundsOver_ADecapitationTheHostMadeInTheFrameAcrossTheHeadersEnd_IsPlayed")]
+    [TestCase(120, 125, 1, TestName = "PlaySoundsOver_ADecapitationAtTheHeadersLastTick_IsPlayed")]
+    [TestCase(124, 128, 1, TestName = "PlaySoundsOver_ADecapitationPastTheHeadersLastTick_IsPlayed")]
     public async Task PlaySoundsOver_ADecapitation_PlaysOnlyForACorpseTheHostMade(int made, int deleted, int expected)
     {
         string tf = Path.Combine(_folder, "tf");
@@ -4102,8 +4104,7 @@ public sealed class ViewerSessionTests
             rig.Session.Presenter.PlaySoundsOver(sink, () => ears, static () => null, rig.Transport.CurrentTick);
         }
 
-        rig.Session.Presenter.SoundSchedule.ShouldNotBeNull().Sounds
-            .Count(static sound => sound.Script == DecapitationSounds.Name).ShouldBe(2, "the control: both corpses' sounds scheduled");
+        rig.Session.Presenter.Timeline.ShouldNotBeNull().Corpses.Count.ShouldBe(2, "the control: both corpses made");
         (int Shown, int Host) crossed = asked.First(tick => tick.Shown >= made);
         crossed.Shown.ShouldBe(crossed.Host, $"the control: the frame that crossed it asked (shown, host) {crossed}");
         int corpse = rig.Session.Presenter.Timeline.ShouldNotBeNull().Corpses[^1].EntityIndex;

@@ -131,38 +131,22 @@ public sealed class SoundPresenterChangeConformanceTests
     }
 
     /// <summary>
-    /// **A decapitation plays only for a corpse the landed host built** (D283 group F, round 6-7): a host frame slower than
-    /// the tick rate never makes a corpse made and deleted inside it (`OnDataChanged` runs once a frame,
-    /// `cdll_client_int.cpp:2020-2041`), so it emits no `TFPlayer.Decapitated` (`c_tf_player.cpp:1239-1245`); the host lists
-    /// it as a placeholder ending before it starts. Held with a landed host and with none, where the schedule's own sounds
-    /// play (D270). The control: the same corpse built.
+    /// **A decapitation sounds in the landed host's frame that built its corpse** (D283): `C_TFRagdoll::OnDataChanged` emits
+    /// `TFPlayer.Decapitated` (`c_tf_player.cpp:1239-1245`) once, in the frame whose `ProcessOnDataChangedEvents` builds it,
+    /// so a pause on that frame does not sound it again. A corpse made and released inside one host frame is a placeholder,
+    /// never built, and silent; with no landed host the client has built nothing.
     /// </summary>
-    /// <param name="tick">The decapitation's tick.</param>
-    /// <param name="hosted">Whether a landed host's sounds are handed over.</param>
+    /// <param name="hosted">Whether a landed host is handed over.</param>
     /// <param name="built">Whether the host built the corpse.</param>
     /// <param name="expected">The waves played.</param>
-    [TestCase(55, true, false, new[] { Other, Other }, TestName = "Update_ADecapitationOfACorpseTheHostNeverBuilt_IsNotPlayed")]
-    [TestCase(55, true, true, new[] { Other, Third, Other }, TestName = "Update_ADecapitationOfACorpseTheHostBuilt_IsPlayed")]
-    [TestCase(50, false, false, new string[0], TestName = "Update_ADecapitationOfANeverBuiltCorpseWithNoLandedHost_IsNotPlayed")]
-    [TestCase(50, false, true, new[] { Third }, TestName = "Update_ADecapitationOfABuiltCorpseWithNoLandedHost_IsPlayed")]
-    public void Update_ADecapitation_PlaysOnlyForACorpseTheHostBuilt(int tick, bool hosted, bool built, string[] expected)
+    [TestCase(true, true, new[] { Third }, TestName = "Update_ADecapitationTheLandedHostBuilt_SoundsOnceInItsFrame")]
+    [TestCase(true, false, new string[0], TestName = "Update_ADecapitationTheLandedHostNeverBuilt_IsSilent")]
+    [TestCase(false, true, new string[0], TestName = "Update_ADecapitationWithNoLandedHost_IsSilent")]
+    public void Update_ADecapitation_SoundsFromTheLandedHostsBuild(bool hosted, bool built, string[] expected)
     {
-        SceneSound[] heard = [Sound(50, Other, volume: 1f) with { FromServer = true }, Sound(60, Other, volume: 1f) with { FromServer = true }];
+        SceneRagdoll corpse = DecapitationSoundsConformanceTests.Corpse(20) with { BuiltTick = 55 };
 
-        SceneRagdoll corpse = new(
-            Entity, 1, null, null, 0f, 0f, 0f, false, false, false, false, tick, built ? int.MaxValue : tick - 1);
-
-        PlayedWith([Sound(tick, Third, volume: 1f) with { Script = DecapitationSounds.Name }], hosted ? heard : null, [corpse]).ShouldBe(expected);
-    }
-
-    /// <summary>Only the decapitation is held to the host's corpses: another client sound from the same entity at the same tick plays.</summary>
-    [Test]
-    public void Update_AnotherClientSoundOfANeverBuiltCorpsesEntityAndTick_IsPlayed()
-    {
-        SceneSound[] heard = [Sound(50, Other, volume: 1f) with { FromServer = true }];
-        SceneRagdoll placeholder = new(Entity, 1, null, null, 0f, 0f, 0f, false, false, false, false, 55, 54);
-
-        PlayedWith([Sound(55, Third, volume: 1f)], heard, [placeholder]).ShouldBe([Other, Third]);
+        PlayedWith([], hosted ? [] : null, corpses: [built ? corpse : corpse with { LastTick = corpse.FirstTick - 1 }]).ShouldBe(expected);
     }
 
     /// <summary>
@@ -226,11 +210,11 @@ public sealed class SoundPresenterChangeConformanceTests
     {
         Recording sink = new(NameOf);
         SoundPresenter presenter = Presenter(scheduled);
-        HostReads? host = heard is null ? null : new HostReads(heard, blasts ?? [], mediguns);
+        HostReads? host = heard is null ? null : new HostReads(heard, blasts ?? [], mediguns, corpses);
 
         foreach ((int tick, double now) in new[] { (40, 0d), (50, 0.15d), (60, 0.3d), (60, 0.45d) })
         {
-            presenter.Update(sink, tick, (0f, 0f, 0f), (0f, -1f, 0f), now, host: host, corpses: corpses);
+            presenter.Update(sink, tick, (0f, 0f, 0f), (0f, -1f, 0f), now, host: host);
         }
 
         return sink.Played;
@@ -248,7 +232,8 @@ public sealed class SoundPresenterChangeConformanceTests
         byte[] manifest = Encoding.UTF8.GetBytes("\"game_sounds_manifest\"\n{\n\t\"precache_file\" \"scripts/test.txt\"\n}\n");
         byte[] script = Encoding.UTF8.GetBytes(
             "\"Test.Explode\"\n{\n\t\"wave\" \"" + Third + "\"\n}\n" +
-            "\"WeaponMedigun.HealingWorld\"\n{\n\t\"wave\" \"" + Other + "\"\n}\n");
+            "\"WeaponMedigun.HealingWorld\"\n{\n\t\"wave\" \"" + Other + "\"\n}\n" +
+            "\"TFPlayer.Decapitated\"\n{\n\t\"wave\" \"" + Third + "\"\n}\n");
 
         return new(
             new SoundscapeSystem(new ActiveLoops(), _ => null, NullLogger.Instance),

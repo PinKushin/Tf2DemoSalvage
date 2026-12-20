@@ -88,8 +88,9 @@ public sealed class DemoHostCorpseConformanceTests
         (expected.FirstTick, expected.PlayerIndex).ShouldBe((100, 2), "the control: born at 100, of player 2");
         expected.Yaw.ShouldBe(90f, 0.05f, "the control: facing his yaw, as the wire quantised it");
         SceneRagdoll actual = host.Corpses.All.ShouldHaveSingleItem();
-        // The host bakes its gear's flags, 0 here with no install; the timeline resolves them at the draw.
-        actual.ShouldBe(expected with { LastTick = CorpseFeed.Open, GearVision = (0, 0) });
+        // The host bakes its gear's flags, 0 here with no install; the timeline resolves them at the draw. It is built in the
+        // host's first frame, a tick long, whose playback tick is 1.
+        actual.ShouldBe(expected with { LastTick = CorpseFeed.Open, GearVision = (0, 0), BuiltTick = 1 });
         $"{actual.CustomModel}|{actual.DrawnAsDisguise}|{actual.GibDisguiseClass}|{actual.GibGhost}|{actual.GibDispenser}".ShouldBe(controls);
     }
 
@@ -109,6 +110,23 @@ public sealed class DemoHostCorpseConformanceTests
 
         timeline.Corpses.ShouldHaveSingleItem().Yaw.ShouldBe(90f, 0.05f);
         host.Corpses.All.ShouldHaveSingleItem().Yaw.ShouldBe(90f, 0.05f);
+    }
+
+    /// <summary>
+    /// **A corpse carries the frame that built it** (<see cref="SceneRagdoll.BuiltTick"/>, D283): its `OnDataChanged` sounds
+    /// there (`c_tf_player.cpp:1239-1245`). Played a tick a frame, the first corpse is built in the first frame, playback tick
+    /// 1, and one made again at 105 in the frame that reads 105.
+    /// </summary>
+    [Test]
+    public void RunFrame_ACorpseMadeLater_CarriesItsBuildFramesTick()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Soldier, string.Empty, corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter)]);
+        using DemoHost host = Host(demo);
+
+        Play(host);
+
+        host.Corpses.All.Select(static corpse => (corpse.FirstTick, corpse.BuiltTick)).ShouldBe([(100, 1), (105, 105)]);
     }
 
     /// <summary>Plays one tick a frame until the first corpse is deleted at 104, so the next frame reads from 105.</summary>

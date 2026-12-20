@@ -1260,6 +1260,10 @@ public readonly record struct SceneGameRules(bool MannVsMachine, int HalloweenSc
 /// frame, or that frame's own when <paramref name="GearRevalidated"/>, each with the watcher's cvar as that render read it
 /// (`c_tf_player.cpp:10219`, `:10232`: the gib keeps the model name it was given). Null on the timeline's path (D283 group G).
 /// </param>
+/// <param name="BuiltTick">
+/// The playback tick of the host frame whose `ProcessOnDataChangedEvents` built it, or released it unbuilt — the frame its
+/// `OnDataChanged` sounds in (`c_tf_player.cpp:1239-1245`). Null on the timeline's path.
+/// </param>
 /// <remarks>
 /// **The reason corpses are invisible is that they were never DESCRIBED, not that they were lost.**
 /// `DT_TFRagdoll` is `NOBASE`, so it inherits no model index, no skin, no body and no angles; a prop
@@ -1299,7 +1303,8 @@ public readonly record struct SceneRagdoll(
     bool GibGhost = false,
     bool GibDispenser = false,
     bool GearRevalidated = false,
-    (int Vision, int WeaponVision)? GearVision = null);
+    (int Vision, int WeaponVision)? GearVision = null,
+    int? BuiltTick = null);
 
 /// <summary>One thing a corpse was wearing when it died.</summary>
 /// <param name="Model">The model to draw, bone-merged onto the corpse, with no vision flag.</param>
