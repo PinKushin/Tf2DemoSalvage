@@ -45,17 +45,38 @@ public sealed class TempEntityReceiverConformanceTests
         recorder.Names.ShouldBe(["Impact"]);
     }
 
-    private static Recorder Play()
+    /// <summary>
+    /// The host keeps every dispatch it fired, as the effects read them (D283 group G): at the playback tick of its fire, its
+    /// place among every event fired (the second here), its name in the `EffectDispatch` table and its `m_nHitBox` in
+    /// `ParticleEffectNames` as the host received them. The shots are not dispatches (the control).
+    /// </summary>
+    [Test]
+    public void Dispatches_APlayedDemo_LogsEachFiredDispatchWithItsPlaceAndNames()
+    {
+        (Recorder recorder, EffectDispatchFeed fired) = Played();
+
+        // Logged at the tick it FIRES, which the receiver saw, not the tick its packet arrived on (30).
+        int firedAt = recorder.DispatchTicks.ShouldHaveSingleItem();
+        firedAt.ShouldBeGreaterThan(30);
+        SceneEffectDispatch dispatch = fired.All.ShouldHaveSingleItem();
+        (dispatch.Tick, dispatch.TempEntity, fired.Names.Name(dispatch.Name), fired.ParticleNames.Name(dispatch.HitBox))
+            .ShouldBe((firedAt, 2, "Impact", "rockettrail"));
+    }
+
+    private static Recorder Play() => Played().Recorder;
+
+    private static (Recorder Recorder, EffectDispatchFeed Dispatches) Played()
     {
         ReadOnlyMemory<byte> file = SyntheticEffects.Demo(
             [new SyntheticEffects.Placed(Shooter, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, Blue))],
             [string.Empty, "Impact"],
-            [],
+            [string.Empty, "rockettrail"],
             [],
             new SyntheticEffects.Effect(20, ShotFeed.EventClassName, Bullet(Shooter - 1)),
             new SyntheticEffects.Effect(30, EffectDispatchFeed.EventClassName, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
             {
                 ["m_iEffectName"] = PropertyValue.FromInt(1),
+                ["m_nHitBox"] = PropertyValue.FromInt(1),
             }),
             new SyntheticEffects.Effect(40, ShotFeed.EventClassName, Bullet(40)),
 
@@ -74,7 +95,7 @@ public sealed class TempEntityReceiverConformanceTests
             host.RunFrame(host.IntervalPerTick);
         }
 
-        return recorder;
+        return (recorder, host.Dispatches);
     }
 
     private static Dictionary<string, PropertyValue> Bullet(int player) => new(StringComparer.Ordinal)
@@ -92,6 +113,9 @@ public sealed class TempEntityReceiverConformanceTests
 
         public List<string?> Names { get; } = [];
 
+        /// <summary>The host's tick at each dispatch's fire, which is an interpolation window after it arrived.</summary>
+        public List<int> DispatchTicks { get; } = [];
+
         public void Receive(DemoHost host, string className, DecodedTempEntity effect)
         {
             Classes.Add(className);
@@ -103,6 +127,7 @@ public sealed class TempEntityReceiverConformanceTests
             else if (className == EffectDispatchFeed.EventClassName)
             {
                 Names.Add(host.EffectName(EffectDispatchFeed.Decode(effect, host.PlaybackTick).Name));
+                DispatchTicks.Add(host.PlaybackTick);
             }
         }
     }

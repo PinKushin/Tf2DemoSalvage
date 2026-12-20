@@ -59,7 +59,6 @@ public sealed class DemoHost : IDisposable
     private readonly Dictionary<int, string> _classNames = [];
     private readonly DemoPlayer? _view;
     private readonly NameTable _materials = new();
-    private readonly NameTable _effectNames = new();
     private readonly EscortPanels _escort = new();
     private PlayerFog _fog = new();
     /// <summary>`DT_Local`'s `m_skybox3d.fog.dirPrimary`, a `SENDINFO_STRUCTELEM` named with its dots.</summary>
@@ -911,13 +910,25 @@ public sealed class DemoHost : IDisposable
             Entities.PlayerAnimEvent(effect, _table, CurTime, _conVars.GetBool(LoserState.AlwaysLoserConVar), ClientTick);
         }
 
+        Fired++;
+        Dispatches.Record(name, effect, PlaybackTick, Fired, effect.IsReliable);
         Entities.TempEntities?.Receive(this, name, effect);
     }
+
+    /// <summary>How many temp entities this host has fired: the place of the one firing among them (B505).</summary>
+    public int Fired { get; private set; }
+
+    /// <summary>
+    /// Every `CTEEffectDispatch` this host fired, at the playback tick of its fire and in fire order, with the `EffectDispatch`
+    /// and `ParticleEffectNames` tables as received (D283 group G): what `C_TEEffectDispatch::PostDataUpdate` hands
+    /// `DispatchEffect` (`c_te_effect_dispatch.cpp`), kept whole so a seek back finds it.
+    /// </summary>
+    public EffectDispatchFeed Dispatches { get; } = new();
 
     /// <summary>The `EffectDispatch` string table's name at an index, as `CEffectData::m_iEffectName` is looked up; null for none.</summary>
     /// <param name="index">The index.</param>
     /// <returns>The effect's name.</returns>
-    public string? EffectName(int index) => _effectNames.Name(index);
+    public string? EffectName(int index) => Dispatches.Names.Name(index);
 
     /// <summary>
     /// A copy of the host at the end of a frame, which playing on leaves untouched (D283 step 4; above Valve, whose seek
@@ -1246,11 +1257,20 @@ public sealed class DemoHost : IDisposable
 
             // The names `CTEEffectDispatch`'s `m_iEffectName` indexes (`GetEffectNameFromIndex`).
             case CreateStringTableMessage { Name: EffectDispatchFeed.TableName } effectNames:
-                _effectNames.Replace(effectNames.Entries);
+                Dispatches.Names.Replace(effectNames.Entries);
                 break;
 
             case UpdateStringTableMessage update when _state.StringTableName(update.TableId) == EffectDispatchFeed.TableName:
-                _effectNames.Apply(update.Entries);
+                Dispatches.Names.Apply(update.Entries);
+                break;
+
+            // The particle systems a `"ParticleEffect"` dispatch's `m_nHitBox` names (`GetParticleSystemNameFromIndex`).
+            case CreateStringTableMessage { Name: EffectDispatchFeed.ParticleTableName } particleNames:
+                Dispatches.ParticleNames.Replace(particleNames.Entries);
+                break;
+
+            case UpdateStringTableMessage update when _state.StringTableName(update.TableId) == EffectDispatchFeed.ParticleTableName:
+                Dispatches.ParticleNames.Apply(update.Entries);
                 break;
 
             default:

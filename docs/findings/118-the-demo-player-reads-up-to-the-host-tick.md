@@ -6257,3 +6257,14 @@ drawn), and `Posture` on 229,734 (the host's carries `LacksCrouchWalk` from `Bod
 has no burning player, so the burn clock on real bytes is **not established**; the synthetic tests
 (`DemoHostPlayersConformanceTests`) predict it exactly. Sabotaging `HostPlayers` to hand the timeline's players back
 reddens `PlayersAt_ALandedHost_DrawsItsPlayersNotTheTimelines` and the prediction tests.
+
+### The host keeps the effect dispatches it fires
+
+The recorded effect lists come next, starting with `CTEEffectDispatch`. `DemoHost.Fire` now logs each dispatch into
+`DemoHost.Dispatches` when `CL_FireEvents` fires it, before the receiver sees it. The host holds the `EffectDispatch`
+and `ParticleEffectNames` tables as received, so it holds every name a dispatch needs. The place number
+(`DemoHost.Fired`) is the host's count of fired temp entities; `ClientShots` reads it and keeps no counter of its own.
+A dispatch logs the tick it FIRES, not the tick its packet arrived on: in the synthetic fixture it arrives on 30 and
+fires later. `Dispatches_APlayedDemo_LogsEachFiredDispatchWithItsPlaceAndNames` asserts the tick the receiver saw, and
+moving the stamp back one tick reddens it. Nothing reads the host's feed yet; the consumers (rope shakes, tracer lines,
+entity impacts, particle bursts) move onto it next.

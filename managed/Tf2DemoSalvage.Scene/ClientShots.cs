@@ -42,7 +42,6 @@ public sealed class ClientShots(Func<ShotWorld?> world) : ITempEntityReceiver
     private int _tracerCount;
     private int _shots;
     private int _dispatches;
-    private int _fired;
 
     /// <summary>Every tracer drawn so far, in fire order.</summary>
     public IReadOnlyList<ShotTracer> Tracers => _tracers;
@@ -61,7 +60,7 @@ public sealed class ClientShots(Func<ShotWorld?> world) : ITempEntityReceiver
         ArgumentNullException.ThrowIfNull(effect);
 
         // Its place among every event fired, the order its sounds fall in on a frame (B505).
-        int place = ++_fired;
+        int place = host.Fired;
 
         if (string.Equals(className, ShotFeed.EventClassName, StringComparison.Ordinal))
         {
