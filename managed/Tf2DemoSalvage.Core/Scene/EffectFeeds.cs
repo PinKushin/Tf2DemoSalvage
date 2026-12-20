@@ -65,6 +65,8 @@ public sealed class EffectFeeds
             Sparks.Record(className, effect, tick);
     }
 
-    /// <summary>How many temp entities have been offered.</summary>
+    /// <summary>How many temp entities have been offered: the place of the last among them (B505).</summary>
+    public int Offered => _offered;
+
     private int _offered;
 }

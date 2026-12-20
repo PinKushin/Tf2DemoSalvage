@@ -514,8 +514,8 @@ public sealed partial class FramePresenter
     /// <summary>The host landed on a tick (D283 group B), whose received feeds stand in for the timeline's; null otherwise.</summary>
     private DemoHost? LandedHost(int tick) => (_moments.Source as TimelineMoments)?.LandedHost(tick);
 
-    /// <summary>The effect dispatches the drawn host fired, its whole history read by window (D283 group G).</summary>
-    private EffectDispatchFeed? HostDispatches => (_moments.Source as TimelineMoments)?.Dispatches;
+    /// <summary>The temp entities the drawn host fired, its whole history read by window (D283 group G).</summary>
+    private EffectFeeds? HostEffects => (_moments.Source as TimelineMoments)?.Effects;
 
     /// <summary>What a bullet is traced against this frame.</summary>
     private BulletScene BulletSceneNow => new(_frame.Timeline, _frame.Loaded?.Level, _moments.Source, _frame.ShownTick, _moments.SamplesPlaying(_frame.Playing));
@@ -679,7 +679,7 @@ public sealed partial class FramePresenter
 
         ImpactFrame impacts = new(
             _frame.Timeline, _frame.Loaded, tick, BulletSceneNow, viewing, _frame.ViewportWidth, _styleScale, _walk, device.DrawMonitors,
-            LandedHost(tick), HostDispatches);
+            LandedHost(tick), HostEffects);
 
         _impacts.Step(impacts);
 
@@ -739,7 +739,8 @@ public sealed partial class FramePresenter
                          _sound.Scripts,
                          Replaying,
                          seeked,
-                         _sound.Reloads)))
+                         _sound.Reloads,
+                         HostEffects)))
             {
                 _sound.Emit(whiz, view: true);
             }
@@ -756,7 +757,7 @@ public sealed partial class FramePresenter
 
             EffectEntityFrame strips = new(
                 _frame.Timeline, _frame.Loaded, tick, viewing, _moment.Drawn, _frame.ViewportWidth, _moment.ViewerVisionFlags,
-                HostDispatches);
+                HostEffects?.Dispatches);
 
             _frameParticles.Parts = Parts;
             _effectEntities.Parts = Parts;

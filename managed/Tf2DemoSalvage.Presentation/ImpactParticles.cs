@@ -23,7 +23,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Walk">The map as the engine's light walk sees it, built once per map by whoever owns it.</param>
 /// <param name="DrawMonitors">`cl_drawmonitors`: whether the monitors' views run, and so their <c>DrawEffects</c> (B736).</param>
 /// <param name="Host">The host landed on this tick, whose received cameras stand in for the timeline's; null reads the timeline.</param>
-/// <param name="Dispatches">The effect dispatches the drawn host fired (D283 group G), whose tracers draw lines; null draws none.</param>
+/// <param name="Effects">The temp entities the drawn host fired (D283 group G): its sparks and its tracer dispatches; null draws none.</param>
 public readonly record struct ImpactFrame(
     DemoTimeline? Timeline,
     LoadedMap? Loaded,
@@ -35,7 +35,7 @@ public readonly record struct ImpactFrame(
     Func<LoadedMap, DecalWorld> Walk,
     bool DrawMonitors,
     DemoHost? Host = null,
-    EffectDispatchFeed? Dispatches = null);
+    EffectFeeds? Effects = null);
 
 /// <summary>What a loaded map holds that the impact effects read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="Level">The map's geometry.</param>
@@ -559,7 +559,7 @@ public sealed class ImpactParticles
     private void AddTracerLines(ImpactRenderables into, Vector3 eye, Vector3 forward, float halfWidth)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Timeline is not { } timeline || _frame.Dispatches is not { } dispatches)
+        if (_frame.Timeline is not { } timeline || _frame.Effects?.Dispatches is not { } dispatches)
         {
             return;
         }
@@ -656,12 +656,12 @@ public sealed class ImpactParticles
     private void StepSparks(int tick)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Timeline is not { } timeline || _map?.Level is not { } level)
+        if (_frame.Timeline is not { } timeline || _frame.Effects is not { } effects || _map?.Level is not { } level)
         {
             return;
         }
 
-        IReadOnlyList<SceneSpark> sparks = timeline.Sparks.All;
+        IReadOnlyList<SceneSpark> sparks = effects.Sparks.All;
 
         TickWindow.Between(sparks, static spark => spark.Tick, tick - SparkWindowTicks, tick, _sparksNow);
 

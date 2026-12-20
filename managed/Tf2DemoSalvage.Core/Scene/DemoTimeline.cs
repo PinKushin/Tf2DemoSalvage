@@ -5933,7 +5933,7 @@ public sealed class DemoTimeline
     /// <remarks>
     /// Existence in the table and not visibility: the client's list keeps a dormant entity, and so does this.
     /// </remarks>
-    private static bool IsPlayer(EntityStateTable entities, int index) =>
+    internal static bool IsPlayer(EntityStateTable entities, int index) =>
         entities.TryGet(index, out EntityState? entity) &&
         PlayerClass.Equals(entity.ClassName, StringComparison.Ordinal);
 

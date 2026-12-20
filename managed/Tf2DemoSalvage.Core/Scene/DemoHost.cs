@@ -910,14 +910,20 @@ public sealed class DemoHost : IDisposable
             Entities.PlayerAnimEvent(effect, _table, CurTime, _conVars.GetBool(LoserState.AlwaysLoserConVar), ClientTick);
         }
 
-        Fired++;
         FiredTick = tick;
-        Dispatches.Record(name, effect, tick, Fired, effect.IsReliable);
+        EntityStateTable table = _table;
+        Effects.Record(
+            name,
+            effect,
+            tick,
+            index => DemoTimeline.Builder.IsPlayer(table, index),
+            index => ShotShooter.Of(table, index),
+            effect.IsReliable);
         Entities.TempEntities?.Receive(this, name, effect);
     }
 
     /// <summary>How many temp entities this host has fired: the place of the one firing among them (B505).</summary>
-    public int Fired { get; private set; }
+    public int Fired => Effects.Offered;
 
     /// <summary>
     /// The playback tick the firing temp entity's fire time falls in (`DemoTimeline.FireTick` at its arrival), the stamp its
@@ -927,16 +933,16 @@ public sealed class DemoHost : IDisposable
     public int FiredTick { get; private set; }
 
     /// <summary>
-    /// Every `CTEEffectDispatch` this host fired, at the tick its fire time falls in and in fire order, with the `EffectDispatch`
-    /// and `ParticleEffectNames` tables as received (D283 group G): what `C_TEEffectDispatch::PostDataUpdate` hands
-    /// `DispatchEffect` (`c_te_effect_dispatch.cpp`), kept whole so a seek back finds it.
+    /// Every one-shot temp entity this host fired, by kind, each at the tick its fire time falls in and in fire order, with
+    /// the decal, `EffectDispatch` and `ParticleEffectNames` tables as received (D283 group G): what each class's
+    /// `PostDataUpdate` reads as it fires, kept whole so a seek back finds it. The same feeds the timeline builds (D293).
     /// </summary>
-    public EffectDispatchFeed Dispatches { get; } = new();
+    public EffectFeeds Effects { get; } = new();
 
     /// <summary>The `EffectDispatch` string table's name at an index, as `CEffectData::m_iEffectName` is looked up; null for none.</summary>
     /// <param name="index">The index.</param>
     /// <returns>The effect's name.</returns>
-    public string? EffectName(int index) => Dispatches.Names.Name(index);
+    public string? EffectName(int index) => Effects.Dispatches.Names.Name(index);
 
     /// <summary>
     /// A copy of the host at the end of a frame, which playing on leaves untouched (D283 step 4; above Valve, whose seek
@@ -1265,20 +1271,29 @@ public sealed class DemoHost : IDisposable
 
             // The names `CTEEffectDispatch`'s `m_iEffectName` indexes (`GetEffectNameFromIndex`).
             case CreateStringTableMessage { Name: EffectDispatchFeed.TableName } effectNames:
-                Dispatches.Names.Replace(effectNames.Entries);
+                Effects.Dispatches.Names.Replace(effectNames.Entries);
                 break;
 
             case UpdateStringTableMessage update when _state.StringTableName(update.TableId) == EffectDispatchFeed.TableName:
-                Dispatches.Names.Apply(update.Entries);
+                Effects.Dispatches.Names.Apply(update.Entries);
                 break;
 
             // The particle systems a `"ParticleEffect"` dispatch's `m_nHitBox` names (`GetParticleSystemNameFromIndex`).
             case CreateStringTableMessage { Name: EffectDispatchFeed.ParticleTableName } particleNames:
-                Dispatches.ParticleNames.Replace(particleNames.Entries);
+                Effects.Dispatches.ParticleNames.Replace(particleNames.Entries);
                 break;
 
             case UpdateStringTableMessage update when _state.StringTableName(update.TableId) == EffectDispatchFeed.ParticleTableName:
-                Dispatches.ParticleNames.Apply(update.Entries);
+                Effects.Dispatches.ParticleNames.Apply(update.Entries);
+                break;
+
+            // The decal names a decal temp entity's `m_nIndex` points into.
+            case CreateStringTableMessage { Name: DecalFeed.TableName } decalNames:
+                Effects.Decals.Names.Replace(decalNames.Entries);
+                break;
+
+            case UpdateStringTableMessage update when _state.StringTableName(update.TableId) == DecalFeed.TableName:
+                Effects.Decals.Names.Apply(update.Entries);
                 break;
 
             default:

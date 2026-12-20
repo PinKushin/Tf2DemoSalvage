@@ -6285,3 +6285,17 @@ timeline: the owned `"ParticleEffect"` dispatches, whose stops (`DispatchStops`)
 with the owner's deletion known in advance (`Dormancy.DeletedAfter`), and the entity impacts of the model decals, read
 once per demo for the seek's replay. Both are future knowledge the host cannot hand over. They move with the client's
 own particle property and with the seek replay layer.
+
+**Then the host took the timeline's whole `EffectFeeds`, not a lone dispatch feed.** One builder for every one-shot temp
+entity (D293): `DemoHost.Effects` records each fired one, with `bIsPlayer` and the shooter read off the host's table as it
+fires (`CL_FireEvents` runs `PostDataUpdate` then). The host's place counter is the feeds' own (`EffectFeeds.Offered`).
+The explosion bursts, the blood, the `CTETFParticleEffect` bursts and the sparks read it next to the dispatches, through
+`BurstFrame.Effects` and `ImpactFrame.Effects`. The tests play each synthetic demo on a host as well (`Hosted.Build`,
+`SyntheticEffects.Fired`, which adds a tail packet so an effect in the demo's last ticks still fires).
+
+*Measured*, the probe now `host-effects`, on f12, every feed paired by position: dispatches 1,878, explosions 2,629,
+decals 2,333, blood 2,812, TF particles 75, sparks 230, every one equal on both sides, ticks included. Shots 1,425, of
+which 3 differ, and only in the shooter's weapon. The timeline read it when the shot ARRIVED, the host reads it when
+it FIRES, an interp window later: twice a different weapon (the shooter switched inside the window), once none. The
+engine reads it at the fire (`FX_FireBullets` from `C_TEFireBullets::PostDataUpdate`), so the host's are the right
+ones. The viewer's shots already came from `ClientShots` at the fire, so nothing drawn changes.

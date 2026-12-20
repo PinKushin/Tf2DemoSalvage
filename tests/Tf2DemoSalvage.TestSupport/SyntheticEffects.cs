@@ -169,6 +169,37 @@ internal static class SyntheticEffects
         params Effect[] effects) =>
         DemoWithLightStyles(entities, effectNames, particleNames, [], changes, effects);
 
+    /// <summary>
+    /// The one-shot temp entities a host fires playing <paramref name="demo"/> to its end (D283 group G), at the default
+    /// interp: what the viewer's presenters read in place of the timeline's lists.
+    /// </summary>
+    /// <param name="demo">The demo's bytes.</param>
+    /// <returns>The host's feeds.</returns>
+    /// <remarks>
+    /// **An empty packet is added an interp window and more past the last**, so an effect in the demo's last packets
+    /// fires: the host stops at the demo's end with any event still queued unfired, as the client does.
+    /// </remarks>
+    public static EffectFeeds Fired(ReadOnlyMemory<byte> demo)
+    {
+        List<DemoCommand> read = [.. DemoCommandReader.Read(demo[DemoHeader.SizeBytes..]).Where(command => command.Type != DemoCommandType.Stop)];
+        int last = read.Where(command => command.Type == DemoCommandType.Packet).Max(command => command.Tick);
+        read.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, last + 20));
+        byte[] tailed = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. read]);
+
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(tailed.AsMemory(DemoHeader.SizeBytes))],
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(),
+            _ => new ClientEntityList(_ => false));
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        return host.Effects;
+    }
+
     /// <summary>A demo with an empty packet at every tick its own packets leave out, up to its last.</summary>
     /// <param name="demo">The demo's bytes.</param>
     /// <returns>The padded demo's bytes.</returns>

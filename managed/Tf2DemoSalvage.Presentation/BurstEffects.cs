@@ -31,6 +31,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Silent">Whether this pass is a seek's replay, which nobody hears.</param>
 /// <param name="Seeked">Whether this frame landed by a seek, the frame's one skip decision, a transport jump (`FrameSkip`) — what rebuilds a burst (D221).</param>
 /// <param name="Reloads">The sound side's reload count (`SoundPresenter.Reloads`), which the CritPower loops read (B903).</param>
+/// <param name="Effects">The one-shot temp entities the drawn host fired (D283 group G); null starts none.</param>
 public readonly record struct BurstFrame(
     DemoTimeline? Timeline,
     LoadedMap? Loaded,
@@ -48,7 +49,8 @@ public readonly record struct BurstFrame(
     SoundScriptCatalog? Scripts,
     bool Silent,
     bool Seeked = false,
-    int Reloads = 0);
+    int Reloads = 0,
+    EffectFeeds? Effects = null);
 
 /// <summary>What a frame's map and game hold that the bursts read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="Systems">The map's particle systems by name.</param>
@@ -58,7 +60,6 @@ public readonly record struct BurstFrame(
 /// <param name="Read">Opens a path out of the game's content; null without a game.</param>
 /// <param name="Items">The item schema.</param>
 /// <param name="Scripts">The soundscripts the game loaded.</param>
-/// <param name="Dispatches">The effect dispatches the drawn host fired (D283 group G); null fires none.</param>
 internal readonly record struct BurstWorld(
     IReadOnlyDictionary<string, ParticleSystem>? Systems,
     IReadOnlyList<ShotTracer>? Tracers,
@@ -66,8 +67,7 @@ internal readonly record struct BurstWorld(
     MapLevel? Level,
     Func<string, byte[]?>? Read,
     ItemSchema? Items,
-    IReadOnlyDictionary<string, SoundScriptEntry>? Scripts,
-    EffectDispatchFeed? Dispatches = null);
+    IReadOnlyDictionary<string, SoundScriptEntry>? Scripts);
 
 /// <summary>
 /// Every one-shot particle effect a demo starts — explosions, tracers, blood, splashes, muzzle flashes, dispatched
@@ -491,8 +491,7 @@ public sealed class BurstEffects
             frame.Loaded?.Level,
             _read,
             frame.Game?.Weapons.Items,
-            frame.Scripts?.Entries,
-            (frame.Source as TimelineMoments)?.Dispatches);
+            frame.Scripts?.Entries);
 
     /// <summary>The rate line's parts under `--measure`, else null.</summary>
     internal FrameParts? Parts { get; set; }
@@ -545,13 +544,14 @@ public sealed class BurstEffects
         // stepping the bursts it found.
         long searchingAt = System.Diagnostics.Stopwatch.GetTimestamp();
 
-        timeline.Explosions.Between(tick - ExplosionWindowTicks, tick, _blastsNow);
+        _blastsNow.Clear();
+        frame.Effects?.Explosions.Between(tick - ExplosionWindowTicks, tick, _blastsNow);
 
         _burstsNow.Clear();
 
         foreach ((int index, SceneExplosion blast) in _blastsNow)
         {
-            // `bIsPlayer` was resolved against the entity table when the blast arrived, which is when the client asks.
+            // `bIsPlayer` was resolved against the entity table as the blast fired, which is when the client asks.
             string name = _explosions.NameFor(blast, blast.StruckPlayer);
 
             if (!systems.TryGetValue(name, out ParticleSystem? definition))
@@ -596,7 +596,7 @@ public sealed class BurstEffects
         long partAt = Part("camera particles/bursts/explosions", searchingAt);
         AddTracers(tick, systems, new Vector3(viewing.Origin.X, viewing.Origin.Y, viewing.Origin.Z));
         partAt = Part("camera particles/bursts/tracers", partAt);
-        AddBlood(timeline, tick, systems, viewing);
+        AddBlood(tick, systems, viewing);
         partAt = Part("camera particles/bursts/blood", partAt);
         AddSplashes(tick, systems);
         partAt = Part("camera particles/bursts/splashes", partAt);
@@ -899,10 +899,14 @@ public sealed class BurstEffects
     /// swing it. A seek into the window reads the view where it is then. An effect `DispatchParticleEffect` would
     /// attach to a dormant player is not created; the feed keeps no dormancy, so every event is taken as live.
     /// </remarks>
-    private void AddBlood(
-        DemoTimeline timeline, int tick, IReadOnlyDictionary<string, ParticleSystem> systems, FreeCamera viewing)
+    private void AddBlood(int tick, IReadOnlyDictionary<string, ParticleSystem> systems, FreeCamera viewing)
     {
-        TickWindow.Between(timeline.Blood.All, static blood => blood.Tick, tick - BloodWindowTicks, tick, _bloodNow);
+        if (_frame.Effects is not { } effects)
+        {
+            return;
+        }
+
+        TickWindow.Between(effects.Blood.All, static blood => blood.Tick, tick - BloodWindowTicks, tick, _bloodNow);
 
         foreach ((int index, SceneBlood blood) in _bloodNow)
         {
@@ -953,7 +957,7 @@ public sealed class BurstEffects
     /// </remarks>
     private void AddSentryMuzzleFlashes(int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
     {
-        if (_world.Dispatches is not { } dispatches)
+        if (_frame.Effects?.Dispatches is not { } dispatches)
         {
             return;
         }
@@ -2572,7 +2576,7 @@ public sealed class BurstEffects
                 !Reoffer(ParticleDispatchKeys + index) &&
                 string.Equals(timeline.Dispatches.Names.Name(dispatch.Name), "ParticleEffect", StringComparison.Ordinal))
             {
-                AddParticleEffect(ParticleDispatchKeys + index, dispatch, timeline, systems, remember: true);
+                AddParticleEffect(ParticleDispatchKeys + index, dispatch, timeline.Dispatches.ParticleNames, systems, remember: true);
             }
         }
 
@@ -2625,15 +2629,20 @@ public sealed class BurstEffects
             SceneEffectDispatch dispatch = timeline.Dispatches.All[index];
 
             AddParticleEffect(
-                ParticleDispatchKeys + index, dispatch, timeline, systems, _stops[index],
+                ParticleDispatchKeys + index, dispatch, timeline.Dispatches.ParticleNames, systems, _stops[index],
                 _dormantAt[index] ??= DormantAt(timeline.Dormancy, dispatch.Entity));
         }
 
         _liveOwned.RemoveRange(kept, _liveOwned.Count - kept);
 
-        // `C_TETFParticleEffect::PostDataUpdate` is the same dispatch, built on the client.
+        // `C_TETFParticleEffect::PostDataUpdate` is the same dispatch, built on the client as the host fires it.
+        if (_frame.Effects is not { } effects)
+        {
+            return;
+        }
+
         TickWindow.Between(
-            timeline.TfParticleEffects.All, static dispatch => dispatch.Tick, tick - ParticleDispatchWindowTicks, tick, _tfParticlesNow);
+            effects.TfParticleEffects.All, static dispatch => dispatch.Tick, tick - ParticleDispatchWindowTicks, tick, _tfParticlesNow);
 
         foreach ((int index, SceneEffectDispatch dispatch) in _tfParticlesNow)
         {
@@ -2646,7 +2655,7 @@ public sealed class BurstEffects
                 continue;
             }
 
-            AddParticleEffect(TfParticleKeys + index, dispatch, timeline, systems, remember: fromNoEntity);
+            AddParticleEffect(TfParticleKeys + index, dispatch, effects.Dispatches.ParticleNames, systems, remember: fromNoEntity);
         }
     }
 
@@ -2657,13 +2666,13 @@ public sealed class BurstEffects
     private void AddParticleEffect(
         long key,
         SceneEffectDispatch dispatch,
-        DemoTimeline timeline,
+        NameTable particleNames,
         IReadOnlyDictionary<string, ParticleSystem> systems,
         int? stop = null,
         Func<int, bool>? dormantAt = null,
         bool remember = false)
     {
-        string? name = timeline.Dispatches.ParticleNames.Name(dispatch.HitBox);
+        string? name = particleNames.Name(dispatch.HitBox);
         ParticleSystem? definition = name is null ? null : systems.GetValueOrDefault(name);
         ParticleControlPoint? point = definition is null ? null : DispatchedPoint(key, dispatch);
 

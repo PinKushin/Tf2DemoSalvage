@@ -916,7 +916,8 @@ public sealed class TimelineMomentsPlaybackTests
         (TimelineMoments moments, DemoPlayback playback) = Moments();
         using DemoPlayback held = playback;
 
-        moments.Dispatches.ShouldBeSameAs(playback.Host.Dispatches);
-        new TimelineMoments(DemoTimeline.Build(Stepping())).Dispatches.ShouldBeNull();
+        (moments.Effects, moments.Dispatches).ShouldBe((playback.Host.Effects, playback.Host.Effects.Dispatches));
+        TimelineMoments without = new(DemoTimeline.Build(Stepping()));
+        (without.Effects, without.Dispatches).ShouldBe((null, null));
     }
 }

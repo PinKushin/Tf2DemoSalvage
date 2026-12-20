@@ -101,7 +101,7 @@ public sealed class BurstEffectsStepTests
     private static readonly FreeCamera FarAway = new() { Origin = (5000f, 5000f, 5000f) };
 
     private static DemoTimeline Timeline(params SyntheticEffects.Effect[] effects) =>
-        DemoTimeline.Build(SyntheticEffects.Demo(Players, EffectNames, ParticleNames, [], effects));
+        Hosted.Build(SyntheticEffects.Demo(Players, EffectNames, ParticleNames, [], effects));
 
     private static SyntheticEffects.Effect Effect(int tick, string className, params (string Name, PropertyValue Value)[] values) =>
         new(tick, className, values.ToDictionary(static value => value.Name, static value => value.Value, StringComparer.Ordinal));
@@ -122,11 +122,11 @@ public sealed class BurstEffectsStepTests
     }
 
     private static BurstFrame Frame(DemoTimeline timeline, int tick, FreeCamera? viewing = null, bool silent = false, bool firstPerson = false, int? followed = null, bool drawViewmodel = true) =>
-        new(timeline, null, null, tick, viewing ?? FarAway, [], null, tick, true, firstPerson, followed, drawViewmodel, false, null, silent);
+        new(timeline, null, null, tick, viewing ?? FarAway, [], null, tick, true, firstPerson, followed, drawViewmodel, false, null, silent,
+            Effects: Hosted.Fired(timeline));
 
-    private static BurstWorld World(
-        IReadOnlyList<ShotTracer>? tracers = null, IReadOnlyList<ShotImpact>? impacts = null, EffectDispatchFeed? dispatches = null) =>
-        new(Systems, tracers, impacts, null, static path => Files.GetValueOrDefault(path), Items, Scripts, dispatches);
+    private static BurstWorld World(IReadOnlyList<ShotTracer>? tracers = null, IReadOnlyList<ShotImpact>? impacts = null) =>
+        new(Systems, tracers, impacts, null, static path => Files.GetValueOrDefault(path), Items, Scripts);
 
     private static SyntheticEffects.Effect Explosion(int tick) => Effect(
         tick,
@@ -459,7 +459,7 @@ public sealed class BurstEffectsStepTests
         ParticleControlPoint barrel = ParticleControlPoint.Facing(new Vector3(700f, 0f, 40f), 30f);
 
         models.Numbered[(Sentry, 3)] = barrel;
-        bursts.StepOver(Frame(timeline, fired), World(dispatches: timeline.Dispatches));
+        bursts.StepOver(Frame(timeline, fired), World());
 
         bursts.Bursts.ShouldHaveSingleItem().ShouldBe(new ParticleBurst(MuzzleFlashKeys, Systems[system], barrel, fired));
 
@@ -467,7 +467,7 @@ public sealed class BurstEffectsStepTests
         ParticleControlPoint turned = ParticleControlPoint.Facing(new Vector3(700f, 0f, 40f), 90f);
 
         models.Numbered[(Sentry, 3)] = turned;
-        bursts.StepOver(Frame(timeline, fired + 1), World(dispatches: timeline.Dispatches));
+        bursts.StepOver(Frame(timeline, fired + 1), World());
 
         bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(turned);
     }
@@ -555,7 +555,7 @@ public sealed class BurstEffectsStepTests
         byte[] demo = SyntheticPlayer.DemoOfACorpse(
             3, string.Empty, damageCustom: Decapitation,
             corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter), (106, EntityUpdateType.Delete)]);
-        DemoTimeline timeline = DemoTimeline.Build(demo);
+        DemoTimeline timeline = Hosted.Build(demo);
         using DemoPlayback playback = new(
             SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
             _ => new ClientEntityList(_ => false), 0.25);
@@ -602,7 +602,7 @@ public sealed class BurstEffectsStepTests
         DemoTimeline timeline = Timeline(SentryFlash(100, 1));
         (BurstEffects bursts, _, _) = Presenter();
 
-        bursts.StepOver(Frame(timeline, timeline.Dispatches.All[0].Tick), World(dispatches: timeline.Dispatches));
+        bursts.StepOver(Frame(timeline, timeline.Dispatches.All[0].Tick), World());
 
         bursts.Bursts.ShouldBeEmpty("which stands in for the callback's IsDormant refusal");
     }
@@ -806,7 +806,7 @@ public sealed class BurstEffectsStepTests
     /// <summary>A timeline whose weapon, of an item and owned by a player, raises its muzzle flash parity at tick 100.</summary>
     /// <remarks>The soldier, in slot 1, is this SourceTV recording's local player (`docs/findings/58`); the scout is not.</remarks>
     private static DemoTimeline Firing(int item, int owner = Scout) =>
-        DemoTimeline.Build(SyntheticEffects.Demo(
+        Hosted.Build(SyntheticEffects.Demo(
             [
                 .. Players,
                 new SyntheticEffects.Placed(Weapon, SyntheticEffects.WeaponClass, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
@@ -946,7 +946,7 @@ public sealed class BurstEffectsStepTests
         (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
         (DemoTimeline timeline, int fired) = OneShotTimeline(kind, models);
 
-        BurstWorld world = World(dispatches: timeline.Dispatches);
+        BurstWorld world = World();
 
         bursts.StepOver(Frame(timeline, fired), world);
         ParticleBurst first = bursts.Bursts.ShouldHaveSingleItem("the control: offered when it fires");
@@ -1018,7 +1018,7 @@ public sealed class BurstEffectsStepTests
             lastTick = played.At;
 
             BurstFrame step = Frame(timeline, played.At) with { Seeked = played.Seeked, ShownTick = shown };
-            BurstWorld world = World(dispatches: timeline.Dispatches) with { Systems = FiniteSystems };
+            BurstWorld world = World() with { Systems = FiniteSystems };
             string at = $"frame {frame} at tick {played.At}";
 
             reference.StepOver(step, world).ShouldBe(live.StepOver(step, world), at);
@@ -1164,7 +1164,7 @@ public sealed class BurstEffectsStepTests
             frames.Add(new PlaybackFrame(at, roll < 2, null, default));
         }
 
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticEffects.Demo(
+        DemoTimeline timeline = Hosted.Build(SyntheticEffects.Demo(
             [
                 .. Players,
                 new SyntheticEffects.Placed(Weapon, SyntheticEffects.WeaponClass, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
@@ -1192,7 +1192,7 @@ public sealed class BurstEffectsStepTests
     /// A timeline whose viewmodel, the scout's and holding his scattergun, raises its own muzzle flash parity at tick
     /// 100 — the first-person flash, which the server sends in the viewmodel's counter and to its owner alone (B415).
     /// </summary>
-    private static readonly DemoTimeline FiringInFirstPerson = DemoTimeline.Build(SyntheticEffects.Demo(
+    private static readonly DemoTimeline FiringInFirstPerson = Hosted.Build(SyntheticEffects.Demo(
         [
             .. Players,
             new SyntheticEffects.Placed(Weapon, SyntheticEffects.WeaponClass, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
@@ -1351,8 +1351,8 @@ public sealed class BurstEffectsStepTests
 
             BurstFrame step = Frame(timeline, played.At) with { Seeked = played.Seeked };
 
-            reference.StepOver(step, World(dispatches: timeline.Dispatches));
-            live.StepOver(step, World(dispatches: timeline.Dispatches));
+            reference.StepOver(step, World());
+            live.StepOver(step, World());
 
             live.Bursts.Select(Comparable).ShouldBe(reference.Bursts.Select(Comparable), $"frame {frame} at tick {played.At}");
             liveParticles.Census().ShouldBe(referenceParticles.Census(), $"frame {frame} at tick {played.At}");

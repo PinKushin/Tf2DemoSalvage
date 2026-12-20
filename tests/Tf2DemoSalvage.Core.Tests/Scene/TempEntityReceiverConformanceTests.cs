@@ -96,7 +96,7 @@ public sealed class TempEntityReceiverConformanceTests
             host.RunFrame(host.IntervalPerTick);
         }
 
-        return (recorder, host.Dispatches);
+        return (recorder, host.Effects.Dispatches);
     }
 
     private static Dictionary<string, PropertyValue> Bullet(int player) => new(StringComparer.Ordinal)

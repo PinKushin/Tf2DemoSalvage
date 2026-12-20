@@ -86,7 +86,7 @@ public sealed class ImpactParticlesTests
 
     private static DemoTimeline Timeline(
         IReadOnlyList<SyntheticEffects.Placed> more, IReadOnlyList<SyntheticEffects.Change> changes, params SyntheticEffects.Effect[] effects) =>
-        DemoTimeline.Build(SyntheticEffects.Demo(
+        Hosted.Build(SyntheticEffects.Demo(
             [
                 new(Shooter, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, Red)),
                 new(Victim, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(300f, 0f, 0f, Blue)),
@@ -159,7 +159,7 @@ public sealed class ImpactParticlesTests
     private static ImpactFrame Frame(DemoTimeline timeline, int tick, int width = Width, bool drawMonitors = true) =>
         new(
             timeline, null, tick, new BulletScene(timeline, Empty, null, tick, true), Camera, width, static _ => 1f,
-            static _ => DecalWorld.Empty, drawMonitors, Dispatches: timeline.Dispatches);
+            static _ => DecalWorld.Empty, drawMonitors, Effects: Hosted.Fired(timeline));
 
     private static (ImpactParticles Impacts, FakePosedEntities Models) Presenter()
     {
