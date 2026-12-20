@@ -46,9 +46,13 @@ public static class DemoSounds
     /// <param name="soundscape">Supplies the ambient tracks a map wants.</param>
     /// <param name="audio">The audio log.</param>
     /// <param name="emitted">
-    /// What the client emits itself — every explosion's and bullet landing's sound, from
-    /// <see cref="DemoSystems.AddEffectSounds(GameContent?, IReadOnlyList{BulletLanding})"/> — which
+    /// What the client emits itself — every bullet landing's, medigun's and decapitation's sound, from
+    /// <see cref="DemoSystems.AddEffectSounds(GameContent?, IReadOnlyList{BulletLanding}, IEnumerable{SceneItem})"/> — which
     /// the look-ahead cannot list because no demo message names it. Empty until the schedule has them.
+    /// </param>
+    /// <param name="emittedScripts">
+    /// The scripts the client emits by name, each precached whole (<see cref="Waves"/>): every blast's
+    /// (<see cref="DemoSystems.ExplosionScripts"/>).
     /// </param>
     /// <param name="scripts">The loaded scripts, whose every wave a script sound may deal is precached; null for none.</param>
     /// <param name="modelEvents">The packed models' animation events, whose sounds are precached with the model (<see cref="ModelWaves"/>).</param>
@@ -85,6 +89,7 @@ public static class DemoSounds
         SoundscapeSystem soundscape,
         ILogger audio,
         IReadOnlyList<SceneSound> emitted,
+        IEnumerable<string> emittedScripts,
         IReadOnlyDictionary<string, SoundScriptEntry>? scripts,
         IEnumerable<StudioEvent> modelEvents)
     {
@@ -93,6 +98,7 @@ public static class DemoSounds
         ArgumentNullException.ThrowIfNull(soundscape);
         ArgumentNullException.ThrowIfNull(audio);
         ArgumentNullException.ThrowIfNull(emitted);
+        ArgumentNullException.ThrowIfNull(emittedScripts);
 
         if (played is null || game is null)
         {
@@ -123,6 +129,7 @@ public static class DemoSounds
                     SurfaceWaves(game.Surfaces, scripts).Concat(ModelWaves(modelEvents, scripts)).Concat(played).Concat(
                         emitted.Select(sound => sound.Name)
                             .Concat(ScriptWaves(emitted, scripts))
+                            .Concat(Waves(emittedScripts, scripts))
                             .Distinct(StringComparer.OrdinalIgnoreCase)),
                     soundscape));
 
@@ -168,6 +175,31 @@ public static class DemoSounds
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .SelectMany(script => scripts.TryGetValue(script, out SoundScriptEntry entry) ? entry.Waves : [])
             .Distinct(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>What `PrecacheScriptSound` precaches for each name (SoundEmitterSystem.cpp:397-432).</summary>
+    /// <param name="names">Script names, or raw waves.</param>
+    /// <param name="scripts">The loaded scripts, or null.</param>
+    /// <returns>Each wave once, in name then wave order.</returns>
+    /// <remarks>
+    /// A script's every wave (`InternalPrecacheWaves`); a name no script declares only when it holds `.wav` (any case,
+    /// `Q_stristr`) or `.mp3` (`Q_strstr`), as a wave; anything else nothing.
+    /// </remarks>
+    public static IEnumerable<string> Waves(IEnumerable<string> names, IReadOnlyDictionary<string, SoundScriptEntry>? scripts)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+
+        return names.SelectMany(name => WavesOf(name, scripts)).Distinct(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static IEnumerable<string> WavesOf(string name, IReadOnlyDictionary<string, SoundScriptEntry>? scripts)
+    {
+        if (scripts is not null && scripts.TryGetValue(name, out SoundScriptEntry entry))
+        {
+            return entry.Waves;
+        }
+
+        return name.Contains(".wav", StringComparison.OrdinalIgnoreCase) || name.Contains(".mp3", StringComparison.Ordinal) ? [name] : [];
     }
 
     /// <summary>Every wave of every script a model's client sound events name — the model's sound list, precached with it.</summary>

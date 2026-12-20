@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 
 using Tf2DemoSalvage.Audio;
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
 
@@ -163,6 +166,42 @@ public sealed class ExplosionSoundsTests
         SceneSound early = Sound(20, "early") with { Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 4, 0) };
 
         ExplosionSounds.Merged([late], [early]).Select(sound => sound.Name).ShouldBe(["early", "late"]);
+    }
+
+    /// <remarks>
+    /// The server's precache, which reaches the client in the sound precache table: `CTFWeaponBase::Precache` precaches each
+    /// weapon's `m_szExplosionSound` (tf_weaponbase.cpp:465-467) and `CBaseCombatWeapon::Precache` every shoot sound its item
+    /// replaces (basecombatweapon_shared.cpp:302-309); every team's, because the blast picks by the local team
+    /// (tf_fx_explosions.cpp:142; above Valve in load timing, `ExplosionSounds.Scripts`). An item nobody carried names nothing.
+    /// </remarks>
+    [Test]
+    public void Scripts_ACarriedItem_IsEveryTeamsReplacementWithEveryWeaponsExplosionSound()
+    {
+        Dictionary<string, byte[]> files = new(StringComparer.Ordinal)
+        {
+            ["scripts/TF_WEAPON_ROCKETLAUNCHER.txt"] = Encoding.UTF8.GetBytes("WeaponData\n{\n\"ExplosionSound\" \"Weapon_RPG.Explode\"\n}\n"),
+        };
+        ItemSchema items = ItemSchema.Read(Encoding.UTF8.GetBytes(
+            """
+            "items_game"
+            {
+                "items"
+                {
+                    "513"
+                    {
+                        "visuals" { "sound_special1" "Base.Boom" }
+                        "visuals_red" { "sound_special1" "Red.Boom" }
+                        "visuals_blu" { "sound_single_shot" "Blu.Shot" }
+                    }
+                    "999" { "visuals" { "sound_special1" "Uncarried.Boom" } }
+                }
+            }
+            """));
+
+        ExplosionSounds.Scripts(new ExplosionEffects(path => files.GetValueOrDefault(path)), items, [513])
+            .ShouldBe(
+                ["BaseExplosionEffect.Sound", "Halloween.PumpkinExplode", "Weapon_RPG.Explode", "Base.Boom", "Red.Boom", "Blu.Shot"],
+                ignoreOrder: true);
     }
 
     private static SceneExplosion Blast(int tick = 1, float x = 0f, float y = 0f, float z = 0f) =>

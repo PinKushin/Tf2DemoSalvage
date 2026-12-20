@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
@@ -187,6 +188,20 @@ public sealed class ExplosionEffects
 
         return blast.WeaponId == TfWeaponAliases.PumpkinBomb ? PumpkinSound : sound;
     }
+
+    /// <summary>
+    /// Every script a blast can sound without an item's replacement: <see cref="DefaultSound"/>, <see cref="PumpkinSound"/>
+    /// and each weapon script's `m_szExplosionSound`, which `CTFWeaponBase::Precache` precaches (tf_weaponbase.cpp:465-467).
+    /// </summary>
+    /// <returns>Each once, defaults first, then in alias order.</returns>
+    /// <remarks>
+    /// ponytail: every weapon script, not only the weapons a demo spawned; the explosion sounds are a dozen scripts.
+    /// Narrow by the carried weapons' ids when the list is measured to cost.
+    /// </remarks>
+    public IEnumerable<string> Sounds() =>
+        new[] { DefaultSound, PumpkinSound }
+            .Concat(TfWeaponAliases.All.Select(alias => Script(alias)?.Value(SoundKey)).OfType<string>().Where(static sound => sound.Length > 0))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The angles the effect's control point takes.</summary>
     /// <param name="blast">The explosion.</param>

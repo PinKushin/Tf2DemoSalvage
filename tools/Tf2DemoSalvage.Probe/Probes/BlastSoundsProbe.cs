@@ -87,6 +87,22 @@ public sealed class BlastSoundsProbe : IProbe
             $"{Path.GetFileName(arguments[0])}: {hosted.Count} blast sounds from {fired} blasts the host fired; the schedule held " +
             $"{scheduled.Count} from {timeline.Explosions.All.Count}; {differ} differ; {late} fired by a frame after their stamp's tick"));
 
+        // The level load's preload (D283): every script a blast can sound, from the carried items, against the waves the
+        // whole-demo list preloaded. A wave the host's blasts play that the preload misses decodes in the frame that plays it.
+        CarriedItems carried = ItemLookAhead.Collect(file);
+        HashSet<string> preload = new(
+            DemoSounds.Waves(
+                ExplosionSounds.Scripts(new ExplosionEffects(archives.Read), game.Weapons.Items, carried.Carried.Select(item => item.DefinitionIndex).OfType<int>()),
+                catalog.Entries),
+            StringComparer.OrdinalIgnoreCase);
+        HashSet<string> before = new(scheduled.Select(sound => sound.Name).Concat(DemoSounds.ScriptWaves(scheduled, catalog.Entries)), StringComparer.OrdinalIgnoreCase);
+        string[] missed = [.. hosted.Select(sound => sound.Name).Distinct(StringComparer.OrdinalIgnoreCase).Where(name => !preload.Contains(name))];
+
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"preload: {preload.Count} waves from {carried.Carried.Count()} carried items, against {before.Count} from the whole-demo list; " +
+            $"{missed.Length} played waves not preloaded{(missed.Length > 0 ? ": " + string.Join(' ', missed.Take(5)) : string.Empty)}"));
+
         if (scheduled.Count == 0)
         {
             output.WriteLine("error: control failed: the schedule held no blast sound, so equal counts prove nothing.");

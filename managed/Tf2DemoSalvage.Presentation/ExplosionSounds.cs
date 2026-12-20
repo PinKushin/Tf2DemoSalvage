@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Content.Assets;
@@ -51,6 +52,44 @@ public static class ExplosionSounds
             blast,
             (item, weaponSound) => items?.WeaponSoundReplacement(item, blast.LocalTeam ?? 0, weaponSound),
             hasLocalPlayer: blast.LocalTeam is not null);
+    }
+
+    /// <summary>
+    /// Every script a blast can sound, for the level load to precache: the weapon scripts' explosion sounds
+    /// (<see cref="ExplosionEffects.Sounds"/>) and every team's replacement of every shoot sound of each carried item.
+    /// </summary>
+    /// <param name="effects">The install's explosion effects.</param>
+    /// <param name="items">The item schema, or null for none.</param>
+    /// <param name="carried">The item definitions the recording's weapons carry (<c>CarriedItems</c>).</param>
+    /// <returns>Each script once.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <remarks>
+    /// **The server's precache, as the client receives it in the sound precache table** (the route `DemoSounds.ModelWaves`
+    /// takes too, finding 87): `CTFWeaponBase::Precache` (tf_weaponbase.cpp:465-467) and `CBaseCombatWeapon::Precache`'s every
+    /// `GetShootSound` (basecombatweapon_shared.cpp:302-309), which is the item's replacement for the WEAPON's team
+    /// (tf_weaponbase.cpp:4668-4688). The client's own `PrecacheScriptSound` only looks the index up
+    /// (SoundEmitterSystem.cpp:1427-1433). Not the blasts the recording fires, which only a walk of the whole file knows (D283).
+    ///
+    /// **Every team's replacement, above Valve in load timing only**: the callback picks by the LOCAL team
+    /// (tf_fx_explosions.cpp:142), which can name a script no weapon precached, and TF2 loads that at first play. This list
+    /// loads it with the level, as the whole-demo list it replaces did (B570). What plays is unchanged.
+    /// </remarks>
+    public static IEnumerable<string> Scripts(ExplosionEffects effects, ItemSchema? items, IEnumerable<int> carried)
+    {
+        ArgumentNullException.ThrowIfNull(effects);
+        ArgumentNullException.ThrowIfNull(carried);
+
+        // TEAM_VISUAL_SECTIONS' teams: the base visuals (any other team), red, blue and MvM's giant robots.
+        int[] teams = [0, 2, 3, 4];
+
+        IEnumerable<string> replaced = items is null
+            ? []
+            : carried.Distinct().SelectMany(item => teams.SelectMany(team => Enumerable.Range(0, ItemSchema.WeaponSoundCount)
+                .Select(sound => items.WeaponSoundReplacement(item, team, sound))))
+                .OfType<string>()
+                .Where(static sound => sound.Length > 0);
+
+        return effects.Sounds().Concat(replaced).Distinct(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>The sound each blast makes, in the blasts' own order.</summary>

@@ -315,6 +315,9 @@ public sealed class ItemSchema
         "deploy",
     ];
 
+    /// <summary>`NUM_SHOOT_SOUND_TYPES`: how many `WeaponSound_t` values <see cref="WeaponSoundReplacement"/> answers for.</summary>
+    public static int WeaponSoundCount => WeaponSoundCategories.Length;
+
     /// <summary>How deep a prefab chain is followed before giving up.</summary>
     /// <remarks>
     /// A schema with a cycle would otherwise hang the viewer. Six is well past the deepest real

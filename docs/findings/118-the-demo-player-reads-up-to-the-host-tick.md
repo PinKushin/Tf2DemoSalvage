@@ -6407,6 +6407,23 @@ stamp's tick; the POV pug, 3,483 of 3,483, 0 differ, 3,284 fired a frame late. H
 `RunFrame_ABlast_CarriesTheTickOfTheFrameThatFiredIt` (the host's own clock carried per frame; stamping the fire tick
 instead reddens it) and `Between_ABlastStampedATickBeforeTheFrameThatFiredIt_SoundsInThatFrame` (spanning by the stamp
 reddens it). Each deal path has a differential test against the schedule route it replaced, and each reddens alone
-when its blasts are dropped. Not yet moved: the precache still reads the whole-demo list (B570), until weapons
-precache as the host creates them (`CTFWeaponBase::Precache`, `tf_weaponbase.cpp:465-467`; `GetShootSound`,
-`:4668-4688`). Mediguns, impacts and decapitations are still on the schedule.
+when its blasts are dropped. Mediguns, impacts and decapitations are still on the schedule.
+
+**The blasts' precache is the server's list, not the demo's blasts.** The plan was to precache each weapon's sounds
+as the host creates it, the way `CBaseCombatWeapon::Spawn` calls `Precache` on the client too
+(`basecombatweapon_shared.cpp:170-178`, from `C_BaseEntity::PreDataUpdate`, `c_baseentity.cpp:2169-2174`). *Wrong,
+read before building.* On the client `CBaseEntity::PrecacheScriptSound` only looks the script's index up
+(`SoundEmitterSystem.cpp:1427-1433`); it loads no wave. The waves reach the client in the sound precache table, filled
+by the SERVER's `PrecacheScriptSound` at level load: `CTFWeaponBase::Precache` adds `m_szExplosionSound`
+(`tf_weaponbase.cpp:465-467`) and `CBaseCombatWeapon::Precache` every `GetShootSound` (`basecombatweapon_shared.cpp:302-309`),
+the item's replacement for the weapon's team (`tf_weaponbase.cpp:4668-4688`). So the level load now precaches that
+list, the route `DemoSounds.ModelWaves` already takes (finding 87): every weapon script's explosion sound and every
+carried item's replacements (`ExplosionSounds.Scripts`, from the pre-read's carried items), each expanded as
+`PrecacheScriptSound` expands it (`DemoSounds.Waves`). The whole-demo blast list in `AddEffectSounds` is gone. Every
+team's replacement is listed, not only the weapon's: the blast picks by the local team (`tf_fx_explosions.cpp:142`),
+and TF2 loads another team's replacement at first play, so this is above Valve in load timing only (`docs/ABOVE-VALVE.md`).
+
+*Measured*, `blast-sounds` (the preload against every wave the host's blasts played): f12, 115 waves from 136 carried
+items, against 10 the whole-demo list preloaded, 0 played waves missing; the POV pug, 123 from 170, against 16, 0
+missing. Held by `Scripts_ACarriedItem_IsEveryTeamsReplacementWithEveryWeaponsExplosionSound` and
+`Waves_AScriptAWaveAndAnUnknownName_AreTheScriptsWavesThenTheWave`, each reddened alone by its sabotage.

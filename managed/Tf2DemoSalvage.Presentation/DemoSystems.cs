@@ -119,30 +119,24 @@ public sealed class DemoSystems
     /// sounded with (<see cref="SoundPresenter.ExplosionSound"/>, D283).
     /// </summary>
     /// <param name="game">The install, or null when none is open.</param>
-    /// <returns>The client's sounds, every blast's included, which a precache wants; empty when the demo or the install is missing.</returns>
+    /// <param name="landings">Where the demo's bullets land, in tick order — the map's to know.</param>
+    /// <param name="carried">The items the recording's players carry (<see cref="CarriedItems.Carried"/>), for <see cref="ExplosionScripts"/>.</param>
+    /// <returns>The scheduled client sounds, which a precache wants; empty when the demo or the install is missing.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
-    /// **Two lifetimes meet here, as they do for the appearance.** The blasts are the demo's; their sounds come from
+    /// **Two lifetimes meet here, as they do for the appearance.** The recording is the demo's; the sounds come from
     /// the install's weapon scripts, item schema and soundscripts. So this runs once both are known — after the map
     /// read that opens the install — and it rebuilds the schedule from the demo's own list, so a second call replaces
     /// rather than doubles.
-    ///
-    /// **The listener's team is the local player's as each blast fires** (<see cref="SceneExplosion.LocalTeam"/>). A
-    /// SourceTV recording has one too, the SourceTV client's; with none, `TFExplosionCallback` skips an item's replacement
-    /// (`ExplosionEffects.SoundFor`).
     /// </remarks>
-    public IReadOnlyList<SceneSound> AddEffectSounds(GameContent? game) => AddEffectSounds(game, []);
-
-    /// <summary>As <see cref="AddEffectSounds(GameContent?)"/>, with every bullet's landing sounds too.</summary>
-    /// <param name="game">The install, or null when none is open.</param>
-    /// <param name="landings">Where the demo's bullets land, in tick order — the map's to know.</param>
-    /// <returns>The sounds added.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="landings"/> is null.</exception>
-    public IReadOnlyList<SceneSound> AddEffectSounds(GameContent? game, IReadOnlyList<BulletLanding> landings)
+    public IReadOnlyList<SceneSound> AddEffectSounds(GameContent? game, IReadOnlyList<BulletLanding> landings, IEnumerable<SceneItem> carried)
     {
         ArgumentNullException.ThrowIfNull(landings);
+        ArgumentNullException.ThrowIfNull(carried);
 
         // An earlier install's picker sounds nothing of this one's.
         _sound.ExplosionSound = null;
+        ExplosionScripts = [];
 
         if (game is null || _appearances.Timeline is not { } timeline || _sound.Scripts is not { } scripts)
         {
@@ -150,16 +144,11 @@ public sealed class DemoSystems
         }
 
         ItemSchema? items = game.Weapons.Items;
+        ExplosionEffects effects = new(game.Archives.Read);
 
         // **Each blast sounds from the host that fired it** (D283), with the local team it fired under.
-        _sound.ExplosionSound = ExplosionSounds.Picker(new ExplosionEffects(game.Archives.Read), items);
-
-        // ponytail: the whole demo's blast sounds only for the precache (B570), each under the recorder's team at its tick, until
-        // weapons precache as the host creates them (`CTFWeaponBase::Precache`, tf_weaponbase.cpp:465-467).
-        IReadOnlyList<SceneSound> sounds = ExplosionSounds.For(
-            [.. timeline.Explosions.All.Select(blast => blast with { LocalTeam = timeline.RecorderTeamAt(blast.Tick) })],
-            _sound.ExplosionSound,
-            scripts.Entries);
+        _sound.ExplosionSound = ExplosionSounds.Picker(effects, items);
+        ExplosionScripts = [.. ExplosionSounds.Scripts(effects, items, carried.Select(static item => item.DefinitionIndex).OfType<int>())];
 
         IReadOnlyList<SceneSound> impacts = ImpactSounds.For(landings, scripts.Entries);
         // **Where the medic is DRAWN on that tick** (B531): `EmitSound` on an entity starts at its abs origin, the
@@ -200,11 +189,16 @@ public sealed class DemoSystems
 
         _audioLog.LogInformation(
             "{Message}",
-            $"{sounds.Count} of {timeline.Explosions.All.Count} explosions given a sound; {impacts.Count} impact sounds from " +
-            $"{landings.Count} landings");
+            $"{ExplosionScripts.Count} blast scripts to precache; {impacts.Count} impact sounds from {landings.Count} landings");
 
-        return ExplosionSounds.Merged(sounds, scheduled);
+        return scheduled;
     }
+
+    /// <summary>
+    /// Every script a blast can sound, for the level load to precache (<see cref="ExplosionSounds.Scripts"/>); set by
+    /// <see cref="AddEffectSounds"/>, empty before it or without an install.
+    /// </summary>
+    public IReadOnlyList<string> ExplosionScripts { get; private set; } = [];
 
     /// <summary>
     /// The sounds the client makes from the demo's own records, merged in tick order: the blasts', the bullets' landings,
