@@ -7184,20 +7184,7 @@ public sealed class DemoTimeline
             track.NoteFlip(tick, interval);
         }
 
-        // **A discontinuity is a SEPARATE signal from a restart, and it must not be folded into
-        // `restarted`** (B346). They gate different things: a restart says the animation began
-        // again and creates a transition, while this says the entity JUMPED and destroys the queue.
-        // Folding them would make every teleport also restart the animation, which the engine
-        // does not do — `IncrementInterpolationFrame` touches no sequence state at all
-        // (`baseentity.cpp:8471`).
-        //
-        // **Whether THIS update toggled it, carried on this update's pose** (B880 review 3): `IsNoInterpolationFrame()`
-        // holds from the toggling update until the entity's next (`c_baseentity.h:2164-2167`). **Read off the entity, not
-        // kept on the track** (B880 review 4): the old value is copied at every data update in `EntityStateTable.Apply`, as
-        // `PreDataUpdate` does (`c_baseentity.cpp:2198`), so an update that returned above (a viewmodel, no origin and no
-        // parent, no model and no item) still advances it, and the next pose recorded is not flagged by a stale one. The
-        // first value an entity holds is not a change (B346).
-        bool noInterpolationFrame = state.IsNoInterpolationFrame();
+        // A discontinuity (B346) is not a restart: `ReceivedPose.Of` carries it on the pose, read off the entity (B880 reviews 3-4).
 
         // **The chamber's clock, stamped the frame the two tubes first differ** (B348), which is
         // exactly what `OnDataChanged` does (`tf_weapon_grenadelauncher.cpp:626`):
@@ -7447,8 +7434,6 @@ public sealed class DemoTimeline
         // ticks on exactly half of their updates — the two clusters are 50/50 — so the players,
         // which are the fastest things on screen, were being sampled with 60 ms of jitter that no
         // other entity shared.
-        (float Pitch, float Yaw)? eyeAngles = state.EyeAngles();
-        IReadOnlyList<SceneAnimationLayer> layerElements = state.AnimationLayerElements();
 
         // **Which animation fields this update carried**, the decoder's own list (B876 reviews 1-2, B885).
         AnimationSent sent = EntityState.AnimationSentBy(entity);
@@ -7513,7 +7498,15 @@ public sealed class DemoTimeline
 
         AnimationLatch latched = track.Add(
             tick,
-            new ScenePose
+            // The received half is the one builder's (D293), shared with the host; the track's own clocks go on here.
+            ReceivedPose.Of(
+                state,
+                precache,
+                protocol,
+                combatWeapons.Contains(entity.ClassId),
+                track.ChamberStartedSeconds,
+                track.SpriteScaleRamp,
+                track.SpriteBrightnessRamp) with
             {
                 // **When the animation now playing began**, so `elapsed` downstream is the time
                 // since the server stamped it rather than since the recording opened.
@@ -7522,19 +7515,6 @@ public sealed class DemoTimeline
 
                 // **And where its `m_flAnimTime` began**: the cycle's clock is the highest curtime since (B880 review 15, 4).
                 AnimationJoinTick = track.AnimationJoinTick,
-
-                // **Whether this update toggled the parity**, which the transitioner reads until the next update — the
-                // cut B346 wired (B880 reviews 3 and 4).
-                NoInterpolationFrame = noInterpolationFrame,
-
-                // **A minigun's wind-up state, which is what spins its barrel** (B347).
-                MinigunState = state.MinigunWeaponState(),
-
-                // **The chamber's two tubes and its clock** (B348), carried together because
-                // neither answers anything alone.
-                Chamber = state.ChamberTubes() is { } tubes
-                    ? (tubes.Current, tubes.Goal, track.ChamberStartedSeconds)
-                    : null,
                 X = origin.X,
                 Y = origin.Y,
                 Z = origin.Z,
@@ -7542,182 +7522,8 @@ public sealed class DemoTimeline
                 Yaw = yaw,
                 Roll = roll,
 
-                // **A player's `m_angEyeAngles`, which the track interpolates** (B749): `C_TFPlayer` registers it
-                // `LATCH_SIMULATION_VAR` (`c_tf_player.cpp:3874`). Normalised as the frame's own eye angles are.
-                EyePitch = eyeAngles is { } statedEyes ? Normalize(statedEyes.Pitch) : null,
-                EyeYaw = eyeAngles is { } statedLook ? Normalize(statedLook.Yaw) : null,
-
-                // **Scale defaults to 1, sequence to 0, and both are the engine's own defaults
-                // rather than sentinels of ours.** An absent scale is authored size; an absent
-                // sequence is sequence 0, which m_nSequence is initialised to
-                // (BaseAnimatingOverlay.cpp:104).
-                //
-                // Sequence was -1 until 2026-08-16, meaning "does not animate". Every drawing
-                // consumer clamped it straight back to 0, and the one that compares rather than
-                // clamps — InterpolateCycle, where a sequence change is a cut — saw a change that
-                // never happened and froze the cycle at that boundary.
-                Scale = state.ModelScale() ?? 1f,
-
-                // **The three per-BONE scales, defaulting to 1 like the engine's own members do**
-                // (`c_tf_player.cpp:577`). A demo that never sends them is a demo where TF2 would
-                // also have used 1, so the default is the engine's rather than a fallback (B312).
-                HeadScale = state.BoneScales().Head ?? 1f,
-                TorsoScale = state.BoneScales().Torso ?? 1f,
-                HandScale = state.BoneScales().Hand ?? 1f,
                 // A TF weapon's is the client's own `m_nSequence`, which `SetSequence( 0 )` writes (B873, above).
                 Sequence = tfWeapon ? track.ClientSequence : state.AnimationSequence() ?? 0,
-
-                // The third factor in Valve's advance, c_baseanimating.cpp:5493. Retained and
-                // decoded since the whitelist was written, and read by nothing until now.
-                PlaybackRate = state.PlaybackRate() ?? 1f,
-                Body = state.Body() ?? 0,
-
-                // **The layers this entity sends, which a player never has** (B285).
-                // `tf_player.cpp:774` excludes the array from the player's send table, so these
-                // belong to everything else that animates — sentries carry two to four, measured
-                // on `z1800.dem`, and teleporters, dispensers, sappers and taunt props carry them
-                // too. `AccumulateLayers` walks them in `m_nOrder` over the main sequence.
-                Layers = SceneAnimationLayers.Accumulated(layerElements),
-
-                // **Every element, which the track's per-element histories latch** (B876).
-                LayerElements = layerElements,
-
-                // **Networked, and read by `CalcBoneAdj` to bend one bone** (B288). Decoded since
-                // the whitelist was written and applied by nothing until now — a sentry's barrel
-                // and a door's hinge are wired to these rather than to an animation.
-                BoneControllers = state.BoneControllers(),
-
-                // **The render state, which is what lets anything fade** (B221). All three are on
-                // `DT_BaseEntity`, so they arrive for props, brush entities and players alike —
-                // measured on real matches at 410 of 1,973 entities not fully opaque, with 118 at
-                // `kRenderNone`, which the engine does not draw at all.
-                //
-                // Defaults applied HERE rather than left null, because `ScenePose` carries values
-                // rather than answers: absent alpha is opaque, absent effect is `kRenderFxNone` and
-                // absent mode is `kRenderNormal`, and each of those is the ordinary case rather
-                // than an unknown.
-                RenderAlpha = state.RenderAlpha(),
-                RenderColor = state.RenderRgb(),
-                RenderFx = state.RenderFx() ?? 0,
-                RenderMode = state.RenderMode() ?? 0,
-
-                // `EF_NOSHADOW` and `EF_NORECEIVESHADOW`, which the shadow manager reads (B702, finding 107).
-                NoShadow = state.CastsNoShadow,
-                NoReceiveShadow = state.ReceivesNoShadow,
-
-                // **The distance fade's two bounds** (B268). Zero for both is "does not fade",
-                // which is the common case and the engine's own first branch, so an entity that
-                // never sent them behaves exactly as it did before.
-                FadeMinimumDistance = state.FadeMinimumDistance() ?? 0f,
-                FadeMaximumDistance = state.FadeMaximumDistance() ?? 0f,
-
-                // **The screen fades' scale** (B717): absent is the client's zeroed field, which turns them off.
-                FadeScale = state.FadeScale() ?? 0f,
-
-                // **`DT_Sprite`, whose fields were decoded by nothing until B378.** The SCALE is what
-                // identifies the class here, exactly as the areaportal's start distance does below: no
-                // other table sends `m_flSpriteScale`, so a present one means this entity is a
-                // `CSprite` and every prop that is not gets null rather than a record of zeroes.
-                //
-                // **Each fallback is `CSprite`'s own constructor default rather than a neutral
-                // number.** A missing scale read as zero would make the sprite vanish, where
-                // `DrawSpriteModel` replaces a non-positive scale with 1 outright; a missing
-                // brightness read as zero would draw it black where the engine draws it opaque.
-                Sprite = state.SpriteScale() is { } spriteScale
-                    ? new SceneSprite(
-                        spriteScale,
-                        state.SpriteBrightness() ?? SceneSprite.Default.Brightness,
-                        state.SpriteFrame() ?? 0f,
-                        state.SpriteFramerate() ?? 0f,
-                        state.SpriteGlowProxySize() ?? 0f,
-                        state.SpriteHdrColourScale() ?? SceneSprite.Default.HdrColourScale,
-                        state.SpriteScaleIsWorldSpace() ?? false,
-                        state.SpriteScaleTime() ?? 0f,
-                        track.SpriteScaleRamp ?? SpriteRamp.Created(spriteScale),
-                        state.SpriteBrightnessTime() ?? 0f,
-                        track.SpriteBrightnessRamp ?? SpriteRamp.Created(SceneSprite.Default.Brightness),
-                        state.SpriteAttachedTo() ?? SceneSprite.NotAttached,
-                        state.SpriteAttachment() ?? 0)
-                    : null,
-
-                // **`DT_Beam`, read by nothing until now.** The halo is a model index like the beam's own, so it is
-                // named here, where the precache is, rather than by a drawer that has no table to look it up in.
-                Beam = state.Beam() is { } beam
-                    ? beam with { HaloPath = precache.Path(ModelPrecache.Unpack(beam.HaloIndex, protocol)) }
-                    : null,
-
-                // **`DT_SpriteTrail`, whose sampling parameters nothing read until B475** — the trail drew as a plain
-                // sprite quad of its own material.
-                SpriteTrail = state.SpriteTrail(),
-
-                // **`DT_RopeKeyframe`, a NOBASE table nothing read until B477** — no rope ever reached a track.
-                Rope = state.Rope(),
-
-                // **An areaportal window's three, which travel together or not at all** (B358).
-                // Only `DT_FuncAreaPortalWindow` sends them, so a present start distance is what
-                // identifies the class — and the tuple stays null for every other entity, which is
-                // what the scene tests before applying Valve's distance blend.
-                PortalWindow = state.PortalFadeStartDistance() is { } portalStart
-                    ? (portalStart,
-                        state.PortalFadeDistance() ?? portalStart,
-                        state.PortalTranslucencyLimit() ?? 0f)
-                    : null,
-
-                // **What the entity says its pose parameters are.** Empty for a player, because
-                // `tf_player.cpp:769` excludes the array from their send table and the client
-                // computes theirs — so this cannot override the ones `PoseValues` derives.
-                PoseParameters = state.PoseParameters(),
-
-                // **Compared, not read** (B275). `DoAnimationEvents` restarts its walk when this
-                // differs from the value it saw last, which is how a taunt played twice sounds
-                // twice while its sequence number never moves.
-                ResetEventsParity = state.ResetEventsParity() ?? 0,
-
-                // The engine's zeroed member when never sent (B878): compared at the next bone setup.
-                NewSequenceParity = state.NewSequenceParity() ?? 0,
-
-                // **Skin defaults to 0 because 0 is a real skin**, the model's first family, and a
-                // delta-compressed format only sends what changed from it.
-                //
-                // This line is the one that was missing. Everything downstream was already in
-                // place — ScenePropTrack copies Skin through its clone, with a comment explaining
-                // why losing it draws every entity in family zero, and the renderer reads
-                // prop.Pose.Skin. The value simply never entered the pose, so it was structurally
-                // zero and no assertion could tell that from a demo where zero was correct.
-                Skin = state.Skin() ?? 0,
-                Cycle = state.Cycle() ?? 0f,
-
-                // **In the POSE because it changes while the entity lives, which is the test the
-                // other nine track scalars pass and this one does not** (B244). A weapon is
-                // holstered and drawn again as its owner switches, and `ShouldDraw` reduces to
-                // `m_iState == WEAPON_IS_ACTIVE` for another player's weapon — so a value read off
-                // the track answers with the state at the END of the recording and a medic whose
-                // medigun was away at the final tick drew empty-handed for the whole demo.
-                //
-                // Null rather than 0 for anything that is not a weapon: `m_iState` is declared by
-                // `DT_BaseCombatWeapon`, so a wearable never sends it, and 0 is `WEAPON_NOT_CARRIED`
-                // — a real state a dropped weapon has. Conflating the two would strip the shield
-                // off every demoman.
-                // **Absent means the DEFAULT for a weapon, and "not a weapon" for anything else**
-                // (B245). `CL_CopyNewEntity` decodes an entering entity from its baseline, so a
-                // weapon that has not restated `m_iState` since re-entering the visible set is at
-                // `WEAPON_NOT_CARRIED` — a real value, and one `ShouldDraw` refuses.
-                //
-                // Reading absence as null instead makes it "this is not a weapon", which is the
-                // answer that DRAWS, and it is right for a `CTFWearable`: the Mantreads, a
-                // demoman's shield and a sniper's Razorback are worn whatever is in the hands. The
-                // schema is what separates them, because `m_iState` is declared by
-                // `DT_BaseCombatWeapon` and a class that never reaches that table never had it.
-                WeaponState = state.WeaponState()
-                    ?? (combatWeapons.Contains(entity.ClassId)
-                        ? EntityState.WeaponNotCarried
-                        : null),
-
-                // EF_NODRAW, or gone from the visible set. A taken health pack is hidden rather
-                // than deleted because it respawns, so this is a property of the moment.
-                Hidden = !state.IsDrawn,
-                OutOfPvs = !state.IsVisible,
-                Effects = state.Effects(),
             },
             // **The time itself, on the stamp axis** (B880 review 10): `GetLastChangeTime` returns the kept
             // `m_flSimulationTime` (`c_baseentity.cpp:5964-5987`), a SERVER time, carried by the recording's one offset

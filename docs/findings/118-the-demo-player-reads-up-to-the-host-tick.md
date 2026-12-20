@@ -6204,3 +6204,11 @@ above), and named its own price: opening waits for the walk (97.3 s on f12) wher
 "until step 4 lets the window draw behind the walk". So it is a slower open, built for step 4 to remove along with the
 builder it re-homes: the intermediate D155 rules out. The builder stays driven by the decode until step 4 deletes it,
 and the doubled pass goes with it.
+
+**The received pose has one builder** (D293). What the wire says about how an entity is drawn (origin, angles, eye
+angles, scales, sequence, layers, controllers, render state, fades, sprite, beam, trail, rope, portal window, pose
+parameters, parities, skin, cycle, weapon state, visibility, effects) moved out of `RecordProp`'s initializer into
+`ReceivedPose.Of`, so the host builds its scene props from the same function the timeline's tracks record with. The
+track keeps only what is its own clock: the animation start, a TF weapon's client `m_nSequence`, the chamber and the
+sprite ramps, applied with `with`. A pure move; the Core and Scene suites under the timeline, prop, pose, sprite, beam,
+weapon and host filters pass unchanged (1,291 of 1,293 with 2 skipped, and 1,766 of 1,766).
