@@ -133,7 +133,7 @@ public sealed class CarriedItems : HashSet<(string ClassName, int Item)>
         }
 
         _made[(slot, isWeapon)] = (item, item.Version);
-        SceneItem carried = DemoTimeline.ItemOf(slot, item, isWeapon);
+        SceneItem carried = ItemFields.ItemOf(slot, item, isWeapon);
         _carried.TryAdd(
             new CarriedKey(
                 carried.ClassName, carried.DefinitionIndex, carried.Quality, carried.Level, carried.AccountId, carried.ItemId,
@@ -243,7 +243,7 @@ public static class ItemLookAhead
                         soundNames.Add(updated, state.StringTableName(updated.TableId));
                         break;
                     case SoundsMessage { Count: > 0 } played:
-                        foreach (SceneSound sound in DemoTimeline.SoundsOf(
+                        foreach (SceneSound sound in ServerSounds.Of(
                             played, soundNames, protocol, command.Tick, command.Type == DemoCommandType.Signon))
                         {
                             pairs.Play(sound);
@@ -312,7 +312,7 @@ public static class ItemLookAhead
                         if (applied.UpdateType == EntityUpdateType.Enter
                             || applied.Properties.Any(static property => property.Definition.ElementScoped))
                         {
-                            pairs.ItemWires.Add((item, DemoTimeline.EconWire(entity)));
+                            pairs.ItemWires.Add((item, ItemFields.EconWire(entity)));
                         }
 
                         // An item entity is never a rope, so its model is the first two choices.

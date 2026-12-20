@@ -6198,8 +6198,9 @@ started, and now starts the walk after. The device reload (`LoadMap`) still clea
 so a walk still under way through a lost device drops the shots it crosses in that window: named, not fixed (interpolated:
 a device lost while the walk still runs has not been seen in a log). *Not tested:* no viewer test loads a map with shots.
 
-**The plan's "the builder observes the walk" is dropped.** The handoff had the timeline's builder riding the walk's host
-so the decode stops running a host pass of its own (the f12 cost from 67.9 s to 107.0 s recorded above). That builds a
-timeline from a new place only for step 4 to delete the builder, which is the intermediate D155 rules out; and it would
-make the load wait for the whole walk, since every timeline reader expects a finished recording. The cost goes with the
-builder in step 4 instead.
+**3c's "the walk builds the timeline" is dropped, reversing the revised plan above.** That plan had the builder ride the
+walk's host so the decode stops running a host pass of its own (the f12 decode cost from 67.9 s to 107.0 s recorded
+above), and named its own price: opening waits for the walk (97.3 s on f12) where it waits for the build (about 72 s),
+"until step 4 lets the window draw behind the walk". So it is a slower open, built for step 4 to remove along with the
+builder it re-homes: the intermediate D155 rules out. The builder stays driven by the decode until step 4 deletes it,
+and the doubled pass goes with it.

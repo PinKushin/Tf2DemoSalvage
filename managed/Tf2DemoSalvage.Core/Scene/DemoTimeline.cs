@@ -1488,9 +1488,6 @@ public sealed class DemoTimeline
     /// <summary>`TF_CLASS_HEAVYWEAPONS` (tf_shareddefs.h:212), whose minigun freezes the air-walk while it spins.</summary>
     private const int HeavyClass = 6;
 
-    /// <summary>`SND_IGNORE_PHONEMES`, soundflags.h:128.</summary>
-    private const int IgnorePhonemesFlag = 1 << 8;
-
     /// <summary>`m_bPlayingMannVsMachine` (tf_gamerules.cpp:1517), reached like the round through the proxy.</summary>
     private const string MannVsMachineProperty = "DT_TFGameRules.m_bPlayingMannVsMachine";
 
@@ -1740,29 +1737,6 @@ public sealed class DemoTimeline
 
     private static readonly string[] TeamProperties = EntityState.TeamProperties;
 
-    /// <summary>An item entity's wire attribute inputs.</summary>
-    /// <remarks>
-    /// `INVALID_ITEM_ID` is `(itemid_t)-1` (`econ_item_constants.h:443`): both networked halves all-ones. Never-sent reads
-    /// as invalid, which routes an era demo — no econ system at all — to the definition's own attributes at resolve time.
-    /// </remarks>
-    internal static EconAttributeWire EconWire(EntityState state) =>
-        new(
-            state.EconAttributes(EconAttributeList.Local),
-            state.EconAttributes(EconAttributeList.NetworkedForDemos),
-            ItemIdOf(state) != SceneItem.InvalidItemId);
-
-    /// <summary>The item view's `m_iTeamNumber`, `TF_TEAM_RED` (econ_item_view.cpp:264) when unsent.</summary>
-    private static int ItemTeamOf(EntityState state) => state.Integer(ItemTeamProperty) ?? 2;
-
-    /// <summary>`m_iTeamNumber` of the item view (econ_item_view.cpp:205): set with the weapon's team (tf_weaponbase.cpp:5886-5895).</summary>
-    private const string ItemTeamProperty = "DT_ScriptCreatedItem.m_iTeamNumber";
-
-    /// <summary>`GetItemID()`: the two networked halves, or `INVALID_ITEM_ID` when either is unsent.</summary>
-    internal static ulong ItemIdOf(EntityState state) =>
-        state.Integer("DT_ScriptCreatedItem.m_iItemIDHigh") is { } high && state.Integer("DT_ScriptCreatedItem.m_iItemIDLow") is { } low
-            ? unchecked(((ulong)(uint)high << 32) | (uint)low)
-            : SceneItem.InvalidItemId;
-
     internal sealed partial class Builder
     {
     /// <summary>`MedicGetChargeLevel`'s medigun (tf_player_shared.cpp:13038): the first `CWeaponMedigun` in `m_hMyWeapons`.</summary>
@@ -1816,10 +1790,10 @@ public sealed class DemoTimeline
         return items;
     }
 
-    /// <summary>What <see cref="ItemOf"/> answered for one item entity, and at which of its versions.</summary>
+    /// <summary>What <see cref="ItemFields.ItemOf"/> answered for one item entity, and at which of its versions.</summary>
     private readonly record struct RememberedItem(EntityState State, long Version, bool IsWeapon, SceneItem Item);
 
-    /// <summary><see cref="ItemOf"/>, handed back as last made while the item entity is unchanged since (its version).</summary>
+    /// <summary><see cref="ItemFields.ItemOf"/>, handed back as last made while the item entity is unchanged since (its version).</summary>
     /// <remarks>
     /// **The frame build made every player's every item afresh, every frame** (z1800, 2026-12-05): an item reads only its
     /// own entity, so an unchanged entity makes an equal record, and <see cref="SameAsBefore{T}"/> then kept the earlier
@@ -1835,7 +1809,7 @@ public sealed class DemoTimeline
             return held.Item;
         }
 
-        SceneItem made = ItemOf(slot, item, isWeapon);
+        SceneItem made = ItemFields.ItemOf(slot, item, isWeapon);
         remembered[slot] = new RememberedItem(item, item.Version, isWeapon, made);
         return made;
     }
@@ -1882,43 +1856,12 @@ public sealed class DemoTimeline
     }
     }
 
-    /// <summary>One item entity as a <see cref="SceneItem"/>, with its quality and `m_bDisguiseWearable` (tf_item_wearable.cpp:33).</summary>
-    internal static SceneItem ItemOf(int slot, EntityState item, bool isWeapon) =>
-        new(slot, item.ClassName, item.ItemDefinitionIndex(), EconWire(item), isWeapon)
-        {
-            Quality = item.Integer("DT_ScriptCreatedItem.m_iEntityQuality"),
-            Level = item.Integer("DT_ScriptCreatedItem.m_iEntityLevel") ?? 0,
-            AccountId = unchecked((uint)(item.Integer("DT_ScriptCreatedItem.m_iAccountID") ?? 0)),
-            ItemId = ItemIdOf(item),
-            TeamNumber = ItemTeamOf(item),
-            IsDisguiseWearable = item.Integer("DT_TFWearable.m_bDisguiseWearable") is > 0,
-            ChargeBeginTime = item.Number("DT_PipebombLauncherLocalData.m_flChargeBeginTime")
-                ?? item.Number("DT_ParticleCannon.m_flChargeBeginTime") ?? 0f,
-            PrimaryAmmoType = item.Integer("DT_LocalWeaponData.m_iPrimaryAmmoType"),
-            EffectBarRegenTime = item.Number("DT_LocalTFWeaponData.m_flEffectBarRegenTime") ?? 0f,
-            LastFireTime = item.Number("DT_LocalTFWeaponData.m_flLastFireTime") ?? 0f,
-            Energy =item.Number("DT_TFWeaponBase.m_flEnergy") ?? 0f,
-            KillComboClass = item.Integer("DT_TFWeaponBase.m_nKillComboClass") ?? 0,
-            KillComboCount = item.Integer("DT_TFWeaponBase.m_nKillComboCount") ?? 0,
-            KnifeExists = item.Integer("DT_TFWeaponKnife.m_bKnifeExists") is > 0,
-            KnifeMeltTimestamp = item.Number("DT_TFWeaponKnife.m_flKnifeMeltTimestamp") ?? 0f,
-            KnifeRegenerateDuration = item.Number("DT_TFWeaponKnife.m_flKnifeRegenerateDuration") ?? 0f,
-            MinicritCharge = item.Number("DT_WeaponChargedSMG.m_flMinicritCharge") ?? 0f,
-            RocketPackEnabled = item.Integer("DT_TFWeaponRocketPack.m_bEnabled") is > 0,
-            NumCharges = item.Integer("DT_TFPowerupBottle.m_usNumCharges") ?? 0,
-            FlameThrowerState = item.Integer("DT_WeaponFlameThrower.m_iWeaponState") ?? 0,
-            ChargeLevel = item.Number("DT_LocalTFWeaponMedigunData.m_flChargeLevel")
-                ?? item.Number("DT_TFWeaponMedigunDataNonLocal.m_flChargeLevel") ?? 0f,
-            ChargeRelease = item.Integer("DT_WeaponMedigun.m_bChargeRelease") is > 0,
-            ChargeResistType = item.Integer("DT_WeaponMedigun.m_nChargeResistType") ?? 0,
-        };
-
     internal sealed partial class Builder
     {
     /// <summary>`m_Shared.GetDisguiseWeapon()`'s item (tf_hud_playerstatus.cpp:457), or null.</summary>
     private static SceneItem? DisguiseWeaponItem(EntityState player, EntityStateTable entities) =>
         EntityState.Slot(player.Integer("DT_TFPlayerShared.m_hDisguiseWeapon")) is { } slot && entities.TryGet(slot, out EntityState? weapon)
-            ? ItemOf(slot, weapon, isWeapon: true)
+            ? ItemFields.ItemOf(slot, weapon, isWeapon: true)
             : null;
 
     /// <summary>`m_flItemChargeMeter`, one per slot through `LAST_LOADOUT_SLOT_WITH_CHARGE_METER` (tf_player_shared.h:1124); null unsent.</summary>
@@ -3113,52 +3056,6 @@ public sealed class DemoTimeline
     /// <returns>The init.</returns>
     internal static SceneVoiceInit VoiceInitOf(VoiceInitMessage init, int tick, int protocol) =>
         new(tick, init.Codec, init.Quality, init.SampleRate, protocol);
-
-    /// <summary>The sounds an `svc_Sounds` carries, each as the timeline records it (shared with <see cref="DemoHost"/>, D283 group C).</summary>
-    /// <param name="played">The message.</param>
-    /// <param name="soundNames">The `soundprecache` table as read so far.</param>
-    /// <param name="protocol">The network protocol.</param>
-    /// <param name="tick">The tick of the command that carried it.</param>
-    /// <param name="fromSignon">Whether that command is a signon.</param>
-    /// <returns>The sounds, in the order the server wrote them.</returns>
-    internal static IEnumerable<SceneSound> SoundsOf(SoundsMessage played, SoundNames soundNames, ushort protocol, int tick, bool fromSignon) =>
-        SoundDecoder.Decode(played.Body.Span, played.Count, played.BodyBits, protocol).Select(sound => new SceneSound(
-                tick,
-
-                // Empty rather than dropped when the number names nothing: an
-                // unresolvable sound still happened, and discarding it would make a
-                // gap in the table look like silence in the recording.
-                soundNames.Resolve(sound.SoundNumber) ?? string.Empty,
-                sound.SoundNumber,
-                sound.EntityIndex,
-                sound.Channel,
-                sound.Volume,
-                sound.SoundLevel,
-                sound.Pitch,
-                sound.DelaySeconds,
-                sound.OriginX,
-                sound.OriginY,
-                sound.OriginZ,
-                sound.IsAmbient,
-                (sound.Flags & SoundDecoder.StopFlag) != 0,
-                fromSignon)
-            {
-                ChangesVolume = (sound.Flags & SoundDecoder.ChangeVolumeFlag) != 0,
-                ChangesPitch = (sound.Flags & SoundDecoder.ChangePitchFlag) != 0,
-                ServerTimed = (sound.Flags & SoundDecoder.DelayFlag) != 0,
-
-                // `params.fromserver`, which `CL_DispatchSound` sets for every network sound (B732).
-                FromServer = true,
-
-                // `SND_IGNORE_PHONEMES` (soundflags.h:128): the mouth skips this one (B513).
-                IgnoresPhonemes = (sound.Flags & IgnorePhonemesFlag) != 0,
-
-                // `nSpeakerEntity` (soundinfo.h:366): the mouth the mixer moves when not -1 (B513).
-                SpeakerEntity = sound.SpeakerEntity,
-
-                // `SND_SPEAKER` (soundflags.h:125): a microphone's speaker plays it (B724).
-                ThroughSpeaker = (sound.Flags & SoundDecoder.SpeakerFlag) != 0,
-            });
 
     /// <summary>Every `controlpoint_starttouch` and `controlpoint_endtouch` (-1 area), and every `ResetHUD` (player -2), in tick order.</summary>
     public IReadOnlyList<(int Tick, int Player, int Area)> TouchChanges { get; private init; } = [];
@@ -4358,7 +4255,7 @@ public sealed class DemoTimeline
                     // stream: each sound is written against the one before it, so it can only be
                     // read in order and only once.
                     case SoundsMessage { Count: > 0 } played:
-                        foreach (SceneSound sound in SoundsOf(played, soundNames, (ushort)protocol, command.Tick, command.Type == DemoCommandType.Signon))
+                        foreach (SceneSound sound in ServerSounds.Of(played, soundNames, (ushort)protocol, command.Tick, command.Type == DemoCommandType.Signon))
                         {
                             sounds.Add(sound);
                         }
@@ -6321,7 +6218,7 @@ public sealed class DemoTimeline
                 weaponEcon = TfWeaponModels.EconWireOf(carried);
 
                 // The item view's own team, attributes or not: what its war paint is composited for (B754).
-                weaponTeam = ItemTeamOf(carried);
+                weaponTeam = ItemFields.ItemTeamOf(carried);
             }
 
             bool seen = last.TryGetValue(entity.EntityIndex, out SceneViewmodel before);
@@ -7095,7 +6992,7 @@ public sealed class DemoTimeline
                 continue;
             }
 
-            track.Econ = EconWire(state);
+            track.Econ = ItemFields.EconWire(state);
 
             break;
         }
@@ -7104,14 +7001,14 @@ public sealed class DemoTimeline
         // instance baseline sends no element-scoped property in any delta, so the loop above never ran for it, and the
         // drawn weapon carried no paint kit while the player's item list, read from the whole state, did. Read once, only
         // when the loop did not; an entity with no attribute keeps no wire, as before.
-        if (fresh && track.Econ is null && EconWire(state) is { } created
+        if (fresh && track.Econ is null && ItemFields.EconWire(state) is { } created
             && (created.Local.Count > 0 || created.NetworkedForDemos.Count > 0))
         {
             track.Econ = created;
         }
 
         // The item view's team (`m_iTeamNumber`), attributes or not: its war paint's (B754). Held like the item.
-        track.ItemTeam = state.Integer(ItemTeamProperty) ?? track.ItemTeam;
+        track.ItemTeam = state.Integer(ItemFields.ItemTeamProperty) ?? track.ItemTeam;
 
         // **The flag as the entity holds it, not sticky** (B548). `m_bDisguiseWearable` is a plain networked bool
         // (`tf_item_wearable.h:45`, `SetDisguiseWearable( bool )`), so the client holds what was last received; the

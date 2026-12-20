@@ -1124,7 +1124,7 @@ internal sealed class TfWeaponModels
         IReadOnlyList<EconAttributeValue> forDemos = item.EconAttributes(EconAttributeList.NetworkedForDemos);
 
         return local.Count > 0 || forDemos.Count > 0
-            ? new EconAttributeWire(local, forDemos, DemoTimeline.ItemIdOf(item) != SceneItem.InvalidItemId)
+            ? new EconAttributeWire(local, forDemos, ItemFields.ItemIdOf(item) != SceneItem.InvalidItemId)
             : null;
     }
 

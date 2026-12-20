@@ -1465,7 +1465,7 @@ public sealed class DemoHost : IDisposable
                 break;
 
             case SoundsMessage { Count: > 0 } played:
-                HearSounds(DemoTimeline.SoundsOf(played, _soundNames, _state.NetworkProtocol, tick, command.Type == DemoCommandType.Signon));
+                HearSounds(ServerSounds.Of(played, _soundNames, _state.NetworkProtocol, tick, command.Type == DemoCommandType.Signon));
                 break;
 
             // `CClientState::ProcessVoiceData` (engine.dll x64 `0x1801fa0d0`) and `ProcessVoiceInit` (`0x1801fa2b0`), as read:

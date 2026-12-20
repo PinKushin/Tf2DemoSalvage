@@ -422,7 +422,7 @@ public sealed class ClientEntityPackets(
         // Every econ entity's item, which a player's hooks read through his `m_Providers` (`CAttributeContainer`,
         // `attribute_manager.cpp:730-745`): a TF weapon, and anything with an attribute container (D283 group G).
         entity.Item = entity.IsTfWeapon || state.Integer(TfWeaponModels.ContainerParityProperty) is not null
-            ? DemoTimeline.ItemOf(entity.Index, state, isWeapon: entity.IsTfWeapon)
+            ? ItemFields.ItemOf(entity.Index, state, isWeapon: entity.IsTfWeapon)
             : null;
     }
 
