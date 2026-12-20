@@ -154,7 +154,7 @@ public sealed class HudEventFeed
     /// <param name="events">The events.</param>
     /// <param name="mapName">The demo's map, such as `cp_process_final`.</param>
     /// <param name="localVisionFlags">
-    /// `g_nLocalPlayerVisionFlags` as the events find it: the flags the frame before computed (<see cref="MomentPresenter.VisionHeld"/>).
+    /// `g_nLocalPlayerVisionFlags` as the events find it: the flags the frame before computed.
     /// </param>
     /// <returns>The events as the HUD receives them.</returns>
     /// <remarks>

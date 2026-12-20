@@ -1872,7 +1872,7 @@ public sealed partial class CheckpointPassTests
         sound.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d, move: seeker.Frames.Skip, host: seeker.Heard(tick));
 
         return $"{seeker.Models.Save().Fingerprint()} {seeker.Moments.Source?.SaveFeet()?.Fingerprint()} " +
-            $"vision {seeker.Moments.VisionDrawn?.Vision}/{seeker.Moments.VisionHeld?.Vision} deck {sound.SaveDeck().Fingerprint()}";
+            $"vision {seeker.Moments.VisionDrawn?.Vision} deck {sound.SaveDeck().Fingerprint()}";
     }
 
     /// <summary>A pipeline of the test's own, wired as the window's and the pass's are.</summary>

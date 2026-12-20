@@ -254,11 +254,7 @@ public sealed class MomentPresenter
             // A new recording starts from a client that has computed nothing: no local player, so 0 (`cdll_util.cpp:94-104`).
             // A skip's HUD frame can run before its first `Show` and must not read the old recording's flags (review 9, item 3).
             VisionDrawn = null;
-            VisionHeld = null;
-            _visionAt = null;
-            _visionHostFrame = null;
             _hostFrameRead = null;
-            _hostFrameDrawn = false;
         }
     }
 
@@ -386,7 +382,6 @@ public sealed class MomentPresenter
     {
         _inHostFrame = open;
         _hostFrameRead = null;
-        _hostFrameDrawn = false;
 
         // And the source's, whose frame keeps one answer to a jump waiting on the walk (D270).
         (Source as TimelineMoments)?.HostFrame(open);
@@ -406,7 +401,6 @@ public sealed class MomentPresenter
         if (_inHostFrame)
         {
             _hostFrameRead = null;
-            _hostFrameDrawn = false;
             _hostFrames++;
 
             // Its own frame for the source too: a jump that waited in the last pre-roll frame is asked again (round 9).
@@ -425,9 +419,6 @@ public sealed class MomentPresenter
 
     /// <summary>The read tick of this host frame's first show; null before it.</summary>
     private double? _hostFrameRead;
-
-    /// <summary>Whether this host frame has computed its flags once.</summary>
-    private bool _hostFrameDrawn;
 
     /// <summary>
     /// While true, every show samples as a playing frame whatever the transport says: a seek's window ticks, which are the
@@ -739,9 +730,11 @@ public sealed class MomentPresenter
         _reposing = false;
     }
 
-    /// <summary>
-    /// This drawn frame's flags from the source, once — and the frame before's kept as <see cref="VisionHeld"/>.
-    /// </summary>
+    /// <summary>This drawn frame's flags from the source.</summary>
+    /// <remarks>
+    /// A game event finds the flags of the render before its read from the host's stamp (`SceneGameEvent.Vision`, D283
+    /// group G), so no frame-before copy is kept here.
+    /// </remarks>
     private VisionFrame? DrawnVision(IMomentSource source, double tick)
     {
         if (PlayersOnly)
@@ -749,47 +742,13 @@ public sealed class MomentPresenter
             return null;
         }
 
-        // Only a NEW frame moves the held flags on (B873 review 9, item 1): a second build of the same frame — a reprojection
-        // after the camera moved, a skip's batch redrawn at its own tick, a landing on the last batch's tick — is the same
-        // `OnRenderStart`, so the events of its packets still find the frame before's (`cdll_client_int.cpp:2151`). A frame
-        // is new when the tick it had read through or the tick it draws moved. Inside a host frame, only its first
-        // computation is a new frame (review 10, items 1-2): its later batches and a reprojection are the same frame. And
-        // that first computation is the frame a show outside any host frame already drew when their ticks agree — a paused
-        // step from the window thread's scrub (`PlaybackPresenter.OnScrubbed`), reprojected in the next host frame
-        // (review 11, item 2). **A computation in ANOTHER host frame is never the same frame** (B873 review 15, Sonnet): two host
-        // frames of reverse play landing on one tick both read from negative infinity, so their ticks agree, yet each is its
-        // own `OnRenderStart` — the key is the host frame, as `VisionRenders` keeps it (review 14, item 1).
-        // Under the guard, a computation in this host frame has not happened yet, so any recorded host frame is another.
-        if ((!_inHostFrame || !_hostFrameDrawn) && (_visionAt != (_frameRead, tick) || (_inHostFrame && _visionHostFrame is not null)))
-        {
-            VisionHeld = VisionDrawn;
-        }
-
-        _visionAt = (_frameRead, tick);
-        _visionHostFrame = _inHostFrame ? _hostFrames : null;
-        _hostFrameDrawn = _inHostFrame;
-
         VisionDrawn = source.VisionFrameAt(_frameRead, tick, _inHostFrame ? _hostFrames : null);
 
         return VisionDrawn;
     }
 
-    /// <summary>The read and drawn ticks of the frame <see cref="VisionDrawn"/> belongs to; null before the first of this source.</summary>
-    private (double Read, double Tick)? _visionAt;
-
-    /// <summary>The host frame <see cref="VisionDrawn"/> was computed in; null for a show outside any.</summary>
-    private long? _visionHostFrame;
-
     /// <summary>The last drawn frame's flags (`g_nLocalPlayerVisionFlags` once its `OnRenderStart` ran); null with none.</summary>
-    /// <remarks>What a game event read during a frame that draws nothing — a skip's — finds (B873 review 8, item 4).</remarks>
     public VisionFrame? VisionDrawn { get; private set; }
-
-    /// <summary>
-    /// The flags the frame before the last drawn one computed: what a game event of the last drawn frame's packets found,
-    /// since those fire as the packet is read and the flags are computed after (`cdll_client_int.cpp:2151`; B873 review 8,
-    /// item 4).
-    /// </summary>
-    public VisionFrame? VisionHeld { get; private set; }
 
     /// <summary>The source and tick <see cref="_entityDormant"/> answers for, this build's.</summary>
     private (IMomentSource Source, double Tick) _dormantOf;

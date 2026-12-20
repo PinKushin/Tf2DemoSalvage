@@ -6803,3 +6803,13 @@ now runs on a host, for a seek from the first tick and a rewind. Sabotage: the s
 - The two HUD probes moved onto the host have not been run against a demo.
 
 Not verified by looking.
+
+### The presenter keeps no frame-before flags (2026-12-20)
+
+`MomentPresenter.VisionHeld` was the flags of the frame before the last drawn one, kept by a guard that decided when a
+build was a "new frame" (a reprojection, a second batch of one host frame, two host frames jumping to one tick). It
+existed so a game event could find the render before its read (`cdll_client_int.cpp:2151`). The host now stamps that on
+each event as it reads it (`SceneGameEvent.Vision`), so nothing in production read `VisionHeld`. It is deleted (D180,
+D295), with the guard and its three fields. Four tests asserted only the guard and are deleted too; the new-recording
+test keeps its `VisionDrawn` half, and the SourceTV `tf_spectate_pyrovision` test reads `VisionDrawn`, which is the
+same value on every frame of that test. Presentation 2766/2766, the four removed cases accounted for.

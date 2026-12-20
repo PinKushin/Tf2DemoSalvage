@@ -218,40 +218,6 @@ public sealed class MomentPresenterTests
     }
 
     /// <remarks>
-    /// **Two host frames jumping to one target are two frames** (B873 review 15, Sonnet; review 14, item 1 one layer down):
-    /// reverse play at a high frame rate lands two frames on one tick, each a jump (`SkipToTick` `0x180074e10`), each its own
-    /// `OnRenderStart`. So the second frame's events find the first's flags. Keyed by `(read, tick)` alone, the second was
-    /// taken as the first redrawn and the held flags never moved. The control: two shows in ONE host frame are one frame.
-    /// </remarks>
-    /// <param name="secondInItsOwnHostFrame">Whether the second show opens a host frame of its own.</param>
-    /// <param name="held">The held flags after the second show.</param>
-    [TestCase(true, 0)]
-    [TestCase(false, -1)]
-    public void Show_TwoHostFramesJumpingToOneTarget_HoldTheFirstsFlags(bool secondInItsOwnHostFrame, int held)
-    {
-        StubSource source = new() { Recorder = null, VisionFlags = 0 };
-        MomentPresenter presenter = Presenter(out FrameLedger _);
-        presenter.Source = source;
-
-        presenter.HostFrame(true);
-        presenter.Jump();
-        presenter.Show(100, View());
-
-        if (secondInItsOwnHostFrame)
-        {
-            presenter.HostFrame(false);
-            presenter.HostFrame(true);
-        }
-
-        source.VisionFlags = VisionModels.PyroFlag;
-        presenter.Jump();
-        presenter.Show(100, View());
-        presenter.HostFrame(false);
-
-        (presenter.VisionHeld?.Vision ?? -1).ShouldBe(held);
-    }
-
-    /// <remarks>
     /// **A skip's batches run, even from a paused transport** (B873 review 15, Fable; `CDemoPlayer::IsPlaybackPaused`
     /// answers false while skipping, engine.dll `0x1800729f0`, B873 review 9, item 1): paused at 11.5 (11 held), a scrub
     /// forward reads batches at 50 and 99 and lands paused at 120. The batches are the frames after the held one, so the
@@ -520,12 +486,11 @@ public sealed class MomentPresenterTests
     }
 
     /// <remarks>
-    /// **A game event finds the flags the frame BEFORE computed** (B873 review 8, item 4; `tf_hud_deathnotice.cpp:790`,
-    /// `cdll_client_int.cpp:2151`): events fire as a frame reads its packets, and `UpdateLocalPlayerVisionFlags` runs after.
-    /// So after the frame drawing 11 (Pyro) the held flags are the frame drawing 10's (none); a new recording holds nothing.
+    /// **A new recording starts from a client that has computed nothing** (`cdll_util.cpp:94-104`; B873 review 9, item 3):
+    /// the drawn flags are the last frame's until the source changes, then none until its first show.
     /// </remarks>
     [Test]
-    public void Show_TwoFramesThenANewSource_HoldsTheFrameBeforesFlagsAndForgetsThemOnTheNewSource()
+    public void Show_TwoFramesThenANewSource_DrawsTheLastFramesFlagsAndForgetsThemOnTheNewSource()
     {
         MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
         StubSource source = new() { Recorder = null, VisionFlags = 0 };
@@ -534,39 +499,11 @@ public sealed class MomentPresenterTests
         presenter.Show(tick: 10, View());
         source.VisionFlags = VisionModels.PyroFlag;
         presenter.Show(tick: 11, View());
-        (int? Held, int? Drawn) twoFrames = (presenter.VisionHeld?.Vision, presenter.VisionDrawn?.Vision);
+        int? twoFrames = presenter.VisionDrawn?.Vision;
 
         presenter.Source = new StubSource { Recorder = null, VisionFlags = VisionModels.PyroFlag };
-        (int? Held, int? Drawn) beforeAnyShow = (presenter.VisionHeld?.Vision, presenter.VisionDrawn?.Vision);
-        presenter.Show(tick: 12, View());
 
-        ((int? Held, int? Drawn) TwoFrames, (int? Held, int? Drawn) BeforeAnyShow, int? AfterNewSource) expected =
-            ((0, VisionModels.PyroFlag), (null, null), null);
-
-        (twoFrames, beforeAnyShow, presenter.VisionHeld?.Vision).ShouldBe(expected);
-    }
-
-    /// <remarks>
-    /// **A second build of one frame is the same `OnRenderStart`** (B873 review 9, item 1): `ReprojectScene` shows the moment
-    /// again at the same tick whenever a followed camera moves, before the overlay reads <see cref="MomentPresenter.VisionHeld"/>.
-    /// The events of the frame drawing 11 must still find the frame drawing 10's flags (0), not this frame's (Pyro). The
-    /// control: the next frame (12) moves them on.
-    /// </remarks>
-    [Test]
-    public void Show_TheSameFrameTwice_HoldsTheFrameBeforesFlagsUntilANewFrame()
-    {
-        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
-        StubSource source = new() { Recorder = null, VisionFlags = 0 };
-        presenter.Source = source;
-
-        presenter.Show(tick: 10, View());
-        source.VisionFlags = VisionModels.PyroFlag;
-        presenter.Show(tick: 11, View());
-        presenter.Show(tick: 11, View());
-        int? reshown = presenter.VisionHeld?.Vision;
-        presenter.Show(tick: 12, View());
-
-        (reshown, presenter.VisionHeld?.Vision).ShouldBe((0, VisionModels.PyroFlag));
+        (twoFrames, presenter.VisionDrawn?.Vision).ShouldBe((VisionModels.PyroFlag, (int?)null));
     }
 
     /// <remarks>
@@ -629,7 +566,7 @@ public sealed class MomentPresenterTests
             timeline,
             [new SceneGameEvent(6, "player_death", new Dictionary<string, object?>(), new Dictionary<int, Tf2DemoSalvage.Core.Net.PlayerInfo>()) { Read = 0 }],
             "cp_test",
-            presenter.VisionHeld?.Vision ?? 0);
+            presenter.VisionDrawn?.Vision ?? 0);
 
         events.Single().LocalVisionFlags.ShouldBe(expected);
     }
@@ -853,34 +790,6 @@ public sealed class MomentPresenterTests
         presenter.Show(50, View());
 
         source.VisionReads[^1].ShouldBe(double.NegativeInfinity);
-    }
-
-    /// <remarks>
-    /// **A frame first shown outside a host frame is the same frame when the next host frame reprojects it** (B873 review
-    /// 11, item 2): a paused step arrives through the window thread's scrub (`PlaybackPresenter.OnScrubbed`), outside
-    /// `FrameSequence.Run`, and draws 11 (Pyro) over 10 (none); the next host frame reprojects 11 at the same read tick, so
-    /// the held flags stay the frame drawing 10's (0). The control: a host frame drawing 12 moves them on.
-    /// </remarks>
-    [Test]
-    public void Show_AStepOutsideAHostFrameThenReprojected_KeepsTheHeldFlags()
-    {
-        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
-        StubSource source = new() { Recorder = null, VisionFlags = 0 };
-        presenter.Source = source;
-        MomentView paused = View() with { Playing = false };
-
-        presenter.Show(10, paused);
-        source.VisionFlags = VisionModels.PyroFlag;
-        presenter.Show(11, paused);
-        presenter.HostFrame(true);
-        presenter.Show(11, paused);
-        presenter.HostFrame(false);
-        int? reprojected = presenter.VisionHeld?.Vision;
-        presenter.HostFrame(true);
-        presenter.Show(12, paused);
-        presenter.HostFrame(false);
-
-        (reprojected, presenter.VisionHeld?.Vision).ShouldBe((0, VisionModels.PyroFlag));
     }
 
     /// <remarks>
