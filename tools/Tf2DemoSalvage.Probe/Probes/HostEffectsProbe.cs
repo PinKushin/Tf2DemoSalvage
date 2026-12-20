@@ -62,7 +62,25 @@ public sealed class HostEffectsProbe : IProbe
 
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileName(path)}: {frames} host frames"));
         Compare(output, shown, "dispatches", hosted.Dispatches.All, timeline.Dispatches.All, one => one.Tick, one => one with { Tick = 0 });
-        Compare(output, shown, "explosions", hosted.Explosions.All, timeline.Explosions.All, one => one.Tick, one => one with { Tick = 0 });
+        Compare(output, shown, "explosions", hosted.Explosions.All, timeline.Explosions.All, one => one.Tick, one => one with { Tick = 0, LocalTeam = null });
+
+        // The host stamps the local team as each blast fires; the timeline's sound builder asks for the recorder's at its tick.
+        int teamed = 0;
+        int teamsDiffer = 0;
+        foreach (SceneExplosion blast in hosted.Explosions.All)
+        {
+            int? theirs = timeline.RecorderTeamAt(blast.Tick);
+            teamed += blast.LocalTeam is null ? 0 : 1;
+            if (blast.LocalTeam != theirs && teamsDiffer++ < shown)
+            {
+                output.WriteLine(string.Create(
+                    CultureInfo.InvariantCulture, $"    blast at {blast.Tick}: host team {blast.LocalTeam}, timeline recorder team {theirs}"));
+            }
+        }
+
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"  explosion teams: {hosted.Explosions.All.Count} blasts, {teamed} with a team, {teamsDiffer} differ from RecorderTeamAt"));
         Compare(output, shown, "shots", hosted.Shots.All, timeline.Shots.All, one => one.Tick, one => one with { Tick = 0 });
         Compare(output, shown, "decals", hosted.Decals.All, timeline.Decals.All, one => one.Tick, one => one with { Tick = 0 });
         Compare(output, shown, "blood", hosted.Blood.All, timeline.Blood.All, one => one.Tick, one => one with { Tick = 0 });

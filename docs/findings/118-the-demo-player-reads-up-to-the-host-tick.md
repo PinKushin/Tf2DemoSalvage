@@ -6360,4 +6360,16 @@ queue once a frame, and the list exists so that we can seek.
 `Sounds_ASoundPastTheHudsReach_IsKept` (two sounds 5,000 ticks apart; control: `HudHeard` has forgotten the first) and
 by the late-signon test, which now asserts the whole list too. With the first sound past tick 1,000 dropped, only the
 new test reddens. The schedule still reads the timeline. Next, the client-made sounds come off it, so it can read
-the drawn host's list.
+the drawn host's list. *Measured* on `rgl-pug-2026-08-10-pov` too: 37,958 sounds on both sides, 0 differ.
+
+**Each blast carries the local team it fired under.** `TFExplosionCallback` picks an item's replacement sound with
+`GetWeaponReplacementSound( pLocalPlayer->GetTeamNumber(), … )` (`tf_fx_explosions.cpp:136-143`), asked as the event
+fires. The timeline's sound builder asked `RecorderTeamAt(blast.Tick)` of the whole recording instead. The host now
+stamps `SceneExplosion.LocalTeam` from its frame as `Fire` records the blast, so the explosion sounds can be built from
+the host's feed without a whole-demo lookup. *Measured*, `host-effects`: on the POV pug, 3,483 blasts, every one with a
+team, 0 differ from `RecorderTeamAt`; on f12, a SourceTV recording, 2,629, every one with a team, 0 differ. The
+SourceTV result matches the memory note `sourcetv-has-a-local-player`: the SourceTV client is its own local player.
+`DemoSystems`' remark that "a SourceTV recording has none" is wrong, but its code asks `team is not null`, which holds
+on f12, so nothing heard changes. Held by `RunFrame_ABlastAfterATeamSwitch_CarriesTheLocalTeamAsItFired`: team 2, then
+3 after a switch. Its control is a recording whose local player entity was never sent, which gives no team. Stamping
+none reddens that test alone (1 of 6,652).

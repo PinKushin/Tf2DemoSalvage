@@ -75,7 +75,9 @@ public sealed class ExplosionFeed
     /// properties are a delta against the class's defaults, so a blast that sends no `m_iCustomParticleIndex` means
     /// `INVALID_STRING_INDEX` rather than nothing — `docs/memory/sentinels-conflate-unknown-with-answer.md`.
     /// </remarks>
-    public bool Record(string className, DecodedTempEntity effect, int tick, Func<int, bool> isPlayer, int tempEntity = 0, bool reliable = false)
+    /// <param name="localTeam">The local player's team as it fires (<see cref="SceneExplosion.LocalTeam"/>), or null.</param>
+    public bool Record(
+        string className, DecodedTempEntity effect, int tick, Func<int, bool> isPlayer, int tempEntity = 0, bool reliable = false, int? localTeam = null)
     {
         ArgumentNullException.ThrowIfNull(className);
         ArgumentNullException.ThrowIfNull(effect);
@@ -116,7 +118,7 @@ public sealed class ExplosionFeed
         // `INVALID_EHANDLE.Get()` is null, so "no entity" is never a player and is never looked up.
         bool struck = entity != SceneExplosion.NoEntity && isPlayer(entity);
 
-        _blasts.Add(new SceneExplosion(tick, x, y, z, normal, weapon, entity, custom, struck, item, sound) { TempEntity = tempEntity, Reliable = reliable });
+        _blasts.Add(new SceneExplosion(tick, x, y, z, normal, weapon, entity, custom, struck, item, sound) { TempEntity = tempEntity, Reliable = reliable, LocalTeam = localTeam });
 
         return true;
     }

@@ -56,6 +56,14 @@ public readonly record struct SceneExplosion(
     /// <summary>Whether it came reliably (a zero count), which a demo skip still queues (B504).</summary>
     public bool Reliable { get; init; }
 
+    /// <summary>
+    /// The local player's team as it fired, null with no local player: what `TFExplosionCallback` passes
+    /// `GetWeaponReplacementSound` (`tf_fx_explosions.cpp:136-143`, `C_TFPlayer::GetLocalTFPlayer()->GetTeamNumber()`), which
+    /// the client reads in `CL_FireEvents` after the frame's packets. Stamped by the host (D283 group G); null on the
+    /// timeline's own walk.
+    /// </summary>
+    public int? LocalTeam { get; init; }
+
     /// <summary>`m_nDefID` when no item fired the blast — `C_TETFExplosion`'s constructor sets −1.</summary>
     public const int NoItem = -1;
 

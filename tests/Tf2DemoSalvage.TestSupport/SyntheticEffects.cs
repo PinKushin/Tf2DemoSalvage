@@ -269,9 +269,10 @@ internal static class SyntheticEffects
     /// <summary>The same as <see cref="Demo"/>, recorded by a player rather than SourceTV: its ServerInfo says so.</summary>
     /// <param name="entities">Each entity's slot, class and properties.</param>
     /// <param name="changes">Later changes, in tick order, each after <see cref="PlayersTick"/>.</param>
+    /// <param name="effects">The temp entities, each at its tick.</param>
     /// <returns>The demo's bytes.</returns>
-    public static byte[] PointOfViewDemo(IReadOnlyList<Placed> entities, IReadOnlyList<Change> changes) =>
-        Built(entities, [], [], [], changes, sourceTv: false, []);
+    public static byte[] PointOfViewDemo(IReadOnlyList<Placed> entities, IReadOnlyList<Change> changes, params Effect[] effects) =>
+        Built(entities, [], [], [], changes, sourceTv: false, effects);
 
     private static byte[] Built(
         IReadOnlyList<Placed> entities,

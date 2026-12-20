@@ -1706,6 +1706,32 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
+    /// A blast carries the local player's team as it fires: `TFExplosionCallback` asks `C_TFPlayer::GetLocalTFPlayer()` for
+    /// it when the event fires (`tf_fx_explosions.cpp:136-143`), so a team switch between two blasts gives each its own.
+    /// The control: a recording whose local player (slot 0, entity 1) was never sent has no team to give. A SourceTV
+    /// recording is not that control: its local player is the SourceTV client's own, on team 1.
+    /// </summary>
+    [Test]
+    public void RunFrame_ABlastAfterATeamSwitch_CarriesTheLocalTeamAsItFired()
+    {
+        Dictionary<string, PropertyValue> blue = new(StringComparer.Ordinal) { ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(3) };
+        IReadOnlyDictionary<string, PropertyValue> red = SyntheticEffects.Standing(0f, 0f, 0f, 2);
+
+        using DemoHost pov = SyntheticEffects.Played(SyntheticEffects.PointOfViewDemo(
+            [new(1, SyntheticEffects.PlayerClass, red)], [new(30, 1, blue)], Blast(20), Blast(40)));
+        using DemoHost absent = SyntheticEffects.Played(SyntheticEffects.PointOfViewDemo(
+            [new(2, SyntheticEffects.PlayerClass, red)], [], Blast(20)));
+
+        pov.Effects.Explosions.All.Select(blast => blast.LocalTeam).ShouldBe([2, 3]);
+        absent.Effects.Explosions.All.Select(blast => blast.LocalTeam).ShouldBe([(int?)null], "the control: no local player entity");
+
+        static SyntheticEffects.Effect Blast(int tick) => new(
+            tick,
+            ExplosionFeed.EventClassName,
+            new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { ["m_iWeaponID"] = PropertyValue.FromInt(20) });
+    }
+
+    /// <summary>
     /// **The owner's deletion stops its particle effects** (finding 118): an entity's own `"ParticleEffect"` lives in its
     /// `ParticleProp()`, which goes with it, so the host writes the stop when it deletes the owner. The control: an effect
     /// on an entity never deleted is never stopped.

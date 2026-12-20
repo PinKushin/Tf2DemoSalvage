@@ -934,7 +934,8 @@ public sealed class DemoHost : IDisposable
             tick,
             index => DemoTimeline.Builder.IsPlayer(table, index),
             index => ShotShooter.Of(table, index),
-            effect.IsReliable);
+            effect.IsReliable,
+            Frame?.RecorderTeam);
         Entities.TempEntities?.Receive(this, name, effect);
     }
 
