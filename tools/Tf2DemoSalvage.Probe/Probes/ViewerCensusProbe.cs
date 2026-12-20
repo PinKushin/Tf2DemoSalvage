@@ -115,7 +115,7 @@ public sealed class ViewerCensusProbe : IProbe
         }
 
         LoadedMap map = LoadedMap.Read(
-            File.ReadAllBytes(mapPath), game, timeline, items, 0, NullLoggerFactory.Instance, mapPath);
+            File.ReadAllBytes(mapPath), game, timeline.Precached, items, 0, NullLoggerFactory.Instance, mapPath);
 
         if (map.Assets is not { } assets)
         {

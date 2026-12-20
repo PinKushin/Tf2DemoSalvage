@@ -175,7 +175,10 @@ public sealed class LoadedMap
     /// <summary>Reads a map and everything drawing it needs.</summary>
     /// <param name="bytes">The whole BSP.</param>
     /// <param name="game">What the install provides.</param>
-    /// <param name="timeline">The open demo, whose models are loaded with the map.</param>
+    /// <param name="precached">
+    /// The open demo's precache table arrivals (<see cref="DemoPreRead.Precached"/>), whose models, sprites, particle
+    /// systems and decals load with the map; null for a map read with no demo.
+    /// </param>
     /// <param name="items">D287's look-ahead over the open demo's entities (<see cref="DecodedDemo.Items"/>); empty with none.</param>
     /// <param name="textureQuality">The largest texture edge to decode to.</param>
     /// <param name="loggers">Where each stage reports itself, by category (D83).</param>
@@ -190,7 +193,7 @@ public sealed class LoadedMap
     public static LoadedMap Read(
         ReadOnlyMemory<byte> bytes,
         GameContent game,
-        DemoTimeline? timeline,
+        IReadOnlyList<PrecacheArrival>? precached,
         CarriedItems items,
         int textureQuality,
         ILoggerFactory loggers,
@@ -242,7 +245,7 @@ public sealed class LoadedMap
         BspLightSamples? lightSamples = null;
         HashSet<string> decalMaterials = new(StringComparer.OrdinalIgnoreCase);
 
-        if (timeline is not null)
+        if (precached is not null)
         {
             // **Every decal the demo can place, resolved now so their materials load with the map's** (B415): the
             // impact groups a bullet can draw from, and the names the decalprecache table carries for decal events.
@@ -253,8 +256,8 @@ public sealed class LoadedMap
                 decalMaterials.UnionWith(impactDecals.Drawn());
 
                 // Every `decalprecache` entry, as `SetDecal` (`0x1800a3bf0`) takes each on arrival (finding 118, "Group D,
-                // precache"), from the pre-read's arrivals the timeline hands on: not only the decals a recorded event placed.
-                foreach (string name in TableNames(timeline.Precached, PrecacheArrivals.DecalTableName))
+                // precache"), from the pre-read's arrivals: not only the decals a recorded event placed.
+                foreach (string name in TableNames(precached, PrecacheArrivals.DecalTableName))
                 {
                     if (impactDecals.Materials.Resolve(name)?.Draws is { } drawn)
                     {
@@ -282,36 +285,35 @@ public sealed class LoadedMap
         try
         {
             MapAssets assets;
-            List<string> precached;
+            List<string> systems;
 
             // Timed on its own, as it was inside "reading textures" before the warm-up needed the list too.
             using (assetLog.Time("listing the particle systems used"))
             {
-                precached = ParticleSystemsUsed(game, timeline?.Precached, items, shots.Tracing.Systems());
+                systems = ParticleSystemsUsed(game, precached, items, shots.Tracing.Systems());
             }
 
             using (assetLog.Time("reading textures"))
             {
-                // **Every model the demo will ever show, loaded WITH the map.** The timeline is
-                // already built, so the whole set is known before anything is drawn — and loading
+                // **Every model the demo will ever show, loaded WITH the map.** The pre-read has
+                // already walked the demo, so the whole set is known before anything is drawn — and loading
                 // them here means their materials join the map's table and the textures upload once.
                 // Loading during playback would grow that table and force a re-upload mid-match.
                 assets = MapAssets.Load(
                     bytes,
                     game.Archives,
                     textureQuality,
-                    // The tables are the pre-read's (D283 group G 3c); the timeline only hands its list on, until the map
-                    // read takes the pre-read itself.
-                    DemoModels.Needed(timeline?.Precached, items, game),
+                    // The tables are the pre-read's (D283 group G 3c).
+                    DemoModels.Needed(precached, items, game),
                     DemoModels.Worn(items, game),
 
                     // **Named, because everything after it is positional and a sprite list is not a
                     // model list.** Adding a parameter in the middle of a positional call is how the
                     // brush-model factory and the logger factory silently became each other's
                     // argument for one build.
-                    spriteMaterials: DemoModels.Sprites(timeline?.Precached, items),
+                    spriteMaterials: DemoModels.Sprites(precached, items),
 
-                    particleSystemsUsed: precached,
+                    particleSystemsUsed: systems,
 
                     // **A factory rather than finished geometry, because the atlas is packed inside
                     // Load.** A door's faces carry baked lightmap samples in the same atlas as the
@@ -346,12 +348,12 @@ public sealed class LoadedMap
 
                     // The level's name, for its own particle manifest (B554).
                     mapName: mapName,
-                    dynamicModels: DemoModels.Dynamic(timeline?.Precached),
+                    dynamicModels: DemoModels.Dynamic(precached),
                     decalMaterials: decalMaterials,
-                    effectMaterials: timeline is null ? [] : ImpactEffects.Materials,
+                    effectMaterials: precached is null ? [] : ImpactEffects.Materials,
 
                     // The demo's war painted items' forced materials and composite textures (B754).
-                    painted: timeline is null ? null : game.Weapons.PaintedIn(items.ItemWires));
+                    painted: precached is null ? null : game.Weapons.PaintedIn(items.ItemWires));
             }
 
             Report(level, assets, textureQuality, assetLog);
@@ -361,7 +363,7 @@ public sealed class LoadedMap
             // precache (`PrecacheParticleSystem`, cdll_client_int.cpp:806-810). A system that throws is logged and skipped.
             using (assetLog.Time("warming the particle systems"))
             {
-                _ = ParticleEffects.WarmUp(precached, assets.ParticleSystemsByName, assets.ParticleMaterials, assetLog);
+                _ = ParticleEffects.WarmUp(systems, assets.ParticleSystemsByName, assets.ParticleMaterials, assetLog);
             }
 
             // What a static prop's decal keeps alive (B421): each placed model's own corners, once per model.

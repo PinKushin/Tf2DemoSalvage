@@ -6182,3 +6182,11 @@ that, in the model's frame (`R_DecalShoot` into the brush model); the replay's t
 door at its origin with its submodel's head node; a studio-model door and a dynamic prop on a brush model as controls);
 a sabotage admitting dynamic props reddened both. *Not tested:* the `Brush` capture in `ClientShots`, which needs a map
 level to trace; the tracer differential covers it only in count.
+
+**The map read takes the pre-read, not the timeline** (step (C)'s second part). Those precache tables were the
+timeline's only remaining use in `LoadedMap.Read`, and it only handed on the pre-read's list (`DemoPreRead.Precached`),
+so the read takes that list now: the viewer passes `decoded.PreRead.Precached`, a reload the copy it kept. Whether a
+demo is open (the decal system, the impact effects' materials, the war paint, the crit glow's warm-up) is asked of the
+list being there. `LevelSystems.Load` still takes the timeline beside it for `SoundOrigins` alone, which moves once
+every class plays from the host. No behaviour changes, so no new test: the existing warm-up and frame cases run with the
+list in the timeline's place.

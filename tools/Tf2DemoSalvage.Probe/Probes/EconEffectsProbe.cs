@@ -218,7 +218,7 @@ public sealed class EconEffectsProbe : IProbe
 
         try
         {
-            return (LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline, items, 0, NullLoggerFactory.Instance, mapPath).Assets, "loaded");
+            return (LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline.Precached, items, 0, NullLoggerFactory.Instance, mapPath).Assets, "loaded");
         }
         catch (InvalidDataException failure)
         {

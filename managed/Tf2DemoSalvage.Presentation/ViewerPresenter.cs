@@ -884,7 +884,7 @@ public sealed partial class ViewerPresenter : IDisposable
     private (bool Drawn, IReadOnlyList<string> Said) ReadDemoMap(string mapName)
     {
         ClearMap();
-        (bool drawn, _, IReadOnlyList<string> said) = ReadMapNamed(mapName, _timeline, _items);
+        (bool drawn, _, IReadOnlyList<string> said) = ReadMapNamed(mapName, _timeline, _precached, _items);
         return (drawn, said);
     }
 
@@ -977,6 +977,7 @@ public sealed partial class ViewerPresenter : IDisposable
     /// opened from the playlist had its map read with the previous demo's timeline, or with none on
     /// the first open, and `MapAssets.Load` was told of no sprites and no worn items.
     /// </remarks>
+    /// <param name="precached">The demo's precache table arrivals (<see cref="DemoPreRead.Precached"/>), argued for the same reason.</param>
     /// <param name="items">The demo's (class, item) pairs (<see cref="DecodedDemo.Items"/>), argued for the same reason as the timeline.</param>
     /// <param name="prepared">
     /// What <see cref="MapProvider.PrepareAsync"/> came back with for this demo, or null on a path that prepared
@@ -987,7 +988,8 @@ public sealed partial class ViewerPresenter : IDisposable
     /// load's last status names them. Returned rather than kept: the caller hands them to its own `Apply`.
     /// </returns>
     private (bool Drawn, GameContent? Game, IReadOnlyList<string> Said) ReadMapNamed(
-        string mapName, DemoTimeline? timeline, CarriedItems items, MapFetch? prepared = null)
+        string mapName, DemoTimeline? timeline, IReadOnlyList<PrecacheArrival>? precached, CarriedItems items,
+        MapFetch? prepared = null)
     {
         BeginLevelHud();
 
@@ -1031,7 +1033,7 @@ public sealed partial class ViewerPresenter : IDisposable
 
         _mapLog.LogInformation("{Message}", $"found {path}");
 
-        return (ReadMap(mapName, path, timeline, items, said), _game, said);
+        return (ReadMap(mapName, path, timeline, precached, items, said), _game, said);
     }
 
     // `DownloadMapAsync` was here until B507: a fetch started after the decode, fire-and-forget, whose map read ran
@@ -1041,7 +1043,8 @@ public sealed partial class ViewerPresenter : IDisposable
 
     /// <summary>Reads a map file into the viewport's geometry.</summary>
     private bool ReadMap(
-        string mapName, string path, DemoTimeline? timeline, CarriedItems items, List<string> said)
+        string mapName, string path, DemoTimeline? timeline, IReadOnlyList<PrecacheArrival>? precached, CarriedItems items,
+        List<string> said)
     {
         try
         {
@@ -1079,6 +1082,7 @@ public sealed partial class ViewerPresenter : IDisposable
                 bytes,
                 _game,
                 timeline,
+                precached,
                 items,
                 (int)_settings.TextureQuality,
                 mapName);
@@ -1479,7 +1483,7 @@ public sealed partial class ViewerPresenter : IDisposable
                 // statements anyone could reorder into a silent no-op; it is now carried by
                 // `game`, which does not exist until the read has produced it.
                 (bool drawn, GameContent? game, IReadOnlyList<string> said) =
-                    ReadMapNamed(decoded.Demo.MapName, decoded.Timeline, decoded.Items, prepared);
+                    ReadMapNamed(decoded.Demo.MapName, decoded.Timeline, decoded.PreRead?.Precached, decoded.Items, prepared);
 
                 // **The watcher's ConVars copied here, on the UI thread** (B941 review 2): the console that holds them runs its
                 // lines on the UI thread every frame, the barrier's too, so the HUD's load below reads this copy — taken after

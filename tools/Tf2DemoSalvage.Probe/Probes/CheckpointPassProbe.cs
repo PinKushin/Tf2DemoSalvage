@@ -73,7 +73,7 @@ public sealed class CheckpointPassProbe : IProbe
             return;
         }
 
-        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, live, ItemLookAhead.Collect(file), 0, NullLoggerFactory.Instance, mapPath);
+        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, live.Precached, ItemLookAhead.Collect(file), 0, NullLoggerFactory.Instance, mapPath);
 
         Posing Pipe(DemoTimeline timeline)
         {

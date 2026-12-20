@@ -25,8 +25,8 @@ internal static class SyntheticMap
     public static GameContent NoInstall() => GameContent.Open(folder: null, NullLoggerFactory.Instance);
 
     /// <summary>Reads a map of these lumps, for this demo, with no install.</summary>
-    /// <param name="timeline">The demo opened with it, or null.</param>
+    /// <param name="precached">The precache arrivals of the demo opened with it, or null with none.</param>
     /// <param name="lumps">Lump payloads by index; none is a header alone.</param>
-    public static LoadedMap Read(DemoTimeline? timeline = null, IReadOnlyDictionary<int, byte[]>? lumps = null) =>
-        LoadedMap.Read(SyntheticBsp.Build(lumps ?? new Dictionary<int, byte[]>()), NoInstall(), timeline, [], textureQuality: 0, NullLoggerFactory.Instance, "synthetic");
+    public static LoadedMap Read(IReadOnlyList<PrecacheArrival>? precached = null, IReadOnlyDictionary<int, byte[]>? lumps = null) =>
+        LoadedMap.Read(SyntheticBsp.Build(lumps ?? new Dictionary<int, byte[]>()), NoInstall(), precached, [], textureQuality: 0, NullLoggerFactory.Instance, "synthetic");
 }

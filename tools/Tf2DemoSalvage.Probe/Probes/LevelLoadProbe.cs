@@ -59,7 +59,7 @@ public sealed class LevelLoadProbe : IProbe
 
         long before = Settled();
         Stopwatch taken = Stopwatch.StartNew();
-        LoadedMap map = LoadedMap.Read(mapBytes, game, timeline, items, 0, NullLoggerFactory.Instance, mapPath);
+        LoadedMap map = LoadedMap.Read(mapBytes, game, timeline.Precached, items, 0, NullLoggerFactory.Instance, mapPath);
         EntityModelSet models = new();
         MomentScene moment = new(models, new ViewmodelScene(), NullLogger.Instance);
         LevelSystems.Bind(moment, models, map, LevelLighting.Unlit(NullLogger.Instance));

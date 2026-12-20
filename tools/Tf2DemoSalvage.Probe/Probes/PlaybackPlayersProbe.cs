@@ -95,7 +95,7 @@ public sealed class PlaybackPlayersProbe : IProbe
         // As `DemoSystems.Open` wires it: the viewpoint and the recorder's prediction, without which a point-of-view
         // demo's recorder is drawn on his received eyes rather than `pl.v_angle` and the comparison is not production's.
         LoadedMap? map = timeline.RecorderEntityIndex is not null && ProbeInstall.Map(header.MapName) is { } mapPath
-            ? LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline, ItemLookAhead.Collect(file), 0, NullLoggerFactory.Instance, mapPath)
+            ? LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline.Precached, ItemLookAhead.Collect(file), 0, NullLoggerFactory.Instance, mapPath)
             : null;
         AttributeHooks? hooks = game.Weapons.Items is { } schema ? new AttributeHooks(schema) : null;
         prediction = map is null

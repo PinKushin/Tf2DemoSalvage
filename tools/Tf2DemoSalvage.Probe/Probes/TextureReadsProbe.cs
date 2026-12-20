@@ -60,7 +60,7 @@ public sealed class TextureReadsProbe : IProbe
 
         try
         {
-            _ = LoadedMap.Read(mapBytes, game, timeline, items, size, NullLoggerFactory.Instance, path);
+            _ = LoadedMap.Read(mapBytes, game, timeline?.Precached, items, size, NullLoggerFactory.Instance, path);
         }
         finally
         {

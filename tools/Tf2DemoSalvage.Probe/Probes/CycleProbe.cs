@@ -156,7 +156,7 @@ public sealed class CycleProbe : IProbe
             game = installed;
 
             LoadedMap map = LoadedMap.Read(
-                File.ReadAllBytes(mapPath), game, timeline, ItemLookAhead.Collect(File.ReadAllBytes(path)), 0, NullLoggerFactory.Instance, mapPath);
+                File.ReadAllBytes(mapPath), game, timeline.Precached, ItemLookAhead.Collect(File.ReadAllBytes(path)), 0, NullLoggerFactory.Instance, mapPath);
 
             if (map.Assets is { } assets)
             {

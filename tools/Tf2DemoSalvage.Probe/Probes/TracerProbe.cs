@@ -55,7 +55,7 @@ public sealed class TracerProbe : IProbe
 
         byte[] demo = File.ReadAllBytes(path);
         DemoTimeline timeline = ProbeInstall.Timeline(demo, game);
-        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline, ItemLookAhead.Collect(demo), 256, NullLoggerFactory.Instance, mapPath);
+        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline.Precached, ItemLookAhead.Collect(demo), 256, NullLoggerFactory.Instance, mapPath);
 
         // **Played on the host with the viewer's own receiver** (D283 group G): the shots are made as each fires.
         ClientShots made = new(() => map.Shots);

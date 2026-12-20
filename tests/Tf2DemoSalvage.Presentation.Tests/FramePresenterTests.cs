@@ -177,7 +177,7 @@ public sealed class FramePresenterTests
     public void DrawOver_WithAMapLoaded_UploadsTheLightmapThenTheDecalsThenTheParticles()
     {
         DemoTimeline timeline = SyntheticEffects.TimelineWrittenWith(PlayerFlagLayout.Current);
-        LoadedMap map = SyntheticMap.Read(timeline);
+        LoadedMap map = SyntheticMap.Read(timeline.Precached);
         FramePresenter frames = Presenter();
         FakeFrameDevice device = new();
 

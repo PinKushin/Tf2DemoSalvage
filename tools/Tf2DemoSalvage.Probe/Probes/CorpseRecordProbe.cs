@@ -63,7 +63,7 @@ public sealed class CorpseRecordProbe : IProbe
 
         byte[] mapBytes = File.ReadAllBytes(mapPath);
         CarriedItems items = ItemLookAhead.Collect(file);
-        LoadedMap map = LoadedMap.Read(mapBytes, game, timeline, items, 0, NullLoggerFactory.Instance, mapPath);
+        LoadedMap map = LoadedMap.Read(mapBytes, game, timeline.Precached, items, 0, NullLoggerFactory.Instance, mapPath);
         EntityModelSet models = new();
         MomentScene moment = new(models, new ViewmodelScene(), NullLogger.Instance);
         PlayerAppearances appearances = new(NullLogger.Instance) { Timeline = timeline };
