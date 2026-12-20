@@ -355,6 +355,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         {
             // `~C_SceneEntity` → `UnloadScene` (`c_sceneentity.cpp:64-68`): the actors' events of it cleared.
             entity.Scene?.Unload(this);
+
+            // `CWeaponMedigun::UpdateOnRemove` and its destructor (`tf_weapon_medigun.cpp:459-483`, `:232-256`).
+            entity.Medigun?.Removed(this);
             UnlinkFromHierarchy(entity);
             RemoveFromInterpolationList(entity);
             RemoveFromTeleportList(entity);
@@ -590,8 +593,18 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
             // `C_SceneEntity::ClientThink`, at `CLIENT_THINK_ALWAYS` from its creation (`c_sceneentity.cpp:317`, `:995-998`).
             entity.Scene?.DoThink(this, frameTime);
+
+            // `CWeaponMedigun::ClientThink` (`tf_weapon_medigun.cpp:2274-2349`), at `CLIENT_THINK_ALWAYS` while its
+            // `OnDataChanged` keeps it there.
+            entity.Medigun?.Think(this);
         }
     }
+
+    /// <summary>What the mediguns' sound patches did (<see cref="ClientMedigun"/>), handed by the host.</summary>
+    public MedigunSoundFeed MedigunSounds { get; set; } = new();
+
+    /// <summary>The playback tick of the frame running, which a medigun's sound act is stamped with; set by the host.</summary>
+    public int FrameTick { get; set; }
 
     /// <summary>What each scene file holds, by the name the `Scenes` table gives it; null when the scenes cannot be read.</summary>
     public Func<string, SceneTaunt?>? ScenePlans { get; init; }

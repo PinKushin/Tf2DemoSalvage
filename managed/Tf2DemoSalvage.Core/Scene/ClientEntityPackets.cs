@@ -194,6 +194,11 @@ public sealed class ClientEntityPackets(
                     };
                 }
 
+                if (string.Equals(state.ClassName, HealBeamFeed.MedigunClassName, StringComparison.Ordinal))
+                {
+                    entity.Medigun = new ClientMedigun(index);
+                }
+
                 entity.IsGameRules = string.Equals(state.ClassName, GameRulesProxyClass, StringComparison.Ordinal);
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, DemoTimeline.SpotlightEndClass, StringComparison.Ordinal);
                 entity.Projectile = projectile?.Invoke(state) ?? ProjectileKind.None;
@@ -505,6 +510,7 @@ public sealed class ClientEntityPackets(
         entity.PlayerClass = state.PlayerClass() ?? 0;
         entity.ActiveWeapon = table.Resolve(state.ActiveWeaponHandle());
         entity.Conditions = state.Conditions();
+        entity.DeadFlag = state.Integer("DT_PlayerState.deadflag") is > 0;
         entity.StunFlags = state.StunFlags() ?? 0;
         entity.StunIndex = state.StunIndex() ?? -1;
         entity.TauntYaw = state.TauntYaw() ?? 0f;

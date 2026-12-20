@@ -472,6 +472,49 @@ public sealed class DemoHost : IDisposable
         }
     }
 
+    /// <summary>
+    /// Each queued medigun's `CWeaponMedigun::OnDataChanged` (<see cref="ClientMedigun"/>), in the data-change queue, with its
+    /// fields as the packets left them; the frame's sound acts are stamped with its playback tick.
+    /// </summary>
+    private void MedigunsDataChanged()
+    {
+        if (Entities is not { } list || _table is null)
+        {
+            return;
+        }
+
+        list.FrameTick = PlaybackTick;
+        foreach (ClientEntity queued in list.QueuedDataChanges())
+        {
+            if (queued.Medigun is { } medigun && _table.TryGet(queued.Index, out EntityState? state))
+            {
+                medigun.DataChanged(list, new MedigunSent(
+                    state.Integer(HealBeamFeed.HealingKey) is > 0,
+                    _table.Resolve(state.Integer(HealBeamFeed.TargetKey)),
+                    _table.Resolve(state.Integer(LastTargetKey)),
+                    _table.Resolve(state.Integer(OwnerKey)),
+                    state.ItemDefinitionIndex(),
+                    state.Integer(ResetParityKey) is > 0,
+                    state.Integer(ResistTypeKey) ?? 0));
+            }
+        }
+    }
+
+    /// <summary>`m_hLastHealingTarget` (`tf_weapon_medigun.cpp:155`).</summary>
+    private const string LastTargetKey = "DT_WeaponMedigun.m_hLastHealingTarget";
+
+    /// <summary>`m_nChargeResistType` (`tf_weapon_medigun.cpp:154`).</summary>
+    private const string ResistTypeKey = "DT_WeaponMedigun.m_nChargeResistType";
+
+    /// <summary>`m_bResetParity` (`tf_weaponbase.cpp:213`).</summary>
+    private const string ResetParityKey = "DT_TFWeaponBase.m_bResetParity";
+
+    /// <summary>`m_hOwnerEntity`.</summary>
+    private const string OwnerKey = "DT_BaseEntity.m_hOwnerEntity";
+
+    /// <summary>What the client's mediguns did to their sound patches (D283), frame by frame.</summary>
+    public MedigunSoundFeed MedigunSounds { get; } = new();
+
     /// <summary>An entity as a corpse's gear is walked (<see cref="PlayerChild.Describe"/>).</summary>
     private PlayerChild Child(EntityState state) => PlayerChild.Describe(
         _table!,
@@ -712,6 +755,7 @@ public sealed class DemoHost : IDisposable
         }
 
         ProvisionDataChanged();
+        MedigunsDataChanged();
         Entities?.ProcessOnDataChangedEvents(frame.CurTime);
 
         // `C_TFRagdoll::OnDataChanged( DATA_UPDATE_CREATED )` in the same queue (`cdll_client_int.cpp:2194`): each corpse this
@@ -1114,6 +1158,12 @@ public sealed class DemoHost : IDisposable
 
             // Then publishes it as `tickcount` (`0x180470a68` in the imported build), still inside the unpaused branch.
             TickCount = ClientTick;
+        }
+
+        // A removal in a packet stamps its medigun's sound acts with the tick being read.
+        if (Entities is { } stamped)
+        {
+            stamped.FrameTick = PlaybackTick;
         }
 
         while (_reader.ReadPacket(HostTickCount, _fullyConnected, Process) is { } packet)
@@ -2128,6 +2178,7 @@ public sealed class DemoHost : IDisposable
         }
 
         Entities.LocalPlayer = _playerSlot + 1;
+        Entities.MedigunSounds = MedigunSounds;
         Entities.IntervalPerTick = IntervalPerTick;
         Entities.MaxClients = _maxClients;
         Entities.FlagLayout = PlayerFlagLayout.For(schema);

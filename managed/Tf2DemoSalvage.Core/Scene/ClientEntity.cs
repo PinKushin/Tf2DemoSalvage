@@ -535,6 +535,9 @@ public sealed class ClientEntity : IWeaponModelState
     /// <summary>`m_lifeState`; `LIFE_ALIVE` is 0, which `C_BasePlayer::IsAlive` asks for.</summary>
     public int LifeState { get; set; }
 
+    /// <summary>A player's `pl.deadflag`, what `C_BasePlayer::IsPlayerDead` answers (`c_baseplayer.cpp:765-768`).</summary>
+    public bool DeadFlag { get; set; }
+
     /// <summary>`m_Collision`'s solidity and `m_CollisionGroup`, which a movement trace meets (B450); null when unsent.</summary>
     public SceneCollision? Collision { get; set; }
 
@@ -735,6 +738,9 @@ public sealed class ClientEntity : IWeaponModelState
 
     /// <summary>The scene a `C_SceneEntity` plays, set on creation; null for every other class.</summary>
     public ClientScene? Scene { get; internal set; }
+
+    /// <summary>A `C_WeaponMedigun`'s sound half, set on creation; null for every other class.</summary>
+    public ClientMedigun? Medigun { get; internal set; }
 
     /// <summary>`C_BaseFlex::m_SceneEvents`: each scene event started on this actor, by scene and event.</summary>
     internal List<(ClientScene Scene, int Event)> SceneEvents { get; } = [];

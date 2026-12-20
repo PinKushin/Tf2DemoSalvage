@@ -76,6 +76,8 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<InterpolationFraction>k__BackingField",
         "<FrameCount>k__BackingField", // `gpGlobals->framecount`, which the host counts and hands every list
         "<EnginePaused>k__BackingField", // `cl.m_bPaused`, which the host keeps and hands every list (B949)
+        "<FrameTick>k__BackingField", // the playback tick a frame's medigun sound acts are stamped with
+        "<MedigunSounds>k__BackingField", // the host's feed, handed every list
 
         // The local player's `pl.v_angle`, on his entity; and the game rules, from their proxy entity, which the new
         // list's first full packet carries.

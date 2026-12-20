@@ -6427,3 +6427,19 @@ and TF2 loads another team's replacement at first play, so this is above Valve i
 items, against 10 the whole-demo list preloaded, 0 played waves missing; the POV pug, 123 from 170, against 16, 0
 missing. Held by `Scripts_ACarriedItem_IsEveryTeamsReplacementWithEveryWeaponsExplosionSound` and
 `Waves_AScriptAWaveAndAnUnknownName_AreTheScriptsWavesThenTheWave`, each reddened alone by its sabotage.
+
+**A medigun's sounds are its own state machine, run on the host.** The schedule's `MedigunSounds.For` read the
+timeline's heal intervals and started each heal loop in the data-change phase, at the packet that set the target.
+*Read from published source*, three things it had wrong. The loop is created in `C_WeaponMedigun::ClientThink`
+(`tf_weapon_medigun.cpp:2311-2327`), which runs from `SimulateEntities` (`cdll_client_int.cpp:2005`), so it starts in
+the simulate phase of the frame, not the data change. `OnDataChanged` also flips a disrupt loop while the target
+carries `TF_COND_HEALING_DEBUFF` (`:2207-2222`), one toggle per data change, which the schedule never made. And the
+think stops every patch, with no detach, when the medic is dead or dormant (`:2286-2290`), and `UpdateOnRemove` and
+the destructor do the same when the medigun goes (`:459-483`, `:232-256`), where the schedule only knew the heal
+interval's end. `ClientMedigun` ports `OnDataChanged`, `ClientThink`, `StopHealSound`, the reset parity's
+`WeaponReset` (`tf_weaponbase.cpp:3520-3523`) and the removal, one per medigun entity; the host runs its
+`OnDataChanged` in the data-change queue and its think from the think list, and writes each act, with the playback
+tick of the frame that made it, to `DemoHost.MedigunSounds`. Not ported: the local medic's "no target" buzz
+(`:2232-2240`), which needs `CanAttack`. Held by `ClientMedigunConformanceTests` (eleven); sabotaging the disrupt
+guard, the dead check and the think's phase each reddened its own test. The presenter still plays the schedule's
+medigun sounds; moving it onto the host's acts is the next step.
