@@ -6835,3 +6835,29 @@ reddened alone under its own sabotage. Presentation 2767/2767, Core 6637 + 40 sk
 
 *Not established:* the setting reaches the host one frame late (the prune runs before the feed's `Advance` in a frame),
 so a setting raised mid-play keeps nothing already pruned.
+
+### Plan: the HUD's unbounded state rides the checkpoint (2026-12-20)
+
+A seek's reset frame rebuilds four pieces of HUD state that no finite reach bounds, each by a replay over the whole demo
+from the timeline (`VguiHud`'s reset block, B876 fix 10 and review 10):
+
+| state | replay today | timeline read |
+|---|---|---|
+| spectator GUI item walk | `ItemWalkBefore` → `ReplayItemWalk` | `HudStates.At` per tick, `HudStepsBefore` ledger |
+| spectator tip walk | `HudStepsBefore` → `TfSpectatorGui.ReplayTips` | the ledger, `HudStates.Step` per tick |
+| duck level-up banner stream | `DuckLevelUpsBefore` → `TfStreakNotice.ReplayDuckLevelUps` | `demo.GameEvents` |
+| voice speaker list | `VoiceBefore` → `TfHudVoiceStatus.Replay` | `SpeakingAt` over the demo |
+
+The ledger (`BeginLedger`, `HudStepsBefore`, `HudStates.Step`) exists only to feed the first two. Under D283 these are
+timeline readers, and D295 deletes a timeline workaround rather than moving it onto the host. D270's one mechanism for
+state with no bound is the checkpoint: keep the state at each checkpoint tick of the one-frame-a-tick pass, restore it,
+and step on from there, as decals do (`SceneCheckpoints.DecalsAt`, "The seek's decal replay goes").
+
+So the plan: one HUD carry (the four states, stepped headless from each tick's host state, no paint) kept by the pass
+beside the decals and restored by a seek. The reset frame then restores rather than replays, and the ledger, the four
+`*Before` hooks and `HudStates.Step` go.
+
+*Open before building it:* a seek restores the checkpoint before the HUD's reach, but the host is held until the HUD's
+first tick (`HoldHost`, D292), so no host stands on the ticks between. The carry must be stepped on each of them, by a
+host that walks them or by restoring the carry from a checkpoint no earlier than the HUD's first tick. Neither has been
+read through yet.
