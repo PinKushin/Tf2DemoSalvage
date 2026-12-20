@@ -930,7 +930,8 @@ public sealed class DemoHost : IDisposable
             index => DemoTimeline.Builder.IsPlayer(table, index),
             index => ShotShooter.Of(table, index),
             effect.IsReliable,
-            Frame?.RecorderTeam);
+            Frame?.RecorderTeam,
+            PlaybackTick);
         Entities.TempEntities?.Receive(this, name, effect);
     }
 

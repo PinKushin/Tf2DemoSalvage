@@ -40,6 +40,7 @@ public sealed class EffectFeeds
     /// <param name="shooter">A shot's shooter as the client sees them right now.</param>
     /// <param name="reliable">Whether its message came reliably — a zero count (B504).</param>
     /// <param name="localTeam">The local player's team as it fires, or null (<see cref="SceneExplosion.LocalTeam"/>).</param>
+    /// <param name="frameTick">The firing frame's playback tick (<see cref="SceneExplosion.FrameTick"/>), or null for the stamp's.</param>
     /// <returns>Whether a feed took it.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
@@ -54,11 +55,12 @@ public sealed class EffectFeeds
         Func<int, bool> isPlayer,
         Func<int, ShotShooter?> shooter,
         bool reliable = false,
-        int? localTeam = null)
+        int? localTeam = null,
+        int? frameTick = null)
     {
         int place = ++_offered;
 
-        return Explosions.Record(className, effect, tick, isPlayer, place, reliable, localTeam) ||
+        return Explosions.Record(className, effect, tick, isPlayer, place, reliable, localTeam, frameTick) ||
             Shots.Record(className, effect, tick, shooter, place, reliable) ||
             Decals.Record(className, effect, tick) ||
             Blood.Record(className, effect, tick, isPlayer) ||

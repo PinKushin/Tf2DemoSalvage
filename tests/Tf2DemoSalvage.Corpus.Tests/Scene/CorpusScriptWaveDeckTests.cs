@@ -17,8 +17,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// <summary>A real match's explosions, played through the presenter, deal each script's waves like a deck (B503).</summary>
 /// <remarks>
 /// **Output level** (`docs/memory/output-level-assertion-or-it-is-not-done.md`): the names asked of the sample cache by
-/// the presenter the viewer runs, for the sounds <see cref="ExplosionSounds.For"/> builds from the f12 recording and the
-/// shipped scripts. The deck's rule is `ScriptWaveDeckConformanceTests`; this is the one test that fails if production
+/// the presenter the viewer runs, for the f12 recording's blasts handed over as the host's (D283) and the shipped scripts. The deck's rule is `ScriptWaveDeckConformanceTests`; this is the one test that fails if production
 /// never wires it — every blast is dealt (`EmitSoundByHandle`) and none has a camera gate, so the n emissions of an
 /// n-wave script from the start are a permutation of its waves, then the next n, and so on.
 /// </remarks>
@@ -49,8 +48,12 @@ public sealed class CorpusScriptWaveDeckTests
         DemoTimeline timeline = TimelineCache.For(path);
         ExplosionEffects effects = new(Read);
 
-        IReadOnlyList<SceneSound> sounds = ExplosionSounds.For(
-            timeline.Explosions.All, blast => effects.SoundFor(blast, static (_, _) => null, hasLocalPlayer: false), catalog.Entries);
+        string SoundFor(SceneExplosion blast) => effects.SoundFor(blast, static (_, _) => null, hasLocalPlayer: false);
+
+        IReadOnlyList<SceneSound> sounds = ExplosionSounds.For(timeline.Explosions.All, SoundFor, catalog.Entries);
+
+        // The blasts as a host fires them (D283): the same feed, which `host-effects` measures equal to the host's.
+        HostReads host = new([], timeline.Explosions.All);
 
         List<string> played = [];
         SoundSample sample = new(SampleRate: 22050, Channels: 1, Samples: new float[] { 0.5f });
@@ -66,16 +69,17 @@ public sealed class CorpusScriptWaveDeckTests
             NullLogger.Instance)
         {
             Scripts = catalog,
-            Schedule = new SoundSchedule(sounds),
+            ExplosionSound = SoundFor,
+            Schedule = new SoundSchedule([]),
         };
 
         // Steps under `SoundSchedule.CatchUpTicks`, so every blast is played rather than skipped by a seek.
         for (int tick = 0; tick <= sounds[^1].Tick + 66; tick += 66)
         {
-            presenter.Update(new Mute(), tick, (0f, 0f, 0f), (0f, -1f, 0f), now: tick / 66d);
+            presenter.Update(new Mute(), tick, (0f, 0f, 0f), (0f, -1f, 0f), now: tick / 66d, host: host);
         }
 
-        played.Count.ShouldBe(sounds.Count, "the control: every blast starts, in schedule order");
+        played.Count.ShouldBe(sounds.Count, "the control: every blast starts, in the feed's order");
 
         int checkedBlocks = 0;
 

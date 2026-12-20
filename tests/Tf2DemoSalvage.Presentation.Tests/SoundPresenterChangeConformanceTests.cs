@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -164,15 +165,33 @@ public sealed class SoundPresenterChangeConformanceTests
         PlayedWith([Sound(55, Third, volume: 1f)], heard, [placeholder]).ShouldBe([Other, Third]);
     }
 
-    /// <summary>Frames at 40, 50, 60 and 60 again (a pause), with what the host heard handed to each.</summary>
-    private static List<string> PlayedWith(SceneSound[] scheduled, IReadOnlyList<SceneSound>? heard, IReadOnlyList<SceneRagdoll>? corpses = null)
+    /// <summary>
+    /// **A blast sounds from the landed host's own feed** (D283): `TFExplosionCallback` emits its sound as the temp entity
+    /// fires (`tf_fx_explosions.cpp:162-163`), so the frame that crosses a blast the host fired sounds it, once, and a pause
+    /// on that frame does not sound it again. With no landed host the client has read nothing, so nothing sounds.
+    /// </summary>
+    /// <param name="hosted">Whether a landed host is handed over.</param>
+    /// <param name="expected">The waves played.</param>
+    [TestCase(true, new[] { Third }, TestName = "Update_ABlastTheLandedHostFired_SoundsOnceInItsFrame")]
+    [TestCase(false, new string[0], TestName = "Update_ABlastWithNoLandedHost_IsSilent")]
+    public void Update_ABlast_SoundsFromTheLandedHost(bool hosted, string[] expected)
+    {
+        SceneExplosion blast = new(55, 0f, 0f, 0f, (0f, 0f, 1f), WeaponId: 22, Entity: SceneExplosion.NoEntity, SceneExplosion.NoCustomParticle);
+
+        PlayedWith([], hosted ? [] : null, blasts: [blast]).ShouldBe(expected);
+    }
+
+    /// <summary>Frames at 40, 50, 60 and 60 again (a pause), with what the host heard and fired handed to each.</summary>
+    private static List<string> PlayedWith(
+        SceneSound[] scheduled, IReadOnlyList<SceneSound>? heard, IReadOnlyList<SceneRagdoll>? corpses = null, IReadOnlyList<SceneExplosion>? blasts = null)
     {
         Recording sink = new(NameOf);
         SoundPresenter presenter = Presenter(scheduled);
+        HostReads? host = heard is null ? null : new HostReads(heard, blasts ?? []);
 
         foreach ((int tick, double now) in new[] { (40, 0d), (50, 0.15d), (60, 0.3d), (60, 0.45d) })
         {
-            presenter.Update(sink, tick, (0f, 0f, 0f), (0f, -1f, 0f), now, heard: heard, corpses: corpses);
+            presenter.Update(sink, tick, (0f, 0f, 0f), (0f, -1f, 0f), now, host: host, corpses: corpses);
         }
 
         return sink.Played;
@@ -187,6 +206,9 @@ public sealed class SoundPresenterChangeConformanceTests
             [Third] = new(SampleRate: 22050, Channels: 1, Samples: new float[] { 0.1f, -0.1f }, Loops: true),
         };
 
+        byte[] manifest = Encoding.UTF8.GetBytes("\"game_sounds_manifest\"\n{\n\t\"precache_file\" \"scripts/test.txt\"\n}\n");
+        byte[] script = Encoding.UTF8.GetBytes("\"Test.Explode\"\n{\n\t\"wave\" \"" + Third + "\"\n}\n");
+
         return new(
             new SoundscapeSystem(new ActiveLoops(), _ => null, NullLogger.Instance),
             new ActiveLoops(),
@@ -194,6 +216,13 @@ public sealed class SoundPresenterChangeConformanceTests
             NullLogger.Instance)
         {
             Schedule = new SoundSchedule(sounds),
+            Scripts = SoundScriptCatalog.Load(path => path switch
+            {
+                "scripts/game_sounds_manifest.txt" => manifest,
+                "scripts/test.txt" => script,
+                _ => null,
+            }),
+            ExplosionSound = static _ => "Test.Explode",
 
             // Everything these tests open stays held; a stop asks what is held and loads nothing.
             Held = name => samples.TryGetValue(name, out SoundSample sample) ? sample : null,

@@ -34,12 +34,18 @@ public sealed partial class SoundPresenter
     /// <param name="sounds">The window's schedule's sounds.</param>
     /// <param name="world">The map and install a footstep's ground trace and surfaces read (review 7 I); null finds no ground.</param>
     /// <param name="timeline">The demo, whose flag list a footstep reads; null steps no foot.</param>
+    /// <param name="explosionSound">The window's blast picker (<see cref="ExplosionSound"/>), or null to sound no blast.</param>
     /// <returns>The presenter.</returns>
     internal static SoundPresenter DealsOnly(
-        SoundScriptCatalog scripts, IReadOnlyList<SceneSound> sounds, ClientSoundWorld? world = null, DemoTimeline? timeline = null) =>
+        SoundScriptCatalog scripts,
+        IReadOnlyList<SceneSound> sounds,
+        ClientSoundWorld? world = null,
+        DemoTimeline? timeline = null,
+        Func<SceneExplosion, string>? explosionSound = null) =>
         new(new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance)
         {
             Scripts = scripts,
+            ExplosionSound = explosionSound,
             Schedule = new SoundSchedule(sounds),
             _dealsTimeline = timeline,
             _world = world ?? NoWorld,
@@ -306,7 +312,8 @@ public sealed partial class SoundPresenter
     /// with them a decapitation waits for the frame that builds its corpse, as <see cref="Update"/> holds it, and the landing
     /// adopts what still waits (round 15, Fable); without, the timeline's corpses decide (<see cref="Built"/>).
     /// </param>
-    public void DealOnly(int tick, IReadOnlyList<SceneRagdoll>? drawn = null)
+    /// <param name="host">What this pass's host, landed on the tick, read and fired; null sounds no blast.</param>
+    public void DealOnly(int tick, IReadOnlyList<SceneRagdoll>? drawn = null, HostReads? host = null)
     {
         if (Schedule is not { } schedule)
         {
@@ -327,13 +334,21 @@ public sealed partial class SoundPresenter
 
         if (schedule.Repositioned)
         {
-            Skip(schedule, _playedTo, tick);
+            Skip(schedule, _playedTo, tick, host);
         }
 
+        int? after = _playedTo;
         _playedTo = tick;
         IReadOnlyList<SceneSound> kept = drawn is null
             ? Built(starting, _dealsTimeline?.Corpses)
             : DecapitationSounds.Kept(drawn, starting, _unreadDecapitations, schedule.Repositioned);
+
+        // The host's blasts, merged as a played frame merges them (`FromHost`).
+        if (!schedule.Repositioned && after is { } played && BlastSounds(host, played, tick) is { Count: > 0 } blasts)
+        {
+            kept = ExplosionSounds.Merged(blasts, kept);
+        }
+
         DealSilently(schedule.Repositioned ? [] : kept, schedule.Jumped ? [] : _emitted, tick);
         ClearEmitted();
     }
@@ -390,8 +405,9 @@ public sealed partial class SoundPresenter
     /// <param name="schedule">The schedule.</param>
     /// <param name="tick">The landing's tick.</param>
     /// <param name="corpses">The drawn corpses, whose decapitations alone are dealt (<see cref="DecapitationSounds.Kept"/>), or null for every sound.</param>
+    /// <param name="host">What the landed host read and fired, whose blasts after the pre-roll's last tick are dealt, or null for none.</param>
     /// <returns>Whether the update lands such a seek.</returns>
-    private bool DealRebuiltLanding(SoundSchedule schedule, int tick, IReadOnlyList<SceneRagdoll>? corpses)
+    private bool DealRebuiltLanding(SoundSchedule schedule, int tick, IReadOnlyList<SceneRagdoll>? corpses, HostReads? host)
     {
         if (_rebuiltTo is not { } rebuilt)
         {
@@ -418,7 +434,14 @@ public sealed partial class SoundPresenter
             }
         }
 
-        DealSilently(DecapitationSounds.Kept(corpses, scheduled, _unreadDecapitations, repositioned: false), _emitted, tick);
+        IReadOnlyList<SceneSound> kept = DecapitationSounds.Kept(corpses, scheduled, _unreadDecapitations, repositioned: false);
+
+        if (BlastSounds(host, rebuilt, tick) is { Count: > 0 } blasts)
+        {
+            kept = ExplosionSounds.Merged(blasts, kept);
+        }
+
+        DealSilently(kept, _emitted, tick);
         ClearEmitted();
 
         return true;

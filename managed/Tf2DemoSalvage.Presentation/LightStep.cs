@@ -113,6 +113,9 @@ internal sealed class LightStep(MomentPresenter moments, MomentScene moment, Ent
             // After the pose, as the played frame's decal step: its hitbox traces set up whom they test, deck or none.
             IReadOnlyList<SceneSound> landed = shot is not null && Landings is { } landings ? landings(tick) : [];
 
+            // What the pass's host read and fired landing on the tick, whose blasts the decks deal (D283).
+            HostReads? hosted = HostReads.Of((moments.Source as TimelineMoments)?.LandedHost(tick));
+
             if (viewDeals is not null)
             {
                 viewDeals.EmitAnimationSounds(tick, _fired, moments.Source);
@@ -131,13 +134,13 @@ internal sealed class LightStep(MomentPresenter moments, MomentScene moment, Ent
                     }
                 }
 
-                viewDeals.DealOnly(tick);
+                viewDeals.DealOnly(tick, host: hosted);
             }
 
             // The camera-free deck: the world's events alone, no viewmodel's (`ViewmodelScene`'s indices).
             _fired.RemoveAll(static fired => fired.EntityIndex >= ViewmodelScene.ArmsEntityIndex);
             deals?.EmitAnimationSounds(tick, _fired, moments.Source);
-            deals?.DealOnly(tick);
+            deals?.DealOnly(tick, host: hosted);
         }
         finally
         {

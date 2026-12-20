@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 
 using Tf2DemoSalvage.Audio;
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation;
 
@@ -33,6 +35,24 @@ public static class ExplosionSounds
     /// <summary>What <see cref="SceneSound.SoundNumber"/> holds for a sound no precache index named.</summary>
     public const int NotPrecached = -1;
 
+    /// <summary>
+    /// The script a blast plays: `TFExplosionCallback`'s pick (<see cref="ExplosionEffects.SoundFor"/>), with its item's
+    /// replacement for the local team it fired under (`tf_fx_explosions.cpp:142`, <see cref="SceneExplosion.LocalTeam"/>).
+    /// </summary>
+    /// <param name="effects">The install's explosion effects.</param>
+    /// <param name="items">The item schema, or null for none.</param>
+    /// <returns>The picker.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="effects"/> is null.</exception>
+    public static Func<SceneExplosion, string> Picker(ExplosionEffects effects, ItemSchema? items)
+    {
+        ArgumentNullException.ThrowIfNull(effects);
+
+        return blast => effects.SoundFor(
+            blast,
+            (item, weaponSound) => items?.WeaponSoundReplacement(item, blast.LocalTeam ?? 0, weaponSound),
+            hasLocalPlayer: blast.LocalTeam is not null);
+    }
+
     /// <summary>The sound each blast makes, in the blasts' own order.</summary>
     /// <param name="blasts">The explosions, in tick order.</param>
     /// <param name="soundFor">The script name a blast plays — <c>ExplosionEffects.SoundFor</c>.</param>
@@ -42,16 +62,44 @@ public static class ExplosionSounds
     public static IReadOnlyList<SceneSound> For(
         IReadOnlyList<SceneExplosion> blasts,
         Func<SceneExplosion, string> soundFor,
+        IReadOnlyDictionary<string, SoundScriptEntry> scripts) =>
+        Between(blasts, int.MinValue, int.MaxValue, soundFor, scripts);
+
+    /// <summary>
+    /// The sounds of the blasts fired by the frames of (<paramref name="after"/>, <paramref name="through"/>]: what
+    /// `TFExplosionCallback` emits in a frame that fires them (D283), each drawn from its place in <paramref name="blasts"/>.
+    /// </summary>
+    /// <param name="blasts">Every blast the host fired, in tick order (<c>ExplosionFeed.All</c>).</param>
+    /// <param name="after">The last tick already sounded.</param>
+    /// <param name="through">The last tick to sound.</param>
+    /// <param name="soundFor">The script name a blast plays — <c>ExplosionEffects.SoundFor</c>.</param>
+    /// <param name="scripts">Every soundscript entry the game loaded, by name.</param>
+    /// <returns>One sound per blast in the span whose name a script declares; an empty frame allocates nothing.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static IReadOnlyList<SceneSound> Between(
+        IReadOnlyList<SceneExplosion> blasts,
+        int after,
+        int through,
+        Func<SceneExplosion, string> soundFor,
         IReadOnlyDictionary<string, SoundScriptEntry> scripts)
     {
         ArgumentNullException.ThrowIfNull(blasts);
         ArgumentNullException.ThrowIfNull(soundFor);
         ArgumentNullException.ThrowIfNull(scripts);
 
-        List<SceneSound> sounds = new(blasts.Count);
-        UniformRandomStream random = new();
+        // From the end: a played frame's blasts are the feed's last.
+        int start = blasts.Count;
 
-        for (int index = 0; index < blasts.Count; index++)
+        // By the frame that fired each (`SceneExplosion.FrameTick`), which is where the callback emits its sound.
+        while (start > 0 && blasts[start - 1].FrameTick > after)
+        {
+            start--;
+        }
+
+        List<SceneSound>? sounds = null;
+        UniformRandomStream? random = null;
+
+        for (int index = start; index < blasts.Count && blasts[index].FrameTick <= through; index++)
         {
             SceneExplosion blast = blasts[index];
 
@@ -61,16 +109,17 @@ public static class ExplosionSounds
                 continue;
             }
 
+            random ??= new UniformRandomStream();
             random.SetSeed(index);
 
-            sounds.Add(FromWorldAt(entry, random, blast.Tick, (blast.X, blast.Y, blast.Z), emitted: true) with
+            (sounds ??= []).Add(FromWorldAt(entry, random, blast.Tick, (blast.X, blast.Y, blast.Z), emitted: true) with
             {
                 Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, blast.TempEntity, 0),
                 DealtBySkip = blast.Reliable,
             });
         }
 
-        return sounds;
+        return sounds ?? (IReadOnlyList<SceneSound>)[];
     }
 
     /// <summary>`EmitSoundByHandle` from `SOUND_FROM_WORLD` at an origin: one wave, a volume and a pitch drawn from the entry.</summary>

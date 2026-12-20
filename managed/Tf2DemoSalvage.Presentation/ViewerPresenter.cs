@@ -757,6 +757,7 @@ public sealed partial class ViewerPresenter : IDisposable
         // The window's schedule and catalog, read here on its thread: the pass deals from its own cursor into them (B876).
         (SoundScriptCatalog Scripts, IReadOnlyList<SceneSound> Sounds)? deck =
             _sound.Scripts is { } scripts && _sound.Schedule is { } schedule ? (scripts, schedule.Sounds) : null;
+        Func<SceneExplosion, string>? explosionSound = _sound.ExplosionSound;
 
         // **The demo's own camera, with the window's shape and settings now** (D272): one rig, the pass's, made on its thread and
         // played once a tick from the first; a seek's light ticks cull by what it answered (`CheckpointPass.ShotAt`; B876 review
@@ -805,7 +806,8 @@ public sealed partial class ViewerPresenter : IDisposable
                         dealing.Scripts,
                         dealing.Sounds,
                         ClientSoundWorld.Of(map, game, new Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps([]), new Dictionary<int, Vector3>()),
-                        timeline)
+                        timeline,
+                        explosionSound)
                     : null;
 
             // The landings the demo's camera hears, through decals of the pass's own over its own models (D272).

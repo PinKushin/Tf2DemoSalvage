@@ -114,17 +114,21 @@ public sealed class DemoSystems
             vars.GetBool(DemoViewConVars.RetimeViewName));
     }
 
-    /// <summary>Adds what the client emits itself — every explosion's sound — to the demo's schedule (B415).</summary>
+    /// <summary>
+    /// Adds what the client emits itself to the demo's schedule (B415), and sets the picker each blast the host fires is
+    /// sounded with (<see cref="SoundPresenter.ExplosionSound"/>, D283).
+    /// </summary>
     /// <param name="game">The install, or null when none is open.</param>
-    /// <returns>The sounds added, which a precache wants; empty when the demo or the install is missing.</returns>
+    /// <returns>The client's sounds, every blast's included, which a precache wants; empty when the demo or the install is missing.</returns>
     /// <remarks>
     /// **Two lifetimes meet here, as they do for the appearance.** The blasts are the demo's; their sounds come from
     /// the install's weapon scripts, item schema and soundscripts. So this runs once both are known — after the map
     /// read that opens the install — and it rebuilds the schedule from the demo's own list, so a second call replaces
     /// rather than doubles.
     ///
-    /// **The listener's team is the recorder's at each blast**, and a SourceTV recording has none, which is what
-    /// makes `TFExplosionCallback` skip an item's replacement there (`ExplosionEffects.SoundFor`).
+    /// **The listener's team is the local player's as each blast fires** (<see cref="SceneExplosion.LocalTeam"/>). A
+    /// SourceTV recording has one too, the SourceTV client's; with none, `TFExplosionCallback` skips an item's replacement
+    /// (`ExplosionEffects.SoundFor`).
     /// </remarks>
     public IReadOnlyList<SceneSound> AddEffectSounds(GameContent? game) => AddEffectSounds(game, []);
 
@@ -137,25 +141,24 @@ public sealed class DemoSystems
     {
         ArgumentNullException.ThrowIfNull(landings);
 
+        // An earlier install's picker sounds nothing of this one's.
+        _sound.ExplosionSound = null;
+
         if (game is null || _appearances.Timeline is not { } timeline || _sound.Scripts is not { } scripts)
         {
             return [];
         }
 
-        ExplosionEffects effects = new(game.Archives.Read);
         ItemSchema? items = game.Weapons.Items;
 
-        IReadOnlyList<SceneSound> sounds = ExplosionSounds.For(
-            timeline.Explosions.All,
-            blast =>
-            {
-                int? team = timeline.RecorderTeamAt(blast.Tick);
+        // **Each blast sounds from the host that fired it** (D283), with the local team it fired under.
+        _sound.ExplosionSound = ExplosionSounds.Picker(new ExplosionEffects(game.Archives.Read), items);
 
-                return effects.SoundFor(
-                    blast,
-                    (item, weaponSound) => items?.WeaponSoundReplacement(item, team ?? 0, weaponSound),
-                    hasLocalPlayer: team is not null);
-            },
+        // ponytail: the whole demo's blast sounds only for the precache (B570), each under the recorder's team at its tick, until
+        // weapons precache as the host creates them (`CTFWeaponBase::Precache`, tf_weaponbase.cpp:465-467).
+        IReadOnlyList<SceneSound> sounds = ExplosionSounds.For(
+            [.. timeline.Explosions.All.Select(blast => blast with { LocalTeam = timeline.RecorderTeamAt(blast.Tick) })],
+            _sound.ExplosionSound,
             scripts.Entries);
 
         IReadOnlyList<SceneSound> impacts = ImpactSounds.For(landings, scripts.Entries);
@@ -185,7 +188,7 @@ public sealed class DemoSystems
             // `GetMedigunType`: `CALL_ATTRIB_HOOK_INT( iMode, set_weapon_mode )` from 0.
             item => (int)(items?.HookValue(item, "set_weapon_mode", 0f) ?? 0f));
 
-        IReadOnlyList<SceneSound> emitted = ClientMade(timeline, scripts.Entries, sounds, impacts, mediguns);
+        IReadOnlyList<SceneSound> scheduled = ClientMade(timeline, scripts.Entries, [], impacts, mediguns);
 
         _audioLog.LogInformation(
             "{Message}",
@@ -193,14 +196,14 @@ public sealed class DemoSystems
             $"(first: {string.Join(' ', timeline.HealBeams.HealingStops.Take(6).Select(stop => $"{stop.Medigun}@{stop.Tick}"))}; " +
             $"beam ends: {string.Join(' ', timeline.HealBeams.All.Take(6).Select(beam => $"{beam.Medigun}@{beam.End}"))})");
 
-        _sound.Schedule = new SoundSchedule(ExplosionSounds.Merged(timeline.Sounds, emitted));
+        _sound.Schedule = new SoundSchedule(ExplosionSounds.Merged(timeline.Sounds, scheduled));
 
         _audioLog.LogInformation(
             "{Message}",
             $"{sounds.Count} of {timeline.Explosions.All.Count} explosions given a sound; {impacts.Count} impact sounds from " +
             $"{landings.Count} landings");
 
-        return emitted;
+        return ExplosionSounds.Merged(sounds, scheduled);
     }
 
     /// <summary>

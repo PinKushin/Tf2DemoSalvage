@@ -168,7 +168,7 @@ public sealed partial class ViewerPresenter
             _audioClock.Elapsed.TotalSeconds,
             recorded,
             _effects.Skip,
-            landed?.Sounds,
+            HostReads.Of(landed),
             moments?.CorpsesAt());
 
         long voiceAt = Stopwatch.GetTimestamp();

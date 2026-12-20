@@ -64,6 +64,17 @@ public readonly record struct SceneExplosion(
     /// </summary>
     public int? LocalTeam { get; init; }
 
+    /// <summary>
+    /// The playback tick of the frame whose `CL_FireEvents` fired it, where `TFExplosionCallback` emits its sound
+    /// (`tf_fx_explosions.cpp:162-163`); <see cref="SceneExplosion.Tick"/> where no host stamped one. Not the stamp: a frame on
+    /// a whole tick fires an event due inside the tick before it (<c>DemoHost.FiredTick</c>), so the stamp can be a tick
+    /// behind the frame that fires it.
+    /// </summary>
+    public int FrameTick { get => field == NotFramed ? Tick : field; init; } = NotFramed;
+
+    /// <summary>What <see cref="FrameTick"/> holds before a host stamps it.</summary>
+    private const int NotFramed = int.MinValue;
+
     /// <summary>`m_nDefID` when no item fired the blast — `C_TETFExplosion`'s constructor sets −1.</summary>
     public const int NoItem = -1;
 

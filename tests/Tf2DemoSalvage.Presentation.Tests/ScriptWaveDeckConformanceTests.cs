@@ -641,6 +641,93 @@ public sealed class ScriptWaveDeckConformanceTests
         played.ShouldBe(["c.wav"], "the skip dealt a and b without playing them");
     }
 
+    /// <remarks>
+    /// **The host's blasts in a skip's ticks deal as the schedule's did** (D283): a reliable one fires while skipping
+    /// (FUN_1801f9bc0), so the deck and what playing picks next are what the same blasts' sounds on the schedule left. The
+    /// control: unreliable, they deal nothing, which leaves another deck.
+    /// </remarks>
+    [Test]
+    public void Update_ASeekPastTheHostsBlasts_DealsOnlyTheReliableOnesAsTheSchedulesWere()
+    {
+        string Skipped(bool reliable, bool hosted)
+        {
+            SceneExplosion[] blasts = [Blast(100, reliable), Blast(200, reliable)];
+            List<string> played = [];
+            SoundPresenter presenter = Presenter(played, Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
+            presenter.ExplosionSound = static _ => Script;
+            presenter.Schedule = new SoundSchedule(hosted
+                ? [Dealt(400, 0)]
+                : ExplosionSounds.Merged(ExplosionSounds.For(blasts, static _ => Script, presenter.Scripts!.Entries), [Dealt(400, 0)]));
+            HostReads? host = hosted ? new HostReads([], blasts) : null;
+
+            foreach ((int tick, double now) in new[] { (0, 0d), (350, 1d), (400, 1.1d) })
+            {
+                presenter.Update(new Silent(), tick, Listener, Right, now, host: host);
+            }
+
+            return $"{string.Join(' ', played)} {presenter.SaveDeck().Fingerprint()}";
+        }
+
+        Skipped(reliable: true, hosted: true).ShouldBe(Skipped(reliable: true, hosted: false));
+        Skipped(reliable: false, hosted: true).ShouldBe(Skipped(reliable: false, hosted: false));
+        Skipped(reliable: true, hosted: true).ShouldNotBe(Skipped(reliable: false, hosted: true), "the control: the reliable blasts were dealt");
+    }
+
+    /// <remarks>A pre-roll's tick deals the blasts its host fired in it, as a played frame does and as the schedule's did (D283).</remarks>
+    [Test]
+    public void DealOnly_ABlastTheHostFired_IsDealtAsTheSchedulesWas()
+    {
+        SceneExplosion[] blasts = [Blast(100, reliable: false)];
+        SoundScriptCatalog scripts = Presenter([], Entry(channel: 0, "a.wav", "b.wav", "c.wav")).Scripts!;
+        HostReads host = new([], blasts);
+
+        SoundPresenter fromHost = SoundPresenter.DealsOnly(scripts, [], explosionSound: static _ => Script);
+        SoundPresenter fromSchedule = SoundPresenter.DealsOnly(scripts, ExplosionSounds.For(blasts, static _ => Script, scripts.Entries));
+        SoundPresenter neither = SoundPresenter.DealsOnly(scripts, []);
+
+        foreach (int tick in new[] { 0, 50, 100 })
+        {
+            fromHost.DealOnly(tick, host: host);
+            fromSchedule.DealOnly(tick);
+            neither.DealOnly(tick);
+        }
+
+        fromHost.SaveDeck().Fingerprint().ShouldBe(fromSchedule.SaveDeck().Fingerprint());
+        fromHost.SaveDeck().Fingerprint().ShouldNotBe(neither.SaveDeck().Fingerprint(), "the control: the blast was dealt");
+    }
+
+    /// <remarks>
+    /// A seek's landing deals the blasts its host fired after the pre-roll's last tick, silently, as the schedule's were
+    /// (`DealRebuiltLanding`, B876; D283).
+    /// </remarks>
+    [Test]
+    public void Update_ALandingAfterAPreRoll_DealsTheHostsBlastsAfterItsLastTick()
+    {
+        SceneExplosion[] blasts = [Blast(95, reliable: false)];
+
+        string Landed(bool hosted)
+        {
+            SoundPresenter window = Presenter([], Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
+            window.ExplosionSound = static _ => Script;
+            window.Schedule = new SoundSchedule(hosted ? [] : ExplosionSounds.For(blasts, static _ => Script, window.Scripts!.Entries));
+            window.AdoptDeck(SoundPresenter.DealsOnly(window.Scripts!, []), dealtThrough: 90);
+            window.Update(new Silent(), 100, Listener, Right, now: 0d, host: hosted ? new HostReads([], blasts) : new HostReads([], []));
+
+            return window.SaveDeck().Fingerprint();
+        }
+
+        Landed(hosted: true).ShouldBe(Landed(hosted: false));
+
+        SoundPresenter control = Presenter([], Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
+        control.Schedule = new SoundSchedule([]);
+        control.AdoptDeck(SoundPresenter.DealsOnly(control.Scripts!, []), dealtThrough: 90);
+        control.Update(new Silent(), 100, Listener, Right, now: 0d);
+        Landed(hosted: true).ShouldNotBe(control.SaveDeck().Fingerprint(), "the control: the blast was dealt");
+    }
+
+    private static SceneExplosion Blast(int tick, bool reliable) =>
+        new(tick, 0f, 0f, 0f, (0f, 0f, 1f), 22, SceneExplosion.NoEntity, SceneExplosion.NoCustomParticle) { Reliable = reliable };
+
     /// <remarks>An unreliable blast behind a skip back was dealt by playing and is not dealt again; the deck is not rewound.</remarks>
     [Test]
     public void Update_ASeekBackPastAnUnreliableBlast_LeavesTheDeckAsPlayingLeftIt()

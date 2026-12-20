@@ -1731,6 +1731,35 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
+    /// A blast carries the playback tick of the frame that fired it, where `TFExplosionCallback` emits its sound from
+    /// `CL_FireEvents` (`tf_fx_explosions.cpp:162-163`): the tick the host's own clock read on that frame, carried, and never
+    /// before the blast's stamp.
+    /// </summary>
+    [Test]
+    public void RunFrame_ABlast_CarriesTheTickOfTheFrameThatFiredIt()
+    {
+        List<int> firedOn = [];
+
+        using DemoHost host = SyntheticEffects.Played(
+            SyntheticEffects.PointOfViewDemo([new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))], [], Blast(20), Blast(40)),
+            played =>
+            {
+                while (firedOn.Count < played.Effects.Explosions.All.Count)
+                {
+                    firedOn.Add(played.PlaybackTick);
+                }
+            });
+
+        host.Effects.Explosions.All.Select(blast => blast.FrameTick).ShouldBe(firedOn);
+        host.Effects.Explosions.All.ShouldAllBe(blast => blast.FrameTick >= blast.Tick, "the control: no frame fires a blast before its stamp");
+
+        static SyntheticEffects.Effect Blast(int tick) => new(
+            tick,
+            ExplosionFeed.EventClassName,
+            new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { ["m_iWeaponID"] = PropertyValue.FromInt(20) });
+    }
+
+    /// <summary>
     /// **The owner's deletion stops its particle effects** (finding 118): an entity's own `"ParticleEffect"` lives in its
     /// `ParticleProp()`, which goes with it, so the host writes the stop when it deletes the owner. The control: an effect
     /// on an entity never deleted is never stopped.

@@ -114,6 +114,37 @@ public sealed class ExplosionSoundsTests
         (sound.Volume, sound.Pitch, sound.Name, sound.SoundLevel).ShouldBe((volume, pitch, wave, level));
     }
 
+    /// <remarks>
+    /// **A frame sounds the blasts the host fired since the last one** (D283), each drawn from its own place in the host's
+    /// feed, so a frame's sounds are exactly what one walk of the whole feed gives the same blasts, however the frames cut it.
+    /// </remarks>
+    [Test]
+    public void Between_AFramesSpan_IsTheWholeWalksSoundsOfItsBlasts()
+    {
+        SceneExplosion[] blasts = [.. new[] { 40, 50, 55, 55, 60, 70 }.Select(tick => Blast(tick: tick))];
+        IReadOnlyDictionary<string, SoundScriptEntry> scripts = Scripts(Entry("Test.Explode", 1, 95, "a.wav", "b.wav", "c.wav"));
+
+        IReadOnlyList<SceneSound> all = ExplosionSounds.For(blasts, static _ => "Test.Explode", scripts);
+
+        ExplosionSounds.Between(blasts, 50, 60, static _ => "Test.Explode", scripts).ShouldBe([all[2], all[3], all[4]]);
+        ExplosionSounds.Between(blasts, 70, 80, static _ => "Test.Explode", scripts).ShouldBeEmpty("the control: a frame past every blast");
+    }
+
+    /// <remarks>
+    /// **A blast sounds in the frame that fired it, not its stamp's** (`TFExplosionCallback` emits from `CL_FireEvents`,
+    /// `tf_fx_explosions.cpp:162-163`): a frame on a whole tick fires an event due inside the tick before it, so a blast
+    /// stamped 54 that the frame at 55 fired sounds in that frame's span, and the sound keeps its stamp.
+    /// </remarks>
+    [Test]
+    public void Between_ABlastStampedATickBeforeTheFrameThatFiredIt_SoundsInThatFrame()
+    {
+        SceneExplosion[] blasts = [Blast(tick: 54) with { FrameTick = 55 }];
+        IReadOnlyDictionary<string, SoundScriptEntry> scripts = Scripts(Entry("Test.Explode", 1, 95, "a.wav"));
+
+        ExplosionSounds.Between(blasts, 53, 54, static _ => "Test.Explode", scripts).ShouldBeEmpty();
+        ExplosionSounds.Between(blasts, 54, 55, static _ => "Test.Explode", scripts).ShouldHaveSingleItem().Tick.ShouldBe(54);
+    }
+
     [Test]
     public void Merged_TwoTickOrderedLists_AreOneTickOrderedListWithTheDemosFirstOnATie()
     {

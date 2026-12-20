@@ -6384,3 +6384,29 @@ of the fallback were removed. The decapitation cases that ran on an uncovered sp
 exercises the same schedule path. Taking each frame's span one tick short reddens the five host-sound tests.
 *Measured*, `static-sounds` on f12 (the presenter's take, frame by frame, from the whole list): 23,772 sounds taken of
 the 23,772 the host read, over 96,629 frames.
+
+**Blast sounds come from the host's blasts, not the schedule.** `TFExplosionCallback` emits its sound itself
+(`tf_fx_explosions.cpp:162-163`), from `CL_FireEvents` in the frame that fires the temp entity. The schedule held a
+whole-demo list of those sounds, built once at load. Every deck path now takes them from its own host's
+`Effects.Explosions` instead: the played frame (`FromHost`), a skip's reliable blasts (`Skip`), the pre-roll and the
+checkpoint pass (`DealOnly`), and a seek's landing (`DealRebuiltLanding`). Each blast is picked with its own
+`LocalTeam` (`ExplosionSounds.Picker`) and drawn from its place in the host's feed, as before. With no landed host,
+no blast sounds: the client has read nothing.
+
+*Wrong first, caught by the probe.* The first version took each frame's blasts by their stamp, `(after, tick]` over
+`SceneExplosion.Tick`. The stamp is `DemoHost.FiredTick`, the tick the event's fire time falls in, and a frame on a
+whole tick fires an event due inside the tick before it. The probe's first run: f12, 0 blast sounds taken of 2,629;
+the POV pug, 199 of 3,483. The schedule had hidden this, because it played each sound in the frame of its stamp, one
+frame before the frame that fires it. Each blast now also carries `FrameTick`, the playback tick of the frame that
+fired it, and the span keys on that. So a blast's sound now starts a frame (one tick, about 15 ms by arithmetic at 66.7 ticks a second) later than the schedule
+started it, in the frame TF2 starts it.
+
+*Measured*, `blast-sounds` (the host walked frame by frame, each frame's span taken as the presenter takes it,
+against the schedule's old list): f12, 2,629 sounds of 2,629 blasts, 0 differ, 2,629 fired by a frame after their
+stamp's tick; the POV pug, 3,483 of 3,483, 0 differ, 3,284 fired a frame late. Held by
+`RunFrame_ABlast_CarriesTheTickOfTheFrameThatFiredIt` (the host's own clock carried per frame; stamping the fire tick
+instead reddens it) and `Between_ABlastStampedATickBeforeTheFrameThatFiredIt_SoundsInThatFrame` (spanning by the stamp
+reddens it). Each deal path has a differential test against the schedule route it replaced, and each reddens alone
+when its blasts are dropped. Not yet moved: the precache still reads the whole-demo list (B570), until weapons
+precache as the host creates them (`CTFWeaponBase::Precache`, `tf_weaponbase.cpp:465-467`; `GetShootSound`,
+`:4668-4688`). Mediguns, impacts and decapitations are still on the schedule.

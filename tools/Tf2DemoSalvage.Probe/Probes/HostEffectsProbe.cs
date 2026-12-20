@@ -62,7 +62,7 @@ public sealed class HostEffectsProbe : IProbe
 
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileName(path)}: {frames} host frames"));
         Compare(output, shown, "dispatches", hosted.Dispatches.All, timeline.Dispatches.All, one => one.Tick, one => one with { Tick = 0 });
-        Compare(output, shown, "explosions", hosted.Explosions.All, timeline.Explosions.All, one => one.Tick, one => one with { Tick = 0, LocalTeam = null });
+        Compare(output, shown, "explosions", hosted.Explosions.All, timeline.Explosions.All, one => one.Tick, one => one with { Tick = 0, LocalTeam = null, FrameTick = 0 });
 
         // The host stamps the local team as each blast fires; the timeline's sound builder asks for the recorder's at its tick.
         int teamed = 0;

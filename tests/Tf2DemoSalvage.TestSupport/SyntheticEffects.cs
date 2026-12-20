@@ -180,12 +180,13 @@ internal static class SyntheticEffects
     /// the viewer's presenters read in place of the timeline's lists.
     /// </summary>
     /// <param name="demo">The demo's bytes.</param>
+    /// <param name="eachFrame">Called after every frame, or null.</param>
     /// <returns>The host, stopped at the demo's end; the caller owns it.</returns>
     /// <remarks>
     /// **An empty packet is added an interp window and more past the last**, so an effect in the demo's last packets
     /// fires: the host stops at the demo's end with any event still queued unfired, as the client does.
     /// </remarks>
-    public static DemoHost Played(ReadOnlyMemory<byte> demo)
+    public static DemoHost Played(ReadOnlyMemory<byte> demo, Action<DemoHost>? eachFrame = null)
     {
         List<DemoCommand> read = [.. DemoCommandReader.Read(demo[DemoHeader.SizeBytes..]).Where(command => command.Type != DemoCommandType.Stop)];
         int last = read.Where(command => command.Type == DemoCommandType.Packet).Max(command => command.Tick);
@@ -201,6 +202,7 @@ internal static class SyntheticEffects
         while (!host.Stopped)
         {
             host.RunFrame(host.IntervalPerTick);
+            eachFrame?.Invoke(host);
         }
 
         return host;

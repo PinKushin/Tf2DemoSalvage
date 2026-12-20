@@ -76,8 +76,16 @@ public sealed class ExplosionFeed
     /// `INVALID_STRING_INDEX` rather than nothing — `docs/memory/sentinels-conflate-unknown-with-answer.md`.
     /// </remarks>
     /// <param name="localTeam">The local player's team as it fires (<see cref="SceneExplosion.LocalTeam"/>), or null.</param>
+    /// <param name="frameTick">The firing frame's playback tick (<see cref="SceneExplosion.FrameTick"/>), or null for the stamp's.</param>
     public bool Record(
-        string className, DecodedTempEntity effect, int tick, Func<int, bool> isPlayer, int tempEntity = 0, bool reliable = false, int? localTeam = null)
+        string className,
+        DecodedTempEntity effect,
+        int tick,
+        Func<int, bool> isPlayer,
+        int tempEntity = 0,
+        bool reliable = false,
+        int? localTeam = null,
+        int? frameTick = null)
     {
         ArgumentNullException.ThrowIfNull(className);
         ArgumentNullException.ThrowIfNull(effect);
@@ -118,7 +126,8 @@ public sealed class ExplosionFeed
         // `INVALID_EHANDLE.Get()` is null, so "no entity" is never a player and is never looked up.
         bool struck = entity != SceneExplosion.NoEntity && isPlayer(entity);
 
-        _blasts.Add(new SceneExplosion(tick, x, y, z, normal, weapon, entity, custom, struck, item, sound) { TempEntity = tempEntity, Reliable = reliable, LocalTeam = localTeam });
+        SceneExplosion blast = new(tick, x, y, z, normal, weapon, entity, custom, struck, item, sound) { TempEntity = tempEntity, Reliable = reliable, LocalTeam = localTeam };
+        _blasts.Add(frameTick is { } framed ? blast with { FrameTick = framed } : blast);
 
         return true;
     }

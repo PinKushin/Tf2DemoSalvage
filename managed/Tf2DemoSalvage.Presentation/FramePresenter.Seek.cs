@@ -858,7 +858,8 @@ public sealed partial class FramePresenter
 
         // The window's map and install, which its footsteps' ground trace reads (review 7 I): the frame's, read now, never the
         // last one the client sounds stepped, which after a load is the previous map's (review 8, item 5f).
-        SoundPresenter deals = SoundPresenter.DealsOnly(scripts, schedule.Sounds, _sound.WorldOf(_frame.Loaded, _frame.Game, _models), timeline);
+        SoundPresenter deals = SoundPresenter.DealsOnly(
+            scripts, schedule.Sounds, _sound.WorldOf(_frame.Loaded, _frame.Game, _models), timeline, _sound.ExplosionSound);
 
         if (first > timeline.FirstTick)
         {
@@ -1047,7 +1048,8 @@ public sealed partial class FramePresenter
                 HearHud(rebuild.Timeline, rebuild.Next, window: true);
 
                 // A decapitation waits on the list this frame drew, as the played frame's does (round 15, Fable).
-                rebuild.Deals?.DealOnly(rebuild.Next, (_moments.Source as TimelineMoments)?.CorpsesAt());
+                TimelineMoments? rebuilt = _moments.Source as TimelineMoments;
+                rebuild.Deals?.DealOnly(rebuild.Next, rebuilt?.CorpsesAt(), HostReads.Of(rebuilt?.LandedHost(rebuild.Next)));
             }
 
             posed = true;
