@@ -570,9 +570,8 @@ public sealed partial class FramePresenter
     /// <param name="tick">The tick heard.</param>
     /// <param name="window">
     /// Whether the tick is one of the scene's window (<see cref="SceneCheckpoints.PreRollTicks"/>), which renders its frame:
-    /// its events take the flags that frame before computed, and its script sounds are dealt into the pre-roll's deck. Before
-    /// the window nothing renders, so its events take the flags the playthrough's frame before each computed
-    /// (`VisionPlayedBefore`), and its sounds are no deck's: the HUD's are the view's, and no checkpoint keeps them (D272).
+    /// its script sounds are dealt into the pre-roll's deck. Before the window its sounds are no deck's: the HUD's are the
+    /// view's, and no checkpoint keeps them (D272). Either way its events carry the flags the host's frame before computed.
     /// </param>
     /// <remarks>
     /// The HUD follows the watched player, so this is a view-dependent source of deals; with the HUD heard over the pre-roll,
@@ -590,9 +589,9 @@ public sealed partial class FramePresenter
 
         // What the host standing on the tick read (D283 group G), as a played frame's HUD hears it.
         (bool reset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, IReadOnlyList<Core.Scene.SceneUserMessage> messages) =
-            _hudEvents.Advance(timeline, LandedHost(tick)?.HudHeard, tick);
+            _hudEvents.Advance(timeline, LandedHost(tick), tick);
 
-        HudEventsHeard = HudEventFeed.ResolveFrame(timeline, crossed, _window?.MapName() ?? string.Empty, reset || !window, _moments.Source, _moments.VisionHeld);
+        HudEventsHeard = HudEventFeed.ResolveFrame(timeline, crossed, _window?.MapName() ?? string.Empty);
         _preRollHud = window;
         _hudReplaying = reset || !window;
 
@@ -912,10 +911,9 @@ public sealed partial class FramePresenter
                 }
             }
 
-            (hudReset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, hudMessages) = _hudEvents.Advance(hudTimeline, LandedHost(hudTick)?.HudHeard, hudTick);
-            // The moment was shown first this frame, so the events find the frame before's flags; a reset frame's, the
-            // playthrough's (`HudEventFeed.ResolveFrame`; B873 review 8, item 4; B876).
-            hudEvents = HudEventFeed.ResolveFrame(hudTimeline, crossed, _overlay.MapName ?? string.Empty, hudReset, _moments.Source, _moments.VisionHeld);
+            (hudReset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, hudMessages) = _hudEvents.Advance(hudTimeline, HeardHost(hudTick), hudTick);
+            // Each event carries the flags of the render before its read, stamped by the host (`HudEventFeed.ResolveFrame`).
+            hudEvents = HudEventFeed.ResolveFrame(hudTimeline, crossed, _overlay.MapName ?? string.Empty);
             HudEventsHeard = hudEvents;
         }
 

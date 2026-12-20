@@ -1486,19 +1486,6 @@ public sealed class MomentPresenterTests
         /// <summary>The flags by read and drawn tick, over <see cref="VisionAt"/> when set (B873 review 10, item 2).</summary>
         public System.Func<double, double, int?>? VisionAtRead { get; init; }
 
-        /// <summary>The flags the playthrough gave an event at a tick (B876); null answers none.</summary>
-        public System.Func<double, int?>? PlayedBefore { get; init; }
-
-        /// <summary>The tick of each event asked about, in order.</summary>
-        public List<int> HeardTicks { get; } = [];
-
-        public int? VisionPlayedBefore(SceneGameEvent fired)
-        {
-            HeardTicks.Add(fired.Tick);
-
-            return PlayedBefore?.Invoke(fired.Tick);
-        }
-
         /// <summary>The read tick of each vision call, in order.</summary>
         public List<double> VisionReads { get; } = [];
 

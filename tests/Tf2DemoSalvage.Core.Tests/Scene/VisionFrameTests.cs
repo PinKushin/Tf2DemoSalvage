@@ -257,15 +257,14 @@ public sealed class VisionFrameTests
     }
 
     /// <summary>
-    /// **A jump draws what the playthrough one frame a tick draws, and a seek's event finds the playthrough's frame before
-    /// it** (D270, above Valve; B876 — superseding TF2's read loops of 99 and its loading plaque, B873 reviews 10-13, whose
-    /// five tests asserted them). Goggles register at 10. A jump drawing 12 renders every tick before it once, so 10's
-    /// `OnDataChanged`s ran before 11's render: Pyro, as playing one frame a tick draws it. An event at 11 finds the
-    /// playthrough's render at 10 — before the goggles' `OnDataChanged` — 0; one at 12 finds 11's, Pyro. The control: the
-    /// same frames played one a tick from the first.
+    /// **A jump draws what the playthrough one frame a tick draws** (D270, above Valve; B876 — superseding TF2's read loops
+    /// of 99 and its loading plaque, B873 reviews 10-13, whose five tests asserted them). Goggles register at 10. A jump
+    /// drawing 12 renders every tick before it once, so 10's `OnDataChanged`s ran before 11's render: Pyro, as playing one
+    /// frame a tick draws it. The control: the same frames played one a tick from the first. What a seek's event finds is
+    /// the host's stamp now (D283 group G), its replay here deleted with its reader (D295).
     /// </summary>
     [Test]
-    public void FrameAt_AJump_DrawsAndHearsThePlaythrough()
+    public void FrameAt_AJump_DrawsThePlaythrough()
     {
         LocalVisionHistory history = new VisionScript().Read(1, Player(Local)).Through(2, 9).Read(10, Item(5, Goggles, 1, Local)).Through(11, 12).History;
         ConVarPlayback played = new();
@@ -276,11 +275,8 @@ public sealed class VisionFrameTests
             drawn = history.FrameAt(tick - 1, tick, false, played).Vision;
         }
 
-        ConVarPlayback playthrough = new();
-
-        (history.FrameAt(double.NegativeInfinity, 12d, false, new ConVarPlayback()).Vision, drawn,
-                history.PlayedBefore(11, playthrough).Vision, history.PlayedBefore(12, playthrough).Vision)
-            .ShouldBe((VisionModels.PyroFlag, VisionModels.PyroFlag, 0, VisionModels.PyroFlag));
+        (history.FrameAt(double.NegativeInfinity, 12d, false, new ConVarPlayback()).Vision, drawn)
+            .ShouldBe((VisionModels.PyroFlag, VisionModels.PyroFlag));
     }
 
     /// <summary>

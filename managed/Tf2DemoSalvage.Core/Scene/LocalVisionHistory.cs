@@ -223,32 +223,6 @@ public sealed class LocalVisionHistory
     internal double TickOfRead(int read) => read > 0 ? Ticks[Math.Min(read, Ticks.Count) - 1] : double.NegativeInfinity;
 
     /// <summary>
-    /// What a game event at <paramref name="tick"/> found in `g_nLocalPlayerVisionFlags` on the playthrough one frame a tick
-    /// (D270, above Valve; B876): the computation of the frame drawing the tick before, since an event fires as its packet
-    /// is read and the frame's own flags are computed after (`cdll_client_int.cpp:2151`; B873 review 8, item 4).
-    /// </summary>
-    /// <param name="tick">The event's tick.</param>
-    /// <param name="playthrough">A playback of its own, never drawn: its renders are the playthrough's over the whole recording.</param>
-    /// <returns>That render's computation; 0 before any render.</returns>
-    /// <remarks>
-    /// The answer for an event a seek's HUD hears from a window it did not play — a rewind's, a forward skip's, a cold
-    /// seek's — so the feed holds what playing to the tick holds, whichever path reached it. Replaces TF2's skip loops and
-    /// loading plaque (B873 reviews 10-13), which a seek no longer reads.
-    /// </remarks>
-    public LocalVisionFlags PlayedBefore(int tick, ConVarPlayback playthrough)
-    {
-        ArgumentNullException.ThrowIfNull(playthrough);
-
-        // A jump to the last command's tick renders every tick of the recording once; asked again only as the recording grows.
-        if (playthrough.Renders.ReadSoFar < Math.Min(ReadsThrough(tick), Reads))
-        {
-            playthrough.Renders.Frame(this, double.NegativeInfinity, TickOfRead(Reads));
-        }
-
-        return playthrough.Renders.HeardAt(ReadsThrough(tick - 1d)) ?? default;
-    }
-
-    /// <summary>
     /// The flags the drawn render before <paramref name="tick"/> computed, with `tf_spectate_pyrovision` as that render read
     /// it (D283 group F): what a wearable's last `ValidateModelIndex` used before a corpse made at the tick copied its model.
     /// </summary>

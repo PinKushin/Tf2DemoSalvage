@@ -6761,3 +6761,45 @@ now opens past the kill's window: on a window tick the flags come from that tick
 contradicts.
 
 Not verified by looking.
+
+### The HUD hears only what a host read
+
+The HUD feed fell back to the timeline's record of events and chat whenever no host stood on the tick, or the host's kept
+items did not reach back far enough. *Measured* by replacing the fallback with "nothing heard": 14 Presentation tests went
+red, and every one ran a presenter with no host behind it (a stub source, or a `TimelineMoments` with no playback). *Read*:
+production has no such case. `DecodedDemo` reads the pre-read before the timeline, and `ViewerPresenter` builds the
+playback from both, so any demo with a timeline has a host. The fallback served test harnesses only, so it is gone (D180).
+
+Three things followed.
+
+- **No host means nothing read.** `HudEventFeed.Advance` takes the host, not its lists. With none it hears nothing.
+- **A host a tick short hears that tick the next frame** (B954). The frame's host can stand one tick behind the tick
+  drawn. `ProcessGameEvent` (`0x1801f9510`) hands an item to the HUD as it is read. The feed therefore hears through
+  `min(tick, host.PlaybackTick)`, and the item arrives the frame the host reads it. The overlay's frame takes the host it
+  drew, else the one landed (`FramePresenter.HeardHost`, the same choice `ViewerPresenter.Frame` makes for the HUD's
+  view). A seek's pre-roll tick takes the host landed on it.
+- **The flags an event finds are the host's stamp alone.** The host stamps each event with the flags of the render before
+  its read (`cdll_client_int.cpp:2151`). Each HUD tick of a seek, a rewind or a reset is a host frame running
+  `OnRenderStart`. `TimelineMoments.VisionPlayedBefore` replayed those flags off the timeline for hostless events
+  (`LocalVisionHistory.PlayedBefore`); it had no other reader and is deleted with them (D295). The frame-before fallback in
+  `ResolveFrame` (`VisionHeld`) went with it.
+
+*A wrong turn on the way.* The first host-backed run of the end-to-end seek test heard the event with flags 0 where the
+playthrough had Halloween. That looked like light ticks never computing the flags. They do: `RunFrame` computes them every
+host frame. The test's host had no install (`ClientEntityList.Install`), so it computed no flags at all. The probes'
+`HostTicks` had the same gap and now passes the install, as production's list does.
+
+*Tested by*: `HudEventFeedTests.Advance_AHostATickShortOfTheFrame_HearsItsItemTheFrameItReadsIt` and
+`Advance_WithNoHost_HearsNothing`. `FramePresenterHudTests.ShowMoment_ASeekOverTwoPacketsATick_HearsItsEventAsThePlaythroughDid`
+now runs on a host, for a seek from the first tick and a rewind. Sabotage: the stamp zeroed reddened both seek cases, and
+`max` for `min` reddened the tick-short test. The three stub-source tests of the deleted policy are gone.
+`docs/ABOVE-VALVE.md`'s D270 row names the host test.
+
+*Not established:*
+- The host keeps its items for the default settings' HUD reach (`DemoHost.DefaultHudReach`). No window the feed asks for
+  reaches past it, but a longer `hud_deathnotice_time` is not wired to the host.
+- `MomentPresenter.VisionHeld` now has no production reader outside its own class.
+- `Resolve` still builds a world from the timeline for an event no host read, which only tests make.
+- The two HUD probes moved onto the host have not been run against a demo.
+
+Not verified by looking.

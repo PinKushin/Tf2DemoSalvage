@@ -26,45 +26,36 @@ public sealed class HudEventFeed
     /// <summary>The viewer's settings, whose HUD reach marks a move too long for a played frame (D220, D275).</summary>
     public WindowSettings Settings { get; set; } = new();
 
-    /// <summary>The events to deliver this frame, and whether the HUD must be emptied first.</summary>
-    /// <param name="timeline">The demo.</param>
-    /// <param name="tick">The tick now shown.</param>
-    /// <returns>Whether this is a seek, and the events in order.</returns>
-    /// <remarks>The chat's user messages ride the same window: `demo_gototick` reads their packets too.</remarks>
-    public (bool Reset, IReadOnlyList<SceneGameEvent> Events, IReadOnlyList<SceneUserMessage> UserMessages) Advance(DemoTimeline timeline, int tick)
-    {
-        ArgumentNullException.ThrowIfNull(timeline);
-
-        return Advance(timeline.GameEvents, timeline.UserMessages, Interval(timeline), tick);
-    }
-
     /// <summary>
-    /// The events to deliver this frame, from what the host landed on the tick heard (D283 group C) when that covers the
-    /// window, else from the timeline's record.
+    /// The events to deliver this frame: what the host has read (D283 group C, <see cref="DemoHost.HudHeard"/>), up to the
+    /// tick it has read through.
     /// </summary>
-    /// <param name="timeline">The demo.</param>
-    /// <param name="heard">What the host landed on the tick has read (<see cref="DemoHost.HudHeard"/>), or null for none.</param>
+    /// <param name="timeline">The demo, for its tick interval.</param>
+    /// <param name="host">The host whose reads the HUD hears, or null for none: then nothing has been read.</param>
     /// <param name="tick">The tick now shown.</param>
     /// <returns>Whether this is a seek, and the events in order.</returns>
     /// <remarks>
     /// `CClientState::ProcessGameEvent` (engine.dll x64 `0x1801f9510`) and `ProcessUserMessage` (`0x1801fa010`) hand each item
-    /// to the HUD as it is read; the host keeps the items for the default HUD reach, so a window reaching further back is
-    /// the timeline's. Either holds the same items (`RunFrame_AGameEventAndChatMessages_KeepsEachAsTheTimelineRecordsIt`).
+    /// to the HUD as it is read, so a host standing a tick short of the frame (B954) has not handed over that tick's items:
+    /// the feed hears through the host's tick and takes them the frame it reads them. The timeline's record is no longer
+    /// read (D283 group G): production has a host for every demo it has a timeline for. The host keeps its items for the
+    /// default settings' HUD reach; every window the feed asks for is a played frame's or a pre-roll tick's, a tick or a
+    /// frame long, so none reaches past it.
     /// </remarks>
     public (bool Reset, IReadOnlyList<SceneGameEvent> Events, IReadOnlyList<SceneUserMessage> UserMessages) Advance(
-        DemoTimeline timeline, HudHeard? heard, int tick)
+        DemoTimeline timeline, DemoHost? host, int tick)
     {
         ArgumentNullException.ThrowIfNull(timeline);
 
         float interval = Interval(timeline);
-        if (heard is null || From(tick, interval) < heard.CoveredAfter)
+        if (host is null)
         {
-            return Advance(timeline.GameEvents, timeline.UserMessages, interval, tick);
+            return Advance([], [], interval, tick);
         }
 
         // The host's lists grow and are pruned in place, so whether they are in tick order is asked again each frame.
         (_eventsOrderOf, _messagesOrderOf) = (null, null);
-        return Advance(heard.Events, heard.Messages, interval, tick);
+        return Advance(host.HudHeard.Events, host.HudHeard.Messages, interval, Math.Min(tick, host.PlaybackTick));
     }
 
     /// <summary>The events to deliver this frame from a stream, and whether the HUD must be emptied first.</summary>
@@ -113,7 +104,7 @@ public sealed class HudEventFeed
     /// <summary>The last tick already heard: the tick before a reset's, or what <see cref="Forget"/> named, else the last tick.</summary>
     private int From(int tick, float interval) => Resets(tick, interval) ? _since ?? tick - 1 : _lastTick!.Value;
 
-    /// <summary>Whether <see cref="Advance(DemoTimeline, int)"/> at a tick would reset: after a seek, a step back, or a move longer than the HUD's reach.</summary>
+    /// <summary>Whether <see cref="Advance(DemoTimeline, DemoHost, int)"/> at a tick would reset: after a seek, a step back, or a move longer than the HUD's reach.</summary>
     /// <param name="tick">The tick to be shown.</param>
     /// <param name="interval">Seconds per tick.</param>
     /// <returns>True for a reset.</returns>
@@ -121,14 +112,14 @@ public sealed class HudEventFeed
         _lastTick is not { } last || tick < last || tick - last > WindowReach.HudTicks(Settings, interval);
 
     /// <summary>
-    /// A seek's HUD pre-roll begins (D270, D275, above Valve; B876): the next <see cref="Advance(DemoTimeline, int)"/> resets
+    /// A seek's HUD pre-roll begins (D270, D275, above Valve; B876): the next <see cref="Advance(DemoTimeline, DemoHost, int)"/> resets
     /// and hears the items after <paramref name="since"/> — the tick before the pre-roll's first, or, from the demo's first
     /// tick, everything before it.
     /// </summary>
     /// <param name="since">The last tick not heard, or null for the reset tick's own items alone.</param>
     public void Forget(int? since = null) => (_lastTick, _since) = (null, since);
 
-    /// <summary>How many events and user messages the last <see cref="Advance(DemoTimeline, int)"/> looked at.</summary>
+    /// <summary>How many events and user messages the last <see cref="Advance(DemoTimeline, DemoHost, int)"/> looked at.</summary>
     public int Examined { get; private set; }
 
     private object? _eventsOrderOf;
@@ -219,23 +210,16 @@ public sealed class HudEventFeed
     /// <param name="timeline">The recording.</param>
     /// <param name="events">The events the feed crossed this frame.</param>
     /// <param name="mapName">The map's name.</param>
-    /// <param name="reset">Whether the feed replayed a window no HUD heard.</param>
-    /// <param name="source">The moment source, or null.</param>
-    /// <param name="held">The flags the frame before this one computed, or null with none.</param>
     /// <returns>The events the HUD listens for.</returns>
     /// <remarks>
-    /// The events of a played frame's packets fire as they are read, before this frame's computation
-    /// (`cdll_client_int.cpp:2151`), so they find the frame before's (B873 review 8, item 4). A reset window — a rewind's,
-    /// a forward skip's, or the first overlay of a demo opened part-way — is heard as the playthrough one frame a tick heard
-    /// it, each event finding the frame before its own tick (D270, above Valve; B876), not TF2's skip loops. **An event a host
-    /// read carries the flags it found** (<see cref="SceneGameEvent.Vision"/>, D283 group G), stamped by that host's render
-    /// before, whichever window it is heard in; the rest is the timeline's.
+    /// The events of a frame's packets fire as they are read, before this frame's `UpdateLocalPlayerVisionFlags`
+    /// (`cdll_client_int.cpp:2151`), so each finds the render before's (B873 review 8, item 4). **The host stamps each event
+    /// with them as it reads it** (<see cref="SceneGameEvent.Vision"/>, D283 group G), so a seek's window, a rewind's, or a
+    /// demo opened part way hears what the playthrough heard (D270): its HUD ticks are host frames each running that
+    /// computation. The timeline's replay of the flags is gone with its reader (D295). An event no host read has none: 0.
     /// </remarks>
-    public static IReadOnlyList<HudGameEvent> ResolveFrame(
-        DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, bool reset, IMomentSource? source, VisionFrame? held) =>
-        reset
-            ? Resolve(timeline, events, mapName, fired => fired.Vision ?? source?.VisionPlayedBefore(fired) ?? held?.Vision ?? 0)
-            : Resolve(timeline, events, mapName, fired => fired.Vision ?? held?.Vision ?? 0);
+    public static IReadOnlyList<HudGameEvent> ResolveFrame(DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName) =>
+        Resolve(timeline, events, mapName, static fired => fired.Vision ?? 0);
 
     /// <summary>The recording server's tick interval, or TF2's when the demo does not say.</summary>
     internal static float Interval(DemoTimeline timeline) =>

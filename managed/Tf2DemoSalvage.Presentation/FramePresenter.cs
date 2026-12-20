@@ -517,6 +517,13 @@ public sealed partial class FramePresenter
     /// <summary>The host landed on a tick (D283 group B), whose received feeds stand in for the timeline's; null otherwise.</summary>
     private DemoHost? LandedHost(int tick) => (_moments.Source as TimelineMoments)?.LandedHost(tick);
 
+    /// <summary>
+    /// The host whose reads the HUD hears at a tick, as the window hands the HUD its host (`ViewerPresenter.Frame`): the one
+    /// the frame drew, which can stand a tick short (B954), else the one landed there; null with none.
+    /// </summary>
+    private DemoHost? HeardHost(int tick) =>
+        _moments.Source is TimelineMoments moments ? moments.DrawnHost(tick) ?? moments.LandedHost(tick) : null;
+
     /// <summary>The temp entities the drawn host fired, its whole history read by window (D283 group G).</summary>
     private EffectFeeds? HostEffects => (_moments.Source as TimelineMoments)?.Effects;
 

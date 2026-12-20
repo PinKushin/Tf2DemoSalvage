@@ -132,14 +132,6 @@ public interface IMomentSource
     /// <returns>The frame's flags, or null.</returns>
     public VisionFrame? VisionFrameAt(double frameRead, double tick, long? hostFrame = null) => null;
 
-    /// <summary>
-    /// The local player's vision flags a game event found on the playthrough one frame a tick — for the events a seek's HUD
-    /// hears from a window it did not play: a rewind's, a forward skip's, a cold seek's (D270, above Valve; B876).
-    /// </summary>
-    /// <param name="fired">The event.</param>
-    /// <returns>`g_nLocalPlayerVisionFlags` as the frame drawing the tick before it left them; null for a source with no recording.</returns>
-    public int? VisionPlayedBefore(SceneGameEvent fired) => null;
-
     /// <summary>`m_halloweenScenario` at a tick (<see cref="SceneGameRules.HalloweenScenario"/>); 0 with no game rules.</summary>
     /// <param name="tick">The moment being shown.</param>
     /// <returns>The scenario; 4 is Hightower.</returns>
@@ -415,17 +407,6 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         return timeline.LocalVision.FrameAt(frameRead, tick, spectatePyrovision, _spectatePyrovision, hostFrame);
     }
 
-    /// <inheritdoc />
-    /// <remarks>The cvar as read now, as a played frame's events find it.</remarks>
-    public int? VisionPlayedBefore(SceneGameEvent fired)
-    {
-        ArgumentNullException.ThrowIfNull(fired);
-
-        return timeline.LocalVision.Computed
-            ? timeline.LocalVision.PlayedBefore(fired.Tick, _playthrough).With(LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision))).Vision
-            : null;
-    }
-
     /// <summary>
     /// The flags a corpse took its gear's models with, whichever list drew it (D283 group F, B873): the drawn render's before
     /// its first tick, with the cvar as that render read it (<see cref="LocalVisionHistory.DrawnBefore"/>); none before the
@@ -440,8 +421,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// the drawn playback's since its last reload, with the cvar of its replay: nothing is kept across one.
     ///
     /// **One thread** (round 3): the presenter's frame thread is the only caller, through <see cref="PropsAt"/> after
-    /// <see cref="VisionFrameAt"/> in each frame, and the HUD's <see cref="VisionPlayedBefore"/> runs on that thread too
-    /// (<c>FramePresenter.Hud.cs</c>); the HUD's background step builds no vision. So neither takes a lock.
+    /// <see cref="VisionFrameAt"/> in each frame; the HUD's background step builds no vision. So neither takes a lock.
     /// </remarks>
     /// <param name="corpse">The corpse; one whose dead spy's `UpdateWearables` ran in its own frame (<see cref="SceneRagdoll.GearRevalidated"/>)
     /// takes that frame's render (D283 group F round 4).</param>
@@ -466,9 +446,6 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
     /// <summary><see cref="CorpseGearVision"/> as the delegate <see cref="PropsAt"/> hands on, made once.</summary>
     private Func<SceneRagdoll, (int Vision, int WeaponVision)>? _corpseGearVision;
-
-    /// <summary>The playthrough's renders, never drawn: what a seek's HUD events found (B876).</summary>
-    private readonly ConVarPlayback _playthrough = new();
 
     private const string SpectatePyrovision = LocalVisionFlags.SpectatePyrovision;
 

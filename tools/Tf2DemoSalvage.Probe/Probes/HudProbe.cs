@@ -49,11 +49,16 @@ public sealed class HudProbe : IProbe
             Tf2DemoSalvage.Core.Scene.DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(arguments[0]), output);
             int tick = int.Parse(arguments[1], CultureInfo.InvariantCulture);
 
-            // The host played to the tick, as the viewer's HUD reads it (D283).
+            // The host played to the tick, as the viewer's HUD reads it (D283), and the events a seek to that tick's first
+            // overlay hears from it, as the viewer's feed delivers them.
+            bool reset;
+            IReadOnlyList<Tf2DemoSalvage.Core.Scene.SceneGameEvent> crossed;
             using (IEnumerator<(Tf2DemoSalvage.Core.Scene.DemoHost Host, Tf2DemoSalvage.Core.Scene.TimelineFrame Frame)> walk =
                 HostTicks.Frames(arguments[0], ProbeInstall.Game(output)).GetEnumerator())
             {
-                state = HudStates.For(HostTicks.WalkTo(walk, tick), new TfWeaponData(archives.Read), hooks);
+                Tf2DemoSalvage.Core.Scene.DemoHost? landed = HostTicks.WalkTo(walk, tick);
+                state = HudStates.For(landed, new TfWeaponData(archives.Read), hooks);
+                (reset, crossed, messages) = new HudEventFeed().Advance(timeline, landed, tick);
             }
 
             // `spectate <entity>`: SourceTV's in-eye camera on that player, as the viewer's first-person camera sets it.
@@ -67,12 +72,9 @@ public sealed class HudProbe : IProbe
                     ObserverTarget = int.Parse(arguments[spectate + 1], CultureInfo.InvariantCulture),
                 };
             }
-            // The flags production resolves with, by production's route (B873 review 10, item 9): a seek's first overlay is a
-            // reset, each event with the playthrough's flags (B876).
-            HudEventFeed feed = new();
-            (bool reset, IReadOnlyList<Tf2DemoSalvage.Core.Scene.SceneGameEvent> crossed, messages) = feed.Advance(timeline, tick);
-            events = HudEventFeed.ResolveFrame(timeline, crossed, Path.GetFileNameWithoutExtension(arguments[0]), reset, new TimelineMoments(timeline), null);
-            output.WriteLine($"events replayed: {events.Count}; chat messages replayed: {messages.Count}");
+            // The flags production resolves with, by production's route (B873 review 10, item 9): each event's host stamp.
+            events = HudEventFeed.ResolveFrame(timeline, crossed, Path.GetFileNameWithoutExtension(arguments[0]));
+            output.WriteLine($"events replayed: {events.Count} (reset {reset}); chat messages replayed: {messages.Count}");
             output.WriteLine($"their vision flags, as ResolveFrame handed them: {string.Join(", ", events.GroupBy(fired => fired.LocalVisionFlags).OrderBy(group => group.Key).Select(group => $"{group.Key}: {group.Count()}"))}");
         }
 

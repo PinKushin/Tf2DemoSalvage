@@ -155,19 +155,11 @@ public sealed class HudModelLoadsProbe : IProbe
         HudEventFeed feed = new();
         string map = Path.GetFileNameWithoutExtension(arguments[0]);
 
-        // The flags production resolves with, carried from production's own presenter (B873 review 11, item 10; B243): each
-        // frame is shown as the viewer shows it, and its events take the presenter's `VisionHeld`, never one rebuilt here.
-        MomentPresenter presenter = new(new MomentScene(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance)
-        {
-            Source = new TimelineMoments(timeline),
-        };
-        // **The control for the flags** (B873 review 11, item 10): the same frames through a second production presenter whose
-        // watcher has `tf_spectate_pyrovision` on — a SourceTV recording's local player is a spectator, so from his first
-        // render every event must resolve with Pyro (`c_tf_player.cpp:8080-8087`). An instrument that reads 0 there is broken.
-        MomentPresenter control = new(new MomentScene(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance)
-        {
-            Source = new TimelineMoments(timeline) { WatcherConVar = name => name == "tf_spectate_pyrovision" ? "1" : null },
-        };
+        // The flags production resolves with, carried on each event by the host that read it (D283 group G; B243): its
+        // stamp, never one rebuilt here.
+        // **The control for the flags** (B873 review 11, item 10): the same demo through a second host whose watcher has
+        // `tf_spectate_pyrovision` on — a SourceTV recording's local player is a spectator, so from his first render every
+        // event must resolve with Pyro (`c_tf_player.cpp:8080-8087`). An instrument that reads 0 there is broken.
         HudEventFeed controlFeed = new();
         SortedDictionary<int, int> flagCounts = [];
         SortedDictionary<int, int> controlCounts = [];
@@ -184,25 +176,23 @@ public sealed class HudModelLoadsProbe : IProbe
 
         int from = arguments.Count >= 3 ? int.Parse(arguments[2], CultureInfo.InvariantCulture) : timeline.FirstTick;
 
-        // The HUD's state from a host played to each tick, as the viewer's HUD reads it (D283).
+        // The HUD's state and events from a host played to each tick, as the viewer's HUD reads them (D283).
         using IEnumerator<(DemoHost Host, TimelineFrame Frame)> walk = HostTicks.Frames(arguments[0], game).GetEnumerator();
+        using IEnumerator<(DemoHost Host, TimelineFrame Frame)> controlWalk =
+            HostTicks.Frames(arguments[0], game, name => name == "tf_spectate_pyrovision" ? "1" : null).GetEnumerator();
 
         for (int tick = from; tick <= timeline.LastTick; tick += stride)
         {
-            (bool reset, IReadOnlyList<SceneGameEvent> crossed, IReadOnlyList<SceneUserMessage> messages) = feed.Advance(timeline, tick);
-            HudState state = HudStates.For(HostTicks.WalkTo(walk, tick), scripts, hooks);
+            DemoHost? landed = HostTicks.WalkTo(walk, tick);
+            (bool reset, IReadOnlyList<SceneGameEvent> crossed, IReadOnlyList<SceneUserMessage> messages) = feed.Advance(timeline, landed, tick);
+            HudState state = HudStates.For(landed, scripts, hooks);
 
             // The watcher's ConVars at their engine defaults, as a fresh config has them (`cl_hud_playerclass_use_playermodel`
             // "1" draws the class panel's model).
             state = state with { ConVars = state.ConVars with { Client = WatcherDefault } };
 
             host.BeginFrame(1920, 1080);
-            MomentView view = new(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);
-            // One host frame a show, as the viewer's loop opens and closes one around each drawn frame.
-            presenter.HostFrame(true);
-            presenter.Show(tick, view);
-            presenter.HostFrame(false);
-            IReadOnlyList<HudGameEvent> heard = HudEventFeed.ResolveFrame(timeline, crossed, map, reset, presenter.Source, presenter.VisionHeld);
+            IReadOnlyList<HudGameEvent> heard = HudEventFeed.ResolveFrame(timeline, crossed, map);
             hud.Frame(state, heard, reset, messages);
 
             // Each event's flags as production resolved them — the value the HUD was handed (B243).
@@ -211,12 +201,10 @@ public sealed class HudModelLoadsProbe : IProbe
                 flagCounts[flags] = flagCounts.GetValueOrDefault(flags) + 1;
             }
 
-            (bool controlReset, IReadOnlyList<SceneGameEvent> controlCrossed, _) = controlFeed.Advance(timeline, tick);
-            control.HostFrame(true);
-            control.Show(tick, view);
-            control.HostFrame(false);
+            DemoHost? control = HostTicks.WalkTo(controlWalk, tick);
+            (_, IReadOnlyList<SceneGameEvent> controlCrossed, _) = controlFeed.Advance(timeline, control, tick);
 
-            foreach (HudGameEvent fired in HudEventFeed.ResolveFrame(timeline, controlCrossed, map, controlReset, control.Source, control.VisionHeld))
+            foreach (HudGameEvent fired in HudEventFeed.ResolveFrame(timeline, controlCrossed, map))
             {
                 // Before the playthrough's first render nothing is computed: 0 (B876, D270).
                 bool firstLoop = fired.Event.Tick <= timeline.FirstTick;
@@ -225,7 +213,7 @@ public sealed class HudModelLoadsProbe : IProbe
             }
 
             // The control's own computation: the first frame whose render had a spectator local player to apply the cvar to.
-            if (spectatorFrom is null && (control.VisionDrawn?.Vision & VisionModels.PyroFlag) != 0)
+            if (spectatorFrom is null && control is not null && (control.RenderVision.Vision & VisionModels.PyroFlag) != 0)
             {
                 spectatorFrom = tick;
             }
@@ -240,7 +228,7 @@ public sealed class HudModelLoadsProbe : IProbe
         }
 
         // B876: the back skip's first loop and its loading plaque (B873 review 14, item 2) are superseded with TF2's skip; a
-        // seek's events hear the playthrough (`TimelineMoments.VisionPlayedBefore`, `VisionFrameTests`).
+        // seek's events are stamped by the host frames of its walk (D283 group G).
         TfPlayerModelPanel classPanel = hud.PlayerStatus.PlayerClass.PlayerModelPanel;
 
         output.WriteLine(string.Create(

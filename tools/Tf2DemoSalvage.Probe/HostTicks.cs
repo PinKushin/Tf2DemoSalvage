@@ -16,11 +16,12 @@ public static class HostTicks
     /// <summary>Plays the demo at <paramref name="path"/> with the install's level facts and the watcher's interp.</summary>
     /// <param name="path">The demo, read once.</param>
     /// <param name="game">The install, for the level's model facts.</param>
-    /// <returns>As <see cref="Frames(byte[], IModelFacts?, ClientInterp, ITempEntityReceiver?)"/>.</returns>
-    public static IEnumerable<(DemoHost Host, TimelineFrame Frame)> Frames(string path, GameContent game)
+    /// <param name="clientConVars">The watcher's own cvars, as the viewer's list reads them; null for defaults.</param>
+    /// <returns>As <see cref="Frames(byte[], IModelFacts?, ClientInterp, ITempEntityReceiver?, Func{string, string?}?)"/>.</returns>
+    public static IEnumerable<(DemoHost Host, TimelineFrame Frame)> Frames(string path, GameContent game, Func<string, string?>? clientConVars = null)
     {
         byte[] file = File.ReadAllBytes(path);
-        return Frames(file, ProbeInstall.LevelFacts(file, game), ProbeInstall.Interp());
+        return Frames(file, ProbeInstall.LevelFacts(file, game), ProbeInstall.Interp(), clientConVars: clientConVars);
     }
 
     /// <summary>
@@ -34,6 +35,7 @@ public static class HostTicks
     /// <param name="facts">The model facts the client entity list reads, or null for none.</param>
     /// <param name="client">The watcher's interp.</param>
     /// <param name="effects">What the client makes of each fired temp entity, as the viewer's playback holds one; null for none.</param>
+    /// <param name="clientConVars">The watcher's own cvars, as the viewer's list reads them; null for defaults.</param>
     /// <returns>The host and its frame state. The host is disposed when the walk ends.</returns>
     /// <exception cref="InvalidOperationException">
     /// A frame's tick is neither the one after the last nor the 0 a <c>dem_synctick</c> restarts at, so the walk skipped.
@@ -45,13 +47,19 @@ public static class HostTicks
     /// ends for every packet tick the host count can reach (one near <see cref="int.MaxValue"/> is never reached).
     /// </remarks>
     public static IEnumerable<(DemoHost Host, TimelineFrame Frame)> Frames(
-        byte[] file, IModelFacts? facts, ClientInterp client, ITempEntityReceiver? effects = null)
+        byte[] file, IModelFacts? facts, ClientInterp client, ITempEntityReceiver? effects = null, Func<string, string?>? clientConVars = null)
     {
         DemoHeader header = DemoHeader.Parse(file);
 
+        // The install as the viewer's list has it (`ViewerPresenter`): without it no vision flag is computed.
         using DemoHost host = new(
             DemoCommandReader.Read(file.AsMemory(DemoHeader.SizeBytes)), (ushort)header.NetworkProtocol, client,
-            _ => new ClientEntityList(_ => false, facts is null ? null : facts.FactsOf) { TempEntities = effects });
+            _ => new ClientEntityList(_ => false, facts is null ? null : facts.FactsOf)
+            {
+                TempEntities = effects,
+                Install = () => facts,
+                ClientConVars = clientConVars,
+            });
 
         int last = int.MinValue;
         while (!host.Stopped)
@@ -82,7 +90,7 @@ public static class HostTicks
     public static IEnumerator<(DemoHost Host, TimelineFrame Frame)> Walk(string path) =>
         Frames(File.ReadAllBytes(path), null, new ClientInterp()).GetEnumerator();
 
-    /// <summary>Moves a walk of <see cref="Frames(string, GameContent)"/> on to the first frame at or past <paramref name="tick"/>.</summary>
+    /// <summary>Moves a walk of <see cref="Frames(string, GameContent, Func{string, string?})"/> on to the first frame at or past <paramref name="tick"/>.</summary>
     /// <param name="walk">The walk, started or not.</param>
     /// <param name="tick">The tick asked for.</param>
     /// <returns>The host there, or the last one where the demo ends first; null where it has no frame at all.</returns>

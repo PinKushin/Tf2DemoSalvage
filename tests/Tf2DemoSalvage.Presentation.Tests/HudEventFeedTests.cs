@@ -228,33 +228,48 @@ public sealed class HudEventFeedTests
     }
 
     /// <remarks>
-    /// **What the host landed on the tick heard is delivered while it covers the window** (D283 group C): the host forgets
-    /// what is past the HUD's reach (`HudHeard.Forget`), and a window reaching further back than it still holds is the
-    /// timeline's. The timeline here records no events, so an item delivered came from what was heard. Going 150 → 300
-    /// asks for what came after 150: held from 149 or 150 on, the heard items; from 151, the timeline's none.
+    /// **The HUD hears an item the frame its host reads it** (D283 group G; `ProcessGameEvent`, `0x1801f9510`, fires each as
+    /// it is read): a frame drawn at 100 whose host stands a tick short (B954) has not read the event at 100, so it is heard
+    /// the next frame, when the host has. The control: the timeline records it, so reading the record would deliver it a
+    /// frame early.
     /// </remarks>
-    /// <param name="forgotThrough">The last tick the host forgot.</param>
-    /// <param name="expected">The ticks delivered.</param>
-    [TestCase(149, new[] { 200, 300 })]
-    [TestCase(150, new[] { 200, 300 })]
-    [TestCase(151, new int[0])]
-    public void Advance_WhatTheHostHeard_IsDeliveredWhileItCoversTheWindow(int forgotThrough, int[] expected)
+    [Test]
+    public void Advance_AHostATickShortOfTheFrame_HearsItsItemTheFrameItReadsIt()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithRecordedViews((0, (0f, 0f, 64f)), (400, (0f, 0f, 64f))));
-        HudHeard heard = new();
-
-        foreach (SceneGameEvent fired in Events.Take(3))
-        {
-            heard.Add(fired);
-        }
-
-        heard.Forget(forgotThrough);
+        DemoTimeline timeline = FramePresenterHudTests.WithAnObjectDestroyedAt(FramePresenterHudTests.FirstTick + 100);
+        int at = timeline.GameEvents.ShouldHaveSingleItem("the control: the record holds it").Tick;
+        Hosted.Walk walk = new(Hosted.DemoOf(timeline).ShouldNotBeNull());
         HudEventFeed feed = new();
 
-        feed.Advance(timeline, heard, 150);
+        feed.Advance(timeline, walk.To(at - 2), at - 2);
+        IReadOnlyList<SceneGameEvent> aTickShort = feed.Advance(timeline, walk.To(at - 1), at).Events;
+        IReadOnlyList<SceneGameEvent> read = feed.Advance(timeline, walk.To(at), at + 1).Events;
 
-        timeline.GameEvents.ShouldBeEmpty("the control: an item delivered can only have been heard");
-        feed.Advance(timeline, heard, 300).Events.Select(fired => fired.Tick).ShouldBe(expected);
+        walk.Played.PlaybackTick.ShouldBe(at, "the control: the host stood on each tick asked");
+        aTickShort.ShouldBeEmpty();
+        read.Select(fired => fired.Tick).ShouldBe([at]);
+    }
+
+    /// <remarks>
+    /// **With no host nothing has been read, so nothing is heard** (D283 group G): the timeline's record is no longer the
+    /// HUD's. The control: the record holds the event the window spans.
+    /// </remarks>
+    [Test]
+    public void Advance_WithNoHost_HearsNothing()
+    {
+        byte[] demo = SyntheticPlayer.DemoWithMessagesAt(
+            (100,
+            [
+                new GameEventListMessage([new GameEventDefinition(1, "player_death", [new GameEventField("userid", GameEventValueType.Short)])]),
+                new GameEventMessage(1, "player_death", new Dictionary<string, object?> { ["userid"] = (short)7 }),
+            ]));
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        HudEventFeed feed = new();
+
+        feed.Advance(timeline, null, 50);
+
+        timeline.GameEvents.Select(fired => fired.Tick).ShouldBe([100], "the control: the record holds it");
+        feed.Advance(timeline, null, 150).Events.ShouldBeEmpty();
     }
 
     private static SceneGameEvent Event(int tick, int id) =>

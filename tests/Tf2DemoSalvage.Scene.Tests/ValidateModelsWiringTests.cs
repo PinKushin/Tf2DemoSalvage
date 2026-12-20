@@ -222,43 +222,6 @@ public sealed class ValidateModelsWiringTests
     }
 
     /// <summary>
-    /// **A seek's event finds what the playthrough's frame before it drew** (D270, above Valve; B876): an event at 5 heard
-    /// from a window the viewer did not play finds the flags a playthrough one frame a tick from the first tick computed
-    /// drawing 4 — Pyro, a spectator with `tf_spectate_pyrovision 1`. TF2's skip gave a first open's first read loop the
-    /// loading plaque's 0 (B873 review 12, item 8; superseded, its test with it). A timeline with no facts answers none.
-    /// </summary>
-    [Test]
-    public void VisionPlayedBefore_AnEventAtFive_IsWhatThePlaythroughDrewAtFour()
-    {
-        byte[] demo = SyntheticAnimatingProp.Weapon(
-                ["", Wire],
-                new TfWeaponSpec
-                {
-                    ClassName = SyntheticAnimatingProp.DynamicPropClass,
-                    GameRules = true,
-                    SourceTv = true,
-                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
-                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 1 } : null,
-                },
-                (0, 1, new[] { 0.5f, 0.5f }, (float?)null, (int?)null),
-                (10, 1, new[] { 0.5f, 0.5f }, (float?)null, (int?)null));
-        DemoTimeline timeline = DemoTimeline.Build(demo, models: new StudioModelFacts(_ => null));
-        TimelineMoments moments = new(timeline) { WatcherConVar = name => name == "tf_spectate_pyrovision" ? "1" : null };
-        TimelineMoments played = new(timeline) { WatcherConVar = name => name == "tf_spectate_pyrovision" ? "1" : null };
-        int? drawnAtFour = played.VisionFrameAt(double.NegativeInfinity, timeline.FirstTick)?.Vision;
-
-        for (int tick = timeline.FirstTick + 1; tick <= 4; tick++)
-        {
-            drawnAtFour = played.VisionFrameAt(tick - 1, tick)?.Vision;
-        }
-
-        SceneGameEvent fired = new(5, "player_death", new Dictionary<string, object?>(), new Dictionary<int, Tf2DemoSalvage.Core.Net.PlayerInfo>()) { Read = 0 };
-
-        (moments.VisionPlayedBefore(fired), drawnAtFour, new TimelineMoments(DemoTimeline.Build(demo)).VisionPlayedBefore(fired))
-            .ShouldBe(((int?)VisionModels.PyroFlag, (int?)VisionModels.PyroFlag, (int?)null));
-    }
-
-    /// <summary>
     /// **A game event the host reads finds the flags of the render before it** (D283 group G; `cdll_client_int.cpp:2151`):
     /// the frame's packets fire their events before its `OnRenderStart` computes this render's flags, so the host stamps
     /// each with the last render's, the watcher's `tf_spectate_pyrovision` as that render read it. The cvar turns off in the
