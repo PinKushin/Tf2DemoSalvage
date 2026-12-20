@@ -105,7 +105,7 @@ public sealed partial class FramePresenter
         // Above Valve, D279 (B913): the animation clock holds while the viewer is paused; the tick signals' clock runs on, so
         // the HUD still answers a camera switch and `+showscores`. A pre-roll's frames are a playthrough's, never held.
         float tickClock = HudClockAt(view.RealTime, hudTick, view.Timeline);
-        bool held = frame.ViewerPaused && _rebuild is null && _overlayPreRoll is null;
+        bool held = frame.ViewerPaused && _rebuild is null;
         float animationClock = AnimationClockAt(tickClock, held);
 
         // Counted here, where the hold is decided, so a panel hidden across a pause's edge still sees the new pause (B917).
@@ -155,9 +155,6 @@ public sealed partial class FramePresenter
     /// <summary>While a seek's window is heard: the HUD clock its landing reads, and the moment it lands on.</summary>
     private (double Clock, double Tick)? _hudLanding;
 
-    /// <summary>A HUD pre-roll an overlay runs before a reset frame no seek's pre-roll led to: its landing tick and reach (D275).</summary>
-    private (double Lands, int Reach)? _overlayPreRoll;
-
     /// <summary>The tick, clock and tick length of the HUD frame last asked for, which the reset frame's replays read.</summary>
     private (int Tick, double Clock, double Interval) _hudFrame;
 
@@ -185,7 +182,7 @@ public sealed partial class FramePresenter
         double interval = timeline is null ? ScenePropTrack.Tf2TickInterval : HudEventFeed.Interval(timeline);
         double clock;
 
-        (double Lands, int Reach)? running = _rebuild is { } rebuilding ? (rebuilding.Tick, rebuilding.HudReach) : _overlayPreRoll;
+        (double Lands, int Reach)? running = _rebuild is { } rebuilding ? (rebuilding.Tick, rebuilding.HudReach) : null;
 
         if (running is { } preRoll)
         {
@@ -659,30 +656,22 @@ public sealed partial class FramePresenter
 
     /// <summary>
     /// **A reset frame no seek's pre-roll led to runs one first** (D275): the first overlay of a session whose opening seek
-    /// ran before the HUD existed, or a step back with no seek — the HUD hears every tick of the reach before
-    /// <paramref name="tick"/>, unpainted, so the frame reads on from the tick before as a seek's landing does.
+    /// ran before the HUD existed, or a step back with no seek. It is a seek to the frame's own tick, run here to its landing:
+    /// the one walk from a checkpoint before the HUD's reach (D283 group G), whose every tick the HUD hears on the host
+    /// standing on it, unpainted, so the frame reads on from the tick before as a seek's landing does.
     /// </summary>
     private void HudPreRollBefore(DemoTimeline timeline, int tick)
     {
-        int reach = HudReachOf(timeline);
-        int first = Math.Min(Math.Max(timeline.FirstTick, tick - reach), tick);
-
-        BeginHudPreRoll(timeline, first);
-        _overlayPreRoll = (tick, reach);
         bool finished = false;
 
         try
         {
-            for (int at = first; at < tick; at++)
-            {
-                HearHud(timeline, at, window: false);
-            }
-
+            BeginRebuild(timeline, tick, tick);
+            FinishSkip();
             finished = true;
         }
         finally
         {
-            _overlayPreRoll = null;
 
             // A pre-roll that threw left the HUD half-built; the throw goes on to the viewer's unhandled-exception log with its
             // stack, and the next frame runs the pre-roll again rather than keep that HUD (D276 review; the owner: "so its not silent").

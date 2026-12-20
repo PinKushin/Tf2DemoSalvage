@@ -6741,3 +6741,23 @@ ticks, where before it walked a spacing plus a pre-roll. Not measured.
 before the hold moved). `FramePresenterHudTests.ShowMoment_ASeekInAHostFrame_*` moved its targets past the reach.
 
 Not verified by looking.
+
+### An overlay's reset is a seek to its own tick
+
+The overlay resets its HUD when nothing led there: the first frame of a demo opened part way, or a HUD attached after a
+seek already landed. That reset used to run its own loop of HUD ticks over the reach, the last place a HUD tick was heard
+with no host on it. It is now a seek to the tick it resets at, run to landing in the same call (`BeginRebuild` then
+`FinishSkip`). Every tick of its reach is a frame of the one walk, heard on the host standing on it, by the same code as a
+seek's. The reset's hostless loop and the `_overlayPreRoll` flag are gone; a retry after a failed reset keeps its
+old meaning (the second failure marks the HUD approximate).
+
+*Costs it adds:* the reset now re-poses the scene and runs `LandRebuild`, so its side effects (deck adoption among them)
+also apply to a reset that no seek led to. The Presentation suite went from about 5 to about 8 minutes; that time was not
+split between this and the seek's longer walk. Not measured.
+
+*Tested by*: `CheckpointPassTests.BuildOverlay_AResetNoSeekLedTo_HearsEachTickOfItsReachOnTheHostStandingOnIt`, reddened by
+restoring the old hostless loop and green after. `FramePresenterHudTests.BuildOverlay_TheFirstFrameOfADemoOpenedPartWay_*`
+now opens past the kill's window: on a window tick the flags come from that tick's own rendered frame, which the test's stub
+contradicts.
+
+Not verified by looking.

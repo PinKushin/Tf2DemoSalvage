@@ -165,10 +165,60 @@ public sealed partial class CheckpointPassTests
 
         using DemoPlayback playback = Walked();
         Seeker seek = new(playback: playback) { Playing = true };
+
+        seek.Frames.Follow(pass);
+        List<(int Tick, int? Landed)> asked = WithAHud(seek);
+        seek.Frames.BuildOverlay(
+            new OverlayFrame(seek.Timeline, null, "cp_test", seek.Timeline.FirstTick, 1280, 720, new CrosshairSettings(), 0, false, 0.016d, false, null), null);
+        asked.Clear();
+
+        seek.Show(1000d);
+
+        ShouldHaveHeardTheReachOnTheHost(asked, seek.Timeline, 1000);
+    }
+
+    /// <summary>
+    /// **An overlay's reset that no seek led to walks too** (D275, D283 group G): a seek run before the HUD existed leaves the
+    /// first overlay to reset, which is a seek to its own tick run to its landing — each tick of the reach heard on the host
+    /// standing on it. Before group G the overlay heard those ticks on its own, with no walk and no host.
+    /// </summary>
+    [Test]
+    public void BuildOverlay_AResetNoSeekLedTo_HearsEachTickOfItsReachOnTheHostStandingOnIt()
+    {
+        using CheckpointPass pass = new(DemoTimeline.Build(Bytes), static _ => Pipe.Over(DemoTimeline.Build(Bytes)).Posing, NullLogger.Instance);
+
+        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
+
+        using DemoPlayback playback = Walked();
+        Seeker seek = new(playback: playback) { Playing = true };
+
+        seek.Frames.Follow(pass);
+        seek.Show(1000d);
+
+        List<(int Tick, int? Landed)> asked = WithAHud(seek);
+        seek.Frames.BuildOverlay(
+            new OverlayFrame(seek.Timeline, null, "cp_test", 1000, 1280, 720, new CrosshairSettings(), 0, false, 0.016d, false, null), null);
+
+        ShouldHaveHeardTheReachOnTheHost(asked, seek.Timeline, 1000);
+    }
+
+    /// <summary>Every tick of the HUD's reach before <paramref name="target"/> asked once, in order, each on a host landed there.</summary>
+    private static void ShouldHaveHeardTheReachOnTheHost(List<(int Tick, int? Landed)> asked, DemoTimeline timeline, int target)
+    {
+        int reach = WindowReach.HudTicks(new WindowSettings(), timeline.IntervalPerTick);
+        int from = Math.Max(timeline.FirstTick, target - reach);
+        List<(int Tick, int? Landed)> heard = [.. asked.Where(pair => pair.Tick < target)];
+
+        heard.Select(pair => pair.Tick).ShouldBe(Enumerable.Range(from, target - from), "the control: the HUD heard its reach");
+        heard.Where(pair => pair.Landed != pair.Tick).ShouldBeEmpty();
+    }
+
+    /// <summary>Attaches a HUD whose window records each tick asked and the tick the walk's host had landed on then.</summary>
+    private static List<(int Tick, int? Landed)> WithAHud(Seeker seek)
+    {
         List<(int Tick, int? Landed)> asked = [];
         TimelineMoments moments = (TimelineMoments)seek.Moments.Source!;
 
-        seek.Frames.Follow(pass);
         seek.Frames.AttachHud(new HudWindow(
             new FpsPanelTests.SolidGdi(),
             static () => GameContent.Open(null, NullLoggerFactory.Instance),
@@ -183,18 +233,8 @@ public sealed partial class CheckpointPassTests
             static () => 2.5d,
             static () => null,
             static _ => null));
-        seek.Frames.BuildOverlay(
-            new OverlayFrame(seek.Timeline, null, "cp_test", seek.Timeline.FirstTick, 1280, 720, new CrosshairSettings(), 0, false, 0.016d, false, null), null);
-        asked.Clear();
 
-        seek.Show(1000d);
-
-        int reach = WindowReach.HudTicks(new WindowSettings(), seek.Timeline.IntervalPerTick);
-        int from = Math.Max(seek.Timeline.FirstTick, 1000 - reach);
-        List<(int Tick, int? Landed)> heard = [.. asked.Where(pair => pair.Tick < 1000)];
-
-        heard.Select(pair => pair.Tick).ShouldBe(Enumerable.Range(from, 1000 - from), "the control: the HUD heard its reach");
-        heard.Where(pair => pair.Landed != pair.Tick).ShouldBeEmpty();
+        return asked;
     }
 
     /// <summary>

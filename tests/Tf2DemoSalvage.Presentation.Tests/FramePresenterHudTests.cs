@@ -909,6 +909,8 @@ public sealed class FramePresenterHudTests
     /// B876; D275): the kill at `FirstTick + 150` is heard at its own tick of the pre-roll, finding the flags the playthrough
     /// one frame a tick gave it (<c>VisionPlayedBefore</c>, D270), not the frame's drawn flags. Red with this frame's flags,
     /// the frame before's (none: 0), or one value for the pre-roll. Every frame's events are read as each asks its state.
+    /// The overlay's pre-roll is a seek's walk (D283 group G), so the demo is opened past the kill's scene window: a window
+    /// tick renders its own frame and finds the flags that frame computed.
     /// </summary>
     /// <param name="heard">The flags the playthrough gave the kill.</param>
     /// <param name="drawn">The flags the first frame computes.</param>
@@ -925,7 +927,8 @@ public sealed class FramePresenterHudTests
             VisionFlags = drawn,
             PlayedBefore = tick => (int)tick == kill ? heard : drawn,
         };
-        int opened = timeline.FirstTick + 200;
+        // Past the scene's window, so the kill is heard on a light tick, which renders no frame of its own (D283 group G).
+        int opened = kill + SceneCheckpoints.PreRollTicks + 50;
         List<(string, int)> events = [];
 
         window.InAsk = _ => events.AddRange(window.Frames.HudEventsHeard.Select(fired => (fired.Event.Name, fired.LocalVisionFlags)));
