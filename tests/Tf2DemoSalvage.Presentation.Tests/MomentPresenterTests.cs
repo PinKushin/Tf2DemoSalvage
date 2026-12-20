@@ -530,17 +530,16 @@ public sealed class MomentPresenterTests
     }
 
     /// <remarks>
-    /// **A SourceTV death notice under the watcher's `tf_spectate_pyrovision` sees Pyro** (B873 review 8, item 4): the HUD's
-    /// events take the frame's one value — the spectator's `GetVisionFilterFlags` with the cvar (`c_tf_player.cpp:8080-8087`)
-    /// — through the real moment source and presenter, so `CTFHudDeathNotice` applies the pyro assister fallback
-    /// (`tf_hud_deathnotice.cpp:790-877`, pinned by `HandleGameEvent_APyroVisionFallbackAssister_IsReadByItsFirstByte`).
-    /// Review 7 hooked the recorder's own list: 0 on SourceTV whatever the cvar. The control: the cvar off.
+    /// **A SourceTV frame under the watcher's `tf_spectate_pyrovision` draws Pyro** (B873 review 8, item 4): the spectator's
+    /// `GetVisionFilterFlags` with the cvar (`c_tf_player.cpp:8080-8087`), through the real moment source and presenter —
+    /// the value the next frame's events find (`tf_hud_deathnotice.cpp:790-877`). Review 7 hooked the recorder's own list:
+    /// 0 on SourceTV whatever the cvar. The control: the cvar off.
     /// </remarks>
     /// <param name="cvar">The watcher's `tf_spectate_pyrovision`.</param>
-    /// <param name="expected">The flags the event carries.</param>
+    /// <param name="expected">The flags the frame draws.</param>
     [TestCase("1", VisionModels.PyroFlag)]
     [TestCase("0", 0)]
-    public void Show_ASourceTvRecordingUnderSpectatePyrovision_GivesTheHudsEventsPyro(string cvar, int expected)
+    public void Show_ASourceTvRecordingUnderSpectatePyrovision_DrawsPyro(string cvar, int expected)
     {
         DemoTimeline timeline = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(
@@ -562,13 +561,7 @@ public sealed class MomentPresenterTests
         presenter.Show(tick: 5, View());
         presenter.Show(tick: 6, View());
 
-        IReadOnlyList<Tf2DemoSalvage.Scene.Hud.HudGameEvent> events = HudEventFeed.Resolve(
-            timeline,
-            [new SceneGameEvent(6, "player_death", new Dictionary<string, object?>(), new Dictionary<int, Tf2DemoSalvage.Core.Net.PlayerInfo>()) { Read = 0 }],
-            "cp_test",
-            presenter.VisionDrawn?.Vision ?? 0);
-
-        events.Single().LocalVisionFlags.ShouldBe(expected);
+        (presenter.VisionDrawn?.Vision).ShouldBe(expected);
     }
 
     /// <remarks>

@@ -73,7 +73,7 @@ public sealed class HudProbe : IProbe
                 };
             }
             // The flags production resolves with, by production's route (B873 review 10, item 9): each event's host stamp.
-            events = HudEventFeed.ResolveFrame(timeline, crossed, Path.GetFileNameWithoutExtension(arguments[0]));
+            events = HudEventFeed.ResolveFrame(crossed, Path.GetFileNameWithoutExtension(arguments[0]));
             output.WriteLine($"events replayed: {events.Count} (reset {reset}); chat messages replayed: {messages.Count}");
             output.WriteLine($"their vision flags, as ResolveFrame handed them: {string.Join(", ", events.GroupBy(fired => fired.LocalVisionFlags).OrderBy(group => group.Key).Select(group => $"{group.Key}: {group.Count()}"))}");
         }

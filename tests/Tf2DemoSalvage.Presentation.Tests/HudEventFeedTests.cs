@@ -34,7 +34,7 @@ public sealed class HudEventFeedTests
             ]));
         DemoHost host = Hosted.At(demo, 100);
 
-        Scene.Hud.HudGameEvent heard = HudEventFeed.Resolve(DemoTimeline.Build(demo), [.. host.HudHeard.Events], "cp_test", 0).ShouldHaveSingleItem();
+        Scene.Hud.HudGameEvent heard = HudEventFeed.ResolveFrame([.. host.HudHeard.Events], "cp_test").ShouldHaveSingleItem();
 
         heard.CurTime.ShouldBe(1100 * host.IntervalPerTick);
         heard.LocalPlayerIndex.ShouldBe(host.LocalPlayer ?? 0);

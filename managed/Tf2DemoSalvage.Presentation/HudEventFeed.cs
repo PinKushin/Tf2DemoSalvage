@@ -149,41 +149,29 @@ public sealed class HudEventFeed
         return crossed;
     }
 
-    /// <summary>Each event with the world its listener reads: the players and rules at its tick, and the local player.</summary>
-    /// <param name="timeline">The demo.</param>
-    /// <param name="events">The events.</param>
-    /// <param name="mapName">The demo's map, such as `cp_process_final`.</param>
-    /// <param name="localVisionFlags">
-    /// `g_nLocalPlayerVisionFlags` as the events find it: the flags the frame before computed.
-    /// </param>
-    /// <returns>The events as the HUD receives them.</returns>
-    /// <remarks>
-    /// **One value, the frame's** (B873 review 8, item 4): `CTFHudDeathNotice::OnGameEvent` asks
-    /// `IsLocalPlayerUsingVisionFilterFlags( TF_VISION_FILTER_PYRO )` (`tf_hud_deathnotice.cpp:790`), which reads
-    /// `g_nLocalPlayerVisionFlags` (`cdll_util.cpp:117-125`) — set once a frame by `UpdateLocalPlayerVisionFlags` in
-    /// `OnRenderStart` (`cdll_client_int.cpp:2151`), after the frame's packets, whose game events fire as they are read. So an
-    /// event sees the flags the frame BEFORE computed: the opt-in hook over the local player and his providers, the watcher's
-    /// `tf_spectate_pyrovision` on SourceTV, the freeze cam's, the holiday's. Review 7 hooked the recorder's own list here,
-    /// a second computation: 0 on SourceTV, blind to the cvar, providers and the freeze cam.
-    /// </remarks>
-    public static IReadOnlyList<HudGameEvent> Resolve(DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, int localVisionFlags) =>
-        Resolve(timeline, events, mapName, _ => localVisionFlags);
-
-    /// <summary>The same, each event with the flags it found (B873 review 10, item 3: a skip's window, event by event).</summary>
-    /// <param name="timeline">The recording.</param>
-    /// <param name="events">The events crossed.</param>
-    /// <param name="mapName">The map's name.</param>
-    /// <param name="localVisionFlags">`GetLocalPlayerVisionFilterFlags()` as each event found it.</param>
+    /// <summary>
+    /// One HUD frame's events as their listeners read them — the one route the viewer and the probes take (B873 review 10,
+    /// item 9; B243).
+    /// </summary>
+    /// <param name="events">The events the feed crossed this frame, each read by a host.</param>
+    /// <param name="mapName">The map's name, such as `cp_process_final`.</param>
     /// <returns>The events the HUD listens for.</returns>
-    public static IReadOnlyList<HudGameEvent> Resolve(
-        DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, Func<SceneGameEvent, int> localVisionFlags)
+    /// <exception cref="ArgumentException">An event the HUD listens for that no host read (it carries no world).</exception>
+    /// <remarks>
+    /// **The world and the flags are the host's, stamped as it read the event** (D283 group G): `ProcessGameEvent`
+    /// (`0x1801f9510`) fires each inside its packet's read, so the listener sees `gpGlobals->curtime`, the players and the
+    /// rules as they stand there (<see cref="SceneGameEvent.World"/>), and `g_nLocalPlayerVisionFlags` as the render before
+    /// left them (<see cref="SceneGameEvent.Vision"/>): `UpdateLocalPlayerVisionFlags` runs in `OnRenderStart`
+    /// (`cdll_client_int.cpp:2151`), after the frame's packets, and `CTFHudDeathNotice::OnGameEvent` reads it
+    /// (`tf_hud_deathnotice.cpp:790`, `cdll_util.cpp:117-125`). A seek's window, a rewind's, or a demo opened part way hears
+    /// what the playthrough heard (D270), since its HUD ticks are host frames. The timeline's lookup of the world at an
+    /// event's tick is gone with its reader (D295).
+    /// </remarks>
+    public static IReadOnlyList<HudGameEvent> ResolveFrame(IReadOnlyList<SceneGameEvent> events, string mapName)
     {
-        ArgumentNullException.ThrowIfNull(timeline);
         ArgumentNullException.ThrowIfNull(events);
-        ArgumentNullException.ThrowIfNull(localVisionFlags);
 
         List<HudGameEvent> resolved = [];
-        int local = timeline.RecorderEntityIndex ?? 0;
 
         foreach (SceneGameEvent fired in events)
         {
@@ -192,34 +180,15 @@ public sealed class HudEventFeed
                 continue;
             }
 
-            // A host's event carries the world it was read in (D283 group G); the timeline's is looked up at its tick.
             EventWorld world = fired.World
-                ?? new EventWorld(fired.Tick * Interval(timeline), timeline.PlayersAt(fired.Tick), timeline.RulesAt(fired.Tick), local);
+                ?? throw new ArgumentException($"`{fired.Name}` at tick {fired.Tick} was read by no host and carries no world.", nameof(events));
 
             resolved.Add(new HudGameEvent(
-                fired, world.CurTime, world.Players, world.LocalPlayer, world.Rules, $"maps/{mapName}.bsp", localVisionFlags(fired)));
+                fired, world.CurTime, world.Players, world.LocalPlayer, world.Rules, $"maps/{mapName}.bsp", fired.Vision ?? 0));
         }
 
         return resolved;
     }
-
-    /// <summary>
-    /// One HUD frame's events with the flags production resolves them with — the one route the viewer and the probes take
-    /// (B873 review 10, item 9; B243).
-    /// </summary>
-    /// <param name="timeline">The recording.</param>
-    /// <param name="events">The events the feed crossed this frame.</param>
-    /// <param name="mapName">The map's name.</param>
-    /// <returns>The events the HUD listens for.</returns>
-    /// <remarks>
-    /// The events of a frame's packets fire as they are read, before this frame's `UpdateLocalPlayerVisionFlags`
-    /// (`cdll_client_int.cpp:2151`), so each finds the render before's (B873 review 8, item 4). **The host stamps each event
-    /// with them as it reads it** (<see cref="SceneGameEvent.Vision"/>, D283 group G), so a seek's window, a rewind's, or a
-    /// demo opened part way hears what the playthrough heard (D270): its HUD ticks are host frames each running that
-    /// computation. The timeline's replay of the flags is gone with its reader (D295). An event no host read has none: 0.
-    /// </remarks>
-    public static IReadOnlyList<HudGameEvent> ResolveFrame(DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName) =>
-        Resolve(timeline, events, mapName, static fired => fired.Vision ?? 0);
 
     /// <summary>The recording server's tick interval, or TF2's when the demo does not say.</summary>
     internal static float Interval(DemoTimeline timeline) =>

@@ -591,7 +591,7 @@ public sealed partial class FramePresenter
         (bool reset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, IReadOnlyList<Core.Scene.SceneUserMessage> messages) =
             _hudEvents.Advance(timeline, LandedHost(tick), tick);
 
-        HudEventsHeard = HudEventFeed.ResolveFrame(timeline, crossed, _window?.MapName() ?? string.Empty);
+        HudEventsHeard = HudEventFeed.ResolveFrame(crossed, _window?.MapName() ?? string.Empty);
         _preRollHud = window;
         _hudReplaying = reset || !window;
 
@@ -913,7 +913,7 @@ public sealed partial class FramePresenter
 
             (hudReset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, hudMessages) = _hudEvents.Advance(hudTimeline, HeardHost(hudTick), hudTick);
             // Each event carries the flags of the render before its read, stamped by the host (`HudEventFeed.ResolveFrame`).
-            hudEvents = HudEventFeed.ResolveFrame(hudTimeline, crossed, _overlay.MapName ?? string.Empty);
+            hudEvents = HudEventFeed.ResolveFrame(crossed, _overlay.MapName ?? string.Empty);
             HudEventsHeard = hudEvents;
         }
 

@@ -192,7 +192,7 @@ public sealed class HudModelLoadsProbe : IProbe
             state = state with { ConVars = state.ConVars with { Client = WatcherDefault } };
 
             host.BeginFrame(1920, 1080);
-            IReadOnlyList<HudGameEvent> heard = HudEventFeed.ResolveFrame(timeline, crossed, map);
+            IReadOnlyList<HudGameEvent> heard = HudEventFeed.ResolveFrame(crossed, map);
             hud.Frame(state, heard, reset, messages);
 
             // Each event's flags as production resolved them — the value the HUD was handed (B243).
@@ -204,7 +204,7 @@ public sealed class HudModelLoadsProbe : IProbe
             DemoHost? control = HostTicks.WalkTo(controlWalk, tick);
             (_, IReadOnlyList<SceneGameEvent> controlCrossed, _) = controlFeed.Advance(timeline, control, tick);
 
-            foreach (HudGameEvent fired in HudEventFeed.ResolveFrame(timeline, controlCrossed, map))
+            foreach (HudGameEvent fired in HudEventFeed.ResolveFrame(controlCrossed, map))
             {
                 // Before the playthrough's first render nothing is computed: 0 (B876, D270).
                 bool firstLoop = fired.Event.Tick <= timeline.FirstTick;

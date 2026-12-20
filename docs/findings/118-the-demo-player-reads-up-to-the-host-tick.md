@@ -6813,3 +6813,13 @@ each event as it reads it (`SceneGameEvent.Vision`), so nothing in production re
 D295), with the guard and its three fields. Four tests asserted only the guard and are deleted too; the new-recording
 test keeps its `VisionDrawn` half, and the SourceTV `tf_spectate_pyrovision` test reads `VisionDrawn`, which is the
 same value on every frame of that test. Presentation 2766/2766, the four removed cases accounted for.
+
+### An event's world is the host's or nothing (2026-12-20)
+
+`HudEventFeed.Resolve` still built a world from the timeline (`PlayersAt`, `RulesAt`, the demo tick times the interval)
+for an event that carried none. Since the feed hears only what a host read, only hand-made test events reached that
+branch, and it answered with the timeline's clock, which is the wrong one (`curtime` is the packet's `net_Tick`, a thousand
+ticks off the demo's on the specimen in `Resolve_AnEventAHostRead_IsAtThePacketsServerTime`). The three resolve methods
+are now one, `ResolveFrame(events, mapName)`, which takes the world and flags the host stamped and refuses an event with no
+world (D180, D295). Sabotage: a made-up world in place of the refusal reddened exactly the no-host control (1 of 24).
+Presentation 2766/2766.

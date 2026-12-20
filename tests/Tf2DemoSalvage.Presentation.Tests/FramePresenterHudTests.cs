@@ -1054,22 +1054,31 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>
-    /// **An event takes the flags its host stamped on it** (<see cref="SceneGameEvent.Vision"/>, D283 group G); one no host
-    /// read has none, 0.
+    /// **An event takes the world and flags its host stamped on it** (<see cref="SceneGameEvent.World"/>,
+    /// <see cref="SceneGameEvent.Vision"/>, D283 group G). The control: one no host read carries no world and is refused,
+    /// since the timeline's lookup at its tick is gone (D295).
     /// </summary>
-    /// <param name="stamp">The host's stamp, or null for none.</param>
-    /// <param name="expected">The flags the event carries.</param>
-    [TestCase(8, 8)]
-    [TestCase(null, 0)]
-    public void ResolveFrame_AnEvent_TakesItsHostsStamp(int? stamp, int expected)
+    /// <param name="hostRead">Whether a host read the event.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ResolveFrame_AnEvent_TakesItsHostsWorldAndStamp(bool hostRead)
     {
         SceneGameEvent fired = new(Timeline.FirstTick + 5, "object_destroyed", new Dictionary<string, object?>(), new Dictionary<int, PlayerInfo>())
         {
             Read = 0,
-            Vision = stamp,
+            Vision = 8,
+            World = hostRead ? new EventWorld(12.5f, [], SceneGameRules.Unsent, 3) : null,
         };
 
-        HudEventFeed.ResolveFrame(Timeline, [fired], "cp_test").Single().LocalVisionFlags.ShouldBe(expected);
+        if (!hostRead)
+        {
+            Should.Throw<ArgumentException>(() => HudEventFeed.ResolveFrame([fired], "cp_test"));
+            return;
+        }
+
+        HudGameEvent heard = HudEventFeed.ResolveFrame([fired], "cp_test").Single();
+
+        (heard.LocalVisionFlags, heard.CurTime, heard.LocalPlayerIndex).ShouldBe((8, 12.5f, 3));
     }
 
     /// <summary>
