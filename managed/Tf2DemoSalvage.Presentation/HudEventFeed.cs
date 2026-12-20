@@ -38,9 +38,8 @@ public sealed class HudEventFeed
     /// `CClientState::ProcessGameEvent` (engine.dll x64 `0x1801f9510`) and `ProcessUserMessage` (`0x1801fa010`) hand each item
     /// to the HUD as it is read, so a host standing a tick short of the frame (B954) has not handed over that tick's items:
     /// the feed hears through the host's tick and takes them the frame it reads them. The timeline's record is no longer
-    /// read (D283 group G): production has a host for every demo it has a timeline for. The host keeps its items for the
-    /// default settings' HUD reach; every window the feed asks for is a played frame's or a pre-roll tick's, a tick or a
-    /// frame long, so none reaches past it.
+    /// read (D283 group G): production has a host for every demo it has a timeline for. The feed hands the host its
+    /// <see cref="Settings"/>, so the host keeps its items for the same HUD reach this feed's longest window spans.
     /// </remarks>
     public (bool Reset, IReadOnlyList<SceneGameEvent> Events, IReadOnlyList<SceneUserMessage> UserMessages) Advance(
         DemoTimeline timeline, DemoHost? host, int tick)
@@ -52,6 +51,8 @@ public sealed class HudEventFeed
         {
             return Advance([], [], interval, tick);
         }
+
+        host.HudReach = Settings;
 
         // The host's lists grow and are pruned in place, so whether they are in tick order is asked again each frame.
         (_eventsOrderOf, _messagesOrderOf) = (null, null);

@@ -40,6 +40,22 @@ public sealed class HudEventFeedTests
         heard.LocalPlayerIndex.ShouldBe(host.LocalPlayer ?? 0);
     }
 
+    /// <summary>
+    /// **The feed hands the host it hears the watcher's settings** (D220), so the host keeps its items for the reach this
+    /// feed's windows span (<see cref="DemoHost.HudReach"/>).
+    /// </summary>
+    [Test]
+    public void Advance_OnAHost_HandsItTheFeedsSettings()
+    {
+        byte[] demo = SyntheticPlayer.DemoWithMessagesAt((100, [new NetTickMessage(1100, 0, 0)]));
+        DemoHost host = Hosted.At(demo, 100);
+        HudEventFeed feed = new() { Settings = new WindowSettings(DeathNoticeSeconds: 100d) };
+
+        feed.Advance(DemoTimeline.Build(demo), host, 100);
+
+        host.HudReach.ShouldBeSameAs(feed.Settings);
+    }
+
     [TestCase("player_death")]
     [TestCase("teamplay_update_timer")]
     [TestCase("teamplay_timer_time_added")]

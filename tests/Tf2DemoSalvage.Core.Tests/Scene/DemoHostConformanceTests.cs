@@ -487,6 +487,35 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
+    /// **The HUD's items are kept for the watcher's reach, not the default's** (D220): a `hud_deathnotice_time` of 100 s
+    /// spans 200 s for the local player's notices, past the 75 s between the two packets, so the first packet's tick stays
+    /// covered. The control: the default settings' reach (12 s) has passed it.
+    /// </summary>
+    /// <param name="longer">Whether the watcher set the longer `hud_deathnotice_time`.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void RunFrame_AWatchersLongerHudReach_KeepsWhatItSpans(bool longer)
+    {
+        byte[] gestures = SyntheticPlayer.DemoOfGestures(
+            0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
+            new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround),
+            new SyntheticPlayer.GestureSnapshot(101, 0f, PlayerActivityState.OnGround));
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(gestures.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+
+        commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 5102, Sounds(Sound(0, 1, flags: 0))));
+        byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+        using DemoHost host = Host(demo, TwoTicks);
+        host.HudReach = longer ? new WindowSettings(DeathNoticeSeconds: 100d) : new WindowSettings();
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        (host.HudHeard.CoveredAfter < 102).ShouldBe(longer);
+    }
+
+    /// <summary>
     /// An update to another string table names no sound: `SoundNames` takes an update only for the table its id resolves to.
     /// The second table's entry 0 says another name, and the sound numbered 0 keeps the `soundprecache` table's.
     /// </summary>

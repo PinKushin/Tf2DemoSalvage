@@ -6823,3 +6823,15 @@ ticks off the demo's on the specimen in `Resolve_AnEventAHostRead_IsAtThePackets
 are now one, `ResolveFrame(events, mapName)`, which takes the world and flags the host stamped and refuses an event with no
 world (D180, D295). Sabotage: a made-up world in place of the refusal reddened exactly the no-host control (1 of 24).
 Presentation 2766/2766.
+
+### The host keeps the HUD's items for the watcher's reach (2026-12-20)
+
+`DemoHost.RunFrame` pruned `HudHeard` at the DEFAULT settings' HUD reach (12 s), a stand-in from when a longer window
+fell back to the timeline. With the timeline no longer read, a longer `hud_deathnotice_time` would have asked for items
+the host had already dropped. The host now holds `HudReach`, which the feed hands it each `Advance` (the feed's own
+`Settings`, the one conversion `WindowReach.HudTicks` of D220). Tests: `RunFrame_AWatchersLongerHudReach_KeepsWhatItSpans`
+(100 s notices keep a packet 75 s back; the default does not) and `Advance_OnAHost_HandsItTheFeedsSettings`; each
+reddened alone under its own sabotage. Presentation 2767/2767, Core 6637 + 40 skipped.
+
+*Not established:* the setting reaches the host one frame late (the prune runs before the feed's `Advance` in a frame),
+so a setting raised mid-play keeps nothing already pruned.

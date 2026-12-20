@@ -546,8 +546,11 @@ public sealed class DemoHost : IDisposable
         _precache,
         _state.NetworkProtocol);
 
-    /// <summary>The settings whose HUD reach <see cref="HudHeard"/> keeps.</summary>
-    private static readonly WindowSettings DefaultHudReach = new();
+    /// <summary>
+    /// The watcher's settings, whose HUD reach <see cref="HudHeard"/> keeps (D220): the feed that hears this host hands its
+    /// own each frame, so a longer `hud_deathnotice_time` keeps what its longer window asks for.
+    /// </summary>
+    public WindowSettings HudReach { get; set; } = new();
 
     /// <summary>`m_iCurrentCP`: the point the local player last started touching, or -1.</summary>
     public int TouchedPoint { get; private set; } = -1;
@@ -662,9 +665,8 @@ public sealed class DemoHost : IDisposable
     {
         RequireFrameTime(frameTime, nameof(frameTime));
 
-        // ponytail: the HUD streams are kept for the default settings' HUD reach; a window reaching further back reads the
-        // timeline (`HudHeard.CoveredAfter`). Taking the viewer's settings here would cover a longer `hud_deathnotice_time`.
-        HudHeard.Forget(PlaybackTick - WindowReach.HudTicks(DefaultHudReach, IntervalPerTick));
+        // The HUD streams are kept for the watcher's HUD reach: above Valve only in what is retained (`HudHeard`).
+        HudHeard.Forget(PlaybackTick - WindowReach.HudTicks(HudReach, IntervalPerTick));
 
         // A new frame, not rendered yet (RenderView, RenderHeld).
         _rendered = null;
