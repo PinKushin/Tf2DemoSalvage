@@ -1854,6 +1854,243 @@ public sealed class DemoTimeline
         before[player] = now;
         return now;
     }
+
+    /// <summary>
+    /// One player as the wire describes him, the one builder for the timeline's frame and the host's (D293): every field read
+    /// off his entity, the player resource and the entities he names. What a client keeps across updates and the wire does
+    /// not carry (the feet, the jump, the gestures, the burn clock) is the caller's, applied with `with`.
+    /// </summary>
+    /// <param name="player">His entity.</param>
+    /// <param name="origin">Where he is drawn: the received origin, or the host's placed one.</param>
+    /// <param name="entities">The entity table his handles resolve in.</param>
+    /// <param name="resource">The player resource, or null.</param>
+    /// <param name="recorderTeam">The local player's team, which `IsEnemyPlayer` compares with.</param>
+    /// <param name="activityTable">His `ActivityOverride` table now.</param>
+    /// <param name="detail">His detail half, from <see cref="ReceivedDetail"/>.</param>
+    /// <returns>The player.</returns>
+    internal static ScenePlayer Received(
+        EntityState player,
+        (float X, float Y, float Z) origin,
+        EntityStateTable entities,
+        EntityState? resource,
+        int? recorderTeam,
+        PlayerActivityOverride activityTable,
+        ScenePlayerDetail detail)
+    {
+        int slot = player.EntityIndex;
+        int? life = player.LifeState();
+
+        // **The weapon in hand, dereferenced once as `GetActiveWeapon()` does** (B105): the handle's serial is checked
+        // against the slot's occupant (B231), so a slot that has changed hands names no weapon.
+        int? activeSlot = entities.Resolve(player.ActiveWeaponHandle());
+        EntityState? active = activeSlot is { } inHand && entities.TryGet(inHand, out EntityState? held) ? held : null;
+
+        // The eyes when the demo sends them, `m_angRotation` when it does not, normalised to (-180, 180]: the wire carries
+        // this one as 0..360, and the same direction held as two numbers a turn apart compares wrong at the wrap.
+        float facing = Normalize(player.EyeAngles() is { } eyes ? eyes.Yaw : player.Angles()?.Yaw ?? 0f);
+
+        return new ScenePlayer(
+            slot,
+            origin.X,
+            origin.Y,
+            origin.Z,
+            PlayerTeam(player, resource),
+            resource?.Integer(ResourceKey.Health[slot]) ?? First(player, HealthProperties),
+            resource?.Integer(ResourceKey.Class[slot]),
+            LifeState: life,
+            EyeYaw: facing,
+
+            // Null on a POV demo for everyone but the recorder: the send prop is in DT_LocalPlayerExclusive.
+            Flags: player.Flags(),
+
+            // **What the engine itself uses to decide whether a view is first person** (B225), in `DT_BasePlayer` proper.
+            ObserverMode: player.ObserverMode(),
+
+            // Whose eyes an in-eye observer is in (B417).
+            ObserverTarget: player.ObserverTarget(),
+
+            // **EF_NODRAW, which is how the engine hides a corpse** (`tf_player.cpp:15637`), ANDed with the life state:
+            // `StateThinkDYING` re-shows the body only once `m_hRagdoll` exists (`tf_player.cpp:13934`).
+            Drawn: player.IsDrawn && life is null or 0,
+            ActivityOverride: activityTable,
+            CompetitiveWinner: player.Conditions().Has(PlayerConditions.CompetitiveWinner),
+
+            // `ComputePoseParam_AimPitch`'s `m_flEyePitch`.
+            EyePitch: player.EyeAngles() is { } view ? Normalize(view.Pitch) : null,
+            WaterLevel: player.WaterLevel(),
+            MaxSpeed: player.MaxSpeed(),
+            ActiveWeapon: activeSlot,
+            WeaponClass: active?.ClassName,
+            WeaponItem: active?.ItemDefinitionIndex(),
+
+            // **The disguise, and whose side we are on**: `ValidateModelIndex` and `GetSkin` both branch on
+            // `InCond( TF_COND_DISGUISED ) && IsEnemyPlayer()`, which asks about the LOCAL player (`c_tf_player.cpp:5384`).
+            Conditions: player.Conditions(),
+            DisguiseClass: player.DisguiseClass(),
+            DisguiseTeam: player.DisguiseTeam(),
+            DisguiseMaskClass: player.DisguiseMaskClass(),
+            IsEnemy: IsEnemyOfRecorder(recorderTeam, PlayerTeam(player, resource)),
+
+            // **Whether the CLIENT advances this player's cycle** (B280): `UseClientSideAnimation()` (`tf_player.cpp:953`).
+            ClientSideAnimated: player.ClientSideAnimation() is { } clientSide && clientSide != 0,
+
+            // **The three per-BONE scales** (B312), 1 as `C_TFPlayer`'s own members default (`c_tf_player.cpp:577`).
+            HeadScale: player.BoneScales().Head ?? 1f,
+            TorsoScale: player.BoneScales().Torso ?? 1f,
+            HandScale: player.BoneScales().Hand ?? 1f,
+
+            // Which C_TFPlayer this is: a newcomer in the slot is another object (B727).
+            SerialNumber: player.SerialNumber)
+        {
+            // **`IsNoInterpolationFrame()`, the entity's own** (B880 review 4, B346).
+            NoInterpolationFrame = player.IsNoInterpolationFrame(),
+            Detail = detail,
+
+            // Inline, not in the shared half: on a SourceTV demo they change almost every tick (D217).
+            Velocity = player.LocalVelocity(),
+            GroundEntity = entities.Resolve(player.GroundEntityHandle()),
+            Movement = player.LocalMovement(),
+        };
+    }
+
+    /// <summary>What a client's own code keeps on a player that the wire does not carry, for <see cref="ReceivedDetail"/>.</summary>
+    /// <param name="MainRestarts">The anim state's `RestartMainSequence` count (B876 part 2).</param>
+    /// <param name="ScreenOverlay">The local player's screen overlay, stepped by `SyncConditions`; null for the rest.</param>
+    /// <param name="OverheadEffects">`m_mapOverheadEffects` (B765), or null for none.</param>
+    /// <param name="RenderPitch">`m_angRender`'s pitch.</param>
+    /// <param name="RenderRoll">`m_angRender`'s roll.</param>
+    /// <param name="Posture">TF's HandleDucking and HandleMoving inputs (B437).</param>
+    internal readonly record struct PlayerClientDetail(
+        int MainRestarts,
+        string? ScreenOverlay,
+        IReadOnlyList<OverheadIcon>? OverheadEffects,
+        float RenderPitch,
+        float RenderRoll,
+        TfPosture Posture);
+
+    /// <summary>A player's detail half as the wire describes it (D293), with what his client keeps (<paramref name="client"/>).</summary>
+    /// <param name="player">His entity.</param>
+    /// <param name="entities">The entity table his handles resolve in.</param>
+    /// <param name="resource">The player resource, or null.</param>
+    /// <param name="recorderSlot">The local player's slot, whose local data alone arrives.</param>
+    /// <param name="items">The items he carries and wears, or null.</param>
+    /// <param name="client">What his client keeps.</param>
+    /// <returns>The detail.</returns>
+    internal static ScenePlayerDetail ReceivedDetail(
+        EntityState player,
+        EntityStateTable entities,
+        EntityState? resource,
+        int? recorderSlot,
+        IReadOnlyList<SceneItem>? items,
+        PlayerClientDetail client)
+    {
+        int slot = player.EntityIndex;
+        bool local = slot == recorderSlot + 1;
+        EntityState? active = entities.Resolve(player.ActiveWeaponHandle()) is { } inHand && entities.TryGet(inHand, out EntityState? held)
+            ? held
+            : null;
+
+        return new ScenePlayerDetail
+        {
+            MaxHealth = resource?.Integer(ResourceKey.MaxHealth[slot]),
+            MaxHealthForBuffing = resource?.Integer(ResourceKey.MaxBuffedHealth[slot]),
+            EntityHealth = player.Integer("DT_BasePlayer.m_iHealth"),
+            HideHud = player.Integer("DT_Local.m_iHideHUD"),
+            // `SendPropIntWithMinusOneFlag`: sent through `SendProxy_IntAddOne`, so the wire holds the clip plus one
+            // and `RecvProxy_IntSubOne` takes it off (sendproxy.cpp:39, recvproxy.cpp:26) — -1, no clip, sends 0.
+            WeaponClip1 = active?.Integer("DT_LocalWeaponData.m_iClip1") - 1,
+            WeaponPrimaryAmmoType = active?.Integer("DT_LocalWeaponData.m_iPrimaryAmmoType"),
+            Ammo = AmmoCounts(player),
+            Items = items,
+            OwnAttributes = player.EconAttributes(EconAttributeList.Local) is { Count: > 0 } own ? own : null,
+            DisguiseTarget = EntityState.Slot(player.Integer("DT_TFPlayerShared.m_hDisguiseTarget")),
+            DisguiseHealth = player.Integer("DT_TFPlayerShared.m_iDisguiseHealth"),
+            PlayerState = player.PlayerState(),
+            DeadFlag = player.Integer("DT_PlayerState.deadflag") is > 0,
+            ModelScale = player.ModelScale(),
+            CarryingObject = player.Integer(CarryingObjectProperty) is > 0,
+            StunFlags = player.StunFlags(),
+            StunIndex = player.StunIndex(),
+            DesiredPlayerClass = player.Integer("DT_TFPlayerShared.m_iDesiredPlayerClass"),
+            MainRestarts = client.MainRestarts,
+            IsCoaching = IsCoaching(player),
+            Student = Student(entities, player),
+            IsMiniBoss = player.Integer("DT_TFPlayer.m_bIsMiniBoss") is > 0,
+            ActiveWeaponClip = player.Integer("DT_TFSendHealersDataTable.m_nActiveWpnClip"),
+            Gravity = player.Gravity() ?? 0f,
+            KillStreak = player.Integer("m_nStreaks.000"),
+            InvisChangeCompleteTime = player.Number("DT_TFPlayerShared.m_flInvisChangeCompleteTime"),
+            ScreenOverlayMaterial = local ? client.ScreenOverlay : null,
+            CloakMeter = player.Number("DT_TFPlayerShared.m_flCloakMeter"),
+            DisguiseWeapon = EntityState.Slot(player.Integer("DT_TFPlayerShared.m_hDisguiseWeapon")),
+            DisguiseWeaponItem = DisguiseWeaponItem(player, entities),
+            Decapitations = player.Integer("DT_TFPlayerShared.m_iDecapitations"),
+            RageMeter = player.Number("DT_TFPlayerSharedLocal.m_flRageMeter"),
+            RageDraining = player.Integer("DT_TFPlayerSharedLocal.m_bRageDraining") is > 0,
+            ItemChargeMeter = ItemChargeMeters(player),
+            // Local data: only the recorder's arrives, so only his is looked for.
+            DominatingMe = local ? DominatingMe(player) : null,
+            HypeMeter = player.HypeMeter(),
+            ChargeMeter = player.Number("DT_TFPlayerShared.m_flChargeMeter"),
+            NextMeleeCrit = player.Integer("DT_TFPlayerShared.m_iNextMeleeCrit"),
+            HolsterAnimTime = player.Number("DT_TFPlayerShared.m_flHolsterAnimTime"),
+            SwitchTo = entities.Resolve(player.Integer("DT_TFPlayerShared.m_hSwitchTo")),
+            RevengeCrits = player.Integer("DT_TFPlayerShared.m_iRevengeCrits"),
+            RuneCharge = player.Number("DT_TFPlayerShared.m_flRuneCharge"),
+            KartNextAvailableBoost = player.Number("DT_TFPlayer.m_flKartNextAvailableBoost"),
+            KartHealth = player.Integer("DT_TFPlayer.m_iKartHealth"),
+            SpawnCounter = player.Integer("DT_TFPlayer.m_iSpawnCounter"),
+            DeathTime = player.Number("DT_LocalPlayerExclusive.m_flDeathTime") ?? 0f,
+            PlayerSkinOverride = player.Integer("DT_TFPlayer.m_iPlayerSkinOverride"),
+            UsingVRHeadset = player.Integer("DT_TFPlayer.m_bUsingVRHeadset") is > 0,
+            CustomModel = player.CustomModel(),
+            CustomModelOffset = player.CustomModelOffset(),
+            // `IsLocalPlayer()` first (`c_tf_player.cpp:8008-8012`): only the recorder hides his own.
+            CustomModelHiddenFromSelf = local && player.CustomModel() is not null && !player.CustomModelVisibleToSelf(),
+
+            // A custom model without the class's animations takes its angles by its own branch (B765).
+            CustomAngles = player.CustomModelWithoutClassAnimations() ? CustomAnglesOf(player) : CustomRenderAngles.None,
+            OverheadEffects = client.OverheadEffects,
+            RenderPitch = client.RenderPitch,
+            RenderRoll = client.RenderRoll,
+            DisguiseSkinOverride = player.Integer("DT_TFPlayerShared.m_nDisguiseSkinOverride"),
+            WeaponAccountId = active?.Integer("DT_ScriptCreatedItem.m_iAccountID") is { } account
+                ? unchecked((uint)account)
+                : null,
+            WeaponQuality = active?.Integer("DT_ScriptCreatedItem.m_iEntityQuality"),
+            HasTheFlag = player.HeldItem() is { } heldItem
+                && entities.TryGet(heldItem, out EntityState? heldEntity)
+                && heldEntity.ClassName == SceneFlags.FlagClass,
+            Medigun = MedigunOf(player, entities),
+            ActiveMedigun = active is { ClassName: "CWeaponMedigun" } medigun
+                ? (EntityState.Slot(medigun.Integer("DT_WeaponMedigun.m_hHealingTarget")),
+                    medigun.Number("DT_TFWeaponMedigunDataNonLocal.m_flChargeLevel")
+                        ?? medigun.Number("DT_LocalTFWeaponMedigunData.m_flChargeLevel") ?? 0f)
+                : null,
+            Fov = player.Integer("DT_BasePlayer.m_iFOV"),
+            FovStart = player.Integer("DT_BasePlayer.m_iFOVStart"),
+            FovTime = player.Number("DT_BasePlayer.m_flFOVTime"),
+            FovRate = player.Number("DT_Local.m_flFOVRate"),
+            DefaultFov = player.Integer("DT_BasePlayer.m_iDefaultFOV"),
+            ViewOffsetZ = player.ViewOffsetZ(),
+            MovementStunTime = player.MovementStunTime(),
+            MovementStunAmount = player.MovementStunAmount(),
+            MovementStunParity = player.MovementStunParity(),
+            AllowMoveDuringTaunt = player.AllowMoveDuringTaunt(),
+            CurrentTauntMoveSpeed = player.CurrentTauntMoveSpeed(),
+            VehicleReverseTime = player.VehicleReverseTime(),
+            GrapplingHookTarget = EntityState.Slot(player.GrapplingHookTarget()),
+            TauntItemDefIndex = player.Integer("DT_TFPlayer.m_iTauntItemDefIndex"),
+            ActiveTauntSlot = player.Integer("DT_TFPlayer.m_nActiveTauntSlot"),
+            // Received under both names (c_tf_player.cpp:3803-3804); a demo carries one.
+            LastDamageTimeMvMOnly = player.Number("DT_TFPlayer.m_flMvMLastDamageTime")
+                ?? player.Number("DT_TFPlayer.m_flLastDamageTime"),
+            ForcedSkin = player.Integer("DT_TFPlayer.m_bForcedSkin") is > 0
+                ? player.Integer("DT_TFPlayer.m_nForcedSkin") ?? 0
+                : null,
+            Posture = client.Posture,
+        };
+    }
     }
 
     internal sealed partial class Builder
@@ -4835,9 +5072,6 @@ public sealed class DemoTimeline
                     continue;
                 }
 
-                // The resource's arrays are indexed by entity index; ResourceKey turns it into the element's key.
-                int slot = player.EntityIndex;
-
                 // **HandleJumping's answer, stepped here because only this loop sees the ticks in order** (B437).
                 PlayerActivity? jumpActivity = null;
 
@@ -5008,14 +5242,6 @@ public sealed class DemoTimeline
                 float facing = Normalize(
                     player.EyeAngles() is { } eyes ? eyes.Yaw : player.Angles()?.Yaw ?? 0f);
 
-                // **How far up or down they are looking, which aims the torso.**
-                // ComputePoseParam_AimPitch is one line — `SetPoseParameter( m_iAimPitch,
-                // -flAimPitch )` where flAimPitch is m_flEyePitch — and body_pitch is what it sets.
-                // Kept separate from the pose's own Pitch, which stays zero: a player model stands
-                // upright however far the eyes are pitched, and rolling the whole body by the view
-                // would lay them on their side every time they looked up.
-                float? lookingAt = player.EyeAngles() is { } view ? Normalize(view.Pitch) : null;
-
                 // **The feet, advanced once per tick, and only once the eye yaw is known.** They
                 // follow the eyes while moving and stay planted while the player turns on the spot,
                 // which is the whole difference between this and using the eye yaw as the body yaw.
@@ -5056,275 +5282,55 @@ public sealed class DemoTimeline
                     ? held
                     : null;
 
-                // **The dead are reported where the entity actually is, which is wherever they are
-                // spectating from.** This used to hold the last living position and yaw so a body
-                // stayed roughly where it fell, standing in for a ragdoll nobody had built yet.
-                // That stand-in is gone: the engine does not draw a dead player at all, so there
-                // was never a corpse for it to approximate, and holding the position meant the
-                // timeline reported a coordinate the demo does not contain. A viewer that wants a
-                // body waits for B58 and draws the CTFRagdoll entity, which is where the engine
-                // keeps one.
-                int? teamNow = PlayerTeam(player, resource);
-
                 // **`m_mapOverheadEffects`, stepped as `OnDataChanged` then `ClientThink` step it** (B765).
                 OverheadEffects overheadOf = OverheadOf(player.EntityIndex);
                 overheadOf.Step(OverheadInputsOf(player, resource, recorderTeam, overheadFrame), command.Tick);
 
-                players.Add(new ScenePlayer(
-                    player.EntityIndex,
-                    origin.X,
-                    origin.Y,
-                    origin.Z,
-                    teamNow,
-                    resource?.Integer(ResourceKey.Health[slot]) ?? First(player, HealthProperties),
-                    resource?.Integer(ResourceKey.Class[slot]),
-                    LifeState: life,
-                    // **The FEET, which is what the engine renders the body at** —
-                    // `m_angRender[YAW] = m_flCurrentFeetYaw`. Equal to the eye yaw whenever the
-                    // player is moving, so this changes nothing except while turning on the spot,
-                    // where the feet should stay planted and the torso twist.
-                    Yaw: render.Yaw,
-                    EyeYaw: facing,
+                // The custom model and ghost notes, taken on the way through (B763, B767).
+                _ = Noted(player.Conditions());
+                _ = Noted(player.CustomModel());
+
+                // **The wire's player from the one builder the host uses too** (D293), with what this client keeps.
+                ScenePlayerDetail detailNow = ReceivedDetail(
+                    player,
+                    entities,
+                    resource,
+                    recorderSlot,
+                    SameAsBefore(carriedBefore, player.EntityIndex, CarriedItems(player, entities, itemsBefore)),
+                    new PlayerClientDetail(
+                        gestures.MainRestarts(player.EntityIndex),
+                        screenOverlay,
+                        overheadOf.Carried.Count > 0 ? overheadOf.Carried : null,
+                        render.Pitch,
+                        render.Roll,
+                        posture));
+
+                players.Add(Received(
+                    player,
+                    origin,
+                    entities,
+                    resource,
+                    recorderTeam,
+                    activityTable,
+                    SharedDetail(detailBefore, player.EntityIndex, detailNow)) with
+                {
+                    // **The FEET, which is what the engine renders the body at** — `m_angRender[YAW] = m_flCurrentFeetYaw`.
+                    Yaw = render.Yaw,
+
                     // The custom branch returns before `ComputePoseParam_AimYaw`, so nothing twists that model (B765).
-                    AimYaw: customAngles ? 0f : standing.AimYaw(facing),
+                    AimYaw = customAngles ? 0f : standing.AimYaw(facing),
 
-                    // Null on a POV demo for everyone but the recorder, because the send prop is in
-                    // DT_LocalPlayerExclusive; a SourceTV recording carries it for every player.
-                    Flags: player.Flags(),
 
-                    // **What the engine itself uses to decide whether a view is first person**
-                    // (B225). Unlike `Flags` above, this one is in `DT_BasePlayer` proper, so it
-                    // arrives for everybody in either kind of recording. Without it a player who
-                    // goes to spectator is indistinguishable from one still playing — spectating is
-                    // not dying, so `LifeState` says nothing about it — and the viewer drew their
-                    // last weapon over a free-roaming camera.
-                    ObserverMode: player.ObserverMode(),
+                    // HandleJumping's answer (B437) and the burn clock (B336), stepped in this loop.
+                    JumpActivity = jumpActivity,
+                    BurningFor = burningFor,
 
-                    // Whose eyes an in-eye observer is in (B417).
-                    ObserverTarget: player.ObserverTarget(),
-
-                    // **EF_NODRAW, which is how the engine hides a corpse.** On death the server
-                    // spawns a CTFRagdoll and then turns the player off with
-                    // `AddEffects( EF_NODRAW | EF_NOSHADOW )` (tf_player.cpp:15637), so the body on
-                    // screen is a different entity and the player itself is simply not drawn. TF2
-                    // has no death animation to play instead: HandleDying is unreachable, because
-                    // PLAYERANIMEVENT_DIE is raised nowhere in the game tree and its handler is an
-                    // Assert(0).
-                    //
-                    // Read from the effects field rather than only from the life state, because
-                    // that is what the engine tests. EF_NODRAW is also how a player is hidden while
-                    // taunting into a cutscene or riding a teleporter, and life state cannot answer
-                    // those.
-                    //
-                    // **The life state is ANDed in as well, and the reason is a gate in the
-                    // engine rather than a shortcut here.** A dead player does not keep EF_NODRAW
-                    // for the whole of their death: StateThinkDYING removes it again for the
-                    // deathcam, commented `// still draw player body` (tf_player.cpp:13934). That
-                    // whole branch is conditional on `m_hRagdoll` being non-null — the body is
-                    // re-shown only once a corpse exists to justify it. We do not build ragdolls
-                    // yet (B58), so that condition is false for every death we could render, and
-                    // the engine's own answer for our situation is that the effect stays on.
-                    //
-                    // Measured on movement-test-stv-cp_process: 322 of 535 dead player-ticks
-                    // carried EF_NODRAW on the wire and 213 did not, and the 213 are exactly the
-                    // deathcam window above.
-                    //
-                    // When ragdolls land this becomes wrong and should follow EF_NODRAW alone.
-                    Drawn: player.IsDrawn && alive,
-
-                    // **The weapon, and its class resolved here while the table is in hand.** A
-                    // handle is only an entity slot; what the animation needs is which weapon it
-                    // is, and only this loop can see both. Resolved rather than carried as a bare
-                    // index so no consumer has to keep the entity table alive to make sense of it.
-                    JumpActivity: jumpActivity,
-
-                    ActivityOverride: activityTable,
-                    CompetitiveWinner: player.Conditions().Has(PlayerConditions.CompetitiveWinner),
-                    EyePitch: lookingAt,
-                    WaterLevel: player.WaterLevel(),
-                    MaxSpeed: player.MaxSpeed(),
-                    ActiveWeapon: activeSlot,
-                    WeaponClass: active?.ClassName,
-
-                    // Read here rather than left to the caller, because this is the only pass over
-                    // the entity table there is — a viewer asking later would have to re-walk the
-                    // demo to find out which item the weapon was.
-                    WeaponItem: active?.ItemDefinitionIndex(),
-
-                    // **The disguise, and whose side we are on.** `C_TFPlayer::ValidateModelIndex`
-                    // and `GetSkin` both branch on
-                    // `InCond( TF_COND_DISGUISED ) && IsEnemyPlayer()`, so the three travel
-                    // together and `Disguise` applies them.
-                    Conditions: Noted(player.Conditions()),
-                    BurningFor: burningFor,
-                    DisguiseClass: player.DisguiseClass(),
-                    DisguiseTeam: player.DisguiseTeam(),
-                    DisguiseMaskClass: player.DisguiseMaskClass(),
-
-                    // **`IsEnemyPlayer` asks about the LOCAL player** (`c_tf_player.cpp:5384`),
-                    // which in a recording is whoever recorded it — and only the timeline knows
-                    // that. Computed here so the scene never has to guess whose eyes it is behind.
-                    IsEnemy: IsEnemyOfRecorder(recorderTeam, PlayerTeam(player, resource)),
-
-                    // **Whether the CLIENT advances this player's cycle** (B280).
-                    // `CTFPlayer::CTFPlayer` calls `UseClientSideAnimation()` unconditionally
-                    // (`tf_player.cpp:953`), so `m_bClientSideAnimation` arrives set for every
-                    // player and `C_BaseAnimating::UpdateClientSideAnimation`
-                    // (`c_baseanimating.cpp:5134`) runs `FrameAdvance( 0.0f )` on them each frame.
-                    // A player's own `m_flCycle` is therefore never a driving value — it decodes
-                    // to zero and stays there — so a renderer told this is false leaves them in
-                    // one pose while their position keeps interpolating.
-                    //
-                    // **Read off the entity here rather than off the track, deliberately.** The
-                    // track's copy is the prop path's, and a player never takes the prop path;
-                    // deriving it a second way is exactly the second route that has produced wrong
-                    // answers here before. This is the same accessor the track's own assignment
-                    // uses, applied to the same entity.
-                    ClientSideAnimated: player.ClientSideAnimation() is { } clientSide &&
-                        clientSide != 0,
-
-                    // **The gesture slots, because a player's animation layers are excluded from
-                    // the wire** (B282, `tf_player.cpp:774`). Each slot holds the last trigger the
-                    // demo raised for it and the tick it arrived on; whether it is still playing
-                    // depends on the sequence its activity resolves to, which only the scene can
-                    // answer. Null when the player has raised nothing, so the common case costs no
-                    // allocation.
-                    //
-                    // **A landing raised in this sample is stamped with what the player holds now** (B619); every
-                    // event's gesture was stamped as it fired.
-                    Gestures: SameAsBefore(
+                    // **The gesture slots, because a player's animation layers are excluded from the wire** (B282,
+                    // `tf_player.cpp:774`). A landing raised in this sample is stamped with what he holds now (B619).
+                    Gestures = SameAsBefore(
                         gesturedBefore,
                         player.EntityIndex,
                         GesturesFor(gestures, player.EntityIndex, HolderOf(player, active, activityTable))),
-
-                    // **The three per-BONE scales** (B312), defaulting to 1 exactly as
-                    // `C_TFPlayer`'s own members do (`c_tf_player.cpp:577`) — a demo that never
-                    // sends them is one where TF2 would also have used 1, so this is the engine's
-                    // default rather than a fallback for missing data.
-                    HeadScale: player.BoneScales().Head ?? 1f,
-                    TorsoScale: player.BoneScales().Torso ?? 1f,
-                    HandScale: player.BoneScales().Hand ?? 1f,
-
-                    // Which C_TFPlayer this is: a newcomer in the slot is another object (B727).
-                    SerialNumber: player.SerialNumber)
-                {
-                    // **`IsNoInterpolationFrame()`, the entity's own** (B880 review 4): the old parity is copied at every
-                    // data update in `EntityStateTable.Apply`, as `PreDataUpdate` does (`c_baseentity.cpp:2198`), so the
-                    // answer holds until the next update however many packets this loop skipped the player in (B346:
-                    // all 332 changing sends measured on `tf2-2026-pub-pov-cheater` are `CTFPlayer`'s).
-                    NoInterpolationFrame = player.IsNoInterpolationFrame(),
-
-                    // **Handed the last frame's instance whenever every value is the same** (D217), the way
-                    // `SameAsBefore` shares the item lists: 1,498 MB of f12's 2,948 MB timeline was this half,
-                    // copied unchanged into each of 1,255,344 player-frames.
-                    Detail = SharedDetail(detailBefore, player.EntityIndex, new ScenePlayerDetail
-                    {
-                    MaxHealth = resource?.Integer(ResourceKey.MaxHealth[slot]),
-                    MaxHealthForBuffing = resource?.Integer(ResourceKey.MaxBuffedHealth[slot]),
-                    EntityHealth = player.Integer("DT_BasePlayer.m_iHealth"),
-                    HideHud = player.Integer("DT_Local.m_iHideHUD"),
-                    // `SendPropIntWithMinusOneFlag`: sent through `SendProxy_IntAddOne`, so the wire holds the clip plus one
-                    // and `RecvProxy_IntSubOne` takes it off (sendproxy.cpp:39, recvproxy.cpp:26) — -1, no clip, sends 0.
-                    WeaponClip1 = active?.Integer("DT_LocalWeaponData.m_iClip1") - 1,
-                    WeaponPrimaryAmmoType = active?.Integer("DT_LocalWeaponData.m_iPrimaryAmmoType"),
-                    Ammo = AmmoCounts(player),
-                    Items = SameAsBefore(carriedBefore, player.EntityIndex, CarriedItems(player, entities, itemsBefore)),
-                    OwnAttributes = player.EconAttributes(EconAttributeList.Local) is { Count: > 0 } own ? own : null,
-                    DisguiseTarget = EntityState.Slot(player.Integer("DT_TFPlayerShared.m_hDisguiseTarget")),
-                    DisguiseHealth = player.Integer("DT_TFPlayerShared.m_iDisguiseHealth"),
-                    PlayerState = player.PlayerState(),
-                    DeadFlag = player.Integer("DT_PlayerState.deadflag") is > 0,
-                    ModelScale = player.ModelScale(),
-                    CarryingObject = player.Integer(CarryingObjectProperty) is > 0,
-                    StunFlags = player.StunFlags(),
-                    StunIndex = player.StunIndex(),
-                    DesiredPlayerClass = player.Integer("DT_TFPlayerShared.m_iDesiredPlayerClass"),
-
-                    // The anim state's `RestartMainSequence` count, which the scene restarts the cycle on (B876 part 2).
-                    MainRestarts = gestures.MainRestarts(player.EntityIndex),
-                    IsCoaching = IsCoaching(player),
-                    Student = Student(entities, player),
-                    IsMiniBoss = player.Integer("DT_TFPlayer.m_bIsMiniBoss") is > 0,
-                    ActiveWeaponClip = player.Integer("DT_TFSendHealersDataTable.m_nActiveWpnClip"),
-                    Gravity = player.Gravity() ?? 0f,
-                    KillStreak = player.Integer("m_nStreaks.000"),
-                    InvisChangeCompleteTime = player.Number("DT_TFPlayerShared.m_flInvisChangeCompleteTime"),
-                    ScreenOverlayMaterial = player.EntityIndex == recorderSlot + 1 ? screenOverlay : null,
-                    CloakMeter = player.Number("DT_TFPlayerShared.m_flCloakMeter"),
-                    DisguiseWeapon = EntityState.Slot(player.Integer("DT_TFPlayerShared.m_hDisguiseWeapon")),
-                    DisguiseWeaponItem = DisguiseWeaponItem(player, entities),
-                    Decapitations = player.Integer("DT_TFPlayerShared.m_iDecapitations"),
-                    RageMeter = player.Number("DT_TFPlayerSharedLocal.m_flRageMeter"),
-                    RageDraining = player.Integer("DT_TFPlayerSharedLocal.m_bRageDraining") is > 0,
-                    ItemChargeMeter = ItemChargeMeters(player),
-                    // Local data: only the recorder's arrives, so only his is looked for.
-                    DominatingMe = player.EntityIndex == recorderSlot + 1 ? DominatingMe(player) : null,
-                    HypeMeter = player.HypeMeter(),
-                    ChargeMeter = player.Number("DT_TFPlayerShared.m_flChargeMeter"),
-                    NextMeleeCrit = player.Integer("DT_TFPlayerShared.m_iNextMeleeCrit"),
-                    HolsterAnimTime = player.Number("DT_TFPlayerShared.m_flHolsterAnimTime"),
-                    SwitchTo = entities.Resolve(player.Integer("DT_TFPlayerShared.m_hSwitchTo")),
-                    RevengeCrits = player.Integer("DT_TFPlayerShared.m_iRevengeCrits"),
-                    RuneCharge = player.Number("DT_TFPlayerShared.m_flRuneCharge"),
-                    KartNextAvailableBoost = player.Number("DT_TFPlayer.m_flKartNextAvailableBoost"),
-                    KartHealth = player.Integer("DT_TFPlayer.m_iKartHealth"),
-                    SpawnCounter = player.Integer("DT_TFPlayer.m_iSpawnCounter"),
-                    DeathTime = player.Number("DT_LocalPlayerExclusive.m_flDeathTime") ?? 0f,
-                    PlayerSkinOverride = player.Integer("DT_TFPlayer.m_iPlayerSkinOverride"),
-                    UsingVRHeadset = player.Integer("DT_TFPlayer.m_bUsingVRHeadset") is > 0,
-                    CustomModel = Noted(player.CustomModel()),
-                    CustomModelOffset = player.CustomModelOffset(),
-                    // `IsLocalPlayer()` first (`c_tf_player.cpp:8008-8012`): only the recorder hides his own.
-                    CustomModelHiddenFromSelf = player.EntityIndex == recorderSlot + 1
-                        && player.CustomModel() is not null && !player.CustomModelVisibleToSelf(),
-                    CustomAngles = angleMode,
-                    OverheadEffects = overheadOf.Carried.Count > 0 ? overheadOf.Carried : null,
-                    RenderPitch = render.Pitch,
-                    RenderRoll = render.Roll,
-                    DisguiseSkinOverride = player.Integer("DT_TFPlayerShared.m_nDisguiseSkinOverride"),
-                    WeaponAccountId = active?.Integer("DT_ScriptCreatedItem.m_iAccountID") is { } account
-                        ? unchecked((uint)account)
-                        : null,
-                    WeaponQuality = active?.Integer("DT_ScriptCreatedItem.m_iEntityQuality"),
-                    HasTheFlag = player.HeldItem() is { } heldItem
-                        && entities.TryGet(heldItem, out EntityState? heldEntity)
-                        && heldEntity.ClassName == SceneFlags.FlagClass,
-                    Medigun = MedigunOf(player, entities),
-                    ActiveMedigun = active is { ClassName: "CWeaponMedigun" } medigun
-                        ? (EntityState.Slot(medigun.Integer("DT_WeaponMedigun.m_hHealingTarget")),
-                            medigun.Number("DT_TFWeaponMedigunDataNonLocal.m_flChargeLevel")
-                                ?? medigun.Number("DT_LocalTFWeaponMedigunData.m_flChargeLevel") ?? 0f)
-                        : null,
-                    Fov = player.Integer("DT_BasePlayer.m_iFOV"),
-                    FovStart = player.Integer("DT_BasePlayer.m_iFOVStart"),
-                    FovTime = player.Number("DT_BasePlayer.m_flFOVTime"),
-                    FovRate = player.Number("DT_Local.m_flFOVRate"),
-                    DefaultFov = player.Integer("DT_BasePlayer.m_iDefaultFOV"),
-                    ViewOffsetZ = player.ViewOffsetZ(),
-                    MovementStunTime = player.MovementStunTime(),
-                    MovementStunAmount = player.MovementStunAmount(),
-                    MovementStunParity = player.MovementStunParity(),
-                    AllowMoveDuringTaunt = player.AllowMoveDuringTaunt(),
-                    CurrentTauntMoveSpeed = player.CurrentTauntMoveSpeed(),
-                    VehicleReverseTime = player.VehicleReverseTime(),
-                    GrapplingHookTarget = EntityState.Slot(player.GrapplingHookTarget()),
-                    TauntItemDefIndex = player.Integer("DT_TFPlayer.m_iTauntItemDefIndex"),
-                    ActiveTauntSlot = player.Integer("DT_TFPlayer.m_nActiveTauntSlot"),
-                    // Received under both names (c_tf_player.cpp:3803-3804); a demo carries one.
-                    LastDamageTimeMvMOnly = player.Number("DT_TFPlayer.m_flMvMLastDamageTime")
-                        ?? player.Number("DT_TFPlayer.m_flLastDamageTime"),
-                    ForcedSkin = player.Integer("DT_TFPlayer.m_bForcedSkin") is > 0
-                        ? player.Integer("DT_TFPlayer.m_nForcedSkin") ?? 0
-                        : null,
-
-                    // TF's HandleDucking and HandleMoving inputs (B437).
-                    Posture = posture,
-                    }),
-
-                    // Inline, not in the shared half: on a SourceTV demo they change almost every tick (D217).
-                    Velocity = player.LocalVelocity(),
-                    GroundEntity = entities.Resolve(player.GroundEntityHandle()),
-                    Movement = player.LocalMovement(),
                 });
             }
 
