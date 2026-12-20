@@ -6441,5 +6441,32 @@ interval's end. `ClientMedigun` ports `OnDataChanged`, `ClientThink`, `StopHealS
 `OnDataChanged` in the data-change queue and its think from the think list, and writes each act, with the playback
 tick of the frame that made it, to `DemoHost.MedigunSounds`. Not ported: the local medic's "no target" buzz
 (`:2232-2240`), which needs `CanAttack`. Held by `ClientMedigunConformanceTests` (eleven); sabotaging the disrupt
-guard, the dead check and the think's phase each reddened its own test. The presenter still plays the schedule's
-medigun sounds; moving it onto the host's acts is the next step.
+guard, the dead check and the think's phase each reddened its own test.
+
+**The presenter plays those acts; the schedule holds no medigun.** Each act becomes its sound in the frame that did it
+(`MedigunSounds.Between`, through `HostReads.Mediguns` on the played frame, the pre-roll's deals and a landing): the
+script is `GetHealSound` / `GetDetachSound` by the item's `set_weapon_mode`, with the Healer and Target variants for the
+Uber and the Kritzkrieg (`:1107-1162`), and those two sound from the local player when he is the patient (`:2053-2058`,
+`:2316-2322`). A stop is its start's act, drawn at the start's tick, so it names the wave its start dealt: the
+schedule's stop was the start's sound too, and the host's is the same thing carried rather than rebuilt. The detach is
+now ended by the next heal's `StopHealSound( false, false, true )` as a stop of its own, so its deal is kept like the
+loop's. *Wrong first:* the schedule kept a detach's deal unkept because "nothing stops it"; the engine's `SoundDestroy`
+does, at the next heal.
+
+**A landing plays the loops alive there** (D270, a seek is the playthrough). Before, a seek skipped every dynamic sound
+in its ticks (B550), heal loops included, so a seek into a heal was silent until the medic switched targets, and a seek
+past a heal's end left a loop started before it playing on. `MedigunSounds.Landing` reads the landed host's acts: after a
+reload, every heal and disrupt loop alive at the landing starts; after a skip ahead, the loops begun in the skipped
+ticks start and the playing ones that ended in them stop. A detach, one wave that ends by itself, is never restarted.
+*Interpolated:* a restarted loop begins at its first sample, not where the playthrough's would be.
+
+The waves load with the level: `CWeaponMedigun::Precache` names the heal, detach and disrupt scripts on the server
+(`:347`, `:368-374`), so they join the blasts' list (`DemoSystems.ClientScripts`); the Vaccinator's loop and toggle are
+not among them and load at first play, as in TF2.
+
+*Measured*, `medigun-sounds` (the host's acts against the timeline's heal beams): f12, 2,795 acts (705 heal starts and
+stops, 693 detaches, 692 detach stops); the beams begin 705 heals, each matched by a host heal start at offset 0 ticks,
+0 starts no beam begins; 0 stops with no start, 0 acts with no script. The POV pug, 2,714 acts; 764 heals, all 764
+matched at offset 0, 0 unmatched, 0 orphan stops, 0 unscripted; 234 acts have the recorder as the patient, which the
+schedule always sounded as `HealingWorld` from the medigun and the host now sounds, for an Uber or a Kritzkrieg, as
+`HealingTarget` from him.

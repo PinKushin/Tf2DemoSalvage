@@ -708,7 +708,7 @@ public sealed partial class ViewerPresenter : IDisposable
 
         // Cheap to call twice: `SoundCache.Precache` skips every name an earlier precache of this level listed, evicted or
         // not, so on the async path this decodes only the emitted ones, which the worker could not know yet (B570).
-        DemoSounds.Precache(_sounds, precached is null ? null : items.PlayedSounds, _game, _soundscape, _audioLog, _emitted, _demoSystems.ExplosionScripts, _sound.Scripts?.Entries, _models.AnimationEvents());
+        DemoSounds.Precache(_sounds, precached is null ? null : items.PlayedSounds, _game, _soundscape, _audioLog, _emitted, _demoSystems.ClientScripts, _sound.Scripts?.Entries, _models.AnimationEvents());
 
         // **After the map and the models, because the pass reads both** (D181): the environment is the map's, and a corpse's
         // bones come from its model.
@@ -758,6 +758,7 @@ public sealed partial class ViewerPresenter : IDisposable
         (SoundScriptCatalog Scripts, IReadOnlyList<SceneSound> Sounds)? deck =
             _sound.Scripts is { } scripts && _sound.Schedule is { } schedule ? (scripts, schedule.Sounds) : null;
         Func<SceneExplosion, string>? explosionSound = _sound.ExplosionSound;
+        Func<int, int>? medigunMode = _sound.MedigunMode;
 
         // **The demo's own camera, with the window's shape and settings now** (D272): one rig, the pass's, made on its thread and
         // played once a tick from the first; a seek's light ticks cull by what it answered (`CheckpointPass.ShotAt`; B876 review
@@ -807,7 +808,8 @@ public sealed partial class ViewerPresenter : IDisposable
                         dealing.Sounds,
                         ClientSoundWorld.Of(map, game, new Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps([]), new Dictionary<int, Vector3>()),
                         timeline,
-                        explosionSound)
+                        explosionSound,
+                        medigunMode)
                     : null;
 
             // The landings the demo's camera hears, through decals of the pass's own over its own models (D272).

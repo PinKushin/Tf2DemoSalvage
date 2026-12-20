@@ -55,11 +55,11 @@ public sealed class DecapitationSoundsConformanceTests
     public void ClientMade_ADemoWithADecapitation_SchedulesItsSound()
     {
         DemoTimeline timeline = DemoTimeline.ForTracks([], corpses: [Corpse(20)]);
-        SceneSound medigun = new(100, "medigun.wav", 0, 3, 0, 1f, 75, 100, 0f, 0f, 0f, 0f);
+        SceneSound impact = new(100, "impact.wav", 0, 3, 0, 1f, 75, 100, 0f, 0f, 0f, 0f);
 
-        IReadOnlyList<SceneSound> sounds = DemoSystems.ClientMade(timeline, Scripts, [], [], [medigun]);
+        IReadOnlyList<SceneSound> sounds = DemoSystems.ClientMade(timeline, Scripts, [], [impact]);
 
-        sounds.Select(sound => (sound.Tick, sound.Name)).ShouldBe([(100, "medigun.wav"), (300, "player/flow.wav")]);
+        sounds.Select(sound => (sound.Tick, sound.Name)).ShouldBe([(100, "impact.wav"), (300, "player/flow.wav")]);
     }
 
     private static SceneRagdoll Corpse(int? damageCustom) =>

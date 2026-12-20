@@ -34,15 +34,21 @@ public readonly record struct SoundPhases(
     long Starting,
     long Voice = 0);
 
-/// <summary>What the sounds take from a host (D283): the `svc_Sounds` it read and the blasts it fired, both in tick order.</summary>
+/// <summary>
+/// What the sounds take from a host (D283): the `svc_Sounds` it read, the blasts it fired and its mediguns' sound acts,
+/// each in tick order.
+/// </summary>
 /// <param name="Sounds">Every sound it read (<see cref="DemoHost.Sounds"/>).</param>
 /// <param name="Blasts">Every blast it fired (<see cref="ExplosionFeed.All"/>), each sounded by `TFExplosionCallback`.</param>
-public readonly record struct HostReads(IReadOnlyList<SceneSound> Sounds, IReadOnlyList<SceneExplosion> Blasts)
+/// <param name="Mediguns">Every act of its mediguns' sound patches (<see cref="DemoHost.MedigunSounds"/>); null for none.</param>
+public readonly record struct HostReads(
+    IReadOnlyList<SceneSound> Sounds, IReadOnlyList<SceneExplosion> Blasts, IReadOnlyList<SceneMedigunSound>? Mediguns = null)
 {
     /// <summary>A host's reads, or null with no host: the client has read nothing, so nothing of it sounds.</summary>
     /// <param name="host">The host, or null.</param>
     /// <returns>Its reads, or null.</returns>
-    public static HostReads? Of(DemoHost? host) => host is null ? null : new HostReads(host.Sounds, host.Effects.Explosions.All);
+    public static HostReads? Of(DemoHost? host) =>
+        host is null ? null : new HostReads(host.Sounds, host.Effects.Explosions.All, host.MedigunSounds.All);
 }
 
 /// <summary>Decides what should be audible at a tick, and tells a sink to make it so.</summary>
@@ -407,13 +413,32 @@ public sealed partial class SoundPresenter(
     public Func<SceneExplosion, string>? ExplosionSound { get; set; }
 
     /// <summary>
-    /// The sounds `TFExplosionCallback` emits for the host's blasts in (<paramref name="after"/>, <paramref name="through"/>]
-    /// (`tf_fx_explosions.cpp:162-163`, D283); none with no host, no picker or no catalog.
+    /// An item's `set_weapon_mode`, which picks a medigun's loop (`GetMedigunType`), or null for the stock type: set with the
+    /// level's install (<c>DemoSystems.AddEffectSounds</c>).
     /// </summary>
-    private IReadOnlyList<SceneSound> BlastSounds(HostReads? host, int after, int through) =>
-        host is { } reads && ExplosionSound is { } soundFor && Scripts is { } scripts
+    public Func<int, int>? MedigunMode { get; set; }
+
+    /// <summary>
+    /// What the host's client made in (<paramref name="after"/>, <paramref name="through"/>] (D283): the sounds
+    /// `TFExplosionCallback` emits for its blasts (`tf_fx_explosions.cpp:162-163`), then its mediguns' patches
+    /// (<see cref="MedigunSounds"/>); none with no host or no catalog, and no blast with no picker.
+    /// </summary>
+    private IReadOnlyList<SceneSound> HostMade(HostReads? host, int after, int through)
+    {
+        if (host is not { } reads || Scripts is not { } scripts)
+        {
+            return [];
+        }
+
+        IReadOnlyList<SceneSound> blasts = ExplosionSound is { } soundFor
             ? ExplosionSounds.Between(reads.Blasts, after, through, soundFor, scripts.Entries)
             : [];
+        IReadOnlyList<SceneSound> mediguns = reads.Mediguns is { } acts
+            ? MedigunSounds.Between(acts, after, through, scripts.Entries, MedigunMode)
+            : [];
+
+        return mediguns.Count == 0 ? blasts : ExplosionSounds.Merged(blasts, mediguns);
+    }
 
     /// <summary>
     /// Sounds the client emitted since the last pass, started by the next, each with whether it is the view's (<see cref="Emit"/>).
@@ -665,6 +690,14 @@ public sealed partial class SoundPresenter(
             starting = SkipDispatched(schedule, reloads ? null : from, tick);
         }
 
+        // **A loop is state, so a landing plays the playthrough's** (D270): the medigun loops alive at the landing that were
+        // not already playing, and a stop for each that ended in the ticks skipped (`MedigunSounds.Landing`).
+        if ((skipping || landsARebuild) && host is { Mediguns: { } acts } && Scripts is { } catalog &&
+            MedigunSounds.Landing(acts, reloads ? int.MinValue : from ?? int.MinValue, tick, catalog.Entries, MedigunMode) is { Count: > 0 } loopsNow)
+        {
+            starting = ExplosionSounds.Merged(starting, loopsNow);
+        }
+
         // **Scheduled and emitted sounds are dealt in ONE order, the frame's**, because a script's waves are one deck whoever
         // emits them (B503) — and before the camera gate, since `GetParametersForSoundEx` deals in `EmitSoundByHandle`
         // before the engine decides anything about audibility. The scheduled go first on a tie.
@@ -752,7 +785,7 @@ public sealed partial class SoundPresenter(
     /// `CClientState::ProcessSounds` (engine.dll x64 `0x1801f98b0`) queues each sound as it is read and `CL_DispatchSounds`
     /// (`0x18008bb10`) hands the queue on once a frame, in order, and empties it. A skip's dispatch (B550) stays on the
     /// schedule: the static sounds and stops it starts can be older than anything the host still holds. The blasts' sounds
-    /// are the host's too (<see cref="BlastSounds"/>); the other client-made sounds stay on the schedule, all merged as one
+    /// and the mediguns' are the host's too (<see cref="HostMade"/>); the other client-made sounds stay on the schedule, all merged as one
     /// list merges them (<see cref="ExplosionSounds.Merged"/>), the blasts' first on a tie as they were.
     /// </remarks>
     private IReadOnlyList<SceneSound> FromHost(
@@ -770,7 +803,7 @@ public sealed partial class SoundPresenter(
         // The span (after, tick] found from the end: the host's sounds are in tick order and a frame's span is at its tail.
         IReadOnlyList<SceneSound> held = reads.Sounds;
         (int start, int end) = SceneSound.Span(held, after, tick);
-        IReadOnlyList<SceneSound> blasts = BlastSounds(host, after, tick);
+        IReadOnlyList<SceneSound> blasts = HostMade(host, after, tick);
 
         // A silent frame, the usual one, allocates nothing.
         if (scheduled.Count == 0 && start == end && blasts.Count == 0)
@@ -861,7 +894,7 @@ public sealed partial class SoundPresenter(
 
         // The host's reliable blasts in the skipped ticks first, the schedule's other client sounds after: the order one merged
         // list had them in (`FromHost`).
-        foreach (SceneSound sound in BlastSounds(host, after, to))
+        foreach (SceneSound sound in HostMade(host, after, to))
         {
             if (sound.DealtBySkip)
             {

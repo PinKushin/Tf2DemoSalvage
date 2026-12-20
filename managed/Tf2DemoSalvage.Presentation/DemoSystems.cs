@@ -120,7 +120,7 @@ public sealed class DemoSystems
     /// </summary>
     /// <param name="game">The install, or null when none is open.</param>
     /// <param name="landings">Where the demo's bullets land, in tick order — the map's to know.</param>
-    /// <param name="carried">The items the recording's players carry (<see cref="CarriedItems.Carried"/>), for <see cref="ExplosionScripts"/>.</param>
+    /// <param name="carried">The items the recording's players carry (<see cref="CarriedItems.Carried"/>), for <see cref="ClientScripts"/>.</param>
     /// <returns>The scheduled client sounds, which a precache wants; empty when the demo or the install is missing.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
@@ -136,7 +136,8 @@ public sealed class DemoSystems
 
         // An earlier install's picker sounds nothing of this one's.
         _sound.ExplosionSound = null;
-        ExplosionScripts = [];
+        _sound.MedigunMode = null;
+        ClientScripts = [];
 
         if (game is null || _appearances.Timeline is not { } timeline || _sound.Scripts is not { } scripts)
         {
@@ -148,77 +149,49 @@ public sealed class DemoSystems
 
         // **Each blast sounds from the host that fired it** (D283), with the local team it fired under.
         _sound.ExplosionSound = ExplosionSounds.Picker(effects, items);
-        ExplosionScripts = [.. ExplosionSounds.Scripts(effects, items, carried.Select(static item => item.DefinitionIndex).OfType<int>())];
+
+        // **Each medigun sounds from the host's own** (`ClientMedigun`, D283): `GetMedigunType` is
+        // `CALL_ATTRIB_HOOK_INT( iMode, set_weapon_mode )` from 0.
+        _sound.MedigunMode = item => (int)(items?.HookValue(item, "set_weapon_mode", 0f) ?? 0f);
+        ClientScripts =
+        [
+            .. ExplosionSounds.Scripts(effects, items, carried.Select(static item => item.DefinitionIndex).OfType<int>()),
+            .. MedigunSounds.Precached,
+        ];
 
         IReadOnlyList<SceneSound> impacts = ImpactSounds.For(landings, scripts.Entries);
-        // **Where the medic is DRAWN on that tick** (B531): `EmitSound` on an entity starts at its abs origin, the
-        // interpolated one, which trails the newest recorded frame by the interpolation delay.
-        List<ScenePlayer> drawn = [];
-
-        IReadOnlyList<SceneSound> mediguns = MedigunSounds.For(
-            timeline.HealBeams.All,
-            (entity, tick) =>
-            {
-                timeline.PlayersAt((double)tick, drawn);
-
-                foreach (ScenePlayer player in drawn)
-                {
-                    if (player.EntityIndex == entity)
-                    {
-                        return (player.X, player.Y, player.Z);
-                    }
-                }
-
-                return (0f, 0f, 0f);
-            },
-            scripts.Entries,
-            timeline.HealBeams.HealingStops,
-
-            // `GetMedigunType`: `CALL_ATTRIB_HOOK_INT( iMode, set_weapon_mode )` from 0.
-            item => (int)(items?.HookValue(item, "set_weapon_mode", 0f) ?? 0f));
-
-        IReadOnlyList<SceneSound> scheduled = ClientMade(timeline, scripts.Entries, [], impacts, mediguns);
-
-        _audioLog.LogInformation(
-            "{Message}",
-            $"{mediguns.Count} medigun sounds from {timeline.HealBeams.All.Count} beams and {timeline.HealBeams.HealingStops.Count} healing stops " +
-            $"(first: {string.Join(' ', timeline.HealBeams.HealingStops.Take(6).Select(stop => $"{stop.Medigun}@{stop.Tick}"))}; " +
-            $"beam ends: {string.Join(' ', timeline.HealBeams.All.Take(6).Select(beam => $"{beam.Medigun}@{beam.End}"))})");
+        IReadOnlyList<SceneSound> scheduled = ClientMade(timeline, scripts.Entries, [], impacts);
 
         _sound.Schedule = new SoundSchedule(ExplosionSounds.Merged(timeline.Sounds, scheduled));
 
         _audioLog.LogInformation(
             "{Message}",
-            $"{ExplosionScripts.Count} blast scripts to precache; {impacts.Count} impact sounds from {landings.Count} landings");
+            $"{ClientScripts.Count} blast and medigun scripts to precache; {impacts.Count} impact sounds from {landings.Count} landings");
 
         return scheduled;
     }
 
     /// <summary>
-    /// Every script a blast can sound, for the level load to precache (<see cref="ExplosionSounds.Scripts"/>); set by
-    /// <see cref="AddEffectSounds"/>, empty before it or without an install.
+    /// Every script a blast or a medigun's patch can sound, for the level load to precache (<see cref="ExplosionSounds.Scripts"/>,
+    /// <see cref="MedigunSounds.Precached"/>); set by <see cref="AddEffectSounds"/>, empty before it or without an install.
     /// </summary>
-    public IReadOnlyList<string> ExplosionScripts { get; private set; } = [];
+    public IReadOnlyList<string> ClientScripts { get; private set; } = [];
 
     /// <summary>
     /// The sounds the client makes from the demo's own records, merged in tick order: the blasts', the bullets' landings,
-    /// the mediguns', and the decapitated corpses' (B762).
+    /// and the decapitated corpses' (B762).
     /// </summary>
     /// <param name="timeline">The demo, for its corpses.</param>
     /// <param name="scripts">The sound scripts.</param>
     /// <param name="explosions">The blasts' sounds.</param>
     /// <param name="impacts">The landings' sounds.</param>
-    /// <param name="mediguns">The mediguns' sounds.</param>
     /// <returns>All of them.</returns>
     internal static IReadOnlyList<SceneSound> ClientMade(
         DemoTimeline timeline,
         IReadOnlyDictionary<string, SoundScriptEntry> scripts,
         IReadOnlyList<SceneSound> explosions,
-        IReadOnlyList<SceneSound> impacts,
-        IReadOnlyList<SceneSound> mediguns) =>
-        ExplosionSounds.Merged(
-            ExplosionSounds.Merged(ExplosionSounds.Merged(explosions, impacts), mediguns),
-            DecapitationSounds.For(timeline.Corpses, scripts));
+        IReadOnlyList<SceneSound> impacts) =>
+        ExplosionSounds.Merged(ExplosionSounds.Merged(explosions, impacts), DecapitationSounds.For(timeline.Corpses, scripts));
 
     /// <summary>Hands a newly-opened demo to everything that reads one.</summary>
     /// <param name="timeline">The decoded demo, or null when it carried no schema.</param>

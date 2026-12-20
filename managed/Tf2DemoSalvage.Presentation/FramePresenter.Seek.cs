@@ -859,7 +859,7 @@ public sealed partial class FramePresenter
         // The window's map and install, which its footsteps' ground trace reads (review 7 I): the frame's, read now, never the
         // last one the client sounds stepped, which after a load is the previous map's (review 8, item 5f).
         SoundPresenter deals = SoundPresenter.DealsOnly(
-            scripts, schedule.Sounds, _sound.WorldOf(_frame.Loaded, _frame.Game, _models), timeline, _sound.ExplosionSound);
+            scripts, schedule.Sounds, _sound.WorldOf(_frame.Loaded, _frame.Game, _models), timeline, _sound.ExplosionSound, _sound.MedigunMode);
 
         if (first > timeline.FirstTick)
         {

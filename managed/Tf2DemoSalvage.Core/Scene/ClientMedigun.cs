@@ -40,9 +40,11 @@ public sealed class ClientMedigun
     private bool _oldResetParity;
     private int _oldResistType;
     private bool _playingSound;
-    private bool _heal;
-    private bool _detach;
-    private bool _disrupt;
+
+    // Each patch as `SoundCreate` made it, or null when none plays.
+    private SceneMedigunSound? _heal;
+    private SceneMedigunSound? _detach;
+    private SceneMedigunSound? _disrupt;
 
     /// <summary>A medigun just created: nothing playing, the constructor's zeroes.</summary>
     /// <param name="index">Its entity index.</param>
@@ -84,15 +86,13 @@ public sealed class ClientMedigun
         {
             bool debuffed = sent.Target is { } target && list.Get(target) is { IsPlayer: true } player &&
                 player.Conditions.Has(HealingDebuff);
-            if (!_disrupt && debuffed)
+            if (_disrupt is null && debuffed)
             {
-                _disrupt = true;
-                Add(list, MedigunSoundAct.DisruptStart, ClientSoundPhase.DataChanged);
+                _disrupt = Add(list, MedigunSoundAct.DisruptStart, ClientSoundPhase.DataChanged);
             }
-            else if (_disrupt)
+            else
             {
-                _disrupt = false;
-                Add(list, MedigunSoundAct.DisruptStop, ClientSoundPhase.DataChanged);
+                Stop(list, ref _disrupt, MedigunSoundAct.DisruptStop, ClientSoundPhase.DataChanged);
             }
         }
         else
@@ -129,8 +129,7 @@ public sealed class ClientMedigun
         {
             _playingSound = true;
             StopHealSound(list, heal: false, detach: true, ClientSoundPhase.Simulate);
-            _heal = true;
-            Add(list, MedigunSoundAct.HealStart, ClientSoundPhase.Simulate);
+            _heal = Add(list, MedigunSoundAct.HealStart, ClientSoundPhase.Simulate);
         }
     }
 
@@ -144,55 +143,44 @@ public sealed class ClientMedigun
             StopHealSound(list, heal: true, detach: true, ClientSoundPhase.Network);
         }
 
-        if (_heal)
-        {
-            _heal = false;
-            Add(list, MedigunSoundAct.HealStop, ClientSoundPhase.Network);
-        }
-
-        if (_detach)
-        {
-            _detach = false;
-            Add(list, MedigunSoundAct.DetachStop, ClientSoundPhase.Network);
-        }
-
-        if (_disrupt)
-        {
-            _disrupt = false;
-            Add(list, MedigunSoundAct.DisruptStop, ClientSoundPhase.Network);
-        }
+        Stop(list, ref _heal, MedigunSoundAct.HealStop, ClientSoundPhase.Network);
+        Stop(list, ref _detach, MedigunSoundAct.DetachStop, ClientSoundPhase.Network);
+        Stop(list, ref _disrupt, MedigunSoundAct.DisruptStop, ClientSoundPhase.Network);
     }
 
     /// <summary>`StopHealSound( heal, noTarget, detach )`; the "no target" buzz is not ported.</summary>
     private void StopHealSound(ClientEntityList list, bool heal, bool detach, ClientSoundPhase phase)
     {
-        if (heal && _heal)
+        if (heal && _heal is not null)
         {
-            _heal = false;
-            Add(list, MedigunSoundAct.HealStop, phase);
+            Stop(list, ref _heal, MedigunSoundAct.HealStop, phase);
             if (!detach)
             {
-                _detach = true;
-                Add(list, MedigunSoundAct.DetachStart, phase);
+                _detach = Add(list, MedigunSoundAct.DetachStart, phase);
             }
         }
 
-        if (detach && _detach)
+        if (detach)
         {
-            _detach = false;
-            Add(list, MedigunSoundAct.DetachStop, phase);
+            Stop(list, ref _detach, MedigunSoundAct.DetachStop, phase);
         }
 
-        if (_disrupt)
-        {
-            _disrupt = false;
-            Add(list, MedigunSoundAct.DisruptStop, phase);
-        }
+        Stop(list, ref _disrupt, MedigunSoundAct.DisruptStop, phase);
     }
 
     private bool LocalIsOwner(ClientEntityList list) => _sent.Owner is { } owner && owner == list.LocalPlayer;
 
-    private void Add(ClientEntityList list, MedigunSoundAct act, ClientSoundPhase phase)
+    /// <summary>`SoundDestroy` of a patch, if one plays: its start's act, now.</summary>
+    private static void Stop(ClientEntityList list, ref SceneMedigunSound? patch, MedigunSoundAct act, ClientSoundPhase phase)
+    {
+        if (patch is { } started)
+        {
+            list.MedigunSounds.Add(started with { Tick = list.FrameTick, Act = act, Phase = phase });
+            patch = null;
+        }
+    }
+
+    private SceneMedigunSound Add(ClientEntityList list, MedigunSoundAct act, ClientSoundPhase phase)
     {
         int local = list.LocalPlayer;
         bool targetIsLocal = _sent.Target == local;
@@ -201,7 +189,16 @@ public sealed class ClientMedigun
         // A detach sounds from `m_hHealingTarget`, else `m_hLastHealingTarget` (`:2046-2050`); a heal from the target alone.
         bool entityIsLocal = act == MedigunSoundAct.DetachStart && _sent.Target is null ? lastIsLocal : targetIsLocal;
 
-        list.MedigunSounds.Add(new SceneMedigunSound(
-            list.FrameTick, Index, act, phase, _sent.Item, _sent.Owner, LocalIsOwner(list), entityIsLocal, targetIsLocal || lastIsLocal));
+        // `GetHealSound` names the healer's loop only with a target, `GetDetachSound` with a target or a last one (`:1117`, `:1147`).
+        bool targeted = _sent.Target is not null || (act == MedigunSoundAct.DetachStart && _sent.LastTarget is not null);
+
+        SceneMedigunSound sound = new(
+            list.FrameTick, list.FrameTick, Index, act, phase, _sent.Item, _sent.Owner, LocalIsOwner(list) && targeted, entityIsLocal,
+            targetIsLocal || lastIsLocal, local, OriginOf(list, _sent.Owner ?? Index), OriginOf(list, local));
+        list.MedigunSounds.Add(sound);
+        return sound;
     }
+
+    private static (float X, float Y, float Z) OriginOf(ClientEntityList list, int index) =>
+        list.Get(index) is { } entity ? (entity.Origin[0], entity.Origin[1], entity.Origin[2]) : default;
 }

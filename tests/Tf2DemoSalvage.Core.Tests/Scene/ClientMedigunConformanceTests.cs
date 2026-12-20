@@ -54,6 +54,23 @@ public sealed class ClientMedigunConformanceTests
         ]);
     }
 
+    /// <remarks>`SoundDestroy( m_pHealSound )` ends the patch `SoundCreate` made: the stop is its start's act, at its own frame.</remarks>
+    [Test]
+    public void DataChanged_HealingFalls_StopsTheLoopAsItWasStarted()
+    {
+        (ClientEntityList list, ClientMedigun gun) = Setup();
+        list.FrameTick = 100;
+        gun.DataChanged(list, Healing());
+        gun.Think(list);
+
+        list.FrameTick = 160;
+        gun.DataChanged(list, Healing() with { Healing = false, Item = 411, Target = null });
+
+        SceneMedigunSound start = list.MedigunSounds.All[0];
+        list.MedigunSounds.All[1].ShouldBe(start with { Tick = 160, Act = MedigunSoundAct.HealStop, Phase = ClientSoundPhase.DataChanged });
+        start.StartTick.ShouldBe(100);
+    }
+
     /// <remarks>The medic dead: `StopHealSound()`'s defaults destroy the loop and make no detach (`:2286-2290`).</remarks>
     [Test]
     public void Think_TheMedicDead_StopsTheLoopWithNoDetach()

@@ -35,17 +35,20 @@ public sealed partial class SoundPresenter
     /// <param name="world">The map and install a footstep's ground trace and surfaces read (review 7 I); null finds no ground.</param>
     /// <param name="timeline">The demo, whose flag list a footstep reads; null steps no foot.</param>
     /// <param name="explosionSound">The window's blast picker (<see cref="ExplosionSound"/>), or null to sound no blast.</param>
+    /// <param name="medigunMode">The window's medigun type reader (<see cref="MedigunMode"/>), or null for the stock type.</param>
     /// <returns>The presenter.</returns>
     internal static SoundPresenter DealsOnly(
         SoundScriptCatalog scripts,
         IReadOnlyList<SceneSound> sounds,
         ClientSoundWorld? world = null,
         DemoTimeline? timeline = null,
-        Func<SceneExplosion, string>? explosionSound = null) =>
+        Func<SceneExplosion, string>? explosionSound = null,
+        Func<int, int>? medigunMode = null) =>
         new(new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance)
         {
             Scripts = scripts,
             ExplosionSound = explosionSound,
+            MedigunMode = medigunMode,
             Schedule = new SoundSchedule(sounds),
             _dealsTimeline = timeline,
             _world = world ?? NoWorld,
@@ -344,7 +347,7 @@ public sealed partial class SoundPresenter
             : DecapitationSounds.Kept(drawn, starting, _unreadDecapitations, schedule.Repositioned);
 
         // The host's blasts, merged as a played frame merges them (`FromHost`).
-        if (!schedule.Repositioned && after is { } played && BlastSounds(host, played, tick) is { Count: > 0 } blasts)
+        if (!schedule.Repositioned && after is { } played && HostMade(host, played, tick) is { Count: > 0 } blasts)
         {
             kept = ExplosionSounds.Merged(blasts, kept);
         }
@@ -436,7 +439,7 @@ public sealed partial class SoundPresenter
 
         IReadOnlyList<SceneSound> kept = DecapitationSounds.Kept(corpses, scheduled, _unreadDecapitations, repositioned: false);
 
-        if (BlastSounds(host, rebuilt, tick) is { Count: > 0 } blasts)
+        if (HostMade(host, rebuilt, tick) is { Count: > 0 } blasts)
         {
             kept = ExplosionSounds.Merged(blasts, kept);
         }

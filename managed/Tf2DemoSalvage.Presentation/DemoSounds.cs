@@ -51,8 +51,8 @@ public static class DemoSounds
     /// the look-ahead cannot list because no demo message names it. Empty until the schedule has them.
     /// </param>
     /// <param name="emittedScripts">
-    /// The scripts the client emits by name, each precached whole (<see cref="Waves"/>): every blast's
-    /// (<see cref="DemoSystems.ExplosionScripts"/>).
+    /// The scripts the client emits by name, each precached whole (<see cref="Waves"/>): every blast's and medigun patch's
+    /// (<see cref="DemoSystems.ClientScripts"/>).
     /// </param>
     /// <param name="scripts">The loaded scripts, whose every wave a script sound may deal is precached; null for none.</param>
     /// <param name="modelEvents">The packed models' animation events, whose sounds are precached with the model (<see cref="ModelWaves"/>).</param>

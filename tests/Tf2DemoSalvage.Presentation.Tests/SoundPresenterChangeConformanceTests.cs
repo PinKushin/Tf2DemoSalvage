@@ -181,13 +181,52 @@ public sealed class SoundPresenterChangeConformanceTests
         PlayedWith([], hosted ? [] : null, blasts: [blast]).ShouldBe(expected);
     }
 
+    /// <summary>
+    /// **A medigun's loop sounds from the landed host's own acts** (D283, <see cref="ClientMedigun"/>): the frame whose think
+    /// started it sounds it, once; with no landed host, nothing.
+    /// </summary>
+    /// <param name="hosted">Whether a landed host is handed over.</param>
+    /// <param name="expected">The waves played.</param>
+    [TestCase(true, new[] { Other }, TestName = "Update_AHealLoopTheLandedHostStarted_SoundsOnceInItsFrame")]
+    [TestCase(false, new string[0], TestName = "Update_AHealLoopWithNoLandedHost_IsSilent")]
+    public void Update_AHealLoop_SoundsFromTheLandedHost(bool hosted, string[] expected)
+    {
+        PlayedWith([], hosted ? [] : null, mediguns: [MedigunSoundsConformanceTests.Act(55, MedigunSoundAct.HealStart)]).ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A seek lands on the playthrough's loops** (D270): a heal loop the landed host holds, begun in the skipped ticks,
+    /// plays at the landing, though a skip drops every dynamic sound in those ticks (B550).
+    /// </summary>
+    /// <param name="alive">Whether the loop is still alive at the landing.</param>
+    /// <param name="expected">The waves played.</param>
+    [TestCase(true, new[] { Other }, TestName = "Update_ASeekPastAHealLoopsStart_PlaysTheLoopAtTheLanding")]
+    [TestCase(false, new string[0], TestName = "Update_ASeekPastAWholeHealLoop_PlaysNothing")]
+    public void Update_ASeekPastAHealLoop_PlaysItIfAlive(bool alive, string[] expected)
+    {
+        SceneMedigunSound loop = MedigunSoundsConformanceTests.Act(300, MedigunSoundAct.HealStart);
+        SceneMedigunSound[] acts = alive ? [loop] : [loop, loop with { Tick = 350, Act = MedigunSoundAct.HealStop }];
+        Recording sink = new(NameOf);
+        SoundPresenter presenter = Presenter([]);
+        HostReads host = new([], [], acts);
+
+        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0d, host: host);
+        presenter.Update(sink, 400, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.15d, host: host);
+
+        sink.Played.ShouldBe(expected);
+    }
+
     /// <summary>Frames at 40, 50, 60 and 60 again (a pause), with what the host heard and fired handed to each.</summary>
     private static List<string> PlayedWith(
-        SceneSound[] scheduled, IReadOnlyList<SceneSound>? heard, IReadOnlyList<SceneRagdoll>? corpses = null, IReadOnlyList<SceneExplosion>? blasts = null)
+        SceneSound[] scheduled,
+        IReadOnlyList<SceneSound>? heard,
+        IReadOnlyList<SceneRagdoll>? corpses = null,
+        IReadOnlyList<SceneExplosion>? blasts = null,
+        IReadOnlyList<SceneMedigunSound>? mediguns = null)
     {
         Recording sink = new(NameOf);
         SoundPresenter presenter = Presenter(scheduled);
-        HostReads? host = heard is null ? null : new HostReads(heard, blasts ?? []);
+        HostReads? host = heard is null ? null : new HostReads(heard, blasts ?? [], mediguns);
 
         foreach ((int tick, double now) in new[] { (40, 0d), (50, 0.15d), (60, 0.3d), (60, 0.45d) })
         {
@@ -207,7 +246,9 @@ public sealed class SoundPresenterChangeConformanceTests
         };
 
         byte[] manifest = Encoding.UTF8.GetBytes("\"game_sounds_manifest\"\n{\n\t\"precache_file\" \"scripts/test.txt\"\n}\n");
-        byte[] script = Encoding.UTF8.GetBytes("\"Test.Explode\"\n{\n\t\"wave\" \"" + Third + "\"\n}\n");
+        byte[] script = Encoding.UTF8.GetBytes(
+            "\"Test.Explode\"\n{\n\t\"wave\" \"" + Third + "\"\n}\n" +
+            "\"WeaponMedigun.HealingWorld\"\n{\n\t\"wave\" \"" + Other + "\"\n}\n");
 
         return new(
             new SoundscapeSystem(new ActiveLoops(), _ => null, NullLogger.Instance),

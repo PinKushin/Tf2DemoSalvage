@@ -299,19 +299,34 @@ public sealed class ScriptWaveDrawConformanceTests
     }
 
     /// <remarks>
-    /// The medigun's detach is a patch nothing ever stops or changes — the next heal start destroys it,
-    /// `StopHealSound( false, false, true )` (`tf_weapon_medigun.cpp:2325`) — so a hundred heals' detaches hold nothing.
-    /// The heal loops, each stopped, hold nothing either once stopped.
+    /// The medigun's detach is a patch the next heal start destroys, `StopHealSound( false, false, true )`
+    /// (`tf_weapon_medigun.cpp:2325`), and the heal loops are each stopped too, so a hundred heals hold only the last detach.
     /// </remarks>
     [Test]
-    public void Deal_AHundredMedigunDetaches_HoldNothing()
+    public void Deal_AHundredMedigunDetaches_HoldOnlyTheLast()
     {
         Dictionary<string, SoundScriptEntry> scripts = Scripts(
             Entry("WeaponMedigun.HealingWorld", "heal.wav"), Entry("WeaponMedigun.HealingDetachWorld", "detach.wav"));
-        SceneHealBeam[] beams = [.. Enumerable.Range(0, 100).Select(static heal => new SceneHealBeam(40, 3, false, 2, heal * 100, (heal * 100) + 50) { Owner = 7 })];
+        List<SceneMedigunSound> acts = [];
+        SceneMedigunSound? detach = null;
+        for (int heal = 0; heal < 100; heal++)
+        {
+            int start = heal * 100;
+            if (detach is { } playing)
+            {
+                acts.Add(playing with { Tick = start, Act = MedigunSoundAct.DetachStop });
+            }
+
+            SceneMedigunSound loop = Act(start, MedigunSoundAct.HealStart);
+            acts.Add(loop);
+            acts.Add(loop with { Tick = start + 50, Act = MedigunSoundAct.HealStop });
+            detach = Act(start + 50, MedigunSoundAct.DetachStart);
+            acts.Add(detach.Value);
+        }
+
         ScriptWaveDeck deck = new();
-        IReadOnlyList<SceneSound> sounds = MedigunSounds.For(beams, static (_, _) => (0f, 0f, 0f), scripts);
-        sounds.Count(static sound => sound.Name == "detach.wav").ShouldBe(100, "the condition: a hundred detaches are dealt");
+        IReadOnlyList<SceneSound> sounds = MedigunSounds.Between(acts, int.MinValue, int.MaxValue, scripts, null);
+        sounds.Count(static sound => sound.Name == "detach.wav" && !sound.IsStop).ShouldBe(100, "the condition: a hundred detaches are dealt");
 
         foreach (SceneSound sound in sounds)
         {
@@ -325,8 +340,10 @@ public sealed class ScriptWaveDrawConformanceTests
             }
         }
 
-        deck.PatchesHeld.ShouldBe(0);
+        deck.PatchesHeld.ShouldBe(1);
     }
+
+    private static SceneMedigunSound Act(int tick, MedigunSoundAct act) => MedigunSoundsConformanceTests.Act(tick, act);
 
     /// <remarks>A patch is held while it plays — its change is named against it — and forgotten at its stop.</remarks>
     [Test]
