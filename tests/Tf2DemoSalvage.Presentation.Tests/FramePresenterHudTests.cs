@@ -656,7 +656,7 @@ public sealed class FramePresenterHudTests
     {
         const string Waves = "\t\"rndwave\"\n\t{\n\t\t\"wave\" \"a.wav\"\n\t\t\"wave\" \"b.wav\"\n\t\t\"wave\" \"c.wav\"\n\t}\n";
         Window window = new(hintWaves: Waves);
-        window.Sound.Schedule = new SoundSchedule([]);
+        window.Sound.DemoOpen = true;
         window.Overlay(0);
 
         if (asks)
@@ -673,7 +673,7 @@ public sealed class FramePresenterHudTests
         window.Seek(500d);
         window.Sound.Update(new ScriptWaveDeckConformanceTests.Silent(), 500, (0f, 0f, 0f), (0f, -1f, 0f), now: 0d, move: window.Frames.Skip);
 
-        SoundPresenter played = SoundPresenter.DealsOnly(window.Sound.Scripts!, []);
+        SoundPresenter played = SoundPresenter.DealsOnly(window.Sound.Scripts!);
 
         // A paused seek's window runs through its target, the played frame before the paused landing (review 7 C).
         foreach (int tick in new[] { 400, 450, 500 })

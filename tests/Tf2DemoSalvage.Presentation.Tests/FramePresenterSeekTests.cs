@@ -859,7 +859,7 @@ public sealed class FramePresenterSeekTests
         Seeking seek = new(scripts);
 
         // A pre-roll deals only with a schedule to deal from (`PreRollDeals`); without scripts it has none either way.
-        seek.Sound.Schedule = new SoundSchedule([]);
+        seek.Sound.DemoOpen = true;
         seek.Show(500d);
 
         seek.Frames.CritPowerLanding.ShouldBe(scripts);

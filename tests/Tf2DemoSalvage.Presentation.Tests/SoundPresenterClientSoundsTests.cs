@@ -293,10 +293,10 @@ public sealed class SoundPresenterClientSoundsTests
             Played(played, tick);
         }
 
-        SoundPresenter light = SoundPresenter.DealsOnly(scripts, [], World(), timeline);
+        SoundPresenter light = SoundPresenter.DealsOnly(scripts, World(), timeline);
         Dealt(light, Start, Checkpoint);
 
-        SoundPresenter window = SoundPresenter.DealsOnly(scripts, [], World(), timeline);
+        SoundPresenter window = SoundPresenter.DealsOnly(scripts, World(), timeline);
         window.RestoreDeck(light.SaveDeck());
         window.PositionAt(Checkpoint);
         Dealt(window, Checkpoint + 1, Target - 1);
@@ -435,7 +435,7 @@ public sealed class SoundPresenterClientSoundsTests
             "scripts/test.txt" => script,
             _ => null,
         });
-        presenter.Schedule = new SoundSchedule([]);
+        presenter.DemoOpen = true;
 
         return presenter;
     }

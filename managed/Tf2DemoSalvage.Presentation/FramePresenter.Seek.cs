@@ -459,7 +459,7 @@ public sealed partial class FramePresenter
         /// <summary>
         /// The demo camera's deck over the light ticks, beside <see cref="Deals"/> (D272; B876 fix 8c item 2): what a seek
         /// watched with that camera goes on dealing from the window's first tick; made at the first tick that needs it
-        /// (review 9, ponytail), so null until then, and with no schedule.
+        /// (review 9, ponytail), so null until then, and with no demo open.
         /// </summary>
         public SoundPresenter? ViewDeals { get; set; }
     }
@@ -847,11 +847,11 @@ public sealed partial class FramePresenter
     /// <summary>
     /// The pre-roll's own deck (B876, the lead's call): the checkpoint's put back and its cursor after the checkpoint's tick,
     /// or — from the demo's first tick — a deck that has dealt nothing, whose first tick is the opening's skip as a played
-    /// frame's is. Null with no schedule or no catalog.
+    /// frame's is. Null with no demo open or no catalog.
     /// </summary>
     private SoundPresenter? PreRollDeals(DemoTimeline timeline, int first, SavedDeals? kept)
     {
-        if (_sound.Scripts is not { } scripts || _sound.Schedule is not { } schedule)
+        if (_sound.Scripts is not { } scripts || !_sound.DemoOpen)
         {
             return null;
         }
@@ -859,7 +859,7 @@ public sealed partial class FramePresenter
         // The window's map and install, which its footsteps' ground trace reads (review 7 I): the frame's, read now, never the
         // last one the client sounds stepped, which after a load is the previous map's (review 8, item 5f).
         SoundPresenter deals = SoundPresenter.DealsOnly(
-            scripts, schedule.Sounds, _sound.WorldOf(_frame.Loaded, _frame.Game, _models), timeline, _sound.ExplosionSound, _sound.MedigunMode);
+            scripts, _sound.WorldOf(_frame.Loaded, _frame.Game, _models), timeline, _sound.ExplosionSound, _sound.MedigunMode);
 
         if (first > timeline.FirstTick)
         {
@@ -1048,7 +1048,7 @@ public sealed partial class FramePresenter
                 HearHud(rebuild.Timeline, rebuild.Next, window: true);
 
                 TimelineMoments? rebuilt = _moments.Source as TimelineMoments;
-                rebuild.Deals?.DealOnly(rebuild.Next, HostReads.Of(rebuilt?.LandedHost(rebuild.Next)));
+                rebuild.Deals?.DealOnly(rebuild.Next, HostReads.Of(rebuilt?.DrawnHost(rebuild.Next)));
             }
 
             posed = true;

@@ -144,7 +144,7 @@ public sealed class SeekPoseProbe : IProbe
             NullLogger.Instance)
         {
             Scripts = scripts,
-            Schedule = new SoundSchedule(timeline.Sounds),
+            DemoOpen = true,
         };
 
         FramePresenter frames = new(models, moment, moments, sound, NullLogger.Instance, NullLogger.Instance, NullLogger.Instance)

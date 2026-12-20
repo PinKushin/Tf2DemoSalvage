@@ -33,7 +33,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// cannot be a level hook. The engine never faces that because a client cannot play a demo whose map
 /// it lacks; ours must, because being able to is the point of the program (B201).
 ///
-/// **The order matters and is not alphabetical.** Sound is silenced before the schedule is replaced,
+/// **The order matters and is not alphabetical.** Sound is silenced before the new demo opens,
 /// or the loops still in flight belong to the previous demo and keep playing over the new one.
 /// </remarks>
 public sealed class DemoSystems
@@ -125,7 +125,7 @@ public sealed class DemoSystems
     /// **Two lifetimes meet here, as they do for the appearance.** The recording is the demo's; the sounds come from
     /// the install's weapon scripts, item schema and soundscripts. So this runs once both are known — after the map
     /// read that opens the install — and a second call replaces rather than doubles. Every client-made sound comes from
-    /// the host's frame as it is made (D283), so the demo's schedule holds only what the demo carries.
+    /// the host's frame as it is made (D283), and the demo's own sounds from what the host reads.
     /// </remarks>
     public void AddEffectSounds(GameContent? game, IEnumerable<SceneItem> carried)
     {
@@ -186,12 +186,12 @@ public sealed class DemoSystems
     /// <returns>The playback clock, or null when there is no timeline to run one over.</returns>
     /// <remarks>
     /// **Every source is set on BOTH paths, including the null one.** A demo whose schema failed to
-    /// decode still has to clear the previous demo's eyes, viewmodels and schedule — leaving them is
+    /// decode still has to clear the previous demo's eyes, viewmodels and open sound — leaving them is
     /// how a closed demo goes on being spectated. That is why each is a conditional expression
     /// rather than an `if` that only assigns when there is something to assign.
     ///
-    /// **A schedule holds a cursor into ONE timeline's sound list**, so it is replaced rather than
-    /// updated; carrying one across a load indexes the previous demo's sounds.
+    /// **Opening a demo resets the sound's last tick taken** (`SoundPresenter.DemoOpen`), so a new
+    /// demo's first pass is a reload rather than a step from the previous demo's tick.
     /// </remarks>
     public void Open(
         DemoTimeline? timeline,
@@ -202,8 +202,8 @@ public sealed class DemoSystems
         DemoPlayback? playback = null,
         DemoPlayer? player = null)
     {
-        // **Silenced BEFORE the schedule changes.** Loops in flight belong to the demo being closed;
-        // replacing the schedule first leaves them playing over the new one with no owner.
+        // **Silenced BEFORE the new demo opens.** Loops in flight belong to the demo being closed;
+        // opening first leaves them playing over the new one with no owner.
         audio?.StopAll();
         _loops.Clear();
 
@@ -217,7 +217,7 @@ public sealed class DemoSystems
             : null;
         _spectator.SecondsPerTick =
             timeline is { IntervalPerTick: > 0f } timed ? timed.IntervalPerTick : PlaybackClock.DefaultIntervalPerTick;
-        _sound.Schedule = timeline is { } withSound ? new SoundSchedule(withSound.Sounds) : null;
+        _sound.DemoOpen = timeline is not null;
 
         _audioLog.LogInformation(
             "{Message}",

@@ -13,12 +13,12 @@ namespace Tf2DemoSalvage.Presentation;
 
 /// <summary>
 /// **The deck a seek lands with is the playthrough's** (D270, B876 item 4; the lead's call: per script). A script's flags
-/// are dealt by the checkpoint pass and a seek's pre-roll one frame a tick, silently, from the same schedule a played frame
-/// reads, and kept in the scene's checkpoints; the window's deck adopts the pre-roll's at the landing.
+/// are dealt by the checkpoint pass and a seek's pre-roll one frame a tick, silently, from the same host reads a played frame
+/// takes, and kept in the scene's checkpoints; the window's deck adopts the pre-roll's at the landing.
 /// </summary>
 /// <remarks>
 /// **The checkpoint holds the deck exactly as the camera-free pass deals it** (B876 review 7 H, the lead's design): the
-/// schedule and the world's animation sounds, nothing a view decides. The view's own deals — the HUD's script sounds, a
+/// host's sounds and the world's animation sounds, nothing a view decides. The view's own deals — the HUD's script sounds, a
 /// client bullet's landing, a first-person viewmodel's sounds — are added on top by the window's camera ticks, so the deck a
 /// seek lands with is a function of its tick and its camera alone; a free camera's path before the window is not part of
 /// the picture at T (D270). It replaced a set of scripts "heard by the view", left out of every checkpoint, which grew with
@@ -29,9 +29,8 @@ public sealed partial class SoundPresenter
     /// <summary>The tick a seek's pre-roll dealt the deck through, for the update that lands it; null otherwise.</summary>
     private int? _rebuiltTo;
 
-    /// <summary>A presenter that only deals, starting nothing, over its own cursor into <paramref name="sounds"/> (B876).</summary>
+    /// <summary>A presenter that only deals, starting nothing, the sounds of the hosts it is handed (B876, D283).</summary>
     /// <param name="scripts">The level's catalog, which the window's presenter deals with.</param>
-    /// <param name="sounds">The window's schedule's sounds.</param>
     /// <param name="world">The map and install a footstep's ground trace and surfaces read (review 7 I); null finds no ground.</param>
     /// <param name="timeline">The demo, whose flag list a footstep reads; null steps no foot.</param>
     /// <param name="explosionSound">The window's blast picker (<see cref="ExplosionSound"/>), or null to sound no blast.</param>
@@ -39,7 +38,6 @@ public sealed partial class SoundPresenter
     /// <returns>The presenter.</returns>
     internal static SoundPresenter DealsOnly(
         SoundScriptCatalog scripts,
-        IReadOnlyList<SceneSound> sounds,
         ClientSoundWorld? world = null,
         DemoTimeline? timeline = null,
         Func<SceneExplosion, string>? explosionSound = null,
@@ -49,7 +47,7 @@ public sealed partial class SoundPresenter
             Scripts = scripts,
             ExplosionSound = explosionSound,
             MedigunMode = medigunMode,
-            Schedule = new SoundSchedule(sounds),
+            DemoOpen = true,
             _dealsTimeline = timeline,
             _world = world ?? NoWorld,
             _logsEveryDeal = true,
@@ -134,7 +132,7 @@ public sealed partial class SoundPresenter
         // dealt again by a later adoption.
         Whizzes.Restore(from.Whizzes.Save());
         _dealtLog.Clear();
-        _rebuiltTo = dealtThrough;
+        _rebuiltTo = from._heardTo ?? dealtThrough;
         _checkpointDeck = null;
     }
 
@@ -149,7 +147,7 @@ public sealed partial class SoundPresenter
     /// deck's flags are from the first sound this frame deals past <paramref name="keptAt"/> — the ones up to it were dealt by
     /// the deck playing built, the checkpoint's deck having dealt them already — so nothing is dealt twice and nothing stops.
     /// </summary>
-    /// <param name="saved">The checkpoint's decks, or null with none kept (no schedule): nothing changes.</param>
+    /// <param name="saved">The checkpoint's decks, or null with none kept (no demo open): nothing changes.</param>
     /// <param name="keptAt">The checkpoint's tick.</param>
     /// <param name="demoCamera">
     /// Whether the frame is watched with the demo's own camera (D272): its deck, the view's sounds included; otherwise the
@@ -185,8 +183,8 @@ public sealed partial class SoundPresenter
     /// <remarks>
     /// **One deck is one sequence of deals**, and a pick depends on the flags it meets, so the two halves cannot be dealt one
     /// after the other: for a script both deal in the window the order decides the flags. The window's order, read in the
-    /// frame code: a tick's frame deals `InFrameOrder` over its scheduled sounds and then its emitted ones in emission order,
-    /// a stable sort by phase, tick, temp entity and place, scheduled first; a pre-roll tick emits its fired events' sounds
+    /// frame code: a tick's frame deals `InFrameOrder` over the host's sounds and then its emitted ones in emission order,
+    /// a stable sort by phase, tick, temp entity and place, the host's first; a pre-roll tick emits its fired events' sounds
     /// first — the world pass's before the viewmodel's, `MomentScene.Pose` posing the world (`_models.Instances`) before
     /// `AddViewmodel` — then the client bullets' landings, then the HUD's, then the whizzes (`FramePresenter.StepRebuild`).
     /// So across ticks the frame decides, within one the sort's key, and on a tie the camera-free deal comes first: the
@@ -269,8 +267,9 @@ public sealed partial class SoundPresenter
     /// <param name="tick">The checkpoint's tick.</param>
     public void PositionAt(int tick)
     {
-        Schedule?.Advance(tick, skipped: true);
+        Move(tick, skipped: true);
         _playedTo = tick;
+        _heardTo = tick;
         ClearEmitted();
     }
 
@@ -300,7 +299,7 @@ public sealed partial class SoundPresenter
     }
 
     /// <summary>
-    /// Deals what a played frame at <paramref name="tick"/> deals — the schedule's sounds and those emitted since — starting
+    /// Deals what a played frame at <paramref name="tick"/> deals — the host's sounds and those emitted since — starting
     /// nothing: one tick of the pass or of a seek's pre-roll (B876). The first call is the opening's skip from the start,
     /// as a played frame's is.
     /// </summary>
@@ -308,7 +307,7 @@ public sealed partial class SoundPresenter
     /// <param name="host">What this pass's host, landed on the tick, read and fired; null sounds nothing it made.</param>
     public void DealOnly(int tick, HostReads? host = null)
     {
-        if (Schedule is not { } schedule)
+        if (!DemoOpen)
         {
             ClearEmitted();
             return;
@@ -323,24 +322,19 @@ public sealed partial class SoundPresenter
             _dealtLog.Clear();
         }
 
-        IReadOnlyList<SceneSound> starting = schedule.Advance(tick);
+        Move(tick);
 
-        if (schedule.Repositioned)
+        if (_repositioned)
         {
-            Skip(schedule, _playedTo, tick, host);
+            Skip(_heardTo, tick, host);
         }
 
-        int? after = _playedTo;
+        // What the host read and made, as a played frame takes it (`Heard`).
+        IReadOnlyList<SceneSound> kept = _repositioned ? [] : Heard(host, _heardTo, tick);
         _playedTo = tick;
-        IReadOnlyList<SceneSound> kept = starting;
+        HeardPast(host, tick);
 
-        // What the host made, merged as a played frame merges it (`FromHost`).
-        if (!schedule.Repositioned && after is { } played && HostMade(host, played, tick) is { Count: > 0 } made)
-        {
-            kept = ExplosionSounds.Merged(made, kept);
-        }
-
-        DealSilently(schedule.Repositioned ? [] : kept, schedule.Jumped ? [] : _emitted, tick);
+        DealSilently(kept, Jumped ? [] : _emitted, tick);
         ClearEmitted();
     }
 
@@ -361,14 +355,13 @@ public sealed partial class SoundPresenter
 
     /// <summary>
     /// The landing of a seek whose pre-roll dealt the deck (<see cref="AdoptDeck"/>): what a played frame at the tick deals —
-    /// the schedule's sounds after the pre-roll's last tick and those emitted since — dealt silently and taken out of the
+    /// the host's sounds after the pre-roll's last tick and those emitted since — dealt silently and taken out of the
     /// update, which goes on to dispatch what a skip dispatches and deals none of its batches.
     /// </summary>
-    /// <param name="schedule">The schedule.</param>
     /// <param name="tick">The landing's tick.</param>
     /// <param name="host">What the landed host read and made, whose sounds after the pre-roll's last tick are dealt, or null for none.</param>
     /// <returns>Whether the update lands such a seek.</returns>
-    private bool DealRebuiltLanding(SoundSchedule schedule, int tick, HostReads? host)
+    private bool DealRebuiltLanding(int tick, HostReads? host)
     {
         if (_rebuiltTo is not { } rebuilt)
         {
@@ -376,24 +369,8 @@ public sealed partial class SoundPresenter
         }
 
         _rebuiltTo = null;
-        List<SceneSound> scheduled = [];
-
-        foreach (SceneSound sound in schedule.Through(tick))
-        {
-            if (sound.Tick > rebuilt)
-            {
-                scheduled.Add(sound);
-            }
-        }
-
-        IReadOnlyList<SceneSound> kept = scheduled;
-
-        if (HostMade(host, rebuilt, tick) is { Count: > 0 } made)
-        {
-            kept = ExplosionSounds.Merged(made, kept);
-        }
-
-        DealSilently(kept, _emitted, tick);
+        _heardTo = rebuilt;
+        DealSilently(Heard(host, rebuilt, tick), _emitted, tick);
         ClearEmitted();
 
         return true;

@@ -29,6 +29,9 @@ public sealed partial class CheckpointPassTests
     /// <summary>A red scout from tick 100 to 1000, walking back and forth, jumping at 300 and landing at 320.</summary>
     private static readonly byte[] Bytes = Jumping(turns: false, 300);
 
+    /// <summary>What a host that played <see cref="Bytes"/> through read: every playthrough's sound updates hear it.</summary>
+    private static readonly Lazy<HostReads?> BytesHeard = new(static () => HostReads.Of(SyntheticEffects.Played(Bytes)));
+
     /// <summary>
     /// The same scout, jumping at each of <paramref name="jumps"/> and landing 20 ticks later; turning, he stands and his eyes
     /// turn 30 degrees further three ticks before each checkpoint tick, so his feet (`PlayerFeet`, which a checkpoint keeps)
@@ -52,6 +55,7 @@ public sealed partial class CheckpointPassTests
                 {
                     X = turns ? 64f : 64f + (tick % 200),
                     Events = jumps.Contains(tick) ? [PlayerAnimEvent.Jump] : [],
+                    Blasts = tick >= FirstBlast && (tick - FirstBlast) % BlastEvery == 0 ? 1 : 0,
                     EyeYaw = turns ? ((tick + 3) / SceneCheckpoints.SpacingTicks % 12 * 30f) - 180f : null,
                 };
             }),
@@ -340,19 +344,20 @@ public sealed partial class CheckpointPassTests
         Dictionary<int, string> played = PlayedDecks();
         SoundPresenter sound = DeckPresenter();
         using ManualResetEventSlim gate = new();
-        Seeker seek = new(sound) { Playing = true };
+        using DemoPlayback playback = Walked();
+        Seeker seek = new(sound, playback: playback) { Playing = true };
         using CheckpointPass pass = new(
             seek.Timeline,
             token =>
             {
                 gate.Wait(token);
-                return Pipe.Over(DemoTimeline.Build(Bytes)).Posing with { Deals = SoundPresenter.DealsOnly(DeckPresenter().Scripts!, Explosions) };
+                return Pipe.Over(DemoTimeline.Build(Bytes)).Posing with { Deals = DeckDeals(), Heard = static _ => BytesHeard.Value };
             },
             NullLogger.Instance);
 
         seek.Frames.Follow(pass);
         seek.Show(target);
-        sound.Update(new ScriptWaveDeckConformanceTests.Silent(), target, Ears, EarsRight, now: 0d, move: seek.Frames.Skip);
+        sound.Update(new ScriptWaveDeckConformanceTests.Silent(), target, Ears, EarsRight, now: 0d, move: seek.Frames.Skip, host: seek.Heard(target));
         gate.Set();
         pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
 
@@ -362,10 +367,9 @@ public sealed partial class CheckpointPassTests
         {
             seek.Frames.StepSkip(seek.Window(shown)).ShouldBeFalse();
             seek.Play(shown);
-            sound.Update(new ScriptWaveDeckConformanceTests.Silent(), (int)shown, Ears, EarsRight, now: 0d, move: seek.Frames.Skip);
+            sound.Update(new ScriptWaveDeckConformanceTests.Silent(), (int)shown, Ears, EarsRight, now: 0d, move: seek.Frames.Skip, host: seek.Heard((int)shown));
 
             string deck = sound.SaveDeck().Fingerprint();
-
             seek.Frames.Approximate.ShouldBe(shown < crossed, $"exact from {crossed} on, at {shown}");
 
             if (shown >= crossed)
@@ -410,7 +414,7 @@ public sealed partial class CheckpointPassTests
     {
         DemoTimeline timeline = DemoTimeline.Build(Wading);
         Pipe played = Pipe.Over(timeline, footsteps: footsteps);
-        SoundPresenter deals = SoundPresenter.DealsOnly(DeckPresenter().Scripts!, Explosions, timeline: timeline);
+        SoundPresenter deals = DeckDeals(timeline);
         Dictionary<int, string> kept = [];
         List<FiredAnimationEvent> fired = [];
 
@@ -448,7 +452,7 @@ public sealed partial class CheckpointPassTests
             {
                 Posing posing = Pipe.Over(DemoTimeline.Build(Wading), footsteps: true).Posing;
 
-                return posing with { Deals = SoundPresenter.DealsOnly(DeckPresenter().Scripts!, Explosions, timeline: posing.Timeline) };
+                return posing with { Deals = DeckDeals(posing.Timeline) };
             },
             NullLogger.Instance);
 
@@ -486,8 +490,8 @@ public sealed partial class CheckpointPassTests
         // As `DemoSystems.Bind` sets it for the window's and the pass's moments.
         pipe.Moment.Viewmodels = new TimelineViewmodels(timeline);
 
-        SoundPresenter deals = SoundPresenter.DealsOnly(DeckPresenter().Scripts!, [], timeline: timeline);
-        SoundPresenter view = SoundPresenter.DealsOnly(DeckPresenter().Scripts!, [], timeline: timeline);
+        SoundPresenter deals = SoundPresenter.DealsOnly(DeckPresenter().Scripts!, timeline: timeline);
+        SoundPresenter view = SoundPresenter.DealsOnly(DeckPresenter().Scripts!, timeline: timeline);
         string fresh = deals.SaveDeck().Fingerprint();
         LightStep step = new(pipe.Moments, pipe.Moment, pipe.Models)
         {
@@ -1223,27 +1227,37 @@ public sealed partial class CheckpointPassTests
         seek.Models.WorldView.ShouldNotBeNull().Views.MainLeaves.ShouldBe([OneWayLeaves.Above], "the leaf below is out of the camera's PVS");
     }
 
-    /// <summary>A three-wave script's sounds every 20 ticks from 110, each drawing a wave number of its own.</summary>
-    private static readonly SceneSound[] Explosions =
-        [.. Enumerable.Range(0, 45).Select(static at => ScriptWaveDeckConformanceTests.Dealt(110 + (at * 20), at % 6))];
+    /// <summary>The jumping demo's first blast (<see cref="SyntheticPlayer.GestureSnapshot.Blasts"/>).</summary>
+    private const int FirstBlast = 110;
+
+    /// <summary>The ticks from one of the jumping demo's blasts to the next.</summary>
+    private const int BlastEvery = 20;
+
+    /// <summary>The script each of the demo's blasts sounds: the three-wave one, each blast's draw seeded by its place in the feed.</summary>
+    private static string Explode(SceneExplosion blast) => ScriptWaveDeckConformanceTests.Script;
 
     private static readonly (float X, float Y, float Z) Ears = (0f, 0f, 0f);
 
     private static readonly (float X, float Y, float Z) EarsRight = (0f, -1f, 0f);
 
-    /// <summary>A sound presenter over <see cref="Explosions"/>, its catalog the script's three waves.</summary>
+    /// <summary>A sound presenter whose demo's blasts sound <see cref="Explode"/>, its catalog the script's three waves.</summary>
     private static SoundPresenter DeckPresenter()
     {
         SoundPresenter sound = ScriptWaveDeckConformanceTests.Presenter([], ScriptWaveDeckConformanceTests.Entry(0, "a.wav", "b.wav", "c.wav"));
 
-        sound.Schedule = new SoundSchedule(Explosions);
+        sound.DemoOpen = true;
+        sound.ExplosionSound = Explode;
 
         return sound;
     }
 
+    /// <summary>A presenter that only deals, as the pass's and a pre-roll's do, its demo's blasts sounding <see cref="Explode"/>.</summary>
+    private static SoundPresenter DeckDeals(DemoTimeline? timeline = null) =>
+        SoundPresenter.DealsOnly(DeckPresenter().Scripts!, timeline: timeline, explosionSound: Explode);
+
     /// <summary>
     /// **The oracle**: the deck a playthrough one frame a tick from the demo's first tick leaves after each tick's update,
-    /// through the production <see cref="SoundPresenter.Update"/>.
+    /// through the production <see cref="SoundPresenter.Update"/>, hearing what a host that played the same bytes read.
     /// </summary>
     private static Dictionary<int, string> PlayedDecks()
     {
@@ -1253,7 +1267,7 @@ public sealed partial class CheckpointPassTests
 
         for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick++)
         {
-            played.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d);
+            played.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d, host: BytesHeard.Value);
 
             decks[tick] = played.SaveDeck().Fingerprint();
         }
@@ -1272,7 +1286,7 @@ public sealed partial class CheckpointPassTests
         Dictionary<int, string> played = PlayedDecks();
         using CheckpointPass pass = new(
             DemoTimeline.Build(Bytes),
-            static _ => Pipe.Over(DemoTimeline.Build(Bytes)).Posing with { Deals = SoundPresenter.DealsOnly(DeckPresenter().Scripts!, Explosions) },
+            static _ => Pipe.Over(DemoTimeline.Build(Bytes)).Posing with { Deals = DeckDeals(), Heard = static _ => BytesHeard.Value },
             NullLogger.Instance);
 
         pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
@@ -1293,22 +1307,32 @@ public sealed partial class CheckpointPassTests
     }
 
     /// <summary>
-    /// **A seek lands with the playthrough's deck** (B876 items 4 and 6): a cold seek forward to 450 (TF2's skip walk, then
-    /// the pre-roll from the first tick), a rewind from 800 to 450 (from the checkpoint at 266) and a forward skip from 450 to
-    /// 800 (from 665) each leave, after the landing's update, the deck a playthrough's updates leave there. The control: the
-    /// two targets' decks differ, so a seek landing with the wrong one reddens.
+    /// **A seek lands with the playthrough's deck** (B876 items 4 and 6; D270): with the pass done, a cold seek forward to
+    /// 450, a rewind from 800 to 450 and a forward skip from 450 to 800, each pre-rolled from the checkpoint before its window,
+    /// leave after the landing's update the deck a playthrough's updates leave there. The host's blasts before a window are
+    /// in the checkpoint's deck alone: TF2's skip never fires an unreliable one (B504), so with no checkpoint a seek's deck
+    /// is approximate until it adopts one. The control: the two targets' decks differ, so a seek landing with the wrong one
+    /// reddens.
     /// </summary>
     [Test]
     public void Seek_ColdRewindAndForward_LandWithThePlaythroughsDeck()
     {
         Dictionary<int, string> played = PlayedDecks();
         SoundPresenter sound = DeckPresenter();
-        Seeker seek = new(sound);
+        using DemoPlayback playback = Walked();
+        Seeker seek = new(sound, playback: playback);
+        using CheckpointPass pass = new(
+            seek.Timeline,
+            static _ => Pipe.Over(DemoTimeline.Build(Bytes)).Posing with { Deals = DeckDeals(), Heard = static _ => BytesHeard.Value },
+            NullLogger.Instance);
+
+        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
+        seek.Frames.Follow(pass);
 
         string Land(double tick)
         {
             seek.Show(tick);
-            sound.Update(new ScriptWaveDeckConformanceTests.Silent(), (int)tick, Ears, EarsRight, now: 0d, move: seek.Frames.Skip);
+            sound.Update(new ScriptWaveDeckConformanceTests.Silent(), (int)tick, Ears, EarsRight, now: 0d, move: seek.Frames.Skip, host: seek.Heard((int)tick));
 
             return sound.SaveDeck().Fingerprint();
         }
@@ -1336,7 +1360,7 @@ public sealed partial class CheckpointPassTests
         string Land(double tick)
         {
             seek.Show(tick);
-            sound.Update(new ScriptWaveDeckConformanceTests.Silent(), (int)tick, Ears, EarsRight, now: 0d, move: seek.Frames.Skip);
+            sound.Update(new ScriptWaveDeckConformanceTests.Silent(), (int)tick, Ears, EarsRight, now: 0d, move: seek.Frames.Skip, host: seek.Heard((int)tick));
 
             return sound.SaveDeck().Fingerprint();
         }
@@ -1345,7 +1369,7 @@ public sealed partial class CheckpointPassTests
         string before = Land(800d);
 
         seek.Frames.HudSound(800, ScriptWaveDeckConformanceTests.Script, hudReplaying: false);
-        sound.Update(new ScriptWaveDeckConformanceTests.Silent(), 800, Ears, EarsRight, now: 0d, move: seek.Frames.Skip);
+        sound.Update(new ScriptWaveDeckConformanceTests.Silent(), 800, Ears, EarsRight, now: 0d, move: seek.Frames.Skip, host: seek.Heard(800));
         sound.SaveDeck().Fingerprint().ShouldNotBe(before, "the control: the HUD's sound was dealt");
 
         Land(450d).ShouldBe(first);
@@ -1634,7 +1658,7 @@ public sealed partial class CheckpointPassTests
     /// <summary>The decals' synthetic map with no client bullet.</summary>
     private static DecalContent NoLandingMap(SoundPresenter sound) => DecalEffectsTests.Content([]) with { Scripts = sound.Scripts!.Entries };
 
-    /// <summary>A sound presenter over <see cref="Explosions"/>, its catalog the explosion's script and the world's bullet impact.</summary>
+    /// <summary>A sound presenter whose demo's blasts sound <see cref="Explode"/>, its catalog the explosion's script and the world's bullet impact.</summary>
     private static SoundPresenter LandingPresenter()
     {
         SoundPresenter sound = ScriptWaveDeckConformanceTests.Presenter(
@@ -1642,7 +1666,8 @@ public sealed partial class CheckpointPassTests
             ScriptWaveDeckConformanceTests.Entry(0, "a.wav", "b.wav", "c.wav"),
             ScriptWaveDeckConformanceTests.Entry(0, "d.wav", "e.wav", "f.wav") with { Name = LandingScript });
 
-        sound.Schedule = new SoundSchedule(Explosions);
+        sound.DemoOpen = true;
+        sound.ExplosionSound = Explode;
 
         return sound;
     }
@@ -1722,7 +1747,7 @@ public sealed partial class CheckpointPassTests
             seeker.Frames.DrawOver(seeker.Frame(tick), Watching, device);
         }
 
-        sound.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d, move: seeker.Frames.Skip);
+        sound.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d, move: seeker.Frames.Skip, host: seeker.Heard(tick));
 
         return $"{seeker.Models.Save().Fingerprint()} {seeker.Moments.Source?.SaveFeet()?.Fingerprint()} " +
             $"vision {seeker.Moments.VisionDrawn?.Vision}/{seeker.Moments.VisionHeld?.Vision} deck {sound.SaveDeck().Fingerprint()}";
@@ -1798,15 +1823,42 @@ public sealed partial class CheckpointPassTests
         }
     }
 
+    /// <summary>
+    /// A playback of <see cref="Bytes"/> as the window's, its walk run to the end so no jump waits on it: with
+    /// <see cref="BytesHeard"/>'s interpolation, since a temp entity fires when the client's clock reaches it.
+    /// </summary>
+    private static DemoPlayback Walked()
+    {
+        DemoPlayback playback = new(
+            SyntheticDemo.Synced(Bytes), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => false), 0);
+
+        while (playback.WalkFrame())
+        {
+            // One frame of the walk a call.
+        }
+
+        return playback;
+    }
+
     /// <summary>A frame presenter over a pipeline of the window's, whose show builds the moment as the window's does.</summary>
+    /// <remarks>
+    /// Given a playback (<see cref="Walked"/>), its moments run that host as the window's do: a frame shown lands it, and what
+    /// it read is what the frame hears (D283).
+    /// </remarks>
     private sealed class Seeker
     {
         private readonly Pipe _pipe;
         private int _jumps;
 
-        public Seeker(SoundPresenter? sound = null, bool eventSounds = false, byte[]? bytes = null, bool footsteps = false)
+        public Seeker(SoundPresenter? sound = null, bool eventSounds = false, byte[]? bytes = null, bool footsteps = false, DemoPlayback? playback = null)
         {
             _pipe = Pipe.Over(DemoTimeline.Build(bytes ?? Bytes), eventSounds, footsteps);
+
+            if (playback is not null)
+            {
+                _pipe.Moments.Source = new TimelineMoments(_pipe.Posing.Timeline) { Playback = playback, Jumps = () => _jumps };
+            }
+
             Frames = new FramePresenter(
                 _pipe.Models,
                 _pipe.Moment,
@@ -1822,6 +1874,9 @@ public sealed partial class CheckpointPassTests
         public EntityModelSet Models => _pipe.Models;
 
         public MomentPresenter Moments => _pipe.Moments;
+
+        /// <summary>What the host landed on <paramref name="tick"/> has read, as production's sound pass asks it (`ViewerPresenter.Sound`).</summary>
+        public HostReads? Heard(int tick) => HostReads.Of((_pipe.Moments.Source as TimelineMoments)?.DrawnHost(tick));
 
         /// <summary>
         /// Entities only on every frame (no effects or HUD to build without an install). **Not simulating only** (B876 review

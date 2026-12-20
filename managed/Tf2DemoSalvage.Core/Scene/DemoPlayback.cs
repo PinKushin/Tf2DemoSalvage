@@ -60,6 +60,12 @@ public sealed class DemoPlayback : IDisposable
     private (int Tick, double Drawn) _walked = (int.MinValue, double.NegativeInfinity);
     private volatile bool _walkEnded;
 
+    // Pulsed when the walk takes a snapshot or ends, for a reader waiting on it (`WalkedThrough`); `_walkedWhole` is the
+    // walk's host copied at `dem_stop`, set under it.
+    private readonly object _walkSignal = new();
+    private Snapshot? _walkedWhole;
+    private bool _walkFinished;
+
     // The frames a jump landed at, each with the walk's snapshot it landed from and the end of the ground drawn before it,
     // and the snapshot the host was last restored from: reaching a landing frame any other way makes the record the latest
     // playthrough from there.
@@ -925,8 +931,78 @@ public sealed class DemoPlayback : IDisposable
         }
         finally
         {
-            _walkEnded = true;
+            // Ended, by `dem_stop`, disposal or a throw: a reader waiting on it is let go.
+            lock (_walkSignal)
+            {
+                _walkEnded = true;
+                _walkFinished = true;
+                Monitor.PulseAll(_walkSignal);
+            }
+
             _walker?.Dispose();
+        }
+    }
+
+    /// <summary>Copies the walk's host whole at `dem_stop`, once, for a reader of the ticks past its last snapshot.</summary>
+    private void WalkedWhole(DemoHost ended)
+    {
+        if (_walkedWhole is not null)
+        {
+            return;
+        }
+
+        Snapshot whole = new(_walkFrames, ended.PlaybackTick, ended.DrawnTick, ended.Synced, Copy(ended));
+
+        lock (_walkSignal)
+        {
+            _walkedWhole = whole;
+            Monitor.PulseAll(_walkSignal);
+        }
+    }
+
+    /// <summary>
+    /// What the walk read through <paramref name="tick"/> (D284): its first snapshot at or past the tick, or its host as it
+    /// stood at `dem_stop` for a tick past the last, waiting for the walk to reach it. A copy never played, so any thread may
+    /// read it, as the checkpoint pass does for the sounds its own frames would have heard (D283).
+    /// </summary>
+    /// <param name="tick">The playback tick.</param>
+    /// <param name="token">Cancels the wait.</param>
+    /// <returns>The walk's host through the tick, or null once the walk ended without reaching it or never started.</returns>
+    /// <exception cref="OperationCanceledException">The token was cancelled while waiting.</exception>
+    public DemoHost? WalkedThrough(int tick, CancellationToken token)
+    {
+        using CancellationTokenRegistration woken = token.Register(Wake);
+
+        lock (_walkSignal)
+        {
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+
+                lock (_aheadLock)
+                {
+                    if (_ahead.Find(snapshot => snapshot.Synced && snapshot.Tick >= tick) is { } reached)
+                    {
+                        return reached.Host;
+                    }
+                }
+
+                // Ended on its thread, its copy at `dem_stop` made before; or stepped by a caller, so nothing more comes by waiting.
+                if (_walk is null || _walkFinished)
+                {
+                    return _walkedWhole?.Host;
+                }
+
+                Monitor.Wait(_walkSignal);
+            }
+        }
+    }
+
+    private void Wake()
+    {
+        lock (_walkSignal)
+        {
+            Monitor.PulseAll(_walkSignal);
         }
     }
 
@@ -938,6 +1014,11 @@ public sealed class DemoPlayback : IDisposable
     {
         if (_disposed || (_walker ??= new DemoHost(_commands, _protocol, _client, _entities, _view?.Invoke())).Stopped)
         {
+            if (!_disposed && _walker is { } ended)
+            {
+                WalkedWhole(ended);
+            }
+
             _walkEnded = true;
             return false;
         }
@@ -961,6 +1042,11 @@ public sealed class DemoPlayback : IDisposable
             }
 
             _walked = _walker.Synced ? (_walker.PlaybackTick, _walker.DrawnTick) : _walked;
+        }
+
+        if (taken is not null)
+        {
+            Wake();
         }
 
         return true;

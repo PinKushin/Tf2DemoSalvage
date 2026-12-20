@@ -704,6 +704,15 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public DemoHost? LandedHost(int tick) =>
         Playback is { Host: { Frame: not null } host } && host.PlaybackTick == tick ? host : null;
 
+    /// <summary>
+    /// The host whose frame was drawn at <paramref name="tick"/> (<see cref="Drew"/>), whatever tick it has read through: a
+    /// frame drawn at a tick can stand one short of it (the float frame time, B954), and what it read this frame is still
+    /// what the frame hears (D283). Null where the frame is not the host's.
+    /// </summary>
+    /// <param name="tick">The tick shown.</param>
+    /// <returns>The host, or null.</returns>
+    public DemoHost? DrawnHost(double tick) => Drew(tick) ? Playback?.Host : null;
+
     /// <summary>Every drawn player's anim-state feet, turned per frame: the recorder's from the viewpoint (B450), the rest from their drawn eyes (B750).</summary>
     private readonly PlayerFeet _playerFeet = new();
 

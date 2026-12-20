@@ -6522,3 +6522,44 @@ f12, 1 for all 123; pug, 0 for 8 and 1 for 147. `tracers` on f12: 11,453 host sh
 after its fire tick. Neither demo's impacts hit a refusal, so the refusing branches are held by the synthetic tests
 (`ServerImpactsConformanceTests.Impacts_AHost*`, `EffectDispatchFeedConformanceTests`, `DecalEffectsTests.StepOver_*`).
 Not verified by listening.
+
+**The schedule is gone: every path hears the host.** With the client-made sounds moved to the frames that make them,
+`SoundSchedule` held only the demo's `svc_Sounds`, which the host already reads and never forgets (`DemoHost.Sounds`,
+copied whole by a checkpoint). So the played frame, a skip, a pre-roll's silent deals and a rebuilt landing now all
+take the sounds one builder hands them (`SoundPresenter.Heard`, D293): the host's span after the last tick taken, merged
+with what the host's own frames made. The schedule's other job, telling a played move from a skip (B550), moved into
+the presenter as `IsSkip` and `CatchUpTicks`; the schedule's cursor always equalled the presenter's last tick, so this
+is the same rule with one less copy. Whether a demo is open (B907) is `DemoOpen`, set by `DemoSystems.Open`.
+
+*Changed, and why it is right:* a frame the host did not draw hears no server sound, where the schedule played
+the timeline's. The client hears a sound only from the packet that carries it (`CL_ParseSounds`, run as the host reads
+the packet), so a sound with no read behind it is one the engine never plays; the blasts, heal loops and decapitations
+moved earlier in this branch already followed that rule. A pre-roll with no host likewise deals no server sound. No
+server sound ever drew a wave from the deck (`WaveDraw` is set only on client-made sounds, `ExplosionSounds.For`), so
+the skip's deal of scheduled sounds was dead and went with it.
+
+*Tested by* the checkpoint and seek deck tests, rewritten to put the deck's blasts in the synthetic demo itself
+(`GestureSnapshot.Blasts`, `CTETFExplosion` temp entities) rather than in a hand-built list, so the pass, the seek and
+the playthrough oracle all hear them through a host. Not verified by listening.
+
+**Moving the blasts to the host had silenced the checkpoint pass, and the old tests hid it.** The pass runs its own
+pipeline on its own thread, and its moments are bound with no `DemoPlayback`, so it never has a landed host: since the
+commit that moved the blasts onto the host, every checkpoint's deck had dealt no blast, no heal loop and no decapitation.
+The checkpoint tests stayed green because they fed the blasts through the schedule, which the pass still read. Rewriting
+those tests to put the blasts in the demo (above) is what turned five of them red. *Fixed* by giving the pass what the
+window's walk read (`DemoPlayback.WalkedThrough`, `Posing.Heard`): the walk already plays the demo one tick a frame on its
+own thread and keeps immutable copies of its host (D284), so the pass reads the first copy at or past its tick, or the
+copy taken at `dem_stop`, waiting on the walk when it is behind. No third playthrough, and no read of a list the walk is
+still appending to (`ChunkedList` is not thread-safe). *Measured* (arithmetic): a copy can hold sounds past the pass's
+tick, so the span is cut at the tick asked (`HostReads.HeardThrough`).
+
+**A frame whose host stands a tick short lost that tick's sounds for good.** Measured on the synthetic demo with a
+walked playback, playing 2.5 ticks a frame: every fourth frame drew at transport tick 460 with the host at 459 (the float
+frame time, B954), so `LandedHost(460)`, which asks for equality, answered null, the frame heard nothing, and the
+presenter's last tick moved to 460, past a span nobody had heard. Voice had the same defect worse: the null frame marked
+the span uncovered, so the next frame replayed a whole landing. `CL_DispatchSounds` hands on what was read since the
+frame before, not what is stamped with the frame's tick, so the presenter now keeps the tick it heard *through*
+(`_heardTo`, the host's own `PlaybackTick`) apart from the tick it played, and reads the host that drew the frame
+(`TimelineMoments.DrawnHost`) rather than one standing exactly on it. Voice steps by the same tick. *Tested by*
+`SoundPresenterHeardCursorTests` (sabotaged: a cursor that ignores the host's tick drops the second sound); the voice
+wiring has no test of its own yet. Not verified by listening.

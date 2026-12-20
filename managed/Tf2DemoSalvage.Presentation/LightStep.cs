@@ -56,6 +56,12 @@ internal sealed class LightStep(MomentPresenter moments, MomentScene moment, Ent
     public Func<int, IReadOnlyList<SceneSound>>? Landings { get; set; }
 
     /// <summary>
+    /// What a host read and made through a tick, for the decks to deal (D283): the checkpoint pass's walk
+    /// (`DemoPlayback.WalkedThrough`). Null reads the host its moments landed on the tick, as a seek's pre-roll does.
+    /// </summary>
+    public Func<int, HostReads?>? Heard { get; set; }
+
+    /// <summary>
     /// The whizzes the tracers made at a tick make, heard from a camera through a deck's whiz decision (`BurstEffects.WhizzesAt`,
     /// B876 fix 11): beside <see cref="Landings"/>, under the demo's camera; null hears none.
     /// </summary>
@@ -113,8 +119,8 @@ internal sealed class LightStep(MomentPresenter moments, MomentScene moment, Ent
             // After the pose, as the played frame's decal step: its hitbox traces set up whom they test, deck or none.
             IReadOnlyList<SceneSound> landed = shot is not null && Landings is { } landings ? landings(tick) : [];
 
-            // What the pass's host read and fired landing on the tick, whose blasts the decks deal (D283).
-            HostReads? hosted = HostReads.Of((moments.Source as TimelineMoments)?.LandedHost(tick));
+            // What a host read and made through the tick, whose sounds the decks deal (D283).
+            HostReads? hosted = Heard is { } reads ? reads(tick) : HostReads.Of((moments.Source as TimelineMoments)?.DrawnHost(tick));
 
             if (viewDeals is not null)
             {

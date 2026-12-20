@@ -73,8 +73,12 @@ public sealed class VolumeRampProbe : IProbe
         {
             Loading = sounds.Loading,
             Held = sounds.HeldSample,
-            Schedule = new SoundSchedule(timeline.Sounds),
+            DemoOpen = true,
         };
+
+        // Every sound read so far, as a host landed on the tick holds them (`DemoHost.Sounds`).
+        List<SceneSound> read = [];
+        HostReads heard = new(read, []);
 
         float interval = timeline.IntervalPerTick;
         int frames = (int)Math.Round(Rate * (double)interval);
@@ -99,7 +103,12 @@ public sealed class VolumeRampProbe : IProbe
             (float X, float Y, float Z) ears = view?.ViewOrigin ?? (0f, 0f, 0f);
             float yaw = (view?.ViewAngles.Yaw ?? 0f) * MathF.PI / 180f;
 
-            _ = presenter.Update(device, tick, ears, (MathF.Sin(yaw), -MathF.Cos(yaw), 0f), (tick - first) * (double)interval);
+            while (read.Count < timeline.Sounds.Count && timeline.Sounds[read.Count].Tick <= tick)
+            {
+                read.Add(timeline.Sounds[read.Count]);
+            }
+
+            _ = presenter.Update(device, tick, ears, (MathF.Sin(yaw), -MathF.Cos(yaw), 0f), (tick - first) * (double)interval, host: heard);
             device.Update(SpeechDucking.Engine, interval);
             _ = device.Render(frames);
 

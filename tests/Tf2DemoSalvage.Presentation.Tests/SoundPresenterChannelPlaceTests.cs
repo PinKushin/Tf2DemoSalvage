@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -33,8 +34,8 @@ public sealed class SoundPresenterChannelPlaceTests
             new SceneSound(51, "ui/b.wav", 1, Other, 0, 1f, 75, 100, 0f, -5f, 0f, 2f));
         presenter.LocalPlayer = Player;
 
-        presenter.Update(sink, 40, (1f, 2f, 3f), (0f, -1f, 0f), now: 0.4);
-        presenter.Update(sink, 60, (1f, 2f, 3f), (0f, -1f, 0f), now: 0.6);
+        presenter.Update(sink, 40, (1f, 2f, 3f), (0f, -1f, 0f), now: 0.4, host: Heard(presenter));
+        presenter.Update(sink, 60, (1f, 2f, 3f), (0f, -1f, 0f), now: 0.6, host: Heard(presenter));
 
         sink.Places.ShouldBe(
         [
@@ -49,8 +50,8 @@ public sealed class SoundPresenterChannelPlaceTests
         Sink sink = new();
         SoundPresenter presenter = Presenter(origins: null, new SceneSound(50, "ui/a.wav", 1, Player, 0, 1f, 75, 100, 0f, 0f, 0f, 0f));
 
-        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4);
-        presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.6);
+        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4, host: Heard(presenter));
+        presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.6, host: Heard(presenter));
 
         sink.Places.ShouldHaveSingleItem().FromLocalPlayer.ShouldBeFalse();
     }
@@ -64,10 +65,10 @@ public sealed class SoundPresenterChannelPlaceTests
             origins: entity => entity == Other ? (at.X, at.Y, at.Z, 0f) : null,
             new SceneSound(50, "ambient/hum_loop.wav", 1, Other, 0, 1f, 75, 100, 0f, 0f, 0f, 0f));
 
-        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4);
-        presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.6);
+        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4, host: Heard(presenter));
+        presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.6, host: Heard(presenter));
         at = (9f, 1f, 2f);
-        presenter.Update(sink, 61, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.61);
+        presenter.Update(sink, 61, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.61, host: Heard(presenter));
 
         sink.Moves[^1].ShouldBe((1, (9f, 1f, 2f)));
     }
@@ -85,9 +86,9 @@ public sealed class SoundPresenterChannelPlaceTests
             new SceneSound(1000, "ambient/bell.wav", 1, Other, SoundScript.StaticChannel, 1f, 75, 100, 0f, 0f, 0f, 0f));
         presenter.EntityOrigin = (entity, tick) => entity == Other ? ((float)tick, 0f, 0f, 0f) : null;
 
-        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4);
-        presenter.Update(sink, 41, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.41);
-        presenter.Update(sink, 1000, (0f, 0f, 0f), (0f, -1f, 0f), now: 15.0);
+        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4, host: Heard(presenter));
+        presenter.Update(sink, 41, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.41, host: Heard(presenter));
+        presenter.Update(sink, 1000, (0f, 0f, 0f), (0f, -1f, 0f), now: 15.0, host: Heard(presenter));
 
         return sink.Places.ShouldHaveSingleItem().Origin.ShouldNotBeNull().X;
     }
@@ -102,9 +103,9 @@ public sealed class SoundPresenterChannelPlaceTests
             new SceneSound(41, "ambient/hum_loop.wav", 1, Other, 0, 1f, 75, 100, 0f, 0f, 0f, 0f));
         presenter.EntityOrigin = (entity, tick) => entity == Other ? ((float)tick, 0f, 0f, 0f) : null;
 
-        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4);
-        presenter.Update(sink, 41, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.41);
-        presenter.Update(sink, 1000, (0f, 0f, 0f), (0f, -1f, 0f), now: 15.0);
+        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4, host: Heard(presenter));
+        presenter.Update(sink, 41, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.41, host: Heard(presenter));
+        presenter.Update(sink, 1000, (0f, 0f, 0f), (0f, -1f, 0f), now: 15.0, host: Heard(presenter));
 
         return sink.Moves[^1].Origin.X;
     }
@@ -128,8 +129,8 @@ public sealed class SoundPresenterChannelPlaceTests
         presenter.SecondsPerTick = () => 0.015f;
         presenter.DelaySoundShift = () => 0.04f;
 
-        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4);
-        presenter.Update(sink, 52, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.6);
+        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4, host: Heard(presenter));
+        presenter.Update(sink, 52, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.6, host: Heard(presenter));
 
         sink.Places.Count.ShouldBe(3);
         sink.Times.ShouldHaveSingleItem().Shift.ShouldBe(0.04f, "the user's snd_delay_sound_shift, read at the start");
@@ -157,22 +158,23 @@ public sealed class SoundPresenterChannelPlaceTests
         Sink sink = new();
         bool arrived = false;
         SoundSample tone = new(22050, 1, new float[] { 0.5f, -0.5f });
-        SoundPresenter presenter = new(
-            new SoundscapeSystem(new ActiveLoops(), _ => null, NullLogger.Instance),
-            new ActiveLoops(),
-            name => arrived ? tone with { Key = name } : null,
-            NullLogger.Instance)
-        {
-            Schedule = new SoundSchedule([new SceneSound(51, "ui/b.wav", 1, Other, 1, 1f, 75, 100, 0.03f, 0f, 0f, 0f) { ServerTimed = true }]),
-            Loading = _ => !arrived,
-        };
+        SoundPresenter presenter = Opened(
+            new SoundPresenter(
+                new SoundscapeSystem(new ActiveLoops(), _ => null, NullLogger.Instance),
+                new ActiveLoops(),
+                name => arrived ? tone with { Key = name } : null,
+                NullLogger.Instance)
+            {
+                Loading = _ => !arrived,
+            },
+            new SceneSound(51, "ui/b.wav", 1, Other, 1, 1f, 75, 100, 0.03f, 0f, 0f, 0f) { ServerTimed = true });
 
-        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4);
-        presenter.Update(sink, 52, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.6);
+        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4, host: Heard(presenter));
+        presenter.Update(sink, 52, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.6, host: Heard(presenter));
         sink.Places.ShouldBeEmpty("the control: waiting on its wave");
 
         arrived = true;
-        presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.7);
+        presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.7, host: Heard(presenter));
 
         sink.Times.Count.ShouldBe(1, "asked once, at dispatch");
         sink.Places.ShouldHaveSingleItem().Delay.ShouldBe(Sink.FirstDelay);
@@ -192,8 +194,8 @@ public sealed class SoundPresenterChannelPlaceTests
             new SceneSound(50, "ambient/hum_loop.wav", 1, Other, 4, 1f, 75, 100, 0f, 0f, 0f, 0f) { ThroughSpeaker = true },
             new SceneSound(51, "ambient/fan_loop.wav", 1, Other, 3, 1f, 75, 100, 0f, 0f, 0f, 0f));
 
-        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4);
-        presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.6);
+        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4, host: Heard(presenter));
+        presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.6, host: Heard(presenter));
 
         sink.Places.Count.ShouldBe(2, "a speaker's loop still reaches the sink");
         sink.Places[0].Speaker.ShouldBeTrue();
@@ -207,17 +209,16 @@ public sealed class SoundPresenterChannelPlaceTests
         Sink sink = new() { Refuses = refusal };
         RecordingLogger log = new();
         SoundSample tone = new(22050, 1, new float[] { 0.5f, -0.5f });
-        SoundPresenter presenter = new(
-            new SoundscapeSystem(new ActiveLoops(), _ => null, NullLogger.Instance),
-            new ActiveLoops(),
-            name => tone with { Key = name },
-            log)
-        {
-            Schedule = new SoundSchedule([new SceneSound(50, "ui/a.wav", 1, Other, 1, 1f, 75, 100, 0f, 0f, 0f, 0f)]),
-        };
+        SoundPresenter presenter = Opened(
+            new SoundPresenter(
+                new SoundscapeSystem(new ActiveLoops(), _ => null, NullLogger.Instance),
+                new ActiveLoops(),
+                name => tone with { Key = name },
+                log),
+            new SceneSound(50, "ui/a.wav", 1, Other, 1, 1f, 75, 100, 0f, 0f, 0f, 0f));
 
-        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4);
-        presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.6);
+        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4, host: Heard(presenter));
+        presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.6, host: Heard(presenter));
 
         sink.Places.ShouldHaveSingleItem("the control: the start reached the sink");
         log.Count($"sound started no voice ({refusal})").ShouldBe(1);
@@ -235,22 +236,20 @@ public sealed class SoundPresenterChannelPlaceTests
         Sink sink = new() { Silences = silences };
         RecordingLogger log = new();
         SoundSample tone = new(22050, 1, new float[] { 0.5f, -0.5f });
-        SoundPresenter presenter = new(
-            new SoundscapeSystem(new ActiveLoops(), _ => null, NullLogger.Instance),
-            new ActiveLoops(),
-            name => loading ? null : tone with { Key = name },
-            log)
-        {
-            Schedule = new SoundSchedule(
-            [
-                new SceneSound(50, "ui/a.wav", 1, Other, 1, 1f, 75, 100, 0f, 0f, 0f, 0f),
-                new SceneSound(55, "ui/a.wav", 1, Other, 1, 1f, 75, 100, 0f, 0f, 0f, 0f) { IsStop = true },
-            ]),
-            Loading = _ => loading,
-        };
+        SoundPresenter presenter = Opened(
+            new SoundPresenter(
+                new SoundscapeSystem(new ActiveLoops(), _ => null, NullLogger.Instance),
+                new ActiveLoops(),
+                name => loading ? null : tone with { Key = name },
+                log)
+            {
+                Loading = _ => loading,
+            },
+            new SceneSound(50, "ui/a.wav", 1, Other, 1, 1f, 75, 100, 0f, 0f, 0f, 0f),
+            new SceneSound(55, "ui/a.wav", 1, Other, 1, 1f, 75, 100, 0f, 0f, 0f, 0f) { IsStop = true });
 
-        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4);
-        presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.6);
+        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4, host: Heard(presenter));
+        presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.6, host: Heard(presenter));
 
         log.Lines.Where(line => line.Message.StartsWith("sound stop tick 55 ui/a.wav", StringComparison.Ordinal))
             .ShouldHaveSingleItem().Message.ShouldEndWith($" : {expected}");
@@ -260,16 +259,32 @@ public sealed class SoundPresenterChannelPlaceTests
     {
         SoundSample tone = new(22050, 1, new float[] { 0.5f, -0.5f });
 
-        return new SoundPresenter(
-            new SoundscapeSystem(new ActiveLoops(), _ => null, NullLogger.Instance),
-            new ActiveLoops(),
-            name => tone with { Key = name, Loops = name.EndsWith("_loop.wav", StringComparison.Ordinal) },
-            NullLogger.Instance)
-        {
-            Schedule = new SoundSchedule(sounds),
-            EntityOrigin = (entity, _) => origins?.Invoke(entity),
-        };
+        return Opened(
+            new SoundPresenter(
+                new SoundscapeSystem(new ActiveLoops(), _ => null, NullLogger.Instance),
+                new ActiveLoops(),
+                name => tone with { Key = name, Loops = name.EndsWith("_loop.wav", StringComparison.Ordinal) },
+                NullLogger.Instance)
+            {
+                EntityOrigin = (entity, _) => origins?.Invoke(entity),
+            },
+            sounds);
     }
+
+    /// <summary>What each presenter's host has read, handed to every pass (`DemoHost.Sounds`).</summary>
+    private static readonly ConditionalWeakTable<SoundPresenter, StrongBox<HostReads>> HeardBy = [];
+
+    /// <summary>A presenter with a demo open whose host has read <paramref name="sounds"/>.</summary>
+    private static SoundPresenter Opened(SoundPresenter presenter, params SceneSound[] sounds)
+    {
+        presenter.DemoOpen = true;
+        HeardBy.AddOrUpdate(presenter, new StrongBox<HostReads>(new HostReads(sounds, [])));
+
+        return presenter;
+    }
+
+    /// <summary>What the presenter's host has read.</summary>
+    private static HostReads Heard(SoundPresenter presenter) => HeardBy.TryGetValue(presenter, out StrongBox<HostReads>? heard) ? heard.Value : new([], []);
 
     private sealed class Sink : IAudioSink
     {

@@ -1159,19 +1159,16 @@ public sealed class ViewerPresenterTests
             loader.LoadDemo(WriteDemo("open")).Loaded.ShouldBeTrue();
             int afterLoad = log.Count("precached models in ");
             int soundsAfterLoad = log.Count(" sounds in ");
-            SoundSchedule? schedule = loader.SoundSchedule;
             afterLoad.ShouldBe(1);
             soundsAfterLoad.ShouldBe(1, "the control: the load precached sounds once");
-            schedule.ShouldNotBeNull("the control: the load made the demo's schedule");
+            loader.SoundDemoOpen.ShouldBeTrue("the control: the load opened the demo's sounds");
 
             loader.LoadMap(Map);
 
             log.Count("precached models in ").ShouldBe(afterLoad + 1);
             log.Count(" sounds in ").ShouldBe(soundsAfterLoad + 1, "the sounds precached again");
-            // The demo's schedule survives the reload (B228). Without an install the effect sounds schedule nothing, so this
-            // holds the demo's own schedule (`DemoSystems.Open`); the install's replacement is kept off the reload by
-            // `LoadMap` not calling `AddEffectSounds` at all.
-            loader.SoundSchedule.ShouldBeSameAs(schedule);
+            // The demo's sounds stay open across the reload (B228): `DemoSystems.Open` opened them, and the map read does not.
+            loader.SoundDemoOpen.ShouldBeTrue();
         }
     }
 

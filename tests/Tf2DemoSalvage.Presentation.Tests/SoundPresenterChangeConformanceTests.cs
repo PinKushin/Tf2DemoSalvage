@@ -91,8 +91,8 @@ public sealed class SoundPresenterChangeConformanceTests
 
     /// <summary>
     /// The demo's own sounds come from what the landed host read (D283 group C): `CL_DispatchSounds` (engine.dll x64
-    /// `0x18008bb10`) hands each queued sound on once, in order, the frame after it is read. The schedule's copy of the
-    /// demo's sounds is not played beside them; a paused frame starts nothing again.
+    /// `0x18008bb10`) hands each queued sound on once, in order, the frame after it is read; a paused frame starts nothing
+    /// again. The control: with no host the client has read nothing, so nothing plays.
     /// </summary>
     [Test]
     public void Update_SoundsTheHostHeard_StartsEachOnceInOrder()
@@ -104,20 +104,16 @@ public sealed class SoundPresenterChangeConformanceTests
             Sound(60, Other, volume: 1f) with { FromServer = true },
         ];
 
-        PlayedWith([Sound(50, Loop, volume: 1f) with { FromServer = true }], heard: null)
-            .ShouldBe([Loop], "the control: with no host, the schedule's own");
-        PlayedWith([Sound(50, Loop, volume: 1f) with { FromServer = true }], heard).ShouldBe([Other, Loop, Other]);
+        PlayedWith(heard: null).ShouldBeEmpty("the control: with no host, nothing read");
+        PlayedWith(heard).ShouldBe([Other, Loop, Other]);
     }
 
     /// <summary>
-    /// The client's own sounds stay on the schedule and are merged into the host's in tick order (D283 group C,
-    /// <see cref="ExplosionSounds.Merged"/>): a blast on the host's tick 55, in the same place on it, sounds after the host's
-    /// 55, the recording's first on a tie, and before its 60. Only a tie can tell: the frame's own stable sort
-    /// (`InFrameOrder`) puts every other pair in tick order whatever order they arrive in, so an append looks the same, and
-    /// a prepend does not.
+    /// What the host made is dealt with what it read in the frame's order (D283 group C, B505): the frame from 50 to 60
+    /// parses both ticks before it fires the temp entities, so a blast on tick 55 sounds after the host's 55 and its 60.
     /// </summary>
     [Test]
-    public void Update_AClientMadeSoundBesideTheHosts_IsMergedInTickOrder()
+    public void Update_ABlastBesideTheHostsReads_SoundsAfterTheFramesParse()
     {
         SceneSound[] heard =
         [
@@ -125,9 +121,9 @@ public sealed class SoundPresenterChangeConformanceTests
             Sound(55, Loop, volume: 1f) with { FromServer = true },
             Sound(60, Other, volume: 1f) with { FromServer = true },
         ];
+        SceneExplosion blast = new(55, 0f, 0f, 0f, (0f, 0f, 1f), WeaponId: 22, Entity: SceneExplosion.NoEntity, SceneExplosion.NoCustomParticle);
 
-        PlayedWith([Sound(50, Loop, volume: 1f) with { FromServer = true }, Sound(55, Third, volume: 1f)], heard)
-            .ShouldBe([Other, Loop, Third, Other]);
+        PlayedWith(heard, blasts: [blast]).ShouldBe([Other, Loop, Other, Third]);
     }
 
     /// <summary>
@@ -146,7 +142,7 @@ public sealed class SoundPresenterChangeConformanceTests
     {
         SceneRagdoll corpse = DecapitationSoundsConformanceTests.Corpse(20) with { BuiltTick = 55 };
 
-        PlayedWith([], hosted ? [] : null, corpses: [built ? corpse : corpse with { LastTick = corpse.FirstTick - 1 }]).ShouldBe(expected);
+        PlayedWith(hosted ? [] : null, corpses: [built ? corpse : corpse with { LastTick = corpse.FirstTick - 1 }]).ShouldBe(expected);
     }
 
     /// <summary>
@@ -162,7 +158,7 @@ public sealed class SoundPresenterChangeConformanceTests
     {
         SceneExplosion blast = new(55, 0f, 0f, 0f, (0f, 0f, 1f), WeaponId: 22, Entity: SceneExplosion.NoEntity, SceneExplosion.NoCustomParticle);
 
-        PlayedWith([], hosted ? [] : null, blasts: [blast]).ShouldBe(expected);
+        PlayedWith(hosted ? [] : null, blasts: [blast]).ShouldBe(expected);
     }
 
     /// <summary>
@@ -175,7 +171,7 @@ public sealed class SoundPresenterChangeConformanceTests
     [TestCase(false, new string[0], TestName = "Update_AHealLoopWithNoLandedHost_IsSilent")]
     public void Update_AHealLoop_SoundsFromTheLandedHost(bool hosted, string[] expected)
     {
-        PlayedWith([], hosted ? [] : null, mediguns: [MedigunSoundsConformanceTests.Act(55, MedigunSoundAct.HealStart)]).ShouldBe(expected);
+        PlayedWith(hosted ? [] : null, mediguns: [MedigunSoundsConformanceTests.Act(55, MedigunSoundAct.HealStart)]).ShouldBe(expected);
     }
 
     /// <summary>
@@ -191,7 +187,7 @@ public sealed class SoundPresenterChangeConformanceTests
         SceneMedigunSound loop = MedigunSoundsConformanceTests.Act(300, MedigunSoundAct.HealStart);
         SceneMedigunSound[] acts = alive ? [loop] : [loop, loop with { Tick = 350, Act = MedigunSoundAct.HealStop }];
         Recording sink = new(NameOf);
-        SoundPresenter presenter = Presenter([]);
+        SoundPresenter presenter = Presenter();
         HostReads host = new([], [], acts);
 
         presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0d, host: host);
@@ -202,14 +198,13 @@ public sealed class SoundPresenterChangeConformanceTests
 
     /// <summary>Frames at 40, 50, 60 and 60 again (a pause), with what the host heard and fired handed to each.</summary>
     private static List<string> PlayedWith(
-        SceneSound[] scheduled,
         IReadOnlyList<SceneSound>? heard,
         IReadOnlyList<SceneRagdoll>? corpses = null,
         IReadOnlyList<SceneExplosion>? blasts = null,
         IReadOnlyList<SceneMedigunSound>? mediguns = null)
     {
         Recording sink = new(NameOf);
-        SoundPresenter presenter = Presenter(scheduled);
+        SoundPresenter presenter = Presenter();
         HostReads? host = heard is null ? null : new HostReads(heard, blasts ?? [], mediguns, corpses);
 
         foreach ((int tick, double now) in new[] { (40, 0d), (50, 0.15d), (60, 0.3d), (60, 0.45d) })
@@ -220,7 +215,7 @@ public sealed class SoundPresenterChangeConformanceTests
         return sink.Played;
     }
 
-    private static SoundPresenter Presenter(SceneSound[] sounds)
+    private static SoundPresenter Presenter()
     {
         Dictionary<string, SoundSample> samples = new(StringComparer.Ordinal)
         {
@@ -241,7 +236,7 @@ public sealed class SoundPresenterChangeConformanceTests
             name => samples.TryGetValue(name, out SoundSample sample) ? sample : null,
             NullLogger.Instance)
         {
-            Schedule = new SoundSchedule(sounds),
+            DemoOpen = true,
             Scripts = SoundScriptCatalog.Load(path => path switch
             {
                 "scripts/game_sounds_manifest.txt" => manifest,
@@ -259,15 +254,16 @@ public sealed class SoundPresenterChangeConformanceTests
 
     private static Recording Run(Action<Recording> between, params SceneSound[] sounds)
     {
-        SoundPresenter presenter = Presenter(sounds);
+        SoundPresenter presenter = Presenter();
+        HostReads host = new(sounds, []);
 
         Recording sink = new(NameOf);
 
-        // The first call only positions the schedule; the second crosses the first start, the third the rest.
-        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0d);
-        presenter.Update(sink, 50, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.15d);
+        // The first call is the opening's skip; the second crosses the first start, the third the rest.
+        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0d, host: host);
+        presenter.Update(sink, 50, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.15d, host: host);
         between(sink);
-        presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.3d);
+        presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.3d, host: host);
 
         return sink;
     }

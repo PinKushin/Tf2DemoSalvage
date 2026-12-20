@@ -73,7 +73,7 @@ public readonly record struct SceneSound(
     /// <summary>
     /// The sounds of a tick-ordered list in the half-open span (<paramref name="after"/>, <paramref name="through"/>], as
     /// the index range [Start, End): found from the end, since a played frame's span is at the tail of what the host has
-    /// read (`SoundPresenter.FromHost`, <see cref="DemoHost.Sounds"/>).
+    /// read (`SoundPresenter.Heard`, <see cref="DemoHost.Sounds"/>).
     /// </summary>
     /// <param name="sounds">The sounds, in tick order.</param>
     /// <param name="after">The last tick already taken.</param>

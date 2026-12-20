@@ -99,7 +99,7 @@ public sealed class SoundPresenterMusicVolumeTests
             new SceneSound(50, "ambient/hum_loop.wav", 1, Entity, AutoChannel, 1f, 75, 100, 0f, 0f, -100f, 0f));
 
         Run(presenter, sink, 40, 60);
-        presenter.Update(sink, 61, (0f, 0f, 0f), (0f, 1f, 0f), now: 0.61);
+        presenter.Update(sink, 61, (0f, 0f, 0f), (0f, 1f, 0f), now: 0.61, host: sink.Heard);
 
         sink.Pans.ShouldBe([(0f, 1f)], "started in the right ear");
         sink.Panned[^1].ShouldBe((1, 1f, 0f), "and re-panned to the left once the listener faced the other way");
@@ -568,7 +568,7 @@ public sealed class SoundPresenterMusicVolumeTests
     {
         foreach (int tick in ticks)
         {
-            presenter.Update(sink, tick, (0f, 0f, 0f), (0f, -1f, 0f), now: tick / 100d);
+            presenter.Update(sink, tick, (0f, 0f, 0f), (0f, -1f, 0f), now: tick / 100d, host: sink.Heard);
         }
     }
 
@@ -611,7 +611,7 @@ public sealed class SoundPresenterMusicVolumeTests
             },
             audio)
         {
-            Schedule = new SoundSchedule(sounds),
+            DemoOpen = true,
             MusicVolume = musicVolume,
             Headphones = () => headphones,
 
@@ -619,7 +619,7 @@ public sealed class SoundPresenterMusicVolumeTests
             Held = name => samples.TryGetValue(Tf2DemoSalvage.Core.Net.SoundName.SfxKey(name), out SoundSample sample) ? sample : null,
         };
 
-        return (presenter, new Sink { Loops = loops });
+        return (presenter, new Sink { Loops = loops, Heard = new HostReads(sounds, []) });
     }
 
     private sealed class Sink : IAudioSink
@@ -630,6 +630,9 @@ public sealed class SoundPresenterMusicVolumeTests
 
         /// <summary>The presenter's loops, so a test can see what is still followed.</summary>
         public ActiveLoops Loops { get; init; } = new();
+
+        /// <summary>What the host read, handed to each pass.</summary>
+        public HostReads Heard { get; init; } = new([], []);
 
         public List<float> Started { get; } = [];
 

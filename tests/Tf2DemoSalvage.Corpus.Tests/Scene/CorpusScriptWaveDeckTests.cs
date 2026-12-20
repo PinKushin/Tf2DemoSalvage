@@ -70,10 +70,10 @@ public sealed class CorpusScriptWaveDeckTests
         {
             Scripts = catalog,
             ExplosionSound = SoundFor,
-            Schedule = new SoundSchedule([]),
+            DemoOpen = true,
         };
 
-        // Steps under `SoundSchedule.CatchUpTicks`, so every blast is played rather than skipped by a seek.
+        // Steps under `SoundPresenter.CatchUpTicks`, so every blast is played rather than skipped by a seek.
         for (int tick = 0; tick <= sounds[^1].Tick + 66; tick += 66)
         {
             presenter.Update(new Mute(), tick, (0f, 0f, 0f), (0f, -1f, 0f), now: tick / 66d, host: host);

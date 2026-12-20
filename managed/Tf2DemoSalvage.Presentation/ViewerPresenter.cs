@@ -647,7 +647,7 @@ public sealed partial class ViewerPresenter : IDisposable
         {
             bool drawn = ReadDemoMap(mapName).Drawn;
 
-            // The open demo's level set up again, as its load did (B814), keeping the schedule it made.
+            // The open demo's level set up again, as its load did (B814), the demo still open.
             if (_demo is not null && _precached is not null)
             {
                 try
@@ -673,8 +673,8 @@ public sealed partial class ViewerPresenter : IDisposable
         }
     }
 
-    /// <summary>The open demo's sound schedule, so a test can see a reload keep it (B814 review 1).</summary>
-    internal SoundSchedule? SoundSchedule => _sound.Schedule;
+    /// <summary>Whether the sounds have a demo open, so a test can see a reload keep it (B814 review 1).</summary>
+    internal bool SoundDemoOpen => _sound.DemoOpen;
 
     /// <summary>
     /// What the open demo asks of the level once its map is read: its models packed, its sounds precached, and its corpses
@@ -686,9 +686,9 @@ public sealed partial class ViewerPresenter : IDisposable
     /// **Run by every load and by the reload after a lost world** (B814): the reload's `ClearMap` shuts the level's
     /// systems down, which resets the packed models (`EntityModelSet` at level shutdown); its map read resets the sound
     /// cache's list (`LevelSystems.Load` calls `SoundCache.Level`) and drops the corpse record (`ReadMap`); the read
-    /// restores only the map's own. **The schedule is the demo's and survives** (B228: `DemoSystems.Open` owns it), so the
-    /// effect sounds are scheduled by the load alone, before this, and never here: a new schedule would restart every
-    /// sound in flight mid-playback (B814 review 1, Fable, Gemini, Sonnet). Not the engine's shape: a reload that re-reads
+    /// restores only the map's own. **The open demo is the demo's and survives** (B228: `DemoSystems.Open` owns
+    /// `DemoOpen`), so the demo is opened by the load alone, before this, and never here: opening it again would restart
+    /// every sound in flight mid-playback (B814 review 1, Fable, Gemini, Sonnet). Not the engine's shape: a reload that re-reads
     /// the whole level is this viewer's (B819); that Source keeps its precache tables across a device reset is recalled,
     /// *not read*.
     /// </remarks>
@@ -751,11 +751,14 @@ public sealed partial class ViewerPresenter : IDisposable
         DemoViewConVars viewConVars = demos.ViewConVars();
         _passViewConVars = viewConVars;
 
-        // The window's schedule and catalog, read here on its thread: the pass deals from its own cursor into them (B876).
-        (SoundScriptCatalog Scripts, IReadOnlyList<SceneSound> Sounds)? deck =
-            _sound.Scripts is { } scripts && _sound.Schedule is { } schedule ? (scripts, schedule.Sounds) : null;
+        // The window's catalog with a demo open, read here on its thread: the pass deals its own host's sounds with it (B876, D283).
+        SoundScriptCatalog? deck = _sound.DemoOpen ? _sound.Scripts : null;
         Func<SceneExplosion, string>? explosionSound = _sound.ExplosionSound;
         Func<int, int>? medigunMode = _sound.MedigunMode;
+
+        // The walk ahead of playback (D284), which plays the demo one tick a frame as the pass does: the pass's decks hear what
+        // it read and made (D283), through copies the walk will not touch again, since the pass's moments run no host.
+        DemoPlayback? walk = _playback;
 
         // **The demo's own camera, with the window's shape and settings now** (D272): one rig, the pass's, made on its thread and
         // played once a tick from the first; a seek's light ticks cull by what it answered (`CheckpointPass.ShotAt`; B876 review
@@ -801,8 +804,7 @@ public sealed partial class ViewerPresenter : IDisposable
             SoundPresenter? Dealing() =>
                 deck is { } dealing
                     ? SoundPresenter.DealsOnly(
-                        dealing.Scripts,
-                        dealing.Sounds,
+                        dealing,
                         ClientSoundWorld.Of(map, game, new Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps([]), new Dictionary<int, Vector3>()),
                         timeline,
                         explosionSound,
@@ -823,9 +825,10 @@ public sealed partial class ViewerPresenter : IDisposable
                 Leaves = map.Level.ViewLeaves(),
                 Deals = Dealing(),
                 ViewDeals = Dealing(),
+                Heard = tick => HostReads.Of(walk?.WalkedThrough(tick, token)),
                 Landings = tick => decals.LandingSounds(new DecalFrame(
-                    timeline, map, game, tick, moments.PlayersShownAt(tick), new BulletScene(timeline, map.Level, moments.Source, tick, Playing: true), 0, 0, deck?.Scripts, Silent: false)),
-                Whizzes = (tick, camera, gate) => bursts.WhizzesAt(FramePresenter.LightBurstFrame(timeline, map, game, tick, camera, moments.Source, deck?.Scripts), gate),
+                    timeline, map, game, tick, moments.PlayersShownAt(tick), new BulletScene(timeline, map.Level, moments.Source, tick, Playing: true), 0, 0, deck, Silent: false)),
+                Whizzes = (tick, camera, gate) => bursts.WhizzesAt(FramePresenter.LightBurstFrame(timeline, map, game, tick, camera, moments.Source, deck), gate),
             };
         }
 
@@ -1507,8 +1510,8 @@ public sealed partial class ViewerPresenter : IDisposable
                 DemoModels.Precache(_models, decoded.PreRead?.Precached, decoded.Items, game, _renderLog);
 
                 // Same timing, same reason, and the audio path is where the cost actually
-                // landed once the model stalls were gone. **No emitted sounds yet**: those join
-                // the schedule in `Apply`, which precaches them itself. **The scripts ARE here**:
+                // landed once the model stalls were gone. **No emitted sounds yet**: those are
+                // precached in `Apply` (`AddEffectSounds`). **The scripts ARE here**:
                 // the map read above set the level's (`LevelSystems.Load`, on this thread), so the
                 // surfaces' sounds — 385 more names, 85–763 ms on f12 — decode on this worker,
                 // behind the barrier, rather than in `Apply` on the UI thread (finding 84).
@@ -2025,7 +2028,7 @@ public sealed partial class ViewerPresenter : IDisposable
         // **`DemoSystems.Open` with no timeline IS "close the demo", and calling it is what makes
         // this path complete** (B228). It was three hand-written lines — the clock, the transport
         // length, and nothing else — while `Open`'s null path clears every source there is: eyes,
-        // viewmodels, moments, the sound schedule, the appearance and the loops in flight.
+        // viewmodels, moments, the open sound demo, the appearance and the loops in flight.
         //
         // That gap mattered as of 2026-08-29. The sound schedule used to be cleared by the LEVEL
         // teardown, which meant a failed load happened to be covered from the side; removing that

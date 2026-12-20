@@ -214,6 +214,16 @@ public sealed record Posing(DemoTimeline Timeline, EntityModelSet Models, Moment
         init => Step.Landings = value;
     }
 
+    /// <summary>
+    /// What the walk read and made through a tick, for its decks (D283; `DemoPlayback.WalkedThrough`): the pass's moments have
+    /// no host of their own. Null hears nothing a host reads.
+    /// </summary>
+    public Func<int, HostReads?>? Heard
+    {
+        get => Step.Heard;
+        init => Step.Heard = value;
+    }
+
     /// <summary>The whizzes the demo's camera hears at a tick (`BurstEffects.WhizzesAt` of the pass's own, B876 fix 11); null hears none.</summary>
     public Func<int, FreeCamera, TracerWhizGate, IReadOnlyList<SceneSound>>? Whizzes
     {

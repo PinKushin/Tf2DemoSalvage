@@ -77,7 +77,7 @@ public sealed class LevelSystemsTests
 
         moment.Lighting = carried;
         soundscape.Leaves = null;
-        sound.Schedule = null;
+        sound.DemoOpen = false;
 
         new LevelSystems(
             moment, new EntityModelSet(), new SoundCache(NullLogger.Instance),
@@ -89,7 +89,7 @@ public sealed class LevelSystemsTests
     }
 
     [Test]
-    public void Shutdown_TheSoundSchedule_SurvivesBecauseItBelongsToTheDemo()
+    public void Shutdown_TheOpenDemosSound_SurvivesBecauseItBelongsToTheDemo()
     {
         // **This is B228, and it silenced the viewer completely.** `SoundPresenter` cleared its
         // schedule in `LevelShutdownPreEntity`, and `MainForm.Apply` reads the map AFTER
@@ -105,24 +105,21 @@ public sealed class LevelSystemsTests
         // post-entity in `OnStopAllSounds()`. Neither clears anything resembling a play queue,
         // because a live client has none: it receives sounds as events.
         //
-        // Our schedule is a cursor into one DEMO's sound list. It is demo state, and
+        // Whether a demo is open (`DemoOpen`, once the schedule) is demo state, and
         // `DemoSystems.Open` already owns both ends of it — setting it for a demo that decoded and
-        // nulling it for one that did not.
+        // clearing it for one that did not.
         MomentScene moment = Scene();
         SoundscapeSystem soundscape = Soundscape();
         SoundPresenter sound = new(soundscape, new ActiveLoops(), _ => null, NullLogger.Instance);
 
-        SoundSchedule schedule = new([]);
-
-        sound.Schedule = schedule;
+        sound.DemoOpen = true;
 
         new LevelSystems(
             moment, new EntityModelSet(), new SoundCache(NullLogger.Instance),
             soundscape, sound, Appearances(), NullLoggerFactory.Instance)
             .Shutdown();
 
-        sound.Schedule.ShouldBeSameAs(
-            schedule,
+        sound.DemoOpen.ShouldBeTrue(
             "reading a map must not throw away the demo's sounds: Apply opens the demo first and "
             + "loads the map second, so a level teardown that clears this silences the whole run");
     }

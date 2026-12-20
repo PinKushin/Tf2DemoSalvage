@@ -22,10 +22,11 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// </summary>
 public sealed partial class CheckpointPassTests
 {
-    /// <summary><see cref="Explosions"/>, each dealing the world's bullet impact: a script the pass deals and the view's landings deal too.</summary>
-    /// <remarks>A property: <see cref="Explosions"/> is another part's field, whose initializer may not have run.</remarks>
-    private static SceneSound[] Impacts =>
-        [.. Explosions.Select(static sound => sound with { WaveDraw = sound.WaveDraw! with { Script = LandingScript } })];
+    /// <summary>The demo's blasts, each sounding the world's bullet impact: a script the pass deals and the view's landings deal too.</summary>
+    private static string Impact(SceneExplosion blast) => LandingScript;
+
+    /// <summary>A presenter that only deals, as the pass's does, its demo's blasts sounding <see cref="Impact"/>.</summary>
+    private static SoundPresenter ImpactDeals() => SoundPresenter.DealsOnly(SharedPresenter().Scripts!, explosionSound: Impact);
 
     /// <summary>
     /// The client bullets landing on the world, heard only by the view: after the approximate landing at 450, before the
@@ -34,12 +35,12 @@ public sealed partial class CheckpointPassTests
     /// </summary>
     private static readonly int[] ViewLandings = [533, 560, 600, 640];
 
-    /// <summary>A sound presenter whose schedule deals the landing's own script (<see cref="Impacts"/>).</summary>
+    /// <summary>A sound presenter whose demo's blasts deal the landing's own script (<see cref="Impact"/>).</summary>
     private static SoundPresenter SharedPresenter()
     {
         SoundPresenter sound = LandingPresenter();
 
-        sound.Schedule = new SoundSchedule(Impacts);
+        sound.ExplosionSound = Impact;
 
         return sound;
     }
@@ -84,7 +85,8 @@ public sealed partial class CheckpointPassTests
     {
         Dictionary<int, string> played = [];
         SoundPresenter playedSound = SharedPresenter();
-        Seeker player = new(playedSound) { Playing = true };
+        using DemoPlayback playing = Walked();
+        Seeker player = new(playedSound, playback: playing) { Playing = true };
         FakeFrameDevice playedDevice = new();
 
         player.Frames.Decals.Given = ViewLandingMap(playedSound);
@@ -108,14 +110,15 @@ public sealed partial class CheckpointPassTests
 
         SoundPresenter sound = SharedPresenter();
         using ManualResetEventSlim gate = new();
-        Seeker seek = new(sound) { Playing = true };
+        using DemoPlayback playback = Walked();
+        Seeker seek = new(sound, playback: playback) { Playing = true };
         FakeFrameDevice device = new();
         using CheckpointPass pass = new(
             seek.Timeline,
             token =>
             {
                 gate.Wait(token);
-                return Pipe.Over(DemoTimeline.Build(Bytes)).Posing with { Deals = SoundPresenter.DealsOnly(SharedPresenter().Scripts!, Impacts) };
+                return Pipe.Over(DemoTimeline.Build(Bytes)).Posing with { Deals = ImpactDeals(), Heard = static _ => BytesHeard.Value };
             },
             NullLogger.Instance);
 
@@ -177,15 +180,19 @@ public sealed partial class CheckpointPassTests
     /// <summary>
     /// One played frame at <paramref name="tick"/> through the sound presenter's production steps: the client sounds of the
     /// events the pose fired (<see cref="SoundPresenter.StepClientSoundsOver"/>, as `StepClientSounds` calls it), then the
-    /// update that deals them with the schedule's.
+    /// update that deals them with the host's.
     /// </summary>
-    private static void PlayFrame(SoundPresenter sound, int tick, FiredAnimationEvent[] fired)
+    /// <param name="sound">The presenter playing.</param>
+    /// <param name="tick">The tick played.</param>
+    /// <param name="fired">The events the frame's pose fired.</param>
+    /// <param name="heard">What the demo's host read; null for <see cref="Bytes"/>'s.</param>
+    private static void PlayFrame(SoundPresenter sound, int tick, FiredAnimationEvent[] fired, HostReads? heard = null)
     {
         FakePosedEntities models = new();
 
         models.Fired.AddRange(fired);
         sound.StepClientSoundsOver(new ClientSoundFrame(null, null, null, tick, Vector3.Zero, null, tick, true, false, 0.015d), NoSoundWorld, models);
-        sound.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d);
+        sound.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d, host: heard ?? BytesHeard.Value);
     }
 
     /// <summary>The deck after each tick of a playthrough one frame a tick from 100 to 760, each frame's pose firing <paramref name="fired"/>'s events.</summary>
@@ -211,12 +218,12 @@ public sealed partial class CheckpointPassTests
     private static (SavedDeals Checkpoint, Dictionary<int, string> Decks) AdoptedWith(
         Func<int, FiredAnimationEvent[]> fired, Func<int, FiredAnimationEvent[]> passFired)
     {
-        SoundPresenter pass = SoundPresenter.DealsOnly(SharedPresenter().Scripts!, Impacts);
+        SoundPresenter pass = ImpactDeals();
 
         for (int tick = 100; tick <= 665; tick++)
         {
             pass.EmitAnimationSounds(tick, passFired(tick), null);
-            pass.DealOnly(tick);
+            pass.DealOnly(tick, BytesHeard.Value);
         }
 
         SavedDeals checkpoint = pass.SaveDeck();
@@ -429,8 +436,9 @@ public sealed partial class CheckpointPassTests
                 return pipe.Posing with
                 {
                     Camera = _ => shot,
-                    Deals = SoundPresenter.DealsOnly(DeckPresenter().Scripts!, Explosions),
-                    ViewDeals = SoundPresenter.DealsOnly(DeckPresenter().Scripts!, Explosions),
+                    Deals = DeckDeals(),
+                    Heard = static _ => BytesHeard.Value,
+                    ViewDeals = DeckDeals(),
                     Whizzes = (tick, camera, gate) => bursts.WhizzesAt(
                         FramePresenter.LightBurstFrame(pipe.Posing.Timeline, null, null, tick, camera, pipe.Moments.Source, null), gate),
                 };
@@ -481,8 +489,9 @@ public sealed partial class CheckpointPassTests
                 return pipe.Posing with
                 {
                     Camera = tick => new DemoShot(CameraAt(tick), FirstPerson: false, Followed: null),
-                    Deals = SoundPresenter.DealsOnly(DeckPresenter().Scripts!, Explosions),
-                    ViewDeals = SoundPresenter.DealsOnly(DeckPresenter().Scripts!, Explosions),
+                    Deals = DeckDeals(),
+                    Heard = static _ => BytesHeard.Value,
+                    ViewDeals = DeckDeals(),
                     Whizzes = (tick, camera, gate) => bursts.WhizzesAt(
                         FramePresenter.LightBurstFrame(pipe.Posing.Timeline, null, null, tick, camera, pipe.Moments.Source, null), gate),
                 };
@@ -502,14 +511,14 @@ public sealed partial class CheckpointPassTests
         WhizzesFrom(seek, world, 604, 640).ShouldBe(played);
     }
 
-    /// <summary>The camera-free pass's checkpoint at 665 of <see cref="Impacts"/>, nothing else dealt.</summary>
+    /// <summary>The camera-free pass's checkpoint at 665 of the blasts sounding <see cref="Impact"/>, nothing else dealt.</summary>
     private static SavedDeals ImpactsCheckpoint()
     {
-        SoundPresenter pass = SoundPresenter.DealsOnly(SharedPresenter().Scripts!, Impacts);
+        SoundPresenter pass = ImpactDeals();
 
         for (int tick = 100; tick <= 665; tick++)
         {
-            pass.DealOnly(tick);
+            pass.DealOnly(tick, BytesHeard.Value);
         }
 
         return pass.SaveDeck();
@@ -519,12 +528,16 @@ public sealed partial class CheckpointPassTests
     /// **A new demo forgets a checkpoint's deck the old one had yet to take** (review round 17, Sonnet, Fable): an
     /// approximate seek in the old demo adopts the checkpoint at 665 and a new demo opens before any sound past it is dealt.
     /// The new demo plays from 100 to 760 as though nothing were adopted, rather than taking the old checkpoint's deck at its
-    /// first sound past 665. The control: the old checkpoint's deck is not the new demo's at 665, so a take would show.
+    /// first sound past 665. The new demo is another one, whose host fires only the old one's blasts past 665: the old
+    /// demo's own would deal its checkpoint's deck by 665 whether taken or not. The control: the old checkpoint's deck is not
+    /// the new demo's at 665, so a take would show.
     /// </summary>
     [Test]
-    public void Schedule_SetWhileACheckpointDeckWaits_PlaysTheNewDemoAsIfNoneWere()
+    public void DemoOpen_SetWhileACheckpointDeckWaits_PlaysTheNewDemoAsIfNoneWere()
     {
         SavedDeals checkpoint = ImpactsCheckpoint();
+        HostReads reopening = new([], [.. BytesHeard.Value.ShouldNotBeNull().Blasts.Where(static blast => blast.Tick > 665)]);
+        reopening.Blasts.Count.ShouldBeGreaterThan(0, "the control: the new demo sounds past 665");
 
         Dictionary<int, string> Reopened(bool adopted)
         {
@@ -541,11 +554,11 @@ public sealed partial class CheckpointPassTests
                 sound.AdoptCheckpointDeck(checkpoint, 665, demoCamera: true);
             }
 
-            sound.Schedule = new SoundSchedule(Impacts);
+            sound.DemoOpen = true;
 
             for (int tick = 100; tick <= 760; tick++)
             {
-                PlayFrame(sound, tick, []);
+                PlayFrame(sound, tick, [], reopening);
                 decks[tick] = sound.SaveDeck().Waves.Fingerprint();
             }
 
@@ -566,7 +579,7 @@ public sealed partial class CheckpointPassTests
     /// window, so a merge of it would show.
     /// </summary>
     [Test]
-    public void Schedule_SetAfterAViewDeal_LeavesItOutOfTheNewDemosAdoption()
+    public void DemoOpen_SetAfterAViewDeal_LeavesItOutOfTheNewDemosAdoption()
     {
         SavedDeals checkpoint = ImpactsCheckpoint();
         string before = string.Empty;
@@ -593,7 +606,7 @@ public sealed partial class CheckpointPassTests
                     }
                 }
 
-                sound.Schedule = new SoundSchedule(Impacts);
+                sound.DemoOpen = true;
             }
 
             for (int tick = 100; tick <= 760; tick++)
@@ -628,15 +641,15 @@ public sealed partial class CheckpointPassTests
     /// the side and the cache, `C_BasePlayer` members gone with the entities, and keeps `UpdateStepSound`'s static
     /// `iSkipStep`. The control: the adoption put the feet there.
     /// </summary>
-    /// <param name="replaced">Whether a new demo's schedule is set after the adoption.</param>
+    /// <param name="replaced">Whether a new demo opens after the adoption.</param>
     /// <param name="expected">The feet's fingerprint after.</param>
-    [TestCase(false, "steps skip 5 sides 3=1 cache 3/1=step", TestName = "Schedule_KeptAfterAdoptedFeet_KeepsThem")]
-    [TestCase(true, "steps skip 5 sides  cache ", TestName = "Schedule_SetAfterAdoptedFeet_ForgetsEachPlayersFootAndKeepsTheSkip")]
-    public void Schedule_AfterAdoptedFeet_ForgetsOnlyThePlayers(bool replaced, string expected)
+    [TestCase(false, "steps skip 5 sides 3=1 cache 3/1=step", TestName = "DemoOpen_KeptAfterAdoptedFeet_KeepsThem")]
+    [TestCase(true, "steps skip 5 sides  cache ", TestName = "DemoOpen_SetAfterAdoptedFeet_ForgetsEachPlayersFootAndKeepsTheSkip")]
+    public void DemoOpen_AfterAdoptedFeet_ForgetsOnlyThePlayers(bool replaced, string expected)
     {
         SavedDeals checkpoint = ImpactsCheckpoint() with
         {
-            Feet = new SavedFootsteps(new Dictionary<int, int> { [3] = 1 }, new Dictionary<(int, int), (string, SceneSound)> { [(3, 1)] = ("step", Impacts[0]) }, 5),
+            Feet = new SavedFootsteps(new Dictionary<int, int> { [3] = 1 }, new Dictionary<(int, int), (string, SceneSound)> { [(3, 1)] = ("step", ScriptWaveDeckConformanceTests.Dealt(FirstBlast, 0)) }, 5),
         };
         SoundPresenter sound = SharedPresenter();
 
@@ -644,7 +657,7 @@ public sealed partial class CheckpointPassTests
 
         if (replaced)
         {
-            sound.Schedule = new SoundSchedule(Impacts);
+            sound.DemoOpen = true;
         }
 
         sound.SaveDeck().Feet.Fingerprint().ShouldBe(expected);
@@ -655,19 +668,19 @@ public sealed partial class CheckpointPassTests
     /// sets `m_nextWhizTime = 0` (clientsideeffects_test.cpp:192-195). An old demo's whiz left the wait set far ahead; a new
     /// demo hears its first near-miss whenever it comes. The control: kept, the old wait stands.
     /// </summary>
-    /// <param name="replaced">Whether a new demo's schedule is set after the whiz.</param>
+    /// <param name="replaced">Whether a new demo opens after the whiz.</param>
     /// <param name="nextSeconds">`m_nextWhizTime` after.</param>
     /// <param name="lastAsked">The run time last asked about, after.</param>
-    [TestCase(false, 100d, 200d, TestName = "Schedule_KeptAfterAWhiz_KeepsItsWait")]
-    [TestCase(true, 0d, 0d, TestName = "Schedule_SetAfterAWhiz_StartsTheWaitAtZero")]
-    public void Schedule_AfterAWhiz_ResetsTheWaitOnlyForANewDemo(bool replaced, double nextSeconds, double lastAsked)
+    [TestCase(false, 100d, 200d, TestName = "DemoOpen_KeptAfterAWhiz_KeepsItsWait")]
+    [TestCase(true, 0d, 0d, TestName = "DemoOpen_SetAfterAWhiz_StartsTheWaitAtZero")]
+    public void DemoOpen_AfterAWhiz_ResetsTheWaitOnlyForANewDemo(bool replaced, double nextSeconds, double lastAsked)
     {
         SoundPresenter sound = SharedPresenter();
         sound.Whizzes.Restore(new SavedWhiz(100d, 200d));
 
         if (replaced)
         {
-            sound.Schedule = new SoundSchedule(Impacts);
+            sound.DemoOpen = true;
         }
 
         sound.Whizzes.Save().ShouldBe(new SavedWhiz(nextSeconds, lastAsked));

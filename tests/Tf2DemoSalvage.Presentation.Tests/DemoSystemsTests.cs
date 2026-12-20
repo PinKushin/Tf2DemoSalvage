@@ -68,7 +68,7 @@ public sealed class DemoSystemsTests
         spectator.Eyes.ShouldBeNull();
         moment.Viewmodels.ShouldBeNull();
         moments.Source.ShouldBeNull("a closed demo goes on being SAMPLED, which draws its players");
-        sound.Schedule.ShouldBeNull();
+        sound.DemoOpen.ShouldBeFalse();
     }
 
     /// <remarks>The tick interval has one owner, the spectator's; the sound reads it there, whenever it was set (B732).</remarks>

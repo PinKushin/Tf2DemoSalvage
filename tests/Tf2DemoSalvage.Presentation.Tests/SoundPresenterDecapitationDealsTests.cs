@@ -34,7 +34,7 @@ public sealed class SoundPresenterDecapitationDealsTests
     private static SoundPresenter Presenter(List<string> played)
     {
         SoundPresenter presenter = ScriptWaveDeckConformanceTests.Presenter(played, Decapitated);
-        presenter.Schedule = new SoundSchedule([]);
+        presenter.DemoOpen = true;
 
         return presenter;
     }
@@ -50,12 +50,13 @@ public sealed class SoundPresenterDecapitationDealsTests
     /// <summary>
     /// **A seek lands with the playthrough's deck** (D270): the playthrough, played one frame a tick, deals all three; the
     /// seek's pre-roll deals the one its window's host built (`DealOnly`), the landing the one built on it
-    /// (`DealRebuiltLanding`), and play the last. The control: a pre-roll with no host deals none of the window's, and the
-    /// deck differs.
+    /// (`DealRebuiltLanding`), and play the last. The control: a pre-roll whose host built none of the window's deals none
+    /// of them, and the deck differs. (A pre-roll with no host at all hears nothing and leaves the window to the landing,
+    /// whose host has read it: `SoundPresenter`'s heard cursor.)
     /// </summary>
-    /// <param name="hosted">Whether the pre-roll's frames have their host.</param>
+    /// <param name="hosted">Whether the pre-roll's host built the window's corpses.</param>
     [TestCase(true, TestName = "AdoptDeck_APreRollWithItsHost_LandsWithThePlaythroughsDeck")]
-    [TestCase(false, TestName = "AdoptDeck_APreRollWithNoHost_LandsWithAnotherDeck")]
+    [TestCase(false, TestName = "AdoptDeck_APreRollWhoseHostBuiltNone_LandsWithAnotherDeck")]
     public void AdoptDeck_DecapitationsAroundALanding_LandWithThePlaythroughsDeck(bool hosted)
     {
         List<string> heard = [];
@@ -64,10 +65,10 @@ public sealed class SoundPresenterDecapitationDealsTests
 
         List<string> opened = [];
         SoundPresenter window = Presenter(opened);
-        SoundPresenter deals = SoundPresenter.DealsOnly(window.Scripts!, []);
+        SoundPresenter deals = SoundPresenter.DealsOnly(window.Scripts!);
         for (int tick = First; tick < Landing; tick++)
         {
-            deals.DealOnly(tick, hosted ? Host : null);
+            deals.DealOnly(tick, hosted ? Host : new HostReads([], []));
         }
 
         window.AdoptDeck(deals, Landing - 1);

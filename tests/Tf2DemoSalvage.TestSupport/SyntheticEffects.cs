@@ -432,7 +432,11 @@ internal static class SyntheticEffects
     private static int ClassId(DemoSchema schema, string className) =>
         schema.ServerClasses.First(entry => string.Equals(entry.ClassName, className, StringComparison.Ordinal)).Id;
 
-    private static List<DecodedProperty> Properties(
+    /// <summary>`DT_TETFExplosion`, every float unscaled: the table another fixture's demo declares for its blasts.</summary>
+    internal static SendTable ExplosionTable => EffectTables[0].Table;
+
+    /// <summary>The <paramref name="values"/> of a <paramref name="classId"/>, by name, in the decoder's flattened order.</summary>
+    internal static List<DecodedProperty> Properties(
         EntityDecoder decoder, int classId, IReadOnlyDictionary<string, PropertyValue> values)
     {
         IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(classId);

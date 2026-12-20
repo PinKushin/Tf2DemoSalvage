@@ -157,8 +157,11 @@ public sealed partial class ViewerPresenter
         // hears a POV demo from. Outside its eyes they come from where it stands, as any other entity's do.
         _sound.ViewEntity = eyes is { } viewer && viewer == _timeline?.RecorderEntityIndex ? viewer : null;
 
-        // The records (what was heard, the soundscape) are the host's only on the tick it landed on, else the timeline's
-        // record of the same wire data.
+        // What was heard is what the host read, through the tick it drew this frame at; a frame it did not draw hears
+        // nothing, and leaves what it has yet to read to the next. The soundscape falls back to the timeline's record of the
+        // same wire data until that reader goes (D283).
+        DemoHost? drawn = moments?.DrawnHost(tick);
+        HostReads? read = HostReads.Of(drawn);
         SoundPhases phases = _sound.Update(
             output,
             tick,
@@ -167,10 +170,12 @@ public sealed partial class ViewerPresenter
             _audioClock.Elapsed.TotalSeconds,
             recorded,
             _effects.Skip,
-            HostReads.Of(landed));
+            read);
 
+        // Voice steps by what the host read, too: a frame standing a tick short reads the rest of its span next frame, where
+        // stepping by the frame's tick would pass it unread, and the frame after would land again (`VoicePresenter.Update`).
         long voiceAt = Stopwatch.GetTimestamp();
-        PlayVoice(output, tick, ears.Origin, ears.Right, landed?.HudHeard);
+        PlayVoice(output, HostReads.HeardThrough(read, tick), ears.Origin, ears.Right, drawn?.HudHeard);
         long voiced = Stopwatch.GetTimestamp();
 
         StallReport.Sounds(phases with { Voice = voiced - voiceAt }, voiced - soundAt, _audioLog);
@@ -291,7 +296,7 @@ public sealed partial class ViewerPresenter
         _voice.Update(
             output,
             tick,
-            _sound.Schedule?.Jumped ?? false,
+            _sound.Jumped,
             listener,
             right,
             _audioClock.Elapsed.TotalSeconds,

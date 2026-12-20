@@ -607,6 +607,12 @@ internal static class SyntheticPlayer
         /// <summary>The events the player raises in this snapshot's packet, after its entities, in order.</summary>
         public IReadOnlyList<PlayerAnimEvent> Events { get; init; } = [];
 
+        /// <summary>
+        /// The <c>CTETFExplosion</c> blasts in this snapshot's packet, after its events, each a world blast at the player's
+        /// feet: the host's blast feed, whose sounds the client makes (D283).
+        /// </summary>
+        public int Blasts { get; init; }
+
         /// <summary>A <c>svc_SetPause</c> in this snapshot's packet, after its entities, or null for none (B880 review 14).</summary>
         public bool? SetPause { get; init; }
 
@@ -631,6 +637,9 @@ internal static class SyntheticPlayer
 
     /// <summary>Class id of the <c>CTFPlayerResource</c> a <see cref="GestureSnapshot.PlayerResource"/> demo sends.</summary>
     private const int GestureResourceClassId = 5;
+
+    /// <summary>Class id of the <c>CTETFExplosion</c> a <see cref="GestureSnapshot.Blasts"/> snapshot sends.</summary>
+    private const int GestureExplosionClassId = 6;
 
     /// <summary>That resource's entity slot, above every other entity the gesture demo sends.</summary>
     private const int GestureResourceEntityIndex = 50;
@@ -839,12 +848,28 @@ internal static class SyntheticPlayer
                 messages.Insert(0, new SetConVarMessage([new KeyValuePair<string, string>("tf_always_loser", alwaysLoser)]));
             }
 
-            if (snapshot.Events.Count > 0)
+            if (snapshot.Events.Count + snapshot.Blasts > 0)
             {
-                byte[] effects = decoder.EncodeTempEntities(
-                    [.. snapshot.Events.Select(anEvent => AnimEvent(decoder, 1, anEvent))], reliable: false, lengthBits: 0);
+                List<DecodedTempEntity> sent = [.. snapshot.Events.Select(anEvent => AnimEvent(decoder, 1, anEvent))];
 
-                messages.Add(new TempEntitiesMessage(Count: snapshot.Events.Count, BodyBits: effects.Length * 8, Body: effects));
+                for (int blast = 0; blast < snapshot.Blasts; blast++)
+                {
+                    sent.Add(new DecodedTempEntity(
+                        GestureExplosionClassId,
+                        DelaySeconds: 0f,
+                        SyntheticEffects.Properties(decoder, GestureExplosionClassId, new Dictionary<string, PropertyValue>
+                        {
+                            ["m_vecOrigin[0]"] = PropertyValue.FromFloat(snapshot.X),
+                            ["m_vecOrigin[2]"] = PropertyValue.FromFloat(snapshot.Z),
+                            ["m_iWeaponID"] = PropertyValue.FromInt(22),
+                            ["entindex"] = PropertyValue.FromInt(-1),
+                            ["m_iCustomParticleIndex"] = PropertyValue.FromInt(-1),
+                        })));
+                }
+
+                byte[] effects = decoder.EncodeTempEntities(sent, reliable: false, lengthBits: 0);
+
+                messages.Add(new TempEntitiesMessage(Count: sent.Count, BodyBits: effects.Length * 8, Body: effects));
             }
 
             if (snapshot.SetPause is { } paused)
@@ -1104,6 +1129,7 @@ internal static class SyntheticPlayer
             Table("m_iTeam", "m_iTeam"),
             Table("m_iPlayerClass", "m_iPlayerClass"),
         ]));
+        tables.Add(SyntheticEffects.ExplosionTable);
 
         return new DemoSchema(
             tables,
@@ -1114,6 +1140,7 @@ internal static class SyntheticPlayer
                 new ServerClass(GestureWeaponClassId, GestureWeaponClass, "DT_GestureWeapon"),
                 new ServerClass(GestureSniperRifleClassId, "CTFSniperRifle", "DT_GestureWeapon"),
                 new ServerClass(GestureResourceClassId, "CTFPlayerResource", "DT_TFPlayerResource"),
+                new ServerClass(GestureExplosionClassId, "CTETFExplosion", "DT_TETFExplosion"),
             ]);
     }
 

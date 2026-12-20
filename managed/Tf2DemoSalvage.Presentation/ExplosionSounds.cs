@@ -223,8 +223,8 @@ public static class ExplosionSounds
     /// <returns>Both, in tick order.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
-    /// A merge rather than a sort, because <see cref="SoundSchedule"/> walks the result with a cursor and both inputs
-    /// are already in order; a sort would also be free to reorder two sounds on one tick, which a merge never does.
+    /// A merge rather than a sort, because both inputs are already in order; a sort would also be free to reorder two
+    /// sounds on one tick, which a merge never does.
     /// </remarks>
     public static IReadOnlyList<SceneSound> Merged(IReadOnlyList<SceneSound> demo, IReadOnlyList<SceneSound> effects)
     {

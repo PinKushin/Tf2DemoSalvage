@@ -248,7 +248,7 @@ public sealed class FramePresenterTests
             new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance),
             new ActiveLoops(),
             static _ => null,
-            NullLogger.Instance) { Schedule = new SoundSchedule([]) };
+            NullLogger.Instance) { DemoOpen = true };
         FramePresenter frames = new(models, moment, moments, sound, NullLogger.Instance, NullLogger.Instance, NullLogger.Instance);
         ScriptWaveDeckConformanceTests.Silent sink = new();
 
