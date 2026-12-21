@@ -340,10 +340,10 @@ public sealed class MapAssetsTests
         }
 
         // With the demo's models when one is passed: `-- TestRunParameters.Parameter(name=\"demo\", value=\"<f12 .dem>\")`.
-        Core.Scene.DemoTimeline? timeline = TestContext.Parameters.Get("demo") is { Length: > 0 } demo && File.Exists(demo)
-            ? Core.Scene.DemoTimeline.Build(File.ReadAllBytes(demo))
+        DecodedDemo? read = TestContext.Parameters.Get("demo") is { Length: > 0 } demo && File.Exists(demo)
+            ? DecodedDemo.Read(demo, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)
             : null;
-        MapAssets assets = MapAssets.Load(map, SharedGame.Archives, maximumTextureSize: 16, entityModels: DemoModels.Needed(timeline?.Precached, timeline is null ? [] : [.. WeaponModels.ItemsOf(timeline)], SharedGame.Content));
+        MapAssets assets = MapAssets.Load(map, SharedGame.Archives, maximumTextureSize: 16, entityModels: DemoModels.Needed(read?.PreRead?.Precached, read?.Items ?? [], SharedGame.Content));
 
         foreach ((string model, PropModels.ModelFrames frames) in assets.EntityModels.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {

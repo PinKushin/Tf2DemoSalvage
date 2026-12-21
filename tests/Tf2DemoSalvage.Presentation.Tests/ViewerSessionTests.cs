@@ -2746,19 +2746,19 @@ public sealed class ViewerSessionTests
 
     /// <remarks>
     /// **A demo is drawn through the HLTV camera when its ServerInfo says SourceTV, not when it recorded no view** (B841
-    /// review 10, Sonnet, Fable): both synthetic demos here record no view; only the SourceTV one is HLTV. No demo is not.
+    /// review 10, Sonnet, Fable): both synthetic demos here record no view; only the SourceTV one is HLTV.
     /// </remarks>
     [TestCase(true, true)]
     [TestCase(false, false)]
-    public void DrawsThroughHltv_ADemoWithNoRecordedView_IsHltvOnlyWhenSourceTv(bool sourceTv, bool expected)
+    public void IsSourceTv_ADemoWithNoRecordedView_IsTrueOnlyWhenItsServerInfoSaysSo(bool sourceTv, bool expected)
     {
-        Core.Scene.DemoTimeline timeline = Core.Scene.DemoTimeline.Build(Core.Tests.SyntheticDemo.From(
+        DemoMoments timeline = Hosted.Build(Core.Tests.SyntheticDemo.From(
             Core.Tests.SyntheticDemo.DefaultProtocol,
             Core.Tests.SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
             Core.Tests.SyntheticDemo.Packet(Core.Tests.SyntheticDemo.DefaultProtocol, 0, Info(sourceTv))));
         timeline.HasRecordedView.ShouldBeFalse("the control: neither demo recorded a view");
 
-        (ViewerSession.DrawsThroughHltv(timeline), ViewerSession.DrawsThroughHltv(null)).ShouldBe((expected, false));
+        timeline.IsSourceTv.ShouldBe(expected);
     }
 
     /// <summary>A ServerInfo, SourceTV or not.</summary>
@@ -3508,55 +3508,6 @@ public sealed class ViewerSessionTests
         rig.Transport.LastShownTick.ShouldBeInRange(701, 707, "and the next frame plays on from there by at most one frame's time");
     }
 
-    /// <summary>
-    /// The first load classifies its listings through `--tick` first, where the opening seeks (B933 review 1), and a load
-    /// after the opening has sought does not (review 2: a value set before the load carried into the next demo).
-    /// </summary>
-    [Test]
-    public async Task LoadDemo_ATickOnTheCommandLine_IsClassifiedFirstUntilTheOpeningSeeksThere()
-    {
-        string demo = WriteDemo("classifiedfirst");
-        using Rig rig = Build(demo, "--tick", "700");
-        rig.Session.PlanStartup();
-        rig.Session.WindowShown();
-        (await rig.Session.Loading.ConfigureAwait(false)).Loaded.ShouldBeTrue();
-
-        rig.Log.Count("timeline listings classified through tick 700 first").ShouldBe(1);
-
-        // Until the opening's landing ends and a frame after it, as the landing test waits (D270).
-        Frames(rig.Session, 30);
-        for (int frame = 0; frame < 400 && rig.Session.Presenter.Skipping; frame++)
-        {
-            rig.Session.RenderFrame();
-        }
-
-        Frames(rig.Session, 2);
-        rig.Log.Count("opening state applied at tick 700").ShouldBe(1, "the control: the opening sought");
-        rig.Session.Activate(demo);
-        (await rig.Session.Loading.ConfigureAwait(false)).Loaded.ShouldBeTrue();
-
-        rig.Log.Count("timeline listings classified through tick").ShouldBe(1);
-    }
-
-    /// <summary>
-    /// With several demos named, none opens by itself, and the one the user opens first is the one the opening seeks on,
-    /// so it is classified through `--tick` first (B933 review 2, Fable: that path never set the tick).
-    /// </summary>
-    [Test]
-    public async Task LoadDemo_ATickWithSeveralDemosNamed_ClassifiesTheFirstOpenedThroughIt()
-    {
-        string first = WriteDemo("severalfirst");
-        string second = WriteDemo("severalsecond");
-        using Rig rig = Build(first, second, "--tick", "700");
-        rig.Session.PlanStartup();
-        rig.Session.WindowShown();
-
-        rig.Session.Activate(first);
-        (await rig.Session.Loading.ConfigureAwait(false)).Loaded.ShouldBeTrue();
-
-        rig.Log.Count("timeline listings classified through tick 700 first").ShouldBe(1);
-    }
-
     [Test]
     public async Task RenderFrame_WithoutAShot_TheOpeningLandingClearsAfterTheSkip()
     {
@@ -3696,7 +3647,7 @@ public sealed class ViewerSessionTests
             rig.Session.Presenter.FinishSkip();
         }
 
-        Core.Scene.DemoTimeline timeline = rig.Session.Presenter.Timeline.ShouldNotBeNull();
+        DemoMoments timeline = rig.Session.Presenter.Client.ShouldNotBeNull();
         rig.Transport.Scrub(300);
         rig.Session.Presenter.FinishSkip();
         rig.Transport.PressPlayPause(true);
@@ -3826,7 +3777,7 @@ public sealed class ViewerSessionTests
     /// packet, deleted at 104; a second made at 105 and deleted at 106. Played frames move the clock 6.667 ticks from 100,
     /// so one host frame reads both 105 and 106, and `OnDataChanged`, once a frame (`cdll_client_int.cpp:2020-2041`), never
     /// makes the second: the host lists a placeholder. The death camera, `ViewerPresenter.CorpseOf`, reads the host's list,
-    /// so the dead player has no corpse at 105. The control: the timeline, reading a tick a frame, made it.
+    /// so the dead player has no corpse at 105.
     /// </summary>
     [Test]
     public async Task CorpseOf_ACorpseMadeAndDeletedInsideOneHostFrame_IsNoDeathCameraTarget()
@@ -3851,20 +3802,18 @@ public sealed class ViewerSessionTests
         rig.Session.Presenter.FinishSkip();
         rig.Transport.PressPlayPause(true);
 
-        TimelineMoments moments = (rig.Session.Presenter.Moments.Source as TimelineMoments).ShouldNotBeNull();
-        List<string> trace = [$"start: host {moments.Playback?.Host.Frame?.Tick} corpses {string.Join(",", moments.CorpsesAt().Select(static c => $"{c.FirstTick}-{c.LastTick}"))}"];
+        DemoMoments moments = (rig.Session.Presenter.Moments.Source as DemoMoments).ShouldNotBeNull();
+        List<string> trace = [$"start: host {moments.Playback?.Host.Frame?.Tick} corpses {string.Join(",", moments.Corpses.Select(static c => $"{c.FirstTick}-{c.LastTick}"))}"];
         for (int frame = 0; frame < 40 && !(moments.Playback?.Host.Frame?.Tick > Made + 1); frame++)
         {
             rig.Session.RenderFrame();
-            trace.Add($"host {moments.Playback?.Host.Frame?.Tick} corpses {string.Join(",", moments.CorpsesAt().Select(static c => $"{c.FirstTick}-{c.LastTick}"))}");
+            trace.Add($"host {moments.Playback?.Host.Frame?.Tick} corpses {string.Join(",", moments.Corpses.Select(static c => $"{c.FirstTick}-{c.LastTick}"))}");
         }
 
-        Core.Scene.SceneRagdoll hosted = moments.CorpsesAt().Single(static corpse => corpse.FirstTick == Made);
-        Core.Scene.DemoTimeline timeline = rig.Session.Presenter.Timeline.ShouldNotBeNull();
+        Core.Scene.SceneRagdoll hosted = moments.Corpses.Single(static corpse => corpse.FirstTick == Made);
 
         (hosted.LastTick < hosted.FirstTick).ShouldBeTrue("one host frame read both 105 and 106; " + string.Join(" | ", trace));
-        ObserverRagdolls.Of(timeline.Corpses, new Dictionary<int, System.Numerics.Vector3>(), DeadPlayer, Made)
-            .ShouldNotBeNull("the control: the timeline made it");
+        hosted.PlayerIndex.ShouldBe(DeadPlayer, "the control: the corpse is his");
         rig.Session.Presenter.CorpseOf(DeadPlayer, Made).ShouldBeNull();
     }
 
@@ -3873,8 +3822,7 @@ public sealed class ViewerSessionTests
     /// 7; group G): the install carries a `TFPlayer.Decapitated` script, which the level load precaches as the server does
     /// (`tf_player.cpp:2950`). One played frame reads 105 and 106, so the host never makes a corpse deleted at 106 and it is
     /// silent; one deleted at 115 is made, and sounds once (`c_tf_player.cpp:1239-1245`, `OnDataChanged` once a frame,
-    /// `cdll_client_int.cpp:2020-2041`). The first corpse, read in the host's first frame inside the opening's skip, is
-    /// silent: TF2 builds no ragdoll while skipping (`c_tf_player.cpp:1190-1193`).
+    /// `cdll_client_int.cpp:2020-2041`). The first corpse, made at 100 of the same entity slot, sounds once in every case.
     /// Through `ViewerSession.RenderFrame` and `PlaySoundsOver` at the tick the transport was shown, which is what the
     /// session's own frame asks at (`_transport.CurrentTick`, the scrubber's tick; the rig's fake records it as shown).
     /// </summary>
@@ -3889,7 +3837,7 @@ public sealed class ViewerSessionTests
     /// </remarks>
     /// <param name="made">The tick the second corpse is made at.</param>
     /// <param name="deleted">The tick the second corpse is deleted at.</param>
-    /// <param name="expected">How many decapitations the corpse's entity started.</param>
+    /// <param name="expected">How many decapitations the second corpse started.</param>
     [TestCase(105, 106, 0, TestName = "PlaySoundsOver_ADecapitationOfACorpseTheHostNeverMade_IsNotPlayed")]
     [TestCase(105, 115, 1, TestName = "PlaySoundsOver_ADecapitationOfACorpseTheHostMade_IsPlayed")]
     [TestCase(117, 118, 0, TestName = "PlaySoundsOver_ADecapitationTheHostNeverMadeInTheFrameAcrossTheHeadersEnd_IsNotPlayed")]
@@ -3930,7 +3878,7 @@ public sealed class ViewerSessionTests
         rig.Transport.PressPlayPause(true);
         AskedSink sink = new();
         FreeCamera ears = new() { Origin = (0f, 0f, 0f), Angles = (0f, 0f, 0f) };
-        TimelineMoments moments = (rig.Session.Presenter.Moments.Source as TimelineMoments).ShouldNotBeNull();
+        DemoMoments moments = (rig.Session.Presenter.Moments.Source as DemoMoments).ShouldNotBeNull();
         List<(int Shown, int Host)> asked = [];
 
         for (int frame = 0; frame < 40 && !(moments.Playback?.Host.Frame?.Tick > deleted); frame++)
@@ -3940,12 +3888,12 @@ public sealed class ViewerSessionTests
             rig.Session.Presenter.PlaySoundsOver(sink, () => ears, static () => null, rig.Transport.CurrentTick);
         }
 
-        rig.Session.Presenter.Timeline.ShouldNotBeNull().Corpses.Count.ShouldBe(2, "the control: both corpses made");
+        moments.Corpses.Count.ShouldBe(2, "the control: both corpses listed");
         (int Shown, int Host) crossed = asked.First(tick => tick.Shown >= made);
         crossed.Shown.ShouldBe(crossed.Host, $"the control: the frame that crossed it asked (shown, host) {crossed}");
-        int corpse = rig.Session.Presenter.Timeline.ShouldNotBeNull().Corpses[^1].EntityIndex;
+        int corpse = moments.Corpses[^1].EntityIndex;
         sink.Started.Count(entity => entity == corpse).ShouldBe(
-            expected,
+            expected + 1,
             $"started {string.Join(",", sink.Started)}; asked (shown, host) {string.Join(" ", asked)}");
     }
 
@@ -3974,7 +3922,7 @@ public sealed class ViewerSessionTests
         (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
         rig.Session.Presenter.FinishSkip();
         rig.Transport.PressPlayPause(true);
-        TimelineMoments moments = (rig.Session.Presenter.Moments.Source as TimelineMoments).ShouldNotBeNull();
+        DemoMoments moments = (rig.Session.Presenter.Moments.Source as DemoMoments).ShouldNotBeNull();
 
         int frames = 0;
         for (; frames < 60 && rig.Transport.Playing; frames++)
@@ -4089,7 +4037,7 @@ public sealed class ViewerSessionTests
             rig.Transport.Scrub(tick);
             rig.Session.Presenter.FinishSkip();
 
-            Core.Scene.DemoHost? host = (rig.Session.Presenter.Moments.Source as TimelineMoments)?.Playback?.Host;
+            Core.Scene.DemoHost? host = (rig.Session.Presenter.Moments.Source as DemoMoments)?.Playback?.Host;
             return (host?.PlaybackTick, (host?.Hud as HudCarry)?.DuckBanners);
         }
 

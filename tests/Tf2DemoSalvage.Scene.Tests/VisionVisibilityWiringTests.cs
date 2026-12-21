@@ -61,7 +61,7 @@ public sealed class VisionVisibilityWiringTests
         scene.Build(
             [],
             [Worn(Balloonicorn, entity: 20, wearer: 4), Worn(RobotSkin, entity: 21, wearer: 4), ammo],
-            Info() with { Recorder = null, Vision = new VisionFrame(vision, vision, new ConVarPlayback()) });
+            Info() with { Recorder = null, Vision = (vision, vision) });
 
         scene.ShouldSatisfyAllConditions(
             () => scene.Drawn.Where(prop => prop.ItemDefinitionIndex is not null).Select(prop => prop.ItemDefinitionIndex)
@@ -98,7 +98,7 @@ public sealed class VisionVisibilityWiringTests
         scene.Build(
             [],
             [Worn(Balloonicorn, entity: 20, wearer: 4), Worn(Rainblower, entity: 21, wearer: 3)],
-            Info() with { Recorder = 3, Vision = new VisionFrame(0, 0, new ConVarPlayback()) });
+            Info() with { Recorder = 3, Vision = (0, 0) });
 
         // The Rainblower has no filter of its own, so it stays; the Balloonicorn goes.
         scene.Drawn.Select(prop => prop.EntityIndex).ShouldBe([21]);

@@ -104,9 +104,7 @@ public sealed class PlayerAnimState
             return;
         }
 
-        // `C_BaseAnimating::SelectWeightedSequence`, with the main sequence as the current one; 0 with no header.
-        int Select(string name) =>
-            player.Model?.SelectWeightedSequence?.Invoke(name, player.Sequence, ActivityPickSeed(player.Index, name, tick)) ?? 0;
+        int Select(string name) => SelectGesture(player, name, tick);
 
         switch (anEvent)
         {
@@ -140,6 +138,10 @@ public sealed class PlayerAnimState
 
         Slots.Restart(trigger.Slot, activity, trigger.AutoKill, translate, Select);
     }
+
+    /// <summary>`C_BaseAnimating::SelectWeightedSequence`, with the main sequence as the current one; 0 with no header.</summary>
+    private static int SelectGesture(ClientEntity player, string activity, long tick) =>
+        player.Model?.SelectWeightedSequence?.Invoke(activity, player.Sequence, ActivityPickSeed(player.Index, activity, tick)) ?? 0;
 
     /// <summary>
     /// `C_TFPlayer::OnNewModel`'s player half, after the base (`c_tf_player.cpp:5343-5361`): `InitializePoseParams` sets each
@@ -289,8 +291,8 @@ public sealed class PlayerAnimState
 
     /// <summary>`CMultiPlayerAnimState::ComputeMainSequence` (`multiplayer_animstate.cpp:1124-1203`).</summary>
     /// <remarks>
-    /// `CalcMainActivity` is the timeline's port (`PlayerActivityState.For`, the feed's `HandleJumping`, `HandleSwimming` and
-    /// `HandleMoving`'s cancel), stepped here once a frame as the engine steps it. Its `RestartMainSequence` calls
+    /// `CalcMainActivity` is `PlayerActivityState.For` with the feed's `HandleJumping`, `HandleSwimming` and
+    /// `HandleMoving`'s cancel, stepped here once a frame as the engine steps it. Its `RestartMainSequence` calls
     /// (`:787-795`) set the cycle at once (<see cref="ClientEntityList.ApplyMainRestarts"/>).
     /// **Not ported:** the stun, passtime and CYOA checks before the base (`tf_playeranimstate.cpp:722`),
     /// `m_nSpecificMainSequence`, and `ResetGroundSpeed` (`:1206`), whose interpolators are not ported.
@@ -310,6 +312,18 @@ public sealed class PlayerAnimState
 
         PlayerActivity? jumping = gestures.HandleJumping(
             index, velocity.Z, player.Flags, waistDeep, body.Grappling, body.FiringHeavy, frame.CurTime, body.Script, body.CrouchWalks);
+
+        // `RestartGesture( GESTURE_SLOT_JUMP, ACT_MP_JUMP_LAND )` (`tf_playeranimstate.cpp:1453`, `:1507`).
+        if (gestures.TakeLanding(index))
+        {
+            Slots.Restart(
+                GestureSlot.Jump,
+                PlayerGestureFeed.LandActivity,
+                autoKill: true,
+                name => frame.Translate is { } land && body.Context.Holder is { } lander ? land(lander, name, model.DeclaresActivity) : name,
+                name => SelectGesture(player, name, frame.Tick));
+        }
+
         MainSequenceComputed = true;
         JumpAnswer = jumping;
         PlayerActivity reached = PlayerActivityState.For(player.Flags, speed, waistDeep, alive: true, jumping, body.Posture);
@@ -576,7 +590,7 @@ public sealed class PlayerAnimState
 }
 
 /// <summary>What one frame hands one player's anim state beyond the player (D283 step 6).</summary>
-/// <param name="Body">What `CalcMainActivity` reads off the player and his weapon (<see cref="DemoTimeline.BodyOf"/>).</param>
+/// <param name="Body">What `CalcMainActivity` reads off the player and his weapon (<see cref="ClientReads.PlayerBodyOf"/>).</param>
 /// <param name="Gestures">The anim states' jump, swim, deployed-hold and gesture memory, shared with `DoAnimationEvent`.</param>
 /// <param name="CurTime">`gpGlobals->curtime`.</param>
 /// <param name="Tick">The whole tick the frame is on, which keys the variant roll (D233).</param>

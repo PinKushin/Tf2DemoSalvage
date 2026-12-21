@@ -18,7 +18,11 @@ namespace Tf2DemoSalvage.Presentation;
 /// </remarks>
 public sealed class HudEventFeed
 {
+    /// <summary>The last tick heard.</summary>
     private int? _lastTick;
+
+    /// <summary>The last tick shown, which a host standing a tick short of its frame has not been heard through (B954): a step back is from here.</summary>
+    private int _lastShown;
 
     /// <summary>What the next reset hears after: set by <see cref="Forget"/>, else the reset tick's own items alone.</summary>
     private int? _since;
@@ -30,33 +34,30 @@ public sealed class HudEventFeed
     /// The events to deliver this frame: what the host has read (D283 group C, <see cref="DemoHost.HudHeard"/>), up to the
     /// tick it has read through.
     /// </summary>
-    /// <param name="timeline">The demo, for its tick interval.</param>
+    /// <param name="secondsPerTick">The demo's tick interval, or 0 when it does not say.</param>
     /// <param name="host">The host whose reads the HUD hears, or null for none: then nothing has been read.</param>
     /// <param name="tick">The tick now shown.</param>
     /// <returns>Whether this is a seek, and the events in order.</returns>
     /// <remarks>
     /// `CClientState::ProcessGameEvent` (engine.dll x64 `0x1801f9510`) and `ProcessUserMessage` (`0x1801fa010`) hand each item
     /// to the HUD as it is read, so a host standing a tick short of the frame (B954) has not handed over that tick's items:
-    /// the feed hears through the host's tick and takes them the frame it reads them. The timeline's record is no longer
-    /// read (D283 group G): production has a host for every demo it has a timeline for. The feed hands the host its
+    /// the feed hears through the host's tick and takes them the frame it reads them. The feed hands the host its
     /// <see cref="Settings"/>, so the host keeps its items for the same HUD reach this feed's longest window spans.
     /// </remarks>
     public (bool Reset, IReadOnlyList<SceneGameEvent> Events, IReadOnlyList<SceneUserMessage> UserMessages) Advance(
-        DemoTimeline timeline, DemoHost? host, int tick)
+        float secondsPerTick, DemoHost? host, int tick)
     {
-        ArgumentNullException.ThrowIfNull(timeline);
-
-        float interval = Interval(timeline);
+        float interval = Interval(secondsPerTick);
         if (host is null)
         {
-            return Advance([], [], interval, tick);
+            return Hear([], [], interval, tick, tick);
         }
 
         host.HudReach = Settings;
 
         // The host's lists grow and are pruned in place, so whether they are in tick order is asked again each frame.
         (_eventsOrderOf, _messagesOrderOf) = (null, null);
-        return Advance(host.HudHeard.Events, host.HudHeard.Messages, interval, Math.Min(tick, host.PlaybackTick));
+        return Hear(host.HudHeard.Events, host.HudHeard.Messages, interval, Math.Min(tick, host.PlaybackTick), tick);
     }
 
     /// <summary>The events to deliver this frame from a stream, and whether the HUD must be emptied first.</summary>
@@ -88,9 +89,16 @@ public sealed class HudEventFeed
         ArgumentNullException.ThrowIfNull(events);
         ArgumentNullException.ThrowIfNull(messages);
 
-        bool reset = Resets(tick, interval);
-        int from = From(tick, interval);
+        return Hear(events, messages, interval, tick, tick);
+    }
 
+    private (bool Reset, IReadOnlyList<SceneGameEvent> Events, IReadOnlyList<SceneUserMessage> UserMessages) Hear(
+        IReadOnlyList<SceneGameEvent> events, IReadOnlyList<SceneUserMessage> messages, float interval, int tick, int shown)
+    {
+        bool reset = Resets(shown, interval);
+        int from = reset ? _since ?? tick - 1 : _lastTick!.Value;
+
+        _lastShown = shown;
         _lastTick = tick;
         _since = null;
 
@@ -102,25 +110,22 @@ public sealed class HudEventFeed
         return (reset, crossed, arrived);
     }
 
-    /// <summary>The last tick already heard: the tick before a reset's, or what <see cref="Forget"/> named, else the last tick.</summary>
-    private int From(int tick, float interval) => Resets(tick, interval) ? _since ?? tick - 1 : _lastTick!.Value;
-
-    /// <summary>Whether <see cref="Advance(DemoTimeline, DemoHost, int)"/> at a tick would reset: after a seek, a step back, or a move longer than the HUD's reach.</summary>
+    /// <summary>Whether <see cref="Advance(float, DemoHost, int)"/> at a tick would reset: after a seek, a step back, or a move longer than the HUD's reach.</summary>
     /// <param name="tick">The tick to be shown.</param>
     /// <param name="interval">Seconds per tick.</param>
     /// <returns>True for a reset.</returns>
     public bool Resets(int tick, float interval) =>
-        _lastTick is not { } last || tick < last || tick - last > WindowReach.HudTicks(Settings, interval);
+        _lastTick is not { } last || tick < _lastShown || tick - last > WindowReach.HudTicks(Settings, interval);
 
     /// <summary>
-    /// A seek's HUD pre-roll begins (D270, D275, above Valve; B876): the next <see cref="Advance(DemoTimeline, DemoHost, int)"/> resets
+    /// A seek's HUD pre-roll begins (D270, D275, above Valve; B876): the next <see cref="Advance(float, DemoHost, int)"/> resets
     /// and hears the items after <paramref name="since"/> — the tick before the pre-roll's first, or, from the demo's first
     /// tick, everything before it.
     /// </summary>
     /// <param name="since">The last tick not heard, or null for the reset tick's own items alone.</param>
     public void Forget(int? since = null) => (_lastTick, _since) = (null, since);
 
-    /// <summary>How many events and user messages the last <see cref="Advance(DemoTimeline, DemoHost, int)"/> looked at.</summary>
+    /// <summary>How many events and user messages the last <see cref="Advance(float, DemoHost, int)"/> looked at.</summary>
     public int Examined { get; private set; }
 
     private object? _eventsOrderOf;
@@ -165,8 +170,7 @@ public sealed class HudEventFeed
     /// left them (<see cref="SceneGameEvent.Vision"/>): `UpdateLocalPlayerVisionFlags` runs in `OnRenderStart`
     /// (`cdll_client_int.cpp:2151`), after the frame's packets, and `CTFHudDeathNotice::OnGameEvent` reads it
     /// (`tf_hud_deathnotice.cpp:790`, `cdll_util.cpp:117-125`). A seek's window, a rewind's, or a demo opened part way hears
-    /// what the playthrough heard (D270), since its HUD ticks are host frames. The timeline's lookup of the world at an
-    /// event's tick is gone with its reader (D295).
+    /// what the playthrough heard (D270), since its HUD ticks are host frames.
     /// </remarks>
     public static IReadOnlyList<HudGameEvent> ResolveFrame(IReadOnlyList<SceneGameEvent> events, string mapName)
     {
@@ -192,6 +196,6 @@ public sealed class HudEventFeed
     }
 
     /// <summary>The recording server's tick interval, or TF2's when the demo does not say.</summary>
-    internal static float Interval(DemoTimeline timeline) =>
-        timeline.IntervalPerTick > 0f ? timeline.IntervalPerTick : (float)ScenePropTrack.Tf2TickInterval;
+    internal static float Interval(float secondsPerTick) =>
+        secondsPerTick > 0f ? secondsPerTick : PlaybackClock.DefaultIntervalPerTick;
 }

@@ -366,14 +366,8 @@ public sealed class ModelLoaderTests
 
         public IReadOnlyList<PrecacheArrival> Precached => precached;
 
-        public void PlayersAt(double tick, ICollection<ScenePlayer> into, bool interpolating = true) => into.Clear();
+        public void PlayersInto(IList<ScenePlayer> into) => into.Clear();
 
-        public void PropsAt(double tick, ICollection<SceneProp> into, int? viewEntity = null, bool interpolating = true) => into.Clear();
-
-        public int? RoundStateAt(double tick) => null;
-
-        public void OnNewModel(int entityIndex, int serial, string model, IReadOnlyList<bool> looping, bool staticProp, Func<int, bool>? sequenceLoops = null)
-        {
-        }
+        public void PropsInto(IList<SceneProp> into) => into.Clear();
     }
 }

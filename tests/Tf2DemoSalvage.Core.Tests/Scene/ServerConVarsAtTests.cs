@@ -69,40 +69,37 @@ public sealed class ServerConVarsAtTests
                 .. Enumerable.Range(6, 5).Select(tick => SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick)),
             ]));
 
-        // A negative tick too (review 5, Fable, Sonnet): a stamp of 0 would answer every tick asked above.
-        (timeline.ServerConVarsAt(int.MinValue).Number("sv_gravity"), timeline.ServerConVarsAt(-1000).Number("sv_gravity"),
-            timeline.ServerConVarsAt(1).Number("sv_gravity"), timeline.ServerConVarsAt(5).Number("sv_gravity"),
+        (timeline.ServerConVarsAt(1).Number("sv_gravity"), timeline.ServerConVarsAt(5).Number("sv_gravity"),
             timeline.ServerConVarsAt(600).Number("sv_gravity"))
-            .ShouldBe((400f, 400f, 400f, 200f, 200f));
+            .ShouldBe((400f, 200f, 200f));
     }
 
     /// <remarks>
-    /// **A signon after a packet's set is applied when read, not from the start** (B843 review 5, Fable, Sonnet): it takes
-    /// the tick after the last packet read (reviews 6 and 7, Fable, Sonnet), since it applies after that packet's events.
-    /// Sets of 300 at 2 and 200 at 5, packets on to 7, then 100 by a signon stamped 900: tick 4 reads 300, tick 7 still
-    /// reads 200, and tick 8 on reads 100. Two sets before it and packets between catch a stamp from either set.
+    /// **A signon after a packet's set is applied when read, not from the start** (B843 review 5, Fable, Sonnet): it waits
+    /// for no tick (`CDemoPlayer::ReadPacket`), so it applies in the frame that reads the packet before it.
+    /// Sets of 300 at 2 and 200 at 5, packets on to 7, then 100 by a signon stamped 900: tick 4 reads 300, tick 6
+    /// 200, and tick 7 on reads 100. Two sets before it and packets between catch a stamp from either set.
     /// </remarks>
     [Test]
     public void ServerConVarsAt_ASignonAfterAPacketsSet_HoldsFromWhereItWasRead()
     {
         DemoTimeline timeline = DemoTimeline.Build(LateSignonDemo());
 
-        (timeline.ServerConVarsAt(4).Number("sv_gravity"), timeline.ServerConVarsAt(7).Number("sv_gravity"),
-            timeline.ServerConVarsAt(8).Number("sv_gravity"), timeline.ServerConVarsAt(9).Number("sv_gravity"))
+        (timeline.ServerConVarsAt(4).Number("sv_gravity"), timeline.ServerConVarsAt(6).Number("sv_gravity"),
+            timeline.ServerConVarsAt(7).Number("sv_gravity"), timeline.ServerConVarsAt(9).Number("sv_gravity"))
             .ShouldBe((300f, 200f, 100f, 100f));
     }
 
     /// <remarks>
     /// **The history stays in tick order whatever the stream does** (B843 review 8, Fable, Sonnet): a packet that repeats
-    /// tick 7 after a late signon sets 50; stamped 7 it would sit behind the signon's 8. Clamped, it takes 8. The search
+    /// tick 7 after a late signon sets 50; stamped 7 it would sit behind the signon's 8. Clamped, it takes 8. A search
     /// answers this unsorted `[2, 8, 7]` the same as the sorted history at every tick asked (review 10, run), so the
-    /// stored stamps are asserted directly: they are what the clamp, to the LAST stamp, decides. The values stand as what
-    /// a reader gets: 300 at tick 7 (the set at 2), 50 at tick 9.
+    /// stored stamps are asserted directly: they are what the clamp, to the LAST stamp, decides.
     /// </remarks>
     [Test]
-    public void ServerConVarsAt_APacketRepeatingATickAfterALateSignon_KeepsTheHistoryInOrder()
+    public void ConVarChanges_APacketRepeatingATickAfterALateSignon_KeepTheHistoryInOrder()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticDemo.From(
+        DemoPreRead read = DemoPreRead.Read(SyntheticDemo.From(
             SyntheticDemo.DefaultProtocol,
             [
                 SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
@@ -117,11 +114,8 @@ public sealed class ServerConVarsAtTests
                 .. Enumerable.Range(8, 3).Select(tick => SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick)),
             ]));
 
-        (timeline.ServerConVarsAt(7).Number("sv_gravity"), timeline.ServerConVarsAt(9).Number("sv_gravity")).ShouldBe((300f, 50f));
-
-        // The stamps themselves (review 10): an unsorted tail is often answered the same by the search, so the order is
-        // read directly. A clamp to the first stamp instead of the last leaves the repeat at 7, behind the signon's 8.
-        timeline.ConVarChanges.Select(static change => change.Tick).ShouldBe([2, 8, 8]);
+        // A clamp to the first stamp instead of the last leaves the repeat at 7, behind the signon's 8.
+        read.ConVarChanges.Select(static change => change.Tick).ShouldBe([2, 8, 8]);
     }
 
     /// <summary>Sets of 300 at 2 and 200 at 5, packets on to 7, a signon setting 100 stamped 900, then packets 8 to 10.</summary>

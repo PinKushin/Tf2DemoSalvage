@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
@@ -24,6 +25,9 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 public sealed partial class HostSeekTests
 {
     private const int Looping = 1;
+
+    /// <summary>The tick the scout enters at, the first a playthrough has anyone to draw.</summary>
+    private const int Entered = 100;
 
     /// <summary>A red scout from tick 100 to 1000, walking back and forth, jumping at 300 and landing at 320.</summary>
     private static readonly byte[] Bytes = SyntheticPlayer.DemoOfGestures(
@@ -45,8 +49,6 @@ public sealed partial class HostSeekTests
                     // Someone else's body, with a class to draw and animate him by: a recorder is not drawn in his own eyes.
                     RecorderSlot = 1,
                     PlayerResource = true,
-                    ClientSideAnimation = true,
-                    StatesServerTick = true,
                     X = 64f + (tick % 200),
                     Events = tick == 300 ? [PlayerAnimEvent.Jump] : [],
                     Blasts = tick >= FirstBlast && (tick - FirstBlast) % BlastEvery == 0 ? 1 : 0,
@@ -96,7 +98,7 @@ public sealed partial class HostSeekTests
     }
 
     /// <summary>Every tick of the HUD's reach before <paramref name="target"/> asked once, in order, each on a host landed there.</summary>
-    private static void ShouldHaveHeardTheReachOnTheHost(List<(int Tick, int? Landed)> asked, DemoTimeline timeline, int target)
+    private static void ShouldHaveHeardTheReachOnTheHost(List<(int Tick, int? Landed)> asked, DemoMoments timeline, int target)
     {
         int reach = WindowReach.HudTicks(new WindowSettings(), timeline.IntervalPerTick);
         int from = Math.Max(timeline.FirstTick, target - reach);
@@ -110,7 +112,7 @@ public sealed partial class HostSeekTests
     private static List<(int Tick, int? Landed)> WithAHud(Seeker seek)
     {
         List<(int Tick, int? Landed)> asked = [];
-        TimelineMoments moments = (TimelineMoments)seek.Moments.Source!;
+        DemoMoments moments = (DemoMoments)seek.Moments.Source!;
 
         seek.Frames.AttachHud(new HudWindow(
             new FpsPanelTests.SolidGdi(),
@@ -118,7 +120,7 @@ public sealed partial class HostSeekTests
             static () => "cp_test",
             tick =>
             {
-                asked.Add((tick, moments.LandedHost(tick)?.PlaybackTick));
+                asked.Add((tick, moments.Host?.PlaybackTick));
 
                 return (new HudView(seek.Timeline, tick, null, null, null, null, 1f, 90f, CameraMode.Free, null), [], seek.Frame(tick));
             },
@@ -132,7 +134,7 @@ public sealed partial class HostSeekTests
 
     /// <summary>
     /// **A pre-roll's window is posed through the camera the view would have at each of its ticks** (D271, the lead's design):
-    /// the camera is asked for 317 to 449 and no tick before, and each tick's world pass collates under that camera's frustum
+    /// the camera is asked for 250 to 449 and no tick before, and each tick's world pass collates under that camera's frustum
     /// (the models' own record of the view they collated by, `EntityModelSet.WorldView`), where with no camera it collates
     /// under the view that sees nothing — the control.
     /// </summary>
@@ -159,8 +161,9 @@ public sealed partial class HostSeekTests
         seek.Show(450d);
 
         // Paused: the window runs through the target (review 7 C).
-        asked.ShouldBe([.. Enumerable.Range(317, 450 - 317 + 1)]);
-        collatedByACamera.Skip(1).ShouldAllBe(static camera => camera, "every window tick after the first collated by its camera");
+        asked.ShouldBe([.. Enumerable.Range(450 - FramePresenter.CameraTicks, FramePresenter.CameraTicks + 1)]);
+        collatedByACamera.Skip(FramePresenter.CameraTicks - FramePresenter.PreRollTicks + 1)
+            .ShouldAllBe(static camera => camera, "every window tick after the first collated by its camera");
         seek.Models.WorldView.ShouldNotBeNull().Frustum.SeesNothing.ShouldBeFalse();
     }
 
@@ -184,7 +187,7 @@ public sealed partial class HostSeekTests
         seek.Show(450d);
 
         seek.Playing.ShouldBeFalse("the control: a seek made paused");
-        playsThrough.Count.ShouldBe(450 - 317 + 1);
+        playsThrough.Count.ShouldBe(FramePresenter.CameraTicks + 1);
         playsThrough.ShouldAllBe(static through => through);
         seek.Moments.PlaysThrough.ShouldBeFalse("given back once the window is posed");
     }
@@ -241,11 +244,11 @@ public sealed partial class HostSeekTests
             SyntheticDemo.Synced(Bytes), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
             _ => new ClientEntityList(_ => false), 0);
         int jumps = 0;
-        TimelineMoments moments = new(seek.Timeline) { Playback = playback, Jumps = () => jumps };
+        DemoMoments moments = Hosted.On(Bytes, playback);
+        moments.Jumps = () => jumps;
         seek.Moments.Source = moments;
         playback.WalkFrame().ShouldBeTrue("the control: the walk is under way");
         int drawn = seek.Timeline.FirstTick + 20;
-        List<SceneProp> props = [];
 
         for (int frame = 0; frame < 400 && playback.WaitsFor(drawn); frame++)
         {
@@ -254,13 +257,13 @@ public sealed partial class HostSeekTests
 
         for (int tick = seek.Timeline.FirstTick; tick <= drawn; tick++)
         {
-            moments.PropsAt(tick, props);
+            moments.Run(tick, playing: true);
         }
 
         // Shown, so the frame drawn is this demo's (review 5): a demo's first show is a seek, in one call here.
         seek.Play(drawn);
-        moments.Drew(drawn).ShouldBeTrue("the control: the host drew the frame shown");
-        int windowFirst = 450 - FramePresenter.PreRollTicks;
+        playback.Host.DrawnTick.ShouldBe(drawn, "the control: the host drew the frame shown");
+        int windowFirst = 450 - FramePresenter.CameraTicks;
         long hostDrawn = BitConverter.DoubleToInt64Bits(playback.Host.DrawnTick);
         List<double> windowTicks = [];
         seek.Frames.CameraAt = tick =>
@@ -292,8 +295,8 @@ public sealed partial class HostSeekTests
                 windowTicks.ShouldBeEmpty("held before the window while the jump waits");
                 seek.Shown.Count.ShouldBe(shown, "nothing new shown while held");
                 seek.Frames.Skip.ShouldBe(before, "the skip is the landing's, not a held frame's (review 2)");
-                moments.HoldsFrame.ShouldBeTrue("the frame drawn, its corpses included, is the host's (review 4)");
-                moments.PropsAt(drawn, props);
+                moments.SeekHolds.ShouldBeTrue("the frame drawn, its corpses included, holds (review 4)");
+                moments.Run(drawn, playing: true);
                 BitConverter.DoubleToInt64Bits(playback.Host.DrawnTick).ShouldBe(hostDrawn, "the host holds the frame drawn");
                 held++;
                 playback.WalkFrame().ShouldBeTrue("the walk reaches the window before dem_stop");
@@ -303,28 +306,29 @@ public sealed partial class HostSeekTests
         held.ShouldBeGreaterThan(1, "the control: the jump waited over several frames");
         windowTicks.ShouldNotBeEmpty();
         windowTicks[0].ShouldBe(windowFirst);
-        moments.HoldsFrame.ShouldBeFalse("a begun seek's ticks are its own frames");
+        moments.SeekHolds.ShouldBeFalse("a begun seek's ticks are its own frames");
         seek.Frames.Skip.ShouldNotBeNull().Skipped.ShouldBeTrue("the begun seek publishes its jump");
         seek.Frames.Skip.Tick.ShouldBe(450);
     }
 
     /// <summary>
-    /// **A seek short enough to land in one call still freezes while its jump waits** (D292): it waits to begin, so the frame
-    /// drawn holds until the walk can land it, and it publishes no skip until then (the lead, Gemini, step 2a review 1;
-    /// every seat, review 2). The control: the jump waits when asked.
+    /// **A seek freezes while its jump waits** (D292): it waits to begin, so the frame drawn holds until the walk can land it,
+    /// and it publishes no skip until then (the lead, Gemini, step 2a review 1; every seat, review 2). The control: the jump
+    /// waits when asked.
     /// </summary>
     [Test]
-    public void Show_AShortSeekWhoseJumpWaits_HoldsBeforeItBegins()
+    public void Show_ASeekWhoseJumpWaits_HoldsBeforeItBegins()
     {
         Seeker seek = new();
         using DemoPlayback playback = new(
             SyntheticDemo.Synced(Bytes), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
             _ => new ClientEntityList(_ => false), 0);
         int jumps = 0;
-        TimelineMoments moments = new(seek.Timeline) { Playback = playback, Jumps = () => jumps };
+        DemoMoments moments = Hosted.On(Bytes, playback);
+        moments.Jumps = () => jumps;
         seek.Moments.Source = moments;
         playback.WalkFrame().ShouldBeTrue("the control: the walk is under way");
-        int target = seek.Timeline.FirstTick + 5;
+        int target = 450;
         seek.Frames.SkipsAcrossFrames = true;
         jumps = 1;
         FrameSkip? before = seek.Frames.Skip;
@@ -335,7 +339,6 @@ public sealed partial class HostSeekTests
         seek.Frames.Holding.ShouldBeTrue("held, not landed in the call");
         seek.Shown.ShouldBeEmpty();
         moments.SeekHolds.ShouldBeTrue("the host holds its frame drawn and its jump");
-        moments.HoldsFrame.ShouldBeFalse("nothing of this demo was shown, so the frame drawn is not the host's (review 5)");
         seek.Frames.Skip.ShouldBe(before, "nothing published while held (review 2)");
 
         seek.Frames.DropSkip();
@@ -358,14 +361,14 @@ public sealed partial class HostSeekTests
             SyntheticDemo.Synced(Bytes), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
             _ => new ClientEntityList(_ => false), 0);
         int jumps = 0;
-        TimelineMoments moments = new(seek.Timeline) { Playback = playback, Jumps = () => jumps };
+        DemoMoments moments = Hosted.On(Bytes, playback);
+        moments.Jumps = () => jumps;
         seek.Moments.Source = moments;
         int near = seek.Timeline.FirstTick + 40;
-        List<SceneProp> props = [];
 
         for (int tick = seek.Timeline.FirstTick; tick <= seek.Timeline.FirstTick + 20; tick++)
         {
-            moments.PropsAt(tick, props);
+            moments.Run(tick, playing: true);
         }
 
         playback.WalkFrame().ShouldBeTrue("the control: the walk is under way");
@@ -381,7 +384,7 @@ public sealed partial class HostSeekTests
         seek.Show(near);
         seek.Frames.Skipping.ShouldBeTrue("the control: the first seek is under way");
         seek.Frames.Holding.ShouldBeFalse();
-        moments.JumpWaits(450 - FramePresenter.PreRollTicks).ShouldBeTrue("the control: the second jump waits where the hold asks");
+        moments.JumpWaits(450 - FramePresenter.CameraTicks).ShouldBeTrue("the control: the second jump waits where the hold asks");
 
         jumps = 2;
         seek.Show(450d);
@@ -393,7 +396,7 @@ public sealed partial class HostSeekTests
         seek.Shown.Clear();
         int waited = 0;
 
-        for (int frame = 0; frame < 400 && moments.JumpWaits(450 - FramePresenter.PreRollTicks); frame++)
+        for (int frame = 0; frame < 400 && moments.JumpWaits(450 - FramePresenter.CameraTicks); frame++)
         {
             seek.Frames.StepSkip(seek.Window(450d)).ShouldBeTrue("the seek takes the frame");
             seek.Shown.ShouldBeEmpty("nothing posed while the jump waits");
@@ -441,7 +444,8 @@ public sealed partial class HostSeekTests
             },
             0);
         int jumps = 0;
-        TimelineMoments moments = new(seek.Timeline) { Playback = playback, Jumps = () => jumps };
+        DemoMoments moments = Hosted.On(Bytes, playback);
+        moments.Jumps = () => jumps;
         seek.Moments.Source = moments;
         playback.WalkAhead();
         seek.Frames.SkipsAcrossFrames = spread;
@@ -515,14 +519,14 @@ public sealed partial class HostSeekTests
             SyntheticDemo.Synced(Bytes), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
             _ => new ClientEntityList(_ => false), 0);
         int jumps = 0;
-        TimelineMoments moments = new(seek.Timeline) { Playback = playback, Jumps = () => jumps };
+        DemoMoments moments = Hosted.On(Bytes, playback);
+        moments.Jumps = () => jumps;
         seek.Moments.Source = moments;
         int near = seek.Timeline.FirstTick + 40;
-        List<SceneProp> props = [];
 
         for (int tick = seek.Timeline.FirstTick; tick <= seek.Timeline.FirstTick + 20; tick++)
         {
-            moments.PropsAt(tick, props);
+            moments.Run(tick, playing: true);
         }
 
         playback.WalkFrame().ShouldBeTrue("the control: the walk is under way");
@@ -581,14 +585,14 @@ public sealed partial class HostSeekTests
             SyntheticDemo.Synced(Bytes), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
             _ => new ClientEntityList(_ => false), 0);
         int jumps = 0;
-        TimelineMoments moments = new(seek.Timeline) { Playback = playback, Jumps = () => jumps };
+        DemoMoments moments = Hosted.On(Bytes, playback);
+        moments.Jumps = () => jumps;
         seek.Moments.Source = moments;
         int near = seek.Timeline.FirstTick + 40;
-        List<SceneProp> props = [];
 
         for (int tick = seek.Timeline.FirstTick; tick <= seek.Timeline.FirstTick + 20; tick++)
         {
-            moments.PropsAt(tick, props);
+            moments.Run(tick, playing: true);
         }
 
         playback.WalkFrame().ShouldBeTrue();
@@ -744,7 +748,7 @@ public sealed partial class HostSeekTests
         string Land(double tick)
         {
             seek.Show(tick);
-            sound.Update(new ScriptWaveDeckConformanceTests.Silent(), (int)tick, Ears, EarsRight, now: 0d, move: seek.Frames.Skip, host: seek.Heard((int)tick));
+            sound.Update(new ScriptWaveDeckConformanceTests.Silent(), (int)tick, Ears, EarsRight, now: 0d, move: seek.Frames.Skip, host: seek.Heard());
 
             return sound.DeckFingerprint;
         }
@@ -753,7 +757,7 @@ public sealed partial class HostSeekTests
         string before = Land(800d);
 
         seek.Frames.HudSound(800, ScriptWaveDeckConformanceTests.Script, hudReplaying: false);
-        sound.Update(new ScriptWaveDeckConformanceTests.Silent(), 800, Ears, EarsRight, now: 0d, move: seek.Frames.Skip, host: seek.Heard(800));
+        sound.Update(new ScriptWaveDeckConformanceTests.Silent(), 800, Ears, EarsRight, now: 0d, move: seek.Frames.Skip, host: seek.Heard());
         sound.DeckFingerprint.ShouldNotBe(before, "the control: the HUD's sound was dealt");
 
         Land(450d).ShouldBe(first);
@@ -782,11 +786,11 @@ public sealed partial class HostSeekTests
         played.EntitiesOnly();
 
         // Every frame inside a host frame, as production's are (review 7 D).
-        for (int tick = played.Timeline.FirstTick; tick <= 800; tick++)
+        for (int tick = Entered; tick <= 800; tick++)
         {
             played.Frames.HostFrame(true);
 
-            if (tick == played.Timeline.FirstTick)
+            if (tick == Entered)
             {
                 played.Show(tick);
             }
@@ -878,11 +882,11 @@ public sealed partial class HostSeekTests
 
             played.EntitiesOnly();
 
-            for (int tick = played.Timeline.FirstTick; tick <= (throughTheWholeTick ? 450 : 449); tick++)
+            for (int tick = Entered; tick <= (throughTheWholeTick ? 450 : 449); tick++)
             {
                 played.Frames.HostFrame(true);
 
-                if (tick == played.Timeline.FirstTick)
+                if (tick == Entered)
                 {
                     played.Show(tick);
                 }
@@ -935,11 +939,11 @@ public sealed partial class HostSeekTests
 
         played.EntitiesOnly();
 
-        for (int tick = played.Timeline.FirstTick; tick <= 450; tick++)
+        for (int tick = Entered; tick <= 450; tick++)
         {
             played.Frames.HostFrame(true);
 
-            if (tick == played.Timeline.FirstTick)
+            if (tick == Entered)
             {
                 played.Show(tick);
             }
@@ -982,22 +986,22 @@ public sealed partial class HostSeekTests
         seeker.Moments.PoseNow(Watching.Frustum(), default, eye: Watching.Origin);
         seeker.Drawn.ShouldNotBeEmpty("the instrument: the scout is drawn");
 
-        sound.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d, move: seeker.Frames.Skip, host: seeker.Heard(tick));
+        sound.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d, move: seeker.Frames.Skip, host: seeker.Heard());
 
         return $"{seeker.Host?.PlaybackTick} {seeker.Host?.Digest()} {string.Join(' ', seeker.Drawn)} " +
-            $"vision {seeker.Moments.VisionDrawn?.Vision} deck {sound.DeckFingerprint}";
+            $"vision {(seeker.Moments.Source as DemoMoments)?.Vision?.Vision} deck {sound.DeckFingerprint}";
     }
 
     /// <summary>A pipeline of the test's own, wired as the window's is.</summary>
     private sealed class Pipe
     {
-        private Pipe(DemoTimeline timeline)
+        private Pipe(DemoMoments timeline)
         {
             PropModels.ModelFrames frames = ScoutFrames();
 
             Models = new() { Geometry = _ => frames };
             Moment = new MomentScene(Models, new ViewmodelScene(), NullLogger.Instance) { Appearance = new Scout() };
-            Moments = new MomentPresenter(Moment, new FrameLedger(), NullLogger.Instance) { Source = new TimelineMoments(timeline) };
+            Moments = new MomentPresenter(Moment, new FrameLedger(), NullLogger.Instance) { Source = timeline };
             Moments.Hear(Models);
             Timeline = timeline;
         }
@@ -1008,9 +1012,9 @@ public sealed partial class HostSeekTests
 
         public MomentPresenter Moments { get; }
 
-        public DemoTimeline Timeline { get; }
+        public DemoMoments Timeline { get; }
 
-        public static Pipe Over(DemoTimeline timeline) => new(timeline);
+        public static Pipe Over(DemoMoments timeline) => new(timeline);
 
         /// <summary>A stand, a run and a float, each one cycle a second (as `SeekDrawsThePlaythroughTests`).</summary>
         private static PropModels.ModelFrames ScoutFrames()
@@ -1071,11 +1075,11 @@ public sealed partial class HostSeekTests
 
         public Seeker(SoundPresenter? sound = null, DemoPlayback? playback = null)
         {
-            _pipe = Pipe.Over(DemoTimeline.Build(Bytes));
+            _pipe = Pipe.Over(Hosted.Build(Bytes));
 
             if (playback is not null)
             {
-                _pipe.Moments.Source = new TimelineMoments(_pipe.Timeline) { Playback = playback, Jumps = () => _jumps };
+                _pipe.Moments.Source = new DemoMoments(playback, DemoPreRead.Read(Bytes)) { Jumps = () => _jumps };
             }
 
             Frames = new FramePresenter(
@@ -1087,10 +1091,10 @@ public sealed partial class HostSeekTests
                 NullLogger.Instance);
         }
 
-        public DemoTimeline Timeline => _pipe.Timeline;
+        public DemoMoments Timeline => (_pipe.Moments.Source as DemoMoments) ?? _pipe.Timeline;
 
         /// <summary>The host the last frame was drawn from, or null with no playback.</summary>
-        public DemoHost? Host => (_pipe.Moments.Source as TimelineMoments)?.Playback?.Host;
+        public DemoHost? Host => (_pipe.Moments.Source as DemoMoments)?.Playback?.Host;
 
         /// <summary>What the last frame drew, a prop each: who, on what model, posed how.</summary>
         public IEnumerable<string> Drawn => _pipe.Moment.Drawn.Select(static prop => $"{prop.EntityIndex} {prop.ModelPath} {prop.Pose}");
@@ -1099,8 +1103,8 @@ public sealed partial class HostSeekTests
 
         public MomentPresenter Moments => _pipe.Moments;
 
-        /// <summary>What the host landed on <paramref name="tick"/> has read, as production's sound pass asks it (`ViewerPresenter.Sound`).</summary>
-        public HostReads? Heard(int tick) => HostReads.Of((_pipe.Moments.Source as TimelineMoments)?.DrawnHost(tick));
+        /// <summary>What the host has read, as production's sound pass asks it (`ViewerPresenter.Sound`).</summary>
+        public HostReads? Heard() => HostReads.Of(Host);
 
         /// <summary>
         /// Entities only on every frame (no effects or HUD to build without an install). **Not simulating only** (B876 review

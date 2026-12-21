@@ -10148,9 +10148,12 @@ the road,, because theres probably a reason valve doesnt do it"* (`docs/memory/a
 - **Open question, not answered:** why Valve does not do it. The client plays a demo forward and cannot see a value
   before it arrives; whether there is a reason beyond that (a team that is genuinely unassigned at first, a class
   chosen after the first sighting) is unknown.
-- **Shape, so the builder stays resumable:** `Backfill` rewrote finished frames after the pass. Now `FirstStatedRoster`
-  records each player's first statement as each frame becomes final (only the last frame is ever replaced), and
-  `TimelineFrames` fills a frame from it when the frame is READ. No frame is rewritten; the table is cloneable.
+- **Shape since D283 (2026-12-21):** the walk ahead (`DemoPlayback.WalkFrame`) records each player's first statement in
+  `FirstStatedRoster`, and `DemoMoments.PlayersInto` fills a drawn player from it. Until the walk has passed the statement
+  the player is drawn as TF2 draws him. The HUD reads the client directly and stays TF2's. Held by
+  `PlayersInto_PlayerEntersBeforeTheirTeamIsStated_ReadsTheFirstStatedTeam`.
+- **The timeline's shape, gone with it:** `Backfill` rewrote finished frames after the pass; then `TimelineFrames` filled a
+  frame from the table when it was read.
 - Output identical: `timeline-fingerprint` hashes unchanged on f12, rgl-pug-2026-08-10-pov and
   movement-test-pov-cp_process. **But the control says that proves little:** with the table disconnected the three
   hashes are ALSO unchanged — none of those demos has a player sighted before a stated team or class — so the fill is

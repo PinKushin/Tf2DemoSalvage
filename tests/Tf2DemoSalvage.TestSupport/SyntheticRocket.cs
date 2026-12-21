@@ -150,6 +150,7 @@ internal static class SyntheticRocket
             commands.Add(SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,
                 tick,
+                new NetTickMessage(tick, 0, 0),
                 new PacketEntitiesMessage(
                     MaxEntries: 96,
                     IsDelta: index > 0,

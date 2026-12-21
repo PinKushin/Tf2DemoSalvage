@@ -51,18 +51,6 @@ public sealed class SoundscapeSamplingTests
         timeline.SoundscapeAt(11).ShouldBeNull();
     }
 
-    /// <remarks>
-    /// **The storage itself**: one sample, not one per player per tick. Before D217 this was six — (5, 7) at each of
-    /// three ticks, since each differed from the one stored before it.
-    /// </remarks>
-    [Test]
-    public void Soundscapes_TwoPlayersHoldingDifferentSoundscapes_StoreOneSample()
-    {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfSoundscapes([10, 11, 12], (1, 5), (2, 7)));
-
-        timeline.Soundscapes.Select(sample => (sample.Tick, sample.Soundscape.Index)).ShouldBe([(10, 5)]);
-    }
-
     /// <remarks>The control: before the first sample's tick there is none, so the lookup is not answering a constant.</remarks>
     [Test]
     public void SoundscapeAt_BeforeTheFirstSample_IsNull()

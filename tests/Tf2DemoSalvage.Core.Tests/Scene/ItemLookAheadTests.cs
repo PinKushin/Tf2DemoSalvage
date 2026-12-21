@@ -122,12 +122,12 @@ public sealed class ItemLookAheadTests
     }
 
     /// <remarks>
-    /// **A player's custom model is on the level load's list from the entity pass** (D283 group G 3c): the timeline's
-    /// <c>CustomModels</c> was the one reader, and it is the same set. The control: no custom model sent, none listed.
+    /// **A player's custom model is on the level load's list from the entity pass** (D283 group G 3c). The control: no
+    /// custom model sent, none listed.
     /// </remarks>
     [TestCase("models/bots/soldier/bot_soldier.mdl", TestName = "Collect_APlayerWithACustomModel_ListsIt")]
     [TestCase("", TestName = "Collect_APlayerWithNoCustomModel_ListsNone")]
-    public void Collect_APlayersCustomModel_ListsItAsTheTimelineDid(string custom)
+    public void Collect_APlayersCustomModel_ListsIt(string custom)
     {
         ArgumentNullException.ThrowIfNull(custom);
         byte[] demo = SyntheticPlayer.DemoOfACorpse(3, custom);
@@ -135,7 +135,6 @@ public sealed class ItemLookAheadTests
         CarriedItems carried = ItemLookAhead.Collect(demo);
 
         carried.CustomModels.ShouldBe(custom.Length == 0 ? [] : [custom]);
-        carried.CustomModels.ShouldBe(DemoTimeline.Build(demo).CustomModels, ignoreOrder: true);
     }
 
     /// <remarks>
@@ -144,7 +143,7 @@ public sealed class ItemLookAheadTests
     /// </remarks>
     [TestCase(true, TestName = "Collect_APlayerInGhostMode_HasGhosts")]
     [TestCase(false, TestName = "Collect_APlayerOutOfGhostMode_HasNoGhosts")]
-    public void Collect_AGhost_HasGhostsAsTheTimelineDid(bool ghost)
+    public void Collect_AGhost_HasGhosts(bool ghost)
     {
         byte[] demo = SyntheticPlayer.DemoOfGestures(
             0.015f, SceneTeams.Red, 3, rules: null, alwaysLoser: false,
@@ -156,7 +155,6 @@ public sealed class ItemLookAheadTests
         CarriedItems carried = ItemLookAhead.Collect(demo);
 
         carried.HasGhosts.ShouldBe(ghost);
-        carried.HasGhosts.ShouldBe(DemoTimeline.Build(demo).HasGhosts);
     }
 
     /// <remarks>

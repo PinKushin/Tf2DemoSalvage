@@ -53,8 +53,6 @@ public sealed class PlayerPoseWiringCompletenessTests
             "computed rather than carried: `m_nSkin = (team == TF_TEAM_RED) ? 0 : 1`, which the " +
             "client works out for itself (`c_tf_player.cpp:712`)",
 
-        ["Slot"] =
-            "resolved through the appearance from the weapon class, not copied",
     };
 
     [Test]
@@ -129,18 +127,11 @@ public sealed class PlayerPoseWiringCompletenessTests
                 shared.Name is nameof(ScenePose.Scale)
                     or nameof(ScenePose.HeadScale)
                     or nameof(ScenePose.TorsoScale)
-                    or nameof(ScenePose.HandScale)
-                    or nameof(ScenePose.Speed))
+                    or nameof(ScenePose.HandScale))
             {
                 // **The four scales default to 1 at BOTH ends**, which is the engine's own answer
                 // (`c_tf_player.cpp:577`) rather than a fallback — so they are not evidence either
                 // way and are excluded from this direction only.
-                //
-                // **`Speed` widens.** A player's is a `float` and the pose's a `float?`, so a
-                // stationary player carries a real zero where an unset pose holds null — and that
-                // difference is the carrying working, not a value invented on the way. It is what
-                // `UpdateClientSideAnimations` tests for membership of the animation list, so the
-                // widening is load-bearing rather than incidental.
                 continue;
             }
 
@@ -186,29 +177,9 @@ public sealed class PlayerPoseWiringCompletenessTests
             X = 64f,
             Y = -32f,
             Z = 16f,
-            Gestures =
-            [
-                new SceneGesture(
-                    GestureSlot.AttackAndReload, "ACT_MP_ATTACK_STAND_PRIMARY", 1, false, 1d),
-            ],
             HeadScale = 1.5f,
             TorsoScale = 0.5f,
             HandScale = 2f,
-            Speed = 133f,
-            MoveX = 0.25f,
-            MoveY = -0.75f,
-            Flags = 1,
-            GroundEntity = 7,
-            JumpActivity = PlayerActivity.JumpStart,
-            MainRestarts = 5,
-            ActivityOverride = PlayerActivityOverride.KartState,
-            CompetitiveWinner = true,
-            EyePitch = 11f,
-            EyeYaw = 22f,
-            AimYaw = 33f,
-            WaterLevel = 2,
-            NoInterpolationFrame = true,
-            Posture = new TfPosture(IsLoser: true, HoldsDeployedPose: true),
         };
 
     /// <summary>An ordinary scout, stating nothing beyond what it must.</summary>

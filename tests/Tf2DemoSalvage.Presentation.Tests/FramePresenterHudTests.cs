@@ -34,12 +34,12 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// </remarks>
 public sealed class FramePresenterHudTests
 {
-    private static readonly DemoTimeline Timeline = Hosted.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
+    private static readonly DemoMoments Timeline = Hosted.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
         [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
         [],
         [],
         [],
-        new SyntheticEffects.Effect(900, "CTETFBlood", new Dictionary<string, PropertyValue>(StringComparer.Ordinal)))));
+        new SyntheticEffects.Effect(2600, "CTETFBlood", new Dictionary<string, PropertyValue>(StringComparer.Ordinal)))));
 
     /// <summary>The first tick of <see cref="Timeline"/>'s demo, which <see cref="WithAnObjectDestroyedAt"/> builds on.</summary>
     internal static int FirstTick => Timeline.FirstTick;
@@ -47,7 +47,7 @@ public sealed class FramePresenterHudTests
     /// <summary>A frame presenter with a window attached that records everything the HUD asks it.</summary>
     private sealed class Window
     {
-        public Window(DemoTimeline? timeline = null, string hintWaves = "\t\"wave\" \"ui/hint.wav\"\n", string? hud = null, ItemSchema? items = null)
+        public Window(DemoMoments? timeline = null, string hintWaves = "\t\"wave\" \"ui/hint.wav\"\n", string? hud = null, ItemSchema? items = null)
         {
             _items = items;
             _timeline = timeline ?? Timeline;
@@ -95,7 +95,7 @@ public sealed class FramePresenterHudTests
                     Asked.Add(tick);
                     InAsk?.Invoke(tick);
 
-                    return (new HudView(_timeline, tick, null, null, null, null, (float)Wall, 90f, Mode, FollowedAt(tick)) with { ClientConVars = ClientConVars, Host = HostAt(tick) }, [], Frame(tick));
+                    return (new HudView(Demo, tick, null, null, null, null, (float)Wall, 90f, Mode, FollowedAt(tick)) with { ClientConVars = ClientConVars, Host = Demo.Host }, [], Frame(tick));
                 },
                 () =>
                 {
@@ -157,7 +157,7 @@ public sealed class FramePresenterHudTests
         /// <param name="demo">The timeline's bytes.</param>
         /// <param name="facts">The install's model facts, which the host's vision flags need; none by default.</param>
         /// <returns>The source.</returns>
-        public TimelineMoments HostedBy(byte[] demo, StudioModelFacts? facts = null)
+        public DemoMoments HostedBy(byte[] demo, StudioModelFacts? facts = null)
         {
             DemoPlayback playback = new(
                 SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => false, facts is null ? null : facts.FactsOf) { Install = () => facts }, 0, hud: () => new HudCarry(() => _items));
@@ -167,7 +167,8 @@ public sealed class FramePresenterHudTests
                 // One frame of the walk a call.
             }
 
-            TimelineMoments source = new(_timeline) { Playback = playback, Jumps = () => _jumps };
+            DemoMoments source = Hosted.On(demo, playback);
+            source.Jumps = () => _jumps;
             Moments.Source = source;
             return source;
         }
@@ -194,8 +195,17 @@ public sealed class FramePresenterHudTests
         /// <summary>The moment presenter the frames show through.</summary>
         public MomentPresenter Moments { get; }
 
-        public VguiDrawList? Overlay(int tick, bool reversing = false, IReverseHudPolicy? policy = null) =>
-            Frames.BuildOverlay(new OverlayFrame(_timeline, null, "cp_test", tick, 1280, 720, new CrosshairSettings(), 0, false, 0.016d, reversing, policy), null);
+        public VguiDrawList? Overlay(int tick, bool reversing = false, IReverseHudPolicy? policy = null)
+        {
+            // The client's frame runs before its HUD draws, as the window's does: more than a frame's move is a jump.
+            if (Moments.Source is DemoMoments demo)
+            {
+                _jumps += Math.Abs(tick - (demo.Host?.DrawnTick ?? 0d)) > 1.5d ? 1 : 0;
+                demo.Run(tick, playing: true);
+            }
+
+            return Frames.BuildOverlay(new OverlayFrame(Demo, null, "cp_test", tick, 1280, 720, new CrosshairSettings(), 0, false, 0.016d, reversing, policy), null);
+        }
 
         /// <summary>A seek: the transport jumps, so the move is a skip (D221).</summary>
         /// <param name="tick">The target.</param>
@@ -228,7 +238,7 @@ public sealed class FramePresenterHudTests
 
             try
             {
-                Frames.StepSkip(new ViewFrame(_timeline, null, null, 0, 0d, false, false, null, 1280, 720, seconds, 0d, true, true, true) { TransportPaused = !PlaysFrames });
+                Frames.StepSkip(new ViewFrame(Demo, null, null, 0, 0d, false, false, null, 1280, 720, seconds, 0d, true, true, true) { TransportPaused = !PlaysFrames });
                 later?.Invoke();
             }
             finally
@@ -239,34 +249,16 @@ public sealed class FramePresenterHudTests
 
         private int _jumps;
 
-        private readonly DemoTimeline _timeline;
+        private readonly DemoMoments _timeline;
+
+        /// <summary>The demo the frames are of: the one the window plays, or its timeline while a stub is the source.</summary>
+        private DemoMoments Demo => Moments.Source as DemoMoments ?? _timeline;
 
         // The item schema the host's HUD carry walks: none by default, as with no install.
         private readonly ItemSchema? _items;
 
-        private Hosted.Walk? _walk;
-
-        /// <summary>
-        /// The host the window hands the HUD at a tick, as production's is the host landed there (D283): one walked forward
-        /// over the timeline's bytes, started again for a tick behind it; none for a timeline not built by <see cref="Hosted"/>.
-        /// </summary>
-        private DemoHost? HostAt(int tick)
-        {
-            if (Hosted.DemoOf(_timeline) is not { } demo)
-            {
-                return null;
-            }
-
-            if (_walk is null || _walk.Played.PlaybackTick > tick)
-            {
-                _walk = new Hosted.Walk(demo, _items);
-            }
-
-            return _walk.To(tick);
-        }
-
         private ViewFrame Frame(double shown) =>
-            new(_timeline, null, null, (int)shown, shown, PlaysFrames, false, null, 1280, 720, 0.016f, PlaysFrames ? _timeline.IntervalPerTick : 0d, true, true, true) { ViewerPaused = ViewerPaused, TransportPaused = !PlaysFrames };
+            new(Demo, null, null, (int)shown, shown, PlaysFrames, false, null, 1280, 720, 0.016f, PlaysFrames ? _timeline.IntervalPerTick : 0d, true, true, true) { ViewerPaused = ViewerPaused, TransportPaused = !PlaysFrames };
     }
 
     /// <remarks>
@@ -852,36 +844,8 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>
-    /// **The freeze callouts walk the host's corpses** (D283 group F, round 7 follow-up): `WithFreezeCallouts` hands
-    /// <see cref="FreezeCalloutSources.Of"/> the list `FreezeCalloutCorpses` gives, whose places key the simulated gibs and
-    /// roots. Once the host has a frame that is the host's list itself; the control: with no host frame, the timeline's.
-    /// The gibs either list gives are held by `HostCorpseReadersTests.SpawnedGibs_AfterADeathTheHostNeverBuilt_AreTheTimelinesNone`.
-    /// </summary>
-    [Test]
-    public void FreezeCalloutCorpses_WithAHostFrame_IsTheHostsList()
-    {
-        byte[] demo = SyntheticPlayer.DemoOfACorpse(
-            3, string.Empty, damageCustom: 20,
-            corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter), (106, EntityUpdateType.Delete)]);
-        DemoTimeline timeline = Hosted.Build(demo);
-        using DemoPlayback playback = new(
-            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
-            _ => new ClientEntityList(_ => false), 0.25);
-        Window window = new(timeline);
-        TimelineMoments moments = new(timeline) { Playback = playback };
-        window.Moments.Source = moments;
-
-        IReadOnlyList<SceneRagdoll>? before = window.Frames.FreezeCalloutCorpses(timeline);
-        moments.VisionFrameAt(double.NegativeInfinity, 106);
-        moments.PropsAt(106, new List<SceneProp>());
-
-        before.ShouldBeSameAs(timeline.Corpses, "the control: no host frame yet");
-        window.Frames.FreezeCalloutCorpses(timeline).ShouldBeSameAs(playback.Host.Corpses.All);
-    }
-
-    /// <summary>
     /// **The freeze cam's callouts are handed the drawn list** (D283 group F, round 8, all but GLM): the call site in
-    /// `WithFreezeCallouts`, which a revert to the timeline's corpses left green. A freeze-cam state with a local player asks
+    /// `WithFreezeCallouts`. A freeze-cam state with a local player asks
     /// for its callouts, and what `FreezeCalloutSources.Of` is handed is read; the control: outside the freeze cam nothing
     /// is asked.
     /// </summary>
@@ -891,22 +855,20 @@ public sealed class FramePresenterHudTests
         byte[] demo = SyntheticPlayer.DemoOfACorpse(
             3, string.Empty, damageCustom: 20,
             corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter), (106, EntityUpdateType.Delete)]);
-        DemoTimeline timeline = Hosted.Build(demo);
         using DemoPlayback playback = new(
             SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
             _ => new ClientEntityList(_ => false), 0.25);
-        Window window = new(timeline);
-        TimelineMoments moments = new(timeline) { Playback = playback };
+        DemoMoments moments = Hosted.On(demo, playback);
+        Window window = new(moments);
         window.Moments.Source = moments;
-        moments.VisionFrameAt(double.NegativeInfinity, 106);
-        moments.PropsAt(106, new List<SceneProp>());
+        moments.Run(106, playing: true);
         List<IReadOnlyList<SceneRagdoll>?> handed = [];
         window.Frames.FreezeCalloutsOf = (_, _, corpses, _, _, _, _) =>
         {
             handed.Add(corpses);
             return null;
         };
-        ViewFrame frame = new(timeline, null, null, 106, 106d, false, false, null, 1280, 720, 0.016f, 0d, true, true, true) { TransportPaused = true };
+        ViewFrame frame = new(moments, null, null, 106, 106d, false, false, null, 1280, 720, 0.016f, 0d, true, true, true) { TransportPaused = true };
         HudState freezing = default(HudState) with { HasLocalPlayer = true, ObserverMode = ObserverModes.FreezeCam };
 
         (window.Frames.WithFreezeCallouts(freezing with { ObserverMode = ObserverModes.Chase }, 106, frame).FreezeCallouts is null)
@@ -917,139 +879,80 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>
-    /// **A paused rewind's window renders a frame a tick, and the landing is the paused frame after it** (D270, above Valve;
-    /// B876): the window (167-300, through the target because the seek is paused: review 7 C) is the playthrough's frames, each
-    /// reading on from the tick before, so the landing's held flags are what playing through computed; the landing is what
-    /// pausing there draws, a paused frame reading its own tick (review 7 G: no longer D246's jump, which no playthrough
-    /// frame is). Paused at 400, a rewind to 300 asks the vision flags 134 times reading 166 to 299, then once reading 300.
-    /// Superseded: B873 review 12, item 7's "renders once, at its landing", and the landing as a jump.
+    /// **Every pre-roll tick in a host frame is a frame of its own** (B876 review 7 D): the seek's batch is posed inside one
+    /// host frame, but each tick, before the window or in it, is a playthrough's frame. A cold seek to 1500 and a rewind to
+    /// 1400 each start at the HUD's reach before the target and run every tick to it. The control: the seeks ran ticks
+    /// before the window.
     /// </summary>
     [Test]
-    public void ShowMoment_APausedRewind_RendersItsWindowATickAFrameAndLandsPaused()
-    {
-        Window window = new();
-        int target = Timeline.FirstTick + 300;
-        MomentPresenterTests.StubSource source = new() { Recorder = null, VisionFlags = 0 };
-        window.Moments.Source = source;
-
-        window.Seek(Timeline.FirstTick + 400, showsMoments: true, playing: false);
-        int before = source.VisionReads.Count;
-        window.Seek(target, showsMoments: true, playing: false);
-        List<double> reads = [.. source.VisionReads.Skip(before)];
-
-        window.ShouldSatisfyAllConditions(
-            // The window runs through the target, the played frame before the paused landing (review 7 C).
-            () => reads.ShouldBe([.. Enumerable.Range(target - FramePresenter.PreRollTicks - 1, FramePresenter.PreRollTicks + 2).Select(static read => (double)read)]),
-            () => window.Moments.ShowsSkipFrames.ShouldBeFalse());
-    }
-
-    /// <summary>
-    /// **Every pre-roll tick in a host frame reads on from the one before** (B876 review 7 D): the seek's batch is posed inside
-    /// one host frame, but each tick, before the window or in it, is its own frame of the playthrough. A cold seek to 1500 and
-    /// a rewind to 1400 each start at the HUD's reach before the target, reading on from the tick before it; each landing
-    /// reads on from the tick before, as the playthrough's frame there does. The control: the seeks posed ticks before the window.
-    /// </summary>
-    [Test]
-    public void ShowMoment_ASeekInAHostFrame_ReadsEveryPreRollTickOnFromTheOneBefore()
+    public void ShowMoment_ASeekInAHostFrame_RunsEveryTickOfItsReachInOrder()
     {
         Window window = new();
         MomentPresenterTests.StubSource source = new() { Recorder = null, VisionFlags = 0 };
         window.Moments.Source = source;
 
-        List<(double Read, double Tick)> Seek(int target)
+        List<double> Seek(int target)
         {
-            int before = source.FrameStarts.Count;
+            int before = source.Runs.Count;
 
             window.Frames.HostFrame(open: true);
             window.Seek(target, showsMoments: true);
             window.Frames.HostFrame(open: false);
 
-            return [.. source.FrameStarts.Skip(before).Zip(source.FrameTicks.Skip(before))];
+            return [.. source.Runs.Skip(before).Select(static run => run.Tick)];
         }
 
         int reach = WindowReach.HudTicks(new WindowSettings(), Timeline.IntervalPerTick);
         int coldTarget = Timeline.FirstTick + 1500;
         int rewindTarget = Timeline.FirstTick + 1400;
 
-        // The landing included: it is the playthrough's frame at the target, reading on as well (review 7 G).
-        List<(double Read, double Tick)> cold = Seek(coldTarget);
-        List<(double Read, double Tick)> rewind = Seek(rewindTarget);
+        (rewindTarget - reach).ShouldBeGreaterThan(Timeline.FirstTick, "the control: the reach starts inside the demo");
+        reach.ShouldBeGreaterThan(FramePresenter.CameraTicks, "the control: ticks before the window are shown");
 
         // The rig's frames cover no demo time, so each seek is paused: its window runs through the target, and the landing is
         // the frame after it at the same tick (review 7 C).
-        cold[^2].ShouldBe((coldTarget - 1d, coldTarget), "the cold seek's window ends on its target");
-        cold[^1].ShouldBe((coldTarget, coldTarget), "the cold seek's landing");
-        rewind[^1].ShouldBe((rewindTarget, rewindTarget), "the rewind's landing");
+        Seek(coldTarget).ShouldBe([.. Ticks(coldTarget - reach, coldTarget), coldTarget], "the cold seek");
+        Seek(rewindTarget).ShouldBe([.. Ticks(rewindTarget - reach, rewindTarget), rewindTarget], "the rewind");
+    }
 
-        (rewindTarget - reach).ShouldBeGreaterThan(Timeline.FirstTick, "the control: the reach starts inside the demo");
-        cold.Count.ShouldBeGreaterThan(FramePresenter.PreRollTicks + 2, "the control: ticks before the window were shown");
-        cold[0].ShouldBe((coldTarget - reach - 1d, coldTarget - reach), "a cold seek reads on from the tick before");
-        rewind[0].ShouldBe((rewindTarget - reach - 1d, rewindTarget - reach), "as a rewind does");
+    private static IEnumerable<double> Ticks(int from, int to) => Enumerable.Range(from, to - from + 1).Select(static tick => (double)tick);
 
-        foreach (List<(double Read, double Tick)> seek in new[] { cold, rewind })
+    /// <summary>
+    /// **A paused seek's window runs as playing, and only its landing as paused** (D270; B876 review 7 C): the window's ticks
+    /// are the playthrough's played frames, through the target, and the landing — the paused frame after it — is not. The
+    /// control: the landing runs paused.
+    /// </summary>
+    /// <param name="acrossFrames">
+    /// Whether the rewind is spread over host frames (B873 review 13, item 4, Fable): `StepSkip` shows the tick posed last
+    /// after each batch, which is no frame of the playthrough, so it runs nothing.
+    /// </param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ShowMoment_APausedRewind_RunsItsWindowAsPlayingAndItsLandingPaused(bool acrossFrames)
+    {
+        Window window = new();
+        int target = Timeline.FirstTick + 300;
+        MomentPresenterTests.StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        window.Moments.Source = source;
+        window.Frames.SkipsAcrossFrames = acrossFrames;
+
+        void Rewind(int to)
         {
-            for (int at = 1; at < seek.Count; at++)
+            window.Seek(to, showsMoments: true, playing: false);
+
+            for (int frame = 0; frame < 50; frame++)
             {
-                seek[at].Read.ShouldBe(seek[at - 1].Tick, $"the frame at {seek[at].Tick}");
+                window.Step(0.016f);
             }
         }
-    }
 
-    /// <summary>
-    /// **A paused seek's window samples as playing, and only its landing as paused** (D270; B876 review 7 C): the window's
-    /// ticks are the playthrough's played frames, so every sample of the rewind to 300 interpolates, through the target,
-    /// and the landing — the paused frame after it — does not. The control: the landing is sampled paused.
-    /// </summary>
-    [Test]
-    public void ShowMoment_APausedRewind_SamplesItsWindowAsPlayingAndItsLandingPaused()
-    {
-        Window window = new();
-        int target = Timeline.FirstTick + 300;
-        MomentPresenterTests.StubSource source = new() { Recorder = null, VisionFlags = 0 };
-        window.Moments.Source = source;
+        Rewind(Timeline.FirstTick + 400);
+        int before = source.Runs.Count;
+        Rewind(target);
+        List<(double Tick, bool Playing)> runs = [.. source.Runs.Skip(before)];
 
-        window.Seek(Timeline.FirstTick + 400, showsMoments: true, playing: false);
-        int before = source.PlayerSamples.Count;
-        window.Seek(target, showsMoments: true, playing: false);
-        List<(double Tick, bool Interpolating)> samples = [.. source.PlayerSamples.Skip(before)];
-
-        samples[^1].ShouldBe((target, false), "the control: the landing is paused");
-        samples[..^1].ShouldAllBe(static sample => sample.Interpolating);
-        samples[^2].Tick.ShouldBe(target, "the window's last played frame is the target");
-    }
-
-    /// <summary>
-    /// **A rewind spread over host frames renders nothing between its pre-roll batches** (B873 review 13, item 4, Fable):
-    /// with `SkipsAcrossFrames`, `StepSkip` shows the tick posed last after each batch, which is no frame of the playthrough,
-    /// so it asks no vision flags; the window's ticks render one a tick (D270, B876) and the landing asks once, paused.
-    /// </summary>
-    [Test]
-    public void StepSkip_ARewindAcrossFrames_RendersOnlyItsWindowAndItsLanding()
-    {
-        Window window = new();
-        int target = Timeline.FirstTick + 300;
-        MomentPresenterTests.StubSource source = new() { Recorder = null, VisionFlags = 0 };
-        window.Moments.Source = source;
-        window.Frames.SkipsAcrossFrames = true;
-        window.Seek(Timeline.FirstTick + 400, showsMoments: true, playing: false);
-
-        for (int frame = 0; frame < 50; frame++)
-        {
-            window.Step(0.016f);
-        }
-
-        int before = source.VisionReads.Count;
-        window.Seek(target, showsMoments: true, playing: false);
-
-        for (int frame = 0; frame < 50; frame++)
-        {
-            window.Step(0.016f);
-        }
-
-        List<double> reads = [.. source.VisionReads.Skip(before)];
-
-        // Paused: the window runs through the target (review 7 C), and the landing is the paused frame reading its own tick (G).
-        reads.ShouldBe([.. Enumerable.Range(target - FramePresenter.PreRollTicks - 1, FramePresenter.PreRollTicks + 2).Select(static read => (double)read)]);
+        runs[^1].ShouldBe((target, false), "the control: the landing is paused");
+        runs[..^1].ShouldBe([.. Ticks(Timeline.FirstTick, target).Select(static tick => (tick, true))], "the HUD's reach is longer than the demo so far");
     }
 
     /// <summary>
@@ -1085,7 +988,7 @@ public sealed class FramePresenterHudTests
     /// demo writes two packets a tick; the game rules turn Halloween on at tick 20 and off at 110 (`m_nMapHolidayType`,
     /// `c_tf_player.cpp:8092-8095`), and an `object_destroyed` at 85 (`tf_hud_deathnotice.cpp:790`) resolves, after a seek
     /// to the last tick, with what the playthrough one frame a tick drew at 84: Halloween, which neither the landing's drawn
-    /// 0 nor a lost wiring's fallback 0 can fake. `FramePresenter` over `TimelineMoments` and its host, as production binds
+    /// 0 nor a lost wiring's fallback 0 can fake. `FramePresenter` over `DemoMoments` and its host, as production binds
     /// them, no stub: each tick of the seek's HUD reach is a host frame whose `OnRenderStart` computed the flags the event
     /// is stamped with (D283 group G). Red with the host given no install (no flags: 0). Superseded: the skip's loop ends at commands 99, 198, 297 and their command counts
     /// (B873 review 13, items 1 and 5; `ShowMoment_ASkipsFrames_CarryTheirLoopsCommandCounts`).
@@ -1121,10 +1024,10 @@ public sealed class FramePresenterHudTests
                     GameEventAt = (eventFrame, "object_destroyed"),
                 },
                 frames);
-        DemoTimeline timeline = DemoTimeline.Build(demo, models: facts);
+        DemoMoments timeline = Hosted.Build(demo);
         Window window = new(timeline);
-        TimelineMoments source = window.HostedBy(demo, facts);
-        int last = timeline.LastTick;
+        DemoMoments source = window.HostedBy(demo, facts);
+        const int last = 10 + (319 / 2);
         int target = rewind ? 105 : last;
         List<(string, int)> heard = [];
 
@@ -1142,7 +1045,7 @@ public sealed class FramePresenterHudTests
 
         window.ShouldSatisfyAllConditions(
             () => heard.Distinct().ShouldBe([("object_destroyed", VisionModels.HalloweenFlag)]),
-            () => window.Moments.VisionDrawn.ShouldNotBeNull().Vision.ShouldBe(rewind ? VisionModels.HalloweenFlag : 0, "the control: the landing draws the holiday as it stands there"),
+            () => source.Vision.ShouldNotBeNull().Vision.ShouldBe(rewind ? VisionModels.HalloweenFlag : 0, "the control: the landing draws the holiday as it stands there"),
             () => source.Playback.ShouldNotBeNull().Host.PlaybackTick.ShouldBe(target, "the control: the host walked to the landing"));
     }
 
@@ -1167,14 +1070,13 @@ public sealed class FramePresenterHudTests
     public void Seek_AChatLineInsideTheWindow_IsDrawnAtThePlaythroughsFadeStage(bool slow, bool serverPause)
     {
         int target = Timeline.FirstTick + 800;
-        DemoTimeline timeline = WithAChatLineAt(target - 700);
+        byte[] body = [0, .. "hi\0"u8, 1];
+        (int Tick, INetMessage[] Messages) line = (target - 700, [new UserMessage(SceneUserMessage.SayText, "SayText", body.Length * 8, Body: body)]);
+        DemoMoments timeline = WithMessagesAt(serverPause
+            ? [line, (target - 500, [new SetPauseMessage(true)]), (target - 300, [new SetPauseMessage(false)])]
+            : [line]);
 
-        if (serverPause)
-        {
-            timeline.Clock.Pause(target - 500, true);
-            timeline.Clock.Pause(target - 300, false);
-            timeline.ServerPausedAt(target - 400).ShouldBeTrue("the control: the window runs through a pause");
-        }
+        Hosted.At(Hosted.DemoOf(timeline).ShouldNotBeNull(), target - 400).Paused.ShouldBe(serverPause, "the control: the window runs through a pause");
 
         Window played = new(timeline, hud: SchemeHud()) { PlaysFrames = true };
 
@@ -1201,7 +1103,7 @@ public sealed class FramePresenterHudTests
 
         List<(string Text, int Alpha)> seek = sought.Frames.Hud.ShouldNotBeNull().Chat.History.FadedRuns();
 
-        timeline.UserMessages.ShouldHaveSingleItem().Tick.ShouldBe(target - 700, "the control: the demo carries the line");
+        Hosted.At(Hosted.DemoOf(timeline).ShouldNotBeNull(), target).HudHeard.Messages.ShouldHaveSingleItem().Tick.ShouldBe(target - 700, "the control: the demo carries the line");
         playthrough.ShouldContain(("\nhi", 153),"the control: the playthrough draws the line in its fade");
         seek.ShouldBe(playthrough);
     }
@@ -1431,7 +1333,7 @@ public sealed class FramePresenterHudTests
     public void Overlay_TheFrameAfterReversePlayStops_DrawsThePlaythroughsChat()
     {
         int target = Timeline.FirstTick + 800;
-        DemoTimeline timeline = WithAChatLineAt(target - 700);
+        DemoMoments timeline = WithAChatLineAt(target - 700);
         Window played = new(timeline, hud: SchemeHud()) { PlaysFrames = true };
 
         for (int tick = timeline.FirstTick; tick <= target; tick++)
@@ -1506,7 +1408,7 @@ public sealed class FramePresenterHudTests
 
         System.IO.File.WriteAllBytes(System.IO.Path.Combine(hud, "resource", "tf_english.txt"), VguiHudStreakTests.Strings);
 
-        DemoTimeline ducks = Hosted.Build(VguiHudStreakTests.DucksDemo());
+        DemoMoments ducks = Hosted.Build(VguiHudStreakTests.DucksDemo());
         Window played = new(ducks, hud: hud) { PlaysFrames = true };
 
         for (int tick = ducks.FirstTick; tick <= target; tick++)
@@ -1540,7 +1442,7 @@ public sealed class FramePresenterHudTests
     {
         const int target = 1500;
         string hud = SchemeHud("voices");
-        DemoTimeline voices = Hosted.Build(HudCarryTests.VoiceDemo());
+        DemoMoments voices = Hosted.Build(HudCarryTests.VoiceDemo());
         Window played = new(voices, hud: hud) { PlaysFrames = true };
 
         for (int tick = voices.FirstTick; tick <= target; tick++)
@@ -1577,7 +1479,7 @@ public sealed class FramePresenterHudTests
     [Test]
     public void Seek_OnAPovDemoPastItsLastTick_RunsTheHudsPreRoll()
     {
-        DemoTimeline pov = Hosted.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.PointOfViewDemo(
+        DemoMoments pov = Hosted.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.PointOfViewDemo(
             [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
             [])));
         Window window = new(pov, hud: SchemeHud());
@@ -1586,10 +1488,10 @@ public sealed class FramePresenterHudTests
 
         int preRolls = window.Frames.HudPreRolls;
 
-        window.Seek(pov.LastTick + 300);
+        window.Seek(pov.StopTick + 300);
 
         window.Frames.HudPreRolls.ShouldBe(preRolls + 1);
-        window.Asked[^1].ShouldBe(pov.LastTick + 300);
+        window.Asked[^1].ShouldBe(pov.StopTick + 300);
     }
 
     /// <summary>
@@ -1611,7 +1513,7 @@ public sealed class FramePresenterHudTests
     {
         const int target = 1300;
         string hud = VguiHudSpectatorGuiTests.WriteItemPanelFiles(SchemeHud("items"));
-        DemoTimeline items = Hosted.Build(HudCarryTests.ItemDemo());
+        DemoMoments items = Hosted.Build(HudCarryTests.ItemDemo());
         Window played = Following(spectating);
 
         for (int tick = items.FirstTick; tick <= target; tick++)
@@ -1776,13 +1678,13 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary><see cref="Timeline"/>'s demo with an `object_destroyed` in a packet of its own at a tick.</summary>
-    internal static DemoTimeline WithAnObjectDestroyedAt(int tick) => WithMessagesAt(
+    internal static DemoMoments WithAnObjectDestroyedAt(int tick) => WithMessagesAt(
         tick,
         new GameEventListMessage([new GameEventDefinition(1, "object_destroyed", [new GameEventField("objecttype", GameEventValueType.Short)])]),
         new GameEventMessage(1, "object_destroyed", new Dictionary<string, object?> { ["objecttype"] = (short)2 }));
 
     /// <summary><see cref="Timeline"/>'s demo with a server's `SayText` of "hi" in a packet of its own at a tick.</summary>
-    private static DemoTimeline WithAChatLineAt(int tick)
+    private static DemoMoments WithAChatLineAt(int tick)
     {
         byte[] body = [0, .. "hi\0"u8, 1];
 
@@ -1801,7 +1703,10 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary><see cref="Timeline"/>'s demo with messages in a packet of their own at a tick, appended if past its last.</summary>
-    private static DemoTimeline WithMessagesAt(int tick, params INetMessage[] messages)
+    private static DemoMoments WithMessagesAt(int tick, params INetMessage[] messages) => WithMessagesAt((tick, messages));
+
+    /// <summary><see cref="Timeline"/>'s demo with packets of messages of their own, in tick order.</summary>
+    private static DemoMoments WithMessagesAt(params (int Tick, INetMessage[] Messages)[] packets)
     {
         byte[] demo = SyntheticEffects.Demo(
             [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
@@ -1810,7 +1715,7 @@ public sealed class FramePresenterHudTests
             [],
             new SyntheticEffects.Effect(900, "CTETFBlood", new Dictionary<string, PropertyValue>(StringComparer.Ordinal)));
         List<DemoCommand> commands = [];
-        bool added = false;
+        Queue<(int Tick, INetMessage[] Messages)> waiting = new(packets);
 
         foreach (DemoCommand command in DemoCommandReader.Read(demo.AsMemory(DemoHeader.SizeBytes)))
         {
@@ -1819,18 +1724,18 @@ public sealed class FramePresenterHudTests
                 continue;
             }
 
-            if (!added && command.Type == DemoCommandType.Packet && command.Tick > tick)
+            while (command.Type == DemoCommandType.Packet && waiting.TryPeek(out (int Tick, INetMessage[] Messages) next) && command.Tick > next.Tick)
             {
-                commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, messages));
-                added = true;
+                commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, next.Tick, next.Messages));
+                waiting.Dequeue();
             }
 
             commands.Add(command);
         }
 
-        if (!added)
+        foreach ((int Tick, INetMessage[] Messages) last in waiting)
         {
-            commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, messages));
+            commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, last.Tick, last.Messages));
         }
 
         return Hosted.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands])));

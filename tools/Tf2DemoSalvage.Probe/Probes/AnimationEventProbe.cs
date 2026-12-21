@@ -63,7 +63,7 @@ public sealed class AnimationEventProbe : IProbe
 
         // The weapon in hand names the player's sequence; the timeline is only what lists the demo's weapons.
         IPlayerAppearance appearance = DemoAppearance.Ensure(
-            DemoAppearance.None, ProbeInstall.Timeline(file, game), game, NullLogger.Instance);
+            DemoAppearance.None, demo: null, game, NullLogger.Instance);
 
         foreach ((DemoHost host, TimelineFrame _) in HostTicks.Frames(
             file, ProbeInstall.LevelFacts(file, game), ProbeInstall.Interp(), sounds: sounds, players: (game, appearance)))

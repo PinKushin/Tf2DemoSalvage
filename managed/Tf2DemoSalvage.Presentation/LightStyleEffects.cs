@@ -12,7 +12,7 @@ using Tf2DemoSalvage.Scene;
 namespace Tf2DemoSalvage.Presentation;
 
 /// <summary>What one frame's light styles are stepped against.</summary>
-/// <param name="Timeline">The loaded demo, or null.</param>
+/// <param name="SecondsPerTick">The demo's tick interval.</param>
 /// <param name="Loaded">The loaded map, or null.</param>
 /// <param name="Tick">The whole tick being shown.</param>
 /// <param name="WorldLights">The dynamic lights as the frame drew them.</param>
@@ -20,7 +20,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Walk">The map as the engine's light walk sees it, built once per map by whoever owns it.</param>
 /// <param name="Styles">The `lightstyles` table as the drawn host received it (D283 group G); null steps nothing.</param>
 public readonly record struct LightStyleFrame(
-    DemoTimeline? Timeline,
+    float SecondsPerTick,
     LoadedMap? Loaded,
     int Tick,
     DynamicLights WorldLights,
@@ -96,7 +96,7 @@ public sealed class LightStyleEffects
     {
         ArgumentNullException.ThrowIfNull(device);
 
-        if (frame.Timeline is null || frame.Loaded is null || frame.Styles is null)
+        if (frame.Loaded is null || frame.Styles is null)
         {
             return;
         }
@@ -112,7 +112,7 @@ public sealed class LightStyleEffects
 
         StepOver(
             frame.Styles,
-            frame.Timeline.IntervalPerTick,
+            frame.SecondsPerTick,
             new LightStyleMap(frame.Loaded.Assets?.Lightmaps, frame.Loaded.Lighting, frame.Loaded.Level, _walk),
             frame.Tick,
             frame.WorldLights,

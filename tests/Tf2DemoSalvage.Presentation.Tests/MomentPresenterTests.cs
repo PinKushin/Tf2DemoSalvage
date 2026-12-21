@@ -14,7 +14,7 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// <summary>Sampling a moment and handing it to the scene.</summary>
 /// <remarks>
 /// **This was `MainForm.ShowMoment`, and it had no tests because it could not have any.** Sampling
-/// went straight through a `DemoTimeline`, whose constructor is private and whose `Build` takes the
+/// went straight through the demo, whose constructor is private and whose `Build` takes the
 /// bytes of a real file — so reaching this code meant shipping a demo into the test project and
 /// launching a window. `IMomentSource` is what makes the stub below possible.
 /// </remarks>
@@ -44,294 +44,22 @@ public sealed class MomentPresenterTests
 
         source.PlayerCalls.ShouldBe(1);
         source.PropCalls.ShouldBe(1);
-        source.LastTick.ShouldBe(123.5);
+        source.Runs.ShouldHaveSingleItem().Tick.ShouldBe(123.5);
     }
 
-    /// <remarks>
-    /// **`engine-&gt;IsPaused()` clears `s_bInterpolate` for every entity at once**
-    /// (`c_baseentity.cpp:3226`), and `BaseInterpolatePart1` then calls `MoveToLastReceivedPosition`
-    /// (`:2845`). Only the window knows whether someone pressed pause, so the sampler can only obey
-    /// it if the presenter carries it — and a `--shot` capture is a paused frame, which is how B397
-    /// came to compare an airborne soldier against a landed one.
-    /// </remarks>
-    [Test]
-    public void Show_WhenPaused_TellsTheSourceNotToInterpolate()
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Show_PlayingOrPaused_RunsTheSourceSo(bool playing)
     {
+        // `engine->IsPaused()` clears `s_bInterpolate` for every entity at once (`c_baseentity.cpp:3226`), and only the
+        // window knows whether someone pressed pause, so the host obeys it only if the presenter carries it (B399).
         StubSource source = new();
         MomentPresenter presenter = Presenter(out FrameLedger _);
         presenter.Source = source;
 
-        presenter.Show(tick: 123.5, View() with { Playing = false });
+        presenter.Show(tick: 123.5, View() with { Playing = playing });
 
-        source.LastPropsInterpolating.ShouldBe(false);
-        source.LastPlayersInterpolating.ShouldBe(false);
-    }
-
-    /// <remarks>
-    /// **The viewer's pause and its resume reach the source before it samples** (B880 review 15, item 7): playing at 10,
-    /// paused at 11.5 (the whole tick 11 held), resumed at 13.25 and playing on at 14 — the resume stands. **Its end is
-    /// the tick after the held one, 12, not the first frame drawn, 13** (review 16, item 3b): the paused frame read through
-    /// 11, so an arrival at 12 is the first a later frame latches.
-    /// </remarks>
-    [Test]
-    public void Show_APauseAndAResume_HandTheSourceTheHeldFrameAndTheTickAfterIt()
-    {
-        StubSource source = new();
-        MomentPresenter presenter = Presenter(out FrameLedger _);
-        presenter.Source = source;
-
-        presenter.Show(10, View());
-        presenter.Show(11.5, View() with { Playing = false });
-        presenter.Show(13.25, View());
-        presenter.Show(14, View());
-
-        source.ViewerPauses.ShouldBe([null, null, 12, 12]);
-    }
-
-    /// <remarks>
-    /// **A frame a server pause stops hands the server's own end** (B880 review 17, item 3, reverting review 16's 3a): paused
-    /// by the server from 11 to 13, the view arrives not playing on frame 12, so the first running frame hands 12 + 1 = 13,
-    /// the frame that read the unpause — what `ClientClock.LastPauseEndAtOrBefore` already answers. The transport's pause at
-    /// 15.5 hands 16 alike. Review 16's rule left the server's frame uncounted (B880 review 18, item 1: a clock with the
-    /// pause, or the test cannot tell the two rules apart).
-    /// </remarks>
-    [Test]
-    public void Show_AServerPause_HandsTheServersOwnEnd()
-    {
-        ClientClock clock = new();
-        clock.Pause(11, paused: true);
-        clock.Pause(13, paused: false);
-        StubSource source = new() { Clock = clock };
-        MomentPresenter presenter = Presenter(out FrameLedger _);
-        presenter.Source = source;
-
-        presenter.Show(10, View());
-        presenter.Show(12, View() with { Playing = false });
-        presenter.Show(14, View());
-        presenter.Show(15.5, View() with { Playing = false });
-        presenter.Show(16, View());
-
-        source.ViewerPauses.ShouldBe([null, null, 13, 13, 16]);
-    }
-
-    /// <remarks>
-    /// **A scrub while paused into a server pause leaves no stale resume** (B880 review 17, item 3; Gemini, Sonnet, GLM):
-    /// paused at 11.5 and resumed at 12, paused again and scrubbed back to 5 and 7, inside a server pause from 4 to 8, then
-    /// playing at 8, the frame that reads the unpause. Review 16's rule did not count the frames at 5 and 7, so 12 survived
-    /// and held every entity off the list there; every frame that does not run counts, so 8 hands 8.
-    /// </remarks>
-    [Test]
-    public void Show_AScrubWhilePausedIntoAServerPause_HandsTheResumeAfterIt()
-    {
-        ClientClock clock = new();
-        clock.Pause(4, paused: true);
-        clock.Pause(8, paused: false);
-        StubSource source = new() { Clock = clock };
-        MomentPresenter presenter = Presenter(out FrameLedger _);
-        presenter.Source = source;
-
-        presenter.Show(10, View());
-        presenter.Show(11.5, View() with { Playing = false });
-        presenter.Show(12, View());
-        presenter.Show(5, View() with { Playing = false });
-        presenter.Show(7, View() with { Playing = false });
-        presenter.Show(8, View());
-
-        source.ViewerPauses.ShouldBe([null, null, 12, 12, 12, 8]);
-    }
-
-    /// <remarks>
-    /// **A new host frame drawing the tick the last one drew reads on from it** (B873 review 16, Fable): a jump lands at 100
-    /// and reads every command through it; a playing host frame after it at the same tick (a high frame rate) read through
-    /// 100 before its packets, so it is no jump — no reload (`SkipToTick` runs only for a jump, `0x180074e10`). Carrying the
-    /// jump's negative infinity, it was taken as a second jump and reloaded. The control: a show in the SAME host frame keeps
-    /// its first show's read, negative infinity.
-    /// </remarks>
-    /// <param name="newHostFrame">Whether the second show opens a host frame of its own.</param>
-    /// <param name="secondRead">The read tick the second show asks with.</param>
-    [TestCase(true, 100d)]
-    [TestCase(false, double.NegativeInfinity)]
-    public void Show_ANewHostFrameAtTheTickAJumpLandedOn_ReadsOnFromIt(bool newHostFrame, double secondRead)
-    {
-        StubSource source = new() { Recorder = null, VisionFlags = 0 };
-        MomentPresenter presenter = Presenter(out FrameLedger _);
-        presenter.Source = source;
-
-        presenter.HostFrame(true);
-        presenter.Jump();
-        presenter.Show(100, View());
-
-        if (newHostFrame)
-        {
-            presenter.HostFrame(false);
-            presenter.HostFrame(true);
-        }
-
-        presenter.Show(100, View());
-        presenter.HostFrame(false);
-
-        source.VisionReads.ShouldBe([double.NegativeInfinity, secondRead]);
-    }
-
-    /// <remarks>
-    /// **The same rule after a frame that read on, not jumped** (B873 review 17, Fable): playing from 95 to 100, then a new
-    /// host frame at 100 reads on from 100, the tick the frame before read through. The read before 100's own frame is 95.
-    /// </remarks>
-    [Test]
-    public void Show_ANewHostFrameAtTheTickAPlayedFrameDrew_ReadsOnFromIt()
-    {
-        StubSource source = new() { Recorder = null, VisionFlags = 0 };
-        MomentPresenter presenter = Presenter(out FrameLedger _);
-        presenter.Source = source;
-
-        foreach (double tick in new[] { 95d, 100d, 100d })
-        {
-            presenter.HostFrame(true);
-            presenter.Show(tick, View());
-            presenter.HostFrame(false);
-        }
-
-        source.VisionReads.ShouldBe([double.NegativeInfinity, 95d, 100d]);
-    }
-
-    /// <remarks>
-    /// **A skip's batches run, even from a paused transport** (B873 review 15, Fable; `CDemoPlayer::IsPlaybackPaused`
-    /// answers false while skipping, engine.dll `0x1800729f0`, B873 review 9, item 1): paused at 11.5 (11 held), a scrub
-    /// forward reads batches at 50 and 99 and lands paused at 120. The batches are the frames after the held one, so the
-    /// first hands 12; the landing holds again and keeps it. The control: the same shows with the batches counted as paused
-    /// frames hand nothing.
-    /// </remarks>
-    /// <param name="showsSkipFrames">Whether the batches are shown as a skip's.</param>
-    /// <param name="expected">Each show's handed resume, 0 for none.</param>
-    [TestCase(true, new[] { 0, 0, 12, 12, 12 })]
-    [TestCase(false, new[] { 0, 0, 0, 0, 0 })]
-    public void Show_ASkipFromAPausedTransport_ResumesAtItsFirstBatch(bool showsSkipFrames, int[] expected)
-    {
-        StubSource source = new();
-        MomentPresenter presenter = Presenter(out FrameLedger _);
-        presenter.Source = source;
-
-        presenter.Show(10, View());
-        presenter.Show(11.5, View() with { Playing = false });
-        presenter.ShowsSkipFrames = showsSkipFrames;
-        presenter.Show(50, View() with { Playing = false });
-        presenter.Show(99, View() with { Playing = false });
-        presenter.ShowsSkipFrames = false;
-        presenter.Show(120, View() with { Playing = false });
-
-        source.ViewerPauses.Select(resumed => resumed ?? 0).ShouldBe(expected);
-    }
-
-    /// <remarks>
-    /// **A jump forgets the viewer's pause** (B880 review 16, item 3c): a pause held 11 and resumed at 12; a rewind to 5 then
-    /// rebuilds the state, and a resume at 12 would hold every entity off the list until a latch it has not reached.
-    /// </remarks>
-    [Test]
-    public void Show_ARewindAfterAPause_ClearsTheViewersPause()
-    {
-        StubSource source = new();
-        MomentPresenter presenter = Presenter(out FrameLedger _);
-        presenter.Source = source;
-
-        presenter.Show(10, View());
-        presenter.Show(11.5, View() with { Playing = false });
-        presenter.Show(12, View());
-        presenter.Show(5, View());
-
-        source.ViewerPauses.ShouldBe([null, null, 12, null]);
-    }
-
-    /// <summary>
-    /// **`FRAME_START` comes before the frame reads its packets** (B860): `CEngine::Frame` notifies the client, then the
-    /// host frame's `CL_ReadPackets` reads. Playing forward, each frame starts having read the tick the last one showed, and
-    /// a second build of the same frame keeps its start. The first frame and a rewind are jumps, which the engine reads as a
-    /// skip (B860 review 2): negative infinity hands that to the source. A paused frame has read to its own tick.
-    /// </summary>
-    [Test]
-    public void Show_FrameAfterFrame_StartsEachHavingReadTheLastOnesTick()
-    {
-        StubSource source = new();
-        MomentPresenter presenter = Presenter(out FrameLedger _);
-        presenter.Source = source;
-
-        foreach (double tick in (double[])[10d, 10.5d, 10.5d, 11.25d, 9d])
-        {
-            presenter.Show(tick, View());
-        }
-
-        presenter.Show(12d, View() with { Playing = false });
-        presenter.Show(12d, View());
-
-        // Unpausing on the paused tick reads nothing new (B860 review 3, Fable): the paused frame had read to 12.
-        source.FrameStarts.ShouldBe(
-            [double.NegativeInfinity, 10d, 10d, 10.5d, double.NegativeInfinity, 12d, 12d]);
-        source.FrameTicks.ShouldBe([10d, 10.5d, 10.5d, 11.25d, 9d, 12d, 12d]);
-    }
-
-    /// <summary>
-    /// **A posed frame's bone setups are reported at the next frame, before its sample** (B878): the engine's frame
-    /// interpolates, then sets bones up, so the next sample's cycle resets are judged against what this frame posed. Driven
-    /// as the frame loop drives it, `NextFrame` before each `Show` (B878 review 1, Fable: that cleared the flag the first cut
-    /// read). The first frame of a source reports nothing set up, before its sample (B878 review 2, Fable: else it blended
-    /// once and snapped). Shown at 10 and posed, shown at 11: a report for 10, made before 11's sample (the second).
-    /// Shown at 12 with 11 never posed: no report.
-    /// </summary>
-    [Test]
-    public void Show_AfterAPosedFrame_ReportsItsSetupsBeforeSampling()
-    {
-        StubSource source = new();
-        MomentPresenter presenter = Presenter(out FrameLedger _);
-        presenter.Source = source;
-
-        presenter.NextFrame(null);
-        presenter.Show(10d, View());
-        source.SetUpReports.ShouldBe([(10d, 0)], "the control: the first frame reports nothing set up");
-        presenter.PoseNow();
-
-        presenter.NextFrame(null);
-        presenter.Show(11d, View());
-        presenter.NextFrame(null);
-        presenter.Show(12d, View());
-
-        source.SetUpReports.ShouldBe([(10d, 0), (10d, 1)]);
-    }
-
-    /// <summary>
-    /// **A new source is never told the old one's setups** (B878 review 4, the cavecrew reviewer): shown at 10 under one
-    /// source, then a second source is set and a pose is asked for before its first `Show`. The held build is the old
-    /// source's, so nothing is posed, and the new source's first frame reports nothing set up — not a setup at 10.
-    /// </summary>
-    [Test]
-    public void Source_ChangedWithABuildHeld_ReportsNothingOfTheOldSource()
-    {
-        StubSource first = new();
-        StubSource second = new();
-        MomentPresenter presenter = Presenter(out FrameLedger _);
-        presenter.Source = first;
-        presenter.Show(10d, View());
-
-        presenter.Source = second;
-        presenter.PoseNow();
-        presenter.NextFrame(null);
-        presenter.Show(20d, View());
-
-        second.SetUpReports.ShouldBe([(20d, 0)]);
-        first.SetUpReports.ShouldBe([(10d, 0)], "the control: the first source's own first frame");
-    }
-
-    [Test]
-    public void Show_WhilePlaying_LeavesInterpolationOn()
-    {
-        // The control: without it, a presenter that hardcoded `false` would pass the paused test
-        // and stop interpolating the whole demo.
-        StubSource source = new();
-        MomentPresenter presenter = Presenter(out FrameLedger _);
-        presenter.Source = source;
-
-        presenter.Show(tick: 123.5, View() with { Playing = true });
-
-        source.LastPropsInterpolating.ShouldBe(true);
-        source.LastPlayersInterpolating.ShouldBe(true);
+        source.Runs.ShouldBe([(123.5, playing)]);
     }
 
     /// <remarks>
@@ -393,16 +121,14 @@ public sealed class MomentPresenterTests
 
         presenter.Show(tick: 123.5, View());
 
-        source.RoundStateCalls.ShouldBe(1, "the scene cannot derive the round; it must be asked for");
+        presenter.BuiltFor.ShouldNotBeNull().RoundState.ShouldBe(RespawnRoomVisibility.TeamWin, "the scene cannot derive the round; it must be asked for");
     }
 
     /// <remarks>
     /// **The frame's vision flags have to ARRIVE at the scene, not merely be asked for** (B354; B873 review 7, item 3).
     /// Asserted through the SCENE: the source's flags for the frame decide both whether the Pyroland item is drawn and
     /// which model a pickup with a Pyro override draws — observable only at the far end of the wiring. Deleting the
-    /// presenter's `Vision = source.VisionFrameAt(…)` or the scene's `ValidateModels` call reddens it; review 6's suite
-    /// stayed green under both. The control: flags 0. And the source is asked with the frame's READ tick (`FRAME_START`,
-    /// B860): a first frame is a jump.
+    /// presenter's `Vision = source.Vision` or the scene's `ValidateModels` call reddens it. The control: flags 0.
     /// </remarks>
     /// <param name="flags">The frame's `g_nLocalPlayerVisionFlags`.</param>
     /// <param name="items">How many filtered or unfiltered items are drawn.</param>
@@ -430,52 +156,7 @@ public sealed class MomentPresenterTests
 
         scene.ShouldSatisfyAllConditions(
             () => scene.Drawn.Count(prop => prop.ItemDefinitionIndex is not null).ShouldBe(items),
-            () => scene.Drawn.Single(prop => prop.EntityIndex == 30).ModelPath.ShouldBe(pickup),
-            () => source.VisionReads.ShouldBe([double.NegativeInfinity]));
-    }
-
-    /// <remarks>
-    /// **A new recording starts from a client that has computed nothing** (`cdll_util.cpp:94-104`; B873 review 9, item 3):
-    /// the drawn flags are the last frame's until the source changes, then none until its first show.
-    /// </remarks>
-    [Test]
-    public void Show_TwoFramesThenANewSource_DrawsTheLastFramesFlagsAndForgetsThemOnTheNewSource()
-    {
-        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
-        StubSource source = new() { Recorder = null, VisionFlags = 0 };
-        presenter.Source = source;
-
-        presenter.Show(tick: 10, View());
-        source.VisionFlags = VisionModels.PyroFlag;
-        presenter.Show(tick: 11, View());
-        int? twoFrames = presenter.VisionDrawn?.Vision;
-
-        presenter.Source = new StubSource { Recorder = null, VisionFlags = VisionModels.PyroFlag };
-
-        (twoFrames, presenter.VisionDrawn?.Vision).ShouldBe((VisionModels.PyroFlag, (int?)null));
-    }
-
-    /// <remarks>
-    /// **A skip's frames read on while the transport is paused** (B873 review 9, item 1): `CDemoPlayer::IsPlaybackPaused`
-    /// answers false while skipping (engine.dll FUN_1800729f0), so a batch drawn at 20 had read through the batch before
-    /// (10), not through 20 — the source is asked for the receiving frame. Paused and not skipping, the frame read its tick.
-    /// </remarks>
-    /// <param name="skipping">Whether the frames are a skip's.</param>
-    /// <param name="read">The read tick the second frame asks for.</param>
-    [TestCase(true, 10d)]
-    [TestCase(false, 20d)]
-    public void Show_APausedSkipsBatch_ReadsOnFromTheBatchBefore(bool skipping, double read)
-    {
-        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
-        StubSource source = new() { Recorder = null, VisionFlags = 0 };
-        presenter.Source = source;
-        presenter.ShowsSkipFrames = skipping;
-        MomentView paused = View() with { Playing = false };
-
-        presenter.Show(tick: 10, paused);
-        presenter.Show(tick: 20, paused);
-
-        source.VisionReads[^1].ShouldBe(read);
+            () => scene.Drawn.Single(prop => prop.EntityIndex == 30).ModelPath.ShouldBe(pickup));
     }
 
     /// <remarks>
@@ -490,7 +171,8 @@ public sealed class MomentPresenterTests
     [TestCase("0", 0)]
     public void Show_ASourceTvRecordingUnderSpectatePyrovision_DrawsPyro(string cvar, int expected)
     {
-        DemoTimeline timeline = DemoTimeline.Build(
+        Tf2DemoSalvage.Content.Assets.StudioModelFacts facts = new(_ => null);
+        DemoMoments moments = Hosted.Build(
             SyntheticAnimatingProp.Weapon(
                 ["", "models/items/ammopack_large.mdl"],
                 new TfWeaponSpec
@@ -503,84 +185,20 @@ public sealed class MomentPresenterTests
                 },
                 (0, 1, new[] { 0.5f, 0.5f }, (float?)null, (int?)null),
                 (10, 1, new[] { 0.5f, 0.5f }, (float?)null, (int?)null)),
-            models: new Tf2DemoSalvage.Content.Assets.StudioModelFacts(_ => null));
+            () => new ClientEntityList(_ => false)
+            {
+                Install = () => facts,
+                ClientConVars = name => name == "tf_spectate_pyrovision" ? cvar : null,
+            });
         MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
-        presenter.Source = new TimelineMoments(timeline) { WatcherConVar = name => name == "tf_spectate_pyrovision" ? cvar : null };
+        presenter.Source = moments;
 
         presenter.Show(tick: 5, View());
+        moments.Playback.Render(ViewGates.Drawn);
         presenter.Show(tick: 6, View());
 
-        (presenter.VisionDrawn?.Vision).ShouldBe(expected);
+        (moments.Vision?.Vision).ShouldBe(expected);
     }
-
-    /// <remarks>
-    /// **A TF weapon's world model keeps the translation its update was played with, end to end** (B873 review 14, item
-    /// 5; review 7, item 1): `C_BaseCombatWeapon` has no `ValidateModelIndex` override, so `GetWorldModelIndex`'s
-    /// `TranslateEffectForVisionFilter( "weapons", … )` (`c_basecombatweapon.cpp:104-118`, `tf_gamerules.cpp:17475-17513`)
-    /// runs in the update's `OnDataChanged`, with the flags of the render that read it. A SourceTV Rainblower updated at 10
-    /// with the watcher's `tf_spectate_pyrovision` one way, drawn at 15 with it the other: the drawn model is the update's.
-    /// Through `TimelineMoments`, the presenter and the scene, the route `VisionFrame.Resolve` takes (`PlayedBy` and
-    /// `PlayedWith` of the update's read). Per draw, each case would flip.
-    /// </remarks>
-    /// <param name="atUpdate">The cvar while the update is read.</param>
-    /// <param name="atDraw">The cvar at the frame drawn.</param>
-    /// <param name="expected">The weapon's drawn model.</param>
-    [TestCase("1", "0", RainblowerModel)]
-    [TestCase("0", "1", FlamethrowerModel)]
-    public void Show_AWeaponUpdatedUnderOneSpectatePyrovision_DrawsItsUpdatesTranslation(string atUpdate, string atDraw, string expected)
-    {
-        DemoTimeline timeline = DemoTimeline.Build(
-            SyntheticAnimatingProp.Weapon(
-                ["", FlamethrowerModel, RainblowerModel],
-                new TfWeaponSpec
-                {
-                    ClassName = SyntheticAnimatingProp.FlameThrowerClass,
-                    Item = RainblowerItem,
-                    OwnerClass = 7,
-                    GameRules = true,
-                    SourceTv = true,
-                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
-                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 1 } : null,
-                },
-                (0, 2, new[] { 0.5f, 0.5f }, (float?)null, (int?)null),
-                (10, 2, new[] { 0.5f, 0.5f }, (float?)null, (int?)null)),
-            models: new Tf2DemoSalvage.Content.Assets.StudioModelFacts(_ => null, new WeaponModels(RainblowerSchema, NullLogger.Instance)));
-        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene scene);
-        string cvar = atUpdate;
-        presenter.Source = new TimelineMoments(timeline) { WatcherConVar = name => name == "tf_spectate_pyrovision" ? cvar : null };
-
-        presenter.Show(tick: 5, View());
-        presenter.Show(tick: 10, View());
-        cvar = atDraw;
-        presenter.Show(tick: 15, View());
-
-        scene.Drawn.Single(prop => prop.EntityIndex == SyntheticAnimatingProp.EntityIndex).ModelPath.ShouldBe(expected);
-    }
-
-    private const string FlamethrowerModel = "models/weapons/c_models/c_flamethrower/c_flamethrower.mdl";
-
-    private const string RainblowerModel = "models/weapons/c_models/c_rainblower/c_rainblower.mdl";
-
-    private const int RainblowerItem = 741;
-
-    /// <summary>The Rainblower's `model_world`, which `GetWorldModel` answers for a valid item (`tf_weaponbase.cpp:681-701`).</summary>
-    private static byte[]? RainblowerSchema(string path) =>
-        path == "scripts/items/items_game.txt"
-            ? Encoding.UTF8.GetBytes(
-                """
-                "items_game"
-                {
-                    "items"
-                    {
-                        "741"
-                        {
-                            "name" "The Rainblower"
-                            "model_world" "models/weapons/c_models/c_rainblower/c_rainblower.mdl"
-                        }
-                    }
-                }
-                """)
-            : null;
 
     /// <remarks>
     /// **The validated copies are reused while their sample stands, and released by a frame with no flags** (B873 review 7,
@@ -614,49 +232,6 @@ public sealed class MomentPresenterTests
             () => first.ModelPath.ShouldBe(PyroPickup),
             () => second.ShouldBeSameAs(first),
             () => after.ShouldNotBeSameAs(first));
-    }
-
-    /// <remarks>
-    /// **The frame's flags before its props** (D283 group F, round 3): `OnRenderStart` computes them
-    /// (`cdll_client_int.cpp:2151`) before the frame's `OnDataChanged`s build its corpses (`:2194`), and a corpse's gear reads
-    /// the render a jump's replay made.
-    /// </remarks>
-    [Test]
-    public void Show_AFrame_AsksTheVisionFlagsBeforeTheProps()
-    {
-        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
-        StubSource source = new() { VisionFlags = 1 };
-        presenter.Source = source;
-
-        presenter.Show(tick: 10d, View());
-
-        string.Join(",", source.FrameOrder).ShouldBe("vision,props");
-    }
-
-    /// <remarks>
-    /// **Each host frame hands the source its own identity** (B873 review 14, item 1): two host frames of reverse play
-    /// landing on one tick are two frames, which the read tick alone (negative infinity for both) cannot tell apart; two shows
-    /// of one host frame carry the same; a show outside one carries none, so a scrub stays the frame the next host frame
-    /// reprojects.
-    /// </remarks>
-    [Test]
-    public void Show_TwoHostFramesAndAShowOutside_HandTheSourceEachHostFrame()
-    {
-        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
-        StubSource source = new() { Recorder = null, VisionFlags = 0 };
-        presenter.Source = source;
-
-        presenter.HostFrame(true);
-        presenter.Show(100, View());
-        presenter.Show(100, View());
-        presenter.HostFrame(false);
-        presenter.Jump();
-        presenter.HostFrame(true);
-        presenter.Show(100, View());
-        presenter.HostFrame(false);
-        presenter.Show(100, View());
-
-        source.VisionHostFrames.ShouldBe([1L, 1L, 2L, null]);
     }
 
     private const string Pickup = "models/items/ammopack_large.mdl";
@@ -732,7 +307,7 @@ public sealed class MomentPresenterTests
         // frame for the collector to find again.
         //
         // **Clearing is deliberately NOT asserted here**, because it is the source's job:
-        // `DemoTimeline.PlayersAt` calls `into.Clear()` first and `IMomentSource` says so. An
+        // `DemoMoments.PlayersInto` calls `into.Clear()` first and `IMomentSource` says so. An
         // earlier version of this test asserted the buffer count after two samples — which the stub
         // decides by clearing, so it held identically against every possible presenter. A test whose
         // subject is the stub is not a test.
@@ -1044,7 +619,7 @@ public sealed class MomentPresenterTests
 
     /// <summary>
     /// Any entity's own dormancy reaches the moment from the source (B69 part 5): an econ item's effects stop when THE ITEM
-    /// leaves the snapshot (<c>CEconEntity::SetDormant</c>, econ_entity.cpp:994-1001), asked at the tick shown.
+    /// leaves the snapshot (<c>CEconEntity::SetDormant</c>, econ_entity.cpp:994-1001), as the client holds it.
     /// </summary>
     [Test]
     public void Show_ASourceWithADormantEntity_HandsItsDormancyToTheMoment()
@@ -1056,21 +631,17 @@ public sealed class MomentPresenterTests
 
         System.Func<int, bool> dormant = presenter.BuiltFor.ShouldNotBeNull().EntityDormant.ShouldNotBeNull();
         (dormant(40), dormant(41)).ShouldBe((true, false));
-
-        // Where each spell began, from the same source at the same tick (B69 review 6: a seek's dormant owner).
-        System.Func<int, int?> since = presenter.BuiltFor.ShouldNotBeNull().DormantSince.ShouldNotBeNull();
-        (since(40), since(41)).ShouldBe((5, null));
     }
 
     /// <summary>
-    /// A no-draw entity's prop reaches the moment from the source, asked at the tick shown (B903): a holstered weapon is in
+    /// A no-draw entity's prop reaches the moment from the source (B903): a holstered weapon is in
     /// no prop list, yet a crit glow on it reads its hitboxes (<c>particlesystemquery.cpp:392-462</c>).
     /// </summary>
     [Test]
     public void Show_ASourceWithAHiddenProp_HandsItToTheMoment()
     {
         const string model = "models/weapons/c_models/c_rocketlauncher/c_rocketlauncher.mdl";
-        SceneProp hidden = new(40, model, ScenePropTrack.Classify(model), new ScenePose { Hidden = true });
+        SceneProp hidden = new(40, model, SceneMath.Classify(model), new ScenePose { Hidden = true });
         MomentScene scene = new(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance);
         MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource { AsleepEntity = 40, Hidden = hidden } };
 
@@ -1095,37 +666,6 @@ public sealed class MomentPresenterTests
         moments.PlaysThrough = playsThrough;
 
         moments.SamplesPlaying(playing).ShouldBe(expected);
-    }
-
-    /// <remarks>
-    /// **A new source hears every model again** (D294 review 6): the model set reports once per entity and model, so an
-    /// entity drawn under the old source was never reported to the new one, whose tracks then blended with the no-model
-    /// answer. The control is the same source kept, which hears nothing more.
-    /// </remarks>
-    [TestCase(true)]
-    [TestCase(false)]
-    public void Source_SetToANewSource_HearsEveryModelAgain(bool replaced)
-    {
-        EntityModelSet models = new() { Geometry = _ => SeekBatchTests.Minigun() };
-        MomentPresenter presenter = new(new MomentScene(models, new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance);
-        StubSource first = new();
-        StubSource second = new();
-        SceneProp[] props = [new(7, "models/weapons/w_models/w_minigun.mdl", SceneModelKind.Studio, new ScenePose(), null)];
-
-        presenter.Hear(models);
-        presenter.Source = first;
-        models.Add(props, _ => SeekBatchTests.Minigun());
-        models.Instances(props, [], seconds: 0d);
-        first.NewModels.Count.ShouldBe(1, "the control: the first source heard the model");
-
-        if (replaced)
-        {
-            presenter.Source = second;
-        }
-
-        models.Instances(props, [], seconds: 0.1d);
-
-        (replaced ? second : first).NewModels.Count.ShouldBe(1, "the source now listening has heard the model once");
     }
 
     private static MomentPresenter Presenter(out FrameLedger ledger) =>
@@ -1172,10 +712,10 @@ public sealed class MomentPresenterTests
 
         public int PropCalls { get; private set; }
 
-        /// <summary>What the presenter passed as <c>render->GetViewEntity()</c> (B385).</summary>
-        public int? LastViewEntity { get; private set; }
+        /// <summary>Each run the presenter asked for, in order: the tick, and whether it plays (`IsInterpolationEnabled()`, B399).</summary>
+        public List<(double Tick, bool Playing)> Runs { get; } = [];
 
-        public double LastTick { get; private set; }
+        public void Run(double tick, bool playing) => Runs.Add((tick, playing));
 
         /// <summary>Whether every sample arrived in the one buffer, rather than a fresh list.</summary>
         /// <remarks>
@@ -1186,98 +726,32 @@ public sealed class MomentPresenterTests
 
         public float IntervalPerTick => Interval;
 
-        /// <summary>The dormant players the source answers with, for any tick (B725).</summary>
+        /// <summary>The dormant players the source answers with (B725).</summary>
         public IReadOnlyList<SceneDormantPlayer> Dormant { get; init; } = [];
 
-        public IReadOnlyList<SceneDormantPlayer> DormantPlayersAt(double tick) => Dormant;
+        public IReadOnlyList<SceneDormantPlayer> DormantPlayers => Dormant;
 
         /// <summary>The flags every frame answers with; null for a source with no recording (B873 review 7, item 3).</summary>
         public int? VisionFlags { get; set; }
 
-        /// <summary>The flags by drawn tick, over <see cref="VisionFlags"/> when set.</summary>
-        public System.Func<double, int?>? VisionAt { get; init; }
+        public (int Vision, int WeaponVision)? Vision => VisionFlags is { } flags ? (flags, flags) : null;
 
-        /// <summary>The flags by read and drawn tick, over <see cref="VisionAt"/> when set (B873 review 10, item 2).</summary>
-        public System.Func<double, double, int?>? VisionAtRead { get; init; }
-
-        /// <summary>The read tick of each vision call, in order.</summary>
-        public List<double> VisionReads { get; } = [];
-
-        /// <summary>The host frame each vision call carried (B873 review 14, item 1): null outside one.</summary>
-        public List<long?> VisionHostFrames { get; } = [];
-
-        /// <summary>The frame's vision and props calls, in order.</summary>
-        public List<string> FrameOrder { get; } = [];
-
-        public VisionFrame? VisionFrameAt(double frameRead, double tick, long? hostFrame = null)
-        {
-            FrameOrder.Add("vision");
-            VisionReads.Add(frameRead);
-            VisionHostFrames.Add(hostFrame);
-
-            return (VisionAtRead?.Invoke(frameRead, tick) ?? VisionAt?.Invoke(tick) ?? VisionFlags) is { } flags
-                ? new VisionFrame(flags, flags, new ConVarPlayback())
-                : null;
-        }
-
-        /// <summary>The one entity the source calls dormant, at tick 12 only (B69).</summary>
+        /// <summary>The one entity the source calls dormant (B69).</summary>
         public int? AsleepEntity { get; init; }
 
-        public bool IsDormantAt(int entity, double tick) => entity == AsleepEntity && System.Math.Abs(tick - 12d) < 1e-9;
+        public bool IsDormant(int entity) => entity == AsleepEntity;
 
-        /// <summary>The asleep entity's spell began at 5, asked at tick 12 only (B69 review 6).</summary>
-        public int? DormantSinceAt(int entity, double tick) => IsDormantAt(entity, tick) ? 5 : null;
-
-        /// <summary>The asleep entity's no-draw prop, asked at tick 12 only (B903).</summary>
+        /// <summary>The asleep entity's no-draw prop (B903).</summary>
         public SceneProp? Hidden { get; init; }
 
-        public SceneProp? HiddenPropAt(int entity, double tick) => IsDormantAt(entity, tick) ? Hidden : null;
-
-        /// <summary>What the presenter passed as <c>IsInterpolationEnabled()</c> (B399).</summary>
-        /// <remarks>
-        /// **Nullable so "never asked" and "asked with false" are different observations.** A plain
-        /// bool starting false would let a presenter that dropped the argument entirely pass the
-        /// paused assertion.
-        /// </remarks>
-        public bool? LastPlayersInterpolating { get; private set; }
-
-        /// <summary>The same, for the prop sampling.</summary>
-        public bool? LastPropsInterpolating { get; private set; }
-
-        /// <summary>Every <c>FRAME_START</c> the presenter announced, in order (B860).</summary>
-        public List<double> FrameStarts { get; } = [];
-
-        /// <summary>The tick each announced frame draws, which scopes the start to that frame (B860 review 2, Fable).</summary>
-        public List<double> FrameTicks { get; } = [];
-
-        public void FrameStart(double lastRead, double frameTick)
-        {
-            FrameStarts.Add(lastRead);
-            FrameTicks.Add(frameTick);
-        }
-
-        /// <summary>The viewer's pause as each show handed it (B880 review 15, item 7).</summary>
-        public List<int?> ViewerPauses { get; } = [];
-
-        public void ViewerPause(int? resumedAt) => ViewerPauses.Add(resumedAt);
+        public SceneProp? HiddenProp(int entity) => IsDormant(entity) ? Hidden : null;
 
         /// <summary>The recording's client clock, for a server pause (B880 review 16, item 3a).</summary>
         public ClientClock Clock { get; init; } = ClientClock.None;
 
-        /// <summary>Each bone-setup report's tick, and the props sampled before it in the same call order (B878).</summary>
-        public List<(double Tick, int PropCallsBefore)> SetUpReports { get; } = [];
-
-        public void BonesSetUp(IReadOnlySet<int> entities, double tick) => SetUpReports.Add((tick, PropCalls));
-
-        /// <summary>Every player sample's tick and whether it interpolated, in order (B876 review 7 C).</summary>
-        public List<(double Tick, bool Interpolating)> PlayerSamples { get; } = [];
-
-        public void PlayersAt(double tick, ICollection<ScenePlayer> into, bool interpolating = true)
+        public void PlayersInto(IList<ScenePlayer> into)
         {
             PlayerCalls++;
-            LastTick = tick;
-            LastPlayersInterpolating = interpolating;
-            PlayerSamples.Add((tick, interpolating));
 
             if (_firstBuffer is null)
             {
@@ -1288,8 +762,8 @@ public sealed class MomentPresenterTests
                 SawOneBufferThroughout = false;
             }
 
-            // Clears first, exactly as `DemoTimeline` does, so the presenter is exercised against
-            // the contract its production source honours rather than a laxer one.
+            // Clears first, as the demo's does, so the presenter is exercised against the contract its production source
+            // honours rather than a laxer one.
             into.Clear();
 
             for (int player = 0; player < Players; player++)
@@ -1298,21 +772,14 @@ public sealed class MomentPresenterTests
             }
         }
 
-        private ICollection<ScenePlayer>? _firstBuffer;
+        private IList<ScenePlayer>? _firstBuffer;
 
         /// <summary>Props this stub hands over at every tick, so a scene has something to filter.</summary>
         public IReadOnlyList<SceneProp> Props { get; init; } = [];
 
-        public void PropsAt(
-            double tick,
-            ICollection<SceneProp> into,
-            int? viewEntity = null,
-            bool interpolating = true)
+        public void PropsInto(IList<SceneProp> into)
         {
-            FrameOrder.Add("props");
             PropCalls++;
-            LastPropsInterpolating = interpolating;
-            LastViewEntity = viewEntity;
             into.Clear();
 
             foreach (SceneProp prop in Props)
@@ -1321,25 +788,10 @@ public sealed class MomentPresenterTests
             }
         }
 
-        /// <summary>What round this stub claims, and whether it was asked.</summary>
+        /// <summary>What round this stub claims.</summary>
         public int? RoundState { get; init; }
-
-        public int RoundStateCalls { get; private set; }
-
-        public int? RoundStateAt(double tick)
-        {
-            RoundStateCalls++;
-            return RoundState;
-        }
 
         /// <summary>Who recorded it, so a test can assert the fact reaches the moment (B354).</summary>
         public int? Recorder { get; init; }
-
-        /// <summary>Which entities were told what, so a test can assert the fact travelled.</summary>
-        public List<(int Entity, IReadOnlyList<bool> Looping, bool StaticProp)> NewModels { get; } = [];
-
-        public void OnNewModel(
-            int entityIndex, int serial, string model, IReadOnlyList<bool> looping, bool staticProp, System.Func<int, bool>? sequenceLoops = null) =>
-            NewModels.Add((entityIndex, looping, staticProp));
     }
 }

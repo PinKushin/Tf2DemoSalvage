@@ -1,13 +1,13 @@
 using System;
 
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Probe;
 
 /// <summary>What a host playing a whole demo from its start has heard of its voice, for a probe or a corpus test.</summary>
 /// <remarks>
-/// <see cref="HudHeard"/> makes each item as <see cref="DemoTimeline"/> records it, so a heard set filled from the
-/// timeline's lists, never pruned, is the one a host that covered the whole file would hold: every frame covered.
+/// Never pruned, so it is the set a host that covered the whole file would hold: every frame covered.
 /// </remarks>
 public static class VoiceHeard
 {

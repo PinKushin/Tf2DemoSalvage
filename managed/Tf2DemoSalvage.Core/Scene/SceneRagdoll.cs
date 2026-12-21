@@ -1,0 +1,246 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+
+using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
+using Tf2DemoSalvage.Core.Schema;
+
+namespace Tf2DemoSalvage.Core.Scene;
+
+/// <summary>One corpse, as <c>DT_TFRagdoll</c> describes it.</summary>
+/// <param name="EntityIndex">Its entity slot.</param>
+/// <param name="Serial">
+/// The slot's serial, which is what distinguishes one corpse from the next occupant of the same
+/// slot. Without it a match's dead are undercounted by more than half, because slots are reused
+/// briskly and every reuse collapses into its predecessor (B92's lesson, met again).
+/// </param>
+/// <param name="PlayerClass">
+/// <c>m_iClass</c>, which is what the model is derived from. The class NUMBER rather than a path,
+/// because turning it into <c>models/player/spy.mdl</c> needs the game install and that is the
+/// Scene layer's job — the same split a player already uses.
+/// </param>
+/// <param name="Team">
+/// <c>m_iTeam</c>. The skin follows from it directly: <c>m_nSkin = (m_iTeam == TF_TEAM_RED) ? 0 : 1</c>
+/// (`c_tf_player.cpp:712`).
+/// </param>
+/// <param name="X">Where it came to rest — <c>m_vecRagdollOrigin</c>.</param>
+/// <param name="Y">As above.</param>
+/// <param name="Z">As above.</param>
+/// <param name="Gib">
+/// <c>m_bGib</c>, and it is NETWORKED — `RecvPropBool( RECVINFO( m_bGib ) )`
+/// (`c_tf_player.cpp:524`). Whether a death gibbed is recorded rather than guessed, which is worth
+/// stating because the animation-versus-physics choice beside it is not (D136).
+/// </param>
+/// <param name="Burning">
+/// <c>m_bBurning</c>, which the client uses to pick a burning corpse material.
+/// </param>
+/// <param name="FeignDeath">
+/// <c>m_bFeignDeath</c>. A dead ringer spy's corpse copies its body group from the player unless
+/// this is set without <c>m_bWasDisguised</c>.
+/// </param>
+/// <param name="WasDisguised">
+/// <c>m_bWasDisguised</c>, the other half of that condition.
+/// </param>
+/// <param name="FirstTick">
+/// When the corpse entered. A corpse must not be drawn before the death that made it, and the
+/// entity's own arrival is the only record of when that was — nothing on <c>DT_TFRagdoll</c> carries
+/// a time.
+/// </param>
+/// <param name="LastTick">
+/// The last tick the corpse was spoken about. **Not when it stops being drawn**, which the engine
+/// decides with <c>StartFadeOut( cl_ragdoll_fade_time.GetFloat() )</c> on a client-side timer
+/// (`c_tf_player.cpp:869`) rather than by the server removing it.
+/// </param>
+/// <param name="Yaw">
+/// Which way it faces, taken from the player it was — <c>SetAbsAngles( pPlayer-&gt;GetRenderAngles() )</c>
+/// (`c_tf_player.cpp:766`). **Not on the corpse's own table**, which being `NOBASE` has no
+/// `m_angRotation`; zero when the player could not be resolved, which is what leaves every body in a
+/// match facing the same way.
+/// </param>
+/// <param name="DamageCustom">
+/// <c>m_iDamageCustom</c> — how the death happened, and the only thing that decides whether a death
+/// ANIMATION is even possible. `GetSequenceForDeath` switches on it and returns -1 for everything
+/// but headshots, decapitations and backstabs (`tf_player_shared.cpp:13441-13454`).
+/// </param>
+/// <param name="PlayerIndex">
+/// Which player entity this corpse was, already resolved from whichever of the two fields its era
+/// sends (B319). Null when the player could not be found — out of the recorder's PVS, or gone.
+/// **The corpse's cosmetics hang off this**, since the engine builds them by walking the PLAYER's
+/// wearable list rather than the corpse's own <c>m_hRagWearables</c>, which nothing draws from.
+/// </param>
+/// <param name="Worn">
+/// The models the player was wearing at the moment of death, captured then because they are gone
+/// later (B320). The engine does the same and at the same moment:
+/// <c>CreateBoneAttachmentsFromWearables</c> runs from inside <c>CreateTFRagdoll</c> and reads
+/// <c>GetNumWearables()</c> on the PLAYER (`c_tf_player.cpp:10169`).
+/// </param>
+/// <param name="OnGround">
+/// <c>m_bOnGround</c>, which vetoes the death animation: <c>if ( !m_bOnGround &amp;&amp; bPlayDeathAnim
+/// &amp;&amp; !bPlayDeathInAir ) bPlayDeathAnim = false;</c> (`c_tf_player.cpp:838-839`), under Valve's
+/// comment *"Don't play most death anims in the air (headshot, etc)"*.
+/// </param>
+/// <param name="Gold">
+/// <c>m_bGoldRagdoll</c> — a Saxxy or Golden Wrench kill, which paints the whole corpse with
+/// <c>models/player/shared/gold_player.vmt</c>.
+/// </param>
+/// <param name="Ice">
+/// <c>m_bIceRagdoll</c> — a Spy-cicle backstab, painting it with
+/// <c>models/player/shared/ice_player.vmt</c>. **Tested second in the engine and so wins over gold**
+/// (`c_tf_player.cpp:962-971`).
+/// </param>
+/// <param name="Force">
+/// <c>m_vecForce</c> — the impulse the kill put in, in kg·in/s
+/// (<c>vphysics_interface.h:803</c>). Applied at <paramref name="ForceBone"/>'s body and then
+/// spread over every other by mass share (<c>ragdoll_shared.cpp:661-681</c>). **This is what makes
+/// a rocket death look different from a bullet death**, and without it every corpse falls straight
+/// down however it was killed.
+/// </param>
+/// <param name="Velocity">
+/// <c>m_vecRagdollVelocity</c> — the player's OWN motion at the moment of death, slammed onto the
+/// corpse with <c>SetAbsVelocity( m_vecRagdollVelocity )</c> in both branches of
+/// <c>CreateTFRagdoll</c> (`c_tf_player.cpp:774`, `:800`). Not the same thing as
+/// <c>RagdollApplyAnimationAsVelocity</c>, which gives each LIMB its own velocity from two poses
+/// 0.05 s apart; this gives the whole body the player's.
+/// </param>
+/// <param name="ForceBone">
+/// <c>m_nForceBone</c> — which body took the hit. **An ELEMENT index by the time the solver sees
+/// it**: `ragdoll.list[forceBone]`, guarded by `if ( forceBone &gt;= 0 &amp;&amp; forceBone &lt;
+/// ragdoll.listCount )` (`ragdoll_shared.cpp:660`). Negative is a real value meaning "no bone", and
+/// the centre-of-mass push is simply skipped.
+/// </param>
+/// <param name="Carried">
+/// Everything the player had equipped at death — cosmetics AND weapons — with the held one marked,
+/// for the corpse's <c>m_nBody</c> (B395). Distinct from <paramref name="Worn"/>, which is the
+/// wearables that hang off the body; see <see cref="SceneCarriedItem"/> for why the engine needs
+/// both sets.
+/// </param>
+/// <param name="Cloaked">
+/// <c>m_bCloaked</c>: the corpse of a backstab by a knife that disguises its killer — Your Eternal Reward
+/// (<c>ShouldDisguiseOnBackstab</c>, `tf_player.cpp:12707-12715`). **Not a feign death's**, whose ragdoll
+/// (<c>CreateFeignDeathRagdoll</c>, `:15795`) never sets it. <c>C_TFRagdoll::ClientThink</c> fades it out by
+/// <c>m_flPercentInvisible += frametime</c> to 1 (`c_tf_player.cpp:1392-1399`).
+/// </param>
+/// <param name="CustomModel">
+/// The player's <c>m_iszCustomModel</c> at the moment of death, captured then as the cosmetics are (B763): what
+/// <c>HasCustomModel()</c> asks. <c>CreateTFRagdoll</c> draws it unless <paramref name="DrawnAsDisguise"/>
+/// (`c_tf_player.cpp:688-699`), and <c>CreatePlayerGibs</c> breaks it and throws its robot head either way
+/// (`:7453-7476`). Null when empty or when the player could not be found.
+/// </param>
+/// <param name="DrawnAsDisguise">
+/// <c>ShouldDrawSpyAsDisguised()</c> on the player at death, against the local player's team (`:10656-10675`).
+/// </param>
+/// <param name="GibDisguiseClass">
+/// The disguise's class when <c>ValidateModelIndex</c> drew him as it at death — disguised, and an enemy of the local player
+/// (`:8999-9003`) — or null (B766). With no custom model, <c>CreatePlayerGibs</c> breaks <c>GetModelIndex()</c> (`:7453-7454`).
+/// </param>
+/// <param name="GibGhost">Whether he was in <c>TF_COND_HALLOWEEN_GHOST_MODE</c> at death, so drawn as the ghost (`:9004-9014`).</param>
+/// <param name="GibDispenser">
+/// Whether he was drawn as the dispenser at death (<see cref="ScenePlayer.IsDrawnAsDispenser"/>, `:8990-8998`), the first
+/// branch of <c>ValidateModelIndex</c>, so his pieces are the dispenser's.
+/// </param>
+/// <param name="GearRevalidated">
+/// Whether the dead player's own `OnDataChanged` validated every wearable again in the corpse's frame, before the corpse
+/// copied them: a spy whose disguise the death ended (`UpdateWearables`, `c_tf_player.cpp:4591-4597`). The drawn scene then
+/// resolves <paramref name="Worn"/> with that frame's own render, not the one before (D283 group F round 4).
+/// </param>
+/// <param name="GearVision">
+/// The flags <paramref name="Worn"/> was copied with, baked by the host that built the corpse: its render before the corpse's
+/// frame, or that frame's own when <paramref name="GearRevalidated"/>, each with the watcher's cvar as that render read it
+/// (`c_tf_player.cpp:10219`, `:10232`: the gib keeps the model name it was given). Null on the timeline's path (D283 group G).
+/// </param>
+/// <param name="BuiltTick">
+/// The playback tick of the host frame whose `ProcessOnDataChangedEvents` built it, or released it unbuilt — the frame its
+/// `OnDataChanged` sounds in (`c_tf_player.cpp:1239-1245`). Null on the timeline's path.
+/// </param>
+/// <param name="Died">
+/// The player as his last frame posed him, which `CreateTFRagdoll` copies: his sequence, cycle, layers and render angles
+/// (`c_tf_player.cpp:757-766`), whose bones the physics start from (`GetRagdollInitBoneArrays`, `:879-915`). Null for a
+/// dormant player (`:748`), or one with no animation state or loaded model (B316).
+/// </param>
+/// <remarks>
+/// **The reason corpses are invisible is that they were never DESCRIBED, not that they were lost.**
+/// `DT_TFRagdoll` is `NOBASE`, so it inherits no model index, no skin, no body and no angles; a prop
+/// path asks for a model and correctly draws nothing. 299 in one match
+/// (`docs/PARITY-AUDIT.md` #4). Everything the client needs to build those fields IS on the table,
+/// which is what this carries.
+/// </remarks>
+public readonly record struct SceneRagdoll(
+    int EntityIndex,
+    int Serial,
+    int? PlayerClass,
+    int? Team,
+    float X,
+    float Y,
+    float Z,
+    bool Gib,
+    bool Burning,
+    bool FeignDeath,
+    bool WasDisguised,
+    int FirstTick,
+    int LastTick,
+    float Yaw = 0f,
+    int? DamageCustom = null,
+    int? PlayerIndex = null,
+    IReadOnlyList<SceneWornItem>? Worn = null,
+    bool OnGround = false,
+    bool Gold = false,
+    bool Ice = false,
+    (float X, float Y, float Z)? Force = null,
+    (float X, float Y, float Z)? Velocity = null,
+    int? ForceBone = null,
+    IReadOnlyList<SceneCarriedItem>? Carried = null,
+    bool Cloaked = false,
+    string? CustomModel = null,
+    bool DrawnAsDisguise = false,
+    int? GibDisguiseClass = null,
+    bool GibGhost = false,
+    bool GibDispenser = false,
+    bool GearRevalidated = false,
+    (int Vision, int WeaponVision)? GearVision = null,
+    int? BuiltTick = null,
+    HostPlayerPose? Died = null);
+
+/// <summary>One thing a corpse was wearing when it died.</summary>
+/// <param name="Model">The model to draw, bone-merged onto the corpse, with no vision flag.</param>
+/// <param name="Vision">
+/// What the wearable's last <c>ValidateModelIndex</c> chose among, as it stood when the corpse was made (the creating
+/// update's when the wearable was new with it); null when no vision flag changes it. The drawn scene resolves it with the
+/// flags of the render before the corpse (B873).
+/// </param>
+/// <param name="ParachuteActive">Whether a B.A.S.E. Jumper's owner held <c>TF_COND_PARACHUTE_ACTIVE</c> then.</param>
+/// <param name="ItemDefinitionIndex">
+/// Its econ item definition, or null when the entity did not say. **The two filters the engine
+/// applies that this project could not, before B324, both key on it**: an item whose `drop_type` is
+/// `drop` becomes a falling gib instead of staying on the body, and a decapitation drops the head
+/// and misc slots. Both need `items_game.txt`, which the decode layer has no access to — so the
+/// index travels and the Scene layer, which can open the install, does the filtering.
+/// </param>
+public readonly record struct SceneWornItem(
+    string Model, int? ItemDefinitionIndex, VisionModels? Vision = null, bool ParachuteActive = false);
+
+/// <summary>One item a player had equipped when he died, for the corpse's body (B395).</summary>
+/// <param name="ItemDefinitionIndex">Which item, so the schema can say what it hides.</param>
+/// <param name="Weapon">
+/// Whether it is a weapon rather than a wearable. **Not cosmetic bookkeeping: it decides WHEN the
+/// item applies.** `RecalculatePlayerBodygroups` runs three passes in a fixed order
+/// (`tf_player_shared.cpp:13693-13709`) — weapons without the deployed-only flag, then wearables,
+/// then deployed-only weapons — so two items touching the same body part resolve by that order.
+/// </param>
+/// <param name="Deployed">
+/// Whether this was the weapon in his hands. Eight shipped items declare
+/// <c>bHideBodygroupsDeployedOnly</c> and all eight are weapons, so the flag decides whether their
+/// hidden parts apply — `if ( bHideBodygroupsDeployedOnly &amp;&amp; pPlayer-&gt;GetActiveWeapon() != pWpn )
+/// continue;` (`tf_weaponbase.cpp:6226`).
+/// </param>
+/// <remarks>
+/// **A second list beside <see cref="SceneWornItem"/>, because the engine asks two questions of two
+/// different sets.** What hangs off a corpse is the econ WEARABLE list —
+/// `CreateBoneAttachmentsFromWearables` walks `GetWearable( wbl )` (`c_tf_player.cpp:10178`), and a
+/// weapon is a `CTFWeaponBase`, not in it. What the corpse's `m_nBody` is came from the PLAYER's
+/// whole equipment, weapons included, because it is `pPlayer->GetBody()` copied whole (`:790-793`).
+/// Filtering one list to serve both would be wrong in one direction or the other.
+/// </remarks>
+public readonly record struct SceneCarriedItem(
+    int ItemDefinitionIndex, bool Weapon, bool Deployed);

@@ -23,7 +23,7 @@ public sealed class SyntheticCustomModelTests
             0.015f, SceneTeams.Blu, 3, rules: null, alwaysLoser: false,
             new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround) { CustomModel = sent }));
 
-        timeline.Frames.Single(frame => frame.Tick == 100).Players.Single().CustomModel.ShouldBe(expected);
+        timeline.PlayersAt(100).Single().CustomModel.ShouldBe(expected);
     }
 
     /// <remarks>
@@ -51,10 +51,10 @@ public sealed class SyntheticCustomModelTests
     /// **A custom model without the class's animations is turned by `CTFPlayerAnimState::Update`'s early branch**
     /// (`tf_playeranimstate.cpp:340-366`) rather than by the feet: `m_angRender` is the set rotation whole, or the eye yaw
     /// with no pitch or roll, or, when it does not rotate, left as it was: zero from the start, as `m_angRender.Init()`
-    /// makes it (`multiplayer_animstate.cpp:56`). A rotation's yaw past 180 is the same facing normalised.
+    /// makes it (`multiplayer_animstate.cpp:56`). A set yaw past 180 stays as sent.
     /// </remarks>
     [TestCase(true, true, 90f, 10f, 90f, 5f, TestName = "Build_ARobotWithASetRotation_IsDrawnAtIt")]
-    [TestCase(true, true, 270f, 10f, -90f, 5f, TestName = "Build_ARobotWithASetRotationPast180_IsDrawnAtItNormalised")]
+    [TestCase(true, true, 270f, 10f, 270f, 5f, TestName = "Build_ARobotWithASetRotationPast180_IsDrawnAtItAsSent")]
     [TestCase(true, false, 90f, 0f, 45f, 0f, TestName = "Build_ARobotThatRotatesWithNoneSet_IsDrawnAtItsEyeYaw")]
     [TestCase(false, true, 90f, 0f, 0f, 0f, TestName = "Build_ARobotThatNeverRotated_IsDrawnAtZero")]
     public void Build_ACustomModelsRenderAngles_AreTheAnimStates(
@@ -70,9 +70,9 @@ public sealed class SyntheticCustomModelTests
         });
 
         // The eye yaw travels in 12 bits over 360 degrees, so it arrives within a tenth.
-        player.RenderPitch.ShouldBe(pitch, 0.1f);
+        Angles(player).Pitch.ShouldBe(pitch, 0.1f);
         player.Yaw.ShouldBe(yaw, 0.1f);
-        player.RenderRoll.ShouldBe(roll, 0.1f);
+        Angles(player).Roll.ShouldBe(roll, 0.1f);
     }
 
     /// <remarks>
@@ -90,7 +90,7 @@ public sealed class SyntheticCustomModelTests
                 CustomModel = Robot, EyeYaw = 120f, CustomModelRotates = false,
             }));
 
-        timeline.Frames.Single(frame => frame.Tick == 101).Players.Single().Yaw.ShouldBe(45f, 0.5f);
+        timeline.PlayersAt(101).Single().Yaw.ShouldBe(45f, 0.5f);
     }
 
     /// <remarks>
@@ -115,8 +115,8 @@ public sealed class SyntheticCustomModelTests
                 CustomModelRotation = (10f, 90f, 5f),
             }));
 
-        ScenePlayer player = timeline.Frames.Single(frame => frame.Tick == 101).Players.Single();
-        (player.RenderPitch, player.RenderRoll).ShouldBe((pitch, roll));
+        ScenePlayer player = timeline.PlayersAt(101).Single();
+        (Angles(player).Pitch, Angles(player).Roll).ShouldBe((pitch, roll));
     }
 
     /// <remarks>
@@ -139,7 +139,7 @@ public sealed class SyntheticCustomModelTests
                 CustomModel = Robot, CustomModelRotates = false, Serial = secondSerial,
             }));
 
-        timeline.Frames.Single(frame => frame.Tick == 101).Players.Single().Yaw.ShouldBe(yaw, 0.5f);
+        timeline.PlayersAt(101).Single().Yaw.ShouldBe(yaw, 0.5f);
     }
 
     /// <remarks>
@@ -165,6 +165,9 @@ public sealed class SyntheticCustomModelTests
         Played(timeline).Yaw.ShouldBe(expected, 0.5f);
     }
 
+    /// <summary>A height that changes every tick: the eyes are latched only with a new simulation time or origin.</summary>
+    private static float Rising(int tick) => (tick - 100) * 0.5f;
+
     /// <remarks>
     /// **The eye-yaw branch follows the eyes as drawn this frame**, interpolated, not the tick's arrived ones: the anim state
     /// is handed `m_angEyeAngles` as the interpolator left it (`c_tf_player.cpp:4287`). Eyes turning three degrees a tick
@@ -175,7 +178,7 @@ public sealed class SyntheticCustomModelTests
     {
         DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfGestures(
             0.015f, SceneTeams.Blu, 3, rules: null, alwaysLoser: false,
-            [.. Enumerable.Range(100, 40).Select(tick => new SyntheticPlayer.GestureSnapshot(tick, 0f, PlayerActivityState.OnGround)
+            [.. Enumerable.Range(100, 40).Select(tick => new SyntheticPlayer.GestureSnapshot(tick, Rising(tick), PlayerActivityState.OnGround)
             {
                 CustomModel = Robot,
                 EyeYaw = (tick - 100) * 3f,
@@ -184,7 +187,7 @@ public sealed class SyntheticCustomModelTests
         ScenePlayer drawn = Played(timeline);
         float eyes = drawn.EyeYaw.ShouldNotBeNull();
 
-        MathF.Abs(timeline.PlayersAt(130).Single().Yaw - eyes).ShouldBeGreaterThan(1f, "the control: arrived and drawn eyes differ");
+        MathF.Abs(90f - eyes).ShouldBeGreaterThan(1f, "the control: the eyes that arrived at 130 and the drawn ones differ");
         drawn.Yaw.ShouldBe(eyes);
     }
 
@@ -198,18 +201,17 @@ public sealed class SyntheticCustomModelTests
     {
         DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfGestures(
             0.015f, SceneTeams.Blu, 3, rules: null, alwaysLoser: false,
-            [.. Enumerable.Range(100, 40).Select(tick => new SyntheticPlayer.GestureSnapshot(tick, 0f, PlayerActivityState.OnGround)
+            [.. Enumerable.Range(100, 40).Select(tick => new SyntheticPlayer.GestureSnapshot(tick, Rising(tick), PlayerActivityState.OnGround)
             {
                 CustomModel = Robot,
                 EyeYaw = Math.Min(tick, 120) * 3f % 360f,
                 CustomModelRotates = tick <= 120,
             })]));
-        PlayerFeet feet = new();
-        float drawnAt120 = Played(timeline, feet, 101, 120).Yaw;
+        float drawnAt120 = timeline.PlayersAt(120).ShouldHaveSingleItem().Yaw;
 
-        ScenePlayer held = Played(timeline, feet, 121, 130);
+        ScenePlayer held = timeline.PlayersAt(130).ShouldHaveSingleItem();
 
-        MathF.Abs(timeline.PlayersAt(130).Single().Yaw - drawnAt120).ShouldBeGreaterThan(1f, "the control: the tick's held yaw differs");
+        MathF.Abs(held.EyeYaw.ShouldNotBeNull() - held.Yaw).ShouldBeGreaterThan(1f, "the control: the eyes went on past the held yaw");
         held.Yaw.ShouldBe(drawnAt120);
     }
 
@@ -232,23 +234,8 @@ public sealed class SyntheticCustomModelTests
         MathF.Abs(Played(timeline).Yaw - 45f).ShouldBeLessThanOrEqualTo(45.5f);
     }
 
-    /// <summary>
-    /// The player as played frame by frame, a tick a frame: the feet are carried between calls and seeded from the first,
-    /// so only a run of frames shows them turning.
-    /// </summary>
-    private static ScenePlayer Played(DemoTimeline timeline) => Played(timeline, new PlayerFeet(), 101, 130);
-
-    private static ScenePlayer Played(DemoTimeline timeline, PlayerFeet feet, int from, int to)
-    {
-        List<ScenePlayer> players = [];
-
-        for (int tick = from; tick <= to; tick++)
-        {
-            timeline.PlayersAt(tick, players, playerFeet: feet);
-        }
-
-        return players.ShouldHaveSingleItem();
-    }
+    /// <summary>The player thirty ticks in, once every frame before has turned his feet.</summary>
+    private static ScenePlayer Played(DemoTimeline timeline) => timeline.PlayersAt(130).ShouldHaveSingleItem();
 
     [Test]
     public void Build_ARobotUsingTheClasssAnimations_IgnoresItsRotation()
@@ -262,15 +249,18 @@ public sealed class SyntheticCustomModelTests
             EyeYaw = 45f,
         });
 
-        (player.RenderPitch, player.RenderRoll).ShouldBe((0f, 0f));
+        (Angles(player).Pitch, Angles(player).Roll).ShouldBe((0f, 0f));
         player.Yaw.ShouldNotBe(90f);
     }
+
+    /// <summary>`m_angRender` as the host drew him.</summary>
+    private static (float Pitch, float Yaw, float Roll) Angles(ScenePlayer player) => player.HostPose.ShouldNotBeNull().RenderAngles;
 
     private const string Robot = "models/bots/soldier/bot_soldier.mdl";
 
     private static ScenePlayer Single(SyntheticPlayer.GestureSnapshot snapshot) =>
         DemoTimeline.Build(SyntheticPlayer.DemoOfGestures(0.015f, SceneTeams.Blu, 3, rules: null, alwaysLoser: false, snapshot))
-            .Frames.Single(frame => frame.Tick == snapshot.Tick).Players.Single();
+            .PlayersAt(snapshot.Tick).Single();
 
     /// <remarks>
     /// **A corpse takes its player's custom model at death** (`CreateTFRagdoll`, `c_tf_player.cpp:688-691`), captured
@@ -283,7 +273,6 @@ public sealed class SyntheticCustomModelTests
         DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfACorpse(3, sent));
 
         timeline.Corpses.ShouldHaveSingleItem().CustomModel.ShouldBe(expected);
-        timeline.CustomModels.ShouldBe(expected is null ? [] : [expected], "every custom model a player carried, to be loaded");
     }
 
     /// <remarks>

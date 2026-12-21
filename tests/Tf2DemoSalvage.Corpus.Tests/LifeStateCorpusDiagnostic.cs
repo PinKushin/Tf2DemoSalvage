@@ -45,7 +45,7 @@ public sealed class LifeStateCorpusDiagnostic
     [TestCase("tf2-2013-build1729296-spec-pov-cp_granary")]
     public void Report_EveryHundredTicks_ListsCandidateTicks(string demo)
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo(demo));
+        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo(demo));
 
         TestContext.Out.WriteLine($"{demo}: ticks {timeline.FirstTick}..{timeline.LastTick}");
 
@@ -81,7 +81,7 @@ public sealed class LifeStateCorpusDiagnostic
     [TestCase("cp_process_f12")]
     public void Report_LifeState_ListsEachPlayersTransitions(string demo)
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo(demo));
+        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo(demo));
 
         Dictionary<int, List<(int Tick, int? Life)>> transitions = [];
 

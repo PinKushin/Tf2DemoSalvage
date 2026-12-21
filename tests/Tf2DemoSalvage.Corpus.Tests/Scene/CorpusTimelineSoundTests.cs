@@ -36,7 +36,7 @@ public sealed class CorpusTimelineSoundTests
     {
         string path = Corpus.Demo(Demo);
 
-        DemoTimeline timeline = TimelineCache.For(path);
+        DemoTimeline timeline = CorpusPlay.Of(path);
 
         TestContext.Out.WriteLine(
             $"{Path.GetFileName(path)}: {timeline.Sounds.Count} sounds on the timeline");

@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 

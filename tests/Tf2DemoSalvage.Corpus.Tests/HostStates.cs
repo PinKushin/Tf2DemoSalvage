@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Presentation;
 using Tf2DemoSalvage.Probe;
+using Tf2DemoSalvage.Scene;
 using Tf2DemoSalvage.Scene.Hud;
 
 namespace Tf2DemoSalvage.Core.Tests;
@@ -19,4 +20,13 @@ internal static class HostStates
         using IEnumerator<(DemoHost Host, TimelineFrame Frame)> walk = HostTicks.Walk(path);
         return HudStates.For(HostTicks.WalkTo(walk, tick));
     }
+}
+
+/// <summary>A host's viewmodels, for a test that plays the host itself.</summary>
+/// <param name="host">The host, at the tick asked for.</param>
+internal sealed class HostHands(DemoHost host) : IViewmodelSource
+{
+    public SceneViewmodel? MainHandAt(int player) => host.Viewmodel(player, mainHand: true);
+
+    public SceneViewmodel? OffHandAt(int player) => host.Viewmodel(player, mainHand: false);
 }

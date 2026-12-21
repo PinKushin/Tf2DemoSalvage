@@ -59,11 +59,6 @@ public record struct FeetYaw
     /// <summary>Where the feet actually point, which is the yaw the body is drawn at.</summary>
     public float Current { get; private set; }
 
-    /// <summary>Feet already started, standing at <paramref name="yaw"/> with nowhere to turn.</summary>
-    /// <param name="yaw">Where they point.</param>
-    /// <returns>Feet whose goal and current yaw are both <paramref name="yaw"/>.</returns>
-    public static FeetYaw Planted(float yaw) => new() { _started = true, Goal = yaw, Current = yaw };
-
     /// <summary>These feet with `m_flLastAimTurnTime = 0` (`MultiPlayerPoseData_t::Init`), so the next update plants them.</summary>
     /// <returns>The same yaws, unstarted.</returns>
     public readonly FeetYaw Unstarted() => this with { _started = false };

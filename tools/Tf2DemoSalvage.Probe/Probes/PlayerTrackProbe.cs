@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
@@ -20,7 +21,7 @@ public sealed class PlayerTrackProbe : IProbe
 
     /// <inheritdoc/>
     public string Summary =>
-        "one player's recorded origin, eye angles and health per tick, beside the director's shot: player-track <demo> <entity> <fromTick> <toTick> [step]";
+        "one player's recorded origin, eye angles and health per tick: player-track <demo> <entity> <fromTick> <toTick> [step]";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -40,16 +41,10 @@ public sealed class PlayerTrackProbe : IProbe
         int to = int.Parse(arguments[3], CultureInfo.InvariantCulture);
         int step = arguments.Count > 4 ? Math.Max(1, int.Parse(arguments[4], CultureInfo.InvariantCulture)) : 1;
 
-        output.WriteLine("tick  x y z  eyeYaw eyePitch  yaw  health life ducking  | director: inEye target target2 distance offset theta phi");
+        output.WriteLine("tick  x y z  eyeYaw eyePitch  yaw  health life ducking");
 
         for (int tick = from; tick <= to; tick += step)
         {
-            string director = timeline.DirectorAt(tick) is { } shot
-                ? string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"{shot.InEye} {shot.Target} {shot.SecondTarget} {shot.Distance:0.#} {shot.Offset:0.#} {shot.Theta:0.#} {shot.Phi:0.#}")
-                : "-";
-
             bool found = false;
 
             foreach (ScenePlayer player in timeline.PlayersAt(tick))
@@ -62,12 +57,12 @@ public sealed class PlayerTrackProbe : IProbe
                 found = true;
                 output.WriteLine(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"{tick}  {player.X:0.#} {player.Y:0.#} {player.Z:0.#}  {player.EyeYaw:0.##} {player.EyePitch:0.##}  {player.Yaw:0.##}  {player.Health} {player.LifeState} {player.Movement?.Ducked}  | {director}"));
+                    $"{tick}  {player.X:0.#} {player.Y:0.#} {player.Z:0.#}  {player.EyeYaw:0.##} {player.EyePitch:0.##}  {player.Yaw:0.##}  {player.Health} {player.LifeState} {player.Movement?.Ducked}"));
             }
 
             if (!found)
             {
-                output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{tick}  (no such player on this tick)  | {director}"));
+                output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{tick}  (no such player on this tick)"));
             }
         }
     }

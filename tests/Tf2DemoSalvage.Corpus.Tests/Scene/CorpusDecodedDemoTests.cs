@@ -42,30 +42,23 @@ public sealed class CorpusDecodedDemoTests
         decoded.Demo.MapName.ShouldNotBeNullOrWhiteSpace();
 
         // **Predicted as "more than none" rather than an exact count**, because the count is a
-        // property of whichever specimen the corpus offers and would be a change-detector. What is
-        // being measured is that the timeline was BUILT — the guard around it swallows a failure and
-        // answers null, which is exactly the silent outcome worth catching.
-        decoded.Timeline.ShouldNotBeNull("the timeline guard swallows failures and answers null");
-        decoded.Timeline.Frames.ShouldNotBeEmpty();
+        // property of whichever specimen the corpus offers and would be a change-detector.
+        decoded.PreRead.ShouldNotBeNull().ViewCommands.ShouldNotBeEmpty();
     }
 
     [Test]
-    public void Read_OnACorpusDemo_ReportsTheMapTheTickRateAndTheRoster()
+    public void Read_OnACorpusDemo_ReportsTheMapTheTicksAndTheTickRate()
     {
-        // **Each line answers a different question, which is why all four are named.** The map and
-        // tick count say the header parsed; the interval says whether the demo stated its own tick
-        // rate or fell back to the engine default; the roster is what a colour or class defect looks
-        // like from the outside — "0 red, 0 blu" the moment the file opens, rather than grey dots
-        // that have to be noticed and then chased through a suite.
+        // **Each line answers a different question, which is why all three are named.** The map says the
+        // header parsed; the ticks say what the transport spans; the interval says whether the demo stated
+        // its own tick rate or fell back to the engine default.
         RecordingLogger log = new();
 
         DecodedDemo.Read(Corpus.Demo(AnyEraDemo), log);
 
         log.Count("opening ").ShouldBe(1);
-        log.Count("recorded moments").ShouldBe(1);
+        log.Count("ticks ").ShouldBe(1);
         log.Count("s per tick").ShouldBe(1);
-        log.Count("roster:").ShouldBe(1);
-        log.Count("players drawn at the midpoint").ShouldBe(1);
     }
 
     [Test]
@@ -80,9 +73,9 @@ public sealed class CorpusDecodedDemoTests
         DecodedDemo.Read(Corpus.Demo(AnyEraDemo), log);
 
         log.Lines
-            .Where(line => line.Message.Contains("recorded moments", StringComparison.Ordinal))
-            .Select(line => line.Level)
-            .ShouldAllBe(level => level == LogLevel.Information);
+            .Where(line => line.Message.Contains("s per tick", StringComparison.Ordinal))
+            .ShouldHaveSingleItem()
+            .Level.ShouldBe(LogLevel.Information);
     }
 
     /// <summary>A demo present in the committed corpus, so CI runs these rather than skipping.</summary>

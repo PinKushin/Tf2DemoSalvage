@@ -79,27 +79,6 @@ public sealed partial class EntityModelSet
     /// <summary>The transport's count of jumps, set beside <see cref="HoldsJiggle"/> (D279 review 3).</summary>
     public int JiggleJumps { get; set; }
 
-    /// <summary>
-    /// The `m_flAnimTime` `FrameAdvance` has restamped an entity to, in seconds, from the tick it joined the client-side
-    /// animation list: the highest `gpGlobals->curtime` drawn since (<c>ClientClock.HighestCurTickBetween</c>, B880 review
-    /// 14 item 5, review 15 item 4); null runs a client-animated cycle on the pass's own time.
-    /// </summary>
-    /// <remarks>
-    /// Set by the caller each frame, as <see cref="RealTime"/> is. `FrameAdvance` returns without restamping while curtime
-    /// is at or below the stamp (<c>c_baseanimating.cpp:5480-5485</c>), so a back-step holds the cycle and a fall adds its
-    /// span; a new entity's stamp begins at its own curtime. A viewmodel's `C_BaseViewModel::Interpolate`
-    /// (<c>c_baseviewmodel.cpp:175-195</c>) keeps no such stamp and runs on curtime itself.
-    /// </remarks>
-    public Func<int, double>? CycleSecondsFrom { get; set; }
-
-    /// <summary>
-    /// The client's run time in seconds, the sum of `gpGlobals->frametime` (<c>ClientClock.ClientTickAt</c>): what a gesture
-    /// or scene layer steps on (multiplayer_animstate.cpp:1289, c_sceneentity.cpp:992), which a slam does not move (B880
-    /// review 14, item 5); null runs them on the pass's own time.
-    /// </summary>
-    /// <remarks>Set by the caller each frame, as <see cref="RealTime"/> is.</remarks>
-    public double? RunSeconds { get; set; }
-
     /// <summary>The bone-clock frame the last world pass ran on (finding 102).</summary>
     private long _worldBoneFrame;
 
@@ -330,7 +309,7 @@ public sealed partial class EntityModelSet
             ResolvedModel resolved = ResolvedFor(prop);
             PropModels.ModelFrames? frames = resolved.Frames;
 
-            (int frame, int _, float blend) = SelectWith(frames, prop, seconds);
+            (int frame, int _, float blend) = SelectWith(frames, prop);
 
             int skin = prop.Pose.Skin;
 
@@ -1205,7 +1184,7 @@ public sealed partial class EntityModelSet
             ResolvedModel resolved = ResolvedFor(prop);
 
             if (resolved.Frames?.Skinned is not null &&
-                HasGeometry(resolved, SelectWith(resolved.Frames, prop, seconds).Frame) &&
+                HasGeometry(resolved, SelectWith(resolved.Frames, prop).Frame) &&
                 _entities.TryGetValue(prop.EntityIndex, out AnimatingEntity? animating) &&
                 animating.PrePoseEligible)
             {

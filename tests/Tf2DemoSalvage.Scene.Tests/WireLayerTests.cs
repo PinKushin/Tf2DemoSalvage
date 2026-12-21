@@ -64,7 +64,7 @@ public sealed class WireLayerTests
             new(
                 9,
                 "models/props_gameplay/resupply_locker.mdl",
-                ScenePropTrack.Classify("models/props_gameplay/resupply_locker.mdl"),
+                SceneMath.Classify("models/props_gameplay/resupply_locker.mdl"),
                 new ScenePose { Sequence = 0, Layers = [layer] },
                 null),
         ];

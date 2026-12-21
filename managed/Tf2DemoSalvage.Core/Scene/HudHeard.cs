@@ -12,8 +12,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <remarks>
 /// `CClientState::ProcessGameEvent` (engine.dll x64 `0x1801f9510`) fires each event and `ProcessUserMessage`
 /// (`0x1801fa010`) dispatches each message as it is read, so the HUD hears them frame by frame; this is what the host read
-/// since the earliest tick it still covers. Each item is made as <see cref="DemoTimeline"/> records it, so either answers
-/// the same window. Above Valve only in what it retains: the engine hands each item over and keeps nothing.
+/// since the earliest tick it still covers.
+/// Above Valve only in what it retains: the engine hands each item over and keeps nothing.
 /// </remarks>
 public sealed class HudHeard
 {

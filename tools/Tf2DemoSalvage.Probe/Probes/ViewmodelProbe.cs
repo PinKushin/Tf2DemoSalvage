@@ -5,6 +5,7 @@ using System.IO;
 using System.Text;
 
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Probe.Probes;
@@ -93,8 +94,6 @@ public sealed class ViewmodelProbe : IProbe
             return;
         }
 
-        TimelineViewmodels viewmodels = new(timeline);
-
         output.WriteLine(
             $"{Path.GetFileName(path)} player {follower.ToString(CultureInfo.InvariantCulture)}"
             + (asked is null ? " (the recorder)" : string.Empty)
@@ -106,7 +105,7 @@ public sealed class ViewmodelProbe : IProbe
 
         for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick++)
         {
-            if (viewmodels.MainHandAt(tick, follower) is not { } weapon)
+            if (timeline.ViewmodelAt(tick, follower) is not { } weapon)
             {
                 continue;
             }

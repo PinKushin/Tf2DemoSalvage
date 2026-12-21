@@ -570,24 +570,6 @@ public static class StudioSequences
         return wrapped < 0f ? wrapped + 1f : wrapped;
     }
 
-    /// <summary>Where <c>C_BaseViewModel::Interpolate</c> leaves a viewmodel's cycle (B726).</summary>
-    /// <param name="dt">Elapsed time (already clamped at zero) × cycle rate × playback rate.</param>
-    /// <param name="loops">Whether the sequence loops, from <c>STUDIO_LOOPING</c>.</param>
-    /// <returns>The cycle <c>SetCycle</c> stores.</returns>
-    /// <remarks>
-    /// **`c_baseviewmodel.cpp:197-210`**: only <c>dt &gt;= 1</c> is touched — a one-shot to <see cref="EndOfOneShotCycle"/>,
-    /// a loop by <c>fmod( dt, 1.0f )</c>. A negative <c>dt</c> (a negative playback rate) is kept.
-    /// </remarks>
-    public static float ViewmodelCycle(float dt, bool loops)
-    {
-        if (dt < 1f)
-        {
-            return dt;
-        }
-
-        return loops ? dt % 1f : EndOfOneShotCycle;
-    }
-
     /// <summary>Two fields of a sequence that nothing here implements yet, for measuring.</summary>
     /// <param name="file">The <c>.mdl</c>'s bytes.</param>
     /// <param name="sequence">Which local sequence.</param>

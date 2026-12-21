@@ -724,27 +724,6 @@ public sealed partial class EntityModelSet
     /// <returns><c>true</c> once a pass has built its skeleton.</returns>
     public bool IsPosed(int entity) => _entities.ContainsKey(entity);
 
-    /// <summary>The entities whose bones were set up since the frame's world pass began (B878).</summary>
-    /// <param name="into">Filled with their indices; cleared first.</param>
-    /// <remarks>
-    /// **Every build counts, not only the world pass's**: the engine sets bones up on demand — drawing, an attachment, a
-    /// merge (`docs/RISKS.md` B878) — and each stores `m_nPrevNewSequenceParity` (`c_baseanimating.cpp:1835`), so the
-    /// viewmodel and undrawn passes and an attachment asked later in the frame are setups too.
-    /// </remarks>
-    public void BonesSetUpSinceWorldPass(ISet<int> into)
-    {
-        ArgumentNullException.ThrowIfNull(into);
-        into.Clear();
-
-        foreach ((int entity, AnimatingEntity animating) in _entities)
-        {
-            if (animating.BuiltSince(_worldBoneFrame))
-            {
-                into.Add(entity);
-            }
-        }
-    }
-
     /// <summary>
     /// An entity's model, skinning matrices and body as the last pass drew it — the pose `CModelRender::AddDecal` sets up
     /// bones for when a decal lands (B415); null for an entity not in this pass or with no skinned model.
@@ -883,20 +862,8 @@ public sealed partial class EntityModelSet
     {
         _entities.Remove(entity);
         _entityModels.Remove(entity);
-        _resolvedModels.Remove(entity);
         _pendingBlends.Remove(entity);
         _transitions.Remove(entity);
-        _clientCycles.Remove(entity);
-        _propClocks.Remove(entity);
-        _restartCycles.Remove(entity);
-        _mainSequences.Remove(entity);
-
-        foreach (GestureSlot slot in Enum.GetValues<GestureSlot>())
-        {
-            _gestureClocks.Remove((entity, slot));
-        }
-
-        _duckJumps.Remove(entity);
         _cycles.Remove(entity);
         _shadowBias.Remove(entity);
         _faces.Remove(entity);
@@ -915,8 +882,7 @@ public sealed partial class EntityModelSet
 
     /// <summary>Every entity's built-up state forgotten, as a reload makes every entity new (a rewind, B527).</summary>
     /// <remarks>
-    /// The static props keep theirs: they are no entity, and a reload builds them as they were. The frame clock starts
-    /// again, so the first pose after has no duration, as a first sighting's has none.
+    /// The static props keep theirs: they are no entity, and a reload builds them as they were.
     /// </remarks>
     public void ForgetEntities()
     {
@@ -924,17 +890,6 @@ public sealed partial class EntityModelSet
         {
             Forget(entity);
         }
-
-        // Whole, not only the occupants' entries: an entity that left still has one.
-        _clientCycles.Clear();
-        _propClocks.Clear();
-        _restartCycles.Clear();
-        _mainSequences.Clear();
-        _gestureClocks.Clear();
-        _slotChecks.Clear();
-
-        _barrelSeconds = double.NaN;
-        _barrelBoneFrame = -1;
     }
 
     /// <summary>The pose parameters an entity was last posed with.</summary>

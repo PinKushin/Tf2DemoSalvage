@@ -18,11 +18,11 @@ public sealed class HudStatesTests
 
     [Test]
     public void Interval_NoServerInterval_IsTf2sTickInterval() =>
-        HudStates.Interval(0f).ShouldBe((float)ScenePropTrack.Tf2TickInterval);
+        HudStates.Interval(0f).ShouldBe((float)SceneMath.Tf2TickInterval);
 
     [Test]
     public void Interval_ANegativeServerInterval_IsTf2sTickInterval() =>
-        HudStates.Interval(-0.015f).ShouldBe((float)ScenePropTrack.Tf2TickInterval);
+        HudStates.Interval(-0.015f).ShouldBe((float)SceneMath.Tf2TickInterval);
 
     [Test]
     public void Interval_AServerInterval_PassesThrough() => HudStates.Interval(0.03f).ShouldBe(0.03f);
@@ -33,7 +33,7 @@ public sealed class HudStatesTests
         HudState state = HudStates.From(Player() with { EntityHealth = 88, MaxHealth = 175, HideHud = 8 }, 66);
 
         (state.Health, state.MaxHealth, state.HideHud, state.Alive).ShouldBe((88, 175, 8, true));
-        state.CurTime.ShouldBe((float)(66 * ScenePropTrack.Tf2TickInterval));
+        state.CurTime.ShouldBe((float)(66 * SceneMath.Tf2TickInterval));
     }
 
     /// <remarks>

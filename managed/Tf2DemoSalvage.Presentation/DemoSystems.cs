@@ -136,7 +136,7 @@ public sealed class DemoSystems
         MedigunMode = null;
         ClientScripts = [];
 
-        if (game is null || _appearances.Timeline is null || _sound.Scripts is null)
+        if (game is null || _appearances.Demo is null || _sound.Scripts is null)
         {
             return;
         }
@@ -183,16 +183,13 @@ public sealed class DemoSystems
     public Func<int, int>? MedigunMode { get; private set; }
 
     /// <summary>Hands a newly-opened demo to everything that reads one.</summary>
-    /// <param name="timeline">The decoded demo, or null when it carried no schema.</param>
+    /// <param name="demo">The open demo, owned by the caller, or null when its entities do not decode; its suppliers are set here.</param>
+    /// <param name="protocol">The demo's network protocol, for <see cref="Bind"/>.</param>
     /// <param name="lastTick">The demo's final tick, for the clock.</param>
     /// <param name="audio">The output to silence, or null when the machine has no device.</param>
     /// <param name="autoPlay">Whether playback starts as soon as the clock exists.</param>
     /// <param name="autoPlayReason">What asked for it, for the log.</param>
-    /// <param name="playback">The demo player being rebuilt as TF2's (D283), owned by the caller; null for none.</param>
-    /// <param name="player">
-    /// The view half of the demo player, made from the demo's pre-read (D283 group G, 3c); unused without a timeline.
-    /// </param>
-    /// <returns>The playback clock, or null when there is no timeline to run one over.</returns>
+    /// <param name="faces">What the demo gives the faces (<see cref="FaceFeed.Of"/>), or null for none.</param>
     /// <remarks>
     /// **Every source is set on BOTH paths, including the null one.** A demo whose schema failed to
     /// decode still has to clear the previous demo's eyes, viewmodels and open sound — leaving them is
@@ -203,37 +200,26 @@ public sealed class DemoSystems
     /// demo's first pass is a reload rather than a step from the previous demo's tick.
     /// </remarks>
     public void Open(
-        DemoTimeline? timeline,
+        DemoMoments? demo,
+        int protocol,
         int lastTick,
         AudioOutput? audio,
         bool autoPlay,
         string autoPlayReason,
-        DemoPlayback? playback = null,
-        DemoPlayer? player = null)
+        FaceFeed? faces = null)
     {
         // **Silenced BEFORE the new demo opens.** Loops in flight belong to the demo being closed;
         // opening first leaves them playing over the new one with no owner.
         audio?.StopAll();
         _loops.Clear();
+        Bind(_moment, _moments, _appearances, demo, protocol, faces);
+        _spectator.Eyes = demo is null ? null : new DemoEyes(demo);
+        _spectator.SecondsPerTick = demo?.IntervalPerTick ?? PlaybackClock.DefaultIntervalPerTick;
+        _sound.DemoOpen = demo is not null;
 
-        // **One demo player, shared by the camera and the recorder's body** (B56), as the engine has one `demoplayer`.
-        DemoPlayer? viewing = timeline is null ? null : player;
-        Bind(_moment, _moments, _appearances, timeline, viewing, playback);
+        _audioLog.LogInformation("{Message}", audio is null ? "no audio device, so no sound will play" : "output is open");
 
-        // The eyes are borrowed from the players the host places (D283 step 6, group A players, step 5).
-        _spectator.Eyes = timeline is { } eyes && viewing is not null
-            ? new TimelineEyes(eyes, viewing, _moments.Source as TimelineMoments)
-            : null;
-        _spectator.SecondsPerTick =
-            timeline is { IntervalPerTick: > 0f } timed ? timed.IntervalPerTick : PlaybackClock.DefaultIntervalPerTick;
-        _sound.DemoOpen = timeline is not null;
-
-        _audioLog.LogInformation(
-            "{Message}",
-            $"{timeline?.Sounds.Count ?? 0} sounds on the timeline; " +
-            (audio is null ? "no audio device, so none will play" : "output is open"));
-
-        OpenPlayback(timeline, lastTick, autoPlay, autoPlayReason, playback);
+        OpenPlayback(demo, lastTick, autoPlay, autoPlayReason);
     }
 
     /// <summary>
@@ -242,12 +228,9 @@ public sealed class DemoSystems
     /// <param name="moment">The moment.</param>
     /// <param name="moments">Its presenter, whose source this sets.</param>
     /// <param name="appearances">The appearance, whose demo half this sets.</param>
-    /// <param name="timeline">The demo, or null for none.</param>
-    /// <param name="player">The demo player over <paramref name="timeline"/>, or null.</param>
-    /// <param name="playback">
-    /// The demo player being rebuilt as TF2's (D283), which draws the classes it has taken over; null draws all of them off
-    /// <paramref name="timeline"/>.
-    /// </param>
+    /// <param name="demo">The demo, or null for none; the suppliers it reads the install and the scene by are set here.</param>
+    /// <param name="protocol">The demo's network protocol, which says which era's sequence lists its numbers index.</param>
+    /// <param name="faces">What the demo gives the faces (<see cref="FaceFeed.Of"/>), or null for none.</param>
     /// <remarks>
     /// The source's delegates read this instance's level and install halves (<see cref="World"/>, <see cref="GroundSurface"/>,
     /// the corpses') as the window's does: reads of a loaded map's and an install's tables, which nothing writes after their
@@ -257,9 +240,9 @@ public sealed class DemoSystems
         MomentScene moment,
         MomentPresenter moments,
         PlayerAppearances appearances,
-        DemoTimeline? timeline,
-        DemoPlayer? player,
-        DemoPlayback? playback = null)
+        DemoMoments? demo,
+        int protocol,
+        FaceFeed? faces = null)
     {
         ArgumentNullException.ThrowIfNull(moment);
         ArgumentNullException.ThrowIfNull(moments);
@@ -267,12 +250,12 @@ public sealed class DemoSystems
 
         // **Which era's sequence lists the demo's numbers index** (B380, D160), from its protocol.
         // Null for a protocol the shipped table has no era for, which reads against today's models.
-        moment.SequenceEra = timeline is { } era ? SequenceEras.Shipped.EraFor(era.NetworkProtocol) : null;
+        moment.SequenceEra = demo is null ? null : SequenceEras.Shipped.EraFor(protocol);
         // What `modelinfo->GetModelIndex` finds by a tick, for a draw-time model swap such as the TF2VRH's (D283 group D).
-        moment.ModelTables = timeline is { } tables ? MomentScene.FirstModelArrivals(tables.Precached) : null;
+        moment.ModelTables = demo is null ? null : MomentScene.FirstModelArrivals(demo.Precached);
         // **The recorder's prediction** (D205), against the map the viewer has loaded, asked per frame: the host predicts its
         // local player with it (B862), reading only the host's own state (D283 group G).
-        Prediction = timeline is not null
+        Prediction = demo is not null
             ? new RecorderPrediction(() => World?.Invoke())
             {
                 Hooks = RecorderHooks,
@@ -280,39 +263,27 @@ public sealed class DemoSystems
             }
             : null;
 
-        // **The corpses need the install half too**, which `_appearances` already carries on its own
-        // lifecycle — so the source reads it per call rather than being given a table now (B315).
-        moments.Source = timeline is { } recording
-            ? new TimelineMoments(recording)
-            {
-                Player = player,
-                Playback = playback,
-                Jumps = () => _playback.Jumps,
-                ClassModels = CorpseModels,
-                Items = CorpseItems,
-                Gibs = Gibs,
+        if (demo is not null)
+        {
+            demo.Jumps = () => _playback.Jumps;
 
-                // **The watcher's cvars, read per frame as `GetVisionFilterFlags` reads `tf_spectate_pyrovision`** (B873 review
-                // 6, item 3): through the property, so a store attached later is the one read.
-                WatcherConVar = name => ClientConVars?.Invoke(name),
+            // **The corpses need the install half too**, which `_appearances` already carries on its own lifecycle, so these
+            // are read per call rather than given a table now (B315).
+            demo.ClassModels = CorpseModels;
+            demo.Items = CorpseItems;
+            demo.Gibs = Gibs;
 
-                // **The corpse's own bodygroups** (B395). `_moment.Appearance` is replaced when the
-                // archives open — the level's precache fills it, or failing that the first moment
-                // (B933) — so this reads the property per call rather than capturing today's value, which
-                // would be `DemoAppearance.None` for the life of the demo.
-                Appearance = () => moment.Appearance,
-                Bodygroups = () => Bodygroups,
+            // **The corpse's own bodygroups** (B395). The moment's appearance is replaced when the archives open: the level's
+            // precache fills it, or failing that the first moment (B933).
+            demo.Appearance = () => moment.Appearance;
+            demo.Bodygroups = () => Bodygroups;
 
-                // **The cull's answer, for the corpse fade and nothing else** (B385). It used to reach
-                // the sampler as the interpolation list too, and the two questions are not the same
-                // one: `IsRagdollVisible` wants a frustum (`c_tf_player.cpp:1350`) and
-                // `ShouldInterpolate` wants leaf-system membership, which involves none.
-                InView = () => moment.InView,
-            }
-            : null;
+            // **The cull's answer, for the corpse fade and nothing else** (B385, `c_tf_player.cpp:1350`).
+            demo.InView = () => moment.InView;
+        }
 
-        // The viewmodels the host animates (D283 step 6, group A players, step 5).
-        moment.Viewmodels = timeline is { } weapons ? new TimelineViewmodels(weapons, moments.Source as TimelineMoments) : null;
+        moments.Source = demo;
+        moment.Viewmodels = demo is null ? null : new HostViewmodels(demo.Playback);
 
         // **Forgotten rather than rebuilt.** The archives open later than this, so building the
         // appearance now reads nothing and caches that nothing for the life of the demo — the first
@@ -324,11 +295,11 @@ public sealed class DemoSystems
         // which happens on the first map read and never again — two lifetimes, so two setters. This
         // one is nulled on the failure path with everything else, or a closed demo would go on
         // supplying the weapon-role table for the next one.
-        appearances.Timeline = timeline;
+        appearances.Demo = faces;
     }
 
     /// <summary>The transport half of <see cref="Open"/>: the length, the clock and the autoplay.</summary>
-    private void OpenPlayback(DemoTimeline? timeline, int lastTick, bool autoPlay, string autoPlayReason, DemoPlayback? playback)
+    private void OpenPlayback(DemoMoments? opened, int lastTick, bool autoPlay, string autoPlayReason)
     {
         // **The transport's length is set HERE, and moving it here is the whole of B223.** It was
         // the window's job, one line after this call — and because sizing the controls also clears
@@ -348,7 +319,7 @@ public sealed class DemoSystems
 
         // Stryker disable once : a mutant that empties the guard body leaves 'demo'
         // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
-        if (timeline is not { } demo)
+        if (opened is not { } demo)
         {
             // **The clock is a source like the others and was the one this method did not clear.**
             // Every line above nulls the previous demo's state; the presenter kept the previous
@@ -371,7 +342,7 @@ public sealed class DemoSystems
         // rate reads as a slow or fast server rather than as a defect.
         //
         // **Played on until the host reads `dem_stop`** (B937): the engine has no stop at a tick count.
-        PlaybackClock clock = new(demo.IntervalPerTick, lastTick, playback is { } player ? () => player.Host.Stopped : null);
+        PlaybackClock clock = new(demo.IntervalPerTick, lastTick, () => demo.Playback.Host.Stopped);
 
         // The presenter owns playback over this clock from here (D62).
         _playback.Load(clock);

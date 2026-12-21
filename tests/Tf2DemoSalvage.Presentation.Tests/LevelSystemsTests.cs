@@ -371,7 +371,7 @@ public sealed class LevelSystemsTests
         new SoundCache(NullLogger.Instance) { Read = game.Archives.Read }.Sample(Gust)
             .ShouldBeNull("the control: the install alone does not ship it");
 
-        systems.Load(bsp, game, timeline: null, precached: null, items: [], textureQuality: 64, "pl_venice");
+        systems.Load(bsp, game, precached: null, items: [], textureQuality: 64, "pl_venice");
 
         sounds.Sample(Gust).ShouldNotBeNull("the level's pakfile is read ahead of the install").FrameCount.ShouldBeGreaterThan(0);
     }
@@ -392,12 +392,10 @@ public sealed class LevelSystemsTests
             Appearances(), loggers);
         GameContent game = systems.Install(() => null);
 
-        DemoTimeline? timeline = demo ? SyntheticEffects.TimelineWrittenWith(PlayerFlagLayout.Current) : null;
         systems.Load(
             SyntheticBsp.Build(new Dictionary<int, byte[]>()),
             game,
-            timeline,
-            timeline?.Precached,
+            demo ? Hosted.OnePlayer().Precached : null,
             [],
             textureQuality: 0,
             "synthetic");

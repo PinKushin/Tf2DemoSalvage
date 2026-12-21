@@ -163,7 +163,7 @@ public sealed class WeaponModelsTests
     [TestCase(null, WireStyleZeroModel)]
     public void Build_AStyleTheWireChooses_IsTheModelTheWeaponHolds(float? wireStyle, string expected)
     {
-        DemoTimeline timeline = DemoTimeline.Build(
+        Tf2DemoSalvage.Core.Tests.DemoTimeline timeline = Tf2DemoSalvage.Core.Tests.DemoTimeline.Build(
             Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.Weapon(
                 [string.Empty, WireStyleZeroModel, WireStyleOneModel],
                 new Tf2DemoSalvage.Core.Tests.TfWeaponSpec
@@ -176,8 +176,8 @@ public sealed class WeaponModelsTests
                 (10, 0, [0.5f, 0.5f], null, null)),
             models: new Tf2DemoSalvage.Content.Assets.StudioModelFacts(_ => null, Weapons()));
 
-        System.Linq.Enumerable.Single(timeline.Props, track => track.EntityIndex == Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.EntityIndex)
-            .HeldModel.ShouldBe(expected);
+        timeline.AtTheEnd().Entities.ShouldNotBeNull().Get(Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.EntityIndex).ShouldNotBeNull()
+            .ModelPath.ShouldBe(expected);
     }
 
     /// <remarks>
@@ -358,7 +358,7 @@ public sealed class WeaponModelsTests
     [TestCase(RocketLauncherItem, PlainFlamethrowerModel)]
     public void Build_TheRecordersGoggles_HookPyrovisionThroughTheSchema(int carried, string expected)
     {
-        DemoTimeline timeline = DemoTimeline.Build(
+        Tf2DemoSalvage.Core.Tests.DemoTimeline timeline = Tf2DemoSalvage.Core.Tests.DemoTimeline.Build(
             Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.Weapon(
                 [string.Empty, RainblowerModel, PlainFlamethrowerModel],
                 new Tf2DemoSalvage.Core.Tests.TfWeaponSpec
@@ -376,8 +376,8 @@ public sealed class WeaponModelsTests
                 (20, 0, [0.5f, 0.5f], null, null)),
             models: new Tf2DemoSalvage.Content.Assets.StudioModelFacts(_ => null, Weapons()));
 
-        System.Linq.Enumerable.Single(timeline.Props, track => track.EntityIndex == Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.EntityIndex)
-            .HeldModel.ShouldBe(expected);
+        timeline.AtTheEnd().Entities.ShouldNotBeNull().Get(Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.EntityIndex).ShouldNotBeNull()
+            .ModelPath.ShouldBe(expected);
     }
 
     /// <remarks>
@@ -405,7 +405,7 @@ public sealed class WeaponModelsTests
             },
             weapons);
 
-        DemoTimeline timeline = DemoTimeline.Build(
+        Tf2DemoSalvage.Core.Tests.DemoTimeline timeline = Tf2DemoSalvage.Core.Tests.DemoTimeline.Build(
             Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.Weapon(
                 [string.Empty, GunslingerArms, "hands/9.mdl"],
                 new Tf2DemoSalvage.Core.Tests.TfWeaponSpec
@@ -423,8 +423,8 @@ public sealed class WeaponModelsTests
                 (20, 0, [0.5f, 0.5f], null, null)),
             models: facts);
 
-        System.Linq.Enumerable.Single(timeline.Props, track => track.EntityIndex == Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.EntityIndex)
-            .HeldModel.ShouldBe(expected);
+        timeline.AtTheEnd().Entities.ShouldNotBeNull().Get(Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.EntityIndex).ShouldNotBeNull()
+            .ModelPath.ShouldBe(expected);
         read.ShouldContain(expected, "the reader was asked the model set");
     }
 
@@ -500,39 +500,11 @@ public sealed class WeaponModelsTests
     /// reported `ASKED FOR 166; HAVE 166; MISSING 0` and was telling the truth about its own list.
     /// </remarks>
     [Test]
-    public void AllWornIn_ForATrackCarryingAnItemAndNoModelPath_NamesTheItemsOwnModel()
+    public void AllWornIn_ForAnItemCarried_NamesTheItemsOwnModel()
     {
-        ScenePropTrack wearable = new(entityIndex: 7, string.Empty)
-        {
-            ItemDefinitionIndex = RocketLauncherItem,
-            ClassName = RocketLauncherServerClass,
-        };
-
-        wearable.Add(0, new ScenePose());
-
         Weapons()
-            .AllWornIn(WeaponModels.ItemsOf(DemoTimeline.ForEverything(props: [wearable])))
+            .AllWornIn([(RocketLauncherServerClass, RocketLauncherItem)])
             .ShouldContain(RocketLauncherModel);
-    }
-
-    /// <remarks>
-    /// **A track carrying no item contributes nothing**, which is what keeps the walk from being
-    /// "yield everything": an ordinary prop's model is named by the wire and already covered by the
-    /// precache tables in `DemoModels.Needed`.
-    ///
-    /// **This does NOT test the `ItemDefinitionIndex` guard, and saying so is the point.** Removing
-    /// that guard reddens nothing, because `For(null, …)` returns null and the walk yields nothing
-    /// either way — the guard saves a call and decides no behaviour. A test claiming to pin it would
-    /// be one that cannot fail, which is worse than not having one.
-    /// </remarks>
-    [Test]
-    public void AllWornIn_ForATrackCarryingNoItem_NamesNothing()
-    {
-        ScenePropTrack crate = new(entityIndex: 7, "models/props/crate.mdl");
-
-        crate.Add(0, new ScenePose());
-
-        Weapons().AllWornIn(WeaponModels.ItemsOf(DemoTimeline.ForEverything(props: [crate]))).ShouldBeEmpty();
     }
 
     /// <remarks>
@@ -549,11 +521,7 @@ public sealed class WeaponModelsTests
     [Test]
     public void AllWornIn_ForAnItemWhoseModelDiffersPerClass_NamesEveryClasssVariant()
     {
-        ScenePropTrack hat = new(entityIndex: 7, string.Empty) { ItemDefinitionIndex = HatItem };
-
-        hat.Add(0, new ScenePose());
-
-        List<string> worn = [.. Weapons().AllWornIn(WeaponModels.ItemsOf(DemoTimeline.ForEverything(props: [hat])))];
+        List<string> worn = [.. Weapons().AllWornIn([("CTFWearable", HatItem)])];
 
         worn.ShouldContain(ScoutHatModel);
         worn.ShouldContain(SoldierHatModel);
@@ -569,38 +537,25 @@ public sealed class WeaponModelsTests
     [Test]
     public void Worn_ForAPathlessHatCarryingAnItem_IncludesEveryClasssModel()
     {
-        ScenePropTrack hat = new(entityIndex: 7, string.Empty) { ItemDefinitionIndex = HatItem, AttachedTo = 3 };
-
-        hat.Add(0, new ScenePose());
-
-        DemoTimeline timeline = DemoTimeline.ForEverything(props: [hat]);
-        HashSet<string> worn = DemoModels.Worn([.. WeaponModels.ItemsOf(timeline)], Weapons());
+        HashSet<string> worn = DemoModels.Worn([("CTFWearable", HatItem)], Weapons());
 
         worn.ShouldContain(ScoutHatModel);
         worn.ShouldContain(SoldierHatModel);
     }
 
     /// <remarks>
-    /// **The class route, which the walk reaches only by passing the track's own class name.** An
+    /// **The class route, which the walk reaches only by passing the pair's own class name.** An
     /// item index the schema has never heard of is the ordinary case for a demo recorded on a later
     /// build than the installed game — measured on z1800, 22 of 56 held weapons send no item at all —
     /// and `For` then translates the SERVER class through `WeaponScriptName.Candidates` to find the
-    /// stock item. Dropping `track.ClassName` here loses every one of those models silently, and no
+    /// stock item. Dropping the class here loses every one of those models silently, and no
     /// test saw it until this one.
     /// </remarks>
     [Test]
     public void AllWornIn_ForAnItemTheSchemaDoesNotKnow_FallsBackToTheStockModelForItsClass()
     {
-        ScenePropTrack weapon = new(entityIndex: 7, string.Empty)
-        {
-            ItemDefinitionIndex = UnknownItem,
-            ClassName = RocketLauncherServerClass,
-        };
-
-        weapon.Add(0, new ScenePose());
-
         Weapons()
-            .AllWornIn(WeaponModels.ItemsOf(DemoTimeline.ForEverything(props: [weapon])))
+            .AllWornIn([(RocketLauncherServerClass, UnknownItem)])
             .ShouldContain(StockRocketLauncherModel);
     }
 
@@ -614,30 +569,9 @@ public sealed class WeaponModelsTests
     [Test]
     public void AllWornIn_ForAWeaponWhoseItemNamesAModelWorld_NamesTheModelWorld()
     {
-        ScenePropTrack glove = new(entityIndex: 7, "models/weapons/c_models/c_pyro_arms.mdl")
-        {
-            ItemDefinitionIndex = GloveItem,
-            ClassName = GloveServerClass,
-        };
-
-        glove.Add(0, new ScenePose());
-
         Weapons()
-            .AllWornIn(WeaponModels.ItemsOf(DemoTimeline.ForEverything(props: [glove])))
+            .AllWornIn([(GloveServerClass, GloveItem)])
             .ShouldContain(GloveWorldModel);
-    }
-
-    /// <remarks>
-    /// **D287's look-ahead hands pairs, not tracks** (`ItemLookAhead.Collect`, finding 118 group D): the same per-class walk
-    /// as <see cref="AllWornIn_ForAnItemWhoseModelDiffersPerClass_NamesEveryClasssVariant"/>, asked of a pair.
-    /// </remarks>
-    [Test]
-    public void AllWornIn_ForAPairCarryingAPerClassItem_NamesEveryClasssVariant()
-    {
-        List<string> worn = [.. Weapons().AllWornIn([("CTFWearable", HatItem)])];
-
-        worn.ShouldContain(ScoutHatModel);
-        worn.ShouldContain(SoldierHatModel);
     }
 
     /// <remarks>

@@ -96,7 +96,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         IReadOnlyList<SceneExplosion> blasts = host.Effects.Explosions.All;
         IReadOnlyList<SceneMedigunSound> acts = host.MedigunSounds.All;
         IReadOnlyList<SceneRagdoll> corpses = host.Corpses.All;
-        IReadOnlyList<ShotImpact> impacts = TimelineMoments.ShotsOf(host)?.Impacts ?? [];
+        IReadOnlyList<ShotImpact> impacts = DemoMoments.ShotsOf(host)?.Impacts ?? [];
         EffectDispatchFeed dispatches = host.Effects.Dispatches;
 
         (int blast, int act, int corpse, int impact, int dispatch) = (_blasts, _acts, _corpses, _impacts, _dispatches);
@@ -339,7 +339,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         }
 
         BspTrace trace = level.GroundTrace(
-            (player.X, player.Y, player.Z), TimelineMoments.DoorsOf(host, level.BrushModels).Standing);
+            (player.X, player.Y, player.Z), DemoMoments.DoorsOf(host, level.BrushModels).Standing);
 
         return trace.Fraction >= 1f ? null : Surface(at, decals.SurfacePropOfTrace(trace));
     }

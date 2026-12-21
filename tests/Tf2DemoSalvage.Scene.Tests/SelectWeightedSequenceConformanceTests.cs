@@ -28,9 +28,6 @@ namespace Tf2DemoSalvage.Scene.Tests;
 [TestFixture]
 public sealed class SelectWeightedSequenceConformanceTests
 {
-    private const string Stand = "ACT_MP_STAND_PRIMARY";
-    private const string Run = "ACT_MP_RUN_PRIMARY";
-
     /// <summary>`animation.cpp:329-335`: the random value walks the cumulative weights; 0 counts as 1.</summary>
     [TestCase(0u, 0)]
     [TestCase(1u, 1)]
@@ -108,7 +105,7 @@ public sealed class SelectWeightedSequenceConformanceTests
 
         for (int tick = 0; tick < Picks; tick++)
         {
-            counts[model.SelectWeightedSequence("ACT_A", -1, EntityModelSet.ActivityPickSeed(7, "ACT_A", tick))]++;
+            counts[model.SelectWeightedSequence("ACT_A", -1, PlayerAnimState.ActivityPickSeed(7, "ACT_A", tick))]++;
         }
 
         ((double)counts[0] / Picks).ShouldBe(0.1, 0.01);
@@ -119,68 +116,10 @@ public sealed class SelectWeightedSequenceConformanceTests
     [Test]
     public void ActivityPickSeed_SameInputs_SameValueAndNamesCompareIgnoringCase()
     {
-        EntityModelSet.ActivityPickSeed(3, "ACT_A", 100).ShouldBe(EntityModelSet.ActivityPickSeed(3, "act_a", 100));
-        EntityModelSet.ActivityPickSeed(3, "ACT_A", 100).ShouldNotBe(EntityModelSet.ActivityPickSeed(3, "ACT_A", 101));
-        EntityModelSet.ActivityPickSeed(3, "ACT_A", 100).ShouldNotBe(EntityModelSet.ActivityPickSeed(4, "ACT_A", 100));
-        EntityModelSet.ActivityPickSeed(3, "ACT_A", 100).ShouldNotBe(EntityModelSet.ActivityPickSeed(3, "ACT_B", 100));
-    }
-
-    /// <summary>`:1171-1172`: while the activity is unchanged the pick holds, whatever the roll would say.</summary>
-    [Test]
-    public void UpdateClientSideAnimations_ActivityUnchanged_HoldsThePick()
-    {
-        EntityModelSet models = Loaded();
-        int first = Play(models, 0, speed: 0f);
-
-        for (int tick = 1; tick < 300; tick++)
-        {
-            Play(models, tick, speed: 0f).ShouldBe(first, $"tick {tick}");
-        }
-    }
-
-    /// <summary>A new activity rolls again; coming back to stand rolls a fresh stand, keyed on the tick it began.</summary>
-    [Test]
-    public void UpdateClientSideAnimations_ActivityChanges_RollsAgainKeyedOnTheTickItBegan()
-    {
-        HashSet<int> stands = [];
-
-        for (int began = 0; began < 40; began++)
-        {
-            EntityModelSet models = Loaded();
-            Play(models, 0, speed: 250f).ShouldBe(8, "the only run");
-            int stand = Play(models, began + 1, speed: 0f);
-
-            stand.ShouldBe(StandAt(began + 1), "the same pick a fresh set makes at that tick");
-            stands.Add(stand);
-        }
-
-        stands.Count.ShouldBeGreaterThan(1, "eight equal variants over forty ticks must not all be one");
-    }
-
-    /// <summary>A replay of the same ticks shows the same picks.</summary>
-    [Test]
-    public void UpdateClientSideAnimations_SameDemoReplayed_SamePicks()
-    {
-        static int[] Replay(EntityModelSet models) =>
-            [.. Enumerable.Range(0, 200).Select(tick => Play(models, tick, speed: tick / 20 % 2 == 0 ? 0f : 250f))];
-
-        Replay(Loaded()).ShouldBe(Replay(Loaded()));
-    }
-
-    [Test]
-    public void UpdateClientSideAnimations_HeldPath_AllocatesNothing()
-    {
-        EntityModelSet models = Loaded();
-        List<SceneProp> drawn = [Player(0f)];
-        models.CurrentTick = 0;
-        models.UpdateClientSideAnimations(drawn);
-        models.CurrentTick = 1;
-        models.UpdateClientSideAnimations(drawn);
-
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        models.CurrentTick = 2;
-        models.UpdateClientSideAnimations(drawn);
-        (GC.GetAllocatedBytesForCurrentThread() - before).ShouldBe(0);
+        PlayerAnimState.ActivityPickSeed(3, "ACT_A", 100).ShouldBe(PlayerAnimState.ActivityPickSeed(3, "act_a", 100));
+        PlayerAnimState.ActivityPickSeed(3, "ACT_A", 100).ShouldNotBe(PlayerAnimState.ActivityPickSeed(3, "ACT_A", 101));
+        PlayerAnimState.ActivityPickSeed(3, "ACT_A", 100).ShouldNotBe(PlayerAnimState.ActivityPickSeed(4, "ACT_A", 100));
+        PlayerAnimState.ActivityPickSeed(3, "ACT_A", 100).ShouldNotBe(PlayerAnimState.ActivityPickSeed(3, "ACT_B", 100));
     }
 
     /// <summary>The cached delegate answers for its own model after a `with` copy, and the record still hashes.</summary>
@@ -198,45 +137,4 @@ public sealed class SelectWeightedSequenceConformanceTests
         first.GetHashCode().ShouldBe(first.GetHashCode());
         first.Equals(copy).ShouldBeFalse();
     }
-
-    private static int StandAt(int tick) => Play(Loaded(), tick, speed: 0f);
-
-    private static int Play(EntityModelSet models, int tick, float speed)
-    {
-        models.CurrentTick = tick;
-        List<SceneProp> drawn = [Player(speed)];
-        models.UpdateClientSideAnimations(drawn);
-        return drawn[0].Pose.Sequence;
-    }
-
-    private static EntityModelSet Loaded()
-    {
-        EntityModelSet models = new();
-        models.Add([Player(0f)], Variants);
-        return models;
-    }
-
-    /// <summary>Eight equal stand variants, as an idle with several authored takes, and one run.</summary>
-    private static PropModels.ModelFrames? Variants(string path) =>
-        new(
-            [
-                new PropVertex[]
-                {
-                    new(1f, 0f, 0f, 0f, 0f, MaterialIndex: 3),
-                    new(0f, 1f, 0f, 1f, 0f, MaterialIndex: 3),
-                    new(0f, 0f, 1f, 0f, 1f, MaterialIndex: 3),
-                },
-            ],
-            new Dictionary<int, (int Start, int Frames, float CyclesPerSecond)> { [0] = (0, 1, 0f) },
-            [0],
-            [true],
-            Skinned: SyntheticSkinnedModel.WithWeights(
-                [.. Enumerable.Repeat((Stand, 1), 8), (Run, 1)]));
-
-    private static SceneProp Player(float speed) =>
-        new(
-            3,
-            "models/player/soldier.mdl",
-            SceneModelKind.Studio,
-            new ScenePose { Scale = 1f, Sequence = 99, Speed = speed });
 }

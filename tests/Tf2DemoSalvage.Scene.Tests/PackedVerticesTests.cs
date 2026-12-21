@@ -110,7 +110,7 @@ public sealed class PackedVerticesTests
         EntityModelSet models = new()
         {
             Geometry = Skinned,
-            StaticProps = [new SceneProp(7, still, ScenePropTrack.Classify(still), default)],
+            StaticProps = [new SceneProp(7, still, SceneMath.Classify(still), default)],
             StaticLightingPrecached = _ => lit++,
         };
 

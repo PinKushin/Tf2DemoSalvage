@@ -87,7 +87,6 @@ public sealed class ClientEventsConformanceTests
 
         list.PlayerAnimEvent(AnimEvent(3, which), table, curTime: 1f, alwaysLoser: false);
 
-        list.Gestures.AnyRecorded.ShouldBe(jumps);
         list.Gestures.HandleJumping(3, 0f, 0, false, false, false, 1.1, default).HasValue.ShouldBe(jumps);
     }
 

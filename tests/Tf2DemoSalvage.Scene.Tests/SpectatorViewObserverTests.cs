@@ -65,9 +65,8 @@ public sealed class SpectatorViewObserverTests
         // would not have begun.
         SpectatorView view = new(new RecordingLogger())
         {
-            Eyes = new Demo(ObserverModes.DeathCam, killerAt: (0f, 500f, 0f), deathTime: 1000 * 0.015f),
+            Eyes = new Demo(ObserverModes.DeathCam, killerAt: (0f, 500f, 0f), deathTime: 1000 * 0.015f, curTime: 1067 * 0.015d),
             SecondsPerTick = 0.015f,
-            ServerTickAt = tick => tick + 967,
         };
 
         FreeCamera eye = view.Eye(tick: 100, aspect: 16f / 9f).ShouldNotBeNull();
@@ -347,8 +346,15 @@ public sealed class SpectatorViewObserverTests
         float viewX = 0f,
         bool moving = false,
         int noViewFrom = int.MaxValue,
-        float eyesTurn = 0f) : IEyeSource
+        float eyesTurn = 0f,
+        double? curTime = null) : IEyeSource
     {
+        /// <inheritdoc/>
+        public double? CurTime => curTime;
+
+        /// <inheritdoc/>
+        public double? FreezeFrameStart => freezeFrom * 0.015d;
+
         private readonly (float X, float Y, float Z) _killer = killerAt ?? (500f, 0f, 0f);
 
         /// <remarks>A move parent turned by <c>eyesTurn</c>.</remarks>

@@ -54,7 +54,7 @@ public sealed class CarriedItems : HashSet<(string ClassName, int Item)>
     /// </remarks>
     internal void Wear(string? model)
     {
-        if (model is { Length: > 0 } path && ScenePropTrack.Classify(path) == SceneModelKind.Studio)
+        if (model is { Length: > 0 } path && SceneMath.Classify(path) == SceneModelKind.Studio)
         {
             AttachedModels.Add(path);
         }

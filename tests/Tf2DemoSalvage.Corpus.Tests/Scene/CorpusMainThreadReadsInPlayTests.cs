@@ -29,27 +29,28 @@ public sealed class CorpusMainThreadReadsInPlayTests
     {
         string path = Corpus.Demo("demostf-cp_process_f12-2026-08-08");
         string root = GameInstall.Require();
-        DemoTimeline timeline = TimelineCache.For(path);
+        DemoTimeline timeline = CorpusPlay.Of(path);
         GameContent game = GameContent.Open(root, NullLoggerFactory.Instance);
 
-        IPlayerAppearance appearance = DemoAppearance.Ensure(DemoAppearance.None, timeline, game, NullLogger.Instance);
+        IPlayerAppearance appearance = DemoAppearance.Ensure(DemoAppearance.None, demo: null, game, NullLogger.Instance);
         FaceSources faces = appearance.Faces.ShouldNotBeNull();
         // The game's own instance, the one the bursts read; `LevelSystems.OpenGame` precaches it at the install's open.
         WeaponMuzzleFlashes muzzles = game.MuzzleFlashes;
         muzzles.Precache();
 
         List<string> reads = [];
+        float interval = timeline.PreRead.IntervalPerTick;
         int voices = 0;
         int flashes = 0;
         GameArchives.ThreadReadObserver = (read, _) => reads.Add(read);
 
         try
         {
-            foreach (TimelineFrame frame in timeline.Frames)
+            foreach ((int tick, IReadOnlyList<ScenePlayer> players) in timeline.PlayersAcross())
             {
-                double seconds = frame.Tick * (double)timeline.IntervalPerTick;
+                double seconds = tick * (double)interval;
 
-                foreach (ScenePlayer player in frame.Players)
+                foreach (ScenePlayer player in players)
                 {
                     voices += faces.Voices(player.EntityIndex, seconds).Count;
 

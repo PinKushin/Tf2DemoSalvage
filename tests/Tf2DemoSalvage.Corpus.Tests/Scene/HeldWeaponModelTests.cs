@@ -40,7 +40,7 @@ public sealed class HeldWeaponModelTests
         }
 
         ItemSchema schema = ItemSchema.Read(File.ReadAllBytes(SchemaPath));
-        DemoTimeline timeline = TimelineCache.For(path);
+        DemoTimeline timeline = CorpusPlay.Of(path);
 
         int holding = 0;
         int identified = 0;

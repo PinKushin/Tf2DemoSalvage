@@ -114,23 +114,6 @@ public sealed partial class EntityModelSet
         }
     }
 
-    /// <summary>The flinch every class model declares, and the one the others fall back to.</summary>
-    /// <remarks>
-    /// **`ACT_MP_GESTURE_FLINCH_CHEST` is the engine's own literal**
-    /// (<c>multiplayer_animstate.cpp:376</c>), not a choice of ours — the substitution names it
-    /// twice in four lines, as both the guard and the replacement.
-    /// </remarks>
-    private const string FlinchChestActivity = "ACT_MP_GESTURE_FLINCH_CHEST";
-
-    /// <summary>Flinches that fell back to the chest animation — the wiring check for B350.</summary>
-    /// <remarks>
-    /// **Counted where the substitution happens, and only when it SUCCEEDS.** A conformance test
-    /// proves the fallback picks chest when asked; only this says a real demo asks. Zero here beside
-    /// a demo that fires 69 non-chest flinch events would mean the events never reach the gesture
-    /// feed, which is a different defect from the one this fixes.
-    /// </remarks>
-    public int SubstitutedFlinches { get; private set; }
-
     /// <summary>What this set has drawn and failed to draw over its whole life.</summary>
     /// <remarks>
     /// **Exposed so a whole recording can be audited rather than a frame watched.** The owner's

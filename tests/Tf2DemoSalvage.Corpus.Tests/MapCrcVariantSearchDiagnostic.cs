@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Hashing;
 using System.Buffers.Binary;
 
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Scene;
 
@@ -47,9 +48,9 @@ public sealed class MapCrcVariantSearchDiagnostic
 
         byte[] file = File.ReadAllBytes(Map);
 
-        DemoTimeline demo = TimelineCache.For(Corpus.Demo("tf2-2007-build3258-spec-pov-cp_granary"));
+        ServerInfoMessage demo = Corpus.ServerInfo(Corpus.Demo("tf2-2007-build3258-spec-pov-cp_granary")).ShouldNotBeNull();
 
-        uint wanted = demo.MapCrc.ShouldNotBeNull("the 2007 demo carries a checksum");
+        uint wanted = demo.MapCrc;
 
         // **The OTHER four bytes, because it might be the real one.** On old protocols
         // `svc_ServerInfo` carries both a 32-bit field this project calls `mapCrc` AND a four-byte

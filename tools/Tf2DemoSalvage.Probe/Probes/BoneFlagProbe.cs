@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Presentation;
 using Tf2DemoSalvage.Scene;
 
@@ -321,7 +322,7 @@ public sealed class BoneFlagProbe : IProbe
         posed.Add(props, assets.Geometry);
 
         // The step that chooses a player's sequence; see the scan below for what its absence did.
-        posed.UpdateClientSideAnimations(props);
+        posed.Occupy(props);
 
         List<ModelInstance> instances = [];
         posed.Instances(props, instances, seconds: tick * timeline.IntervalPerTick);
@@ -645,36 +646,6 @@ public sealed class BoneFlagProbe : IProbe
                     $"sequence {frame.Sequence} '{skinned.LabelOf(frame.Sequence)}' " +
                     $"group {blendGroup} blends {blend.Count}: {named}"));
 
-            // **What a STANDING player would blend**, asked directly rather than waited for. The
-            // solving rules live on the aim-matrix idles, and if the stand sequence does not blend
-            // those cells then no amount of scanning will ever find a solve — which is a different
-            // finding from "nobody happened to be standing".
-            int standing = posed.SequenceFor(prop.ModelPath, speed: 0f);
-
-            (int standGroup, IReadOnlyList<(int Animation, float Weight)> standBlend) =
-                standing >= 0
-                    ? skinned.BlendedAnimations(standing, posed.PoseValuesOf(prop.EntityIndex))
-                    : (0, []);
-
-            string standNames = standGroup < skinned.Models.Count
-                ? string.Join(
-                    ", ",
-                    standBlend.Take(3).Select(entry =>
-                        StudioAnimation.Name(skinned.Models[standGroup], entry.Animation)))
-                : "no group";
-
-            // **The GRID's own dimensions, not just how many corners were chosen.** A 3x3 aim
-            // matrix that reports one blended animation is a grid we failed to read; a genuinely
-            // 1x1 sequence is a different finding entirely, and only groupsize tells them apart.
-            StudioBlendGrid? grid = skinned.GridOf(standing);
-
-            output.WriteLine(
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"    if standing: sequence {standing} '{skinned.LabelOf(standing)}' " +
-                    $"grid {(grid is null ? "none" : $"{grid.GroupX}x{grid.GroupY}")} " +
-                    $"blends {standBlend.Count}: {standNames}"));
-
             if (reported > 1)
             {
                 continue;
@@ -724,7 +695,7 @@ public sealed class BoneFlagProbe : IProbe
             // shape needed — and B294 implemented that mechanism. If the movement sequences
             // autolayer the matrices then the aim is already reachable; if they do not, the link
             // is somewhere else again.
-            foreach (int check in new[] { frame.Sequence, standing })
+            foreach (int check in new[] { frame.Sequence })
             {
                 if (check < 0)
                 {
@@ -843,7 +814,7 @@ public sealed class BoneFlagProbe : IProbe
             // body model's own two animations rather than the animation model's thousand. That is
             // exactly the wrong answer this scan gave first time, and it looked like a production
             // defect (B296).
-            models.UpdateClientSideAnimations(props);
+            models.Occupy(props);
 
             List<ModelInstance> instances = [];
             models.Instances(props, instances, seconds: at * timeline.IntervalPerTick);

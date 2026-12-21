@@ -71,33 +71,37 @@ internal static class SoundOrigins
     }
 
     /// <summary>Where an entity's sounds are at a tick and its model's radius; null to keep the channel's own origin.</summary>
-    /// <param name="timeline">The demo.</param>
+    /// <param name="client">The client as it stands now, or null with no demo playing.</param>
     /// <param name="brushes">The map's brush models.</param>
     /// <param name="read">The level's file reader, for a studio model's header; read once a model.</param>
     /// <returns>The lookup.</returns>
     /// <remarks>
-    /// Null for an entity with no track, a dormant one (the client answers false, `c_baseentity.cpp:1873`, so the
-    /// channel keeps the origin its message carried), and a parented one: its track holds the parent-relative origin,
-    /// not the abs origin the client reports, so the channel's own is the nearer answer (*interpolated*). *Interpolated*
-    /// too: that a brush model's <c>model_t</c> radius is its submodel's was not traced.
+    /// Null for an entity the client does not hold and a dormant one (the client answers false, `c_baseentity.cpp:1873`, so the
+    /// channel keeps the origin its message carried). *Interpolated*: that a brush model's <c>model_t</c> radius is its
+    /// submodel's was not traced.
     /// </remarks>
     public static Func<int, double, (float X, float Y, float Z, float Radius)?> For(
-        DemoTimeline timeline, IReadOnlyList<BspModel>? brushes, Func<string, byte[]?> read)
+        Func<DemoHost?> client, IReadOnlyList<BspModel>? brushes, Func<string, byte[]?> read)
     {
-        ArgumentNullException.ThrowIfNull(timeline);
+        ArgumentNullException.ThrowIfNull(client);
 
         return For(
-            (entity, tick) =>
-                timeline.TrackFor(entity, tick) is { } track &&
-                !timeline.Dormancy.IsDormant(entity, (int)tick) &&
-                track.FactsAt(tick).AttachedTo is null &&
-                timeline.DrawnPose(entity, track, tick) is { } pose
-                    ? (pose, track.ModelPath)
-                    : null,
+            (entity, _) =>
+            {
+                if (client()?.Entities?.Get(entity) is not { IsDormant: false } held)
+                {
+                    return null;
+                }
+
+                (float x, float y, float z) = held.AbsOrigin;
+                return (new ScenePose { X = x, Y = y, Z = z }, held.ModelPath ?? string.Empty);
+            },
             brushes,
             read,
             static work => System.Threading.ThreadPool.QueueUserWorkItem(_ => work()));
     }
+
+    /// <summary>The same over any pose lookup, so a test can drive it.</summary>
 
     /// <summary>The timeline's lookup over any pose lookup, so a test can drive it.</summary>
     /// <param name="poseOf">An entity's pose and model at a tick, or null when the client would answer nothing.</param>

@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Presentation;
 
 namespace Tf2DemoSalvage.Probe.Probes;
@@ -66,7 +67,7 @@ public sealed class SpeechDuckProbe : IProbe
 
         int view = timeline.RecorderEntityIndex ?? 0;
         HudHeard heard = VoiceHeard.From(timeline);
-        using VoicePresenter voice = new() { Interval = timeline.IntervalPerTick, FirstTick = timeline.FirstTick, OldClient = VoicePresenter.IsOldClientsDemo(timeline.NetworkProtocol, timeline.VoiceInits) };
+        using VoicePresenter voice = new() { Interval = timeline.IntervalPerTick, FirstTick = timeline.FirstTick, OldClient = VoicePresenter.IsOldClientsDemo(timeline.Protocol, timeline.VoiceInits) };
 
         // The subject: a second of tone, looping, on an entity no voice uses.
         float[] tone = new float[Rate];

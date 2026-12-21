@@ -38,17 +38,15 @@ public sealed class FaceLipSyncDemoTests
             PlayerClass: 1,
             Yaw: -130.55719f,
             LifeState: 0,
-            Flags: 256,
-            ClientSideAnimated: true);
+            Flags: 256);
 
-        DemoTimeline timeline = SyntheticMatch.Timeline(
-            [scout],
+        StagedMatch match = new(
             scenes:
             [
-                new SceneChoreography(0, 773, "scenes/player/scout/low/idleloopHurt01.vcd", [Scout]),
-                new SceneChoreography(56890, 619, "scenes/Player/Scout/low/2765.vcd", [Scout]),
-                new SceneChoreography(58097, 504, "scenes/player/scout/low/idleloop01.vcd", [Scout]) { StoppedTick = 59207 },
-                new SceneChoreography(LineStart, 494, "scenes/Player/Scout/low/403.vcd", [Scout]) { StoppedTick = 58302 },
+                new StagedScene(0, "scenes/player/scout/low/idleloopHurt01.vcd", Scout),
+                new StagedScene(56890, "scenes/Player/Scout/low/2765.vcd", Scout),
+                new StagedScene(58097, "scenes/player/scout/low/idleloop01.vcd", Scout, 59207),
+                new StagedScene(LineStart, "scenes/Player/Scout/low/403.vcd", Scout, 58302),
             ],
             sounds:
             [
@@ -57,17 +55,16 @@ public sealed class FaceLipSyncDemoTests
                     Pitch: 100, DelaySeconds: 0f, OriginX: -1224f, OriginY: 2128f, OriginZ: -368f),
             ]);
 
-        GameAppearance appearance = SyntheticMatch.Appearance(timeline);
+        GameAppearance appearance = SyntheticMatch.Appearance(match);
         FaceSources speaking = appearance.Faces.ShouldNotBeNull();
         FaceSources silent = new(
-            timeline.Scenes, appearance.TauntForScene, timeline.Sounds, timeline.IntervalPerTick,
-            new Dictionary<string, Sentence>(), speaking.Expression);
+            match.Feed(appearance.TauntForScene), new Dictionary<string, Sentence>(), speaking.Expression);
 
         int tick = LineStart + 40;
-        speaking.Voices(Scout, tick * timeline.IntervalPerTick).ShouldHaveSingleItem("the line is on the scout's mouth");
+        speaking.Voices(Scout, tick * SyntheticMatch.IntervalPerTick).ShouldHaveSingleItem("the line is on the scout's mouth");
 
-        (int movedSpeaking, float largestSpeaking, float[] withLine) = Face(timeline, scout, appearance, tick);
-        (int movedSilent, float largestSilent, float[] without) = Face(timeline, scout, appearance with { Faces = silent }, tick);
+        (int movedSpeaking, float largestSpeaking, float[] withLine) = Face(match, scout, appearance, tick);
+        (int movedSilent, float largestSilent, float[] without) = Face(match, scout, appearance with { Faces = silent }, tick);
 
         int changed = 0;
 
@@ -88,12 +85,12 @@ public sealed class FaceLipSyncDemoTests
     }
 
     private static (int Moved, float Largest, float[] Face) Face(
-        DemoTimeline timeline, ScenePlayer scout, IPlayerAppearance appearance, int tick)
+        StagedMatch match, ScenePlayer scout, IPlayerAppearance appearance, int tick)
     {
         MapAssets assets = MapCache.Load(entityModels: [ScoutModel]);
-        EntityModelSet models = new() { Geometry = assets.Geometry, IntervalPerTick = timeline.IntervalPerTick };
+        EntityModelSet models = new() { Geometry = assets.Geometry, IntervalPerTick = SyntheticMatch.IntervalPerTick };
         MomentScene scene = SyntheticMatch.Scene(models, appearance);
-        MomentInfo info = SyntheticMatch.Info(timeline, tick);
+        MomentInfo info = SyntheticMatch.Info(match, tick);
 
         scene.Build([scout], [], info);
         scene.Pose(info);

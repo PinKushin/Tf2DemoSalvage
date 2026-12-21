@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
@@ -47,9 +48,9 @@ public sealed class ObserverModeProbe : IProbe
 
         (int? Mode, int? Target)? last = null;
 
-        foreach (TimelineFrame frame in timeline.Frames)
+        foreach ((int tick, IReadOnlyList<ScenePlayer> players) in timeline.PlayersAcross())
         {
-            foreach (ScenePlayer player in frame.Players)
+            foreach (ScenePlayer player in players)
             {
                 if (player.EntityIndex != recorder)
                 {
@@ -62,7 +63,7 @@ public sealed class ObserverModeProbe : IProbe
                 {
                     output.WriteLine(string.Create(
                         CultureInfo.InvariantCulture,
-                        $"tick {frame.Tick}: mode {now.Mode?.ToString(CultureInfo.InvariantCulture) ?? "-"} target {now.Target?.ToString(CultureInfo.InvariantCulture) ?? "-"} alive {player.IsAlive} death time {player.DeathTime:0.###} ({player.DeathTime / timeline.IntervalPerTick:0} ticks)"));
+                        $"tick {tick}: mode {now.Mode?.ToString(CultureInfo.InvariantCulture) ?? "-"} target {now.Target?.ToString(CultureInfo.InvariantCulture) ?? "-"} alive {player.IsAlive} death time {player.DeathTime:0.###} ({player.DeathTime / timeline.IntervalPerTick:0} ticks)"));
                     last = now;
                 }
             }

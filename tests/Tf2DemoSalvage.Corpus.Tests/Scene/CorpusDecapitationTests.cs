@@ -19,7 +19,7 @@ public sealed class CorpusDecapitationTests
     [Test]
     public void Fill_DecapitationsOnBadlands_DrawAHeadlessBodyWhereTheBloodLooks()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("20171113_2240_cp_badlands_red_blu"));
+        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("20171113_2240_cp_badlands_red_blu"));
 
         List<int> decapitated =
         [

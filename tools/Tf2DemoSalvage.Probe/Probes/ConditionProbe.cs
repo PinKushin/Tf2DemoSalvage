@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Probe.Probes;
@@ -72,7 +73,7 @@ public sealed class ConditionProbe : IProbe
 
         DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
 
-        output.WriteLine($"{Path.GetFileName(path)}: {timeline.Frames.Count} frames");
+        output.WriteLine($"{Path.GetFileName(path)}: ticks {timeline.FirstTick} to {timeline.LastTick}");
         output.WriteLine();
 
         // Per condition: how many player-frames carry it, and how many distinct episodes — a run of
@@ -91,12 +92,12 @@ public sealed class ConditionProbe : IProbe
 
         int samples = 0;
 
-        foreach (TimelineFrame frame in timeline.Frames)
+        foreach ((int tick, IReadOnlyList<ScenePlayer> players) in timeline.PlayersAcross())
         {
             int burningHere = 0;
             float peakHere = 0f;
 
-            foreach (ScenePlayer player in frame.Players)
+            foreach (ScenePlayer player in players)
             {
                 samples++;
 
@@ -133,7 +134,7 @@ public sealed class ConditionProbe : IProbe
 
             if (burningHere > 0)
             {
-                alight.Add((frame.Tick, burningHere, peakHere));
+                alight.Add((tick, burningHere, peakHere));
             }
         }
 

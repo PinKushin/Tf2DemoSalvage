@@ -29,7 +29,7 @@ public sealed class CarriedAtDeathTests
     [Test]
     public void CarriedAtDeath_ForAWearableAndAWeapon_KeepsBothAndTellsThemApart()
     {
-        List<SceneCarriedItem> carried = DemoTimeline.CarriedAtDeath(
+        List<SceneCarriedItem> carried = ClientReads.CarriedAtDeath(
             [
                 Worn(10, Hat, "CTFWearable"),
                 Worn(11, Launcher, "CTFRocketLauncher"),
@@ -50,7 +50,7 @@ public sealed class CarriedAtDeathTests
     [Test]
     public void CarriedAtDeath_ForAPowerupBottle_CountsItAsAWearable()
     {
-        List<SceneCarriedItem> carried = DemoTimeline.CarriedAtDeath(
+        List<SceneCarriedItem> carried = ClientReads.CarriedAtDeath(
             [Worn(10, Hat, "CTFPowerupBottle")], Player, false, null)!;
 
         carried.ShouldHaveSingleItem().Weapon.ShouldBeFalse();
@@ -59,7 +59,7 @@ public sealed class CarriedAtDeathTests
     [Test]
     public void CarriedAtDeath_ForTheWeaponBeingHeld_MarksItDeployed()
     {
-        List<SceneCarriedItem> carried = DemoTimeline.CarriedAtDeath(
+        List<SceneCarriedItem> carried = ClientReads.CarriedAtDeath(
             [Worn(11, Launcher, "CTFRocketLauncher")], Player, false, activeWeapon: 11)!;
 
         carried.ShouldHaveSingleItem().Deployed.ShouldBeTrue();
@@ -73,7 +73,7 @@ public sealed class CarriedAtDeathTests
     [Test]
     public void CarriedAtDeath_WhenAnotherWeaponIsHeld_LeavesThisOneHolstered()
     {
-        List<SceneCarriedItem> carried = DemoTimeline.CarriedAtDeath(
+        List<SceneCarriedItem> carried = ClientReads.CarriedAtDeath(
             [Worn(11, Launcher, "CTFRocketLauncher")], Player, false, activeWeapon: 99)!;
 
         carried.ShouldHaveSingleItem().Deployed.ShouldBeFalse();
@@ -82,7 +82,7 @@ public sealed class CarriedAtDeathTests
     [Test]
     public void CarriedAtDeath_ForAChildWithNoItemIndex_SkipsIt()
     {
-        DemoTimeline.CarriedAtDeath(
+        ClientReads.CarriedAtDeath(
             [Worn(10, item: null, "CTFWearable")], Player, false, null)
             .ShouldBeNull("the schema is asked by index, so a child without one says nothing");
     }
@@ -92,7 +92,7 @@ public sealed class CarriedAtDeathTests
     {
         PlayerChild other = Worn(10, Hat, "CTFWearable") with { AttachedTo = Player + 1 };
 
-        DemoTimeline.CarriedAtDeath([other], Player, false, null).ShouldBeNull();
+        ClientReads.CarriedAtDeath([other], Player, false, null).ShouldBeNull();
     }
 
     /// <remarks>
@@ -105,8 +105,8 @@ public sealed class CarriedAtDeathTests
     {
         PlayerChild pretend = Worn(10, Hat, "CTFWearable") with { OfDisguise = true };
 
-        DemoTimeline.CarriedAtDeath([pretend], Player, disguised: false, null).ShouldBeNull();
-        DemoTimeline.CarriedAtDeath([pretend], Player, disguised: true, null)
+        ClientReads.CarriedAtDeath([pretend], Player, disguised: false, null).ShouldBeNull();
+        ClientReads.CarriedAtDeath([pretend], Player, disguised: true, null)
             .ShouldNotBeNull();
     }
 
@@ -115,7 +115,7 @@ public sealed class CarriedAtDeathTests
     {
         PlayerChild loose = Worn(10, Hat, "CTFWearable") with { BoneMerged = false };
 
-        DemoTimeline.CarriedAtDeath([loose], Player, false, null).ShouldBeNull();
+        ClientReads.CarriedAtDeath([loose], Player, false, null).ShouldBeNull();
     }
 
     /// <remarks>
@@ -125,7 +125,7 @@ public sealed class CarriedAtDeathTests
     [Test]
     public void CarriedAtDeath_WithNoPlayer_IsNull()
     {
-        DemoTimeline.CarriedAtDeath(
+        ClientReads.CarriedAtDeath(
             [Worn(10, Hat, "CTFWearable")], player: null, false, null).ShouldBeNull();
     }
 

@@ -160,10 +160,8 @@ public sealed partial class EntityModelSet
     /// `ACT_DIERAGDOLL` at playback rate zero, and `BuildTransformations` applies it to every bone
     /// the physics does not drive.
     ///
-    /// **This is why the corpse stood up straight.** B316 was filed as "copy the player's
-    /// sequence", which needs this project's own client-side animation state and is the hard path;
-    /// it is also the wrong branch for the resting pose. Sequence zero was neither rule — it is
-    /// what a `ScenePose` holds when nothing has set it.
+    /// **The physics starts from the player's own bones**, so a corpse that carries his pose keeps it here. *Not reproduced*:
+    /// a bone the physics does not drive stays in that pose instead of going to `ACT_DIERAGDOLL`.
     ///
     /// **The death animation still wins where there is one**, because the engine's own condition
     /// for reaching `InitAsClientRagdoll` at all is `!m_bDeathAnim`.
@@ -188,35 +186,11 @@ public sealed partial class EntityModelSet
             return death;
         }
 
-        // **The player's OWN sequence, which is what the engine actually copies** (B316).
-        //
-        //     m_flAnimTime = pPlayer->m_flAnimTime;
-        //     SetSequence( pPlayer->GetSequence() );
-        //     m_flPlaybackRate = pPlayer->GetPlaybackRate();
-        //
-        // `c_tf_player.cpp:757-766`, under `!pPlayer->IsLocalPlayer()` — and a SourceTV recording
-        // has no local player, so every corpse in one takes that branch. `ACT_DIERAGDOLL` below is
-        // NOT this: it is a stiff rest pose, and a corpse seeded from it starts its physics with
-        // its limbs spread instead of crumpling from whatever the player was mid-way through.
-        // Measured on `z1800`: an engineer's corpse stood bolt upright with its arms out for the
-        // first tenth of a second before the solve pulled it down — the owner's *"contorted t pose
-        // like state"*.
-        //
-        // **The inputs come from the corpse rather than the player**, because a player's speed is
-        // never on the wire; `RagdollProps` reads them off `m_vecRagdollVelocity` and `m_bOnGround`,
-        // which are the same two facts the player's own activity was chosen from.
-        if (prop.Pose.Speed is { } speed &&
-            SequenceFor(
-                prop.ModelPath,
-                speed,
-                prop.Pose.Flags,
-
-                // The corpse is drawn, so the animation is chosen the way a drawn player's is;
-                // `alive` here selects the standing activities rather than gating on life.
-                alive: true,
-                slot: prop.Pose.Slot ?? "PRIMARY") is >= 0 and int copied)
+        // **The player's own sequence, as his last frame left it** (`SetSequence( pPlayer->GetSequence() )`,
+        // `c_tf_player.cpp:757-766`, B316): the bones the physics start from are his (`:879-915`).
+        if (prop.Pose.HostBones is not null)
         {
-            return copied;
+            return prop.Pose.Sequence;
         }
 
         // **A negative answer is left alone rather than written.** −1 means "this model has no such
@@ -226,34 +200,14 @@ public sealed partial class EntityModelSet
         return resting >= 0 ? resting : prop.Pose.Sequence;
     }
 
-    /// <summary>Chooses each drawn player's sequence, now that their models are loaded.</summary>
+    /// <summary>The frame's first per-entity pass: forgets what an earlier occupant left, and sets each corpse's sequence.</summary>
     /// <param name="drawn">The draw list, updated in place.</param>
     /// <exception cref="ArgumentNullException"><paramref name="drawn"/> is null.</exception>
     /// <remarks>
-    /// **Named for Valve's own pass, because it IS Valve's own pass.**
-    /// <c>C_BaseAnimating::UpdateClientSideAnimations()</c> (<c>c_baseanimating.cpp:6368</c>) is a
-    /// static batch walk over <c>g_ClientSideAnimationList</c> calling
-    /// <c>UpdateClientSideAnimation()</c> on each — a loop over a list, exactly this shape, rather
-    /// than something each entity does for itself. Per entity it reaches
-    /// <c>CMultiPlayerAnimState::ComputeMainSequence</c> (<c>multiplayer_animstate.cpp:1125</c>),
-    /// which is what <see cref="SequenceFor"/> stands in for.
-    ///
-    /// **And the ORDER is Valve's too**, which is worth stating because it is the part that is easy
-    /// to get wrong later. `cdll_client_int.cpp:2188-2210` runs
-    /// `UpdateClientSideAnimations()` → `SimulateEntities()` → `ThreadedBoneSetup()`, so sequence
-    /// selection happens BEFORE simulation and before any bone is built. Ours matches: this runs
-    /// before <see cref="Instances"/>, which does <c>Simulate</c> and then the bones.
-    ///
-    /// **After the models are loaded, and that is a real constraint rather than a convenience.**
-    /// Nothing on the wire carries a player's sequence, and choosing one needs the model's merged
-    /// sequence table — which does not exist until <see cref="Add(IReadOnlyList{SceneProp})"/> has
-    /// read it. Asked earlier it
-    /// answers -1, and -1 is a real answer meaning "no such sequence", so an early call looks like a
-    /// lookup that failed rather than one that ran too soon.
-    ///
-    /// Lived in <c>MainForm.ShowMoment</c> until 2026-08-25 (B188).
+    /// After the models are loaded, since a death sequence is looked up by label in the model's merged table. Every other
+    /// entity's sequence is the host's.
     /// </remarks>
-    public void UpdateClientSideAnimations(IList<SceneProp> drawn)
+    public void Occupy(IList<SceneProp> drawn)
     {
         ArgumentNullException.ThrowIfNull(drawn);
 
@@ -261,306 +215,26 @@ public sealed partial class EntityModelSet
         {
             SceneProp prop = drawn[index];
 
-            // **The frame's first per-entity pass in production** (`MomentScene` runs it before `Instances`), so this is where
-            // a new occupant's slot is forgotten for everything after it — the main-sequence hold below first (B727).
+            // Before anything keyed on the slot (B727).
             Occupy(prop);
 
-            // **A corpse's death animation, resolved here because this is where a prop's sequence is
-            // decided** (B323). It comes BEFORE the speed guard rather than after: a corpse carries
-            // no speed — it is not a player and never reaches the activity state machine — so a
-            // corpse placed below that `continue` would be skipped and the branch would be another
-            // no-op with a green suite.
-            //
-            // `ResetSequence( iDeathSeq )` is what the engine does with the answer
-            // (`c_tf_player.cpp:851`); the label comes from `LookupSequence`, so it is matched by
-            // label and never by activity.
-            if (string.Equals(prop.ClassName, RagdollProps.RagdollClassName, StringComparison.Ordinal))
-            {
-                // Copied only when the sequence changes — `SetSequence` writes one field, and a settled corpse's
-                // whole-prop copy every tick was the corpse worker's second-largest allocation (B574).
-                int sequence = CorpseSequence(prop);
-
-                if (sequence != prop.Pose.Sequence)
-                {
-                    ReplaceProp(drawn, index, prop with { Pose = prop.Pose with { Sequence = sequence } });
-                }
-
-                continue;
-            }
-
-            // Stryker disable once : a mutant that empties the guard body leaves 'speed'
-            // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
-            if (prop.Pose.Speed is not { } speed)
+            if (!string.Equals(prop.ClassName, RagdollProps.RagdollClassName, StringComparison.Ordinal))
             {
                 continue;
             }
 
-            // Stryker disable once : as above, an emptied guard leaves 'skinned' unassigned — B410.
-            if (!_frames.TryGetValue(prop.ModelPath, out PropModels.ModelFrames? frames) || frames.Skinned is not { } skinned)
+            // Copied only when the sequence changes — `SetSequence` writes one field, and a settled corpse's
+            // whole-prop copy every tick was the corpse worker's second-largest allocation (B574).
+            int sequence = CorpseSequence(prop);
+
+            if (sequence != prop.Pose.Sequence)
             {
-                continue;
-            }
-
-            int chosen = DesiredSequence(prop, skinned, speed);
-
-            // **`if ( animDesired < 0 ) animDesired = 0;`** (`multiplayer_animstate.cpp:1174-1177`): a failed lookup is
-            // sequence 0 outright, and only a real answer is rolled by weight.
-            chosen = MainSequence(prop, skinned, Math.Max(0, chosen), roll: chosen >= 0);
-
-            if (chosen != prop.Pose.Sequence)
-            {
-                ReplaceProp(drawn, index, prop with { Pose = prop.Pose with { Sequence = chosen } });
+                // `ResetSequence( iDeathSeq )` starts the new sequence (`c_tf_player.cpp:851`): the player's cycle and
+                // layers belong to the one it replaces.
+                ReplaceProp(drawn, index, prop with { Pose = prop.Pose with { Sequence = sequence, Cycle = 0f, Layers = [] } });
             }
         }
     }
-
-    /// <summary>`TranslateActivity( idealActivity )`'s heaviest answer for a drawn player: what his activity is.</summary>
-    /// <returns>A merged sequence number, or −1 when nothing answers.</returns>
-    /// <remarks>One function, because the seek scan (<see cref="ActivityBegan"/>) must ask exactly what the frame asks.</remarks>
-    private static int DesiredSequence(SceneProp prop, PropModels.SkinnedModel skinned, float speed) =>
-            PlayerAnimation.ForOrMissing(
-                skinned,
-                speed,
-                prop.Pose.Flags,
-
-                // **True because the dead never reach here, not because death is ignored.**
-                // `PlayerProps.ModelFor` refuses a player the engine would not draw, and TF2 turns
-                // a dead player off with EF_NODRAW while a separate CTFRagdoll becomes the corpse.
-                //
-                // An earlier comment claimed a ragdoll was already doing that job, which was false
-                // in both directions: nothing here draws ragdolls, and dead players WERE reaching
-                // this call. With their ground flag clear they were then given ACT_MP_JUMP_FLOAT,
-                // so seventeen seconds of a respawn drew a soldier falling through the air.
-                alive: true,
-
-                // The weapon's suffix, or the primary forms when nothing resolved it — which is
-                // what the engine falls back to as well.
-                slot: prop.Pose.Slot ?? "PRIMARY",
-
-                // HandleJumping's answer, which outranks everything below it (B437).
-                jumping: prop.Pose.JumpActivity,
-
-                // Waist deep turns a jump into a swim.
-                waterLevel: prop.Pose.WaterLevel,
-
-                // The player's own table before the weapon's, and the winner's stand after it (B437).
-                table: prop.Pose.ActivityOverride,
-                competitiveWinnerClass: prop.Pose.CompetitiveWinnerClass,
-
-                // The held item's own replacements, between the weapon and the winner (B437).
-                item: prop.Pose.ItemActivities,
-
-                // TF's HandleDucking and HandleMoving inputs (B437).
-                posture: prop.Pose.Posture);
-
-    /// <summary>Each player's main sequence as `ComputeMainSequence` last left it, the tick it was last asked and on which model.</summary>
-    /// <remarks>
-    /// **A cache, not the state** (D233): the pick is a function of (entity, activity, the tick the activity began), and
-    /// <see cref="ActivityBegan"/> recovers that tick from the timeline whenever this cannot vouch for it — the clock ran
-    /// back, jumped forward past <see cref="ContinuityTicks"/>, or the model changed. So a seek and a play-through run the
-    /// same code and land on the same variant.
-    /// </remarks>
-    /// <remarks>
-    /// `Restarts` is the anim state's `RestartMainSequence` count that frame saw.
-    /// </remarks>
-    private readonly Dictionary<int, (int Sequence, double Tick, string Model, int Restarts)> _mainSequences = [];
-
-    /// <summary>The player's prop as it would be drawn at an earlier whole tick, or null when he was not drawn then (D233).</summary>
-    /// <remarks>
-    /// Side-effect free — set by <c>MomentScene</c> over the timeline, never over the live per-frame sampler, whose
-    /// viewpoint and prediction caches a backward scan would reset. Null keys a roll on the tick it is made at, which is
-    /// right only for a demo played through from where it is first seen.
-    /// </remarks>
-    public Func<double, int, SceneProp?>? PlayerPropAt { get; set; }
-
-    /// <summary>How far a frame may advance and still hold: past this the hold is re-derived, as for a seek.</summary>
-    /// <remarks>
-    /// Four ticks spans a frame at about 16.5 fps on a 66-tick server. A bigger forward gap — a lower frame rate, fast
-    /// playback, a seek — scans the skipped ticks (<see cref="HoldsAcross"/>), which allocates; within it nothing is
-    /// scanned and nothing allocated.
-    /// </remarks>
-    internal const double ContinuityTicks = 4d;
-
-    /// <summary>How far back <see cref="ActivityBegan"/> looks: 2048 ticks, 31 s at 66 ticks a second.</summary>
-    /// <remarks>
-    /// **The guarantee's ceiling.** Play-through holds a roll however long the activity lasts; a seek into a stretch
-    /// that began more than this before the landing keys on the earliest tick inside the window instead, and may show
-    /// another variant. Cost per seek: `docs/measurements/2026-10-25-d233-activity-tuples-cost.md`.
-    /// </remarks>
-    internal const int ActivityScanTicks = 2048;
-
-    /// <summary>The whole tick the player's current activity began, recovered from the timeline (D233).</summary>
-    /// <param name="prop">The player as drawn this frame.</param>
-    /// <param name="skinned">His model.</param>
-    /// <param name="desired">This frame's heaviest answer for his activity.</param>
-    /// <param name="wanted">Its activity name.</param>
-    /// <returns>
-    /// The earliest whole tick of the stretch that ends now: every tick back to it on which he was drawn shows the same
-    /// activity on the same model. A tick he was not drawn on — dead, not yet joined, before the timeline — is passed
-    /// over rather than ending the stretch, because a dead player is not animated and `ClearAnimationState` leaves the
-    /// main sequence alone (`multiplayer_animstate.cpp:136-146`, `:1381-1395`), so he respawns into the variant he died
-    /// in. When the frame is between ticks and the whole tick under it still shows the old activity, the answer is the
-    /// next whole tick — the first that will show the new one.
-    /// </returns>
-    private long ActivityBegan(SceneProp prop, PropModels.SkinnedModel skinned, int desired, string wanted) =>
-        PlayerPropAt is null
-            ? (long)Math.Floor(CurrentTick)
-            : Scan(prop, skinned, desired, wanted, (long)Math.Floor(CurrentTick) - ActivityScanTicks).Began;
-
-    /// <summary><see cref="ActivityBegan"/>'s walk, from now back to just above <paramref name="above"/>.</summary>
-    /// <returns>The earliest tick of the stretch found, and whether a tick of another activity or model ended it.</returns>
-    private (long Began, bool Broke) Scan(SceneProp prop, PropModels.SkinnedModel skinned, int desired, string wanted, long above)
-    {
-        long now = (long)Math.Floor(CurrentTick);
-        long began = now + 1;
-
-        for (long tick = now; tick > above; tick--)
-        {
-            if (PlayerPropAt!(tick, prop.EntityIndex) is not { Pose.Speed: { } speed } then)
-            {
-                continue;
-            }
-
-            if (!string.Equals(then.ModelPath, prop.ModelPath, StringComparison.Ordinal) ||
-                !SameActivity(skinned, Math.Max(0, DesiredSequence(then, skinned, speed)), desired, wanted))
-            {
-                return (began, true);
-            }
-
-            began = tick;
-        }
-
-        return (began, false);
-    }
-
-    /// <summary>
-    /// Whether a hold survives a forward jump past <see cref="ContinuityTicks"/> — low frame rate or fast playback: only
-    /// the skipped whole ticks are scanned, and an unbroken gap keeps the roll a full scan would have keyed the same way.
-    /// </summary>
-    private bool HoldsAcross(SceneProp prop, PropModels.SkinnedModel skinned, int desired, string wanted, double since) =>
-        PlayerPropAt is not null &&
-        CurrentTick - since <= ActivityScanTicks &&
-        !Scan(prop, skinned, desired, wanted, (long)Math.Floor(since)).Broke;
-
-    /// <summary>`GetSequenceActivity( a ) == GetSequenceActivity( b )`, with an activity-less sequence equal only to itself.</summary>
-    private static bool SameActivity(PropModels.SkinnedModel skinned, int sequence, int desired, string wanted) =>
-        sequence == desired ||
-        (wanted.Length > 0 && string.Equals(skinned.ActivityOf(sequence), wanted, StringComparison.OrdinalIgnoreCase));
-
-    /// <summary>The roll for a player entering an activity (D233), <see cref="PlayerAnimState.ActivityPickSeed"/>: one rule for the timeline and the host.</summary>
-    /// <param name="entity">The player's entity index.</param>
-    /// <param name="activity">The activity entered.</param>
-    /// <param name="tick">The demo tick the activity began, recovered by <see cref="ActivityBegan"/> on a seek.</param>
-    /// <returns>A 64-bit value; <see cref="StudioMergedModel.SelectWeightedSequence"/> reduces it by the total weight.</returns>
-    /// <remarks>No separate per-demo seed is mixed in (RISKS B584).</remarks>
-    internal static ulong ActivityPickSeed(int entity, string activity, long tick) => PlayerAnimState.ActivityPickSeed(entity, activity, tick);
-
-    /// <summary>Players whose next <see cref="Advance"/> starts the cycle at zero.</summary>
-    private readonly HashSet<int> _restartCycles = [];
-
-    /// <summary>`CMultiPlayerAnimState::ComputeMainSequence`'s keep: the current sequence stays while its activity is the one wanted.</summary>
-    /// <remarks>
-    /// <code>
-    /// int animDesired = SelectWeightedSequence( TranslateActivity( idealActivity ) );
-    /// if ( GetSequenceActivity( GetSequence() ) == GetSequenceActivity( animDesired ) ) return;
-    /// ResetSequence( animDesired );
-    /// </code>
-    /// (`multiplayer_animstate.cpp:1168`). A sequence change bumps `m_nResetEventsParity`, which restarts the event walk
-    /// at cycle 0 while the cycle runs on, so the next frame fires every event up to it — the engine's own burst,
-    /// which only an activity change may cause (B172).
-    ///
-    /// **The roll is kept only on an activity change, so it happens once and then holds** (D233): `desired` is the
-    /// heaviest answer, which stands for its activity; on a change the sequence is rolled by weight from
-    /// <see cref="ActivityPickSeed"/> keyed on the tick the activity began, which <see cref="ActivityBegan"/> recovers
-    /// from the timeline — so a seek shows what playing through showed. The roll passes no current sequence: on a
-    /// change the current one belongs to another activity, so the negative-weight keep (`animation.cpp:291-297`)
-    /// cannot fire, and a seek has none.
-    /// </remarks>
-    private int MainSequence(SceneProp prop, PropModels.SkinnedModel skinned, int desired, bool roll)
-    {
-        // **The anim state the frame before ran**, not after a step back. However many ticks its frame covered, this frame's
-        // update is the next after it (B876 part 2).
-        bool continues = _mainSequences.TryGetValue(prop.EntityIndex, out (int Sequence, double Tick, string Model, int Restarts) last) &&
-            CurrentTick >= last.Tick &&
-            string.Equals(last.Model, prop.ModelPath, StringComparison.Ordinal);
-        string wanted = skinned.ActivityOf(desired);
-
-        // **`RestartMainSequence` — `SetCycle( 0 )` — whenever the anim state calls it** (`multiplayer_animstate.cpp:288-295`,
-        // `:871-878`; `tf_playeranimstate.cpp` 1189, 1452, 1459, 1487, 1494, 1503), counted by the timeline's anim state
-        // (`ScenePose.MainRestarts`), on the first frame that sees the count move: a skip's read loop or its landing too, and
-        // a played frame after a gap. By the count and not the activities' names: `ClearAnimationState` ends a jump at death
-        // without one, and entering an air walk calls none (B876 part 2). Everywhere else the cycle runs on through a change.
-        if (continues && prop.Pose.MainRestarts != last.Restarts)
-        {
-            _restartCycles.Add(prop.EntityIndex);
-        }
-
-        bool held = continues &&
-            (CurrentTick - last.Tick <= ContinuityTicks ||
-                (SameActivity(skinned, last.Sequence, desired, wanted) && HoldsAcross(prop, skinned, desired, wanted, last.Tick)));
-        int current = held ? last.Sequence : -1;
-
-        if (held && SameActivity(skinned, current, desired, wanted))
-        {
-            _mainSequences[prop.EntityIndex] = (current, CurrentTick, prop.ModelPath, prop.Pose.MainRestarts);
-
-            return current;
-        }
-
-        if (roll && wanted.Length > 0)
-        {
-            desired = skinned.SelectWeightedSequence(
-                wanted,
-                -1,
-                ActivityPickSeed(
-                    prop.EntityIndex,
-                    wanted,
-                    ActivityBegan(prop, skinned, desired, wanted)));
-        }
-
-        _mainSequences[prop.EntityIndex] = (desired, CurrentTick, prop.ModelPath, prop.Pose.MainRestarts);
-
-        return desired;
-    }
-
-    /// <summary>Which sequence a player of this model should play.</summary>
-    /// <param name="modelPath">The model's path.</param>
-    /// <param name="speed">Horizontal speed in units a second.</param>
-    /// <param name="flags">
-    /// The player's <c>m_fFlags</c>, carrying the crouch and ground bits, or null when the recording
-    /// did not say. Not a POV-versus-SourceTV distinction, as this said before B103: the property is
-    /// on <c>DT_BasePlayer</c> and reaches every player in the PVS.
-    /// </param>
-    /// <param name="alive">Whether the player is alive.</param>
-    /// <param name="slot">The table the held weapon drives, such as <c>SECONDARY</c>.</param>
-    /// <param name="jumping">HandleJumping's answer, or null when it returned false (B437).</param>
-    /// <param name="waterLevel">How deep in water they are; 2 or more is waist deep.</param>
-    /// <param name="table">The player's own activity table (B437).</param>
-    /// <param name="competitiveWinnerClass">The class of a competitive winner, else null (B437).</param>
-    /// <param name="item">The held item's `animation_replacement` rows, or null (B437).</param>
-    /// <param name="posture">TF's HandleDucking and HandleMoving inputs (B437).</param>
-    /// <returns>A merged sequence number, or −1 when the model is not skinned.</returns>
-    /// <remarks>
-    /// Asked of the set rather than of the model directly, because only the set knows whether a
-    /// model was loaded skinned - a baked model has no merged sequence table to search.
-    /// </remarks>
-    public int SequenceFor(
-        string modelPath,
-        float speed,
-        int? flags = null,
-        bool alive = true,
-        string slot = "PRIMARY",
-        PlayerActivity? jumping = null,
-        int? waterLevel = null,
-        PlayerActivityOverride table = PlayerActivityOverride.None,
-        int? competitiveWinnerClass = null,
-        IReadOnlyDictionary<string, string>? item = null,
-        TfPosture posture = default) =>
-        _frames.TryGetValue(modelPath, out PropModels.ModelFrames? frames) &&
-        frames.Skinned is { } skinned
-            ? PlayerAnimation.For(
-                skinned, speed, flags, alive, slot, jumping, waterLevel, table, competitiveWinnerClass, item, posture)
-            : -1;
 
     /// <summary>The pieces a model breaks into, empty when it declares none (B371).</summary>
     /// <param name="modelPath">The model.</param>
@@ -701,49 +375,25 @@ public sealed partial class EntityModelSet
 
     /// <summary>Which baked frame a prop's sequence and cycle select.</summary>
     /// <param name="prop">The prop, carrying the sequence and cycle the demo networked.</param>
-    /// <param name="seconds">Demo time, for advancing the cycle the server does not send.</param>
     /// <returns>A frame index for <see cref="Batches(string, int)"/>.</returns>
-    public int FrameFor(SceneProp prop, double seconds) => SelectFor(prop, seconds).Frame;
+    public int FrameFor(SceneProp prop) => SelectFor(prop).Frame;
 
     /// <summary>Which baked frames a prop falls between, and how far.</summary>
     /// <param name="prop">The prop, carrying the sequence and cycle the demo networked.</param>
-    /// <param name="seconds">Demo time, for advancing the cycle the server does not send.</param>
     /// <returns>The frame to draw, the one after it, and the blend between them.</returns>
-    public (int Frame, int Next, float Blend) SelectFor(SceneProp prop, double seconds)
+    public (int Frame, int Next, float Blend) SelectFor(SceneProp prop)
     {
         ArgumentNullException.ThrowIfNull(prop);
 
-        return SelectWith(_frames.GetValueOrDefault(prop.ModelPath), prop, seconds);
+        return SelectWith(_frames.GetValueOrDefault(prop.ModelPath), prop);
     }
 
     /// <summary><see cref="SelectFor"/> with the model already resolved.</summary>
-    private static (int Frame, int Next, float Blend) SelectWith(PropModels.ModelFrames? frames, SceneProp prop, double seconds)
+    private static (int Frame, int Next, float Blend) SelectWith(PropModels.ModelFrames? frames, SceneProp prop)
     {
-        // **A static prop is frame 0 of its sequence** (B560, D255): no time elapses and no rate applies.
-        if (frames is not null && prop.EntityIndex >= PropModels.FirstStaticPropEntityIndex)
-        {
-            return frames.Select(prop.Pose.Sequence, 0f, prop.Pose.AnimationStartSeconds, 0f, prop.Pose.AnimationStartSeconds);
-        }
-
-        return
-        frames is not null
-            ? frames.Select(
-                prop.Pose.Sequence,
-                prop.Pose.Cycle,
-                seconds,
-                prop.Pose.PlaybackRate,
-
-                // **The stamp, which this call was not passing** (B237). The timeline records when
-                // each animation began — `AnimationStartSeconds`, from the parity counter and the
-                // client-side frame reset — and the SKINNED path in `Simulate` has used it since it
-                // was added. This one, which every baked prop takes, did not, so a cabinet's `open`
-                // was measured from the start of the recording and clamped to its final frame
-                // before it drew once.
-                prop.Pose.AnimationStartSeconds,
-
-                // **Received, not advanced, unless the client animates it** (B726): the gate `Simulate` applies (B259).
-                received: !prop.ClientSideAnimated)
-            : (0, 0, 0f);
+        // **A static prop is frame 0 of its sequence** (B560, D255); every other cycle is the host's (`m_flCycle`).
+        float cycle = prop.EntityIndex >= PropModels.FirstStaticPropEntityIndex ? 0f : prop.Pose.Cycle;
+        return frames?.Select(prop.Pose.Sequence, cycle) ?? (0, 0, 0f);
     }
 
     /// <summary>Whether a model kind has geometry this renderer can draw.</summary>

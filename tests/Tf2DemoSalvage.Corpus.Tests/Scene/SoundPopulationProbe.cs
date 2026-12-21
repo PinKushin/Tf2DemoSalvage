@@ -29,7 +29,7 @@ public sealed class SoundPopulationProbe
     {
         string path = Corpus.Demo(name);
 
-        DemoTimeline timeline = TimelineCache.For(path);
+        DemoTimeline timeline = CorpusPlay.Of(path);
 
         TestContext.Out.WriteLine(
             $"{Path.GetFileName(path)}: {timeline.Sounds.Count} sounds");

@@ -35,7 +35,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// | entities | `EntityRoundTrip_TheCorpus_IsReported` | <see cref="EntityDecoder.Decode"/>, <see cref="EntityDecoder.EncodeEntities(IReadOnlyList{DecodedEntity}, IReadOnlyList{int}, bool, int, out int)"/> |
 /// | trace | `Trace_EveryDemo_HasNoUnreadableBlock`, `Trace_EveryMessage_IsNamed`, the CLI's `-t -e` | <see cref="DemoTraceWriter.Write"/> with entities |
 /// | assembly | `RoundTrip_EveryDemosAssembly_CompilesBackToItsOwnBytes`, the CLI's `-a` then `-c` | <see cref="DemoAssembly"/>, <see cref="DemoWriter"/>, through a file as the CLI does |
-/// | timeline | "decodes to a playable timeline" | <see cref="DemoTimeline.Build"/> |
+/// | playback | "plays to its end" | <see cref="DemoHost"/>, a frame a tick |
 /// | voice | `Decode_EverySpeexFrame_ProducesPcm`, `Decode_EveryCeltFrame_ProducesPcm`, `Decode_EveryOpusChunk_ProducesNonSilentPcm` | the three decoders, framed as those tests frame them |
 ///
 /// **Where this is stricter than its test, on purpose, and each is a blind spot of the test:** a snapshot that
@@ -47,10 +47,10 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// re-encoded, snapshots matched, `dem_packet` blocks traced, bytes rebuilt, frames built, voice frames decoded.
 /// A pass with a zero there is a fail, because it is a stage that measured nothing.
 ///
-/// **Memory is the state, not the file** (B449): every stage but the timeline reads the demo off its file a command
+/// **Memory is the state, not the file** (B449): every stage but the playback reads the demo off its file a command
 /// at a time, the assembly goes to a text file and is compiled back into a second file, and the two files are
-/// compared by streaming both. Each walk is a read of the file; none holds it. The timeline still holds the demo and
-/// its 40–84x (B439) and keeps its budget.
+/// compared by streaming both. Each walk is a read of the file; none holds it. The playback holds the demo and
+/// keeps its budget.
 /// </remarks>
 internal sealed class DemoCensus
 {
@@ -61,9 +61,6 @@ internal sealed class DemoCensus
 
     /// <summary>Read-ahead for a walk or a comparison; the reader asks for a few bytes at a time.</summary>
     private const int BufferBytes = 1 << 16;
-
-    /// <summary>A built timeline holds up to 84 times its demo (B439, `docs/verification`), plus the demo.</summary>
-    private const int TimelineMultiple = 85;
 
     private const int SpeexFrameBytes = 28;
     private const int CeltFrameBytes = 64;
@@ -93,9 +90,6 @@ internal sealed class DemoCensus
 
     /// <summary>The tick of command <see cref="_at"/>, carried from the command itself.</summary>
     private int _atTick;
-
-    /// <summary>Time a stage spent on work that is not its measurement (the timeline's warming builds), left out of its seconds.</summary>
-    private TimeSpan _untimed;
 
     public DemoCensus(CensusRow row, string path, long length, DemoHeader header, CensusOptions options, TextWriter log)
     {
@@ -184,8 +178,9 @@ internal sealed class DemoCensus
     /// <summary>TEST SEAM: reads the watcher's interp; production is <see cref="ProbeInstall.Interp"/>.</summary>
     internal Func<ClientInterp> ReadInterp { get; set; } = ProbeInstall.Interp;
 
-    /// <summary>TEST SEAM: one timeline build, the warming throwaways' and the measured one's alike.</summary>
-    internal Func<ReadOnlyMemory<byte>, GameContent, ClientInterp, DemoTimeline> Build { get; set; } = ProbeInstall.Timeline;
+    /// <summary>TEST SEAM: plays the demo to its end and answers how many frames it ran.</summary>
+    internal Func<byte[], GameContent, ClientInterp, int> Play { get; set; } = static (file, game, interp) =>
+        HostTicks.Frames(file, ProbeInstall.LevelFacts(file, game), interp).Count();
 
     private GameContent? _game;
     private ClientInterp _interp = new();
@@ -197,15 +192,15 @@ internal sealed class DemoCensus
     public void Run()
     {
         // The install opened and the watcher's interp read before any stage's clock (review 4): once per process, so in
-        // the timeline stage they cost the first demo's row alone, which then differed from the rest by its place in the run.
+        // the playback stage they cost the first demo's row alone, which then differed from the rest by its place in the run.
         // Guarded as a stage is (review 5): an unreadable config or an out-of-memory opening the install under the heap
-        // limit is the timeline's recorded failure or budget skip, not the end of the census. Its time is no column.
+        // limit is the playback's recorded failure or budget skip, not the end of the census. Its time is no column.
         // A persistent failure is retried on every demo (review 6): `ProbeInstall` keeps only what opened, never a throw,
         // so each row pays the attempt and records the same failure.
-        if (_options.Stages.Contains("timeline"))
+        if (_options.Stages.Contains("playback"))
         {
             _log.WriteLine(Invariant($"{DateTime.UtcNow:O} OPEN install"));
-            _installed = Guarded("timeline", OpenInstall);
+            _installed = Guarded("playback", OpenInstall);
         }
 
         Stage("container", Container);
@@ -214,7 +209,7 @@ internal sealed class DemoCensus
         Stage("entities", Entities);
         Stage("trace", Trace);
         Stage("assembly", Assembly);
-        Stage("timeline", Timeline);
+        Stage("playback", Playback);
         Stage("voice", Voice);
     }
 
@@ -222,8 +217,7 @@ internal sealed class DemoCensus
     /// <remarks>
     /// The stage is logged BEFORE it runs (`logs-are-the-debugger.md`), so a process that dies here names the demo and
     /// the stage. **The seconds are written for a failed or skipped stage too**: one the install's failed open stopped
-    /// at its first line carries about 0 (review 6), which the summary's per-stage sum adds as nothing. `_untimed` is
-    /// zeroed after, so time one stage hands back is never taken off the next's. No `finally` (review 6 removed review
+    /// at its first line carries about 0 (review 6), which the summary's per-stage sum adds as nothing. No `finally` (review 6 removed review
     /// 5's): `Guarded` swallows every throw of the body, so only what runs outside it — the log line before, `_row.Skip`
     /// or `_row.Fail` in its own handlers, `_row.Set` after — could leave here early, and any of those ends the census of
     /// this demo, whose `DemoCensus` is not used again.
@@ -242,8 +236,7 @@ internal sealed class DemoCensus
         long started = Stopwatch.GetTimestamp();
 
         _ = Guarded(stage, body);
-        _row.Set(stage + "_seconds", (Stopwatch.GetElapsedTime(started) - _untimed).TotalSeconds);
-        _untimed = TimeSpan.Zero;
+        _row.Set(stage + "_seconds", Stopwatch.GetElapsedTime(started).TotalSeconds);
     }
 
     /// <summary>Runs <paramref name="body"/>, turning anything it throws into <paramref name="stage"/>'s failure.</summary>
@@ -494,7 +487,7 @@ internal sealed class DemoCensus
         }
 
         // The decoder from the demo's first dem_datatables, before any packet is read, as the trace writer and
-        // the timeline build theirs; every packet read with one state from the first, so signon arrives in it.
+        // the player theirs; every packet read with one state from the first, so signon arrives in it.
         DemoCommand tables = Walk(_path).First(entry => entry.Command.Type == DemoCommandType.DataTables).Command;
         DemoSchema schema = SendTableParser.Parse(tables.Payload.Span, Protocol);
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
@@ -790,13 +783,8 @@ internal sealed class DemoCensus
         return withOffset ? Invariant($"{kind} at tick {command.Tick}, command {found}, byte {offset}") : kind;
     }
 
-    /// <summary>Builds the timeline the viewer builds, and measures what it holds.</summary>
-    /// <remarks>
-    /// **Bounded before it starts, because a timeline is 40–84 times its demo** (B439): the census skips, as a budget
-    /// skip, any demo whose 84x would pass the run's budget, and measures the rest as the deleted `timeline-heap` probe
-    /// did (finding 118, group H) — the live heap after a full compacting collection, before and after — so the ratio is re-measured across the pool.
-    /// </remarks>
-    private void Timeline()
+    /// <summary>Plays the demo to its end as the viewer's snapshot walk does (D283).</summary>
+    private void Playback()
     {
         // Opening the install failed, and `Run` recorded it as this stage's failure or budget skip.
         if (!_installed || _game is not { } game)
@@ -804,70 +792,30 @@ internal sealed class DemoCensus
             return;
         }
 
-        if (!Requires("timeline", _read, "the container did not read"))
+        if (!Requires("playback", _read, "the container did not read"))
         {
             return;
         }
 
-        long predicted = TimelineMultiple * _length;
-
-        if (predicted > _options.BudgetBytes)
+        // The one stage that holds the file, read only when its budget allows it.
+        if (_length > _options.BudgetBytes)
         {
-            _row.Skip("timeline", "budget", Invariant(
-                $"a timeline holds up to 84x its demo (B439): {predicted / Megabyte:N0} MB predicted, over the {_options.BudgetBytes / Megabyte:N0} MB budget"));
+            _row.Skip("playback", "budget", Invariant(
+                $"the demo is {_length / Megabyte:N0} MB, over the {_options.BudgetBytes / Megabyte:N0} MB budget"));
             return;
         }
 
-        // The one stage that still holds the file (B439, out of B449's scope), read only once its budget allows it.
-        byte[] bytes = File.ReadAllBytes(_path);
+        int frames = Play(File.ReadAllBytes(_path), game, _interp);
+        _row.Set("playback_frames", frames);
 
-        // The install was opened and the watcher's interp read before the first stage (`Run`), as the viewer's are before a
-        // demo loads (B874), so neither is in this stage's clock. Warmed here by two throwaway builds: what a first build
-        // leaves (the facts' per-model cache among it) is its own column, with the second build's as its control, and the
-        // held figure is the timeline's alone. The throwaways are not in `timeline_seconds` (review 3: one throwaway doubled
-        // it): their time is handed back to `Stage` as untimed, in a `finally`, so a build that throws while warming leaves
-        // none of its time in the column either (review 4). The reachable case is an `OutOfMemoryException` under the
-        // census heap limit, which `Guarded` records as a budget skip with the stage's seconds still written (review 5).
-        // Nor in the peak, since each is collected before the measured build.
-        long warming = Stopwatch.GetTimestamp();
-        (long First, long Second)? firstBuild;
-
-        try
+        if (frames == 0)
         {
-            firstBuild = ProbeInstall.Warm(game, LiveHeap, () => _ = Build(bytes, game, _interp));
-        }
-        finally
-        {
-            _untimed = Stopwatch.GetElapsedTime(warming);
-        }
-
-        long before = LiveHeap();
-        DemoTimeline timeline = Build(bytes, game, _interp);
-        long held = LiveHeap() - before;
-
-        if (firstBuild is { } left)
-        {
-            _row.Set("first_build_heap_mb", (double)left.First / Megabyte);
-            _row.Set("second_build_heap_mb", (double)left.Second / Megabyte);
-        }
-
-        _row.Set("timeline_frames", timeline.Frames.Count);
-        _row.Set("timeline_props", timeline.Props.Count);
-        _row.Set("timeline_players", timeline.PlayerTracks.Count);
-        _row.Set("timeline_events", timeline.GameEvents.Count);
-        _row.Set("timeline_mb", (double)held / Megabyte);
-        _row.Set("timeline_ratio", (double)held / _length);
-
-        if (timeline.Frames.Count == 0)
-        {
-            _row.Fail("timeline", "the timeline has no frames", "DemoTimeline.Build returned no frames", string.Empty);
+            _row.Fail("playback", "no frame has an entity table", "the host ran to its end without a frame state", string.Empty);
         }
         else
         {
-            _row.Pass("timeline", Invariant($"{timeline.Frames.Count} frames, {timeline.PlayerTracks.Count} player tracks"));
+            _row.Pass("playback", Invariant($"{frames} frames"));
         }
-
-        GC.KeepAlive(timeline);
     }
 
     /// <summary>The live managed heap: everything unreachable collected and compacted first.</summary>

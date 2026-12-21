@@ -46,13 +46,13 @@ public sealed class PlayerAppearances(ILogger log) : IAppearanceSource
 {
     private readonly ILogger _log = log ?? throw new ArgumentNullException(nameof(log));
 
-    /// <summary>The demo being shown, set when one is opened. Null when none is.</summary>
-    public DemoTimeline? Timeline { get; set; }
+    /// <summary>What the open demo gives the faces, set when one is opened. Null when none is.</summary>
+    public FaceFeed? Demo { get; set; }
 
     /// <summary>What the install provides, set when it is located. Null before that.</summary>
     public GameContent? Game { get; set; }
 
     /// <inheritdoc />
     public IPlayerAppearance Ensure(IPlayerAppearance current) =>
-        DemoAppearance.Ensure(current, Timeline, Game, _log);
+        DemoAppearance.Ensure(current, Demo, Game, _log);
 }

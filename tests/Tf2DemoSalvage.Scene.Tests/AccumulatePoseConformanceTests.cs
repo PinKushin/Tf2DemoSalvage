@@ -43,7 +43,7 @@ public sealed class AccumulatePoseConformanceTests
             new(
                 9,
                 "models/props_gameplay/resupply_locker.mdl",
-                ScenePropTrack.Classify("models/props_gameplay/resupply_locker.mdl"),
+                SceneMath.Classify("models/props_gameplay/resupply_locker.mdl"),
                 new ScenePose
                 {
                     Sequence = 0,
@@ -56,23 +56,6 @@ public sealed class AccumulatePoseConformanceTests
         models.Instances(props, [], seconds: 1d);
 
         Shape(models.LayersOf(9)).ShouldBe([(Parent, 0.5f, 1), (Child, 0.5f, 0)]);
-    }
-
-    /// <remarks>
-    /// **A gesture is an overlay too.** `AddToGestureSlot` sets `m_flWeight = 1.0f` and `AccumulateLayers` accumulates it
-    /// (`c_baseanimatingoverlay.cpp:369`), so a reload's arms layer — `ReloadStand_PRIMARY_loop` →
-    /// `layer_reload_standing_arms_loop` on a real soldier — comes with it at weight one.
-    /// </remarks>
-    [Test]
-    public void LayersFor_AGestureWhoseSequenceAutolayers_AccumulatesTheAutolayerInsideIt()
-    {
-        EntityModelSet models = new();
-        List<SceneProp> drawn = [Reloading()];
-
-        models.Add(drawn, _ => Model(("ACT_MP_RUN_PRIMARY", 0), ("ACT_MP_RELOAD_STAND_PRIMARY", 0), ("ACT_MP_STAND_PRIMARY", 0)));
-        models.Instances(drawn, [], seconds: 0.05d);
-
-        Shape(models.LayersOf(4)).ShouldBe([(Parent, 1f, 1), (Child, 1f, 0)]);
     }
 
     /// <remarks>
@@ -114,7 +97,7 @@ public sealed class AccumulatePoseConformanceTests
         };
 
         EntityModelSet models = new();
-        List<SceneProp> drawn = [Playing(0)];
+        List<SceneProp> drawn = [Playing(0, 0.2f)];
 
         models.Add(drawn, _ => Model(autoLayers, ("a", 0), ("b", 0), ("c", 0)));
         models.Instances(drawn, [], seconds: 0.2d);
@@ -166,15 +149,14 @@ public sealed class AccumulatePoseConformanceTests
             new(
                 4,
                 "models/props_gameplay/resupply_locker.mdl",
-                ScenePropTrack.Classify("models/props_gameplay/resupply_locker.mdl"),
+                SceneMath.Classify("models/props_gameplay/resupply_locker.mdl"),
                 new ScenePose
                 {
                     Sequence = 0,
                     Cycle = 0f,
                     Layers = [new SceneAnimationLayer(Order: 0, Sequence: Child, Cycle: 0.5f, Weight: 1f)],
                 },
-                null,
-                ClientSideAnimated: true),
+                null),
         ];
 
         models.Add(drawn, _ => Model(autoLayers, ("a", 0), ("b", 0), ("c", 0)));
@@ -206,15 +188,14 @@ public sealed class AccumulatePoseConformanceTests
             new(
                 4,
                 "models/props_gameplay/resupply_locker.mdl",
-                ScenePropTrack.Classify("models/props_gameplay/resupply_locker.mdl"),
+                SceneMath.Classify("models/props_gameplay/resupply_locker.mdl"),
                 new ScenePose
                 {
                     Sequence = 0,
                     Cycle = 0f,
                     Layers = [new SceneAnimationLayer(Order: 0, Sequence: Parent, Cycle: 0.5f, Weight: 1f)],
                 },
-                null,
-                ClientSideAnimated: true),
+                null),
         ];
 
         models.Add(drawn, _ => Model(autoLayers, ("a", 0), ("b", 0), ("c", 0)));
@@ -276,7 +257,7 @@ public sealed class AccumulatePoseConformanceTests
             new(
                 9,
                 "models/props_gameplay/resupply_locker.mdl",
-                ScenePropTrack.Classify("models/props_gameplay/resupply_locker.mdl"),
+                SceneMath.Classify("models/props_gameplay/resupply_locker.mdl"),
                 new ScenePose
                 {
                     Sequence = 0,
@@ -351,31 +332,13 @@ public sealed class AccumulatePoseConformanceTests
     private static IReadOnlyList<(int Sequence, float Weight, int Nested)> Shape(IReadOnlyList<PoseLayer>? layers) =>
         [.. layers.ShouldNotBeNull().Select(layer => (layer.Sequence, layer.Weight, layer.Nested))];
 
-    private static SceneProp Playing(int sequence) =>
+    private static SceneProp Playing(int sequence, float cycle = 0f) =>
         new(
             4,
             "models/props_gameplay/resupply_locker.mdl",
-            ScenePropTrack.Classify("models/props_gameplay/resupply_locker.mdl"),
-            new ScenePose { Sequence = sequence, Cycle = 0f },
-            null,
-            ClientSideAnimated: true);
-
-    /// <summary>A scout-shaped player reloading, as <c>GestureLayerWiringTests</c> builds one.</summary>
-    private static SceneProp Reloading() =>
-        new(
-            4,
-            "models/player/scout.mdl",
-            ScenePropTrack.Classify("models/player/scout.mdl"),
-            new ScenePose
-            {
-                Sequence = 0,
-                Speed = 320f,
-                Flags = PlayerActivityState.OnGround,
-                Slot = "PRIMARY",
-                Gestures = [new SceneGesture(GestureSlot.AttackAndReload, "ACT_MP_RELOAD_STAND", null, AutoKill: true, 0d)],
-            },
-            null,
-            ClientSideAnimated: true);
+            SceneMath.Classify("models/props_gameplay/resupply_locker.mdl"),
+            new ScenePose { Sequence = sequence, Cycle = cycle },
+            null);
 
     /// <summary>Three sequences with real bytes, sequence 1 declaring the unwindowed autolayer over 2.</summary>
     private static PropModels.ModelFrames Model(params (string Label, int Flags)[] sequences) =>

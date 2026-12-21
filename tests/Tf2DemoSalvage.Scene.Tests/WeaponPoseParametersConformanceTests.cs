@@ -53,15 +53,10 @@ public sealed class WeaponPoseParametersConformanceTests
     [Test]
     public void WeaponPoseParameters_NoActiveWeapon_IsEmpty()
     {
-        PlayerProps.WeaponPoseParameters(Holder("CTFScatterGun", 1, team: 3) with { ActiveWeapon = null }, Appearance)
+        PlayerProps.WeaponPoseParameters(Holder(null, 1, team: 3), Appearance)
             .ShouldBeEmpty();
     }
 
-    private static ScenePlayer Holder(string weaponClass, int item, int team, int playerClass = 1) =>
-        new(EntityIndex: 3, X: 0f, Y: 0f, Z: 0f, Team: team, Health: 125, PlayerClass: playerClass)
-        {
-            ActiveWeapon = 40,
-            WeaponClass = weaponClass,
-            WeaponItem = item,
-        };
+    private static GestureHolder Holder(string? weaponClass, int item, int team, int playerClass = 1) =>
+        new(weaponClass, item, PlayerActivityOverride.None, false, playerClass, team);
 }

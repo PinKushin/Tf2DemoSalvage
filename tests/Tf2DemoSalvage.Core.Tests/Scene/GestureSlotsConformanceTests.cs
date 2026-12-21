@@ -113,6 +113,7 @@ public sealed class GestureSlotsConformanceTests
     {
         ["ACT_MP_GESTURE_FLINCH_CHEST"] = 7,
         ["ACT_MP_ATTACK_STAND_PRIMARYFIRE"] = 8,
+        [SharedActivities.NameOf(1234)!] = 9,
     };
 
     private static (PlayerAnimState State, ClientEntity Player) Player()
@@ -157,6 +158,26 @@ public sealed class GestureSlotsConformanceTests
         state.DoAnimationEvent(player, PlayerAnimEvent.AttackPrimary, context, Same, tick: 2);
 
         (state.Slots.Layers[0].Sequence, state.Slots.Layers[0].Cycle).ShouldBe((8, cycle));
+    }
+
+    /// <summary>
+    /// A voice command plays only in an idle attack slot: `if ( !IsGestureSlotActive( GESTURE_SLOT_ATTACK_AND_RELOAD ) )`
+    /// (`tf_playeranimstate.cpp:1053-1058`).
+    /// </summary>
+    [TestCase(false, 9)]
+    [TestCase(true, 8)]
+    public void DoAnimationEvent_AVoiceCommand_PlaysOnlyInAnIdleSlot(bool attacking, int sequence)
+    {
+        (PlayerAnimState state, ClientEntity player) = Player();
+
+        if (attacking)
+        {
+            state.DoAnimationEvent(player, PlayerAnimEvent.AttackPrimary, default, Same, tick: 1);
+        }
+
+        state.DoAnimationEvent(player, PlayerAnimEvent.VoiceCommandGesture, new GestureContext(NData: 1234), Same, tick: 2);
+
+        state.Slots.Layers[0].Sequence.ShouldBe(sequence);
     }
 
     /// <summary>A respawn clears the slots (`multiplayer_animstate.cpp:310-313`).</summary>

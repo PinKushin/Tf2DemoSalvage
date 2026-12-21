@@ -27,7 +27,7 @@ internal sealed class ValidatedProps
     {
         if (!_previous.TryGetValue(sample, out SceneProp? copy) || !string.Equals(copy.ModelPath, model, System.StringComparison.Ordinal))
         {
-            copy = sample with { ModelPath = model, Kind = ScenePropTrack.Classify(model) };
+            copy = sample with { ModelPath = model, Kind = SceneMath.Classify(model) };
         }
 
         _current[sample] = copy;

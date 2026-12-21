@@ -97,7 +97,7 @@ public sealed class CorpusPlayerOriginTests
         }
 
         // In the order that joins the other sweeps' timelines rather than building its own (B439).
-        foreach (string path in TimelineCache.WarmFirst(present))
+        foreach (string path in present)
         {
             DemoTimeline? timeline = TryTimeline(path);
 
@@ -163,7 +163,7 @@ public sealed class CorpusPlayerOriginTests
     {
         try
         {
-            return TimelineCache.For(path);
+            return CorpusPlay.Of(path);
         }
         catch (IOException)
         {

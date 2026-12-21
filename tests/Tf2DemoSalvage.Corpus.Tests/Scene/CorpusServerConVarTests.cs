@@ -132,11 +132,5 @@ public sealed class CorpusServerConVarTests
         timeline.ServerConVarsAt(0).Value("sv_turbophysics").ShouldBe(sent);
     }
 
-    private static DemoTimeline TimelineOf(string name)
-    {
-        DecodedDemo decoded = DecodedDemo.Read(Corpus.Demo(name), NullLogger.Instance);
-
-        return decoded.Timeline ?? throw new InvalidOperationException(
-            $"{name} decoded without a timeline, so there is nothing to read ConVars from");
-    }
+    private static DemoTimeline TimelineOf(string name) => CorpusPlay.Of(Corpus.Demo(name));
 }

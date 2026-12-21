@@ -44,9 +44,12 @@ public sealed partial class HostSeekTests
             null,
             WhizScripts);
 
+    /// <summary>A moment source with no pause or slam on its clock, which a step needs to offer anything.</summary>
+    private static readonly MomentPresenterTests.StubSource Unpaused = new();
+
     /// <summary>What a frame's bursts are stepped against at a tick, heard from <see cref="Listening"/>.</summary>
-    private static BurstFrame Bursting(Seeker seeker, int tick, bool seeked = false) =>
-        new(seeker.Timeline, null, null, tick, Listening, [], null, tick, true, false, null, false, false, null, seeked);
+    private static BurstFrame Bursting(int tick, bool seeked = false) =>
+        new(null, null, tick, Listening, [], Unpaused, tick, true, false, null, false, false, null, seeked);
 
     /// <summary>The ticks a playthrough one frame a tick with <see cref="Listening"/> hears a whiz at, from <paramref name="after"/> to <paramref name="through"/>: the played frames' own burst step.</summary>
     private static List<int> PlayedWhizzes(BurstWorld world, int after, int through)
@@ -56,7 +59,7 @@ public sealed partial class HostSeekTests
 
         for (int tick = played.Timeline.FirstTick; tick <= through; tick++)
         {
-            if (played.Frames.Bursts.StepOver(Bursting(played, tick), world).Count > 0 && tick >= after)
+            if (played.Frames.Bursts.StepOver(Bursting(tick), world).Count > 0 && tick >= after)
             {
                 heard.Add(tick);
             }
@@ -72,7 +75,7 @@ public sealed partial class HostSeekTests
 
         for (int tick = landed; tick <= through; tick++)
         {
-            if (seek.Frames.Bursts.StepOver(Bursting(seek, tick, seeked: tick == landed), world).Count > 0)
+            if (seek.Frames.Bursts.StepOver(Bursting(tick, seeked: tick == landed), world).Count > 0)
             {
                 heard.Add(tick);
             }
@@ -84,7 +87,7 @@ public sealed partial class HostSeekTests
     /// <summary>
     /// **A seek's window decides the whizzes, and its landing hands their wait to the played frames** (B876 fix 11): tracers
     /// every four ticks from 400 pass the camera, so a playthrough hears 400, 408, … 448 and then 456 — 452 is inside 448's
-    /// 0.1 s. A cold seek to 450 with that camera meets each in its window (317-449) on its own tick, and the played frames
+    /// 0.1 s. A cold seek to 450 with that camera meets each in its window (250-449) on its own tick, and the played frames
     /// from the landing hear what the playthrough hears; so does a rewind to 450 after playing to 480, whose window meets the
     /// tracers playing already met. Before, nothing in a pre-roll asked, and the landing went on with a wait that had heard
     /// nothing: 452 whizzed.
@@ -125,7 +128,7 @@ public sealed partial class HostSeekTests
         SoundPresenter sound = DeckPresenter();
 
         SceneSound? Pass(int tick) => sound.Whizzes.Ask(
-            null, tick, (0f, 500f, 64f), (500f, 500f, 64f), new Vector3(250f, 510f, 64f), WhizScripts, default);
+            ClientClock.None, 0.015d, tick, (0f, 500f, 64f), (500f, 500f, 64f), new Vector3(250f, 510f, 64f), WhizScripts, default);
 
         Pass(100).ShouldNotBeNull("the control: the tracer passes the listener");
 

@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
@@ -39,9 +40,9 @@ public sealed class PlayerTeamsProbe : IProbe
         Dictionary<int, (int? Team, bool IsEnemy)> last = [];
         int changes = 0;
 
-        foreach (TimelineFrame frame in timeline.Frames)
+        foreach ((int tick, IReadOnlyList<ScenePlayer> players) in timeline.PlayersAcross())
         {
-            foreach (ScenePlayer player in frame.Players)
+            foreach (ScenePlayer player in players)
             {
                 (int? Team, bool IsEnemy) now = (player.Team, player.IsEnemy);
 
@@ -54,7 +55,7 @@ public sealed class PlayerTeamsProbe : IProbe
                 changes++;
                 output.WriteLine(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"tick {frame.Tick,6} entity {player.EntityIndex,3} team {now.Team?.ToString(CultureInfo.InvariantCulture) ?? "-"} enemy {now.IsEnemy}"));
+                    $"tick {tick,6} entity {player.EntityIndex,3} team {now.Team?.ToString(CultureInfo.InvariantCulture) ?? "-"} enemy {now.IsEnemy}"));
             }
         }
 

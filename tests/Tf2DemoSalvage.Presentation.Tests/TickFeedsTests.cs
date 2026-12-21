@@ -26,20 +26,20 @@ public sealed class TickFeedsTests
     }
 
     [Test]
-    public void Of_ALandedHostWithAFog_ReadsTheHostsFogAndNotTheTimelines()
+    public void Of_AHostWithAFog_ReadsTheHostsFog()
     {
         using DemoHost host = FoggedHost();
 
-        TickFeeds feeds = TickFeeds.Of(host, timeline: null, host.PlaybackTick);
+        TickFeeds feeds = TickFeeds.Of(host, host.PlaybackTick);
 
         host.WorldFog.ShouldNotBeNull();
         (feeds.WorldFog, feeds.SkyFog).ShouldBe((host.WorldFog, host.SkyFog));
     }
 
     [Test]
-    public void Of_NoHostAndNoTimeline_HasNoFogAndNoMonitors()
+    public void Of_NoHost_HasNoFogAndNoMonitors()
     {
-        TickFeeds feeds = TickFeeds.Of(host: null, timeline: null, tick: 3);
+        TickFeeds feeds = TickFeeds.Of(host: null, tick: 3);
 
         (feeds.WorldFog, feeds.SkyFog, feeds.MonitorCameras.Count, feeds.ClearFogColor).ShouldBe((null, null, 0, null));
     }
@@ -55,7 +55,7 @@ public sealed class TickFeedsTests
         host.RunFrame(host.IntervalPerTick);
         host.RenderView(ViewGates.Drawn);
 
-        TickFeeds feeds = TickFeeds.Of(host, timeline: null, host.PlaybackTick);
+        TickFeeds feeds = TickFeeds.Of(host, host.PlaybackTick);
 
         // `byte * ( 1.0f / 255.0f )`, as the client scales the colour, at run time in single precision.
         float perByte = 1f / 255f;

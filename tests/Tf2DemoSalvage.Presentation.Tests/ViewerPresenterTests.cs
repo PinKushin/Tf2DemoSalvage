@@ -131,8 +131,7 @@ public sealed class ViewerPresenterTests
     public void LoadDemo_ADemoWithItsMap_AsksTheWindowInTheLoadsOrder()
     {
         WriteMap();
-        // A name nobody has: the camera says so while the demo is OPENING, which is the one thing a window sees of that step.
-        (ViewerPresenter loader, FakeLoadView view, FakePlaybackView transport) = Loader(spectateWho: "nobody by this name");
+        (ViewerPresenter loader, FakeLoadView view, FakePlaybackView transport) = Loader();
         Dictionary<string, int> lengthWhen = [];
         view.Asked = name => lengthWhen[name] = transport.DemoLength;
 
@@ -146,7 +145,6 @@ public sealed class ViewerPresenterTests
             result.Message.ShouldEndWith("(" + ViewerPresenter.MapNotFound + ")");
             view.Names.ShouldBe(
             [
-                nameof(ICameraView.FailHeadless),
                 nameof(ILoadView.DemoOpened),
                 nameof(ILoadView.ClearWorld),
                 nameof(ILoadView.MapRead),
@@ -154,8 +152,7 @@ public sealed class ViewerPresenterTests
                 nameof(ILoadView.DemoShown),
             ]);
 
-            // The demo's systems open BETWEEN the two: the transport has no length at the first and the demo's at the second.
-            lengthWhen[nameof(ICameraView.FailHeadless)].ShouldBe(-1);
+            // The demo's systems are open by then: the transport has the demo's length.
             lengthWhen[nameof(ILoadView.DemoOpened)].ShouldBe(12345);
         }
     }
@@ -175,7 +172,7 @@ public sealed class ViewerPresenterTests
             loader.LoadDemo(WriteDemo("held", played: true)).Loaded.ShouldBeTrue();
 
             loader.Demo.ShouldNotBeNull().MapName.ShouldBe(Map);
-            loader.Timeline.ShouldNotBeNull();
+            loader.HasClient.ShouldBeTrue();
             loader.Map.ShouldNotBeNull().Problem.ShouldBeNull();
             loader.Game.ShouldNotBeNull().Archives.IsEmpty.ShouldBeTrue("the machine has no game folder");
             transport.DemoLength.ShouldBe(12345, "the demo's systems were opened with its length");
@@ -368,58 +365,6 @@ public sealed class ViewerPresenterTests
         }
     }
 
-    /// <summary>
-    /// A load classifies its timeline's listings off the window thread, map or none (B932): left to the first jump far
-    /// ahead, every track was classified on the window thread, 3 to 7 s on z1800.
-    /// </summary>
-    [Test]
-    public void LoadDemo_WithNoMapAnywhere_ClassifiesEveryTrack()
-    {
-        (ViewerPresenter loader, _, _) = Loader();
-
-        using (loader)
-        {
-            // A player with a viewmodel, so there are tracks to classify; its map is nowhere.
-            string path = Path.Combine(_folder, "classified.dem");
-            File.WriteAllBytes(path, SyntheticPlayer.DemoWithViewmodel(owner: null));
-            loader.LoadDemo(path).Loaded.ShouldBeTrue();
-            DemoTimeline timeline = loader.Timeline.ShouldNotBeNull();
-            ScenePropTrack[] tracks = [.. timeline.Props, .. timeline.PlayerTracks];
-            tracks.ShouldNotBeEmpty();
-
-            loader.Classifying.ShouldNotBeNull().Wait(TimeSpan.FromMinutes(1)).ShouldBeTrue();
-            tracks.ShouldAllBe(track => track.ListingsClassified);
-        }
-    }
-
-    /// <summary>
-    /// The next demo cancels the last one's classification, and closing the viewer cancels the open one's (B932): left
-    /// running, a classification would hold the sampling lock of a timeline nobody draws.
-    /// </summary>
-    [Test]
-    public void LoadDemo_ANextDemoThenDispose_CancelsEachClassification()
-    {
-        (ViewerPresenter loader, _, _) = Loader();
-        string path = Path.Combine(_folder, "cancelled.dem");
-        File.WriteAllBytes(path, SyntheticPlayer.DemoWithViewmodel(owner: null));
-        CancellationToken second;
-
-        using (loader)
-        {
-            loader.LoadDemo(path).Loaded.ShouldBeTrue();
-            CancellationToken first = loader.ClassifyingCancel;
-            first.IsCancellationRequested.ShouldBeFalse();
-
-            loader.LoadDemo(path).Loaded.ShouldBeTrue();
-            second = loader.ClassifyingCancel;
-
-            first.IsCancellationRequested.ShouldBeTrue();
-            second.IsCancellationRequested.ShouldBeFalse();
-        }
-
-        second.IsCancellationRequested.ShouldBeTrue();
-    }
-
     /// <remarks>
     /// A map that is here but cannot be read says why at the read, and the load's last status still says so after it
     /// (B556): the bare "(map not found)" that replaced it would send the reader to download a map they already have.
@@ -476,7 +421,7 @@ public sealed class ViewerPresenterTests
             result.Message.ShouldStartWith("Could not open broken.dem: ");
             view.Status.ShouldBe(result.Message);
             loader.Demo.ShouldBeNull("the demo that was open is closed, not left under a failure's words");
-            loader.Timeline.ShouldBeNull();
+            loader.HasClient.ShouldBeFalse();
             transport.DemoLength.ShouldBe(0, "closing a demo is opening none (B228)");
         }
     }
@@ -1510,12 +1455,11 @@ public sealed class ViewerPresenterTests
 
     /// <summary>
     /// The hop from the window and the demo to the voice presenter: the viewer's pause freezes who is drawn speaking
-    /// (D279), and the demo's client is decided once, at its first pass. A demo with no `svc_ServerInfo`
-    /// reads as protocol 0, today's client, with no voice init; a protocol 16 demo is the 2011 client's, and a protocol 24
-    /// demo is today's unless it carries a `vaudio_speex` init (D288).
+    /// (D279), and the demo's client is decided once, at its first pass. A protocol 16 demo is the
+    /// 2011 client's, and a protocol 24 demo is today's unless it carries a `vaudio_speex` init (D288).
     /// </summary>
-    [TestCase(true, 0, null, false)]
-    [TestCase(false, 0, null, false)]
+    [TestCase(true, 24, null, false)]
+    [TestCase(false, 24, null, false)]
     [TestCase(false, 16, null, true)]
     [TestCase(false, 24, "vaudio_celt", false)]
     [TestCase(false, 24, "vaudio_speex", true)]
@@ -1528,8 +1472,8 @@ public sealed class ViewerPresenterTests
         using (loader)
         {
             loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
-            loader.LoadDemo(protocol == 0 ? WriteDemo("voiced") : WriteVoicedDemo((ushort)protocol, codec)).Loaded.ShouldBeTrue();
-            loader.Timeline.ShouldNotBeNull().NetworkProtocol.ShouldBe(protocol, "the control: the timeline read the demo's protocol");
+            loader.LoadDemo(WriteVoicedDemo((ushort)protocol, codec)).Loaded.ShouldBeTrue();
+            loader.RunClient(20d, playing: true);
 
             loader.PlaySoundsOver(new CountingSink(), () => Ears, static () => null, tick: 100);
 
@@ -1540,30 +1484,11 @@ public sealed class ViewerPresenterTests
     /// <summary>A demo whose ServerInfo states <paramref name="protocol"/>, with a voice init of <paramref name="codec"/> if any.</summary>
     private string WriteVoicedDemo(ushort protocol, string? codec)
     {
-        Core.Net.ServerInfoMessage info = new(
-            NetworkProtocol: protocol,
-            ServerCount: 7,
-            IsSourceTv: false,
-            IsDedicated: true,
-            MapCrc: 0,
-            MaxClasses: 9,
-            MapHash: new byte[16],
-            PlayerSlot: 1,
-            MaxPlayers: 24,
-            IntervalPerTick: 0.015f,
-            Platform: 'w',
-            GameDirectory: "tf",
-            Map: Map,
-            Skybox: "sky_tf2_04",
-            ServerName: "synthetic",
-            IsReplay: false);
-        Core.Net.INetMessage[] messages = codec is null ? [info] : [info, new Core.Net.VoiceInitMessage(codec, 4)];
+        Core.Net.INetMessage[] messages = codec is null ? [] : [new Core.Net.VoiceInitMessage(codec, 4)];
+        byte[] recorded = Core.Tests.SyntheticPlayer.DemoOfOnePlayerAtProtocol(protocol, (0, messages), (20, []));
         string demo = Path.Combine(_folder, "voiced" + protocol + codec + ".dem");
-        File.WriteAllBytes(demo, Core.Tests.SyntheticDemo.From(
-            protocol,
-            Core.Tests.SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
-            Core.Tests.SyntheticDemo.Packet(protocol, 0, messages),
-            Core.Tests.SyntheticDemo.PacketAfter(info, 20)));
+        File.WriteAllBytes(demo, DemoWriter.Write(
+            DemoHeader.Parse(recorded.AsSpan(0, DemoHeader.SizeBytes)) with { MapName = Map }, Core.Tests.SyntheticDemo.Synced(recorded)));
 
         return demo;
     }
@@ -1646,14 +1571,14 @@ public sealed class ViewerPresenterTests
         {
             loader.HasDemo.ShouldBeFalse();
             loader.DemoPath.ShouldBeNull();
-            loader.HasTimeline.ShouldBeFalse();
+            loader.HasClient.ShouldBeFalse();
 
             string path = WriteDemo("asked");
             loader.LoadDemo(path).Loaded.ShouldBeTrue();
 
             loader.HasDemo.ShouldBeTrue();
             loader.DemoPath.ShouldBe(path);
-            loader.HasTimeline.ShouldBeTrue();
+            loader.HasClient.ShouldBeTrue();
 
             loader.LoadDemo(broken);
 
@@ -1755,7 +1680,7 @@ public sealed class ViewerPresenterTests
                 Core.Tests.SyntheticDemo.Packet(Core.Tests.SyntheticDemo.DefaultProtocol, 0, info),
                 Core.Tests.SyntheticDemo.PacketAfter(info, 20)));
             loader.LoadDemo(demo).Loaded.ShouldBeTrue();
-            loader.Timeline.ShouldNotBeNull().IntervalPerTick.ShouldBe(0.01f, "the control: the timeline read the stated interval");
+            loader.Client.ShouldNotBeNull().IntervalPerTick.ShouldBe(0.01f, "the control: the stated interval was read");
             loader.ShowMoment(12d);
 
             loader.DrawSceneOver(device, 0f, 0f, 0f, leafVis: false, new FrameOverlay(new Tf2DemoSalvage.Scene.Hud.VguiDrawList(static _ => (0, 0))));
@@ -2069,7 +1994,7 @@ public sealed class ViewerPresenterTests
         using (loader)
         {
             loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
-            loader.LoadDemo(WriteDemo("jumped")).Loaded.ShouldBeTrue();
+            loader.LoadDemo(WriteDemo("jumped", played: true)).Loaded.ShouldBeTrue();
             loader.ShowMoment(12d);
             loader.UploadCameraOver(device, new FakeFrameDevice(), flyTicks: 0, exposureSeconds: 0f, surfaceColours: false);
             device.Set.ShouldContain(line => line.StartsWith("BloomHold BloomHold { Held = False", StringComparison.Ordinal), "the control: played");

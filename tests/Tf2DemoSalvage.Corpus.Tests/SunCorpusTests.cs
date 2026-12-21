@@ -2,7 +2,7 @@ using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests;
 
-/// <summary>An <c>env_sun</c> reaches the timeline from a real demo's wire (B378).</summary>
+/// <summary>An <c>env_sun</c> reaches the host from a real demo's wire (B378).</summary>
 /// <remarks>
 /// **The synthetic suite proves the bookkeeping; only a real file proves the production decode reaches it.**
 /// koth_lakeside_final ships one <c>env_sun</c> — <c>rendercolor "228 202 186"</c>, <c>size 32</c>, <c>overlaysize -1</c>,
@@ -15,9 +15,9 @@ public sealed class SunCorpusTests
     [Test]
     public void SunsAt_Lakeside_IsTheMapsSunWithItsMaterialsNamed()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("tf2-2026-pov-koth_lakeside-triggers"));
+        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("tf2-2026-pov-koth_lakeside-triggers"));
 
-        SceneSun sun = timeline.Suns.At(int.MaxValue).ShouldHaveSingleItem();
+        SceneSun sun = timeline.AtTheEnd().Suns.At(int.MaxValue).ShouldHaveSingleItem();
 
         sun.On.ShouldBeTrue();
         sun.Render.ShouldBe(((byte)228, (byte)202, (byte)186), "rendercolor, red from the high byte");

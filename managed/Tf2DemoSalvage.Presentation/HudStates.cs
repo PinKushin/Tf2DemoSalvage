@@ -117,7 +117,7 @@ public static class HudStates
     /// <param name="serverInterval">The interval the demo's `svc_ServerInfo` stated, or 0.</param>
     /// <returns>The interval in seconds.</returns>
     public static float Interval(float serverInterval) =>
-        serverInterval > 0f ? serverInterval : (float)ScenePropTrack.Tf2TickInterval;
+        serverInterval > 0f ? serverInterval : (float)SceneMath.Tf2TickInterval;
 
     /// <summary>The local player's state with the clock, rules, kind, spectator GUI and server ConVars.</summary>
     private static HudState Local(
@@ -231,7 +231,7 @@ public static class HudStates
             Alive: (local.LifeState ?? 0) == 0,
             MaxHealth: local.MaxHealth ?? 1,
             MaxBuffedHealth: HudState.GetMaxBuffedHealth(local.MaxHealthForBuffing ?? 1, local.MaxHealth ?? 1, local.EntityHealth ?? 0),
-            CurTime: (float)(tick * ScenePropTrack.Tf2TickInterval),
+            CurTime: (float)(tick * SceneMath.Tf2TickInterval),
             Team: local.Team ?? 0,
             Ammo: scripts is not null && hooks is not null ? TfAmmo.For(local, scripts, hooks) : default,
             ActiveWeapon: local.ActiveWeapon ?? 0,
@@ -298,7 +298,7 @@ public static class HudStates
 }
 
 /// <summary>What the window knows that the HUD reads at a tick: its clock, its camera, its bindings and convars.</summary>
-/// <param name="Timeline">The loaded demo, or null.</param>
+/// <param name="Demo">The open demo, or null.</param>
 /// <param name="Tick">The HUD's tick.</param>
 /// <param name="Scripts">The weapon and class scripts, or null where no install is open.</param>
 /// <param name="Hooks">The attribute hooks, or null likewise.</param>
@@ -316,7 +316,7 @@ public static class HudStates
 /// <param name="Speaking">The speakers whose voice sounds now (`VoicePresenter.Speaking`), or null to ask <paramref name="Host"/>'s carry.</param>
 /// <param name="ClientConVarsAt">The client's convars as a demo tick of the frame reads them, or null for all (B839).</param>
 public readonly record struct HudView(
-    DemoTimeline? Timeline,
+    DemoMoments? Demo,
     int Tick,
     TfWeaponData? Scripts,
     AttributeHooks? Hooks,

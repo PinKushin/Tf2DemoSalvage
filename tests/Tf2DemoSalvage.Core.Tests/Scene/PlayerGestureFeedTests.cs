@@ -1,320 +1,57 @@
-using System.Collections.Generic;
-using System.Linq;
-
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
 /// <summary>
-/// The gesture slots a demo's <c>CTEPlayerAnimEvent</c> temp entities describe.
+/// What a player's anim state keeps between its frames, driven by <c>CTEPlayerAnimEvent</c>: the jump, the air walk, the
+/// landing it owes and the main sequence's restarts.
 /// </summary>
-/// <remarks>
-/// **A player's animation layers are not on the wire and never were.**
-/// <c>SendPropExclude( "DT_BaseAnimatingOverlay", "overlay_vars" )</c> (<c>tf_player.cpp:774</c>)
-/// removes the whole <c>m_AnimOverlay</c> array from the player's send table, so the reload the
-/// owner could not see is not a decode gap in the entity stream — it is not there. What is there is
-/// the trigger, as a temp entity, 40,288 times in <c>z1800.dem</c>.
-///
-/// These are synthetic rather than corpus tests, per D38: the decode has ground truth because the
-/// test puts the value in. What only real bytes can answer — that the class and its properties are
-/// spelled this way in a real demo — is asked once by a corpus test beside these.
-/// </remarks>
+/// <remarks>The gestures the same events play are `GestureSlots`' (`GestureSlotsConformanceTests`).</remarks>
 public sealed class PlayerGestureFeedTests
 {
-    [Test]
-    public void Record_AReloadEvent_FillsTheAttackAndReloadSlot()
-    {
-        PlayerGestureFeed feed = new();
-
-        feed.Record(
-            PlayerGestureFeed.EventClassName,
-            Event(player: 4, anEvent: (int)PlayerAnimEvent.Reload),
-            seconds: 13.6d,
-            default)
-            .ShouldBeTrue("the gesture class must be recognised");
-
-        List<SceneGesture> gestures = [];
-        feed.For(4, gestures);
-
-        gestures.ShouldHaveSingleItem();
-        gestures[0].Slot.ShouldBe(GestureSlot.AttackAndReload);
-        gestures[0].ActivityName.ShouldBe("ACT_MP_RELOAD_STAND");
-        gestures[0].StartedSeconds.ShouldBe(13.6d);
-    }
-
     /// <remarks>
-    /// **The holder is the one the gesture started under** (B619): `RestartGesture` translates the activity once
-    /// (`multiplayer_animstate.cpp:603`). The first sample stamps it; a later sample with another weapon does not.
+    /// **Two spellings of one field.** The published SDK declares <c>m_hPlayer</c> as an <c>EHANDLE</c>
+    /// (<c>tf_player.cpp:335</c>) while modern TF2 sends <c>m_iPlayerIndex</c>; a handle is masked to its entity index.
     /// </remarks>
-    [Test]
-    public void For_ALaterSampleWithAnotherWeapon_KeepsTheHolderTheGestureStartedUnder()
-    {
-        PlayerGestureFeed feed = new();
-        GestureHolder started = new("CTFScatterGun", 13, PlayerActivityOverride.None, false, 1, 2);
-        GestureHolder switched = new("CTFPistol_Scout", 23, PlayerActivityOverride.None, false, 1, 2);
+    [TestCase(PlayerGestureFeed.PlayerIndexProperty, 4)]
+    [TestCase(PlayerGestureFeed.PlayerHandleProperty, 4 | (3 << 11))]
+    public void Fields_EitherSpellingOfThePlayer_ReadsHisEntityIndex(string property, int value) =>
+        PlayerGestureFeed.Fields(Event(value, (int)PlayerAnimEvent.Reload, data: 7, property))
+            .ShouldBe((4, (int)PlayerAnimEvent.Reload, 7));
 
-        feed.Record(
-            PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)PlayerAnimEvent.Reload), seconds: 13.6d, default);
-
-        List<SceneGesture> first = [];
-        feed.For(4, first, started);
-
-        List<SceneGesture> later = [];
-        feed.For(4, later, switched);
-
-        first.ShouldHaveSingleItem().Holder.ShouldBe(started);
-        later.ShouldHaveSingleItem().Holder.ShouldBe(started);
-    }
-
-    /// <remarks>
-    /// **An event's gesture is stamped as it fires**, from the entities it fires against (B619): between packets those
-    /// are the previous packet's, and the next sample's weapon must not replace them.
-    /// </remarks>
-    [Test]
-    public void For_AnEventStampedAsItFired_KeepsThatHolderOverTheSamples()
-    {
-        PlayerGestureFeed feed = new();
-        GestureHolder fired = new("CTFRocketLauncher", 18, PlayerActivityOverride.None, false, 3, 2);
-        GestureHolder sampled = new("CTFShotgun_Soldier", 10, PlayerActivityOverride.None, false, 3, 2);
-
-        feed.Record(
-            PlayerGestureFeed.EventClassName,
-            Event(player: 4, anEvent: (int)PlayerAnimEvent.AttackPrimary),
-            seconds: 13.6d,
-            new GestureContext(Holder: fired));
-
-        List<SceneGesture> later = [];
-        feed.For(4, later, sampled);
-
-        later.ShouldHaveSingleItem().Holder.ShouldBe(fired);
-    }
-
-    /// <remarks>The control: a gesture started after the switch takes the new holder.</remarks>
-    [Test]
-    public void For_AGestureStartedAfterTheSwitch_TakesTheNewHolder()
-    {
-        PlayerGestureFeed feed = new();
-        GestureHolder started = new("CTFScatterGun", 13, PlayerActivityOverride.None, false, 1, 2);
-        GestureHolder switched = new("CTFPistol_Scout", 23, PlayerActivityOverride.None, false, 1, 2);
-
-        feed.Record(
-            PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)PlayerAnimEvent.Reload), seconds: 13.6d, default);
-        feed.For(4, [], started);
-        feed.Record(
-            PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)PlayerAnimEvent.Reload), seconds: 15d, default);
-
-        List<SceneGesture> later = [];
-        feed.For(4, later, switched);
-
-        later.ShouldHaveSingleItem().Holder.ShouldBe(switched);
-    }
-
-    /// <remarks>
-    /// **The posture is read when the event ARRIVES, not when the frame is drawn.** The engine picks
-    /// the activity inside <c>DoAnimationEvent</c> (<c>tf_playeranimstate.cpp:969</c>), so a reload
-    /// begun while crouched stays the crouching reload even if the player stands up during it.
-    /// Resolving it later would swap the animation mid-play.
-    /// </remarks>
-    [Test]
-    public void Record_AReloadWhileCrouched_ChoosesTheCrouchingActivity()
-    {
-        PlayerGestureFeed feed = new();
-
-        feed.Record(
-            PlayerGestureFeed.EventClassName,
-            Event(player: 4, anEvent: (int)PlayerAnimEvent.Reload),
-            seconds: 13.6d,
-            new GestureContext(InDuck: true));
-
-        List<SceneGesture> gestures = [];
-        feed.For(4, gestures);
-
-        gestures.ShouldHaveSingleItem();
-        gestures[0].ActivityName.ShouldBe("ACT_MP_RELOAD_CROUCH");
-    }
-
-    /// <remarks>
-    /// **One gesture per slot, replaced.** <c>AddToGestureSlot</c> overwrites every field of the
-    /// slot it is handed (<c>multiplayer_animstate.cpp:640-651</c>), so a second reload before the
-    /// first finished restarts it. A feed that appended would play both at once.
-    /// </remarks>
-    [Test]
-    public void Record_ASecondEventInOneSlot_ReplacesTheFirst()
-    {
-        PlayerGestureFeed feed = new();
-
-        feed.Record(
-            PlayerGestureFeed.EventClassName,
-            Event(player: 4, anEvent: (int)PlayerAnimEvent.Reload),
-            seconds: 13.6d,
-            default);
-
-        feed.Record(
-            PlayerGestureFeed.EventClassName,
-            Event(player: 4, anEvent: (int)PlayerAnimEvent.Reload),
-            seconds: 14.2d,
-            default);
-
-        List<SceneGesture> gestures = [];
-        feed.For(4, gestures);
-
-        gestures.ShouldHaveSingleItem();
-        gestures[0].StartedSeconds.ShouldBe(14.2d, "the newer event restarts the slot's gesture");
-    }
-
-    /// <remarks>
-    /// **The control for the slot map: two different slots must both survive.** A flinch and a
-    /// reload are separate slots in the engine, so a player hit while reloading plays both — and an
-    /// implementation that kept one gesture per PLAYER rather than per slot would pass every test
-    /// above while silently dropping one of these.
-    /// </remarks>
-    [Test]
-    public void Record_AFlinchDuringAReload_KeepsBothSlots()
-    {
-        PlayerGestureFeed feed = new();
-
-        feed.Record(
-            PlayerGestureFeed.EventClassName,
-            Event(player: 4, anEvent: (int)PlayerAnimEvent.Reload),
-            seconds: 13.6d,
-            default);
-
-        feed.Record(
-            PlayerGestureFeed.EventClassName,
-            Event(player: 4, anEvent: (int)PlayerAnimEvent.FlinchChest),
-            seconds: 13.7d,
-            default);
-
-        List<SceneGesture> gestures = [];
-        feed.For(4, gestures);
-
-        gestures.Count.ShouldBe(2, "a flinch and a reload occupy different gesture slots");
-        gestures.ShouldContain(one => one.Slot == GestureSlot.AttackAndReload);
-        gestures.ShouldContain(one => one.Slot == GestureSlot.Flinch);
-    }
-
-    /// <remarks>
-    /// **Slot order, because the slot IS the layer order** —
-    /// <c>m_pAnimLayer-&gt;m_nOrder = iGestureSlot</c> (<c>multiplayer_animstate.cpp:645</c>) — and
-    /// <c>AccumulateLayers</c> walks the layers in order, so the sequence in which they are handed
-    /// over decides which one wins on a shared bone.
-    /// </remarks>
-    [Test]
-    public void For_SeveralSlots_ReportsThemInSlotOrder()
-    {
-        PlayerGestureFeed feed = new();
-
-        feed.Record(
-            PlayerGestureFeed.EventClassName,
-            Event(player: 4, anEvent: (int)PlayerAnimEvent.FlinchChest),
-            seconds: 13.7d,
-            default);
-
-        feed.Record(
-            PlayerGestureFeed.EventClassName,
-            Event(player: 4, anEvent: (int)PlayerAnimEvent.Reload),
-            seconds: 13.6d,
-            default);
-
-        List<SceneGesture> gestures = [];
-        feed.For(4, gestures);
-
-        gestures[0].Slot.ShouldBe(GestureSlot.AttackAndReload);
-        gestures[1].Slot.ShouldBe(GestureSlot.Flinch);
-    }
-
-    /// <remarks>
-    /// **The other spelling of the same field.** The published SDK declares <c>m_hPlayer</c> as an
-    /// <c>EHANDLE</c> (<c>tf_player.cpp:335</c>) while modern TF2 sends <c>m_iPlayerIndex</c>; the
-    /// SDK is one build's snapshot, so both are read and a handle is masked down to its entity
-    /// index.
-    /// </remarks>
-    [Test]
-    public void Record_AnEventNamingAHandle_ReadsTheEntityIndexFromIt()
-    {
-        PlayerGestureFeed feed = new();
-
-        // Serial 3 in the high bits above the eleven index bits, entity 4 below them.
-        feed.Record(
-            PlayerGestureFeed.EventClassName,
-            Event(
-                player: 4 | (3 << 11),
-                anEvent: (int)PlayerAnimEvent.Reload,
-                playerProperty: PlayerGestureFeed.PlayerHandleProperty),
-            seconds: 13.6d,
-            default);
-
-        List<SceneGesture> gestures = [];
-        feed.For(4, gestures);
-
-        gestures.ShouldHaveSingleItem(
-            "a handle carries the entity index in its low eleven bits and a serial above them");
-    }
-
-    /// <remarks>
-    /// **The control for the class match.** Every other temp entity in a demo goes through this same
-    /// call — 3,601 <c>CTEFireBullets</c> and 1,946 <c>CTEEffectDispatch</c> in <c>z1800.dem</c>
-    /// alone — and matching one of those would fabricate gestures from gunfire.
-    /// </remarks>
+    /// <remarks>**The control for the class match**: every other temp entity of a demo goes through this same call.</remarks>
     [Test]
     public void Record_AnUnrelatedTempEntity_IsIgnored()
     {
         PlayerGestureFeed feed = new();
 
-        feed.Record(
-            "CTEFireBullets",
-            Event(player: 4, anEvent: (int)PlayerAnimEvent.Reload),
-            seconds: 13.6d,
-            default)
-            .ShouldBeFalse("only the gesture class carries a gesture");
+        feed.Record("CTEFireBullets", Event(player: 4, anEvent: (int)PlayerAnimEvent.Jump), seconds: 13.6d, default)
+            .ShouldBeFalse("only the animation event's class carries one");
 
-        feed.AnyRecorded.ShouldBeFalse();
+        feed.Jumping(4, 13.7d, onGround: false, waistDeep: false).ShouldBeNull();
     }
 
     /// <remarks>
-    /// **Not every event is a gesture, and the ones that are not must leave no slot behind.**
-    /// <c>PLAYERANIMEVENT_JUMP</c> drives the MAIN sequence rather than a gesture layer, and it is
-    /// the second most common event in the corpus — 2,298 of them in <c>z1800.dem</c>. Mapping it to
-    /// a layer would hang a jump animation on every player's arms.
+    /// **An ordinary jump lands with the landing gesture** (B437): `m_bJumping = false; RestartMainSequence();
+    /// if ( bNewJump ) RestartGesture( GESTURE_SLOT_JUMP, ACT_MP_JUMP_LAND )` (`tf_playeranimstate.cpp:1501-1508`).
+    /// The anim state takes the landing and restarts the slot.
     /// </remarks>
     [Test]
-    public void Record_AJumpEvent_LeavesNoGestureSlot()
+    public void Jumping_AnOrdinaryJumpBackOnTheGround_OwesOneLanding()
     {
         PlayerGestureFeed feed = new();
+        feed.Record(PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)PlayerAnimEvent.Jump), 10d, default);
 
-        feed.Record(
-            PlayerGestureFeed.EventClassName,
-            Event(player: 4, anEvent: (int)PlayerAnimEvent.Jump),
-            seconds: 13.6d,
-            default)
-            .ShouldBeTrue("the class is still the gesture class");
+        feed.Jumping(4, 10.1d, onGround: true, waistDeep: false);
+        feed.TakeLanding(4).ShouldBeFalse("too soon to believe the ground");
 
-        List<SceneGesture> gestures = [];
-        feed.For(4, gestures);
+        feed.Jumping(4, 10.5d, onGround: true, waistDeep: false).ShouldBeNull();
+        feed.TakeLanding(9).ShouldBeFalse("another player's");
+        feed.TakeLanding(4).ShouldBeTrue();
 
-        gestures.ShouldBeEmpty("a jump drives the main sequence, not a gesture layer");
-    }
-
-    /// <remarks>
-    /// **The gestures belong to the player the event named, and to nobody else.** With one player in
-    /// the fixture, a feed that ignored the index entirely would pass every test above.
-    /// </remarks>
-    [Test]
-    public void For_APlayerWhoRaisedNothing_ReportsNoGestures()
-    {
-        PlayerGestureFeed feed = new();
-
-        feed.Record(
-            PlayerGestureFeed.EventClassName,
-            Event(player: 4, anEvent: (int)PlayerAnimEvent.Reload),
-            seconds: 13.6d,
-            default);
-
-        List<SceneGesture> gestures = [];
-        feed.For(9, gestures);
-
-        gestures.ShouldBeEmpty("player 9 raised no event and must have no gesture");
+        feed.Jumping(4, 11d, onGround: true, waistDeep: false);
+        feed.TakeLanding(4).ShouldBeFalse("made once, at the clear");
     }
 
     [Test]
@@ -336,28 +73,6 @@ public sealed class PlayerGestureFeedTests
         feed.Jumping(4, 20.05d, onGround: false, waistDeep: true).ShouldBeNull();
     }
 
-    /// <remarks>
-    /// **An ordinary jump lands with the landing gesture** (B437): `m_bJumping = false; RestartMainSequence();
-    /// if ( bNewJump ) RestartGesture( GESTURE_SLOT_JUMP, ACT_MP_JUMP_LAND )` (`tf_playeranimstate.cpp:1501-1508`).
-    /// The jump itself plays no gesture, so a landing made by replacing what is in the slot never appeared.
-    /// `bNewJump` is the class script's and the scene applies it.
-    /// </remarks>
-    [Test]
-    public void Jumping_AnOrdinaryJumpBackOnTheGround_RestartsTheJumpSlotAsTheLanding()
-    {
-        PlayerGestureFeed feed = new();
-        feed.Record(PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)PlayerAnimEvent.Jump), 10d, default);
-
-        feed.Jumping(4, 10.1d, onGround: true, waistDeep: false);
-        Gestures(feed, 4).ShouldBeEmpty("too soon to believe the ground");
-
-        feed.Jumping(4, 10.5d, onGround: true, waistDeep: false).ShouldBeNull();
-        feed.Jumping(4, 11d, onGround: true, waistDeep: false);
-        SceneGesture landing = Gestures(feed, 4).ShouldHaveSingleItem();
-        (landing.Slot, landing.ActivityName, landing.StartedSeconds, landing.AutoKill)
-            .ShouldBe((GestureSlot.Jump, "ACT_MP_JUMP_LAND", 10.5d, true), "made once, at the clear");
-    }
-
     /// <remarks>The water clears the jump with no landing (`:1491-1495`).</remarks>
     [Test]
     public void Jumping_ClearedByWaistDeepWater_MakesNoLanding()
@@ -366,17 +81,17 @@ public sealed class PlayerGestureFeedTests
         feed.Record(PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)PlayerAnimEvent.Jump), 10d, default);
 
         feed.Jumping(4, 10.5d, onGround: true, waistDeep: true).ShouldBeNull();
-        Gestures(feed, 4).ShouldBeEmpty();
+        feed.TakeLanding(4).ShouldBeFalse();
     }
 
     [Test]
-    public void Jumping_AfterADoubleJump_TheLandingReplacesIt()
+    public void Jumping_AfterADoubleJump_OwesTheLanding()
     {
         PlayerGestureFeed feed = new();
         feed.Record(PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)PlayerAnimEvent.DoubleJump), 10d, default);
 
         feed.Jumping(4, 10.6d, onGround: true, waistDeep: false);
-        Gestures(feed, 4).ShouldHaveSingleItem().ActivityName.ShouldBe("ACT_MP_JUMP_LAND");
+        feed.TakeLanding(4).ShouldBeTrue();
     }
 
     /// <remarks>
@@ -384,21 +99,19 @@ public sealed class PlayerGestureFeedTests
     /// makes none (`:1455-1458`).
     /// </remarks>
     [Test]
-    public void HandleJumping_TheLatchEndingOnTheGround_RestartsTheJumpSlotAsTheLanding()
+    public void HandleJumping_TheLatchEndingOnTheGround_OwesTheLanding()
     {
         PlayerGestureFeed feed = new();
 
         Latch(feed, 4, 700f, InAir, waistDeep: false, grappling: false, firingHeavy: false, seconds: 3d);
-        Gestures(feed, 4).ShouldBeEmpty();
+        feed.TakeLanding(4).ShouldBeFalse();
 
         Latch(feed, 4, 0f, OnGround, waistDeep: false, grappling: false, firingHeavy: false, seconds: 4d).ShouldBeFalse();
-        SceneGesture landing = Gestures(feed, 4).ShouldHaveSingleItem();
-        (landing.Slot, landing.ActivityName, landing.StartedSeconds)
-            .ShouldBe((GestureSlot.Jump, "ACT_MP_JUMP_LAND", 4d));
+        feed.TakeLanding(4).ShouldBeTrue();
 
         Latch(feed, 9, 700f, InAir, waistDeep: false, grappling: false, firingHeavy: false, seconds: 3d);
         Latch(feed, 9, 0f, InAir, waistDeep: true, grappling: false, firingHeavy: false, seconds: 4d).ShouldBeFalse();
-        Gestures(feed, 9).ShouldBeEmpty("the water clears with no landing");
+        feed.TakeLanding(9).ShouldBeFalse("the water clears with no landing");
     }
 
     /// <remarks>
@@ -420,11 +133,11 @@ public sealed class PlayerGestureFeedTests
         // nothing — ACT_MP_STAND_IDLE for that one step (B437).
         feed.HandleJumping(4, 0f, OnGround, waistDeep: false, grappling: false, firingHeavy: false, seconds: 10.6d, default)
             .ShouldBe(PlayerActivity.StandIdle);
-        (Gestures(feed, 4).ShouldHaveSingleItem().StartedSeconds).ShouldBe(10.6d);
+        feed.TakeLanding(4).ShouldBeTrue();
 
         // The next step reaches the jump, which clears with its own landing.
         feed.HandleJumping(4, 0f, OnGround, waistDeep: false, grappling: false, firingHeavy: false, seconds: 10.7d, default).ShouldBeNull();
-        Gestures(feed, 4).ShouldHaveSingleItem().StartedSeconds.ShouldBe(10.7d);
+        feed.TakeLanding(4).ShouldBeTrue();
     }
 
     [Test]
@@ -435,7 +148,7 @@ public sealed class PlayerGestureFeedTests
 
         feed.HandleJumping(4, 700f, OnGround, waistDeep: false, grappling: false, firingHeavy: true, seconds: 10.6d, default).ShouldBeNull();
         feed.InAirWalk(4).ShouldBeFalse();
-        Gestures(feed, 4).ShouldBeEmpty("the ground did not clear the jump");
+        feed.TakeLanding(4).ShouldBeFalse("the ground did not clear the jump");
         feed.Jumping(4, 10.65d, onGround: false, waistDeep: false).ShouldNotBeNull("still jumping");
     }
 
@@ -457,7 +170,7 @@ public sealed class PlayerGestureFeedTests
             .ShouldBe(PlayerActivity.Jump);
         feed.HandleJumping(4, 0f, OnGround, waistDeep: false, grappling: false, firingHeavy: false, seconds: 10.6d, default)
             .ShouldBeNull();
-        Gestures(feed, 4).ShouldHaveSingleItem().ActivityName.ShouldBe("ACT_MP_JUMP_LAND");
+        feed.TakeLanding(4).ShouldBeTrue();
     }
 
     [Test]
@@ -473,14 +186,14 @@ public sealed class PlayerGestureFeedTests
             .ShouldBe(PlayerActivity.LegacyJump);
         feed.HandleJumping(4, 0f, OnGround, waistDeep: false, grappling: false, firingHeavy: false, seconds: 11d, soldier)
             .ShouldBeNull();
-        Gestures(feed, 4).ShouldBeEmpty("bNewJump gates the jump's landing");
+        feed.TakeLanding(4).ShouldBeFalse("bNewJump gates the jump's landing");
 
         // The air-walk's landing has no such gate: a soldier lands a rocket jump with the gesture.
         feed.HandleJumping(4, 700f, InAir, waistDeep: false, grappling: false, firingHeavy: false, seconds: 12d, soldier)
             .ShouldBe(PlayerActivity.Airwalk);
         feed.HandleJumping(4, 0f, OnGround, waistDeep: false, grappling: false, firingHeavy: false, seconds: 13d, soldier)
             .ShouldBeNull();
-        Gestures(feed, 4).ShouldHaveSingleItem().StartedSeconds.ShouldBe(13d);
+        feed.TakeLanding(4).ShouldBeTrue();
     }
 
     [Test]
@@ -520,41 +233,6 @@ public sealed class PlayerGestureFeedTests
         feed.Record(PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)PlayerAnimEvent.Jump), 5d, default);
         feed.HandleJumping(4, 0f, Ducking, waistDeep: false, grappling: false, firingHeavy: false, seconds: 5.1d, default)
             .ShouldBe(PlayerActivity.JumpStart);
-    }
-
-    /// <remarks>
-    /// **A voice command queues behind what holds the slot, and only the scene can say whether it plays** (B437).
-    /// `if ( !IsGestureSlotActive( GESTURE_SLOT_ATTACK_AND_RELOAD ) ) RestartGesture( …, nData )`
-    /// (`tf_playeranimstate.cpp:1053-1058`): whether the reload is still active is its cycle, which needs the model.
-    /// So the feed keeps the reload and carries the voice gesture after it, marked; the next attack or reload
-    /// replaces both, as `RestartGesture` would.
-    /// </remarks>
-    [Test]
-    public void Record_AVoiceCommandOverAReload_KeepsTheReloadAndQueuesTheVoiceBehindIt()
-    {
-        PlayerGestureFeed feed = new();
-        feed.Record(PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)PlayerAnimEvent.Reload), 1d, default);
-        feed.Record(PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)PlayerAnimEvent.VoiceCommandGesture, data: 1234), 1.2d, default);
-
-        List<SceneGesture> gestures = Gestures(feed, 4);
-        gestures.Count.ShouldBe(2);
-        (gestures[0].ActivityName, gestures[0].OnlyIfSlotIdle).ShouldBe(("ACT_MP_RELOAD_STAND", false));
-        // 1234 is a shared index, so the gesture arrives under its name (B437).
-        (gestures[1].Slot, gestures[1].ActivityName, gestures[1].StartedSeconds, gestures[1].OnlyIfSlotIdle)
-            .ShouldBe((GestureSlot.AttackAndReload, SharedActivities.NameOf(1234), 1.2d, true));
-
-        feed.Record(PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)PlayerAnimEvent.AttackPrimary), 2d, default);
-        Gestures(feed, 4).ShouldHaveSingleItem().ActivityName.ShouldBe("ACT_MP_ATTACK_STAND_PRIMARYFIRE");
-    }
-
-    [Test]
-    public void Record_AVoiceCommandIntoAnEmptySlot_TakesItOutright()
-    {
-        PlayerGestureFeed feed = new();
-        feed.Record(PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)PlayerAnimEvent.VoiceCommandGesture, data: 1234), 1d, default);
-
-        SceneGesture voice = Gestures(feed, 4).ShouldHaveSingleItem();
-        (voice.ActivityName, voice.OnlyIfSlotIdle).ShouldBe((SharedActivities.NameOf(1234), false));
     }
 
     /// <summary>One step of HandleJumping for its air-walk latch, as the engine's class default sees it.</summary>
@@ -649,26 +327,6 @@ public sealed class PlayerGestureFeedTests
         return feed.InAirWalk(player);
     }
 
-    [Test]
-    public void RecordAndStopScene_TheVcdSlot_HoldsTheSceneAndOnlyItsOwnStopMarksIt()
-    {
-        PlayerGestureFeed feed = new();
-
-        feed.RecordScene(4, string.Empty, 1d);
-        feed.AnyRecorded.ShouldBeFalse("a scene with no name records nothing");
-
-        feed.RecordScene(4, "scenes/player/heavy/low/taunt01.vcd", 2d);
-        feed.StopScene(4, "scenes/player/heavy/low/taunt02.vcd", 3d);
-        feed.StopScene(9, "scenes/player/heavy/low/taunt01.vcd", 3d);
-
-        SceneGesture taunt = Gestures(feed, 4).ShouldHaveSingleItem();
-        (taunt.Slot, taunt.SceneName, taunt.StartedSeconds, taunt.StoppedSeconds).ShouldBe(
-            (GestureSlot.Vcd, "scenes/player/heavy/low/taunt01.vcd", 2d, (double?)null));
-
-        feed.StopScene(4, "scenes/player/heavy/low/taunt01.vcd", 4d);
-        Gestures(feed, 4).ShouldHaveSingleItem().StoppedSeconds.ShouldBe(4d);
-    }
-
     /// <remarks>
     /// **In the air with no jump, the latch sets; on the ground it clears** (B112). A rocket jump raises no
     /// `PLAYERANIMEVENT_JUMP`, and `m_bInAirWalk` does not need one: it is set by the rise alone
@@ -707,91 +365,8 @@ public sealed class PlayerGestureFeedTests
     }
 
     /// <remarks>
-    /// **The reload is chosen from the latch the feed holds** (B112), through the same mapping every gesture
-    /// takes. `CTFPlayerAnimState::DoAnimationEvent` plays the air-walking form whenever `m_bInAirWalk` holds
-    /// (`tf_playeranimstate.cpp:1141`, `:1154`, `:1167`) and defers to the base's stand, crouch or swim choice
-    /// otherwise. A class whose script sets `DontDoAirwalk` never sets the latch at all, so its reload stands.
-    /// </remarks>
-    [TestCase(PlayerAnimEvent.Reload, "ACT_MP_RELOAD_AIRWALK", "ACT_MP_RELOAD_STAND")]
-    [TestCase(PlayerAnimEvent.ReloadLoop, "ACT_MP_RELOAD_AIRWALK_LOOP", "ACT_MP_RELOAD_STAND_LOOP")]
-    [TestCase(PlayerAnimEvent.ReloadEnd, "ACT_MP_RELOAD_AIRWALK_END", "ACT_MP_RELOAD_STAND_END")]
-    public void Record_AReloadWhileAirWalking_TakesTheAirwalkActivity(PlayerAnimEvent reload, string airwalk, string without)
-    {
-        PlayerGestureFeed feed = new();
-
-        Latch(feed, 4, 700f, InAir, waistDeep: false, grappling: false, firingHeavy: false, seconds: 0d);
-        feed.HandleJumping(9, 700f, InAir, waistDeep: false, grappling: false, firingHeavy: false, 0d, new(DontDoAirwalk: true, DontDoNewJump: true));
-        feed.Record(PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)reload), 13.6d, default);
-        feed.Record(PlayerGestureFeed.EventClassName, Event(player: 9, anEvent: (int)reload), 13.6d, default);
-
-        SceneGesture gesture = Gestures(feed, 4).ShouldHaveSingleItem();
-
-        gesture.Slot.ShouldBe(GestureSlot.AttackAndReload);
-        gesture.ActivityName.ShouldBe(airwalk);
-        Gestures(feed, 9).ShouldHaveSingleItem().ActivityName.ShouldBe(without, "the medic never latched");
-    }
-
-    /// <remarks>
-    /// **The override asks the latch before the base asks the duck**, and the duck does not clear the latch
-    /// (`:1446`'s `!bInDuck` guards the whole block). So a soldier who crouches through a rocket jump and reloads
-    /// plays the air-walking reload — the engine's answer, however odd it looks.
-    /// </remarks>
-    [Test]
-    public void Record_AReloadCrouchedAfterTheLatchSet_IsStillTheAirwalkReload()
-    {
-        PlayerGestureFeed feed = new();
-
-        Latch(feed, 4, 700f, InAir, waistDeep: false, grappling: false, firingHeavy: false, seconds: 0d);
-        Latch(feed, 4, 0f, OnGround | Ducking, waistDeep: false, grappling: false, firingHeavy: false, seconds: 0d)
-            .ShouldBeTrue("a ducked landing does not reach the clear");
-
-        feed.Record(
-            PlayerGestureFeed.EventClassName,
-            Event(player: 4, anEvent: (int)PlayerAnimEvent.Reload),
-            13.6d,
-            new GestureContext(InDuck: true));
-
-        SceneGesture gesture = Gestures(feed, 4).ShouldHaveSingleItem();
-
-        gesture.ActivityName.ShouldBe("ACT_MP_RELOAD_AIRWALK");
-    }
-
-    /// <remarks>
-    /// **The control for the pair above: no latch, no air-walk, and nothing carried beside it.** A reload with
-    /// an alternative on it would let the scene swap an ordinary reload for another ordinary one.
-    /// </remarks>
-    [Test]
-    public void Record_AReloadWithNoLatch_StandsAndCarriesNoAlternative()
-    {
-        PlayerGestureFeed feed = new();
-
-        feed.Record(PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)PlayerAnimEvent.Reload), 13.6d, default);
-
-        SceneGesture gesture = Gestures(feed, 4).ShouldHaveSingleItem();
-
-        gesture.ActivityName.ShouldBe("ACT_MP_RELOAD_STAND");
-    }
-
-    /// <remarks>
-    /// **Only the reloads read the latch**, so an attack begun mid-air-walk is the attack it always was and has
-    /// no second form to carry.
-    /// </remarks>
-    [Test]
-    public void Record_AnAttackWhileAirWalking_CarriesNoAlternative()
-    {
-        PlayerGestureFeed feed = new();
-
-        Latch(feed, 4, 700f, InAir, waistDeep: false, grappling: false, firingHeavy: false, seconds: 0d);
-        feed.Record(PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)PlayerAnimEvent.AttackPrimary), 13.6d, default);
-
-        SceneGesture gesture = Gestures(feed, 4).ShouldHaveSingleItem();
-
-        gesture.ActivityName.ShouldBe("ACT_MP_ATTACK_STAND_PRIMARYFIRE");
-    }
-
-    /// <remarks>
     /// **"Force the air walk off."** (`tf_playeranimstate.cpp:1192-1193`) — a scout's air dash clears the latch
-    /// when it fires, so the next reload stands even though the scout is still in the air.
+    /// when it fires, even though the scout is still in the air.
     /// </remarks>
     [Test]
     public void Record_ADoubleJump_ForcesTheAirWalkOff()
@@ -802,9 +377,6 @@ public sealed class PlayerGestureFeedTests
         feed.Record(PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)PlayerAnimEvent.DoubleJump), 13.6d, default);
 
         feed.InAirWalk(4).ShouldBeFalse();
-
-        feed.Record(PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)PlayerAnimEvent.Reload), 13.7d, default);
-        Gestures(feed, 4).Single(one => one.Slot == GestureSlot.AttackAndReload).ActivityName.ShouldBe("ACT_MP_RELOAD_STAND");
     }
 
     /// <remarks>
@@ -832,19 +404,18 @@ public sealed class PlayerGestureFeedTests
     /// base's `m_bJumping = false` and `ResetGestureSlots()` (`multiplayer_animstate.cpp:139`, `:145`).
     /// </remarks>
     [Test]
-    public void Record_ASpawn_ClearsTheLatchTheJumpAndEverySlot()
+    public void Record_ASpawn_ClearsTheLatchAndTheJump()
     {
         PlayerGestureFeed feed = new();
 
         Latch(feed, 4, 700f, InAir, waistDeep: false, grappling: false, firingHeavy: false, seconds: 0d);
         feed.Record(PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)PlayerAnimEvent.Jump), 13.5d, default);
-        feed.Record(PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)PlayerAnimEvent.FlinchChest), 13.6d, default);
 
         feed.Record(PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)PlayerAnimEvent.Spawn), 13.7d, default);
 
         feed.InAirWalk(4).ShouldBeFalse();
         feed.Jumping(4, 13.8d, onGround: false, waistDeep: false).ShouldBeNull();
-        Gestures(feed, 4).ShouldBeEmpty();
+        feed.TakeLanding(4).ShouldBeFalse();
     }
 
     /// <remarks>
@@ -861,18 +432,16 @@ public sealed class PlayerGestureFeedTests
         {
             Latch(feed, player, 700f, InAir, waistDeep: false, grappling: false, firingHeavy: false, seconds: 0d);
             feed.Record(PlayerGestureFeed.EventClassName, Event(player, anEvent: (int)PlayerAnimEvent.Jump), 13.5d, default);
-            feed.Record(PlayerGestureFeed.EventClassName, Event(player, anEvent: (int)PlayerAnimEvent.Reload), 13.6d, default);
         }
 
         feed.ClearAnimationState(4);
 
         feed.InAirWalk(4).ShouldBeFalse();
         feed.Jumping(4, 13.8d, onGround: false, waistDeep: false).ShouldBeNull();
-        Gestures(feed, 4).ShouldBeEmpty();
+        feed.TakeLanding(4).ShouldBeFalse();
 
         feed.InAirWalk(9).ShouldBeTrue();
         feed.Jumping(9, 13.8d, onGround: false, waistDeep: false).ShouldNotBeNull();
-        Gestures(feed, 9).ShouldHaveSingleItem();
     }
 
     /// <summary>`m_fFlags` of a player in the air, standing.</summary>
@@ -883,14 +452,6 @@ public sealed class PlayerGestureFeedTests
 
     /// <summary>`FL_DUCKING`.</summary>
     private const int Ducking = PlayerActivityState.Ducking;
-
-    private static List<SceneGesture> Gestures(PlayerGestureFeed feed, int player)
-    {
-        List<SceneGesture> gestures = [];
-        feed.For(player, gestures);
-
-        return gestures;
-    }
 
     /// <summary>A decoded <c>CTEPlayerAnimEvent</c> naming a player and an event.</summary>
     private static DecodedTempEntity Event(

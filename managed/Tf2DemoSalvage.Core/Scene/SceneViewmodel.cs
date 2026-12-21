@@ -93,11 +93,11 @@ public readonly record struct SceneViewmodel(
     // (`baseviewmodel_shared.cpp:357-379`, `baseanimating.cpp:1001`) — a re-fire included.
     int NewSequenceParity = 0)
 {
-    /// <summary>
-    /// The cycle the host's `C_BaseViewModel::Interpolate` left this frame (D283 step 6, group A players, step 5), which the
-    /// scene draws as it stands; null runs the cycle from <see cref="AnimationStartTick"/>.
-    /// </summary>
-    public float? HostCycle { get; init; }
+    /// <summary>The cycle `C_BaseViewModel::Interpolate` left this frame, which the scene draws as it stands.</summary>
+    public float Cycle { get; init; }
+
+    /// <summary>Seconds of curtime since `m_flAnimTime`, when its animation last restarted: what hangs from it runs from there.</summary>
+    public float AgeSeconds { get; init; }
 
     /// <summary>
     /// The held weapon's barrel or chamber, which its own hook puts on the attachment's bone in first person
@@ -126,19 +126,6 @@ public readonly record struct SceneViewmodel(
     /// SDK that nothing shipped exercises, read as evidence about the game.
     /// </remarks>
     public const int OffHand = 1;
-
-    /// <summary>Whether this is the weapon in the player's hands.</summary>
-    /// <remarks>
-    /// **An unstated slot is the main hand, not an unknown one.** <c>CBaseViewModel</c>'s
-    /// constructor sets <c>m_nViewModelIndex = 0</c> (<c>baseviewmodel_shared.cpp:53</c>), so a
-    /// property that never arrived means the engine's default rather than a missing answer — the
-    /// distinction <c>docs/memory/sentinels-conflate-unknown-with-answer.md</c> is about, applied
-    /// in the direction it actually points: on the wire, absent means the DEFAULT.
-    ///
-    /// Kept out of <see cref="Slot"/> itself so the record still reports what the demo said. The
-    /// reader states the wire; the consumer applies the default.
-    /// </remarks>
-    public bool IsMainHand => Slot is null or MainHand;
 
     /// <summary>Whether this sample is one to put on screen.</summary>
     /// <remarks>

@@ -35,7 +35,7 @@ public sealed class CorpusSpectatorCyclingTests
         // nothing: an implementation that always returned the first playing player would pass it.
         // Walking the full loop and requiring it to return to the start is what distinguishes a
         // cycle from a lookup.
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("z1800"));
+        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("z1800"));
 
         int tick = timeline.FirstTick + ((timeline.LastTick - timeline.FirstTick) / 2);
         IReadOnlyList<ScenePlayer> players = timeline.PlayersAt(tick);
@@ -90,7 +90,7 @@ public sealed class CorpusSpectatorCyclingTests
         // so a one-armed implementation cycles forward correctly for ever and is only caught by
         // going back. Forward-then-back must be a no-op from anywhere in the list, including the
         // two ends where the wrap actually happens.
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("z1800"));
+        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("z1800"));
 
         int tick = timeline.FirstTick + ((timeline.LastTick - timeline.FirstTick) / 2);
         IReadOnlyList<ScenePlayer> players = timeline.PlayersAt(tick);
@@ -130,7 +130,7 @@ public sealed class CorpusSpectatorCyclingTests
         //
         // Asserted across the match rather than at one tick, because who is on which team changes
         // and a single sample could miss.
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("z1800"));
+        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("z1800"));
 
         int first = timeline.FirstTick;
         int step = ((timeline.LastTick - first) / 40) + 1;

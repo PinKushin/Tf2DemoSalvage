@@ -66,37 +66,14 @@ public sealed class ScenePlayerDetailTests
         first.SameValues(second).ShouldBeFalse();
     }
 
-    /// <remarks>
-    /// **The output-level half**: through `DemoTimeline.Build`, a player whose `m_iHideHUD` is held across three ticks
-    /// reads it at every frame AND every frame holds one instance — the sharing that is the memory saving.
-    /// </remarks>
-    [Test]
-    public void Build_ADetailHeldAcrossTicks_IsOneInstanceReadAtEveryFrame()
+    /// <remarks>**The output-level half**: a recorder's `m_iHideHUD`, held across three ticks or changed on the last.</remarks>
+    [TestCase(null, 4)]
+    [TestCase(8, 8)]
+    public void PlayersAt_ARecordersHideHud_IsReadAtEveryTick(int? changedTo, int last)
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfLocalData([10, 11, 12], null, (1, 5, 4)));
-        ScenePlayer[] recorder = [.. timeline.Frames.Select(frame => frame.Players.Single(player => player.EntityIndex == 1))];
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfLocalData([10, 11, 12], changedTo, (1, 5, 4)));
 
-        recorder.Select(player => player.HideHud).ShouldBe([4, 4, 4]);
-        recorder.Select(player => player.Detail).Distinct(ReferenceComparer.Instance).Count().ShouldBe(1);
-    }
-
-    /// <remarks>The control: a value that changes on the last tick is read there and is not the shared instance.</remarks>
-    [Test]
-    public void Build_ADetailChangingOnTheLastTick_IsReadAndNotShared()
-    {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfLocalData([10, 11, 12], 8, (1, 5, 4)));
-        ScenePlayer[] recorder = [.. timeline.Frames.Select(frame => frame.Players.Single(player => player.EntityIndex == 1))];
-
-        recorder.Select(player => player.HideHud).ShouldBe([4, 4, 8]);
-        recorder.Select(player => player.Detail).Distinct(ReferenceComparer.Instance).Count().ShouldBe(2);
-    }
-
-    private sealed class ReferenceComparer : System.Collections.Generic.IEqualityComparer<ScenePlayerDetail>
-    {
-        public static readonly ReferenceComparer Instance = new();
-
-        public bool Equals(ScenePlayerDetail? x, ScenePlayerDetail? y) => ReferenceEquals(x, y);
-
-        public int GetHashCode(ScenePlayerDetail obj) => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj);
+        new[] { 10, 11, 12 }.Select(tick => timeline.PlayersAt(tick).Single(player => player.EntityIndex == 1).HideHud)
+            .ShouldBe([4, 4, last]);
     }
 }

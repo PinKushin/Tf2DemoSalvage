@@ -22,36 +22,28 @@ public readonly record struct CameraWindow(int Tick, double ShownTick, int Width
 /// <param name="MonitorCameras">The `point_camera`s the monitors render, in `DrawMonitors`' order; the last is the one shown.</param>
 /// <param name="Tonemap">The tonemap controller's state.</param>
 /// <param name="ClearFogColor">
-/// The render context's fog colour `SetClearColorToFogColor` reads (`viewrender.cpp:754-768`): a landed host's
-/// <see cref="DemoHost.ClearFogColor"/>; null from the timeline, which records no render-context history.
+/// The render context's fog color `SetClearColorToFogColor` reads (`viewrender.cpp:754-768`):
+/// <see cref="DemoHost.ClearFogColor"/>.
 /// </param>
 public readonly record struct TickFeeds(
     SceneFog? WorldFog, SceneFog? SkyFog, IReadOnlyList<ScenePointCamera> MonitorCameras, SceneTonemap Tonemap,
     (float Red, float Green, float Blue)? ClearFogColor = null)
 {
     /// <summary>
-    /// The main view's `zFar`, `GetZFar` at the shipped convars (<see cref="FreeCamera.MainViewFarZ"/>): a landed host's fog
-    /// `farz` as its render start read it (<see cref="DemoHost.FogFarZ"/>), else `r_mapextents · 1.73205080757f`. The
-    /// timeline records no `farz`, so with no landed host it is the fallback.
+    /// The main view's `zFar`, `GetZFar` at the shipped convars (<see cref="FreeCamera.MainViewFarZ"/>): the client's fog
+    /// `farz` as its render start read it (<see cref="DemoHost.FogFarZ"/>), else `r_mapextents · 1.73205080757f`.
     /// </summary>
-    /// <param name="host">The host landed on the tick, or null.</param>
+    /// <param name="host">The client, or null.</param>
     /// <returns>The far plane.</returns>
     public static float MainViewFarZ(DemoHost? host) => FreeCamera.MainViewFarZ(host?.FogFarZ);
 
-    /// <summary>The feeds at a tick: a landed host's render when there is one, else the timeline's record.</summary>
-    /// <param name="host">The host landed on the tick (D283 group B), or null.</param>
-    /// <param name="timeline">The open demo's timeline, or null.</param>
+    /// <summary>The feeds as the client's last frame left them; none without one.</summary>
+    /// <param name="host">The client, or null.</param>
     /// <param name="tick">The transport's whole tick.</param>
-    public static TickFeeds Of(DemoHost? host, DemoTimeline? timeline, int tick)
-    {
-        return host is null
-            ? new(
-                timeline?.FogAt(tick),
-                timeline?.SkyFogAt(tick),
-                timeline?.PointCameras.At(tick) ?? [],
-                timeline?.Tonemap.At(tick) ?? default)
-            : new(host.WorldFog, host.SkyFog, host.MonitorsDrawn, host.Tonemap.At(tick), host.ClearFogColor);
-    }
+    /// <returns>The feeds.</returns>
+    public static TickFeeds Of(DemoHost? host, int tick) => host is null
+        ? new(null, null, [], default)
+        : new(host.WorldFog, host.SkyFog, host.MonitorsDrawn, host.Tonemap.At(tick), host.ClearFogColor);
 }
 
 /// <summary>
@@ -76,13 +68,13 @@ public sealed class CameraPresenter
     private readonly ILogger _renderLog;
     private readonly ILogger _spectateLog;
     private readonly Func<CameraWindow> _window;
-    private readonly Func<DemoTimeline?> _timelineNow;
+    private readonly Func<DemoMoments?> _clientNow;
     private readonly Func<Core.Net.ServerConVars?> _serverNow;
     private readonly Func<LoadedMap?> _loadedNow;
     private readonly Func<ViewerSettings> _settingsNow;
 
-    /// <summary>The open demo's timeline, as its owner holds it now.</summary>
-    private DemoTimeline? _timeline => _timelineNow();
+    /// <summary>The open demo's client, as its owner holds it now.</summary>
+    private DemoMoments? _client => _clientNow();
 
     /// <summary>The open map, as its owner holds it now.</summary>
     private LoadedMap? _loaded => _loadedNow();
@@ -112,7 +104,7 @@ public sealed class CameraPresenter
     /// <param name="spectator">Whose eyes the view uses.</param>
     /// <param name="loggers">The viewer's loggers, by area.</param>
     /// <param name="window">The window's tick and shape, asked for when a camera is.</param>
-    /// <param name="timeline">The open demo's timeline as it is when asked.</param>
+    /// <param name="client">The open demo's client as it is when asked.</param>
     /// <param name="server">The server's replicated ConVars as the demo player has read them when asked; null before it has read any.</param>
     /// <param name="map">The open map as it is when asked.</param>
     /// <param name="settings">The window's settings as they are when asked.</param>
@@ -121,7 +113,7 @@ public sealed class CameraPresenter
         SpectatorView spectator,
         ILoggerFactory loggers,
         Func<CameraWindow> window,
-        Func<DemoTimeline?> timeline,
+        Func<DemoMoments?> client,
         Func<Core.Net.ServerConVars?> server,
         Func<LoadedMap?> map,
         Func<ViewerSettings> settings)
@@ -130,7 +122,7 @@ public sealed class CameraPresenter
         ArgumentNullException.ThrowIfNull(spectator);
         ArgumentNullException.ThrowIfNull(loggers);
         ArgumentNullException.ThrowIfNull(window);
-        ArgumentNullException.ThrowIfNull(timeline);
+        ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(server);
         ArgumentNullException.ThrowIfNull(map);
         ArgumentNullException.ThrowIfNull(settings);
@@ -138,7 +130,7 @@ public sealed class CameraPresenter
         _view = view;
         _spectator = spectator;
         _window = window;
-        _timelineNow = timeline;
+        _clientNow = client;
         _serverNow = server;
         _loadedNow = map;
         _settingsNow = settings;
@@ -149,17 +141,11 @@ public sealed class CameraPresenter
     }
 
     /// <summary>The demo's feeds at the transport's tick, for the device, read where the window read them: after the camera.</summary>
-    /// <param name="hostAt">
-    /// The host landed on a tick (D283 group B), or null. A landed host's render stands in for the timeline's record: its local
-    /// player's world and sky fog (the transition and the lerp on its frame clock), the monitors `DrawMonitors` drew with the
-    /// fog each drew through, and its received tonemap. Null reads the timeline.
-    /// </param>
-    public TickFeeds FeedsNow(Func<int, DemoHost?>? hostAt = null)
-    {
-        int tick = _window().Tick;
-
-        return TickFeeds.Of(hostAt?.Invoke(tick), _timeline, tick);
-    }
+    /// <returns>
+    /// The client's render: its local player's world and sky fog (the transition and the lerp on its frame clock), the monitors
+    /// `DrawMonitors` drew with the fog each drew through, and its received tonemap.
+    /// </returns>
+    public TickFeeds FeedsNow() => TickFeeds.Of(_client?.Host, _window().Tick);
 
     /// <summary>The mode the user asked for, which death does not change; see <see cref="EffectiveMode"/>.</summary>
     public CameraMode Mode => _cameraMode;
@@ -334,8 +320,8 @@ public sealed class CameraPresenter
     /// <summary>
     /// The camera the view would be seen through at <paramref name="tick"/>, in the mode on now: a seek's pre-roll culls its
     /// window's ticks with it (D271, the lead's design), so what each of them sets up bones for and light-averages is what
-    /// playing through that tick would have drawn. **The free camera is the user's camera now**, which no tick moves. Zero
-    /// seconds: a pre-roll's tick is no frame, so the chase camera's wall recovery does not advance.
+    /// playing through that tick would have drawn. **The free camera is the user's camera now**, which no tick moves. Each tick
+    /// is a frame of the playthrough, one tick long, so the chase camera's wall recovery steps by it.
     /// </summary>
     /// <param name="tick">The tick.</param>
     /// <returns>The camera.</returns>
@@ -343,7 +329,7 @@ public sealed class CameraPresenter
         ViewCamera.Active(
             _effectiveMode,
             _effectiveMode == CameraMode.FirstPerson ? FirstPersonCameraAt(tick) : null,
-            _effectiveMode == CameraMode.ThirdPerson ? ChaseCameraAt(tick, 0d) : null,
+            _effectiveMode == CameraMode.ThirdPerson ? ChaseCameraAt(tick, _spectator.SecondsPerTick) : null,
             FreeLookCamera());
 
     /// <summary>Whether the fov's widening stops at 1.85:1 this frame — `view.cpp:1077-1078`, `ViewFov.RestrictsAspect`.</summary>
@@ -359,27 +345,19 @@ public sealed class CameraPresenter
         return ViewFov.RestrictsAspect(
             sent is null ? 1 : Core.Net.ConVarNumber.GetInt(sent),
             windowed: !(_window().FullScreenExclusive),
-            _timeline?.MaxClients ?? 0);
+            _client?.MaxClients ?? 0);
     }
 
     /// <summary>The view's field of view this frame — <see cref="SpectatorView.Fov"/>, which every camera takes.</summary>
     /// <remarks>
-    /// `curtime` is the SERVER's — `m_flFOVTime` is stamped on its clock — so the tick is the last `net_Tick`.
-    /// **Interpolated:** the tick's own time, where the engine's render clock sits between ticks.
+    /// `curtime` is the client's, the clock `m_flFOVTime` is stamped on.
     /// </remarks>
     public ViewFov ViewFovNow() => _spectator.Fov(_window().Tick, _effectiveMode, _settings.DemoFovOverride, CurTimeNow());
 
     /// <summary>The local player's `GetFOVDistanceAdjustFactor()` this frame — <see cref="SpectatorView.DistanceFactor"/>.</summary>
     public float DistanceFactorNow() => _spectator.DistanceFactor(_window().Tick, _settings.DemoFovOverride, CurTimeNow());
 
-    private float CurTimeNow()
-    {
-        int tick = _window().Tick;
-        float interval = _timeline is { IntervalPerTick: > 0f } timeline ? timeline.IntervalPerTick : (float)ScenePropTrack.Tf2TickInterval;
-
-        // The spectator view's server tick, the landed host's where the presenter wires it (D283 group B).
-        return (_spectator.ServerTickAt?.Invoke(tick) ?? _timeline?.ServerTickAt(tick) ?? tick) * interval;
-    }
+    private float CurTimeNow() => _client?.ServerTime ?? _window().Tick * _spectator.SecondsPerTick;
 
     /// <summary>Enters or leaves the first-person view, saying why when it cannot be entered.</summary>
     /// <returns>Whether the key was handled.</returns>
@@ -675,39 +653,14 @@ public sealed class CameraPresenter
         // **The headless instrument is exempt here too** (B378): `TF2VIEW_CAMERA` is a placed camera, as at every other
         // lock site (`RefusedByTheDemo`, `DemoOpened`). Without this a POV capture placed the free camera, logged it, and
         // photographed the recorder's eyes.
-        if (_timeline?.HasRecordedView == true &&
+        if (_client?.HasRecordedView == true &&
             Environment.GetEnvironmentVariable(FreeCameraController.CameraVariable) is not { Length: > 0 })
         {
             _cameraMode = CameraMode.FirstPerson;
         }
 
-        // **A name is resolved HERE because this is where the roster exists.** `--spectate` accepts
-        // a player name, a user id or an entity index, and only the demo can say which — so the
-        // text is carried from the command line and turned into an entity once the file is read.
-        if (spectateWho is { Length: > 0 } who && _timeline is { } loaded)
-        {
-            if (loaded.EntityForPlayer(who) is { } chosen)
-            {
-                _spectator.Spectating = chosen;
-
-                // **Naming somebody is asking to WATCH them**, which is the option's whole purpose:
-                // *"allow the input of a player name or id to first person cam a specific player on
-                // boot"*. Setting the target and leaving the camera overhead answers half of it and
-                // shows the map from above, which is what it did.
-                _cameraMode = CameraMode.FirstPerson;
-            }
-            else
-            {
-                // Not silent: spectating somebody else because a name was mistyped is a recording
-                // of the wrong person, which is worse than refusing.
-                _log.LogWarning(
-                    "{Message}", $"--spectate {who} matches nobody in this demo; choosing normally");
-
-                // **A capture of the wrong subject is not a capture** (2026-10-11): headless, this ends the run —
-                // stderr, exit 1 — as a demo that will not open does. A person's window keeps the warning.
-                _view.FailHeadless($"--spectate {who} matches nobody in this demo (`roster <demo>` lists who is in it)");
-            }
-        }
+        // A name is looked up once the client holds a roster (`FindSpectated`).
+        _spectateWho = spectateWho is { Length: > 0 } ? spectateWho : null;
 
         // **The free camera flies at the SERVER's speeds** (D106). `sv_maxspeed * sv_specspeed` is
         // what TF2's roaming spectator clamps to, both are replicated, and a mod that changes
@@ -717,6 +670,52 @@ public sealed class CameraPresenter
         // Valve's defaults until the new demo has been read (`Fly` asks on every move): carrying the PREVIOUS
         // demo's server would be silently wrong rather than merely vanilla.
         _freeCamera.SetServer(FreeFlightPath.Shipped);
+    }
+
+    /// <summary>Whom `--spectate` asked to watch, until the client's roster names them; null with nothing asked.</summary>
+    private string? _spectateWho;
+
+    /// <summary>
+    /// Follows whom `--spectate` asked for once the client's `userinfo` names them: a player name, a user id or an entity index,
+    /// and only the demo can say which.
+    /// </summary>
+    /// <param name="opening">The opening's tick is on screen: a headless capture is taken now, of them or of nobody.</param>
+    public void FindSpectated(bool opening = false)
+    {
+        if (_spectateWho is not { } who || _client is not { Host: { } host } client)
+        {
+            return;
+        }
+
+        if (Core.Net.PlayerLookup.Resolve(host.Roster.Values, who) is { } chosen)
+        {
+            _spectateWho = null;
+            _spectator.Spectating = chosen;
+
+            // **Naming somebody is asking to WATCH them**, which is the option's whole purpose:
+            // *"allow the input of a player name or id to first person cam a specific player on
+            // boot"*. Setting the target and leaving the camera overhead answers half of it and
+            // shows the map from above, which is what it did.
+            _cameraMode = CameraMode.FirstPerson;
+            return;
+        }
+
+        // Not in the game yet. Whoever joins later is found then; whom the whole file never names is a mistyped name.
+        bool nobody = client.Playback.Walked is { } walked && Core.Net.PlayerLookup.Resolve(walked.Roster.Values, who) is null;
+        if (nobody)
+        {
+            // Not silent: spectating somebody else because a name was mistyped is a recording
+            // of the wrong person, which is worse than refusing.
+            _spectateWho = null;
+            _log.LogWarning("{Message}", $"--spectate {who} matches nobody in this demo; choosing normally");
+        }
+
+        if (nobody || opening)
+        {
+            // **A capture of the wrong subject is not a capture** (2026-10-11): headless, this ends the run —
+            // stderr, exit 1 — as a demo that will not open does. A person's window keeps the warning.
+            _view.FailHeadless($"--spectate {who} matches nobody in this demo (`roster <demo>` lists who is in it)");
+        }
     }
 
     /// <summary>The demo's systems are open: a demo that refuses the free camera enters its recorder's eyes.</summary>

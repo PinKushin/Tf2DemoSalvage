@@ -22,7 +22,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// the compiler is content. Nothing marks the difference between "chose the default" and "did not
 /// get that far".
 ///
-/// So this asserts by reflection, like <see cref="PoseCompletenessTests"/>: every property is given
+/// So this asserts by reflection: every property is given
 /// a value that is not its default, and none may come back as one.
 /// </remarks>
 public sealed class PlayerCompletenessTests
@@ -91,12 +91,7 @@ public sealed class PlayerCompletenessTests
         Yaw: -139f,
         Speed: 320f,
         LifeState: 2,
-        MoveX: 0.5f,
-        MoveY: -0.5f,
 
-        // Crouched and off the ground at once, so IsCrouched and IsAirborne are BOTH distinctive —
-        // this test reads derived properties too, and a value that leaves either at its default is
-        // one the test above cannot measure.
         Flags: PlayerActivityState.Ducking,
 
         // False, because the default is true. A player the engine would not draw is the unusual
@@ -117,13 +112,6 @@ public sealed class PlayerCompletenessTests
         ActiveWeapon: 17,
         WeaponClass: "CTFRevolver",
         WeaponItem: 61,
-
-        // HandleJumping's answer, not null and not the push-off, so losing it reads as falling through to the run.
-        JumpActivity: PlayerActivity.LegacyJump,
-
-        // The player's own activity table and the competitive winner's stand (B437), neither at its default.
-        ActivityOverride: PlayerActivityOverride.BuildingDeployed,
-        CompetitiveWinner: true,
 
         // **A disguise that is BOTH up and enemy-facing**, because both halves gate every branch of
         // `C_TFPlayer::ValidateModelIndex` and `GetSkin`. A fixture with the condition and no
@@ -153,20 +141,9 @@ public sealed class PlayerCompletenessTests
         // Different from Yaw above, which is the point: the feet and the eyes part company when a
         // player turns on the spot, and a rebuild that collapsed the two would pass if they matched.
         EyeYaw: -95f,
-        AimYaw: 44f,
 
         // Waist deep, so losing it reads as dry land rather than as a default.
         WaterLevel: 2,
-
-        // True, because false is the default and is exactly the value that was reaching the
-        // renderer for every player before B280 — a dropped flag and a correct one were the same
-        // observation, and every player slid through the map in one pose.
-        ClientSideAnimated: true,
-
-        // A reload in the slot it belongs to, because null is the default here and a player who
-        // holds no gesture is indistinguishable from one whose gestures were dropped in a rebuild.
-        Gestures: [new SceneGesture(
-            GestureSlot.AttackAndReload, "ACT_MP_RELOAD_STAND", null, AutoKill: true, 900)],
 
         // **Three DIFFERENT values, because the default of 1 is what they would hold if the wiring
         // dropped them** (B312) — and different from each other, so a carry into the wrong field is
@@ -238,19 +215,13 @@ public sealed class PlayerCompletenessTests
         CustomModel = "models/bots/heavy/bot_heavy.mdl",
         CustomModelOffset = (1f, 2f, 3f),
         CustomModelHiddenFromSelf = true,
-        CustomAngles = CustomRenderAngles.Rotation,
         OverheadEffects = [new OverheadIcon("mark_for_death", 5)],
-        RenderPitch = 11f,
-        RenderRoll = 13f,
         DisguiseSkinOverride = 1,
         DisguiseWeaponItem = new SceneItem(31, "CTFRevolver", 24, new EconAttributeWire([], [], HasValidItemId: true), IsWeapon: true) { Quality = 6 },
         Velocity = (1f, 2f, 3f),
 
         // Standing on entity 0, the world, since null is "no ground entity" (B768).
         GroundEntity = 0,
-
-        // A no-interpolation frame, since false is the default (B880 review 3).
-        NoInterpolationFrame = true,
 
         // The recorder's view angles, which its eyes read (B725), present where anyone else's is null.
         ViewAngles = (11f, -95f),
@@ -294,10 +265,6 @@ public sealed class PlayerCompletenessTests
         // Coaching player 6 (B733): the default is not coaching and no student.
         IsCoaching = true,
         Student = 6,
-        Posture = new TfPosture(IsLoser: true, AirDashing: true),
-
-        // Non-zero, so a player that dropped it would restart no main cycle (B876 part 2).
-        MainRestarts = 4,
 
         // How the host posed him (D283), since null is "off the host".
         HostPose = new HostPlayerPose("models/player/scout.mdl", 3, 0.25f, [0.5f], [], (1f, 2f, 3f)),

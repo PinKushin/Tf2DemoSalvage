@@ -113,7 +113,7 @@ public sealed class ActivityWeaponRoleConformanceTests
     {
         // A stickybomb launcher, whose script says SECONDARY — not the primary table every `default:` lands on, so the
         // -1 and -2 rows can only pass by keeping the script, and the GRENADE and PASSTIME_BALL rows only by switching.
-        WeaponRoles roles = Roles(("CTFPipebombLauncher", Demoman));
+        WeaponRoles roles = Roles();
 
         roles.Suffix("CTFPipebombLauncher", Demoman, animSlot).ShouldBe(expected);
     }
@@ -125,7 +125,7 @@ public sealed class ActivityWeaponRoleConformanceTests
     [Test]
     public void Suffix_WithNoItem_IsTheScriptsWeaponType()
     {
-        WeaponRoles roles = Roles(("CTFPipebombLauncher", Demoman));
+        WeaponRoles roles = Roles();
 
         roles.Suffix("CTFPipebombLauncher", Demoman).ShouldBe("SECONDARY");
     }
@@ -141,7 +141,7 @@ public sealed class ActivityWeaponRoleConformanceTests
     [TestCase(Soldier, 10, "MELEEALLCLASS")]
     public void Suffix_AKatana_IsItem1OnlyInADemomansHands(int holder, int animSlot, string expected)
     {
-        WeaponRoles roles = Roles(("CTFKatana", holder));
+        WeaponRoles roles = Roles();
 
         roles.Suffix("CTFKatana", holder, animSlot).ShouldBe(expected);
     }
@@ -157,7 +157,7 @@ public sealed class ActivityWeaponRoleConformanceTests
     [TestCase("CPasstimeGun", 10)]
     public void Suffix_AWeaponThatReplacesActivityList_NeverReadsTheItemsSlot(string weapon, int animSlot)
     {
-        WeaponRoles roles = Roles((weapon, Soldier));
+        WeaponRoles roles = Roles();
 
         roles.Suffix(weapon, Soldier, animSlot).ShouldBe(roles.Suffix(weapon, Soldier));
     }
@@ -207,9 +207,9 @@ public sealed class ActivityWeaponRoleConformanceTests
     /// <summary>A script declaring one weapon type.</summary>
     private static string Script(string type) => $"WeaponData\n{{\n\t\"WeaponType\"\t\"{type}\"\n}}\n";
 
-    /// <summary>The roles for the weapons asked about, off the scripts above.</summary>
-    private static WeaponRoles Roles(params (string Weapon, int? Class)[] held) =>
-        WeaponRoles.Read(path => Scripts.TryGetValue(path, out string? text) ? Encoding.ASCII.GetBytes(text) : null, held);
+    /// <summary>The roles off the scripts above.</summary>
+    private static WeaponRoles Roles() =>
+        new(path => Scripts.TryGetValue(path, out string? text) ? Encoding.ASCII.GetBytes(text) : null);
 
     /// <summary>The `TF_WPN_TYPE_*` enumerators in order, so each one's index is its value.</summary>
     private static List<string> WeaponTypes(string constants)

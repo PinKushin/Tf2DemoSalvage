@@ -68,20 +68,10 @@ public sealed class FogSampleDecodeTests
     {
         // The control: one property changed, and the sample the two tests above read is gone — so it came from this
         // entity's decoded values, not from a default the timeline holds anyway.
-        DemoTimeline timeline = DemoTimeline.Build(Demo(enable: 0, ViaductColour, start: 0f, end: 6500f, density: 1f));
-
-        timeline.FogControllersSeen.ShouldBe(1);
-        timeline.FogSamples.ShouldBeEmpty();
+        DemoTimeline.Build(Demo(enable: 0, ViaductColour, start: 0f, end: 6500f, density: 1f)).AtTheEnd().WorldFog.ShouldBeNull();
     }
 
-    private static SceneFog OnlyFog(byte[] demo)
-    {
-        DemoTimeline timeline = DemoTimeline.Build(demo);
-
-        timeline.FogSamples.Count.ShouldBe(1);
-
-        return timeline.FogSamples[0].Fog;
-    }
+    private static SceneFog OnlyFog(byte[] demo) => DemoTimeline.Build(demo).AtTheEnd().WorldFog.ShouldNotBeNull();
 
     /// <summary>
     /// One <c>CFogController</c> entering at tick 66, its table as Valve declares it, and a player whose

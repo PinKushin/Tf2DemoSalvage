@@ -33,7 +33,6 @@ public sealed class SyntheticTimelineFrameTests
             Interval, (66, 0f, 0f), (132, 64f, 0f), (198, 128f, 0f)));
 
         timeline.Frames.Select(frame => frame.Tick).ShouldBe([66, 132, 198]);
-        timeline.FirstTick.ShouldBe(66);
         timeline.LastTick.ShouldBe(198);
     }
 
@@ -51,7 +50,8 @@ public sealed class SyntheticTimelineFrameTests
 
         timeline.PlayersAt(66).ShouldHaveSingleItem().X.ShouldBe(0f, 0.5f);
 
-        ScenePlayer moved = timeline.PlayersAt(132).ShouldHaveSingleItem();
+        // A tick after its packet: the shortest window is a hair over one tick of this demo's.
+        ScenePlayer moved = timeline.PlayersAt(133).ShouldHaveSingleItem();
         moved.X.ShouldBe(256f, 0.5f);
         moved.Y.ShouldBe(-128f, 0.5f);
     }
@@ -98,10 +98,7 @@ public sealed class SyntheticTimelineFrameTests
         DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOverTicks(
             Interval, (66, 0f, 0f), (132, 256f, 0f)));
 
-        // On the frame.
-        timeline.PlayersAt(132).ShouldHaveSingleItem().X.ShouldBe(256f, 0.5f);
-
-        // One past it, and well past it: both still show that frame, because no later one exists.
+        // One past the last frame, and well past it: both show that frame, because no later one exists.
         timeline.PlayersAt(133).ShouldHaveSingleItem().X.ShouldBe(256f, 0.5f);
         timeline.PlayersAt(10_000).ShouldHaveSingleItem().X.ShouldBe(256f, 0.5f);
 

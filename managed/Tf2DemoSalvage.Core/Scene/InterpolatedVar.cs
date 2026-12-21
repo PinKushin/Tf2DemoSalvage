@@ -11,8 +11,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// </summary>
 /// <remarks>
 /// <para>
-/// **The engine's list, not <see cref="InterpolatedHistory"/>.** That one keeps a whole recording and bounds its search by
-/// arrival tick; this one holds what the engine holds at this frame, so a seek restores a copy (`Copy`,
+/// **The engine's list.** It holds what the engine holds at this frame, so a seek restores a copy (`Copy`,
 /// `interpolatedvar.h:1157-1197`) rather than searching a longer list.
 /// </para>
 /// <para>
@@ -193,9 +192,9 @@ public sealed class InterpolatedVar(int width)
                 {
                     LatchedComponent.Newer => end[i],
                     LatchedComponent.Linear => start[i] + ((end[i] - start[i]) * frac),
-                    _ when loops => ScenePropTrack.LoopingCurve(
-                        InterpolatedHistory.Respace(previous[i], start[i], dt1, dt2, loops), start[i], end[i], frac),
-                    _ => ScenePropTrack.Curve(InterpolatedHistory.Respace(previous[i], start[i], dt1, dt2, loops), start[i], end[i], frac),
+                    _ when loops => SceneMath.LoopingCurve(
+                        SceneMath.Respace(previous[i], start[i], dt1, dt2, loops), start[i], end[i], frac),
+                    _ => SceneMath.Curve(SceneMath.Respace(previous[i], start[i], dt1, dt2, loops), start[i], end[i], frac),
                 };
             }
 
@@ -251,7 +250,7 @@ public sealed class InterpolatedVar(int width)
                     : KindOf(kinds, i) switch
                     {
                         LatchedComponent.Newer => end[i],
-                        LatchedComponent.Curve when i < looping.Length && looping[i] => ScenePropTrack.LoopingLerp(start[i], end[i], frac),
+                        LatchedComponent.Curve when i < looping.Length && looping[i] => SceneMath.LoopingLerp(start[i], end[i], frac),
                         _ => start[i] + ((end[i] - start[i]) * frac),
                     };
             }

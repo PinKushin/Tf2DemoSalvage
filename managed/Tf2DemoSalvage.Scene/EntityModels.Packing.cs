@@ -121,7 +121,6 @@ public sealed partial class EntityModelSet
         _entityModels.Clear();
         // The level's end destroys every entity: none of its props is the next level's frame (B69 review 7).
         _frameProps.Clear();
-        _resolvedModels.Clear();
         _scenes.Clear();
         _filedBoxes.Clear();
         _placements.Clear();
@@ -135,16 +134,9 @@ public sealed partial class EntityModelSet
         }
         _queriedSkinning.Clear();
         _inView.Clear();
-        _clientCycles.Clear();
-        _propClocks.Clear();
-        _mainSequences.Clear();
-        _restartCycles.Clear();
-        _gestureClocks.Clear();
-        _slotChecks.Clear();
 
         // Every entity is destroyed with the level, so the rest of what `Forget` drops for one goes for all (B727).
         _transitions.Clear();
-        _duckJumps.Clear();
         _cycles.Clear();
         _shadowBias.Clear();
         foreach (Dictionary<int, StudioFace> half in _faceShading)
@@ -566,7 +558,7 @@ public sealed partial class EntityModelSet
                 _byModel.Remove(path);
             }
 
-            synthetic.Add(new SceneProp(0, path, ScenePropTrack.Classify(path), default));
+            synthetic.Add(new SceneProp(0, path, SceneMath.Classify(path), default));
         }
 
         return Add(synthetic);

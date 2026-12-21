@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using Microsoft.Extensions.Logging.Abstractions;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Presentation;
 using Tf2DemoSalvage.Scene;
 
@@ -70,7 +71,7 @@ public sealed class FlexExtentProbe : IProbe
             return;
         }
 
-        IPlayerAppearance appearance = DemoAppearance.Ensure(DemoAppearance.None, timeline, game, NullLogger.Instance);
+        IPlayerAppearance appearance = DemoAppearance.Ensure(DemoAppearance.None, demo: null, game, NullLogger.Instance);
         LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline.Precached, ItemLookAhead.Collect(File.ReadAllBytes(path)), 0, NullLoggerFactory.Instance, mapPath);
 
         if (map.Assets is not { } assets)
@@ -113,7 +114,7 @@ public sealed class FlexExtentProbe : IProbe
 
             MomentInfo info = new(
                 tick, tick, FirstPerson: false, Followed: null, EyeCamera: null, timeline.IntervalPerTick,
-                ViewmodelFieldOfView: 54f, DrawViewmodel: false, RoundState: timeline.RoundStateAt(tick),
+                ViewmodelFieldOfView: 54f, DrawViewmodel: false, RoundState: timeline.FrameAt(tick)?.RoundState,
                 Recorder: timeline.RecorderEntityIndex);
 
             scene.Build(players, drawn, info);

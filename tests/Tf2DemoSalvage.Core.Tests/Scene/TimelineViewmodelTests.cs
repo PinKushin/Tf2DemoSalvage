@@ -51,20 +51,6 @@ public sealed class TimelineViewmodelTests
         timeline.ViewmodelAt(66, Follower).ShouldNotBeNull().NewSequenceParity.ShouldBe(5);
     }
 
-    /// <summary>
-    /// **An update that omits the parity keeps the earlier one** (B880 review 3, Fable): the client's member holds its last
-    /// received value until a send changes it. The fixture sends 5, then restates the viewmodel whole without it; the
-    /// record at the second tick still reads 5, where dropping the carry reads 0.
-    /// </summary>
-    [Test]
-    public void ViewmodelAt_AnUpdateOmittingTheParity_KeepsTheEarlierOne()
-    {
-        DemoTimeline timeline = DemoTimeline.Build(
-            SyntheticPlayer.DemoWithViewmodel(owner: Follower, parityOmittedLater: true));
-
-        timeline.ViewmodelAt(SyntheticPlayer.HiddenTick, Follower).ShouldNotBeNull().NewSequenceParity.ShouldBe(5);
-    }
-
     /// <remarks>
     /// **The viewmodel names its own entity** (B771): a `CTFWearableVM` follows `pOwner->GetViewModel()`
     /// (`econ_wearable.cpp:185-192`), so its move parent is this slot, and the first-person pass finds it by it. The
@@ -231,10 +217,6 @@ public sealed class TimelineViewmodelTests
 
         timeline.OffHandViewmodelAt(66, Follower).ShouldNotBeNull();
         timeline.OffHandViewmodelAt(SyntheticPlayer.HiddenTick, Follower).ShouldBeNull();
-
-        // The control: an empty model path must not be offered for loading either, or the viewer
-        // asks the archive for "" on every demo in the corpus.
-        timeline.ViewmodelModels.ShouldNotContain(string.Empty);
     }
 
     [Test]

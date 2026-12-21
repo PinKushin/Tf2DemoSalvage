@@ -1150,7 +1150,7 @@ public sealed class EntityModelsTests
         new(
             entity,
             model,
-            ScenePropTrack.Classify(model),
+            SceneMath.Classify(model),
             new ScenePose { X = x, Y = y, Z = z, Yaw = yaw },
             attachedTo);
 }

@@ -42,12 +42,9 @@ public sealed class DormantPlayersConformanceTests
         timeline.PlayersAt(110).ShouldBeEmpty("no one draws a dormant player");
     }
 
-    /// <remarks>
-    /// **Re-entered, he is a player again and no longer dormant**; and while he stays dormant every frame shares one array
-    /// (review: a list per frame was tens of MB over a match). Dormant at 110 and 120, back at 130.
-    /// </remarks>
+    /// <remarks>**Re-entered, he is a player again and no longer dormant.** Dormant at 110 and 120, back at 130.</remarks>
     [Test]
-    public void DormantPlayersAt_WhileDormantAndAfterReEntering_SharesOneArrayThenListsNone()
+    public void DormantPlayersAt_WhileDormantAndAfterReEntering_ListsHimThenNone()
     {
         DemoTimeline timeline = DemoTimeline.Build(
             SyntheticPlayer.DemoOfGestures(
@@ -63,7 +60,7 @@ public sealed class DormantPlayersConformanceTests
             client: NoWindow);
 
         timeline.DormantPlayersAt(110).ShouldHaveSingleItem("the control: he is dormant");
-        timeline.DormantPlayersAt(120).ShouldBeSameAs(timeline.DormantPlayersAt(110));
+        timeline.DormantPlayersAt(120).ShouldHaveSingleItem();
         timeline.DormantPlayersAt(130).ShouldBeEmpty();
     }
 }

@@ -470,7 +470,7 @@ public sealed partial class EntityModelSet : Hud.IMdlCache, IPosedEntities
             return null;
         }
 
-        _loadOne[0] = new SceneProp(0, path, ScenePropTrack.Classify(path), default);
+        _loadOne[0] = new SceneProp(0, path, SceneMath.Classify(path), default);
 
         // A path the packer refuses (no studio model, `CanDraw`) never reaches `_byModel`: remembered apart, so the next
         // paint's ask is answered above (review 16 item 2) and it is not counted as a model (review 18 item 6).
@@ -1098,14 +1098,8 @@ public sealed partial class EntityModelSet : Hud.IMdlCache, IPosedEntities
     /// </remarks>
     private readonly Dictionary<int, string> _entityModels = [];
 
-    /// <summary>Which model each entity was last reported to <see cref="ModelResolved"/> for, skinned or baked (B726).</summary>
-    private readonly Dictionary<int, string> _resolvedModels = [];
-
     /// <summary>Each entity's `m_SequenceTransitioner`, as its last bone setup here left it (B880).</summary>
     private readonly Dictionary<int, SequenceTransitioner> _transitions = [];
-
-    /// <summary>Each entity's duck-jump interpolation, which is state across frames (B314).</summary>
-    private readonly Dictionary<int, DuckJump> _duckJumps = [];
 
     /// <summary>How much shorter TF2's crouch hull is than its standing one, in units.</summary>
     /// <remarks>

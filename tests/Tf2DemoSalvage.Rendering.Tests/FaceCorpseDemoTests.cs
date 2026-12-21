@@ -40,8 +40,7 @@ public sealed class FaceCorpseDemoTests
             PlayerClass: 8,
             Yaw: 175.24927f,
             LifeState: 0,
-            Flags: 131329,
-            ClientSideAnimated: true);
+            Flags: 131329);
 
         SceneRagdoll corpse = new(
             EntityIndex: 978,
@@ -65,38 +64,36 @@ public sealed class FaceCorpseDemoTests
             Velocity: (249.78052f, 28.253418f, 0.25f),
             ForceBone: 0);
 
-        DemoTimeline timeline = SyntheticMatch.Timeline(
-            [spy],
-            scenes: [new SceneChoreography(22138, 1010, "scenes/player/spy/low/idleloop01.vcd", [Spy]) { StoppedTick = 23140 }],
-            corpses: [corpse]);
-        GameAppearance appearance = SyntheticMatch.Appearance(timeline);
+        StagedMatch match = new(
+            scenes: [new StagedScene(22138, "scenes/player/spy/low/idleloop01.vcd", Spy, 23140)],
+            sounds: []);
+        GameAppearance appearance = SyntheticMatch.Appearance(match);
 
         spy.IsAlive.ShouldBeTrue("the instrument: the player is alive again while his corpse still lies");
         appearance.ModelOf(8).ShouldBe(SpyModel, StringCompareShould.IgnoreCase);
 
         // A C_BaseFlex nothing set holds each controller at its minimum, which on a class model moves no vertex: the
         // corpse draws the bind face. The player's face rests at zero in range, which half-closes the lids.
-        float[]? own = Face(timeline, spy, appearance, forceDead: false);
-        float[] players = Face(timeline, spy, appearance, forceDead: true)
+        float[]? own = Face(match, spy, corpse, appearance, forceDead: false);
+        float[] players = Face(match, spy, corpse, appearance, forceDead: true)
             .ShouldNotBeNull("the control: reported dead, the corpse wears the player's face");
 
         own.ShouldBeNull("the corpse's own face, every controller at its minimum");
         players.Any(delta => delta != 0f).ShouldBeTrue();
     }
 
-    private static float[]? Face(DemoTimeline timeline, ScenePlayer spy, IPlayerAppearance appearance, bool forceDead)
+    private static float[]? Face(StagedMatch match, ScenePlayer spy, SceneRagdoll corpse, IPlayerAppearance appearance, bool forceDead)
     {
-        // The corpses are the moment source's, not the timeline's prop walk (RagdollProps.Fill).
-        TimelineMoments moments = new(timeline) { ClassModels = () => appearance.ModelOf };
         MapAssets assets = MapCache.Load(entityModels: [SpyModel]);
-        EntityModelSet models = new() { Geometry = assets.Geometry, IntervalPerTick = timeline.IntervalPerTick };
+        EntityModelSet models = new() { Geometry = assets.Geometry, IntervalPerTick = SyntheticMatch.IntervalPerTick };
         MomentScene scene = SyntheticMatch.Scene(models, appearance);
         List<SceneProp> props = [];
 
-        moments.PropsAt(Tick, props);
+        // As the moment source lists its corpses (DemoMoments.PropsInto).
+        RagdollProps.Fill([corpse], Tick, appearance.ModelOf, props, intervalPerTick: SyntheticMatch.IntervalPerTick);
 
         // The recording is a point-of-view one, made by player 9.
-        MomentInfo info = SyntheticMatch.Info(timeline, Tick, recorder: 9);
+        MomentInfo info = SyntheticMatch.Info(match, Tick, recorder: 9);
 
         scene.Build([spy], props, info);
 

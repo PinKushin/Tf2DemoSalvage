@@ -988,12 +988,12 @@ public sealed partial class EntityState
     {
         if (IndexOfController(key) is { } input)
         {
-            return input < ScenePropTrack.MaxStudioBoneControllers ? sent with { Controllers = sent.Controllers | (1 << input) } : sent;
+            return input < SceneMath.MaxStudioBoneControllers ? sent with { Controllers = sent.Controllers | (1 << input) } : sent;
         }
 
         if (IndexOfPoseParameter(key) is { } parameter)
         {
-            return parameter < ScenePropTrack.MaxStudioPoseParameters
+            return parameter < SceneMath.MaxStudioPoseParameters
                 ? sent with { PoseParameters = sent.PoseParameters | (1 << parameter) }
                 : sent;
         }
@@ -1333,7 +1333,7 @@ public sealed partial class EntityState
     /// at its LATCH packet's; on a POV recording, whose offset moves a tick or two with most packets, either put
     /// <c>(B − A) + (o_B − o_A)</c> between two entries where the engine has <c>B − A</c>, and two times one tick apart
     /// written one tick of drift apart shared a stamp (Fable L9). The frame's own position on the server clock is the
-    /// track's (<see cref="ClientClock.LagAt"/>).
+    /// client entity's (<see cref="ClientClock.CurTickAt"/>).
     /// </remarks>
     public void NoteTickEncodedTimes(int tick)
     {
@@ -1874,7 +1874,7 @@ public sealed partial class EntityState
     /// <c>SendViewModelMatchingSequence</c> (<c>baseviewmodel_shared.cpp:363</c>) bumps it every time
     /// the server hands the viewmodel an animation, including the one already playing, and
     /// <c>C_BaseViewModel::UpdateAnimationParity</c> (<c>c_baseviewmodel.cpp:467</c>) restarts the
-    /// cycle on any difference. See <see cref="ViewmodelAnimation.RestartAt"/>.
+    /// cycle on any difference.
     /// </remarks>
     public int? ViewmodelAnimationParity() =>
         Integer($"{ViewModelTable}.m_nAnimationParity");
@@ -2111,16 +2111,6 @@ public sealed partial class EntityState
     /// is the player resource's copy, which is where <c>ScenePlayer.PlayerClass</c> comes from.
     /// </remarks>
     public int? PlayerClass() => Integer($"{PlayerClassTable}.m_iClass");
-
-    /// <summary>
-    /// <c>HasCustomModel() &amp;&amp; !CustomModelUsesClassAnimations()</c>: a model <c>CTFPlayerAnimState::Update</c>
-    /// does not animate, clearing the animation state instead (<c>tf_playeranimstate.cpp:340-366</c>).
-    /// </summary>
-    /// <remarks>
-    /// On the client a custom model is present when <c>m_iszCustomModel</c> is not empty
-    /// (<c>tf_playerclass_shared.h:46</c>); an absent <c>m_bUseClassAnimations</c> is its default, false.
-    /// </remarks>
-    public bool CustomModelWithoutClassAnimations() => CustomModel() is not null && !CustomModelUsesClassAnimations();
 
     /// <summary><c>m_bUseClassAnimations</c>; false when unsent.</summary>
     public bool CustomModelUsesClassAnimations() => Integer($"{PlayerClassTable}.m_bUseClassAnimations") is > 0;

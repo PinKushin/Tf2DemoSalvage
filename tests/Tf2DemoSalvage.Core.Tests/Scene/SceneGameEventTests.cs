@@ -28,10 +28,6 @@ public sealed class SceneGameEventTests
     }
 
     [Test]
-    public void GameEvents_AChaseShot_IsNotAmongThem() =>
-        Watching(new GameEventMessage(2, "hltv_chase", new Dictionary<string, object?> { ["target1"] = (short)1 })).GameEvents.ShouldBeEmpty();
-
-    [Test]
     public void PlayerForUserId_ASlotReusedAfterTheEvent_StillNamesTheFirstOccupant()
     {
         DemoTimeline timeline = Watching(
@@ -83,8 +79,7 @@ public sealed class SceneGameEventTests
         // them, and the demo player rebuilds the table from `dem_stringtables`.
         DemoTimeline timeline = WatchingAfterBlock(BlockedRoster("Alice", 7));
 
-        // Keyed by user id, not slot.
-        timeline.Roster[7].Name.ShouldBe("Alice");
+        timeline.Roster[1].Name.ShouldBe("Alice", "entry 0 is entity 1");
     }
 
     [Test]

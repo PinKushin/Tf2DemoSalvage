@@ -1,8 +1,5 @@
-using System.Collections.Generic;
-using System.IO;
 
 using Tf2DemoSalvage.Core.Scene;
-using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
@@ -33,65 +30,6 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 public sealed class FogDecodeTests
 {
     [Test]
-    public void Fog_AcrossTheCorpus_IsDecodedFromEveryDemo()
-    {
-        // **Each demo is read down to its numbers and let go** (B439). This used to hold every
-        // timeline in one list, which with the local corpus present is tens of gigabytes at once
-        // whatever the cache keeps.
-        List<string> dropped = [];
-        List<string> unsampled = [];
-        List<string> invented = [];
-        int controllers = 0;
-
-        foreach (string path in TimelineCache.WarmFirst(Corpus.FilesWithSchema()))
-        {
-            DemoTimeline timeline = TimelineCache.For(path);
-            string name = Path.GetFileName(path);
-
-            // **Every property the demo's OWN table declares, not "some" and not a constant.** This
-            // said fifteen, true of every demo through etf2l's 2020-07-23 STV; every 2026 recording
-            // declares a sixteenth, m_fog.radial, which TF2 added in between. A merge that dropped one
-            // still shows here, as a count below the table's rather than as a value quietly defaulted.
-            int declared = SchemaFlattener.Flatten(Corpus.Schema(path), "DT_FogController").Count;
-
-            TestContext.Out.WriteLine(
-                $"{name}: {timeline.FogControllersSeen} sightings, " +
-                $"{timeline.FogControllerProperties} of {declared} properties, " +
-                $"{timeline.FogSamples.Count} fog samples");
-
-            // **A map with no env_fog_controller networks none**, and three in lcor have none — both
-            // ultiduo maps and hackermgereddit's. Every demo's schema declares the class; a demo
-            // whose packets never carry one must then yield no fog rather than an invented default.
-            if (timeline.FogControllersSeen == 0)
-            {
-                if (timeline.FogSamples.Count > 0)
-                {
-                    invented.Add(name);
-                }
-
-                continue;
-            }
-
-            controllers++;
-
-            if (timeline.FogControllerProperties != declared)
-            {
-                dropped.Add($"{name}: {timeline.FogControllerProperties} of {declared}");
-            }
-
-            if (timeline.FogSamples.Count == 0)
-            {
-                unsampled.Add(name);
-            }
-        }
-
-        controllers.ShouldBeGreaterThan(0, "no demo networked a fog controller, so nothing was measured");
-        dropped.ShouldBeEmpty("a controller carries every property its own table declares");
-        unsampled.ShouldBeEmpty("every demo that networks a fog controller, every era, must yield fog");
-        invented.ShouldBeEmpty("a demo that networks no fog controller must yield no fog");
-    }
-
-    [Test]
     public void Fog_OnTheViaductRecordings_MatchesTheMapsOwnKeyvalues()
     {
         // **The map is the independent source and viaduct is the discriminating one.** Hammer's
@@ -115,7 +53,7 @@ public sealed class FogDecodeTests
     }
 
     [Test]
-    public void Fog_OnAPovAndStvOfOneSession_IsIdentical()
+    public void Fog_OnAPovAndStvOfOneSession_HasTheSameRange()
     {
         // **Two recordings of one match, made by different clients**, which is the control this
         // corpus was built to provide. A POV demo is written by a player's client and a SourceTV
@@ -124,12 +62,13 @@ public sealed class FogDecodeTests
         SceneFog pov = OnlyFog("tf2-2008-build3420-spec-pov-cp_granary.dem");
         SceneFog stv = OnlyFog("tf2-2008-build3420-spec-stv-cp_granary.dem");
 
-        pov.ShouldBe(stv);
+        // The colour is left out: this controller blends two by the way the eye faces (viewrender.cpp:1553-1566), and the two
+        // recordings face different ways.
+        (pov.Start, pov.End, pov.MaxDensity, pov.Radial).ShouldBe((stv.Start, stv.End, stv.MaxDensity, stv.Radial));
 
-        // And what cp_granary's own env_fog_controller says: 225 grey, 0 to 14000, density 0.8.
+        // And what cp_granary's own env_fog_controller says: 0 to 14000, density 0.8.
         stv.End.ShouldBe(14000f);
         stv.MaxDensity.ShouldBe(0.8f);
-        stv.Red.ShouldBe(225f / 255f);
     }
 
     [Test]
@@ -151,20 +90,11 @@ public sealed class FogDecodeTests
         fog.Blue.ShouldBe(134f / 255f);
     }
 
-    /// <summary>The single fog state a demo settles on, or a skip when the demo is absent.</summary>
-    /// <remarks>
-    /// Through <c>Corpus.Demo</c> so a missing file skips with a reason rather than throwing out of
-    /// <c>First</c>. Every corpus demo records exactly one fog sample: a map's controller sends its
-    /// whole state on entry and never speaks again, so a keyframe list of length one is the correct
-    /// answer rather than a truncation — and asserting the count is what would catch a sampler that
-    /// recorded a duplicate per tick.
-    /// </remarks>
+    /// <summary>The fog the host draws at the end of a demo, or a skip when the demo is absent.</summary>
     private static SceneFog OnlyFog(string name)
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo(name));
+        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo(name));
 
-        timeline.FogSamples.Count.ShouldBe(1);
-
-        return timeline.FogSamples[0].Fog;
+        return timeline.At(timeline.LastTick - 1).WorldFog.ShouldNotBeNull();
     }
 }

@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
@@ -52,7 +53,7 @@ public sealed class MomentDumpProbe : IProbe
             CultureInfo.InvariantCulture,
             $"tick {tick}: interval {timeline.IntervalPerTick}, recorder {timeline.RecorderEntityIndex}, " +
             $"{props.Count} props, {players.Count} players, server time " +
-            $"{new Tf2DemoSalvage.Scene.TimelineMoments(timeline).ServerTimeAt((int)tick):R}"));
+            $"{timeline.At((int)tick).CurTime:R}"));
 
         if (wanted.Count == 0)
         {
@@ -65,14 +66,16 @@ public sealed class MomentDumpProbe : IProbe
         {
             output.WriteLine(player);
             output.WriteLine("  items: " + string.Join(" | ", player.Items ?? []));
-            output.WriteLine("  gestures: " + string.Join(" | ", player.Gestures ?? []));
+            output.WriteLine("  gestures: " + string.Join(" | ", player.HostPose?.Layers ?? []));
         }
 
         // What drives a face: the scenes an entity acts in around this tick, and the sounds on it or spoken by it.
-        foreach (SceneChoreography scene in timeline.Scenes.Where(scene =>
-            scene.Actors.Any(wanted.Contains) && scene.Tick <= tick && (scene.StoppedTick ?? int.MaxValue) >= tick))
+        foreach (ClientEntity entity in timeline.At((int)tick).Entities?.All ?? [])
         {
-            output.WriteLine($"{scene} actors [{string.Join(", ", scene.Actors)}]");
+            if (entity.Scene is { IsPlayingBack: true } scene && scene.Actors.Any(wanted.Contains))
+            {
+                output.WriteLine($"scene {entity.Index} at {scene.Time:0.###} s, actors [{string.Join(", ", scene.Actors)}]");
+            }
         }
 
         foreach (SceneSound sound in timeline.Sounds.Where(sound =>

@@ -48,7 +48,7 @@ public sealed class FirstFullSnapshotTimelineTests
     }
 
     private static int[] PacketTicks(DemoTimeline timeline) =>
-        [.. timeline.ViewCommands.Where(static command => command.Type == DemoCommandType.Packet).Select(static command => command.Tick)];
+        [.. timeline.PreRead.ViewCommands.Where(static command => command.Type == DemoCommandType.Packet).Select(static command => command.Tick)];
 
     private static DemoCommand Full(DemoCommand packet) => packet with { Payload = SyntheticDemo.SignonFull().Payload };
 

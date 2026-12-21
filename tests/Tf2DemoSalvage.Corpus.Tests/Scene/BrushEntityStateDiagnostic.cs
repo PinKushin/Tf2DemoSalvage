@@ -48,7 +48,7 @@ public sealed class BrushEntityStateDiagnostic
     {
         string path = Corpus.Demo(Recording);
 
-        DemoTimeline timeline = TimelineCache.For(path);
+        DemoTimeline timeline = CorpusPlay.Of(path);
 
         int first = timeline.FirstTick;
         int last = timeline.LastTick;

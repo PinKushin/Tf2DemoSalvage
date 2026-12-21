@@ -37,7 +37,7 @@ public sealed class SeekBatchTests
     public void StepSkip_TheFrameBetweenBatches_DrawsTheLastFullFramesListsStaticPropsIncluded()
     {
         const string Crate = "models/props/crate.mdl";
-        Pipeline pipe = Pipe(DemoTimeline.Build(Bytes));
+        Pipeline pipe = Pipe(Hosted.Build(Bytes));
 
         pipe.Moment.StaticProps = [PropModels.StaticModel(new Content.Bsp.BspStaticProp(Crate, 0f, 40f, 0f, 0f, 0f, 0f, 1f), 0)];
 
@@ -104,11 +104,11 @@ public sealed class SeekBatchTests
         pipe.Moment.Instances.Select(static instance => instance.ModelPath).ShouldBe(full, "the landing draws its own, the crate included");
     }
 
-    private static Pipeline Pipe(DemoTimeline timeline)
+    private static Pipeline Pipe(DemoMoments timeline)
     {
         EntityModelSet models = new() { Geometry = static _ => Minigun() };
         MomentScene moment = new(models, new ViewmodelScene(), NullLogger.Instance);
-        MomentPresenter moments = new(moment, new FrameLedger(), NullLogger.Instance) { Source = new TimelineMoments(timeline) };
+        MomentPresenter moments = new(moment, new FrameLedger(), NullLogger.Instance) { Source = timeline };
 
         moments.Hear(models);
 
@@ -135,5 +135,5 @@ public sealed class SeekBatchTests
             HeaderBounds = new StudioBox(-16f, -16f, 0f, 16f, 16f, 64f),
         };
 
-    private sealed record Pipeline(DemoTimeline Timeline, EntityModelSet Models, MomentScene Moment, MomentPresenter Moments);
+    private sealed record Pipeline(DemoMoments Timeline, EntityModelSet Models, MomentScene Moment, MomentPresenter Moments);
 }

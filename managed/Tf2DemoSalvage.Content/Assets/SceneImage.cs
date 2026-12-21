@@ -277,31 +277,7 @@ public sealed class SceneImage
 
         SequenceIn(Body(entry), events, out _, out _, out _, sceneRamp);
 
-        List<SceneTauntGesture> gestures = [];
-        float loopsFrom = -1f;
-        float loopsAt = -1f;
-
-        foreach (SceneEvent one in events)
-        {
-            if (one.Type is Gesture or Sequence && one.Parameters.Length > 0)
-            {
-                gestures.Add(new SceneTauntGesture(one.Start, one.Parameters));
-                continue;
-            }
-
-            // **The FIRST loop wins, matching the engine's own scan.** `StopGestureSceneEvent`
-            // breaks out of its walk at the first `LOOP` it finds (`c_tf_player.cpp:9500`), and a
-            // scene with two of them is not something any shipped taunt does.
-            if (one.Type == Loop && loopsAt < 0f &&
-                float.TryParse(
-                    one.Parameters, NumberStyles.Float, CultureInfo.InvariantCulture, out float back))
-            {
-                loopsFrom = back;
-                loopsAt = one.Start;
-            }
-        }
-
-        return new SceneTaunt(gestures, loopsFrom, loopsAt)
+        return new SceneTaunt
         {
             Expressions = expressions is null ? [] : ExpressionsOf(events, expressions),
             FlexAnimations = expressions is null ? [] : FlexAnimationsOf(events),

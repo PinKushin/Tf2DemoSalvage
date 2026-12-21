@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.SdkReference;
@@ -45,17 +46,17 @@ public sealed class MapChecksumMatchTests
             return;
         }
 
-        DemoTimeline timeline = TimelineCache.For(demo);
+        ServerInfoMessage info = Corpus.ServerInfo(demo).ShouldNotBeNull();
 
         // **A modern demo's CRC is dead, so the MD5 is what identifies its map.** Measured across
         // gcor: 2007 through 2011 carry a real `mapCRC` and 2013 onward carry `0xFFFFFFFF`, the
         // CRC32 init value, alongside a real sixteen-byte hash. Asserting the CRC here would be
         // asserting that Valve still computes a field they stopped computing.
-        timeline.MapCrc.ShouldBe(
+        info.MapCrc.ShouldBe(
             0xFFFFFFFFu, "a demo of this era carries no map CRC, only a hash");
 
         byte[] recorded =
-            [.. timeline.MapHash.ShouldNotBeNull("a modern demo carries a map hash")];
+            [.. info.MapHash];
 
         recorded.Length.ShouldBe(16, "the modern map hash is an MD5");
 

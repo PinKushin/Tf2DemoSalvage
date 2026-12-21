@@ -37,7 +37,7 @@ public sealed class ValidateModelsWiringTests
             new(2, Wire, SceneModelKind.Studio, default),
         ];
 
-        MomentScene.ValidateModels(drawn, [], new VisionFrame(vision, vision, new ConVarPlayback()));
+        MomentScene.ValidateModels(drawn, [], (vision, vision));
 
         drawn.ShouldSatisfyAllConditions(
             () => drawn[0].ModelPath.ShouldBe(expected),
@@ -57,7 +57,7 @@ public sealed class ValidateModelsWiringTests
     {
         List<SceneProp> drawn = [new(1, Wire, SceneModelKind.Studio, default, Vision: new VisionModels(null, string.Empty, null, null, null, null))];
 
-        MomentScene.ValidateModels(drawn, [], new VisionFrame(vision, vision, new ConVarPlayback()));
+        MomentScene.ValidateModels(drawn, [], (vision, vision));
 
         drawn[0].ModelPath.ShouldBe(expected);
     }
@@ -72,11 +72,11 @@ public sealed class ValidateModelsWiringTests
     {
         SceneProp sample = new(1, Wire, SceneModelKind.Studio, default, Vision: new VisionModels(null, PyroModel, null, null, null, null));
         ValidatedProps validated = new();
-        VisionFrame pyro = new(VisionModels.PyroFlag, VisionModels.PyroFlag, new ConVarPlayback());
+        (int Vision, int WeaponVision) pyro = (VisionModels.PyroFlag, VisionModels.PyroFlag);
 
         SceneProp first = Validated(sample, pyro, validated);
         SceneProp second = Validated(sample, pyro, validated);
-        SceneProp plain = Validated(sample, new VisionFrame(0, 0, new ConVarPlayback()), validated);
+        SceneProp plain = Validated(sample, (0, 0), validated);
         SceneProp third = Validated(sample, pyro, validated);
 
         first.ShouldSatisfyAllConditions(
@@ -106,7 +106,7 @@ public sealed class ValidateModelsWiringTests
         List<SceneProp> drawn = [HeadsetProp()];
         ScenePlayer wearer = new(3, 0f, 0f, 0f, Team: 2, Health: 200, PlayerClass: 3) { UsingVRHeadset = usingHeadset };
 
-        MomentScene.ValidateModels(drawn, [wearer], new VisionFrame(0, 0, new ConVarPlayback()), headset: Lookup());
+        MomentScene.ValidateModels(drawn, [wearer], (0, 0), headset: Lookup());
 
         drawn[0].ModelPath.ShouldBe(expected);
     }
@@ -126,7 +126,7 @@ public sealed class ValidateModelsWiringTests
     {
         ScenePlayer classless = new(3, 0f, 0f, 0f, Team: 2, Health: 200, PlayerClass: 0) { UsingVRHeadset = true };
         ScenePlayer soldier = classless with { PlayerClass = 3 };
-        VisionFrame frame = new(0, 0, new ConVarPlayback());
+        (int Vision, int WeaponVision) frame = (0, 0);
 
         string classZero = Drawn(HeadsetProp(), classless, frame, Lookup());
         string noCreationModel = Drawn(HeadsetProp() with { ModelPath = string.Empty }, soldier, frame, Lookup());
@@ -140,7 +140,7 @@ public sealed class ValidateModelsWiringTests
             .ShouldBe((HeadsetOnScout, string.Empty, Headset, HeadsetOn, string.Empty, HeadsetOn));
     }
 
-    private static string Drawn(SceneProp prop, ScenePlayer wearer, VisionFrame? frame, HeadsetLookup headset)
+    private static string Drawn(SceneProp prop, ScenePlayer wearer, (int Vision, int WeaponVision)? frame, HeadsetLookup headset)
     {
         List<SceneProp> drawn = [prop];
         MomentScene.ValidateModels(drawn, [wearer], frame, headset: headset);
@@ -168,7 +168,7 @@ public sealed class ValidateModelsWiringTests
         List<SceneProp> drawn = [HeadsetProp() with { Vision = new VisionModels(null, PyroModel, null, null, null, null) }];
         ScenePlayer wearer = new(3, 0f, 0f, 0f, Team: 2, Health: 200, PlayerClass: 3) { UsingVRHeadset = true };
 
-        MomentScene.ValidateModels(drawn, [wearer], new VisionFrame(vision, vision, new ConVarPlayback()), headset: Lookup());
+        MomentScene.ValidateModels(drawn, [wearer], (vision, vision), headset: Lookup());
 
         drawn[0].ModelPath.ShouldBe(expected);
     }
@@ -180,7 +180,7 @@ public sealed class ValidateModelsWiringTests
         _ => null,
     };
 
-    private static SceneProp Validated(SceneProp sample, VisionFrame frame, ValidatedProps validated)
+    private static SceneProp Validated(SceneProp sample, (int Vision, int WeaponVision) frame, ValidatedProps validated)
     {
         List<SceneProp> drawn = [sample];
         MomentScene.ValidateModels(drawn, [], frame, validated);
@@ -193,30 +193,41 @@ public sealed class ValidateModelsWiringTests
     /// frame Pyrovision with no decode, and off takes it away. Review 5 re-decoded the demo instead.
     /// </summary>
     [Test]
-    public void VisionFrameAt_TheWatchersCvarChangedBetweenFrames_IsTheNextFramesFlags()
+    public void Vision_TheWatchersCvarChangedBetweenFrames_IsTheNextFramesFlags()
     {
-        DemoTimeline timeline = DemoTimeline.Build(
-            SyntheticAnimatingProp.Weapon(
-                ["", Wire],
-                new TfWeaponSpec
-                {
-                    ClassName = SyntheticAnimatingProp.DynamicPropClass,
-                    GameRules = true,
-                    SourceTv = true,
-                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
-                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 1 } : null,
-                },
-                (0, 1, new[] { 0.5f, 0.5f }, (float?)null, (int?)null),
-                (10, 1, new[] { 0.5f, 0.5f }, (float?)null, (int?)null)),
-            models: new StudioModelFacts(_ => null));
+        byte[] demo = SyntheticAnimatingProp.Weapon(
+            ["", Wire],
+            new TfWeaponSpec
+            {
+                ClassName = SyntheticAnimatingProp.DynamicPropClass,
+                GameRules = true,
+                SourceTv = true,
+                RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 1 } : null,
+            },
+            (0, 1, new[] { 0.5f, 0.5f }, (float?)null, (int?)null),
+            (10, 1, new[] { 0.5f, 0.5f }, (float?)null, (int?)null));
         string? store = "0";
-        TimelineMoments moments = new(timeline) { WatcherConVar = name => name == "tf_spectate_pyrovision" ? store : null };
+        StudioModelFacts facts = new(_ => null);
+        DemoMoments moments = OpenedDemo.Moments(demo, () => new ClientEntityList(_ => false)
+        {
+            Install = () => facts,
+            ClientConVars = name => name == LocalVisionFlags.SpectatePyrovision ? store : null,
+        });
+        using DemoPlayback playback = moments.Playback;
 
-        int before = moments.VisionFrameAt(4d, 5d).ShouldNotBeNull().Vision;
+        int At(double tick)
+        {
+            moments.Run(tick, playing: true);
+            playback.Render(ViewGates.Drawn);
+            return moments.Vision.ShouldNotBeNull().Vision;
+        }
+
+        int before = At(5d);
         store = "1";
-        int after = moments.VisionFrameAt(5d, 6d).ShouldNotBeNull().Vision;
+        int after = At(6d);
         store = "0";
-        int again = moments.VisionFrameAt(6d, 7d).ShouldNotBeNull().Vision;
+        int again = At(7d);
 
         (before, after, again).ShouldBe((0, VisionModels.PyroFlag, 0));
     }

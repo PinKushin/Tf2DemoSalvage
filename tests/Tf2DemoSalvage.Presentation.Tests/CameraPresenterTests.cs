@@ -29,22 +29,25 @@ public sealed class CameraPresenterTests
     private const int BothAlive = 20;
     private const int FirstDead = 60;
 
-    private static DemoTimeline SourceTv() => DemoTimeline.Build(SyntheticPlayer.DemoOfPlayersOverTicks(
+    private static DemoMoments SourceTv() => Hosted.Build(SyntheticPlayer.DemoOfPlayersOverTicks(
         0.015f,
         (10, [(First, 100f, Alive), (Second, 400f, Alive)]),
         (40, [(First, 110f, Dead), (Second, 400f, Alive)]),
         (80, [(First, 110f, Dead), (Second, 410f, Alive)])));
 
-    private static DemoTimeline Pov() => DemoTimeline.Build(SyntheticPlayer.DemoWithRecordedViews(
+    private static DemoMoments Pov() => Hosted.Build(SyntheticPlayer.DemoWithRecordedViews(
         (0, (0f, 0f, 64f)), (200, (0f, 0f, 64f))));
 
     private static (CameraPresenter Camera, FakeLoadView Window, SpectatorView Spectator) Camera(
-        DemoTimeline? timeline, int tick = BothAlive, System.Func<Core.Net.ServerConVars?>? server = null)
+        DemoMoments? timeline, int tick = BothAlive, System.Func<Core.Net.ServerConVars?>? server = null)
     {
+        // The camera reads the client where the frame drawn left it.
+        timeline?.Run(tick, playing: true);
+
         FakeLoadView window = new() { Window = new CameraWindow(tick, tick, 1280, 720, false) };
         SpectatorView spectator = new(NullLogger.Instance)
         {
-            Eyes = timeline is null ? null : new TimelineEyes(timeline, new DemoPlayer(timeline)),
+            Eyes = timeline is null ? null : new DemoEyes(timeline),
         };
 
         CameraPresenter camera = new(
@@ -125,12 +128,14 @@ public sealed class CameraPresenterTests
     [Test]
     public void EffectiveMode_InTheEyesOfADeadTarget_IsTheChaseWhileTheModeAskedForStays()
     {
-        (CameraPresenter camera, FakeLoadView window, SpectatorView spectator) = Camera(SourceTv());
+        DemoMoments timeline = SourceTv();
+        (CameraPresenter camera, FakeLoadView window, SpectatorView spectator) = Camera(timeline);
         spectator.Spectating = First;
         camera.ToggleFirstPerson();
 
         camera.EffectiveMode.ShouldBe(CameraMode.FirstPerson, "the control: alive at this tick");
 
+        timeline.Run(FirstDead, playing: true);
         window.Window = new CameraWindow(FirstDead, FirstDead, 1280, 720, false);
 
         camera.Mode.ShouldBe(CameraMode.FirstPerson);
@@ -196,6 +201,7 @@ public sealed class CameraPresenterTests
         (CameraPresenter camera, FakeLoadView window, SpectatorView spectator) = Camera(SourceTv());
 
         camera.DemoOpening(spectateWho: "2");
+        camera.FindSpectated();
 
         spectator.Spectating.ShouldBe(Second);
         camera.Mode.ShouldBe(CameraMode.FirstPerson, "naming somebody is asking to watch them");
@@ -208,6 +214,7 @@ public sealed class CameraPresenterTests
         (CameraPresenter camera, FakeLoadView window, SpectatorView spectator) = Camera(SourceTv());
 
         camera.DemoOpening(spectateWho: "nobody by this name");
+        camera.FindSpectated();
 
         spectator.Spectating.ShouldBeNull();
         camera.Mode.ShouldBe(CameraMode.Free);
@@ -232,7 +239,7 @@ public sealed class CameraPresenterTests
     [Test]
     public void DemoOpened_OfAPointOfViewDemoNotYetInItsEyes_EntersThem()
     {
-        (CameraPresenter camera, FakeLoadView window, _) = Camera(Pov());
+        (CameraPresenter camera, FakeLoadView window, _) = Camera(Hosted.Build(SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true)), tick: 105);
 
         camera.Mode.ShouldBe(CameraMode.Free, "the control: nothing told the camera a demo was opening");
 

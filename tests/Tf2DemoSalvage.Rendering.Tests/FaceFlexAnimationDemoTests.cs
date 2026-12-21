@@ -48,15 +48,13 @@ public sealed class FaceFlexAnimationDemoTests
             EyeYaw: -15.131958f,
             ActiveWeapon: 501,
             WeaponClass: "CWeaponMedigun",
-            WeaponItem: 411,
-            ClientSideAnimated: true);
+            WeaponItem: 411);
 
-        DemoTimeline timeline = SyntheticMatch.Timeline(
-            [medic],
+        StagedMatch match = new(
             scenes:
             [
-                new SceneChoreography(60872, 516, "scenes/player/medic/low/idleloop01.vcd", [Medic]) { StoppedTick = 61874 },
-                new SceneChoreography(SceneStart, 586, FlexScene, [Medic]) { StoppedTick = 61353 },
+                new StagedScene(60872, "scenes/player/medic/low/idleloop01.vcd", Medic, 61874),
+                new StagedScene(SceneStart, FlexScene, Medic, 61353),
             ],
             sounds:
             [
@@ -64,22 +62,19 @@ public sealed class FaceFlexAnimationDemoTests
                 Voice("vo/medic_ThanksForTheTeleporter03.mp3", 3789),
             ]);
 
-        GameAppearance appearance = SyntheticMatch.Appearance(timeline);
+        GameAppearance appearance = SyntheticMatch.Appearance(match);
         FaceSources production = appearance.Faces.ShouldNotBeNull();
 
         appearance.TauntForScene(FlexScene).ShouldNotBeNull().FlexAnimations.Count
             .ShouldBe(1, "the instrument: the scene resolves and carries its flex animation");
 
         FaceSources without = new(
-            timeline.Scenes,
-            scene => appearance.TauntForScene(scene) is { } plan ? plan with { FlexAnimations = [] } : null,
-            timeline.Sounds,
-            timeline.IntervalPerTick,
+            match.Feed(scene => appearance.TauntForScene(scene) is { } plan ? plan with { FlexAnimations = [] } : null),
             new Dictionary<string, Sentence>(),
-            production.Expression) { Interpolation = production.Interpolation };
+            production.Expression);
 
-        float[] animated = Played(timeline, medic, appearance, SceneStart + 60).ShouldNotBeNull();
-        float[]? control = Played(timeline, medic, appearance with { Faces = without }, SceneStart + 60);
+        float[] animated = Played(match, medic, appearance, SceneStart + 60).ShouldNotBeNull();
+        float[]? control = Played(match, medic, appearance with { Faces = without }, SceneStart + 60);
 
         int differ = 0;
 
@@ -108,27 +103,26 @@ public sealed class FaceFlexAnimationDemoTests
         ScenePlayer medic = new(
             EntityIndex: Medic, X: -1423f, Y: 1020.625f, Z: 160f, Team: 2, Health: 150, PlayerClass: 5,
             Yaw: -15.131946f, LifeState: 0, Flags: 131329, EyePitch: 2.4705963f, EyeYaw: -15.131958f,
-            ActiveWeapon: 501, WeaponClass: "CWeaponMedigun", WeaponItem: 411, ClientSideAnimated: true);
+            ActiveWeapon: 501, WeaponClass: "CWeaponMedigun", WeaponItem: 411);
 
-        DemoTimeline timeline = SyntheticMatch.Timeline(
-            [medic],
+        StagedMatch match = new(
             scenes:
             [
-                new SceneChoreography(60872, 516, "scenes/player/medic/low/idleloop01.vcd", [Medic]) { StoppedTick = 61874 },
-                new SceneChoreography(SceneStart, 586, FlexScene, [Medic]) { StoppedTick = 61353 },
+                new StagedScene(60872, "scenes/player/medic/low/idleloop01.vcd", Medic, 61874),
+                new StagedScene(SceneStart, FlexScene, Medic, 61353),
             ],
             sounds: []);
 
-        GameAppearance appearance = SyntheticMatch.Appearance(timeline);
+        GameAppearance appearance = SyntheticMatch.Appearance(match);
         MapAssets assets = MapCache.Load(entityModels: [MedicModel]);
-        EntityModelSet models = new() { Geometry = assets.Geometry, IntervalPerTick = timeline.IntervalPerTick };
+        EntityModelSet models = new() { Geometry = assets.Geometry, IntervalPerTick = SyntheticMatch.IntervalPerTick };
         MomentScene scene = SyntheticMatch.Scene(models, appearance);
         int faces = 0;
         int widest = 0;
 
         for (int tick = SceneStart - 5; tick <= SceneStart + 60; tick++)
         {
-            MomentInfo info = SyntheticMatch.Info(timeline, tick);
+            MomentInfo info = SyntheticMatch.Info(match, tick);
             scene.Build([medic], [], info);
             scene.Pose(info);
 
@@ -185,23 +179,22 @@ public sealed class FaceFlexAnimationDemoTests
         ScenePlayer medic = new(
             EntityIndex: Medic, X: -1423f, Y: 1020.625f, Z: 160f, Team: 2, Health: 150, PlayerClass: 5,
             Yaw: -15.131946f, LifeState: 0, Flags: 131329, EyePitch: 2.4705963f, EyeYaw: -15.131958f,
-            ActiveWeapon: 501, WeaponClass: "CWeaponMedigun", WeaponItem: 411, ClientSideAnimated: true);
+            ActiveWeapon: 501, WeaponClass: "CWeaponMedigun", WeaponItem: 411);
 
-        DemoTimeline timeline = SyntheticMatch.Timeline(
-            [medic],
-            scenes: [new SceneChoreography(SceneStart, 586, FlexScene, [Medic]) { StoppedTick = 61353 }],
+        StagedMatch match = new(
+            scenes: [new StagedScene(SceneStart, FlexScene, Medic, 61353)],
             sounds: []);
 
-        GameAppearance appearance = SyntheticMatch.Appearance(timeline);
+        GameAppearance appearance = SyntheticMatch.Appearance(match);
         MapAssets assets = MapCache.Load(entityModels: [MedicModel]);
-        EntityModelSet models = new() { Geometry = assets.Geometry, IntervalPerTick = timeline.IntervalPerTick };
+        EntityModelSet models = new() { Geometry = assets.Geometry, IntervalPerTick = SyntheticMatch.IntervalPerTick };
         MomentScene scene = SyntheticMatch.Scene(models, appearance);
         FlexCounters before = models.Counters.Flex;
         int drawn = 0;
 
         for (int tick = SceneStart; tick < SceneStart + 40; tick++)
         {
-            MomentInfo info = SyntheticMatch.Info(timeline, tick);
+            MomentInfo info = SyntheticMatch.Info(match, tick);
             scene.Build([medic], [], info);
             scene.Pose(info);
             drawn += scene.Instances.Count(instance => instance.EntityIndex == Medic &&
@@ -235,22 +228,21 @@ public sealed class FaceFlexAnimationDemoTests
         ScenePlayer medic = new(
             EntityIndex: Medic, X: -1423f, Y: 1020.625f, Z: 160f, Team: 2, Health: 150, PlayerClass: 5,
             Yaw: -15.131946f, LifeState: 0, Flags: 131329, EyePitch: 2.4705963f, EyeYaw: -15.131958f,
-            ActiveWeapon: 501, WeaponClass: "CWeaponMedigun", WeaponItem: 411, ClientSideAnimated: true);
+            ActiveWeapon: 501, WeaponClass: "CWeaponMedigun", WeaponItem: 411);
         ScenePlayer scout = medic with { PlayerClass = 1, Health = 125, WeaponClass = "CTFScatterGun", WeaponItem = 13 };
 
-        DemoTimeline timeline = SyntheticMatch.Timeline(
-            [medic],
+        StagedMatch match = new(
             scenes:
             [
-                new SceneChoreography(60872, 516, "scenes/player/medic/low/idleloop01.vcd", [Medic]) { StoppedTick = 61874 },
-                new SceneChoreography(SceneStart, 586, FlexScene, [Medic]) { StoppedTick = 61353 },
-                new SceneChoreography(Switch, 517, "scenes/player/scout/low/idleloop01.vcd", [Medic]) { StoppedTick = 61874 },
+                new StagedScene(60872, "scenes/player/medic/low/idleloop01.vcd", Medic, 61874),
+                new StagedScene(SceneStart, FlexScene, Medic, 61353),
+                new StagedScene(Switch, "scenes/player/scout/low/idleloop01.vcd", Medic, 61874),
             ],
             sounds: []);
 
-        GameAppearance appearance = SyntheticMatch.Appearance(timeline);
+        GameAppearance appearance = SyntheticMatch.Appearance(match);
         MapAssets assets = MapCache.Load(entityModels: [MedicModel, ScoutModel]);
-        EntityModelSet models = new() { Geometry = assets.Geometry, IntervalPerTick = timeline.IntervalPerTick };
+        EntityModelSet models = new() { Geometry = assets.Geometry, IntervalPerTick = SyntheticMatch.IntervalPerTick };
         MomentScene scene = SyntheticMatch.Scene(models, appearance);
 
         // Every frame handed to the draw, as the viewer's device counts them, so the poses alternate halves.
@@ -268,7 +260,7 @@ public sealed class FaceFlexAnimationDemoTests
 
         for (int tick = SceneStart - 5; tick <= Switch + 40; tick++)
         {
-            MomentInfo info = SyntheticMatch.Info(timeline, tick);
+            MomentInfo info = SyntheticMatch.Info(match, tick);
             scene.Build([tick < Switch ? medic : scout], [], info);
             scene.Pose(info);
 
@@ -336,16 +328,16 @@ public sealed class FaceFlexAnimationDemoTests
             OriginX: -1464f, OriginY: 856f, OriginZ: 208f);
 
     /// <summary>The medic's flex stream after playing every tick from before the scene's start up to <paramref name="until"/>.</summary>
-    private static float[]? Played(DemoTimeline timeline, ScenePlayer medic, IPlayerAppearance appearance, int until)
+    private static float[]? Played(StagedMatch match, ScenePlayer medic, IPlayerAppearance appearance, int until)
     {
         MapAssets assets = MapCache.Load(entityModels: [MedicModel]);
-        EntityModelSet models = new() { Geometry = assets.Geometry, IntervalPerTick = timeline.IntervalPerTick };
+        EntityModelSet models = new() { Geometry = assets.Geometry, IntervalPerTick = SyntheticMatch.IntervalPerTick };
         MomentScene scene = SyntheticMatch.Scene(models, appearance);
         float[]? face = null;
 
         for (int tick = SceneStart - 5; tick <= until; tick++)
         {
-            MomentInfo info = SyntheticMatch.Info(timeline, tick);
+            MomentInfo info = SyntheticMatch.Info(match, tick);
 
             scene.Build([medic], [], info);
             scene.Pose(info);

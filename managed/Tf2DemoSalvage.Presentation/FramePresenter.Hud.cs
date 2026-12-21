@@ -13,7 +13,7 @@ using Tf2DemoSalvage.Scene.Hud;
 namespace Tf2DemoSalvage.Presentation;
 
 /// <summary>What the window knows about the overlay it is asked for: the demo, the map, the size, three settings.</summary>
-/// <param name="Timeline">The loaded demo, or null.</param>
+/// <param name="Demo">The open demo, or null.</param>
 /// <param name="Loaded">The loaded map, or null.</param>
 /// <param name="MapName">The demo's map name, or null.</param>
 /// <param name="Tick">The transport's whole tick.</param>
@@ -26,7 +26,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Reversing">Whether reverse play is running (D276).</param>
 /// <param name="ReverseHud">Which HUD a reverse-play frame draws (`demo_reverse_hud_exact`), or null for D276's default.</param>
 public readonly record struct OverlayFrame(
-    DemoTimeline? Timeline,
+    DemoMoments? Demo,
     LoadedMap? Loaded,
     string? MapName,
     int Tick,
@@ -98,7 +98,7 @@ public sealed partial class FramePresenter
 
         // Above Valve, D279 (B913): the animation clock holds while the viewer is paused; the tick signals' clock runs on, so
         // the HUD still answers a camera switch and `+showscores`. A pre-roll's frames are a playthrough's, never held.
-        float tickClock = HudClockAt(view.RealTime, hudTick, view.Timeline);
+        float tickClock = HudClockAt(view.RealTime, hudTick, HudEventFeed.Interval(view.Demo?.IntervalPerTick ?? 0f));
         bool held = frame.ViewerPaused && _rebuild is null;
         float animationClock = AnimationClockAt(tickClock, held);
 
@@ -160,7 +160,7 @@ public sealed partial class FramePresenter
     /// </summary>
     /// <param name="wall">The window's wall clock.</param>
     /// <param name="tick">The tick the HUD is heard at.</param>
-    /// <param name="timeline">The demo, or null.</param>
+    /// <param name="interval">Seconds per tick.</param>
     /// <returns>The clock.</returns>
     /// <remarks>
     /// *Reasoned*: the playthrough's wall time between two ticks is their demo time at 1x. **A server pause is in it already**
@@ -171,9 +171,8 @@ public sealed partial class FramePresenter
     /// reach by the landing, the longest any lives (`WindowSettings.HudSeconds`), so it is gone without a forget of its own;
     /// a pre-roll cut short by the demo's first tick still ages it the whole reach.
     /// </remarks>
-    private float HudClockAt(float wall, int tick, DemoTimeline? timeline)
+    private float HudClockAt(float wall, int tick, double interval)
     {
-        double interval = timeline is null ? ScenePropTrack.Tf2TickInterval : HudEventFeed.Interval(timeline);
         double clock;
 
         (double Lands, int Reach)? running = _rebuild is { } rebuilding ? (rebuilding.Tick, rebuilding.HudReach) : null;
@@ -279,7 +278,7 @@ public sealed partial class FramePresenter
     /// One tick of a seek's HUD pre-roll, not painted (D270, D275, above Valve; B876): its events and user messages, as the
     /// playthrough's frame at that tick heard them. The pre-roll's first tick resets the HUD (the seek forgot it).
     /// </summary>
-    /// <param name="timeline">The demo.</param>
+    /// <param name="demo">The demo.</param>
     /// <param name="tick">The tick heard.</param>
     /// <param name="window">
     /// Whether the tick is one of the scene's window (<see cref="PreRollTicks"/>), which renders its frame:
@@ -292,7 +291,7 @@ public sealed partial class FramePresenter
     /// (B752): the freeze cam places them from a drawn view. *Interpolated*: a tick before the window is heard with the scene
     /// as the pre-roll left it — no target ID traces it, and nothing in the HUD reads the posed scene but those.
     /// </remarks>
-    private void HearHud(DemoTimeline timeline, int tick, bool window)
+    private void HearHud(DemoMoments demo, int tick, bool window)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
         if (_vguiHud is not { } hud)
@@ -302,7 +301,7 @@ public sealed partial class FramePresenter
 
         // What the host standing on the tick read (D283 group G), as a played frame's HUD hears it.
         (bool reset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, IReadOnlyList<Core.Scene.SceneUserMessage> messages) =
-            _hudEvents.Advance(timeline, LandedHost(tick), tick);
+            _hudEvents.Advance(demo.IntervalPerTick, demo.Host, tick);
 
         HudEventsHeard = HudEventFeed.ResolveFrame(crossed, _window?.MapName() ?? string.Empty);
         _preRollHud = window;
@@ -323,9 +322,9 @@ public sealed partial class FramePresenter
     /// The HUD's reset at a pre-roll's first tick (D275): the feed hears from there, or — from the demo's first tick —
     /// everything before it, and the clock lands a reach on.
     /// </summary>
-    private void BeginHudPreRoll(DemoTimeline timeline, int first)
+    private void BeginHudPreRoll(DemoMoments demo, int first)
     {
-        _hudEvents.Forget(first > timeline.FirstTick ? first - 1 : int.MinValue / 2);
+        _hudEvents.Forget(first > demo.FirstTick ? first - 1 : int.MinValue / 2);
         _hudLanding = null;
         _hudApproximate = false;
         HudPreRolls++;
@@ -358,7 +357,7 @@ public sealed partial class FramePresenter
     }
 
     /// <summary>A seek's HUD reach in ticks under the feed's settings (<see cref="WindowReach.HudTicks"/>).</summary>
-    private int HudReachOf(DemoTimeline timeline) => WindowReach.HudTicks(_hudEvents.Settings, HudEventFeed.Interval(timeline));
+    private int HudReachOf(DemoMoments demo) => WindowReach.HudTicks(_hudEvents.Settings, HudEventFeed.Interval(demo.IntervalPerTick));
 
     /// <summary>
     /// **A reset frame no seek's pre-roll led to runs one first** (D275): the first overlay of a session whose opening seek
@@ -366,13 +365,13 @@ public sealed partial class FramePresenter
     /// the one walk from the host's snapshot before the HUD's reach (D283 group G), whose every tick the HUD hears on the host
     /// standing on it, unpainted, so the frame reads on from the tick before as a seek's landing does.
     /// </summary>
-    private void HudPreRollBefore(DemoTimeline timeline, int tick)
+    private void HudPreRollBefore(DemoMoments demo, int tick)
     {
         bool finished = false;
 
         try
         {
-            BeginRebuild(timeline, tick, tick);
+            BeginRebuild(demo, tick, tick);
             FinishSkip();
             finished = true;
         }
@@ -573,18 +572,18 @@ public sealed partial class FramePresenter
         IReadOnlyList<Core.Scene.SceneUserMessage>? hudMessages = null;
         bool hudReset = false;
 
-        if (_overlay.Timeline is { } hudTimeline)
+        if (_overlay.Demo is { } demo)
         {
             // A reset no seek's pre-roll led to runs its own first, so this frame reads on from the tick before (D275) — unless
             // reverse play is running under D276's policy, whose frames take the cheap reset; the first frame after it runs the
             // pre-roll once, reset or not.
             bool exact = (_overlay.ReverseHud ?? ExactWhenStopped.Instance).PreRolls(_overlay.Reversing);
 
-            if (_hudEvents.Resets(hudTick, HudEventFeed.Interval(hudTimeline)) || (_hudApproximate && exact))
+            if (_hudEvents.Resets(hudTick, HudEventFeed.Interval(demo.IntervalPerTick)) || (_hudApproximate && exact))
             {
                 if (exact)
                 {
-                    HudPreRollBefore(hudTimeline, hudTick);
+                    HudPreRollBefore(demo, hudTick);
                 }
                 else
                 {
@@ -592,7 +591,7 @@ public sealed partial class FramePresenter
                 }
             }
 
-            (hudReset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, hudMessages) = _hudEvents.Advance(hudTimeline, HeardHost(hudTick), hudTick);
+            (hudReset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, hudMessages) = _hudEvents.Advance(demo.IntervalPerTick, demo.Host, hudTick);
             // Each event carries the flags of the render before its read, stamped by the host (`HudEventFeed.ResolveFrame`).
             hudEvents = HudEventFeed.ResolveFrame(crossed, _overlay.MapName ?? string.Empty);
             HudEventsHeard = hudEvents;

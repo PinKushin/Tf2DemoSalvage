@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Presentation;
 using Tf2DemoSalvage.Scene;
 using Tf2DemoSalvage.Scene.Hud;
@@ -184,7 +185,7 @@ public sealed class HudModelLoadsProbe : IProbe
         for (int tick = from; tick <= timeline.LastTick; tick += stride)
         {
             DemoHost? landed = HostTicks.WalkTo(walk, tick);
-            (bool reset, IReadOnlyList<SceneGameEvent> crossed, IReadOnlyList<SceneUserMessage> messages) = feed.Advance(timeline, landed, tick);
+            (bool reset, IReadOnlyList<SceneGameEvent> crossed, IReadOnlyList<SceneUserMessage> messages) = feed.Advance(timeline.IntervalPerTick, landed, tick);
             HudState state = HudStates.For(landed, scripts, hooks);
 
             // The watcher's ConVars at their engine defaults, as a fresh config has them (`cl_hud_playerclass_use_playermodel`
@@ -202,7 +203,7 @@ public sealed class HudModelLoadsProbe : IProbe
             }
 
             DemoHost? control = HostTicks.WalkTo(controlWalk, tick);
-            (_, IReadOnlyList<SceneGameEvent> controlCrossed, _) = controlFeed.Advance(timeline, control, tick);
+            (_, IReadOnlyList<SceneGameEvent> controlCrossed, _) = controlFeed.Advance(timeline.IntervalPerTick, control, tick);
 
             foreach (HudGameEvent fired in HudEventFeed.ResolveFrame(controlCrossed, map))
             {
@@ -262,7 +263,7 @@ public sealed class HudModelLoadsProbe : IProbe
         // the first render already had — every event after the first open's first loop must resolve with Pyro, every event
         // inside it with 0, and an empty run proves nothing. Fable F9, Sonnet F10, GLM F3: "some Pyro" passed a broken
         // instrument that resolved most events 0.
-        if (timeline.IsSourceTv)
+        if (timeline.PreRead.IsSourceTv)
         {
             if (controlCounts.Count == 0)
             {
@@ -367,7 +368,7 @@ public sealed class HudModelLoadsProbe : IProbe
 
             HashSet<(int, ulong)> reported = [];
 
-            foreach (ScenePlayer player in timeline.Frames.SelectMany(frame => frame.Players))
+            foreach (ScenePlayer player in timeline.PlayersAcross().SelectMany(static frame => frame.Players))
             {
                 foreach (SceneItem item in (player.Items ?? []).Concat(player.DisguiseWeaponItem is { } disguise ? [disguise] : []))
                 {

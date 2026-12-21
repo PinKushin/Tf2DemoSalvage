@@ -33,7 +33,7 @@ public sealed class CorpusVoicePlaybackTests
         int view = timeline.RecorderEntityIndex ?? 0;
         Sink sink = new();
         int first = timeline.FirstTick;
-        using VoicePresenter presenter = new() { Interval = timeline.IntervalPerTick, FirstTick = first, OldClient = VoicePresenter.IsOldClientsDemo(timeline.NetworkProtocol, timeline.VoiceInits) };
+        using VoicePresenter presenter = new() { Interval = timeline.IntervalPerTick, FirstTick = first, OldClient = VoicePresenter.IsOldClientsDemo(timeline.Protocol, timeline.VoiceInits) };
         int last = timeline.Frames[^1].Tick;
 
         for (int tick = first; tick <= last; tick++)

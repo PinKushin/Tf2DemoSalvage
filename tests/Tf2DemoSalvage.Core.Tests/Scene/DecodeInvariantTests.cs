@@ -32,7 +32,7 @@ public sealed class DecodeInvariantTests
         // because the failure is at a boundary and a single example never sits on one.
         for (int degrees = -720; degrees <= 720; degrees += 5)
         {
-            float normalised = DemoTimeline.NormalizeAngle(degrees);
+            float normalised = ClientReads.NormalizeAngle(degrees);
 
             normalised.ShouldBeGreaterThan(-180.001f, $"{degrees} normalised out of range");
             normalised.ShouldBeLessThanOrEqualTo(180.001f, $"{degrees} normalised out of range");
@@ -51,10 +51,10 @@ public sealed class DecodeInvariantTests
     {
         // The control. A normaliser that returned zero, or that wrapped everything by a turn, would
         // satisfy the range assertion above and destroy every angle in the file.
-        DemoTimeline.NormalizeAngle(0f).ShouldBe(0f);
-        DemoTimeline.NormalizeAngle(90f).ShouldBe(90f, 1e-4f);
-        DemoTimeline.NormalizeAngle(-139.003f).ShouldBe(-139.003f, 1e-3f);
-        DemoTimeline.NormalizeAngle(179.5f).ShouldBe(179.5f, 1e-3f);
+        ClientReads.NormalizeAngle(0f).ShouldBe(0f);
+        ClientReads.NormalizeAngle(90f).ShouldBe(90f, 1e-4f);
+        ClientReads.NormalizeAngle(-139.003f).ShouldBe(-139.003f, 1e-3f);
+        ClientReads.NormalizeAngle(179.5f).ShouldBe(179.5f, 1e-3f);
     }
 
     [Test]

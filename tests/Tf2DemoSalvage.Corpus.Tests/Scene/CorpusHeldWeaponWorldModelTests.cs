@@ -92,7 +92,7 @@ public sealed class CorpusHeldWeaponWorldModelTests
     {
         string path = Corpus.Demo(demo);
         string root = GameInstall.Require();
-        DemoTimeline timeline = TimelineCache.For(path);
+        DemoTimeline timeline = CorpusPlay.Of(path);
 
         MomentScene scene = new(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance)
         {

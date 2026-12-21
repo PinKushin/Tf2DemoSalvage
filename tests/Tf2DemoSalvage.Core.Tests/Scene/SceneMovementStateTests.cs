@@ -37,13 +37,11 @@ public sealed class SceneMovementStateTests
     }
 
     [Test]
-    public void CollisionAt_ADoorThatTurnsNonSolid_AnswersEachTicksSolidity()
+    public void PropsAt_ADoorThatTurnsNonSolid_CarriesEachTicksSolidity()
     {
         DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfBrushCollision((100, 1, 0, 0), (200, 1, 4, 15)));
-        ScenePropTrack door = timeline.Props.ShouldHaveSingleItem();
 
-        door.CollisionAt(150).ShouldBe(new SceneCollision(1, 0, 0));
-        door.CollisionAt(200).ShouldBe(new SceneCollision(1, 4, 15));
-        door.CollisionAt(99).ShouldBeNull();
+        timeline.PropsAt(150).ShouldHaveSingleItem().Collision.ShouldBe(new SceneCollision(1, 0, 0));
+        timeline.PropsAt(200).ShouldHaveSingleItem().Collision.ShouldBe(new SceneCollision(1, 4, 15));
     }
 }

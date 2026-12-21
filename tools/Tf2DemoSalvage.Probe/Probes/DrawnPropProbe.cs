@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Presentation;
 using Tf2DemoSalvage.Scene;
 
@@ -101,7 +102,7 @@ public sealed class DrawnPropProbe : IProbe
             .. RespawnRoomVisibility
                 .Visible(
                     [.. DisguiseVisibility.Visible(props, players)],
-                    timeline.RoundStateAt(tick))
+                    timeline.FrameAt(tick)?.RoundState)
                 .Select(prop => prop.EntityIndex),
         ];
 

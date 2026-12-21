@@ -37,7 +37,7 @@ public sealed class KeptSimulationTimeCorpusTests
             return;
         }
 
-        DemoTimeline timeline = TimelineCache.For(path);
+        DemoTimeline timeline = CorpusPlay.Of(path);
         List<SceneProp> drawn = [];
 
         timeline.PropsAt(Tick, drawn);

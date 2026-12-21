@@ -14,7 +14,6 @@ using Tf2DemoSalvage.Scene;
 namespace Tf2DemoSalvage.Presentation;
 
 /// <summary>What one frame's one-shot particle effects are stepped against.</summary>
-/// <param name="Timeline">The loaded demo, or null.</param>
 /// <param name="Loaded">The loaded map, or null.</param>
 /// <param name="Game">The game's content, or null without an install.</param>
 /// <param name="Tick">The whole tick being shown.</param>
@@ -37,7 +36,6 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Overheals">The overheal pluses the drawn host's players carry (D283 group G); null draws none.</param>
 /// <param name="Crits">Their crit boosts (D283 group G); null draws and plays none.</param>
 public readonly record struct BurstFrame(
-    DemoTimeline? Timeline,
     LoadedMap? Loaded,
     GameContent? Game,
     int Tick,
@@ -275,7 +273,7 @@ public sealed class BurstEffects
     /// <summary>The tick each beam was first stepped from, fixed at first sight so a seek does not replay minutes of it.</summary>
     private readonly Dictionary<int, int> _healBeamFrom = [];
 
-    /// <summary>The tick <see cref="AddHealBeams(DemoTimeline, int, IReadOnlyDictionary{string, ParticleSystem})"/> last ran at, so a backward seek can forget <see cref="_healBeamFrom"/>.</summary>
+    /// <summary>The tick the heal beams last ran at, so a backward seek can forget <see cref="_healBeamFrom"/>.</summary>
     private int _healBeamTick = int.MinValue;
 
     /// <summary>Every player's position this tick by entity, as the frame drew him.</summary>
@@ -291,7 +289,7 @@ public sealed class BurstEffects
     internal DrawnPlayerHistory Drawn => _drawn;
 
     /// <summary>The demo <see cref="_drawn"/> is of.</summary>
-    private DemoTimeline? _drawnOf;
+    private IMomentSource? _drawnOf;
 
     /// <summary>The tick each overheal effect was first stepped from.</summary>
     private readonly SteppedFrom _overhealFrom = new(OverhealEffects.FadeTicks);
@@ -409,12 +407,12 @@ public sealed class BurstEffects
     private bool LetGo(long key) => _played && !OfferGoneBursts && _particles.IsGone(key);
 
     /// <summary>The last burst offered under each one-shot key, for <see cref="Reoffer"/>; for <see cref="_lastOffersOf"/>.</summary>
-    /// <remarks>ponytail: grows by one entry per one-shot the demo fires and is cleared per timeline; prune by window if a
+    /// <remarks>ponytail: grows by one entry per one-shot the demo fires and is cleared per demo; prune by window if a
     /// long demo makes it matter.</remarks>
     private readonly Dictionary<long, ParticleBurst> _lastOffers = [];
 
-    /// <summary>The timeline <see cref="_lastOffers"/> holds keys of.</summary>
-    private DemoTimeline? _lastOffersOf;
+    /// <summary>The demo <see cref="_lastOffers"/> holds keys of.</summary>
+    private IMomentSource? _lastOffersOf;
 
     /// <summary>Offers a let-go key's last burst again instead of building it; false when it is not let go.</summary>
     /// <remarks>
@@ -544,8 +542,8 @@ public sealed class BurstEffects
     /// <summary>What a frame's map and game hold, as data.</summary>
     private BurstWorld WorldOf(in BurstFrame frame) => Given ?? new BurstWorld(
             frame.Loaded?.Assets?.ParticleSystemsByName,
-            (frame.Source as TimelineMoments)?.Shots?.Tracers,
-            (frame.Source as TimelineMoments)?.Shots?.Impacts,
+            (frame.Source as DemoMoments)?.Shots?.Tracers,
+            (frame.Source as DemoMoments)?.Shots?.Impacts,
             frame.Loaded?.Level,
             _read,
             frame.Game?.Weapons.Items,
@@ -582,11 +580,11 @@ public sealed class BurstEffects
         _whizzes.Clear();
         CritPowerSounds = [];
 
-        DemoTimeline? timeline = frame.Timeline;
+        IMomentSource? source = frame.Source;
         Func<string, byte[]?>? read = world.Read;
         IReadOnlyDictionary<string, ParticleSystem>? systems = world.Systems;
 
-        if (timeline is null || read is null || systems is null || systems.Count <= 0)
+        if (source is null || read is null || systems is null || systems.Count <= 0)
         {
             PassCritPower(frame.Tick, frame.Seeked, frame.Reloads);
 
@@ -641,13 +639,12 @@ public sealed class BurstEffects
         _played = !frame.Seeked && tick >= _offeredTick;
         _offeredTick = tick;
 
-        // The frame's clock, a seek's own after one (B876 session 5m): the moment source's, else the timeline's — set before
-        // any offerer runs, so the heal beams' fade reads it too.
-        _particles.Clock = frame.Source?.Clock ?? timeline.Clock;
+        // The client's clock, set before any offerer runs, so the heal beams' fade reads it too.
+        _particles.Clock = source.Clock;
 
-        if (!ReferenceEquals(timeline, _lastOffersOf))
+        if (!ReferenceEquals(source, _lastOffersOf))
         {
-            _lastOffersOf = timeline;
+            _lastOffersOf = source;
             _lastOffers.Clear();
             _critPower.Forget();
 
@@ -666,22 +663,22 @@ public sealed class BurstEffects
         partAt = Part("camera particles/bursts/sentries", partAt);
         AddParticleDispatches(tick, systems);
         partAt = Part("camera particles/bursts/dispatches", partAt);
-        AddWeaponMuzzleFlashes(timeline, tick, systems);
+        AddWeaponMuzzleFlashes(source.Recorder, tick, systems);
         partAt = Part("camera particles/bursts/muzzles", partAt);
-        AddDecapitationBlood(timeline, frame.Source, tick, systems);
+        AddDecapitationBlood((source as DemoMoments)?.Host, tick, systems);
         partAt = Part("camera particles/bursts/decapitations", partAt);
 
         DrawnPlayers(frame.Players);
-        KeepDrawn(timeline, tick, frame.Players, frame.Source?.DormantPlayersAt(frame.ShownTick) ?? [], frame.Playing);
+        KeepDrawn(source, tick, frame.Players, source.DormantPlayers, frame.Playing);
         partAt = Part("camera particles/bursts/players", partAt);
 
-        AddHealBeams(timeline, tick, systems);
+        AddHealBeams(source, tick, systems);
         partAt = Part("camera particles/bursts/beams", partAt);
         AddOverheals(tick, systems);
         partAt = Part("camera particles/bursts/overheals", partAt);
         AddCritBoosts(tick, systems);
         partAt = Part("camera particles/bursts/crits", partAt);
-        AddOverheadIcons(timeline, tick, systems);
+        AddOverheadIcons(source.Recorder, tick, systems);
         partAt = Part("camera particles/bursts/overhead", partAt);
         // Decided at the start of the frame's pose (`DecideEconParticles`, B69 g); offered here, placed by that pose.
         DrawEconParticles(tick, systems, _frame.Dormancy is { } dormancy ? dormancy.IsDormant : static (_, _) => false);
@@ -693,7 +690,7 @@ public sealed class BurstEffects
 
         _particles.Bursts(
             _burstsNow,
-            timeline.IntervalPerTick,
+            source.IntervalPerTick,
             systems,
             tick,
             frame.ShownTick,
@@ -731,17 +728,17 @@ public sealed class BurstEffects
     /// Keeps where a frame drew the players, for the effects a later landing steps over its tick. A paused frame draws them at
     /// their last received places (B399), which no played frame did, so it is kept only for a tick nothing played.
     /// </summary>
-    /// <param name="timeline">The demo, whose change forgets every tick kept.</param>
+    /// <param name="source">The demo, whose change forgets every tick kept.</param>
     /// <param name="tick">The whole tick shown.</param>
     /// <param name="players">The players as drawn.</param>
     /// <param name="dormant">The players out of the PVS.</param>
     /// <param name="playing">Whether the frame played.</param>
     internal void KeepDrawn(
-        DemoTimeline timeline, int tick, IReadOnlyList<ScenePlayer> players, IReadOnlyList<SceneDormantPlayer> dormant, bool playing)
+        IMomentSource source, int tick, IReadOnlyList<ScenePlayer> players, IReadOnlyList<SceneDormantPlayer> dormant, bool playing)
     {
-        if (!ReferenceEquals(timeline, _drawnOf))
+        if (!ReferenceEquals(source, _drawnOf))
         {
-            _drawnOf = timeline;
+            _drawnOf = source;
             _drawn.Forget();
         }
 
@@ -769,12 +766,12 @@ public sealed class BurstEffects
     {
         IReadOnlyDictionary<string, SoundScriptEntry>? scripts = _world.Scripts;
 
-        if (scripts is null)
+        if (scripts is null || _frame.Source is not { } source)
         {
             return;
         }
 
-        if (Whizzes.Ask(_frame.Timeline, tick, from, to, eye, scripts, order) is { } whiz)
+        if (Whizzes.Ask(source.Clock, source.IntervalPerTick, tick, from, to, eye, scripts, order) is { } whiz)
         {
             _whizzes.Add(whiz);
         }
@@ -806,7 +803,7 @@ public sealed class BurstEffects
         _whizzes.Clear();
 
         // The played frame's own guards (`StepOver`): no whiz where it would offer no tracer.
-        if (frame.Timeline is not null && world.Read is not null && world.Systems is { Count: > 0 } systems)
+        if (frame.Source is not null && world.Read is not null && world.Systems is { Count: > 0 } systems)
         {
             AddTracers(frame.Tick, systems, new Vector3(frame.Viewing.Origin.X, frame.Viewing.Origin.Y, frame.Viewing.Origin.Z), offer: false);
         }
@@ -1042,23 +1039,20 @@ public sealed class BurstEffects
     /// </code>
     /// The ragdoll owns it, so it follows the `head` attachment of the drawn body, which a decapitated corpse answers with
     /// the head left on (`GetAttachment`, `:1321-1333`), and it is offered while the body is posed. A finished one is not
-    /// offered while playing, as an owned dispatch is not (finding 86). **The corpses are the drawn ones**
-    /// (`TimelineMoments.CorpsesAt`, the host's once it has a frame; D283 group F round 7): a host frame reading several
-    /// ticks makes only what its entity list holds at its end, so its corpse in a place can differ from the timeline's — a
-    /// placeholder for one made and deleted inside it, which bleeds nothing. The bleeding places are listed as the list
-    /// grows, so a frame walks only them; a list replaced or shorter, a new host's or a restored one's, is listed again.
+    /// offered while playing, as an owned dispatch is not (finding 86). **The corpses are the client's.** The bleeding places are listed as the list
     /// *Interpolated:* `UseSillyGibs` is false (no `-sillygibs`, an ordinary client's violence, and no Pyrovision, which is
     /// not built), and the corpse's own team stands for its found player's.
     /// </remarks>
     private void AddDecapitationBlood(
-        DemoTimeline timeline, IMomentSource? source, int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
+        DemoHost? host, int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
     {
         if (!systems.TryGetValue(DecapitationBlood, out ParticleSystem? definition))
         {
             return;
         }
 
-        IReadOnlyList<SceneRagdoll> corpses = (source as TimelineMoments)?.CorpsesAt() ?? timeline.Corpses;
+        IReadOnlyList<SceneRagdoll> corpses = host?.Corpses.All ?? [];
+        bool mannVsMachine = host?.Frame?.Rules.MannVsMachine == true;
 
         if (!ReferenceEquals(_bleedingOf, corpses) || corpses.Count < _bleedingListed)
         {
@@ -1069,7 +1063,7 @@ public sealed class BurstEffects
 
         for (; _bleedingListed < corpses.Count; _bleedingListed++)
         {
-            if (Bleeds(timeline, corpses[_bleedingListed]))
+            if (Bleeds(mannVsMachine, corpses[_bleedingListed]))
             {
                 _bleeding.Add(_bleedingListed);
             }
@@ -1095,9 +1089,9 @@ public sealed class BurstEffects
     /// Whether a corpse spurts: made as a ragdoll, a decapitation, and not an invading robot in Mann vs. Machine
     /// (`!pPlayer` bleeds, so only a found player is an invader).
     /// </summary>
-    private static bool Bleeds(DemoTimeline timeline, SceneRagdoll corpse) =>
+    internal static bool Bleeds(bool mannVsMachine, SceneRagdoll corpse) =>
         !corpse.Gib && RagdollProps.IsDecapitation(corpse) &&
-        !(corpse.PlayerIndex is not null && corpse.Team == SceneTeams.Blu && timeline.RulesAt(corpse.FirstTick).MannVsMachine);
+        !(corpse.PlayerIndex is not null && corpse.Team == SceneTeams.Blu && mannVsMachine);
 
     /// <summary>The corpse list <see cref="_bleeding"/> lists.</summary>
     private IReadOnlyList<SceneRagdoll>? _bleedingOf;
@@ -1116,13 +1110,14 @@ public sealed class BurstEffects
     /// live well under that, so the picture is the same as replaying from its start. *Not built:* the revive marker's
     /// `healbeam` (MvM). In the medic's own eyes control point 0 is the hands' muzzle (<see cref="MedigunMuzzle"/>, B539).
     /// </remarks>
-    private void AddHealBeams(DemoTimeline timeline, int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
+    private void AddHealBeams(IMomentSource source, int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
     {
         ItemSchema? items = _world.Items;
+        ClientEntityList? entities = (source as DemoMoments)?.Host?.Entities;
 
         AddHealBeams(
             _frame.HealBeams?.All ?? [],
-            timeline.RecorderEntityIndex,
+            source.Recorder,
             _drawn.PlayersAt,
             beam => beam.Item is { } item ? items?.CustomParticle(item, beam.Team) : null,
             !_frame.Playing,
@@ -1130,10 +1125,7 @@ public sealed class BurstEffects
             tick,
             systems,
             _frame.FirstPerson ? _frame.Followed : null,
-            beam => beam.Owner is { } owner &&
-                    timeline.ViewmodelAt(tick, owner) is { } held &&
-                    string.Equals(held.WeaponClassName, HealBeamFeed.MedigunClassName, StringComparison.Ordinal) &&
-                    held.WeaponItem == beam.Item,
+            beam => beam.Owner is { } owner && entities?.Get(owner)?.ActiveWeapon == beam.Medigun,
             _particles.Clock);
     }
 
@@ -1839,11 +1831,11 @@ public sealed class BurstEffects
     /// origin (`PATTACH_ABSORIGIN_FOLLOW`) plus <see cref="OverheadIcons.Offset"/>, spaced across the line from the
     /// recorder's eyes to his.
     /// </summary>
-    private void AddOverheadIcons(DemoTimeline timeline, int tick, IReadOnlyDictionary<string, ParticleSystem> systems) =>
+    private void AddOverheadIcons(int? recorder, int tick, IReadOnlyDictionary<string, ParticleSystem> systems) =>
         AddOverheadIcons(
             _ => _frame.Players,
             _drawn.DormantAt,
-            timeline.RecorderEntityIndex,
+            recorder,
             _drawn.PlayersAt,
             !_frame.Playing,
             _frame.FirstPerson ? _frame.Followed : null,
@@ -2355,7 +2347,7 @@ public sealed class BurstEffects
     /// raises a medigun's parity (B415). The first-person flash arrives on the viewmodel's own counter and starts on the
     /// viewmodel — <see cref="FlashPoint"/>.
     /// </remarks>
-    private void AddWeaponMuzzleFlashes(DemoTimeline timeline, int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
+    private void AddWeaponMuzzleFlashes(int? recorder, int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
     {
         Func<string, byte[]?>? read = _world.Read;
 
@@ -2376,7 +2368,7 @@ public sealed class BurstEffects
 
             // "Don't do backblast effects in first person" — the test is `pOwner->IsLocalPlayer()`, so the recorder's own launcher
             // never has one, in any view (`tf_weapon_rocketlauncher.cpp:383`).
-            bool backblasts = what.Backblast && flash.Viewmodel is null && flash.Owner != timeline.RecorderEntityIndex;
+            bool backblasts = what.Backblast && flash.Viewmodel is null && flash.Owner != recorder;
 
             // **A flash with nothing under it — no muzzle particle and no backblast — offers nothing, so it asks for no
             // muzzle** (B577); a fresh build offered nothing too. Every other flash is built fresh, never from cache (B577

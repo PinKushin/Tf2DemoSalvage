@@ -81,7 +81,7 @@ public static class RagdollProps
     /// slam also moves (item 5). Null for one that never pauses.
     /// </param>
     /// <param name="gearVision">
-    /// The vision flags a corpse took its gear's models with (<see cref="TimelineMoments.CorpseGearVision"/>);
+    /// The vision flags a corpse took its gear's models with (<see cref="SceneRagdoll.GearVision"/>);
     /// null for none.
     /// </param>
     /// <returns>How many were appended.</returns>
@@ -331,38 +331,24 @@ public static class RagdollProps
             return Pieces();
         }
 
+        HostPlayerPose? died = corpse.Died?.On(model);
+
         into.Add(new SceneProp(
             drawnAs,
             model,
-            ScenePropTrack.Classify(model),
-            // **Sequence 0 is a KNOWN gap, not the engine's answer** (B316). An earlier version
-            // of this comment cited `LookupSequence( "RagdollSpawn" )` as the rule and that is
-            // the wrong branch: `CreateTFRagdoll` reaches for RagdollSpawn only under
-            // `else` — the LOCAL player — and takes
-            //
-            //     SetSequence( pPlayer->GetSequence() );
-            //
-            // for everyone else (`c_tf_player.cpp:757-766`). A SourceTV recording has no local
-            // player at all, so in this project's own reference demo EVERY corpse takes the
-            // copy branch. Zero is neither rule; it is what a `ScenePose` holds when nothing
-            // has set it, and it is why a corpse stands up straight.
-            //
-            // Copying needs the player's sequence and cycle, which for a player are NOT on the
-            // wire — the client rebuilds them
-            // (`docs/memory/the-player-send-table-excludes-the-animation.md`) — so the value
-            // lives in this project's own client-side animation and not in the timeline. That
-            // is the shape of the fix, and it is why it is not one line here.
+            SceneMath.Classify(model),
+            // **The dying player's animation, as `CreateTFRagdoll` copies it** (`c_tf_player.cpp:757-766`, B316), when the corpse
+            // is the model he was posed on: the physics start from his bones (`:879-915`).
             new ScenePose
             {
                 X = corpse.X,
                 Y = corpse.Y,
                 Z = corpse.Z,
 
-                // **Yaw only, because that is all `GetRenderAngles` gives a standing player.**
-                // A player's pitch lives in the head's pose parameters rather than in the body
-                // transform, so carrying it here would tip the whole corpse over backwards for
-                // anyone who died looking up.
+                // `SetAbsAngles( pPlayer->GetRenderAngles() )` (`c_tf_player.cpp:750`).
+                Pitch = corpse.Died?.RenderAngles.Pitch ?? 0f,
                 Yaw = corpse.Yaw,
+                Roll = corpse.Died?.RenderAngles.Roll ?? 0f,
                 Skin = skin,
 
                 // **The player's bodygroups, copied at death** (B395,
@@ -378,31 +364,11 @@ public static class RagdollProps
                 // imposed, which is what makes a headless corpse a real TF2 look.
                 Body = BodyAtDeath(corpse, model, appearance, bodygroups),
 
-                // **What the player was DOING when they died, so the corpse can be posed the
-                // way the engine poses it** (B316). `CreateTFRagdoll` copies the player's own
-                // animation across for anyone but the local player —
-                //
-                //     m_flAnimTime = pPlayer->m_flAnimTime;
-                //     SetSequence( pPlayer->GetSequence() );
-                //     m_flPlaybackRate = pPlayer->GetPlaybackRate();
-                //
-                // (`c_tf_player.cpp:757-766`), and a SourceTV recording has no local player at
-                // all, so every corpse in one takes that branch.
-                //
-                // **The wire already carries what that sequence was chosen FROM, on the corpse
-                // itself.** `m_vecRagdollVelocity` is the player's velocity at the moment of
-                // death and `m_bOnGround` is their ground state, which are the two inputs
-                // `PlayerAnimation` needs — so this needs no capture from the player's own
-                // entity, which is just as well: a player's speed is never on the wire and is
-                // derived from position deltas at draw time.
-                //
-                // **Horizontal only**, because the activity a player is in is chosen by ground
-                // speed; the vertical component is what the jump and fall activities read from
-                // the ground flag instead.
-                Speed = corpse.Velocity is { } moving
-                    ? MathF.Sqrt((moving.X * moving.X) + (moving.Y * moving.Y))
-                    : null,
-                Flags = corpse.OnGround ? PlayerActivityState.OnGround : 0,
+                Sequence = died?.Sequence ?? 0,
+                Cycle = died?.Cycle ?? 0f,
+                PoseParameters = died?.PoseParameters ?? [],
+                Layers = died?.Layers ?? [],
+                HostBones = died?.Bones,
 
                 // The head taken off where the bones are built (`BuildDecapitatedTransformations`, B746).
                 Decapitated = IsDecapitation(corpse),
@@ -714,7 +680,7 @@ public static class RagdollProps
             into.Add(new SceneProp(
                 FirstWornEntityIndex + (at * MostWornPerCorpse) + item,
                 model,
-                ScenePropTrack.Classify(model),
+                SceneMath.Classify(model),
 
                 // **No transform of its own, and that is not an omission.** `FollowEntity` sets
                 // `EF_BONEMERGE` and then zeroes the local origin and angles
@@ -906,7 +872,7 @@ public static class RagdollProps
     /// <summary>The server class a corpse arrives as.</summary>
     /// <remarks>
     /// **Public because the sequence a corpse rests in is decided where models are open**, which is
-    /// `EntityModels.UpdateClientSideAnimations` and not here — and it has to recognise a corpse to
+    /// `EntityModelSet.Occupy` and not here — and it has to recognise a corpse to
     /// do it (B316). A second literal there would be a second place to be wrong about the name.
     /// </remarks>
     public const string RagdollClassName = "CTFRagdoll";

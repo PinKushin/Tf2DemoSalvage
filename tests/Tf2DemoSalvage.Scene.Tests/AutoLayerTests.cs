@@ -44,7 +44,7 @@ public sealed class AutoLayerTests
         // and layerWeight stays the parent's weight, which for the main sequence is one.
         EntityModelSet models = Loaded(Window(0f, 0f, 0f, 0f));
 
-        models.Instances([Playing()], [], seconds: 0.25d);
+        models.Instances([Playing(0.25f)], [], seconds: 0.25d);
 
         PoseLayer layer = models.LayersOf(4).ShouldNotBeNull()
             .Single(entry => entry.Sequence == Layered);
@@ -61,7 +61,7 @@ public sealed class AutoLayerTests
     {
         EntityModelSet models = Loaded(Window(0f, 0f, 0f, 0f));
 
-        models.Instances([Playing()], [], seconds: 0.25d);
+        models.Instances([Playing(0.25f)], [], seconds: 0.25d);
 
         models.LayersOf(4).ShouldNotBeNull()
             .Select(entry => entry.Sequence)
@@ -82,7 +82,7 @@ public sealed class AutoLayerTests
         // block the layer. Found by sabotage; the fix is the input, not the assertion.
         EntityModelSet models = Loaded(Window(0.5f, 0.5f, 0.8f, 0.9f));
 
-        models.Instances([Playing()], [], seconds: 0.1d);
+        models.Instances([Playing(0.1f)], [], seconds: 0.1d);
 
         models.LayersOf(4).ShouldNotBeNull()
             .Select(entry => entry.Sequence)
@@ -96,7 +96,7 @@ public sealed class AutoLayerTests
         // 0.25 exactly, and with the parent at weight one the layer weight IS the ramp.
         EntityModelSet models = Loaded(Window(0.2f, 0.6f, 0.8f, 0.9f));
 
-        models.Instances([Playing()], [], seconds: 0.3d);
+        models.Instances([Playing(0.3f)], [], seconds: 0.3d);
 
         models.LayersOf(4).ShouldNotBeNull()
             .Single(entry => entry.Sequence == Layered)
@@ -109,7 +109,7 @@ public sealed class AutoLayerTests
         // `s = (end - index) / (end - tail)`. At cycle 0.85 with tail 0.8 and end 0.9 that is 0.5.
         EntityModelSet models = Loaded(Window(0.2f, 0.6f, 0.8f, 0.9f));
 
-        models.Instances([Playing()], [], seconds: 0.85d);
+        models.Instances([Playing(0.85f)], [], seconds: 0.85d);
 
         models.LayersOf(4).ShouldNotBeNull()
             .Single(entry => entry.Sequence == Layered)
@@ -122,7 +122,7 @@ public sealed class AutoLayerTests
         // Neither ramp branch is taken, so `s` keeps its initial 1.0 — the plateau.
         EntityModelSet models = Loaded(Window(0.2f, 0.6f, 0.8f, 0.9f));
 
-        models.Instances([Playing()], [], seconds: 0.7d);
+        models.Instances([Playing(0.7f)], [], seconds: 0.7d);
 
         models.LayersOf(4).ShouldNotBeNull()
             .Single(entry => entry.Sequence == Layered)
@@ -137,7 +137,7 @@ public sealed class AutoLayerTests
         EntityModelSet models = Loaded(
             Window(0.2f, 0.6f, 0.8f, 0.9f) with { Flags = StudioAutoLayerFlags.Spline });
 
-        models.Instances([Playing()], [], seconds: 0.3d);
+        models.Instances([Playing(0.3f)], [], seconds: 0.3d);
 
         models.LayersOf(4).ShouldNotBeNull()
             .Single(entry => entry.Sequence == Layered)
@@ -153,7 +153,7 @@ public sealed class AutoLayerTests
         EntityModelSet models = Loaded(
             Window(0.2f, 0.6f, 0.8f, 0.9f) with { Flags = StudioAutoLayerFlags.NoBlend });
 
-        models.Instances([Playing()], [], seconds: 0.3d);
+        models.Instances([Playing(0.3f)], [], seconds: 0.3d);
 
         models.LayersOf(4).ShouldNotBeNull()
             .Single(entry => entry.Sequence == Layered)
@@ -170,7 +170,7 @@ public sealed class AutoLayerTests
         EntityModelSet without = Loaded(
             Window(0f, 0f, 0f, 0f) with { Flags = StudioAutoLayerFlags.Local }, localSequence: false);
 
-        without.Instances([Playing()], [], seconds: 0.25d);
+        without.Instances([Playing(0.25f)], [], seconds: 0.25d);
 
         without.LayersOf(4).ShouldNotBeNull()
             .Select(entry => entry.Sequence)
@@ -179,7 +179,7 @@ public sealed class AutoLayerTests
         EntityModelSet with = Loaded(
             Window(0f, 0f, 0f, 0f) with { Flags = StudioAutoLayerFlags.Local }, localSequence: true);
 
-        with.Instances([Playing()], [], seconds: 0.25d);
+        with.Instances([Playing(0.25f)], [], seconds: 0.25d);
 
         with.LayersOf(4).ShouldNotBeNull()
             .Select(entry => entry.Sequence)
@@ -211,7 +211,7 @@ public sealed class AutoLayerTests
             ],
             localSequence: true);
 
-        models.Instances([Playing()], [], seconds: 0.25d);
+        models.Instances([Playing(0.25f)], [], seconds: 0.25d);
 
         IReadOnlyList<PoseLayer> composed = models.LayersOf(4).ShouldNotBeNull();
 
@@ -250,7 +250,7 @@ public sealed class AutoLayerTests
             },
             localSequence: true);
 
-        models.Instances([Playing()], [], seconds: 0.25d);
+        models.Instances([Playing(0.25f)], [], seconds: 0.25d);
 
         models.LayersOf(4).ShouldNotBeNull()
             .Select(entry => entry.Sequence)
@@ -288,7 +288,7 @@ public sealed class AutoLayerTests
             },
             localSequence: true);
 
-        models.Instances([Playing()], [], seconds: 0.25d);
+        models.Instances([Playing(0.25f)], [], seconds: 0.25d);
 
         PoseLayer applied = models.LayersOf(4).ShouldNotBeNull()
             .Single(entry => entry.Sequence == Layered);
@@ -311,7 +311,7 @@ public sealed class AutoLayerTests
     {
         PropModels.ModelFrames Frames() => Built([Window(0f, 0f, 0f, 0f)], localSequence: false);
         EntityModelSet models = new() { Geometry = _ => Frames() };
-        SceneProp held = Playing() with { Pose = new ScenePose { Sequence = Parent, Cycle = wire }, ClientSideAnimated = false };
+        SceneProp held = Playing() with { Pose = new ScenePose { Sequence = Parent, Cycle = wire } };
 
         models.Add([held], _ => Frames());
         models.Instances([held], [], seconds: 0.25d);
@@ -334,15 +334,14 @@ public sealed class AutoLayerTests
             Tail: tail,
             End: end);
 
-    /// <summary>A prop playing the parent sequence, client-side animated so its cycle advances.</summary>
-    private static SceneProp Playing() =>
+    /// <summary>A prop playing the parent sequence at the given cycle.</summary>
+    private static SceneProp Playing(float cycle = 0f) =>
         new(
             4,
             "models/props_gameplay/resupply_locker.mdl",
-            ScenePropTrack.Classify("models/props_gameplay/resupply_locker.mdl"),
-            new ScenePose { Sequence = Parent, Cycle = 0f },
-            null,
-            ClientSideAnimated: true);
+            SceneMath.Classify("models/props_gameplay/resupply_locker.mdl"),
+            new ScenePose { Sequence = Parent, Cycle = cycle },
+            null);
 
     /// <summary>A model set holding one prop whose sequence declares the given autolayer.</summary>
     private static EntityModelSet Loaded(StudioAutoLayer layer, bool localSequence = false) =>

@@ -2,44 +2,6 @@ using System.Collections.Generic;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
-/// <summary>One drawn frame's local vision flags (B873 review 6, items 2-3): what <see cref="VisionModels.Resolve"/> reads.</summary>
-/// <param name="Vision">`g_nLocalPlayerVisionFlags` of the frame.</param>
-/// <param name="WeaponVision">`g_nLocalPlayerVisionFlagsWeaponsCheck` of the frame.</param>
-/// <param name="Playback">The playback's renders, and the watcher's `tf_spectate_pyrovision` as each update was played.</param>
-public sealed record VisionFrame(int Vision, int WeaponVision, ConVarPlayback Playback)
-{
-    /// <summary>The model drawn for a prop's choices this frame.</summary>
-    /// <param name="model">The prop's `m_nModelIndex` model.</param>
-    /// <param name="vision">Its choices.</param>
-    /// <param name="parachuteActive">Whether its parachute owner holds `TF_COND_PARACHUTE_ACTIVE` now.</param>
-    /// <param name="headset">The TF2VRH's alternate model while its wearer uses a VR headset; null otherwise.</param>
-    /// <returns>The model; "" for the NULL pointer.</returns>
-    /// <remarks>
-    /// A TF weapon's translation takes the weapon flags its update USED (<see cref="VisionModels.Updated"/>), with the cvar
-    /// as that update was played (<see cref="ConVarPlayback"/>); everything else takes this frame's (B873 review 7, item 1).
-    /// </remarks>
-    public string Resolve(string model, VisionModels vision, bool parachuteActive, string? headset = null)
-    {
-        System.ArgumentNullException.ThrowIfNull(vision);
-
-        // The computation of the render that read the update, which its `OnDataChanged` translated with (B873 review 12,
-        // item 5; review 12d); none before this playback rendered it, which no drawn frame can be.
-        int weaponVision = vision.Updated is { } update
-            ? (Playback.PlayedBy(update.Read) ?? default).With(Playback.PlayedWith(update.Read)).WeaponVision
-            : WeaponVision;
-
-        return vision.Resolve(model, Vision, weaponVision, parachuteActive, headset);
-    }
-}
-
-/// <summary>A TF weapon's update: its tick, whose render's flags its `OnDataChanged` translated with (B873 review 7, item 1).</summary>
-/// <param name="Tick">The update's tick, which says what `tf_spectate_pyrovision` it was played with.</param>
-/// <param name="Read">
-/// The commands read through the packet that carried it, which says which render read it (B873 review 13, item 1): a skip's
-/// loop boundary can split a tick, so its tick does not.
-/// </param>
-public readonly record struct VisionUpdate(int Tick, int Read);
-
 /// <summary>
 /// What `ValidateModelIndex` chooses among at every draw (B873 review 6, items 2, 4, 5): the entity's
 /// `m_nModelIndexOverrides`, and for a wearable or an ammo pack its `GetWorldModelIndex()`, all decided by the local
@@ -54,9 +16,6 @@ public readonly record struct VisionUpdate(int Tick, int Read);
 /// TF weapon's at its last update; null when no translation applies and `m_nModelIndex` stands.
 /// </param>
 /// <param name="WorldPyro">What it translates to with `TF_VISION_FILTER_PYRO` in the weapon flags.</param>
-/// <param name="Updated">
-/// For a TF weapon, the update that chose between the two and the flags it used; null for a per-draw choice.
-/// </param>
 /// <param name="ParachuteOwner">A B.A.S.E. Jumper's owner, whose `TF_COND_PARACHUTE_ACTIVE` chooses; null otherwise.</param>
 /// <param name="ParachuteOpen">The open pack's model ("" for an index the tables lack).</param>
 /// <param name="ParachuteClosed">The closed pack's.</param>
@@ -81,7 +40,6 @@ public sealed record VisionModels(
     string? None,
     string? World,
     string? WorldPyro,
-    VisionUpdate? Updated = null,
     int? ParachuteOwner = null,
     string? ParachuteOpen = null,
     string? ParachuteClosed = null,
@@ -109,8 +67,8 @@ public sealed record VisionModels(
     /// <param name="model">`m_nModelIndex` as the build set it, which stands when nothing here applies.</param>
     /// <param name="vision">`g_nLocalPlayerVisionFlags` of the drawn frame.</param>
     /// <param name="weaponVision">
-    /// `g_nLocalPlayerVisionFlagsWeaponsCheck`: of the drawn frame for a per-draw choice, the flags <see cref="Updated"/>
-    /// used for a TF weapon.
+    /// `g_nLocalPlayerVisionFlagsWeaponsCheck`: of the drawn frame for a per-draw choice, the flags its last update used
+    /// for a TF weapon.
     /// </param>
     /// <param name="parachuteActive">Whether <see cref="ParachuteOwner"/> holds `TF_COND_PARACHUTE_ACTIVE` now.</param>
     /// <param name="headset">

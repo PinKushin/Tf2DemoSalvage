@@ -117,14 +117,14 @@ public sealed class PoseParameterConformanceTests
     {
         // 0.9 to 0.1 is 0.2 the short way and 0.8 the long way. Halfway must be 0.0, which is the
         // wrap itself — the linear answer is 0.5, the far side of the range.
-        ScenePropTrack.LoopingLerp(from: 0.9f, to: 0.1f, fraction: 0.5f).ShouldBe(0f, 1e-5f);
+        SceneMath.LoopingLerp(from: 0.9f, to: 0.1f, fraction: 0.5f).ShouldBe(0f, 1e-5f);
     }
 
     [Test]
     public void LoopingLerp_WithinHalfTheRange_IsPlainInterpolation()
     {
         // 0.3 to 0.6 is 0.3 apart, under the 0.5 threshold, so nothing wraps and halfway is 0.45.
-        ScenePropTrack.LoopingLerp(from: 0.3f, to: 0.6f, fraction: 0.5f).ShouldBe(0.45f, 1e-5f);
+        SceneMath.LoopingLerp(from: 0.3f, to: 0.6f, fraction: 0.5f).ShouldBe(0.45f, 1e-5f);
     }
 
     /// <remarks>
@@ -136,7 +136,7 @@ public sealed class PoseParameterConformanceTests
     public void LoopingLerp_AtExactlyHalfTheRange_Wraps()
     {
         // 0.25 to 0.75 wrapped: from becomes 1.25, halfway is 1.0, which reduces to 0.
-        ScenePropTrack.LoopingLerp(from: 0.25f, to: 0.75f, fraction: 0.5f).ShouldBe(0f, 1e-5f);
+        SceneMath.LoopingLerp(from: 0.25f, to: 0.75f, fraction: 0.5f).ShouldBe(0f, 1e-5f);
     }
 
     /// <remarks>
@@ -148,76 +148,7 @@ public sealed class PoseParameterConformanceTests
     {
         // 0.8 to 0.2 wrapped puts `to` at 1.2; three quarters of the way is 1.1, which reduces to
         // 0.1 rather than staying above the top of the range.
-        ScenePropTrack.LoopingLerp(from: 0.8f, to: 0.2f, fraction: 0.75f).ShouldBe(0.1f, 1e-5f);
-    }
-
-    /// <remarks>
-    /// **The payoff of the loop flags, and the case the whole seam exists for.** A sentry pointing
-    /// near due south sends a yaw either side of the wrap: 179 degrees normalises to 0.997 and −179
-    /// to 0.003, two degrees apart on the model and 0.994 apart as numbers. Interpolated plainly,
-    /// the barrel sweeps 358 degrees the wrong way over a whole interpolation window.
-    /// </remarks>
-    [Test]
-    public void At_ALoopingPoseParameterAcrossTheWrap_TakesTheShortWay()
-    {
-        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry3.mdl");
-
-        // aim_pitch does not loop; aim_yaw does. Both stated, because a fixture that flagged everything
-        // could not tell "used the model's answer" from "wrapped unconditionally".
-        //
-        // **Through `OnNewModel` rather than by assigning the table** (B383). The engine's `SetMaxCount`
-        // and `SetLooping` are one call site and the resize WIPES the flags
-        // (`interpolatedvar.h:1272`), so setting the table alone would leave the history one component
-        // wide and silently drop the second parameter.
-        track.OnNewModel([false, true], at: 0, staticPropModel: false);
-
-        track.Add(0, new ScenePose { PoseParameters = [0.5f, 0.997f] });
-        track.Add(10, new ScenePose { PoseParameters = [0.5f, 0.003f] });
-
-        // **Sampled a full interpolation delay past the midpoint.** A client draws `cl_interp`
-        // behind the present (B267), so asking at tick 5 asks about a moment before the first
-        // keyframe and gets it back whole — a sample that measures nothing.
-        ScenePose between = track.At(13d)!.Value;
-
-        // Halfway across a two-degree gap that straddles the wrap is the wrap itself: 180 degrees,
-        // which is 1.0 reduced to 0. The plain answer would be 0.5 — dead ahead, the far side.
-        between.PoseParameters[1].ShouldBe(0f, 0.01f);
-    }
-
-    /// <remarks>
-    /// **The control**: the same two keyframes with the model saying nothing loops must give the
-    /// plain answer. Without this the test above passes against code that wraps everything, which
-    /// would be wrong for <c>aim_pitch</c> — a barrel that reached its −50 limit would leap to +50.
-    /// </remarks>
-    [Test]
-    public void At_ANonLoopingPoseParameterAcrossTheSameGap_Interpolates()
-    {
-        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry3.mdl");
-
-        track.Add(0, new ScenePose { PoseParameters = [0.997f] });
-        track.Add(10, new ScenePose { PoseParameters = [0.003f] });
-
-        ScenePose between = track.At(13d)!.Value;
-
-        between.PoseParameters[0].ShouldBe(0.5f, 0.01f);
-    }
-
-    /// <remarks>
-    /// Two keyframes carrying the same values hand the same array back rather than allocating a
-    /// copy, which is the common case for every entity whose parameters are not moving. Asserted on
-    /// the REFERENCE, since the values would match either way and the allocation is the point.
-    /// </remarks>
-    [Test]
-    public void At_TwoKeyframesWithTheSameParameters_ReuseTheArray()
-    {
-        float[] values = [0.25f, 0.75f];
-
-        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry3.mdl");
-
-        track.Add(0, new ScenePose { PoseParameters = values });
-        track.Add(10, new ScenePose { X = 100f, PoseParameters = values });
-
-        track.At(13d)!.Value.PoseParameters.ShouldBeSameAs(values);
+        SceneMath.LoopingLerp(from: 0.8f, to: 0.2f, fraction: 0.75f).ShouldBe(0.1f, 1e-5f);
     }
 
     /// <remarks>

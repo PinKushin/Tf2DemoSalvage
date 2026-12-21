@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
@@ -65,6 +66,29 @@ public sealed class DemoPreRead
     /// <summary>`cl.m_nMaxClients`, or 0 before any `svc_ServerInfo`.</summary>
     public int MaxClients { get; private init; }
 
+    /// <summary>The playback tick the first packet is read on, or 0 with none.</summary>
+    /// <remarks>Never a signon's: its block tick is the server's when recording began (<c>z1800</c>: 70,718).</remarks>
+    public int FirstTick => ViewCommands.FirstOrDefault(static command => command.Type == DemoCommandType.Packet).Tick;
+
+    /// <summary>
+    /// The playback tick the demo player reads `dem_stop` on (<see cref="DemoPacketReader.LastWaitedTick"/>, B937): the
+    /// transport's end, whatever the header's count says.
+    /// </summary>
+    public int StopTick { get; private init; }
+
+    /// <summary>
+    /// Whether the recording carries a camera of its own: a packet's `democmdinfo_t` with an origin, in a demo SourceTV did not
+    /// record. SourceTV leaves every one blank.
+    /// </summary>
+    public bool HasRecordedView =>
+        !IsSourceTv && ViewCommands.Any(static command => command.IsPacket && command.View.Origin != (0f, 0f, 0f));
+
+    /// <summary>
+    /// Whether a full <c>PacketEntities</c> was read: the engine drops every delta before one and never reaches signon state 6,
+    /// so a demo without one draws no entity (B880 review 14, item 7).
+    /// </summary>
+    public bool ReadAFullSnapshot { get; private init; }
+
     /// <summary>
     /// The watcher's own interp (`cl_interp` and friends from his config) under the server's bounds as they stand at each
     /// tick (B849): `GetClientInterpAmount` is computed when asked, so a bound set mid-recording delays from its tick on.
@@ -96,6 +120,8 @@ public sealed class DemoPreRead
         float interval = 0f;
         bool sourceTv = false;
         int maxClients = 0;
+        int stopTick = 0;
+        bool stopped = false;
         PrecacheArrivals arrivals = new();
         List<PrecacheArrival> precached = [];
 
@@ -107,6 +133,12 @@ public sealed class DemoPreRead
             }
 
             int readAt = ticks.ReadAt(command.Type, command.Tick);
+
+            stopped |= command.Type == DemoCommandType.Stop;
+            if (!stopped && DemoPacketReader.Waits(command.Type))
+            {
+                stopTick = Math.Max(stopTick, command.Tick);
+            }
 
             if (command.Type is DemoCommandType.SyncTick or DemoCommandType.Stop)
             {
@@ -180,6 +212,7 @@ public sealed class DemoPreRead
         return new DemoPreRead(views, changes)
         {
             IntervalPerTick = interval, IsSourceTv = sourceTv, MaxClients = maxClients, Precached = precached,
+            StopTick = stopTick, ReadAFullSnapshot = ticks.SignonFull,
         };
     }
 }

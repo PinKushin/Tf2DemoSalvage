@@ -60,19 +60,16 @@ internal static class SyntheticProp
     /// </remarks>
     public const int Effects = 0x050;
 
-    /// <summary>The prop's pose at a tick, read the way the renderer reads it.</summary>
-    /// <param name="timeline">A timeline built from one of this fixture's demos.</param>
-    /// <param name="at">The tick to sample.</param>
+    /// <summary>The prop's pose in the frame at a tick, read the way the renderer reads it.</summary>
+    /// <param name="played">One of this fixture's demos.</param>
+    /// <param name="at">The playback tick.</param>
     /// <returns>The prop's pose.</returns>
     /// <exception cref="InvalidOperationException">The prop was not drawn at that tick.</exception>
-    public static ScenePose PoseAt(DemoTimeline timeline, double at)
+    public static ScenePose PoseAt(DemoTimeline played, int at)
     {
-        ArgumentNullException.ThrowIfNull(timeline);
+        ArgumentNullException.ThrowIfNull(played);
 
-        List<SceneProp> drawn = [];
-        timeline.PropsAt(at, drawn);
-
-        foreach (SceneProp prop in drawn)
+        foreach (SceneProp prop in played.PropsAt(at))
         {
             if (prop.EntityIndex == PropEntityIndex)
             {

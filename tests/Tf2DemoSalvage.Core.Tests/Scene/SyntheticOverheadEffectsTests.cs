@@ -26,7 +26,7 @@ public sealed class SyntheticOverheadEffectsTests
                 PlayerCond = Marked, RecorderSlot = recorderSlot,
             }));
 
-        timeline.Frames.Single(frame => frame.Tick == 100).Players.Single().OverheadEffects?.Select(icon => icon.Name)
+        timeline.PlayersAt(100).Single().OverheadEffects?.Select(icon => icon.Name)
             .ShouldBe(expected);
     }
 
@@ -50,10 +50,10 @@ public sealed class SyntheticOverheadEffectsTests
                 PlayerCond = Marked, PlayerCondEx2 = 1 << (91 - 64),
             }));
 
-        timeline.Frames.Single(frame => frame.Tick == 100).Players.Single().OverheadEffects
+        timeline.PlayersAt(100).Single().OverheadEffects
             .ShouldBe([new OverheadIcon("mark_for_death", 100)], "the control: first made at 100");
         timeline.DormantPlayersAt(101).ShouldHaveSingleItem().OverheadEffects.ShouldBe([new OverheadIcon("mark_for_death", 101)]);
-        timeline.Frames.Single(frame => frame.Tick == 102).Players.Single().OverheadEffects
+        timeline.PlayersAt(102).Single().OverheadEffects
             .ShouldBe([new OverheadIcon("mark_for_death", 101), new OverheadIcon("powerup_icon_haste_blue", 102)]);
     }
 }

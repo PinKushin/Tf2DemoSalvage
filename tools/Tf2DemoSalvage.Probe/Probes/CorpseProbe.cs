@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Presentation;
 using Tf2DemoSalvage.Scene;
 
@@ -506,7 +507,7 @@ public sealed class CorpseProbe : IProbe
         // body 0 drew (B395). Schema only: this asks what the items DECLARE, so it needs no model
         // set, which is the expensive half.
         IPlayerAppearance wardrobe =
-            DemoAppearance.Ensure(DemoAppearance.None, timeline, install, NullLogger.Instance);
+            DemoAppearance.Ensure(DemoAppearance.None, demo: null, install, NullLogger.Instance);
 
         int declaring = 0;
         int corpsesAffected = 0;

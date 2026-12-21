@@ -19,7 +19,7 @@ public sealed class WeaponAssociationCorpusTests
     [Test]
     public void PropsAt_ABotkillerWhoseLauncherIsHolstered_NamesTheLauncherThePropsLack()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo(Match));
+        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo(Match));
         List<SceneProp> props = [];
         timeline.PropsAt(20000, props);
 

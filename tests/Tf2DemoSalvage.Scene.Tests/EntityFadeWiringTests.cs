@@ -108,7 +108,7 @@ public sealed class EntityFadeWiringTests
             new(
                 1,
                 "models/props_gameplay/cap_point_base.mdl",
-                ScenePropTrack.Classify("models/props_gameplay/cap_point_base.mdl"),
+                SceneMath.Classify("models/props_gameplay/cap_point_base.mdl"),
                 new ScenePose { X = 2000f, FadeMinimumDistance = -1f, FadeMaximumDistance = 0f, FadeScale = 0f },
                 null),
         ];
@@ -246,7 +246,7 @@ public sealed class EntityFadeWiringTests
         List<ModelInstance> instances = [];
         SceneProp[] props =
         [
-            new(1, "models/props/crate.mdl", ScenePropTrack.Classify("models/props/crate.mdl"), new ScenePose { X = 1000f, FadeScale = scale }, null),
+            new(1, "models/props/crate.mdl", SceneMath.Classify("models/props/crate.mdl"), new ScenePose { X = 1000f, FadeScale = scale }, null),
         ];
 
         models.Add(props, ModelFramesFixture.BoxedTriangle);
@@ -271,9 +271,9 @@ public sealed class EntityFadeWiringTests
         };
         List<ModelInstance> instances = [];
         SceneProp parent = new(
-            1, "models/props/crate.mdl", ScenePropTrack.Classify("models/props/crate.mdl"), new ScenePose { X = 1000f }, null);
+            1, "models/props/crate.mdl", SceneMath.Classify("models/props/crate.mdl"), new ScenePose { X = 1000f }, null);
         SceneProp child = new(
-            2, "models/props/barrel.mdl", ScenePropTrack.Classify("models/props/barrel.mdl"), new ScenePose { FadeScale = 1f }, 1);
+            2, "models/props/barrel.mdl", SceneMath.Classify("models/props/barrel.mdl"), new ScenePose { FadeScale = 1f }, 1);
         SceneProp[] props = [parent, child];
 
         models.Add(props, ModelFramesFixture.BoxedTriangle);
@@ -307,7 +307,7 @@ public sealed class EntityFadeWiringTests
         new(
             1,
             "models/props/crate.mdl",
-            ScenePropTrack.Classify("models/props/crate.mdl"),
+            SceneMath.Classify("models/props/crate.mdl"),
             new ScenePose
             {
                 X = x,
@@ -321,7 +321,7 @@ public sealed class EntityFadeWiringTests
         new(
             1,
             "models/props/crate.mdl",
-            ScenePropTrack.Classify("models/props/crate.mdl"),
+            SceneMath.Classify("models/props/crate.mdl"),
             new ScenePose { X = x },
             null);
 

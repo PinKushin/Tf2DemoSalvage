@@ -43,7 +43,7 @@ public sealed class FramePresenterTests
         return new FramePresenter(models, moment, moments, sound, NullLogger.Instance, NullLogger.Instance);
     }
 
-    private static ViewFrame Frame(DemoTimeline? timeline = null, int tick = 4321) =>
+    private static ViewFrame Frame(DemoMoments? timeline = null, int tick = 4321) =>
         new(timeline, null, null, tick, tick, false, false, null, 1280, 720, 0.016f, 0d, true, true, true) { TransportPaused = true };
 
     /// <remarks>
@@ -131,11 +131,11 @@ public sealed class FramePresenterTests
     [Test]
     public void DrawOver_BeforeAndAfterTheHostReadASet_GatesTheVoiceIconsByItsValues()
     {
-        byte[] demo = SyntheticPlayer.DemoWithMessagesAt((10, [new Core.Net.SetConVarMessage([new("mp_tournament", "2")])]));
-        DemoTimeline timeline = DemoTimeline.Build(demo);
+        byte[] demo = SyntheticPlayer.DemoOfOnePlayerWithMessagesAt((1, []), (10, [new Core.Net.SetConVarMessage([new("mp_tournament", "2")])]));
+        DemoMoments timeline = Hosted.Build(demo);
         using DemoPlayback playback = new(
             SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => false), 0.25);
-        FramePresenter frames = Presenter(new TimelineMoments(timeline) { Playback = playback }, out MomentPresenter moments);
+        FramePresenter frames = Presenter(Hosted.On(demo, playback), out MomentPresenter moments);
 
         frames.DrawOver(Frame(timeline, 0), AlongX, new FakeFrameDevice());
         string before = frames.VoiceIconConVars.GetString("mp_tournament");
@@ -183,7 +183,7 @@ public sealed class FramePresenterTests
     [Test]
     public void DrawOver_WithAMapLoaded_UploadsTheLightmapThenTheDecalsThenTheParticles()
     {
-        DemoTimeline timeline = SyntheticEffects.TimelineWrittenWith(PlayerFlagLayout.Current);
+        DemoMoments timeline = Hosted.OnePlayer();
         LoadedMap map = SyntheticMap.Read(timeline.Precached);
 
         // The light styles are the drawn host's (D283 group G), and so are the decals: a demo of one player and two decals, played
@@ -199,7 +199,7 @@ public sealed class FramePresenterTests
             playback.Host.RunFrame(playback.Host.IntervalPerTick);
         }
 
-        FramePresenter frames = Presenter(new TimelineMoments(timeline) { Playback = playback });
+        FramePresenter frames = Presenter(Hosted.On(demo, playback));
         FakeFrameDevice device = new();
 
         frames.LevelInit(map, doPixelVisibility: true);
@@ -287,7 +287,7 @@ public sealed class FramePresenterTests
     public void ShowMomentOver_ANewDemoAtTheSameTickAndJumpCount_IsASkip()
     {
         FramePresenter frames = Presenter();
-        DemoTimeline next = SyntheticEffects.TimelineWrittenWith(PlayerFlagLayout.Current);
+        DemoMoments next = Hosted.OnePlayer();
 
         frames.ShowMomentOver(Frame(tick: 500), 500d, static tick => Frame(tick: (int)tick), jumps: 1);
         int skips = frames.Skip.ShouldNotBeNull().Skips;
@@ -349,7 +349,7 @@ public sealed class FramePresenterTests
         HudState state = frames.WithIdTargets(
             looking,
             100,
-            Frame(SyntheticEffects.TimelineWrittenWith(PlayerFlagLayout.Current)),
+            Frame(Hosted.OnePlayer()),
             () =>
             {
                 asked++;

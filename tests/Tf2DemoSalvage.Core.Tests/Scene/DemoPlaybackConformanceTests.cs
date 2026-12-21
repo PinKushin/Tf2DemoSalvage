@@ -22,11 +22,11 @@ public sealed class DemoPlaybackConformanceTests
             SyntheticDemo.Synced(demo),
             SyntheticDemo.DefaultProtocol,
             new ClientInterp(),
-            _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
+            _ => new ClientEntityList(_ => false, SweptTrack.Facts.FactsOf),
             snapshotSeconds);
 
     private static byte[] Demo(int seed) =>
-        CheckpointWindowSweepConformanceTests.Generate(new Random(seed), extended: false, out _, out _);
+        SweptTrack.Generate(new Random(seed), extended: false, out _, out _);
 
     private static string Digest(DemoPlayback playback) => playback.Host.Digest();
 
@@ -34,7 +34,7 @@ public sealed class DemoPlaybackConformanceTests
     private static readonly ViewGates Drawn = ViewGates.Drawn;
 
     /// <summary>A frame of between a third of a tick and two ticks, so frames run no tick, one, or two.</summary>
-    private static double FrameTime(Random random) => (0.3 + (1.9 * random.NextDouble())) * ScenePropTrack.Tf2TickInterval;
+    private static double FrameTime(Random random) => (0.3 + (1.9 * random.NextDouble())) * SceneMath.Tf2TickInterval;
 
     /// <summary>Plays to `dem_stop`, recording each frame's playback tick, whether it was synced, and the host's digest.</summary>
     private static List<(int Tick, bool Synced, string Digest)> PlayToTheEnd(DemoPlayback playback, Random frames)
@@ -64,7 +64,7 @@ public sealed class DemoPlaybackConformanceTests
         PlayToTheEnd(playback, new Random(0));
         (int Tick, double Drawn, string Digest) last = (playback.Host.PlaybackTick, playback.Host.DrawnTick, Digest(playback));
 
-        playback.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+        playback.RunFrame(SceneMath.Tf2TickInterval, Drawn);
         playback.AdvanceTo(playback.Host.DrawnTick + 3.5, jumped: false, Drawn);
 
         (playback.Host.PlaybackTick, playback.Host.DrawnTick, Digest(playback)).ShouldBe(last);
@@ -114,7 +114,7 @@ public sealed class DemoPlaybackConformanceTests
         using DemoPlayback playback = Playback(Demo(0), 0.25);
 
         Should.Throw<ArgumentOutOfRangeException>(() => playback.RunFrame(frameTime, Drawn));
-        playback.Seek(40, ScenePropTrack.Tf2TickInterval, Drawn);
+        playback.Seek(40, SceneMath.Tf2TickInterval, Drawn);
 
         playback.Host.PlaybackTick.ShouldBeGreaterThanOrEqualTo(40);
     }
@@ -131,7 +131,7 @@ public sealed class DemoPlaybackConformanceTests
     [TestCase(false, true)]
     public void RunFrame_AfterASeekBack_KeepsTheRecordedFramesOnlyWhenTheFloatTimeAndGatesMatch(bool differsAsFloat, bool otherGates)
     {
-        double recordedTime = ScenePropTrack.Tf2TickInterval;
+        double recordedTime = SceneMath.Tf2TickInterval;
         double again = differsAsFloat ? MathF.BitIncrement((float)recordedTime) : (float)recordedTime;
         (BitConverter.DoubleToInt64Bits(again) == BitConverter.DoubleToInt64Bits(recordedTime)).ShouldBeFalse();
         int toSync = 0;
@@ -187,7 +187,7 @@ public sealed class DemoPlaybackConformanceTests
         using DemoPlayback playback = Playback(Demo(0), 0.25);
         while (!playback.Host.Synced || playback.Host.PlaybackTick < 20)
         {
-            playback.RunFrame(2 * ScenePropTrack.Tf2TickInterval, Drawn);
+            playback.RunFrame(2 * SceneMath.Tf2TickInterval, Drawn);
         }
 
         DemoHost host = playback.Host;
@@ -252,13 +252,13 @@ public sealed class DemoPlaybackConformanceTests
 
             List<(int Tick, bool Synced, string Digest)> played = PlayToTheEnd(playback, new Random(seed));
             int last = played.Where(frame => frame.Synced).Max(frame => frame.Tick);
-            playback.Seek(last / 2, ScenePropTrack.Tf2TickInterval, Drawn);
+            playback.Seek(last / 2, SceneMath.Tf2TickInterval, Drawn);
             playback.WaitForRecorder();
 
             // Backward, forward past the current frame, the start, and the same tick twice.
             foreach (int target in (int[])[last / 2, last / 4, (3 * last) / 4, 0, last, last / 3, last / 3])
             {
-                playback.Seek(target, ScenePropTrack.Tf2TickInterval, Drawn);
+                playback.Seek(target, SceneMath.Tf2TickInterval, Drawn);
 
                 (playback.Host.PlaybackTick, Digest(playback)).ShouldBe(
                     (Landing(played, target).Tick, Landing(played, target).Digest), $"seed {seed}, target {target}");
@@ -287,15 +287,15 @@ public sealed class DemoPlaybackConformanceTests
         List<(int Tick, bool Synced, string Digest)> first = PlayToTheEnd(playback, new Random(1));
         int last = first.Where(frame => frame.Synced).Max(frame => frame.Tick);
 
-        playback.Seek(last / 3, ScenePropTrack.Tf2TickInterval, Drawn);
+        playback.Seek(last / 3, SceneMath.Tf2TickInterval, Drawn);
         int turn = playback.Host.PlaybackTick;
         List<(int Tick, bool Synced, string Digest)> second = PlayToTheEnd(playback, new Random(99));
         playback.WaitForRecorder();
 
-        playback.Seek((2 * last) / 3, ScenePropTrack.Tf2TickInterval, Drawn);
+        playback.Seek((2 * last) / 3, SceneMath.Tf2TickInterval, Drawn);
         Digest(playback).ShouldBe(Landing(second, (2 * last) / 3).Digest);
 
-        playback.Seek(turn - 5, ScenePropTrack.Tf2TickInterval, Drawn);
+        playback.Seek(turn - 5, SceneMath.Tf2TickInterval, Drawn);
         Digest(playback).ShouldBe(Landing(first, turn - 5).Digest);
     }
 
@@ -325,11 +325,11 @@ public sealed class DemoPlaybackConformanceTests
         }
 
         playback.WaitForRecorder();
-        playback.Seek(last / 6, ScenePropTrack.Tf2TickInterval, Drawn);
+        playback.Seek(last / 6, SceneMath.Tf2TickInterval, Drawn);
         List<(int Tick, bool Synced, string Digest)> second = [];
         while (!playback.Host.Stopped)
         {
-            playback.RunFrame(0.3 * ScenePropTrack.Tf2TickInterval, Drawn);
+            playback.RunFrame(0.3 * SceneMath.Tf2TickInterval, Drawn);
             second.Add((playback.Host.PlaybackTick, playback.Host.Synced, Digest(playback)));
         }
 
@@ -338,7 +338,7 @@ public sealed class DemoPlaybackConformanceTests
 
         foreach (int target in (int[])[(3 * last) / 4, (9 * last) / 10])
         {
-            playback.Seek(target, ScenePropTrack.Tf2TickInterval, Drawn);
+            playback.Seek(target, SceneMath.Tf2TickInterval, Drawn);
 
             Digest(playback).ShouldBe(Landing(second, target).Digest, $"target {target}");
         }
@@ -349,7 +349,7 @@ public sealed class DemoPlaybackConformanceTests
     public void Seek_PastTheFramesPlayed_RunsTheViewersFrames()
     {
         byte[] demo = Demo(2);
-        double viewer = 0.7 * ScenePropTrack.Tf2TickInterval;
+        double viewer = 0.7 * SceneMath.Tf2TickInterval;
         Random rate = new(2);
         double[] opening = [.. Enumerable.Range(0, 40).Select(_ => FrameTime(rate))];
 
@@ -381,7 +381,7 @@ public sealed class DemoPlaybackConformanceTests
     public async Task Seek_PastTheFramesPlayedWithTheWalkDone_LandsFromTheWalksSnapshot()
     {
         byte[] demo = Demo(2);
-        double viewer = 0.7 * ScenePropTrack.Tf2TickInterval;
+        double viewer = 0.7 * SceneMath.Tf2TickInterval;
         using DemoPlayback sought = Playback(demo, snapshotSeconds: 0);
         await sought.WalkAhead().ConfigureAwait(false);
         Opening(sought, new Random(2));
@@ -403,7 +403,7 @@ public sealed class DemoPlaybackConformanceTests
     public void Seek_PastTheWalksReach_WaitsThenLandsFromTheWalk()
     {
         byte[] demo = Demo(2);
-        double viewer = 0.7 * ScenePropTrack.Tf2TickInterval;
+        double viewer = 0.7 * SceneMath.Tf2TickInterval;
         using DemoPlayback sought = Playback(demo, snapshotSeconds: 0);
         Opening(sought, new Random(2));
         int target = (sought.Host.PlaybackTick + LastTick(demo)) / 2;
@@ -477,7 +477,7 @@ public sealed class DemoPlaybackConformanceTests
     public async Task Seek_PastTheWalksSnapshotsBeforeAnyFrame_LandsFromTheWalk()
     {
         byte[] demo = Demo(2);
-        double viewer = 0.7 * ScenePropTrack.Tf2TickInterval;
+        double viewer = 0.7 * SceneMath.Tf2TickInterval;
         using DemoPlayback sought = Playback(demo, snapshotSeconds: 0);
         await sought.WalkAhead().ConfigureAwait(false);
         int target = LastTick(demo) / 2;
@@ -500,7 +500,7 @@ public sealed class DemoPlaybackConformanceTests
         sought.WalkFrame().ShouldBeTrue();
         DemoHost waiting = sought.Host;
 
-        sought.Seek(LastTick(demo) / 2, ScenePropTrack.Tf2TickInterval, Drawn).ShouldBeFalse();
+        sought.Seek(LastTick(demo) / 2, SceneMath.Tf2TickInterval, Drawn).ShouldBeFalse();
 
         sought.Host.ShouldBeSameAs(waiting);
         sought.RecordedFrames.ShouldBe(0);
@@ -514,7 +514,7 @@ public sealed class DemoPlaybackConformanceTests
     public async Task Seek_ToALandingsOwnTick_LandsOnItAndKeepsTheRecord()
     {
         byte[] demo = Demo(2);
-        double viewer = 0.7 * ScenePropTrack.Tf2TickInterval;
+        double viewer = 0.7 * SceneMath.Tf2TickInterval;
         using DemoPlayback sought = Playback(demo, snapshotSeconds: 0);
         await sought.WalkAhead().ConfigureAwait(false);
         Opening(sought, new Random(2));
@@ -555,7 +555,7 @@ public sealed class DemoPlaybackConformanceTests
     public async Task Landing_AtItsTick_IsRestored(bool fromTheGroundBefore, double offset)
     {
         byte[] demo = Demo(2);
-        double viewer = 0.7 * ScenePropTrack.Tf2TickInterval;
+        double viewer = 0.7 * SceneMath.Tf2TickInterval;
         using DemoPlayback sought = Playback(demo, snapshotSeconds: 0);
         await sought.WalkAhead().ConfigureAwait(false);
         Opening(sought, new Random(2));
@@ -640,7 +640,7 @@ public sealed class DemoPlaybackConformanceTests
     public async Task Seek_IntoTheGroundAJumpSkipped_LandsFromTheWalk()
     {
         byte[] demo = Demo(2);
-        double viewer = 0.7 * ScenePropTrack.Tf2TickInterval;
+        double viewer = 0.7 * SceneMath.Tf2TickInterval;
         using DemoPlayback sought = Playback(demo, snapshotSeconds: 0);
         using DemoPlayback alone = Playback(demo, snapshotSeconds: 0);
         await sought.WalkAhead().ConfigureAwait(false);
@@ -682,7 +682,7 @@ public sealed class DemoPlaybackConformanceTests
     public async Task Seek_BehindTwoJumpsWithNoFrameBetween_LandsFromTheWalk()
     {
         byte[] demo = Demo(2);
-        double viewer = 0.7 * ScenePropTrack.Tf2TickInterval;
+        double viewer = 0.7 * SceneMath.Tf2TickInterval;
         using DemoPlayback sought = Playback(demo, snapshotSeconds: 0);
         await sought.WalkAhead().ConfigureAwait(false);
         Opening(sought, new Random(2));
@@ -741,7 +741,7 @@ public sealed class DemoPlaybackConformanceTests
             SyntheticDemo.Synced(demo),
             SyntheticDemo.DefaultProtocol,
             new ClientInterp(),
-            _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
+            _ => new ClientEntityList(_ => false, SweptTrack.Facts.FactsOf),
             spacing);
         using DemoPlayback alone = Playback(demo, snapshotSeconds: 1000);
         await walked.WalkAhead().ConfigureAwait(false);
@@ -786,7 +786,7 @@ public sealed class DemoPlaybackConformanceTests
 
         playback.AdvanceTo(target, jumped: true, Drawn).ShouldBeTrue();
         playback.RecordedFrames.ShouldBe(frames, "the control: the jump landed from the walk, running no frame");
-        playback.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+        playback.RunFrame(SceneMath.Tf2TickInterval, Drawn);
 
         playback.WidestGap().ShouldBe(before);
     }
@@ -805,14 +805,14 @@ public sealed class DemoPlaybackConformanceTests
             SyntheticDemo.Synced(demo),
             SyntheticDemo.DefaultProtocol,
             new ClientInterp(),
-            _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
+            _ => new ClientEntityList(_ => false, SweptTrack.Facts.FactsOf),
             spacing);
         await playback.WalkAhead().ConfigureAwait(false);
         Opening(playback, new Random(2));
         spacing.Replayed(demoSeconds: 1_000_000d, wallSeconds: 1d);
         for (int frame = 0; frame < 60; frame++)
         {
-            playback.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+            playback.RunFrame(SceneMath.Tf2TickInterval, Drawn);
         }
 
         int drawnTo = playback.Host.PlaybackTick;
@@ -840,16 +840,16 @@ public sealed class DemoPlaybackConformanceTests
             SyntheticDemo.Synced(Demo(2)),
             SyntheticDemo.DefaultProtocol,
             new ClientInterp(),
-            _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
+            _ => new ClientEntityList(_ => false, SweptTrack.Facts.FactsOf),
             spacing);
 
         for (int frame = 0; frame < 400 && playback.SnapshotCost.Taken < 2; frame++)
         {
-            playback.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+            playback.RunFrame(SceneMath.Tf2TickInterval, Drawn);
         }
 
         playback.SnapshotCost.Taken.ShouldBe(2);
-        playback.WidestGap().ShouldBe(67 * ScenePropTrack.Tf2TickInterval, 0.000001d);
+        playback.WidestGap().ShouldBe(67 * SceneMath.Tf2TickInterval, 0.000001d);
     }
 
     /// <summary>
@@ -866,18 +866,18 @@ public sealed class DemoPlaybackConformanceTests
             SyntheticDemo.Synced(demo),
             SyntheticDemo.DefaultProtocol,
             new ClientInterp(),
-            _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
+            _ => new ClientEntityList(_ => false, SweptTrack.Facts.FactsOf),
             spacing);
         spacing.Replayed(demoSeconds: 1_000_000d, wallSeconds: 1d);
         Opening(walked, new Random(2));
         for (int frame = 0; frame < 50; frame++)
         {
-            walked.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+            walked.RunFrame(SceneMath.Tf2TickInterval, Drawn);
         }
 
         spacing.Replayed(demoSeconds: 0d, wallSeconds: 1_000_000_000d);
         spacing.Seconds.ShouldBe(SnapshotSpacing.ShortestSeconds, "the control: the spacing now is a second");
-        walked.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+        walked.RunFrame(SceneMath.Tf2TickInterval, Drawn);
         double gap = walked.WidestGap();
         gap.ShouldBeGreaterThan(1.1d, "the control: the gap closed is wider than the spacing now");
         walked.WalkFrame().ShouldBeTrue();
@@ -895,7 +895,7 @@ public sealed class DemoPlaybackConformanceTests
     public void Seek_AheadOfTheWalkWithinAQuarterSecond_PlaysHere()
     {
         byte[] demo = Demo(2);
-        double viewer = ScenePropTrack.Tf2TickInterval;
+        double viewer = SceneMath.Tf2TickInterval;
         using DemoPlayback walked = Playback(demo, snapshotSeconds: 0.1);
         using DemoPlayback alone = Playback(demo, snapshotSeconds: 0.1);
         Opening(walked, new Random(2));
@@ -917,7 +917,7 @@ public sealed class DemoPlaybackConformanceTests
     public async Task Seek_JustPastTheFramesPlayedWithNoWalkSnapshotBetween_ReplaysItsOwn()
     {
         byte[] demo = Demo(2);
-        double viewer = 0.7 * ScenePropTrack.Tf2TickInterval;
+        double viewer = 0.7 * SceneMath.Tf2TickInterval;
         using DemoPlayback walked = Playback(demo, snapshotSeconds: 0.25);
         using DemoPlayback alone = Playback(demo, snapshotSeconds: 0.25);
         await walked.WalkAhead().ConfigureAwait(false);
@@ -945,7 +945,7 @@ public sealed class DemoPlaybackConformanceTests
         await sought.WalkAhead().ConfigureAwait(false);
         _ = sought.RecordBehind();
         Opening(sought, new Random(2));
-        sought.Seek((sought.Host.PlaybackTick + LastTick(demo)) / 2, 0.7 * ScenePropTrack.Tf2TickInterval, Drawn).ShouldBeTrue();
+        sought.Seek((sought.Host.PlaybackTick + LastTick(demo)) / 2, 0.7 * SceneMath.Tf2TickInterval, Drawn).ShouldBeTrue();
         int landed = sought.Host.PlaybackTick;
         List<(int Tick, bool Synced, string Digest)> played = PlayToTheEnd(sought, new Random(7));
         sought.WaitForRecorder();
@@ -953,7 +953,7 @@ public sealed class DemoPlaybackConformanceTests
 
         foreach (int target in (int[])[(landed + last) / 2, last, landed + 1])
         {
-            sought.Seek(target, ScenePropTrack.Tf2TickInterval, Drawn);
+            sought.Seek(target, SceneMath.Tf2TickInterval, Drawn);
 
             Digest(sought).ShouldBe(Landing(played, target).Digest, $"target {target}");
         }
@@ -978,8 +978,8 @@ public sealed class DemoPlaybackConformanceTests
         List<(int Tick, bool Synced, string Digest)> opening = Opening(behind, new Random(2));
         Opening(kept, new Random(2));
         int target = (behind.Host.PlaybackTick + LastTick(demo)) / 2;
-        behind.Seek(target, 0.7 * ScenePropTrack.Tf2TickInterval, Drawn).ShouldBeTrue();
-        kept.Seek(target, 0.7 * ScenePropTrack.Tf2TickInterval, Drawn).ShouldBeTrue();
+        behind.Seek(target, 0.7 * SceneMath.Tf2TickInterval, Drawn).ShouldBeTrue();
+        kept.Seek(target, 0.7 * SceneMath.Tf2TickInterval, Drawn).ShouldBeTrue();
         if (droppedAfter)
         {
             foreach (DemoPlayback playback in (DemoPlayback[])[behind, kept])
@@ -987,24 +987,24 @@ public sealed class DemoPlaybackConformanceTests
                 int landed = playback.Host.PlaybackTick;
                 for (int frame = 0; frame < 8; frame++)
                 {
-                    playback.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+                    playback.RunFrame(SceneMath.Tf2TickInterval, Drawn);
                 }
 
-                playback.Seek(landed + 2, ScenePropTrack.Tf2TickInterval, Drawn);
-                playback.RunFrame(0.5 * ScenePropTrack.Tf2TickInterval, Drawn);
+                playback.Seek(landed + 2, SceneMath.Tf2TickInterval, Drawn);
+                playback.RunFrame(0.5 * SceneMath.Tf2TickInterval, Drawn);
             }
         }
 
         behind.SnapshotCost.Taken.ShouldBe(0, "the held recorder took nothing before the landing");
         behind.RecorderHeld = false;
 
-        behind.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
-        kept.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+        behind.RunFrame(SceneMath.Tf2TickInterval, Drawn);
+        kept.RunFrame(SceneMath.Tf2TickInterval, Drawn);
 
         behind.SnapshotCost.Taken.ShouldBe(kept.SnapshotCost.Taken);
         behind.SnapshotCost.Taken.ShouldBeGreaterThan(0, "the opening is longer than a spacing");
         int before = opening.Where(frame => frame.Synced).Max(frame => frame.Tick);
-        behind.Seek(before, ScenePropTrack.Tf2TickInterval, Drawn);
+        behind.Seek(before, SceneMath.Tf2TickInterval, Drawn);
         Digest(behind).ShouldBe(Landing(opening, before).Digest);
     }
 
@@ -1026,19 +1026,19 @@ public sealed class DemoPlaybackConformanceTests
             int start = playback.Host.PlaybackTick;
             Frames(playback, 60);
             playback.RecorderHeld = ReferenceEquals(playback, behind);
-            playback.Seek(start + 15, ScenePropTrack.Tf2TickInterval, Drawn);
-            playback.RunFrame(0.5 * ScenePropTrack.Tf2TickInterval, Drawn);
+            playback.Seek(start + 15, SceneMath.Tf2TickInterval, Drawn);
+            playback.RunFrame(0.5 * SceneMath.Tf2TickInterval, Drawn);
             Frames(playback, 30);
-            playback.Seek((playback.Host.PlaybackTick + LastTick(demo)) / 2, 0.7 * ScenePropTrack.Tf2TickInterval, Drawn).ShouldBeTrue();
+            playback.Seek((playback.Host.PlaybackTick + LastTick(demo)) / 2, 0.7 * SceneMath.Tf2TickInterval, Drawn).ShouldBeTrue();
             int landed = playback.Host.PlaybackTick;
             Frames(playback, 30);
-            playback.Seek(landed + 10, ScenePropTrack.Tf2TickInterval, Drawn);
-            playback.RunFrame(0.5 * ScenePropTrack.Tf2TickInterval, Drawn);
+            playback.Seek(landed + 10, SceneMath.Tf2TickInterval, Drawn);
+            playback.RunFrame(0.5 * SceneMath.Tf2TickInterval, Drawn);
         }
 
         behind.RecorderHeld = false;
-        behind.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
-        kept.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+        behind.RunFrame(SceneMath.Tf2TickInterval, Drawn);
+        kept.RunFrame(SceneMath.Tf2TickInterval, Drawn);
 
         behind.SnapshotsHeld.Count.ShouldBe(kept.SnapshotsHeld.Count);
         kept.SnapshotsHeld.Count.ShouldBeGreaterThan(4, "the control: the ground before the landing is several spacings long");
@@ -1047,7 +1047,7 @@ public sealed class DemoPlaybackConformanceTests
         {
             for (int frame = 0; frame < count; frame++)
             {
-                playback.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+                playback.RunFrame(SceneMath.Tf2TickInterval, Drawn);
             }
         }
     }
@@ -1073,7 +1073,7 @@ public sealed class DemoPlaybackConformanceTests
             Counted(),
             SyntheticDemo.DefaultProtocol,
             new ClientInterp(),
-            _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
+            _ => new ClientEntityList(_ => false, SweptTrack.Facts.FactsOf),
             snapshotSeconds: 0.25);
         if (started)
         {
@@ -1098,7 +1098,7 @@ public sealed class DemoPlaybackConformanceTests
             SyntheticDemo.Synced(Demo(2)),
             SyntheticDemo.DefaultProtocol,
             new ClientInterp(),
-            _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
+            _ => new ClientEntityList(_ => false, SweptTrack.Facts.FactsOf),
             new SnapshotSpacing(demoSeconds: 1000d, freeBytes: 1L));
         playback.SnapshotSeconds.ShouldBe(SnapshotSpacing.ShortestSeconds);
 
@@ -1118,12 +1118,12 @@ public sealed class DemoPlaybackConformanceTests
             SyntheticDemo.Synced(Demo(2)),
             SyntheticDemo.DefaultProtocol,
             new ClientInterp(),
-            _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
+            _ => new ClientEntityList(_ => false, SweptTrack.Facts.FactsOf),
             new SnapshotSpacing(demoSeconds: 1000d, freeBytes: 1L));
 
         for (int frame = 0; frame < 200 && playback.SnapshotCost.Taken == 0; frame++)
         {
-            playback.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+            playback.RunFrame(SceneMath.Tf2TickInterval, Drawn);
         }
 
         playback.SnapshotCost.Taken.ShouldBe(1);
@@ -1142,7 +1142,7 @@ public sealed class DemoPlaybackConformanceTests
             SyntheticDemo.Synced(Demo(2)),
             SyntheticDemo.DefaultProtocol,
             new ClientInterp(),
-            _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
+            _ => new ClientEntityList(_ => false, SweptTrack.Facts.FactsOf),
             new SnapshotSpacing(demoSeconds: 1000d, freeBytes: long.MaxValue));
 
         for (int frame = 0; frame < 200 && !playback.Host.Stopped; frame++)
@@ -1167,12 +1167,12 @@ public sealed class DemoPlaybackConformanceTests
             OnlyOn(owner, SyntheticDemo.Synced(demo)),
             SyntheticDemo.DefaultProtocol,
             new ClientInterp(),
-            _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
+            _ => new ClientEntityList(_ => false, SweptTrack.Facts.FactsOf),
             snapshotSeconds: 0.25);
         Should.Throw<InvalidOperationException>(() => playback.WalkAhead().GetAwaiter().GetResult());
         Opening(playback, new Random(2));
 
-        playback.Seek((playback.Host.PlaybackTick + LastTick(demo)) / 2, ScenePropTrack.Tf2TickInterval, Drawn).ShouldBeTrue();
+        playback.Seek((playback.Host.PlaybackTick + LastTick(demo)) / 2, SceneMath.Tf2TickInterval, Drawn).ShouldBeTrue();
     }
 
     /// <summary>Commands that fail when read on any thread but one: the walk's own thread fails at its first read.</summary>
@@ -1232,8 +1232,8 @@ public sealed class DemoPlaybackConformanceTests
         List<(int Tick, bool Synced, string Digest)> opening = Opening(playback, new Random(2));
         int played = opening[^1].Tick;
 
-        playback.Seek((played + LastTick(Demo(2))) / 2, ScenePropTrack.Tf2TickInterval, Drawn);
-        playback.Seek(played - 5, ScenePropTrack.Tf2TickInterval, Drawn);
+        playback.Seek((played + LastTick(Demo(2))) / 2, SceneMath.Tf2TickInterval, Drawn);
+        playback.Seek(played - 5, SceneMath.Tf2TickInterval, Drawn);
 
         Digest(playback).ShouldBe(Landing(opening, played - 5).Digest);
     }
@@ -1247,7 +1247,7 @@ public sealed class DemoPlaybackConformanceTests
     [Test]
     public async Task Seek_PastAJumpsLandingAfterPlayingThroughIt_LandsOnTheLatestPlaythrough()
     {
-        double viewer = 0.7 * ScenePropTrack.Tf2TickInterval;
+        double viewer = 0.7 * SceneMath.Tf2TickInterval;
         using DemoPlayback playback = Playback(Demo(2), snapshotSeconds: 0.25);
         await playback.WalkAhead().ConfigureAwait(false);
         for (int frame = 0; frame < OpeningFrames; frame++)
@@ -1323,7 +1323,7 @@ public sealed class DemoPlaybackConformanceTests
             SyntheticDemo.Synced(demo),
             SyntheticDemo.DefaultProtocol,
             new ClientInterp(),
-            _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf));
+            _ => new ClientEntityList(_ => false, SweptTrack.Facts.FactsOf));
 
     /// <summary>The viewer's clock, a fractional tick each frame: steps of a third of a tick to two ticks from tick 1.</summary>
     private static List<double> ViewerTicks(Random random, double last)
@@ -1373,58 +1373,5 @@ public sealed class DemoPlaybackConformanceTests
         }
 
         compared.ShouldBe(32);
-    }
-
-    /// <summary>
-    /// **The fence at a fraction** (D283 step 5): driven by the viewer's fractional ticks, the host draws the prop where the
-    /// old timeline draws it at the same tick, at Valve's default `cl_interp`, as step 3e's fence showed at whole ticks.
-    /// </summary>
-    /// <remarks>
-    /// The first packet is at tick 0, as a real recording's is after its `dem_synctick` (`tf2-2007-build3258-spec-pov`:
-    /// `dem_synctick tick 0`, then `dem_packet tick 0`). Before the client is fully connected the player reads a packet
-    /// without waiting for its tick (finding 118), so a first packet at tick 1 is read in the synctick's frame at playback
-    /// tick 0, and every frame after draws a tick ahead of that packet's label.
-    /// </remarks>
-    [Test]
-    public void AdvanceTo_TheViewersTicks_DrawsWhatTheTimelineDraws()
-    {
-        List<(int, int, int?, float?, bool)> frames = [];
-        float x = 0f;
-        for (int tick = 0; tick <= 60; tick++)
-        {
-            bool listed = tick is < 25 or > 32 && tick % 3 != 0;
-            x += tick is > 12 and < 20 ? 0f : 5f;
-            frames.Add((tick, 1000 + tick, listed ? 1000 + tick : null, listed ? x : null, listed));
-        }
-
-        byte[] demo = SyntheticProp.DemoWithMotion([.. frames]);
-        DemoTimeline timeline = DemoTimeline.Build(demo);
-        using DemoPlayback playback = new(
-            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => false), 0.25);
-        List<SceneProp> props = [];
-        List<string> differ = [];
-        int compared = 0;
-
-        foreach (double tick in ViewerTicks(new Random(7), 58d))
-        {
-            playback.AdvanceTo(tick, jumped: false, Drawn);
-            if (playback.Host.Entities?.Get(SyntheticProp.PropEntityIndex) is not { } entity)
-            {
-                continue;
-            }
-
-            timeline.PropsAt(tick, props);
-            float expected = props.Single(prop => prop.EntityIndex == SyntheticProp.PropEntityIndex).Pose.X;
-            compared++;
-            // A hundredth: the host's render clock is the engine's float seconds at a fraction of a tick, the timeline's a
-            // double, and a float second near 15 s is about a millionth (0.0012 units measured on one frame here).
-            if (Math.Abs(entity.Origin[0] - expected) > 0.01f)
-            {
-                differ.Add($"tick {tick}: host {entity.Origin[0]} timeline {expected}");
-            }
-        }
-
-        compared.ShouldBeGreaterThan(30);
-        differ.ShouldBeEmpty();
     }
 }

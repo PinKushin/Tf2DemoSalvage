@@ -95,7 +95,7 @@ public sealed partial class FramePresenter
         {
             mayHold = false;
 
-            if (!ReferenceEquals(_frame.Timeline, rebuilding.Timeline))
+            if (!ReferenceEquals(_frame.Demo, rebuilding.Demo))
             {
                 DropRebuild();
             }
@@ -119,7 +119,7 @@ public sealed partial class FramePresenter
         // other tick wants it now.
         if (_heldSeek is { } held && !_posingBatch)
         {
-            if (!ReferenceEquals(_frame.Timeline, held.Timeline) || _jumpsNow != held.Jumps)
+            if (!ReferenceEquals(_frame.Demo, held.Demo) || _jumpsNow != held.Jumps)
             {
                 DropRebuild();
             }
@@ -155,14 +155,14 @@ public sealed partial class FramePresenter
         {
             _frame = frame;
 
-            if (!ReferenceEquals(frame.Timeline, held.Timeline))
+            if (!ReferenceEquals(frame.Demo, held.Demo))
             {
                 DropRebuild();
 
                 return false;
             }
 
-            if (!JumpWaits(PreRollFirst(held.Timeline, held.Target)))
+            if (!JumpWaits(PreRollFirst(held.Demo, held.Target)))
             {
                 BeginHeld();
             }
@@ -174,7 +174,7 @@ public sealed partial class FramePresenter
         {
             _frame = frame;
 
-            if (!ReferenceEquals(frame.Timeline, rebuilding.Timeline))
+            if (!ReferenceEquals(frame.Demo, rebuilding.Demo))
             {
                 DropRebuild();
 
@@ -182,7 +182,7 @@ public sealed partial class FramePresenter
             }
 
             // A seek whose jump could not hold (it dropped one under way) poses nothing until the walk can land it (D292).
-            if (JumpWaits(PreRollFirst(rebuilding.Timeline, rebuilding.Target)))
+            if (JumpWaits(PreRollFirst(rebuilding.Demo, rebuilding.Target)))
             {
                 return true;
             }
@@ -203,8 +203,7 @@ public sealed partial class FramePresenter
 
     /// <summary>Runs a seek under way to its landing, for a caller that needs the tick reached now.</summary>
     /// <remarks>
-    /// `demo_gototick` returns with its target reached, so a jump the walk has yet to reach is waited for (D292), not drawn
-    /// off the timeline.
+    /// `demo_gototick` returns with its target reached, so a jump the walk has yet to reach is waited for (D292).
     /// </remarks>
     public void FinishSkip()
     {
@@ -212,7 +211,7 @@ public sealed partial class FramePresenter
 
         while (_rebuild is { } rebuilding)
         {
-            (_moments.Source as TimelineMoments)?.AwaitJump(PreRollFirst(rebuilding.Timeline, rebuilding.Target));
+            rebuilding.Demo.AwaitJump(PreRollFirst(rebuilding.Demo, rebuilding.Target));
             StepRebuild(rebuilding, int.MaxValue);
         }
     }
@@ -266,7 +265,7 @@ public sealed partial class FramePresenter
     private int? _skipShown;
 
     /// <summary>The demo <see cref="_skipShown"/> belongs to.</summary>
-    private DemoTimeline? _skipTimeline;
+    private DemoMoments? _skipDemo;
 
     /// <summary>The transport's jump count this <see cref="ShowMoment"/> was given.</summary>
     private int _jumpsNow;
@@ -297,9 +296,9 @@ public sealed partial class FramePresenter
         }
 
         // A new demo starts its own history: its first move is a skip, not a move from the last demo's tick.
-        if (!ReferenceEquals(_frame.Timeline, _skipTimeline))
+        if (!ReferenceEquals(_frame.Demo, _skipDemo))
         {
-            _skipTimeline = _frame.Timeline;
+            _skipDemo = _frame.Demo;
             _skipShown = null;
         }
 
@@ -315,13 +314,10 @@ public sealed partial class FramePresenter
         // and so does the skip it publishes, so each frame meanwhile draws, sounds and lights the tick shown last as a paused
         // frame (`Holding`) until the walk can land the jump; the landing takes the skip (every seat, step 2a review 2). A
         // seek wanted now (`FinishSkip`) waits for the walk in its call.
-        if (skipped && mayHold && SkipsAcrossFrames && _frame.Timeline is { } waiting && JumpWaits(PreRollFirst(waiting, target)))
+        if (skipped && mayHold && SkipsAcrossFrames && _frame.Demo is { } waiting && JumpWaits(PreRollFirst(waiting, target)))
         {
             _heldSeek = new HeldSeek(waiting, target, tick, _jumpsNow);
-
-            // Its corpses are the frame drawn's only if the host drew it; a frame the timeline drew keeps the timeline's
-            // (Fable, the lead, review 5).
-            HoldHost(true, frame: from is { } shown && (_moments.Source as TimelineMoments)?.Drew(shown) == true);
+            HoldHost(true);
 
             return true;
         }
@@ -329,14 +325,13 @@ public sealed partial class FramePresenter
         PublishSkip(from, target, skipped);
 
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Timeline is not { } timeline || !skipped)
+        if (_frame.Demo is not { } demo || !skipped)
         {
             return false;
         }
 
         // A rewind lands as the engine's reload (D246); a forward skip and a cold seek read on from the pre-roll's last tick (D270).
-        // The entities' own built-up state is rebuilt from the timeline (B527).
-        BeginRebuild(timeline, target, tick);
+        BeginRebuild(demo, target, tick);
 
         return true;
     }
@@ -369,9 +364,9 @@ public sealed partial class FramePresenter
     public const int RewindTicksPerFrame = 8;
 
     /// <summary>A rewind's pre-roll under way: what it is rebuilding for, how far it has posed, and what it put back at its landing.</summary>
-    private sealed class Rebuild(DemoTimeline timeline, int target, double tick, int first)
+    private sealed class Rebuild(DemoMoments demo, int target, double tick, int first)
     {
-        public DemoTimeline Timeline { get; } = timeline;
+        public DemoMoments Demo { get; } = demo;
 
         public int Target { get; } = target;
 
@@ -412,6 +407,12 @@ public sealed partial class FramePresenter
     /// </summary>
     public const int PreRollTicks = 133;
 
+    /// <summary>
+    /// How many ticks before its target a seek steps the view's camera at least: `m_flLastDistance` never exceeds 96 and grows
+    /// 32 a second (hltvcamera.cpp:227-236), so nothing a wall did more than three seconds ago still holds it.
+    /// </summary>
+    public const int CameraTicks = 200;
+
     /// <summary>Whether the crit-boost loops hold a rebuild's landing for the next heard frame, for a test (B903 review 15).</summary>
     internal bool CritPowerLanding => _bursts.CritPowerLanding;
 
@@ -447,21 +448,19 @@ public sealed partial class FramePresenter
     /// again for its own target (<see cref="ShowMomentNow"/>), so only the tick a drag stops on is posed through its whole window; the
     /// frames between draw the tick last posed, as a skip's do.
     /// </remarks>
-    private void BeginRebuild(DemoTimeline timeline, int target, double tick)
+    private void BeginRebuild(DemoMoments demo, int target, double tick)
     {
         // The frame in flight draws from the entities about to be forgotten and posed again (B581).
         _seekQueue?.Lock();
 
-        // The view's bone setups are posed again by the window (review 7 E); the source's are forgotten with them.
-        _moments.ForgetSetUps();
+        // The view's bone setups are posed again by the window (review 7 E).
         _models.ForgetEntities();
-        _moments.Source?.ForgetView();
 
         // **The HUD hears a whole reach before the target, a frame a tick** (D275, the owner's pick), each tick a frame of the
         // one walk the scene's pre-roll is (D283 group G): its listeners read the host standing on that tick. With no window
         // there is no HUD to hear, and the walk reaches back a pre-roll only.
-        int hudReach = HudReachOf(timeline);
-        int first = PreRollFirst(timeline, target);
+        int hudReach = HudReachOf(demo);
+        int first = PreRollFirst(demo, target);
 
         // From there every HUD element — chat ages, the freeze cam, a loop's edge, a queued notice — reaches the playthrough's
         // state by the landing, with no replay of its own. Its clock lands at its own landing's (`HudClockAt`), taken at the
@@ -472,9 +471,9 @@ public sealed partial class FramePresenter
         _bursts.ForgetTracers(Math.Max(first, target - PreRollTicks));
         _sound.BeginSeek();
 
-        BeginHudPreRoll(timeline, first);
+        BeginHudPreRoll(demo, first);
 
-        _rebuild = new Rebuild(timeline, target, tick, first)
+        _rebuild = new Rebuild(demo, target, tick, first)
         {
             HudReach = hudReach,
             Was = (_models.HoldsCorpses, _moment.EntitiesOnly),
@@ -501,14 +500,14 @@ public sealed partial class FramePresenter
     }
 
     /// <summary>Whether the host's jump would wait on the walk to land at <paramref name="tick"/> (D284, D292).</summary>
-    private bool JumpWaits(int tick) => (_moments.Source as TimelineMoments)?.JumpWaits(tick) == true;
+    private bool JumpWaits(int tick) => (_moments.Source as DemoMoments)?.JumpWaits(tick) == true;
 
     /// <summary>
-    /// The first tick a seek poses, where the host lands its jump (D283 group G): <see cref="PreRollTicks"/> before the target,
+    /// The first tick a seek plays, where the host lands its jump (D283 group G): <see cref="CameraTicks"/> before the target,
     /// or the HUD's reach before it where that is further, never before the demo's first tick.
     /// </summary>
-    private int PreRollFirst(DemoTimeline timeline, int target) =>
-        Math.Min(target, Math.Max(timeline.FirstTick, target - Math.Max(PreRollTicks, _window is null ? 0 : HudReachOf(timeline))));
+    private int PreRollFirst(DemoMoments demo, int target) =>
+        Math.Min(target, Math.Max(demo.FirstTick, target - Math.Max(CameraTicks, _window is null ? 0 : HudReachOf(demo))));
 
     /// <summary>A seek waiting to begin while its jump waits on the walk (D292), or null.</summary>
     private HeldSeek? _heldSeek;
@@ -526,22 +525,20 @@ public sealed partial class FramePresenter
             _heldSeek = null;
             HoldHost(false);
             PublishSkip(_skipShown, held.Target, skipped: true);
-            BeginRebuild(held.Timeline, held.Target, held.Tick);
+            BeginRebuild(held.Demo, held.Target, held.Tick);
         }
     }
 
     /// <summary>A seek held before it begins (D292): the demo, the target, the exact tick asked and the jump it is.</summary>
-    private sealed record HeldSeek(DemoTimeline Timeline, int Target, double Tick, int Jumps);
+    private sealed record HeldSeek(DemoMoments Demo, int Target, double Tick, int Jumps);
 
     /// <summary>Holds the host's frame drawn and its jump while a seek is before its window, or gives them back (D292).</summary>
     /// <param name="holds">Whether the host holds.</param>
-    /// <param name="frame">Whether the seek is held before it begins and the host drew the frame shown (`TimelineMoments.Drew`).</param>
-    private void HoldHost(bool holds, bool frame = false)
+    private void HoldHost(bool holds)
     {
-        if (_moments.Source is TimelineMoments host)
+        if (_moments.Source is DemoMoments demo)
         {
-            host.SeekHolds = holds;
-            host.HoldsFrame = frame;
+            demo.SeekHolds = holds;
         }
     }
 
@@ -589,21 +586,7 @@ public sealed partial class FramePresenter
 
             for (; rebuild.Next < end; rebuild.Next++)
             {
-                // **The pre-roll's first tick reads on from the tick before it, as playing did** (review 7 D), or from nothing at
-                // the demo's first tick; the tick shown before the seek is no frame of this one. **Each tick is its own frame of
-                // the playthrough**, though a batch is posed inside one host frame: it reads on from the tick before.
-                if (rebuild.Next == rebuild.First)
-                {
-                    if (rebuild.First > rebuild.Timeline.FirstTick)
-                    {
-                        _moments.ReadOnFrom(rebuild.First - 1);
-                    }
-                    else
-                    {
-                        _moments.Jump();
-                    }
-                }
-
+                // **Each tick is its own frame of the playthrough**, though a batch is posed inside one host frame.
                 _moments.NextPreRollFrame();
 
                 // **Every tick is a played frame of the playthrough**, even for a seek made paused (review 7 C): the landing stays
@@ -616,9 +599,9 @@ public sealed partial class FramePresenter
                 _moments.PlaysThrough = true;
                 HoldHost(false);
 
-                // **Before the target's own window only the HUD hears** (D275), on the host standing on the tick, unpainted and
-                // under one fixed view, posing nothing: the window builds again everything the view keeps, and what it could not
-                // is the host's.
+                // **Before the target's own window only the HUD hears** (D275), on the host standing on the tick, unpainted,
+                // posing nothing: the window builds again everything the view keeps but the camera, which steps over
+                // <see cref="CameraTicks"/>, and what the window could not build is the host's.
                 if (rebuild.Next < rebuild.WindowFirst)
                 {
                     long hudBegan = Stopwatch.GetTimestamp();
@@ -630,7 +613,12 @@ public sealed partial class FramePresenter
                         {
                             Jumps = _models.JiggleJumps,
                         });
-                    HearHud(rebuild.Timeline, rebuild.Next, window: false);
+                    if (rebuild.Next >= rebuild.Target - CameraTicks)
+                    {
+                        _ = CameraAt?.Invoke(rebuild.Next);
+                    }
+
+                    HearHud(rebuild.Demo, rebuild.Next, window: false);
                     hudSpent += Stopwatch.GetTimestamp() - hudBegan;
 
                     continue;
@@ -644,8 +632,7 @@ public sealed partial class FramePresenter
                 ShowOnly(rebuild.Next);
 
                 // Where the tick drew each player, for the effects the landing steps again over these ticks.
-                _bursts.KeepDrawn(
-                    rebuild.Timeline, rebuild.Next, _moments.Players, _moments.Source?.DormantPlayersAt(rebuild.Next) ?? [], playing: true);
+                _bursts.KeepDrawn(rebuild.Demo, rebuild.Next, _moments.Players, rebuild.Demo.DormantPlayers, playing: true);
 
                 // **Culled by the camera the view would have at this tick** (D271, the lead's design): B878's bone setups and
                 // `r_lightaverage` remember what was drawn, each for less than the window, so the window poses what playing
@@ -667,11 +654,11 @@ public sealed partial class FramePresenter
                 if (watching is { } ears)
                 {
                     _ = _bursts.WhizzesAt(
-                        LightBurstFrame(_frame.Timeline, _frame.Loaded, _frame.Game, rebuild.Next, ears, _moments.Source, _sound.Scripts));
+                        LightBurstFrame(_frame.Loaded, _frame.Game, rebuild.Next, ears, _moments.Source, _sound.Scripts));
                 }
 
                 // The HUD hears the tick's events as the played frame's would, and its script sounds are dealt, not played (B876).
-                HearHud(rebuild.Timeline, rebuild.Next, window: true);
+                HearHud(rebuild.Demo, rebuild.Next, window: true);
             }
 
             rebuild.HudSpent = (rebuild.HudSpent.Total + hudSpent, Math.Max(rebuild.HudSpent.Worst, hudSpent));

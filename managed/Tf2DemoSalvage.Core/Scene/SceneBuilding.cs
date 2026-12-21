@@ -8,6 +8,20 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="EntityIndex">Its entity slot.</param>
 public readonly record struct SceneBuilding(int EntityIndex)
 {
+    /// <summary>`CObjectSentrygun` (tf_obj_sentrygun.cpp:131).</summary>
+    internal const string SentrygunClass = "CObjectSentrygun";
+
+    /// <summary>`CObjectDispenser` (tf_obj_dispenser.cpp:86).</summary>
+    internal const string DispenserClass = "CObjectDispenser";
+
+    /// <summary>`CObjectTeleporter` (tf_obj_teleporter.cpp:85).</summary>
+    internal const string TeleporterClass = "CObjectTeleporter";
+
+    /// <summary>Whether a class is an Engineer building.</summary>
+    /// <param name="className">The networked class name, or null.</param>
+    /// <returns>True for a sentry, a dispenser or a teleporter.</returns>
+    public static bool IsBuilding(string? className) => className is SentrygunClass or DispenserClass or TeleporterClass;
+
     /// <summary>`OBJ_DISPENSER` (tf_shareddefs.h:1368).</summary>
     public const int Dispenser = 0;
 

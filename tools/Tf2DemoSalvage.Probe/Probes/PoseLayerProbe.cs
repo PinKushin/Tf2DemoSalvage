@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Presentation;
 using Tf2DemoSalvage.Scene;
 
@@ -114,7 +115,7 @@ public sealed class PoseLayerProbe : IProbe
             }
 
             models.Add(drawn, assets.Geometry);
-            models.UpdateClientSideAnimations(drawn);
+            models.Occupy(drawn);
             models.Instances(drawn, instances, seconds: tick * timeline.IntervalPerTick);
 
             foreach (int entity in players.Select(player => player.EntityIndex))

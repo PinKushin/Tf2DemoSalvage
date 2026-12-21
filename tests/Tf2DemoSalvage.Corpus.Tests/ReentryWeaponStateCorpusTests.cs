@@ -42,12 +42,11 @@ public sealed class ReentryWeaponStateCorpusTests
     [TestCase(21687, 2, false)]
     public void Held_TheBonesawAtAReEntry_CarriesTheStateItsBufferStates(int tick, int expected, bool hidden)
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo(Specimen));
+        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo(Specimen));
 
-        // **The pose production recorded at the re-entry**, read off its track rather than off a drawn frame: carried
-        // (1), the weapon is `EF_NODRAW` and no frame draws it — the engine's answer too — so `PropsAt` cannot see it.
-        ScenePose pose = timeline.TrackFor(Bonesaw, tick).ShouldNotBeNull($"entity {Bonesaw}'s track at {tick}")
-            .Held(tick).ShouldNotBeNull($"entity {Bonesaw}'s pose at {tick}");
+        // Carried (1), the weapon is `EF_NODRAW` and no frame draws it — the engine's answer too — so it is asked for hidden.
+        SceneProp? prop = hidden ? timeline.At(tick).HiddenProp(Bonesaw) : timeline.PropAt(tick, Bonesaw);
+        ScenePose pose = prop.ShouldNotBeNull($"entity {Bonesaw} at {tick}").Pose;
 
         pose.WeaponState.ShouldBe(expected, $"entity {Bonesaw} at its re-entry at {tick}");
         pose.Hidden.ShouldBe(hidden, $"entity {Bonesaw} at {tick}");

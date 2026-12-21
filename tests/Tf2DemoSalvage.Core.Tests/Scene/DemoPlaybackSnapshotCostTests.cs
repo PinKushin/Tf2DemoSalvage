@@ -13,10 +13,10 @@ public sealed class DemoPlaybackSnapshotCostTests
 {
     private static DemoPlayback Playback() =>
         new(
-            SyntheticDemo.Synced(CheckpointWindowSweepConformanceTests.Generate(new Random(0), extended: false, out _, out _)),
+            SyntheticDemo.Synced(SweptTrack.Generate(new Random(0), extended: false, out _, out _)),
             SyntheticDemo.DefaultProtocol,
             new ClientInterp(),
-            _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
+            _ => new ClientEntityList(_ => false, SweptTrack.Facts.FactsOf),
             snapshotSeconds: 0.25);
 
     [Test]
@@ -27,7 +27,7 @@ public sealed class DemoPlaybackSnapshotCostTests
 
         while (!playback.Host.Stopped)
         {
-            playback.RunFrame(ScenePropTrack.Tf2TickInterval, ViewGates.Drawn);
+            playback.RunFrame(SceneMath.Tf2TickInterval, ViewGates.Drawn);
             SnapshotTiming cost = playback.SnapshotCost;
             if (cost.Taken == taken)
             {
@@ -53,7 +53,7 @@ public sealed class DemoPlaybackSnapshotCostTests
 
         while (!playback.Host.Stopped)
         {
-            playback.RunFrame(ScenePropTrack.Tf2TickInterval, ViewGates.Drawn);
+            playback.RunFrame(SceneMath.Tf2TickInterval, ViewGates.Drawn);
         }
 
         playback.WaitForRecorder();
@@ -73,11 +73,11 @@ public sealed class DemoPlaybackSnapshotCostTests
         _ = playback.RecordBehind();
         while (!playback.Host.Stopped)
         {
-            playback.RunFrame(ScenePropTrack.Tf2TickInterval, ViewGates.Drawn);
+            playback.RunFrame(SceneMath.Tf2TickInterval, ViewGates.Drawn);
         }
 
         playback.WaitForRecorder();
-        playback.Seek(playback.Host.PlaybackTick / 2, ScenePropTrack.Tf2TickInterval, ViewGates.Drawn);
+        playback.Seek(playback.Host.PlaybackTick / 2, SceneMath.Tf2TickInterval, ViewGates.Drawn);
         playback.AdvanceTo(playback.Host.DrawnTick + 0.5, jumped: false).ShouldBeTrue();
 
         System.Threading.Tasks.Task.Run(playback.WaitForRecorder).Wait(TimeSpan.FromSeconds(30)).ShouldBeTrue();
@@ -94,7 +94,7 @@ public sealed class DemoPlaybackSnapshotCostTests
         System.Threading.Tasks.Task recorder = playback.RecordBehind();
         for (int frame = 0; frame < 40; frame++)
         {
-            playback.RunFrame(ScenePropTrack.Tf2TickInterval, ViewGates.Drawn);
+            playback.RunFrame(SceneMath.Tf2TickInterval, ViewGates.Drawn);
         }
 
         playback.WaitForRecorder();

@@ -99,7 +99,7 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         SolidBrushEntities doors = at.Level.BrushModels is { } models
             ? SolidBrushEntities.From(table, entity => host.Entities?.Get(entity)?.ModelPath, models)
             : SolidBrushEntities.None;
-        bool fixedSpread = TimelineMoments.FixedWeaponSpreadFor(host.Frame?.Rules.MatchGroup ?? -1, host.ConVars.GetBool(FixedSpreadConVar));
+        bool fixedSpread = DemoMoments.FixedWeaponSpreadFor(host.Frame?.Rules.MatchGroup ?? -1, host.ConVars.GetBool(FixedSpreadConVar));
 
         List<ShotImpact> stopped = [];
         List<ShotTracer> drawn = [];

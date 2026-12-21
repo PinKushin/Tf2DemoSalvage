@@ -146,7 +146,7 @@ public sealed class CorpusObserverModeDiagnostic
     {
         try
         {
-            return TimelineCache.For(path);
+            return CorpusPlay.Of(path);
         }
         catch (IOException)
         {

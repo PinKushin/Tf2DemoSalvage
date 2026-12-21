@@ -201,11 +201,11 @@ public sealed class ClientEntityPackets(
                 }
 
                 entity.IsGameRules = string.Equals(state.ClassName, GameRulesProxyClass, StringComparison.Ordinal);
-                entity.IsSpotlightEnd = string.Equals(state.ClassName, DemoTimeline.SpotlightEndClass, StringComparison.Ordinal);
+                entity.IsSpotlightEnd = string.Equals(state.ClassName, ClientReads.SpotlightEndClass, StringComparison.Ordinal);
                 entity.Projectile = projectile?.Invoke(state) ?? ProjectileKind.None;
                 entity.Arrow = arrow?.Invoke(state) ?? ArrowFamily.None;
-                entity.HasDynamicPropFlags = state.ClassName is { } className && ScenePropTrack.HasDynamicPropFlags(className);
-                entity.Scene = string.Equals(state.ClassName, DemoTimeline.SceneEntityClass, StringComparison.Ordinal)
+                entity.HasDynamicPropFlags = state.ClassName is { } className && SceneMath.HasDynamicPropFlags(className);
+                entity.Scene = string.Equals(state.ClassName, ClientReads.SceneEntityClass, StringComparison.Ordinal)
                     ? new ClientScene()
                     : null;
 
@@ -515,6 +515,7 @@ public sealed class ClientEntityPackets(
         entity.DeadFlag = state.Integer("DT_PlayerState.deadflag") is > 0;
         entity.StunFlags = state.StunFlags() ?? 0;
         entity.StunIndex = state.StunIndex() ?? -1;
+        entity.InFreezeCam = state.ObserverMode() == ObserverModes.FreezeCam;
         entity.TauntYaw = state.TauntYaw() ?? 0f;
         entity.CustomModelUsesClassAnimations = state.CustomModelUsesClassAnimations();
         entity.CustomModelRotates = state.CustomModelRotates();

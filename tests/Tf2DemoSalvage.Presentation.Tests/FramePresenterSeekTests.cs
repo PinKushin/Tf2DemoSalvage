@@ -89,7 +89,7 @@ public sealed class FramePresenterSeekTests
         during.ShouldAllBe(static count => count == 0);
     }
 
-    private static readonly DemoTimeline Timeline = DemoTimeline.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
+    private static readonly DemoMoments Timeline = Hosted.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
         [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
         [],
         [],
@@ -183,7 +183,7 @@ public sealed class FramePresenterSeekTests
                 Queue);
 
         /// <summary>The demo the window has open.</summary>
-        public DemoTimeline Demo { get; set; } = Timeline;
+        public DemoMoments Demo { get; set; } = Timeline;
 
         /// <summary>The transport as the last show gave it, which a step's frame states as production's does (step 2a review 9).</summary>
         private bool _transportPaused = true;
@@ -241,7 +241,7 @@ public sealed class FramePresenterSeekTests
         seek.Show(500d);
         seek.Step();
 
-        seek.Demo = DemoTimeline.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
+        seek.Demo = Hosted.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
             [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
             [],
             [],
@@ -257,8 +257,8 @@ public sealed class FramePresenterSeekTests
         }
 
         seek.Shown[^1].ShouldBe(300d, "the moment asked of the new demo is shown");
-        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {FramePresenter.PreRollTicks} ticks before 500 ").ShouldBe(0, "the old pre-roll never landed");
-        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {FramePresenter.PreRollTicks} ticks before 300 ").ShouldBe(1, "the new demo's own pre-roll");
+        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {FramePresenter.CameraTicks} ticks before 500 ").ShouldBe(0, "the old pre-roll never landed");
+        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {FramePresenter.CameraTicks} ticks before 300 ").ShouldBe(1, "the new demo's own pre-roll");
     }
 
     /// <summary>The close and load paths' call: `RenderFrame` steps nothing during a map read, so nothing else would end the seek.</summary>
@@ -315,11 +315,17 @@ public sealed class FramePresenterSeekTests
 
         seek.Frames.SkipsAcrossFrames = true;
         seek.Show(500d);
-        seek.Step();
+
+        // The camera's own ticks before the window pose nothing.
+        for (int frame = 0; frame < 50 && seek.Shown.Count == 0; frame++)
+        {
+            seek.Step();
+        }
 
         seek.Frames.Skipping.ShouldBeTrue("the control: between batches");
+        seek.Shown.Count.ShouldBeInRange(1, FramePresenter.RewindTicksPerFrame);
         seek.Shown.ShouldBe(
-            [.. Enumerable.Range(500 - FramePresenter.PreRollTicks, FramePresenter.RewindTicksPerFrame).Select(static tick => (double)tick)],
+            [.. Enumerable.Range(500 - FramePresenter.PreRollTicks, seek.Shown.Count).Select(static tick => (double)tick)],
             "the batch's ticks, and the frame shows nothing of its own");
         seek.Models.HoldsCorpses.ShouldBeTrue("held for the pose that follows it in the camera stage");
 
@@ -394,7 +400,7 @@ public sealed class FramePresenterSeekTests
         seek.Frames.FinishSkip();
 
         seek.Shown.ShouldAllBe(tick => tick >= 490 - FramePresenter.PreRollTicks, "a step back shows only its window");
-        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {FramePresenter.PreRollTicks} ticks before 490 ").ShouldBe(1);
+        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {FramePresenter.CameraTicks} ticks before 490 ").ShouldBe(1);
         seek.Shown[^1].ShouldBe(490d);
     }
 
@@ -541,7 +547,13 @@ public sealed class FramePresenterSeekTests
         seek.Frames.Skipping.ShouldBeTrue("the control: the rebuild is under way");
         seek.ThrowAt = 400 - FramePresenter.PreRollTicks + 2;
 
-        Should.Throw<InvalidOperationException>(() => seek.Step());
+        Should.Throw<InvalidOperationException>(() =>
+        {
+            for (int frame = 0; frame < 50 && seek.Frames.Skipping; frame++)
+            {
+                seek.Step();
+            }
+        });
 
         seek.Frames.Skipping.ShouldBeFalse();
         (seek.Models.HoldsCorpses, seek.Moment.EntitiesOnly).ShouldBe((false, false));
@@ -737,7 +749,7 @@ public sealed class FramePresenterSeekTests
 
         seek.Show(500d);
 
-        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {FramePresenter.PreRollTicks} ticks before 500 ").ShouldBe(1);
+        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {FramePresenter.CameraTicks} ticks before 500 ").ShouldBe(1);
         // Paused: the window runs through the target, then the landing (review 7 C).
         seek.Shown.ShouldBe([.. Enumerable.Range(500 - FramePresenter.PreRollTicks, FramePresenter.PreRollTicks + 1).Select(static tick => (double)tick), 500d]);
     }

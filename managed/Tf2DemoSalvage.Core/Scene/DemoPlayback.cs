@@ -964,6 +964,18 @@ public sealed class DemoPlayback : IDisposable
         }
     }
 
+    /// <summary>
+    /// What the walk holds of the whole demo once it has read `dem_stop`: every corpse, the clock they were made on, and
+    /// everybody `userinfo` named. Null before that, or when the walk ended any other way.
+    /// </summary>
+    public (IReadOnlyList<SceneRagdoll> Corpses, ClientClock Clock, IReadOnlyDictionary<int, PlayerInfo> Roster)? Walked =>
+        _walkEnded && !_disposed && _walker is { Stopped: true, Table: { } table } walker
+            ? (walker.Corpses.All, table.Clock, walker.Roster)
+            : null;
+
+    /// <summary>Each player's earliest stated team and class, as far as the walk has played (D217, above the engine).</summary>
+    public FirstStatedRoster FirstStated { get; } = new();
+
     private void Wake()
     {
         lock (_walkSignal)
@@ -988,6 +1000,7 @@ public sealed class DemoPlayback : IDisposable
         // thread ran. A playthrough's frames with closed gates write back otherwise (finding 118, D270 divergence).
         _walker.RunFrame(_walker.IntervalPerTick);
         _walker.RenderView(ViewGates.Drawn);
+        _walker.StatedInto(FirstStated);
         _walkFrames++;
         Snapshot? taken = null;
         if (_walker.Synced && (_walkLast is null || Due(_walkLast, _walker)))

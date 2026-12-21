@@ -175,9 +175,7 @@ public sealed class NoBodygroups : IModelBodygroups
 /// <param name="Classes">The class script, or null when no install was found.</param>
 /// <param name="Roles">The weapon-to-activity map, or null.</param>
 /// <param name="Items">The item schema, or null when no install was found (B352).</param>
-/// <param name="Taunts">
-/// Every scene the recording plays, already resolved, or null when no install was found (B351).
-/// </param>
+/// <param name="Taunts">What a scene holds, by its name, resolved once each; null when no install was found (B351).</param>
 /// <remarks>
 /// **Null means "no install", and answering null is the honest response.** A viewer with no TF2
 /// draws what it can rather than refusing, so every member here degrades to "cannot say" rather
@@ -188,19 +186,11 @@ public sealed record GameAppearance(
     PlayerClassModels? Classes,
     WeaponRoles? Roles,
     ItemSchema? Items = null,
-    IReadOnlyDictionary<string, SceneTaunt>? Taunts = null)
+    Func<string, SceneTaunt?>? Taunts = null)
     : IPlayerAppearance
 {
     /// <inheritdoc/>
-    /// <remarks>
-    /// **A dictionary rather than the archive itself, because resolving is not cheap.** A filename
-    /// becomes a plan through a CRC search, an LZMA decompression and an event walk; asking per
-    /// player per sampled tick would repeat all three several hundred times for one five-second
-    /// taunt. `DemoAppearance.Ensure` resolves every scene the recording mentions, once, exactly as
-    /// it reads only the weapon roles this recording needs.
-    /// </remarks>
-    public SceneTaunt? TauntForScene(string scene) =>
-        Taunts is not null && Taunts.TryGetValue(scene, out SceneTaunt? taunt) ? taunt : null;
+    public SceneTaunt? TauntForScene(string scene) => Taunts?.Invoke(scene);
 
     /// <inheritdoc/>
     public string? ModelOf(int playerClass) => Classes?.Model(playerClass);
@@ -420,18 +410,11 @@ public static class PlayerProps
             // cleared and rebuilt from the items — so the mask below composes onto it.
             int equipped = Equipped(player, into, equipment, appearance, bodygroups, model);
 
-            // `TranslateActivity`'s inputs for the body, resolved by the same rule a gesture's are (B619).
-            GestureTranslation translation = Translate(
-                new GestureHolder(
-                    player.WeaponClass,
-                    player.WeaponItem,
-                    player.ActivityOverride,
-                    player.CompetitiveWinner,
-                    player.PlayerClass,
-                    player.Team),
-                appearance);
+            // **As the host's anim state left him** (D283): sequence, cycle, overlays and `m_angRender`. A model the host did not
+            // pose him on numbers its sequences differently, so its zero pose stands.
+            HostPlayerPose? host = player.HostPose?.On(model);
 
-            SceneProp prop = new(
+            into.Add(new SceneProp(
                 player.EntityIndex,
                 model,
                 SceneModelKind.Studio,
@@ -442,9 +425,14 @@ public static class PlayerProps
                     Z = player.Z + offset.Z,
 
                     // `m_angRender`: zero pitch and roll but for a custom model's set rotation (B765).
-                    Pitch = player.RenderPitch,
-                    Yaw = player.Yaw,
-                    Roll = player.RenderRoll,
+                    Pitch = host?.RenderAngles.Pitch ?? 0f,
+                    Yaw = host?.Yaw ?? player.Yaw,
+                    Roll = host?.RenderAngles.Roll ?? 0f,
+                    Sequence = host?.Sequence ?? 0,
+                    Cycle = host?.Cycle ?? 0f,
+                    PoseParameters = host?.PoseParameters ?? [],
+                    Layers = host?.Layers ?? [],
+                    HostBones = host?.Bones,
                     Scale = 1f,
 
                     // **Carried through, because this pose is built field by field** (B312). A
@@ -454,41 +442,6 @@ public static class PlayerProps
                     HeadScale = HeadScaleOf(player),
                     TorsoScale = player.TorsoScale,
                     HandScale = player.HandScale,
-                    Speed = player.Speed,
-                    Flags = player.Flags,
-
-                    // `GetGroundEntity()`, which the duck-jump offset is gated on (B768).
-                    GroundEntity = player.GroundEntity,
-
-                    // `IsNoInterpolationFrame()`, which the transitioner reads at the setup (B880 review 3). **The
-                    // one that made this comment's warning real** (B346, as the stamp it replaced): carried on the prop
-                    // track first, where it read zero across 570 tracks — all 332 sends that change it belong to
-                    // `CTFPlayer`, and a player is not a prop track. `PlayerPoseWiringCompletenessTests` guards this hop
-                    // as a CLASS rather than one field at a time — it has lost four now (B259, B312 x3, B346).
-                    NoInterpolationFrame = player.NoInterpolationFrame,
-
-                    // **With the item, whose `anim_slot` outranks the script** (B105) — the demoman's launchers are
-                    // each the other's table without it.
-                    Slot = translation.Slot,
-                    JumpActivity = player.JumpActivity,
-                    MainRestarts = player.MainRestarts,
-                    ActivityOverride = translation.ActivityOverride,
-                    CompetitiveWinnerClass = translation.CompetitiveWinnerClass,
-                    Posture = player.Posture,
-                    ItemActivities = translation.ItemActivities,
-                    EyePitch = player.EyePitch,
-                    EyeYaw = player.EyeYaw,
-                    AimYaw = player.AimYaw,
-                    WaterLevel = player.WaterLevel,
-
-                    // **Which way the legs run.** A movement sequence is a blend grid and these are
-                    // its coordinates; without them the grid's corner is taken, which is one fixed
-                    // direction regardless of facing.
-                    MoveX = player.MoveX,
-                    MoveY = player.MoveY,
-                    AnimStateWritesPose = player.AnimStateWritesPose,
-                    AnimStateUpdates = player.AnimStateUpdates,
-                    WeaponPoseParameters = WeaponPoseParameters(player, appearance),
 
                     // **RED is skin 0 and BLU is skin 1**, which is the game's own convention:
                     // `m_nSkin = ( team == TF_TEAM_RED ) ? 0 : 1`. Without it every player draws in
@@ -532,68 +485,15 @@ public static class PlayerProps
                             1,
                             equipped)
                         : equipped,
-
-                    // **A player's gestures, which are the only animation layers they have**
-                    // (B282). `tf_player.cpp:774` excludes `overlay_vars` from the player's send
-                    // table, so the reload and the flinch arrive as `CTEPlayerAnimEvent` temp
-                    // entities and the timeline turns them into slots.
-                    //
-                    // **The taunt's scene is resolved here**: the wire names a compiled scene and only the installed
-                    // game holds the sequence name inside it (B351). The class script's `bNewJump` and
-                    // `bValidAirWalkClass` are the timeline's now — carried into it (B437) — so nothing here
-                    // second-guesses a landing or a reload.
-                    Gestures = Resolved(player.Gestures, appearance),
                 },
-                ClientSideAnimated: player.ClientSideAnimated,
 
                 // **His hull** (B69), which a fast-cull item's origin is the centre of (`c_baseanimating.cpp:5989-5993`).
                 Collision: PlayerHull.Collision(player.Flags),
 
                 // A newcomer in the player's slot is a new C_TFPlayer, with none of the last one's state (B727).
-                SerialNumber: player.SerialNumber);
-
-            into.Add(player.HostPose is { } host && string.Equals(host.ModelPath, model, StringComparison.OrdinalIgnoreCase)
-                ? Hosted(prop, host)
-                : prop);
+                SerialNumber: player.SerialNumber));
         }
     }
-
-    /// <summary>
-    /// A player the D283 host posed (step 6, group A players, step 4), drawn as `C_TFPlayer::UpdateClientSideAnimation`
-    /// left him (`c_tf_player.cpp:4275-4303`): the frame derives nothing again, so no speed for the scene's activity and
-    /// pose latch, no gestures besides the anim state's overlays, and no client animation of the scene's own.
-    /// </summary>
-    private static SceneProp Hosted(SceneProp prop, HostPlayerPose host) => prop with
-    {
-        Pose = prop.Pose with
-        {
-            Sequence = host.Sequence,
-            Cycle = host.Cycle,
-            PoseParameters = host.PoseParameters,
-            Layers = host.Layers,
-            Pitch = host.RenderAngles.Pitch,
-            Yaw = host.RenderAngles.Yaw,
-            Roll = host.RenderAngles.Roll,
-            Speed = null,
-            Gestures = null,
-        },
-        ClientSideAnimated = false,
-    };
-
-    /// <summary>
-    /// The active weapon's `GetPlayerPoseParamList` (`tf_playeranimstate.cpp:392-412`), which the anim state sets on the
-    /// player every update (B876).
-    /// </summary>
-    /// <param name="player">The holder.</param>
-    /// <param name="appearance">The item schema's reader.</param>
-    /// <returns>Each name and raw value, in the list's order; none without an active weapon.</returns>
-    /// <remarks>
-    /// `CTFGrapplingHook` overrides it with a table of its own by the owner's class (`tf_weapon_grapplinghook.cpp:171-198`);
-    /// every other weapon takes `CTFWeaponBase`'s, the item's `player_poseparam` for the owner's team
-    /// (`tf_weaponbase.cpp:748-759`).
-    /// </remarks>
-    internal static IReadOnlyList<(string Name, float Value)> WeaponPoseParameters(ScenePlayer player, IPlayerAppearance appearance) =>
-        player.ActiveWeapon is null ? [] : WeaponPoseParameters(player.WeaponClass, player.PlayerClass, player.WeaponItem, player.Team, appearance);
 
     /// <summary>The active weapon's `GetPlayerPoseParamList` for a holder: the host's anim state asks it (D283 step 6).</summary>
     /// <param name="holder">What the player holds and is; no weapon class is no active weapon.</param>
@@ -623,195 +523,27 @@ public static class PlayerProps
     /// <summary>`s_grapplinghook_engineer_poseparamtable` (`tf_weapon_grapplinghook.cpp:177-180`).</summary>
     private static readonly (string Name, float Value)[] GrapplingHookEngineer = [("r_handposes_engineer", 1f)];
 
-    /// <summary>`TranslateActivity`'s inputs, resolved against the installed game: the body's and each gesture's (B619).</summary>
-    /// <param name="holder">What the player holds and is.</param>
-    /// <param name="appearance">The game's scripts and item schema.</param>
-    /// <returns>The weapon's table, the player's own, the winner's class and the item's replacements.</returns>
-    /// <remarks>
-    /// **With the item, whose `anim_slot` outranks the script** (B105). The item's replacements come after the weapon's
-    /// table and only while a weapon is held (B437).
-    /// </remarks>
-    private static GestureTranslation Translate(GestureHolder holder, IPlayerAppearance appearance) =>
-        new(
-            appearance.WeaponSuffix(holder.WeaponClass, holder.PlayerClass, holder.WeaponItem),
-            holder.ActivityOverride,
-            holder.CompetitiveWinner ? holder.PlayerClass : null,
-            holder.WeaponClass is null ? null : appearance.ItemActivities(holder.WeaponItem, holder.Team ?? 0));
-
     /// <summary>`CTFPlayerAnimState::TranslateActivity` for a holder, by the body's own route: the host's anim state asks it (D283 step 6).</summary>
     /// <param name="holder">What the player holds and is.</param>
     /// <param name="activity">The activity's name: `CalcMainActivity`'s answer, or a gesture's.</param>
     /// <param name="appearance">The game's scripts and item schema.</param>
     /// <param name="declared">Whether the player's model declares a name, or null for no model.</param>
     /// <returns>The name the model is asked for.</returns>
+    /// <remarks>
+    /// **With the item, whose `anim_slot` outranks the script** (B105). The item's replacements come after the weapon's
+    /// table and only while a weapon is held (B437). The primary forms when nothing resolved the weapon's table.
+    /// </remarks>
     public static string TranslateActivity(
         GestureHolder holder, string activity, IPlayerAppearance appearance, Func<string, bool>? declared)
     {
         ArgumentNullException.ThrowIfNull(appearance);
-        GestureTranslation translation = Translate(holder, appearance);
-
-        // The primary forms when nothing resolved the weapon's table, as the timeline's body asks (`DesiredSequence`).
         return PlayerActivityTable.Translate(
             activity,
-            translation.Slot ?? "PRIMARY",
-            translation.ActivityOverride,
-            translation.CompetitiveWinnerClass,
-            translation.ItemActivities,
+            appearance.WeaponSuffix(holder.WeaponClass, holder.PlayerClass, holder.WeaponItem) ?? "PRIMARY",
+            holder.ActivityOverride,
+            holder.CompetitiveWinner ? holder.PlayerClass : null,
+            holder.WeaponClass is null ? null : appearance.ItemActivities(holder.WeaponItem, holder.Team ?? 0),
             declared);
-    }
-
-    /// <summary>The gestures with their taunts and their start-time translations resolved, once per list (B351, B619).</summary>
-    /// <param name="gestures">The gestures the timeline collected, or null.</param>
-    /// <param name="appearance">What the installed game says.</param>
-    /// <returns>The resolved gestures, or null.</returns>
-    /// <remarks>
-    /// **Cached on the timeline's own list**, which it hands back unchanged for as long as no slot changes, so a
-    /// player holding a stale gesture for minutes resolves it once rather than once a frame. Weak, so a list the
-    /// timeline drops is not held here.
-    /// </remarks>
-    private static IReadOnlyList<SceneGesture>? Resolved(IReadOnlyList<SceneGesture>? gestures, IPlayerAppearance appearance)
-    {
-        if (gestures is not { Count: > 0 })
-        {
-            return gestures;
-        }
-
-        if (ResolvedGestures.TryGetValue(gestures, out ResolvedList? cached) && ReferenceEquals(cached.Appearance, appearance))
-        {
-            return cached.Gestures;
-        }
-
-        IReadOnlyList<SceneGesture>? resolved = Translated(Choreographed(gestures, appearance), appearance);
-
-        ResolvedGestures.AddOrUpdate(gestures, new ResolvedList(appearance, resolved));
-        return resolved;
-    }
-
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<SceneGesture>, ResolvedList>
-        ResolvedGestures = [];
-
-    /// <summary>One list's resolution, and the appearance it was resolved against.</summary>
-    private sealed record ResolvedList(IPlayerAppearance Appearance, IReadOnlyList<SceneGesture>? Gestures);
-
-    /// <summary>Each gesture's start-time translation from the holder the timeline stamped on it (B619).</summary>
-    /// <remarks>
-    /// **`RestartGesture` translates once, with the weapon of that moment** (<c>multiplayer_animstate.cpp:603</c>), and
-    /// `AddToGestureSlot` keeps the sequence (<c>:633</c>). A gesture with no holder keeps none, and the layer then
-    /// translates with the pose's.
-    /// </remarks>
-    private static IReadOnlyList<SceneGesture>? Translated(IReadOnlyList<SceneGesture>? gestures, IPlayerAppearance appearance)
-    {
-        if (gestures is null)
-        {
-            return null;
-        }
-
-        List<SceneGesture>? translated = null;
-
-        for (int index = 0; index < gestures.Count; index++)
-        {
-            SceneGesture gesture = gestures[index];
-
-            // Only a gesture `TranslateActivity` will see: a taunt names a sequence and a custom gesture a number.
-            if (gesture.Holder is not { } holder || gesture.Translation is not null || gesture.ActivityName is not { Length: > 0 })
-            {
-                translated?.Add(gesture);
-                continue;
-            }
-
-            if (translated is null)
-            {
-                translated = new List<SceneGesture>(gestures.Count);
-
-                for (int before = 0; before < index; before++)
-                {
-                    translated.Add(gestures[before]);
-                }
-            }
-
-            translated.Add(gesture with { Translation = Translate(holder, appearance) });
-        }
-
-        return translated ?? gestures;
-    }
-
-    /// <summary>Fills in the sequence name a taunt's compiled scene declares (B351).</summary>
-    /// <param name="gestures">The gestures the timeline collected, or null.</param>
-    /// <param name="appearance">What the installed game says, which is where the scene archive is.</param>
-    /// <returns>The gestures with any VCD slot's sequence resolved.</returns>
-    /// <remarks>
-    /// **A scene that stages no gesture is DROPPED, which is the engine's own behaviour**:
-    /// `if ( info-&gt;m_nSequence &lt; 0 ) return false;` (<c>c_tf_player.cpp:9457</c>) abandons the
-    /// gesture rather than substituting one. Keeping it would leave a gesture nothing can resolve in
-    /// the slot, holding it against the next taunt.
-    ///
-    /// **A STOPPED scene is dropped only if it loops**, which is the rule
-    /// `C_TFPlayer::StopGestureSceneEvent` states in a comment
-    /// (<c>c_tf_player.cpp:9491</c>): *"The ResetGestureSlot call will prevent people from doing
-    /// running taunts (which they like to do), so let's only reset the gesture slot if the scene
-    /// contains a loop (such as the high five pose)."* So a one-shot taunt whose scene the server has
-    /// stopped keeps playing out, and a high-five pose ends the moment it is released.
-    ///
-    /// **On a machine with no TF2 every taunt is dropped**, and that is the honest answer: the
-    /// sequence genuinely cannot be named, and the same rule that leaves a player undrawn when their
-    /// model cannot be named applies here.
-    /// </remarks>
-    private static IReadOnlyList<SceneGesture>? Choreographed(
-        IReadOnlyList<SceneGesture>? gestures, IPlayerAppearance appearance)
-    {
-        if (gestures is not { Count: > 0 })
-        {
-            return gestures;
-        }
-
-        List<SceneGesture>? resolved = null;
-
-        for (int index = 0; index < gestures.Count; index++)
-        {
-            SceneGesture gesture = gestures[index];
-
-            // Stryker disable once : a mutant that empties the guard body leaves 'scene'
-            // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
-            if (gesture.SceneName is not { Length: > 0 } scene)
-            {
-                resolved?.Add(gesture);
-                continue;
-            }
-
-            // **The first scene-carrying gesture is where the list has to be copied**, because
-            // everything before it is unchanged and most players carry none at all — this runs once
-            // per player per sampled tick, so the common case must allocate nothing.
-            if (resolved is null)
-            {
-                resolved = [];
-
-                for (int before = 0; before < index; before++)
-                {
-                    resolved.Add(gestures[before]);
-                }
-            }
-
-            // Stryker disable once : a mutant that empties the guard body leaves 'taunt'
-            // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
-            if (appearance.TauntForScene(scene) is not { Gestures.Count: > 0 } taunt)
-            {
-                continue;
-            }
-
-            if (gesture.StoppedSeconds is not null && taunt.Loops)
-            {
-                continue;
-            }
-
-            resolved.Add(gesture with { Taunt = taunt });
-        }
-
-        if (resolved is null)
-        {
-            return gestures;
-        }
-
-        return resolved.Count > 0 ? resolved : null;
     }
 
     /// <summary>The body number a player's equipment leaves them with.</summary>

@@ -16,7 +16,7 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// <remarks>The demo has no tonemap controller, so a playthrough's amount is the static's one at every tick.</remarks>
 public sealed class PausedBloomTests
 {
-    private static readonly DemoTimeline Timeline = DemoTimeline.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
+    private static readonly DemoMoments Timeline = Hosted.Drawn(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
         [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
         [],
         [],

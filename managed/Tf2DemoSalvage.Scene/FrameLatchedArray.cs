@@ -57,10 +57,6 @@ public sealed class FrameLatchedArray
         _needsToInterpolate = true;
     }
 
-    /// <summary>`AddVar` re-adding this watcher (`ResizeAnimationLayerCallback`, `c_baseanimatingoverlay.cpp:104-109`): the
-    /// history stays, and the var map's new entry is armed (`m_bNeedsToInterpolate = true`, `c_baseentity.cpp:6404`).</summary>
-    public void Readd() => _needsToInterpolate = true;
-
     /// <summary>`m_flAnimTime`: the changetime the next latch stamps.</summary>
     public double AnimTime { get; private set; }
 
@@ -137,7 +133,7 @@ public sealed class FrameLatchedArray
 
     /// <summary>
     /// <c>C_BaseAnimatingOverlay::CheckForLayerChanges</c> for one overlay element (<c>c_baseanimatingoverlay.cpp:207-290</c>),
-    /// over this per-frame history, laid out as <see cref="LayerComponents"/>.
+    /// over this per-frame history, laid out as <see cref="ClientEntity"/>'s layers.
     /// </summary>
     /// <param name="curtime">The time the guard runs at: the frame's `curtime` (`DoAnimationEvents`, `:441`).</param>
     /// <param name="interpolation">`GetInterpolationAmount( LATCH_ANIMATION_VAR )`.</param>
@@ -187,7 +183,7 @@ public sealed class FrameLatchedArray
 
             oldest[LayerSequence] = head[LayerSequence];
             oldest[LayerCycle] = loops
-                ? ScenePropTrack.LoopingLerp(head[LayerPrevCycle], head[LayerCycle], num)
+                ? SceneMath.LoopingLerp(head[LayerPrevCycle], head[LayerCycle], num)
                 : head[LayerPrevCycle] + ((head[LayerCycle] - head[LayerPrevCycle]) * num);
             oldest[LayerWeight] = head[LayerWeight];
         }
@@ -196,9 +192,6 @@ public sealed class FrameLatchedArray
         Interpolate(curtime, interpolation, live, [false, loops, false, false, false], LayerKinds);
         return true;
     }
-
-    /// <summary>An overlay element's components, in <see cref="ClientEntity"/>'s layer layout, which the layer clamp reads.</summary>
-    public const int LayerComponents = ClientEntity.LayerFields;
 
     /// <summary>The components' positions.</summary>
     public const int LayerSequence = ClientEntity.LayerSequence, LayerCycle = ClientEntity.LayerCycle,

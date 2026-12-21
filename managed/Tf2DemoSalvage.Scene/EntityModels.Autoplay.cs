@@ -463,28 +463,6 @@ public sealed partial class EntityModelSet
         // engine walks from the front, which it does not in any of the four SDK trees.
     }
 
-    /// <summary>`m_flDuckJumpInterp` at this setup (B314): the host's, or this entity's own stepped here.</summary>
-    /// <remarks>
-    /// **`GetGroundEntity() == NULL`, the handle the client holds, not `FL_ONGROUND`** (B768): a remote player's is
-    /// whatever the wire left, which the two disagree about — see `ScenePose.GroundEntity`.
-    /// </remarks>
-    private float DuckJumpOf(SceneProp prop, double seconds)
-    {
-        if (prop.Pose.HostBones is { } host)
-        {
-            return host.DuckJump;
-        }
-
-        if (!_duckJumps.TryGetValue(prop.EntityIndex, out DuckJump? duck))
-        {
-            duck = new DuckJump();
-            _duckJumps[prop.EntityIndex] = duck;
-        }
-
-        return duck.Update(
-            prop.Pose.Flags is { } flags && (flags & PlayerActivityState.Ducking) != 0, prop.Pose.GroundEntity is null, seconds);
-    }
-
     /// <summary>
     /// Counted where the queue is changed, not recomputed by a second route (B243): the two clears apart, so a reader can
     /// tell a teleport from an authored cut, and every change as their control.
@@ -509,28 +487,6 @@ public sealed partial class EntityModelSet
     /// does it once in `OnNewModel` rather than per frame.
     /// </remarks>
     private readonly Dictionary<(string Model, string Name), int> _barrelBones = [];
-
-    /// <summary>Demo time at the previous FRAME, so a frame's duration can be differenced.</summary>
-    private double _barrelSeconds = double.NaN;
-
-    /// <summary>The previous frame's demo time, NaN before the second frame: what a client-side prop's creation is placed against.</summary>
-    private double _previousFrameSeconds = double.NaN;
-
-    /// <summary>The bone frame <see cref="_barrelSeconds"/> was taken for.</summary>
-    private long _barrelBoneFrame = -1;
-
-    /// <summary>Takes the frame's demo time at its first pass, and the previous frame's, once per bone frame.</summary>
-    private void BarrelFrame(double seconds)
-    {
-        if (_boneFrames.Frame == _barrelBoneFrame)
-        {
-            return;
-        }
-
-        _barrelBoneFrame = _boneFrames.Frame;
-        _previousFrameSeconds = _barrelSeconds;
-        _barrelSeconds = seconds;
-    }
 
     /// <summary>Puts the barrel's angle on a minigun's `barrel` bone, as its own blending rules do.</summary>
     /// <param name="prop">The entity.</param>

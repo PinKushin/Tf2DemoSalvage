@@ -19,7 +19,7 @@ public sealed class DemoTimelineServerInfoTests
         DemoTimeline timeline = DemoTimeline.Build(Demo(interval));
 
         (BitConverter.SingleToInt32Bits(timeline.IntervalPerTick) == BitConverter.SingleToInt32Bits(interval)).ShouldBe(taken);
-        timeline.LevelName.ShouldBe("cp_process_final");
+        timeline.AtTheEnd().LevelName.ShouldBe("cp_process_final");
     }
 
     private static byte[] Demo(float interval) => SyntheticPlayer.DemoOfInterpolationFrames(

@@ -57,10 +57,9 @@ public sealed class ModelInstanceIdentityTests
         new(
             entityIndex,
             "models/props_gameplay/resupply_locker.mdl",
-            ScenePropTrack.Classify("models/props_gameplay/resupply_locker.mdl"),
+            SceneMath.Classify("models/props_gameplay/resupply_locker.mdl"),
             new ScenePose { Sequence = 0 },
-            null,
-            ClientSideAnimated: false);
+            null);
 
     /// <summary>One triangle, which is all an identity test needs of the geometry.</summary>
     private static PropModels.ModelFrames Frames() =>

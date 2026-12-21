@@ -1,7 +1,7 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
 
 using Microsoft.Extensions.Logging;
 
@@ -44,105 +44,39 @@ public static class DemoAppearance
 
     /// <summary>The appearance to use, building it the first time the install can be read.</summary>
     /// <param name="current">What the caller is using now; returned unchanged once it is real.</param>
-    /// <param name="timeline">The decoded demo, or null when none is open.</param>
+    /// <param name="demo">What the open demo gives the faces, or null when none is open.</param>
     /// <param name="game">What the install provides, or null before it is opened.</param>
-    /// <param name="log">Where the resolved weapon-role table is reported.</param>
+    /// <param name="log">Where what the install holds is reported.</param>
     /// <returns>The appearance to use, which the caller must assign.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="log"/> is null.</exception>
     /// <remarks>
-    /// **The held set is gathered from every FRAME, not from the roster at one tick.** A player
-    /// switches weapon constantly, and a table built from what is carried right now is missing a
-    /// suffix the moment anybody draws anything else — which shows as one weapon held in the pose
-    /// of another, not as an error.
-    ///
-    /// **Keyed by (weapon, class) rather than by weapon.** The same script name resolves to
-    /// different roles per class, which is why the pair is what
-    /// <see cref="WeaponRoles.Suffix(string, int?)"/> takes.
+    /// Weapon roles and scenes are read the first time one is asked for and kept (<see cref="WeaponRoles"/>, B351): a role costs
+    /// an ICE decryption, and a scene a CRC search, an LZMA decompression and an event walk. The walk's and the recorder's
+    /// hosts ask on threads of their own, so what is kept is concurrent.
     /// </remarks>
     public static IPlayerAppearance Ensure(
-        IPlayerAppearance current, DemoTimeline? timeline, GameContent? game, ILogger log)
+        IPlayerAppearance current, FaceFeed? demo, GameContent? game, ILogger log)
     {
         ArgumentNullException.ThrowIfNull(log);
 
-        if (current is not NoAppearance || timeline is null || game is null)
+        if (current is not NoAppearance || demo is null || game is null)
         {
             return current;
         }
 
-        // Only the classes this recording mentions: the archive holds 78 weapon scripts, a match
-        // touches a handful, and each one costs an ICE decryption.
-        //
-        // **Weapon, holder AND item**, because the role is not a property of the weapon alone: a
-        // shotgun is a primary for an engineer and a secondary for a soldier, a heavy and a pyro — and
-        // an item's `anim_slot` outranks the script, so a demoman's stock launchers are each the
-        // other's table (B105). The scripts are read per weapon and holder; the item is for the report.
-        HashSet<(string Weapon, int? Class, int? Item)> held = [];
+        ConcurrentDictionary<string, FlexSettings?> expressionFiles = new(StringComparer.OrdinalIgnoreCase);
+        FlexSettings? Expression(string name) => expressionFiles.GetOrAdd(name, file => ReadExpression(game, file, log));
 
-        foreach (TimelineFrame frame in timeline.Frames)
-        {
-            foreach (ScenePlayer player in frame.Players)
-            {
-                if (player.WeaponClass is { } weapon)
-                {
-                    held.Add((weapon, player.PlayerClass, player.WeaponItem));
-                }
-            }
-        }
+        // Null when the install has no `scenes.image`, which leaves every taunt unresolved rather than failing: the same
+        // degradation the class models and the item schema take.
+        SceneImage? scenes = game.Archives.Read(ScenePath) is { Length: > 0 } image ? SceneImage.Read(image) : null;
+        ConcurrentDictionary<string, SceneTaunt?> taunts = new(StringComparer.Ordinal);
 
-        WeaponRoles roles = WeaponRoles.Read(game.Archives.Read, held.Select(each => (each.Weapon, each.Class)));
-
-        // **Only the scenes this recording plays, resolved once each** (B351). The archive is 3.6 MB
-        // carrying 9,939 scenes, and turning one filename into a plan costs a CRC search, an LZMA
-        // decompression and an event walk — so this is the same arrangement the weapon roles use one
-        // paragraph above, and for the same reason: a match touches a handful.
-        //
-        // Empty when the install has no `scenes.image`, which leaves every taunt unresolved rather
-        // than failing: the same degradation the class models and the item schema take.
-        Dictionary<string, SceneTaunt> taunts = new(StringComparer.Ordinal);
-
-        // **Each expression file once** (B513): a match's taunts and voice lines name a handful, over and over.
-        Dictionary<string, FlexSettings?> expressionFiles = new(StringComparer.OrdinalIgnoreCase);
-
-        FlexSettings? Expression(string name)
-        {
-            if (!expressionFiles.TryGetValue(name, out FlexSettings? file))
-            {
-                file = ReadExpression(game, name, log);
-                expressionFiles[name] = file;
-            }
-
-            return file;
-        }
-
-        if (game.Archives.Read(ScenePath) is { Length: > 0 } image &&
-            SceneImage.Read(image) is { } scenes)
-        {
-            foreach (SceneChoreography playing in timeline.Scenes)
-            {
-                if (playing.Scene.Length > 0 && !taunts.ContainsKey(playing.Scene) &&
-                    scenes.TauntFor(playing.Scene, Expression) is { } taunt)
-                {
-                    taunts[playing.Scene] = taunt;
-                }
-            }
-
-            // Stryker disable all : the String mutator wraps the interpolated literal in a
-            // ternary that cannot bind to string.Create's interpolated-string handler (CS1620),
-            // and Safe Mode then drops every mutation in this method — B410.
-            log.LogInformation(
-                "{Message}",
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"scenes: {scenes.Count:N0} in the archive, {taunts.Count:N0} played by this " +
-                    $"recording, {taunts.Values.Count(one => one.Gestures.Count > 0):N0} staging a " +
-                    $"gesture, {taunts.Values.Count(one => one.Loops):N0} looping"));
-
-            // Stryker restore all
-        }
-        else
-        {
-            log.LogInformation("{Message}", "scenes: no scenes.image, so taunts will not resolve");
-        }
+        log.LogInformation(
+            "{Message}",
+            scenes is null
+                ? "scenes: no scenes.image, so taunts will not resolve"
+                : $"scenes: {scenes.Count.ToString("N0", CultureInfo.InvariantCulture)} in the archive");
 
         // **The item schema comes along because a player's body number needs it** (B352): a hat
         // hides the head it replaces, and only `items_game.txt` says which part that is. Reached
@@ -150,13 +84,16 @@ public static class DemoAppearance
         // one place that already holds the install. Its `anim_slot` decides the weapon's table too (B105).
         (Dictionary<string, Sentence> sentences, Dictionary<string, float> lengths) = Sentences(game, log);
 
-        GameAppearance appearance = new(game.Classes, roles, game.Weapons.Items, taunts)
+        GameAppearance appearance = new(
+            game.Classes,
+            new WeaponRoles(game.Archives.Read),
+            game.Weapons.Items,
+            scene => scenes is null || scene.Length == 0
+                ? null
+                : taunts.GetOrAdd(scene, name => ReadScene(scenes, name, Expression, log)))
         {
             Faces = new FaceSources(
-                timeline.Scenes,
-                scene => taunts.TryGetValue(scene, out SceneTaunt? taunt) ? taunt : null,
-                timeline.Sounds,
-                timeline.IntervalPerTick,
+                demo,
                 sentences,
                 Expression,
                 lengths,
@@ -169,11 +106,7 @@ public static class DemoAppearance
                     return (game.Archives.Read(file) ?? game.Archives.Read(System.IO.Path.ChangeExtension(file, ".mp3"))) is { } bytes
                         ? SoundLength.Seconds(bytes)
                         : null;
-                },
-                timeline.Clock)
-            {
-                Interpolation = timeline.Interpolation,
-            },
+                }),
         };
 
         // Before play, as `S_PrecacheSound` creates each source at level load (B595 part 6).
@@ -183,21 +116,6 @@ public static class DemoAppearance
             "{Message}",
             "face sound lengths read before play in " +
             System.Diagnostics.Stopwatch.GetElapsedTime(lengthsFrom).TotalMilliseconds.ToString("0.0", CultureInfo.InvariantCulture) + " ms");
-
-        // **The role each held weapon is DRAWN with, asked of the appearance the scene will use**, so
-        // the report cannot say one table while the pose gets another — the script's answer alone
-        // says PRIMARY for every demoman's grenade launcher, which the engine animates as a secondary.
-        log.LogInformation(
-            "{Message}",
-            "weapon roles: " + string.Join(
-                ", ",
-                held.OrderBy(each => each.Weapon, StringComparer.Ordinal)
-                    .ThenBy(each => each.Class)
-                    .ThenBy(each => each.Item)
-                    .Select(each =>
-                        $"{each.Weapon}/{each.Class?.ToString(CultureInfo.InvariantCulture) ?? "?"}" +
-                        $"/{each.Item?.ToString(CultureInfo.InvariantCulture) ?? "-"}=" +
-                        appearance.WeaponSuffix(each.Weapon, each.Class, each.Item))));
 
         return appearance;
     }
@@ -253,6 +171,20 @@ public static class DemoAppearance
 
     /// <summary>Where the compiled choreography archive sits inside the game's VPKs (B351).</summary>
     private const string ScenePath = "scenes/scenes.image";
+
+    /// <summary>What a scene holds, or null when the archive has none of that name or its entry cannot be read.</summary>
+    private static SceneTaunt? ReadScene(SceneImage scenes, string name, Func<string, FlexSettings?> expression, ILogger log)
+    {
+        try
+        {
+            return scenes.TauntFor(name, expression);
+        }
+        catch (System.IO.InvalidDataException failure)
+        {
+            log.LogWarning(failure, "scenes: {Scene} could not be read", name);
+            return null;
+        }
+    }
 
     /// <summary>
     /// <c>expressions/%s.vfe</c> (<c>c_baseflex.cpp:465</c>), or null when absent or unreadable — the engine then

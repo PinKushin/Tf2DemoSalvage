@@ -15,7 +15,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// <remarks>
 /// `C_TFPlayer::GetSkin` adds 2 to the team skin while `m_Shared.IsInvulnerable()` (c_tf_player.cpp:7827-7833).
 /// `InvulnerableSkinConformanceTests` pins the rule on hand-built players; this walks the same call `MomentScene` makes,
-/// `PlayerProps.Add`, with the clock `TimelineMoments.ServerTimeAt` gives it, on a recording whose medics pop
+/// `PlayerProps.Add`, with the host's clock, on a recording whose medics pop
 /// übercharges, and reads the skin off the prop that comes out. The undisguised, non-übered players of the same frame
 /// are the control: they keep 0 and 1.
 /// </remarks>
@@ -27,8 +27,7 @@ public sealed class CorpusInvulnerableSkinTests
     [Test]
     public void Add_AnUberchargedPlayerInARealMatch_IsDrawnInHisTeamsInvulnerableSkin()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo(Recording));
-        TimelineMoments moments = new(timeline);
+        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo(Recording));
         EchoesTheClass appearance = new();
 
         List<ScenePlayer> players = [];
@@ -48,7 +47,7 @@ public sealed class CorpusInvulnerableSkinTests
             }
 
             drawn.Clear();
-            PlayerProps.Add(players, drawn, appearance, NoBodygroups.Instance, curTime: moments.ServerTimeAt(tick));
+            PlayerProps.Add(players, drawn, appearance, NoBodygroups.Instance, curTime: timeline.At(tick).CurTime);
 
             foreach (SceneProp prop in drawn)
             {

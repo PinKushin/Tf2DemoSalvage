@@ -226,24 +226,31 @@ public sealed class ClientEntityPlayerConformanceTests
     /// `ComputeMainSequence` (`multiplayer_animstate.cpp:1124-1203`): a player standing on the ground is `ACT_MP_STAND_IDLE`
     /// (`CalcMainActivity`), translated by `TranslateActivity`, and `ResetSequence` (`c_baseanimating.h:708-712`) takes the
     /// sequence and steps the parity (`c_baseanimating.cpp:5574`). The next frame finds the same activity and returns
-    /// before resetting, so the parity steps once.
+    /// before resetting, so the parity steps once and the first pick is held though the second roll picks another sequence
+    /// of the activity.
     /// </summary>
     [TestCase(false, 1)]
     [TestCase(true, 2)]
     public void UpdateClientSideAnimations_APlayerStanding_ResetsToTheTranslatedActivityOnce(bool translate, int expected)
     {
+        int rolls = 0;
         ModelFacts facts = new([], StaticProp: false, SequenceLoops: null)
         {
             // Sequence 0, where `OnNewModel` leaves him (`c_baseanimating.cpp:1170-1178`), is another activity.
-            SequenceCount = 3,
+            SequenceCount = 5,
             SequenceActivity = sequence => sequence switch
             {
                 0 => "ACT_MP_RUN_PRIMARY",
-                1 => "ACT_MP_STAND_IDLE",
-                2 => "ACT_MP_STAND_PRIMARY",
+                1 or 3 => "ACT_MP_STAND_IDLE",
+                2 or 4 => "ACT_MP_STAND_PRIMARY",
                 _ => string.Empty,
             },
-            SelectWeightedSequence = (activity, _, _) => activity switch { "ACT_MP_STAND_IDLE" => 1, "ACT_MP_STAND_PRIMARY" => 2, _ => -1 },
+            SelectWeightedSequence = (activity, _, _) => activity switch
+            {
+                "ACT_MP_STAND_IDLE" => rolls++ == 0 ? 1 : 3,
+                "ACT_MP_STAND_PRIMARY" => rolls++ == 0 ? 2 : 4,
+                _ => -1,
+            },
         };
         ClientEntityList list = new(_ => true, path => path == "class8.mdl" ? facts : null)
         {
@@ -275,6 +282,7 @@ public sealed class ClientEntityPlayerConformanceTests
 
         (entity.Sequence, entity.NewSequenceParity, entity.AnimState!.CurrentMainSequenceActivity)
             .ShouldBe((expected, parity + 1, PlayerActivity.StandIdle));
+        rolls.ShouldBe(2, "the control: the second update rolled too");
     }
 
     /// <summary>

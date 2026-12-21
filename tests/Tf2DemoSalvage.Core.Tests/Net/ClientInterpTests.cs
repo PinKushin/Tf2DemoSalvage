@@ -82,7 +82,7 @@ public sealed class ClientInterpTests
         double owners = new ClientInterp(0f, 1f, 66f).Amount(recorded);
 
         owners.ShouldBe(1d / 66d, 1e-6d);
-        Tf2DemoSalvage.Core.Scene.ScenePropTrack.DelayTicksFor(0.015d, owners).ShouldBe(2);
+        Tf2DemoSalvage.Core.Scene.SceneMath.DelayTicksFor(0.015d, owners).ShouldBe(2);
     }
 
     [Test]

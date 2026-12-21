@@ -168,15 +168,8 @@ public sealed partial class ViewerPresenter : IDisposable
     /// <summary>The install <see cref="_breakPieces"/> was read from, so a new one starts empty.</summary>
     private GameContent? _breakPiecesFor;
 
-    /// <summary>The decoded demo, for the things a window still asks it.</summary>
-    /// <remarks>
-    /// **Still here, and worth saying why rather than leaving it implied.** The sampling left on
-    /// 2026-08-26 (B188, D90) and took the two buffers with it, but four callers in this file still
-    /// need the timeline itself — <c>EnsureWeaponRoles</c>, the model precache, the sound precache
-    /// and <c>DemoSystems.Open</c>. Each of those hands it to something in Presentation or Scene; the
-    /// window holds the reference and asks it nothing.
-    /// </remarks>
-    private DemoTimeline? _timeline;
+    /// <summary>The open demo's client, or null with no demo that decodes (D283).</summary>
+    private DemoMoments? _client;
 
     /// <summary>The open demo's look-ahead (<see cref="DecodedDemo.Items"/>), which its models load from with the level (D287).</summary>
     private CarriedItems _items = [];
@@ -249,12 +242,10 @@ public sealed partial class ViewerPresenter : IDisposable
         {
             // **A point-of-view recorder's death and freeze cams read his corpse, his killer and the server's clock**
             // (B745), from the demo whether or not its map loaded: the corpse's simulated root, which the model set
-            // holds, a building's position, which its track holds, and each tick's server tick.
+            // holds, and a building where the client's entity stands.
             RagdollOf = CorpseOf,
             EntityOf = ObjectOf,
-            // The landed host's last `net_Tick` once it has reached the tick (D283 group B), the timeline's record otherwise.
-            ServerTickAt = tick => (_moments?.Source as TimelineMoments)?.LandedHost(tick)?.Frame?.ServerTick ?? _timeline?.ServerTickAt(tick),
-            ClientTickAt = tick => _timeline?.ClientTickAt(tick) ?? tick,
+            ClientTickAt = tick => _client?.Clock.ClientTickAt(tick) ?? tick,
 
             // The moment samples its players with the window's `Playing`, or as played in a seek's window
             // (`MomentPresenter.PlaysThrough`, D270); the cameras follow those same bodies (B747; Sonnet, B944 review 4).
@@ -265,7 +256,7 @@ public sealed partial class ViewerPresenter : IDisposable
                 return _moments?.SamplesPlaying(playing) ?? playing;
             },
         };
-        _camera = new CameraPresenter(cameraView, _spectator, loggers, window, () => _timeline, () => ServerConVars, () => _loaded, () => settings.Current);
+        _camera = new CameraPresenter(cameraView, _spectator, loggers, window, () => _client, () => ServerConVars, () => _loaded, () => settings.Current);
         _maps = maps;
         _settingsOwner = settings;
         _shutdown = shutdown;
@@ -339,11 +330,7 @@ public sealed partial class ViewerPresenter : IDisposable
             CameraAt = _camera.ViewCameraAt,
         };
 
-        // **The one fact that travels from the models back to the demo** (B269). Only a model says
-        // which pose parameters wrap, and only the interpolator needs to know — `OnNewModel` in the
-        // engine, where `m_iv_flPoseParameter.SetLooping` is called. Read through the property
-        // rather than captured, because the source arrives with a demo and this runs before one is
-        // open.
+        // What the model set says of the models it loads, which the moment hears.
         _moments.Hear(_models);
 
         // **Registered here, after every system exists, and this is the only place the list is
@@ -559,8 +546,8 @@ public sealed partial class ViewerPresenter : IDisposable
     /// <summary>The demo currently open, or null.</summary>
     public LoadedDemo? Demo => _demo;
 
-    /// <summary>The open demo's timeline, or null.</summary>
-    public DemoTimeline? Timeline => _timeline;
+    /// <summary>The open demo's client, or null.</summary>
+    public DemoMoments? Client => _client;
 
     /// <summary>
     /// The server's replicated ConVars, every `net_SetConVar` the demo player has read (D283 group G); null with no demo.
@@ -581,15 +568,13 @@ public sealed partial class ViewerPresenter : IDisposable
 
     /// <summary>A player's corpse as the death view reads it (B745): <see cref="ObserverRagdolls.Of"/>.</summary>
     internal ObserverRagdoll? CorpseOf(int player, int tick) =>
-        ((_moments?.Source as TimelineMoments)?.CorpsesAt() ?? _timeline?.Corpses) is { } corpses
-            ? ObserverRagdolls.Of(corpses, _models.Corpses.Roots, player, tick, _models.Corpses.MassCentres, _models.Corpses.Placements)
+        _client is { } client
+            ? ObserverRagdolls.Of(client.Corpses, _models.Corpses.Roots, player, tick, _models.Corpses.MassCentres, _models.Corpses.Placements)
             : null;
 
     /// <summary>A building as an observer target, by entity index (B745): its position, size and model scale.</summary>
     private (Vector3 Origin, ObserverSubjectKind Kind, float Scale)? ObjectOf(int entity, int tick) =>
-        _timeline is { } timeline
-            ? ObserverRagdolls.BuildingOf(timeline, entity, tick, (_moments?.Source as TimelineMoments)?.LandedHost(tick))
-            : null;
+        ObserverRagdolls.BuildingOf(_client?.Host, entity);
 
     /// <summary>Lets go of the background corpse pass. The window cancels its shutdown token first, which the pass is linked to.</summary>
     public void ReleaseCorpseRecord()
@@ -696,7 +681,7 @@ public sealed partial class ViewerPresenter : IDisposable
 
         // **After the map and the models, because the pass reads both** (D181): the environment is the map's, and a corpse's
         // bones come from its model.
-        StartCorpseRecord();
+        AskForCorpseRecord();
     }
 
 
@@ -704,7 +689,7 @@ public sealed partial class ViewerPresenter : IDisposable
     private (bool Drawn, IReadOnlyList<string> Said) ReadDemoMap(string mapName)
     {
         ClearMap();
-        (bool drawn, _, IReadOnlyList<string> said) = ReadMapNamed(mapName, _timeline, _precached, _items);
+        (bool drawn, _, IReadOnlyList<string> said) = ReadMapNamed(mapName, _precached, _items);
         return (drawn, said);
     }
 
@@ -772,17 +757,16 @@ public sealed partial class ViewerPresenter : IDisposable
 
     /// <summary>Reads a map by name, and hands back the install it opened.</summary>
     /// <param name="mapName">The map the demo names.</param>
-    /// <param name="timeline">The demo being opened, which decides what content loads with the map.</param>
     /// <returns>Whether a world was drawn, and the game content now open.</returns>
     /// <remarks>
     /// **Safe off the UI thread once <see cref="ClearMap"/> has run, verified by reading rather than
-    /// assumed**: across its hundred and forty lines this path touches no control, no demo, no
-    /// timeline and no device. The one exception was a `_status.Text` assignment in a catch, which
+    /// assumed**: across its hundred and forty lines this path touches no control, no demo and
+    /// no device. The one exception was a `_status.Text` assignment in a catch, which
     /// records the failure on <see cref="LoadedMap.Problem"/> for the UI thread to show.
     ///
     /// **The `GameContent` is RETURNED rather than left in a field, and that is a correctness fix
     /// rather than a tidy-up** (B208). Reading a map is what opens the install, and both precaches
-    /// begin `if (timeline is null || game is null) return;` — **silently**. So the three calls in
+    /// return without an install — **silently**. So the three calls in
     /// `LoadDemoAsync` had a load-bearing order that nothing enforced: put either precache first and
     /// it does nothing at all, with no error and a green suite.
     ///
@@ -792,13 +776,12 @@ public sealed partial class ViewerPresenter : IDisposable
     ///
     /// This is B203's lesson at a smaller scale: an order that matters, in a window, failing quietly.
     ///
-    /// **The timeline is an argument for the same reason, and it was the same bug** (B393). This read
-    /// `_timeline`, which `Apply` assigns — and `LoadDemoAsync` reads the map BEFORE `Apply`, so a demo
-    /// opened from the playlist had its map read with the previous demo's timeline, or with none on
-    /// the first open, and `MapAssets.Load` was told of no sprites and no worn items.
+    /// **What the demo carries is an argument for the same reason, and it was the same bug** (B393). This read a field
+    /// `Apply` assigns — and `LoadDemoAsync` reads the map BEFORE `Apply`, so a demo opened from the playlist had its map
+    /// read with the previous demo's items, or with none on the first open.
     /// </remarks>
-    /// <param name="precached">The demo's precache table arrivals (<see cref="DemoPreRead.Precached"/>), argued for the same reason.</param>
-    /// <param name="items">The demo's (class, item) pairs (<see cref="DecodedDemo.Items"/>), argued for the same reason as the timeline.</param>
+    /// <param name="precached">The demo's precache table arrivals (<see cref="DemoPreRead.Precached"/>).</param>
+    /// <param name="items">The demo's (class, item) pairs (<see cref="DecodedDemo.Items"/>).</param>
     /// <param name="prepared">
     /// What <see cref="MapProvider.PrepareAsync"/> came back with for this demo, or null on a path that prepared
     /// nothing — the synchronous <see cref="LoadDemo"/> and a reload, which never fetch.
@@ -808,7 +791,7 @@ public sealed partial class ViewerPresenter : IDisposable
     /// load's last status names them. Returned rather than kept: the caller hands them to its own `Apply`.
     /// </returns>
     private (bool Drawn, GameContent? Game, IReadOnlyList<string> Said) ReadMapNamed(
-        string mapName, DemoTimeline? timeline, IReadOnlyList<PrecacheArrival>? precached, CarriedItems items,
+        string mapName, IReadOnlyList<PrecacheArrival>? precached, CarriedItems items,
         MapFetch? prepared = null)
     {
         BeginLevelHud();
@@ -853,7 +836,7 @@ public sealed partial class ViewerPresenter : IDisposable
 
         _mapLog.LogInformation("{Message}", $"found {path}");
 
-        return (ReadMap(mapName, path, timeline, precached, items, said), _game, said);
+        return (ReadMap(mapName, path, precached, items, said), _game, said);
     }
 
     // `DownloadMapAsync` was here until B507: a fetch started after the decode, fire-and-forget, whose map read ran
@@ -863,7 +846,7 @@ public sealed partial class ViewerPresenter : IDisposable
 
     /// <summary>Reads a map file into the viewport's geometry.</summary>
     private bool ReadMap(
-        string mapName, string path, DemoTimeline? timeline, IReadOnlyList<PrecacheArrival>? precached, CarriedItems items,
+        string mapName, string path, IReadOnlyList<PrecacheArrival>? precached, CarriedItems items,
         List<string> said)
     {
         try
@@ -901,7 +884,6 @@ public sealed partial class ViewerPresenter : IDisposable
             LoadedMap map = _levels.Load(
                 bytes,
                 _game,
-                timeline,
                 precached,
                 items,
                 (int)_settings.TextureQuality,
@@ -994,7 +976,6 @@ public sealed partial class ViewerPresenter : IDisposable
                 path,
                 _demoLog,
                 interp: _settings.Interp,
-                classes: game.ClassAnimation,
                 models: game.ModelFactsAt(_maps.Installed(path), _demoLog)));
         }
         catch (Exception failure) when (failure is IOException or InvalidDataException)
@@ -1116,7 +1097,6 @@ public sealed partial class ViewerPresenter : IDisposable
                             demoLog,
                             progress.Report,
                             interp,
-                            game.ClassAnimation,
                             models: game.ModelFactsAt(map.Path, demoLog));
                     },
                     _shutdown)
@@ -1302,7 +1282,7 @@ public sealed partial class ViewerPresenter : IDisposable
                 // statements anyone could reorder into a silent no-op; it is now carried by
                 // `game`, which does not exist until the read has produced it.
                 (bool drawn, GameContent? game, IReadOnlyList<string> said) =
-                    ReadMapNamed(decoded.Demo.MapName, decoded.Timeline, decoded.PreRead?.Precached, decoded.Items, prepared);
+                    ReadMapNamed(decoded.Demo.MapName, decoded.PreRead?.Precached, decoded.Items, prepared);
 
                 // **The watcher's ConVars copied here, on the UI thread** (B941 review 2): the console that holds them runs its
                 // lines on the UI thread every frame, the barrier's too, so the HUD's load below reads this copy — taken after
@@ -1384,26 +1364,51 @@ public sealed partial class ViewerPresenter : IDisposable
     /// <summary>Stops the background corpse pass for the demo and map being closed (D181).</summary>
     private void StopCorpseRecord()
     {
+        _corpseRecordDue = false;
         _corpseRecording?.Cancel();
         _corpseRecording?.Dispose();
         _corpseRecording = null;
     }
 
-    /// <summary>Starts simulating every corpse in the open demo in the background, straight through, for seeks to read (D181).</summary>
+    /// <summary>Whether the open demo's corpse record has yet to start: it waits on the walk, which finds the last corpse.</summary>
+    private bool _corpseRecordDue;
+
+    /// <summary>Asks for the open demo's corpse record: <see cref="StepCorpseRecord"/> starts it once the walk has read the file.</summary>
+    private void AskForCorpseRecord()
+    {
+        StopCorpseRecord();
+
+        // **The corpse pass says what it heard, whichever path posed the corpse** — f12's 26990 death played none after a seek to
+        // 26960, when only the record was read.
+        _sound.ForgetCorpseSounds();
+        _models.Corpses.FrictionHeard = _sound.CorpseFrictionHeard;
+        _models.Corpses.ImpactHeard = _sound.CorpseImpactHeard;
+        _corpseRecordDue = _client is not null;
+    }
+
+    /// <summary>
+    /// Starts simulating every corpse in the open demo in the background, straight through, for seeks to read (D181), once the
+    /// demo has been read to its end.
+    /// </summary>
     /// <remarks>
     /// **The live viewer reads the record the moment it reaches a tick, and D179's replay covers the rest**, so a seek ahead of the
     /// pass still works — it is only slower. The pass has its own environment and entities and shares nothing writable with the
     /// render thread: the map's model frames are fixed once the map is read, and the record publishes a tick only after writing it.
     /// </remarks>
-    private void StartCorpseRecord()
+    private void StepCorpseRecord()
     {
-        StopCorpseRecord();
-
-        // The live corpses and the record step on the demo's one client clock (`CorpsePhysics.Clock`, B880 review 14).
-        _models.Corpses.Clock = _timeline?.Clock ?? Tf2DemoSalvage.Core.Scene.ClientClock.None;
+        // The live corpses step on the client's clock (`CorpsePhysics.Clock`, B880 review 14), whose object a landing replaces.
+        _models.Corpses.Clock = _client?.Clock ?? Tf2DemoSalvage.Core.Scene.ClientClock.None;
 
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_moments.Source is not TimelineMoments source || source.RecordedCorpses() is not { Count: > 0 } corpses)
+        if (!_corpseRecordDue || _client is not { Playback.Walked: { } walked } source)
+        {
+            return;
+        }
+
+        _corpseRecordDue = false;
+        IReadOnlyList<RecordedCorpse> corpses = source.RecordedCorpses();
+        if (corpses.Count == 0)
         {
             return;
         }
@@ -1411,11 +1416,6 @@ public sealed partial class ViewerPresenter : IDisposable
         CorpseRecord record = new(corpses);
         _models.Corpses.Record = record;
 
-        // **The corpse pass says what it heard, whichever path posed the corpse** — f12's 26990 death played none after a seek to
-        // 26960, when only the record was read.
-        _sound.ForgetCorpseSounds();
-        _models.Corpses.FrictionHeard = _sound.CorpseFrictionHeard;
-        _models.Corpses.ImpactHeard = _sound.CorpseImpactHeard;
         _corpseRecording = CancellationTokenSource.CreateLinkedTokenSource(_shutdown);
 
         Func<string, PropModels.ModelFrames?> geometry = _models.Geometry;
@@ -1423,7 +1423,7 @@ public sealed partial class ViewerPresenter : IDisposable
         Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps surfaces = _models.Corpses.Surfaces;
         float interval = source.IntervalPerTick;
         CancellationToken token = _corpseRecording.Token;
-        Tf2DemoSalvage.Core.Scene.ClientClock clock = _models.Corpses.Clock;
+        Tf2DemoSalvage.Core.Scene.ClientClock clock = walked.Clock;
         ILogger log = _renderLog;
 
         Stopwatch taken = Stopwatch.StartNew();
@@ -1582,35 +1582,17 @@ public sealed partial class ViewerPresenter : IDisposable
         return built.Machine;
     }
 
-    /// <summary>Lets go of the open demo's player, and stops classifying its timeline.</summary>
+    /// <summary>Lets go of the open demo's player.</summary>
     private void ClosePlayback()
     {
+        _client = null;
         _playback?.Dispose();
         _playback = null;
         _snapshotsLogged = 0;
-        _classifying?.Cancel();
-        _classifying?.Dispose();
-        _classifying = null;
-        Classifying = null;
     }
 
-    /// <summary>Cancels the open demo's classification (B932) on a demo change, and on shutdown through <see cref="_shutdown"/>.</summary>
-    private CancellationTokenSource? _classifying;
-
-    /// <summary>The open demo's classification of its timeline off the window thread (B932), for a test to wait on; null with none.</summary>
-    internal Task? Classifying { get; private set; }
-
-    /// <summary>The token the latest classification was started with (B932), for a test to see it cancelled.</summary>
-    internal CancellationToken ClassifyingCancel { get; private set; }
-
-    /// <summary>
-    /// The tick a load's classification reaches on every track first, asked as it starts (B933 reviews 1 and 2): the
-    /// command line's `--tick` until the opening has sought there; 0 or less classifies each track to the end in turn.
-    /// </summary>
-    public Func<int> ClassifyFirstThrough { get; set; } = () => 0;
-
     /// <summary>Puts a decoded demo on screen. UI thread only.</summary>
-    /// <param name="decoded">The demo and its timeline.</param>
+    /// <param name="decoded">The demo and what was read of it.</param>
     /// <param name="read">Whether the map was already read off-thread, or null to read it here.</param>
     /// <returns>What to tell the caller.</returns>
     /// <remarks>
@@ -1623,11 +1605,8 @@ public sealed partial class ViewerPresenter : IDisposable
         _effects.DropSkip();
         _demo = decoded.Demo;
         DecodedWith = decoded.Models;
-        _timeline = decoded.Timeline;
         _items = decoded.Items;
         _precached = decoded.PreRead?.Precached;
-
-        _camera.DemoOpening(_spectateWho());
 
         // **One call where there were six assignments, and that is the whole point** (B193). The
         // eyes, the viewmodels, the sound schedule and the appearance were each written inline
@@ -1642,12 +1621,10 @@ public sealed partial class ViewerPresenter : IDisposable
         // variable is the business of whatever owns the process.
         (bool autoPlay, string autoPlayReason) = _view.AutoPlay;
 
-        // **The doors, drawn by the demo player being rebuilt as TF2's** (D283 step 5): it reads the file again, one command
-        // at a time, and runs to the tick each frame draws. The rest of the scene stays on the timeline until step 6.
-        // **The view half is the pre-read's, not the timeline's** (D283 group G, 3c): the demo player's own lists, read
-        // before any host runs. Only with a timeline until the scene's readers move to the host.
+        // **The demo player, rebuilt as TF2's** (D283): it reads the file again, one command at a time, and runs to the tick each
+        // frame draws. Its view half is the pre-read's: the demo player's own lists, read before any host runs.
         ClosePlayback();
-        _playback = _timeline is null || decoded.PreRead is not { } preRead || decoded.Interpolation is not { } schedule
+        _playback = decoded.PreRead is not { } preRead || decoded.Interpolation is not { } schedule
             ? null
             : new DemoPlayback(
                 Tf2DemoSalvage.Core.Container.DemoCommandReader.ReadFile(_demo.Path),
@@ -1712,51 +1689,25 @@ public sealed partial class ViewerPresenter : IDisposable
             TaskContinuationOptions.OnlyOnFaulted,
             TaskScheduler.Default);
 
-        // The timeline's listings classified off this thread (B932), map or none: left lazy, the first jump far ahead
-        // classified every track here, 3 to 7 s on z1800. A failure is logged; a frame then classifies what it asks.
-        if (_timeline is { } classified)
-        {
-            _classifying = CancellationTokenSource.CreateLinkedTokenSource(_shutdown);
-            ClassifyingCancel = _classifying.Token;
-            // How long it took beside the frames, which it gives way to (B933), and whether it finished, as it says itself
-            // (review 1: a cancel just after it finished read as cancelled from the token).
-            Stopwatch classifyingFor = Stopwatch.StartNew();
-            int first = ClassifyFirstThrough();
-            if (first > 0)
-            {
-                _demoLog.LogInformation("{Message}", string.Create(CultureInfo.InvariantCulture, $"timeline listings classified through tick {first} first"));
-            }
-
-            Task<bool> classifying = classified.ClassifyListingsAhead(_classifying.Token, first);
-            Classifying = classifying;
-            classifying.ContinueWith(
-                ended => _demoLog.LogError(ended.Exception, "{Message}", "Classifying the timeline's listings failed; a frame classifies what it asks"),
-                CancellationToken.None,
-                TaskContinuationOptions.OnlyOnFaulted,
-                TaskScheduler.Default);
-            classifying.ContinueWith(
-                ended => _demoLog.LogInformation(
-                    "{Message}",
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"timeline listings {(ended.Result ? "classified in" : "classification cancelled after")} {classifyingFor.Elapsed.TotalMilliseconds:0} ms, longest hold {classified.LongestListingHoldMs:0.0} ms ({classified.LongestListingHold})")),
-                CancellationToken.None,
-                TaskContinuationOptions.OnlyOnRanToCompletion,
-                TaskScheduler.Default);
-        }
+        _client = _playback is { } player && decoded.PreRead is { } opened ? new DemoMoments(player, opened) : null;
+        _camera.DemoOpening(_spectateWho());
 
         // **The transport's length is the tick the demo player reads `dem_stop` on, not the header's count** (B937): the
         // engine plays to `dem_stop` and reads no count, and every reader of the transport's tick (sounds, console, camera)
         // is clamped to it. Read by the decode, off this thread (B937 review 3). With no demo player, the header's count.
         _demoSystems.Open(
-            _timeline,
-            _timeline?.StopTick ?? _demo.LastTick,
+            _client,
+            _demo.NetworkProtocol,
+            _client?.StopTick ?? _demo.LastTick,
             _audio,
             autoPlay,
             autoPlayReason,
-            _playback,
-            decoded.PreRead is { } viewed && decoded.Interpolation is { } interpolated
-                ? new DemoPlayer(viewed, interpolated) { ConVars = _demoSystems.ViewConVars }
+            _playback is { } played && decoded.PreRead is { } read1
+                ? FaceFeed.Of(played, read1.IntervalPerTick) with
+                {
+                    Interpolation = decoded.Interpolation,
+                    PlayedSounds = _items.PlayedSounds,
+                }
                 : null);
 
         _view.DemoOpened();
@@ -1857,12 +1808,11 @@ public sealed partial class ViewerPresenter : IDisposable
     {
         _effects.DropSkip();
         _demo = null;
-        _timeline = null;
         _items = [];
         _precached = null;
         ClosePlayback();
 
-        // **`DemoSystems.Open` with no timeline IS "close the demo", and calling it is what makes
+        // **`DemoSystems.Open` with no demo IS "close the demo", and calling it is what makes
         // this path complete** (B228). It was three hand-written lines — the clock, the transport
         // length, and nothing else — while `Open`'s null path clears every source there is: eyes,
         // viewmodels, moments, the open sound demo, the appearance and the loops in flight.
@@ -1872,7 +1822,7 @@ public sealed partial class ViewerPresenter : IDisposable
         // (it silenced every run, B228) leaves this the only place a failed load can let go of the
         // previous demo's sounds. Two hand-maintained lists of what a demo owns is the shape that
         // let three sources go missing separately in B193.
-        _demoSystems.Open(_timeline, lastTick: 0, _audio, autoPlay: false, autoPlayReason: string.Empty);
+        _demoSystems.Open(null, protocol: 0, lastTick: 0, _audio, autoPlay: false, autoPlayReason: string.Empty);
 
         // **The wording is `DemoLoadResult`'s** (B188, D90), which also keeps the status line and
         // the returned message identically worded by construction rather than by `_status.Text`

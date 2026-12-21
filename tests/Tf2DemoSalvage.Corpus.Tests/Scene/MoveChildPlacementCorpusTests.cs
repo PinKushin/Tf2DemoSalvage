@@ -25,7 +25,7 @@ public sealed class MoveChildPlacementCorpusTests
     [Test]
     public void Instances_GateChildrenOnBadwater_AreAtParentTimesLocal()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("pl_badwater_pro_v12"));
+        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("pl_badwater_pro_v12"));
 
         List<SceneProp> props = [];
         timeline.PropsAt(timeline.FirstTick + ((timeline.LastTick - timeline.FirstTick) / 2), props);

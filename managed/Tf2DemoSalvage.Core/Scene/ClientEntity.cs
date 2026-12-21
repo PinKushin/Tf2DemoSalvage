@@ -14,7 +14,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// (`c_baseentity.cpp:905-906`; velocity is commented out at `:907-912`). A derived class adds its own to
 /// <see cref="Vars"/>. Prediction and client-created entities are not ported: a demo plays with neither.
 /// </remarks>
-public sealed class ClientEntity : IWeaponModelState
+public sealed class ClientEntity
 {
     /// <summary>`LATCH_ANIMATION_VAR` (`interpolatedvar.h:30`).</summary>
     public const int LatchAnimationVar = 1 << 0;
@@ -219,7 +219,7 @@ public sealed class ClientEntity : IWeaponModelState
 
     /// <summary>
     /// Whether the class's `ComputeClientSideAnimationFlags` is `C_DynamicProp`'s (`c_props.cpp:104-117`), which drops
-    /// `FCLIENTANIM_SEQUENCE_CYCLE` for no sequence or a zero cycle rate (<see cref="ScenePropTrack.HasDynamicPropFlags"/>).
+    /// `FCLIENTANIM_SEQUENCE_CYCLE` for no sequence or a zero cycle rate (<see cref="SceneMath.HasDynamicPropFlags"/>).
     /// </summary>
     public bool HasDynamicPropFlags { get; set; }
 
@@ -286,33 +286,25 @@ public sealed class ClientEntity : IWeaponModelState
     /// </summary>
     internal double? BurnStartSeconds { get; set; }
 
-    /// <summary>A TF weapon's client `m_nModelIndex` apart from the pointer (<see cref="IWeaponModelState.ClientModelIndex"/>).</summary>
+    /// <summary>
+    /// A TF weapon's client `m_nModelIndex` as a model, apart from the pointer an override sets (<see cref="ModelPath"/>).
+    /// </summary>
     internal string? ClientModelIndex { get; set; }
 
-    /// <summary>A TF weapon's `m_iCachedModelIndex` (<see cref="IWeaponModelState.CachedWorldModel"/>), 0 from its constructor.</summary>
+    /// <summary>A TF weapon's `m_iCachedModelIndex` as a model: null while 0, from its constructor; "" for -1.</summary>
     internal string? CachedWorldModel { get; set; }
 
-    /// <summary>A builder's creation `m_iViewModelIndex` (<see cref="IWeaponModelState.CreatedViewModel"/>).</summary>
+    /// <summary>The `m_iViewModelIndex` a builder's creation set, "" for -1; null for none.</summary>
     internal string? CreatedViewModel { get; set; }
 
-    // The pointer is `ModelPath`: the host's `PostDataUpdate` loads whatever it names (D295).
-    string? IWeaponModelState.HeldModel { get => ModelPath; set => ModelPath = value; }
-
-    string? IWeaponModelState.ClientModelIndex { get => ClientModelIndex; set => ClientModelIndex = value; }
-
-    string? IWeaponModelState.CachedWorldModel { get => CachedWorldModel; set => CachedWorldModel = value; }
-
-    string? IWeaponModelState.CreatedViewModel { get => CreatedViewModel; set => CreatedViewModel = value; }
-
-    /// <summary>The model `SetModelPointer` last took, which `OnNewModel` ran for.</summary>
     internal string? LoadedModelPath { get; set; }
 
     /// <summary>The loaded model's studio header facts, or null with no header (`GetModelPtr()` null).</summary>
     public ModelFacts? Model { get; internal set; }
 
     /// <summary>
-    /// `MaintainSequenceTransitions`' parity copy (`c_baseanimating.cpp:1835`), which runs in bone setup: the renderer calls
-    /// it for an entity it sets up. Until it does, every update with a new parity resets the cycle's history.
+    /// `MaintainSequenceTransitions`' parity copy (`c_baseanimating.cpp:1835`), which runs in bone setup
+    /// (<see cref="KeepBoneState"/>). Until it does, every update with a new parity resets the cycle's history.
     /// </summary>
     public void MaintainSequenceTransitions() => PrevNewSequenceParity = NewSequenceParity;
 
@@ -429,21 +421,28 @@ public sealed class ClientEntity : IWeaponModelState
     private float _duckJumpInterp;
 
     /// <summary>
-    /// The state a player's `SetupBones` keeps: `MaintainSequenceTransitions` (`c_baseanimating.cpp:1990`) and
-    /// `C_TFPlayer::BuildTransformations`' duck jump (`c_tf_player.cpp:8758-8790`).
+    /// The state `SetupBones` keeps: `MaintainSequenceTransitions` (`c_baseanimating.cpp:1990`), whose parity copy every
+    /// animating entity has, and `C_TFPlayer::BuildTransformations`' duck jump (`c_tf_player.cpp:8758-8790`).
     /// </summary>
     /// <param name="curtime">`gpGlobals->curtime`.</param>
     /// <remarks>
-    /// **Once a frame for every player**, where the engine runs it in a frame that asks for his bones: a drawn player's, and
-    /// a bullet's trace. Both are idempotent within one frame time, so a player set up every frame, which one in view is,
-    /// has the engine's state. *Interpolated:* for one out of view it is kept up where the engine's stands at his last
-    /// setup, because what a view drew is not the demo's.
+    /// **Once a frame for every entity**, where the engine runs it in a frame that asks for its bones: a drawn one's, and
+    /// a bullet's trace. Both are idempotent within one frame time, so an entity set up every frame, which one in view is,
+    /// has the engine's state. *Interpolated:* for one out of view it is kept up where the engine's stands at its last
+    /// setup, because what a view drew is not the demo's (B878: until its first setup in view, its cycle's history would
+    /// restart at each update).
     ///
     /// `StandardBlendingRules` has run `SetSequence( 0 )` on a sequence the model lacks before the transitions
     /// (`:1967-1970`), so they are compared on 0.
     /// </remarks>
     internal void KeepBoneState(double curtime)
     {
+        // `MaintainSequenceTransitions` of every animating entity, players or not: no header, no copy (`:1819`).
+        if (Model is not null)
+        {
+            MaintainSequenceTransitions();
+        }
+
         if (AnimState is null || Model is not { SequenceFade: { } fades } model)
         {
             return;
@@ -507,6 +506,9 @@ public sealed class ClientEntity : IWeaponModelState
     /// <summary>`m_pCritBoostEffect` and `m_pCritBoostSoundLoop`, made at the player's first update; null before.</summary>
     internal CritBoostGlow? CritGlow { get; set; }
 
+    /// <summary>The local player's `m_flLastNoChargeTime` and `m_bChargeGlowing`, made at his first update; null for anyone else.</summary>
+    internal LocalChargeGlow? ChargeGlow { get; set; }
+
     /// <summary>`m_Shared.m_flHolsterAnimTime` as received, 0 when unsent (`tf_player_shared.cpp:908`).</summary>
     internal float HolsterAnimTime { get; set; }
 
@@ -515,6 +517,15 @@ public sealed class ClientEntity : IWeaponModelState
     /// `SharedThink` (`tf_player_shared.cpp:1425-1430`).
     /// </summary>
     internal float SharedThinkTime { get; set; }
+
+    /// <summary>`GetObserverMode() == OBS_MODE_FREEZECAM` as last received.</summary>
+    internal bool InFreezeCam { get; set; }
+
+    /// <summary>
+    /// `m_flFreezeFrameStartTime`: the clock as the data update that put the local player in his freeze cam arrived
+    /// (`c_baseplayer.cpp:885-888`); null outside one.
+    /// </summary>
+    public float? FreezeFrameStart { get; internal set; }
 
     /// <summary>`m_Shared.m_iStunFlags`, 0 when unsent.</summary>
     public int StunFlags { get; set; }
@@ -922,6 +933,12 @@ public sealed class ClientEntity : IWeaponModelState
     internal float? ProjectileSpawnTime { get; set; }
 
     /// <summary>
+    /// Where and when the client made it, stamped as its creating `OnDataChanged( DATA_UPDATE_CREATED )` runs, which is where
+    /// `C_TFBaseRocket` starts its trail (`tf_weaponbase_rocket.cpp`, `CreateTrails`); null until then.
+    /// </summary>
+    public (float CurTime, float X, float Y, float Z)? Created { get; internal set; }
+
+    /// <summary>
     /// Whether the class's `DrawModel` returns 0 at <paramref name="curtime"/>: a rocket's first 0.2 s
     /// (`tf_weaponbase_rocket.cpp:237-244`), a base projectile's first 0.1 s (`tf_projectile_base.cpp:292-299`, whose comment
     /// says 0.2), a pipebomb's first 0.1 s against a double (`tf_weapon_grenade_pipebomb.cpp:379-385`).
@@ -978,7 +995,7 @@ public sealed class ClientEntity : IWeaponModelState
     /// read, so it holds only while one thread walks an entity at a time. Each host has its own entities (the walk and
     /// recorder hosts too, through `StateCopy`), and its three readers through `LocalEyeAngles` run on the thread that
     /// drives that host: the fog and the anim state inside its frame, and `Placed`, whose only callers
-    /// (`DemoHost.PlayersInto`, from `TimelineMoments.HostPlayers`) run on the frame thread; the off-thread checkpoint pass binds no playback, so it
+    /// (`DemoHost.PlayersInto`, from `DemoMoments`) run on the frame thread; the walk behind playback binds no playback, so it
     /// never reaches `Placed`.
     /// </summary>
     private bool _calculatingAbsolute;
@@ -1036,6 +1053,37 @@ public sealed class ClientEntity : IWeaponModelState
         return Angles[0] == 0f && Angles[1] == 0f && Angles[2] == 0f && ParentAttachment == 0
             ? parentAngles
             : ValveMatrix.MatrixAngles(frame);
+    }
+
+    /// <summary>How many parents <see cref="AbsOrigin"/> walks before a chain is taken for a loop.</summary>
+    private const int MaximumParents = 32;
+
+    /// <summary>
+    /// `GetAbsOrigin()`: `CalcAbsolutePosition` (`c_baseentity.cpp:4350-4427`) for the place, beside
+    /// <see cref="EntityToWorld"/>'s rotation and with its two limits: an attachment answers the parent's own frame, and a
+    /// looping chain ends.
+    /// </summary>
+    public (float X, float Y, float Z) AbsOrigin => AbsOriginWithin(MaximumParents);
+
+    private (float X, float Y, float Z) AbsOriginWithin(int parents)
+    {
+        if (MoveParent is not { } parent || parents == 0)
+        {
+            return LocalOrigin;
+        }
+
+        (float x, float y, float z) = parent.AbsOriginWithin(parents - 1);
+        if ((Effects & BoneMergeEffect) != 0)
+        {
+            return (x, y, z);
+        }
+
+        Span<float> frame = stackalloc float[ValveMatrix.Length];
+        parent.EntityToWorld(frame);
+        return (
+            x + (frame[0] * Origin[0]) + (frame[1] * Origin[1]) + (frame[2] * Origin[2]),
+            y + (frame[4] * Origin[0]) + (frame[5] * Origin[1]) + (frame[6] * Origin[2]),
+            z + (frame[8] * Origin[0]) + (frame[9] * Origin[1]) + (frame[10] * Origin[2]));
     }
 
     /// <summary>`NormalizeAngles` (`cdll_util.cpp:181-197`): one step of 360 toward −180 to 180, in double.</summary>

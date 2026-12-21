@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
@@ -64,10 +65,8 @@ public sealed class BoneMergeFastCullStateTests
             [],
             []));
 
-        ScenePropTrack weapon = timeline.Props.ShouldHaveSingleItem();
-        weapon.EntityIndex.ShouldBe(Weapon, "the control: the weapon is the track");
+        SceneProp weapon = timeline.PropAt(SyntheticEffects.PlayersTick, Weapon).ShouldNotBeNull();
         weapon.BoneMergeFastCull.ShouldBeTrue();
-        weapon.FactsAt(SyntheticEffects.PlayersTick).BoneMergeFastCull.ShouldBeTrue();
     }
 
     /// <summary>
@@ -134,7 +133,7 @@ public sealed class BoneMergeFastCullStateTests
             [],
             []));
 
-        item.Props.ShouldHaveSingleItem().FactsAt(SyntheticEffects.PlayersTick).Received.ShouldBe(SyntheticEffects.PlayersTick);
+        item.PropAt(SyntheticEffects.PlayersTick, Weapon).ShouldNotBeNull().Received.ShouldBe(SyntheticEffects.PlayersTick);
     }
 
     private static SceneProp Prop(DemoTimeline timeline, int tick)

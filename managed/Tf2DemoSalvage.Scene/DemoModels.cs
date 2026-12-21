@@ -406,7 +406,7 @@ public static class DemoModels
 
     /// <summary>The studio models the look-ahead saw on an item entity's wire.</summary>
     private static IEnumerable<string> WireModels(CarriedItems items) =>
-        items.WireModels.Where(name => ScenePropTrack.Classify(name) == SceneModelKind.Studio);
+        items.WireModels.Where(name => SceneMath.Classify(name) == SceneModelKind.Studio);
 
     /// <summary>The models of one kind the engine loads as they arrive: <c>modelprecache</c> entries with <c>RES_PRELOAD</c>.</summary>
     /// <param name="precached">The demo's arrivals.</param>
@@ -425,7 +425,7 @@ public static class DemoModels
         precached
             .Where(arrival => arrival.Preload && arrival.Table == ModelPrecache.TableName && (arrival.Signon || !signonOnly))
             .Select(arrival => arrival.Name)
-            .Where(name => name.Length > 0 && ScenePropTrack.Classify(name) == kind);
+            .Where(name => name.Length > 0 && SceneMath.Classify(name) == kind);
 
     /// <summary>Every studio model the demo's <c>DynamicModels</c> table names, which the engine loads through its queue.</summary>
     /// <param name="precached">The demo's precache table arrivals (<see cref="DemoPreRead.Precached"/>), or null when none is open.</param>
@@ -440,7 +440,7 @@ public static class DemoModels
             precached?
                 .Where(arrival => arrival.Table == ModelPrecache.DynamicTableName && arrival.Name.Length > 0)
                 .Select(arrival => arrival.Name)
-                .Where(name => ScenePropTrack.Classify(name) == SceneModelKind.Studio) ?? [],
+                .Where(name => SceneMath.Classify(name) == SceneModelKind.Studio) ?? [],
             StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Every entity sprite's material, which is in no other load list (B378).</summary>

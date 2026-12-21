@@ -37,7 +37,7 @@ public sealed class CorpseRecordTests
         for (int tick = Death; tick <= End; tick++)
         {
             live.CurrentTick = tick;
-            live.UpdateClientSideAnimations(drawn);
+            live.Occupy(drawn);
             live.Instances(drawn, [], seconds: tick * (double)live.IntervalPerTick);
 
             record.TryGet(corpse.EntityIndex, Death, tick, out (Vector3 Position, Quaternion Orientation)[]? state)
@@ -194,7 +194,7 @@ public sealed class CorpseRecordTests
             }
 
             live.CurrentTick = tick;
-            live.UpdateClientSideAnimations(drawn);
+            live.Occupy(drawn);
             live.Instances(drawn, [], seconds: tick * (double)live.IntervalPerTick);
 
             foreach (SceneProp corpse in drawn)

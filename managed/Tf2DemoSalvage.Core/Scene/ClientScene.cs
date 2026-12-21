@@ -10,7 +10,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// `#ifndef TF_CLIENT_DLL` (`c_sceneentity.cpp:70-76`) — so the host steps it a frame at a time, as the engine does.
 /// </summary>
 /// <remarks>
-/// **Not ported:** the flex, expression and speak events, which the timeline's faces and sounds still play; the scene's
+/// **Not run here:** the flex and expression events, which the drawn face applies from <see cref="Plan"/> at
+/// <see cref="Time"/> (`C_BaseFlex::ProcessSceneEvents` runs in a draw); the speak events, whose sounds the server sends; the scene's
 /// pause conditions and sections, which `RemoveEventsExceptTypes` drops for a multiplayer scene (`c_sceneentity.cpp:290-301`);
 /// `m_flTauntDuration`, `m_nTauntSequence` and `m_flTauntStartTime`, which nothing ported reads. A non-player actor (a taunt
 /// prop) starts no gesture or sequence: `C_BaseFlex::StartSceneEvent` answers false for both when not client-only
@@ -49,6 +50,21 @@ public sealed class ClientScene
     /// <summary>`CChoreoScene::m_flCurrentTime`.</summary>
     private float _sceneTime;
 
+    /// <summary>What the scene file holds, or null when it cannot be read.</summary>
+    public SceneTaunt? Plan => _scene;
+
+    /// <summary>`CChoreoScene::GetTime()`: the time the last think ran to.</summary>
+    public float Time => _sceneTime;
+
+    /// <summary>
+    /// The time the last think tested each event at (`EventThink`'s `frame_start_time`, `choreoscene.cpp:2417`): an event
+    /// that starts inside a frame is processed from the next one.
+    /// </summary>
+    public float ThoughtFrom { get; private set; }
+
+    /// <summary>`gpGlobals->curtime` when it last began to play back: the order an actor's scenes are added in.</summary>
+    public float StartedAt { get; private set; }
+
     /// <summary>Each event's `m_bProcessing`.</summary>
     private bool[] _processing = [];
 
@@ -81,7 +97,8 @@ public sealed class ClientScene
     /// <param name="list">The client entities, whose actors it reaches.</param>
     /// <param name="created">Whether this is `DATA_UPDATE_CREATED`.</param>
     /// <param name="plans">What each scene file holds, or null when the scenes cannot be read.</param>
-    public void PostDataUpdate(ClientEntityList list, bool created, Func<string, SceneTaunt?>? plans)
+    /// <param name="curtime">`gpGlobals->curtime`.</param>
+    public void PostDataUpdate(ClientEntityList list, bool created, Func<string, SceneTaunt?>? plans, float curtime)
     {
         ArgumentNullException.ThrowIfNull(list);
         if (created)
@@ -99,6 +116,8 @@ public sealed class ClientScene
         {
             return;
         }
+
+        StartedAt = curtime;
 
         foreach (int index in Actors)
         {
@@ -202,6 +221,7 @@ public sealed class ClientScene
 
         float dt = curtime - oldt;
         oldt = _sceneTime;
+        ThoughtFrom = _sceneTime;
         bool forward = dt >= 0f;
 
         // The pending tree sorts by `EventLess`; an equal key goes right, so equals keep their `m_Events` order.

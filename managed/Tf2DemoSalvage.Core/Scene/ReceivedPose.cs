@@ -40,8 +40,6 @@ internal static class ReceivedPose
             (pitch, yaw) = (eyes.Pitch, eyes.Yaw);
         }
 
-        IReadOnlyList<SceneAnimationLayer> layerElements = state.AnimationLayerElements();
-
         return new ScenePose
         {
             // **Whether this update toggled the parity**, which the transitioner reads until the next update — the
@@ -59,11 +57,6 @@ internal static class ReceivedPose
             Pitch = pitch,
             Yaw = yaw,
             Roll = roll,
-
-            // **A player's `m_angEyeAngles`, which the track interpolates** (B749): `C_TFPlayer` registers it
-            // `LATCH_SIMULATION_VAR` (`c_tf_player.cpp:3874`). Normalised as the frame's own eye angles are.
-            EyePitch = eyeAngles is { } statedEyes ? DemoTimeline.NormalizeAngle(statedEyes.Pitch) : null,
-            EyeYaw = eyeAngles is { } statedLook ? DemoTimeline.NormalizeAngle(statedLook.Yaw) : null,
 
             // **Scale defaults to 1, sequence to 0, and both are the engine's own defaults
             // rather than sentinels of ours.** An absent scale is authored size; an absent
@@ -93,10 +86,7 @@ internal static class ReceivedPose
             // belong to everything else that animates — sentries carry two to four, measured
             // on `z1800.dem`, and teleporters, dispensers, sappers and taunt props carry them
             // too. `AccumulateLayers` walks them in `m_nOrder` over the main sequence.
-            Layers = SceneAnimationLayers.Accumulated(layerElements),
-
-            // **Every element, which the track's per-element histories latch** (B876).
-            LayerElements = layerElements,
+            Layers = state.AnimationLayers(),
 
             // **Networked, and read by `CalcBoneAdj` to bend one bone** (B288). A sentry's barrel
             // and a door's hinge are wired to these rather than to an animation.
@@ -187,7 +177,6 @@ internal static class ReceivedPose
             // EF_NODRAW, or gone from the visible set. A taken health pack is hidden rather
             // than deleted because it respawns, so this is a property of the moment.
             Hidden = !state.IsDrawn,
-            OutOfPvs = !state.IsVisible,
             Effects = state.Effects(),
         };
     }

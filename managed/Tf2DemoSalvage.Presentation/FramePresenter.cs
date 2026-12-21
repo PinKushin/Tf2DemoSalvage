@@ -14,7 +14,7 @@ using Tf2DemoSalvage.Scene.Hud;
 namespace Tf2DemoSalvage.Presentation;
 
 /// <summary>What the window knows about the frame it is drawing: the demo, the map, the clock, the size, the settings.</summary>
-/// <param name="Timeline">The loaded demo, or null.</param>
+/// <param name="Demo">The open demo's client, or null.</param>
 /// <param name="Loaded">The loaded map, or null.</param>
 /// <param name="Game">The opened install, or null.</param>
 /// <param name="Tick">The transport's whole tick.</param>
@@ -37,7 +37,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Speaking">Who is speaking (`VoicePresenter.Speaking`), for the head labels; null where no voice plays.</param>
 /// <param name="ViewerPaused">Whether the viewer itself is paused, which a pause recorded in the demo is not: everything drawn holds (D279).</param>
 public readonly record struct ViewFrame(
-    DemoTimeline? Timeline,
+    DemoMoments? Demo,
     LoadedMap? Loaded,
     GameContent? Game,
     int Tick,
@@ -68,10 +68,10 @@ public readonly record struct ViewFrame(
     public required bool TransportPaused { get; init; }
 
     /// <summary>
-    /// `gpGlobals->curtime` in ticks (<see cref="DemoTimeline.CurTickAt"/>) at the moment shown: held by a server pause
+    /// `gpGlobals->curtime` in ticks (<see cref="ClientClock.CurTickAt"/>) at the moment shown: held by a server pause
     /// (B880 review 14, item 1) and moved by a slam (item 5).
     /// </summary>
-    public double CurTick => Timeline?.CurTickAt(ShownTick) ?? ShownTick;
+    public double CurTick => Demo?.Clock.CurTickAt(ShownTick) ?? ShownTick;
 }
 
 /// <summary>
@@ -243,7 +243,6 @@ public sealed partial class FramePresenter
     /// What the bursts read at a tick nobody draws (B876 fix 11): a seek's window's, heard from <paramref name="camera"/>,
     /// playing.
     /// </summary>
-    /// <param name="timeline">The demo.</param>
     /// <param name="loaded">The map.</param>
     /// <param name="game">The install.</param>
     /// <param name="tick">The tick.</param>
@@ -252,8 +251,8 @@ public sealed partial class FramePresenter
     /// <param name="scripts">The level's catalog.</param>
     /// <returns>The frame.</returns>
     private static BurstFrame LightBurstFrame(
-        DemoTimeline? timeline, LoadedMap? loaded, GameContent? game, int tick, FreeCamera camera, IMomentSource? source, SoundScriptCatalog? scripts) =>
-        new(timeline, loaded, game, tick, camera, [], source, tick, Playing: true, FirstPerson: false, Followed: null, DrawViewmodel: false, HealTargetMarker: false, scripts);
+        LoadedMap? loaded, GameContent? game, int tick, FreeCamera camera, IMomentSource? source, SoundScriptCatalog? scripts) =>
+        new(loaded, game, tick, camera, [], source, tick, Playing: true, FirstPerson: false, Followed: null, DrawViewmodel: false, HealTargetMarker: false, scripts);
 
     /// <summary>Whether every glow's brightness has settled, for a capture that waits on it.</summary>
     public bool GlowsSettled => _frameParticles.GlowsSettled;
@@ -294,7 +293,7 @@ public sealed partial class FramePresenter
     public ParticleWork ParticleWork => new(_particles.Alive, _particles.Steps, _particles.Slept, _particles.Gathered);
 
     /// <summary>What else the frame keeps alive, for the same census: projectile trails and decals on models.</summary>
-    public (int Trails, int ModelDecals) KeptCounts => (_particles.Count, ClientDecals.Of(DrawnHost)?.Models.Count ?? 0);
+    public (int Trails, int ModelDecals) KeptCounts => (_particles.Count, ClientDecals.Of(Host)?.Models.Count ?? 0);
 
     /// <summary>
     /// `RemoveAllDecalsFromAllModels`, which the engine's restore calls on `MATERIAL_RESTORE_VERTEX_FORMAT_CHANGED`
@@ -302,7 +301,7 @@ public sealed partial class FramePresenter
     /// decals, the static props' too, and nothing places them again until a seek draws another host (B720) — as TF2's own way
     /// back, a reload and a skip, places them again.
     /// </summary>
-    public void RemoveAllModelDecals() => ClientDecals.Of(DrawnHost)?.Models.ClearAll();
+    public void RemoveAllModelDecals() => ClientDecals.Of(Host)?.Models.ClearAll();
 
     /// <summary>Forgets what belonged to the map that is going.</summary>
     public void ClearMap()
@@ -363,15 +362,6 @@ public sealed partial class FramePresenter
             : null;
     }
 
-    /// <summary>
-    /// The corpses the freeze callouts walk for the local player's gibs and ragdoll: the drawn ones (D283 group F,
-    /// <see cref="TimelineMoments.CorpsesAt"/>), the host's once it has a frame, whose places the simulated bodies are keyed by.
-    /// </summary>
-    /// <param name="shown">The frame's timeline, for a source with no host.</param>
-    /// <returns>The corpses, or null with no demo.</returns>
-    internal IReadOnlyList<Core.Scene.SceneRagdoll>? FreezeCalloutCorpses(Core.Scene.DemoTimeline? shown) =>
-        (_moments.Source as TimelineMoments)?.CorpsesAt() ?? shown?.Corpses;
-
     /// <summary>What the HUD reads at a tick, with what the local player is looking at.</summary>
     /// <param name="view">What the window knows that the HUD reads.</param>
     /// <param name="worldToScreen">`engine->WorldToScreenMatrix()`.</param>
@@ -399,9 +389,11 @@ public sealed partial class FramePresenter
         }
 
         HudState asked = state;
-        IReadOnlyList<Core.Scene.SceneRagdoll>? corpses = FreezeCalloutCorpses(frame.Timeline);
+
+        // The client's corpses, by whose places the simulated bodies are keyed (D283 group F).
+        IReadOnlyList<Core.Scene.SceneRagdoll>? corpses = frame.Demo?.Corpses;
         MapLevel? level = frame.Loaded?.Level;
-        SolidBrushEntities? doors = (_moments.Source as TimelineMoments)?.DoorsOn(level?.BrushModels);
+        SolidBrushEntities? doors = frame.Demo?.DoorsOn(level?.BrushModels);
 
         return state with
         {
@@ -423,7 +415,7 @@ public sealed partial class FramePresenter
     /// <param name="eye">The first-person camera, asked for only once the local player is known to be able to look.</param>
     /// <returns>The state with its target.</returns>
     public HudState WithIdTargets(HudState state, int tick, in ViewFrame frame, Func<FreeCamera?> eye) =>
-        _idTargets.With(state, tick, new IdTargetFrame(frame.Timeline, frame.Loaded, frame.Game, _moments.PlayersShownAt(tick), eye));
+        _idTargets.With(state, new IdTargetFrame(frame.Demo, frame.Loaded, frame.Game, _moments.PlayersShownAt(tick), eye));
 
     /// <summary>`TF2VIEW_PICK`: what lies under a pixel of the last frame, as one line — <see cref="PickReport"/>.</summary>
     /// <param name="asked">The request, or null.</param>
@@ -497,26 +489,13 @@ public sealed partial class FramePresenter
     /// <summary>Whether a skip is held for the next frame whose effects run, for a test.</summary>
     internal bool SeekPending => _seekPending;
 
-    /// <summary>The host landed on a tick (D283 group B), whose received feeds stand in for the timeline's; null otherwise.</summary>
-    private DemoHost? LandedHost(int tick) => (_moments.Source as TimelineMoments)?.LandedHost(tick);
-
-    /// <summary>
-    /// The host whose reads the HUD hears at a tick, as the window hands the HUD its host (`ViewerPresenter.Frame`): the one
-    /// the frame drew, which can stand a tick short (B954), else the one landed there; null with none.
-    /// </summary>
-    private DemoHost? HeardHost(int tick) =>
-        _moments.Source is TimelineMoments moments ? moments.DrawnHost(tick) ?? moments.LandedHost(tick) : null;
-
-    /// <summary>The temp entities the drawn host fired, its whole history read by window (D283 group G).</summary>
-    private EffectFeeds? HostEffects => (_moments.Source as TimelineMoments)?.Effects;
-
-    /// <summary>The drawn host, whose received feeds are read by window (D283 group G); null with none.</summary>
-    private DemoHost? DrawnHost => (_moments.Source as TimelineMoments)?.Playback?.Host;
+    /// <summary>The client as the last frame it ran left it, whose received feeds are read by window; null before one ran.</summary>
+    private DemoHost? Host => (_moments.Source as DemoMoments)?.Host;
 
     /// <summary>`CVoiceStatus::DrawHeadLabels` for this frame (<see cref="HeadLabels"/>, B549), or none where its gate refuses.</summary>
     private IReadOnlyList<ParticleBatch> PlayerSprites(FreeCamera viewing)
     {
-        if (DrawnHost is not { } host)
+        if (Host is not { } host)
         {
             // The lookup holds the host's values, which a closed demo must let go (B843 review 2, Fable).
             VoiceIconConVars = default;
@@ -579,7 +558,6 @@ public sealed partial class FramePresenter
         _shadows.Step(
             new ShadowStep(
                 _frame.RenderToTextureShadows,
-                _frame.Timeline,
                 _frame.Loaded,
                 _frame.Loaded is { } loaded ? _walk(loaded) : null,
                 _frame.Tick,
@@ -590,7 +568,7 @@ public sealed partial class FramePresenter
                 _frame.BlobbyShadows,
                 _frame.ShadowMaxRendered,
                 _frame.Shadows,
-                LandedHost(_frame.Tick)),
+                Host),
             device,
             Parts);
 
@@ -623,14 +601,14 @@ public sealed partial class FramePresenter
         // counter named, even in an empty view (finding 86).
         long partAt = Parts is null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
 
-        _lights.Step(new LightStyleFrame(_frame.Timeline, _frame.Loaded, tick, _moment.WorldLights, _moment.Drawn, _walk, DrawnHost?.LightStyles), device);
+        _lights.Step(new LightStyleFrame(_frame.Demo?.IntervalPerTick ?? 0f, _frame.Loaded, tick, _moment.WorldLights, _moment.Drawn, _walk, Host?.LightStyles), device);
 
         partAt = Part("camera particles/lights", partAt);
 
         _decals.Step(
-            ClientDecals.Of(DrawnHost),
+            ClientDecals.Of(Host),
             _frame.Loaded is { DecalAssets: { } assets } map
-                ? new DecalMap(map.DecalFaces, assets, new BulletScene(DrawnHost).DoorsOn(map.Level.BrushModels))
+                ? new DecalMap(map.DecalFaces, assets, new BulletScene(Host).DoorsOn(map.Level.BrushModels))
                 : null,
             device);
 
@@ -641,8 +619,8 @@ public sealed partial class FramePresenter
         partAt = Part("camera particles/sounds", partAt);
 
         ImpactFrame impacts = new(
-            _frame.Timeline, _frame.Loaded, tick, new BulletScene(DrawnHost), viewing, _frame.ViewportWidth, _styleScale, _walk, device.DrawMonitors,
-            LandedHost(tick), HostEffects);
+            _frame.Demo, _frame.Loaded, tick, new BulletScene(Host), viewing, _frame.ViewportWidth, _styleScale, _walk, device.DrawMonitors,
+            Host, Host?.Effects);
 
         _impacts.Step(impacts);
 
@@ -660,7 +638,6 @@ public sealed partial class FramePresenter
         bool seeked = _seekPending;
 
         ParticleFrame particles = new(
-            _frame.Timeline,
             _frame.Loaded,
             tick,
             viewing,
@@ -673,7 +650,7 @@ public sealed partial class FramePresenter
             _models.WorldView,
             _frame.Playing,
             _moment.FrameClock,
-            LandedHost(tick));
+            Host);
 
         bool trails = _frameParticles.Trails(particles);
 
@@ -683,13 +660,12 @@ public sealed partial class FramePresenter
         {
             _bursts.Parts = Parts;
             _overheals.Clear();
-            DrawnHost?.OverhealsInto(_overheals);
-            DrawnHost?.CritBoostsInto(_critGlows, _critLoops);
+            Host?.OverhealsInto(_overheals);
+            Host?.CritBoostsInto(_critGlows, _critLoops);
 
             // The one-shot effects (D214). A tracer's near-miss whiz comes back for the sound presenter: presenters do
             // not reach sideways (D92).
             foreach (SceneSound whiz in _bursts.Step(new BurstFrame(
-                         _frame.Timeline,
                          _frame.Loaded,
                          _frame.Game,
                          tick,
@@ -705,12 +681,12 @@ public sealed partial class FramePresenter
                          _sound.Scripts,
                          seeked,
                          _sound.Reloads,
-                         HostEffects,
-                         DrawnHost?.HealBeams,
-                         DrawnHost?.MuzzleFlashes,
-                         DrawnHost?.Dormancy,
+                         Host?.Effects,
+                         Host?.HealBeams,
+                         Host?.MuzzleFlashes,
+                         Host?.Dormancy,
                          Overheals: _overheals,
-                         Crits: DrawnHost is { } crits ? new CritBoosts(_critGlows, _critLoops, crits.CritBoosts.ChargeCrits) : null)))
+                         Crits: Host is { } crits ? new CritBoosts(_critGlows, _critLoops, crits.CritBoosts.ChargeCrits) : null)))
             {
                 _sound.Emit(whiz);
             }
@@ -726,8 +702,7 @@ public sealed partial class FramePresenter
             partAt = Part("camera particles/bursts", partAt);
 
             EffectEntityFrame strips = new(
-                _frame.Timeline, _frame.Loaded, tick, viewing, _moment.Drawn, _frame.ViewportWidth, _moment.ViewerVisionFlags,
-                DrawnHost);
+                _frame.Loaded, tick, viewing, _moment.Drawn, _frame.ViewportWidth, _moment.ViewerVisionFlags, Host);
 
             _frameParticles.Parts = Parts;
             _effectEntities.Parts = Parts;

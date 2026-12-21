@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 
 using Tf2DemoSalvage.Core.Scene;
@@ -16,8 +15,7 @@ namespace Tf2DemoSalvage.Content.Assets;
 public sealed class ClassAnimation(PlayerClassModels classes, ItemSchema? items, Func<string, byte[]?> readFile)
     : IClassAnimationScripts
 {
-    /// <summary>Each weapon's role per holder, read from its script the first time it is asked.</summary>
-    private readonly ConcurrentDictionary<(string Weapon, int? Class), WeaponRoles> _roles = new();
+    private readonly WeaponRoles _roles = new(readFile);
 
     /// <inheritdoc/>
     public ClassAnimationScript ScriptOf(int? playerClass) => classes.ScriptOf(playerClass);
@@ -56,6 +54,5 @@ public sealed class ClassAnimation(PlayerClassModels classes, ItemSchema? items,
 
     /// <summary>`GetActivityWeaponRole`: the script's type, then the item's `anim_slot` (<see cref="WeaponRoles"/>).</summary>
     private string RoleOf(string weaponClass, int? playerClass, int? weaponItem) =>
-        _roles.GetOrAdd((weaponClass, playerClass), key => WeaponRoles.Read(readFile, [key]))
-            .Suffix(weaponClass, playerClass, weaponItem is { } item && items is { } schema ? schema.AnimSlot(item) : -1);
+        _roles.Suffix(weaponClass, playerClass, weaponItem is { } item && items is { } schema ? schema.AnimSlot(item) : -1);
 }

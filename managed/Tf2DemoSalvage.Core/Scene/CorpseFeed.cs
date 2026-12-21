@@ -13,7 +13,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="ModelPath">Its model, empty for none.</param>
 /// <param name="ClassName">Its network class.</param>
 /// <param name="ItemDefinitionIndex">Its econ item definition, or null.</param>
-/// <param name="Vision">What its <c>ValidateModelIndex</c> chooses among (<see cref="ScenePropTrack.Vision"/>), or null.</param>
+/// <param name="Vision">What its <c>ValidateModelIndex</c> chooses among (<see cref="ClientEntity.Vision"/>), or null.</param>
 internal readonly record struct PlayerChild(
     int EntityIndex, int? AttachedTo, bool BoneMerged, bool OfDisguise, string ModelPath, string ClassName, int? ItemDefinitionIndex,
     VisionModels? Vision = null)
@@ -35,7 +35,7 @@ internal readonly record struct PlayerChild(
     internal static PlayerChild Describe(
         EntityStateTable table, EntityState state, string? creationModel, bool wearable, bool mergesItself, ModelPrecache precache, int protocol)
     {
-        string? wire = DemoTimeline.TrackModel(state, precache, protocol);
+        string? wire = ClientReads.ModelFor(state, precache, protocol);
         (string? model, VisionModels? vision) = wearable
             ? TfWeaponModels.WornModel(state, wire, creationModel, precache, protocol, table)
             : (wire, null);
@@ -137,7 +137,7 @@ internal sealed class GearValidation
                 _created.Add(index);
             }
 
-            if (DemoTimeline.PlayerClassName.Equals(state.ClassName, StringComparison.Ordinal))
+            if (ClientReads.PlayerClass.Equals(state.ClassName, StringComparison.Ordinal))
             {
                 _disguisedBefore.TryAdd(index, _disguised.Contains(index));
             }
@@ -166,7 +166,7 @@ internal sealed class GearValidation
     /// <param name="table">The entity table.</param>
     internal void EndFrame(EntityStateTable table)
     {
-        foreach (EntityState player in table.OfClass(DemoTimeline.PlayerClassName))
+        foreach (EntityState player in table.OfClass(ClientReads.PlayerClass))
         {
             TfWeaponModels.NoteParachute(_parachuting, player);
         }
@@ -246,7 +246,7 @@ internal sealed class GearValidation
 /// object made in its slot (`EntityState.JustCreated`: a new serial, or any `Enter` of a full packet, B877). One released
 /// before its frame's events run is never built, as `~C_BaseEntity` clears its queued event (`c_baseentity.cpp:986`).
 /// Closed corpses stay in the list, because a corpse's place in it is its drawn index (`RagdollProps`) and its gibs outlive
-/// it. Its description is the timeline's own rule (<see cref="DemoTimeline.CorpseOf"/>).
+/// it. Its description is <see cref="ClientReads.DescribeCorpse"/>'s.
 /// </remarks>
 public sealed class CorpseFeed
 {
@@ -325,7 +325,7 @@ public sealed class CorpseFeed
                 Released(index, tick - 1);
             }
 
-            if (!DemoTimeline.CorpseClass.Equals(state.ClassName, StringComparison.Ordinal))
+            if (!ClientReads.RagdollClass.Equals(state.ClassName, StringComparison.Ordinal))
             {
                 continue;
             }
@@ -355,7 +355,7 @@ public sealed class CorpseFeed
 
         // Each player's held weapon after the corpses, as the timeline's frame reads it after its entities, and his disguise
         // as the packet left it, in one walk.
-        foreach (EntityState player in table.OfClass(DemoTimeline.PlayerClassName))
+        foreach (EntityState player in table.OfClass(ClientReads.PlayerClass))
         {
             _gear.Player(player);
             if (_players.TryGetValue(player.EntityIndex, out int serial) && serial != player.SerialNumber)
@@ -383,12 +383,14 @@ public sealed class CorpseFeed
     /// (<see cref="SceneRagdoll.GearVision"/>); null on the timeline's path, which resolves them at the draw.
     /// </param>
     /// <param name="frameTick">The host frame's playback tick (<see cref="SceneRagdoll.BuiltTick"/>); null on the timeline's path.</param>
+    /// <param name="posed">A player as his last frame posed him (<see cref="SceneRagdoll.Died"/>).</param>
     internal void DataChanged(
         EntityStateTable table,
         int? recorderSlot,
         Func<EntityState, PlayerChild>? child,
         ((int Vision, int WeaponVision) Before, (int Vision, int WeaponVision) Now)? renders = null,
-        int? frameTick = null)
+        int? frameTick = null,
+        Func<int, HostPlayerPose?>? posed = null)
     {
         // Built in creation order, so each is appended in place (a frame's ticks follow the frames before); a slot's released
         // corpse before the one made in it after, the order being stable.
@@ -412,18 +414,18 @@ public sealed class CorpseFeed
                 // resolved here, as a built corpse's is (`CorpseOwner`): `m_hPlayer` is an `EHANDLE`, looked up when used, and
                 // a built corpse uses it after every packet of the frame, so a player who arrives later in it is found.
                 (int? handle, int? playerIndex, bool feign) = _madeAs.GetValueOrDefault((index, serial));
-                int? player = DemoTimeline.DeadPlayer(handle, playerIndex, table);
+                int? player = ClientReads.CorpseOwner(handle, playerIndex, table);
                 _all.Add(new SceneRagdoll(
                     index, serial, null, null, 0f, 0f, 0f, false, false, feign, false, first, first - 1, PlayerIndex: player, BuiltTick: frameTick));
                 continue;
             }
 
-            int? dead = DemoTimeline.DeadPlayer(state, table);
+            int? dead = ClientReads.CorpseOwner(state, table);
             IEnumerable<PlayerChild> children = table.All
                 .Where(entity => dead is not null && table.Resolve(entity.AttachmentHandle()) == dead)
                 .Select(child!);
             _held[index] = _all.Count;
-            SceneRagdoll built = DemoTimeline.CorpseOf(state, table, first, recorderSlot, _lastHeld, children, _gear);
+            SceneRagdoll built = ClientReads.DescribeCorpse(state, table, first, recorderSlot, _lastHeld, children, _gear, posed);
             (int Vision, int WeaponVision)? gearVision = null;
             if (renders is { } flags)
             {

@@ -22,7 +22,6 @@ internal sealed record ScenePlayerDetail
     /// <summary>Every member at its default — what a <see cref="ScenePlayer"/> with none set reads.</summary>
     public static readonly ScenePlayerDetail Empty = new();
 
-    public TfPosture Posture { get; init; }
     public HostPlayerPose? HostPose { get; init; }
     public int? MaxHealth { get; init; }
     public int? MaxHealthForBuffing { get; init; }
@@ -55,10 +54,7 @@ internal sealed record ScenePlayerDetail
     public string? CustomModel { get; init; }
     public (float X, float Y, float Z)? CustomModelOffset { get; init; }
     public bool CustomModelHiddenFromSelf { get; init; }
-    public CustomRenderAngles CustomAngles { get; init; }
     public IReadOnlyList<OverheadIcon>? OverheadEffects { get; init; }
-    public float RenderPitch { get; init; }
-    public float RenderRoll { get; init; }
     public int? DisguiseSkinOverride { get; init; }
     public int? Decapitations { get; init; }
     public float? RageMeter { get; init; }
@@ -103,7 +99,6 @@ internal sealed record ScenePlayerDetail
     public int? DesiredPlayerClass { get; init; }
     public bool IsCoaching { get; init; }
     public int? Student { get; init; }
-    public int MainRestarts { get; init; }
 
     /// <summary>Null for a detail equal to <see cref="Empty"/>, so a player with nothing set equals one built with defaults.</summary>
     /// <param name="detail">The detail.</param>

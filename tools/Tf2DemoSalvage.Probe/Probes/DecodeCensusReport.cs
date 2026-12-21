@@ -32,11 +32,7 @@ internal sealed class CensusRow
         ("entities", ["snapshots", "snapshots_exact", "entities", "snapshot_throws", "slack_bits"]),
         ("trace", ["trace_lines", "trace_chars", "trace_packets", "trace_stopped", "trace_undecoded", "trace_anonymous"]),
         ("assembly", ["assembly_bytes", "rebuilt_bytes", "first_difference"]),
-        // `first_build_heap_mb` is what a first build of the demo left on the heap and `second_build_heap_mb` its control, about
-        // 0 when the first left a cache (`ProbeInstall.Warm`); empty with no install. **Incremental and order-dependent**:
-        // the install is opened once per run, so a model an earlier demo read is not counted again, and the same demo reads
-        // differently at a different place in the pool. Read the column summed over a run, not per demo.
-        ("timeline", ["timeline_frames", "timeline_props", "timeline_players", "timeline_events", "timeline_mb", "timeline_ratio", "first_build_heap_mb", "second_build_heap_mb"]),
+        ("playback", ["playback_frames"]),
         ("voice", ["voice_codec", "voice_packets", "voice_frames", "voice_silent", "voice_speakers", "voice_bad"]),
     ];
 
@@ -492,21 +488,6 @@ internal static class CensusSummary
             CultureInfo.InvariantCulture,
             $"- Census process peak: working set {demos.Select(row => Long(row, "working_set_peak_mb")).DefaultIfEmpty().Max():N0} MB, " +
             $"commit {demos.Select(row => Long(row, "commit_peak_mb")).DefaultIfEmpty().Max():N0} MB (the OS's own counters, per process).\n");
-
-        List<CensusRow> timelines = [.. demos.Where(row => row["timeline_ratio"].Length > 0).OrderBy(row => Double(row, "timeline_ratio"))];
-
-        if (timelines.Count > 0)
-        {
-            CensusRow low = timelines[0];
-            CensusRow median = timelines[timelines.Count / 2];
-            CensusRow high = timelines[^1];
-
-            text.Append(
-                CultureInfo.InvariantCulture,
-                $"- Timeline live heap over demo size, {timelines.Count} demos: {Double(low, "timeline_ratio"):N1}x " +
-                $"(`{Path.GetFileName(low["path"])}`), median {Double(median, "timeline_ratio"):N1}x, " +
-                $"{Double(high, "timeline_ratio"):N1}x (`{Path.GetFileName(high["path"])}`, {Double(high, "timeline_mb"):N0} MB).\n");
-        }
 
         text.Append('\n');
     }

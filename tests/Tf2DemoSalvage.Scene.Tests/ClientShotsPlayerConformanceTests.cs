@@ -92,7 +92,7 @@ public sealed class ClientShotsPlayerConformanceTests
             SyntheticEffects.Demo([.. entities, Scouts], [], [], changes, shots),
             list: () => new ClientEntityList(_ => false) { TempEntities = new ClientShots(() => world, () => appearance) });
 
-        return TimelineMoments.ShotsOf(host).ShouldNotBeNull().Impacts;
+        return DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts;
     }
 
     [Test]

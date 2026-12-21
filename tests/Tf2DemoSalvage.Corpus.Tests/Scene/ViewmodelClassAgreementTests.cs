@@ -53,9 +53,9 @@ public sealed class ViewmodelClassAgreementTests
         // kind of change that could do it by filtering out one demo entirely.
         HashSet<string> compared = [];
 
-        foreach (string path in TimelineCache.WarmFirst(Corpus.FilesWithSchema()))
+        foreach (string path in Corpus.FilesWithSchema())
         {
-            DemoTimeline timeline = TimelineCache.For(path);
+            DemoTimeline timeline = CorpusPlay.Of(path);
 
             if (timeline.RecorderEntityIndex is not { } recorder)
             {

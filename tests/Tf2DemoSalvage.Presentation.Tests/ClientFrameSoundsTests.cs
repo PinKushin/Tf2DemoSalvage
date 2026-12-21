@@ -75,8 +75,6 @@ public sealed class ClientFrameSoundsTests
                 WaterLevel = waterLevel,
                 CustomModel = "models/walker.mdl",
                 UsesClassAnimations = classAnimations,
-                ClientSideAnimation = true,
-                StatesServerTick = true,
                 RecorderSlot = recorder ? (byte)0 : (byte)5,
             }),
         ]);

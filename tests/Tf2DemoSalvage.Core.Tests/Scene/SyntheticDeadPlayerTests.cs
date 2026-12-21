@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 
@@ -63,12 +64,11 @@ public sealed class SyntheticDeadPlayerTests
 
         // **Predicted rather than bounded.** The sample is taken `Delay` ticks behind the tick
         // asked for — `GetInterpolationAmount`'s `TIME_TO_TICKS(cl_interp) + serverTickMultiple` —
-        // so tick 200 draws `200 - Delay`, that far through the span from 100 to 200, on a 0-to-512
-        // move. Derived because the literal 476.16 encoded a seven-tick delay and the engine's is
-        // eight (B267).
-        int delay = ScenePropTrack.DelayTicksFor(ScenePropTrack.Tf2TickInterval);
+        // on the client's clock, which has run on alone since 100's packet and stands at 201: that far
+        // through the span from 100 to 200, on a 0-to-512 move (B267).
+        int delay = SceneMath.DelayTicksFor(SceneMath.Tf2TickInterval);
 
-        alive.X.ShouldBe(512f * ((100f - delay) / 100f), 0.5f);
+        alive.X.ShouldBe(512f * ((101f - delay) / 100f), 0.5f);
     }
 
     [Test]
@@ -94,5 +94,6 @@ public sealed class SyntheticDeadPlayerTests
         SyntheticPlayer.DemoOfPlayersOverTicks(
             Interval,
             (100, [(Dead, 0f, 2), (Alive, 0f, 0)]),
-            (200, [(Dead, 512f, 2), (Alive, 512f, 0)])));
+            (200, [(Dead, 512f, 2), (Alive, 512f, 0)])),
+        new ClientInterp());
 }

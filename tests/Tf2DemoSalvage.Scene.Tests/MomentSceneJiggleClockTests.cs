@@ -56,7 +56,7 @@ public sealed class MomentSceneJiggleClockTests
         SceneProp cabinet = new(
             9,
             "models/props_gameplay/resupply_locker.mdl",
-            ScenePropTrack.Classify("models/props_gameplay/resupply_locker.mdl"),
+            SceneMath.Classify("models/props_gameplay/resupply_locker.mdl"),
             new ScenePose { Sequence = 0, Cycle = 0f },
             null);
         MomentInfo playing = new(5d, 5, false, null, null, 1f, 54f);
@@ -98,7 +98,7 @@ public sealed class MomentSceneJiggleClockTests
         SceneProp cabinet = new(
             9,
             "models/props_gameplay/resupply_locker.mdl",
-            ScenePropTrack.Classify("models/props_gameplay/resupply_locker.mdl"),
+            SceneMath.Classify("models/props_gameplay/resupply_locker.mdl"),
             new ScenePose { Sequence = 0, Cycle = 0f },
             null);
 

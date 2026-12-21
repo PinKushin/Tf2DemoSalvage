@@ -50,7 +50,7 @@ public sealed class ShadowEntitiesConformanceTests
     public void Gather_ABlobbyPlayerAndRenderToTextureOff_CastSimpleOnTheHullStraightDown()
     {
         SceneProp standing = Prop(1);
-        SceneProp ducked = Prop(2) with { Pose = Prop(2).Pose with { Flags = 1 << 1 } };
+        SceneProp ducked = Prop(2) with { Collision = PlayerHull.Collision(PlayerHull.DuckingFlag) };
 
         List<ShadowEntity> Run(ShadowGatherContext context)
         {

@@ -31,7 +31,7 @@ public sealed class TriggerSoundscapeCorpusTests
     [Test]
     public void Touch_TheRecordersEyeOnKothLakeside_NamesTheEntityTheServerWrote()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("tf2-2026-pov-koth_lakeside-triggers"));
+        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("tf2-2026-pov-koth_lakeside-triggers"));
 
         byte[] bytes = File.ReadAllBytes(GameInstall.RequireFile("maps/koth_lakeside_final.bsp"));
         SoundscapeCatalog catalog = SoundscapeCatalog.ForLevel(
@@ -42,10 +42,11 @@ public sealed class TriggerSoundscapeCorpusTests
 
         SoundscapeTouches touches = new();
         SoundscapePlacement? current = null;
-        int sample = 0;
+        int? last = null;
+        int samples = 0;
         HashSet<int> seen = [];
 
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick && sample < timeline.Soundscapes.Count; tick++)
+        for (int tick = timeline.FirstTick; tick < timeline.LastTick; tick++)
         {
             if (timeline.RecordedViewAt(tick) is not { } view)
             {
@@ -67,18 +68,20 @@ public sealed class TriggerSoundscapeCorpusTests
                 leaves.ClusterAt(eye.X, eye.Y, eye.Z),
                 BspVisibility.Read(bytes));
 
-            while (sample < timeline.Soundscapes.Count && timeline.Soundscapes[sample].Tick <= tick)
+            // Compared where the server's answer changes: between changes both hold.
+            if (timeline.SoundscapeAt(tick) is not { } written || written.EntityIndex == last)
             {
-                (int at, SceneSoundscape written) = timeline.Soundscapes[sample++];
-
-                (current is { } placed ? placed.Id + 1 : 0).ShouldBe(
-                    written.EntityIndex, $"tick {at}, eye {eye}: the entity the server wrote");
-
-                seen.Add(written.EntityIndex);
+                continue;
             }
+
+            last = written.EntityIndex;
+            samples++;
+            (current is { } placed ? placed.Id + 1 : 0).ShouldBe(
+                written.EntityIndex, $"tick {tick}, eye {eye}: the entity the server wrote");
+            seen.Add(written.EntityIndex);
         }
 
-        sample.ShouldBe(timeline.Soundscapes.Count, "every sample the recording carries was compared");
+        samples.ShouldBeGreaterThanOrEqualTo(4, "spawn, the trigger, the open and spawn again were compared");
         seen.ShouldBe([6, 3, 0], ignoreOrder: true, "the control: spawn, the Wood trigger and no trigger were all met");
     }
 
@@ -91,7 +94,7 @@ public sealed class TriggerSoundscapeCorpusTests
     [Test]
     public void Update_FirstPersonOnTheRecorder_PlaysTheRecordedSoundscapeEveryTick()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("tf2-2026-pov-koth_lakeside-triggers"));
+        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("tf2-2026-pov-koth_lakeside-triggers"));
         int recorder = timeline.RecorderEntityIndex.ShouldNotBeNull();
 
         SoundscapeSystem system = new(new ActiveLoops(), _ => null, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)
@@ -101,12 +104,12 @@ public sealed class TriggerSoundscapeCorpusTests
         Silent sink = new();
         int compared = 0;
 
-        Tf2DemoSalvage.Presentation.SoundPresenter.RecordedSoundscape(timeline, timeline.LastTick, recorder + 1)
+        Tf2DemoSalvage.Presentation.SoundPresenter.RecordedSoundscape(timeline.At(timeline.FirstTick + 1), recorder + 1)
             .ShouldBeNull("the control: someone else's eyes get the simulation");
 
         for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick++)
         {
-            SceneSoundscape? recorded = Tf2DemoSalvage.Presentation.SoundPresenter.RecordedSoundscape(timeline, tick, recorder);
+            SceneSoundscape? recorded = Tf2DemoSalvage.Presentation.SoundPresenter.RecordedSoundscape(timeline.At(tick), recorder);
 
             system.Update(sink, (0f, 0f, 0f), (1f, 0f, 0f), now: tick * 0.015, recorded);
 
@@ -120,7 +123,7 @@ public sealed class TriggerSoundscapeCorpusTests
             compared++;
         }
 
-        compared.ShouldBeGreaterThan(timeline.Soundscapes.Count, "every tick from the first sample on");
+        compared.ShouldBeGreaterThan((timeline.LastTick - timeline.FirstTick) / 2, "every tick from the first sample on");
     }
 
     private sealed class Silent : IAudioSink

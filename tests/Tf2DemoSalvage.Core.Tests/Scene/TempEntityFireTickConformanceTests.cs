@@ -17,14 +17,14 @@ public sealed class TempEntityFireTickConformanceTests
     public void QueueEvent_AnEffectWithNoDelay_FiresInsideTheTickItsWindowEndsIn()
     {
         // 0.1 s at 0.015 s a tick is 6.67 ticks: due partway through tick 106.
-        DemoTimeline.FireTick(100, 0f, 0.015d).ShouldBe(106);
+        ClientReads.FireTick(100, 0f, 0.015d).ShouldBe(106);
     }
 
     [Test]
     public void QueueEvent_AnEffectWithItsOwnDelay_AddsItToTheWindow()
     {
         // 0.05 s of its own plus 0.1 s is exactly ten ticks, which fires ON the tenth.
-        DemoTimeline.FireTick(100, 0.05f, 0.015d).ShouldBe(110);
+        ClientReads.FireTick(100, 0.05f, 0.015d).ShouldBe(110);
     }
 
     /// <remarks>
@@ -34,6 +34,6 @@ public sealed class TempEntityFireTickConformanceTests
     [Test]
     public void QueueEvent_AtACompetitiveInterp_FiresOnTheNextTick()
     {
-        DemoTimeline.FireTick(13848, 0f, 0.015d, 1d / 66d).ShouldBe(13849);
+        ClientReads.FireTick(13848, 0f, 0.015d, 1d / 66d).ShouldBe(13849);
     }
 }

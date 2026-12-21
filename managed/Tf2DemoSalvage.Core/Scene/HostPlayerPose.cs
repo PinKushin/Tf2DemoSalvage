@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace Tf2DemoSalvage.Core.Scene;
@@ -24,6 +25,12 @@ public sealed record HostPlayerPose(
 {
     /// <summary>`m_angRender[YAW]`.</summary>
     public float Yaw => RenderAngles.Yaw;
+
+    /// <summary>This pose for a player drawn as a model: null on another, which numbers its sequences differently.</summary>
+    /// <param name="model">The model drawn.</param>
+    /// <returns>This, or null.</returns>
+    public HostPlayerPose? On(string model) =>
+        string.Equals(ModelPath, model, StringComparison.OrdinalIgnoreCase) ? this : null;
 
     /// <summary>What bone setup keeps on him between frames.</summary>
     public PlayerBoneState Bones { get; init; } = PlayerBoneState.None;

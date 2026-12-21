@@ -220,7 +220,7 @@ public sealed partial class ViewerSession
     /// </remarks>
     private void ApplyOpeningState()
     {
-        if (_opening.Applied || !_presenter.HasTimeline)
+        if (_opening.Applied || !_presenter.HasClient)
         {
             return;
         }
@@ -265,6 +265,8 @@ public sealed partial class ViewerSession
     private void FinishOpeningState()
     {
         _openingLanding = false;
+
+        _camera.FindSpectated(opening: true);
 
         _log.LogInformation("{Message}", $"opening state applied at tick {_launch.ShotTick}");
         _reportFirstDrawAfterOpening = true;

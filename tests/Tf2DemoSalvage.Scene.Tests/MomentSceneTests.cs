@@ -31,7 +31,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// <c>SequenceFor</c> answers -1 and neither order does anything, so the test needs a packed model
 /// carrying a real sequence table. That is the same trap
 /// <c>APropWithNoSpeed_LeavesItsSequenceAlone</c> fell into once — it passed with its guard removed.
-/// <c>UpdateClientSideAnimationsTests</c> covers the pass itself; only its POSITION here is open.
+/// <c>OccupyCorpseTests</c> covers the pass itself; only its POSITION here is open.
 /// </remarks>
 public sealed class MomentSceneTests
 {
@@ -60,24 +60,6 @@ public sealed class MomentSceneTests
         scene.Drawn.Select(prop => prop.EntityIndex).ShouldContain(3);
     }
 
-    [Test]
-    public void Build_WithAnAppearance_GivesAPlayerTheirWeaponsAnimationSlot()
-    {
-        // **This is the assertion for the thing that was nearly lost.** `EnsureWeaponRoles` is what
-        // populates the roles, `GameAppearance` captures them, and `WeaponSuffix` lands on the pose's
-        // `Slot` (`PlayerProps.cs:154`) — which is what picks a soldier's rocket-launcher animation
-        // over the generic primary one.
-        //
-        // **Dropping any link in that chain does not fail.** Every suffix answers null, the pose
-        // falls back, and a green suite says nothing. Only reading the value out the far end can
-        // tell, which is why the observable here is `Pose.Slot` rather than "did it run".
-        MomentScene scene = Scene();
-
-        scene.Build([Soldier(entity: 3) with { WeaponClass = "tf_weapon_rocketlauncher" }], [], Info());
-
-        scene.Drawn.Single(prop => prop.EntityIndex == 3).Pose.Slot.ShouldBe("PRIMARY");
-    }
-
     /// <remarks>
     /// **The moment's server time is the clock `GetSkin` judges a hidden-unless-damaged übercharge at** (B776):
     /// `gpGlobals->curtime &lt; GetLastDamageTimeMvMOnly() + 2.0f` (c_tf_player.cpp:7828-7829). Damaged at 10 s, a RED
@@ -104,27 +86,6 @@ public sealed class MomentSceneTests
         scene.Build([bot], [], Info() with { ServerTime = serverTime });
 
         scene.Drawn.Single(prop => prop.EntityIndex == 3).Pose.Skin.ShouldBe(skin);
-    }
-
-    [Test]
-    public void Build_WhenTheWeaponRolesWereNeverRead_DrawsThePlayerWithNoSlot()
-    {
-        // **This is the exact regression, reproduced.** Dropping `EnsureWeaponRoles` does NOT leave
-        // the appearance null — the class models are read when the archives open, so `ModelOf` keeps
-        // working and the player is still drawn. Only `WeaponSuffix` goes null, and the animation
-        // falls back to the generic primary form.
-        //
-        // So the distinguishing input is an appearance that knows the models and not the roles,
-        // which is a state the null object cannot express — asserting against THAT would have been
-        // measuring a different, louder failure.
-        MomentScene scene = new(new EntityModelSet(), new ViewmodelScene(), new RecordingLogger())
-        {
-            Appearance = new Appearance { RolesKnown = false },
-        };
-
-        scene.Build([Soldier(entity: 3) with { WeaponClass = "tf_weapon_rocketlauncher" }], [], Info());
-
-        scene.Drawn.Single(prop => prop.EntityIndex == 3).Pose.Slot.ShouldBeNull();
     }
 
     [Test]
@@ -587,208 +548,12 @@ public sealed class MomentSceneTests
     }
 
     /// <remarks>
-    /// **A seek or a level load into a dormant owner's spell decides his live item as playing through did** (B69 review 6):
-    /// the client keeps the item and decides it with him dormant (econ_entity.cpp:1224-1262, :1249); playing through carries
-    /// his last record from the frame before his spell, and a seek, with no such frame, finds the same record where he was
-    /// last received — the tick before his spell began. Cases: played through (100 then 101); a seek back (100 then 60);
-    /// a level load between. The control: a seek with no spell start known carries nothing.
-    /// </remarks>
-    [TestCase("played", true, true)]
-    [TestCase("seek", true, true)]
-    [TestCase("level", true, true)]
-    [TestCase("seek", false, false)]
-    [TestCase("level", false, false)]
-    public void Build_ADormantOwnersItem_IsDecidedAfterASeekAsPlayingThrough(string route, bool spellKnown, bool carried)
-    {
-        MomentScene scene = Scene();
-        scene.Weapons = new WeaponModels(_ => System.Text.Encoding.UTF8.GetBytes(UnusualSchema), new RecordingLogger());
-        SceneProp hat = Prop("models/props/crate.mdl", entity: 42) with
-        {
-            AttachedTo = 3,
-            OwnedBy = 3,
-            BoneMerged = true,
-            ClassName = "CTFWearable",
-            ItemDefinitionIndex = 300,
-        };
-        ScenePlayer wearer = Soldier(entity: 3) with
-        {
-            Items = [new SceneItem(42, "CTFWearable", 300, new EconAttributeWire([], [], false), false)],
-        };
-        scene.EarlierPlayer = (tick, entity) => entity == 3 && tick < 50 ? wearer : null;
-        MomentInfo asleep = Info() with
-        {
-            CurrentTick = route == "played" ? 101 : 60,
-            DormantPlayers = [new SceneDormantPlayer(3, 0f, 0f, 30f, true)],
-            EntityDormant = entity => entity == 3,
-            DormantSince = entity => spellKnown && entity == 3 ? 50 : null,
-        };
-
-        scene.Build([wearer], [hat], Info() with { CurrentTick = 100 });
-        scene.EconItems.ShouldHaveSingleItem("the control: awake, decided");
-
-        if (route == "level")
-        {
-            scene.LevelShutdownPreEntity();
-            asleep = asleep with { CurrentTick = 101 };
-        }
-
-        scene.Build([], [hat], asleep);
-
-        scene.EconItems.Any(item => item.Entity == 42).ShouldBe(carried || route == "played");
-    }
-
-    /// <remarks>
-    /// **A forward seek into a dormant owner's spell decides his item from the state last received, not the frame before the
-    /// seek** (B69 fourth round, item 2): the client keeps a dormant entity's last received state (econ_entity.cpp:1224-1262).
-    /// Played at 100 with the hat's effect attribute; the attribute gone at 140; asleep from 150; landed at 200. The state at
-    /// 149 has no systems, so nothing is decided. The control: the same seek with the attribute still there at 149 decides it.
-    /// </remarks>
-    [TestCase(false, false)]
-    [TestCase(true, true)]
-    public void Build_AForwardSeekIntoADormantSpell_DecidesFromTheLastReceivedState(bool keptAt149, bool decided)
-    {
-        MomentScene scene = Scene();
-        scene.Weapons = new WeaponModels(_ => System.Text.Encoding.UTF8.GetBytes(UnusualSchema), new RecordingLogger());
-        SceneProp hat = Prop("models/props/crate.mdl", entity: 42) with
-        {
-            AttachedTo = 3,
-            OwnedBy = 3,
-            BoneMerged = true,
-            ClassName = "CTFWearable",
-            ItemDefinitionIndex = 301,
-        };
-        EconAttributeValue[] effect = [new EconAttributeValue(134, System.BitConverter.SingleToInt32Bits(13f))];
-        ScenePlayer at100 = Soldier(entity: 3) with
-        {
-            Items = [new SceneItem(42, "CTFWearable", 301, new EconAttributeWire(effect, [], false), false)],
-        };
-        ScenePlayer at149 = keptAt149
-            ? at100
-            : Soldier(entity: 3) with { Items = [new SceneItem(42, "CTFWearable", 301, new EconAttributeWire([], [], false), false)] };
-        scene.EarlierPlayer = (tick, entity) => entity == 3 && (int)tick == 149 ? at149 : null;
-
-        scene.Build([at100], [hat], Info() with { CurrentTick = 100 });
-        scene.EconItems.ShouldHaveSingleItem("the subject: awake at 100, with the effect");
-
-        scene.Build([], [hat], Info() with
-        {
-            CurrentTick = 200,
-            DormantPlayers = [new SceneDormantPlayer(3, 0f, 0f, 30f, true)],
-            EntityDormant = entity => entity == 3,
-            DormantSince = entity => entity == 3 ? 150 : null,
-        });
-
-        scene.EconItems.Any(item => item.Entity == 42).ShouldBe(decided);
-    }
-
-    /// <remarks>
-    /// **A dormant owner's held record is the source's, so a new source or a new level asks again** (B69 fifth round, item 2):
-    /// the record is the client's last received state of THIS recording's entity (econ_entity.cpp:1224-1262); another demo on
-    /// the same map, its owner's spell starting on the same tick, is not that entity. First answer: the hat with no effect;
-    /// after the change, with it. Held across the change, the first answer would still decide nothing.
-    /// </remarks>
-    [TestCase("source")]
-    [TestCase("level")]
-    public void Build_TheSameSpellAfterTheSourceOrLevelChanges_AsksAgain(string change)
-    {
-        MomentScene scene = Scene();
-        scene.Weapons = new WeaponModels(_ => System.Text.Encoding.UTF8.GetBytes(UnusualSchema), new RecordingLogger());
-        SceneProp hat = Prop("models/props/crate.mdl", entity: 42) with
-        {
-            AttachedTo = 3,
-            OwnedBy = 3,
-            BoneMerged = true,
-            ClassName = "CTFWearable",
-            ItemDefinitionIndex = 301,
-        };
-        EconAttributeValue[] effect = [new EconAttributeValue(134, System.BitConverter.SingleToInt32Bits(13f))];
-        ScenePlayer plain = Soldier(entity: 3) with
-        {
-            Items = [new SceneItem(42, "CTFWearable", 301, new EconAttributeWire([], [], false), false)],
-        };
-        ScenePlayer unusual = plain with
-        {
-            Items = [new SceneItem(42, "CTFWearable", 301, new EconAttributeWire(effect, [], false), false)],
-        };
-        ScenePlayer record = plain;
-        scene.EarlierPlayer = (_, entity) => entity == 3 ? record : null;
-        MomentInfo asleep = Info() with
-        {
-            CurrentTick = 60,
-            DormantPlayers = [new SceneDormantPlayer(3, 0f, 0f, 30f, true)],
-            EntityDormant = entity => entity == 3,
-            DormantSince = entity => entity == 3 ? 50 : null,
-        };
-
-        scene.Build([], [hat], asleep);
-        scene.EconItems.ShouldBeEmpty("the first source's record: no effect");
-
-        record = unusual;
-
-        if (change == "source")
-        {
-            scene.EarlierPlayer = (_, entity) => entity == 3 ? record : null;
-        }
-        else
-        {
-            scene.LevelShutdownPreEntity();
-        }
-
-        scene.Build([], [hat], asleep with { CurrentTick = 61 });
-        scene.EconItems.ShouldHaveSingleItem().Entity.ShouldBe(42);
-    }
-
-    /// <remarks>
-    /// **A new source forgets the owners' last records too, not only the dormant answers** (B69 fifth round review): the record
-    /// a live frame kept is the old recording's entity. The subject: a live owner with an effect at tick 60, then the same
-    /// entity dormant at 70 with nothing the source holds; the old record must not decide his item. The control is the same
-    /// sequence on the same source, where the record IS his and decides it.
-    /// </remarks>
-    [TestCase(true, false)]
-    [TestCase(false, true)]
-    public void Build_ADormantOwnerAfterASourceChange_ForgetsTheOldSourcesRecord(bool newSource, bool decided)
-    {
-        MomentScene scene = Scene();
-        scene.Weapons = new WeaponModels(_ => System.Text.Encoding.UTF8.GetBytes(UnusualSchema), new RecordingLogger());
-        SceneProp hat = Prop("models/props/crate.mdl", entity: 42) with
-        {
-            AttachedTo = 3,
-            OwnedBy = 3,
-            BoneMerged = true,
-            ClassName = "CTFWearable",
-            ItemDefinitionIndex = 301,
-        };
-        EconAttributeValue[] effect = [new EconAttributeValue(134, System.BitConverter.SingleToInt32Bits(13f))];
-        ScenePlayer unusual = Soldier(entity: 3) with
-        {
-            Items = [new SceneItem(42, "CTFWearable", 301, new EconAttributeWire(effect, [], false), false)],
-        };
-        scene.EarlierPlayer = (_, _) => null;
-
-        scene.Build([unusual], [hat], Info() with { CurrentTick = 60 });
-        scene.EconItems.ShouldHaveSingleItem().Entity.ShouldBe(42, "the control: live, the effect decides his item");
-
-        if (newSource)
-        {
-            scene.EarlierPlayer = (_, _) => null;
-        }
-
-        scene.Build([], [hat], Info() with
-        {
-            CurrentTick = 70,
-            DormantPlayers = [new SceneDormantPlayer(3, 0f, 0f, 30f, true)],
-            EntityDormant = entity => entity == 3,
-            DormantSince = entity => entity == 3 ? 65 : null,
-        });
-        scene.EconItems.Any(item => item.Entity == 42).ShouldBe(decided);
-    }
-
-    /// <remarks>
-    /// **No record is not an answer to keep** (B69 fifth round, item 2): a spell whose owner the source does not hold the tick
-    /// before asks again next frame, so a later answer decides his item. The subject: no record at 60, his record at 61.
+    /// **A dormant owner's item is decided from the state he was last received in** (B69): the client keeps a dormant
+    /// entity's last received state (econ_entity.cpp:1224-1262, :1249), read each frame, so a seek or a level load into his
+    /// spell decides it as playing through did. The subject: no record at 60, his record at 61.
     /// </remarks>
     [Test]
-    public void Build_ADormantSpellWithNoRecordYet_AsksAgainNextFrame()
+    public void Build_ADormantOwnersItem_IsDecidedFromHisLastReceivedState()
     {
         MomentScene scene = Scene();
         scene.Weapons = new WeaponModels(_ => System.Text.Encoding.UTF8.GetBytes(UnusualSchema), new RecordingLogger());
@@ -805,13 +570,12 @@ public sealed class MomentSceneTests
             Items = [new SceneItem(42, "CTFWearable", 300, new EconAttributeWire([], [], false), false)],
         };
         ScenePlayer? record = null;
-        scene.EarlierPlayer = (_, entity) => entity == 3 ? record : null;
         MomentInfo asleep = Info() with
         {
             CurrentTick = 60,
             DormantPlayers = [new SceneDormantPlayer(3, 0f, 0f, 30f, true)],
             EntityDormant = entity => entity == 3,
-            DormantSince = entity => entity == 3 ? 50 : null,
+            LastReceived = entity => entity == 3 ? record : null,
         };
 
         scene.Build([], [hat], asleep);
@@ -820,56 +584,6 @@ public sealed class MomentSceneTests
         record = wearer;
         scene.Build([], [hat], asleep with { CurrentTick = 61 });
         scene.EconItems.ShouldHaveSingleItem().Entity.ShouldBe(42);
-    }
-
-    /// <remarks>
-    /// **A dormant owner's spell asks for his last-received record once, not once a frame** (B69 fourth round, item 1): the
-    /// timeline builds a player per <see cref="MomentScene.EarlierPlayer"/> call, and an item with no systems keeps no record,
-    /// so it asked again every frame. Cases: an item without systems, one with them. The control: a new spell asks again.
-    /// </remarks>
-    [TestCase(301)]
-    [TestCase(300)]
-    public void Build_FramesOfOneDormantSpell_AskForTheOwnersRecordOnce(int definition)
-    {
-        MomentScene scene = Scene();
-        scene.Weapons = new WeaponModels(_ => System.Text.Encoding.UTF8.GetBytes(UnusualSchema), new RecordingLogger());
-        SceneProp hat = Prop("models/props/crate.mdl", entity: 42) with
-        {
-            AttachedTo = 3,
-            OwnedBy = 3,
-            BoneMerged = true,
-            ClassName = "CTFWearable",
-            ItemDefinitionIndex = definition,
-        };
-        ScenePlayer wearer = Soldier(entity: 3) with
-        {
-            Items = [new SceneItem(42, "CTFWearable", definition, new EconAttributeWire([], [], false), false)],
-        };
-        int asks = 0;
-        int since = 50;
-        scene.EarlierPlayer = (tick, entity) =>
-        {
-            asks += (int)tick == since - 1 ? 1 : 0;
-            return entity == 3 ? wearer : null;
-        };
-        MomentInfo asleep = Info() with
-        {
-            DormantPlayers = [new SceneDormantPlayer(3, 0f, 0f, 30f, true)],
-            EntityDormant = entity => entity == 3,
-            DormantSince = entity => entity == 3 ? since : null,
-        };
-
-        for (int tick = 60; tick < 65; tick++)
-        {
-            scene.Build([], [hat], asleep with { CurrentTick = tick });
-        }
-
-        asks.ShouldBe(1);
-
-        since = 70;
-        scene.Build([], [hat], asleep with { CurrentTick = 80 });
-        scene.Build([], [hat], asleep with { CurrentTick = 81 });
-        asks.ShouldBe(2, "the control: a later spell asks once for its own tick");
     }
 
     /// <remarks>
@@ -1021,7 +735,7 @@ public sealed class MomentSceneTests
             Followed = 3,
             Recorder = 3,
             EyeCamera = Eye(),
-            Vision = new VisionFrame(VisionModels.PyroFlag, VisionModels.PyroFlag, new ConVarPlayback()),
+            Vision = (VisionModels.PyroFlag, VisionModels.PyroFlag),
         };
 
         scene.Build(
@@ -1248,7 +962,7 @@ public sealed class MomentSceneTests
         MomentInfo info = Info() with
         {
             HiddenPropAt = entity => entity == 41 ? launcher : null,
-            Vision = new VisionFrame(vision, vision, new ConVarPlayback()),
+            Vision = (vision, vision),
         };
 
         scene.Build([soldier], [Weapon(43, EntityState.WeaponActive)], info);
@@ -3396,9 +3110,9 @@ public sealed class MomentSceneTests
     {
         public SceneViewmodel? MainHand { get; init; }
 
-        public SceneViewmodel? MainHandAt(int tick, int player) => MainHand;
+        public SceneViewmodel? MainHandAt(int player) => MainHand;
 
-        public SceneViewmodel? OffHandAt(int tick, int player) => null;
+        public SceneViewmodel? OffHandAt(int player) => null;
     }
 
     [Test]
@@ -3623,7 +3337,7 @@ public sealed class MomentSceneTests
         ModelFramesFixture.OneTriangle(path);
 
     private static SceneProp Prop(string model, int entity = 1) =>
-        new(entity, model, ScenePropTrack.Classify(model), new ScenePose(), null);
+        new(entity, model, SceneMath.Classify(model), new ScenePose(), null);
 
     /// <summary>Records uploads rather than making one, which needs no device.</summary>
     private sealed class Uploads : IModelUpload
@@ -3647,15 +3361,6 @@ public sealed class MomentSceneTests
     /// <summary>A stand-in for the installed game, so this needs no TF2 and no window.</summary>
     private sealed class Appearance : IPlayerAppearance
     {
-        /// <summary>Whether the weapon scripts have been read, which is a separate step.</summary>
-        /// <remarks>
-        /// **The two halves arrive at different times, and that is the whole point of the flag.**
-        /// Class models are read when the archives open; weapon roles need the demo as well, so
-        /// they are read lazily on the first rebuild. A viewer that skipped the second still draws
-        /// every player — it just draws them with the wrong weapon animation.
-        /// </remarks>
-        public bool RolesKnown { get; init; } = true;
-
         public string? ModelOf(int playerClass) =>
             playerClass switch
             {
@@ -3665,7 +3370,7 @@ public sealed class MomentSceneTests
             };
 
         public string? WeaponSuffix(string? weaponClass, int? playerClass, int? weaponItem) =>
-            RolesKnown && weaponClass is not null ? "PRIMARY" : null;
+            weaponClass is not null ? "PRIMARY" : null;
 
 
         public string? Hands(int playerClass) =>

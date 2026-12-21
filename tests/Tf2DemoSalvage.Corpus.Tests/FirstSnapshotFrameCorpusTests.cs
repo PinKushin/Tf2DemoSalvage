@@ -27,7 +27,7 @@ public sealed class FirstSnapshotFrameCorpusTests
             return;
         }
 
-        DemoTimeline timeline = TimelineCache.For(path);
+        DemoTimeline timeline = CorpusPlay.Of(path);
         List<SceneProp> drawn = [];
 
         timeline.PropsAt(0, drawn);

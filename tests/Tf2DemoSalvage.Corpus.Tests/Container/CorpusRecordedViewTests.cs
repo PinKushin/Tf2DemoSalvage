@@ -129,12 +129,12 @@ public sealed class CorpusRecordedViewTests
 
         buildable.ShouldNotBeEmpty("no corpus demo has a usable schema");
 
-        foreach (string path in TimelineCache.WarmFirst(buildable))
+        foreach (string path in buildable)
         {
-            DemoTimeline timeline = TimelineCache.For(path);
+            DemoTimeline timeline = CorpusPlay.Of(path);
             bool pointOfView = IsPointOfView(path);
 
-            timeline.HasRecordedView.ShouldBe(
+            timeline.PreRead.HasRecordedView.ShouldBe(
                 pointOfView,
                 $"{Path.GetFileName(path)} is {(pointOfView ? "POV" : "SourceTV")}");
 

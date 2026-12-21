@@ -38,7 +38,7 @@ public sealed class FrameParticlesTests
     /// <summary>Straight down from five hundred units up, which a viewplane-parallel glow at the origin faces.</summary>
     private static readonly FreeCamera Overhead = new() { Origin = (0f, 0f, 500f), Angles = (90f, 0f, 0f) };
 
-    private static readonly DemoTimeline Rocket = DemoTimeline.Build(SyntheticRocket.DemoOverTicks(
+    private static readonly DemoMoments Rocket = Hosted.Build(SyntheticRocket.DemoOverTicks(
         0.015f, (100, 0f, 0f, 64f), (110, 150f, 0f, 64f), (120, 300f, 0f, 64f)));
 
     private static readonly ParticleBatch Strip =
@@ -70,13 +70,20 @@ public sealed class FrameParticlesTests
         Pose: new ScenePose { RenderMode = RenderModes.WorldGlow, Sprite = SceneSprite.Default });
 
     private static ParticleFrame Frame(int tick, IReadOnlyList<SceneProp>? drawn = null, FreeCamera? viewing = null, bool pixelVisibility = false) =>
-        new(Rocket, null, tick, viewing ?? Overhead, drawn ?? [], 0.05f, 720, pixelVisibility);
+        new(null, tick, viewing ?? Overhead, drawn ?? [], 0.05f, 720, pixelVisibility, Host: Hosted.Host(Rocket));
 
     private static List<SceneProp> DrawnAt(int tick)
     {
+        DemoMoments moments = Hosted.Build(Hosted.DemoOf(Rocket).ShouldNotBeNull());
         List<SceneProp> drawn = [];
 
-        Rocket.PropsAt(tick, drawn);
+        for (int frame = 100; frame <= tick; frame++)
+        {
+            moments.Run(frame, playing: true);
+            moments.Playback.Render(ViewGates.Drawn);
+        }
+
+        moments.PropsInto(drawn);
 
         return drawn;
     }
@@ -111,11 +118,11 @@ public sealed class FrameParticlesTests
     {
         ParticleEffects particles = new();
         FrameParticles frame = new(particles, new RecordingLogger());
-        List<SceneProp> drawn = DrawnAt(110);
+        List<SceneProp> drawn = DrawnAt(118);
 
         drawn.ShouldContain(static prop => prop.ClassName == ParticleEffects.RocketClass, "the control: the demo's rocket is drawn at this tick");
 
-        frame.TrailsOver(Frame(110, drawn), Map()).ShouldBeTrue();
+        frame.TrailsOver(Frame(118, drawn), Map()).ShouldBeTrue();
 
         particles.TrailEffect(SyntheticRocket.RocketEntityIndex).ShouldNotBeNull();
         particles.TrailEffect(SyntheticRocket.OwnerEntityIndex).ShouldBeNull("its owner is no projectile");
@@ -124,7 +131,7 @@ public sealed class FrameParticlesTests
 
     /// <remarks>
     /// **The trails step on the frame's clock** (B876 session 5m): after a seek, `gpGlobals->curtime` runs on the clock the
-    /// skip left, so a frame handed one hands it to the effects; with none, the timeline's own stands.
+    /// skip left, so a frame handed one hands it to the effects; with none, the client's own stands.
     /// </remarks>
     [TestCase(true)]
     [TestCase(false)]
@@ -132,30 +139,12 @@ public sealed class FrameParticlesTests
     {
         ParticleEffects particles = new();
         FrameParticles frame = new(particles, new RecordingLogger());
-        ParticleFrame shown = Frame(110, DrawnAt(110));
+        ParticleFrame shown = Frame(118, DrawnAt(118));
         ClientClock seek = new();
 
         frame.TrailsOver(handed ? shown with { Clock = seek } : shown, Map()).ShouldBeTrue();
 
-        particles.Clock.ShouldBeSameAs(handed ? seek : shown.Timeline!.Clock);
-    }
-
-    /// <remarks>
-    /// **A rocket's track is found once, as its trail is created once** (B588): `CTFBaseRocket::CreateTrails` runs from
-    /// `OnDataChanged( DATA_UPDATE_CREATED )`. The timeline is walked for the first frame that draws the rocket and not
-    /// again while the track found still covers the tick; the count is the walk's own (B243).
-    /// </remarks>
-    [Test]
-    public void TrailsOver_ARocketDrawnOnThreeFrames_FindsItsTrackOnce()
-    {
-        FrameParticles frame = new(new ParticleEffects(), new RecordingLogger());
-
-        foreach (int tick in new[] { 105, 110, 115 })
-        {
-            frame.TrailsOver(Frame(tick, DrawnAt(tick)), Map());
-        }
-
-        frame.TrackScans.ShouldBe(1);
+        particles.Clock.ShouldBeSameAs(handed ? seek : shown.Host!.Table!.Clock);
     }
 
     /// <remarks>**The frame's moment reaches the trails** (D221): half a tick later is half a tick of simulation.</remarks>
@@ -164,7 +153,7 @@ public sealed class FrameParticlesTests
     {
         ParticleEffects particles = new();
         FrameParticles frame = new(particles, new RecordingLogger());
-        List<SceneProp> drawn = DrawnAt(110);
+        List<SceneProp> drawn = DrawnAt(118);
 
         // A trail that emits, so it is not empty and replayed from its rocket's start on every call.
         ParticleMap map = Map() with
@@ -181,13 +170,13 @@ public sealed class FrameParticlesTests
             },
         };
 
-        frame.TrailsOver(Frame(110, drawn) with { ShownTick = 110d }, map).ShouldBeTrue();
+        frame.TrailsOver(Frame(118, drawn) with { ShownTick = 118d }, map).ShouldBeTrue();
         float before = particles.TrailEffect(SyntheticRocket.RocketEntityIndex)!.Particles.Age;
 
-        frame.TrailsOver(Frame(110, drawn) with { ShownTick = 110.5d }, map).ShouldBeTrue();
+        frame.TrailsOver(Frame(118, drawn) with { ShownTick = 118.5d }, map).ShouldBeTrue();
 
         (particles.TrailEffect(SyntheticRocket.RocketEntityIndex)!.Particles.Age - before)
-            .ShouldBe(0.5f * Frame(110, drawn).Timeline!.IntervalPerTick, 1e-6f);
+            .ShouldBe(0.5f * Rocket.IntervalPerTick, 1e-6f);
     }
 
     [Test]
@@ -196,8 +185,8 @@ public sealed class FrameParticlesTests
         ParticleEffects particles = new();
         FrameParticles frame = new(particles, new RecordingLogger());
 
-        frame.TrailsOver(Frame(110, DrawnAt(110)), Map(trail: false)).ShouldBeFalse("no .pcf, which is every CI run");
-        frame.TrailsOver(Frame(110, DrawnAt(110)), null).ShouldBeFalse();
+        frame.TrailsOver(Frame(118, DrawnAt(118)), Map(trail: false)).ShouldBeFalse("no .pcf, which is every CI run");
+        frame.TrailsOver(Frame(118, DrawnAt(118)), null).ShouldBeFalse();
 
         particles.Count.ShouldBe(0);
     }
@@ -208,7 +197,7 @@ public sealed class FrameParticlesTests
         ParticleEffects particles = new();
         FrameParticles frame = new(particles, new RecordingLogger());
 
-        frame.TrailsOver(Frame(110, DrawnAt(110)), Map());
+        frame.TrailsOver(Frame(118, DrawnAt(118)), Map());
         frame.TrailsOver(Frame(111, []), Map());
 
         particles.TrailEffect(SyntheticRocket.RocketEntityIndex).ShouldBeNull("offered every frame: a rocket not offered is gone");
@@ -223,7 +212,7 @@ public sealed class FrameParticlesTests
         (Vector3 Forward, Vector3 Right, Vector3 Up) given = default;
 
         IReadOnlyList<ParticleBatch> batches = frame.BuildOver(
-            Frame(110, viewing: level),
+            Frame(118, viewing: level),
             Map(),
             device,
             (forward, right, up, _) =>
@@ -250,7 +239,7 @@ public sealed class FrameParticlesTests
         frame.LevelInit(doPixelVisibility: false);
 
         IReadOnlyList<ParticleBatch> batches = frame.BuildOver(
-            Frame(110, [GlowProp]), Map(sprite: true), new FakeFrameDevice(), static (_, _, _, _) => [Strip]);
+            Frame(118, [GlowProp]), Map(sprite: true), new FakeFrameDevice(), static (_, _, _, _) => [Strip]);
 
         batches.Count.ShouldBe(2);
         batches[0].Corners.Count.ShouldBe(6, "the entity sprite's quad");
@@ -273,7 +262,7 @@ public sealed class FrameParticlesTests
         frame.LevelInit(doPixelVisibility: false);
 
         IReadOnlyList<ParticleBatch> batches = frame.BuildOver(
-            Frame(110, [GlowProp, added]) with { View = views }, Map(sprite: true), new FakeFrameDevice(), NoStrips);
+            Frame(118, [GlowProp, added]) with { View = views }, Map(sprite: true), new FakeFrameDevice(), NoStrips);
 
         batches.Count.ShouldBe(2);
         batches.Single(batch => batch.Pass == ParticlePass.IgnoresDepth).Placement!.Value.Place.ShouldBe(2, "the world glow");
@@ -290,7 +279,7 @@ public sealed class FrameParticlesTests
 
         frame.LevelInit(doPixelVisibility: false);
 
-        frame.BuildOver(Frame(110, [GlowProp]), Map(sprite: true), new FakeFrameDevice(), NoStrips)
+        frame.BuildOver(Frame(118, [GlowProp]), Map(sprite: true), new FakeFrameDevice(), NoStrips)
             .ShouldHaveSingleItem().Corners.Count.ShouldBe(6);
     }
 
@@ -310,7 +299,7 @@ public sealed class FrameParticlesTests
         }
 
         frame.LevelInit(doPixelVisibility: true);
-        frame.BuildOver(Frame(110, pixelVisibility: true), Map(), device, Asking);
+        frame.BuildOver(Frame(118, pixelVisibility: true), Map(), device, Asking);
 
         seen[0].ShouldBe(0f, "never issued: nothing has counted it yet");
         device.Proxies[0].ShouldHaveSingleItem().Key.ShouldBe(GlowEntity, "the proxy this frame's view counts");
@@ -348,7 +337,7 @@ public sealed class FrameParticlesTests
             Tree: null);
 
         frame.LevelInit(doPixelVisibility: true);
-        frame.BuildOver(Frame(110, [GlowProp], pixelVisibility: true) with { View = views }, Map(sprite: true), device, NoStrips);
+        frame.BuildOver(Frame(118, [GlowProp], pixelVisibility: true) with { View = views }, Map(sprite: true), device, NoStrips);
 
         device.WaterViewProxies[^1].ShouldHaveSingleItem("the water view issues its own proxies, at its place")
             .ShouldHaveSingleItem().Key.ShouldBe(GlowEntity);
@@ -374,7 +363,7 @@ public sealed class FrameParticlesTests
         CollationView views = new(default, new RenderableViews([], [0], default, SkyCamera: Overhead), Tree: null);
 
         frame.LevelInit(doPixelVisibility: true);
-        frame.BuildOver(Frame(110, [GlowProp], pixelVisibility: true) with { View = views }, Map(sprite: true), device, NoStrips)
+        frame.BuildOver(Frame(118, [GlowProp], pixelVisibility: true) with { View = views }, Map(sprite: true), device, NoStrips)
             .ShouldBeEmpty("the main view lists no leaf of it");
 
         device.WaterProxies.Where(issued => issued.Proxies.Length > 0).ShouldHaveSingleItem().View.ShouldBe(RenderableViews.SkyGlowView, "the sky view issues its own proxies");
@@ -407,7 +396,7 @@ public sealed class FrameParticlesTests
             Tree: null);
 
         frame.LevelInit(doPixelVisibility: false);
-        frame.BuildOver(Frame(110, [added]) with { View = views }, Map(sprite: true), new FakeFrameDevice(), NoStrips)
+        frame.BuildOver(Frame(118, [added]) with { View = views }, Map(sprite: true), new FakeFrameDevice(), NoStrips)
             .ShouldBeEmpty("the main view lists no leaf of it");
 
         frame.SkyBatches.ShouldHaveSingleItem().Placement.ShouldNotBeNull().Place.ShouldBe(1);
@@ -455,7 +444,7 @@ public sealed class FrameParticlesTests
             Tree: null);
 
         frame.LevelInit(doPixelVisibility: true);
-        frame.BuildOver(Frame(110, [GlowProp], pixelVisibility: true) with { View = views }, Map(sprite: true), device, NoStrips)
+        frame.BuildOver(Frame(118, [GlowProp], pixelVisibility: true) with { View = views }, Map(sprite: true), device, NoStrips)
             .ShouldBeEmpty("the main view lists no leaf of it");
 
         device.WaterProxies.Where(issued => issued.Proxies.Length > 0).ShouldBeEmpty("no water view issues");
@@ -489,7 +478,7 @@ public sealed class FrameParticlesTests
         CollationView views = new(default, new RenderableViews([], null, default, Monitors: [camera, camera]), Tree: null);
 
         frame.LevelInit(doPixelVisibility: true);
-        frame.BuildOver(Frame(110, [GlowProp], pixelVisibility: true) with { View = views }, Map(sprite: true), device, NoStrips);
+        frame.BuildOver(Frame(118, [GlowProp], pixelVisibility: true) with { View = views }, Map(sprite: true), device, NoStrips);
         int first = device.ViewAsked.Count;
 
         frame.BuildOver(Frame(111, [GlowProp], pixelVisibility: true) with { View = views }, Map(sprite: true), device, NoStrips);
@@ -526,7 +515,7 @@ public sealed class FrameParticlesTests
             Tree: null);
 
         frame.LevelInit(doPixelVisibility: true);
-        frame.BuildOver(Frame(110, [GlowProp], pixelVisibility: true) with { View = views }, Map(sprite: true), device, NoStrips);
+        frame.BuildOver(Frame(118, [GlowProp], pixelVisibility: true) with { View = views }, Map(sprite: true), device, NoStrips);
 
         device.WaterViewProxies[^1].Select(issued => issued.Length).ShouldBe(issuedAt);
     }
@@ -551,7 +540,7 @@ public sealed class FrameParticlesTests
         CollationView views = new(default, new RenderableViews([], null, default, Monitors: [Camera([0]), Camera([]), Camera([0])]), Tree: null);
 
         frame.LevelInit(doPixelVisibility: true);
-        frame.BuildOver(Frame(110, [GlowProp], pixelVisibility: true) with { View = views }, Map(sprite: true), device, NoStrips);
+        frame.BuildOver(Frame(118, [GlowProp], pixelVisibility: true) with { View = views }, Map(sprite: true), device, NoStrips);
 
         device.MonitorProxies[^1].Select(issued => issued.Length).ShouldBe([1, 1, 1]);
 

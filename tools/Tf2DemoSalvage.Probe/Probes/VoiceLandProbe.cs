@@ -6,6 +6,7 @@ using System.IO;
 
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Presentation;
 
 namespace Tf2DemoSalvage.Probe.Probes;
@@ -62,10 +63,10 @@ public sealed class VoiceLandProbe : IProbe
             windowed.Forget(tick - reach);
 
             // Timed warm, both: the first landing on a path pays its JIT, which no later jump does.
-            _ = Land(heard, tick, timeline.IntervalPerTick, first, timeline.NetworkProtocol, view);
-            (int replayed, double ms, double replay) = Land(heard, tick, timeline.IntervalPerTick, first, timeline.NetworkProtocol, view);
-            _ = Land(windowed, tick, timeline.IntervalPerTick, first, timeline.NetworkProtocol, view);
-            (int windowReplayed, double windowMs, double windowReplay) = Land(windowed, tick, timeline.IntervalPerTick, first, timeline.NetworkProtocol, view);
+            _ = Land(heard, tick, timeline.IntervalPerTick, first, timeline.Protocol, view);
+            (int replayed, double ms, double replay) = Land(heard, tick, timeline.IntervalPerTick, first, timeline.Protocol, view);
+            _ = Land(windowed, tick, timeline.IntervalPerTick, first, timeline.Protocol, view);
+            (int windowReplayed, double windowMs, double windowReplay) = Land(windowed, tick, timeline.IntervalPerTick, first, timeline.Protocol, view);
             worst = Math.Max(worst, ms);
             worstWindowed = Math.Max(worstWindowed, windowMs);
 

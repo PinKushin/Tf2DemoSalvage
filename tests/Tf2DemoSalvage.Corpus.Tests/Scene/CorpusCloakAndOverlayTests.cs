@@ -23,7 +23,7 @@ public sealed class CorpusCloakAndOverlayTests
     [Test]
     public void Build_TheUberedRecordersEyes_DrawTheRedInvulnOverlay()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("rgl-pug-2026-08-10-pov"));
+        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("rgl-pug-2026-08-10-pov"));
         int recorder = timeline.RecorderEntityIndex ?? -1;
         MomentScene scene = new(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance);
         List<ScenePlayer> players = [];
@@ -58,15 +58,14 @@ public sealed class CorpusCloakAndOverlayTests
     public void CloakOf_ASourceTvSpyCloaking_RisesToTheTeammateCap()
     {
         const int SpyEntity = 7;
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("serveme-627619-stv-2026-08-07"));
-        TimelineMoments moments = new(timeline);
+        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("serveme-627619-stv-2026-08-07"));
         List<ScenePlayer> players = [];
         SceneProp body = new(SpyEntity, "models/player/spy.mdl", SceneModelKind.Studio, new ScenePose());
 
         timeline.PlayersAt(63730, players);
         players.Single(player => player.EntityIndex == SpyEntity).PlayerClass.ShouldBe(8, "the control: a spy");
 
-        CloakBind half = MomentScene.CloakOf(body, players, timeline.RecorderEntityIndex, moments.ServerTimeAt(63730), null);
+        CloakBind half = MomentScene.CloakOf(body, players, timeline.RecorderEntityIndex, timeline.At(63730).CurTime, null);
 
         half.Cloaking.ShouldBeTrue($"{half}");
         half.SpyInvis.ShouldBe(half.Invis);
@@ -75,7 +74,7 @@ public sealed class CorpusCloakAndOverlayTests
 
         timeline.PlayersAt(63800, players);
 
-        CloakBind full = MomentScene.CloakOf(body, players, timeline.RecorderEntityIndex, moments.ServerTimeAt(63800), null);
+        CloakBind full = MomentScene.CloakOf(body, players, timeline.RecorderEntityIndex, timeline.At(63800).CurTime, null);
 
         full.ShouldBe(new CloakBind(0.95f, 0.95f, CloakPass.TeamTint(2), Undrawn: false));
     }
@@ -91,8 +90,7 @@ public sealed class CorpusCloakAndOverlayTests
     {
         const int SpyEntity = 15;
         const int Tick = 55005;
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("demostf-pl_upward_f12-1491354"));
-        TimelineMoments moments = new(timeline);
+        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("demostf-pl_upward_f12-1491354"));
         GameContent content = GameContent.Open(SdkReference.GameInstall.Require(), NullLoggerFactory.Instance);
         List<ScenePlayer> players = [];
         List<SceneProp> props = [];
@@ -108,7 +106,7 @@ public sealed class CorpusCloakAndOverlayTests
         MomentInfo info = Info(Tick, timeline.RecorderEntityIndex ?? -1, firstPerson: false, timeline.IntervalPerTick) with
         {
             Recorder = timeline.RecorderEntityIndex,
-            ServerTime = moments.ServerTimeAt(Tick),
+            ServerTime = timeline.At(Tick).CurTime,
         };
 
         EntityModelSet models = new();

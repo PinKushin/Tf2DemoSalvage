@@ -595,7 +595,7 @@ public sealed class BurstEffectsTests
         bursts.CritPowerSounds.Count.ShouldBe(1);
 
         bursts.StepOver(
-            new BurstFrame(null, null, null, 2000, new FreeCamera(), [], null, 2000d, true, false, null, true, false, null, false),
+            new BurstFrame(null, null, 2000, new FreeCamera(), [], null, 2000d, true, false, null, true, false, null, false),
             new BurstWorld(null, null, null, null, null, null, scripts));
 
         bursts.CritPowerSounds.ShouldBeEmpty();
@@ -639,7 +639,7 @@ public sealed class BurstEffectsTests
         bursts.CritPowerSounds.ShouldBeEmpty();
 
         bursts.StepOver(
-            new BurstFrame(null, null, null, 1100, new FreeCamera(), [], null, 1100d, true, false, null, true, false, null, true, reloads),
+            new BurstFrame(null, null, 1100, new FreeCamera(), [], null, 1100d, true, false, null, true, false, null, true, reloads),
             new BurstWorld(null, null, null, null, null, null, scripts));
         bursts.CritPowerReloadsHeard.ShouldBe(reloads);
         bursts.AddCritBoosts(Kritzed, BothDrawn, NobodyPlayed, paused: false, 1101, systems);
@@ -669,7 +669,7 @@ public sealed class BurstEffectsTests
         if (passed)
         {
             bursts.StepOver(
-                new BurstFrame(null, null, null, 1000, new FreeCamera(), [], null, 1000d, true, false, null, true, false, null, false),
+                new BurstFrame(null, null, 1000, new FreeCamera(), [], null, 1000d, true, false, null, true, false, null, false),
                 new BurstWorld(null, null, null, null, null, null, scripts));
         }
 

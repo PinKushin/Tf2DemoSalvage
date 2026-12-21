@@ -168,16 +168,15 @@ public sealed class DemoModelsTests
     public void NeededAndWorn_TheLookAheadsWireModels_AreListed()
     {
         GameContent game = Empty();
-        Core.Scene.DemoTimeline timeline = Core.Scene.DemoTimeline.ForPrecaches([]);
         Core.Scene.CarriedItems carried = [("CTFWearable", 30168)];
         carried.WireModels.Add(StyledHat);
         carried.WireModels.Add("sprites/glow.vmt");
         Core.Scene.CarriedItems plain = [("CTFWearable", 30168)];
 
-        (DemoModels.Needed(timeline.Precached, carried, game).Contains(StyledHat), DemoModels.Worn(carried, game).Contains(StyledHat))
+        (DemoModels.Needed([], carried, game).Contains(StyledHat), DemoModels.Worn(carried, game).Contains(StyledHat))
             .ShouldBe((true, true));
-        DemoModels.Needed(timeline.Precached, carried, game).ShouldNotContain("sprites/glow.vmt");
-        DemoModels.Needed(timeline.Precached, plain, game).ShouldNotContain(StyledHat, "the control: no wire models");
+        DemoModels.Needed([], carried, game).ShouldNotContain("sprites/glow.vmt");
+        DemoModels.Needed([], plain, game).ShouldNotContain(StyledHat, "the control: no wire models");
     }
 
     private const string StyledHat = "models/workshop/player/items/all_class/fall2013_the_special_eyes_style1/fall2013_the_special_eyes_style1_pyro.mdl";
@@ -188,15 +187,12 @@ public sealed class DemoModelsTests
     /// <remarks>
     /// **The head labels load when the local player is created, not when somebody speaks**: <c>C_TFPlayer::OnDataChanged</c>
     /// calls <c>SetupHeadLabelMaterials</c> on <c>DATA_UPDATE_CREATED</c> for the local player (<c>c_tf_player.cpp:4641-4645</c>),
-    /// which is the first entity packet at signon, voice or none. The timeline here carries no voice.
+    /// which is the first entity packet at signon, voice or none. Nothing here carries a voice.
     /// </remarks>
     [Test]
     public void Sprites_ADemoWithoutVoice_ListsBothHeadLabels()
     {
-        Core.Scene.DemoTimeline silent = Core.Scene.DemoTimeline.ForPrecaches([]);
-
-        silent.Voice.ShouldBeEmpty("the condition: no voice");
-        DemoModels.Sprites(silent.Precached, []).ShouldBe(HeadLabelMaterials, ignoreOrder: true);
+        DemoModels.Sprites([], []).ShouldBe(HeadLabelMaterials, ignoreOrder: true);
     }
 
     [Test]
@@ -616,24 +612,22 @@ public sealed class DemoModelsTests
     }
 
     /// <remarks>
-    /// **The worn models come from D287's pairs, not the timeline's tracks** (finding 118, group D): a timeline with no item
-    /// track at all, and one pair carrying item 30, whose model no other source names (no frame carries it, so the panel
-    /// walk does not). Both lists hold it. The control: the same timeline with no pairs holds it in neither.
+    /// **The worn models come from D287's pairs** (finding 118, group D): one pair carrying item 30, whose model no other
+    /// source names. Both lists hold it. The control: with no pairs, neither does.
     /// </remarks>
     [Test]
-    public void NeededAndWorn_APairOnATimelineWithNoItemTrack_HoldTheItemsModel()
+    public void NeededAndWorn_ACarriedPair_HoldTheItemsModel()
     {
         DirectoryInfo tf = CarryingInstall(classScripts: false);
 
         try
         {
             GameContent game = GameContent.Open(tf.FullName, new RecordingLoggerFactory());
-            Core.Scene.DemoTimeline timeline = Core.Scene.DemoTimeline.ForTracks([], []);
             Core.Scene.CarriedItems pairs = [("CTFWearable", 30)];
 
-            (DemoModels.Needed(timeline.Precached, pairs, game).Contains(CarriedModel),
+            (DemoModels.Needed([], pairs, game).Contains(CarriedModel),
                 DemoModels.Worn(pairs, game).Contains(CarriedModel)).ShouldBe((true, true));
-            (DemoModels.Needed(timeline.Precached, [], game).Contains(CarriedModel),
+            (DemoModels.Needed([], [], game).Contains(CarriedModel),
                 DemoModels.Worn([], game).Contains(CarriedModel)).ShouldBe((false, false), "the control: no pairs");
         }
         finally

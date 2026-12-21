@@ -1,4 +1,4 @@
-using System;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
 
@@ -106,25 +106,6 @@ public sealed class ChamberClockTests
         Chamber(timeline, at).ShouldNotBeNull().StartedSeconds;
 
     /// <summary>The chamber the pose at that tick carries.</summary>
-    private static (int Current, int Goal, double StartedSeconds)? Chamber(
-        DemoTimeline timeline, int at)
-    {
-        foreach (ScenePropTrack track in timeline.Props)
-        {
-            if (track.EntityIndex != Prop)
-            {
-                continue;
-            }
-
-            foreach ((int Tick, ScenePose Pose) frame in track.Keyframes)
-            {
-                if (frame.Tick == at)
-                {
-                    return frame.Pose.Chamber;
-                }
-            }
-        }
-
-        throw new InvalidOperationException($"the fixture produced no keyframe at {at}");
-    }
+    private static (int Current, int Goal, double StartedSeconds)? Chamber(DemoTimeline timeline, int at) =>
+        timeline.PropsAt(at).Single(prop => prop.EntityIndex == Prop).Pose.Chamber;
 }

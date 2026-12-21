@@ -112,10 +112,9 @@ public sealed class BlendingRulesConformanceTests
         new(
             4,
             model,
-            ScenePropTrack.Classify(model),
+            SceneMath.Classify(model),
             new ScenePose { X = x, Sequence = 0, Cycle = 0f },
-            null,
-            ClientSideAnimated: true);
+            null);
 
     private static EntityModelSet Loaded(SceneProp prop)
     {

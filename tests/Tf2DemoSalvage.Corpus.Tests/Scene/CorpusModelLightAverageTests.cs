@@ -132,7 +132,7 @@ public sealed class CorpusModelLightAverageTests
 
         for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick += 4)
         {
-            timeline.PlayersAt(tick, players, false);
+            timeline.PlayersAt(tick, players);
 
             int at = players.FindIndex(candidate => candidate.EntityIndex == recorder);
 
@@ -182,7 +182,7 @@ public sealed class CorpusModelLightAverageTests
         return (
             MapAssets.Load(bytes, GameArchives.Open(folder), 64, mapName: map),
             MapLevel.Read(bytes, NullLogger.Instance),
-            TimelineCache.For(path));
+            CorpusPlay.Of(path));
     }
 
     private readonly record struct Walk(int Drawn, float LargestStep, float WorstFromRaw, float WorstFromRecurrence, float WorstSlot, int Suns, int Lamps, int Left);
@@ -215,7 +215,7 @@ public sealed class CorpusModelLightAverageTests
 
         for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick++)
         {
-            timeline.PlayersAt(tick, players, false);
+            timeline.PlayersAt(tick, players);
 
             int at_ = players.FindIndex(candidate => candidate.EntityIndex == recorder);
 

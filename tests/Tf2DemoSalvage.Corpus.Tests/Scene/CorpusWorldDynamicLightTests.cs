@@ -27,7 +27,7 @@ public sealed class CorpusWorldDynamicLightTests
             return;
         }
 
-        DemoTimeline timeline = TimelineCache.For(path);
+        DemoTimeline timeline = CorpusPlay.Of(path);
         int recorder = timeline.RecorderEntityIndex.ShouldNotBeNull();
 
         (int fireballs, int pushed) = Walk(timeline, recorder);

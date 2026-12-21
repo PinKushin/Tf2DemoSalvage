@@ -119,7 +119,7 @@ public sealed partial class ViewerPresenter
         // audible moved to SoundPresenter; a window's remaining business is that the ears are
         // wherever the camera is, which is view state and cannot come from anywhere else.
         // The local player before any start, a skip's frames included: the steal spares its channels (B730).
-        _sound.LocalPlayer = _timeline?.RecorderEntityIndex;
+        _sound.LocalPlayer = _client?.Recorder;
 
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
         if (SoundListener.From(listener())
@@ -147,21 +147,15 @@ public sealed partial class ViewerPresenter
 
         // In the recorder's eyes, its networked soundscape rather than a simulation (B483).
         int? eyes = listenerEyes();
-        TimelineMoments? moments = _moments.Source as TimelineMoments;
-        DemoHost? landed = moments?.LandedHost(tick);
-        SceneSoundscape? recorded = _timeline is { } timeline
-            ? SoundPresenter.RecordedSoundscape(timeline, tick, eyes, landed)
-            : null;
+        DemoHost? host = _client?.Host;
+        SceneSoundscape? recorded = SoundPresenter.RecordedSoundscape(host, eyes);
 
         // The view entity's own sounds play ahead and in both ears (B724) while the ears are its own, which is where TF2
         // hears a POV demo from. Outside its eyes they come from where it stands, as any other entity's do.
-        _sound.ViewEntity = eyes is { } viewer && viewer == _timeline?.RecorderEntityIndex ? viewer : null;
+        _sound.ViewEntity = eyes is { } viewer && viewer == _client?.Recorder ? viewer : null;
 
-        // What was heard is what the host read, through the tick it drew this frame at; a frame it did not draw hears
-        // nothing, and leaves what it has yet to read to the next. The soundscape falls back to the timeline's record of the
-        // same wire data until that reader goes (D283).
-        DemoHost? drawn = moments?.DrawnHost(tick);
-        HostReads? read = HostReads.Of(drawn);
+        // What was heard is what the host read, through the tick it stands at: what it has yet to read is the next frame's.
+        HostReads? read = HostReads.Of(host);
         SoundPhases phases = _sound.Update(
             output,
             tick,
@@ -175,7 +169,7 @@ public sealed partial class ViewerPresenter
         // Voice steps by what the host read, too: a frame standing a tick short reads the rest of its span next frame, where
         // stepping by the frame's tick would pass it unread, and the frame after would land again (`VoicePresenter.Update`).
         long voiceAt = Stopwatch.GetTimestamp();
-        PlayVoice(output, HostReads.HeardThrough(read, tick), ears.Origin, ears.Right, drawn?.HudHeard);
+        PlayVoice(output, HostReads.HeardThrough(read, tick), ears.Origin, ears.Right, host?.HudHeard);
         long voiced = Stopwatch.GetTimestamp();
 
         StallReport.Sounds(phases with { Voice = voiced - voiceAt }, voiced - soundAt, _audioLog);
@@ -188,7 +182,7 @@ public sealed partial class ViewerPresenter
     internal VoicePresenter Voice => _voice;
 
     /// <summary>The demo <see cref="_voice"/>'s channels play.</summary>
-    private DemoTimeline? _voiceTimeline;
+    private DemoMoments? _voiceClient;
 
     private void PlayVoice(IAudioSink output, int tick, (float X, float Y, float Z) listener, (float X, float Y, float Z) right, HudHeard? heard)
     {
@@ -197,35 +191,33 @@ public sealed partial class ViewerPresenter
         // No window attached (a sound-only caller) is the default "", which keeps everyone.
         string filter = _viewerWindow?.ClientConVars("cl_voice_filter") ?? string.Empty;
 
-        if (!ReferenceEquals(_timeline, _voiceTimeline))
+        if (!ReferenceEquals(_client, _voiceClient))
         {
             // A new demo: what the old one's channels play is silenced.
             _voice.Withdraw(output);
             _voiceRejected = 0;
-            _voiceTimeline = _timeline;
-
-            if (_timeline is { } demo)
-            {
-                // The paint is the client build's, so it is decided once a demo.
-                _voice.OldClient = VoicePresenter.IsOldClientsDemo(demo.NetworkProtocol, demo.VoiceInits);
-            }
+            _voiceClient = _client;
         }
 
-        if (_timeline is not { } timeline)
+        // Before its first packet's entities the client has heard nothing.
+        if (_client is not { } client || heard is null)
         {
             return;
         }
 
+        // The paint is the client build's, which its `svc_VoiceInit` names: read in the signon, before any voice.
+        _voice.OldClient = VoicePresenter.IsOldClientsDemo(_demo?.NetworkProtocol ?? 0, heard.VoiceInits);
+
         // The demo's own tick, on the played path: the pads and a landing's replay step by it.
-        _voice.Interval = VoiceInterval(timeline);
-        _voice.FirstTick = timeline.FirstTick;
+        _voice.Interval = client.IntervalPerTick;
+        _voice.FirstTick = client.FirstTick;
 
         // A paused frame is frozen (D279): who is drawn speaking holds, though the voice plays on.
         // A sound-only caller has no window, and so no pause.
         _voice.Frozen = _viewerWindow is { } window && window.Frame().ViewerPaused;
         _voice.Scale = _settingsOwner.VoiceScale;
         _voice.Headphones = _settingsOwner.Headphones;
-        _voice.LocalPlayer = _timeline?.RecorderEntityIndex;
+        _voice.LocalPlayer = client.Recorder;
         _voice.VoiceSteal = _settingsOwner.VoiceSteal;
         _voice.Enabled = _settingsOwner.VoiceEnable;
         _voice.Filter = filter;
@@ -239,7 +231,7 @@ public sealed partial class ViewerPresenter
             _audioClock.Elapsed.TotalSeconds,
 
             // The view entity is the recorder's: `svc_ServerInfo`'s player slot + 1, which a demo views from.
-            timeline.RecorderEntityIndex ?? 0,
+            client.Recorder ?? 0,
             _speakerAt ??= SpeakerAt,
 
             // What the landed host heard drives the channels as it arrives (D283 group C, voice step 3).
@@ -258,13 +250,6 @@ public sealed partial class ViewerPresenter
             _audioLog.LogWarning("{Message}", $"voice: a decoder rejected {_voiceRejected} frames, each played as silence; later rejections are not logged");
         }
     }
-
-    /// <summary>
-    /// The interval the channels step by: the demo's, or for a demo with no accepted
-    /// `svc_ServerInfo` the host's `DEFAULT_TICK_INTERVAL` (`const.h:31`), as the clock does.
-    /// </summary>
-    private static float VoiceInterval(DemoTimeline timeline) =>
-        timeline.IntervalPerTick > 0f ? timeline.IntervalPerTick : PlaybackClock.DefaultIntervalPerTick;
 
     /// <summary>The last decode failure logged, so each is logged once.</summary>
     private string? _voiceFailure;

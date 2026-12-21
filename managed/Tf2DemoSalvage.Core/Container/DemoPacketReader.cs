@@ -230,6 +230,6 @@ public sealed class DemoPacketReader(IEnumerable<DemoCommand> commands) : IDispo
     }
 
     /// <summary>The commands `ReadPacket` holds back until their tick: all but mask `0x1ca`'s (1, 3, 6, 7, 8).</summary>
-    private static bool Waits(DemoCommandType type) =>
+    internal static bool Waits(DemoCommandType type) =>
         type is DemoCommandType.Packet or DemoCommandType.ConsoleCmd or DemoCommandType.UserCmd;
 }

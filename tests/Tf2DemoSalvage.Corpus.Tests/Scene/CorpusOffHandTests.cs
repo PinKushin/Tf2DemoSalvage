@@ -49,7 +49,7 @@ public sealed class CorpusOffHandTests
     [Test]
     public void OffHandViewmodelAt_AcrossARealMatch_OffersOnlyModelsThatAreOnScreen()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("z1800"));
+        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("z1800"));
 
         HashSet<string> paths = [];
         int offered = 0;

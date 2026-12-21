@@ -31,19 +31,14 @@ public sealed class TimelineRecordedViewTests
     }
 
     [Test]
-    public void RecordedViewAt_ATickBetweenPackets_IsTheMostRecentOne()
+    public void RecordedViewAt_ATickBetweenPackets_IsBlendedBetweenThem()
     {
-        // **The demo speaks at ticks and the viewer draws between them**, so the answer for tick
-        // 150 is what the camera was last told, not nothing. Returning null between packets would
-        // make the view flicker back to another camera on most frames.
+        // `CDemoPlayer::InterpolateViewpoint` (finding 68): halfway through the span, halfway between the two views.
         DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithRecordedViews(
             (100, (10f, 20f, 30f)),
             (200, (40f, 50f, 60f))));
 
-        timeline.RecordedViewAt(150).ShouldNotBeNull().Origin.ShouldBe((10f, 20f, 30f));
-
-        // And not the later one, which is what a search that rounded to the nearest would give.
-        timeline.RecordedViewAt(199).ShouldNotBeNull().Origin.ShouldBe((10f, 20f, 30f));
+        timeline.RecordedViewAt(150).ShouldNotBeNull().Origin.ShouldBe((25f, 35f, 45f));
     }
 
     [Test]
@@ -82,8 +77,8 @@ public sealed class TimelineRecordedViewTests
         DemoTimeline sourceTv = DemoTimeline.Build(
             SyntheticPlayer.DemoWithRecordedViews((100, (0f, 0f, 0f))));
 
-        pov.HasRecordedView.ShouldBeTrue();
-        sourceTv.HasRecordedView.ShouldBeFalse();
+        pov.PreRead.HasRecordedView.ShouldBeTrue();
+        sourceTv.PreRead.HasRecordedView.ShouldBeFalse();
     }
 
     [Test]
@@ -102,11 +97,9 @@ public sealed class TimelineRecordedViewTests
         DemoTimeline relay = DemoTimeline.Build(SyntheticViews.Demo(24, packets, sourceTv: true));
         DemoTimeline pov = DemoTimeline.Build(SyntheticViews.Demo(24, packets));
 
-        relay.IsSourceTv.ShouldBeTrue();
-        relay.HasRecordedView.ShouldBeFalse();
-        relay.RecordedViewAt(100).ShouldBeNull();
-        pov.HasRecordedView.ShouldBeTrue();
-        pov.RecordedViewAt(100).ShouldNotBeNull().Origin.ShouldBe((0f, 0f, 50f));
+        relay.PreRead.IsSourceTv.ShouldBeTrue();
+        relay.PreRead.HasRecordedView.ShouldBeFalse();
+        pov.PreRead.HasRecordedView.ShouldBeTrue();
     }
 
     [Test]
@@ -120,8 +113,8 @@ public sealed class TimelineRecordedViewTests
             SyntheticViews.Packet(102, (0f, 0f, 50f), (-32.7f, 7.5f, 0f)),
         ];
 
-        DemoPlayer relay = new(DemoTimeline.Build(SyntheticViews.Demo(24, packets, sourceTv: true)));
-        DemoPlayer pov = new(DemoTimeline.Build(SyntheticViews.Demo(24, packets)));
+        DemoPlayer relay = DemoPlayerConformanceTests.Player(SyntheticViews.Demo(24, packets, sourceTv: true));
+        DemoPlayer pov = DemoPlayerConformanceTests.Player(SyntheticViews.Demo(24, packets));
 
         relay.InterpolateViewpoint(101.5d).ShouldBeNull();
         relay.ViewsAt(101).ShouldBeFalse();

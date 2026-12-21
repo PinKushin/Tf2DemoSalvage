@@ -6,19 +6,11 @@ using Tf2DemoSalvage.Core.Schema;
 namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>
-/// The client-entity state the prop and player tracks are recorded from: the tracks, the weapons' client state and the
-/// frame's queued `OnDataChanged`s, and the per-class facts the schema decides (D283 group G, step 2b). One state machine,
-/// as <see cref="CorpseFeed"/> is: a track's facts are held values, a weapon's latches and other entities' tracks, not a
-/// function of one update (finding 118, "the facts are a state machine").
+/// The TF weapons' client state, the frame's queued `OnDataChanged`s, and the per-class facts the schema decides (D283
+/// group G, step 2b).
 /// </summary>
 internal sealed class PropFeed
 {
-    /// <summary>
-    /// Seventeen buckets for −8 to +8 ticks, and one past them for updates that said nothing — the control that tells a
-    /// real distribution from a partial one (B273).
-    /// </summary>
-    private const int LagBuckets = DemoTimeline.LagBuckets;
-
     /// <summary>A feed for a schema's classes.</summary>
     /// <param name="schema">The recording's send tables.</param>
     public PropFeed(DemoSchema schema)
@@ -41,7 +33,7 @@ internal sealed class PropFeed
             // it since re-entering the visible set is at `WEAPON_NOT_CARRIED` and must not. `m_iState` is declared by
             // `DT_BaseCombatWeapon` (`basecombatweapon_shared.cpp:2871`), so a class whose table chain reaches that table
             // has the field and a class that does not never had it.
-            if (SchemaClasses.Inherits(schema, serverClass.TableName, DemoTimeline.CombatWeaponTable))
+            if (SchemaClasses.Inherits(schema, serverClass.TableName, ClientReads.CombatWeaponTable))
             {
                 CombatWeapons.Add(serverClass.Id);
             }
@@ -75,18 +67,6 @@ internal sealed class PropFeed
         }
     }
 
-    /// <summary>
-    /// Live tracks by slot. A slot is reused when its occupant is destroyed, so this is not every track: keeping only the
-    /// live ones would lose every rocket the moment the next one took its index.
-    /// </summary>
-    public Dictionary<int, ScenePropTrack> Tracks { get; } = [];
-
-    /// <summary>Every prop track ever started.</summary>
-    public List<ScenePropTrack> Props { get; } = [];
-
-    /// <summary>Every player track ever started.</summary>
-    public List<ScenePropTrack> Players { get; } = [];
-
     /// <summary>What a TF weapon's client reads beside its own update (B873 review 3).</summary>
     public TfWeaponModels Weapons { get; } = new();
 
@@ -104,19 +84,5 @@ internal sealed class PropFeed
 
     /// <summary>The TF weapon classes, predicted while their owner is the local player.</summary>
     public HashSet<int> PredictsForOwner { get; } = [];
-
-    /// <summary>Simulation-time lag against the packet, by bucket.</summary>
-    public int[] SimulationLag { get; } = new int[LagBuckets + 1];
-
-    /// <summary>Animation-time lag against the packet, by bucket.</summary>
-    public int[] AnimationLag { get; } = new int[LagBuckets + 1];
-
-    /// <summary>The gap between the two clocks, by bucket.</summary>
-    public int[] ClockGap { get; } = new int[LagBuckets + 1];
-
-    /// <summary>Simulation lag by class.</summary>
-    public Dictionary<string, int[]> LagByClass { get; } = [];
-
-    /// <summary>The animation latch counters.</summary>
-    public int[] AnimationLatches { get; } = new int[5];
 }
+

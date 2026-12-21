@@ -67,14 +67,14 @@ public sealed class RecordedViewOriginConformanceTests
     {
         List<string> measured = [];
 
-        foreach (string path in TimelineCache.WarmFirst(Corpus.Files().Where(IsPointOfView)))
+        foreach (string path in Corpus.Files().Where(IsPointOfView))
         {
             if (Recorder(path) is not { } slot)
             {
                 continue;
             }
 
-            DemoTimeline timeline = TimelineCache.For(path);
+            DemoTimeline timeline = CorpusPlay.Of(path);
 
             // The median rise over every tick where both paths spoke, so one odd frame — a
             // respawn, a teleport, a tick either path lacks — cannot decide the answer.
@@ -174,14 +174,14 @@ public sealed class RecordedViewOriginConformanceTests
         List<string> report = [];
         List<string> divergent = [];
 
-        foreach (string path in TimelineCache.WarmFirst(Corpus.Files().Where(IsPointOfView)))
+        foreach (string path in Corpus.Files().Where(IsPointOfView))
         {
             if (Recorder(path) is not { } slot)
             {
                 continue;
             }
 
-            DemoTimeline timeline = TimelineCache.For(path);
+            DemoTimeline timeline = CorpusPlay.Of(path);
             List<float> alive = [];
             List<float> dead = [];
 

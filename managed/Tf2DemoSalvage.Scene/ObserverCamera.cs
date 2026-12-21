@@ -277,35 +277,22 @@ public static class ObserverRagdolls
     }
 
     /// <summary>A building as an observer target, by entity index (B745): its position, size and model scale.</summary>
-    /// <param name="timeline">The demo.</param>
+    /// <param name="host">The client, or null.</param>
     /// <param name="entity">The building's entity index.</param>
-    /// <param name="tick">The tick.</param>
-    /// <param name="host">The host landed on the tick, whose client entity is the one drawn; null reads the timeline's pose.</param>
-    /// <returns>Where it is drawn and what it is, or null when no building has that index then.</returns>
-    /// <remarks>
-    /// The window's death cam passes the landed host (D283 group B): the drawn building is the host's (`ClientEntity.Placed`),
-    /// whose created entity's history starts at its first origin, where the timeline's pose can slide (finding 118).
-    /// </remarks>
-    public static (Vector3 Origin, ObserverSubjectKind Kind, float Scale)? BuildingOf(
-        DemoTimeline timeline, int entity, int tick, DemoHost? host = null)
+    /// <returns>Where it is drawn, `GetAbsOrigin()`, and what it is, or null when no building has that index.</returns>
+    public static (Vector3 Origin, ObserverSubjectKind Kind, float Scale)? BuildingOf(DemoHost? host, int entity)
     {
-        ArgumentNullException.ThrowIfNull(timeline);
-
-        foreach (SceneBuilding building in timeline.BuildingsAt(tick))
+        if (host?.Table is not { } table || !table.TryGet(entity, out EntityState? building) || !SceneBuilding.IsBuilding(building.ClassName) ||
+            host.Entities?.Get(entity) is not { } drawn)
         {
-            // Where the building is drawn, `GetAbsOrigin()` (B860 review 13, Fable).
-            if (building.EntityIndex == entity && timeline.TrackFor(entity, tick) is { } track &&
-                timeline.DrawnPose(entity, track, tick) is { } recorded)
-            {
-                ScenePose pose = host?.Entities?.Get(entity) is { } drawn ? drawn.Placed(recorded) : recorded;
-                return (
-                    new Vector3(pose.X, pose.Y, pose.Z),
-                    building.MiniBuilding ? ObserverSubjectKind.MiniBuilding : ObserverSubjectKind.Building,
-                    pose.Scale);
-            }
+            return null;
         }
 
-        return null;
+        (float x, float y, float z) = drawn.AbsOrigin;
+        return (
+            new Vector3(x, y, z),
+            building.Integer("DT_BaseObject.m_bMiniBuilding") is > 0 ? ObserverSubjectKind.MiniBuilding : ObserverSubjectKind.Building,
+            building.ModelScale() ?? 1f);
     }
 }
 

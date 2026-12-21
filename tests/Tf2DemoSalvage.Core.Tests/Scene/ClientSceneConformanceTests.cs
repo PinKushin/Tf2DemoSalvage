@@ -42,7 +42,7 @@ public sealed class ClientSceneConformanceTests
             SequenceLooping = _ => false,
             SequenceDuration = (_, _) => Duration,
         };
-        SceneTaunt plan = new([], -1f, -1f) { Events = events };
+        SceneTaunt plan = new() { Events = events };
         ClientEntityList list = new(_ => true, path => path == "class8.mdl" ? facts : null)
         {
             ClassModel = c => $"class{c}.mdl",

@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
@@ -49,13 +50,13 @@ public sealed class CloakProbe : IProbe
         string? overlay = null;
         int overlayChanges = 0;
 
-        output.WriteLine($"{Path.GetFileName(path)}: {timeline.Frames.Count} frames, recorder {timeline.RecorderEntityIndex?.ToString(CultureInfo.InvariantCulture) ?? "none (SourceTV)"}");
+        output.WriteLine($"{Path.GetFileName(path)}: ticks {timeline.FirstTick} to {timeline.LastTick}, recorder {timeline.RecorderEntityIndex?.ToString(CultureInfo.InvariantCulture) ?? "none (SourceTV)"}");
 
-        foreach (TimelineFrame frame in timeline.Frames)
+        foreach ((int tick, IReadOnlyList<ScenePlayer> players) in timeline.PlayersAcross())
         {
-            float serverTime = (timeline.ServerTickAt(frame.Tick) ?? frame.Tick) * interval;
+            float serverTime = (timeline.ServerTickAt(tick) ?? tick) * interval;
 
-            foreach (ScenePlayer player in frame.Players)
+            foreach (ScenePlayer player in players)
             {
                 if (player.PlayerClass == Spy)
                 {
@@ -79,7 +80,7 @@ public sealed class CloakProbe : IProbe
                 float percent = PlayerInvisibility.Percent(player, serverTime, motionCloak: false);
                 string at = string.Create(
                     CultureInfo.InvariantCulture,
-                    $"--tick {frame.Tick} entity {player.EntityIndex} team {player.Team} percent {percent:0.000} enemy {player.IsEnemy} at {player.X:0} {player.Y:0} {player.Z:0} yaw {player.Yaw:0}");
+                    $"--tick {tick} entity {player.EntityIndex} team {player.Team} percent {percent:0.000} enemy {player.IsEnemy} at {player.X:0} {player.Y:0} {player.Z:0} yaw {player.Yaw:0}");
 
                 // Spies only: a decloak ramp also runs, as the engine runs it, on anyone whose change time is ahead.
                 // The motion-cloak fade's own inputs (tf_player_shared.cpp:8017-8024): stealthed, the change done, an empty
@@ -89,7 +90,7 @@ public sealed class CloakProbe : IProbe
                 {
                     dry.Add(string.Create(
                         CultureInfo.InvariantCulture,
-                        $"--tick {frame.Tick} entity {player.EntityIndex} speed {MathF.Sqrt((v.X * v.X) + (v.Y * v.Y)):0} max {player.MaxSpeed:0}"));
+                        $"--tick {tick} entity {player.EntityIndex} speed {MathF.Sqrt((v.X * v.X) + (v.Y * v.Y)):0} max {player.MaxSpeed:0}"));
                 }
 
                 if (player.PlayerClass == Spy && percent > 0f && percent < 1f && partial.Count < 40)
@@ -101,12 +102,12 @@ public sealed class CloakProbe : IProbe
                     full.Add(at);
                 }
 
-                if (player.EntityIndex == timeline.RecorderEntityIndex && frame.Tick % 20 == 0 && arguments.Count > 1 &&
-                    Math.Abs(frame.Tick - int.Parse(arguments[1], CultureInfo.InvariantCulture)) < 100)
+                if (player.EntityIndex == timeline.RecorderEntityIndex && tick % 20 == 0 && arguments.Count > 1 &&
+                    Math.Abs(tick - int.Parse(arguments[1], CultureInfo.InvariantCulture)) < 100)
                 {
                     output.WriteLine(string.Create(
                         CultureInfo.InvariantCulture,
-                        $"  recorder --tick {frame.Tick} at {player.X:0} {player.Y:0} {player.Z:0} eye yaw {player.EyeYaw:0} pitch {player.EyePitch:0}"));
+                        $"  recorder --tick {tick} at {player.X:0} {player.Y:0} {player.Z:0} eye yaw {player.EyeYaw:0} pitch {player.EyePitch:0}"));
                 }
 
                 if (player.EntityIndex == timeline.RecorderEntityIndex && player.ScreenOverlayMaterial != overlay)
@@ -116,7 +117,7 @@ public sealed class CloakProbe : IProbe
 
                     if (overlayChanges <= 30)
                     {
-                        output.WriteLine($"  overlay --tick {frame.Tick}: {overlay ?? "(none)"}");
+                        output.WriteLine($"  overlay --tick {tick}: {overlay ?? "(none)"}");
                     }
                 }
             }

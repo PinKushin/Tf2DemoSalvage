@@ -35,6 +35,8 @@ internal static class SyntheticPlayer
     /// <summary>Class id the player entity is created with.</summary>
     public const int PlayerClassId = 0;
 
+    private const string ClientSideAnimation = "DT_BaseAnimating.m_bClientSideAnimation";
+
     /// <summary>Which exclusive table carries a player's position.</summary>
     /// <remarks>
     /// **Not a property of the recording mode, and the corpus settled that.** The obvious rule —
@@ -100,6 +102,7 @@ internal static class SyntheticPlayer
                 Float("m_flCycle", low: 0f, high: 1f, bits: 10),
                 Int("m_nSkin", bits: 10),
                 Table("baseentity", "DT_BaseEntity"),
+                UnsignedInt("m_bClientSideAnimation", bits: 1),
             ]),
             new SendTable("DT_BasePlayer", NeedsDecoder: true,
             [
@@ -626,27 +629,15 @@ internal static class SyntheticPlayer
 
         /// <summary>
         /// `svc_ServerInfo`'s player slot, read from the FIRST snapshot only, since the signon is sent once: 0 makes this
-        /// player (entity 1) the recorder, any other slot someone else.
+        /// player (entity 1) the recorder, any other slot someone else, as the SourceTV client's is.
         /// </summary>
-        public byte RecorderSlot { get; init; }
+        public byte RecorderSlot { get; init; } = SourceTvSlot;
 
         /// <summary>
         /// Read from the FIRST snapshot only: whether a <c>CTFPlayerResource</c> names the player's team and class, which is
         /// where a drawn player's class is read (`DemoTimeline`), so the player has a model and is posed (B876 review 8).
         /// </summary>
         public bool PlayerResource { get; init; }
-
-        /// <summary>
-        /// Whether this snapshot sends <c>m_bClientSideAnimation</c> set, as every TF2 player does (`tf_player.cpp:953`), so
-        /// the client runs the player's cycle and walks its events (B876 review 8); unset sends nothing.
-        /// </summary>
-        public bool ClientSideAnimation { get; init; }
-
-        /// <summary>
-        /// Whether this snapshot's packet opens with <c>net_Tick</c> naming its own tick, as every real one does. Without it
-        /// the client's clock during each read stands still, so every sample of a history takes one stamp and replaces the last.
-        /// </summary>
-        public bool StatesServerTick { get; init; }
     }
 
     /// <summary>Class id of the <c>CTFPlayerResource</c> a <see cref="GestureSnapshot.PlayerResource"/> demo sends.</summary>
@@ -752,7 +743,7 @@ internal static class SyntheticPlayer
 
         ServerInfoMessage serverInfo = ServerInfo(intervalPerTick) with
         {
-            PlayerSlot = snapshots.Length == 0 ? (byte)0 : snapshots[0].RecorderSlot,
+            PlayerSlot = snapshots.Length == 0 ? SourceTvSlot : snapshots[0].RecorderSlot,
         };
         // `sv_client_min_interp_ratio -1` leaves the window to the client (`ClientInterp.Amount`), so a test can decode
         // with no window at all and have an event fire on the tick it arrives (B437) — or with the default, a tenth late.
@@ -886,10 +877,9 @@ internal static class SyntheticPlayer
                 messages.Add(new TempEntitiesMessage(Count: sent.Count, BodyBits: effects.Length * 8, Body: effects));
             }
 
-            if (snapshot.StatesServerTick)
-            {
-                messages.Insert(0, new NetTickMessage(snapshot.Tick, 0, 0));
-            }
+            // As every real packet opens. Without it the client's clock during each read stands still, so every sample of a
+            // history takes one stamp and replaces the last.
+            messages.Insert(0, new NetTickMessage(snapshot.Tick, 0, 0));
 
             if (snapshot.SetPause is { } paused)
             {
@@ -996,11 +986,6 @@ internal static class SyntheticPlayer
             values["m_nDisguiseClass"] = PropertyValue.FromInt(disguiseClass);
         }
 
-        if (snapshot.ClientSideAnimation)
-        {
-            values["DT_BaseAnimating.m_bClientSideAnimation"] = PropertyValue.FromInt(1);
-        }
-
         return values;
     }
 
@@ -1089,9 +1074,6 @@ internal static class SyntheticPlayer
                             Table("bcc", "DT_BaseCombatCharacter"),
                         ],
                     },
-
-                    // `m_bClientSideAnimation`, appended so no earlier property moves (`GestureSnapshot.ClientSideAnimation`).
-                    "DT_BaseAnimating" => table with { Properties = [.. table.Properties, UnsignedInt("m_bClientSideAnimation", bits: 1)] },
                     _ => table,
                 });
         }
@@ -3161,6 +3143,27 @@ internal static class SyntheticPlayer
                 .. packets.Select(packet => SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, packet.Tick, packet.Messages)),
             ]);
 
+    /// <summary>One player standing at the origin, each packet carrying its `net_Tick`, these messages and his snapshot.</summary>
+    /// <param name="packets">Each packet's tick and messages, in stream order.</param>
+    /// <returns>A demo's bytes.</returns>
+    public static byte[] DemoOfOnePlayerWithMessagesAt(params (int Tick, INetMessage[] Messages)[] packets) =>
+        DemoOfOnePlayerAtProtocol(SyntheticDemo.DefaultProtocol, packets);
+
+    /// <summary><see cref="DemoOfOnePlayerWithMessagesAt"/>, recorded at a network protocol.</summary>
+    /// <param name="protocol">The protocol.</param>
+    /// <param name="packets">Each packet's tick and messages, in stream order.</param>
+    /// <returns>A demo's bytes.</returns>
+    public static byte[] DemoOfOnePlayerAtProtocol(ushort protocol, params (int Tick, INetMessage[] Messages)[] packets) =>
+        DemoOfSnapshots(
+            Schema(),
+            intervalPerTick: 0.015f,
+            [.. packets.Select(static packet => (packet.Tick, (IReadOnlyDictionary<string, PropertyValue>)new Dictionary<string, PropertyValue>
+            {
+                ["m_vecOrigin"] = PropertyValue.FromVectorXY(0f, 0f),
+            }))],
+            preludes: [.. packets.Select(static packet => (INetMessage[])[new NetTickMessage(packet.Tick, 0, 0), .. packet.Messages])],
+            protocol: protocol);
+
     /// <summary>A demo whose snapshot follows a `net_Tick` naming the server's own tick.</summary>
     /// <param name="tick">The demo's tick for the snapshot.</param>
     /// <param name="serverTick">`gpGlobals->tickcount` on the recording server.</param>
@@ -3227,7 +3230,7 @@ internal static class SyntheticPlayer
 
         return SyntheticDemo.From(
             SyntheticDemo.DefaultProtocol,
-            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo()),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo(playerSlot: SourceTvSlot)),
             SyntheticDemo.DataTables(schema),
             serverTick is { } server
                 ? SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, new NetTickMessage(server, 0, 0), snapshot)
@@ -3389,7 +3392,7 @@ internal static class SyntheticPlayer
     /// or not that slot has a positioned <c>CTFPlayer</c> this tick — this fixture's resource slots
     /// carry no position at all, the same as a spectator or a mid-connect player. A frame is only
     /// recorded when the packet moved something, so one positioned entity is what makes the frame
-    /// exist for <see cref="Core.Scene.DemoTimeline.ScoreboardPlayersAt"/> to find, exactly as
+    /// exist for <see cref="Core.Scene.TimelineFrame.ScoreboardPlayers"/> to find, exactly as
     /// <see cref="DemoWithBuilding"/> pairs its building with a player entity for the same reason.
     /// </remarks>
     public static byte[] DemoWithScoreboard(
@@ -3709,9 +3712,12 @@ internal static class SyntheticPlayer
     /// Network the recorder's <c>m_nTickBase</c> (c_baseplayer.cpp:403) as each snapshot's tick plus this; null sends none,
     /// as before (B949).
     /// </param>
+    /// <param name="animated">
+    /// Send what his anim state runs on: `m_bClientSideAnimation` 1, a class (soldier) and each packet's `net_Tick`.
+    /// </param>
     /// <exception cref="ArgumentException">A turn is asked for without a view to carry it (B611).</exception>
     public static byte[] DemoOfARecorderAndABystander(
-        bool viewed = false, float localYawPerTick = 0f, int lastTick = 110, float recorderVelocityY = 300f, int? recorderTickBaseLead = null)
+        bool viewed = false, float localYawPerTick = 0f, int lastTick = 110, float recorderVelocityY = 300f, int? recorderTickBaseLead = null, bool animated = false)
     {
         if (!viewed && localYawPerTick != 0f)
         {
@@ -3719,13 +3725,27 @@ internal static class SyntheticPlayer
         }
 
         DemoSchema baseline = Schema(OriginTable.NonLocal);
+        SendProperty[] playerClass = animated ? [Table("m_PlayerClass", "DT_TFPlayerClassShared")] : [];
         List<SendTable> tables = [];
 
         foreach (SendTable table in baseline.Tables)
         {
             tables.Add(table.Name == "DT_BasePlayer"
-                ? table with { Properties = [.. table.Properties, Table("localdata", "DT_LocalPlayerExclusive")] }
+                ? table with
+                {
+                    Properties =
+                    [
+                        .. table.Properties,
+                        Table("localdata", "DT_LocalPlayerExclusive"),
+                        .. playerClass,
+                    ],
+                }
                 : table);
+        }
+
+        if (animated)
+        {
+            tables.Add(new SendTable("DT_TFPlayerClassShared", NeedsDecoder: true, [UnsignedInt("m_iClass", bits: 4)]));
         }
 
         List<SendProperty> exclusive = [NoScaleFloat("m_vecVelocity[0]"), NoScaleFloat("m_vecVelocity[1]"), NoScaleFloat("m_vecVelocity[2]")];
@@ -3774,6 +3794,12 @@ internal static class SyntheticPlayer
                     }
                 }
 
+                if (enter && animated)
+                {
+                    values["m_bClientSideAnimation"] = PropertyValue.FromInt(1);
+                    values["m_iClass"] = PropertyValue.FromInt(3);
+                }
+
                 if (entity == 1 && recorderTickBaseLead is { } lead)
                 {
                     values["m_nTickBase"] = PropertyValue.FromInt(tick + lead);
@@ -3787,18 +3813,18 @@ internal static class SyntheticPlayer
 
             byte[] body = decoder.EncodeEntities(players, [], isDelta: !enter, 0, out int bits);
 
-            DemoCommand packet = SyntheticDemo.Packet(
-                SyntheticDemo.DefaultProtocol,
-                tick,
-                new PacketEntitiesMessage(
-                    MaxEntries: 64,
-                    IsDelta: !enter,
-                    DeltaFromTick: enter ? null : tick - 1,
-                    BaselineIndex: false,
-                    UpdatedEntries: players.Count,
-                    LengthBits: bits,
-                    UpdateBaseline: false,
-                    Body: body));
+            PacketEntitiesMessage snapshot = new(
+                MaxEntries: 64,
+                IsDelta: !enter,
+                DeltaFromTick: enter ? null : tick - 1,
+                BaselineIndex: false,
+                UpdatedEntries: players.Count,
+                LengthBits: bits,
+                UpdateBaseline: false,
+                Body: body);
+            DemoCommand packet = animated
+                ? SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, new NetTickMessage(tick, 0, 0), snapshot)
+                : SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, snapshot);
 
             commands.Add(viewed
                 ? packet with { Prologue = ViewPrologue((tick * 4f, 100f, 64f), (tick - 100) * localYawPerTick) }
@@ -3939,7 +3965,8 @@ internal static class SyntheticPlayer
         List<(int Tick, IReadOnlyDictionary<string, PropertyValue> Values)> snapshots,
         bool teamOnEnter = true,
         IReadOnlyList<INetMessage[]>? preludes = null,
-        byte playerSlot = SourceTvSlot)
+        byte playerSlot = SourceTvSlot,
+        ushort protocol = SyntheticDemo.DefaultProtocol)
     {
         EntityDecoder decoder = new(
             schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
@@ -3950,8 +3977,8 @@ internal static class SyntheticPlayer
             // predicts its local player (`C_BasePlayer::ShouldPredict`), so a subject in that slot would be drawn as the
             // engine draws a predicted player. Slot 32 is where the SourceTV client sits on a full server.
             SyntheticDemo.Packet(
-                SyntheticDemo.DefaultProtocol, 0, ServerInfo(intervalPerTick, playerSlot: playerSlot)),
-            SyntheticDemo.DataTables(schema),
+                protocol, 0, ServerInfo(intervalPerTick, playerSlot: playerSlot) with { NetworkProtocol = protocol }),
+            SyntheticDemo.DataTables(schema, protocol),
         ];
 
         for (int index = 0; index < snapshots.Count; index++)
@@ -3981,10 +4008,10 @@ internal static class SyntheticPlayer
                 updated, [], isDelta: index > 0, 0, out int bits);
 
             commands.Add(SyntheticDemo.Packet(
-                SyntheticDemo.DefaultProtocol,
+                protocol,
                 tick,
                 [
-                    .. preludes?[index] ?? [],
+                    .. preludes?[index] ?? [new NetTickMessage(tick, 0, 0)],
                     new PacketEntitiesMessage(
                         MaxEntries: 64,
                         IsDelta: index > 0,
@@ -3997,7 +4024,7 @@ internal static class SyntheticPlayer
                 ]));
         }
 
-        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+        return SyntheticDemo.From(protocol, [.. commands]);
     }
 
     /// <summary>
@@ -4110,8 +4137,7 @@ internal static class SyntheticPlayer
 
             // Ascending, because entity indices are delta-coded and the encoder writes the gap to
             // the next slot rather than the slot itself.
-            foreach ((int entityIndex, float x, int lifeState) in
-                players.OrderBy(player => player.EntityIndex))
+            foreach ((int entityIndex, float x, int lifeState) in players.OrderBy(player => player.EntityIndex))
             {
                 Dictionary<string, PropertyValue> values = new()
                 {
@@ -4142,6 +4168,7 @@ internal static class SyntheticPlayer
             commands.Add(SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,
                 tick,
+                new NetTickMessage(tick, 0, 0),
                 new PacketEntitiesMessage(
                     MaxEntries: 64,
                     IsDelta: index > 0,
@@ -4806,7 +4833,7 @@ internal static class SyntheticPlayer
             SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,
                 0,
-                ServerInfo(playerSlot: playerSlot),
+                ServerInfo(playerSlot: playerSlot, sourceTv: owner is not null),
 
                 // The precache is what turns the model index into a path, and without it the
                 // viewmodel decodes perfectly and resolves to nothing.
@@ -5007,7 +5034,7 @@ internal static class SyntheticPlayer
         EntityDecoder decoder,
         int classId,
         int entityIndex,
-        IReadOnlyDictionary<string, PropertyValue> values)
+        Dictionary<string, PropertyValue> values)
     {
         IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(classId);
         List<DecodedProperty> properties = [];
@@ -5016,6 +5043,14 @@ internal static class SyntheticPlayer
         {
             int index = IndexOf(flat, name);
             properties.Add(new DecodedProperty(index, flat[index], value));
+        }
+
+        // Every TF2 player animates on the client (`UseClientSideAnimation`, tf_player.cpp:953). Without it his anim state
+        // does not run: no move parameters, no angles, no gestures (B876 review 8).
+        if (classId == PlayerClassId && !values.ContainsKey(ClientSideAnimation))
+        {
+            int index = IndexOf(flat, ClientSideAnimation);
+            properties.Add(new DecodedProperty(index, flat[index], PropertyValue.FromInt(1)));
         }
 
         properties.Sort((left, right) => left.Index.CompareTo(right.Index));

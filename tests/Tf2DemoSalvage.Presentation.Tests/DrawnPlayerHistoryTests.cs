@@ -71,7 +71,7 @@ public sealed class DrawnPlayerHistoryTests
     public void KeepDrawn_APausedFrameOverAPlayedOne_KeepsThePlayedOne()
     {
         BurstEffects bursts = new(new ParticleEffects(), new FakePosedEntities(), new RecordingLogger());
-        DemoTimeline demo = DemoTimeline.Build(SyntheticDemo.Containing());
+        DemoMoments demo = Hosted.Build(SyntheticDemo.Containing());
 
         bursts.KeepDrawn(demo, 10, [At(1f)], [], playing: true);
         bursts.KeepDrawn(demo, 10, [At(2f)], [], playing: false);
@@ -80,7 +80,7 @@ public sealed class DrawnPlayerHistoryTests
         bursts.Drawn.PlayersAt(10)[5].X.ShouldBe(1f);
         bursts.Drawn.PlayersAt(11)[5].X.ShouldBe(3f);
 
-        bursts.KeepDrawn(DemoTimeline.Build(SyntheticDemo.Containing()), 11, [At(4f)], [], playing: true);
+        bursts.KeepDrawn(Hosted.Build(SyntheticDemo.Containing()), 11, [At(4f)], [], playing: true);
 
         bursts.Drawn.Holds(10).ShouldBeFalse();
         bursts.Drawn.PlayersAt(11)[5].X.ShouldBe(4f);

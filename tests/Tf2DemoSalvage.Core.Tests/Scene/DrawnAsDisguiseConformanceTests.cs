@@ -35,6 +35,6 @@ public sealed class DrawnAsDisguiseConformanceTests
         spy.Set("DT_TFPlayerShared.m_nDisguiseClass", PropertyValue.FromInt(disguiseClass));
         spy.Set("DT_TFPlayerShared.m_nDisguiseTeam", PropertyValue.FromInt(disguiseTeam));
 
-        DemoTimeline.DrawnAsDisguise(spy, local).ShouldBe(expected);
+        ClientReads.DrawnAsDisguise(spy, local).ShouldBe(expected);
     }
 }

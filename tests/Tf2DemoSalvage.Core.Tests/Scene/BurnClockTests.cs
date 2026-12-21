@@ -124,16 +124,14 @@ public sealed class BurnClockTests
     {
         clocks[at].ShouldNotBeNull($"the clock at snapshot {at} should be running");
 
-        return clocks[at]!.Value;
+        // The clock starts at the packet's own tick, and the frame that read it draws one tick later.
+        return clocks[at]!.Value - Interval;
     }
 
     /// <summary>The burn clock at each snapshot of an authored demo.</summary>
-    private static float?[] Clocks(params (int Tick, int Conditions)[] states) =>
-        [
-            .. DemoTimeline
-                .Build(SyntheticPlayer.DemoOfConditionsOverTicks(Interval, states))
-                .Frames
-                .Where(frame => frame.Players.Count > 0)
-                .Select(frame => frame.Players[0].BurningFor),
-        ];
+    private static float?[] Clocks(params (int Tick, int Conditions)[] states)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfConditionsOverTicks(Interval, states));
+        return [.. states.Select(state => timeline.PlayersAt(state.Tick).ShouldHaveSingleItem().BurningFor)];
+    }
 }

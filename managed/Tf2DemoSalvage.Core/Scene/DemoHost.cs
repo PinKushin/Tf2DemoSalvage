@@ -98,6 +98,9 @@ public sealed class DemoHost : IDisposable
     /// </summary>
     private bool _paused;
 
+    /// <summary>`cl.m_bPaused`: whether a recorded server pause holds this frame (B949).</summary>
+    public bool Paused => _paused;
+
     /// <summary>The `Signon` and `Packet` commands read so far (<see cref="SceneGameEvent.Read"/>).</summary>
     private int _reads;
 
@@ -186,13 +189,10 @@ public sealed class DemoHost : IDisposable
     /// `C_TFPlayer::GetLocalTFPlayer()->m_Shared.GetDesiredPlayerClassIndex()`: the class the local player asked for, 0 with
     /// no local player or none sent.
     /// </summary>
-    public int LocalDesiredClass => TryLocal(out EntityState? local) ? local!.Integer(DemoTimeline.DesiredClassProperty) ?? 0 : 0;
-
-    /// <summary>The interpolation amount this frame runs under, in seconds (<see cref="RunFrame"/>).</summary>
-    public float InterpolationAmount => _interpolation;
+    public int LocalDesiredClass => TryLocal(out EntityState? local) ? local!.Integer(ClientReads.DesiredClassProperty) ?? 0 : 0;
 
     /// <summary>`host_state.interval_per_tick`, from `svc_ServerInfo`.</summary>
-    public float IntervalPerTick { get; private set; } = (float)ScenePropTrack.Tf2TickInterval;
+    public float IntervalPerTick { get; private set; } = (float)SceneMath.Tf2TickInterval;
 
     /// <summary>`host_tickcount` (`0x1807571c8`).</summary>
     public int HostTickCount { get; private set; }
@@ -236,23 +236,6 @@ public sealed class DemoHost : IDisposable
 
     /// <summary>The client entities, once `dem_datatables` is read.</summary>
     public ClientEntityList? Entities { get; private set; }
-
-    /// <summary>
-    /// The timeline's builder, told each command, message and applied snapshot as this host reads it (D283 group G, 3b).
-    /// Not copied: a checkpoint or a resumed copy reads on without it, so only the host it was attached to feeds it.
-    /// </summary>
-    [StateCopy.NotCopied]
-    private DemoTimeline.Builder? _observer;
-
-    /// <summary>Attaches <see cref="_observer"/>; null detaches it.</summary>
-    internal DemoTimeline.Builder? Observer
-    {
-        get => _observer;
-        set => _observer = value;
-    }
-
-    /// <summary>The string tables as read so far.</summary>
-    internal NetDecodeState NetState => _state;
 
     /// <summary>The decoder, once `dem_datatables` is read.</summary>
     internal EntityDecoder? Decoder => _decoder;
@@ -340,7 +323,7 @@ public sealed class DemoHost : IDisposable
 
     /// <summary>The recording as a weapon update on the host finds it: its model state is the host entity's (D295).</summary>
     private WeaponContext WeaponContextFor(IModelFacts install) => new(
-        _table!, _precache, Props!.Tracks, _state.NetworkProtocol, _playerSlot, _isSourceTv, _conVars.Lookup(), install, Props.Weapons, Entities);
+        _table!, _precache, _state.NetworkProtocol, _playerSlot, _isSourceTv, _conVars.Lookup(), install, Props!.Weapons, Entities);
 
     /// <summary>
     /// `CTFWeaponBase::UpdateModelIndex` for one TF weapon in the packet's `PostDataUpdate`s (`tf_weaponbase.cpp:3455-3484`),
@@ -489,6 +472,7 @@ public sealed class DemoHost : IDisposable
             if (Props.WeaponCalls.Remove(queued.Index, out WeaponCall call) && weapons.AfterUpdate(ref call) is { } world)
             {
                 queued.ModelPath = world;
+                Entities.SetModelPointer(queued, CurTime);
             }
         }
 
@@ -773,7 +757,7 @@ public sealed class DemoHost : IDisposable
         // before's flags are what a wearable not validated since chose, which a corpse made this frame copies.
         (int Vision, int WeaponVision) renderBefore = RenderVision;
         Props?.Weapons.UpdateVisionFlags(
-            LocalVisionHistory.IsTrue(Entities?.ClientConVars?.Invoke(LocalVisionFlags.SpectatePyrovision)));
+            LocalVisionFlags.IsTrue(Entities?.ClientConVars?.Invoke(LocalVisionFlags.SpectatePyrovision)));
         // `engine->IsPaused()` clears `s_bInterpolate` and extrapolation (`c_baseentity.cpp:3226-3229`, `:3257`; B949).
         Entities?.InterpolateServerEntities(frame, interpolate: !_paused, extrapolate: !_paused);
 
@@ -805,7 +789,13 @@ public sealed class DemoHost : IDisposable
         if (_table is { } described)
         {
             // No delegate made in a frame that builds none; none is cached either, as a checkpoint shares delegates (`StateCopy`).
-            Corpses.DataChanged(described, _playerSlot, Corpses.Building ? Child : null, (renderBefore, RenderVision), PlaybackTick);
+            Corpses.DataChanged(
+                described,
+                _playerSlot,
+                Corpses.Building ? Child : null,
+                (renderBefore, RenderVision),
+                PlaybackTick,
+                Corpses.Building ? player => Entities?.Get(player)?.PlayerPose() : null);
         }
 
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`), the local
@@ -825,6 +815,12 @@ public sealed class DemoHost : IDisposable
         // The view sets bones up after the events, which is where a minigun's barrel turns and a missing sequence becomes 0.
         Entities?.StandardBlendingRules(FrameTime);
 
+        // `CProxyModelGlowColor::OnBind` as his weapon is drawn, which keeps `m_bChargeGlowing` (`c_tf_player.cpp:2061-2109`).
+        if (LocalDemoman is { ChargeGlow: { } glow } demoman && ReceivedOf(demoman) is { } bound)
+        {
+            glow.Bind(bound, frame.CurTime, Entities!.CritRules.WeaponCrits);
+        }
+
         // What this frame's prediction, animation and `Simulate`s played (`ClientEntityList.FiredEvents`): sounds only, each
         // carrying the phase it falls in, so making them here moves none.
         Entities?.ClientSounds?.Frame(this);
@@ -838,6 +834,12 @@ public sealed class DemoHost : IDisposable
             Hud?.HearFrame(this);
         }
     }
+
+    /// <summary>The local player while he is a demoman, the one class the charge glow is stepped for.</summary>
+    private ClientEntity? LocalDemoman => Entities?.Get(_playerSlot + 1) is { PlayerClass: LocalChargeGlow.Demoman } local ? local : null;
+
+    /// <summary>The local player's charge-glow cool-down as this frame bound it (<see cref="LocalChargeGlow.Glow"/>); null for none.</summary>
+    public float? ChargeGlow => LocalDemoman?.ChargeGlow?.Glow;
 
     /// <summary>
     /// The fog `CViewRender::RenderView` draws after the last <see cref="RunFrame"/>, on its `curtime` and the local player's
@@ -1029,7 +1031,7 @@ public sealed class DemoHost : IDisposable
             name,
             effect,
             tick,
-            index => DemoTimeline.Builder.IsPlayer(table, index),
+            index => ClientReads.IsPlayer(table, index),
             index => ShotShooter.Of(table, index),
             Frame?.RecorderTeam,
             PlaybackTick,
@@ -1041,7 +1043,7 @@ public sealed class DemoHost : IDisposable
     public int Fired => Effects.Offered;
 
     /// <summary>
-    /// The playback tick the firing temp entity's fire time falls in (`DemoTimeline.FireTick` at its arrival), the stamp its
+    /// The playback tick the firing temp entity's fire time falls in (`ClientReads.FireTick` at its arrival), the stamp its
     /// record carries. Not <see cref="PlaybackTick"/>: a frame on a whole tick fires an event due inside the tick before it,
     /// so the frame would stamp it a tick late, and only on some frames.
     /// </summary>
@@ -1254,7 +1256,6 @@ public sealed class DemoHost : IDisposable
             _table?.NotePacket(command.Tick);
         }
 
-        _observer?.Command(command);
         if (command.Type == DemoCommandType.DataTables)
         {
             ReadDataTables(command);
@@ -1287,8 +1288,6 @@ public sealed class DemoHost : IDisposable
         {
             Process(message, command);
         }
-
-        _observer?.CommandRead();
 
         // `CClientState::PacketEnd` (`0x1801f9010`): only a packet that carried the entity update moves `last_command_ack`
         // to it, which prediction reads, and hands prediction the acknowledgement with the local player's state as the
@@ -1326,7 +1325,6 @@ public sealed class DemoHost : IDisposable
             return;
         }
 
-        _observer?.Message(message);
         Hear(message, command);
 
         switch (message)
@@ -1421,17 +1419,17 @@ public sealed class DemoHost : IDisposable
 
             // `CHudControlPointIcons::FireGameEvent` as the event is read: the local player's touches only (:874-891).
             case GameEventMessage { Name: { } eventName } heard
-                when DemoTimeline.TouchOf(eventName, heard.Values) is { } touch && touch.Player == _playerSlot + 1:
+                when ClientReads.TouchOf(eventName, heard.Values) is { } touch && touch.Player == _playerSlot + 1:
                 TouchedPoint = touch.Area;
                 break;
 
             // `CHudControlPointIcons::Reset` (:753) at `CHud::ResetHUD`.
-            case UserMessage { Name: DemoTimeline.ResetHudMessage }:
+            case UserMessage { Name: ClientReads.ResetHudMessage }:
                 TouchedPoint = -1;
                 break;
 
             // `__MsgFunc_VGUIMenu` for `specgui` (B516).
-            case UserMessage menu when DemoTimeline.SpectatorGuiShow(menu) is { } show:
+            case UserMessage menu when ClientReads.SpectatorGuiShow(menu) is { } show:
                 SpectatorGuiShown = show;
                 break;
 
@@ -1529,16 +1527,19 @@ public sealed class DemoHost : IDisposable
 
         _table.NoteClock(message, command.Type, command.Tick);
 
+        // `CClientState::ProcessPacketEntities` (engine.dll x64 `0x18006ac80`) sets sign-on state 6 on the first full
+        // update, whatever it lists.
+        _fullyConnected |= message is PacketEntitiesMessage { IsDelta: false };
+
         if (message is not PacketEntitiesMessage { LengthBits: > 0 } snapshot || _table.Drops(snapshot))
         {
             return;
         }
 
         IReadOnlyList<DecodedEntity> wire = _decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
-        _observer?.Applying(snapshot.IsDelta);
 
         // A full packet destroys every client object first, and with each its provision (`CEconEntity::UpdateOnRemove`,
-        // `econ_entity.cpp:274-280`), as the timeline's builder does (`Builder.Applying`, `Builder.Applied`).
+        // `econ_entity.cpp:274-280`).
         if (!snapshot.IsDelta)
         {
             Props!.Weapons.ReleasedAll();
@@ -1553,9 +1554,6 @@ public sealed class DemoHost : IDisposable
                 Props!.Weapons.Released(released.EntityIndex);
             }
         }
-
-        // The timeline's builder reads the table as the packet left it, before any client entity's update runs.
-        _observer?.Applied(applied);
 
         // `cl_predict` as this packet reads it, and before a delta's entities `CL_PreprocessEntities` (engine.dll
         // `0x1800881c0`, from `ProcessPacketEntities`, `0x1801f9620`), which shuts prediction down where it is off (B862).
@@ -1606,15 +1604,15 @@ public sealed class DemoHost : IDisposable
         float stamp = LastTimeStamp;
         EntityStateTable table = _table;
         ClientEntityList? received = Entities;
-        Frame = DemoTimeline.ReadFrame(
-            read, table, Frame, [], DemoTimeline.LocalTeam(table, _playerSlot),
+        Frame = ClientReads.ReadFrame(
+            read, table, Frame, ClientReads.LocalTeam(table, _playerSlot),
             index => received?.Get(index) is { IsDormant: true }, index => _precache.Path(ModelPrecache.Unpack(index, _state.NetworkProtocol)),
-            _materials, stamp, null);
+            _materials, stamp);
 
         // `C_TeamTrainWatcher::OnDataChanged`'s client-side events, as received, on the same clock as the cap pulse.
         _escort.Note(table, stamp);
 
-        // The four entity feeds, observed per received entity and sampled per packet, as the timeline's walk does.
+        // The four entity feeds, observed per received entity and sampled per packet.
         foreach (DecodedEntity entity in applied)
         {
             EntityState? state = table.TryGet(entity.EntityIndex, out EntityState? found) ? found : null;
@@ -1623,9 +1621,7 @@ public sealed class DemoHost : IDisposable
             Suns.Observe(entity.EntityIndex, state, entity.UpdateType);
 
             // A deletion, or a slot entered under a new serial, ends the old entity and the effects it owns.
-            int ends = Dormancy.DeleteCount(entity.EntityIndex);
-            Dormancy.Observe(entity.EntityIndex, entity.UpdateType, command.Tick, entity.SerialNumber);
-            if (Dormancy.DeleteCount(entity.EntityIndex) != ends)
+            if (Dormancy.Observe(entity.EntityIndex, entity.UpdateType, command.Tick, entity.SerialNumber))
             {
                 Effects.Dispatches.StopEmission(entity.EntityIndex, command.Tick);
             }
@@ -1640,9 +1636,6 @@ public sealed class DemoHost : IDisposable
             read,
             index => table.TryGet(index, out EntityState? camera) ? camera : null,
             index => received?.Get(index) is { IsDormant: true });
-
-        // `CL_ProcessPacketEntities` sets sign-on state 6 on the first full update.
-        _fullyConnected |= !snapshot.IsDelta;
     }
 
     /// <summary>
@@ -1718,7 +1711,7 @@ public sealed class DemoHost : IDisposable
         PlayerConditions conditions = state.Conditions();
         player.BurnStartSeconds = conditions.Has(PlayerConditions.Burning) ? player.BurnStartSeconds ?? seconds : null;
 
-        player.OverheadInputs = DemoTimeline.Builder.HostOverheadInputs(state, _table!, _playerSlot, ConVars);
+        player.OverheadInputs = ClientReads.HostOverheadInputs(state, _table!, _playerSlot, ConVars);
         player.Overhead ??= new OverheadEffects();
         if (left)
         {
@@ -1731,14 +1724,14 @@ public sealed class DemoHost : IDisposable
 
         if (state.EntityIndex == _playerSlot + 1)
         {
-            _screenOverlay = ScreenOverlay.Step(_screenOverlay, _overlayConditions, conditions, DemoTimeline.TeamOf(state));
+            _screenOverlay = ScreenOverlay.Step(_screenOverlay, _overlayConditions, conditions, ClientReads.TeamOf(state));
             _overlayConditions = conditions;
         }
     }
 
     /// <summary>
     /// Every player the client holds in the PVS this frame, as a scene player (D283 group G): the wire's fields by the one
-    /// builder (<see cref="DemoTimeline.Builder.ReceivedPlayers"/>, D293), placed and posed as the host's frame left him
+    /// builder (<see cref="ClientReads.ReceivedPlayers"/>, D293), placed and posed as the host's frame left him
     /// (<see cref="ClientEntityList.Placed"/>, `UpdateClientSideAnimation`), with what his client keeps: the overhead icons,
     /// the burn clock, the local player's overlay, `EstimateAbsVelocity`, and the local player's predicted motion.
     /// </summary>
@@ -1753,9 +1746,7 @@ public sealed class DemoHost : IDisposable
             return;
         }
 
-        _players.Begin(table, _playerSlot, ConVars);
-        IClassAnimationScripts? classes = list.ClassScripts?.Invoke();
-        bool alwaysLoser = _conVars.GetBool(LoserState.AlwaysLoserConVar);
+        _players.Begin(table, _playerSlot);
         PredictedMotion? predicted = list.LocalMotion;
 
         foreach (ClientEntity entity in list.All)
@@ -1766,8 +1757,7 @@ public sealed class DemoHost : IDisposable
             }
 
             HostPlayerPose? pose = entity.PlayerPose();
-            TfPosture posture = DemoTimeline.BodyOf(entity.Index, table, alwaysLoser, classes)?.Posture ?? default;
-            ScenePlayer received = Received(_players, entity, state, pose, posture);
+            ScenePlayer received = Received(_players, entity, state);
             bool local = entity.Index == list.LocalPlayer;
             (float X, float Y, float Z) velocity = list.EstimateAbsVelocity(entity, _frameClock);
 
@@ -1779,7 +1769,7 @@ public sealed class DemoHost : IDisposable
                 Speed = MathF.Sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y)),
                 Velocity = local ? predicted?.Velocity ?? received.Velocity : received.Velocity,
                 GroundEntity = local && predicted is { } motion
-                    ? DemoTimeline.PredictedGround(received.GroundEntity, motion.OnGround)
+                    ? ClientReads.PredictedGround(received.GroundEntity, motion.OnGround)
                     : received.GroundEntity,
                 ViewAngles = local && Viewpoint is { } view ? (view.Angles.Pitch, view.Angles.Yaw) : received.ViewAngles,
             });
@@ -1795,18 +1785,12 @@ public sealed class DemoHost : IDisposable
     }
 
     /// <summary>A player's received half with what his client keeps, from a builder that began this frame.</summary>
-    private ScenePlayer Received(
-        DemoTimeline.Builder.ReceivedPlayers players, ClientEntity entity, EntityState state, HostPlayerPose? pose, TfPosture posture) =>
+    private ScenePlayer Received(ClientReads.ReceivedPlayers players, ClientEntity entity, EntityState state) =>
         players.Of(
             state,
             (entity.Origin[0], entity.Origin[1], entity.Origin[2]),
-            new DemoTimeline.Builder.PlayerClientDetail(
-                Entities!.Gestures.MainRestarts(entity.Index),
-                _screenOverlay,
-                entity.Overhead is { Carried.Count: > 0 } icons ? icons.Carried : null,
-                pose?.RenderAngles.Pitch ?? 0f,
-                pose?.RenderAngles.Roll ?? 0f,
-                posture));
+            new ClientReads.PlayerClientDetail(
+                _screenOverlay, entity.Overhead is { Carried.Count: > 0 } icons ? icons.Carried : null));
 
     /// <summary>
     /// A player as the frame's packets left him, for a data change that reads more of him than his entity holds
@@ -1819,9 +1803,9 @@ public sealed class DemoHost : IDisposable
             return null;
         }
 
-        _asked.Begin(table, _playerSlot, ConVars);
+        _asked.Begin(table, _playerSlot);
 
-        return Received(_asked, entity, state, pose: null, default);
+        return Received(_asked, entity, state);
     }
 
     /// <summary>
@@ -1846,7 +1830,7 @@ public sealed class DemoHost : IDisposable
     /// <see cref="ReceivedOf"/>'s own builder: its players carry no pose, and a detail shared with <see cref="_players"/> would
     /// differ from the drawn one's and be made anew by both every frame.
     /// </summary>
-    private readonly DemoTimeline.Builder.ReceivedPlayers _asked = new();
+    private readonly ClientReads.ReceivedPlayers _asked = new();
 
     /// <summary><see cref="ReceivedOf"/>, made once rather than each frame; a copy of the host makes its own.</summary>
     [StateCopy.NotCopied]
@@ -1858,7 +1842,25 @@ public sealed class DemoHost : IDisposable
         state = null;
 
         return entity.IsPlayer && !entity.IsDormant && table.TryGet(entity.Index, out state)
-            && string.Equals(state.ClassName, DemoTimeline.PlayerClassName, StringComparison.Ordinal) && state.Origin() is not null;
+            && string.Equals(state.ClassName, ClientReads.PlayerClass, StringComparison.Ordinal) && state.Origin() is not null;
+    }
+
+    /// <summary>Records each held player's team and class, for those not yet recorded (D217).</summary>
+    /// <param name="roster">Where to.</param>
+    internal void StatedInto(FirstStatedRoster roster)
+    {
+        if (Entities is not { } list || _table is not { } table)
+        {
+            return;
+        }
+
+        foreach (ClientEntity entity in list.All)
+        {
+            if (TryPlayer(entity, table, out EntityState? state) && !roster.Knows(entity.Index, state.SerialNumber))
+            {
+                roster.Observe(entity.Index, state.SerialNumber, ClientReads.Stated(state, table));
+            }
+        }
     }
 
     /// <summary>
@@ -1947,7 +1949,7 @@ public sealed class DemoHost : IDisposable
         foreach (ClientEntity entity in list.All)
         {
             if (entity.IsPlayer && entity.IsDormant && table.TryGet(entity.Index, out EntityState? state) &&
-                string.Equals(state.ClassName, DemoTimeline.PlayerClassName, StringComparison.Ordinal))
+                string.Equals(state.ClassName, ClientReads.PlayerClass, StringComparison.Ordinal))
             {
                 // An origin never received is the zeroed one the entity was allocated with.
                 (float X, float Y, float Z) last = state.Origin() ?? default;
@@ -1965,7 +1967,7 @@ public sealed class DemoHost : IDisposable
     private readonly List<ScenePlayer> _drawnPlayers = [];
 
     /// <summary>The players' received half and the copies it shares across frames (D293).</summary>
-    private readonly DemoTimeline.Builder.ReceivedPlayers _players = new();
+    private readonly ClientReads.ReceivedPlayers _players = new();
 
     /// <summary>The frame's clocks, which `EstimateAbsVelocity` reads.</summary>
     private ClientFrameClock _frameClock;
@@ -1980,7 +1982,7 @@ public sealed class DemoHost : IDisposable
     /// Every entity the client's leaf system draws this frame, as a scene prop (D283 group G): in the render list
     /// (`UpdateVisibility`, `c_baseentity.cpp:1370`), not a player, a viewmodel or a projectile whose `DrawModel` draws nothing
     /// yet, placed where the host's interpolation put it and posed as its `FrameAdvance` left it. The identity and the received
-    /// pose are the timeline's own builders' (<see cref="ReceivedPose.Of"/>, <see cref="DemoTimeline.PropOf"/>, D293).
+    /// pose are the one builders' (<see cref="ReceivedPose.Of"/>, <see cref="ClientReads.PropOf"/>, D293).
     /// </summary>
     /// <param name="into">The props, cleared first, in entity order.</param>
     public void PropsInto(IList<SceneProp> into)
@@ -2014,6 +2016,11 @@ public sealed class DemoHost : IDisposable
         }
     }
 
+    /// <summary>The entity a networked handle names, `CBaseHandle::Get`: null when the slot's occupant has another serial.</summary>
+    /// <param name="handle">The handle, or null.</param>
+    /// <returns>The entity, dormant or not, or null.</returns>
+    public ClientEntity? Named(int? handle) => _table?.Resolve(handle) is { } slot ? Entities?.Get(slot) : null;
+
     /// <summary>
     /// An entity the leaf system does not draw, as a prop: a holstered weapon `EF_NODRAW` keeps out of the render list, whose
     /// bones a crit glow's hitbox query sets up anyway (`particlesystemquery.cpp:392-417`, B903). Null when it is drawn —
@@ -2030,6 +2037,78 @@ public sealed class DemoHost : IDisposable
         }
 
         return Prop(entity, state, table, feed, _precache, _state.NetworkProtocol, Frame?.RecorderTeam);
+    }
+
+    /// <summary>`DT_TFPlayer.m_bFlipViewModels`, the player's `cl_flipviewmodels` as the server copied it (B515).</summary>
+    private const string FlipViewModelsProperty = "DT_TFPlayer.m_bFlipViewModels";
+
+    /// <summary>
+    /// A player's viewmodel as this frame left it: the one whose `m_hOwner` he is, or, where the client is a player and not
+    /// a SourceTV relay, one that names nobody. `C_BaseViewModel::ShouldDraw` (`c_baseviewmodel.cpp:277-291`) matches the owner
+    /// under HLTV only: a player's client holds no viewmodel but the one before his eyes. Its cycle is what
+    /// `C_BaseViewModel::Interpolate` left (`:166-221`); handing it over is its draw, whose `STUDIO_RENDER` tail catches its
+    /// parity up (`:364-369`).
+    /// </summary>
+    /// <param name="player">The player whose view is shown.</param>
+    /// <param name="mainHand">Slot 0, the weapon's hand; false for the off hand, the spy's watch.</param>
+    /// <returns>The viewmodel, or null with none on screen.</returns>
+    public SceneViewmodel? Viewmodel(int player, bool mainHand)
+    {
+        if (Entities is not { } list || _table is not { } table)
+        {
+            return null;
+        }
+
+        foreach (ClientEntity entity in list.All)
+        {
+            if (!entity.IsViewModel || entity.IsDormant || (entity.ViewModelSlot == SceneViewmodel.MainHand) != mainHand ||
+                !(entity.ViewModelOwner == player || (entity.ViewModelOwner is null && !IsHltv)) ||
+                !table.TryGet(entity.Index, out EntityState? state))
+            {
+                continue;
+            }
+
+            SceneViewmodel held = ViewmodelOf(entity, state, table);
+            if (held.IsOnScreen)
+            {
+                entity.ViewModelDrawn();
+                return held;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// A viewmodel with the weapon its `m_hWeapon` names (`baseviewmodel_shared.cpp:567`): the item whose model is hung on the
+    /// hands (`econ_entity.cpp:1167`), its attributes and team, and a minigun's barrel or a grenade launcher's chamber (B965).
+    /// </summary>
+    private SceneViewmodel ViewmodelOf(ClientEntity entity, EntityState state, EntityStateTable table)
+    {
+        EntityState? carried = entity.ViewModelWeapon is { } weapon && table.TryGet(weapon, out EntityState? named) ? named : null;
+
+        ClientEntity? gun = carried is null ? null : Entities!.Get(carried.EntityIndex);
+        bool? ownerFlips = entity.ViewModelOwner is { } owner && table.TryGet(owner, out EntityState? holder)
+            ? (holder.Integer(FlipViewModelsProperty) ?? 0) != 0
+            : null;
+
+        return new SceneViewmodel(entity.ModelPath ?? string.Empty, entity.Sequence, entity.PlaybackRate, entity.ViewModelOwner, entity.ViewModelSlot)
+        {
+            Drawn = state.IsDrawn,
+            WeaponItem = carried?.ItemDefinitionIndex(),
+            WeaponClassName = carried?.ClassName,
+            WeaponEcon = carried is null ? null : TfWeaponModels.EconWireOf(carried),
+            WeaponItemTeam = carried is null ? null : ItemFields.ItemTeamOf(carried),
+            OwnerFlipsViewModels = ownerFlips,
+            EntityIndex = entity.Index,
+            NewSequenceParity = entity.NewSequenceParity,
+            Cycle = entity.CurrentCycle,
+            AgeSeconds = Math.Max(CurTime - entity.AnimTime, 0f),
+            BarrelAngle = gun is { IsMinigun: true } ? gun.Barrel.Angle : null,
+            Chamber = gun is not null && carried!.ChamberTubes() is { } tubes
+                ? (tubes.Current, tubes.Goal, gun.ChamberStartedSeconds)
+                : null,
+        };
     }
 
     /// <summary>The frame's props, sorted before they are handed on.</summary>
@@ -2062,13 +2141,12 @@ public sealed class DemoHost : IDisposable
             item,
             state.ClassName ?? string.Empty,
             state.OfDisguise(),
-            DemoTimeline.TeamOf(state),
+            ClientReads.TeamOf(state),
             attachedTo,
             boneMerged,
             state.Owner(),
             state.ParentAttachment(),
             econ is { Local.Count: > 0 } or { NetworkedForDemos.Count: > 0 } ? econ : null,
-            ClientSideAnimated: false,
             ItemTeam: state.Integer(ItemFields.ItemTeamProperty),
             // `CBaseHandle::Get`: a handle whose slot holds another serial names nothing (B770).
             WeaponAssociatedWith: associated is { } handle && table.TryGet(handle.Entity, out EntityState? weapon) &&
@@ -2077,6 +2155,7 @@ public sealed class DemoHost : IDisposable
                 : null,
             RepurposedForTaunt: state.RepurposedForTaunt(),
             BoneMergeFastCull: state.IsBoneMergeFastCull || feed.MergesItself.Contains(classId),
+            Collision: entity.Collision,
             Received: item is null ? null : entity.ItemReceived,
             EffectsReceived: entity.EffectsReceived,
             ExtraWearable: state.ExtraWearable(),
@@ -2088,7 +2167,7 @@ public sealed class DemoHost : IDisposable
             state, precache, protocol, feed.CombatWeapons.Contains(classId), entity.ChamberStartedSeconds,
             entity.SpriteScaleRamp, entity.SpriteBrightnessRamp);
 
-        return DemoTimeline.PropOf(
+        return ClientReads.PropOf(
             entity.Index, state.SerialNumber, feed.NoIk.Contains(classId), feed.Weapons.Wearables.Contains(classId), facts,
             entity.Placed(received), recorderTeam);
     }
@@ -2163,7 +2242,7 @@ public sealed class DemoHost : IDisposable
                 });
                 break;
 
-            case ChatMessage or UserMessage when DemoTimeline.HudMessageOf(message, tick) is { } kept:
+            case ChatMessage or UserMessage when ClientReads.HudMessageOf(message, tick) is { } kept:
                 HudHeard.Add(kept);
                 break;
 
@@ -2183,11 +2262,11 @@ public sealed class DemoHost : IDisposable
             // `CClientState::ProcessVoiceData` (engine.dll x64 `0x1801fa0d0`) and `ProcessVoiceInit` (`0x1801fa2b0`), as read:
             // no skip gate. Kept compressed; the channels and the decode are the presenter's.
             case VoiceDataMessage { BodyBits: > 0 } spoken:
-                HudHeard.Add(DemoTimeline.VoiceOf(spoken, tick, HudHeard.VoiceInits.Count - 1, _roster));
+                HudHeard.Add(ClientReads.VoiceOf(spoken, tick, HudHeard.VoiceInits.Count - 1, _roster));
                 break;
 
             case VoiceInitMessage init:
-                HudHeard.Add(DemoTimeline.VoiceInitOf(init, tick, _state.NetworkProtocol));
+                HudHeard.Add(ClientReads.VoiceInitOf(init, tick, _state.NetworkProtocol));
                 break;
 
             default:
@@ -2271,7 +2350,7 @@ public sealed class DemoHost : IDisposable
         foreach (DecodedTempEntity effect in decoded)
         {
             _events.Queue(
-                effect, now, interpolation, DemoTimeline.FireTick(PlaybackTick, effect.DelaySeconds, IntervalPerTick, interpolation));
+                effect, now, interpolation, ClientReads.FireTick(PlaybackTick, effect.DelaySeconds, IntervalPerTick, interpolation));
         }
     }
 
@@ -2298,9 +2377,8 @@ public sealed class DemoHost : IDisposable
         _cameras = new PointCameraFeed();
         _table.Clock.IntervalPerTick = IntervalPerTick;
 
-        // The prop tracks' client state, with the per-class facts the timeline's feed computes (D283 group G, step 2b).
+        // The weapons' client state and the per-class facts the schema decides (D283 group G, step 2b).
         Props = new PropFeed(schema);
-        Props.Weapons.KeepsHistory = false;
 
         // A new schema makes a new entity list (`Entities`, below): every corpse and wearable goes with the old one.
         Corpses = new CorpseFeed();
@@ -2361,8 +2439,7 @@ public sealed class DemoHost : IDisposable
             }
         }
 
-        // Every copy shares the schema and the decoder's caches of it, filled now so no copy writes them (as the timeline
-        // builder's checkpoints do, `DemoTimeline.Builder.SharedInputs`).
+        // Every copy shares the schema and the decoder's caches of it, filled now so no copy writes them.
         _decoder.FlattenEveryClass();
         _shared = StateCopy.Reachable(schema);
         _shared.UnionWith(_decoder.SchemaDerived());

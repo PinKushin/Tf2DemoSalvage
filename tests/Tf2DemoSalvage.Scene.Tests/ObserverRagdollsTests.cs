@@ -276,15 +276,10 @@ public sealed class ObserverRagdollsTests
     /// landed host, its client entity. A sentry rebuilt at a reused index is a created entity, whose interpolation history
     /// starts at its first origin, so from the frame that reads it the host draws it at the new place on every tick.
     /// </summary>
-    /// <remarks>
-    /// This fixture's timeline answers the same, so the test pins the host's answer, not which source is read: the 13-unit
-    /// slide the timeline draws on a real demo (finding 118, sentry 383 at tick 41622) is not reproduced here.
-    /// </remarks>
     [Test]
     public void BuildingOf_ASentryRebuiltAtAReusedIndexWithTheLandedHost_IsWhereTheHostDrawsIt()
     {
         byte[] demo = SyntheticPlayer.DemoWithBuilding((110, 928.5f));
-        DemoTimeline timeline = DemoTimeline.Build(demo);
         ReadOnlyMemory<byte> file = demo;
         using DemoHost host = new(
             [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
@@ -296,7 +291,7 @@ public sealed class ObserverRagdollsTests
         while (!host.Stopped && host.PlaybackTick < 119)
         {
             host.RunFrame(host.IntervalPerTick);
-            if (host.PlaybackTick >= 110 && ObserverRagdolls.BuildingOf(timeline, 55, host.PlaybackTick, host) is { } building)
+            if (host.PlaybackTick >= 110 && ObserverRagdolls.BuildingOf(host, 55) is { } building)
             {
                 aimed.Add(building.Origin.X);
             }

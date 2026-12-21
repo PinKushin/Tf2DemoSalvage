@@ -18,8 +18,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// </param>
 /// <remarks>
 /// **A view-time fact.** The engine sets bones up on demand — drawing, an attachment, a hitbox, a merge
-/// (<c>docs/RISKS.md</c> B878) — so which updates reset the cycle depends on what the camera saw. A timeline is shared, so
-/// the state lives with the view that drew it (<see cref="BoneSetups"/>), never on the track.
+/// (<c>docs/RISKS.md</c> B878) — so which updates reset the cycle depends on what the camera saw.
 /// </remarks>
 public readonly record struct BoneSetup(int SetUpAt, int ParityThen, int? AnchoredAt, IReadOnlyList<LayerGuard?>? Layers = null)
 {

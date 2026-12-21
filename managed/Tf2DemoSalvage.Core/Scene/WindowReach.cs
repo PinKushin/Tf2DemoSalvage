@@ -75,25 +75,10 @@ public sealed record WindowSettings(ClientInterp? Client = null, double DeathNot
 }
 
 /// <summary>
-/// The HUD's look-back spans in ticks: ONE conversion of the current settings (D220), never a fixed number of ticks.
+/// The HUD's look-back span in ticks: ONE conversion of the current settings (D220), never a fixed number of ticks.
 /// </summary>
-/// <remarks>
-/// It also measured how far back a checkpoint window's tracks and lists reached; the windows had no production reader
-/// and went with D283 group G's step 3b (`docs/findings/118`).
-/// </remarks>
 public static class WindowReach
 {
-    /// <summary>The HUD feed span in ticks.</summary>
-    /// <param name="settings">The viewer's settings.</param>
-    /// <param name="intervalPerTick">Seconds per tick; TF2's when the demo states none.</param>
-    /// <returns><see cref="WindowSettings.FeedSeconds"/> in ticks, rounded up.</returns>
-    public static int FeedTicks(WindowSettings settings, double intervalPerTick)
-    {
-        ArgumentNullException.ThrowIfNull(settings);
-
-        return Ticks(settings.FeedSeconds, intervalPerTick);
-    }
-
     /// <summary>
     /// A seek's HUD pre-roll in ticks (D275) — the one conversion, read by this reach's output lists and by the seek that
     /// runs it (`FramePresenter`).
@@ -111,7 +96,7 @@ public static class WindowReach
     /// <summary>Seconds in ticks, rounded up.</summary>
     private static int Ticks(double seconds, double intervalPerTick)
     {
-        double interval = intervalPerTick > 0d ? intervalPerTick : ScenePropTrack.Tf2TickInterval;
+        double interval = intervalPerTick > 0d ? intervalPerTick : SceneMath.Tf2TickInterval;
 
         // Rounded to a thousandth of a tick before the ceiling: an interval arrives as a float, and 12 s over 0.015f
         // widened to double is 800.0000179 ticks, which a bare ceiling makes 801 where the span is 800.

@@ -20,7 +20,7 @@ public sealed class PackedModelEventsConformanceTests
     [Test]
     public void AnimationEvents_OfAPackedModel_AreEverySequencesEventsWithoutPosing()
     {
-        SceneProp prop = new(4, Model, ScenePropTrack.Classify(Model), new ScenePose { Sequence = 1 }, null, ClientSideAnimated: true);
+        SceneProp prop = new(4, Model, SceneMath.Classify(Model), new ScenePose { Sequence = 1 }, null);
         EntityModelSet models = new();
         models.AnimationEvents().ShouldBeEmpty("nothing packed, nothing to walk");
 

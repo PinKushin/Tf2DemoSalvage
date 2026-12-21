@@ -12,13 +12,13 @@ using Tf2DemoSalvage.Scene.Hud;
 namespace Tf2DemoSalvage.Presentation;
 
 /// <summary>What one frame's target ID and weapon pickup traces are run against.</summary>
-/// <param name="Timeline">The loaded demo, or null.</param>
+/// <param name="Demo">The open demo, or null.</param>
 /// <param name="Loaded">The loaded map, or null.</param>
 /// <param name="Game">The opened install, for a dropped weapon's collide, or null.</param>
-/// <param name="PlayersShown">The players as the frame drew them at this tick, or null when it drew another tick.</param>
+/// <param name="PlayersShown">The players as the frame drew them at this tick, or null when it drew another tick: then the client's.</param>
 /// <param name="Eye">The first-person camera, asked for only once the local player is known to be able to look.</param>
 public readonly record struct IdTargetFrame(
-    DemoTimeline? Timeline,
+    DemoMoments? Demo,
     LoadedMap? Loaded,
     GameContent? Game,
     IReadOnlyList<ScenePlayer>? PlayersShown,
@@ -58,23 +58,21 @@ public sealed class IdTargets
 
     /// <summary>The HUD's state with what the local player is looking at, or with no target where he cannot look.</summary>
     /// <param name="state">The HUD's state this frame.</param>
-    /// <param name="tick">The HUD's tick.</param>
     /// <param name="frame">What this frame is traced against.</param>
     /// <returns>The state with its target, pickup trace and eye.</returns>
-    public HudState With(HudState state, int tick, in IdTargetFrame frame) => WithOver(state, tick, frame, frame.Loaded?.Level);
+    public HudState With(HudState state, in IdTargetFrame frame) => WithOver(state, frame, frame.Loaded?.Level);
 
     /// <summary>The same, over the map's geometry as data (D214).</summary>
     /// <param name="state">The HUD's state this frame.</param>
-    /// <param name="tick">The HUD's tick.</param>
     /// <param name="frame">What this frame is traced against; its map is not read here.</param>
     /// <param name="level">The map's geometry, or null for none.</param>
     /// <returns>The state.</returns>
-    internal HudState WithOver(HudState state, int tick, in IdTargetFrame frame, MapLevel? level)
+    internal HudState WithOver(HudState state, in IdTargetFrame frame, MapLevel? level)
     {
         _frame = frame;
         _level = level;
 
-        return WithIdTraces(state, tick);
+        return WithIdTraces(state);
     }
 
     /// <summary>`LIFE_ALIVE`.</summary>
@@ -102,11 +100,11 @@ public sealed class IdTargets
     /// their hulls and posed hitboxes (<see cref="IdTargetTraces"/>). The same traces answer `GetDroppedWeaponInRange`'s
     /// (tf_player_shared.cpp:14761), `TF_WEAPON_PICKUP_RANGE` long.
     /// </remarks>
-    private HudState WithIdTraces(HudState state, int tick)
+    private HudState WithIdTraces(HudState state)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
         if (!state.HasLocalPlayer || !state.Alive || state.ObserverMode > Core.Scene.ObserverModes.None
-            || _frame.Timeline is not { HasRecordedView: true } timeline || _level is not { } level
+            || _frame.Demo is not { HasRecordedView: true } demo || _level is not { } level
             || _frame.Eye() is not { } eye)
         {
             return state with { IdTarget = null };
@@ -117,7 +115,7 @@ public sealed class IdTargets
 
         // Their hulls where the frame drew them — `GetCollisionOrigin()` — beside the hitboxes posed there (B526); the
         // recording's newest frame put a running player's hull an interpolation delay ahead of his body.
-        foreach (ScenePlayer player in _frame.PlayersShown ?? timeline.PlayersAt(tick))
+        foreach (ScenePlayer player in _frame.PlayersShown ?? demo.Players())
         {
             if ((player.LifeState ?? Alive) == Alive)
             {

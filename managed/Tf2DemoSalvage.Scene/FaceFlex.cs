@@ -413,8 +413,6 @@ public sealed class ActorFace
 
     private readonly StudioFlexData _data;
     private readonly float[] _flexWeight;
-    private readonly Dictionary<double, float> _previousSceneTime = [];
-    private readonly Dictionary<double, float> _sceneTime = [];
     private readonly HashSet<int> _callers = [];
     private readonly Dictionary<string, float> _global = new(StringComparer.OrdinalIgnoreCase);
     private readonly FlexSettings?[] _phonemeClasses = new FlexSettings?[3];
@@ -501,25 +499,11 @@ public sealed class ActorFace
         ArgumentNullException.ThrowIfNull(scenes);
         ArgumentNullException.ThrowIfNull(voices);
 
-        BeginFrame(seconds, scenes);
+        BeginFrame(seconds);
 
         if (!_callers.Add(caller))
         {
             return;
-        }
-
-        List<(FaceScene Scene, float Now, float Previous)> clocks = [];
-
-        foreach (FaceScene scene in scenes)
-        {
-            float now = scene.Plan.TimeAt((float)(seconds - scene.StartedSeconds));
-
-            // A scene first seen this frame — its first frame, or the first after a seek — has no earlier clock; its
-            // own is taken, as the frame before would have been at most a frame behind.
-            float previous = _previousSceneTime.TryGetValue(scene.StartedSeconds, out float before) ? before : now;
-
-            _sceneTime[scene.StartedSeconds] = now;
-            clocks.Add((scene, now, previous));
         }
 
         // ProcessSceneEvents( true ): decay, then the flex animations.
@@ -528,11 +512,11 @@ public sealed class ActorFace
             Set(index, (float)(Get(index) * 0.95d));
         }
 
-        foreach ((FaceScene scene, float now, float previous) in clocks)
+        foreach ((SceneTaunt plan, float now, float previous) in scenes)
         {
-            float global = SceneRamp(scene.Plan, now);
+            float global = SceneRamp(plan, now);
 
-            foreach (SceneFlexAnimation animation in scene.Plan.FlexAnimations)
+            foreach (SceneFlexAnimation animation in plan.FlexAnimations)
             {
                 if (previous < animation.Start || previous > animation.End)
                 {
@@ -555,11 +539,11 @@ public sealed class ActorFace
         }
 
         // ProcessSceneEvents( false ): the expressions.
-        foreach ((FaceScene scene, float now, float previous) in clocks)
+        foreach ((SceneTaunt plan, float now, float previous) in scenes)
         {
-            float global = SceneRamp(scene.Plan, now);
+            float global = SceneRamp(plan, now);
 
-            foreach (SceneExpression expression in scene.Plan.Expressions)
+            foreach (SceneExpression expression in plan.Expressions)
             {
                 if (previous < expression.Start || previous > expression.End)
                 {
@@ -583,15 +567,11 @@ public sealed class ActorFace
     }
 
     /// <summary>
-    /// A frame's bookkeeping, drawn or not — once per distinct time: each scene's clock moves on, so the one
-    /// <c>EventThink</c> tests next frame is this frame's, and the history interpolates and latches.
+    /// A frame's bookkeeping, drawn or not — once per distinct time: the history interpolates and latches.
     /// </summary>
     /// <param name="seconds">Demo seconds now.</param>
-    /// <param name="scenes">The scenes the actor is in.</param>
-    public void BeginFrame(double seconds, IReadOnlyList<FaceScene> scenes)
+    public void BeginFrame(double seconds)
     {
-        ArgumentNullException.ThrowIfNull(scenes);
-
         if (!double.IsNaN(LastSeconds) && !(seconds < LastSeconds) && !(seconds > LastSeconds))
         {
             return;
@@ -603,20 +583,8 @@ public sealed class ActorFace
         // amount as the last frame left it; after a seek back or on the first frame, this one's.
         _frameRead = !double.IsNaN(LastSeconds) && LastSeconds < seconds ? LastSeconds : seconds;
 
-        foreach ((double started, float now) in _sceneTime)
-        {
-            _previousSceneTime[started] = now;
-        }
-
-        _sceneTime.Clear();
         _callers.Clear();
         LastSeconds = seconds;
-
-        // `C_SceneEntity::ClientThink` runs whatever is drawn: this frame's clock is the next frame's previous.
-        foreach (FaceScene scene in scenes)
-        {
-            _sceneTime[scene.StartedSeconds] = scene.Plan.TimeAt((float)(seconds - scene.StartedSeconds));
-        }
 
         if (_history is not null)
         {
@@ -855,8 +823,4 @@ public sealed class ActorFace
 
         _flexWeight[index] = value;
     }
-
-    /// <summary>The scenes' clocks a test can read back.</summary>
-    /// <returns>Scene start (demo seconds) to the scene time it was at last step.</returns>
-    public IReadOnlyDictionary<double, float> SceneTimes() => _previousSceneTime.ToDictionary(p => p.Key, p => p.Value);
 }

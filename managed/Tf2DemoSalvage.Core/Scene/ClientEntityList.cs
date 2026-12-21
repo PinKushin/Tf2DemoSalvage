@@ -91,12 +91,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             return;
         }
 
-        GestureContext context = DemoTimeline.GestureContextOf(effect, table, alwaysLoser, ClassScripts?.Invoke());
+        GestureContext context = ClientReads.PostureOf(effect, table, alwaysLoser, ClassScripts?.Invoke());
         int restarts = Gestures.MainRestarts(index);
 
         // The air walk as the event reads it, before the event writes anything (`tf_playeranimstate.cpp:1141`).
         GestureContext posture = context with { InAirWalk = Gestures.InAirWalk(index) };
-        Gestures.Record(PlayerGestureFeed.EventClassName, effect, curTime, context, curTime);
+        Gestures.Record(PlayerGestureFeed.EventClassName, effect, curTime, context);
         ApplyMainRestarts(target, Gestures, restarts, curTime);
 
         // The attack, pre-fire and post-fire events send the held weapon their gesture's own activity
@@ -124,8 +124,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
     /// <summary>
     /// `CMultiPlayerAnimState::RestartMainSequence` (`multiplayer_animstate.cpp:787-795`) for each call the feed counted since
-    /// <paramref name="before"/>: `m_flAnimTime = gpGlobals->curtime`, `SetCycle( 0 )`. The feed counts the calls, so the
-    /// timeline can restart a drawn cycle; the host restarts the player's own, as the engine does, the moment it is called.
+    /// <paramref name="before"/>: `m_flAnimTime = gpGlobals->curtime`, `SetCycle( 0 )`. The feed counts the calls;
+    /// the cycle restarts as the anim state's call returns.
     /// </summary>
     /// <param name="player">The player.</param>
     /// <param name="gestures">The feed that counted.</param>
@@ -203,7 +203,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     }
 
     /// <summary>`gpGlobals->interval_per_tick`.</summary>
-    public float IntervalPerTick { get; set; } = (float)ScenePropTrack.Tf2TickInterval;
+    public float IntervalPerTick { get; set; } = (float)SceneMath.Tf2TickInterval;
 
     /// <summary>`gpGlobals->maxClients`: `cl.m_nMaxClients`, which `CClientState::ProcessServerInfo` takes from the message.</summary>
     public int MaxClients { get; set; }
@@ -510,6 +510,10 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             }
 
             bool created = entity.DataChangeEventCreated;
+            if (created)
+            {
+                entity.Created = (curtime, entity.NetworkOrigin[0], entity.NetworkOrigin[1], entity.NetworkOrigin[2]);
+            }
 
             // `C_TFProjectile_Arrow::OnDataChanged` replaces the rocket's and calls no base: on creation it only joins the
             // think list (`c_tf_projectile_arrow.cpp:63-70`); the healing bolt's and the grappling hook's call it (`:209`, `:215`).
@@ -741,6 +745,13 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         PlayerConditions landed = PlayerConditions.Received(was, player.Conditions, player.SentConditions);
         PlayerConditions now = landed;
         bool local = player.Index == LocalPlayer;
+
+        if (local)
+        {
+            // Run in `OnPreDataChanged`, on the player as the frame before left him, which the glow keeps.
+            player.ChargeGlow ??= new LocalChargeGlow();
+            player.ChargeGlow.Think(player.SharedThinkTime);
+        }
 
         // `OnConditionAdded`/`OnConditionRemoved` for 35 (`:1618`, `:1908`), as the data lands (B906).
         bool charging = landed.Has(PlayerConditions.CritBoostedDemoCharge);
@@ -1049,13 +1060,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         // `HierarchySetParent( m_hNetworkMoveParent )` (`:2604`), after the latch: the latch saw the previous links.
         HierarchySetParent(entity, entity.ResolvedMoveParent is { } parent ? Get(parent) : null);
 
-        // `ValidateModelIndex` (`:2609`): `SetModelPointer` runs `OnNewModel`, then `UpdateVisibility`, when the model changes
-        // (`:1782-1792`).
-        if (!string.Equals(entity.ModelPath, entity.LoadedModelPath, StringComparison.Ordinal))
-        {
-            OnNewModel(entity, clock.CurTime);
-            UpdateVisibility(entity);
-        }
+        // `ValidateModelIndex` (`:2609`).
+        SetModelPointer(entity, clock.CurTime);
 
         if (created)
         {
@@ -1092,6 +1098,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             }
 
             SetLocalAngles(entity, _engineViewAngles);
+
+            // `if ( !m_bWasFreezeFraming && GetObserverMode() == OBS_MODE_FREEZECAM )` (`:885-888`).
+            entity.FreezeFrameStart = entity.InFreezeCam ? entity.FreezeFrameStart ?? clock.CurTime : null;
         }
 
         // Its tail, every player: "If we are updated while paused, allow the player origin to be snapped by the server"
@@ -1117,7 +1126,22 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         }
 
         // `C_SceneEntity::PostDataUpdate`, after the base (`c_sceneentity.cpp:260-361`).
-        entity.Scene?.PostDataUpdate(this, created, ScenePlans);
+        entity.Scene?.PostDataUpdate(this, created, ScenePlans, clock.CurTime);
+    }
+
+    /// <summary>
+    /// `C_BaseEntity::SetModelPointer` (`c_baseentity.cpp:1782-1792`) of <see cref="ClientEntity.ModelPath"/>: when the model
+    /// changes, `OnNewModel`, then `UpdateVisibility`.
+    /// </summary>
+    /// <param name="entity">The entity, its path already the one to hold.</param>
+    /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
+    internal void SetModelPointer(ClientEntity entity, float curtime)
+    {
+        if (!string.Equals(entity.ModelPath, entity.LoadedModelPath, StringComparison.Ordinal))
+        {
+            OnNewModel(entity, curtime);
+            UpdateVisibility(entity);
+        }
     }
 
     /// <summary>
@@ -1504,7 +1528,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 // The move's `SetGroundEntity` into the predicted `m_hGroundEntity` (`c_baseplayer.cpp:405`).
                 if (command.OnGround is { } grounded)
                 {
-                    local.GroundEntity = DemoTimeline.PredictedGround(local.GroundEntity, grounded);
+                    local.GroundEntity = ClientReads.PredictedGround(local.GroundEntity, grounded);
                 }
 
                 // His `PhysicsSimulate` runs the command (`RunCommand`, `prediction.cpp:882-980`) at its curtime, its
@@ -1998,7 +2022,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             if (entity.AnimState is { } animState)
             {
                 AnimStateFrame? frame = entities is not null &&
-                    DemoTimeline.BodyOf(entity.Index, entities, alwaysLoser, ClassScripts?.Invoke()) is { } body
+                    ClientReads.PlayerBodyOf(entity.Index, entities, alwaysLoser, ClassScripts?.Invoke()) is { } body
                         ? new AnimStateFrame(body, Gestures, clock.CurTime, tick, TranslateActivity, WeaponPoseParameters)
                         : null;
                 (float Pitch, float Yaw) eyes = EyeAnglesOf(entity);
@@ -2037,7 +2061,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
         float cycle = entity.Cycle[0] + (interval * SequenceCycleRate(entity) * entity.PlaybackRate);
         entity.AnimTime = curtime;
-        entity.Cycle[0] = ScenePropTrack.FrameAdvanceCycle(cycle, model.SequenceLooping?.Invoke(entity.Sequence) ?? false);
+        entity.Cycle[0] = SceneMath.FrameAdvanceCycle(cycle, model.SequenceLooping?.Invoke(entity.Sequence) ?? false);
     }
 
     /// <summary>
@@ -2236,7 +2260,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
                 float[] oldest = watcher.ValuesAt(info.Oldest);
                 oldest[ClientEntity.LayerSequence] = head[ClientEntity.LayerSequence];
-                oldest[ClientEntity.LayerCycle] = loops ? ScenePropTrack.LoopingLerp(from, to, num) : from + ((to - from) * num);
+                oldest[ClientEntity.LayerCycle] = loops ? SceneMath.LoopingLerp(from, to, num) : from + ((to - from) * num);
                 oldest[ClientEntity.LayerWeight] = head[ClientEntity.LayerWeight];
             }
 

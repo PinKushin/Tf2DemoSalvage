@@ -416,7 +416,7 @@ public sealed class ClientDecalsConformanceTests
     {
         using DemoHost host = Played([Shot(100)], victim: Standing(Victim, 0f, team));
 
-        TimelineMoments.ShotsOf(host).ShouldNotBeNull().Impacts.ShouldHaveSingleItem().Struck.ShouldBe(Victim, "the control: he stopped it");
+        DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts.ShouldHaveSingleItem().Struck.ShouldBe(Victim, "the control: he stopped it");
         DecalsOf(host).Models.Count.ShouldBe(held);
         DecalsOf(host).World.ShouldNotBeNull().Count.ShouldBe(0, "his body stopped it before the wall");
     }
@@ -485,7 +485,7 @@ public sealed class ClientDecalsConformanceTests
     {
         using DemoHost host = Played([Shot(100, 100f, 100f)], level: Level(face: -1f, contents));
 
-        TimelineMoments.ShotsOf(host).ShouldNotBeNull().Impacts.Count.ShouldBe(1, "the control: the wall stopped it");
+        DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts.Count.ShouldBe(1, "the control: the wall stopped it");
         DecalsOf(host).World.ShouldNotBeNull().Count.ShouldBe(held);
     }
 

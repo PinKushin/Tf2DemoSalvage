@@ -292,10 +292,12 @@ public sealed class LevelSystems
     /// <summary>Serialises <see cref="Install"/>'s first open.</summary>
     private readonly System.Threading.Lock _installGate = new();
 
+    /// <summary>The open demo's client as it stands now, for where an entity's sounds are; null with none.</summary>
+    public Func<DemoHost?> Client { get; set; } = static () => null;
+
     /// <summary>Reads a level and tells every system about it.</summary>
     /// <param name="bytes">The BSP.</param>
     /// <param name="game">What the install provides.</param>
-    /// <param name="timeline">The decoded demo, or null when none is open; read only for the sound origins.</param>
     /// <param name="precached">The open demo's precache table arrivals (<see cref="DemoPreRead.Precached"/>), or null with none open.</param>
     /// <param name="items">Every (class, item) the demo's entities carry (<see cref="DecodedDemo.Items"/>); empty with none.</param>
     /// <param name="textureQuality">How far to downscale textures.</param>
@@ -306,7 +308,6 @@ public sealed class LevelSystems
     public LoadedMap Load(
         ReadOnlyMemory<byte> bytes,
         GameContent game,
-        DemoTimeline? timeline,
         IReadOnlyList<PrecacheArrival>? precached,
         CarriedItems items,
         int textureQuality,
@@ -356,9 +357,7 @@ public sealed class LevelSystems
         }
 
         // Each channel follows its entity every frame, a brush model from its centre (B724, `SoundOrigins`).
-        _sound.EntityOrigin = timeline is null
-            ? static (_, _) => null
-            : SoundOrigins.For(timeline, map.Level.BrushModels, levelRead);
+        _sound.EntityOrigin = SoundOrigins.For(() => Client(), map.Level.BrushModels, levelRead);
 
         _soundscape.Placements = _soundscape.Catalog is { } loaded
             ? SoundscapePlacements.From(map.Level.Entities, loaded, map.Level.Leaves, map.Level.BrushModels)

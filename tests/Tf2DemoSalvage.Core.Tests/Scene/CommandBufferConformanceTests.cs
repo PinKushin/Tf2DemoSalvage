@@ -207,10 +207,12 @@ public sealed class CommandBufferConformanceTests
                 },
             });
 
-        // He is predictable from the first frame's `OnRenderStart`, after its prediction (`cdll_client_int.cpp:2194`), so
-        // the second frame is the first to predict.
-        host.RunFrame(host.IntervalPerTick);
-        host.RunFrame(host.IntervalPerTick);
+        // He is predictable from his first frame's `OnRenderStart`, after its prediction (`cdll_client_int.cpp:2194`), so
+        // the frame after it is the first to predict.
+        while (handed is null && !host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
 
         handed.ShouldBeSameAs(host.Input);
     }
@@ -283,16 +285,21 @@ public sealed class CommandBufferConformanceTests
                         (0f, 300f, 0f)))]),
             });
 
+        // Past the first acknowledgement, at 1101: its count starts at the signon's 0, so its slot is no predicted frame's.
         bool resetSeen = false;
-        for (int frame = 0; frame < 115 && !host.Stopped; frame++)
+        while (!host.Stopped)
         {
             host.RunFrame(host.IntervalPerTick);
-            ClientEntity recorder = host.Entities!.Get(1)!;
+            if (host.Entities?.Get(1) is not { } recorder)
+            {
+                continue;
+            }
+
             // `Interp_Reset` leaves three entries at its one time (`interpolatedvar.h:740-752`); a latch leaves one.
             for (int entry = 2; entry < recorder.OriginWatcher.Count; entry++)
             {
                 int at = BitConverter.SingleToInt32Bits(recorder.OriginWatcher.ChangeTimeAt(entry));
-                resetSeen |= recorder.OriginWatcher.ChangeTimeAt(entry) > 1000 * host.IntervalPerTick &&
+                resetSeen |= recorder.OriginWatcher.ChangeTimeAt(entry) > 1101.5f * host.IntervalPerTick &&
                     BitConverter.SingleToInt32Bits(recorder.OriginWatcher.ChangeTimeAt(entry - 1)) == at &&
                     BitConverter.SingleToInt32Bits(recorder.OriginWatcher.ChangeTimeAt(entry - 2)) == at;
             }
@@ -354,15 +361,13 @@ public sealed class CommandBufferConformanceTests
     }
 
     /// <summary>
-    /// The host's buffer against the timeline's lists, the control: a POV demo of 151 packets, each acknowledging the
-    /// usercmd before the one read just ahead of it, played to its end. The host holds the last 90 of each the timeline
-    /// recorded, at the same ticks.
+    /// A POV demo of 151 usercmds, 5001 to 5151 at ticks 100 to 250, and a packet after each acknowledging the usercmd
+    /// before it, played to its end: the host holds the last 90 of each.
     /// </summary>
     [Test]
-    public void Input_APlayedPovDemo_IsTheLast90OfTheTimelinesLists()
+    public void Input_APlayedPovDemo_IsTheLast90OfWhatItRead()
     {
         byte[] demo = WithInput(SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, lastTick: 250));
-        DemoTimeline timeline = DemoTimeline.Build(demo);
         ReadOnlyMemory<byte> file = demo;
         using DemoHost host = new(
             [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
@@ -375,10 +380,8 @@ public sealed class CommandBufferConformanceTests
             host.RunFrame(host.IntervalPerTick);
         }
 
-        // The two packets at tick 0 (the empty full snapshot and svc_ServerInfo) carry a zeroed acknowledgement too.
-        (timeline.UserCommands.Count, timeline.PacketAcknowledgements.Count).ShouldBe((151, 153));
-        host.Input.Commands.ShouldBe(timeline.UserCommands.TakeLast(CommandBuffer.MultiplayerBackup));
-        host.Input.Packets.ShouldBe(timeline.PacketAcknowledgements.TakeLast(CommandBuffer.MultiplayerBackup));
+        host.Input.Commands.Select(command => command.Sequence).ShouldBe(Enumerable.Range(5062, 90));
+        host.Input.Packets.ShouldBe(Enumerable.Range(161, 90).Select(tick => (tick, tick + 4900)));
     }
 
     /// <summary>Before each packet past the first full one, a usercmd; the packet acknowledges the one before it.</summary>

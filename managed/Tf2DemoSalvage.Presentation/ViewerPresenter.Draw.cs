@@ -199,12 +199,10 @@ public sealed partial class ViewerPresenter
     /// <param name="playing">Whether the transport is playing: paused draws an uninterpolated pose (B399).</param>
     public void Show(double tick, bool playing)
     {
-        // **`EnsureWeaponRoles()` was called here until 2026-08-26** (B188, D90). It was the last
-        // non-view work in the frame path: one line reaching for `_timeline` and `_game` on every
-        // frame, to keep `MomentScene.Appearance` current. `MomentPresenter` asks
-        // `PlayerAppearances` now, still before the sampling and still outside both timers — the
-        // first call reads weapon scripts out of the archives at an ICE decryption each, and
-        // charging that to `sampling` or to `posing` would misname the same spike either way.
+        // The client stands at this tick now (`RunClient`), so a name asked for can be looked up in its roster, before the camera
+        // reads whom it follows.
+        _camera.FindSpectated();
+        StepCorpseRecord();
         _moments.Show(
             tick,
             new MomentView(

@@ -13,7 +13,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 public sealed record SceneGameEvent(int Tick, string Name, IReadOnlyDictionary<string, object?> Values, IReadOnlyDictionary<int, PlayerInfo> Roster)
 {
     /// <summary>
-    /// The ordinal of the `Packet` or `Signon` command that carried it, counted from the file's first (<see cref="LocalVisionHistory.Reads"/>);
+    /// The ordinal of the `Packet` or `Signon` command that carried it, counted from the file's first;
     /// which skip read loop heard it (B873 review 11, items 5-6). Required (review 12, item 13): the build stamps every event
     /// it reads; an event the client makes itself, which no skip resolves, says 0.
     /// </summary>

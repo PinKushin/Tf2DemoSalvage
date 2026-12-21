@@ -133,18 +133,8 @@ public sealed class WeaponStateOverTimeTests
 
     /// <summary>The one weapon prop's state at a tick, as the scene would receive it.</summary>
     /// <remarks>
-    /// Asked through `PropsAt` rather than off the track, because that is the call the viewer makes
-    /// and the field is read from the prop it hands back. A test that reached into the track could
-    /// pass while `PropsAt` went on copying the scalar.
+    /// Asked of the prop the host builds, drawn or not: a holstered weapon is not drawn, and says so by this field.
     /// </remarks>
-    private static int? WeaponAt(DemoTimeline timeline, double tick)
-    {
-        List<SceneProp> props = [];
-        timeline.PropsAt(tick, props);
-
-        return props
-            .Where(prop => prop.EntityIndex == SyntheticWeapon.WeaponEntityIndex)
-            .Select(prop => prop.WeaponState)
-            .FirstOrDefault();
-    }
+    private static int? WeaponAt(DemoTimeline timeline, int tick) =>
+        timeline.PropAt(tick, SyntheticWeapon.WeaponEntityIndex)?.WeaponState;
 }

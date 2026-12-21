@@ -238,27 +238,8 @@ internal sealed class TfWeaponModels
         && _arrivals.TryGetValue(weapon, out int at)
         && at > _playerQueued.GetValueOrDefault(player.Slot, -1);
 
-    /// <summary>One input: kept for the playback side, and applied to the build's own step.</summary>
-    private void Record(in VisionInput input)
-    {
-        if (Step is null)
-        {
-            return;
-        }
-
-        if (KeepsHistory)
-        {
-            Vision.Record(input);
-        }
-
-        Step.Apply(input);
-    }
-
-    /// <summary>
-    /// Whether the inputs are kept for a replay (<see cref="Vision"/>): the timeline's build, which cannot know the watcher's
-    /// frames. The host runs its step at its own frames, as the engine's client does, and keeps no history (D283 group G).
-    /// </summary>
-    public bool KeepsHistory { get; set; } = true;
+    /// <summary>One input, applied to the step.</summary>
+    private void Record(in VisionInput input) => Step?.Apply(input);
 
     /// <summary>
     /// A player's `m_Providers` as his attribute manager holds them, in the list's own order: what his hooks visit after
@@ -268,16 +249,9 @@ internal sealed class TfWeaponModels
     /// <returns>The providers' entity indices; empty before any joined.</returns>
     public IReadOnlyList<int> Providers(int player) => Step?.Providers(player) ?? [];
 
-    /// <summary>Starts the build's step and the record once the install's facts are known.</summary>
+    /// <summary>Starts the step once the install's facts are known.</summary>
     /// <param name="facts">The install's facts.</param>
-    public void UseFacts(IModelFacts facts)
-    {
-        if (Step is null)
-        {
-            Step = new VisionStep(facts);
-            Vision.Facts = facts;
-        }
-    }
+    public void UseFacts(IModelFacts facts) => Step ??= new VisionStep(facts);
 
     /// <summary>One entity's `OnDataChanged`, as far as attribute provision goes (<see cref="VisionStep.DataChanged"/>).</summary>
     /// <param name="slot">The entity.</param>
@@ -312,7 +286,7 @@ internal sealed class TfWeaponModels
                 ? entities.Received(entity)
                 : entity.Properties;
 
-            if (created || Carries(received, DemoTimeline.CombatWeaponTable, "m_iState"))
+            if (created || Carries(received, ClientReads.CombatWeaponTable, "m_iState"))
             {
                 WeaponStateReceived(entity.EntityIndex);
             }
@@ -387,7 +361,7 @@ internal sealed class TfWeaponModels
     /// <summary>`g_nLocalPlayerVisionFlagsWeaponsCheck` as the last frame computed it.</summary>
     public int WeaponVisionFlags => Step?.WeaponVision ?? 0;
 
-    /// <summary>How many times `AddProvider` ran: the build's own count, for <see cref="DemoTimeline.ProvisionsRegistered"/>.</summary>
+    /// <summary>How many times `AddProvider` ran.</summary>
     public int ProvisionsAdded => Step?.ProvisionsAdded ?? 0;
 
     /// <summary>How many times an item's parity changed and `ReapplyProvision` ran for it (`attribute_manager.cpp:146-160`).</summary>
@@ -465,12 +439,6 @@ internal sealed class TfWeaponModels
         Step?.CommitRender();
     }
 
-    /// <summary>
-    /// The local player's vision flags as each frame computed them, without the watcher's `tf_spectate_pyrovision`, which
-    /// the view adds (B873 review 6, items 2-3).
-    /// </summary>
-    public LocalVisionHistory Vision { get; } = new();
-
     /// <summary>`g_nLocalPlayerVisionFlags` as the last frame computed it: what `ValidateModelIndex` reads (review 5, item 5).</summary>
     public int VisionFlags => Step?.Vision ?? 0;
 
@@ -531,7 +499,7 @@ internal sealed class TfWeaponModels
 
         call.Track.ClientModelIndex = world;
 
-        return string.Equals(world, call.Track.HeldModel, StringComparison.Ordinal) ? null : world;
+        return string.Equals(world, call.Track.ModelPath, StringComparison.Ordinal) ? null : world;
     }
 
     /// <summary>
@@ -728,7 +696,7 @@ internal sealed class TfWeaponModels
 
         return halloween is null && pyro is null && rome is null && none is null && world is null && parachuteOwner is null
             ? null
-            : new VisionModels(halloween, pyro, rome, none, world, worldPyro, null, parachuteOwner, open, closed, wireModel);
+            : new VisionModels(halloween, pyro, rome, none, world, worldPyro, parachuteOwner, open, closed, wireModel);
     }
 
     /// <summary>
@@ -847,7 +815,7 @@ internal sealed class TfWeaponModels
             return;
         }
 
-        bool restatesViewModel = Carries(received, DemoTimeline.CombatWeaponTable, ViewModelIndexProperty);
+        bool restatesViewModel = Carries(received, ClientReads.CombatWeaponTable, ViewModelIndexProperty);
         if (call.State.JustCreated)
         {
             call.Track.CreatedViewModel = call.Context.Facts.CreatedViewModel(call.Question) is { Length: > 0 } name
@@ -886,7 +854,7 @@ internal sealed class TfWeaponModels
     /// </list>
     /// **Lookups are `modelinfo->GetModelIndex`** (<see cref="Index"/>); none of the hard-coded models is translated.
     /// </remarks>
-    private bool WorldModelIndex(ref WeaponCall call, EntityState weapon, IWeaponModelState? track, out string? model)
+    private bool WorldModelIndex(ref WeaponCall call, EntityState weapon, ClientEntity? track, out string? model)
     {
         ModelPrecache precache = call.Context.Precache;
 
@@ -964,7 +932,7 @@ internal sealed class TfWeaponModels
 
     /// <summary>`m_iCachedModelIndex` of a weapon (`tf_weaponbase.cpp:3597-3607`): computed while it is 0, then kept.</summary>
     /// <remarks>
-    /// **Three states on the track** (<see cref="ScenePropTrack.CachedWorldModel"/>): null while it is 0 — the constructor's
+    /// **Three states on the entity** (<see cref="ClientEntity.CachedWorldModel"/>): null while it is 0 — the constructor's
     /// (`:335`), or an empty name's when the precache's entry 0 is "" — so it is asked again; "" for -1, kept for good; a
     /// path. `GetModelIndex` returns -1 for a name neither the precache, `DynamicModels` nor the client's own dynamic models
     /// hold (`engine.dll`, read 2026-11-27: `CModelInfoClient::GetModelIndex` is a lookup in each, no registration), so a
@@ -972,7 +940,7 @@ internal sealed class TfWeaponModels
     /// no answer at all, which leaves the cache at 0 to be asked next time — the build's own state, not the engine's.
     /// Asked once per update for <paramref name="call"/>'s own weapon, whichever of the two calls comes first.
     /// </remarks>
-    private static bool CachedWorldModel(ref WeaponCall call, EntityState weapon, IWeaponModelState? track, out string? cached)
+    private static bool CachedWorldModel(ref WeaponCall call, EntityState weapon, ClientEntity? track, out string? cached)
     {
         if (track?.CachedWorldModel is { } held)
         {
@@ -1012,7 +980,7 @@ internal sealed class TfWeaponModels
     }
 
     /// <summary>Keeps a computed index unless it is 0 (an empty name's), and answers it.</summary>
-    private static bool Cache(IWeaponModelState? track, string? index, out string? cached)
+    private static bool Cache(ClientEntity? track, string? index, out string? cached)
     {
         if (index is not { Length: 0 } && track is not null)
         {
@@ -1299,7 +1267,6 @@ internal sealed class TfWeaponModels
 internal readonly record struct WeaponContext(
     EntityStateTable Entities,
     ModelPrecache Precache,
-    Dictionary<int, ScenePropTrack> Tracks,
     int Protocol,
     int? RecorderSlot,
     bool IsSourceTv,
@@ -1308,23 +1275,20 @@ internal readonly record struct WeaponContext(
     TfWeaponModels Weapons,
     ClientEntityList? Host = null)
 {
-    /// <summary>Another weapon's client model state: the host's entity, or the timeline's track while it builds (D295).</summary>
+    /// <summary>Another weapon as the client holds it.</summary>
     /// <param name="index">The weapon's entity index.</param>
-    /// <returns>Its state; null for none.</returns>
-    public IWeaponModelState? StateOf(int index) => Host is { } host ? host.Get(index) : Tracks.GetValueOrDefault(index);
+    /// <returns>Its entity; null for none.</returns>
+    public ClientEntity? StateOf(int index) => Host?.Get(index);
 }
 
 /// <summary>One TF weapon update: its inputs, and what it asked the install, so neither is asked twice (review 3, item 11).</summary>
-internal struct WeaponCall(EntityState state, IWeaponModelState track, int? owner, bool firstPerson, WeaponContext context)
+internal struct WeaponCall(EntityState state, ClientEntity track, int? owner, bool firstPerson, WeaponContext context)
 {
     /// <summary>The weapon.</summary>
     public EntityState State { get; } = state;
 
-    /// <summary>Its client model state: the host's entity, or the timeline's track.</summary>
-    public IWeaponModelState Track { get; } = track;
-
-    /// <summary>The timeline's track, which its own build stamps; null on the host.</summary>
-    public ScenePropTrack? Prop { get; init; }
+    /// <summary>The weapon's client entity, which holds its model state.</summary>
+    public ClientEntity Track { get; } = track;
 
     /// <summary>`GetOwner()`'s slot, resolved with its serial.</summary>
     public int? Owner { get; } = owner;
@@ -1334,9 +1298,6 @@ internal struct WeaponCall(EntityState state, IWeaponModelState track, int? owne
 
     /// <summary>The recording.</summary>
     public WeaponContext Context { get; } = context;
-
-    /// <summary>The commands read through the packet that carried it (B873 review 13, item 1).</summary>
-    public int Read { get; init; }
 
     private WeaponModelQuestion? _question;
 

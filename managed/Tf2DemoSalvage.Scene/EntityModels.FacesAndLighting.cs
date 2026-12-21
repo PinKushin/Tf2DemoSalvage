@@ -604,7 +604,7 @@ public sealed partial class EntityModelSet
 
         // The arguments taken into locals, in the order C# evaluates them, so each is timed apart.
         long scenesAt = Stopwatch.GetTimestamp();
-        IReadOnlyList<FaceScene> scenes = Faces?.Scenes(actor, seconds) ?? GestureScenes(prop);
+        IReadOnlyList<FaceScene> scenes = Faces?.Scenes(actor) ?? [];
         long voicesAt = Stopwatch.GetTimestamp();
         IReadOnlyList<FaceVoice> voices = Faces?.Voices(actor, seconds) ?? [];
         long stepAt = Stopwatch.GetTimestamp();
@@ -634,9 +634,8 @@ public sealed partial class EntityModelSet
 
     /// <summary>
     /// Every player's frame start, drawn or not: the engine interpolates and latches each client-animated entity every
-    /// frame (`InterpolateServerEntities`, `UpdateClientSideAnimations`, `cdll_client_int.cpp:2156`, `:2189`) and each
-    /// scene thinks every frame (`C_SceneEntity::ClientThink`), whatever is on screen — so a face that returns to view is
-    /// current. Only `SetupGlobalWeights` — the decay, the flex animations, the expressions — waits for a draw.
+    /// frame (`InterpolateServerEntities`, `UpdateClientSideAnimations`, `cdll_client_int.cpp:2156`, `:2189`), whatever is on
+    /// screen — so a face that returns to view is current. Only `SetupGlobalWeights` — the decay, the flex animations, the expressions — waits for a draw.
     /// </summary>
     private void BeginFaces(IReadOnlyList<SceneProp> props, double seconds)
     {
@@ -648,7 +647,7 @@ public sealed partial class EntityModelSet
 
                 if (_faces.TryGetValue(prop.EntityIndex, out (string Model, ActorFace Face) face))
                 {
-                    face.Face.BeginFrame(seconds, Faces?.Scenes(prop.EntityIndex, seconds) ?? GestureScenes(prop));
+                    face.Face.BeginFrame(seconds);
                 }
             }
         }
@@ -682,10 +681,6 @@ public sealed partial class EntityModelSet
         prop.ModelPath.StartsWith("models/player/", StringComparison.OrdinalIgnoreCase) &&
         prop.ModelPath.IndexOf('/', "models/player/".Length) < 0;
 
-    /// <summary>Without a recording's sources, the gesture slot's scenes — the scene a test hands a prop.</summary>
-    private static List<FaceScene> GestureScenes(SceneProp prop) =>
-        [.. (prop.Pose.Gestures ?? []).Where(g => g.Taunt is not null)
-            .Select(g => new FaceScene(g.Taunt!, g.StartedSeconds, g.StoppedSeconds))];
 
     /// <summary><c>RunFlexDelay</c> on the drawing entity's own delayed weights.</summary>
     private float[] Delayed(int entity, float[] weights, double seconds)

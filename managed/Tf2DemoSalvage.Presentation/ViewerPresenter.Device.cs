@@ -134,11 +134,10 @@ public sealed partial class ViewerPresenter
         // **The one per-frame view setup, so this is what advances the chase camera's recovery** —
         // `CViewRender::SetUpView` computes the view once and everything downstream reads it.
         // **Its far plane is `GetZFar`** (`view.cpp:598-622`, `:633-638`): `SetUpViews` reads the local player's fog `farz` at
-        // render start, before this frame's `RenderView`, which the landed host captured when it ran the frame.
-        TimelineMoments? moments = _moments.Source as TimelineMoments;
+        // render start, before this frame's `RenderView`, which the host captured when it ran the frame.
         WindowFrame frame = Window.Frame();
         FreeCamera viewing = _camera.ViewCameraNow(frame.DemoFrameSeconds)
-            .WithFarZ(TickFeeds.MainViewFarZ(moments?.LandedHost(frame.Tick)));
+            .WithFarZ(TickFeeds.MainViewFarZ(_client?.Host));
 
         _lastViewing = viewing;
 
@@ -150,7 +149,7 @@ public sealed partial class ViewerPresenter
 
         // Above Valve, D279 (B915): the bloom amount holds while the viewer is paused, and a paused seek lands on the playthrough's.
         // A frame held while its seek's jump waits (D292) keeps the bloom it had: the jump is the landing's (Fable, review 2).
-        device.BloomHold = Holding ? device.BloomHold with { Held = true } : _pausedBloom.Next(frame.ViewerPaused, frame.Tick, _timeline, _jumps.Jumps);
+        device.BloomHold = Holding ? device.BloomHold with { Held = true } : _pausedBloom.Next(frame.ViewerPaused, frame.Tick, _client, _jumps.Jumps);
 
         // The exposure walks by game frame time and resets when the followed player changes (B514).
         device.ExposureSeconds = exposureSeconds;
@@ -160,11 +159,11 @@ public sealed partial class ViewerPresenter
 
         // **The host renders through what that view decided** (D283 group B): `CViewRender::RenderView` follows `SetUpViews`,
         // and its freeze frame, `DrawMonitors`, 3D sky and world fog calls are this frame's view's.
-        moments?.Playback?.Render(device.ViewGates);
-        LogSnapshot(moments?.Playback);
+        _playback?.Render(device.ViewGates);
+        LogSnapshot(_playback);
 
-        // **The fog in force at this tick, from the demo** (B139): the landed host's render, else the timeline's record.
-        TickFeeds feeds = _camera.FeedsNow(tick => moments?.LandedHost(tick));
+        // **The fog in force at this tick, from the demo** (B139): the host's render.
+        TickFeeds feeds = _camera.FeedsNow();
 
         device.WorldFog = feeds.WorldFog;
         device.ClearFogColor = feeds.ClearFogColor;

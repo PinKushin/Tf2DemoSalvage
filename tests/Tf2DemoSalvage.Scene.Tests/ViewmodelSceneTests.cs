@@ -26,7 +26,6 @@ namespace Tf2DemoSalvage.Scene.Tests;
 public sealed class ViewmodelSceneTests
 {
     private const int Player = 3;
-    private const int Tick = 100;
 
     [Test]
     public void Build_ABluPlayersViewmodel_DrawsInTheBlueSkinFamily()
@@ -43,7 +42,6 @@ public sealed class ViewmodelSceneTests
         // The hands in front of the camera never did.
         ViewmodelSceneResult scene = new ViewmodelScene().Build(
             new FakeViewmodels { MainHand = Weapon("models/weapons/v_rocketlauncher.mdl") with { OwnerEntityIndex = Player } },
-            Tick,
             Player,
             At,
             hands: null,
@@ -62,7 +60,6 @@ public sealed class ViewmodelSceneTests
         // a rule that always returned 1, and one with only the RED case by changing nothing at all.
         ViewmodelSceneResult scene = new ViewmodelScene().Build(
             new FakeViewmodels { MainHand = Weapon("models/weapons/v_rocketlauncher.mdl") with { OwnerEntityIndex = Player } },
-            Tick,
             Player,
             At,
             hands: null,
@@ -82,7 +79,6 @@ public sealed class ViewmodelSceneTests
         // known, rather than flashing them blue for a tick.
         ViewmodelSceneResult scene = new ViewmodelScene().Build(
             new FakeViewmodels { MainHand = Weapon("models/weapons/v_rocketlauncher.mdl") },
-            Tick,
             Player,
             At,
             hands: null,
@@ -96,7 +92,7 @@ public sealed class ViewmodelSceneTests
     public void Build_APlayerHoldingNothing_DrawsNothing()
     {
         ViewmodelSceneResult scene = new ViewmodelScene().Build(
-            new FakeViewmodels(), Tick, Player, At, hands: null, heldWeapon: null);
+            new FakeViewmodels(), Player, At, hands: null, heldWeapon: null);
 
         // **Empty is a state, not a failure.** The caller drops its camera to say "draw none", and
         // the instance list survives paused frames on purpose — so leaving it populated would keep
@@ -112,7 +108,6 @@ public sealed class ViewmodelSceneTests
         // is no second model. Drawing one anyway is how one weapon becomes two on screen.
         ViewmodelSceneResult scene = new ViewmodelScene().Build(
             new FakeViewmodels { MainHand = Weapon("models/weapons/v_rocketlauncher.mdl") },
-            Tick,
             Player,
             At,
             hands: "models/weapons/c_models/c_soldier_arms.mdl",
@@ -131,7 +126,6 @@ public sealed class ViewmodelSceneTests
         // has to be rebuilt from the item the player is holding.
         ViewmodelSceneResult scene = new ViewmodelScene().Build(
             new FakeViewmodels { MainHand = Weapon("models/weapons/c_models/c_soldier_arms.mdl") },
-            Tick,
             Player,
             At,
             hands: "models/weapons/c_models/c_soldier_arms.mdl",
@@ -155,7 +149,6 @@ public sealed class ViewmodelSceneTests
     {
         ViewmodelSceneResult scene = new ViewmodelScene().Build(
             new FakeViewmodels { MainHand = Weapon("models/weapons/c_models/c_soldier_arms.mdl") },
-            Tick,
             Player,
             At,
             hands: "models/weapons/c_models/c_soldier_arms.mdl",
@@ -174,7 +167,6 @@ public sealed class ViewmodelSceneTests
         // version keying on either alone would draw an empty attachment or none at all.
         ViewmodelSceneResult scene = new ViewmodelScene().Build(
             new FakeViewmodels { MainHand = Weapon("models/weapons/c_models/c_soldier_arms.mdl") },
-            Tick,
             Player,
             At,
             hands: "models/weapons/c_models/c_soldier_arms.mdl",
@@ -220,7 +212,6 @@ public sealed class ViewmodelSceneTests
                 MainHand = Weapon("models/weapons/v_knife.mdl"),
                 OffHand = Weapon("models/weapons/v_watch.mdl"),
             },
-            Tick,
             Player,
             At,
             hands: null,
@@ -242,7 +233,6 @@ public sealed class ViewmodelSceneTests
 
         ViewmodelSceneResult scene = new ViewmodelScene().Build(
             new FakeViewmodels { MainHand = Weapon("models/weapons/v_knife.mdl", sequence: 34) },
-            Tick,
             Player,
             at,
             hands: null,
@@ -265,8 +255,8 @@ public sealed class ViewmodelSceneTests
         ViewmodelScene scene = new();
         FakeViewmodels source = new() { MainHand = Weapon("models/weapons/v_knife.mdl") };
 
-        scene.Build(source, Tick, Player, At, null, null).Changed.ShouldBeTrue();
-        scene.Build(source, Tick + 1, Player, At, null, null).Changed.ShouldBeFalse();
+        scene.Build(source, Player, At, null, null).Changed.ShouldBeTrue();
+        scene.Build(source, Player, At, null, null).Changed.ShouldBeFalse();
     }
 
     [Test]
@@ -278,11 +268,11 @@ public sealed class ViewmodelSceneTests
         ViewmodelScene scene = new();
         FakeViewmodels source = new() { MainHand = Weapon("models/weapons/v_knife.mdl") };
 
-        scene.Build(source, Tick, Player, At, null, null);
+        scene.Build(source, Player, At, null, null);
 
         source.MainHand = Weapon("models/weapons/v_revolver.mdl");
 
-        scene.Build(source, Tick + 1, Player, At, null, null).Changed.ShouldBeTrue();
+        scene.Build(source, Player, At, null, null).Changed.ShouldBeTrue();
     }
 
     [Test]
@@ -296,7 +286,6 @@ public sealed class ViewmodelSceneTests
                 MainHand = Weapon("models/weapons/c_models/c_soldier_arms.mdl"),
                 OffHand = Weapon("models/weapons/v_watch.mdl"),
             },
-            Tick,
             Player,
             At,
             hands: "models/weapons/c_models/c_soldier_arms.mdl",
@@ -316,7 +305,6 @@ public sealed class ViewmodelSceneTests
             {
                 MainHand = Weapon("models/weapons/c_models/c_soldier_arms.mdl") with { OwnerFlipsViewModels = true },
             },
-            Tick,
             Player,
             At,
             hands: "models/weapons/c_models/c_soldier_arms.mdl",
@@ -336,7 +324,6 @@ public sealed class ViewmodelSceneTests
             {
                 MainHand = Weapon("models/weapons/c_models/c_sniper_arms.mdl") with { OwnerFlipsViewModels = true, WeaponItem = 56 },
             },
-            Tick,
             Player,
             At,
             hands: "models/weapons/c_models/c_sniper_arms.mdl",
@@ -352,7 +339,6 @@ public sealed class ViewmodelSceneTests
         // A point-of-view recording names no owner, so `cl_flipviewmodels` — the watcher's — decides.
         ViewmodelSceneResult flipped = new ViewmodelScene().Build(
             new FakeViewmodels { MainHand = Weapon("models/weapons/v_rocketlauncher.mdl") with { OwnerEntityIndex = null } },
-            Tick,
             Player,
             At,
             hands: null,
@@ -361,7 +347,6 @@ public sealed class ViewmodelSceneTests
 
         ViewmodelSceneResult plain = new ViewmodelScene().Build(
             new FakeViewmodels { MainHand = Weapon("models/weapons/v_rocketlauncher.mdl") with { OwnerEntityIndex = null } },
-            Tick,
             Player,
             At,
             hands: null,
@@ -381,13 +366,12 @@ public sealed class ViewmodelSceneTests
     [Test]
     public void Build_AViewmodelWearableOnThisViewmodel_IsMergedOntoTheArmsLast()
     {
-        SceneProp mine = Wearable(attachedTo: 53, entity: 362) with { SerialNumber = 925, ClientSideAnimated = false };
+        SceneProp mine = Wearable(attachedTo: 53, entity: 362) with { SerialNumber = 925 };
         SceneProp theirs = Wearable(attachedTo: 54, entity: 363);
         ViewmodelPlacement eye = new(10f, 20f, 30f, 5f, 90f, 0f);
 
         ViewmodelSceneResult scene = new ViewmodelScene().Build(
             new FakeViewmodels { MainHand = Weapon("models/weapons/v_rocketlauncher.mdl") with { EntityIndex = 53 } },
-            Tick,
             Player,
             eye,
             hands: null,
@@ -395,14 +379,14 @@ public sealed class ViewmodelSceneTests
             watcherFlips: true,
             wearables: [mine, theirs]);
 
-        // Re-parented and placed at the eye, everything else the networked entity's: its serial, owner, skin, class and
-        // its own animation flag; not `FirstPerson`, which is the viewmodels' cycle rule.
+        // Re-parented and placed at the eye, everything else the networked entity's: its serial, owner, skin and
+        // class; not `FirstPerson`, which is the viewmodels' cycle rule.
         SceneProp last = scene.Props[^1];
         (scene.Props.Count, last.EntityIndex, last.AttachedTo, last.BoneMerged, last.FlipViewModel).ShouldBe(
             (2, 362, ViewmodelScene.ArmsEntityIndex, true, true));
         (last.Pose.X, last.Pose.Y, last.Pose.Z, last.Pose.Yaw, last.Pose.Skin).ShouldBe((10f, 20f, 30f, 90f, 1));
-        (last.SerialNumber, last.OwnedBy, last.ClassName, last.ClientSideAnimated, last.FirstPerson).ShouldBe(
-            (925, (int?)Player, ViewModelWearables.ClassName, false, false));
+        (last.SerialNumber, last.OwnedBy, last.ClassName, last.FirstPerson).ShouldBe(
+            (925, (int?)Player, ViewModelWearables.ClassName, false));
     }
 
     /// <summary>
@@ -419,7 +403,6 @@ public sealed class ViewmodelSceneTests
                 MainHand = Weapon("models/weapons/v_rocketlauncher.mdl") with { NewSequenceParity = 5 },
                 OffHand = Weapon("models/weapons/v_models/v_watch_spy.mdl") with { Slot = SceneViewmodel.OffHand, NewSequenceParity = 3 },
             },
-            Tick,
             Player,
             At,
             hands: null,
@@ -452,7 +435,6 @@ public sealed class ViewmodelSceneTests
         const string Arms = "models/weapons/c_models/c_heavy_arms.mdl";
         ViewmodelSceneResult scene = new ViewmodelScene().Build(
             new FakeViewmodels { MainHand = Weapon(Arms) with { BarrelAngle = 1.5f, Chamber = (2, 3, 4d) } },
-            Tick,
             Player,
             At,
             hands: Arms,
@@ -466,9 +448,8 @@ public sealed class ViewmodelSceneTests
 
     /// <summary>A viewmodel source that answers whatever the test set.</summary>
     /// <remarks>
-    /// Two lines of state, which is the point of <see cref="IViewmodelSource"/> existing: a
-    /// <c>DemoTimeline</c> is constructible only from a real demo file, so a scene that depended on
-    /// one could be exercised only by opening a demo.
+    /// Two lines of state, which is the point of <see cref="IViewmodelSource"/> existing: a scene
+    /// that depended on a demo player could be exercised only by opening a demo.
     /// </remarks>
     private sealed class FakeViewmodels : IViewmodelSource
     {
@@ -476,8 +457,8 @@ public sealed class ViewmodelSceneTests
 
         public SceneViewmodel? OffHand { get; set; }
 
-        public SceneViewmodel? MainHandAt(int tick, int player) => MainHand;
+        public SceneViewmodel? MainHandAt(int player) => MainHand;
 
-        public SceneViewmodel? OffHandAt(int tick, int player) => OffHand;
+        public SceneViewmodel? OffHandAt(int player) => OffHand;
     }
 }

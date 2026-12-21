@@ -58,7 +58,7 @@ public sealed class InterpolationDelayConformanceTests
     public void DelayTicks_AtTf2sRateAndDefaultInterp_IsEight()
     {
         // TIME_TO_TICKS(0.1) = (int)(0.5 + 0.1/0.015) = (int)7.166 = 7, then + 1.
-        ScenePropTrack.DelayTicksFor(Tf2Interval, interpolation: 0.1d).ShouldBe(8);
+        SceneMath.DelayTicksFor(Tf2Interval, interpolation: 0.1d).ShouldBe(8);
     }
 
     /// <remarks>
@@ -71,11 +71,11 @@ public sealed class InterpolationDelayConformanceTests
     public void DelayTicks_WhenTheInterpRoundsUp_TakesTheNearestTick()
     {
         // 0.0975 / 0.015 = 6.5 exactly, so 0.5 + 6.5 = 7.0 -> 7, + 1 = 8.
-        ScenePropTrack.DelayTicksFor(Tf2Interval, interpolation: 0.0975d).ShouldBe(8);
+        SceneMath.DelayTicksFor(Tf2Interval, interpolation: 0.0975d).ShouldBe(8);
 
         // 0.09 / 0.015 = 6.0, so 0.5 + 6.0 = 6.5 -> 6, + 1 = 7. Truncation would agree here and
         // disagree above, which is why both cases are asserted.
-        ScenePropTrack.DelayTicksFor(Tf2Interval, interpolation: 0.09d).ShouldBe(7);
+        SceneMath.DelayTicksFor(Tf2Interval, interpolation: 0.09d).ShouldBe(7);
     }
 
     /// <remarks>
@@ -88,7 +88,7 @@ public sealed class InterpolationDelayConformanceTests
     public void DelayTicks_WithACompetitiveInterp_IsThree()
     {
         // 0.0303 / 0.015 = 2.02, so 0.5 + 2.02 = 2.52 -> 2, + 1 = 3.
-        ScenePropTrack.DelayTicksFor(Tf2Interval, interpolation: 2d / 66d).ShouldBe(3);
+        SceneMath.DelayTicksFor(Tf2Interval, interpolation: 2d / 66d).ShouldBe(3);
     }
 
     /// <remarks>
@@ -101,7 +101,7 @@ public sealed class InterpolationDelayConformanceTests
     public void DelayTicks_OnAThirtyThreeTickServer_IsFewerTicksForTheSameTime()
     {
         // 0.1 / 0.03 = 3.33, so 0.5 + 3.33 = 3.83 -> 3, + 1 = 4.
-        ScenePropTrack.DelayTicksFor(0.03d, interpolation: 0.1d).ShouldBe(4);
+        SceneMath.DelayTicksFor(0.03d, interpolation: 0.1d).ShouldBe(4);
 
         // The same wall-clock delay either way, which is the point of deriving from the interval:
         // eight ticks at 0.015 and four at 0.03 are both about an eighth of a second.
@@ -117,7 +117,7 @@ public sealed class InterpolationDelayConformanceTests
     [Test]
     public void DelayTicks_WithNoStatedInterval_FallsBackToTf2sRate()
     {
-        ScenePropTrack.DelayTicksFor(0d, interpolation: 0.1d).ShouldBe(8);
-        ScenePropTrack.DelayTicksFor(-1d, interpolation: 0.1d).ShouldBe(8);
+        SceneMath.DelayTicksFor(0d, interpolation: 0.1d).ShouldBe(8);
+        SceneMath.DelayTicksFor(-1d, interpolation: 0.1d).ShouldBe(8);
     }
 }

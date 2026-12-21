@@ -10,8 +10,7 @@ namespace Tf2DemoSalvage.Core.Tests;
 /// </summary>
 /// <remarks>
 /// **The unit tests cannot fail if the field never arrives, and that is the whole risk here.**
-/// <c>ViewmodelAnimationParityConformanceTests</c> proves <see cref="ViewmodelAnimation.RestartAt"/>
-/// computes Valve's rule; it says nothing about whether production ever calls it, or with what. If
+/// A synthetic demo names the property itself. If
 /// the property name or its table were wrong, <c>Integer(...)</c> returns null, parity is zero for
 /// every tick, no animation ever restarts — and every other test in the repository still passes.
 ///
@@ -32,7 +31,7 @@ public sealed class ViewmodelAnimationParityCorpusTests
     [Test]
     public void ViewmodelAt_AcrossAMatch_ReportsAParityThatChanges()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("cp_process_f12"));
+        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("cp_process_f12"));
 
         HashSet<int> parities = [];
         HashSet<int> starts = [];
@@ -41,7 +40,7 @@ public sealed class ViewmodelAnimationParityCorpusTests
 
         // Every player present, because which one the recording followed is not this test's
         // business — sampling one is how a test ends up measuring a spectator who never fires.
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick += 8)
+        for (int tick = timeline.FirstTick; tick <= timeline.LastTick && (parities.Count < 2 || starts.Count < 2); tick += 8)
         {
             foreach (ScenePlayer player in timeline.PlayersAt(tick))
             {
@@ -69,6 +68,6 @@ public sealed class ViewmodelAnimationParityCorpusTests
         starts.Count.ShouldBeGreaterThan(
             1,
             "the animation start tick never moved, so no viewmodel animation ever restarted; " +
-            "the parity is arriving but ViewmodelAnimation.RestartAt is not being reached");
+            "the parity is arriving but the host does not restart on it");
     }
 }

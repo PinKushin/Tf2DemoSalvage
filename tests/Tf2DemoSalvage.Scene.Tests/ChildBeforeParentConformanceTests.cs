@@ -120,12 +120,11 @@ public sealed class ChildBeforeParentConformanceTests
     }
 
     /// <remarks>
-    /// **A parent asked for first is advanced once, not again when the loop reaches it.** The parent plays a one-second
-    /// client-animated loop: two entities are simulated a pass in either order, and the parent's frame after 0.1, 0.6 and
-    /// 0.7 s is the same in both.
+    /// **A parent asked for first is simulated once, not again when the loop reaches it.** Two entities are simulated a pass
+    /// in either order, and the parent's cycle after 0.1, 0.6 and 0.7 s is the same in both.
     /// </remarks>
     [Test]
-    public void Instances_AChildBeforeAnAnimatingParent_AdvancesTheParentOnce()
+    public void Instances_AChildBeforeAnAnimatingParent_SimulatesTheParentOnce()
     {
         (int simulatedChildFirst, (int, float)? frameChildFirst) = Walk(childFirst: true);
         (int simulatedParentFirst, (int, float)? frameParentFirst) = Walk(childFirst: false);
@@ -174,20 +173,17 @@ public sealed class ChildBeforeParentConformanceTests
     }
 
     /// <remarks>
-    /// **The later parent is posed in the sequence its own pass resolved** (review, Fable): `PlaceFrame` runs before
-    /// `UpdateClientSideAnimations` replaces a player's prop with the one carrying its chosen sequence, so a parent brought up
-    /// to date ahead of its pass from the frame's copy took the wire sequence (0, `idle`) and kept it for the frame. A
-    /// standing player resolves `ACT_MP_STAND_PRIMARY`, sequence 1. The parent in the child's own pass is the control: the
-    /// same sequence, and the child at the same place on its muzzle.
+    /// **A parent in a later pass is posed in its own sequence**, 1 here, when its child asks for it ahead of that pass. The
+    /// parent in the child's own pass is the control: the same sequence, and the child at the same place on its muzzle.
     /// </remarks>
     [Test]
-    public void Instances_AParentInALaterPass_IsPosedInItsResolvedSequence()
+    public void Instances_AParentInALaterPass_IsPosedInItsOwnSequence()
     {
         ((int Sequence, float ChildX) control, bool controlAsked) = Resolved(laterPass: false);
         ((int Sequence, float ChildX) later, bool laterAsked) = Resolved(laterPass: true);
 
         controlAsked.ShouldBeTrue("the control: the child found its parent's attachment");
-        control.Sequence.ShouldBe(1, "the control: a standing player plays ACT_MP_STAND_PRIMARY");
+        control.Sequence.ShouldBe(1, "the control: the sequence the parent plays");
         laterAsked.ShouldBeTrue();
         later.ShouldBe(control);
     }
@@ -203,7 +199,7 @@ public sealed class ChildBeforeParentConformanceTests
         {
             Attachments = MoveChildPlacementConformanceTests.WithMuzzle().Attachments,
         };
-        SceneProp parent = new(3, "models/player/soldier.mdl", SceneModelKind.Studio, new ScenePose { X = 100f, Sequence = 0, Speed = 0f });
+        SceneProp parent = new(3, "models/player/soldier.mdl", SceneModelKind.Studio, new ScenePose { X = 100f, Sequence = 1 });
         SceneProp child = new(4, ChildModel, SceneModelKind.Studio, new ScenePose { X = 2f }, AttachedTo: 3, AttachmentPoint: 1);
 
         EntityModelSet models = new() { Geometry = path => path == ChildModel ? MoveChildPlacementConformanceTests.WithMuzzle() : player };
@@ -212,10 +208,10 @@ public sealed class ChildBeforeParentConformanceTests
         List<SceneProp> drawn = laterPass ? [child] : [child, parent];
         List<SceneProp> undrawn = laterPass ? [parent] : [];
 
-        // `MomentScene`'s order: the frame's props, then each list's sequences, then the passes.
+        // `MomentScene`'s order: the frame's props, then each list's occupants, then the passes.
         models.PlaceFrame([child, parent]);
-        models.UpdateClientSideAnimations(drawn);
-        models.UpdateClientSideAnimations(undrawn);
+        models.Occupy(drawn);
+        models.Occupy(undrawn);
         models.Instances(drawn, [], seconds: 1d);
         models.Instances(undrawn, [], seconds: 1d, pass: EntityModelSet.UndrawnPass);
 
@@ -231,7 +227,7 @@ public sealed class ChildBeforeParentConformanceTests
         {
             Attachments = MoveChildPlacementConformanceTests.WithMuzzle().Attachments,
         };
-        SceneProp parent = new(4, ParentModel, SceneModelKind.Studio, new ScenePose { Cycle = 0f }, null, ClientSideAnimated: true);
+        SceneProp parent = new(4, ParentModel, SceneModelKind.Studio, new ScenePose { Cycle = 0f }, null);
         SceneProp child = new(
             2, ChildModel, SceneModelKind.Studio, new ScenePose { X = 2f }, AttachedTo: parent.EntityIndex, AttachmentPoint: 1);
 
@@ -242,7 +238,8 @@ public sealed class ChildBeforeParentConformanceTests
 
         foreach (double seconds in new[] { 0.1d, 0.6d, 0.7d })
         {
-            models.Instances(childFirst ? [child, parent] : [parent, child], [], seconds: seconds);
+            SceneProp now = parent with { Pose = parent.Pose with { Cycle = (float)seconds } };
+            models.Instances(childFirst ? [child, now] : [now, child], [], seconds: seconds);
             simulated = models.Simulated;
         }
 

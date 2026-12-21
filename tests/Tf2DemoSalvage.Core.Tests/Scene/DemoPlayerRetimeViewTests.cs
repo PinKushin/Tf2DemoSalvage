@@ -282,8 +282,8 @@ public sealed class DemoPlayerRetimeViewTests
     }
 
     private static int Index(DemoTimeline timeline, int packet) =>
-        Enumerable.Range(0, timeline.ViewCommands.Count)
-            .Where(at => timeline.ViewCommands[at].Type == DemoCommandType.Packet && !timeline.ViewCommands[at].View.IsDefault)
+        Enumerable.Range(0, timeline.PreRead.ViewCommands.Count)
+            .Where(at => timeline.PreRead.ViewCommands[at].Type == DemoCommandType.Packet && !timeline.PreRead.ViewCommands[at].View.IsDefault)
             .ElementAt(packet);
 
     [Test]
@@ -292,7 +292,7 @@ public sealed class DemoPlayerRetimeViewTests
         // B450's rule for every demo_* ConVar, and a pause asks one moment again and again: the repeat may not answer
         // from before the change.
         DemoViewConVars vars = On;
-        DemoPlayer player = new(DemoTimeline.Build(Jittered())) { ConVars = () => vars };
+        DemoPlayer player = DemoPlayerConformanceTests.Fresh(Jittered(), () => vars);
 
         player.InterpolateViewpoint(110.5).ShouldNotBeNull().Origin.X.ShouldBe(4042f, Tolerance);
 
@@ -552,7 +552,7 @@ public sealed class DemoPlayerRetimeViewTests
         new(DemoCommandType.Packet, stamp, new RecordedView { ViewOrigin = (stamp, 0f, 0f) }, server);
 
     private static DemoViewCommand[] Packets(DemoTimeline timeline) =>
-        [.. timeline.ViewCommands.Where(command => command.Type == DemoCommandType.Packet && !command.View.IsDefault)];
+        [.. timeline.PreRead.ViewCommands.Where(command => command.Type == DemoCommandType.Packet && !command.View.IsDefault)];
 
     /// <summary>Sixty packets, server ticks 1000-1059, stamped server tick - 900 (+1 when late), origin 4 per server tick.</summary>
     /// <remarks>The yaw turns with the STAMP, as <c>cl.viewangles</c> does; a cut flag on <paramref name="cutAt"/> if asked.</remarks>

@@ -184,7 +184,7 @@ public sealed class ClientFrameSoundsEffectTests
     {
         using DemoHost host = Played(ShotDemo(team, Shot(100)));
 
-        TimelineMoments.ShotsOf(host).ShouldNotBeNull().Impacts.ShouldHaveSingleItem().Struck.ShouldBe(Scout, "the control: he stopped it");
+        DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts.ShouldHaveSingleItem().Struck.ShouldBe(Scout, "the control: he stopped it");
 
         // His collision box, 24 units before his origin.
         SoundsOf(host).Made.Select(static sound => (sound.WaveDraw!.Script, sound.OriginX, sound.OriginZ))
@@ -200,7 +200,7 @@ public sealed class ClientFrameSoundsEffectTests
     {
         using DemoHost host = Played(ShotDemo(Blue, Shot(100), Shot(100), Shot(150)), pellets: 2);
 
-        TimelineMoments.ShotsOf(host).ShouldNotBeNull().Impacts.Count.ShouldBe(6, "the control: every pellet landed on him");
+        DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts.Count.ShouldBe(6, "the control: every pellet landed on him");
         Names(host).ShouldBe([FleshScript, FleshScript, FleshScript]);
     }
 

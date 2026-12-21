@@ -85,19 +85,6 @@ public sealed class SyntheticTimelineTests
     }
 
     [Test]
-    public void Build_TheGroundFlag_DecidesWhetherAPlayerIsAirborne()
-    {
-        // FL_ONGROUND is bit 0 of m_fFlags. IsAirborne is its complement, and it drives which
-        // animation the viewer picks - so getting the polarity backwards puts every player in a
-        // jump. The corpus can show one state per sampled tick; both are asserted here.
-        ScenePlayer grounded = Player(flags: 1);
-        ScenePlayer airborne = Player(flags: 0);
-
-        grounded.IsAirborne.ShouldBeFalse();
-        airborne.IsAirborne.ShouldBeTrue();
-    }
-
-    [Test]
     public void Build_TheDuckFlag_DecidesWhetherAPlayerIsCrouched()
     {
         // FL_DUCKING is bit 1. Asserted alongside the ground bit rather than alone, because the

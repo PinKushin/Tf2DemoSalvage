@@ -94,15 +94,23 @@ public sealed partial class ViewerPresenter
     /// <summary>The camera the last frame was drawn from, as handed to the device; null before one had a world (D226).</summary>
     public FreeCamera? LastViewing => _lastViewing;
 
-    /// <summary>Whether the open demo has a timeline to show.</summary>
-    public bool HasTimeline => _timeline is not null;
+    /// <summary>Whether the open demo has a client to show: one whose entities do not decode has a header alone.</summary>
+    public bool HasClient => _client is not null;
+
+    /// <summary>Whether the server the client follows is paused (`svc_SetPause`), as its last frame left it.</summary>
+    public bool ServerPaused => _client?.Host is { Paused: true };
+
+    /// <summary>Runs the client to the tick this frame shows, before anything reads where it stands.</summary>
+    /// <param name="tick">The transport's tick.</param>
+    /// <param name="playing">Whether the transport plays.</param>
+    public void RunClient(double tick, bool playing) => _moments.Run(tick, playing);
 
     /// <summary>What this presenter knows of the frame the window is drawing, for the presenters that draw it.</summary>
     private ViewFrame ViewFrameNow => FrameOf(Window.Frame());
 
     private ViewFrame FrameOf(in WindowFrame window) =>
         new(
-            _timeline,
+            _client,
             _loaded,
             _game,
             window.Tick,
@@ -132,12 +140,12 @@ public sealed partial class ViewerPresenter
     /// `IsPlayerSpeaking` for the demo on screen (B549): only its own channels', so one replaced before the next sound pass
     /// speaks for nobody.
     /// </summary>
-    private System.Collections.Generic.IReadOnlySet<int>? SpeakingNow => ReferenceEquals(_voiceTimeline, _timeline) ? _voice.Speaking : null;
+    private System.Collections.Generic.IReadOnlySet<int>? SpeakingNow => ReferenceEquals(_voiceClient, _client) ? _voice.Speaking : null;
 
     /// <summary>What the HUD reads at a tick, its projection, and the frame — asked for by the HUD.</summary>
     private (HudView View, float[] WorldToScreen, ViewFrame Frame) HudWindowAt(int hudTick) =>
         (new HudView(
-            _timeline,
+            _client,
             hudTick,
             null,
             null,
@@ -152,7 +160,7 @@ public sealed partial class ViewerPresenter
             // The live channels are the transport's tick's: at any other, a seek's window, the host there answers.
             hudTick == Window.Frame().Tick ? SpeakingNow : null,
             Window.ClientConVarsAt,
-            Host: _moments.Source is TimelineMoments moments ? moments.DrawnHost(hudTick) ?? moments.LandedHost(hudTick) : null),
+            Host: _client?.Host),
          _camera.ViewMatrix(),
          ViewFrameNow);
 
@@ -170,7 +178,7 @@ public sealed partial class ViewerPresenter
         // the frame (the camera's `ReprojectScene` and the measure seek run only inside `RenderFrame`, which already returns
         // during a read — review 22 item 5), and a moment built now would pack models into the entity set while the worker
         // binds its loader and precaches into it.
-        if (_timeline is null || _readingMap)
+        if (_client is null || _readingMap)
         {
             return;
         }
@@ -236,7 +244,7 @@ public sealed partial class ViewerPresenter
 
         return new FrameOverlay(_effects.BuildOverlay(
             new OverlayFrame(
-                _timeline,
+                _client,
                 _loaded,
                 _demo?.MapName,
                 window.Tick,

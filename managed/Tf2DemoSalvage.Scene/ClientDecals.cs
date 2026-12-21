@@ -218,7 +218,7 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
     private void ShootFired(DemoHost host, ClientEntityList list)
     {
         IReadOnlyList<SceneDecal> events = host.Effects.Decals.All;
-        IReadOnlyList<ShotImpact> impacts = TimelineMoments.ShotsOf(host)?.Impacts ?? [];
+        IReadOnlyList<ShotImpact> impacts = DemoMoments.ShotsOf(host)?.Impacts ?? [];
         IReadOnlyList<SceneEffectDispatch> dispatches = host.Effects.Dispatches.All;
 
         if ((_event == events.Count && _impact == impacts.Count && _dispatch == dispatches.Count) || world() is not { } at)

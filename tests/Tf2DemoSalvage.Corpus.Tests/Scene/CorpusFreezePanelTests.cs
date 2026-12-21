@@ -157,7 +157,7 @@ public sealed class CorpusFreezePanelTests
         }
 
         string demo = Corpus.Demo("rgl-pug-2026-08-10-pov");
-        DemoTimeline timeline = TimelineCache.For(demo);
+        DemoTimeline timeline = CorpusPlay.Of(demo);
         HudState state = HostStates.At(demo, 32800);
         ScenePlayer killer = state.Player(state.ObserverTarget).ShouldNotBeNull();
         SceneItem carried = killer.Items.ShouldNotBeNull().Single(item => item.IsWeapon && item.EntityIndex == killer.ActiveWeapon);
@@ -185,7 +185,7 @@ public sealed class CorpusFreezePanelTests
     {
         // The nemesis input is local data, sent to the recorder alone: present for him on a POV demo (B748).
         string demo = Corpus.Demo(PovDemo);
-        DemoTimeline timeline = TimelineCache.For(demo);
+        DemoTimeline timeline = CorpusPlay.Of(demo);
         int recorder = timeline.RecorderEntityIndex.ShouldNotBeNull();
 
         timeline.PlayersAt(2050).Single(player => player.EntityIndex == recorder).DominatingMe.ShouldNotBeNull();

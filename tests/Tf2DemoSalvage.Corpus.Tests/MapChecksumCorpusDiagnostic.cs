@@ -32,7 +32,7 @@ public sealed class MapChecksumCorpusDiagnostic
 
             try
             {
-                crc = TimelineCache.For(path).MapCrc;
+                crc = Corpus.ServerInfo(path)?.MapCrc;
             }
             catch (InvalidDataException)
             {
@@ -57,11 +57,11 @@ public sealed class MapChecksumCorpusDiagnostic
             // **The alignment check.** If `svc_ServerInfo`'s fields are being read at the right bit
             // positions, the tick interval is 0.015 for TF2. Garbage here means the CRC and hash
             // above are at the wrong offsets and neither is what the server sent.
-            DemoTimeline timeline = TimelineCache.For(path);
+            float interval = Corpus.ServerInfo(path)?.IntervalPerTick ?? 0f;
 
             Console.WriteLine(
-                $"    interval {timeline.IntervalPerTick:0.######}  " +
-                $"{(Math.Abs(timeline.IntervalPerTick - 0.015f) < 0.0005f ? "SANE" : "*** SUSPECT ***")}");
+                $"    interval {interval:0.######}  " +
+                $"{(Math.Abs(interval - 0.015f) < 0.0005f ? "SANE" : "*** SUSPECT ***")}");
 
             Console.WriteLine(
                 $"{Path.GetFileName(path),-56} " +
@@ -82,7 +82,7 @@ public sealed class MapChecksumCorpusDiagnostic
     /// <summary>The <c>svc_ServerInfo</c> map hash, as hex, or why there is none.</summary>
     private static string MapHashOf(string path)
     {
-        if (TimelineCache.For(path).MapHash is not { Count: > 0 } hash)
+        if (Corpus.ServerInfo(path)?.MapHash is not { Count: > 0 } hash)
         {
             return "(none)";
         }

@@ -54,7 +54,8 @@ public sealed class CorpusRecorderPredictionTests
         string game = SdkReference.GameInstall.Require();
         byte[] map = File.ReadAllBytes(Path.Combine(game, "maps", Map));
         byte[] file = File.ReadAllBytes(Corpus.Demo(Specimen));
-        DemoTimeline timeline = DemoTimeline.Build(file);
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(file.AsMemory()[DemoHeader.SizeBytes..])];
+        Dictionary<int, Networked> networked = [];
         MapLevel level = MapLevel.Read(map, NullLogger.Instance);
 
         // The viewer's wiring (B450): items_game.txt's attribute hooks, and the ground's surface data by the texinfo route.
@@ -70,12 +71,11 @@ public sealed class CorpusRecorderPredictionTests
         // Controls: an empty wiring would leave the numbers unchanged and look like a measurement.
         hooks.ShouldNotBeNull();
         content.Surfaces.Surfaces.Count.ShouldBeGreaterThan(80);
-        int recorder = timeline.RecorderEntityIndex.ShouldNotBeNull();
 
         // What each run left on him, by (acknowledged, last command run).
         Dictionary<(int Acknowledged, int Last), (float X, float Y, float Z)> ran = [];
         using DemoHost host = new(
-            [.. DemoCommandReader.Read(file.AsMemory()[DemoHeader.SizeBytes..])],
+            commands,
             (ushort)DemoHeader.Parse(file).NetworkProtocol,
             new ClientInterp(Interp: 0.1f, Ratio: 1f, UpdateRate: 66f),
             _ => new ClientEntityList(_ => false)
@@ -96,9 +96,10 @@ public sealed class CorpusRecorderPredictionTests
         for (int frame = 0; !host.Stopped && frame < 10_000_000; frame++)
         {
             host.RunFrame(host.IntervalPerTick);
+            Keep(host, networked);
         }
 
-        IReadOnlyList<(int Tick, int Acknowledged)> packets = timeline.PacketAcknowledgements;
+        List<(int Tick, int Acknowledged)> packets = Acknowledgements(commands);
 
         List<float> predictedError = [];
         List<float> heldError = [];
@@ -110,8 +111,8 @@ public sealed class CorpusRecorderPredictionTests
             (int nextTick, int nextAcknowledged) = packets[index + 1];
 
             if (nextAcknowledged <= acknowledged ||
-                Velocity(timeline, recorder, tick) is not { } held ||
-                Velocity(timeline, recorder, nextTick) is not { } truth)
+                At(networked, tick)?.Velocity is not { } held ||
+                At(networked, nextTick)?.Velocity is not { } truth)
             {
                 continue;
             }
@@ -154,17 +155,17 @@ public sealed class CorpusRecorderPredictionTests
         string game = SdkReference.GameInstall.Require();
         byte[] map = File.ReadAllBytes(Path.Combine(game, "maps", Map));
         byte[] file = File.ReadAllBytes(Corpus.Demo(Specimen));
-        DemoTimeline timeline = DemoTimeline.Build(file);
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(file.AsMemory()[DemoHeader.SizeBytes..])];
+        Dictionary<int, Networked> networked = [];
         MapLevel level = MapLevel.Read(map, NullLogger.Instance);
         GameContent content = GameContent.Open(game, NullLoggerFactory.Instance);
         ImpactDecals decals = ImpactDecals.Load(map, content.Archives, content.Surfaces);
-        int recorder = timeline.RecorderEntityIndex.ShouldNotBeNull();
         RecorderPrediction prediction = new(() => level)
         {
             GroundSurface = trace => content.Surfaces.GetSurfaceData(decals.SurfacePropOfTrace(trace)),
         };
         using DemoHost host = new(
-            [.. DemoCommandReader.Read(file.AsMemory()[DemoHeader.SizeBytes..])],
+            commands,
             (ushort)DemoHeader.Parse(file).NetworkProtocol,
             new ClientInterp(Interp: 0.1f, Ratio: 1f, UpdateRate: 66f),
             _ => new ClientEntityList(_ => false)
@@ -177,6 +178,7 @@ public sealed class CorpusRecorderPredictionTests
         for (int frame = 0; !host.Stopped && frame < 10_000_000; frame++)
         {
             host.RunFrame(host.IntervalPerTick);
+            Keep(host, networked);
             landings.AddRange(host.Entities?.Landings.Select(landed => (landed.Sequence ?? -1, landed.Landing!.Value.Volume, landed.Landing.Value.Surface)) ?? []);
         }
 
@@ -184,24 +186,27 @@ public sealed class CorpusRecorderPredictionTests
         List<(int Tick, float Volume)> server = [];
         float lastFall = 0f;
 
-        foreach ((int tick, int _) in timeline.PacketAcknowledgements)
+        foreach ((int tick, int _) in Acknowledgements(commands))
         {
-            if (Find(timeline, recorder, tick) is not { Movement: { } movement } player)
+            if (At(networked, tick) is not { } player)
             {
                 continue;
             }
 
-            if (lastFall >= 350f && movement.FallVelocity < 1f && ((player.Flags ?? 0) & 1) != 0 &&
+            if (lastFall >= 350f && player.FallVelocity < 1f && (player.Flags & 1) != 0 &&
                 (player.PlayerClass != 1 || lastFall > 580f))
             {
                 server.Add((tick, lastFall > 580f ? 1f : 0.85f));
             }
 
-            lastFall = movement.FallVelocity;
+            lastFall = player.FallVelocity;
         }
 
+        RecordedUserCommand[] sent = [.. commands
+            .Where(command => command.Type == DemoCommandType.UserCmd && command.Prologue.Length >= sizeof(int))
+            .Select(RecordedUserCommand.From)];
         List<(int Tick, float Volume)> predicted =
-            [.. landings.Select(landing => (timeline.UserCommands.First(command => command.Sequence == landing.Sequence).Tick, landing.Volume))];
+            [.. landings.Select(landing => (sent.First(command => command.Sequence == landing.Sequence).Tick, landing.Volume))];
 
         string report = string.Create(
             CultureInfo.InvariantCulture,
@@ -226,21 +231,26 @@ public sealed class CorpusRecorderPredictionTests
         }
     }
 
-    private static ScenePlayer? Find(DemoTimeline timeline, int recorder, int tick) =>
-        timeline.PlayersAt(tick).FirstOrDefault(player => player.EntityIndex == recorder && player.IsAlive);
+    /// <summary>What the server last said of the recorder: the received entity, not the predicted player.</summary>
+    private sealed record Networked((float X, float Y, float Z) Velocity, float FallVelocity, int Flags, int? PlayerClass);
 
-    private static (float X, float Y, float Z)? Velocity(DemoTimeline timeline, int recorder, int tick)
+    private static void Keep(DemoHost host, Dictionary<int, Networked> networked)
     {
-        foreach (ScenePlayer player in timeline.PlayersAt(tick))
+        if (host.LocalPlayer is { } recorder && host.Table is { } table && table.TryGet(recorder, out EntityState? state) &&
+            state.LifeState() is 0 or null && state.LocalVelocity() is { } velocity)
         {
-            if (player.EntityIndex == recorder && player.IsAlive)
-            {
-                return player.Velocity;
-            }
+            networked[host.PlaybackTick] = new Networked(
+                velocity, state.LocalMovement()?.FallVelocity ?? 0f, state.Flags() ?? 0, state.PlayerClass());
         }
-
-        return null;
     }
+
+    private static Networked? At(Dictionary<int, Networked> networked, int tick) => networked.GetValueOrDefault(tick);
+
+    private static List<(int Tick, int Acknowledged)> Acknowledgements(List<DemoCommand> commands) =>
+        [.. commands.Where(command => command.Type == DemoCommandType.Packet)
+            .Select(command => (command.Tick, Acknowledged: RecordedUserCommand.Acknowledged(command.Prologue.Span)))
+            .Where(packet => packet.Acknowledged is not null)
+            .Select(packet => (packet.Tick, packet.Acknowledged!.Value))];
 
     private static float Horizontal((float X, float Y, float Z) a, (float X, float Y, float Z) b) =>
         MathF.Sqrt(((a.X - b.X) * (a.X - b.X)) + ((a.Y - b.Y) * (a.Y - b.Y)));

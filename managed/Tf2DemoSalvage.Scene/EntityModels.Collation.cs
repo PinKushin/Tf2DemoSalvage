@@ -756,7 +756,7 @@ public sealed partial class EntityModelSet
             // **Still: no clock, no events** (B560, D255). The engine's static-prop draw (`engine.dll` `0x1800f1bd0`) has no
             // sequence, cycle, autoplay or bone step, and a static prop is on no list `SimulateEntities` walks.
             SimulateEach(_staticsInView, seconds, still: true);
-            SettleEach(_staticsInView, seconds);
+            SettleEach(_staticsInView);
         }
         finally
         {

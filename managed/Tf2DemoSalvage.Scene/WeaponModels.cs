@@ -602,32 +602,6 @@ public sealed partial class WeaponModels : IWeaponModelFacts
         return ResolveAttachments(items);
     }
 
-    /// <summary>Each prop track's class and item: the timeline's own reading of what <c>ItemLookAhead.Collect</c> returns.</summary>
-    /// <param name="timeline">The decoded demo.</param>
-    /// <returns>One pair per track carrying an item.</returns>
-    /// <remarks>
-    /// For a caller with a timeline and no bytes (a synthetic fixture), and for the probe that holds the look-ahead to the
-    /// timeline's answer. Production reads the look-ahead (D287).
-    /// </remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="timeline"/> is null.</exception>
-    public static IEnumerable<(string ClassName, int Item)> ItemsOf(DemoTimeline timeline)
-    {
-        ArgumentNullException.ThrowIfNull(timeline);
-
-        return Tracked(timeline);
-    }
-
-    private static IEnumerable<(string ClassName, int Item)> Tracked(DemoTimeline timeline)
-    {
-        foreach (ScenePropTrack track in timeline.Props)
-        {
-            if (track.ItemDefinitionIndex is { } item)
-            {
-                yield return (track.ClassName, item);
-            }
-        }
-    }
-
     /// <summary>Every model an ITEM names for itself, for packing (B379), over D287's look-ahead.</summary>
     /// <param name="items">Each entity class and the item it carried (<c>ItemLookAhead.Collect</c>).</param>
     /// <returns>Distinct model paths, every class.</returns>

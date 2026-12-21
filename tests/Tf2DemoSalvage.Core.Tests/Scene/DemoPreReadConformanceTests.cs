@@ -31,6 +31,19 @@ public sealed class DemoPreReadConformanceTests
         read.ViewCommands.Where(static command => command.IsPacket).Select(static command => command.View.Origin.X).ShouldBe([6f, 60f, 7f]);
     }
 
+    /// <summary>A signon's block tick is the server's when recording began, not where playback starts.</summary>
+    [Test]
+    public void FirstTick_ASignonStampedWithTheServersTick_IsTheFirstPacketsReadTick()
+    {
+        DemoPreRead read = DemoPreRead.Read(Demo(
+            SyntheticViews.Packet(70_718, (0f, 0f, 0f)) with { Type = DemoCommandType.Signon },
+            Full(SyntheticViews.Packet(6, (6f, 0f, 0f))),
+            SyntheticViews.Packet(7, (7f, 0f, 0f))));
+
+        read.ViewCommands.First(static command => command.Type == DemoCommandType.Signon).Tick.ShouldBe(70_718, "the control: the signon keeps its block tick");
+        read.FirstTick.ShouldBe(0);
+    }
+
     /// <summary>A packet with no entities (5) and a delta (6) leave signon state 5, so they and the full one (8) read on frame 0.</summary>
     [Test]
     public void Read_AFirstPacketThatIsNotFull_StampsZeroThroughTheFirstFullPacket()

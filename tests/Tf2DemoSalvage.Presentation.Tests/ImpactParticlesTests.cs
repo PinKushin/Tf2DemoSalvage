@@ -82,9 +82,9 @@ public sealed class ImpactParticlesTests
     private static SyntheticEffects.Effect Effect(int tick, string className, params (string Name, PropertyValue Value)[] values) =>
         new(tick, className, values.ToDictionary(static value => value.Name, static value => value.Value, StringComparer.Ordinal));
 
-    private static DemoTimeline Timeline(params SyntheticEffects.Effect[] effects) => Timeline([], [], effects);
+    private static DemoMoments Timeline(params SyntheticEffects.Effect[] effects) => Timeline([], [], effects);
 
-    private static DemoTimeline Timeline(
+    private static DemoMoments Timeline(
         IReadOnlyList<SyntheticEffects.Placed> more, IReadOnlyList<SyntheticEffects.Change> changes, params SyntheticEffects.Effect[] effects) =>
         Hosted.Build(SyntheticEffects.Demo(
             [
@@ -109,7 +109,7 @@ public sealed class ImpactParticlesTests
             });
 
     /// <summary>A timeline with one active <c>point_camera</c> in play from the entities' tick, which <c>DrawMonitors</c> walks.</summary>
-    private static DemoTimeline WithCamera(params SyntheticEffects.Effect[] effects) => Timeline([PointCamera(40)], [], effects);
+    private static DemoMoments WithCamera(params SyntheticEffects.Effect[] effects) => Timeline([PointCamera(40)], [], effects);
 
     private static SyntheticEffects.Effect TracerDispatch(int tick, float length = 1000f, int flags = 0) => Effect(
         tick,
@@ -156,10 +156,10 @@ public sealed class ImpactParticlesTests
             });
     }
 
-    private static ImpactFrame Frame(DemoTimeline timeline, int tick, int width = Width, bool drawMonitors = true) =>
+    private static ImpactFrame Frame(DemoMoments timeline, int tick, int width = Width, bool drawMonitors = true) =>
         new(
             timeline, null, tick, default, Camera, width, static _ => 1f,
-            static _ => DecalWorld.Empty, drawMonitors, Effects: Hosted.Fired(timeline));
+            static _ => DecalWorld.Empty, drawMonitors, Hosted.Host(timeline), Hosted.Fired(timeline));
 
     private static (ImpactParticles Impacts, FakePosedEntities Models) Presenter()
     {
@@ -169,7 +169,7 @@ public sealed class ImpactParticlesTests
     }
 
     /// <summary>The quads a tracer line from a start draws a number of ticks after it fired, as the presenter must draw them.</summary>
-    private static List<DetailSpriteVertex> LineQuads(DemoTimeline timeline, Vector3 start, int ticksOld, int width = Width)
+    private static List<DetailSpriteVertex> LineQuads(DemoMoments timeline, Vector3 start, int ticksOld, int width = Width)
     {
         DiscreetLine line = DiscreetLines.Tracer(
             start, new Vector3(1000f, 0f, 64f), DiscreetLines.TracerSpeed, SeededDraw.For(SeededDraw.Of(0, 0, salt: 3))).ShouldNotBeNull();
@@ -194,8 +194,8 @@ public sealed class ImpactParticlesTests
     [Test]
     public void WithOver_ATracerDispatchOnItsOwnTick_DrawsItsLineOneTickOldFromItsStart()
     {
-        DemoTimeline timeline = Timeline(TracerDispatch(100));
-        int fired = timeline.Dispatches.All.ShouldHaveSingleItem().Tick;
+        DemoMoments timeline = Timeline(TracerDispatch(100));
+        int fired = Hosted.Fired(timeline).ShouldNotBeNull().Dispatches.All.ShouldHaveSingleItem().Tick;
         (ImpactParticles impacts, _) = Presenter();
         Map map = new();
 
@@ -207,8 +207,8 @@ public sealed class ImpactParticlesTests
     [Test]
     public void WithOver_ATracerLineThreeTicksOn_HasFlownThreeTicksFurther()
     {
-        DemoTimeline timeline = Timeline(TracerDispatch(100));
-        int fired = timeline.Dispatches.All[0].Tick;
+        DemoMoments timeline = Timeline(TracerDispatch(100));
+        int fired = Hosted.Fired(timeline).ShouldNotBeNull().Dispatches.All[0].Tick;
         (ImpactParticles impacts, _) = Presenter();
         Map map = new();
 
@@ -218,8 +218,8 @@ public sealed class ImpactParticlesTests
     [Test]
     public void WithOver_ATracerLine_IsAsWideAsTheViewportMakesIt()
     {
-        DemoTimeline timeline = Timeline(TracerDispatch(100));
-        int fired = timeline.Dispatches.All[0].Tick;
+        DemoMoments timeline = Timeline(TracerDispatch(100));
+        int fired = Hosted.Fired(timeline).ShouldNotBeNull().Dispatches.All[0].Tick;
         (ImpactParticles impacts, _) = Presenter();
         Map map = new();
 
@@ -233,8 +233,8 @@ public sealed class ImpactParticlesTests
     [Test]
     public void WithOver_ATracerFromAnAttachment_WaitsForItsEntityThenStartsAtTheBarrelAndStaysThere()
     {
-        DemoTimeline timeline = Timeline(TracerDispatch(100, flags: 2));
-        int fired = timeline.Dispatches.All[0].Tick;
+        DemoMoments timeline = Timeline(TracerDispatch(100, flags: 2));
+        int fired = Hosted.Fired(timeline).ShouldNotBeNull().Dispatches.All[0].Tick;
         (ImpactParticles impacts, FakePosedEntities models) = Presenter();
         Map map = new();
 
@@ -251,8 +251,8 @@ public sealed class ImpactParticlesTests
     [Test]
     public void WithOver_ATracerFromAnAttachmentItsPosedEntityLacks_StartsAtTheDispatchsOwnStart()
     {
-        DemoTimeline timeline = Timeline(TracerDispatch(100, flags: 2));
-        int fired = timeline.Dispatches.All[0].Tick;
+        DemoMoments timeline = Timeline(TracerDispatch(100, flags: 2));
+        int fired = Hosted.Fired(timeline).ShouldNotBeNull().Dispatches.All[0].Tick;
         (ImpactParticles impacts, FakePosedEntities models) = Presenter();
         Map map = new();
 
@@ -264,8 +264,8 @@ public sealed class ImpactParticlesTests
     [Test]
     public void WithOver_ATracerPastItsWindow_IsNotDrawn()
     {
-        DemoTimeline timeline = Timeline(TracerDispatch(100, length: 60000f));
-        int fired = timeline.Dispatches.All[0].Tick;
+        DemoMoments timeline = Timeline(TracerDispatch(100, length: 60000f));
+        int fired = Hosted.Fired(timeline).ShouldNotBeNull().Dispatches.All[0].Tick;
         Map map = new();
 
         // A line 60,000 units long is still in flight at 121 ticks; only the window stops it.
@@ -276,12 +276,12 @@ public sealed class ImpactParticlesTests
     [Test]
     public void WithOver_WithNoParticleMaterials_HandsBackTheBatchesItWasGiven()
     {
-        DemoTimeline timeline = Timeline(TracerDispatch(100));
+        DemoMoments timeline = Timeline(TracerDispatch(100));
         (ImpactParticles impacts, _) = Presenter();
         Map map = new();
         ParticleBatch[] given = [new([], default)];
 
-        impacts.WithOver(given, Frame(timeline, timeline.Dispatches.All[0].Tick), map.Data(materials: false)).ShouldBeSameAs(given);
+        impacts.WithOver(given, Frame(timeline, Hosted.Fired(timeline).ShouldNotBeNull().Dispatches.All[0].Tick), map.Data(materials: false)).ShouldBeSameAs(given);
     }
 
     [Test]
@@ -297,12 +297,12 @@ public sealed class ImpactParticlesTests
     [Test]
     public void WithOver_AfterTheBatchesItWasGiven_AddsItsOwn()
     {
-        DemoTimeline timeline = Timeline(TracerDispatch(100));
+        DemoMoments timeline = Timeline(TracerDispatch(100));
         (ImpactParticles impacts, _) = Presenter();
         Map map = new();
         ParticleBatch given = new([new DetailSpriteVertex(9f, 9f, 9f, 0f, 0f, 1f, 1f, 1f, 1f, 0f, 0f, 0f)], default);
 
-        IReadOnlyList<ParticleBatch> all = impacts.WithOver([given], Frame(timeline, timeline.Dispatches.All[0].Tick), map.Data());
+        IReadOnlyList<ParticleBatch> all = impacts.WithOver([given], Frame(timeline, Hosted.Fired(timeline).ShouldNotBeNull().Dispatches.All[0].Tick), map.Data());
 
         all.Count.ShouldBe(2);
         all[0].ShouldBe(given, "drawn first, as it was built first");
@@ -319,8 +319,8 @@ public sealed class ImpactParticlesTests
     public void WithOver_SparksAndATracerBuiltAgain_AllocatesNothingAndDrawsTheSame()
     {
         // A camera in play, so the views' `DrawEffects` count is read on the path too (B736).
-        DemoTimeline timeline = WithCamera(Spark(100), Spark(100, metal: true), TracerDispatch(100));
-        int tick = timeline.Sparks.All[0].Tick + 3;
+        DemoMoments timeline = WithCamera(Spark(100), Spark(100, metal: true), TracerDispatch(100));
+        int tick = Hosted.Fired(timeline).ShouldNotBeNull().Sparks.All[0].Tick + 3;
         FakePosedEntities models = new();
         ImpactParticles impacts = new(models, NullLogger.Instance);
         Map map = new();
@@ -351,8 +351,8 @@ public sealed class ImpactParticlesTests
     [Test]
     public void WithOver_AMetalSparkEachSubViewLists_IsPlacedInEachAndItsQuadDrawnWhereDrawEffectsRuns()
     {
-        DemoTimeline timeline = Timeline(Spark(100, metal: true));
-        int tick = timeline.Sparks.All[0].Tick + 1;
+        DemoMoments timeline = Timeline(Spark(100, metal: true));
+        int tick = Hosted.Fired(timeline).ShouldNotBeNull().Sparks.All[0].Tick + 1;
         FreeCamera eye = new() { Origin = (10f, 20f, 300f), Angles = (89f, 0f, 0f) };
         ((float X, float Y, float Z) f, (float X, float Y, float Z) r, (float X, float Y, float Z) u) = eye.Basis();
         FakePosedEntities models = new()
@@ -387,8 +387,8 @@ public sealed class ImpactParticlesTests
     [Test]
     public void WithOver_AFrameWithNoMaterialsAfterOneWithSubViews_LeavesEverySubViewEmpty()
     {
-        DemoTimeline timeline = Timeline(Spark(100, metal: true));
-        int tick = timeline.Sparks.All[0].Tick + 1;
+        DemoMoments timeline = Timeline(Spark(100, metal: true));
+        int tick = Hosted.Fired(timeline).ShouldNotBeNull().Sparks.All[0].Tick + 1;
         FreeCamera eye = new() { Origin = (10f, 20f, 300f), Angles = (89f, 0f, 0f) };
         ((float X, float Y, float Z) f, (float X, float Y, float Z) r, (float X, float Y, float Z) u) = eye.Basis();
         FakePosedEntities models = new()
@@ -424,9 +424,9 @@ public sealed class ImpactParticlesTests
             ("m_nTrailLength", PropertyValue.FromInt(1)), ("m_vecDir", PropertyValue.FromVector(0f, 0f, 1f)));
 
     /// <summary>The quads one spark's effect draws at a tick, built beside the presenter with its seed.</summary>
-    private static List<DetailSpriteVertex> SparkQuads(DemoTimeline timeline, int tick, bool metal, int views = 1)
+    private static List<DetailSpriteVertex> SparkQuads(DemoMoments timeline, int tick, bool metal, int views = 1)
     {
-        SceneSpark spark = timeline.Sparks.All.ShouldHaveSingleItem();
+        SceneSpark spark = Hosted.Fired(timeline).ShouldNotBeNull().Sparks.All.ShouldHaveSingleItem();
         Vector3 at = new(10f, 20f, 100f);
         ImpactEffectRunner twin = new();
 
@@ -464,8 +464,8 @@ public sealed class ImpactParticlesTests
     [TestCase(true, TestName = "StepOver_AMetalSpark_RunsMetalSparksFromItsIndexsSeed")]
     public void StepOver_ASparkTempEntity_RunsItsEffectAndDrawsItsQuads(bool metal)
     {
-        DemoTimeline timeline = Timeline(Spark(100, metal));
-        int tick = timeline.Sparks.All[0].Tick + 3;
+        DemoMoments timeline = Timeline(Spark(100, metal));
+        int tick = Hosted.Fired(timeline).ShouldNotBeNull().Sparks.All[0].Tick + 3;
         (ImpactParticles impacts, _) = Presenter();
         Map map = new();
 
@@ -479,10 +479,10 @@ public sealed class ImpactParticlesTests
     [TestCase(661, 0, TestName = "StepOver_ASparkPastItsWindow_IsNotOffered")]
     public void StepOver_AroundASparksWindow_OffersItForTenSeconds(int after, int expected)
     {
-        DemoTimeline timeline = Timeline(Spark(100));
+        DemoMoments timeline = Timeline(Spark(100));
         (ImpactParticles impacts, _) = Presenter();
 
-        impacts.StepOver(Frame(timeline, timeline.Sparks.All[0].Tick + after), new Map().Data());
+        impacts.StepOver(Frame(timeline, Hosted.Fired(timeline).ShouldNotBeNull().Sparks.All[0].Tick + after), new Map().Data());
 
         impacts.Running.Sparks.ShouldBe(expected);
     }
@@ -496,7 +496,7 @@ public sealed class ImpactParticlesTests
     /// bullet whose effect was refused as well as one that runs.
     /// </summary>
     private static List<DetailSpriteVertex> DrawnTwoTicksOn(
-        ImpactParticles impacts, ShotImpact bullet, DemoTimeline? timeline = null, bool drawMonitors = true, bool metal = false)
+        ImpactParticles impacts, ShotImpact bullet, DemoMoments? timeline = null, bool drawMonitors = true, bool metal = false)
     {
         timeline ??= Timeline();
         Map map = new();
@@ -565,12 +565,12 @@ public sealed class ImpactParticlesTests
     [TestCase(false, 3, TestName = "WithOver_ATracerWhileACameraIsInPlayWithMonitorsOff_HasFlownOneStepATick")]
     public void WithOver_ATracerWhileACameraIsInPlay_HasFlownOneStepAView(bool drawMonitors, int ticksOld)
     {
-        DemoTimeline timeline = WithCamera(TracerDispatch(100));
-        int fired = timeline.Dispatches.All[0].Tick;
+        DemoMoments timeline = WithCamera(TracerDispatch(100));
+        int fired = Hosted.Fired(timeline).ShouldNotBeNull().Dispatches.All[0].Tick;
         (ImpactParticles impacts, _) = Presenter();
         Map map = new();
 
-        timeline.PointCameras.At(fired).Count.ShouldBe(1, "the control: the camera is in play");
+        Hosted.Host(timeline).ShouldNotBeNull().PointCameras.At(fired).Count.ShouldBe(1, "the control: the camera is in play");
         Quads(impacts.WithOver([], Frame(timeline, fired + 3, drawMonitors: drawMonitors), map.Data()))
             .ShouldBe(LineQuads(timeline, new Vector3(0f, 0f, 64f), ticksOld));
     }
@@ -579,11 +579,11 @@ public sealed class ImpactParticlesTests
     [Test]
     public void WithOver_ATracerWhileTwoCamerasAreInPlay_HasFlownThreeStepsATick()
     {
-        DemoTimeline timeline = Timeline([PointCamera(40), PointCamera(41)], [], TracerDispatch(100));
-        int fired = timeline.Dispatches.All[0].Tick;
+        DemoMoments timeline = Timeline([PointCamera(40), PointCamera(41)], [], TracerDispatch(100));
+        int fired = Hosted.Fired(timeline).ShouldNotBeNull().Dispatches.All[0].Tick;
         (ImpactParticles impacts, _) = Presenter();
 
-        timeline.PointCameras.At(fired).Count.ShouldBe(2, "the control: both cameras are in play");
+        Hosted.Host(timeline).ShouldNotBeNull().PointCameras.At(fired).Count.ShouldBe(2, "the control: both cameras are in play");
         Quads(impacts.WithOver([], Frame(timeline, fired + 3), new Map().Data()))
             .ShouldBe(LineQuads(timeline, new Vector3(0f, 0f, 64f), 11));
     }
@@ -595,17 +595,17 @@ public sealed class ImpactParticlesTests
     [Test]
     public void WithOver_ATracerWhenACameraTurnsOnMidFlight_CountsEachTicksOwnViews()
     {
-        DemoTimeline probe = Timeline(TracerDispatch(100));
-        int fired = probe.Dispatches.All[0].Tick;
-        DemoTimeline timeline = Timeline(
+        DemoMoments probe = Timeline(TracerDispatch(100));
+        int fired = Hosted.Fired(probe).ShouldNotBeNull().Dispatches.All[0].Tick;
+        DemoMoments timeline = Timeline(
             [PointCamera(40, active: false)],
             [new SyntheticEffects.Change(fired + 2, 40, new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { ["m_bActive"] = PropertyValue.FromInt(1) })],
             TracerDispatch(100));
         (ImpactParticles impacts, _) = Presenter();
 
-        timeline.Dispatches.All[0].Tick.ShouldBe(fired);
-        timeline.PointCameras.At(fired + 1).ShouldBeEmpty("the control: off before");
-        timeline.PointCameras.At(fired + 2).Count.ShouldBe(1, "the control: on from its packet");
+        Hosted.Fired(timeline).ShouldNotBeNull().Dispatches.All[0].Tick.ShouldBe(fired);
+        Hosted.Host(timeline).ShouldNotBeNull().PointCameras.At(fired + 1).ShouldBeEmpty("the control: off before");
+        Hosted.Host(timeline).ShouldNotBeNull().PointCameras.At(fired + 2).Count.ShouldBe(1, "the control: on from its packet");
         Quads(impacts.WithOver([], Frame(timeline, fired + 4), new Map().Data()))
             .ShouldBe(LineQuads(timeline, new Vector3(0f, 0f, 64f), 7));
     }
@@ -615,8 +615,8 @@ public sealed class ImpactParticlesTests
     [TestCase(false, 1, TestName = "StepOver_AMetalSparkWhileACameraIsInPlayWithMonitorsOff_AgesItsGlowOnceATick")]
     public void StepOver_AMetalSparkWhileACameraIsInPlay_AgesItsGlowOnceAView(bool drawMonitors, int views)
     {
-        DemoTimeline timeline = WithCamera(Spark(100, metal: true));
-        int tick = timeline.Sparks.All[0].Tick + 3;
+        DemoMoments timeline = WithCamera(Spark(100, metal: true));
+        int tick = Hosted.Fired(timeline).ShouldNotBeNull().Sparks.All[0].Tick + 3;
         (ImpactParticles impacts, _) = Presenter();
         Map map = new();
 
@@ -642,8 +642,8 @@ public sealed class ImpactParticlesTests
     [Test]
     public void ClearMap_WithEffectsRunning_ForgetsThemAndTheTracerLines()
     {
-        DemoTimeline timeline = Timeline(TracerDispatch(100, flags: 2), Spark(100));
-        int fired = timeline.Dispatches.All[0].Tick;
+        DemoMoments timeline = Timeline(TracerDispatch(100, flags: 2), Spark(100));
+        int fired = Hosted.Fired(timeline).ShouldNotBeNull().Dispatches.All[0].Tick;
         (ImpactParticles impacts, FakePosedEntities models) = Presenter();
         Map map = new();
 

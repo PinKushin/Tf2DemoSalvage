@@ -43,7 +43,7 @@ public sealed class CoachingTeamConformanceTests
 
         entities.TryGet(RecorderIndex, out EntityState? recorder).ShouldBeTrue();
 
-        DemoTimeline.Coached(entities, recorder, null)
+        ClientReads.Coached(entities, recorder, null)
             .ShouldBe(Blu, "the coach's apparent team is whoever they are attached to");
     }
 
@@ -59,7 +59,7 @@ public sealed class CoachingTeamConformanceTests
 
         entities.TryGet(RecorderIndex, out EntityState? recorder).ShouldBeTrue();
 
-        DemoTimeline.Coached(entities, recorder, null).ShouldBeNull();
+        ClientReads.Coached(entities, recorder, null).ShouldBeNull();
     }
 
     /// <remarks>
@@ -86,7 +86,7 @@ public sealed class CoachingTeamConformanceTests
         bystander.Integer("DT_BaseEntity.m_iTeamNum").ShouldBe(
             Red, "and it is on the OTHER team, so a masked answer is distinguishable");
 
-        DemoTimeline.Coached(entities, Recorder(entities), null)
+        ClientReads.Coached(entities, Recorder(entities), null)
             .ShouldBeNull("2097151 names nothing; masking it would answer with slot 2047's team");
     }
 
@@ -98,7 +98,7 @@ public sealed class CoachingTeamConformanceTests
         // it, so the student is answered whatever the flag (B733).
         EntityStateTable entities = Table(coaching, student: StudentIndex, studentTeam: Blu);
 
-        DemoTimeline.Student(entities, Recorder(entities)).ShouldBe(StudentIndex);
+        ClientReads.Student(entities, Recorder(entities)).ShouldBe(StudentIndex);
     }
 
     [Test]
@@ -107,7 +107,7 @@ public sealed class CoachingTeamConformanceTests
         // As above for the team: slot 2047 is occupied, so a masked dereference would answer it.
         EntityStateTable entities = Table(coaching: 1, student: InvalidHandle, studentTeam: Blu);
 
-        DemoTimeline.Student(entities, Recorder(entities)).ShouldBeNull();
+        ClientReads.Student(entities, Recorder(entities)).ShouldBeNull();
     }
 
     /// <summary>The recorder, which every test needs and none should assert about.</summary>

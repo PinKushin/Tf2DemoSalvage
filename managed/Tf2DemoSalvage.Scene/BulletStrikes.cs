@@ -12,12 +12,12 @@ namespace Tf2DemoSalvage.Scene;
 public readonly record struct BulletScene(DemoHost? Host)
 {
     /// <summary>What the host's shots made as they fired (D283 group G); null with no host.</summary>
-    public ClientShots? Shots => TimelineMoments.ShotsOf(Host);
+    public ClientShots? Shots => DemoMoments.ShotsOf(Host);
 
-    /// <summary>The doors as the host's entities stand (<see cref="TimelineMoments.DoorsOn"/>).</summary>
+    /// <summary>The doors as the host's entities stand (<see cref="DemoMoments.DoorsOn"/>).</summary>
     /// <param name="models">The map's models, or null.</param>
     /// <returns>The doors; none without a host or a map.</returns>
-    public SolidBrushEntities DoorsOn(IReadOnlyList<BspModel>? models) => TimelineMoments.DoorsOf(Host, models);
+    public SolidBrushEntities DoorsOn(IReadOnlyList<BspModel>? models) => DemoMoments.DoorsOf(Host, models);
 }
 
 /// <summary>What the traces against posed players share, and the order a shot's sounds fall in (B415, B505).</summary>

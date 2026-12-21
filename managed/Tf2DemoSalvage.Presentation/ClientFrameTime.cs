@@ -24,17 +24,15 @@ namespace Tf2DemoSalvage.Presentation;
 public readonly record struct ClientFrameTime(bool Running, double Tick, double DemoSeconds)
 {
     /// <summary>The client's time for a frame of the transport.</summary>
-    /// <param name="timeline">The open demo, or null.</param>
+    /// <param name="serverPaused">Whether the recording's server is paused (<see cref="DemoHost.Paused"/>).</param>
     /// <param name="playing">Whether the transport plays.</param>
-    /// <param name="tick">The transport's moment, fraction included.</param>
+    /// <param name="tick">The transport's tick.</param>
     /// <param name="seconds">The frame's real duration.</param>
     /// <returns>The client's time.</returns>
-    public static ClientFrameTime Of(DemoTimeline? timeline, bool playing, double tick, double seconds)
+    public static ClientFrameTime Of(bool serverPaused, bool playing, double tick, double seconds)
     {
-        bool running = playing && timeline?.ServerPausedAt(tick) != true;
-        double drawn = running ? tick : Math.Floor(tick);
+        bool running = playing && !serverPaused;
 
-        // No curtime member: no production reader took one (B880 review 15, item 14); `DemoTimeline.CurTickAt` answers it.
-        return new ClientFrameTime(running, drawn, running ? seconds : 0d);
+        return new ClientFrameTime(running, running ? tick : Math.Floor(tick), running ? seconds : 0d);
     }
 }

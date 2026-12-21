@@ -19,23 +19,20 @@ namespace Tf2DemoSalvage.Scene.Tests;
 public sealed class RecycledSlotConformanceTests
 {
     /// <remarks>
-    /// The skeleton is rebuilt and `OnNewModel` runs for the newcomer: two entities built and two reports. The control
-    /// (serial kept) builds one and reports once.
+    /// The skeleton is rebuilt for the newcomer: two entities built. The control (serial kept) builds one.
     /// </remarks>
     [TestCase(0, 1)]
     [TestCase(1, 2)]
-    public void Instances_ASecondOccupantWithTheSameModel_IsBuiltAndToldItsModelAfresh(int secondSerial, int expected)
+    public void Instances_ASecondOccupantWithTheSameModel_IsBuiltAfresh(int secondSerial, int expected)
     {
-        int reports = 0;
         SceneProp first = new(7, "models/props_gameplay/resupply_locker.mdl", SceneModelKind.Studio, new ScenePose { X = 100f }, null);
-        EntityModelSet models = new() { ModelResolved = (_, _, _, _, _, _) => reports++ };
+        EntityModelSet models = new();
 
         models.Add([first], path => ModelFramesFixture.OneSecondLoop(path) with { HeaderBounds = new StudioBox(-16f, -16f, 0f, 16f, 16f, 64f) });
         models.Instances([first], [], seconds: 0d);
         models.Instances([first with { SerialNumber = secondSerial }], [], seconds: 0.1d);
 
         models.EntitiesBuilt.ShouldBe(expected);
-        reports.ShouldBe(expected);
     }
 
     /// <remarks>
@@ -84,56 +81,12 @@ public sealed class RecycledSlotConformanceTests
     }
 
     /// <remarks>
-    /// **A player's integrated cycle is the old player's, not the newcomer's** (B727): a player is a new `C_TFPlayer` on a
-    /// new serial (`PlayerProps` carries it), and his cycle starts from his own clock. The old player ran at rate 1 to
-    /// 0.25 s (cycle 0.25); the newcomer at rate 1.5 at 0.5 s is the closed form, 0.5 × 1.5 = 0.75. The control integrates
-    /// on: 0.25 + 0.25 × 1.5 = 0.625.
-    /// </remarks>
-    [TestCase(0, 0.625f)]
-    [TestCase(1, 0.75f)]
-    public void Instances_ASecondPlayerInTheSlot_RunsHisCycleFromHisOwnClock(int secondSerial, float cycle)
-    {
-        SceneProp first = new(
-            7, "models/props_gameplay/resupply_locker.mdl", SceneModelKind.Studio,
-            new ScenePose { X = 100f, Speed = 1f, PlaybackRate = 1f }, null, ClientSideAnimated: true);
-        EntityModelSet models = new();
-
-        models.Add([first], path => ModelFramesFixture.OneSecondLoop(path) with { HeaderBounds = new StudioBox(-16f, -16f, 0f, 16f, 16f, 64f) });
-        models.Instances([first], [], seconds: 0d);
-        models.Instances([first], [], seconds: 0.25d);
-
-        SceneProp next = first with { Pose = first.Pose with { PlaybackRate = 1.5f }, SerialNumber = secondSerial };
-        models.Instances([next], [], seconds: 0.5d);
-
-        models.ShadowAnimation(next).Cycle.ShouldBe(cycle, 1e-5f);
-    }
-
-    /// <remarks>
-    /// **A duck jump is the old player's** (B727): ducked in the air at 0 s, his offset ramps from 20 to 10 by 0.075 s.
-    /// A newcomer ducking in the air at 0.075 s has just begun, 20. The control, one player, is at 10.
-    /// </remarks>
-    [TestCase(0, 10f)]
-    [TestCase(1, 20f)]
-    public void Instances_ASecondPlayerDuckingInTheAir_StartsHisDuckJump(int secondSerial, float offset)
-    {
-        SceneProp first = DuckJumpWiringTests.Cabinet(PlayerActivityState.Ducking);
-        EntityModelSet models = new() { Geometry = _ => DuckJumpWiringTests.Frames() };
-
-        models.Add([first], _ => DuckJumpWiringTests.Frames());
-        models.Instances([first], [], seconds: 0d);
-        models.Instances([first with { SerialNumber = secondSerial }], [], seconds: 0.075d);
-
-        models.DuckJumpOffsetOf(first.EntityIndex).ShouldNotBeNull().ShouldBe(offset, 1e-3d);
-    }
-
-    /// <remarks>
-    /// **In production `UpdateClientSideAnimations` is the frame's first per-entity pass** (`MomentScene` runs it before
-    /// `Instances`), and it reads the slot's main-sequence hold, so the newcomer is forgotten there, before `Instances`:
-    /// after it alone the old skeleton is gone. The control, the same entity, keeps it.
+    /// **In production `Occupy` is the frame's first per-entity pass** (`MomentScene` runs it before `Instances`), so the
+    /// newcomer is settled there: after it alone the old skeleton is gone. The control, the same entity, keeps it.
     /// </remarks>
     [TestCase(0, true)]
     [TestCase(1, false)]
-    public void UpdateClientSideAnimations_ASecondOccupant_ForgetsTheSlotBeforeInstances(int secondSerial, bool posed)
+    public void Occupy_ASecondOccupant_ForgetsTheSlotBeforeInstances(int secondSerial, bool posed)
     {
         SceneProp first = new(7, "models/props_gameplay/resupply_locker.mdl", SceneModelKind.Studio, new ScenePose { X = 100f }, null);
         EntityModelSet models = new();
@@ -142,7 +95,7 @@ public sealed class RecycledSlotConformanceTests
         models.Instances([first], [], seconds: 0d);
         models.IsPosed(7).ShouldBeTrue("the control: the first occupant is posed");
 
-        models.UpdateClientSideAnimations([first with { SerialNumber = secondSerial }]);
+        models.Occupy([first with { SerialNumber = secondSerial }]);
 
         models.IsPosed(7).ShouldBe(posed);
     }

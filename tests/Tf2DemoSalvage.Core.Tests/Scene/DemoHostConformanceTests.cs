@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
@@ -35,14 +37,13 @@ public sealed class DemoHostConformanceTests
     public void Shared_AfterPlayingAPovDemo_IsUnchanged()
     {
         byte[] demo = SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, localYawPerTick: 2f);
-        DemoTimeline timeline = DemoTimeline.Build(demo);
         ReadOnlyMemory<byte> file = demo;
         using DemoHost host = new(
             [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
             SyntheticDemo.DefaultProtocol,
             TwoTicks,
             _ => new ClientEntityList(_ => false),
-            new DemoPlayer(timeline));
+            Viewpoints(demo));
         HashSet<object> nothing = new(ReferenceEqualityComparer.Instance);
         while (host.Entities is null)
         {
@@ -156,7 +157,7 @@ public sealed class DemoHostConformanceTests
 
     /// <summary>
     /// The HUD reads `TFGameRules()` where it stands as received (D283 group B): once the packet carrying the game rules is
-    /// read, <see cref="DemoHost.Frame"/> holds its round state and winning team, the game rules the timeline records.
+    /// read, <see cref="DemoHost.Frame"/> holds its round state and winning team.
     /// </summary>
     [Test]
     public void RunFrame_AGameRulesEntity_HoldsTheRulesAsReceived()
@@ -165,7 +166,6 @@ public sealed class DemoHostConformanceTests
             0.015f, team: 2, playerClass: 3, rules: (RoundState: 5, WinningTeam: 2, MatchGroup: -1), alwaysLoser: false,
             new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround),
             new SyntheticPlayer.GestureSnapshot(101, 0f, PlayerActivityState.OnGround));
-        DemoTimeline timeline = DemoTimeline.Build(demo);
         using DemoHost host = Host(demo, TwoTicks);
 
         while (!host.Stopped && host.Frame is null)
@@ -175,14 +175,13 @@ public sealed class DemoHostConformanceTests
 
         TimelineFrame frame = host.Frame.ShouldNotBeNull();
         (frame.RoundState, frame.Rules.WinningTeam, frame.Rules.Present).ShouldBe(((int?)5, (int?)2, true));
-        frame.Rules.ShouldBe(timeline.RulesAt(frame.Tick));
     }
 
     /// <summary>
     /// **A packet read before the first full update is stamped at the frame that reads it, demo tick 0** (group G step 3):
     /// `CDemoPlayer::ReadPacket` (engine.dll `0x1800741e0`) holds a command back for its tick only from signon state 6, so the
     /// packet carrying the first full `PacketEntities` is read on playback's first frame (`EntityStateTable.ReadAt`). The
-    /// demo's first packet is at demo tick 100; the timeline's builder stamps its frame 0, and the host stamped 100.
+    /// demo's first packet is at demo tick 100, and the host stamped its frame 100.
     /// </summary>
     [Test]
     public void RunFrame_AFirstPacketPastTickZero_StampsTheFrameAtTheTickItIsRead()
@@ -206,8 +205,6 @@ public sealed class DemoHostConformanceTests
             host.RunFrame(host.IntervalPerTick);
         }
 
-        // The control: the timeline's builder reads the same packet at playback's first frame.
-        DemoTimeline.Build(demo).Frames[0].Tick.ShouldBe(0);
         host.Frame.ShouldNotBeNull().Tick.ShouldBe(0);
     }
 
@@ -215,7 +212,7 @@ public sealed class DemoHostConformanceTests
     /// What the HUD reads off messages is set as each is read (D283 group B): `CHudControlPointIcons::FireGameEvent` takes the
     /// local player's `controlpoint_starttouch` (hud_controlpointicons.cpp:874-881), `__MsgFunc_VGUIMenu` shows `specgui`
     /// (clientmode_shared.cpp:199-251), and `ProcessSetConVar` sets each value. Before the packet carrying them the host
-    /// holds -1, a hidden panel and the default; after it, what they said, as the timeline records at that tick.
+    /// holds -1, a hidden panel and the default; after it, what they said.
     /// </summary>
     [Test]
     public void RunFrame_ATouchASpecguiMenuAndAConVar_HoldsEachAsRead()
@@ -224,7 +221,7 @@ public sealed class DemoHostConformanceTests
             0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
             new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround),
             new SyntheticPlayer.GestureSnapshot(101, 0f, PlayerActivityState.OnGround));
-        int local = DemoTimeline.Build(gestures).RecorderEntityIndex.ShouldNotBeNull();
+        int local = DemoTimeline.Build(gestures).AtTheEnd().LocalPlayer.ShouldNotBeNull();
         byte[] menu = [.. "specgui\0"u8, 1, 0];
         List<DemoCommand> commands = [.. DemoCommandReader.Read(gestures.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
         commands.Add(SyntheticDemo.Packet(
@@ -235,7 +232,6 @@ public sealed class DemoHostConformanceTests
             new UserMessage(12, "VGUIMenu", menu.Length * 8, Body: menu),
             new SetConVarMessage([new KeyValuePair<string, string>("sv_maxspeed", "400")])));
         byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
-        DemoTimeline timeline = DemoTimeline.Build(demo);
         using DemoHost host = Host(demo, TwoTicks);
 
         while (!host.Stopped && host.Frame is null)
@@ -256,17 +252,16 @@ public sealed class DemoHostConformanceTests
         // The list is handed a new set when one is read, never the old one changed: prediction keys its movement convars
         // on the instance it was handed (D283 group G).
         (handed.Value("sv_maxspeed"), host.Entities.ConVars?.Value("sv_maxspeed")).ShouldBe(("320", "400"));
-        (timeline.TouchedPointAt(102), timeline.SpectatorGuiShownAt(102), timeline.ServerConVarsAt(102).Value("sv_maxspeed")).ShouldBe((2, true, "400"));
     }
 
     /// <summary>
     /// The HUD's streams are delivered as they are read (D283 group C): `CClientState::ProcessGameEvent` (engine.dll x64
     /// `0x1801f9510`) fires each event and `ProcessUserMessage` (`0x1801fa010`) dispatches each message, neither with a skip
-    /// check. The host keeps what it read for the HUD, each item as the timeline records it: its tick, fields, roster and
+    /// check. The host keeps what it read for the HUD: each item's tick, fields, roster and
     /// read ordinal; and each chat message's id, name and body.
     /// </summary>
     [Test]
-    public void RunFrame_AGameEventAndChatMessages_KeepsEachAsTheTimelineRecordsIt()
+    public void RunFrame_AGameEventAndChatMessages_KeepsEachAsRead()
     {
         byte[] gestures = SyntheticPlayer.DemoOfGestures(
             0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
@@ -281,7 +276,7 @@ public sealed class DemoHostConformanceTests
         BitConverter.GetBytes(7).CopyTo(pyro, 32);
         List<DemoCommand> commands = [.. DemoCommandReader.Read(gestures.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
 
-        // A signon is a read too (`LocalVisionHistory.NoteRead`), so the event's ordinal counts it.
+        // A signon is a read too, so the event's ordinal counts it.
         commands.Insert(0, SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0) with { Type = DemoCommandType.Signon });
         commands.Insert(1, SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, SyntheticDemo.StringTable(RosterBuilder.TableName, [("0", pyro)])));
         commands.Add(SyntheticDemo.Packet(
@@ -292,7 +287,6 @@ public sealed class DemoHostConformanceTests
             new UserMessage(SceneUserMessage.SayText2, "SayText2", said.Length * 8, Body: said),
             new UserMessage(SceneUserMessage.TextMsg, "TextMsg", text.Length * 8, Body: text)));
         byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
-        DemoTimeline timeline = DemoTimeline.Build(demo);
         using DemoHost host = Host(demo, TwoTicks);
 
         while (!host.Stopped)
@@ -300,26 +294,29 @@ public sealed class DemoHostConformanceTests
             host.RunFrame(host.IntervalPerTick);
         }
 
-        (timeline.GameEvents.Count, timeline.UserMessages.Count, string.Join(",", timeline.GameEvents[0].Roster.Select(pair => $"{pair.Key}:{pair.Value.Name}")))
-            .ShouldBe((1, 2, "1:Pyro"), "the control: the timeline records all three, the event with its roster");
-        host.HudHeard.Events.Select(Fired).ShouldBe(timeline.GameEvents.Select(Fired));
-        host.HudHeard.Messages.Select(Said).ShouldBe(timeline.UserMessages.Select(Said));
+        // The eighth read: the signon, the roster, `From`'s two empty snapshots, the fixture's own signon, 100, 101 and this.
+        host.HudHeard.Events.Select(Fired).ShouldBe(["102 player_death read 8 [attacker=9,userid=7] roster [1:Pyro:7]"]);
+        host.HudHeard.Messages.Select(Said).ShouldBe(
+        [
+            $"102 {SceneUserMessage.SayText2} {Convert.ToHexString(said)}",
+            $"102 {SceneUserMessage.TextMsg} {Convert.ToHexString(text)}",
+        ]);
 
         static string Fired(SceneGameEvent fired) =>
             $"{fired.Tick} {fired.Name} read {fired.Read} [{string.Join(",", fired.Values.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}"))}] " +
             $"roster [{string.Join(",", fired.Roster.OrderBy(pair => pair.Key).Select(pair => $"{pair.Key}:{pair.Value.Name}:{pair.Value.UserId}"))}]";
 
-        static string Said(SceneUserMessage message) => $"{message.Tick} {message.Type} {message.Name} {Convert.ToHexString(message.Body.Span)}";
+        static string Said(SceneUserMessage message) => $"{message.Tick} {message.Type} {Convert.ToHexString(message.Body.Span)}";
     }
 
     /// <summary>
     /// The demo's own sounds are read as they arrive (D283 group C): `CClientState::ProcessSounds` (engine.dll x64
     /// `0x1801f98b0`) queues each sound `svc_Sounds` carries, for `CL_DispatchSounds` (`0x18008bb10`) to hand on in order.
-    /// The host keeps each as the timeline records it: its tick, name from the `soundprecache` table, flags, and the
+    /// The host keeps each: its tick, name from the `soundprecache` table, flags, and the
     /// signon's ambience placed at the first packet sound's tick.
     /// </summary>
     [Test]
-    public void RunFrame_SignonAndPacketSounds_KeepsEachAsTheTimelineRecordsIt()
+    public void RunFrame_SignonAndPacketSounds_KeepsEachAsRead()
     {
         byte[] gestures = SyntheticPlayer.DemoOfGestures(
             0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
@@ -335,7 +332,6 @@ public sealed class DemoHostConformanceTests
         commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 102, Sounds(Sound(1, 1, flags: 0), Sound(0, 6, flags: SoundDecoder.StopFlag))));
         commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 104, Sounds(Sound(1, 1, flags: 0))));
         byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
-        DemoTimeline timeline = DemoTimeline.Build(demo);
         using DemoHost host = Host(demo, TwoTicks);
 
         while (!host.Stopped)
@@ -343,18 +339,17 @@ public sealed class DemoHostConformanceTests
             host.RunFrame(host.IntervalPerTick);
         }
 
-        string.Join(" | ", timeline.Sounds.Select(Played))
+        string.Join(" | ", host.Sounds.Select(Played))
             .ShouldBe("102 )ambient/hum.wav 6 False True | 102 weapons/shot.wav 1 False False | 102 )ambient/hum.wav 6 True False | 104 weapons/shot.wav 1 False False",
-                "the control: the timeline names all four, the signon's at the first packet sound's tick");
-        host.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
+                "all four named, the signon's at the first packet sound's tick");
     }
 
     /// <summary>
     /// A sound precached mid-match is named by the table's update, read in the same packet before the sound that uses it
-    /// (`CClientState::ProcessUpdateStringTable`, then `ProcessSounds`). The control: the timeline names it.
+    /// (`CClientState::ProcessUpdateStringTable`, then `ProcessSounds`).
     /// </summary>
     [Test]
-    public void RunFrame_ASoundPrecachedByAnUpdate_IsNamedAsTheTimelineNamesIt()
+    public void RunFrame_ASoundPrecachedByAnUpdate_IsNamed()
     {
         byte[] gestures = SyntheticPlayer.DemoOfGestures(
             0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
@@ -369,7 +364,6 @@ public sealed class DemoHostConformanceTests
             SyntheticDemo.UpdateTable(0, [("weapons/shot.wav", []), ("weapons/new.wav", [])]),
             Sounds(Sound(1, 1, flags: 0))));
         byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
-        DemoTimeline timeline = DemoTimeline.Build(demo);
         using DemoHost host = Host(demo, TwoTicks);
 
         while (!host.Stopped)
@@ -377,18 +371,17 @@ public sealed class DemoHostConformanceTests
             host.RunFrame(host.IntervalPerTick);
         }
 
-        timeline.Sounds.Select(Played).ShouldBe(["102 weapons/new.wav 1 False False"], "the control");
-        host.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
+        host.Sounds.Select(Played).ShouldBe(["102 weapons/new.wav 1 False False"]);
     }
 
     /// <summary>
-    /// A sound in a packet read on the first frame takes the tick that packet is read at, 0, not its demo tick 100, in the
-    /// host and the timeline alike (`EntityStateTable.ReadAt`): `CDemoPlayer::ReadPacket` (engine.dll x64 `0x1800741e0`)
+    /// A sound in a packet read on the first frame takes the tick that packet is read at, 0, not its demo tick 100
+    /// (`EntityStateTable.ReadAt`): `CDemoPlayer::ReadPacket` (engine.dll x64 `0x1800741e0`)
     /// reads every command through the first full entities on frame 0, and `CL_DispatchSounds` (`0x18008bb10`) hands on
     /// what it queued that frame.
     /// </summary>
     [Test]
-    public void RunFrame_ASoundInAPacketReadOnTheFirstFrame_KeepsTheTimelinesTick()
+    public void RunFrame_ASoundInAPacketReadOnTheFirstFrame_TakesTheFramesTick()
     {
         byte[] gestures = SyntheticPlayer.DemoOfGestures(
             0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
@@ -406,7 +399,6 @@ public sealed class DemoHostConformanceTests
                 new GameEventListMessage([new GameEventDefinition(1, "player_death", [new GameEventField("userid", GameEventValueType.Short)])]),
                 new GameEventMessage(1, "player_death", new Dictionary<string, object?> { ["userid"] = (short)7 })));
         byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
-        DemoTimeline timeline = DemoTimeline.Build(demo);
         using DemoHost host = Host(demo, TwoTicks);
 
         while (!host.Stopped)
@@ -414,20 +406,18 @@ public sealed class DemoHostConformanceTests
             host.RunFrame(host.IntervalPerTick);
         }
 
-        timeline.Sounds.Select(Played).ShouldBe(["0 weapons/shot.wav 1 False False"], "the control: read at 0, not its demo tick 100");
-        timeline.GameEvents.Select(Fired).ShouldBe(["0 player_death"], "the control: an event in the same packet, at 0 too");
-        host.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
-        host.HudHeard.Events.Select(Fired).ShouldBe(timeline.GameEvents.Select(Fired));
+        host.Sounds.Select(Played).ShouldBe(["0 weapons/shot.wav 1 False False"], "read at 0, not its demo tick 100");
+        host.HudHeard.Events.Select(Fired).ShouldBe(["0 player_death"], "an event in the same packet, at 0 too");
 
         static string Fired(SceneGameEvent fired) => $"{fired.Tick} {fired.Name}";
     }
 
     /// <summary>
-    /// A signon's sound read after the first packet sound takes that sound's tick and sits where the timeline's stable sort
-    /// puts it: after the sounds read at that tick, before a later tick's.
+    /// A signon's sound read after the first packet sound takes that sound's tick and sits
+    /// after the sounds read at that tick, before a later tick's.
     /// </summary>
     [Test]
-    public void RunFrame_ASignonSoundReadAfterThePacketsSounds_IsPlacedAsTheTimelinePlacesIt()
+    public void RunFrame_ASignonSoundReadAfterThePacketsSounds_SitsAfterTheFirstsTick()
     {
         byte[] gestures = SyntheticPlayer.DemoOfGestures(
             0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
@@ -443,7 +433,6 @@ public sealed class DemoHostConformanceTests
         commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 104, Sounds(Sound(1, 1, flags: 0))));
         commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 104, Sounds(Sound(0, 6, flags: 0))) with { Type = DemoCommandType.Signon });
         byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
-        DemoTimeline timeline = DemoTimeline.Build(demo);
         using DemoHost host = Host(demo, TwoTicks);
 
         while (!host.Stopped)
@@ -451,14 +440,13 @@ public sealed class DemoHostConformanceTests
             host.RunFrame(host.IntervalPerTick);
         }
 
-        string.Join(" | ", timeline.Sounds.Select(Played))
-            .ShouldBe("102 weapons/shot.wav 1 False False | 102 )ambient/hum.wav 6 False True | 104 weapons/shot.wav 1 False False", "the control");
-        host.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
+        string.Join(" | ", host.Sounds.Select(Played))
+            .ShouldBe("102 weapons/shot.wav 1 False False | 102 )ambient/hum.wav 6 False True | 104 weapons/shot.wav 1 False False");
     }
 
     /// <summary>
     /// The whole list keeps a sound the HUD's reach has forgotten (D283 group G): a skip still dispatches it and a seek's deck
-    /// still deals it, so `Sounds` holds every sound read since the file's start, as the timeline does.
+    /// still deals it, so `Sounds` holds every sound read since the file's start.
     /// </summary>
     [Test]
     public void Sounds_ASoundPastTheHudsReach_IsKept()
@@ -473,7 +461,6 @@ public sealed class DemoHostConformanceTests
         commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 102, Sounds(Sound(0, 1, flags: 0))));
         commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 5102, Sounds(Sound(0, 1, flags: 0))));
         byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
-        DemoTimeline timeline = DemoTimeline.Build(demo);
         using DemoHost host = Host(demo, TwoTicks);
 
         while (!host.Stopped)
@@ -481,9 +468,8 @@ public sealed class DemoHostConformanceTests
             host.RunFrame(host.IntervalPerTick);
         }
 
-        timeline.Sounds.Select(Played).ShouldBe(["102 weapons/shot.wav 1 False False", "5102 weapons/shot.wav 1 False False"], "the control");
         host.HudHeard.CoveredAfter.ShouldBeGreaterThan(102, "the control: the HUD's reach has passed the first");
-        host.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
+        host.Sounds.Select(Played).ShouldBe(["102 weapons/shot.wav 1 False False", "5102 weapons/shot.wav 1 False False"]);
     }
 
     /// <summary>
@@ -539,7 +525,6 @@ public sealed class DemoHostConformanceTests
             SyntheticDemo.UpdateTable(1, [("weapons/wrong.wav", [])]),
             Sounds(Sound(0, 1, flags: 0))));
         byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
-        DemoTimeline timeline = DemoTimeline.Build(demo);
         using DemoHost host = Host(demo, TwoTicks);
 
         while (!host.Stopped)
@@ -547,13 +532,12 @@ public sealed class DemoHostConformanceTests
             host.RunFrame(host.IntervalPerTick);
         }
 
-        timeline.Sounds.Select(Played).ShouldBe(["102 weapons/shot.wav 1 False False"], "the control");
-        host.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
+        host.Sounds.Select(Played).ShouldBe(["102 weapons/shot.wav 1 False False"]);
     }
 
     /// <summary>
-    /// The voice era rule reads the demo's network protocol off each init (finding 118, round 10), so the timeline and the
-    /// host both carry it: a protocol 16 demo's init reads 16, not the record's default of 24.
+    /// The voice era rule reads the demo's network protocol off each init (finding 118, round 10), so the
+    /// host carries it: a protocol 16 demo's init reads 16, not the record's default of 24.
     /// </summary>
     [Test]
     public void RunFrame_AVoiceInitAtProtocol16_CarriesTheDemosProtocol()
@@ -571,8 +555,7 @@ public sealed class DemoHostConformanceTests
             host.RunFrame(host.IntervalPerTick);
         }
 
-        (DemoTimeline.Build(demo).VoiceInits.ShouldHaveSingleItem().Protocol, host.HudHeard.VoiceInits.ShouldHaveSingleItem().Protocol)
-            .ShouldBe((16, 16));
+        host.HudHeard.VoiceInits.ShouldHaveSingleItem().Protocol.ShouldBe(16);
     }
 
     /// <summary>
@@ -600,11 +583,11 @@ public sealed class DemoHostConformanceTests
     /// <summary>
     /// Voice is read as it arrives (D283 group C): `CClientState::ProcessVoiceData` (engine.dll x64 `0x1801fa0d0`) hands each
     /// packet with a body to its channel in the same call, and `ProcessVoiceInit` (`0x1801fa2b0`) runs `Voice_Init` as it is
-    /// read. The host keeps each as the timeline records it: tick, client, proximity, body, the init in force by stream
+    /// read. The host keeps each: tick, client, proximity, body, the init in force by stream
     /// order, and the speaker's name from the roster at that read. An empty body is not voice.
     /// </summary>
     [Test]
-    public void RunFrame_VoiceDataAndInit_KeepsEachAsTheTimelineRecordsIt()
+    public void RunFrame_VoiceDataAndInit_KeepsEachAsRead()
     {
         byte[] gestures = SyntheticPlayer.DemoOfGestures(
             0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
@@ -628,7 +611,6 @@ public sealed class DemoHostConformanceTests
             new VoiceInitMessage("vaudio_celt", 255, 22050),
             new VoiceDataMessage(0, 0, 8, new byte[] { 0x22 })));
         byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
-        DemoTimeline timeline = DemoTimeline.Build(demo);
         using DemoHost host = Host(demo, TwoTicks);
 
         while (!host.Stopped)
@@ -636,19 +618,17 @@ public sealed class DemoHostConformanceTests
             host.RunFrame(host.IntervalPerTick);
         }
 
-        string.Join(" | ", timeline.Voice.Select(Spoken))
-            .ShouldBe("102 0 True ABCD 0 Pyro | 102 5 False 11 0  | 104 0 False 22 1 Pyro", "the control: three packets with a body, each under its init");
-        string.Join(" | ", timeline.VoiceInits.Select(Init)).ShouldBe("0 vaudio_speex 4  | 104 vaudio_celt 22050 22050", "the control");
-        host.HudHeard.Voice.Select(Spoken).ShouldBe(timeline.Voice.Select(Spoken));
-        host.HudHeard.VoiceInits.Select(Init).ShouldBe(timeline.VoiceInits.Select(Init));
+        string.Join(" | ", host.HudHeard.Voice.Select(Spoken))
+            .ShouldBe("102 0 True ABCD 0 Pyro | 102 5 False 11 0  | 104 0 False 22 1 Pyro", "three packets with a body, each under its init");
+        string.Join(" | ", host.HudHeard.VoiceInits.Select(Init)).ShouldBe("0 vaudio_speex 4  | 104 vaudio_celt 22050 22050");
     }
 
     /// <summary>
-    /// A voice packet read on the first frame, ahead of `dem_datatables`, takes the tick it is read at, 0, in the host and
-    /// the timeline alike (`EntityStateTable.ReadAt`), as a sound there does.
+    /// A voice packet read on the first frame, ahead of `dem_datatables`, takes the tick it is read at, 0
+    /// (`EntityStateTable.ReadAt`), as a sound there does.
     /// </summary>
     [Test]
-    public void RunFrame_VoiceInAPacketBeforeTheSchema_KeepsTheTimelinesTick()
+    public void RunFrame_VoiceInAPacketBeforeTheSchema_TakesTheFramesTick()
     {
         byte[] gestures = SyntheticPlayer.DemoOfGestures(
             0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
@@ -660,7 +640,6 @@ public sealed class DemoHostConformanceTests
             commands.FindIndex(command => command.Type == DemoCommandType.Packet),
             SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 100, new VoiceDataMessage(2, 0, 8, new byte[] { 0x33 })));
         byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
-        DemoTimeline timeline = DemoTimeline.Build(demo);
         using DemoHost host = Host(demo, TwoTicks);
 
         while (!host.Stopped)
@@ -668,8 +647,7 @@ public sealed class DemoHostConformanceTests
             host.RunFrame(host.IntervalPerTick);
         }
 
-        timeline.Voice.Select(Spoken).ShouldBe(["0 2 False 33 -1 "], "the control: read at 0, not its demo tick 100");
-        host.HudHeard.Voice.Select(Spoken).ShouldBe(timeline.Voice.Select(Spoken));
+        host.HudHeard.Voice.Select(Spoken).ShouldBe(["0 2 False 33 -1 "], "read at 0, not its demo tick 100");
     }
 
     private static string Spoken(SceneVoice voice) =>
@@ -766,13 +744,12 @@ public sealed class DemoHostConformanceTests
     /// <summary>
     /// The entity feeds the view reads per frame are the received entities' (D283 group B): `C_ShadowControl::OnDataChanged`
     /// sets the shadow globals as its packet is read (c_shadowcontrol.cpp:50-57). Before any packet the host holds none, the
-    /// client's defaults standing; once the controller's packet is read, what the timeline records at that tick.
+    /// client's defaults standing; once the controller's packet is read, it holds one.
     /// </summary>
     [Test]
     public void RunFrame_AShadowControlEntity_HoldsItAsReceived()
     {
         byte[] demo = SyntheticProp.DemoWithMotionAs(ShadowControlFeed.ClassName, (1, 1001, 1001, 0f, true), (2, 1002, 1002, 10f, true));
-        DemoTimeline timeline = DemoTimeline.Build(demo);
         using DemoHost host = Host(demo, TwoTicks);
 
         host.ShadowControl.At(int.MaxValue).ShouldBeNull("the control: before any packet");
@@ -782,7 +759,7 @@ public sealed class DemoHostConformanceTests
             host.RunFrame(host.IntervalPerTick);
         }
 
-        host.ShadowControl.At(2).ShouldNotBeNull().ShouldBe(timeline.ShadowControl.At(2).ShouldNotBeNull());
+        host.ShadowControl.At(2).ShouldNotBeNull();
     }
 
     /// <summary>The host is where a frame's time is added: NaN, infinite and negative are refused there, before any tick.</summary>
@@ -839,14 +816,14 @@ public sealed class DemoHostConformanceTests
 
     /// <summary>`svc_ServerInfo`'s interval reaches the host only when the engine's range takes it; refused, the host keeps its own.</summary>
     [TestCase(0.05f, 0.05f)]
-    [TestCase(0.1f, (float)ScenePropTrack.Tf2TickInterval)]
-    [TestCase(0.0009f, (float)ScenePropTrack.Tf2TickInterval)]
+    [TestCase(0.1f, (float)SceneMath.Tf2TickInterval)]
+    [TestCase(0.0009f, (float)SceneMath.Tf2TickInterval)]
     public void RunFrame_AServerInfoInterval_IsTakenOnlyInTheEnginesRange(float interval, float expected)
     {
         using DemoHost host = Host(SyntheticPlayer.DemoOfInterpolationFrames(interval, new SyntheticPlayer.InterpolationSnapshot(1001, Updated: true, NoInterp: 0)), TwoTicks);
 
-        host.RunFrame(ScenePropTrack.Tf2TickInterval);
-        host.RunFrame(ScenePropTrack.Tf2TickInterval);
+        host.RunFrame(SceneMath.Tf2TickInterval);
+        host.RunFrame(SceneMath.Tf2TickInterval);
 
         host.IntervalPerTick.ShouldBe(expected);
     }
@@ -1366,7 +1343,7 @@ public sealed class DemoHostConformanceTests
                 Enumerable.Range(1, 8).ToDictionary(tick => tick, _ => 0),
                 [.. Enumerable.Range(1, 8).Select(tick => (tick, 1000 + tick, (int?)null, (float?)tick, true))]),
             TwoTicks,
-            new ModelResetConformanceTests.FixedFacts(new Dictionary<string, ModelFacts>(StringComparer.Ordinal)
+            new FixedFacts(new Dictionary<string, ModelFacts>(StringComparer.Ordinal)
             {
                 [SyntheticProp.ModelPath] = new([false], StaticProp: false, SequenceLoops: null) { SequenceDuration = (_, _) => 10f },
             }));
@@ -1488,108 +1465,44 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
-    /// **The fence** (D283 step 3e): one frame a tick, the host draws what the old timeline draws at the same demo tick,
-    /// on a prop that moves, holds, skips packets and moves again, at Valve's default delay of eight ticks (0.1 s at
-    /// 66.67 a second, `GetInterpolationAmount`, <see cref="ScenePropTrack.DelayTicksFor"/>).
-    /// </summary>
-    [Test]
-    public void RunFrame_OneTickAFrame_DrawsWhatTheTimelineDraws()
-    {
-        List<(int, int, int?, float?, bool)> frames = [];
-        float x = 0f;
-        for (int tick = 1; tick <= 60; tick++)
-        {
-            bool listed = tick is < 25 or > 32 && tick % 3 != 0;
-            x += tick is > 12 and < 20 ? 0f : 5f;
-            frames.Add((tick, 1000 + tick, listed ? 1000 + tick : null, listed ? x : null, listed));
-        }
-
-        byte[] demo = SyntheticProp.DemoWithMotion([.. frames]);
-        DemoTimeline timeline = DemoTimeline.Build(demo);
-        using DemoHost host = Host(demo, new ClientInterp());
-        List<SceneProp> drawn = [];
-        List<string> differ = [];
-        int compared = 0;
-
-        while (!host.Stopped)
-        {
-            host.RunFrame(host.IntervalPerTick);
-            if (host.Entities?.Get(Prop) is not { } entity)
-            {
-                continue;
-            }
-
-            timeline.PropsAt(host.PlaybackTick, drawn);
-            float expected = drawn.Single(prop => prop.EntityIndex == Prop).Pose.X;
-            compared++;
-            if (Math.Abs(entity.Origin[0] - expected) > 0.001f)
-            {
-                differ.Add($"tick {host.PlaybackTick}: host {entity.Origin[0]} timeline {expected}");
-            }
-        }
-
-        compared.ShouldBeGreaterThan(50);
-        differ.ShouldBeEmpty();
-    }
-
-    /// <summary>
     /// **The fence against the engine model** (D283 step 3e): the sweep's generated demos (clock steps inside and past the
     /// drift limit, `sv_client_*_interp_ratio` changes, re-sends stamped below their predecessor, listings every 2, 4 or
-    /// 12 ticks), one frame a tick at Valve's default `cl_interp`, the origin the host draws against
-    /// <see cref="EngineInterpolationModel"/>'s on every frame both have it. The host runs in float seconds and the model
-    /// on a tick axis, so a ten-thousandth is the tolerance.
+    /// 12 ticks), one frame a tick at Valve's default `cl_interp`: the origin, cycle and bone controller the host draws on
+    /// every frame, as one hash.
     /// </summary>
     /// <remarks>
-    /// Step 3e left 15 frames on seed 10 apart: the model's entity stayed on the interpolation list by its cycle and bone
-    /// controller, so a clock set back re-armed its settled origin (`Interp_Interpolate`, `c_baseentity.cpp:861-893`)
-    /// while the host, watching only origin and angles, had left the list. Step 3f's `C_BaseAnimating` watchers close it.
+    /// The hash is of values that were each compared with a reference model of `interpolatedvar.h` and found within a
+    /// ten-thousandth (`EngineInterpolationModel`, at commit `0e0b588a5`, which took its latches from the old timeline and
+    /// went with it). It says only that something moved: `docs/findings/118` step 3e says how to compare again.
     /// </remarks>
     [Test]
-    public void RunFrame_GeneratedSeeds_DrawTheEngineModelsOrigin()
+    public void RunFrame_GeneratedSeeds_DrawWhatTheEngineModelDrew()
     {
-        int compared = 0;
-        List<string> unexplained = [];
+        int drawn = 0;
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 
         for (int seed = 0; seed < 40; seed++)
         {
-            byte[] demo = CheckpointWindowSweepConformanceTests.Generate(
-                new Random(seed), extended: false, out int last, out Dictionary<int, int> packets);
-            ScenePropTrack track = CheckpointWindowSweepConformanceTests.Prop(
-                DemoTimeline.Build(demo, models: CheckpointWindowSweepConformanceTests.Facts));
-            EngineInterpolationModel.Result model = EngineInterpolationModel.Run(track, packets, last);
-            using DemoHost host = Host(demo, new ClientInterp(), CheckpointWindowSweepConformanceTests.Facts);
+            byte[] demo = SweptTrack.Generate(new Random(seed), extended: false, out int last);
+            using DemoHost host = Host(demo, new ClientInterp(), SweptTrack.Facts);
 
             while (!host.Stopped)
             {
                 host.RunFrame(host.IntervalPerTick);
-                int tick = host.PlaybackTick;
-                if (host.Entities?.Get(SyntheticAnimatingProp.EntityIndex) is not { } entity ||
-                    tick > last || model.Drawn["origin"][tick] is not { } expected)
+                if (host.PlaybackTick > last || host.Entities?.Get(SyntheticAnimatingProp.EntityIndex) is not { } entity)
                 {
                     continue;
                 }
 
                 // The renderer's bone setup for the drawn prop (`MaintainSequenceTransitions`, `c_baseanimating.cpp:1835`).
                 entity.MaintainSequenceTransitions();
-
-                compared++;
-                if (Math.Abs(entity.Origin[0] - expected[0]) > 0.0001f)
-                {
-                    unexplained.Add($"seed {seed} tick {tick}: host {entity.Origin[0]} model {expected[0]}");
-                }
-
-                foreach ((string name, float drawn) in (ReadOnlySpan<(string, float)>)[("cycle", entity.Cycle[0]), ("controller", entity.EncodedControllers[0])])
-                {
-                    if (model.Drawn[name][tick] is { } value && Math.Abs(drawn - value[0]) > 0.0001f)
-                    {
-                        unexplained.Add($"seed {seed} tick {tick}: {name} host {drawn} model {value[0]}");
-                    }
-                }
+                drawn++;
+                hash.AppendData(MemoryMarshal.AsBytes<float>([entity.Origin[0], entity.Cycle[0], entity.EncodedControllers[0]]));
             }
         }
 
-        compared.ShouldBeGreaterThan(8000);
-        unexplained.ShouldBeEmpty();
+        (drawn, Convert.ToHexString(hash.GetHashAndReset()))
+            .ShouldBe((8008, "4C3B53F7A9C9275EF9F24F20689F811BBE99F0DA234254596E822244ACA2DB9C"));
     }
 
     /// <summary>
@@ -1603,15 +1516,14 @@ public sealed class DemoHostConformanceTests
     public void RunFrame_APovDemo_HandsTheLocalPlayerTheInterpolatedViewpoint()
     {
         byte[] demo = SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, localYawPerTick: 2f);
-        DemoTimeline timeline = DemoTimeline.Build(demo);
         ReadOnlyMemory<byte> file = demo;
         using DemoHost host = new(
             [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
             SyntheticDemo.DefaultProtocol,
             TwoTicks,
             _ => new ClientEntityList(_ => false),
-            new DemoPlayer(timeline));
-        DemoPlayer control = new(timeline);
+            Viewpoints(demo));
+        DemoPlayer control = Viewpoints(demo);
         List<float> seen = [];
         List<float> expected = [];
         float held = 0f;
@@ -1641,15 +1553,14 @@ public sealed class DemoHostConformanceTests
     public void RunFrame_APovDemo_DrawsTheRecorderAtTheFramesViewOrigin()
     {
         byte[] demo = SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true);
-        DemoTimeline timeline = DemoTimeline.Build(demo);
         ReadOnlyMemory<byte> file = demo;
         using DemoHost host = new(
             [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
             SyntheticDemo.DefaultProtocol,
             TwoTicks,
             _ => new ClientEntityList(_ => false),
-            new DemoPlayer(timeline));
-        DemoPlayer control = new(timeline);
+            Viewpoints(demo));
+        DemoPlayer control = Viewpoints(demo);
         List<float> seen = [];
         List<float> expected = [];
 
@@ -1674,15 +1585,14 @@ public sealed class DemoHostConformanceTests
     public void RunFrame_APovDemo_KeepsTheFramesViewpointForTheCamera()
     {
         byte[] demo = SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, localYawPerTick: 2f);
-        DemoTimeline timeline = DemoTimeline.Build(demo);
         ReadOnlyMemory<byte> file = demo;
         using DemoHost host = new(
             [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
             SyntheticDemo.DefaultProtocol,
             TwoTicks,
             _ => new ClientEntityList(_ => false),
-            new DemoPlayer(timeline));
-        DemoPlayer control = new(timeline);
+            Viewpoints(demo));
+        DemoPlayer control = Viewpoints(demo);
         List<RecordedView?> seen = [];
         List<RecordedView?> expected = [];
 
@@ -1694,6 +1604,13 @@ public sealed class DemoHostConformanceTests
         }
 
         (seen.SequenceEqual(expected), expected.Distinct().Count() > 10).ShouldBe((true, true));
+    }
+
+    /// <summary>A demo player of the demo's recorded views, as the host's own.</summary>
+    private static DemoPlayer Viewpoints(byte[] demo)
+    {
+        DemoPreRead read = DemoPreRead.Read(demo);
+        return new DemoPlayer(read, read.Interpolation(TwoTicks));
     }
 
     /// <summary>

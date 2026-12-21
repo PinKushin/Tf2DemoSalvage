@@ -83,7 +83,7 @@ public sealed class ModelLoader(MapAssets assets, Func<long>? clock = null)
     {
         ArgumentNullException.ThrowIfNull(path);
 
-        if (ScenePropTrack.Classify(path) != SceneModelKind.Studio)
+        if (SceneMath.Classify(path) != SceneModelKind.Studio)
         {
             return assets.Geometry(path);
         }
@@ -253,7 +253,7 @@ public sealed class ModelLoader(MapAssets assets, Func<long>? clock = null)
     /// Loads each <c>modelprecache</c> arrival with <c>RES_PRELOAD</c> read since the last call, through
     /// <paramref name="tick"/>, as <c>SetModel</c> does in the read.
     /// </summary>
-    /// <param name="arrivals">Every arrival the recording read, in read order (<see cref="DemoTimeline.Precached"/>).</param>
+    /// <param name="arrivals">Every arrival the recording reads, in read order (<see cref="DemoMoments.Precached"/>).</param>
     /// <param name="tick">The tick the frame has read through.</param>
     /// <remarks>
     /// From the whole record rather than what the host still holds, so a seek far past an arrival loads it, as playing there
@@ -273,7 +273,7 @@ public sealed class ModelLoader(MapAssets assets, Func<long>? clock = null)
                 PrecacheArrival arrival = arrivals[_arrived++];
 
                 if (arrival is { Signon: false, Preload: true, Table: ModelPrecache.TableName } &&
-                    ScenePropTrack.Classify(arrival.Name) == SceneModelKind.Studio)
+                    SceneMath.Classify(arrival.Name) == SceneModelKind.Studio)
                 {
                     assets.LoadModel(arrival.Name, assets.IsWorn(arrival.Name));
                 }
@@ -323,7 +323,7 @@ public sealed class ModelLoader(MapAssets assets, Func<long>? clock = null)
 
     /// <summary>A dynamic model the loader keeps a record for: not one D287 held at level load.</summary>
     private bool IsTracked(string path) =>
-        assets.IsDynamic(path) && !assets.HeldFromLevelLoad(path) && ScenePropTrack.Classify(path) == SceneModelKind.Studio;
+        assets.IsDynamic(path) && !assets.HeldFromLevelLoad(path) && SceneMath.Classify(path) == SceneModelKind.Studio;
 
     /// <summary>`AddRef` (<c>0x1800fb080</c>): counts the reference, queues a record neither queued nor loaded, starts a load.</summary>
     private void AddRef(string path)

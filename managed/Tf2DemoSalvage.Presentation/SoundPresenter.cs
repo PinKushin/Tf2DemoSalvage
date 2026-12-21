@@ -615,27 +615,17 @@ public sealed partial class SoundPresenter(
     }
 
     /// <summary>The soundscape params the recording networked, when the ears are the recorder's own; else null.</summary>
-    /// <param name="timeline">The demo.</param>
-    /// <param name="tick">The tick being played.</param>
+    /// <param name="host">The client, whose local player's data change set it (D283 group B), or null.</param>
     /// <param name="firstPersonEntity">Whose eyes the camera is in, or null for a free camera.</param>
     /// <returns>The recorder's <c>m_audio</c> at the tick, or null to simulate.</returns>
     /// <remarks>
     /// **The recorder's client heard exactly its own <c>m_audio</c>** — <c>C_SoundscapeSystem::UpdateAudioParams</c>
     /// (<c>c_soundscape.cpp:555-576</c>) — so in its eyes there is nothing to simulate. A free camera, another player
-    /// and a SourceTV recording (whose <see cref="DemoTimeline.Soundscapes"/> is empty) fall to the simulation (B483).
+    /// (<c>c_soundscape.cpp:555-576</c>) — so in its eyes there is nothing to simulate. A free camera, another player
+    /// and a SourceTV recording (whose <see cref="DemoHost.Soundscape"/> is null) fall to the simulation (B483).
     /// </remarks>
-    /// <param name="host">The host once landed on <paramref name="tick"/>, whose local player's data change set it (D283 group B); null reads the timeline's record.</param>
-    public static SceneSoundscape? RecordedSoundscape(DemoTimeline timeline, int tick, int? firstPersonEntity, DemoHost? host = null)
-    {
-        ArgumentNullException.ThrowIfNull(timeline);
-
-        if (firstPersonEntity is not { } entity || entity != timeline.RecorderEntityIndex)
-        {
-            return null;
-        }
-
-        return host is null ? timeline.SoundscapeAt(tick) : host.Soundscape;
-    }
+    public static SceneSoundscape? RecordedSoundscape(DemoHost? host, int? firstPersonEntity) =>
+        firstPersonEntity is { } entity && entity == host?.LocalPlayer ? host.Soundscape : null;
 
     /// <summary>Brings the audible world up to date for one tick.</summary>
     /// <param name="output">Where sound goes.</param>

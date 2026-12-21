@@ -515,8 +515,8 @@ internal static class SyntheticDemo
         ArgumentNullException.ThrowIfNull(demo);
 
         List<DemoCommand> commands = [.. DemoCommandReader.Read(demo.AsMemory(DemoHeader.SizeBytes))];
-        int signedOn = commands.FindLastIndex(command => command.Type == DemoCommandType.Signon) + 1;
-        commands.Insert(signedOn, new DemoCommand(DemoCommandType.SyncTick, 0, ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty));
+        int first = commands.FindIndex(command => command.Type == DemoCommandType.Packet);
+        commands.Insert(first < 0 ? commands.Count : first, new DemoCommand(DemoCommandType.SyncTick, 0, ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty));
         return commands;
     }
 

@@ -121,20 +121,6 @@ public sealed class DemoPlayer
     /// </remarks>
     private readonly bool _hltv;
 
-    /// <summary>A demo player over a decoded demo.</summary>
-    /// <param name="timeline">The demo.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="timeline"/> is null.</exception>
-    public DemoPlayer(DemoTimeline timeline)
-        : this(
-            (timeline ?? throw new ArgumentNullException(nameof(timeline))).ViewCommands,
-            timeline.IsSourceTv,
-            timeline.IntervalPerTick,
-            timeline.MaxClients,
-            timeline.Interpolation)
-    {
-    }
-
-    /// <summary>A demo player over a demo's pre-read, before any host has run (D283 group G step 3a).</summary>
     /// <param name="read">The demo's pre-read.</param>
     /// <param name="interpolation">The watcher's schedule, <see cref="DemoPreRead.Interpolation"/>.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
@@ -720,8 +706,8 @@ public sealed class DemoPlayer
 
         return Viewpoint(
             (((to.X - from.X) * originFraction) + from.X, ((to.Y - from.Y) * originFraction) + from.Y, ((to.Z - from.Z) * originFraction) + from.Z),
-            ScenePropTrack.SlerpAngles(angles.Prev.View.Angles, angles.Next.View.Angles, angleFraction),
-            ScenePropTrack.SlerpAngles(angles.Prev.View.LocalAngles, angles.Next.View.LocalAngles, angleFraction));
+            ValveQuaternion.InterpolateAngles(angles.Prev.View.Angles, angles.Next.View.Angles, angleFraction),
+            ValveQuaternion.InterpolateAngles(angles.Prev.View.LocalAngles, angles.Next.View.LocalAngles, angleFraction));
     }
 
     /// <summary>The pair's interval in seconds and the clamped fraction of it the target has run (<c>0x180072440..0x18007248a</c>).</summary>

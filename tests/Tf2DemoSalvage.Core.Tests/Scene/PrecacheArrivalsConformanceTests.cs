@@ -193,33 +193,16 @@ public sealed class PrecacheArrivalsConformanceTests
     public void Precached_APreloadInTheStringTablesBlock_ArrivesAtLevelLoad()
     {
         // f12 carries its block inside the signon section, and `ReadStringTables` (0x1801e86a0) fires `SetModel` there.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticDemo.From(
+        // The pre-read reads the tables at open, before any host.
+        DemoPreRead read = DemoPreRead.Read(SyntheticDemo.From(
             SyntheticDemo.DefaultProtocol,
             SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
             new DemoCommand(DemoCommandType.StringTables, 0, SyntheticDemo.StringTablesBlock(
                 (ModelPrecache.TableName, [(string.Empty, null), ("maps/cp_x.bsp", null), ("models/block.mdl", Preload)])))));
 
-        timeline.Precached.Where(arrival => arrival.Name == "models/block.mdl")
-            .Select(arrival => (arrival.Preload, arrival.Signon))
-            .ShouldBe([(true, true)]);
-    }
-
-    [Test]
-    public void Precached_APreloadInTheBlock_IsThePreReadsAndTheTimelinePublishesIt()
-    {
-        // One builder (D293, D283 group G 3c): the pre-read reads the tables at open, before any host, and the timeline
-        // hands out that list rather than building its own.
-        byte[] file = SyntheticDemo.From(
-            SyntheticDemo.DefaultProtocol,
-            SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
-            new DemoCommand(DemoCommandType.StringTables, 0, SyntheticDemo.StringTablesBlock(
-                (ModelPrecache.TableName, [(string.Empty, null), ("maps/cp_x.bsp", null), ("models/block.mdl", Preload)]))));
-        DemoPreRead read = DemoPreRead.Read(file);
-
         read.Precached.Where(arrival => arrival.Name == "models/block.mdl")
             .Select(arrival => (arrival.Preload, arrival.Signon, arrival.Tick))
             .ShouldBe([(true, true, 0)]);
-        DemoTimeline.Build(file, preRead: read).Precached.ShouldBeSameAs(read.Precached);
     }
 
     private static StringTableEntry[] Entries(params string[] names) =>

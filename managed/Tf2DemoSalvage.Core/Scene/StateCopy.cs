@@ -387,6 +387,14 @@ internal static class StateCopy
             return CopyFields(value, box, share, copies, reuse) ? box : value;
         }
 
+        // Nothing can be written into an empty array, and an empty List holds the runtime's one: a copy of it would make
+        // two lists that share it look different from two that do not.
+        if (value is Array { Length: 0 })
+        {
+            copies[value] = value;
+            return value;
+        }
+
         if (copies.TryGetValue(value, out object? done))
         {
             return done;
@@ -723,6 +731,13 @@ internal static class StateCopy
         if ((Immutable(type) && type != typeof(PropertyBag.Frozen) && type != typeof(Schema.DecodedProperties)) || share.Contains(value))
         {
             hash.AppendData("s"u8);
+            return;
+        }
+
+        // Which empty array it is says nothing (<see cref="Copy"/>).
+        if (value is Array { Length: 0 })
+        {
+            hash.AppendData("e"u8);
             return;
         }
 

@@ -362,7 +362,7 @@ public sealed class ServerConVarsTests
 
         server.Apply(Message(("mp_tournament", tournament), ("tf_tournament_hide_domination_icons", hide)));
 
-        Tf2DemoSalvage.Core.Scene.DemoTimeline.HidesDominationIcons(server).ShouldBe(expected);
+        Tf2DemoSalvage.Core.Scene.ClientReads.HidesDominationIcons(server).ShouldBe(expected);
     }
 
     private static SetConVarMessage Message(params (string Name, string Value)[] pairs)

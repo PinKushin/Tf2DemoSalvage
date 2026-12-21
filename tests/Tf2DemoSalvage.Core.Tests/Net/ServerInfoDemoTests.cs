@@ -111,22 +111,22 @@ public sealed class ServerInfoDemoTests
     }
 
     [Test]
-    public void LevelName_ATimelineOfAServerInfo_IsItsMapAsWritten()
+    public void LevelName_ADemoOfAServerInfo_IsItsMapAsWritten()
     {
         // `engine->GetLevelName()` names the ServerInfo's map (B733): the spectator GUI's map label reads it.
-        Timeline(Info(map: "cp_process_f12")).LevelName.ShouldBe("cp_process_f12");
+        Played(Info(map: "cp_process_f12")).LevelName.ShouldBe("cp_process_f12");
     }
 
     [Test]
-    public void LevelName_ATimelineWithNoServerInfo_IsNull() =>
-        Timeline().LevelName.ShouldBeNull();
+    public void LevelName_ADemoWithNoServerInfo_IsNull() =>
+        Played().LevelName.ShouldBeNull();
 
-    /// <summary>A timeline over an empty schema and one packet of these messages.</summary>
-    private static Core.Scene.DemoTimeline Timeline(params INetMessage[] messages) =>
-        Core.Scene.DemoTimeline.Build(SyntheticDemo.From(
+    /// <summary>The host at the end of a demo of an empty schema and one packet of these messages.</summary>
+    private static Core.Scene.DemoHost Played(params INetMessage[] messages) =>
+        DemoTimeline.Build(SyntheticDemo.From(
             SyntheticDemo.DefaultProtocol,
             SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
-            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, messages)));
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, messages))).AtTheEnd();
 
     /// <summary>A ServerInfo with sensible defaults, overridden per test.</summary>
     private static ServerInfoMessage Info(

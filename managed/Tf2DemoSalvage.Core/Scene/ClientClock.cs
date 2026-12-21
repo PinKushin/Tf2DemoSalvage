@@ -62,7 +62,7 @@ public sealed class ClientClock
     public static ClientClock None { get; } = new();
 
     /// <summary>The seconds per tick the drift limit is counted in: the recording's <c>svc_ServerInfo</c>.</summary>
-    internal float IntervalPerTick { get; set; } = (float)ScenePropTrack.Tf2TickInterval;
+    internal float IntervalPerTick { get; set; } = (float)SceneMath.Tf2TickInterval;
 
     /// <summary>The first <c>net_Tick</c>'s demo-minus-server offset: the one every stamp is carried by, null before.</summary>
     public int? FirstOffset { get; private set; }
@@ -115,59 +115,6 @@ public sealed class ClientClock
             _ticks.Add(at);
             _lags.Add(lag);
         }
-    }
-
-    /// <summary>The lag in ticks for the frame drawing a moment: the clock as the packets at or before its whole tick left it.</summary>
-    /// <param name="tick">The moment, on the demo's clock.</param>
-    /// <returns>The lag, 0 before the first change.</returns>
-    /// <remarks>Each frame a server pause held the client tick adds one (<see cref="Pause"/>).</remarks>
-    public int LagAt(double tick)
-    {
-        int whole = (int)Math.Floor(tick);
-        int index = LastAtOrBefore(whole);
-
-        return (index < 0 ? 0 : _lags[index]) + PausedThrough(whole);
-    }
-
-    /// <summary>
-    /// At least the greatest lag of any frame through a tick: how far behind its delay a frame's target can fall,
-    /// which a window's track history must keep (B920 round 9, the sweep).
-    /// </summary>
-    /// <param name="tick">The last frame counted.</param>
-    /// <returns>The lag in ticks, never negative: a clock ahead moves no target back.</returns>
-    // ponytail: the greatest slam plus every paused frame through the tick, an over-approximation where a slam undid a
-    // pause's lag; exact per segment if a pause-heavy demo's windows ever cost too much.
-    public int MostLagThrough(int tick)
-    {
-        int most = 0;
-
-        for (int index = 0; index < _ticks.Count && _ticks[index] <= tick; index++)
-        {
-            most = Math.Max(most, _lags[index]);
-        }
-
-        return most + PausedThrough(tick);
-    }
-
-    /// <summary>
-    /// At most how far a packet's `net_Tick`, carried onto the demo's clock, can lead the frame that reads it,
-    /// <c>f − lag(f)</c>: a packet further off slams the clock to it (<see cref="Note"/>), so the drift limit bounds it.
-    /// </summary>
-    internal int MostLead => MaxDriftTicks;
-
-    /// <summary>At most the least lag of any frame through a tick: a clock ahead is a negative lag; a pause adds.</summary>
-    /// <param name="tick">The last frame counted.</param>
-    /// <returns>The lag in ticks, never positive.</returns>
-    internal int LeastLagThrough(int tick)
-    {
-        int least = 0;
-
-        for (int index = 0; index < _ticks.Count && _ticks[index] <= tick; index++)
-        {
-            least = Math.Min(least, _lags[index]);
-        }
-
-        return least;
     }
 
     /// <summary>A <c>svc_SetPause</c> read: the client tick stops from the next frame, or runs again from the next.</summary>
@@ -279,29 +226,6 @@ public sealed class ClientClock
         return LastPauseEndAtOrBefore(frame) is { } server && !(viewer > server) ? server : viewer;
     }
 
-    /// <summary>The last frame at or before a whole tick that ran unpaused, so interpolated (<see cref="ServerPausedAt"/>).</summary>
-    /// <param name="frame">The frame.</param>
-    /// <returns>It, or the frame before the pause holding it.</returns>
-    /// <remarks>
-    /// A paused frame calls `MoveToLastReceivedPosition` and returns `INTERPOLATE_STOP` before `Interp_Interpolate`
-    /// (<c>c_baseentity.cpp:2841-2849</c>), so it prunes nothing and settles nothing: the frame drawn before a fall that
-    /// lands inside a pause is the one before the pause (B880 review 13, item 6). It does take the entity off the
-    /// interpolation list (`bNoMoreChanges` 1, <c>:2927</c>), until its next latch (B880 review 14, item 4;
-    /// <see cref="ScenePropTrack.OffTheListAfterAPause"/>).
-    /// </remarks>
-    public int LastUnpausedAtOrBefore(int frame)
-    {
-        for (int index = _pauseStarts.Count - 1; index >= 0; index--)
-        {
-            if (_pauseStarts[index] <= frame && frame < _pauseEnds[index])
-            {
-                return _pauseStarts[index] - 1;
-            }
-        }
-
-        return frame;
-    }
-
     /// <summary>Frames a server pause held the client tick, through the frame drawing a moment (B880 review 13c, item 1).</summary>
     /// <param name="tick">The moment, on the demo's clock.</param>
     /// <returns>The paused frames at or before its whole tick: what `gpGlobals->curtime` lost against the demo's time.</returns>
@@ -341,7 +265,6 @@ public sealed class ClientClock
     /// `CClockDriftMgr::SetServerTick` (<c>0x180165fa0</c>) sets the client tick itself, and `GetTime` (<c>0x1800a4320</c>)
     /// is that tick plus the remainder — so curtime steps where the clock is slammed. `gpGlobals->frametime` does not: it is
     /// `host_frametime` (`Host_FilterTime`, <c>0x1801a1920</c>), and a consumer that sums it reads <see cref="ClientTickAt"/>.
-    /// This is the clock a frame's interpolation target already lags by (<see cref="LagAt"/>): <c>tick − LagAt(tick)</c>.
     /// </remarks>
     public double CurTickAt(double tick) => ClientTickAt(tick) - SlamLagAt(tick);
 
@@ -384,7 +307,7 @@ public sealed class ClientClock
         return highest;
     }
 
-    /// <summary>The slams' share of <see cref="LagAt"/>: the client tick's offset since the first <c>net_Tick</c>, without the pauses.</summary>
+    /// <summary>The slams' share of the lag: the client tick's offset since the first <c>net_Tick</c>, without the pauses.</summary>
     private int SlamLagAt(double tick)
     {
         int index = LastAtOrBefore((int)Math.Floor(tick));
@@ -435,21 +358,6 @@ public sealed class ClientClock
 
     private readonly List<int> _pauseStarts = [];
     private readonly List<int> _pauseEnds = [];
-
-    /// <summary>The first demo tick after a moment at which a slam changes the lag, or null if none does again.</summary>
-    /// <param name="tick">The moment, on the demo's clock.</param>
-    /// <returns>The tick of the next slam that moved it.</returns>
-    /// <remarks>
-    /// **Slams only** (B880 review 13, item 6): <see cref="LagAt"/> also grows by one every frame a server pause holds the
-    /// client tick (<see cref="Pause"/>), and those frames are not changes here. A paused frame's target does not fall — the
-    /// demo tick and the lag rise together — so no reader of rises needs them.
-    /// </remarks>
-    public int? NextChangeAfter(double tick)
-    {
-        int next = LastAtOrBefore((int)Math.Floor(tick)) + 1;
-
-        return next < _ticks.Count ? _ticks[next] : null;
-    }
 
     private int LastAtOrBefore(int tick)
     {

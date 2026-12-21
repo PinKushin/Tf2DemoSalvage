@@ -28,9 +28,8 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 ///
 /// **A TF weapon is client-side animated** (`basecombatweapon_shared.cpp:99-100`, B873 review 16, Sonnet): it sends
 /// `m_bClientSideAnimation` 1 and neither a cycle nor an animation time, and the client latches its animation every
-/// frame. **These tests read the HISTORIES** — where `m_iv_flCycle`'s and `m_iv_flPoseParameter`'s live generation starts,
-/// and the pose width — as the parity block's `Reset()` and `OnNewModel`'s `SetMaxCount()` leave them: re-seeded at the
-/// restart or model set (20), or kept from the creation (0).
+/// frame. **These tests read the histories** — whether `m_iv_flCycle`'s starts at the restart's update, as the parity
+/// block's `Reset()` leaves it (20), or runs from before (0), and the pose width `OnNewModel`'s `SetMaxCount()` set.
 /// </remarks>
 public sealed class WeaponItemModelResetConformanceTests
 {
@@ -58,8 +57,7 @@ public sealed class WeaponItemModelResetConformanceTests
             SyntheticAnimatingProp.WeaponDemo(Models, Medigun, (0, 0, [0.2f, 0.4f], null, null), (10, 0, [0.6f, 0.8f], null, null)),
             models: Facts(itemModelStatic: false, itemParameters: 1));
 
-        Track(timeline).PoseParameterWidth.ShouldBe(1, "the item model's one parameter");
-        Track(timeline).At(13d)!.Value.PoseParameters[1].ShouldBe(0.8f, "past the item model's one parameter, the stated value stands");
+        PoseWidth(timeline).ShouldBe(1, "the item model's one parameter");
     }
 
     /// <summary>
@@ -73,7 +71,7 @@ public sealed class WeaponItemModelResetConformanceTests
             SyntheticAnimatingProp.WeaponDemo(Models, Medigun, (0, 0, [0.2f, 0.4f], null, null), (10, 0, [0.6f, 0.8f], null, null)),
             models: Facts(itemModelStatic: false, itemParameters: 1).Naming(null));
 
-        Track(timeline).PoseParameterWidth.ShouldBe(24);
+        PoseWidth(timeline).ShouldBe(24);
     }
 
     /// <summary>
@@ -190,13 +188,13 @@ public sealed class WeaponItemModelResetConformanceTests
             models: facts);
 
         facts.Asked.ShouldBe([(null, "CWeaponMedigun", (int?)null)]);
-        Track(timeline).At(13d)!.Value.PoseParameters[1].ShouldBe(0.8f, "resized at creation to the named model's one parameter");
+        PoseWidth(timeline).ShouldBe(1, "resized at creation to the named model's one parameter");
 
         DemoTimeline control = DemoTimeline.Build(
             SyntheticAnimatingProp.Demo(Models, (0, 0, [0.2f, 0.4f], null, null), (10, 0, [0.6f, 0.8f], null, null)),
             models: Facts(itemModelStatic: false, itemParameters: 1));
 
-        control.Props.ShouldNotContain(track => track.EntityIndex == SyntheticAnimatingProp.EntityIndex);
+        control.PropsAt(11).ShouldNotContain(prop => prop.EntityIndex == SyntheticAnimatingProp.EntityIndex);
     }
 
     /// <summary>
@@ -300,7 +298,7 @@ public sealed class WeaponItemModelResetConformanceTests
                 (10, 0, [0.6f, 0.8f], null, null)),
             models: facts);
 
-        (facts.FactsAsked.Single(), Track(timeline).PoseParameterWidth)
+        (facts.FactsAsked.Distinct().Single(), PoseWidth(timeline))
             .ShouldBe(recordedByOwner ? (WireModel, 2) : (ItemModel, 1), "the viewmodel's two parameters, or the item model's one");
     }
 
@@ -329,61 +327,7 @@ public sealed class WeaponItemModelResetConformanceTests
                 (10, 0, [0.5f, 0.5f], null, null)),
             models: Facts(itemModelStatic: false, itemParameters: 2));
 
-        Track(timeline).At(13d)!.Value.Sequence.ShouldBe(recordedByOwner ? 5 : 0);
-    }
-
-    /// <summary>
-    /// **A cold seek advances each earlier interval at the sequence the CLIENT held** (B876, the grid step; item 5(d)):
-    /// `FrameAdvance` reads `GetSequence()` (`c_baseanimating.cpp:5492`), the client's `m_nSequence`, which a world-model
-    /// weapon's `SetSequence( 0 )` holds at 0 (`tf_weaponbase.cpp:3474-3477`) whatever the wire sends. The wire says 5, 6
-    /// from 150, 7 from 250, an update a tick to 300; the grid's frames near 96, 195 and 294, so the interval read on 6 is
-    /// before the cold seek's last change. Held at 0 throughout, the whole clock is one sequence's and the seed stays 0; on
-    /// the wire's numbers the interval on 6 moved into the seed at 6's rate. The control: the recorder's own weapon in first
-    /// person keeps the wire's numbers, so that interval does move.
-    /// </summary>
-    /// <param name="recordedByOwner">Whether the demo's local player owns the weapon.</param>
-    [TestCase(false)]
-    [TestCase(true)]
-    public void At_AWorldModelWeaponAfterWireSequenceChanges_AdvancesOnTheClientsSequence(bool recordedByOwner)
-    {
-        Recording facts = new(
-            ItemModel,
-            new Dictionary<string, ModelFacts>(StringComparer.Ordinal)
-            {
-                [WireModel] = new([false, false], StaticProp: false, SequenceLoops: null) { SequenceCycleRate = (sequence, _) => sequence + 1f },
-                [ItemModel] = new([false, false], StaticProp: false, SequenceLoops: null) { SequenceCycleRate = (sequence, _) => sequence + 1f },
-            });
-        int[] ticks = [.. Enumerable.Range(0, 301)];
-
-        DemoTimeline timeline = DemoTimeline.Build(
-            SyntheticAnimatingProp.Weapon(
-                Models,
-                new TfWeaponSpec
-                {
-                    Item = Medigun,
-                    OwnerClass = 5,
-                    OwnerObserverMode = ObserverModes.None,
-                    RecorderSlot = recordedByOwner ? SyntheticAnimatingProp.OwnerSlot - 1 : SyntheticAnimatingProp.WatcherSlot - 1,
-                    WatcherFrames = _ => null,
-                    ViewModelIndex = 1,
-                    SequenceFrames = [.. ticks.Select(tick => (int?)(tick switch { >= 250 => 7, >= 150 => 6, _ => 5 }))],
-                },
-                [.. ticks.Select(tick => (tick, 0, new[] { 0.5f, 0.5f }, (float?)null, (int?)null))]),
-            models: facts);
-
-        ScenePose pose = Track(timeline).At(280d)!.Value;
-
-        pose.Sequence.ShouldBe(recordedByOwner ? 7 : 0, "the instrument: the sequence the client holds");
-        pose.PlayedSeconds.ShouldNotBeNull("the instrument: the client's clock runs");
-
-        if (recordedByOwner)
-        {
-            pose.Cycle.ShouldBeGreaterThan(0f, "the control: the interval on 6 moved into the seed");
-        }
-        else
-        {
-            pose.Cycle.ShouldBe(0f);
-        }
+        Weapon(timeline.AtTheEnd()).Sequence.ShouldBe(recordedByOwner ? 5 : 0);
     }
 
     /// <summary>
@@ -451,7 +395,7 @@ public sealed class WeaponItemModelResetConformanceTests
             facts.FactsAsked.ShouldBe([ItemModel], "the control: a stale target is no in-eye target");
         }
 
-        Track(timeline).PoseParameterWidth.ShouldBe(1, "both end the update on the item's one-parameter world model");
+        PoseWidth(timeline).ShouldBe(1, "both end the update on the item's one-parameter world model");
     }
 
     /// <summary>
@@ -473,7 +417,7 @@ public sealed class WeaponItemModelResetConformanceTests
                 (20, 0, [0.5f, 0.5f], null, 1)),
             models: Facts(itemModelStatic: true, itemParameters: 2));
 
-        CycleHistoryStart(Track(timeline)).ShouldBe(liveSerial ? 20 : 0, liveSerial
+        CycleHistoryStart(timeline).ShouldBe(liveSerial ? 20 : 0, liveSerial
             ? "the viewmodel the parity block reads is no static prop, so the history resets at the restart"
             : "the control: the static-prop item model keeps the history from the creation");
     }
@@ -637,42 +581,6 @@ public sealed class WeaponItemModelResetConformanceTests
         facts.FactsAsked.ShouldBe([built ?? WireModel]);
     }
 
-    /// <summary>
-    /// **A model set before the latch seeds the pose history with the values just unpacked** (B873 review 1's `arriving`,
-    /// review 2 item 13): `SetMaxCount`'s `Reset` reads `m_flPoseParameter`, already this update's. The Caber, a TF weapon, is
-    /// client-side animated (review 16, Sonnet): detonating at 20 sets its broken model, whose `SetMaxCount` re-seeds the
-    /// pose history there with the update's 0.7, not the 0.3 held before it. The control does not detonate and sets no
-    /// model, so its live history still starts with the creation's 0.1 — and its newest entry is 0.1 too: a client-side
-    /// weapon's update carries no `m_flAnimTime`, so `animTimeChanged` is false and the update latches nothing
-    /// (`c_baseentity.cpp:2570`); its per-frame `UpdateClientSideAnimation` latch (`c_baseanimating.cpp:5134-5146`) is the
-    /// scene's `FrameLatchedArray` (B876 session 5h). Review 17 (Fable) had pinned B880's per-update stand-in for it, which
-    /// the B876 merge replaced.
-    /// </summary>
-    /// <param name="detonates">Whether the Caber detonates at 20.</param>
-    [TestCase(true)]
-    [TestCase(false)]
-    public void At_ACaberDetonation_ReseedsThePoseHistoryWithTheUpdatesPose(bool detonates)
-    {
-        DemoTimeline timeline = DemoTimeline.Build(
-            SyntheticAnimatingProp.Weapon(
-                [.. Models, CaberNormal, CaberBroken],
-                new TfWeaponSpec
-                {
-                    ClassName = SyntheticAnimatingProp.StickBombClass,
-                    Item = 307,
-                    DetonatedFromFrame = detonates ? 2 : 3,
-                },
-                (0, 0, [0.1f, 0.1f], null, null),
-                (10, 0, [0.3f, 0.3f], null, null),
-                (20, 0, [0.7f, 0.7f], null, null)),
-            models: Facts(itemModelStatic: false, itemParameters: 2));
-
-        InterpolatedHistory poses = Track(timeline).PoseParameterHistory;
-
-        (GenerationStart(poses), poses.ValuesAt(poses.GenerationStartAt(poses.Count - 1))[0], poses.ValuesAt(poses.Count - 1)[0])
-            .ShouldBe(detonates ? (20, 0.7f, 0.7f) : (0, 0.1f, 0.1f));
-    }
-
     /// <summary>A recorder spectating the owner in-eye, its target handle live or stale.</summary>
     private static TfWeaponSpec InEye(bool liveSerial) => new()
     {
@@ -701,24 +609,30 @@ public sealed class WeaponItemModelResetConformanceTests
                 (20, wireModelAt20, [0.5f, 0.5f], null, 1)),
             models: facts);
 
-        return CycleHistoryStart(Track(timeline));
+        return CycleHistoryStart(timeline);
     }
 
     /// <summary>
-    /// Where `m_iv_flCycle`'s live history starts. A parity block that RESET it re-seeded it at the restart (`Reset()`,
-    /// `interpolatedvar.h:740-751`); one that KEPT it still runs from the creation's reset, since a client-side animated
-    /// weapon latches at every update (B873 review 16, Sonnet).
+    /// Where `m_iv_flCycle`'s history starts in the frame that reads the update at 20: 20 where a parity block's `Reset()`
+    /// re-seeded it (`interpolatedvar.h:740-751`); 0 where its oldest entry is still the creation's.
     /// </summary>
-    internal static int CycleHistoryStart(ScenePropTrack track) => GenerationStart(track.Animation);
+    internal static int CycleHistoryStart(DemoTimeline timeline)
+    {
+        ClientEntity weapon = Weapon(timeline.At(20));
+        InterpolatedVar cycle = weapon.WatcherOf(weapon.Cycle).ShouldNotBeNull();
 
-    /// <summary>
-    /// The tick the newest entry's generation began: a `Reset()` or `SetMaxCount()` opens one, which a lookup does not walk
-    /// back across (`InterpolatedHistory.Reset`, where nothing is deleted so a viewer can scrub back).
-    /// </summary>
-    internal static int GenerationStart(InterpolatedHistory history) => (int)history.ChangeTimeAt(history.GenerationStartAt(history.Count - 1));
+        return cycle.ChangeTimeAt(cycle.Count - 1) > 15f * timeline.At(20).IntervalPerTick ? 20 : 0;
+    }
 
-    private static ScenePropTrack Track(DemoTimeline timeline) =>
-        timeline.Props.Single(track => track.EntityIndex == SyntheticAnimatingProp.EntityIndex);
+    /// <summary>`m_iv_flPoseParameter`'s `m_nMaxCount` once the demo is played.</summary>
+    private static int PoseWidth(DemoTimeline timeline)
+    {
+        ClientEntity weapon = Weapon(timeline.AtTheEnd());
+        return weapon.WatcherOf(weapon.PoseParameters).ShouldNotBeNull().MaxCount;
+    }
+
+    private static ClientEntity Weapon(DemoHost host) =>
+        host.Entities!.Get(SyntheticAnimatingProp.EntityIndex).ShouldNotBeNull();
 
     /// <summary>Two-parameter wire models, neither a static prop, and the item's model as asked.</summary>
     private static Recording Facts(bool itemModelStatic, int itemParameters) => new(

@@ -33,7 +33,7 @@ public sealed class DemoAppearanceTests
         // later, so a build attempted too early reads nothing and would cache that nothing for the
         // life of the demo.
         IPlayerAppearance kept = DemoAppearance.Ensure(
-            DemoAppearance.None, timeline: null, game: null, NullLogger.Instance);
+            DemoAppearance.None, demo: null, game: null, NullLogger.Instance);
 
         kept.ShouldBeSameAs(DemoAppearance.None);
     }
@@ -46,7 +46,7 @@ public sealed class DemoAppearanceTests
         // would pass a value comparison while still costing the read.
         GameAppearance already = new(Classes: null, Roles: null);
 
-        DemoAppearance.Ensure(already, timeline: null, game: null, NullLogger.Instance)
+        DemoAppearance.Ensure(already, demo: null, game: null, NullLogger.Instance)
             .ShouldBeSameAs(already);
     }
 

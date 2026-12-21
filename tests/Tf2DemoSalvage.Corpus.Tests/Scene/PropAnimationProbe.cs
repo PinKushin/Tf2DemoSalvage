@@ -204,7 +204,7 @@ public sealed class PropAnimationProbe
         // **Does the disguise reach a PLAYER, on the real recording?** The unit tests prove the
         // rules; only this proves the wiring — the failure this project ships most often is a
         // correct mechanism nothing calls (docs/memory/output-level-assertion-or-it-is-not-done.md).
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo(Recording));
+        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo(Recording));
 
         List<ScenePlayer> seen = [];
         HashSet<string> disguises = new(StringComparer.Ordinal);

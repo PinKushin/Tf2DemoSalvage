@@ -21,81 +21,33 @@ public readonly record struct ViewmodelSceneResult(
     bool Changed);
 
 /// <summary>Where a player's two viewmodels come from.</summary>
-/// <remarks>
-/// **An interface rather than <c>DemoTimeline</c>, and that is the difference between testable and
-/// not.** A timeline is only constructible from a real demo file — <c>DemoTimeline.Build(bytes)</c>
-/// is its only entry point — so a <see cref="ViewmodelScene"/> that took one could be exercised
-/// only by opening a demo, which is how <c>AddViewmodel</c> came to have no tests at all.
-///
-/// This is D54's argument in miniature: *"MVP's boundary can be made a compiler error, not just a
-/// convention someone (or something) has to remember to follow"*. Depending on the abstraction is
-/// what lets a fake answer in two lines.
-/// </remarks>
+/// <remarks>An interface so a fake answers in two lines (D54).</remarks>
 public interface IViewmodelSource
 {
-    /// <summary>The model in a player's main hand at a tick, or null when they carry none.</summary>
-    /// <param name="tick">The tick being drawn.</param>
+    /// <summary>The model in a player's main hand this frame, or null when they carry none.</summary>
     /// <param name="player">The player whose view is being shown.</param>
     /// <returns>Their viewmodel, or null.</returns>
-    public SceneViewmodel? MainHandAt(int tick, int player);
+    public SceneViewmodel? MainHandAt(int player);
 
     /// <summary>The model in their other hand, which for TF2 is the spy's watch.</summary>
-    /// <param name="tick">The tick being drawn.</param>
     /// <param name="player">The player whose view is being shown.</param>
     /// <returns>Their off-hand viewmodel, or null.</returns>
     /// <remarks>
     /// **Drawn as well as the main hand, not instead of it.** A cloaking spy has both on screen, so
     /// a viewer answering only with the main hand is one model short of what that player saw.
     /// </remarks>
-    public SceneViewmodel? OffHandAt(int tick, int player);
-
-    /// <summary>
-    /// The client's clocks (B880 review 16, item 9, as <see cref="IMomentSource.Clock"/>): the viewmodel reads curtime,
-    /// <see cref="ClientClock.CurTickAt"/> — a server pause holds it, a slam moves it (B880 review 14 items 1 and 5) — with no
-    /// restamped peak (`C_BaseViewModel::Interpolate`, <c>c_baseviewmodel.cpp:175-195</c>); the demo's own for a source that
-    /// never pauses.
-    /// </summary>
-    public ClientClock Clock => ClientClock.None;
-
-    /// <summary>
-    /// The paused frame a viewmodel's cycle stands at while a pause has taken it off the interpolation list and no update has
-    /// latched it back (<c>DemoTimeline.ViewmodelHeldAt</c>, B880 review 15, item 6); null for a source that never pauses.
-    /// </summary>
-    /// <param name="viewmodelEntity">The viewmodel's entity slot; null when the record names none.</param>
-    /// <param name="tick">The demo tick.</param>
-    /// <returns>The frame, or null while it interpolates.</returns>
-    public int? HeldAt(int? viewmodelEntity, int tick) => null;
+    public SceneViewmodel? OffHandAt(int player);
 }
 
-/// <summary>A demo timeline, as a source of viewmodels.</summary>
-/// <param name="timeline">The timeline.</param>
-/// <param name="moments">
-/// The moment source whose host animates each viewmodel it holds (D283 step 6, group A players, step 5); null reads them off
-/// the timeline.
-/// </param>
-/// <remarks>
-/// The whole adapter. It exists so <see cref="ViewmodelScene"/> can depend on the abstraction while
-/// production still reads the demo — and so the naming difference between the two
-/// (<c>ViewmodelAt</c> against <c>MainHandAt</c>) is resolved in one place rather than at every call.
-/// </remarks>
-public sealed class TimelineViewmodels(DemoTimeline timeline, TimelineMoments? moments = null) : IViewmodelSource
+/// <summary>The drawn host's viewmodels (<see cref="DemoHost.Viewmodel"/>).</summary>
+/// <param name="playback">The demo player.</param>
+public sealed class HostViewmodels(DemoPlayback playback) : IViewmodelSource
 {
     /// <inheritdoc/>
-    public SceneViewmodel? MainHandAt(int tick, int player) => Hosted(timeline.ViewmodelAt(tick, player), tick);
+    public SceneViewmodel? MainHandAt(int player) => playback.Host.Viewmodel(player, mainHand: true);
 
     /// <inheritdoc/>
-    public SceneViewmodel? OffHandAt(int tick, int player) =>
-        Hosted(timeline.OffHandViewmodelAt(tick, player), tick);
-
-    private SceneViewmodel? Hosted(SceneViewmodel? held, int tick) =>
-        held is { } viewmodel && moments is not null ? moments.HostViewmodel(viewmodel, tick) : held;
-
-    /// <inheritdoc/>
-    public ClientClock Clock => timeline.Clock;
-
-    /// <inheritdoc/>
-    public int? HeldAt(int? viewmodelEntity, int tick) =>
-        viewmodelEntity is { } entity ? timeline.ViewmodelHeldAt(entity, tick) : null;
+    public SceneViewmodel? OffHandAt(int player) => playback.Host.Viewmodel(player, mainHand: false);
 }
 
 /// <summary>
@@ -147,13 +99,8 @@ public sealed class ViewmodelScene
 
     private (string Model, int Demo, int Played) _reported = (string.Empty, -1, -1);
 
-    /// <summary>A viewmodel's pose at the cycle the host's `C_BaseViewModel::Interpolate` left, when it handed one over.</summary>
-    private static ScenePose HostPose(SceneViewmodel viewmodel, ScenePose pose) =>
-        viewmodel.HostCycle is { } cycle ? pose with { Cycle = cycle } : pose;
-
-    /// <summary>Builds the first-person scene for one tick.</summary>
+    /// <summary>Builds the first-person scene for this frame.</summary>
     /// <param name="viewmodels">Where the player's two viewmodels come from.</param>
-    /// <param name="tick">Which tick.</param>
     /// <param name="follower">The player whose eyes the camera is at.</param>
     /// <param name="at">Where that camera is, which every viewmodel prop is placed at.</param>
     /// <param name="hands">
@@ -161,7 +108,6 @@ public sealed class ViewmodelScene
     /// model, the weapon is a second model and <paramref name="heldWeapon"/> supplies it.
     /// </param>
     /// <param name="heldWeapon">The weapon's own viewmodel, for the two-model scheme.</param>
-    /// <param name="clock">The frame's clock — a seek's own after one — or null for the source's.</param>
     /// <returns>The props to draw, and whether this differs from the last tick asked about.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="viewmodels"/> is null.</exception>
     /// <remarks>
@@ -177,8 +123,7 @@ public sealed class ViewmodelScene
     /// do. The owner's rule: *"we shouldnt be forcing any sequence only stuff from the demo or how
     /// valve does it"*. The engine agrees; nothing in its viewmodel path picks an idle.
     /// </remarks>
-    /// <param name="seconds">Demo time now, which the animation's own clock is measured back from.</param>
-    /// <param name="intervalPerTick">Seconds per tick, for turning the restart tick into a time.</param>
+    /// <param name="seconds">Demo time now, which the attached weapon's own clock is measured back from.</param>
     /// <param name="teamOf">
     /// The team of an entity, asked about the WEAPON'S OWNER — `GetSkin( pOwner->GetTeamNumber() )`.
     /// Null leaves the skin at family 0, which is what a viewer that cannot say should draw.
@@ -198,24 +143,17 @@ public sealed class ViewmodelScene
     /// </param>
     public ViewmodelSceneResult Build(
         IViewmodelSource viewmodels,
-        int tick,
         int follower,
         ViewmodelPlacement at,
         string? hands,
         string? heldWeapon,
         double seconds = 0d,
-        float intervalPerTick = 0f,
         Func<int, int?>? teamOf = null,
         bool watcherFlips = false,
         Func<int, bool>? itemFlips = null,
-        IReadOnlyList<SceneProp>? wearables = null,
-        ClientClock? clock = null)
+        IReadOnlyList<SceneProp>? wearables = null)
     {
         ArgumentNullException.ThrowIfNull(viewmodels);
-
-        // **The frame's clock** (B876 session 5m): after a seek, curtime runs on the clock the skip left, not the
-        // playthrough's; the source's own clock otherwise.
-        ClientClock curtime = clock ?? viewmodels.Clock;
 
         // **B515: `ShouldFlipViewModel`, per viewmodel** — its weapon's item against the owner's preference, or the
         // watcher's `cl_flipviewmodels` when the viewmodel names no owner. The attached `c_` weapon takes its
@@ -244,22 +182,10 @@ public sealed class ViewmodelScene
         // two-family `c_` model uses and what `PlayerSkin.ForTeam` already encodes for the body.
         // An item whose visuals name a third family draws its red one here.
 
-        if (viewmodels.MainHandAt(tick, follower) is not { } weapon)
+        if (viewmodels.MainHandAt(follower) is not { } weapon)
         {
             return new ViewmodelSceneResult([], Changed(string.Empty, -1, -1));
         }
-
-        // **Now, less however long ago the animation restarted** — expressed as elapsed TICKS rather
-        // than by rebuilding demo time from the tick, so it holds whatever the caller's clock is.
-        // `m_nAnimationParity` is what says it restarted at all; see `ViewmodelAnimation.RestartAt`.
-        // Elapsed on the client's clock, which `seconds` is on and a server pause holds (B880 review 14, item 1):
-        // `C_BaseViewModel::Interpolate` and `StudioFrameAdvance` read `gpGlobals->curtime` (c_baseviewmodel.cpp:175-183,
-        // c_baseanimating.cpp:5340-5353).
-        // **Off the interpolation list after a pause until its next update, its cycle stands** at the last paused frame's
-        // (B880 review 15, item 6; `IViewmodelSource.HeldAt`).
-        double started = seconds -
-            ((curtime.CurTickAt(viewmodels.HeldAt(weapon.EntityIndex, tick) ?? tick)
-                - curtime.CurTickAt(weapon.AnimationStartTick)) * intervalPerTick);
 
         // **The skin family, from the WEAPON'S OWNER** — `CEconItemView::GetSkin( iTeam, … )` takes
         // `pOwner->GetTeamNumber()`. Family 0 is RED on every two-family `c_` model, measured:
@@ -286,20 +212,11 @@ public sealed class ViewmodelScene
                 ArmsEntityIndex,
                 weapon.ModelPath,
                 SceneModelKind.Studio,
-                HostPose(weapon, at.PoseFor(weapon.Sequence, weapon.PlaybackRate, started, skin, weapon.NewSequenceParity)),
+                at.PoseFor(weapon.Sequence, weapon.PlaybackRate, skin, weapon.NewSequenceParity) with { Cycle = weapon.Cycle },
                 ItemDefinitionIndex: isHands ? null : weapon.WeaponItem,
                 Econ: isHands ? null : weapon.WeaponEcon,
                 ItemTeam: isHands ? null : weapon.WeaponItemTeam,
                 FirstPerson: true,
-
-                // **A viewmodel advances its own cycle, so it takes the elapsed-time branch**
-                // (B283). `C_BaseViewModel` at `c_baseviewmodel.cpp:197` computes
-                // `elapsed_time * GetSequenceCycleRate(…) * GetPlaybackRate()` every frame,
-                // unconditionally — a different mechanism from `m_bClientSideAnimation`, which a
-                // viewmodel never has, but the same branch of `EntityModelSet.Simulate`. Without
-                // it every viewmodel holds frame zero and no draw, reload or fire ever plays.
-                // The host ran that frame already when it hands a cycle over, so the renderer advances nothing.
-                ClientSideAnimated: weapon.HostCycle is null,
                 FlipViewModel: Flips(weapon),
 
                 // `CBaseViewModel::Spawn`: `SetSize( (-8,-4,-2), (8,4,2) )`, `SOLID_NONE` (`baseviewmodel_shared.cpp:84-87`) —
@@ -361,8 +278,10 @@ public sealed class ViewmodelScene
                 held,
                 SceneModelKind.Studio,
 
+                // Cycle 0 for good: nothing puts a `C_ViewmodelAttachmentModel` on the client-side animation list (its
+                // constructor leaves `m_bClientSideAnimation` false, `c_baseanimating.cpp:714`), so nothing advances it.
                 // The two `ViewModelAttachmentBlending` overrides, a minigun's barrel and a grenade launcher's chamber (B965).
-                at.PoseFor(AttachmentSequence, weapon.PlaybackRate, started, skin) with { BarrelAngle = weapon.BarrelAngle, Chamber = weapon.Chamber },
+                at.PoseFor(AttachmentSequence, 1f, skin) with { BarrelAngle = weapon.BarrelAngle, Chamber = weapon.Chamber },
                 AttachedTo: ArmsEntityIndex,
 
                 // **Bone-merged onto the arms, and saying so is not optional** (B231). The comment
@@ -389,37 +308,24 @@ public sealed class ViewmodelScene
                 Econ: weapon.WeaponEcon,
                 ItemTeam: weapon.WeaponItemTeam,
                 FirstPerson: true,
-
-                // The bone-merged attachment animates with the weapon it hangs on (B283).
-                ClientSideAnimated: true,
                 FlipViewModel: Flips(weapon)));
         }
 
         // **A player has two viewmodels, and the second is not a duplicate of the first.** Slot 1 is
         // the off hand — a spy's watch, a demoman's shield — and the engine draws it alongside the
         // weapon rather than instead of it.
-        if (viewmodels.OffHandAt(tick, follower) is { } offHand)
+        if (viewmodels.OffHandAt(follower) is { } offHand)
         {
-            // **Its own parity, not the main hand's.** The off hand is a separate viewmodel entity
-            // with its own `m_nAnimationParity`, so a spy's watch restarts when the watch restarts —
-            // borrowing the weapon's start would tie two independent animations together.
-            double offHandStarted = seconds -
-                ((curtime.CurTickAt(viewmodels.HeldAt(offHand.EntityIndex, tick) ?? tick)
-                    - curtime.CurTickAt(offHand.AnimationStartTick)) * intervalPerTick);
-
+            // Its own cycle, not the main hand's: a spy's watch restarts when the watch restarts.
             props.Add(new SceneProp(
                 OffHandEntityIndex,
                 offHand.ModelPath,
                 SceneModelKind.Studio,
-                HostPose(offHand, at.PoseFor(offHand.Sequence, offHand.PlaybackRate, offHandStarted, skin, offHand.NewSequenceParity)),
+                at.PoseFor(offHand.Sequence, offHand.PlaybackRate, skin, offHand.NewSequenceParity) with { Cycle = offHand.Cycle },
                 ItemDefinitionIndex: offHand.WeaponItem,
                 Econ: offHand.WeaponEcon,
                 ItemTeam: offHand.WeaponItemTeam,
                 FirstPerson: true,
-
-                // The off hand takes the same rule as the main hand (B283); a flag set on one
-                // construction site and not the other animates one hand and freezes the other.
-                ClientSideAnimated: offHand.HostCycle is null,
                 FlipViewModel: Flips(offHand)));
         }
 
@@ -519,16 +425,12 @@ public readonly record struct ViewmodelPlacement(
     /// <param name="sequence">What the demo says the weapon is playing.</param>
     /// <param name="playbackRate">How fast, as the wire sent it.</param>
     /// <returns>The pose.</returns>
-    /// <param name="animationStartSeconds">
-    /// Demo time the animation restarted, from <c>m_nAnimationParity</c>; the cycle is measured from
-    /// here rather than from demo time, as <c>m_flAnimTime</c> is.
-    /// </param>
     /// <param name="skin">
     /// Which skin family, from the owner's team — <c>CEconItemView::GetSkin( iTeam, bViewmodel )</c>.
     /// </param>
     /// <param name="newSequenceParity">`m_nNewSequenceParity`, which the transitions key on (B880).</param>
     public ScenePose PoseFor(
-        int sequence, float playbackRate, double animationStartSeconds = 0d, int skin = 0, int newSequenceParity = 0) =>
+        int sequence, float playbackRate, int skin = 0, int newSequenceParity = 0) =>
         new()
         {
             NewSequenceParity = newSequenceParity,
@@ -541,6 +443,5 @@ public readonly record struct ViewmodelPlacement(
             Roll = Roll,
             Sequence = sequence,
             PlaybackRate = playbackRate,
-            AnimationStartSeconds = animationStartSeconds,
         };
 }

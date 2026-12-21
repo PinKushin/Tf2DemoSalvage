@@ -54,6 +54,9 @@ public sealed partial class ViewerSession
     /// <summary>Builds the scene at a moment, with no replay before it.</summary>
     private void ShowOnly(double tick)
     {
+        // The client runs first, on the transport's own state: its frame reads the pause a server sent (`_Host_RunFrame`).
+        _presenter.RunClient(tick, _transport.Playing && !_presenter.Holding);
+
         // The client's time, a server pause included (B880 review 13b, item 2): whole ticks, and no interpolation.
         ClientFrameTime client = ClientTimeAt(tick);
 
@@ -65,7 +68,7 @@ public sealed partial class ViewerSession
     /// <summary>The client's time for this frame at a moment of the transport (<see cref="ClientFrameTime.Of"/>).</summary>
     /// <remarks>A frame held while a seek's jump waits on the walk is paused: TF2's skip freezes the screen (D292).</remarks>
     private ClientFrameTime ClientTimeAt(double tick, double seconds = 0d) =>
-        ClientFrameTime.Of(_presenter.Timeline, _transport.Playing && !_presenter.Holding, tick, seconds);
+        ClientFrameTime.Of(_presenter.ServerPaused, _transport.Playing && !_presenter.Holding, tick, seconds);
 
     /// <summary>The tick this frame draws: the transport's, or on a skip's frame the one it has read to, where the HUD and the camera are.</summary>
     private int TickOfThisFrame => _presenter.Skipping ? (int)_shownTick : _transport.CurrentTick;
@@ -596,7 +599,7 @@ public sealed partial class ViewerSession
 
         // Nothing is opening once a frame has drawn with nothing to show and no load: a window with nothing to watch needs no beat.
         // The timeline and not the demo: one whose schema failed has a header and no timeline, and its opening state never applies.
-        if (onScreen || (!_presenter.HasTimeline && _presenter.LoadsInFlight == 0))
+        if (onScreen || (!_presenter.HasClient && _presenter.LoadsInFlight == 0))
         {
             _windowThread.Stop();
         }

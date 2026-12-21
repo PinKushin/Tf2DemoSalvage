@@ -40,7 +40,7 @@ public sealed class PeriodMapChecksumDiagnostic
 
             try
             {
-                crc = TimelineCache.For(path).MapCrc;
+                crc = Corpus.ServerInfo(path)?.MapCrc;
             }
             catch (InvalidDataException)
             {
@@ -53,7 +53,7 @@ public sealed class PeriodMapChecksumDiagnostic
             // never applies CRC32_Final, so its number is the complement of a standard CRC32.
             _ = crc;
 
-            if (TimelineCache.For(path).MapHash is { Count: 4 } hash)
+            if (Corpus.ServerInfo(path)?.MapHash is { Count: 4 } hash)
             {
                 uint value = ~(((uint)hash[3] << 24) | ((uint)hash[2] << 16) |
                                ((uint)hash[1] << 8) | hash[0]);

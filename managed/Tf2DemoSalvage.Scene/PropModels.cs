@@ -3327,56 +3327,15 @@ public static class PropModels
         /// <summary>Whether this model has anything to animate.</summary>
         public bool IsStill => Geometry.Count <= 1;
 
-        /// <summary>Which baked frame a sequence and cycle land on.</summary>
-        /// <param name="sequence">The networked sequence; zero when the demo has not said.</param>
-        /// <param name="cycle">How far through it, where one is the end.</param>
-        /// <param name="seconds">Demo time, for advancing the cycle as the client does.</param>
-        /// <param name="playbackRate">
-        /// The entity's <c>m_flPlaybackRate</c> — the third factor in Valve's advance
-        /// (<c>c_baseanimating.cpp:5493</c>). One is normal speed.
-        /// </param>
-        /// <param name="startedAt">
-        /// Demo time at which this animation began, from <c>ScenePose.AnimationStartSeconds</c>.
-        /// Zero for an entity that arrived already playing, which measures from demo time as before.
-        /// </param>
-        /// <returns>An index into <see cref="Geometry"/>, always in range.</returns>
-        /// <remarks>
-        /// **An unknown sequence draws the first frame rather than nothing.** A demo can name a
-        /// sequence this model does not have - a wrong model resolved for an entity, or a sequence
-        /// added in a later game version than the recording - and a prop that vanishes is a worse
-        /// answer than one that stands still.
-        /// </remarks>
-        public int Frame(
-            int sequence, float cycle, double seconds, float playbackRate = 1f, double startedAt = 0.0) =>
-            Select(sequence, cycle, seconds, playbackRate, startedAt).Frame;
-
         /// <summary>Which baked frames a sequence and cycle fall between, and how far.</summary>
         /// <param name="sequence">The networked sequence; zero when the demo has not said.</param>
-        /// <param name="cycle">How far through it, where one is the end.</param>
-        /// <param name="seconds">Demo time, for advancing the cycle as the client does.</param>
-        /// <param name="playbackRate">
-        /// The entity's <c>m_flPlaybackRate</c> — the third factor in Valve's advance
-        /// (<c>c_baseanimating.cpp:5493</c>). One is normal speed.
-        /// </param>
-        /// <param name="startedAt">
-        /// Demo time at which this animation began, from <c>ScenePose.AnimationStartSeconds</c>.
-        /// Zero for an entity that arrived already playing, which measures from demo time as before.
-        /// </param>
+        /// <param name="cycle">`m_flCycle`, as the host's frame left it.</param>
         /// <returns>The frame to draw, the one after it, and the blend between them.</returns>
         /// <remarks>
-        /// **The fraction is the whole point.** Rounding a cycle to the nearest baked frame steps
-        /// the model at the animation's authored rate — ten times a second for a pickup, against a
-        /// display running at sixty — which reads as a stutter. Carrying the remainder lets the
-        /// shader blend, and the two frames are adjacent ranges of one buffer.
-        ///
         /// The frame and fraction are <see cref="StudioSequences.FrameAt(float, int, bool)"/>'s, the engine's
         /// <c>CalcAnimation</c>; <c>Next</c> is the frame after, never wrapped.
         /// </remarks>
-        /// <param name="received">
-        /// Whether the cycle is the entity's own, RECEIVED (a server-animated entity, B726): taken as it is, not advanced.
-        /// </param>
-        public (int Frame, int Next, float Blend) Select(
-            int sequence, float cycle, double seconds, float playbackRate, double startedAt = 0.0, bool received = false)
+        public (int Frame, int Next, float Blend) Select(int sequence, float cycle)
         {
             if (Geometry.Count == 0)
             {
@@ -3385,8 +3344,7 @@ public static class PropModels
 
             // **A sequence the demo never mentioned is sequence zero, not an error.** A property
             // that never changes from its default is never sent, so an absent m_nSequence means
-            // the entity is still on its first sequence - which is why every health pack in the
-            // corpus reports -1 and every one of them is animating in game.
+            // the entity is still on its first sequence.
             int wanted = sequence < 0 ? 0 : sequence;
 
             int animation = wanted < SequenceAnimation.Count ? SequenceAnimation[wanted] : -1;
@@ -3398,40 +3356,7 @@ public static class PropModels
                 return (0, 0, 0f);
             }
 
-            // **The cycle is advanced here, because the server does not advance it.** The client
-            // does it every frame in C_BaseAnimating::FrameAdvance and treats a networked cycle as
-            // an occasional correction; replaying only what was sent leaves every prop frozen on
-            // frame zero, which is what a health pack looked like.
-            // **Valve's formula has three factors and this had two.** c_baseanimating.cpp:5493 is
-            // `addcycle = flInterval * cyclerate * m_flPlaybackRate`, and the playback rate was
-            // absent here - decoded, retained, and read by nothing - so anything not playing at
-            // rate 1 advanced at the wrong speed.
-            // **From when this animation BEGAN, not from the start of the demo** (B237). Valve's
-            // advance is over an interval — `flInterval = ( curtime - m_flAnimTime )`,
-            // `c_baseanimating.cpp:5480` — and `m_flAnimTime` is re-stamped whenever the animation
-            // restarts. `Simulate` was taught that for skinned models and this selector, which is
-            // the path every BAKED prop takes, was still handed absolute demo time.
-            //
-            // Measured on the owner's demo: a spawn cabinet begins `open` 177.57 seconds in. At
-            // 1.0345 cycles a second, absolute time gives a cycle of 183, clamped to the end before
-            // its first frame is drawn — so the door is fully open the instant it starts and never
-            // moves. That is a door that does not animate, which is what "stuck open" looks like.
-            //
-            // **Never negative.** The scene interpolates between packets and can ask for a moment
-            // fractionally before the packet that stamped the restart. A negative elapsed runs a
-            // one-shot backwards to its floor harmlessly, but wraps a LOOPING sequence to near its
-            // end — a door snapping shut for a frame.
-            double elapsed = Math.Max(0.0, seconds - startedAt);
-
             bool loops = wanted < SequenceLoops.Count && SequenceLoops[wanted];
-
-            // **A server-animated entity's cycle is not advanced** (B259 on this path, B726): only an entity on the client-side
-            // animation list is (`c_baseanimating.cpp:4689`), and the received cycle is what `CalcPoseSingle` samples. An
-            // advanced one ends where `FrameAdvance` ends it (`:5533-5546`). Either way the bones take `CalcPoseSingle`'s rule
-            // (`bone_setup.cpp:1977-1988`) — not `ClampCycle`, whose 0.999 stops a one-shot short of its last frame.
-            float held = received
-                ? cycle
-                : ScenePropTrack.FrameAdvanceCycle((float)(cycle + (elapsed * where.CyclesPerSecond * playbackRate)), loops);
 
             // **Wrapped only if the sequence LOOPS** (`CalcPoseSingle`'s rule, inside `FrameAt`). This was once
             // `advanced - Math.Floor(advanced)`, the looping branch applied to everything, so a one-shot sequence that
@@ -3441,7 +3366,7 @@ public static class PropModels
             // - 1 ) )`, blended toward `iFrame + 1` with no wrap — the cycle wraps, the frame does not, so a loop's last
             // interval blends toward its last frame (B60 review). This rounded a one-shot's frame, a whole frame ahead past
             // halfway, and blended a loop's last interval back to frame 0.
-            (int frame, float blend) = StudioSequences.FrameAt(held, where.Frames, loops);
+            (int frame, float blend) = StudioSequences.FrameAt(cycle, where.Frames, loops);
 
             // At the end the fraction is zero, so a one-shot that has finished holds the pose it is in.
             int next = Math.Min(frame + 1, where.Frames - 1);

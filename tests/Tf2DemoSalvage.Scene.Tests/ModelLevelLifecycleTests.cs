@@ -44,7 +44,7 @@ public sealed class ModelLevelLifecycleTests
             [true]);
 
     private static SceneProp Prop(string model) =>
-        new(1, model, ScenePropTrack.Classify(model), new ScenePose());
+        new(1, model, SceneMath.Classify(model), new ScenePose());
 
     /// <remarks>
     /// **The reused-name case, which is every door on every second map.** Map A's `*3` is packed;
@@ -123,10 +123,10 @@ public sealed class ModelLevelLifecycleTests
         SceneProp[] props =
         [
             new(7, "models/player/scout.mdl",
-                ScenePropTrack.Classify("models/player/scout.mdl"),
+                SceneMath.Classify("models/player/scout.mdl"),
                 new ScenePose { X = 500f }),
             new(40, "models/player/items/hat.mdl",
-                ScenePropTrack.Classify("models/player/items/hat.mdl"),
+                SceneMath.Classify("models/player/items/hat.mdl"),
                 new ScenePose(), AttachedTo: 7, BoneMerged: true),
         ];
 
@@ -169,10 +169,10 @@ public sealed class ModelLevelLifecycleTests
         SceneProp[] props =
         [
             new(7, "models/player/scout.mdl",
-                ScenePropTrack.Classify("models/player/scout.mdl"),
+                SceneMath.Classify("models/player/scout.mdl"),
                 new ScenePose { X = 500f, Y = 320f, Z = 64f }),
             new(40, "models/player/items/hat.mdl",
-                ScenePropTrack.Classify("models/player/items/hat.mdl"),
+                SceneMath.Classify("models/player/items/hat.mdl"),
                 new ScenePose(), AttachedTo: 7, BoneMerged: true),
         ];
 
@@ -225,9 +225,9 @@ public sealed class ModelLevelLifecycleTests
     public void Instances_AHatOnAWearerOfALaterPass_IsLitAtTheWearersPoint()
     {
         EntityModelSet models = Models();
-        SceneProp wearer = new(7, "models/player/scout.mdl", ScenePropTrack.Classify("models/player/scout.mdl"),
+        SceneProp wearer = new(7, "models/player/scout.mdl", SceneMath.Classify("models/player/scout.mdl"),
             new ScenePose { X = 500f, Y = 320f, Z = 64f });
-        SceneProp hat = new(40, "models/player/items/hat.mdl", ScenePropTrack.Classify("models/player/items/hat.mdl"),
+        SceneProp hat = new(40, "models/player/items/hat.mdl", SceneMath.Classify("models/player/items/hat.mdl"),
             new ScenePose(), AttachedTo: 7, BoneMerged: true);
 
         models.Add([wearer, hat], _ => Triangle(x: 1f));
@@ -262,10 +262,10 @@ public sealed class ModelLevelLifecycleTests
         static SceneProp[] At(float x) =>
         [
             new(7, "models/player/scout.mdl",
-                ScenePropTrack.Classify("models/player/scout.mdl"),
+                SceneMath.Classify("models/player/scout.mdl"),
                 new ScenePose { X = x }),
             new(40, "models/player/items/hat.mdl",
-                ScenePropTrack.Classify("models/player/items/hat.mdl"),
+                SceneMath.Classify("models/player/items/hat.mdl"),
                 new ScenePose(), AttachedTo: 7, BoneMerged: true),
         ];
 
@@ -329,7 +329,7 @@ public sealed class ModelLevelLifecycleTests
         SceneProp[] props =
         [
             new(7, "models/player/scout.mdl",
-                ScenePropTrack.Classify("models/player/scout.mdl"),
+                SceneMath.Classify("models/player/scout.mdl"),
                 new ScenePose { X = 500f }),
             new(40, string.Empty, SceneModelKind.Studio, new ScenePose(),
                 AttachedTo: 7, BoneMerged: true),

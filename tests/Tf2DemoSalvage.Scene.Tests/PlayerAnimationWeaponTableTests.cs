@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene.Tests;
@@ -19,60 +19,24 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// **Pasting the role onto the activity's name is a table for ten of the twelve roles and wrong for two**, which is
 /// why these exist: `s_acttablePrimary2` runs with the PRIMARY movement names (`tf_weaponbase.cpp:3780-3795`) and the
 /// all-class melee table is keyed `MELEEALLCLASS` while its activities are spelled `_MELEE_ALLCLASS` (:4143-4153).
-/// Each model here carries the pasted name as a decoy beside the table's answer, so a paste is caught picking it.
 /// </remarks>
 public sealed class PlayerAnimationWeaponTableTests
 {
-    /// <summary>Faster than the standing threshold, so the state machine chooses running.</summary>
-    private const float Running = 200f;
-
     /// <remarks>
     /// **The item's `animation_replacement` follows the weapon's table** (`tf_playeranimstate.cpp:135-139`, B437): the
-    /// row is keyed on the weapon's answer, and the body runs with its replacement.
+    /// row is keyed on the weapon's answer. With no weapon there is no item step, the control.
     /// </remarks>
-    [Test]
-    public void For_AnItemReplacement_RunsWithTheReplacement()
+    [TestCase("CTFScatterGun", "ACT_MP_RUN_SECONDARY")]
+    [TestCase(null, "ACT_MP_RUN_PRIMARY")]
+    public void TranslateActivity_AnItemReplacement_FollowsTheWeaponsTable(string? weapon, string expected)
     {
-        PropModels.SkinnedModel model = SyntheticSkinnedModel.With("ACT_MP_RUN_PRIMARY", "ACT_MP_RUN_SECONDARY");
-        Dictionary<string, string> item = new(StringComparer.OrdinalIgnoreCase) { ["ACT_MP_RUN_PRIMARY"] = "ACT_MP_RUN_SECONDARY" };
+        StubAppearance appearance = new()
+        {
+            Replacements = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["ACT_MP_RUN_PRIMARY"] = "ACT_MP_RUN_SECONDARY" },
+        };
+        GestureHolder holder = new(weapon, 18, PlayerActivityOverride.None, false, 1, SceneTeams.Red);
 
-        PlayerAnimation.For(model, Running, flags: null, alive: true, slot: "PRIMARY", item: item).ShouldBe(1);
-        PlayerAnimation.For(model, Running, flags: null, alive: true, slot: "PRIMARY").ShouldBe(0, "the control: no item");
-    }
-
-    /// <remarks>`PlayerProps.Add` hands the pose the held item's rows for the player's team, and none without a weapon.</remarks>
-    [Test]
-    public void Add_APlayerHoldingAnItem_CarriesItsReplacementsToThePose()
-    {
-        Dictionary<string, string> rows = new(StringComparer.OrdinalIgnoreCase) { ["ACT_MP_RUN_PRIMARY"] = "ACT_MP_RUN_SECONDARY" };
-        StubAppearance appearance = new() { Replacements = rows };
-        ScenePlayer holding = new(2, 0f, 0f, 0f, SceneTeams.Red, 125, 1) { WeaponClass = "CTFScatterGun", WeaponItem = 18 };
-
-        List<SceneProp> drawn = [];
-        PlayerProps.Add([holding, holding with { EntityIndex = 3, WeaponClass = null }], drawn, appearance, NoBodygroups.Instance);
-
-        drawn.Single(prop => prop.EntityIndex == 2).Pose.ItemActivities.ShouldBeSameAs(rows);
-        drawn.Single(prop => prop.EntityIndex == 3).Pose.ItemActivities.ShouldBeNull("no weapon, no item step");
-    }
-
-    [Test]
-    public void For_TheAllClassMeleeTable_RunsWithItsOwnActivity()
-    {
-        // The Frying Pan's, the Saxxy's and seventeen others' table (`anim_slot "MELEE_ALLCLASS"`).
-        PropModels.SkinnedModel model = SyntheticSkinnedModel.With(
-            "ACT_MP_RUN_PRIMARY", "ACT_MP_RUN_MELEE", "ACT_MP_RUN_MELEE_ALLCLASS");
-
-        PlayerAnimation.For(model, Running, flags: null, alive: true, slot: "MELEEALLCLASS").ShouldBe(2);
-    }
-
-    [Test]
-    public void For_ThePrimary2Table_RunsWithThePrimaryActivity()
-    {
-        // The Cow Mangler's (`anim_slot "primary2"`): `{ ACT_MP_RUN, ACT_MP_RUN_PRIMARY }` at tf_weaponbase.cpp:3785.
-        // Its reloads and attacks are the `_ALT` ones; its legs are the rocket launcher's.
-        PropModels.SkinnedModel model = SyntheticSkinnedModel.With("ACT_MP_RUN_PRIMARY2", "ACT_MP_RUN_PRIMARY");
-
-        PlayerAnimation.For(model, Running, flags: null, alive: true, slot: "PRIMARY2").ShouldBe(1);
+        PlayerProps.TranslateActivity(holder, "ACT_MP_RUN", appearance, null).ShouldBe(expected);
     }
 
     /// <remarks>
@@ -97,6 +61,6 @@ public sealed class PlayerAnimationWeaponTableTests
     public void Translate_AnActivityInARolesHands_IsTheRowItsTableHolds(
         PlayerActivity activity, string role, string expected)
     {
-        PlayerAnimation.Translate(activity, role).ShouldBe(expected);
+        PlayerActivityTable.Translate(PlayerActivityState.IdealName(activity), role, PlayerActivityOverride.None, null).ShouldBe(expected);
     }
 }

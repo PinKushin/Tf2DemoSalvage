@@ -73,7 +73,7 @@ public sealed class CorpusGroundSurfaceTests
 
         // **The map it was recorded on, or no verdict.** The locator may hand back a downloaded build of the same name; on
         // another build the floor is elsewhere and the rate means nothing. The demo's MapHash is the engine's own MD5 of it.
-        string recorded = timeline.MapHash is { } hash ? Convert.ToHexString([.. hash]) : "none";
+        string recorded = Corpus.ServerInfo(Corpus.Demo("rgl-pug-2026-08-10-pov"))?.MapHash is { } hash ? Convert.ToHexString([.. hash]) : "none";
         string located = Convert.ToHexString(BspMapChecksum.OfMap(map).Md5);
 
         if (located != recorded)

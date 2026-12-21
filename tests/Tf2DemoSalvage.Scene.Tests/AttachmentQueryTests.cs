@@ -62,7 +62,7 @@ public sealed class AttachmentQueryTests
         EntityModelSet models = new();
         SceneProp wearer = Subject() with { Pose = Subject().Pose with { RenderMode = RenderModes.None } };
         SceneProp hat = new(
-            Entity + 1, "models/player/items/hat.mdl", ScenePropTrack.Classify("models/player/items/hat.mdl"), new ScenePose(), Entity)
+            Entity + 1, "models/player/items/hat.mdl", SceneMath.Classify("models/player/items/hat.mdl"), new ScenePose(), Entity)
         {
             BoneMerged = true,
         };
@@ -120,7 +120,7 @@ public sealed class AttachmentQueryTests
     {
         EntityModelSet models = new();
         SceneProp hat = new(
-            Entity + 1, "models/player/items/hat.mdl", ScenePropTrack.Classify("models/player/items/hat.mdl"), new ScenePose(), Entity)
+            Entity + 1, "models/player/items/hat.mdl", SceneMath.Classify("models/player/items/hat.mdl"), new ScenePose(), Entity)
         {
             BoneMerged = true,
         };
@@ -150,7 +150,7 @@ public sealed class AttachmentQueryTests
     {
         EntityModelSet models = new();
         SceneProp hat = new(
-            Entity + 1, "models/player/items/hat.mdl", ScenePropTrack.Classify("models/player/items/hat.mdl"), new ScenePose(), Entity)
+            Entity + 1, "models/player/items/hat.mdl", SceneMath.Classify("models/player/items/hat.mdl"), new ScenePose(), Entity)
         {
             BoneMerged = true,
         };
@@ -333,13 +333,13 @@ public sealed class AttachmentQueryTests
             new(
                 Entity,
                 "models/props_gameplay/resupply_locker.mdl",
-                ScenePropTrack.Classify("models/props_gameplay/resupply_locker.mdl"),
+                SceneMath.Classify("models/props_gameplay/resupply_locker.mdl"),
                 new ScenePose { X = 100f, Y = 200f, Z = 300f, Yaw = 90f },
                 null),
             new(
                 Entity + 2,
                 Item,
-                ScenePropTrack.Classify(Item),
+                SceneMath.Classify(Item),
                 new ScenePose(),
                 AttachedTo: Entity,
                 AttachmentPoint: point),
@@ -549,12 +549,12 @@ public sealed class AttachmentQueryTests
         models.Add(props, _ => Model() with { Skinned = placed });
         models.Instances(props, [], seconds: 0d);
 
-        // Production's order: `MomentScene.Build` places the frame, then `Pack`'s `UpdateClientSideAnimations` settles each
+        // Production's order: `MomentScene.Build` places the frame, then `Pack`'s `Occupy` settles each
         // slot's occupant, and only after the build does anything ask for a head bone.
         SceneProp[] next = [Subject() with { SerialNumber = serialAfter, Pose = new ScenePose { X = 100f, Y = 200f, Z = 500f, Yaw = 90f } }];
         models.BeginScenes();
         models.PlaceFrame(next);
-        models.UpdateClientSideAnimations(next);
+        models.Occupy(next);
 
         models.HeadBone(Entity).ShouldNotBeNull().At.Z.ShouldBe(height, 1e-3f);
     }
@@ -575,7 +575,7 @@ public sealed class AttachmentQueryTests
         new(
             Entity,
             "models/props_gameplay/resupply_locker.mdl",
-            ScenePropTrack.Classify("models/props_gameplay/resupply_locker.mdl"),
+            SceneMath.Classify("models/props_gameplay/resupply_locker.mdl"),
             new ScenePose { X = 100f, Y = 200f, Z = 300f, Yaw = 90f },
             null);
 

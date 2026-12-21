@@ -4,6 +4,7 @@ using System.Linq;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Tests;
+using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
 
@@ -51,7 +52,7 @@ public sealed class HudEventFeedTests
         DemoHost host = Hosted.At(demo, 100);
         HudEventFeed feed = new() { Settings = new WindowSettings(DeathNoticeSeconds: 100d) };
 
-        feed.Advance(DemoTimeline.Build(demo), host, 100);
+        feed.Advance(host.IntervalPerTick, host, 100);
 
         host.HudReach.ShouldBeSameAs(feed.Settings);
     }
@@ -246,20 +247,19 @@ public sealed class HudEventFeedTests
     /// <remarks>
     /// **The HUD hears an item the frame its host reads it** (D283 group G; `ProcessGameEvent`, `0x1801f9510`, fires each as
     /// it is read): a frame drawn at 100 whose host stands a tick short (B954) has not read the event at 100, so it is heard
-    /// the next frame, when the host has. The control: the timeline records it, so reading the record would deliver it a
-    /// frame early.
+    /// the next frame, when the host has.
     /// </remarks>
     [Test]
     public void Advance_AHostATickShortOfTheFrame_HearsItsItemTheFrameItReadsIt()
     {
-        DemoTimeline timeline = FramePresenterHudTests.WithAnObjectDestroyedAt(FramePresenterHudTests.FirstTick + 100);
-        int at = timeline.GameEvents.ShouldHaveSingleItem("the control: the record holds it").Tick;
+        int at = FramePresenterHudTests.FirstTick + 100;
+        DemoMoments timeline = FramePresenterHudTests.WithAnObjectDestroyedAt(at);
         Hosted.Walk walk = new(Hosted.DemoOf(timeline).ShouldNotBeNull());
         HudEventFeed feed = new();
 
-        feed.Advance(timeline, walk.To(at - 2), at - 2);
-        IReadOnlyList<SceneGameEvent> aTickShort = feed.Advance(timeline, walk.To(at - 1), at).Events;
-        IReadOnlyList<SceneGameEvent> read = feed.Advance(timeline, walk.To(at), at + 1).Events;
+        feed.Advance(Interval, walk.To(at - 2), at - 2);
+        IReadOnlyList<SceneGameEvent> aTickShort = feed.Advance(Interval, walk.To(at - 1), at).Events;
+        IReadOnlyList<SceneGameEvent> read = feed.Advance(Interval, walk.To(at), at + 1).Events;
 
         walk.Played.PlaybackTick.ShouldBe(at, "the control: the host stood on each tick asked");
         aTickShort.ShouldBeEmpty();
@@ -267,25 +267,19 @@ public sealed class HudEventFeedTests
     }
 
     /// <remarks>
-    /// **With no host nothing has been read, so nothing is heard** (D283 group G): the timeline's record is no longer the
-    /// HUD's. The control: the record holds the event the window spans.
+    /// **A step back of one tick is from the tick shown, not the tick heard**: a host a tick short of its frame has been heard
+    /// through the tick before, so the frame stepped back to stands on the tick last heard.
     /// </remarks>
     [Test]
-    public void Advance_WithNoHost_HearsNothing()
+    public void Advance_OneTickBackFromAHostATickShort_Resets()
     {
-        byte[] demo = SyntheticPlayer.DemoWithMessagesAt(
-            (100,
-            [
-                new GameEventListMessage([new GameEventDefinition(1, "player_death", [new GameEventField("userid", GameEventValueType.Short)])]),
-                new GameEventMessage(1, "player_death", new Dictionary<string, object?> { ["userid"] = (short)7 }),
-            ]));
-        DemoTimeline timeline = DemoTimeline.Build(demo);
+        int at = FramePresenterHudTests.FirstTick + 100;
+        Hosted.Walk walk = new(Hosted.DemoOf(FramePresenterHudTests.WithAnObjectDestroyedAt(at)).ShouldNotBeNull());
         HudEventFeed feed = new();
+        feed.Advance(Interval, walk.To(at - 1), at);
 
-        feed.Advance(timeline, null, 50);
-
-        timeline.GameEvents.Select(fired => fired.Tick).ShouldBe([100], "the control: the record holds it");
-        feed.Advance(timeline, null, 150).Events.ShouldBeEmpty();
+        feed.Advance(Interval, walk.Played, at).Reset.ShouldBeFalse("the control: the same frame again");
+        feed.Advance(Interval, walk.Played, at - 1).Reset.ShouldBeTrue();
     }
 
     private static SceneGameEvent Event(int tick, int id) =>

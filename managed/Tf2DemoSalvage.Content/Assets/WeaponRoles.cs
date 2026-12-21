@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 
 namespace Tf2DemoSalvage.Content.Assets;
@@ -29,7 +30,8 @@ namespace Tf2DemoSalvage.Content.Assets;
 /// `mp_forceactivityset` (<c>:4200</c>) is not read: it is FCVAR_DEVELOPMENTONLY and -1 in every
 /// shipped build, so no recording can have set it.
 /// </remarks>
-public sealed class WeaponRoles
+/// <param name="readFile">Opens a file from the game, or returns null.</param>
+public sealed class WeaponRoles(Func<string, byte[]?> readFile)
 {
     /// <summary>
     /// The <c>WeaponType</c> strings and the <c>TF_WPN_TYPE_*</c> each one parses to.
@@ -108,64 +110,31 @@ public sealed class WeaponRoles
         _ => "PRIMARY",
     };
 
-    /// <summary>The suffix for one weapon in one class's hands.</summary>
+    /// <summary>The table each weapon's script drives in each class's hands, read the first time it is asked.</summary>
     /// <remarks>
     /// Keyed by both, because a weapon's role is not a property of the weapon alone:
     /// <c>tf_weapon_shotgun</c> is a primary for an engineer and a secondary for a soldier, a heavy
-    /// and a pyro. See <see cref="WeaponScriptName.Translate"/>.
+    /// and a pyro. See <see cref="WeaponScriptName.Translate"/>. Concurrent: the walk's and the recorder's hosts ask too.
     /// </remarks>
-    private readonly Dictionary<(string Weapon, int Class), string> _byServerClass = [];
+    private readonly ConcurrentDictionary<(string Weapon, int? Class), string> _byServerClass = new();
 
-    /// <summary>Reads every weapon script the game ships that this project can name.</summary>
-    /// <param name="readFile">Opens a file from the game, or returns null.</param>
-    /// <param name="serverClasses">The weapon server classes a demo actually mentions.</param>
-    /// <returns>The roles, ready to answer by server class.</returns>
-    /// <exception cref="ArgumentNullException">Either argument is null.</exception>
-    /// <remarks>
-    /// **Driven by what the demo mentions rather than by the whole archive**, because the archive
-    /// holds 78 weapon scripts and a recording touches a handful. Each is decrypted once.
-    /// </remarks>
-    public static WeaponRoles Read(
-        Func<string, byte[]?> readFile, IEnumerable<(string Weapon, int? Class)> serverClasses)
+    /// <summary>A weapon's table from its script; <c>PRIMARY</c> with no script, or a type the engine does not parse.</summary>
+    private string Read(string serverClass, int? playerClass)
     {
-        ArgumentNullException.ThrowIfNull(readFile);
-        ArgumentNullException.ThrowIfNull(serverClasses);
-
-        WeaponRoles roles = new();
-
-        foreach ((string serverClass, int? playerClass) in serverClasses)
+        foreach (string candidate in WeaponScriptName.Candidates(serverClass, playerClass))
         {
-            (string Weapon, int Class) key = (serverClass, playerClass ?? 0);
-
-            if (roles._byServerClass.ContainsKey(key))
+            // Plain text first and then the encrypted form, which is the engine's own order in
+            // ReadEncryptedKVFile — a loose .txt is how a mod overrides a weapon. WeaponScript owns
+            // that order and the cipher key, since the explosion effects read the same files (B415).
+            // The first script that exists is the weapon's, whether or not it named a type
+            // this understands — trying the next candidate would read a different weapon.
+            if (WeaponScript.Read(readFile, candidate) is { } script)
             {
-                continue;
-            }
-
-            foreach (string candidate in WeaponScriptName.Candidates(serverClass, playerClass))
-            {
-                // Plain text first and then the encrypted form, which is the engine's own order in
-                // ReadEncryptedKVFile — a loose .txt is how a mod overrides a weapon. WeaponScript owns
-                // that order and the cipher key, since the explosion effects read the same files (B415).
-                // Stryker disable once : a mutant that empties the guard body leaves 'script' unassigned, CS0165 — B410.
-                if (WeaponScript.Read(readFile, candidate) is not { } script)
-                {
-                    continue;
-                }
-
-                if (script.Value("WeaponType") is { } type &&
-                    WeaponTypes.TryGetValue(type, out int weaponType))
-                {
-                    roles._byServerClass[key] = ActivityList(weaponType);
-                }
-
-                // The first script that exists is the weapon's, whether or not it named a type
-                // this understands — trying the next candidate would read a different weapon.
-                break;
+                return ActivityList(ParseWeaponType(script.Value("WeaponType")));
             }
         }
 
-        return roles;
+        return ActivityList(0);
     }
 
     /// <summary>The table a weapon's script drives, before any item is asked.</summary>
@@ -183,22 +152,9 @@ public sealed class WeaponRoles
     /// <param name="serverClass">The weapon's server class, or null when nothing is held.</param>
     /// <param name="playerClass">Who is holding it, or null when the demo did not say.</param>
     /// <returns>The table's name, defaulting to <c>PRIMARY</c>.</returns>
-    public string Suffix(string? serverClass, int? playerClass)
-    {
-        if (serverClass is null)
-        {
-            return "PRIMARY";
-        }
-
-        if (_byServerClass.TryGetValue((serverClass, playerClass ?? 0), out string? suffix))
-        {
-            return suffix;
-        }
-
-        // Falling back to the classless reading is not the same as giving up: a weapon with no
-        // per-class translation was stored under class 0 by whoever asked for it first.
-        return _byServerClass.TryGetValue((serverClass, 0), out string? plain) ? plain : "PRIMARY";
-    }
+    public string Suffix(string? serverClass, int? playerClass) => serverClass is null
+        ? ActivityList(0)
+        : _byServerClass.GetOrAdd((serverClass, playerClass), static (key, roles) => roles.Read(key.Weapon, key.Class), this);
 
     /// <summary>The table a weapon animates with, once its item has had its say.</summary>
     /// <param name="serverClass">The weapon's server class, or null when nothing is held.</param>

@@ -29,7 +29,7 @@ public sealed class CorpusTeamSkinTests
     [Test]
     public void VisibleSkin_OnTheTickATeamSwapArrives_IsTheNewTeams()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo(StopwatchDemo));
+        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo(StopwatchDemo));
 
         ScenePlayer[] swapped = [.. timeline.PlayersAt(SwapTick)
             .Where(player => player.Team is SceneTeams.Red or SceneTeams.Blu)
