@@ -166,57 +166,6 @@ public sealed class MainSequenceSeekTests
         runs.Count.ShouldBeGreaterThan(1);
     }
 
-    /// <summary>
-    /// **A decal replay picks what a fresh seek picks at every tick it shows** (B938): its players-only shows hold from the
-    /// replay's own previous tick, and a run between two replayed ticks two apart, at whole tick 41 alone, ends the stand
-    /// there as a seek's scan does — so the stand after it keys on 42, not 0. Held without a scan across the gap, as a
-    /// drawn frame is, the replay kept the stand keyed on 0 (B938 review 1, Fable). The drawn frame at 10 is 26 ticks
-    /// behind the first replayed tick, which scans that gap and holds the stand keyed on 0.
-    /// </summary>
-    [Test]
-    public void UpdateClientSideAnimations_ADecalReplayAcrossAShortStretch_PicksWhatASeekPicks()
-    {
-        Schedule[] blip = [new(5, [(0d, Standing), (41d, Running), (41.5d, Standing)])];
-        EntityModelSet models = Loaded(blip);
-        Show(models, 10d, blip);
-
-        Dictionary<int, int>[] replayed = [.. new[] { 36d, 38d, 40d, 42d, 45d }.Select(tick => Replay(models, tick, blip))];
-
-        replayed[^1][5].ShouldBe(Show(Loaded(blip), 45d, blip)[5]);
-        replayed[^1][5].ShouldBe(StandKeyedOn(5, 42), "the stand after the run began at 42");
-        StandKeyedOn(5, 42).ShouldNotBe(StandKeyedOn(5, 0), "the control: the two keys pick different variants");
-    }
-
-    /// <summary>
-    /// **A decal replay's first tick scans its gap from the drawn frame too** (B938 review 2, Fable, Gemini): the drawn
-    /// frame at 39, the run at 41 alone, the replay's first tick at 42 — three ticks on, which a drawn frame holds unscanned.
-    /// The replay keys the stand on 42, as a seek does.
-    /// </summary>
-    [Test]
-    public void UpdateClientSideAnimations_ADecalReplaysFirstTickJustAfterADrawnFrame_PicksWhatASeekPicks()
-    {
-        Schedule[] blip = [new(5, [(0d, Standing), (41d, Running), (41.5d, Standing)])];
-        EntityModelSet models = Loaded(blip);
-        Show(models, 39d, blip);
-
-        Replay(models, 42d, blip)[5].ShouldBe(StandKeyedOn(5, 42));
-        StandKeyedOn(5, 42).ShouldNotBe(StandKeyedOn(5, 0), "the control: the two keys pick different variants");
-    }
-
-    /// <summary>
-    /// **A replay behind its own last entry does not hold from it** (B938): a seek's replay at 300 and then one at 100, on
-    /// the same set, picks at 100 what a fresh seek picks — the entry at 300 is from later in the demo.
-    /// </summary>
-    [Test]
-    public void UpdateClientSideAnimations_ADecalReplayBehindAnEarlierReplay_PicksWhatASeekPicks()
-    {
-        EntityModelSet models = Loaded();
-        Show(models, 0d);
-        Replay(models, 300d);
-
-        Replay(models, 100d).ShouldBe(Show(Loaded(), 100d));
-    }
-
     [Test]
     public void UpdateClientSideAnimations_HeldPathWithASampler_AllocatesNothing()
     {
@@ -261,29 +210,6 @@ public sealed class MainSequenceSeekTests
         }
 
         most.ShouldBe(5, "the five whole ticks each frame skipped");
-    }
-
-    /// <summary>
-    /// **Frames that only simulate pick the main sequence as played frames do** (B876 review 7 A): a light step is a frame of
-    /// the playthrough, so frames far apart under <see cref="EntityModelSet.SimulatesOnly"/> recover the activity's start as a
-    /// played frame after a gap does, and the frame after them matches a fresh seek. Supersedes B504's skip-frame shortcut
-    /// (scan nothing, roll on the frame's own tick), which went with TF2's skip (D270).
-    /// </summary>
-    [Test]
-    public void UpdateClientSideAnimations_SimulatingFramesThenAPlayedOne_MatchesASeek()
-    {
-        EntityModelSet models = Loaded();
-
-        PlayThrough(models, 0d, 30d, 1.0);
-        models.SimulatesOnly = true;
-
-        for (double through = 129d; through < 390d; through += 99d)
-        {
-            Show(models, through);
-        }
-
-        models.SimulatesOnly = false;
-        Show(models, 390d).ShouldBe(Show(Loaded(), 390d), "the frame after matches a fresh seek");
     }
 
     /// <summary>
@@ -397,21 +323,6 @@ public sealed class MainSequenceSeekTests
         List<SceneProp> drawn = [.. (schedules ?? Players).Select(player => player.PropAt(tick)).OfType<SceneProp>()];
         models.UpdateClientSideAnimations(drawn);
         return drawn.ToDictionary(prop => prop.EntityIndex, prop => prop.Pose.Sequence);
-    }
-
-    /// <summary>A decal replay's players-only show at a tick.</summary>
-    private static Dictionary<int, int> Replay(EntityModelSet models, double tick, Schedule[]? schedules = null)
-    {
-        models.PlayersOnly = true;
-
-        try
-        {
-            return Show(models, tick, schedules);
-        }
-        finally
-        {
-            models.PlayersOnly = false;
-        }
     }
 
     private static EntityModelSet Loaded(Schedule[]? schedules = null)

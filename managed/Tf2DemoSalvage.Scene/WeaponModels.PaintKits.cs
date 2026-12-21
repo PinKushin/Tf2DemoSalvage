@@ -79,7 +79,7 @@ public sealed partial class WeaponModels
     }
 
     // ponytail: never evicted; one entry per item wire seen, cleared with the resolver. Evict per demo if it ever shows in memory.
-    // Concurrent because the frame and the background checkpoint pass pose through one resolver (B919). A lost race
+    // Concurrent since B919, when a second thread posed through one resolver. A lost race
     // resolves a key twice, and GetOrAdd hands every thread the one stored answer.
     private readonly ConcurrentDictionary<PaintKey, string?> _materials = new(PaintKeyComparer.Instance);
     private readonly ConcurrentDictionary<PaintKey, WeaponSkin?> _skins = new(PaintKeyComparer.Instance);

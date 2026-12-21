@@ -34,10 +34,6 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="HealBeams">The medigun beams the drawn host received (D283 group G); null draws none.</param>
 /// <param name="MuzzleFlashes">The muzzle flashes the drawn host received (D283 group G); null starts none.</param>
 /// <param name="Dormancy">When each entity was dormant or deleted, as the drawn host received it (D283 group G); null for none.</param>
-/// <param name="Shots">
-/// The client's shots of a host the frame's <paramref name="Source"/> does not run — the checkpoint pass's walk; null reads
-/// the source's (D283).
-/// </param>
 /// <param name="Overheals">The overheal pluses the drawn host's players carry (D283 group G); null draws none.</param>
 /// <param name="Crits">Their crit boosts (D283 group G); null draws and plays none.</param>
 public readonly record struct BurstFrame(
@@ -61,7 +57,6 @@ public readonly record struct BurstFrame(
     HealBeamFeed? HealBeams = null,
     MuzzleFlashFeed? MuzzleFlashes = null,
     EntityDormancy? Dormancy = null,
-    ClientShots? Shots = null,
     IReadOnlyList<OverhealRun>? Overheals = null,
     CritBoosts? Crits = null);
 
@@ -549,8 +544,8 @@ public sealed class BurstEffects
     /// <summary>What a frame's map and game hold, as data.</summary>
     private BurstWorld WorldOf(in BurstFrame frame) => Given ?? new BurstWorld(
             frame.Loaded?.Assets?.ParticleSystemsByName,
-            (frame.Shots ?? (frame.Source as TimelineMoments)?.Shots)?.Tracers,
-            (frame.Shots ?? (frame.Source as TimelineMoments)?.Shots)?.Impacts,
+            (frame.Source as TimelineMoments)?.Shots?.Tracers,
+            (frame.Source as TimelineMoments)?.Shots?.Impacts,
             frame.Loaded?.Level,
             _read,
             frame.Game?.Weapons.Items,

@@ -14,9 +14,12 @@ public sealed class SeekCorpseOracleTests
 {
     private const int Death = 90;
 
+    /// <summary>A seek's pre-roll, `FramePresenter.PreRollTicks`.</summary>
+    private const int PreRollTicks = 133;
+
     /// <summary>
     /// A corpse dying at 90, played one frame a tick to each target, against a fresh set meeting it at the target after a
-    /// pre-roll of <see cref="SceneCheckpoints.PreRollTicks"/> one frame a tick (a seek's), or at the target alone.
+    /// pre-roll of <see cref="PreRollTicks"/> one frame a tick (a seek's), or at the target alone.
     /// </summary>
     [TestCase(150, true)]
     [TestCase(300, true)]
@@ -32,7 +35,7 @@ public sealed class SeekCorpseOracleTests
 
         EntityModelSet sought = new() { Geometry = _ => CorpseFixture.Frames() };
 
-        for (int tick = preRoll ? System.Math.Max(Death, target - SceneCheckpoints.PreRollTicks) : target; tick <= target; tick++)
+        for (int tick = preRoll ? System.Math.Max(Death, target - PreRollTicks) : target; tick <= target; tick++)
         {
             Frame(sought, tick);
         }
@@ -46,7 +49,7 @@ public sealed class SeekCorpseOracleTests
 
         // The control: a corpse seeded where the seek met it, not at its death, stands elsewhere.
         EntityModelSet late = new() { Geometry = _ => CorpseFixture.Frames() };
-        int met = target - SceneCheckpoints.PreRollTicks;
+        int met = target - PreRollTicks;
 
         for (int tick = met; tick <= target; tick++)
         {

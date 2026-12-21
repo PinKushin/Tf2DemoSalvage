@@ -8010,38 +8010,10 @@ public sealed class DemoTimeline
         }
     }
 
-    /// <summary>
-    /// **What this reader's samples keep between calls, and nothing else** (D294): the recording — tracks, frames, clocks
-    /// — is shared by every reader of it, and this is the one thing <see cref="NewReader"/> gives a reader of its own.
-    /// </summary>
-    private SampleState _reader;
+    /// <summary>What the samples keep between calls, apart from the recording's own answers (D294).</summary>
+    private readonly SampleState _reader;
 
-    /// <summary>
-    /// A timeline over the same recording with sampling state of its own (D294): the checkpoint pass samples the window's
-    /// timeline through one, on its own thread, where it used to decode the whole demo a second time (D293).
-    /// </summary>
-    /// <returns>A reader that shares every track and every answer the build made, and no sample, frame start or pause.</returns>
-    /// <remarks>
-    /// **The tracks' own caches are shared and safe to share**: the listings are classified under a lock of their own and
-    /// answered from a concurrent map, and the frame targets are one reference swapped whole (`ScenePropTrack`). What a
-    /// reader keeps per call — the wake queue, the lerp and entity lists, each track's served prop, the frame start, the
-    /// viewer's pause and the hidden props built — is <see cref="SampleState"/>, which this replaces whole, so a field
-    /// added there is a reader's by construction. The lazy answers kept on the timeline itself (the delay steps, the
-    /// predicted schedule, the server lookup) are the same for every reader and are copied as they stand.
-    /// </remarks>
-    public DemoTimeline NewReader()
-    {
-        // Made before the copy, so every reader holds the ONE schedule: caches keyed on its reference match across them.
-        _ = Predicted;
-
-        DemoTimeline reader = (DemoTimeline)MemberwiseClone();
-
-        reader._reader = new SampleState(_props.Count);
-
-        return reader;
-    }
-
-    /// <summary>One reader's sampling state (D294; <see cref="NewReader"/>).</summary>
+    /// <summary>The timeline's sampling state (D294).</summary>
     /// <param name="tracks">How many prop tracks the timeline holds, which sizes the per-track state.</param>
     private sealed class SampleState(int tracks)
     {
@@ -8605,8 +8577,7 @@ public sealed class DemoTimeline
     /// <summary>Sets a track's sample, joining or leaving the entity list when it starts or stops answering.</summary>
     /// <remarks>
     /// **The only writer of <see cref="SampleState.Served"/>**, so the list cannot disagree with it: a track is on it
-    /// exactly while its sample is non-null (<see cref="LiveListMatchesSamples"/> checks it). Readers of one recording
-    /// share its tracks, never this (<see cref="NewReader"/>).
+    /// exactly while its sample is non-null (<see cref="LiveListMatchesSamples"/> checks it).
     /// </remarks>
     private void SetLive(int ordinal, SceneProp? prop)
     {

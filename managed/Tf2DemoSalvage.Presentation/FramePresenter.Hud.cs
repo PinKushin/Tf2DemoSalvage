@@ -282,9 +282,9 @@ public sealed partial class FramePresenter
     /// <param name="timeline">The demo.</param>
     /// <param name="tick">The tick heard.</param>
     /// <param name="window">
-    /// Whether the tick is one of the scene's window (<see cref="SceneCheckpoints.PreRollTicks"/>), which renders its frame:
+    /// Whether the tick is one of the scene's window (<see cref="PreRollTicks"/>), which renders its frame:
     /// its script sounds are dealt into the pre-roll's deck. Before the window its sounds are no deck's: the HUD's are the
-    /// view's, and no checkpoint keeps them (D272). Either way its events carry the flags the host's frame before computed.
+    /// view's (D272). Either way its events carry the flags the host's frame before computed.
     /// </param>
     /// <remarks>
     /// The HUD follows the watched player, so this is a view-dependent source of deals; with the HUD heard over the pre-roll,
@@ -363,7 +363,7 @@ public sealed partial class FramePresenter
     /// <summary>
     /// **A reset frame no seek's pre-roll led to runs one first** (D275): the first overlay of a session whose opening seek
     /// ran before the HUD existed, or a step back with no seek. It is a seek to the frame's own tick, run here to its landing:
-    /// the one walk from a checkpoint before the HUD's reach (D283 group G), whose every tick the HUD hears on the host
+    /// the one walk from the host's snapshot before the HUD's reach (D283 group G), whose every tick the HUD hears on the host
     /// standing on it, unpainted, so the frame reads on from the tick before as a seek's landing does.
     /// </summary>
     private void HudPreRollBefore(DemoTimeline timeline, int tick)

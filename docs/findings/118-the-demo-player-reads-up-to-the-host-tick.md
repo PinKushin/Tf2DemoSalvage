@@ -7162,3 +7162,27 @@ up, so a barrel out of view stands still there. What a view drew is not part of 
 In first person the barrel and the grenade launcher's chamber had never turned (B965). They are fed now.
 
 **Tested by** nine deliberate breaks, each caught by the test meant for it. *Not looked at.*
+
+### The checkpoint pass is gone: a seek is the host's snapshot and two seconds played (2026-12-21)
+
+With the wave deck, the decals, the barrel and the missing sequences on the host, nothing the view keeps has an unbounded
+memory. So the second machine went: the background pass that posed the whole demo behind playback, the scene checkpoints it
+filled, the light step that filled them cheaply, the demo's own camera it culled by, the approximate seek drawn until it
+arrived, and the players-only replay. About 4,500 lines, tests included.
+
+A seek now forgets what the view built up, lands the host on a snapshot of its own walk, and plays each tick to the target:
+133 at least, or the HUD's reach where a HUD is up. The last 133 are drawn frames under the view's camera. The ones before
+are only heard, by the HUD.
+
+**The dynamic model loader is not part of it.** `UpdateDynamicModels` (engine.dll x64 `0x1800ff260`) runs on `Plat_MSTime`,
+the machine's clock, and a TF2 seek does not rewind it. It had been saved in every checkpoint and stepped on demo time during
+a replay. It steps once a render frame now, whatever the demo does.
+
+**The proof is a hash of the host.** A cold seek, a forward skip and a rewind each end on the host an unbroken playthrough
+has at that tick, every value it copies compared, with the props drawn from it. The first run failed, and the difference was
+two lists' `_version` fields: how many writes a list has had, not what it holds. The hash skips that field now.
+
+**A fault found by it.** A tick heard before the window left its moment built and not posed, so a frame drawn between two
+batches posed and drew that tick. Such a tick builds nothing now, and the frame keeps drawing the last one drawn (D292).
+
+*Not looked at.*

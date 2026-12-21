@@ -184,16 +184,15 @@ public sealed class LevelSystems
     }
 
     /// <summary>
-    /// What an install hands a moment and the appearance: the one wiring of a posing pipeline to the game, the window's and the
-    /// background checkpoint pass's alike (D271).
+    /// What an install hands a moment and the appearance: the one wiring of a posing pipeline to the game.
     /// </summary>
     /// <param name="moment">The moment, whose weapon table this sets.</param>
     /// <param name="appearances">The appearance, whose install half this sets.</param>
     /// <param name="game">The install.</param>
     /// <remarks>
     /// The weapon table is the install's one object, shared by every pipeline: its lazily read scripts, schema and paint kits
-    /// are each taken under their own lock, and its per-item paint answers are concurrent dictionaries (`WeaponModels`,
-    /// B919), which is what lets the pass read it beside the frame. A new cache on it must be one or the other.
+    /// are each taken under their own lock, and its per-item paint answers are concurrent dictionaries (`WeaponModels`, B919).
+    /// A new cache on it must be one or the other.
     /// </remarks>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public static void BindGame(MomentScene moment, PlayerAppearances appearances, GameContent game)
@@ -395,17 +394,12 @@ public sealed class LevelSystems
     }
 
     /// <summary>
-    /// What a level hands a moment and its models: the one wiring of a posing pipeline to a map, the window's and the background
-    /// checkpoint pass's alike (D271), so the pass cannot keep a checkpoint of a differently wired scene.
+    /// What a level hands a moment and its models: the one wiring of a posing pipeline to a map.
     /// </summary>
     /// <param name="moment">The moment.</param>
     /// <param name="models">Its models.</param>
     /// <param name="map">The level.</param>
-    /// <param name="lighting">
-    /// The map's lighting for the window. **The pass's own unlit one**: `LevelLighting` keeps a per-frame light cache and the
-    /// frame count it budgets by, written on every pose, so one shared between two threads is a race; and a light step lights
-    /// nothing, so no checkpoint reads it.
-    /// </param>
+    /// <param name="lighting">The map's lighting: it keeps a per-frame light cache written on every pose, so one pipeline's alone.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public static void Bind(MomentScene moment, EntityModelSet models, LoadedMap map, LevelLighting lighting)
     {

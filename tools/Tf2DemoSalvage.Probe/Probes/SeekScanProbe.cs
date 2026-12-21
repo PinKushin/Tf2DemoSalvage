@@ -82,17 +82,6 @@ public sealed class SeekScanProbe : IProbe
         List<ScenePlayer> players = [];
         List<SceneProp> drawn = [];
 
-        // One frame's sequence choice at a tick, the props built as the scene builds them; answers how many were drawn.
-        int Frame(int tick)
-        {
-            drawn.Clear();
-            timeline.PlayersAt(tick, players);
-            PlayerProps.Add(players, drawn, appearance, models);
-            models.Add(drawn, assets.Geometry);
-            models.CurrentTick = tick;
-            models.UpdateClientSideAnimations(drawn);
-            return drawn.Count;
-        }
         int span = timeline.LastTick - timeline.FirstTick;
         List<double> seekMs = [];
         List<double> heldMs = [];
@@ -136,34 +125,6 @@ public sealed class SeekScanProbe : IProbe
             models.UpdateClientSideAnimations(next);
             secondHeldBytes += GC.GetAllocatedBytesForCurrentThread() - bytes;
         }
-
-        // **A whole forward seek as the viewer makes it** (B504): a skip frame every 99 ticks, `SimulatesOnly`, then the
-        // landing. Played to the first tick before it so the skip starts from a hold.
-        int skipFrom = timeline.FirstTick + (span / 4);
-        int skipTo = timeline.FirstTick + (3 * span / 4);
-        Frame(skipFrom);
-        probes = 0;
-        long skipAt = Stopwatch.GetTimestamp();
-        models.SimulatesOnly = true;
-        int skipFrames = 0;
-
-        // A frame every 99 ticks (B876: `DemoSkip.Frames`, TF2's command grid, is gone with the skip it served).
-        for (int through = skipFrom + 99; through < skipTo; through += 99)
-        {
-            Frame(through);
-            skipFrames++;
-        }
-
-        double skipMs = Stopwatch.GetElapsedTime(skipAt).TotalMilliseconds;
-        long skipProbes = probes;
-        models.SimulatesOnly = false;
-        long landAt = Stopwatch.GetTimestamp();
-        int skipLanded = Frame(skipTo);
-        double landMs = Stopwatch.GetElapsedTime(landAt).TotalMilliseconds;
-
-        output.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"forward skip {skipFrom}->{skipTo}: {skipFrames} skip frames {skipMs:0.0} ms with {skipProbes} probes; " +
-            $"landing {landMs:0.00} ms for {skipLanded} players, {probes - skipProbes} probes"));
 
         // The first seek also pays the JIT; it is reported, and left out of the mean.
         output.WriteLine(string.Create(CultureInfo.InvariantCulture,

@@ -17,21 +17,20 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// calls `RestartMainSequence` (`:787-795`: `m_flAnimTime = curtime; SetCycle( 0 )`; `tf_playeranimstate.cpp` 1189, 1452,
 /// 1459, 1487, 1494, 1503) on the first frame that sees it, however many ticks that frame covered. **D270 (above Valve)
 /// superseded the skip-frame half**: TF2's skip frames take the host's frame time and a reload makes every anim state new,
-/// so its seek draws other gestures and restarts than its playthrough; this viewer's seek restores a checkpoint and poses
-/// one frame a tick (<c>SeekDrawsThePlaythroughTests</c>), and the tests that held TF2's skip-frame values are deleted.
+/// so its seek draws other gestures and restarts than its playthrough; this viewer's seek plays its pre-roll one frame a
+/// tick (`HostSeekTests`), and the tests that held TF2's skip-frame values are deleted.
 /// </remarks>
 public sealed class SkipFrameAnimStateConformanceTests
 {
     private const float Interval = 0.015f;
 
     /// <summary>
-    /// **A jump first seen on a frame after a gap restarts the cycle**: standing played at 100, then a frame at 199 (a skip's
-    /// read loop, its landing, or a played frame at a low rate) sees him in the air. The run clock steps one tick, as a skip
-    /// frame's does, so without the restart the cycle integrates 1.485 s of curtime at one cycle a second: 0.485 past a loop.
+    /// **A jump first seen on a frame after a gap restarts the cycle**: standing played at 100, then a frame at 200 (played at
+    /// a low rate) sees him in the air. The run clock steps one tick, so without the restart the cycle integrates 1.485 s of
+    /// curtime at one cycle a second: 0.485 past a loop.
     /// </summary>
-    [TestCase(true, TestName = "UpdateClientSideAnimations_AJumpFirstSeenOnASkipFrame_RestartsTheCycle")]
-    [TestCase(false, TestName = "UpdateClientSideAnimations_AJumpFirstSeenAfterAPlayedGap_RestartsTheCycle")]
-    public void UpdateClientSideAnimations_AJumpFirstSeenAfterAGap_RestartsTheCycle(bool skipFrame)
+    [Test]
+    public void UpdateClientSideAnimations_AJumpFirstSeenAfterAGap_RestartsTheCycle()
     {
         EntityModelSet models = new();
 
@@ -39,7 +38,6 @@ public sealed class SkipFrameAnimStateConformanceTests
         float before = Frame(models, Player(jump: null), 101d, run: 1.515d).Cycle;
         before.ShouldNotBe(0f, "the instrument: standing, the cycle runs");
 
-        models.SimulatesOnly = skipFrame;
         (int sequence, float cycle) = Frame(models, Player(PlayerActivity.Jump, restarts: 2), 200d, run: 1.53d);
 
         sequence.ShouldBe(JumpSequence, "the instrument: in the air at 200");
@@ -167,97 +165,6 @@ public sealed class SkipFrameAnimStateConformanceTests
 
         sequence.ShouldBe(StandSequence, "the instrument: standing at 140");
         cycle.ShouldBe(10f * Interval, 1e-4f);
-    }
-
-    /// <summary>
-    /// **A decal replay's players-only show at an earlier tick moves no anim state** (B876 review 5, B3's open half): the
-    /// replay is no frame the engine renders (`MomentPresenter`'s players-only show; the engine runs `UpdateClientSideAnimations`
-    /// once per rendered frame, <c>c_baseanimating.cpp:6368-6381</c>), so the restart the culled frame at 130 consumed is
-    /// not seen again. A replay at 125 (restart count 2, a reload's read) between 130 and 140: 140 still draws ten ticks
-    /// from the restart, 0.15. Kept as the replay's tick and count, the frame at 140 saw the count move and restarted
-    /// again: 0. The control is no replay.
-    /// </summary>
-    [TestCase(true)]
-    [TestCase(false)]
-    public void UpdateClientSideAnimations_ADecalReplayBehindACulledLanding_RestartsOnlyAtTheLanding(bool replay)
-    {
-        EntityModelSet models = new();
-
-        Frame(models, Player(jump: null), 100d, run: 1.5d);
-        Frame(models, Player(jump: null), 101d, run: 1.515d);
-        Frame(models, Player(PlayerActivity.Jump, restarts: 2), 120d, run: 1.8d, culled: true);
-        Frame(models, Player(jump: null, restarts: 3), 130d, run: 1.95d, culled: true);
-
-        if (replay)
-        {
-            models.PlayersOnly = true;
-            models.FrameReadFrom = double.NegativeInfinity;
-            Frame(models, Player(PlayerActivity.Jump, restarts: 2), 125d, run: 1.875d, culled: true);
-            models.PlayersOnly = false;
-            models.FrameReadFrom = 130d;
-        }
-
-        Frame(models, Player(jump: null, restarts: 3), 140d, run: 2.1d).Cycle.ShouldBe(10f * Interval, 1e-4f);
-    }
-
-    /// <summary>
-    /// **A decal replay ahead of the last drawn frame leaves the restart to the next one** (B3, as above): the replay at 123,
-    /// reading on from 120 and seeing the landing's count, is no frame, so the culled frame at 130 is the first to run the
-    /// restart and 140 draws 0.15. Kept as the replay's, 130 saw no change and 140 drew from 123: 0.255.
-    /// </summary>
-    [Test]
-    public void UpdateClientSideAnimations_ADecalReplayAheadOfTheLanding_LeavesTheRestartToTheNextFrame()
-    {
-        EntityModelSet models = new();
-
-        Frame(models, Player(jump: null), 100d, run: 1.5d);
-        Frame(models, Player(jump: null), 101d, run: 1.515d);
-        Frame(models, Player(PlayerActivity.Jump, restarts: 2), 120d, run: 1.8d, culled: true);
-        models.PlayersOnly = true;
-        models.FrameReadFrom = 120d;
-        Frame(models, Player(PlayerActivity.Jump, restarts: 3), 123d, run: 1.845d, culled: true);
-        models.PlayersOnly = false;
-        Frame(models, Player(jump: null, restarts: 3), 130d, run: 1.95d, culled: true);
-
-        Frame(models, Player(jump: null, restarts: 3), 140d, run: 2.1d).Cycle.ShouldBe(10f * Interval, 1e-4f);
-    }
-
-    /// <summary>
-    /// **A decal replay holds its own main sequence from tick to tick** (B938): the replay writes nothing a drawn frame reads
-    /// (B3), so before B938 every replayed tick compared with the last DRAWN frame, 2,899 ticks behind here, failed the hold
-    /// and recovered the roll with <c>ActivityBegan</c>'s 2,048-tick walk of the timeline: 6,144 asks for three ticks, and
-    /// 43 s for z1800's seek to 20000 (<c>docs/measurements/2026-12-14-b938-decal-replay-profile.md</c>). Held from the
-    /// replay's own previous tick, as a played frame holds from the one before (`multiplayer_animstate.cpp:1168`), only the
-    /// first replayed tick walks back: 2,048, and the same sequence on each tick. The control is the drawn frame's.
-    /// </summary>
-    [Test]
-    public void UpdateClientSideAnimations_ADecalReplayOverConsecutiveTicks_WalksTheTimelineOnceAndHoldsTheSequence()
-    {
-        EntityModelSet models = new();
-        int asks = 0;
-        models.PlayerPropAt = (_, _) =>
-        {
-            asks++;
-
-            return Player(jump: null);
-        };
-
-        int drawn = Frame(models, Player(jump: null), 100d, run: 1.5d).Sequence;
-        Frame(models, Player(jump: null), 101d, run: 1.515d);
-        asks = 0;
-
-        models.PlayersOnly = true;
-        models.FrameReadFrom = 101d;
-        int[] replayed =
-        [
-            Frame(models, Player(jump: null), 3000d, run: 45d, culled: true).Sequence,
-            Frame(models, Player(jump: null), 3001d, run: 45.015d, culled: true).Sequence,
-            Frame(models, Player(jump: null), 3002d, run: 45.03d, culled: true).Sequence,
-        ];
-        models.PlayersOnly = false;
-
-        asks.ShouldBe(EntityModelSet.ActivityScanTicks);
-        replayed.ShouldAllBe(sequence => sequence == drawn);
     }
 
     /// <summary>One frame of one player: the anim state's update, then the pose; his main sequence and cycle.</summary>

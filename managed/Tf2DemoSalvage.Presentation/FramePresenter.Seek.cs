@@ -15,7 +15,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <remarks>
 /// **Moved out of `MainForm` whole**, where it was `ReplaySkip`, `ReplayModelDecals`, the flag both set and the HUD
 /// sound's skip test: the same frames, the same flags held around them, the same two log lines. The decals' own replay
-/// has gone since (D295): a seek's pre-roll advances them a tick at a time from the checkpoint's, as the pass did. The window calls
+/// has gone since (D295): the host carries them, and a seek's pre-roll steps it a tick at a time. The window calls
 /// <see cref="ShowMoment"/> once and is handed back to once — to show a tick (its own `ShowOnly`, which reads the
 /// camera and the settings). A skip frame of the HUD is this presenter's own, since the HUD is.
 /// </remarks>
@@ -83,19 +83,8 @@ public sealed partial class FramePresenter
     /// <summary>`MainForm.ShowMoment`.</summary>
     private void ShowMomentNow(double tick)
     {
-        // **An approximate frame owed its exact rebuild goes where the transport goes** (D271): playing on from it carries its
-        // state forward, so the rebuild owed is the tick shown when the pass gets there; another demo owes nothing. A jump
-        // decides its own below. Not from inside a seek's own shows. A fraction of the same tick is another frame (review 7 F).
-        // The adoption is a step of its own, not a guard's side effect (B876 review 9, Sonnet 4).
-        if (_snap is { } owed && _rebuild is null && _heldSeek is null && !_posingBatch && tick.CompareTo(owed.Tick) != 0)
-        {
-            bool adopted = AdoptCrossed(owed, tick);
-
-            _snap = !adopted && ReferenceEquals(_frame.Timeline, owed.Timeline) ? owed with { Target = (int)tick, Tick = tick } : null;
-        }
-
         // A pre-roll under way (B727): a repaint of its target waits for the landing; another jump starts again for its own tick,
-        // which a drag's next event is (D270: every seek poses from a checkpoint, so nothing of the one under way is owed); another
+        // which a drag's next event is (D270: every seek steps from the host's snapshot, so nothing of the one under way is owed); another
         // demo's drops it. A show re-entered from inside a pre-roll batch is that batch's own tick, never a jump.
         // A seek dropped under way has restored the scene and published its skip, so the frame drawn is no longer one to hold
         // and the next seek begins at once (D292; Fable, step 2a review 3). Another demo's frame drawn is not the new demo's
@@ -173,7 +162,7 @@ public sealed partial class FramePresenter
                 return false;
             }
 
-            if (!JumpWaits(HeldWindowFirst(held.Timeline, held.Target)))
+            if (!JumpWaits(PreRollFirst(held.Timeline, held.Target)))
             {
                 BeginHeld();
             }
@@ -193,7 +182,7 @@ public sealed partial class FramePresenter
             }
 
             // A seek whose jump could not hold (it dropped one under way) poses nothing until the walk can land it (D292).
-            if (JumpWaits(HeldWindowFirst(rebuilding.Timeline, rebuilding.Target)))
+            if (JumpWaits(PreRollFirst(rebuilding.Timeline, rebuilding.Target)))
             {
                 return true;
             }
@@ -203,14 +192,13 @@ public sealed partial class FramePresenter
 
             // **A frame between batches shows and poses nothing** (B876 review 8, item 3; Fable M2): it drew the tick posed last
             // with a full bone setup, which advanced what only a setup advances — a barrel's spin, B878's setups, a missing
-            // sequence's reset — and, in the light phase, what the next checkpoint keeps; so a seek spread over frames landed
+            // sequence's reset; so a seek spread over frames landed
             // other than the same seek in one call. With no new build the frame's own pose is a no-op (`MomentPresenter.PoseNow`
             // poses a build once), so it draws what the batch's poses left; the landing has shown its own.
             return true;
         }
 
-        // An approximate seek's exact frame, once the background pass has reached it (D271).
-        return Snap(frame);
+        return false;
     }
 
     /// <summary>Runs a seek under way to its landing, for a caller that needs the tick reached now.</summary>
@@ -224,7 +212,7 @@ public sealed partial class FramePresenter
 
         while (_rebuild is { } rebuilding)
         {
-            (_moments.Source as TimelineMoments)?.AwaitJump(HeldWindowFirst(rebuilding.Timeline, rebuilding.Target));
+            (_moments.Source as TimelineMoments)?.AwaitJump(PreRollFirst(rebuilding.Timeline, rebuilding.Target));
             StepRebuild(rebuilding, int.MaxValue);
         }
     }
@@ -293,7 +281,7 @@ public sealed partial class FramePresenter
     private bool _posingBatch;
 
     /// <summary>
-    /// What a seek to a tick owes before it is shown (D270, above Valve): the scene posed one frame a tick from a checkpoint
+    /// What a seek to a tick owes before it is shown (D270, above Valve): the scene posed one frame a tick from the host's snapshot
     /// (<see cref="BeginRebuild"/>), the HUD heard a frame a tick over its whole reach before the tick (D275).
     /// </summary>
     /// <remarks>
@@ -327,7 +315,7 @@ public sealed partial class FramePresenter
         // and so does the skip it publishes, so each frame meanwhile draws, sounds and lights the tick shown last as a paused
         // frame (`Holding`) until the walk can land the jump; the landing takes the skip (every seat, step 2a review 2). A
         // seek wanted now (`FinishSkip`) waits for the walk in its call.
-        if (skipped && mayHold && SkipsAcrossFrames && _frame.Timeline is { } waiting && JumpWaits(HeldWindowFirst(waiting, target)))
+        if (skipped && mayHold && SkipsAcrossFrames && _frame.Timeline is { } waiting && JumpWaits(PreRollFirst(waiting, target)))
         {
             _heldSeek = new HeldSeek(waiting, target, tick, _jumpsNow);
 
@@ -394,26 +382,17 @@ public sealed partial class FramePresenter
         /// <summary>The next tick to pose.</summary>
         public int Next { get; set; } = first;
 
-        /// <summary>The HUD pre-roll's first tick (D275): the HUD's reach before the target, at the earliest the demo's first.</summary>
-        public int HudFirst { get; init; }
-
-        /// <summary>Whether nothing was restored for a target past the background pass (D271): its ticks keep no checkpoint.</summary>
-        public bool Approximate { get; init; }
-
         /// <summary>The HUD's reach in ticks, which its clock lands after (`HudClockAt`).</summary>
         public int HudReach { get; init; }
 
         /// <summary>Stopwatch ticks the HUD's ticks before the window took, summed, and the most one call spent on them.</summary>
         public (long Total, long Worst) HudSpent { get; set; }
 
-        /// <summary>The window's first tick, the scene's own frames; the HUD hears the light ticks from <see cref="HudFirst"/> before it.</summary>
-        public int WindowFirst => Math.Max(First, Target - SceneCheckpoints.PreRollTicks);
+        /// <summary>The window's first tick, the scene's own frames; before it the HUD alone hears, from <see cref="First"/>.</summary>
+        public int WindowFirst => Math.Max(First, Target - PreRollTicks);
 
         /// <summary>The tick after the window's last: the target, or the one after it for a paused landing (<see cref="EndOf"/>).</summary>
         public int End { get; set; } = target;
-
-        /// <summary>Whether a checkpoint at the tick before <see cref="First"/> was put back, which the first tick reads on from.</summary>
-        public bool Restored { get; init; }
 
         /// <summary>Stopwatch ticks spent posing, added up batch by batch: what the rewind waits on, frames between excluded.</summary>
         public long PosingTicks { get; set; }
@@ -421,184 +400,23 @@ public sealed partial class FramePresenter
         public int Frames { get; set; }
 
         /// <summary>The flags as they were before the rewind, which its landing puts back (not a default: `Land` has its own).</summary>
-        public (bool Corpses, bool EntitiesOnly, bool SimulatesOnly) Was { get; init; }
+        public (bool Corpses, bool EntitiesOnly) Was { get; init; }
     }
 
     /// <summary>The rewind whose pre-roll is under way, or null.</summary>
     private Rebuild? _rebuild;
 
-    /// <summary>What the pre-rolls kept of the scene at checkpoint ticks, for the demo <see cref="_checkpointsOf"/> (D270).</summary>
-    /// <remarks>The background pass's own store while one serves the demo (<see cref="Follow"/>), which both keep into.</remarks>
-    private SceneCheckpoints _checkpoints = new();
-
-    /// <summary>The background checkpoint pass serving the open demo, or null (D271).</summary>
-    private CheckpointPass? _pass;
-
     /// <summary>
-    /// A seek drawn approximately because the pass had not reached it, to rebuild exactly once it has (D271): its demo, its
-    /// whole tick, the tick shown, and the tick the approximate seek landed on; null with none owed.
+    /// How many ticks before its target a seek poses at least, so every short-lived state the view keeps is built again (B527):
+    /// two seconds at 66 ticks a second. What has no bound on its memory is the host's, copied with its snapshots.
     /// </summary>
-    private (DemoTimeline Timeline, int Target, double Tick, int Landed)? _snap;
-
-    /// <summary>
-    /// **While playing, the exact state arrives without replaying the past** (B876 review 8 item 2; Fable H2, the lead's
-    /// design): a played frame that crosses a checkpoint tick the pass has kept, at least <see cref="SceneCheckpoints.PreRollTicks"/>
-    /// after the approximate landing, puts that checkpoint's unbounded state into the live models in place — playing has
-    /// rebuilt every bounded state by then (B527) — so this frame reads on from the checkpoint and is exact, with no clock held
-    /// and the sounds going on. False with nothing crossed or nothing kept there, or when paused (the full rebuild, `Snap`).
-    /// </summary>
-    /// <param name="owed">The approximate seek owed its exact state.</param>
-    /// <param name="tick">The moment this played frame shows.</param>
-    /// <returns>Whether it was adopted, and nothing more is owed.</returns>
-    /// <remarks>
-    /// The frame's own moment then reads on from the transport's last frame, not the checkpoint's tick: the bounded state is
-    /// playing's, as it would be for any played frame after a checkpoint. *Reasoned*: a frame crossing several ticks between
-    /// the checkpoint and its own advances the integrated cycles from the checkpoint's frame clock, as a playthrough frame at
-    /// the same tick reading on from the checkpoint would.
-    /// </remarks>
-    private bool AdoptCrossed((DemoTimeline Timeline, int Target, double Tick, int Landed) owed, double tick)
-    {
-        // The transport, not the client's clock, which a recorded pause stops while `Snap` declines a playing transport
-        // (Sonnet, Fable, Gemini, step 2a review 8).
-        if (_frame.TransportPaused || _jumpsNow != _jumpsSkipped || !ReferenceEquals(_frame.Timeline, owed.Timeline) ||
-            _pass is not { } pass || !ReferenceEquals(pass.Serves, owed.Timeline))
-        {
-            return false;
-        }
-
-        // **The newest checkpoint tick this frame crossed** (B876 review 9, Sonnet 3): past the last frame shown, at least a
-        // pre-roll after the landing, and at or before this frame's tick — a frame crossing two spacings adopts the later.
-        // The crossing is tested before anything is asked (Fable H1): nothing else is read on a frame that crosses none.
-        int after = Math.Max((int)Math.Floor(owed.Tick) + 1, owed.Landed + SceneCheckpoints.PreRollTicks);
-        int at = (int)Math.Floor(tick) / SceneCheckpoints.SpacingTicks * SceneCheckpoints.SpacingTicks;
-
-        if (at < after)
-        {
-            return false;
-        }
-
-        if (!_checkpoints.Adopt(at, _models, _moments.Source))
-        {
-            return false;
-        }
-
-        _snap = null;
-
-        // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
-        _renderLog.LogInformation(
-            "{Message}",
-            string.Create(CultureInfo.InvariantCulture, $"{AdoptedLine} {at}, landed approximately at {owed.Landed}, shown {tick:0.###}"));
-
-        return true;
-    }
-
-    /// <summary>The start of the line a played frame writes when it adopts a checkpoint for an approximate seek (B876 review 8 item 2).</summary>
-    public const string AdoptedLine = "approximate seek made exact in place from the checkpoint at";
-
-    /// <summary>Whether the moment shown is the approximate one a seek drew ahead of the pass, still owed its exact rebuild.</summary>
-    public bool Approximate => _snap is not null;
-
-    /// <summary>
-    /// Serves seeks from a background checkpoint pass (D271): its store becomes the seeks' own, and a seek past its progress draws
-    /// the approximate rebuild at once and the exact one when the pass reaches it. Null stops following one.
-    /// </summary>
-    /// <param name="pass">The pass, or null.</param>
-    /// <remarks>A seek under way goes on into the new store; an owed exact rebuild waits for a pass serving its demo (`Snap`).</remarks>
-    public void Follow(CheckpointPass? pass)
-    {
-        _pass = pass;
-
-        // **A seek's light ticks cull by what the pass's camera culled by** (D272; B876 review 9, Fable M1): its record, not a
-        // rig of the window's own, so they keep the pass's checkpoints whatever order the seeks ask in.
-        _lightStep.Camera = pass is null ? null : pass.ShotAt;
-
-        if (pass is not null)
-        {
-            _checkpoints = pass.Into;
-            _checkpointsOf = pass.Serves;
-        }
-        else
-        {
-            _checkpoints = new SceneCheckpoints();
-            _checkpointsOf = null;
-        }
-    }
-
-    /// <summary>
-    /// **A seek under way begins again over the store now followed** (review 8, 5a): the pass was restarted for a `demo_*`
-    /// change, and the seek had restored a checkpoint kept under the old setting, whose light ticks would keep into the new
-    /// pass's store. Begun again, it is approximate until the new pass reaches it. Nothing under way, nothing done.
-    /// </summary>
-    public void RestartSeek()
-    {
-        if (_rebuild is { } rebuilding)
-        {
-            DropRebuild();
-            BeginRebuild(rebuilding.Timeline, rebuilding.Target, rebuilding.Tick);
-        }
-    }
-
-    /// <summary>
-    /// The exact rebuild an approximate seek is owed, run in this call once the pass has reached its tick (D271); false with
-    /// none owed or none due yet. A pass that ended short of it owes nothing more: the approximate frame stands until the next
-    /// seek, which poses from what it kept.
-    /// </summary>
-    private bool Snap(in ViewFrame frame)
-    {
-        if (_snap is not { } owed || _rebuild is not null || _pass is not { } pass)
-        {
-            return false;
-        }
-
-        if (!ReferenceEquals(frame.Timeline, owed.Timeline) || !ReferenceEquals(pass.Serves, owed.Timeline) || (pass.Ended && !pass.Covers(owed.Target)))
-        {
-            _snap = null;
-
-            return false;
-        }
-
-        // **Playing, nothing is rebuilt here** (B876 review 8 item 2): the frame that crosses a kept checkpoint adopts it in place
-        // (`AdoptCrossed`), with no clock held and no frame drawn behind the transport. Paused, the full rebuild below.
-        if (!frame.TransportPaused || !pass.Covers(owed.Target))
-        {
-            return false;
-        }
-
-        // Spread over frames as a cold seek's pre-roll is (review 7): in one call it was up to ~265 ticks.
-        _snap = null;
-        // Paused, as the transport is (review 8, 5c): the seek reads it from this frame (step 2a reviews 6-7).
-        _frame = frame;
-        BeginRebuild(owed.Timeline, owed.Target, owed.Tick);
-
-        return true;
-    }
+    public const int PreRollTicks = 133;
 
     /// <summary>Whether the crit-boost loops hold a rebuild's landing for the next heard frame, for a test (B903 review 15).</summary>
     internal bool CritPowerLanding => _bursts.CritPowerLanding;
 
     /// <inheritdoc cref="BurstEffects.CritPowerReloadsHeard"/>
     internal int CritPowerReloadsHeard => _bursts.CritPowerReloadsHeard;
-    /// <summary>The demo <see cref="_checkpoints"/> belong to.</summary>
-    private DemoTimeline? _checkpointsOf;
-
-    /// <summary>How many checkpoints the pre-rolls have kept for the open demo, for a test or a measurement.</summary>
-    public int Checkpoints => _checkpoints.Count;
-
-    /// <summary>The store the pre-rolls keep into, for a test that compares it with the pass's.</summary>
-    internal SceneCheckpoints CheckpointStore => _checkpoints;
-
-    /// <summary>The shot the last light tick culled by, or null: for a test comparing it with the demo camera's playthrough.</summary>
-    internal DemoShot? LightShot => _lightStep.Shot;
-
-    /// <summary>
-    /// What a seek's light ticks cull by, for a test with no pass: production's is the followed pass's record (`Follow`), a
-    /// lookup with no state, which a pure function stands in for faithfully.
-    /// </summary>
-    internal Func<double, DemoShot?>? DemoShotsAt
-    {
-        get => _lightStep.Camera;
-        set => _lightStep.Camera = value;
-    }
 
     /// <summary>The ticks a pre-roll under way has still to pose, or null with none under way: a test's step to its landing frame.</summary>
     internal int? PreRollLeft => _rebuild is { } rebuilding ? rebuilding.End - rebuilding.Next : null;
@@ -612,20 +430,13 @@ public sealed partial class FramePresenter
     public Func<double, FreeCamera>? CameraAt { get; set; }
 
     /// <summary>The level's main-view walk a pre-roll's window collates over, or null with no map (B876); a test's seam.</summary>
-    internal ViewLeaves? ViewLeaves
-    {
-        get => _lightStep.Leaves;
-        set => _lightStep.Leaves = value;
-    }
-
-    /// <summary>A pre-roll's light tick, shared with the background pass (D271).</summary>
-    private readonly LightStep _lightStep;
+    internal ViewLeaves? ViewLeaves { get; set; }
 
     /// <summary>
-    /// What a rewind owes its entities (B527, D270): every entity's built-up state forgotten and the newest checkpoint at least
-    /// <see cref="SceneCheckpoints.PreRollTicks"/> before <paramref name="target"/> put back — or none, from the demo's first tick — then
-    /// every tick from there posed from the timeline, one frame a tick — entities only, events walked and not dealt, no HUD,
-    /// no demo read — keeping a checkpoint at each checkpoint tick it crosses.
+    /// What a seek owes the view (B527, D270): every entity's built-up drawing state forgotten, then every tick from
+    /// <see cref="PreRollTicks"/> before <paramref name="target"/>, or from the HUD's reach before it, posed one frame a tick —
+    /// entities only, no demo read. The demo's own state is the host's, which lands on the first of them from a snapshot of
+    /// its walk and plays the rest.
     /// </summary>
     /// <remarks>
     /// **Forgetting is the reload's half** (B676): TF2's way back reloads, so every entity is new. **Posing the window is the playing
@@ -641,66 +452,32 @@ public sealed partial class FramePresenter
         // The frame in flight draws from the entities about to be forgotten and posed again (B581).
         _seekQueue?.Lock();
 
-        if (!ReferenceEquals(_checkpointsOf, timeline))
-        {
-            // Not the pass's store: a demo it does not serve keeps its own (`Follow`).
-            _checkpoints = new SceneCheckpoints();
-            _checkpointsOf = timeline;
-        }
-
-        // **Past the background pass's progress, approximate now and exact later** (D271, the owner's choice): every entity
-        // forgotten and nothing restored, the target's own window posed — what a seek drew before D270 — and the exact rebuild
-        // owed for when the pass reaches the target (`Snap`). Nothing of it is kept: its ticks are all the window's.
-        bool approximate = _pass is { Ended: false } pass && ReferenceEquals(pass.Serves, timeline) && !pass.Covers(target);
-        int first;
-
-        // The view's bone setups are posed again by the window (review 7 E); the source's go with the feet (`RestoreFeet`).
+        // The view's bone setups are posed again by the window (review 7 E); the source's are forgotten with them.
         _moments.ForgetSetUps();
+        _models.ForgetEntities();
+        _moments.Source?.ForgetView();
 
         // **The HUD hears a whole reach before the target, a frame a tick** (D275, the owner's pick), each tick a frame of the
-        // one walk the scene's pre-roll is (D283 group G): its listeners read the host standing on that tick. So the walk
-        // starts at or before the HUD's first tick. With no window there is no HUD to hear, and the walk reaches no further.
+        // one walk the scene's pre-roll is (D283 group G): its listeners read the host standing on that tick. With no window
+        // there is no HUD to hear, and the walk reaches back a pre-roll only.
         int hudReach = HudReachOf(timeline);
-        int hudFrom = _window is null ? target : Math.Min(Math.Max(timeline.FirstTick, target - hudReach), target);
-
-        if (approximate)
-        {
-            _models.Restore(null);
-            _moments.Source?.RestoreFeet(null);
-            first = Math.Min(Math.Max(timeline.FirstTick, target - SceneCheckpoints.PreRollTicks), hudFrom);
-            _snap = (timeline, target, tick, target);
-        }
-        else
-        {
-            // **From the newest checkpoint before the HUD's first tick and at least a pre-roll before the target, or from the
-            // demo's first tick** (D270, above Valve): every entity forgotten, what has no bound on its memory put back, and
-            // every tick from there posed. The checkpoint's draw-dependent state too, kept under the demo's camera (D272): the
-            // window forgets it for another camera (`StepRebuild`; B876 review 9, Fable L1), deciding at one tick, the window's.
-            int before = Math.Min(target, hudFrom - 1 + SceneCheckpoints.PreRollTicks);
-            first = Math.Min(_checkpoints.Restore(before, timeline.FirstTick, _models, _moments.Source), target);
-            _snap = null;
-        }
+        int first = PreRollFirst(timeline, target);
 
         // From there every HUD element — chat ages, the freeze cam, a loop's edge, a queued notice — reaches the playthrough's
         // state by the landing, with no replay of its own. Its clock lands at its own landing's (`HudClockAt`), taken at the
         // first tick heard.
-        int windowFirst = Math.Max(first, target - SceneCheckpoints.PreRollTicks);
-        int hudFirst = Math.Min(hudFrom, windowFirst);
-
+        //
         // The tracers' paths, each met on its own tick of the window and its whiz decided there (B876 fix 11); one fired before
         // the window was decided before it. What the view sounds itself is built by the pre-roll's frames too.
-        _bursts.ForgetTracers(windowFirst);
+        _bursts.ForgetTracers(Math.Max(first, target - PreRollTicks));
         _sound.BeginSeek();
 
-        BeginHudPreRoll(timeline, hudFirst);
+        BeginHudPreRoll(timeline, first);
 
         _rebuild = new Rebuild(timeline, target, tick, first)
         {
-            HudFirst = hudFirst,
             HudReach = hudReach,
-            Approximate = approximate,
-            Was = (_models.HoldsCorpses, _moment.EntitiesOnly, _models.SimulatesOnly),
-            Restored = !approximate && first > timeline.FirstTick,
+            Was = (_models.HoldsCorpses, _moment.EntitiesOnly),
         };
         _rebuild.End = EndOf(_rebuild);
 
@@ -717,7 +494,7 @@ public sealed partial class FramePresenter
 
         // No more to pose than a frame's share (a target near the demo's first tick): it lands in this call.
         // One spread over frames waits for the walk between them (`StepSkip`), never in this call.
-        if (!SkipsAcrossFrames || (target - first <= RewindTicksPerFrame && !JumpWaits(HeldWindowFirst(timeline, target))))
+        if (!SkipsAcrossFrames || (target - first <= RewindTicksPerFrame && !JumpWaits(first)))
         {
             FinishSkip();
         }
@@ -727,17 +504,11 @@ public sealed partial class FramePresenter
     private bool JumpWaits(int tick) => (_moments.Source as TimelineMoments)?.JumpWaits(tick) == true;
 
     /// <summary>
-    /// The last tick a seek's window could first ask the host for, before its start is chosen: a pre-roll before the target,
-    /// or one past it when the checkpoint restored sits there (`SceneCheckpoints.Restore` returns the tick after it), never
-    /// past the target (Sonnet, Gemini, review 2). The walk past it is past the window's first tick either way. With a HUD the
-    /// host walks from the HUD's first tick (D283 group G), a reach before the target, so the jump lands there.
+    /// The first tick a seek poses, where the host lands its jump (D283 group G): <see cref="PreRollTicks"/> before the target,
+    /// or the HUD's reach before it where that is further, never before the demo's first tick.
     /// </summary>
-    private int HeldWindowFirst(DemoTimeline timeline, int target)
-    {
-        int window = Math.Min(target, Math.Max(timeline.FirstTick, target - SceneCheckpoints.PreRollTicks) + 1);
-
-        return _window is null ? window : Math.Min(window, Math.Max(timeline.FirstTick, target - HudReachOf(timeline)));
-    }
+    private int PreRollFirst(DemoTimeline timeline, int target) =>
+        Math.Min(target, Math.Max(timeline.FirstTick, target - Math.Max(PreRollTicks, _window is null ? 0 : HudReachOf(timeline))));
 
     /// <summary>A seek waiting to begin while its jump waits on the walk (D292), or null.</summary>
     private HeldSeek? _heldSeek;
@@ -800,9 +571,6 @@ public sealed partial class FramePresenter
         _posingBatch = true;
         _moment.EntitiesOnly = true;
 
-        // **The window's ticks set bones up as the played frames do** (B876 review 7 A): what the camera draws runs
-        // `StandardBlendingRules` — the barrel, a missing sequence's reset, B878's setups. The light ticks set their own.
-        _models.SimulatesOnly = false;
         _moments.PreRolls = true;
 
         try
@@ -810,7 +578,7 @@ public sealed partial class FramePresenter
             // A session's opening seek waits a frame for the HUD the first overlay builds, so the HUD hears its first tick:
             // heard late, the ticks before would reach it as one frame's (D275).
             if (ticks != int.MaxValue && _window is not null && _vguiHud is null && rebuild.Frames < 2 &&
-                rebuild.Next <= rebuild.HudFirst && rebuild.HudFirst < rebuild.WindowFirst)
+                rebuild.Next == rebuild.First && rebuild.First < rebuild.WindowFirst)
             {
                 posed = true;
 
@@ -821,13 +589,12 @@ public sealed partial class FramePresenter
 
             for (; rebuild.Next < end; rebuild.Next++)
             {
-                // **The pre-roll's first tick reads on from where its state stands, as the pass's did** (review 7 D): from the
-                // restored checkpoint's tick, or — every entity forgotten, nothing restored — as a jump; the tick shown before
-                // the seek is no frame of this one. **Each tick is its own frame of the playthrough**, light or window, though
-                // a batch is posed inside one host frame: it reads on from the tick before.
+                // **The pre-roll's first tick reads on from the tick before it, as playing did** (review 7 D), or from nothing at
+                // the demo's first tick; the tick shown before the seek is no frame of this one. **Each tick is its own frame of
+                // the playthrough**, though a batch is posed inside one host frame: it reads on from the tick before.
                 if (rebuild.Next == rebuild.First)
                 {
-                    if (rebuild.Restored)
+                    if (rebuild.First > rebuild.Timeline.FirstTick)
                     {
                         _moments.ReadOnFrom(rebuild.First - 1);
                     }
@@ -839,40 +606,32 @@ public sealed partial class FramePresenter
 
                 _moments.NextPreRollFrame();
 
-                // **Light before the target's own window** (D271): only what a checkpoint keeps is advanced, through the light
-                // step's fixed view, and only such a tick keeps one — so a seek's and the background pass's checkpoints are
-                // the same state. The window's ticks rebuild everything that forgets its past, under the watcher's view.
-                if (rebuild.Next < rebuild.Target - SceneCheckpoints.PreRollTicks)
+                // **Every tick is a played frame of the playthrough**, even for a seek made paused (review 7 C): the landing stays
+                // paused. The whole tick is, its show and everything read after it: the camera, the bullets (Sonnet, Fable, B944
+                // reviews 4-5): read paused, each held the host at its last received where the playthrough interpolated. Held
+                // to the landing, frames between batches included: such a frame draws the window tick posed last, so its camera
+                // asked paused would compute that tick's view a second time and step the observer camera, which the playthrough
+                // never did (Fable, B944 review 6). Given back by `LandRebuild` and `DropRebuild`. The seek's hold ends here too
+                // (D292): the host lands its jump on the first tick and plays each one after it (D283 group G).
+                _moments.PlaysThrough = true;
+                HoldHost(false);
+
+                // **Before the target's own window only the HUD hears** (D275), on the host standing on the tick, unpainted and
+                // under one fixed view, posing nothing: the window builds again everything the view keeps, and what it could not
+                // is the host's.
+                if (rebuild.Next < rebuild.WindowFirst)
                 {
-                    bool hears = rebuild.Next >= rebuild.HudFirst;
+                    long hudBegan = Stopwatch.GetTimestamp();
 
-                    // **From the HUD's first tick the host walks** (D283 group G): the seek's hold ends there rather than at the
-                    // window (D292), so the jump lands on the HUD's first tick and each light tick after it is a frame the
-                    // host plays, as the window's are.
-                    if (hears)
-                    {
-                        _moments.PlaysThrough = true;
-                        HoldHost(false);
-                    }
-
-                    _lightStep.Step(rebuild.Next);
-
-                    // An approximate seek's state is not the playthrough's, so it keeps none (D271); nor does a tick the host
-                    // played, which the background pass's light step poses from the timeline.
-                    if (!rebuild.Approximate && !hears)
-                    {
-                        _checkpoints.Keep(rebuild.Next, _models, _moments.Source, drawn: _lightStep.Shot is not null);
-                    }
-
-                    // The HUD hears the tick on the host standing on it (D275, D283 group G), unpainted: no window to build a
-                    // HUD, none to hear.
-                    if (hears)
-                    {
-                        long hudBegan = Stopwatch.GetTimestamp();
-
-                        HearHud(rebuild.Timeline, rebuild.Next, window: false);
-                        hudSpent += Stopwatch.GetTimestamp() - hudBegan;
-                    }
+                    // The jump count the models were last given (D279 review 7): 0 would read as a jump.
+                    _moments.Show(
+                        rebuild.Next,
+                        new MomentView(rebuild.Next, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f, Playing: true)
+                        {
+                            Jumps = _models.JiggleJumps,
+                        });
+                    HearHud(rebuild.Timeline, rebuild.Next, window: false);
+                    hudSpent += Stopwatch.GetTimestamp() - hudBegan;
 
                     continue;
                 }
@@ -882,14 +641,6 @@ public sealed partial class FramePresenter
                 // through computed.
                 _moments.PreRolls = false;
 
-                // A played frame of the playthrough, even for a seek made paused (review 7 C): the landing stays paused. The
-                // whole tick is, its show and everything read after it: the camera, the bullets (Sonnet, Fable, B944
-                // reviews 4-5): read paused, each held the host at its last received where the playthrough interpolated. Held
-                // to the landing, frames between batches included: such a frame draws the window tick posed last, so its camera
-                // asked paused would compute that tick's view a second time and step the observer camera, which the playthrough
-                // never did (Fable, B944 review 6). Given back by `LandRebuild` and `DropRebuild`.
-                _moments.PlaysThrough = true;
-                HoldHost(false);
                 ShowOnly(rebuild.Next);
 
                 // Where the tick drew each player, for the effects the landing steps again over these ticks.
@@ -930,7 +681,6 @@ public sealed partial class FramePresenter
         {
             _posingBatch = false;
             _moment.EntitiesOnly = rebuild.Was.EntitiesOnly;
-            _models.SimulatesOnly = rebuild.Was.SimulatesOnly;
             _moments.PreRolls = false;
             rebuild.PosingTicks += Stopwatch.GetTimestamp() - began;
 
@@ -971,7 +721,7 @@ public sealed partial class FramePresenter
             "{Message}",
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"{HudPreRollLine} {rebuild.WindowFirst - rebuild.HudFirst} ticks before the window of {rebuild.Target} in {rebuild.HudSpent.Total * 1000d / Stopwatch.Frequency:0.0} ms, at most {rebuild.HudSpent.Worst * 1000d / Stopwatch.Frequency:0.0} ms a frame"));
+                $"{HudPreRollLine} {rebuild.WindowFirst - rebuild.First} ticks before the window of {rebuild.Target} in {rebuild.HudSpent.Total * 1000d / Stopwatch.Frequency:0.0} ms, at most {rebuild.HudSpent.Worst * 1000d / Stopwatch.Frequency:0.0} ms a frame"));
 
         // **The frame's update starts nothing the window heard** (B876): its emitted sounds are dealt, not started, so a loop's
         // start there would be lost (B903 review 14).
@@ -989,10 +739,7 @@ public sealed partial class FramePresenter
     /// <summary>Forgets a rewind's pre-roll unlanded: what it posed stays, and whoever drops it rebuilds or shows what it needs.</summary>
     private void DropRebuild()
     {
-        // An owed exact rebuild belongs to the seek dropped with it: a demo switch owes the next demo nothing (review 8, 5d).
-        _snap = null;
-
-        // So does the HUD clock its landing would have read (B876 review 10, Fable L4): kept, the next frame — another demo's,
+        // The HUD clock its landing would have read goes with the seek (B876 review 10, Fable L4): kept, the next frame — another demo's,
         // at another tick — would shift the HUD's clock by the distance between the two.
         _hudLanding = null;
         _moments.PlaysThrough = false;

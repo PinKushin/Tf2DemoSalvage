@@ -3674,175 +3674,15 @@ public sealed class ViewerSessionTests
     }
 
     /// <summary>
-    /// **An approximate seek is redrawn exactly by the frames themselves** (D271): a scrub to 700 ahead of a held checkpoint
-    /// pass draws at once and is owed its exact frame; once the pass has reached it, the session's own frames
-    /// (<see cref="ViewerSession.Simulate"/>) rebuild it from the pass's checkpoint, spread over frames as a cold seek's is,
-    /// with nothing more asked. The control: while the pass is held, the frames owe it and rebuild nothing.
+    /// **Played on from a seek, the death cam keeps its chase distance** (B876 review 9, Fable H1): a point-of-view recorder
+    /// dead from tick 50, watched in his death cam through the session's own camera; scrubbed to 300, then played on. The
+    /// death cam backs off its corpse by 48 units a second (`CalcDeathCamView`'s `m_flObserverChaseDistance`,
+    /// `c_tf_player.cpp:7177`) up to 96, so each played frame's chase distance is the last one's plus 48 times its demo
+    /// seconds, capped — the window's pre-roll had it at 96 already. The controls: the frames move the playback on, and the
+    /// distance is off its 16-unit minimum.
     /// </summary>
     [Test]
-    public async Task Simulate_AnApproximateSeekOnceThePassReachesIt_RebuildsItExactlyAcrossFrames()
-    {
-        using Rig rig = Build();
-
-        // A scout from tick 100 to 1000 on the map the synthetic demos name, so the timeline reaches past 700.
-        string demo = await WriteScoutDemo("snap", 1000).ConfigureAwait(false);
-        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
-        rig.Session.Presenter.FinishSkip();
-
-        Core.Scene.DemoTimeline timeline = rig.Session.Presenter.Timeline.ShouldNotBeNull();
-        using System.Threading.ManualResetEventSlim gate = new();
-        using CheckpointPass pass = new(
-            timeline,
-            token =>
-            {
-                gate.Wait(token);
-
-                EntityModelSet models = new();
-                MomentScene moment = new(models, new ViewmodelScene(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
-                MomentPresenter moments = new(moment, new FrameLedger(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)
-                {
-                    Source = new TimelineMoments(timeline),
-                };
-
-                return new Posing(timeline, models, moment, moments);
-            },
-            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
-
-        rig.Session.Presenter.Effects.Follow(pass);
-        rig.Transport.Scrub(700);
-        rig.Session.Presenter.FinishSkip();
-        rig.Session.Presenter.Effects.Approximate.ShouldBeTrue("the control: drawn ahead of the pass");
-
-        int before = rig.Log.Count("ticks before 700 ");
-
-        rig.Session.Simulate();
-        rig.Session.Presenter.Effects.Approximate.ShouldBeTrue("the control: owed, and not due while the pass is held");
-        rig.Log.Count("ticks before 700 ").ShouldBe(before);
-
-        gate.Set();
-        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
-        pass.Covers(700).ShouldBeTrue("the control: the pass reached 700");
-
-        rig.Session.Simulate();
-
-        rig.Session.Presenter.Effects.Approximate.ShouldBeFalse("the frame took the owed rebuild");
-        rig.Session.Presenter.Skipping.ShouldBeTrue("spread over frames, as a cold seek's is");
-
-        int frames = 1;
-
-        for (; frames < 100 && rig.Session.Presenter.Skipping; frames++)
-        {
-            rig.Session.Simulate();
-        }
-
-        rig.Session.Presenter.Skipping.ShouldBeFalse("landed");
-        frames.ShouldBeGreaterThan(1, "more than one frame");
-        rig.Log.Count("ticks before 700 ").ShouldBe(before + 1, "one exact rebuild");
-    }
-
-    /// <summary>
-    /// **While playing, an approximate seek is made exact without replaying the past** (B876 review 8 item 2; Fable H2): the
-    /// session's own frames play on from an approximate scrub to 300 once the pass has reached it. Every frame moves the
-    /// playback on (no clock held), none is a seek's batch (nothing drawn behind the transport), and the first frame at or
-    /// past the checkpoint at 532 (a pre-roll past the landing) adopts it in place, with no rebuild after the scrub's own.
-    /// The controls: approximate before that frame, and the pass covers the seek.
-    /// </summary>
-    [Test]
-    public async Task RenderFrame_PlayingOnFromAnApproximateSeek_AdoptsTheCheckpointWithoutHoldingTheClock()
-    {
-        using Rig rig = Build().WithDevice();
-        string demo = await WriteScoutDemo("adopt", 1000).ConfigureAwait(false);
-
-        // The synthetic header says 66 ticks, which the playback clock clamps to: this one says the demo's thousand.
-        byte[] bytes = await File.ReadAllBytesAsync(demo).ConfigureAwait(false);
-        DemoHeader header = DemoHeader.Parse(bytes.AsSpan(0, DemoHeader.SizeBytes)) with { PlaybackTicks = 1000, PlaybackTimeSeconds = 15f };
-
-        DemoWriter.Write(header, [new DemoCommand(DemoCommandType.Stop, 0, default)]).AsSpan(0, DemoHeader.SizeBytes).CopyTo(bytes);
-        await File.WriteAllBytesAsync(demo, bytes).ConfigureAwait(false);
-
-        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
-        rig.Session.Presenter.FinishSkip();
-
-        // The opening's own frames, which apply the opening (finding 82), before the scrub.
-        for (int frame = 0; frame < 5; frame++)
-        {
-            rig.Session.RenderFrame();
-            rig.Session.Presenter.FinishSkip();
-        }
-
-        Core.Scene.DemoTimeline timeline = rig.Session.Presenter.Timeline.ShouldNotBeNull();
-        using System.Threading.ManualResetEventSlim gate = new();
-        using CheckpointPass pass = new(
-            timeline,
-            token =>
-            {
-                gate.Wait(token);
-
-                Core.Scene.DemoTimeline own = Core.Scene.DemoTimeline.Build(File.ReadAllBytes(demo));
-                EntityModelSet models = new();
-                MomentScene moment = new(models, new ViewmodelScene(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
-                MomentPresenter moments = new(moment, new FrameLedger(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)
-                {
-                    Source = new TimelineMoments(own),
-                };
-
-                return new Posing(own, models, moment, moments);
-            },
-            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
-
-        rig.Session.Presenter.Effects.Follow(pass);
-        rig.Transport.Scrub(300);
-        rig.Session.Presenter.FinishSkip();
-        rig.Session.Presenter.Effects.Approximate.ShouldBeTrue("the control: drawn ahead of the pass");
-
-        int rebuilt = rig.Log.Count(FramePresenter.RewindRebuiltLine);
-
-        gate.Set();
-        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
-        pass.Covers(300).ShouldBeTrue("the control: the pass reached 300");
-        rig.Transport.PressPlayPause(true);
-
-        double last = rig.Session.PlaybackPosition.ShouldNotBeNull();
-
-        last.ShouldBe(300d, "the control: the scrub's landing");
-        bool adopted = false;
-
-        for (int frame = 0; frame < 400 && last < 600d; frame++)
-        {
-            rig.Session.RenderFrame();
-
-            double now = rig.Session.PlaybackPosition.ShouldNotBeNull();
-
-            now.ShouldBeGreaterThan(last, $"frame {frame} moved the playback on");
-            rig.Session.Presenter.Skipping.ShouldBeFalse($"frame {frame} is no seek's batch");
-
-            if (!adopted && !rig.Session.Presenter.Effects.Approximate)
-            {
-                adopted = true;
-                last.ShouldBeLessThan(532d, "adopted by the frame crossing 532");
-                now.ShouldBeGreaterThanOrEqualTo(532d);
-            }
-
-            last = now;
-        }
-
-        adopted.ShouldBeTrue();
-        rig.Log.Count($"{FramePresenter.AdoptedLine} 532,").ShouldBe(1);
-        rig.Log.Count(FramePresenter.RewindRebuiltLine).ShouldBe(rebuilt, "nothing replayed");
-    }
-
-    /// <summary>
-    /// **An approximate seek owed its exact state never moves the window's camera off the frame's tick** (B876 review 9, Fable
-    /// H1): a point-of-view recorder dead from tick 50, watched in his death cam through the session's own camera; scrubbed to
-    /// 300 ahead of a held pass whose camera is a real `DemoCamera`, then played on. The death cam backs off its corpse by
-    /// 48 units a second (`CalcDeathCamView`'s `m_flObserverChaseDistance`, `c_tf_player.cpp:7177`) up to 96, so each played
-    /// frame's chase distance is the last one's plus 48 times its demo seconds, capped — the window's pre-roll had it at 96
-    /// already. Asking the window's rig about the checkpoint's tick, two seconds ahead, made every next frame a jump back
-    /// (`SpectatorView.Eye`'s reload): measured red, 96 then 16 on every frame. The controls: the seek is approximate
-    /// throughout, the frames move the playback on, and the distance is off its 16-unit minimum.
-    /// </summary>
-    [Test]
-    public async Task RenderFrame_PlayingOnFromAnApproximateSeekInADeathCam_TheDeathCamKeepsItsChaseDistance()
+    public async Task RenderFrame_PlayingOnFromASeekInADeathCam_TheDeathCamKeepsItsChaseDistance()
     {
         using Rig rig = Build().WithDevice();
         string demo = await WriteDemoBesideTheMap("deathcam",Core.Tests.SyntheticPlayer.DemoOfADeathCam(1000f, deathTick: 50, lastTick: 1000), 1000).ConfigureAwait(false);
@@ -3857,29 +3697,8 @@ public sealed class ViewerSessionTests
         }
 
         Core.Scene.DemoTimeline timeline = rig.Session.Presenter.Timeline.ShouldNotBeNull();
-        using System.Threading.ManualResetEventSlim gate = new();
-        using CheckpointPass pass = new(
-            timeline,
-            token =>
-            {
-                gate.Wait(token);
-
-                Core.Scene.DemoTimeline own = Core.Scene.DemoTimeline.Build(File.ReadAllBytes(demo));
-                EntityModelSet models = new();
-                MomentScene moment = new(models, new ViewmodelScene(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
-                MomentPresenter moments = new(moment, new FrameLedger(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)
-                {
-                    Source = new TimelineMoments(own),
-                };
-
-                return new Posing(own, models, moment, moments) { Camera = new DemoCamera(own, null, 1280, 720, new ViewerSettings()).At };
-            },
-            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
-
-        rig.Session.Presenter.Effects.Follow(pass);
         rig.Transport.Scrub(300);
         rig.Session.Presenter.FinishSkip();
-        rig.Session.Presenter.Effects.Approximate.ShouldBeTrue("the control: drawn ahead of the held pass");
         rig.Transport.PressPlayPause(true);
 
         List<(double Tick, System.Numerics.Vector3 Eye)> eyes = [];
@@ -3893,9 +3712,6 @@ public sealed class ViewerSessionTests
 
             eyes.Add((rig.Session.PlaybackPosition.ShouldNotBeNull(), new System.Numerics.Vector3(viewing.Origin.X, viewing.Origin.Y, viewing.Origin.Z)));
         }
-
-        rig.Session.Presenter.Effects.Approximate.ShouldBeTrue("the control: still owed, the pass held");
-        gate.Set();
 
         for (int frame = 1; frame < eyes.Count; frame++)
         {
@@ -4243,44 +4059,6 @@ public sealed class ViewerSessionTests
     }
 
     /// <summary>
-    /// **A `demo_*` change restarts the checkpoint pass, and a seek under way begins again over the new store** (B876 review 8,
-    /// 5a and 5e; Fable L1): the session's own pass has covered the demo; a scrub to 700 restores its checkpoint and is under
-    /// way across frames when a bind sets `demo_interpolateview 0`. The next show restarts the pass under the new setting and
-    /// begins the seek again — approximate, the new pass not having reached it, or held on the walk (D292) — so no light tick posed under the old setting
-    /// keeps into the new store. The controls: the seek was exact and under way before the change.
-    /// </summary>
-    [Test]
-    public async Task KeyPressed_ADemoViewConVarSetMidSeek_RestartsThePassAndTheSeek()
-    {
-        using Rig rig = BuildWithAutoexec("bind \"F6\" \"demo_interpolateview 0\"\n");
-        string demo = await WriteScoutDemo("restart", 1000).ConfigureAwait(false);
-
-        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
-        rig.Session.Presenter.FinishSkip();
-
-        CheckpointPass first = rig.Session.Presenter.CheckpointPass.ShouldNotBeNull("the session runs its own pass");
-
-        first.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the first pass ended");
-        first.Covers(700).ShouldBeTrue("the control: it covers the seek");
-
-        rig.Transport.Scrub(700);
-        rig.Session.Presenter.Skipping.ShouldBeTrue("the control: the seek is under way across frames");
-        rig.Session.Presenter.Effects.Approximate.ShouldBeFalse("the control: exact, from the first pass's checkpoint");
-
-        rig.Session.KeyPressed(Key("F6", static _ => false));
-        rig.Session.ShowMoment(700);
-
-        CheckpointPass second = rig.Session.Presenter.CheckpointPass.ShouldNotBeNull();
-
-        second.ShouldNotBeSameAs(first, "the pass restarted under the new setting");
-        // Begun again: held while the walk-ahead, a thread on the wall clock, is short of the jump (D292), or under way
-        // approximate, the new pass not having reached it. Either is a new seek; the old exact one would be neither.
-        (rig.Session.Presenter.Effects.Holding || rig.Session.Presenter.Effects.Approximate).ShouldBeTrue("the seek began again, ahead of the new pass");
-        rig.Session.Presenter.FinishSkip();
-        second.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the second pass ended");
-    }
-
-    /// <summary>
     /// **The session's hosts carry the HUD's unbounded state** (D270, D283 group G): a duck level-up at tick 250 is in the
     /// carry of the host a seek to 300 lands and not in the one a seek back to 200 lands.
     /// </summary>
@@ -4319,92 +4097,6 @@ public sealed class ViewerSessionTests
     }
 
     /// <summary>
-    /// **Closing the presenter waits for its checkpoint pass to end** (B910): a pass left running after `Dispose` kept the
-    /// demo's file open and went on building a timeline, and a test that wrote the same file again for a second presenter
-    /// hit a sharing violation. The control: the pass was still running when the presenter closed. And it was cancelled, not
-    /// waited out: it stopped short of the demo's last tick, so a Dispose that only joined would fail here.
-    /// </summary>
-    [Test]
-    public async Task Dispose_WhileThePassRuns_CancelsItAndWaitsForItToEnd()
-    {
-        const int Last = 20000;
-        using Rig rig = Build();
-        string demo = await WriteScoutDemo("closing", Last).ConfigureAwait(false);
-
-        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
-
-        CheckpointPass pass = rig.Session.Presenter.CheckpointPass.ShouldNotBeNull("the session runs its own pass");
-        pass.Join(TimeSpan.Zero).ShouldBeFalse("the control: the pass is still running");
-
-        rig.Session.Presenter.Dispose();
-
-        pass.Join(TimeSpan.Zero).ShouldBeTrue("the pass ended before Dispose returned");
-        pass.Reached.ShouldBeLessThan(Last, "cancelled, not run to its end");
-    }
-
-    /// <summary>
-    /// **A new viewport restarts the checkpoint pass** (B876 review 9, Fable L2, GLM 4): the pass's demo camera culls with the
-    /// window's aspect as it was when the pass began, and whether a seek is watched with that camera compares it, so a resize
-    /// left every later seek rebuilding what the pass kept. The next show after a resize starts a new pass, over the new
-    /// shape. The control: a show with nothing changed keeps the running pass.
-    /// </summary>
-    [Test]
-    public async Task ShowMoment_AfterTheViewportIsResized_RestartsThePass()
-    {
-        using Rig rig = Build().WithDevice();
-        string demo = await WriteScoutDemo("resized", 1000).ConfigureAwait(false);
-
-        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
-        rig.Session.Presenter.FinishSkip();
-
-        CheckpointPass first = rig.Session.Presenter.CheckpointPass.ShouldNotBeNull("the session runs its own pass");
-
-        rig.Session.ShowMoment(200);
-        rig.Session.Presenter.CheckpointPass.ShouldBeSameAs(first, "the control: nothing changed, the pass runs on");
-
-        rig.Window.Viewport = (640, 480);
-        rig.Session.ViewportResized();
-        rig.Session.ShowMoment(200);
-
-        CheckpointPass second = rig.Session.Presenter.CheckpointPass.ShouldNotBeNull();
-
-        second.ShouldNotBeSameAs(first, "the pass restarted over the new shape");
-        rig.Session.Presenter.FinishSkip();
-        second.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the second pass ended");
-    }
-
-    /// <summary>
-    /// **A restart cancels the running pass at once** (B876 review 8, 5e): the pass is restarted straight after the load,
-    /// over 6000 ticks, and the first one ends short of the demo's last tick while the restarted one poses to it. Until D294
-    /// the first was caught decoding a timeline of its own, which review 7 (Fable M3) needed cancelled so a switch kept no
-    /// second timeline alive; the pass now reads the window's (`DemoTimeline.NewReader`), so there is no decode to catch.
-    /// </summary>
-    [Test]
-    public async Task KeyPressed_ADemoViewConVarSetAsThePassStarts_CancelsItShortOfTheEnd()
-    {
-        using Rig rig = BuildWithAutoexec("bind \"F6\" \"demo_interpolateview 0\"\n");
-        string demo = await WriteScoutDemo("restarting", 6000).ConfigureAwait(false);
-
-        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
-
-        CheckpointPass first = rig.Session.Presenter.CheckpointPass.ShouldNotBeNull("the session runs its own pass");
-        int last = rig.Session.Presenter.Timeline.ShouldNotBeNull().LastTick;
-
-        rig.Session.KeyPressed(Key("F6", static _ => false));
-        rig.Session.ShowMoment(200);
-
-        CheckpointPass second = rig.Session.Presenter.CheckpointPass.ShouldNotBeNull();
-
-        second.ShouldNotBeSameAs(first);
-        first.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the first pass ended");
-        first.Failed.ShouldBeNull("ended by the cancel, not by a fault");
-        first.Reached.ShouldBeLessThan(last, "cancelled, not run to its end");
-        second.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the second pass ended");
-        second.Reached.ShouldBe(last, "the control: a pass runs to the end");
-        rig.Session.Presenter.FinishSkip();
-    }
-
-    /// <summary>
     /// **A frame between a seek's batches poses nothing** (B876 review 8, item 3; Fable M2): the session's own frame step and
     /// pose carry a scrub to 700 across frames; a frame that ends with the seek still under way must not pose the moment (it
     /// showed the batch's last tick again, and its bone setup advanced a barrel, B878's setups and what the next checkpoint
@@ -4419,7 +4111,6 @@ public sealed class ViewerSessionTests
 
         (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
         rig.Session.Presenter.FinishSkip();
-        rig.Session.Presenter.CheckpointPass?.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
 
         long posed = 0;
         int between = 0;

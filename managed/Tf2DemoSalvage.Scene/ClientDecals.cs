@@ -52,8 +52,7 @@ public sealed record ClientDecalWorld(
 /// </code>
 ///
 /// **State, not a function of the tick**: the pool is what every shot before it left, the oldest pushed out, so it is copied
-/// with the host and a seek that resumes a checkpoint holds the playthrough's (D270). Until D283 a replay from the demo's
-/// first tick stood in for it, and a pass behind playback for the players'.
+/// with the host and a seek that resumes a checkpoint holds the playthrough's (D270).
 ///
 /// *Not built (filed, finding 118):* the invulnerable ricochet; a decal on a building or any other entity's model; a spray;
 /// `AddDecal`'s Raid-mode refusal, whose mode TF2 does not ship.

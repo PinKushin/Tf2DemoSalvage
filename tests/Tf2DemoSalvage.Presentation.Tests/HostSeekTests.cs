@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
@@ -17,24 +18,15 @@ using Tf2DemoSalvage.Scene.Tests;
 namespace Tf2DemoSalvage.Presentation.Tests;
 
 /// <summary>
-/// **The background checkpoint pass and the seek it serves** (D271, above Valve; the owner's choice): the pass's
-/// checkpoints are a playthrough's, and a seek past its progress draws the approximate rebuild at once and the exact one
-/// when the pass reaches it, keeping nothing approximate. Over a synthetic demo of one scout, whose feet and the frame clock
-/// are state a checkpoint holds; that a light step keeps the models' own state is `LightStepTests` (Scene).
+/// **A seek lands its host from a snapshot of the walk and plays on to its target** (D283 group G, D270 above Valve): what it
+/// shows, hears and holds on the way, over a synthetic demo of one scout.
 /// </summary>
-public sealed partial class CheckpointPassTests
+public sealed partial class HostSeekTests
 {
     private const int Looping = 1;
 
     /// <summary>A red scout from tick 100 to 1000, walking back and forth, jumping at 300 and landing at 320.</summary>
-    private static readonly byte[] Bytes = Jumping(turns: false, 300);
-
-    /// <summary>
-    /// The same scout, jumping at each of <paramref name="jumps"/> and landing 20 ticks later; turning, he stands and his eyes
-    /// turn 30 degrees further three ticks before each checkpoint tick, so his feet (`PlayerFeet`, which a checkpoint keeps)
-    /// are mid-turn at each, where a view that samples him otherwise would see them elsewhere.
-    /// </summary>
-    private static byte[] Jumping(bool turns, params int[] jumps) => SyntheticPlayer.DemoOfGestures(
+    private static readonly byte[] Bytes = SyntheticPlayer.DemoOfGestures(
         0.015f,
         SceneTeams.Red,
         SyntheticPlayer.ScoutClass,
@@ -43,112 +35,29 @@ public sealed partial class CheckpointPassTests
         [
             .. Enumerable.Range(100, 901).Select(tick =>
             {
-                int? jumped = jumps.Where(jump => tick >= jump && tick < jump + 20).Select(static jump => (int?)jump).FirstOrDefault();
+                int? jumped = tick is >= 300 and < 320 ? 300 : null;
 
                 return new SyntheticPlayer.GestureSnapshot(
                     tick,
                     jumped is { } at ? tick - at + 1f : 0f,
                     jumped is not null ? 0 : PlayerActivityState.OnGround)
                 {
-                    X = turns ? 64f : 64f + (tick % 200),
-                    Events = jumps.Contains(tick) ? [PlayerAnimEvent.Jump] : [],
+                    // Someone else's body, with a class to draw and animate him by: a recorder is not drawn in his own eyes.
+                    RecorderSlot = 1,
+                    PlayerResource = true,
+                    ClientSideAnimation = true,
+                    StatesServerTick = true,
+                    X = 64f + (tick % 200),
+                    Events = tick == 300 ? [PlayerAnimEvent.Jump] : [],
                     Blasts = tick >= FirstBlast && (tick - FirstBlast) % BlastEvery == 0 ? 1 : 0,
-                    EyeYaw = turns ? ((tick + 3) / SceneCheckpoints.SpacingTicks % 12 * 30f) - 180f : null,
                 };
             }),
         ]);
 
-    /// <summary>A jump every 150 ticks and a turn before every checkpoint, so the kept state moves at each.</summary>
-    private static readonly byte[] JumpingInEveryWindow = Jumping(turns: true, 300, 450, 600, 750, 900);
-
-    /// <summary>
-    /// The pass, walked to the demo's end on its own thread over its own timeline, keeps at every checkpoint tick the state a
-    /// playthrough keeps there: a second pipeline over a third timeline from the same bytes, each tick built through the light
-    /// step's view and posed in full (no light step), entities only, against the view that sees nothing. The control: the
-    /// state holds the scout's cycle and moves from one checkpoint to the next.
-    /// </summary>
-    [Test]
-    public void Pass_EveryCheckpoint_EqualsAPlaythroughsFullStep()
-    {
-        using CheckpointPass pass = new(DemoTimeline.Build(Bytes), static _ => Pipe.Over(DemoTimeline.Build(Bytes)).Posing, NullLogger.Instance);
-
-        ShouldEqualAPlaythrough(pass, Bytes);
-    }
-
-    /// <summary>
-    /// The pass over the turning scout (a jump and a turn every 150 ticks) keeps what a playthrough keeps: the whole-timeline
-    /// pass at the state the view tests below use. (B876: the pass is one whole timeline again, the lead's call; the windowed
-    /// pass and its span cutting are removed with their two tests.)
-    /// </summary>
-    [Test]
-    public void Pass_ATurningScout_EveryCheckpointEqualsAPlaythroughsFullStep()
-    {
-        using CheckpointPass pass = new(
-            DemoTimeline.Build(JumpingInEveryWindow), static _ => Pipe.Over(DemoTimeline.Build(JumpingInEveryWindow)).Posing, NullLogger.Instance);
-
-        ShouldEqualAPlaythrough(pass, JumpingInEveryWindow);
-    }
-
-    private static void ShouldEqualAPlaythrough(CheckpointPass pass, byte[] bytes)
-    {
-        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
-        pass.Failed.ShouldBeNull();
-
-        Pipe played = Pipe.Over(DemoTimeline.Build(bytes));
-        DemoTimeline timeline = played.Posing.Timeline;
-        List<(string Models, string? Feet)> compared = [];
-
-        // The playthrough is played frames under a camera (B876 review 7 A: production against production).
-        played.Moment.EntitiesOnly = true;
-        played.Moments.PreRolls = true;
-
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick++)
-        {
-            played.Moments.Show(tick, LightStep.View(tick));
-            played.Moments.PoseNow(Watching.Frustum(), default, eye: Watching.Origin);
-
-            if (tick % SceneCheckpoints.SpacingTicks == 0)
-            {
-                (string, string?) expected = (played.Models.Save().Fingerprint(), played.Moments.Source?.SaveFeet()?.Fingerprint());
-
-                pass.Into.FingerprintAt(tick).ShouldBe(expected, $"the checkpoint at {tick}");
-                compared.Add(expected);
-            }
-        }
-
-        compared.Count.ShouldBeGreaterThanOrEqualTo(6, "the control: the demo runs past 900");
-        compared[0].Feet.ShouldNotBeNull().ShouldContain(" 1=(FeetYaw", Case.Sensitive, "the control: the scout's feet are held");
-        compared.Select(static kept => kept.Models + kept.Feet).ShouldBeUnique("the control: the state moves");
-    }
-
-    /// <summary>
-    /// **A seek's light ticks inside one host frame keep the pass's checkpoints** (D271; B876 review 7 D): production poses a
-    /// seek's batch inside a host frame, and each light tick is its own frame of the playthrough, reading on from the one
-    /// before — not the batch's first read. The seek to 500 from the demo's start keeps 133 and 266, each equal to the pass's.
-    /// The control: the two checkpoints differ.
-    /// </summary>
-    [Test]
-    public void Seek_InsideAHostFrame_KeepsThePassesCheckpoints()
-    {
-        using CheckpointPass pass = new(DemoTimeline.Build(JumpingInEveryWindow), static _ => Pipe.Over(DemoTimeline.Build(JumpingInEveryWindow)).Posing, NullLogger.Instance);
-
-        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
-
-        Seeker seek = new(bytes: JumpingInEveryWindow) { Playing = true };
-
-        seek.Frames.HostFrame(true);
-        seek.Show(500d);
-        seek.Frames.HostFrame(false);
-
-        pass.Into.FingerprintAt(133).ShouldNotBe(pass.Into.FingerprintAt(266), "the control: the state moves");
-        seek.Frames.CheckpointStore.FingerprintAt(133).ShouldBe(pass.Into.FingerprintAt(133));
-        seek.Frames.CheckpointStore.FingerprintAt(266).ShouldBe(pass.Into.FingerprintAt(266));
-    }
-
     /// <summary>
     /// **A seek's HUD hears each tick of its reach on the host standing on that tick** (D275, D283 group G): the HUD's
     /// listeners read the world as the frame at that tick left it, so its pre-roll is frames of the one walk, which starts
-    /// at a checkpoint before the reach. Seeking to 1000 with the pass's checkpoints, every tick the HUD asks the window for,
+    /// at a snapshot before the reach. Seeking to 1000, every tick the HUD asks the window for,
     /// from a reach before the target, has the walk's host landed on it. Before group G the HUD's ticks before the scene's
     /// window ran ahead of the walk, with no host on them.
     /// </summary>
@@ -157,10 +66,6 @@ public sealed partial class CheckpointPassTests
     {
         using DemoPlayback playback = Walked();
         Seeker seek = new(playback: playback) { Playing = true };
-        using CheckpointPass pass = new(seek.Timeline, static _ => Pipe.Over(DemoTimeline.Build(Bytes)).Posing, NullLogger.Instance);
-
-        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
-        seek.Frames.Follow(pass);
         List<(int Tick, int? Landed)> asked = WithAHud(seek);
         seek.Frames.BuildOverlay(
             new OverlayFrame(seek.Timeline, null, "cp_test", seek.Timeline.FirstTick, 1280, 720, new CrosshairSettings(), 0, false, 0.016d, false, null), null);
@@ -181,10 +86,6 @@ public sealed partial class CheckpointPassTests
     {
         using DemoPlayback playback = Walked();
         Seeker seek = new(playback: playback) { Playing = true };
-        using CheckpointPass pass = new(seek.Timeline, static _ => Pipe.Over(DemoTimeline.Build(Bytes)).Posing, NullLogger.Instance);
-
-        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
-        seek.Frames.Follow(pass);
         seek.Show(1000d);
 
         List<(int Tick, int? Landed)> asked = WithAHud(seek);
@@ -230,270 +131,8 @@ public sealed partial class CheckpointPassTests
     }
 
     /// <summary>
-    /// A seek past the pass's progress draws at once — every entity forgotten, nothing restored, the target's own window posed
-    /// (133 ticks) — keeps nothing, and is owed its exact frame; once the pass has reached it, the next frame rebuilds it from
-    /// the pass's checkpoint at 266 (183 ticks) and redraws 450 with nothing more asked. A seek behind the pass is exact at
-    /// once.
-    /// </summary>
-    [Test]
-    public void Seek_BeforeThePassReachesIt_IsApproximateThenExactOnceItHas()
-    {
-        using ManualResetEventSlim gate = new();
-        Seeker seek = new();
-        using CheckpointPass pass = new(
-            seek.Timeline,
-            token =>
-            {
-                gate.Wait(token);
-                return Pipe.Over(DemoTimeline.Build(Bytes)).Posing;
-            },
-            NullLogger.Instance);
-
-        seek.Frames.Follow(pass);
-        seek.Show(450d);
-
-        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} 133 ticks before 450 ").ShouldBe(1, "the approximate window");
-        seek.Frames.Approximate.ShouldBeTrue();
-        pass.Into.Count.ShouldBe(0, "nothing approximate is kept");
-        seek.Frames.StepSkip(seek.Window(450d)).ShouldBeFalse("the control: owed, and not due while the pass waits");
-
-        gate.Set();
-        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
-        seek.Shown.Clear();
-
-        seek.Frames.StepSkip(seek.Window(450d)).ShouldBeTrue("the exact frame, with nothing asked");
-
-        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} 183 ticks before 450 ").ShouldBe(1, "restored from the pass's 266");
-        seek.Frames.Approximate.ShouldBeFalse();
-        seek.Shown[^1].ShouldBe(450d, "and drawn again");
-
-        seek.Show(300d);
-
-        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} 166 ticks before 300 ").ShouldBe(1, "exact at once from 133");
-        seek.Frames.Approximate.ShouldBeFalse();
-    }
-
-    /// <summary>
-    /// **The owed exact frame is the one shown** (D271; B876 review 7 F, Fable L1): an approximate seek to 450, a played frame
-    /// at 450.5 inside the same whole tick, then paused; once the pass reaches it, the exact rebuild — paused, so the full one —
-    /// redraws 450.5, not 450. The control: the approximate seek drew 450.
-    /// </summary>
-    [Test]
-    public void Seek_ApproximateThenPlayedOnInsideItsTickThenPaused_SnapsToTheFractionShown()
-    {
-        using ManualResetEventSlim gate = new();
-        Seeker seek = new() { Playing = true };
-        using CheckpointPass pass = Gated(seek, gate, Bytes);
-
-        seek.Frames.Follow(pass);
-        seek.Show(450d);
-        seek.Shown[^1].ShouldBe(450d, "the control: the approximate seek drew 450");
-        seek.Play(450.5d);
-        seek.Playing = false;
-
-        gate.Set();
-        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
-        seek.Shown.Clear();
-
-        seek.Frames.StepSkip(seek.Window(450.5d)).ShouldBeTrue("the exact frame, with nothing asked");
-        seek.Frames.Approximate.ShouldBeFalse();
-        seek.Shown[^1].ShouldBe(450.5d);
-    }
-
-    /// <summary>
-    /// **While playing, an approximate seek is made exact without replaying the past** (B876 review 8 item 2; Fable H2, the
-    /// lead's design): the pass reaches the seek's tick while the transport plays on from 450, a frame of 2.5 ticks at a
-    /// time. No frame holds the clock or draws other than the transport's moment; the first frame crossing a checkpoint tick a
-    /// pre-roll past the landing (665) puts the checkpoint's state into the live models in place, and from there the models
-    /// equal a playthrough one frame a tick to 665 that then plays the same frames. The controls: approximate until then; the
-    /// state moves (the scout jumps and turns every 150 ticks); with no adoption the models would differ from the playthrough.
-    /// </summary>
-    /// <param name="pausedFirst">Whether the seek was made paused and played on after (review 8, 5c's case).</param>
-    [TestCase(false)]
-    [TestCase(true)]
-    public void Seek_ApproximateWhilePlaying_AdoptsTheFirstKeptCheckpointItCrosses(bool pausedFirst)
-    {
-        using ManualResetEventSlim gate = new();
-        Seeker seek = new(bytes: JumpingInEveryWindow) { Playing = !pausedFirst };
-        using CheckpointPass pass = Gated(seek, gate, JumpingInEveryWindow);
-
-        seek.EntitiesOnly();
-        seek.Frames.Follow(pass);
-        seek.Show(450d);
-        seek.Frames.Approximate.ShouldBeTrue("the control: drawn ahead of the pass");
-
-        gate.Set();
-        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
-        seek.Playing = true;
-
-        string? adopted = null;
-        double[] frames = [.. Enumerable.Range(1, 120).Select(static frame => 450d + (frame * 2.5d))];
-
-        foreach (double shown in frames)
-        {
-            seek.Frames.StepSkip(seek.Window(shown)).ShouldBeFalse($"no clock held at {shown}");
-            seek.Shown.Clear();
-            seek.Play(shown);
-            seek.Shown.ShouldBe([shown], $"the transport's moment alone at {shown}");
-
-            if (adopted is null && !seek.Frames.Approximate)
-            {
-                shown.ShouldBe(665d, "the first frame at or past 665");
-                adopted = seek.Models.Save().Fingerprint();
-            }
-
-            seek.Frames.Approximate.ShouldBe(shown < 665d, $"exact from 665 on, at {shown}");
-            Pose(seek);
-        }
-
-        adopted.ShouldBe(pass.Into.FingerprintAt(665)?.Models, "the checkpoint's state, in place");
-        seek.Render.Count(FramePresenter.AdoptedLine).ShouldBe(1);
-        seek.Render.Count(FramePresenter.RewindRebuiltLine).ShouldBe(1, "the approximate seek's own window, and nothing replayed after");
-
-        // The playthrough: one frame a tick to 665, then the session's frames.
-        Seeker played = new(bytes: JumpingInEveryWindow) { Playing = true };
-
-        played.EntitiesOnly();
-        played.Show(seek.Timeline.FirstTick);
-        Pose(played);
-
-        foreach (double shown in Enumerable.Range(seek.Timeline.FirstTick + 1, 665 - seek.Timeline.FirstTick).Select(static tick => (double)tick).Concat(frames.Where(static shown => shown > 665d)))
-        {
-            played.Play(shown);
-            Pose(played);
-        }
-
-        string after = seek.Models.Save().Fingerprint();
-
-        after.ShouldBe(played.Models.Save().Fingerprint());
-        after.ShouldNotBe(adopted, "the control: the state moved after the adoption");
-    }
-
-    /// <summary>
-    /// **A played frame crossing several checkpoints adopts the newest** (B876 review 9, Sonnet 3): an approximate seek to 450,
-    /// the pass done, then one played frame from 450 to 950 — past 665, 798 and 931, every one a pre-roll after the landing. The
-    /// frame reads on from 931, the nearest kept state behind it; adopting the first crossed (665) read on from three spacings
-    /// back. The controls: approximate before the frame, exact after, and one adoption.
-    /// </summary>
-    /// <param name="clientStopped">
-    /// Whether the client's clock as last placed is stopped while the transport plays, as in a recorded pause or the frame
-    /// after a resume: the adoption asks the transport, since `Snap` declines a playing one (Sonnet, Fable, Gemini, step 2a
-    /// review 8).
-    /// </param>
-    [TestCase(false)]
-    [TestCase(true)]
-    public void Seek_ApproximateThenAFrameCrossingThreeCheckpoints_AdoptsTheNewest(bool clientStopped)
-    {
-        using ManualResetEventSlim gate = new();
-        Seeker seek = new(bytes: JumpingInEveryWindow) { Playing = true };
-        using CheckpointPass pass = Gated(seek, gate, JumpingInEveryWindow);
-
-        seek.EntitiesOnly();
-        seek.Frames.Follow(pass);
-        seek.Show(450d);
-        seek.Frames.Approximate.ShouldBeTrue("the control: drawn ahead of the pass");
-
-        gate.Set();
-        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
-        seek.Client = clientStopped ? false : null;
-        seek.Frames.StepSkip(seek.Window(950d)).ShouldBeFalse("no clock held");
-        seek.Play(950d);
-
-        seek.Frames.Approximate.ShouldBeFalse("the control: made exact by the frame");
-        seek.Render.Count(FramePresenter.AdoptedLine).ShouldBe(1, "the control: one adoption");
-        seek.Render.Count($"{FramePresenter.AdoptedLine} 931,").ShouldBe(1, "the newest crossed");
-    }
-
-    private static CheckpointPass Gated(Seeker seek, ManualResetEventSlim gate, byte[] bytes) =>
-        new(
-            seek.Timeline,
-            token =>
-            {
-                gate.Wait(token);
-                return Pipe.Over(DemoTimeline.Build(bytes)).Posing;
-            },
-            NullLogger.Instance);
-
-    /// <summary>A played frame's pose under the watching camera.</summary>
-    private static void Pose(Seeker seeker) =>
-        seeker.Moments.PoseNow(Watching.Frustum(), default, eye: Watching.Origin);
-
-    /// <summary>
-    /// **A seek under way when the pass restarts begins again over the new store** (B876 review 8, 5a; Fable L1): a pass that
-    /// ended short (cancelled before its first tick) leaves a seek to 900 posing from the demo's first tick, keeping every
-    /// checkpoint it crosses; a `demo_*` change restarts the pass, and the seek's light ticks, posed under the old setting,
-    /// must not keep into the new pass's store. Begun again, the seek is approximate (the new pass has not reached it) and
-    /// keeps nothing. The control: the seek was keeping checkpoints before the restart.
-    /// </summary>
-    [Test]
-    public void RestartSeek_ASeekKeepingCheckpointsWhenThePassRestarts_KeepsNoneIntoTheNewStore()
-    {
-        Seeker seek = new() { Playing = true };
-        CheckpointPass ended = new(seek.Timeline, static _ => null, NullLogger.Instance);
-
-        ended.Join(TimeSpan.FromMinutes(1)).ShouldBeTrue("the old pass ended short");
-        seek.Frames.Follow(ended);
-        seek.Frames.SkipsAcrossFrames = true;
-        seek.Show(900d);
-
-        for (int frame = 0; frame < 40; frame++)
-        {
-            seek.Frames.StepSkip(seek.Window(900d));
-        }
-
-        seek.Frames.Checkpoints.ShouldBeGreaterThan(0, "the control: the seek keeps the checkpoints it crosses");
-
-        using ManualResetEventSlim gate = new();
-        using CheckpointPass restarted = new(
-            seek.Timeline,
-            token =>
-            {
-                gate.Wait(token);
-                return Pipe.Over(DemoTimeline.Build(Bytes)).Posing;
-            },
-            NullLogger.Instance);
-
-        seek.Frames.Follow(restarted);
-        seek.Frames.RestartSeek();
-        seek.Frames.FinishSkip();
-
-        restarted.Into.Count.ShouldBe(0);
-        seek.Frames.Approximate.ShouldBeTrue("begun again ahead of the new pass");
-        gate.Set();
-        ended.Dispose();
-    }
-
-    /// <summary>
-    /// **An owed exact rebuild goes with its demo** (B876 review 8, 5d; GLM 4): a demo or map change drops the seek
-    /// (`DropSkip`), and the approximate frame's owed rebuild with it. The control: owed before.
-    /// </summary>
-    [Test]
-    public void DropSkip_WithAnExactRebuildOwed_OwesNothing()
-    {
-        using ManualResetEventSlim gate = new();
-        Seeker seek = new();
-        using CheckpointPass pass = new(
-            seek.Timeline,
-            token =>
-            {
-                gate.Wait(token);
-                return Pipe.Over(DemoTimeline.Build(Bytes)).Posing;
-            },
-            NullLogger.Instance);
-
-        seek.Frames.Follow(pass);
-        seek.Show(450d);
-        seek.Frames.Approximate.ShouldBeTrue("the control: owed");
-
-        seek.Frames.DropSkip();
-
-        seek.Frames.Approximate.ShouldBeFalse();
-        gate.Set();
-    }
-
-    /// <summary>
     /// **A pre-roll's window is posed through the camera the view would have at each of its ticks** (D271, the lead's design):
-    /// the camera is asked for 317 to 449 and no light tick, and each tick's world pass collates under that camera's frustum
+    /// the camera is asked for 317 to 449 and no tick before, and each tick's world pass collates under that camera's frustum
     /// (the models' own record of the view they collated by, `EntityModelSet.WorldView`), where with no camera it collates
     /// under the view that sees nothing — the control.
     /// </summary>
@@ -621,7 +260,7 @@ public sealed partial class CheckpointPassTests
         // Shown, so the frame drawn is this demo's (review 5): a demo's first show is a seek, in one call here.
         seek.Play(drawn);
         moments.Drew(drawn).ShouldBeTrue("the control: the host drew the frame shown");
-        int windowFirst = 450 - SceneCheckpoints.PreRollTicks;
+        int windowFirst = 450 - FramePresenter.PreRollTicks;
         long hostDrawn = BitConverter.DoubleToInt64Bits(playback.Host.DrawnTick);
         List<double> windowTicks = [];
         seek.Frames.CameraAt = tick =>
@@ -639,8 +278,7 @@ public sealed partial class CheckpointPassTests
         {
             int shown = seek.Shown.Count;
 
-            // Asked a tick past the pre-roll: a checkpoint there starts the window one later (review 2).
-            bool waits = moments.JumpWaits(windowFirst + 1);
+            bool waits = moments.JumpWaits(windowFirst);
 
             seek.Frames.StepSkip(seek.Window(450d));
 
@@ -665,7 +303,7 @@ public sealed partial class CheckpointPassTests
         held.ShouldBeGreaterThan(1, "the control: the jump waited over several frames");
         windowTicks.ShouldNotBeEmpty();
         windowTicks[0].ShouldBe(windowFirst);
-        moments.HoldsFrame.ShouldBeFalse("a begun seek's light ticks pose the timeline's corpses");
+        moments.HoldsFrame.ShouldBeFalse("a begun seek's ticks are its own frames");
         seek.Frames.Skip.ShouldNotBeNull().Skipped.ShouldBeTrue("the begun seek publishes its jump");
         seek.Frames.Skip.Tick.ShouldBe(450);
     }
@@ -732,7 +370,7 @@ public sealed partial class CheckpointPassTests
 
         playback.WalkFrame().ShouldBeTrue("the control: the walk is under way");
 
-        // The first seek's window starts at the demo's first tick, the tick after it asked (`HeldWindowFirst`).
+        // The first seek's window starts at the demo's first tick.
         for (int frame = 0; frame < 400 && playback.WaitsFor(seek.Timeline.FirstTick + 1); frame++)
         {
             playback.WalkFrame().ShouldBeTrue();
@@ -743,7 +381,7 @@ public sealed partial class CheckpointPassTests
         seek.Show(near);
         seek.Frames.Skipping.ShouldBeTrue("the control: the first seek is under way");
         seek.Frames.Holding.ShouldBeFalse();
-        moments.JumpWaits(450 - SceneCheckpoints.PreRollTicks + 1).ShouldBeTrue("the control: the second jump waits where the hold asks");
+        moments.JumpWaits(450 - FramePresenter.PreRollTicks).ShouldBeTrue("the control: the second jump waits where the hold asks");
 
         jumps = 2;
         seek.Show(450d);
@@ -755,7 +393,7 @@ public sealed partial class CheckpointPassTests
         seek.Shown.Clear();
         int waited = 0;
 
-        for (int frame = 0; frame < 400 && moments.JumpWaits(450 - SceneCheckpoints.PreRollTicks + 1); frame++)
+        for (int frame = 0; frame < 400 && moments.JumpWaits(450 - FramePresenter.PreRollTicks); frame++)
         {
             seek.Frames.StepSkip(seek.Window(450d)).ShouldBeTrue("the seek takes the frame");
             seek.Shown.ShouldBeEmpty("nothing posed while the jump waits");
@@ -765,7 +403,7 @@ public sealed partial class CheckpointPassTests
 
         waited.ShouldBeGreaterThan(1, "the control: the jump waited over several frames");
 
-        // The light ticks before the window show nothing, so it is stepped to its first shown batch.
+        // Stepped to its first shown batch.
         for (int frame = 0; frame < 400 && seek.Shown.Count == 0; frame++)
         {
             seek.Frames.StepSkip(seek.Window(450d)).ShouldBeTrue();
@@ -857,7 +495,7 @@ public sealed partial class CheckpointPassTests
         seek.Show(450d);
 
         Enumerable.Range(0, 600).Where(seek.Frames.Bursts.Drawn.Holds).ShouldBe(
-            Enumerable.Range(450 - SceneCheckpoints.PreRollTicks, SceneCheckpoints.PreRollTicks + (playing ? 0 : 1)));
+            Enumerable.Range(450 - FramePresenter.PreRollTicks, FramePresenter.PreRollTicks + (playing ? 0 : 1)));
     }
 
     /// <summary>
@@ -1049,52 +687,6 @@ public sealed partial class CheckpointPassTests
     }
 
     /// <summary>
-    /// **A checkpoint does not depend on the view it was kept under** (B876, D270): a playthrough one frame a tick watched
-    /// following the scout, in third person or through his eyes, keeps at every checkpoint tick what the light step's fixed
-    /// view (third person, following nobody) keeps. The control: the scout jumps and turns, so the state moves.
-    /// </summary>
-    /// <param name="firstPerson">Through his eyes, or behind him.</param>
-    [TestCase(false)]
-    [TestCase(true)]
-    public void Checkpoint_UnderAWatcherFollowingTheScout_EqualsTheLightStepsView(bool firstPerson)
-    {
-        List<(int Tick, string Kept)> fixedView = Played(JumpingInEveryWindow, LightStep.View);
-        List<(int Tick, string Kept)> following = Played(
-            JumpingInEveryWindow, tick => LightStep.View(tick) with { FirstPerson = firstPerson, Followed = ScoutEntity });
-
-        following.ShouldBe(fixedView);
-        fixedView.Select(static kept => kept.Kept).ShouldBeUnique("the control: the state moves");
-    }
-
-    /// <summary>The scout's entity index in the synthetic demo.</summary>
-    private const int ScoutEntity = 1;
-
-    /// <summary>Every checkpoint a playthrough one frame a tick keeps, each tick shown under <paramref name="view"/>.</summary>
-    private static List<(int Tick, string Kept)> Played(byte[] bytes, Func<int, MomentView> view)
-    {
-        Pipe played = Pipe.Over(DemoTimeline.Build(bytes));
-        DemoTimeline timeline = played.Posing.Timeline;
-        List<(int, string)> kept = [];
-
-        // Played frames under a camera (B876 review 7 A).
-        played.Moment.EntitiesOnly = true;
-        played.Moments.PreRolls = true;
-
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick++)
-        {
-            played.Moments.Show(tick, view(tick));
-            played.Moments.PoseNow(Watching.Frustum(), default, eye: Watching.Origin);
-
-            if (tick % SceneCheckpoints.SpacingTicks == 0)
-            {
-                kept.Add((tick, played.Models.Save().Fingerprint() + played.Moments.Source?.SaveFeet()?.Fingerprint()));
-            }
-        }
-
-        return kept;
-    }
-
-    /// <summary>
     /// **The pre-roll's cull is the draw's** (B876): each window tick collates over the leaves its camera's main view lists
     /// (`ViewLeaves`, the PVS walk the draw's world list comes from), not every leaf, so a leaf the camera's cluster cannot see
     /// is never collated, inside the frustum or not. The control: with no map's walk the window collates over every leaf.
@@ -1171,28 +763,20 @@ public sealed partial class CheckpointPassTests
     /// **The presenter-level oracle, the whole frame** (D270, above Valve; B876 item 4): a cold seek to 450, a forward skip to
     /// 800 and a rewind to 450, each through the production <see cref="FramePresenter"/> with a playing transport, land on
     /// the frame a playthrough one frame a tick — the same presenter, played frames, the same camera — draws there: the
-    /// scene's state after the frame's pose (the models' kept state, which holds the scout's main cycle, restarts and
-    /// sequences, and his feet), the vision flags drawn and held, and the view's sound deck after the frame's update.
-    /// The controls: the two targets' frames differ, and the scout's feet are held.
+    /// host's whole state (<c>DemoHost.Digest</c>, the scout's cycle and feet in it), the props drawn from it, the vision flags
+    /// and the view's sound deck after the frame's update. The control: the two targets' frames differ.
     /// </summary>
     /// <remarks>
-    /// **What a synthetic demo cannot reach here, measured**: the posed skeleton and everything it drives. In this
-    /// device-free pipeline the scout is never set up — `CycleOf` answers none, the kept state's cycles, sequences and
-    /// gestures are empty on both sides — the same instrument failure as B876's entity-level cull test (RISKS B876). So the
-    /// compared state is the feet, the frame clock, the vision flags (none: built without facts) and the deck;
-    /// `SeekDrawsThePlaythroughTests` holds the posed cycle and layers at the scene level, and `ClientFrameSoundsTests` an
-    /// animation event's sound across a host's checkpoint and the deck of what the host's client makes. Also not here:
-    /// corpses (no death; `SeekCorpseOracleTests` holds them at the scene
-    /// level), the HUD feed's entries (no HUD scheme outside an install; its events and flags are held by
-    /// `FramePresenterHudTests`), vision flags that move (the scout demo is built without the install's facts, so both
-    /// sides draw none — `FrameAt_AJump_DrawsAndHearsThePlaythrough` holds them in Core), B878's camera-dependent bone setups
-    /// and `r_lightaverage` (no map with leaves and lighting).
+    /// Not here: corpses (no death), the HUD feed's entries (no HUD scheme outside an install; `FramePresenterHudTests` holds its
+    /// events and flags), vision flags that move (the scout demo is built without the install's facts, so both sides draw none),
+    /// B878's camera-dependent bone setups and `r_lightaverage` (no map with leaves and lighting).
     /// </remarks>
     [Test]
     public void Seek_ColdForwardAndRewind_LandOnThePlaythroughsWholeFrame()
     {
         SoundPresenter playedSound = DeckPresenter();
-        Seeker played = new(playedSound) { Playing = true };
+        using DemoPlayback playedWalk = Walked();
+        Seeker played = new(playedSound, playedWalk) { Playing = true };
         Dictionary<int, string> drew = [];
 
         played.EntitiesOnly();
@@ -1216,7 +800,8 @@ public sealed partial class CheckpointPassTests
         }
 
         SoundPresenter sound = DeckPresenter();
-        Seeker seek = new(sound) { Playing = true };
+        using DemoPlayback walk = Walked();
+        Seeker seek = new(sound, walk) { Playing = true };
 
         seek.Frames.CameraAt = static _ => Watching;
         seek.EntitiesOnly();
@@ -1238,11 +823,42 @@ public sealed partial class CheckpointPassTests
         }
 
         drew[450].ShouldNotBe(drew[800], "the control: the two targets' frames differ");
-        drew[450].ShouldContain(" 1=(FeetYaw", Case.Sensitive, "the control: the scout's feet are held");
 
         Seek(450).ShouldBe(drew[450], "a cold seek to 450");
         Seek(800).ShouldBe(drew[800], "a forward skip to 800");
         Seek(450).ShouldBe(drew[450], "a rewind to 450");
+    }
+
+    /// <summary>
+    /// **A forward seek forgets what the view built up on an entity before it** (D270): the window poses the playthrough's
+    /// frames from nothing, so a light history kept from the ticks jumped from would be averaged into the target's, which
+    /// playing there never drew. The control: a played frame keeps it.
+    /// </summary>
+    [Test]
+    public void Seek_Forward_ForgetsTheLightHistoryOfTheEntitiesDrawnBefore()
+    {
+        using DemoPlayback playback = Walked();
+        Seeker seek = new(playback: playback) { Playing = true };
+
+        seek.EntitiesOnly();
+        seek.Show(200d);
+        seek.Moments.PoseNow(Watching.Frustum(), default, eye: Watching.Origin);
+        LitAt(1f).ShouldBe(1f, "the first draw stores what it is given");
+
+        seek.Play(201d);
+        LitAt(5f).ShouldBe(1f, "the control: a played frame keeps the history, and no time has passed to blend");
+
+        seek.Show(800d);
+        LitAt(5f).ShouldBe(5f);
+
+        // One instant throughout, so a kept history answers what it stored and a forgotten one what it is given.
+        float LitAt(float grey)
+        {
+            (float, float, float) face = (grey, grey, grey);
+
+            return seek.Models.LightAverage.Draw(
+                1, "model", null, new AmbientCube(face, face, face, face, face, face), null, [], 0f, 0f, 0f, 1d, 0, null).Cube.PositiveX.Red;
+        }
     }
 
     /// <summary>
@@ -1256,7 +872,8 @@ public sealed partial class CheckpointPassTests
         string Played(bool throughTheWholeTick)
         {
             SoundPresenter playedSound = DeckPresenter();
-            Seeker played = new(playedSound) { Playing = true };
+            using DemoPlayback playedWalk = Walked();
+            Seeker played = new(playedSound, playedWalk) { Playing = true };
             string drew = string.Empty;
 
             played.EntitiesOnly();
@@ -1287,7 +904,8 @@ public sealed partial class CheckpointPassTests
         }
 
         SoundPresenter sound = DeckPresenter();
-        Seeker seek = new(sound) { Playing = true };
+        using DemoPlayback walk = Walked();
+        Seeker seek = new(sound, walk) { Playing = true };
 
         seek.Frames.CameraAt = static _ => Watching;
         seek.EntitiesOnly();
@@ -1311,7 +929,8 @@ public sealed partial class CheckpointPassTests
     public void Seek_WhilePaused_LandsOnPlayingToItThenPausing()
     {
         SoundPresenter playedSound = DeckPresenter();
-        Seeker played = new(playedSound) { Playing = true };
+        using DemoPlayback playedWalk = Walked();
+        Seeker played = new(playedSound, playedWalk) { Playing = true };
         string playedFrame = string.Empty;
 
         played.EntitiesOnly();
@@ -1340,7 +959,8 @@ public sealed partial class CheckpointPassTests
         played.Frames.HostFrame(false);
 
         SoundPresenter sound = DeckPresenter();
-        Seeker seek = new(sound) { Playing = false };
+        using DemoPlayback walk = Walked();
+        Seeker seek = new(sound, walk) { Playing = false };
 
         seek.Frames.CameraAt = static _ => Watching;
         seek.EntitiesOnly();
@@ -1360,14 +980,15 @@ public sealed partial class CheckpointPassTests
     private static string Landed(Seeker seeker, SoundPresenter sound, int tick)
     {
         seeker.Moments.PoseNow(Watching.Frustum(), default, eye: Watching.Origin);
+        seeker.Drawn.ShouldNotBeEmpty("the instrument: the scout is drawn");
 
         sound.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d, move: seeker.Frames.Skip, host: seeker.Heard(tick));
 
-        return $"{seeker.Models.Save().Fingerprint()} {seeker.Moments.Source?.SaveFeet()?.Fingerprint()} " +
+        return $"{seeker.Host?.PlaybackTick} {seeker.Host?.Digest()} {string.Join(' ', seeker.Drawn)} " +
             $"vision {seeker.Moments.VisionDrawn?.Vision} deck {sound.DeckFingerprint}";
     }
 
-    /// <summary>A pipeline of the test's own, wired as the window's and the pass's are.</summary>
+    /// <summary>A pipeline of the test's own, wired as the window's is.</summary>
     private sealed class Pipe
     {
         private Pipe(DemoTimeline timeline)
@@ -1378,7 +999,7 @@ public sealed partial class CheckpointPassTests
             Moment = new MomentScene(Models, new ViewmodelScene(), NullLogger.Instance) { Appearance = new Scout() };
             Moments = new MomentPresenter(Moment, new FrameLedger(), NullLogger.Instance) { Source = new TimelineMoments(timeline) };
             Moments.Hear(Models);
-            Posing = new Posing(timeline, Models, Moment, Moments);
+            Timeline = timeline;
         }
 
         public EntityModelSet Models { get; }
@@ -1387,7 +1008,7 @@ public sealed partial class CheckpointPassTests
 
         public MomentPresenter Moments { get; }
 
-        public Posing Posing { get; }
+        public DemoTimeline Timeline { get; }
 
         public static Pipe Over(DemoTimeline timeline) => new(timeline);
 
@@ -1448,13 +1069,13 @@ public sealed partial class CheckpointPassTests
         private readonly Pipe _pipe;
         private int _jumps;
 
-        public Seeker(SoundPresenter? sound = null, byte[]? bytes = null, DemoPlayback? playback = null)
+        public Seeker(SoundPresenter? sound = null, DemoPlayback? playback = null)
         {
-            _pipe = Pipe.Over(DemoTimeline.Build(bytes ?? Bytes));
+            _pipe = Pipe.Over(DemoTimeline.Build(Bytes));
 
             if (playback is not null)
             {
-                _pipe.Moments.Source = new TimelineMoments(_pipe.Posing.Timeline) { Playback = playback, Jumps = () => _jumps };
+                _pipe.Moments.Source = new TimelineMoments(_pipe.Timeline) { Playback = playback, Jumps = () => _jumps };
             }
 
             Frames = new FramePresenter(
@@ -1466,7 +1087,13 @@ public sealed partial class CheckpointPassTests
                 NullLogger.Instance);
         }
 
-        public DemoTimeline Timeline => _pipe.Posing.Timeline;
+        public DemoTimeline Timeline => _pipe.Timeline;
+
+        /// <summary>The host the last frame was drawn from, or null with no playback.</summary>
+        public DemoHost? Host => (_pipe.Moments.Source as TimelineMoments)?.Playback?.Host;
+
+        /// <summary>What the last frame drew, a prop each: who, on what model, posed how.</summary>
+        public IEnumerable<string> Drawn => _pipe.Moment.Drawn.Select(static prop => $"{prop.EntityIndex} {prop.ModelPath} {prop.Pose}");
 
         public EntityModelSet Models => _pipe.Models;
 

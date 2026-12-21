@@ -14,7 +14,7 @@ public sealed class TfSpectatorGuiTipReplayTests
 {
     private const double Interval = 0.015d;
 
-    /// <summary>The ticks a seek's window plays after its reset frame: `SceneCheckpoints.SpacingTicks`.</summary>
+    /// <summary>The ticks a seek's window plays after its reset frame: `FramePresenter.PreRollTicks`.</summary>
     private const int Window = 133;
 
     /// <summary>

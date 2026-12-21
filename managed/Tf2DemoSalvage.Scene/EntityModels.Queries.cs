@@ -890,7 +890,6 @@ public sealed partial class EntityModelSet
         _propClocks.Remove(entity);
         _restartCycles.Remove(entity);
         _mainSequences.Remove(entity);
-        _replaySequences.Remove(entity);
 
         foreach (GestureSlot slot in Enum.GetValues<GestureSlot>())
         {
@@ -925,6 +924,14 @@ public sealed partial class EntityModelSet
         {
             Forget(entity);
         }
+
+        // Whole, not only the occupants' entries: an entity that left still has one.
+        _clientCycles.Clear();
+        _propClocks.Clear();
+        _restartCycles.Clear();
+        _mainSequences.Clear();
+        _gestureClocks.Clear();
+        _slotChecks.Clear();
 
         _barrelSeconds = double.NaN;
         _barrelBoneFrame = -1;

@@ -361,13 +361,9 @@ public sealed partial class EntityModelSet
     /// same code and land on the same variant.
     /// </remarks>
     /// <remarks>
-    /// `Restarts` is the anim state's `RestartMainSequence` count that frame saw. A light step (<see cref="SimulatesOnly"/>) writes
-    /// what a played frame writes (B876 review 7 A): it is a frame of the playthrough, one a tick, and a checkpoint keeps it.
+    /// `Restarts` is the anim state's `RestartMainSequence` count that frame saw.
     /// </remarks>
     private readonly Dictionary<int, (int Sequence, double Tick, string Model, int Restarts)> _mainSequences = [];
-
-    /// <summary>A decal replay's own <see cref="_mainSequences"/>: written and read only by <see cref="PlayersOnly"/> shows (B938).</summary>
-    private readonly Dictionary<int, (int Sequence, double Tick, string Model, int Restarts)> _replaySequences = [];
 
     /// <summary>The player's prop as it would be drawn at an earlier whole tick, or null when he was not drawn then (D233).</summary>
     /// <remarks>
@@ -459,12 +455,6 @@ public sealed partial class EntityModelSet
     /// <remarks>No separate per-demo seed is mixed in (RISKS B584).</remarks>
     internal static ulong ActivityPickSeed(int entity, string activity, long tick) => PlayerAnimState.ActivityPickSeed(entity, activity, tick);
 
-    /// <summary>
-    /// Whether this build is a seek's decal replay — a players-only show at a tick it jumps to, no frame the engine renders
-    /// (B876 review 5, B3): it moves no anim state a drawn frame reads after it.
-    /// </summary>
-    public bool PlayersOnly { get; set; }
-
     /// <summary>Players whose next <see cref="Advance"/> starts the cycle at zero.</summary>
     private readonly HashSet<int> _restartCycles = [];
 
@@ -489,8 +479,7 @@ public sealed partial class EntityModelSet
     private int MainSequence(SceneProp prop, PropModels.SkinnedModel skinned, int desired, bool roll)
     {
         // **The anim state the frame before ran**, not after a step back. However many ticks its frame covered, this frame's
-        // update is the next after it (B876 part 2). A seek's pre-roll continues the checkpoint it restored (D270, above Valve:
-        // TF2's reload makes every anim state new, which this viewer does not reproduce).
+        // update is the next after it (B876 part 2).
         bool continues = _mainSequences.TryGetValue(prop.EntityIndex, out (int Sequence, double Tick, string Model, int Restarts) last) &&
             CurrentTick >= last.Tick &&
             string.Equals(last.Model, prop.ModelPath, StringComparison.Ordinal);
@@ -506,33 +495,14 @@ public sealed partial class EntityModelSet
             _restartCycles.Add(prop.EntityIndex);
         }
 
-        // **A decal replay holds from its own previous tick** (B938), as a played frame holds from the one before: it writes
-        // nothing a drawn frame reads (B3), so holding from the last drawn frame walked the timeline back on every replayed
-        // tick. Its entry is read only when newer than the drawn frame's. A replay holds unscanned only from the whole tick
-        // before, from either entry: its ticks are whole and it skips ones it does not need, and the walk it replaces saw a
-        // stretch inside a skipped gap (reviews 1 and 2, Fable), so a longer gap scans the ticks it skipped.
-        double unscanned = PlayersOnly ? 1d : ContinuityTicks;
-
-        if (PlayersOnly &&
-            _replaySequences.TryGetValue(prop.EntityIndex, out (int Sequence, double Tick, string Model, int Restarts) replayed) &&
-            CurrentTick >= replayed.Tick &&
-            (!continues || replayed.Tick > last.Tick) &&
-            string.Equals(replayed.Model, prop.ModelPath, StringComparison.Ordinal))
-        {
-            (continues, last) = (true, replayed);
-        }
-
-        // **A light step holds and rolls as a played frame does** (B876 review 7 A): it is a frame of the playthrough, one a
-        // tick, and the checkpoint keeps what it writes. The skip-frame shortcut (B504's 99-packet frames, which scanned
-        // nothing and wrote an unrecovered entry) went with TF2's skip (D270).
         bool held = continues &&
-            (CurrentTick - last.Tick <= unscanned ||
+            (CurrentTick - last.Tick <= ContinuityTicks ||
                 (SameActivity(skinned, last.Sequence, desired, wanted) && HoldsAcross(prop, skinned, desired, wanted, last.Tick)));
         int current = held ? last.Sequence : -1;
 
         if (held && SameActivity(skinned, current, desired, wanted))
         {
-            (PlayersOnly ? _replaySequences : _mainSequences)[prop.EntityIndex] = (current, CurrentTick, prop.ModelPath, prop.Pose.MainRestarts);
+            _mainSequences[prop.EntityIndex] = (current, CurrentTick, prop.ModelPath, prop.Pose.MainRestarts);
 
             return current;
         }
@@ -548,10 +518,7 @@ public sealed partial class EntityModelSet
                     ActivityBegan(prop, skinned, desired, wanted)));
         }
 
-        // A decal replay's show is no frame (B3): what a drawn frame compares with — the tick, the restart count — stays the
-        // last drawn frame's, or a replay behind a restart already consumed hands it to the next frame again. Its own
-        // entry is the replay's, read only by the replay (B938).
-        (PlayersOnly ? _replaySequences : _mainSequences)[prop.EntityIndex] = (desired, CurrentTick, prop.ModelPath, prop.Pose.MainRestarts);
+        _mainSequences[prop.EntityIndex] = (desired, CurrentTick, prop.ModelPath, prop.Pose.MainRestarts);
 
         return desired;
     }

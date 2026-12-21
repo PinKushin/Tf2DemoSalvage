@@ -771,7 +771,9 @@ internal static class StateCopy
 
         for (Type? level = type; level is not null; level = level.BaseType)
         {
-            foreach (FieldInfo field in Fields(level))
+            // A runtime collection's `_version` counts writes since it was made: how it got here, not what it holds.
+            foreach (FieldInfo field in Fields(level).Where(static field =>
+                field.Name != "_version" || field.DeclaringType?.Namespace != "System.Collections.Generic"))
             {
                 Hash(field.GetValue(value), hashing);
             }

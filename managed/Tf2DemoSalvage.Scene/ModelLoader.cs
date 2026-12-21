@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
@@ -14,12 +12,11 @@ namespace Tf2DemoSalvage.Scene;
 /// again once nothing has referenced it for <c>mod_dynamicunloadtime</c>.
 /// </summary>
 /// <param name="assets">The level's assets, which hold every model loaded and read the ones that are not.</param>
-/// <param name="clock">Milliseconds of wall time, as <c>Plat_MSTime</c> counts them, for a played frame's step.</param>
+/// <param name="clock">Milliseconds of wall time, as <c>Plat_MSTime</c> counts them.</param>
 /// <remarks>
-/// One per posing pipeline over one level's assets: the window's, and the background checkpoint pass's (D271) on its own
-/// thread, whose late reads <see cref="MapAssets.LoadModel"/> serialises. **A stepper with checkpoints** (D270, B928): its
-/// state is saved with the set's (<see cref="Save"/>, through <see cref="EntityModelSet.Save"/>), so a seek restores the
-/// nearest checkpoint and steps on to its target as the playthrough did.
+/// **The engine's state, not the demo's** (D283 group G): `UpdateDynamicModels` counts `Plat_MSTime`, and a `demo_gototick`
+/// rewinds none of it — a model loaded before the jump is loaded after it. So a seek saves and restores nothing here, and the
+/// loader steps once a render frame, a seek's frames included.
 ///
 /// - **A precache entry**: `CClientState::GetModel` (engine.dll x64 <c>0x1800a2da0</c>) loads an empty slot synchronously
 ///   through <c>GetModelForName</c>, in the call that asks, which is how an entry without <c>RES_PRELOAD</c> loads.
@@ -35,9 +32,7 @@ namespace Tf2DemoSalvage.Scene;
 ///   150 s, clamped 1–600) has passed since its last release or load (`Release` <c>0x1800fb170</c> stamps the time), or at
 ///   once when it never loaded, leaving the queue too.
 ///
-/// **Its clock is its own count of milliseconds**, advanced by each step: by wall time on a played frame (<see cref="Step"/>,
-/// `Plat_MSTime`), and by demo time on a pass's or a pre-roll's frame (<see cref="StepAt"/>), the 1x playthrough's clock. A
-/// checkpoint keeps the count, so a stamp and the time compared with it are always on one clock.
+/// **Its clock is its own count of milliseconds**, advanced by the wall time between steps (<see cref="Step"/>).
 ///
 /// A model D287 held at level load has no record here: it is resident and never unloaded (<see cref="DemoModels.LookAhead"/>).
 /// </remarks>
@@ -46,7 +41,7 @@ public sealed class ModelLoader(MapAssets assets, Func<long>? clock = null)
     /// <summary><c>mod_dynamicunloadtime</c>'s default, seconds (string at engine.dll x64 <c>0x180391728</c>).</summary>
     public const float UnloadSeconds = 150f;
 
-    /// <summary>A dynamic model the loader knows, the engine's 0x34-byte record; immutable, so a checkpoint shares it.</summary>
+    /// <summary>A dynamic model the loader knows, the engine's 0x34-byte record.</summary>
     internal sealed record Record(int References, long Stamp, bool Queued, bool Loaded)
     {
         /// <summary>Loaded while the viewer was paused, which the frozen frame does not draw until it resumes (D279).</summary>
@@ -73,9 +68,7 @@ public sealed class ModelLoader(MapAssets assets, Func<long>? clock = null)
     private string? _loading;
     private long _now;
     private long? _wallAt;
-    private double? _demoAt;
     private bool _frozen;
-    private bool _stepped;
     private int _arrived;
 
     /// <summary>A model's geometry as the engine's lookup answers it this frame; null for one not drawn yet or not a studio model.</summary>
@@ -192,44 +185,6 @@ public sealed class ModelLoader(MapAssets assets, Func<long>? clock = null)
             long wall = _clock();
             _now += Math.Max(0L, wall - (_wallAt ?? wall));
             _wallAt = wall;
-            _demoAt = null;
-            _stepped = true;
-            return StepNow(frozen);
-        }
-    }
-
-    /// <summary>
-    /// <see cref="StepAt"/>, unless a played frame's <see cref="Step"/> ran since the last call or restore: the frame's one
-    /// step was taken. A restore forgets it (review 3, Fable), so a seek's first tick steps on the checkpoint's clock.
-    /// </summary>
-    /// <param name="demoSeconds">The frame's demo time.</param>
-    /// <param name="frozen">Whether the frame is the viewer's paused one, as a paused seek's landing is (review 4, Fable F2, Gemini).</param>
-    /// <returns>What <see cref="StepAt"/> answers, or null when the step was taken.</returns>
-    public (IReadOnlyList<string> Finished, IReadOnlyList<string> Unloaded)? StepAtUnlessStepped(double demoSeconds, bool frozen = false)
-    {
-        lock (_gate)
-        {
-            if (_stepped)
-            {
-                _stepped = false;
-                return null;
-            }
-
-            return StepAt(demoSeconds, frozen);
-        }
-    }
-
-    /// <summary>`UpdateDynamicModels` on a pass's or a pre-roll's frame: the clock advanced by the demo time since the last such step.</summary>
-    /// <param name="demoSeconds">The frame's demo time.</param>
-    /// <param name="frozen">Whether the frame is the viewer's paused one (D279): a load finishing now is drawn once it resumes.</param>
-    /// <returns>The models it finished and those it unloaded, as <see cref="Step"/>.</returns>
-    public (IReadOnlyList<string> Finished, IReadOnlyList<string> Unloaded) StepAt(double demoSeconds, bool frozen = false)
-    {
-        lock (_gate)
-        {
-            _now += Math.Max(0L, (long)Math.Round((demoSeconds - (_demoAt ?? demoSeconds)) * 1000d));
-            _demoAt = demoSeconds;
-            _wallAt = null;
             return StepNow(frozen);
         }
     }
@@ -326,86 +281,6 @@ public sealed class ModelLoader(MapAssets assets, Func<long>? clock = null)
         }
     }
 
-    /// <summary>The loader's state, copied for a checkpoint (D270).</summary>
-    /// <returns>The copy, which <see cref="Restore"/> puts back.</returns>
-    public SavedLoader Save()
-    {
-        lock (_gate)
-        {
-            // A load the frozen frame held back is the playthrough's loaded model (review 3, Fable, Gemini): the pause and its
-            // reveal are not saved, so a restored record kept the flag would answer nothing for good.
-            return new SavedLoader(
-                _records.ToDictionary(
-                    static pair => pair.Key,
-                    static pair => pair.Value with { LoadedWhileFrozen = false },
-                    StringComparer.OrdinalIgnoreCase),
-                [.. _queue],
-                new Dictionary<Holder, string>(_referenced),
-                new Dictionary<Holder, string>(_wireOf),
-                _loading,
-                _now,
-                _demoAt);
-        }
-    }
-
-    /// <summary>The state a checkpoint kept put back, or everything forgotten for null: a pre-roll from the demo's first tick.</summary>
-    /// <param name="saved">What <see cref="Save"/> copied, or null.</param>
-    /// <returns>
-    /// The models drawn before and not after, which the set lets go, and those drawn after and not before, which it packs:
-    /// the set's packed models follow what the loader has loaded.
-    /// </returns>
-    public (IReadOnlyList<string> Lost, IReadOnlyList<string> Gained) Restore(SavedLoader? saved)
-    {
-        lock (_gate)
-        {
-            HashSet<string> before = Drawable(_records);
-            RestoreUnderGate(saved);
-            HashSet<string> after = Drawable(_records);
-
-            return ([.. before.Where(path => !after.Contains(path))], [.. after.Where(path => !before.Contains(path))]);
-        }
-
-        static HashSet<string> Drawable(Dictionary<string, Record> records) =>
-            new(records.Where(static pair => pair.Value is { Loaded: true, LoadedWhileFrozen: false }).Select(static pair => pair.Key), StringComparer.OrdinalIgnoreCase);
-    }
-
-    private void RestoreUnderGate(SavedLoader? saved)
-    {
-        _records.Clear();
-        _queue.Clear();
-        _referenced.Clear();
-        _wireOf.Clear();
-        _frozenFinished.Clear();
-        _frozen = false;
-        _stepped = false;
-        _wallAt = null;
-        _loading = saved?.Loading;
-        _now = saved?.Now ?? 0L;
-        _demoAt = saved?.DemoAt;
-
-        if (saved is null)
-        {
-            return;
-        }
-
-        foreach ((string path, Record record) in saved.Records)
-        {
-            _records[path] = record;
-        }
-
-        _queue.AddRange(saved.Queue);
-
-        foreach ((Holder holder, string path) in saved.Referenced)
-        {
-            _referenced[holder] = path;
-        }
-
-        foreach ((Holder holder, string path) in saved.WireOf)
-        {
-            _wireOf[holder] = path;
-        }
-    }
-
     /// <summary>Each prop's reference on its model, the first list naming a holder deciding.</summary>
     private void Hold(IReadOnlyList<SceneProp> props)
     {
@@ -483,51 +358,4 @@ public sealed class ModelLoader(MapAssets assets, Func<long>? clock = null)
             _loading = _queue[0];
         }
     }
-}
-
-/// <summary>A <see cref="ModelLoader"/>'s state at one tick: its records, queue, references and clock (D270).</summary>
-/// <remarks>The records are immutable and the collections the copy's own, so nothing here is shared with a live loader.</remarks>
-public sealed class SavedLoader
-{
-    internal SavedLoader(
-        IReadOnlyDictionary<string, ModelLoader.Record> records,
-        IReadOnlyList<string> queue,
-        IReadOnlyDictionary<ModelLoader.Holder, string> referenced,
-        IReadOnlyDictionary<ModelLoader.Holder, string> wireOf,
-        string? loading,
-        long now,
-        double? demoAt)
-    {
-        Records = records;
-        Queue = queue;
-        Referenced = referenced;
-        WireOf = wireOf;
-        Loading = loading;
-        Now = now;
-        DemoAt = demoAt;
-    }
-
-    internal IReadOnlyDictionary<string, ModelLoader.Record> Records { get; }
-
-    internal IReadOnlyList<string> Queue { get; }
-
-    internal IReadOnlyDictionary<ModelLoader.Holder, string> Referenced { get; }
-
-    internal IReadOnlyDictionary<ModelLoader.Holder, string> WireOf { get; }
-
-    internal string? Loading { get; }
-
-    internal long Now { get; }
-
-    internal double? DemoAt { get; }
-
-    /// <summary>Every value held, in key order: two equal fingerprints are two equal loader states.</summary>
-    /// <returns>One line.</returns>
-    public string Fingerprint() =>
-        string.Create(
-            CultureInfo.InvariantCulture,
-            $"loader now={Now} loading={Loading} queue={string.Join(',', Queue)} records=") +
-        string.Join(' ', Records.OrderBy(static pair => pair.Key, StringComparer.OrdinalIgnoreCase).Select(static pair => pair.Key + "=" + pair.Value)) +
-        " refs=" + string.Join(' ', Referenced.Select(static pair => pair.Key + "=" + pair.Value).Order(StringComparer.Ordinal)) +
-        " wire=" + string.Join(' ', WireOf.Select(static pair => pair.Key + "=" + pair.Value).Order(StringComparer.Ordinal));
 }

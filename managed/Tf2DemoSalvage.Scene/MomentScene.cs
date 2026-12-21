@@ -521,16 +521,6 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <summary>Whether a moment is built for simulation alone — a skip's frame (B504) — and so holds entities only.</summary>
     public bool EntitiesOnly { get; set; }
 
-    /// <summary>
-    /// Whether a moment is built and posed for a checkpoint's state alone — a pre-roll's light step (D271, above Valve): no
-    /// econ particle inputs, no dynamic lights, and the models' own light step (<see cref="EntityModelSet.LightStep"/>).
-    /// </summary>
-    public bool LightStep
-    {
-        get => _models.LightStep;
-        set => _models.LightStep = value;
-    }
-
     /// <summary>How a player is dressed, set once the game's archives are open.</summary>
     public IPlayerAppearance Appearance { get; set; } = NoAppearance.Instance;
 
@@ -539,18 +529,7 @@ public sealed class MomentScene : IGameSystemPerFrame
     public IModelUpload? Upload { get; set; }
 
     /// <summary>The level's model lookup, set with its geometry (D283 group D); null before a level with assets is bound.</summary>
-    /// <remarks>The set's (<see cref="EntityModelSet.Loader"/>), whose checkpoints carry its state.</remarks>
-    public ModelLoader? Loader
-    {
-        get => _models.Loader;
-        set => _models.Loader = value;
-    }
-
-    /// <summary>
-    /// Whether the moment is the viewer's paused frame (D279), so a loader step its build takes holds back what it finishes,
-    /// as a render frame's does: a paused seek's landing is one (review 4, Fable F2, Gemini).
-    /// </summary>
-    public bool LoadsFrozen { get; set; }
+    public ModelLoader? Loader { get; set; }
 
     /// <summary>
     /// `UpdateDynamicModels`, once a render frame, paused or not (D283 group D): the engine's host frame runs it whatever the
@@ -719,10 +698,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         // Before `Pack`, whose static props are lit with it (B676).
         Lighting.WorldLightSlots = info.WorldLights;
 
-        if (!LightStep)
-        {
-            ThinkDynamicLights(props, info);
-        }
+        ThinkDynamicLights(props, info);
 
         // **Players become props, rather than getting a pipeline of their own.** A player is a model
         // at a pose, which is exactly what the prop path already draws, lights and interpolates — and
@@ -1083,8 +1059,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         // survived every rule above, so this runs after the last of them.
         _econItems.Clear();
 
-        // Particle inputs only, which a light step draws none of (D271).
-        if (Weapons.Items is { } items && hooks is not null && !LightStep)
+        if (Weapons.Items is { } items && hooks is not null)
         {
             // Reused with its question, not made each frame (B69 review).
             _econShown.Clear();
@@ -1484,10 +1459,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         _models.ViewModelModel = info.FirstPerson && info.Followed is { } viewer
             ? Viewmodels?.MainHandAt(info.CurrentTick, viewer)?.ModelPath
             : null;
-        if (!LightStep)
-        {
-            DecideEconParticles?.Invoke(info);
-        }
+        DecideEconParticles?.Invoke(info);
 
         Uncull(info.CurrentTick);
 
@@ -1616,15 +1588,11 @@ public sealed class MomentScene : IGameSystemPerFrame
 
         ReportInstances();
 
-        // A light step lit nothing and thought no light (D271).
-        if (!LightStep)
-        {
-            // The world's lightmaps are rebuilt after this pass, so they read the lights as the frame drew them (B425).
-            _dynamic.CopyTo(WorldLights);
+        // The world's lightmaps are rebuilt after this pass, so they read the lights as the frame drew them (B425).
+        _dynamic.CopyTo(WorldLights);
 
-            // After everything this frame lit, as `_Host_RunFrame_Render` calls `CL_DecayLights` after `SCR_UpdateScreen`.
-            DecayDynamicLights(info);
-        }
+        // After everything this frame lit, as `_Host_RunFrame_Render` calls `CL_DecayLights` after `SCR_UpdateScreen`.
+        DecayDynamicLights(info);
 
         return new MomentPhases(
             Total: Stopwatch.GetTimestamp() - posingAt,
@@ -1668,13 +1636,6 @@ public sealed class MomentScene : IGameSystemPerFrame
                 DynamicLights.DragonsFury(_dynamic, prop.EntityIndex, (prop.Pose.X, prop.Pose.Y, prop.Pose.Z));
             }
         }
-    }
-
-    /// <summary>A players-only build — the seek's decal replay — held on the models, where it guards the main-sequence cache (B876).</summary>
-    public bool PlayersOnly
-    {
-        get => _models.PlayersOnly;
-        set => _models.PlayersOnly = value;
     }
 
     /// <summary>The clock the last moment shown was handed, or null when none was set (B876 session 5m).</summary>
@@ -1903,18 +1864,9 @@ public sealed class MomentScene : IGameSystemPerFrame
     {
         long addedAt = Stopwatch.GetTimestamp();
 
-        // **The dynamic loader's per-frame step, before this frame's references** (D283 group D, `UpdateDynamicModels`):
-        // taken here only when no render frame took it since (<see cref="StepLoads"/>, <see cref="ModelLoader.StepAtUnlessStepped"/>):
-        // a pass's frame or a pre-roll's, whose clock is the demo's, as the 1x playthrough's is (D270).
-        // **Not in a players-only show** (review 4, Fable F1): a seek's decal replay re-shows earlier ticks, which no
-        // playthrough frame steps again, and its lists hold the players alone, which would release every other reference.
-        if (!PlayersOnly)
-        {
-            _ = StepLoadsNow(Loader?.StepAtUnlessStepped(seconds, LoadsFrozen));
-
-            // Each entity's reference on its model, which queues a dynamic model nobody loaded and releases one left behind.
-            Loader?.Reference(_drawn, _hidden, _undrawn, occupant);
-        }
+        // Each entity's reference on its model, which queues a dynamic model nobody loaded and releases one left behind. The
+        // loader's own step is the render frame's (<see cref="StepLoads"/>).
+        Loader?.Reference(_drawn, _hidden, _undrawn, occupant);
 
         // **`Grown` as well as this call's own answer** (B363). The set can grow outside any call
         // this class makes — a map packs its detail models at the level boundary — and asking only

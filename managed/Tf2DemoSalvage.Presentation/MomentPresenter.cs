@@ -263,7 +263,7 @@ public sealed class MomentPresenter
     /// <summary>
     /// **The one fact that travels from the models back to the demo** (B269): only a model says which pose parameters wrap,
     /// and only the interpolator needs to know — `OnNewModel` in the engine. Read through <see cref="Source"/> per call, because
-    /// the source arrives with a demo. Every posing pipeline is wired by this, the window's and the checkpoint pass's (D271).
+    /// the source arrives with a demo.
     /// </summary>
     /// <param name="models">The models whose resolutions this hears.</param>
     /// <exception cref="ArgumentNullException"><paramref name="models"/> is null.</exception>
@@ -310,29 +310,14 @@ public sealed class MomentPresenter
     /// <remarks>For <c>--measure</c>. Read and cleared by the caller so a line is printed once.</remarks>
     public string? LastCost { get; set; }
 
-    /// <summary>
-    /// While true, a moment is built from the players alone — no world prop, projectile, building or worn item. For a
-    /// seek's model-decal replay, which needs only the struck player's bones: his body comes from the player, and his
-    /// sequence from the timeline, so nothing it poses depends on a prop. **The models hear it too** (B876 review 6): the
-    /// one flag reaches <c>EntityModelSet.PlayersOnly</c> through <see cref="MomentScene.PlayersOnly"/>, so a replay that
-    /// sets it cannot leave the main-sequence cache writable.
-    /// </summary>
-    public bool PlayersOnly
-    {
-        get => _moment.PlayersOnly;
-        set => _moment.PlayersOnly = value;
-    }
-
     /// <summary>While true, the frames shown are a skip's — its batches and the one it lands on — which read on from the last.</summary>
     /// <remarks>Not <c>FramePresenter.Skipping</c>, which is also true while a rewind rebuilds (B873 review 10, Sonnet).</remarks>
     public bool ShowsSkipFrames { get; set; }
 
-    /// <summary>While true, the shows pose a rewind's pre-roll (D246): no render, so no vision flags computed (B873 review 12, item 7).</summary>
-    /// <remarks>
-    /// The engine's way back reloads and skips from the file's first command (`SkipToTick` `0x180074e10`); this viewer's
-    /// pre-roll is its own posing and draws nothing, so the loading plaque's state stands until the landing, which
-    /// <see cref="Jump"/> makes the last read loop on the file-start grid.
-    /// </remarks>
+    /// <summary>
+    /// While true, the shows are a seek's ticks before its window (D275): the host stands on each for the HUD, nothing is built
+    /// or posed, and no vision flags are computed (B873 review 12, item 7).
+    /// </summary>
     public bool PreRolls { get; set; }
 
     /// <summary>
@@ -348,10 +333,10 @@ public sealed class MomentPresenter
     }
 
     /// <summary>
-    /// The next show reads on from <paramref name="tick"/>, as if a frame had just drawn it: a seek's pre-roll from a
-    /// checkpoint kept there, whose first tick the checkpoint pass read on from it (B876 review 7 D).
+    /// The next show reads on from <paramref name="tick"/>, as if a frame had just drawn it: a seek's pre-roll reads on
+    /// from the tick before its first, as playing did (B876 review 7 D).
     /// </summary>
-    /// <param name="tick">The checkpoint's tick.</param>
+    /// <param name="tick">The tick before.</param>
     public void ReadOnFrom(double tick)
     {
         _framedAt = tick;
@@ -523,8 +508,6 @@ public sealed class MomentPresenter
         // A skip's frames are not paused whatever the transport says (`CDemoPlayer::IsPlaybackPaused` answers false while
         // skipping, engine.dll FUN_1800729f0): each reads its batch on from the frame before (B873 review 9, item 1).
         // Every later show of one host frame keeps its first show's read tick (B873 review 10, items 1-2; `HostFrame`).
-        // A players-only show — a seek's decal replay — is no frame the engine renders: it reads this frame's start from the
-        // same rule but moves nothing a drawn frame reads after it (B873 review 11, item 1).
         double frameRead = _frameRead;
 
         if (_hostFrameRead is { } hostRead)
@@ -547,47 +530,41 @@ public sealed class MomentPresenter
             frameRead = tick;
         }
 
-        if (!PlayersOnly)
+        _frameRead = frameRead;
+        _framedAt = tick;
+
+        if (_inHostFrame)
         {
-            _frameRead = frameRead;
-            _framedAt = tick;
-
-            if (_inHostFrame)
-            {
-                _hostFrameRead = frameRead;
-            }
-
-            // A players-only show is no frame, so it announces no `FRAME_START` either: the frame's own start, which the
-            // timeline scopes to the frame's tick, stands for the frame's samples after it (B873 review 12, item 9).
-            source.FrameStart(frameRead, tick);
-
-            // A jump rebuilds what playing accumulated, so no pause before it is the viewer's any more (B880 review 16, 3c).
-            if (double.IsNegativeInfinity(frameRead))
-            {
-                (_viewerWasPaused, _viewerResumedAt, _viewerHeldFrame) = (false, null, null);
-            }
-
-            // **The viewer's own pause takes entities off the interpolation list too** (B880 review 15, item 7): `IsPaused`
-            // includes `demo_pause`, so after a resume an entity draws its last received values until its next latch.
-            // **Its end is the frame after the held one** (review 16, 3b): the paused frame read through its whole tick, so
-            // the first arrival a later frame can latch is the next tick's, whichever frame draws it. **Every frame that
-            // does not run counts** (review 17, item 3): a server pause's last paused frame is `e − 1`, so it hands `e`,
-            // the server's own end. **A skip's frames run** whatever the transport says (`IsPlaybackPaused` answers false
-            // while skipping, B873 review 9, item 1), so they are no paused frames here either.
-            bool viewerPaused = !view.Playing && !ShowsSkipFrames;
-            _moment.LoadsFrozen = viewerPaused;
-
-            if (viewerPaused)
-            {
-                _viewerHeldFrame = (int)Math.Floor(tick);
-            }
-            else if (_viewerWasPaused)
-            {
-                _viewerResumedAt = _viewerHeldFrame + 1;
-            }
-
-            _viewerWasPaused = viewerPaused;
+            _hostFrameRead = frameRead;
         }
+
+        source.FrameStart(frameRead, tick);
+
+        // A jump rebuilds what playing accumulated, so no pause before it is the viewer's any more (B880 review 16, 3c).
+        if (double.IsNegativeInfinity(frameRead))
+        {
+            (_viewerWasPaused, _viewerResumedAt, _viewerHeldFrame) = (false, null, null);
+        }
+
+        // **The viewer's own pause takes entities off the interpolation list too** (B880 review 15, item 7): `IsPaused`
+        // includes `demo_pause`, so after a resume an entity draws its last received values until its next latch.
+        // **Its end is the frame after the held one** (review 16, 3b): the paused frame read through its whole tick, so
+        // the first arrival a later frame can latch is the next tick's, whichever frame draws it. **Every frame that
+        // does not run counts** (review 17, item 3): a server pause's last paused frame is `e − 1`, so it hands `e`,
+        // the server's own end. **A skip's frames run** whatever the transport says (`IsPlaybackPaused` answers false
+        // while skipping, B873 review 9, item 1), so they are no paused frames here either.
+        bool viewerPaused = !view.Playing && !ShowsSkipFrames;
+
+        if (viewerPaused)
+        {
+            _viewerHeldFrame = (int)Math.Floor(tick);
+        }
+        else if (_viewerWasPaused)
+        {
+            _viewerResumedAt = _viewerHeldFrame + 1;
+        }
+
+        _viewerWasPaused = viewerPaused;
 
         source.ViewerPause(_viewerResumedAt);
         _players = _moment.EntitiesOnly ? _batchPlayers : _fullPlayers;
@@ -619,44 +596,37 @@ public sealed class MomentPresenter
         // before the frame's `OnDataChanged`s build its corpses (`:2194`), whose gear a jump's replay renders first.
         VisionFrame? vision = PreRolls ? VisionDrawn : DrawnVision(source, tick);
 
-        if (PlayersOnly)
+        // **The last posed frame's bone setups, before this frame's sample** (B878): the engine's frame interpolates and
+        // then sets bones up, so what a frame posed is what the next sample's cycle resets are judged against.
+        // **Its own record of the posed frame, because `_posed` does not survive to here**: the frame loop calls
+        // `NextFrame` before every `Show`, which clears it (B878 review 1, Fable).
+        // **And the first frame of a source reports nothing set up**, so it samples under this view too rather than
+        // blending once and snapping on the second (B878 review 2, Fable).
+        if (_setUpAt is { } setUp)
         {
-            _props.Clear();
-        }
-        else
-        {
-            // **The last posed frame's bone setups, before this frame's sample** (B878): the engine's frame interpolates and
-            // then sets bones up, so what a frame posed is what the next sample's cycle resets are judged against.
-            // **Its own record of the posed frame, because `_posed` does not survive to here**: the frame loop calls
-            // `NextFrame` before every `Show`, which clears it (B878 review 1, Fable).
-            // **And the first frame of a source reports nothing set up**, so it samples under this view too rather than
-            // blending once and snapping on the second (B878 review 2, Fable).
-            if (_setUpAt is { } setUp)
-            {
-                _setUpAt = null;
+            _setUpAt = null;
 
-                if (_untaken)
-                {
-                    TakeSetUps();
-                }
-
-                source.BonesSetUp(_bonesSetUp, setUp);
-                _bonesSetUp.Clear();
-                _viewReported = true;
-            }
-            else if (!_viewReported)
+            if (_untaken)
             {
-                source.BonesSetUp(_bonesSetUp, tick);
-                _viewReported = true;
+                TakeSetUps();
             }
 
-            source.PropsAt(tick, _props, view.Followed, view.Playing);
-
-            // **What the read through this frame precached, loaded in this frame** (D283 group D, D286): `SetModel` loads a
-            // `RES_PRELOAD` entry inside the message read, before the frame draws. From the whole record, so a seek past the
-            // host's reach loads what playing there did (D270).
-            _moment.Loader?.Arrive(source.Precached, tick);
+            source.BonesSetUp(_bonesSetUp, setUp);
+            _bonesSetUp.Clear();
+            _viewReported = true;
         }
+        else if (!_viewReported)
+        {
+            source.BonesSetUp(_bonesSetUp, tick);
+            _viewReported = true;
+        }
+
+        source.PropsAt(tick, _props, view.Followed, view.Playing);
+
+        // **What the read through this frame precached, loaded in this frame** (D283 group D, D286): `SetModel` loads a
+        // `RES_PRELOAD` entry inside the message read, before the frame draws. From the whole record, so a seek past the
+        // host's reach loads what playing there did (D270).
+        _moment.Loader?.Arrive(source.Precached, tick);
 
         long sampleTicks = Stopwatch.GetTimestamp() - sampledAt;
 
@@ -665,6 +635,15 @@ public sealed class MomentPresenter
         _ledger.Sampled(sampleTicks);
 
         LastInterval = source.IntervalPerTick;
+
+        // **A seek's tick before its window is heard, not drawn**: the host stands on it for the HUD, and nothing is built. The
+        // frame between batches poses nothing either, so it keeps drawing the last frame drawn, not this tick (D292).
+        if (PreRolls)
+        {
+            _posed = true;
+            _reposing = false;
+            return;
+        }
 
         MomentInfo info = new(
             tick,
@@ -701,12 +680,10 @@ public sealed class MomentPresenter
             DormantSince = _dormantSince ??= entity => _dormantOf.Source.DormantSinceAt(entity, _dormantOf.Tick),
             // The same: which model each slot's occupant holds, for the loader's references (D283 group D).
             EntityModel = _entityModel ??= entity => _dormantOf.Source.ModelAt(entity, _dormantOf.Tick),
-            // None in a players-only replay, which builds no prop (B903 review 11).
-            HiddenPropAt = PlayersOnly ? null : _hiddenPropAt ??= entity => _dormantOf.Source.HiddenPropAt(entity, _dormantOf.Tick),
+            HiddenPropAt = _hiddenPropAt ??= entity => _dormantOf.Source.HiddenPropAt(entity, _dormantOf.Tick),
             // A jump starts the latch from the wire; a frame reading on — a forward skip's batch included — continues (item 3).
             ReadFrom = frameRead,
-            // Once per DRAWN frame, in playback order — `ConVarPlayback`'s contract (B873 review 7, item 7): a seek's
-            // players-only replay builds no prop and must not reset the record of what each update was played with.
+            // Once per DRAWN frame, in playback order — `ConVarPlayback`'s contract (B873 review 7, item 7).
             Vision = vision,
 
             // The client's clocks: the time it ran (held through a server pause, B880 review 14 item 1), curtime (moved by a
@@ -714,8 +691,8 @@ public sealed class MomentPresenter
             Clock = source.Clock,
 
             // Stepped from the recording and replayed after a jump, so a seek's is a playthrough's (B903, D270); the only
-            // caller, since a second at other ticks would replay every frame. A players-only replay draws nothing.
-            LocalChargeGlow = PlayersOnly ? null : source.LocalChargeGlowAt(tick, _moment.WeaponCrits),
+            // caller, since a second at other ticks would replay every frame.
+            LocalChargeGlow = source.LocalChargeGlowAt(tick, _moment.WeaponCrits),
 
             // Above Valve, D279: nothing drawn moves while the viewer is paused (B912).
             HoldsJiggle = view.ViewerPaused,
@@ -737,11 +714,6 @@ public sealed class MomentPresenter
     /// </remarks>
     private VisionFrame? DrawnVision(IMomentSource source, double tick)
     {
-        if (PlayersOnly)
-        {
-            return null;
-        }
-
         VisionDrawn = source.VisionFrameAt(_frameRead, tick, _inHostFrame ? _hostFrames : null);
 
         return VisionDrawn;
@@ -793,14 +765,9 @@ public sealed class MomentPresenter
     public void NextFrame(double? realTime, bool viewerPaused = false)
     {
         // The dynamic loader steps every render frame, paused too, and before this frame's show (D283 group D); a paused
-        // frame stays frozen (D279), so what finishes while paused shows on resume. **Not while a skip's frames are shown**
-        // (review 3, Fable), a seek's pre-roll among them: its ticks step the loader on the demo's clock, as the
-        // playthrough's did (D270), and a wall step between them would cost a batch its first tick's step and its clock the
-        // time since the last. Read here, where the skip sets it, rather than passed by the view (review 4, Sonnet, Fable).
-        if (!ShowsSkipFrames)
-        {
-            _ = _moment.StepLoads(frozen: viewerPaused);
-        }
+        // frame stays frozen (D279), so what finishes while paused shows on resume. A skip's frames run whatever
+        // the transport says, a paused seek's among them, so what they finish shows at the landing.
+        _ = _moment.StepLoads(frozen: viewerPaused && !ShowsSkipFrames);
 
         // Stryker disable once : a mutant that empties the guard body leaves 'info' unassigned (CS0165), and Safe Mode then
         // drops every mutation in this method — B410.
@@ -865,14 +832,13 @@ public sealed class MomentPresenter
         _posed = true;
 
         // **Every pose starts a world pass whose builds alone the scene then names**, so a real pose's are taken before the
-        // next pose of any kind (B878 reviews 2-3). **A players-only pose draws no props** (the decal replay's, at earlier
-        // ticks): it sets nothing up that a prop's cycle reads, so its own builds are never taken.
+        // next pose of any kind (B878 reviews 2-3).
         if (_untaken)
         {
             TakeSetUps();
         }
 
-        _untaken = !PlayersOnly;
+        _untaken = true;
 
         // Each instance posed is given its model's decals, from the host this moment is read from.
         if (_heard is { } models)
@@ -880,10 +846,7 @@ public sealed class MomentPresenter
             models.Decals = ClientDecals.Of((Source as TimelineMoments)?.Playback?.Host)?.Models;
         }
 
-        if (!PlayersOnly)
-        {
-            _setUpAt = info.Tick;
-        }
+        _setUpAt = info.Tick;
 
         // A re-pose of the held build (B744): the frame's real time, and no rebuild to report.
         if (_reposing)

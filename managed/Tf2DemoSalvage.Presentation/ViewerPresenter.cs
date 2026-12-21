@@ -607,20 +607,6 @@ public sealed partial class ViewerPresenter : IDisposable
     {
         ReleaseCorpseRecord();
 
-        // **Waited for here, unlike a demo switch** (B910): a closed presenter must not keep reading the demo's file or
-        // building a timeline on the pass's thread. The pass stops at its next tick or decode step once cancelled.
-        if (_checkpointPass is { } pass)
-        {
-            pass.Cancel();
-
-            if (!pass.Join(PassStopWait))
-            {
-                _log.LogWarning("{Message}", $"the checkpoint pass had not stopped {PassStopWait.TotalSeconds} s after closing");
-            }
-        }
-
-        _checkpointPass?.Dispose();
-        _checkpointPass = null;
         _voice.Dispose();
 
         _audio?.Dispose();
@@ -711,142 +697,7 @@ public sealed partial class ViewerPresenter : IDisposable
         // **After the map and the models, because the pass reads both** (D181): the environment is the map's, and a corpse's
         // bones come from its model.
         StartCorpseRecord();
-
-        // The checkpoint pass too (D271): its pipeline is bound to the map and the install the window's now has.
-        StartCheckpointPass();
     }
-
-    /// <summary>Stops the background checkpoint pass for the demo and map being closed (D271); never waits for it.</summary>
-    private void StopCheckpointPass()
-    {
-        _checkpointPass?.Dispose();
-        _checkpointPass = null;
-        _effects.Follow(null);
-    }
-
-    /// <summary>
-    /// Starts the background checkpoint pass over the open demo and its map (D271): a pipeline of its own, bound by the same
-    /// methods as the window's (`LevelSystems.Bind`, `LevelSystems.BindGame`, `DemoSystems.Bind`, `MomentPresenter.Hear`), over
-    /// a reader of the window's own timeline (D294), on the pass's thread.
-    /// </summary>
-    /// <remarks>
-    /// Its seeks then follow it (`FramePresenter.Follow`). **No pass without a map**: with no geometry nothing animates, and a
-    /// map read later would make every checkpoint it kept a scene with no models.
-    /// </remarks>
-    private void StartCheckpointPass()
-    {
-        StopCheckpointPass();
-
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_timeline is not { } serves || _loaded is not { } map)
-        {
-            return;
-        }
-
-        GameContent? game = _game;
-        DemoSystems demos = _demoSystems;
-
-        // The `demo_*` ConVars as they stand, read here on the window's thread (B876 review 7, Sonnet, Fable M2): the pass
-        // thread must not read the console's store while the window writes it, and its checkpoints are kept under these
-        // values, so a change restarts it (`RestartCheckpointPassIfTheViewChanged`).
-        DemoViewConVars viewConVars = demos.ViewConVars();
-        _passViewConVars = viewConVars;
-
-        // **The demo's own camera, with the window's shape and settings now** (D272): one rig, the pass's, made on its thread and
-        // played once a tick from the first; a seek's light ticks cull by what it answered (`CheckpointPass.ShotAt`; B876 review
-        // 9, Fable M1). Its field of view and shape are the window's as they stand: a change restarts the pass (L2).
-        CameraWindow shape = _window();
-        ViewerSettings settings = _settingsOwner.Current;
-
-        _passCamera = CameraKeyNow();
-
-        // Its death cam reads the window's corpse record through a reader of its own (B876 fix 8c item 3), waiting for a tick
-        // the record has not reached (fix 8d item 4).
-        CorpseRecord? record = _models.Corpses.Record;
-        Func<string, PropModels.ModelFrames?> geometry = _models.Geometry;
-
-        Func<int, int, ObserverRagdoll?>? Corpses(CancellationToken waitWith) =>
-            record is not null && serves.Corpses is { } corpses ? new RecordedObserverRagdolls(record, corpses, geometry, waitWith).Of : null;
-
-        Posing? Open(CancellationToken token)
-        {
-            // **The window's own recording, through a reader of the pass's own** (D293, D294): the pass used to decode the whole
-            // demo a second time (72 s and 1.3-2 GB on f12) only because a timeline kept its sample between calls.
-            DemoTimeline timeline = serves.NewReader();
-
-            EntityModelSet models = new();
-            MomentScene moment = new(models, new ViewmodelScene(), NullLogger.Instance);
-            MomentPresenter moments = new(moment, new FrameLedger(), NullLogger.Instance);
-            PlayerAppearances appearances = new(NullLogger.Instance);
-
-            moments.Hear(models);
-            LevelSystems.Bind(moment, models, map, LevelLighting.Unlit(NullLogger.Instance));
-
-            if (game is not null)
-            {
-                LevelSystems.BindGame(moment, appearances, game);
-            }
-
-            moments.Appearances = appearances;
-            demos.Bind(moment, moments, appearances, timeline, new DemoPlayer(timeline) { ConVars = () => viewConVars });
-
-            return new Posing(timeline, models, moment, moments)
-            {
-                // The demo's own camera and the level's main-view walk, the pass's own instances (D272).
-                Camera = new DemoCamera(timeline, map, shape.Width, shape.Height, settings, Corpses(token)).At,
-                Leaves = map.Level.ViewLeaves(),
-            };
-        }
-
-        _checkpointPass = new CheckpointPass(serves, Open, _renderLog, _shutdown);
-        _effects.Follow(_checkpointPass);
-    }
-
-    /// <summary>The background checkpoint pass over the open demo, or null (D271).</summary>
-    private CheckpointPass? _checkpointPass;
-
-    /// <summary>How long <see cref="Dispose"/> waits for a cancelled pass to end before it says so and lets go (B910).</summary>
-    private static readonly TimeSpan PassStopWait = TimeSpan.FromSeconds(10);
-
-    /// <summary>The `demo_*` ConVars the running pass keeps its checkpoints under, or null with no pass.</summary>
-    private DemoViewConVars? _passViewConVars;
-
-    /// <summary>
-    /// What the pass's camera culls by that the window can change — its shape, its exclusive full screen (`FovRestricted`) and
-    /// `demo_fov_override`, the one setting a camera reads — or null with no pass: **its field of view and aspect cull** (B876
-    /// review 9, Fable L2, GLM 4), so a change restarts the pass, as a `demo_*` change does.
-    /// </summary>
-    private (int Width, int Height, bool Exclusive, float Fov)? _passCamera;
-
-    private (int Width, int Height, bool Exclusive, float Fov) CameraKeyNow()
-    {
-        CameraWindow shape = _window();
-
-        return (shape.Width, shape.Height, shape.FullScreenExclusive, _settingsOwner.Current.DemoFovOverride);
-    }
-
-    /// <summary>
-    /// Restarts the checkpoint pass when the window's `demo_*` ConVars no longer match the ones it keeps under (B876 review 7):
-    /// its checkpoints would otherwise mix two settings. Called once a frame on the window's thread.
-    /// </summary>
-    /// <returns>Whether it restarted.</returns>
-    internal bool RestartCheckpointPassIfTheViewChanged()
-    {
-        if (_checkpointPass is null || _passViewConVars is not { } kept ||
-            (_demoSystems.ViewConVars() == kept && _passCamera == CameraKeyNow()))
-        {
-            return false;
-        }
-
-        StartCheckpointPass();
-
-        // A seek under way restored a checkpoint kept under the old setting: begun again over the new pass's store (review 8, 5a).
-        _effects.RestartSeek();
-        return true;
-    }
-
-    /// <summary>The pass, for a test or a probe that waits on it; null with none.</summary>
-    public CheckpointPass? CheckpointPass => _checkpointPass;
 
 
     /// <summary><see cref="LoadMap"/>, with every reason the read gave about its map.</summary>
@@ -1089,7 +940,6 @@ public sealed partial class ViewerPresenter : IDisposable
             // without a world falls through the map for its whole life, and `Clear` on a map change
             // is what stops one outliving its geometry.
             StopCorpseRecord();
-            StopCheckpointPass();
             _models.Corpses.Clear();
 
             // **The corpses' environment is the ported driver's, with the map's collide in it** (D172, D179): the world, the
@@ -1578,8 +1428,8 @@ public sealed partial class ViewerPresenter : IDisposable
 
         Stopwatch taken = Stopwatch.StartNew();
 
-        // **Whatever ended it is said** (B876 review 9, Fable L5): a cancelled or failed record was silent, and the death cams
-        // that read it (the checkpoint pass's) then aim at no corpse past where it stopped.
+        // **Whatever ended it is said** (B876 review 9, Fable L5): a cancelled or failed record was silent, and a seek past
+        // where it stopped then steps its corpses again.
         CorpseRecording = record.Start(geometry, createWorld, surfaces, interval, token, clock).ContinueWith(
             ended =>
             {
@@ -1594,7 +1444,7 @@ public sealed partial class ViewerPresenter : IDisposable
                 }
                 else if (ended.IsFaulted)
                 {
-                    log.LogError(ended.Exception, "{Message}", $"{line}; failed, death cams aim at no corpse past it");
+                    log.LogError(ended.Exception, "{Message}", $"{line}; failed, corpses past it are simulated again");
                     ended.GetAwaiter().GetResult();
                 }
                 else
@@ -1771,7 +1621,6 @@ public sealed partial class ViewerPresenter : IDisposable
     private DemoLoadResult Apply(DecodedDemo decoded, (bool Drawn, IReadOnlyList<string> Said)? read = null)
     {
         _effects.DropSkip();
-        StopCheckpointPass();
         _demo = decoded.Demo;
         DecodedWith = decoded.Models;
         _timeline = decoded.Timeline;
@@ -2007,7 +1856,6 @@ public sealed partial class ViewerPresenter : IDisposable
     private DemoLoadResult CouldNotOpen(string path, Exception failure)
     {
         _effects.DropSkip();
-        StopCheckpointPass();
         _demo = null;
         _timeline = null;
         _items = [];

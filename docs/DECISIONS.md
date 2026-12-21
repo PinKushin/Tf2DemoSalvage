@@ -12668,3 +12668,16 @@ onto the host. The owner: *"ok good, lets go and make note of that stuff so you 
 - The test for every next step: does the host now hold the state where the engine's client holds it, and did the
   timeline's copy of it go? Something that keeps the timeline's shape, but now on the host, is the wrong turn.
 
+## D296 — the checkpoint pass is deleted: D271, D272 and D294 are superseded (2026-12-21)
+
+**What changed.** D271 (draw approximately, then snap), D272 (the pass culls with the demo's own camera) and D294 (a second
+thread poses the checkpoints) each answered a question about one machine: a background pass that posed the whole recording,
+because the state a seek needs was kept by the view. That state is now the host's, which a snapshot copies whole, so there
+is nothing left to pose ahead of time and the machine is gone (finding 118).
+
+**Provenance: the lead's, from the standing rules**, not a pick: one builder per piece of state (D293), state where the
+engine's client keeps it (D89, D283), and a timeline workaround is deleted, not ported (D295).
+
+**What still holds.** D270: a seek draws what playing there draws. D292: a jump the walk has yet to reach freezes the last
+frame, which is what stands where D271's approximate frame stood. D275: the HUD hears its whole reach.
+

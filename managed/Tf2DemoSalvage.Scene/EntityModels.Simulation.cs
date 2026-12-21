@@ -52,16 +52,6 @@ public sealed partial class EntityModelSet
         return held;
     }
 
-    /// <summary>Whether a pose only advances cycles — a skip's frame, which draws nothing (B504).</summary>
-    public bool SimulatesOnly { get; set; }
-
-    /// <summary>
-    /// Whether a pose runs only what advances a checkpoint's state (<see cref="SavedEntityState"/>): a pre-roll's light step,
-    /// before the ticks its target's own window rebuilds (D271, above Valve). The world pass simulates and stops: no faces,
-    /// no collation against a view that sees nothing. Every other pass runs whole.
-    /// </summary>
-    public bool LightStep { get; set; }
-
     /// <summary>Brings every entity's animation state up to date, before any bones are built.</summary>
     /// <param name="props">What exists at this tick.</param>
     /// <param name="seconds">Demo time, for advancing cycles.</param>
@@ -370,14 +360,6 @@ public sealed partial class EntityModelSet
             if (prop.Pose.Speed is not null && prop.Pose.Gestures is { Count: > 0 } stepped)
             {
                 StepGestureClocks(prop, skinned, stepped, seconds);
-            }
-
-            // **A frame that draws nothing stops here** (B504): what follows — layers, transitions, IK, the barrel, the duck
-            // jump — is `SetupBones`' input, and the engine builds bones only for what it draws. `C_BaseAnimating::Simulate`
-            // advances the cycle, which is all a skip's frame needs.
-            if (SimulatesOnly)
-            {
-                continue;
             }
 
             // **`MaintainSequenceTransitions` first, then `AccumulateLayers`**, which is the order

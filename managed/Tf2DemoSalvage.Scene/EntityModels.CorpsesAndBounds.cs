@@ -111,9 +111,8 @@ public sealed partial class EntityModelSet
     }
 
     /// <summary>
-    /// While true, passes step no corpse — for a seek's model-decal replay, which poses players at ticks it jumps between
-    /// and would otherwise make the corpse environment catch up across every gap (15.7 of 17.8 s on f12). A bullet cannot
-    /// decal a corpse, and the frame at the target steps them as a seek always has.
+    /// While true, passes step no corpse — for a seek's pre-roll, whose ticks would otherwise make the corpse environment
+    /// catch up across the jump (15.7 of 17.8 s on f12); the frame at the target steps them as a seek always has.
     /// </summary>
     public bool HoldsCorpses { get; set; }
 

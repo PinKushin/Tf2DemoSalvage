@@ -1099,8 +1099,8 @@ public sealed class MapAssets
     }
 
     /// <summary>
-    /// Concurrent because the background checkpoint pass (D271) poses through its own loader over these assets on its own
-    /// thread while the window's frame does (D283 group D); its lookups read here unlocked.
+    /// Concurrent because the corpse record (D181) reads and loads models over these assets on its own thread while the
+    /// window's frame does (D283 group D); its lookups read here unlocked.
     /// </summary>
     private readonly ConcurrentDictionary<string, PropModels.ModelFrames> _entityModels = new(StringComparer.OrdinalIgnoreCase);
 

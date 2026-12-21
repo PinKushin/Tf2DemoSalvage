@@ -138,7 +138,6 @@ public sealed partial class EntityModelSet
         _clientCycles.Clear();
         _propClocks.Clear();
         _mainSequences.Clear();
-        _replaySequences.Clear();
         _restartCycles.Clear();
         _gestureClocks.Clear();
         _slotChecks.Clear();

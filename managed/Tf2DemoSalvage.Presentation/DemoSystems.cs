@@ -237,9 +237,7 @@ public sealed class DemoSystems
     }
 
     /// <summary>
-    /// What a demo hands a moment, its presenter and the appearance: the one wiring of a posing pipeline to a recording, the
-    /// window's and the background checkpoint pass's alike (D271), so the pass cannot keep a checkpoint of a differently wired
-    /// scene.
+    /// What a demo hands a moment, its presenter and the appearance: the one wiring of a posing pipeline to a recording.
     /// </summary>
     /// <param name="moment">The moment.</param>
     /// <param name="moments">Its presenter, whose source this sets.</param>
@@ -248,7 +246,7 @@ public sealed class DemoSystems
     /// <param name="player">The demo player over <paramref name="timeline"/>, or null.</param>
     /// <param name="playback">
     /// The demo player being rebuilt as TF2's (D283), which draws the classes it has taken over; null draws all of them off
-    /// <paramref name="timeline"/>, as the background checkpoint pass does until step 6.
+    /// <paramref name="timeline"/>.
     /// </param>
     /// <remarks>
     /// The source's delegates read this instance's level and install halves (<see cref="World"/>, <see cref="GroundSurface"/>,

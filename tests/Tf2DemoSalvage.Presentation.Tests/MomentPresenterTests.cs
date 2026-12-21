@@ -67,29 +67,6 @@ public sealed class MomentPresenterTests
         source.LastPlayersInterpolating.ShouldBe(false);
     }
 
-    /// <summary>
-    /// **A paused frame's build steps the loader frozen** (D283 group D review 4, Fable F2, Gemini; D279): the build's own
-    /// step (a seek's landing, paused) holds back what it finishes, as the render frame's paused step does. A skip's frames
-    /// run whatever the transport says, and a played frame draws what it finishes. Each case asserts the scene's flag the
-    /// build reads (`MomentScene.Pack`), which `ModelLoaderTests` proves holds a load back.
-    /// </summary>
-    /// <param name="playing">Whether the transport plays.</param>
-    /// <param name="skipping">Whether a skip's frames are shown.</param>
-    /// <param name="frozen">Whether the build steps the loader frozen.</param>
-    [TestCase(false, false, true, TestName = "Show_PausedFrame_StepsLoadsFrozen")]
-    [TestCase(true, false, false, TestName = "Show_PlayedFrame_StepsLoadsLive")]
-    [TestCase(false, true, false, TestName = "Show_PausedSkipFrame_StepsLoadsLive")]
-    public void Show_AFrame_StepsLoadsFrozenOnlyWhenPaused(bool playing, bool skipping, bool frozen)
-    {
-        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene scene);
-        presenter.Source = new StubSource();
-        presenter.ShowsSkipFrames = skipping;
-
-        presenter.Show(11.5, View() with { Playing = playing });
-
-        scene.LoadsFrozen.ShouldBe(frozen);
-    }
-
     /// <remarks>
     /// **The viewer's pause and its resume reach the source before it samples** (B880 review 15, item 7): playing at 10,
     /// paused at 11.5 (the whole tick 11 held), resumed at 13.25 and playing on at 14 — the resume stands. **Its end is
@@ -246,28 +223,6 @@ public sealed class MomentPresenterTests
     }
 
     /// <remarks>
-    /// **A players-only show is no frame** (B873 review 15, Fable): a seek's model-decal replay poses players without a
-    /// `FRAME_START` (B873 review 12, item 9), so it neither ends nor starts the viewer's pause. Paused at 11.5, a playing
-    /// players-only show at 13, then the paused frame again: no resume. Counted as a frame, it handed 12 from then on.
-    /// </remarks>
-    [Test]
-    public void Show_APlayersOnlyShowWhilePaused_LeavesTheViewersPauseAlone()
-    {
-        StubSource source = new();
-        MomentPresenter presenter = Presenter(out FrameLedger _);
-        presenter.Source = source;
-
-        presenter.Show(10, View());
-        presenter.Show(11.5, View() with { Playing = false });
-        presenter.PlayersOnly = true;
-        presenter.Show(13, View());
-        presenter.PlayersOnly = false;
-        presenter.Show(11.5, View() with { Playing = false });
-
-        source.ViewerPauses.ShouldBe([null, null, null, null]);
-    }
-
-    /// <remarks>
     /// **A jump forgets the viewer's pause** (B880 review 16, item 3c): a pause held 11 and resumed at 12; a rewind to 5 then
     /// rebuilds the state, and a resume at 12 would hold every entity off the list until a latch it has not reached.
     /// </remarks>
@@ -318,9 +273,8 @@ public sealed class MomentPresenterTests
     /// interpolates, then sets bones up, so the next sample's cycle resets are judged against what this frame posed. Driven
     /// as the frame loop drives it, `NextFrame` before each `Show` (B878 review 1, Fable: that cleared the flag the first cut
     /// read). The first frame of a source reports nothing set up, before its sample (B878 review 2, Fable: else it blended
-    /// once and snapped). Shown at 10 and posed, shown at 11: a report for 10, made before 11's sample (the second). A
-    /// players-only pose in between — the decal replay's, at an earlier tick — sets nothing up and leaves it for 10 (review
-    /// 2, the cavecrew reviewer). Shown at 12 with 11 never posed: no report.
+    /// once and snapped). Shown at 10 and posed, shown at 11: a report for 10, made before 11's sample (the second).
+    /// Shown at 12 with 11 never posed: no report.
     /// </summary>
     [Test]
     public void Show_AfterAPosedFrame_ReportsItsSetupsBeforeSampling()
@@ -333,11 +287,6 @@ public sealed class MomentPresenterTests
         presenter.Show(10d, View());
         source.SetUpReports.ShouldBe([(10d, 0)], "the control: the first frame reports nothing set up");
         presenter.PoseNow();
-
-        presenter.PlayersOnly = true;
-        presenter.Show(9d, View());
-        presenter.PoseNow();
-        presenter.PlayersOnly = false;
 
         presenter.NextFrame(null);
         presenter.Show(11d, View());
@@ -668,27 +617,6 @@ public sealed class MomentPresenterTests
     }
 
     /// <remarks>
-    /// **A seek's players-only replay never asks for the frame's vision** (B873 review 7, item 7): the cvar's played-with
-    /// record is one call per drawn frame in playback order, and a replay at an earlier tick would read as a rewind and
-    /// reset it. The control: the same presenter drawing normally asks once.
-    /// </remarks>
-    /// <param name="playersOnly">Whether the build is a players-only replay.</param>
-    /// <param name="calls">How many times the source was asked.</param>
-    [TestCase(true, 0)]
-    [TestCase(false, 1)]
-    public void Show_APlayersOnlyReplay_AsksNoVisionFrame(bool playersOnly, int calls)
-    {
-        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
-        StubSource source = new() { VisionFlags = 1 };
-        presenter.Source = source;
-        presenter.PlayersOnly = playersOnly;
-
-        presenter.Show(tick: 10d, View());
-
-        source.VisionReads.Count.ShouldBe(calls);
-    }
-
-    /// <remarks>
     /// **The frame's flags before its props** (D283 group F, round 3): `OnRenderStart` computes them
     /// (`cdll_client_int.cpp:2151`) before the frame's `OnDataChanged`s build its corpses (`:2194`), and a corpse's gear reads
     /// the render a jump's replay made.
@@ -703,86 +631,6 @@ public sealed class MomentPresenterTests
         presenter.Show(tick: 10d, View());
 
         string.Join(",", source.FrameOrder).ShouldBe("vision,props");
-    }
-
-    /// <remarks>
-    /// **A players-only replay moves no frame's read tick** (B873 review 11, item 1): a seek's decal replay shows the
-    /// struck player at the decal's tick before the frame's own show. The engine renders no such frame, so a skip's batch
-    /// drawn at 20 in the host frame after the one drawn at 10 reads on from 10 (`At(20, 10)`), and the next host frame,
-    /// drawn at 30 after a replay at 25, from 20. Paused while skipping and playing both read on. The replay at 15 read
-    /// as a frame would have made the batch read on from 15, and the next from 25.
-    /// </remarks>
-    /// <param name="playing">Whether the transport plays; paused, the frames are a skip's.</param>
-    [TestCase(true)]
-    [TestCase(false)]
-    public void Show_APlayersOnlyReplayInsideHostFrames_LeavesEachFramesReadTick(bool playing)
-    {
-        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
-        StubSource source = new() { Recorder = null, VisionFlags = 0 };
-        presenter.Source = source;
-        presenter.ShowsSkipFrames = !playing;
-        MomentView view = View() with { Playing = playing };
-
-        void HostFrame(double replay, double tick)
-        {
-            presenter.HostFrame(true);
-            presenter.PlayersOnly = true;
-            presenter.Show(replay, view);
-            presenter.PlayersOnly = false;
-            presenter.Show(tick, view);
-            presenter.HostFrame(false);
-        }
-
-        presenter.HostFrame(true);
-        presenter.Show(10, view);
-        presenter.HostFrame(false);
-        HostFrame(replay: 15, tick: 20);
-        HostFrame(replay: 25, tick: 30);
-
-        source.VisionReads.ShouldBe([double.NegativeInfinity, 10d, 20d]);
-    }
-
-    /// <summary>
-    /// **A players-only replay announces no `FRAME_START`** (B873 review 12, item 9): it is no frame the engine renders, so
-    /// the frame shown before it keeps its start for the samples after it. Playing: the frame at 10, a decal replay at 9,
-    /// then the frame at 11 — two announcements, 10's and 11's; the replay announcing its own replaced the frame's start.
-    /// </summary>
-    [Test]
-    public void Show_APlayersOnlyReplayAfterTheFramesShow_AnnouncesNoFrameStart()
-    {
-        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
-        StubSource source = new() { Recorder = null, VisionFlags = 0 };
-        presenter.Source = source;
-        MomentView view = View() with { Playing = true };
-
-        presenter.Show(10, view);
-        presenter.PlayersOnly = true;
-        presenter.Show(9, view);
-        presenter.PlayersOnly = false;
-        presenter.Show(11, view);
-
-        source.FrameTicks.ShouldBe([10d, 11d]);
-    }
-
-    /// <remarks>
-    /// **A jump after a players-only replay still reads as a jump** (B873 review 11, item 1; `FramePresenter.Seek`'s plain
-    /// seek): playing at 100, the replay at 40 and the frame at 50. The frame is behind the last drawn (100), so it reads on
-    /// from the skip grid — negative infinity to the source — not from the replay's 40.
-    /// </remarks>
-    [Test]
-    public void Show_AJumpBehindAfterAPlayersOnlyReplay_ReadsAsAJump()
-    {
-        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
-        StubSource source = new() { Recorder = null, VisionFlags = 0 };
-        presenter.Source = source;
-
-        presenter.Show(100, View());
-        presenter.PlayersOnly = true;
-        presenter.Show(40, View());
-        presenter.PlayersOnly = false;
-        presenter.Show(50, View());
-
-        source.VisionReads[^1].ShouldBe(double.NegativeInfinity);
     }
 
     /// <remarks>
@@ -1221,52 +1069,16 @@ public sealed class MomentPresenterTests
     [Test]
     public void Show_ASourceWithAHiddenProp_HandsItToTheMoment()
     {
-        AssertHiddenProp(playersOnly: false);
-    }
-
-    /// <summary>A players-only replay builds no prop, so it asks for no hidden one either (B903 review 11).</summary>
-    [Test]
-    public void Show_APlayersOnlyReplay_HandsTheMomentNoHiddenProp()
-    {
-        AssertHiddenProp(playersOnly: true);
-    }
-
-    private static void AssertHiddenProp(bool playersOnly)
-    {
         const string model = "models/weapons/c_models/c_rocketlauncher/c_rocketlauncher.mdl";
         SceneProp hidden = new(40, model, ScenePropTrack.Classify(model), new ScenePose { Hidden = true });
         MomentScene scene = new(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance);
-        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource { AsleepEntity = 40, Hidden = hidden }, PlayersOnly = playersOnly };
+        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource { AsleepEntity = 40, Hidden = hidden } };
 
         presenter.Show(12d, View());
 
-        System.Func<int, SceneProp?>? hiddenAt = presenter.BuiltFor.ShouldNotBeNull().HiddenPropAt;
+        System.Func<int, SceneProp?> hiddenAt = presenter.BuiltFor.ShouldNotBeNull().HiddenPropAt.ShouldNotBeNull();
 
-        if (playersOnly)
-        {
-            hiddenAt.ShouldBeNull();
-            return;
-        }
-
-        hiddenAt.ShouldNotBeNull();
         (hiddenAt(40), hiddenAt(41)).ShouldBe((hidden, null));
-    }
-
-    /// <remarks>
-    /// **One players-only flag** (B876 review 6): the seek's decal replay sets the presenter's, and the models' — which keeps
-    /// the replay from writing the main-sequence cache — follows it both ways, so no path can set one and leave the other.
-    /// </remarks>
-    [Test]
-    public void PlayersOnly_SetOnThePresenter_ReachesTheModels()
-    {
-        EntityModelSet models = new();
-        MomentPresenter moments = new(new MomentScene(models, new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance);
-
-        moments.PlayersOnly = true;
-        models.PlayersOnly.ShouldBeTrue();
-
-        moments.PlayersOnly = false;
-        models.PlayersOnly.ShouldBeFalse();
     }
 
     /// <summary>
@@ -1294,7 +1106,7 @@ public sealed class MomentPresenterTests
     [TestCase(false)]
     public void Source_SetToANewSource_HearsEveryModelAgain(bool replaced)
     {
-        EntityModelSet models = new() { Geometry = _ => DemoCameraSeekTests.Minigun() };
+        EntityModelSet models = new() { Geometry = _ => SeekBatchTests.Minigun() };
         MomentPresenter presenter = new(new MomentScene(models, new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance);
         StubSource first = new();
         StubSource second = new();
@@ -1302,7 +1114,7 @@ public sealed class MomentPresenterTests
 
         presenter.Hear(models);
         presenter.Source = first;
-        models.Add(props, _ => DemoCameraSeekTests.Minigun());
+        models.Add(props, _ => SeekBatchTests.Minigun());
         models.Instances(props, [], seconds: 0d);
         first.NewModels.Count.ShouldBe(1, "the control: the first source heard the model");
 

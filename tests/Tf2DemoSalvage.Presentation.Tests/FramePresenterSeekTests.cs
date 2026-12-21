@@ -14,8 +14,8 @@ using Tf2DemoSalvage.Scene;
 namespace Tf2DemoSalvage.Presentation.Tests;
 
 /// <summary>
-/// What a seek rebuilds before its moment is shown, as it left the view (D214): the entities posed one frame a tick from a
-/// checkpoint (D270, above Valve) and the decals' replay.
+/// What a seek rebuilds before its moment is shown, as it left the view (D214): the ticks before its target played one
+/// frame a tick (D270, above Valve).
 /// </summary>
 /// <remarks>
 /// The demo is one this file wrote (D38, D213): one player, and a temp entity late enough that the timeline spans a few
@@ -143,7 +143,7 @@ public sealed class FramePresenterSeekTests
         public List<double> Shown { get; } = [];
 
         /// <summary>What was held still each time the window was asked to show a tick.</summary>
-        public List<(bool Corpses, bool EntitiesOnly, bool SimulatesOnly, bool PlayersOnly)> Held { get; } = [];
+        public List<(bool Corpses, bool EntitiesOnly)> Held { get; } = [];
 
         /// <summary>Called each time the window is asked to show a tick, for a test that reads the presenter there.</summary>
         public Action? InShow { get; set; }
@@ -174,7 +174,7 @@ public sealed class FramePresenterSeekTests
 
                     InFlight.Add(Queue?.InFlight ?? false);
                     Shown.Add(shown);
-                    Held.Add((Models.HoldsCorpses, Moment.EntitiesOnly, Models.SimulatesOnly, Moments.PlayersOnly));
+                    Held.Add((Models.HoldsCorpses, Moment.EntitiesOnly));
                     InShow?.Invoke();
 
                     return Frame(shown, demoFrameSeconds);
@@ -257,8 +257,8 @@ public sealed class FramePresenterSeekTests
         }
 
         seek.Shown[^1].ShouldBe(300d, "the moment asked of the new demo is shown");
-        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {500 - Timeline.FirstTick} ticks before 500 ").ShouldBe(0, "the old pre-roll never landed");
-        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {300 - seek.Demo.FirstTick} ticks before 300 ").ShouldBe(1, "from the new demo's start");
+        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {FramePresenter.PreRollTicks} ticks before 500 ").ShouldBe(0, "the old pre-roll never landed");
+        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {FramePresenter.PreRollTicks} ticks before 300 ").ShouldBe(1, "the new demo's own pre-roll");
     }
 
     /// <summary>The close and load paths' call: `RenderFrame` steps nothing during a map read, so nothing else would end the seek.</summary>
@@ -318,13 +318,15 @@ public sealed class FramePresenterSeekTests
         seek.Step();
 
         seek.Frames.Skipping.ShouldBeTrue("the control: between batches");
-        seek.Shown.ShouldBeEmpty("its light ticks show nothing, and the frame shows nothing of its own");
+        seek.Shown.ShouldBe(
+            [.. Enumerable.Range(500 - FramePresenter.PreRollTicks, FramePresenter.RewindTicksPerFrame).Select(static tick => (double)tick)],
+            "the batch's ticks, and the frame shows nothing of its own");
         seek.Models.HoldsCorpses.ShouldBeTrue("held for the pose that follows it in the camera stage");
 
         seek.Frames.FinishSkip();
 
         seek.Models.HoldsCorpses.ShouldBeFalse("released at the landing");
-        seek.Held[^1].ShouldBe((false, false, false, false));
+        seek.Held[^1].ShouldBe((false, false));
     }
 
     /// <summary>
@@ -391,8 +393,8 @@ public sealed class FramePresenterSeekTests
         seek.Show(490d);
         seek.Frames.FinishSkip();
 
-        seek.Shown.ShouldAllBe(tick => tick >= 490 - SceneCheckpoints.PreRollTicks, "a step back shows only its window");
-        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {490 - 267} ticks before 490 ").ShouldBe(1, "posed from the checkpoint at 266");
+        seek.Shown.ShouldAllBe(tick => tick >= 490 - FramePresenter.PreRollTicks, "a step back shows only its window");
+        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {FramePresenter.PreRollTicks} ticks before 490 ").ShouldBe(1);
         seek.Shown[^1].ShouldBe(490d);
     }
 
@@ -400,8 +402,7 @@ public sealed class FramePresenterSeekTests
     /// **A rewind rebuilds what playing accumulated in its entities** (B527, `docs/memory/a-seek-rebuilds-what-playing-accumulated.md`):
     /// a transition fading out, the minigun's barrel speed and the duck jump are each built frame by frame, and
     /// each forgets its past within a second. So a rewind forgets every entity's state and poses the two seconds before its target from
-    /// the timeline — entities only, no demo read (D246) — then shows the target. Since D270 the window
-    /// starts after the newest checkpoint a pre-roll back (266, kept by the seek to 500), which here is the two seconds before 400.
+    /// the host — entities only (D246) — then shows the target.
     /// </remarks>
     [Test]
     public void Rewind_AStepBack_PosesTheTwoSecondsBeforeItsTargetSilently()
@@ -422,47 +423,11 @@ public sealed class FramePresenterSeekTests
         List<double> preRoll = seek.Shown[..^1];
 
         // A paused seek's window ends on its target, the played frame before the paused landing (review 7 C).
-        preRoll.ShouldBe([.. Enumerable.Range(400 - SceneCheckpoints.PreRollTicks, SceneCheckpoints.PreRollTicks + 1).Select(static tick => (double)tick)]);
-        // The window's shows set bones up as played frames do (B876 review 7 A).
-        seek.Held[..^1].ShouldAllBe(held => held.EntitiesOnly && !held.SimulatesOnly && held.Corpses);
+        preRoll.ShouldBe([.. Enumerable.Range(400 - FramePresenter.PreRollTicks, FramePresenter.PreRollTicks + 1).Select(static tick => (double)tick)]);
+        seek.Held[..^1].ShouldAllBe(held => held.EntitiesOnly && held.Corpses);
 
         // Everything put back as it was before the rewind: the target is shown whole, its corpses stepped.
-        seek.Held[^1].ShouldBe((false, false, false, false), "the target is shown with nothing held");
-    }
-
-    /// <summary>
-    /// **A seek poses on from the newest checkpoint at least a pre-roll back** (D270, above Valve), light up to its target's
-    /// own window and through the window's show over it (D271): the seek to 500 posed every tick from the demo's first, light to
-    /// 366, and kept 133 and 266 — a light tick keeps a checkpoint, a window's does not; the rewind to 450 restores 266 — the
-    /// newest at or before 450 − 133 — and poses 267 to 449 (183 ticks, not the 133 of the two seconds before it), the window
-    /// showing 317 to 449. The forward seek to 900 then restores 266 again, poses 267 to 899 and keeps 399, 532 and 665 on the
-    /// way, showing 767 to 899.
-    /// </summary>
-    [Test]
-    public void Seek_AfterCheckpointsWereKept_PosesOnFromTheNewestAtLeastAPreRollBack()
-    {
-        Seeking seek = new();
-
-        seek.Frames.SkipsAcrossFrames = true;
-        seek.Show(500d);
-        seek.Frames.FinishSkip();
-        seek.Frames.Checkpoints.ShouldBe(2, "the control: the first seek's light ticks kept 133 and 266");
-        seek.Shown.Clear();
-
-        seek.Show(450d);
-        seek.Frames.FinishSkip();
-
-        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} 183 ticks before 450 ").ShouldBe(1, "posed from 267, after the checkpoint at 266");
-        // Paused: the window runs through the target, then the landing (review 7 C).
-        seek.Shown.ShouldBe([.. Enumerable.Range(317, 450 - 317 + 1).Select(static tick => (double)tick), 450d]);
-
-        seek.Shown.Clear();
-        seek.Show(900d);
-        seek.Frames.FinishSkip();
-
-        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} 633 ticks before 900 ").ShouldBe(1, "posed from 267 again");
-        seek.Frames.Checkpoints.ShouldBe(5, "399, 532 and 665 kept by its light ticks");
-        seek.Shown.TakeLast(135).ShouldBe([.. Enumerable.Range(767, 900 - 767 + 1).Select(static tick => (double)tick), 900d]);
+        seek.Held[^1].ShouldBe((false, false), "the target is shown with nothing held");
     }
 
     /// <remarks>
@@ -486,7 +451,7 @@ public sealed class FramePresenterSeekTests
         seek.Frames.FinishSkip();
 
         // Paused: the window runs through the target, then the landing (review 7 C).
-        seek.Shown.Count.ShouldBe(SceneCheckpoints.PreRollTicks + 2, "the control: the pre-roll ran");
+        seek.Shown.Count.ShouldBe(FramePresenter.PreRollTicks + 2, "the control: the pre-roll ran");
         skipping[..^1].ShouldAllBe(static skipped => skipped);
         skipping[^1].ShouldBeFalse();
         seek.Frames.Skipping.ShouldBeFalse();
@@ -524,12 +489,12 @@ public sealed class FramePresenterSeekTests
 
         seek.Frames.FinishSkip();
 
-        int posed = seek.Shown.LastIndexOf(410d - SceneCheckpoints.PreRollTicks);
+        int posed = seek.Shown.LastIndexOf(410d - FramePresenter.PreRollTicks);
 
         // A drawn frame between two batches shows the tick its batch posed last, so the window's ticks repeat but never go back.
         seek.Shown[posed..].ShouldBeInOrder();
-        seek.Shown[posed..].Distinct().ShouldBe([.. Enumerable.Range(410 - SceneCheckpoints.PreRollTicks, SceneCheckpoints.PreRollTicks + 1).Select(static tick => (double)tick)]);
-        seek.Held[^1].ShouldBe((false, false, false, false), "the target is shown with nothing held");
+        seek.Shown[posed..].Distinct().ShouldBe([.. Enumerable.Range(410 - FramePresenter.PreRollTicks, FramePresenter.PreRollTicks + 1).Select(static tick => (double)tick)]);
+        seek.Held[^1].ShouldBe((false, false), "the target is shown with nothing held");
         seek.Frames.Skipping.ShouldBeFalse();
     }
 
@@ -574,12 +539,12 @@ public sealed class FramePresenterSeekTests
         seek.Frames.FinishSkip();
         seek.Show(400d);
         seek.Frames.Skipping.ShouldBeTrue("the control: the rebuild is under way");
-        seek.ThrowAt = 400 - SceneCheckpoints.PreRollTicks + 2;
+        seek.ThrowAt = 400 - FramePresenter.PreRollTicks + 2;
 
         Should.Throw<InvalidOperationException>(() => seek.Step());
 
         seek.Frames.Skipping.ShouldBeFalse();
-        (seek.Models.HoldsCorpses, seek.Moment.EntitiesOnly, seek.Models.SimulatesOnly).ShouldBe((false, false, false));
+        (seek.Models.HoldsCorpses, seek.Moment.EntitiesOnly).ShouldBe((false, false));
         seek.Shown.Clear();
 
         seek.Show(300d, jump: false);
@@ -704,16 +669,14 @@ public sealed class FramePresenterSeekTests
     }
 
     [Test]
-    public void ShowMomentOver_APreRollsShows_AreShownWithCorpsesHeldAndOnlyEntitiesSimulatedAndTheMomentIsNot()
+    public void ShowMomentOver_APreRollsShows_AreShownWithCorpsesHeldAndEntitiesOnlyAndTheMomentIsNot()
     {
         Seeking seek = new();
 
         seek.Show(500d);
 
-        // The window's shows set bones up as played frames do, so not SimulatesOnly (B876 review 7 A).
-        seek.Held.Take(seek.Held.Count - 1).Distinct()
-            .ShouldBe([(true, true, false, false)], "every window show: HoldsCorpses, EntitiesOnly, its bones set up");
-        seek.Held[^1].ShouldBe((false, false, false, false), "and the moment itself is shown with nothing held");
+        seek.Held.Take(seek.Held.Count - 1).Distinct().ShouldBe([(true, true)], "every window show");
+        seek.Held[^1].ShouldBe((false, false), "and the moment itself is shown with nothing held");
     }
 
     [Test]
@@ -762,23 +725,21 @@ public sealed class FramePresenterSeekTests
     }
 
     /// <summary>
-    /// The first seek poses every tick from the start, then the moment (D270), with or without sound scripts — light, keeping
-    /// 133 and 266, up to the target's own window, which the window shows (D271). Before B876 a seek with scripts walked TF2's
-    /// skip frames first.
+    /// The first seek poses its target's own window, then the moment (D270), with or without sound scripts; the demo's state is
+    /// the host's, landed from its walk. Before B876 a seek with scripts walked TF2's skip frames first.
     /// </summary>
     /// <param name="scripts">Whether the sound presenter has a catalog.</param>
     [TestCase(true)]
     [TestCase(false)]
-    public void ShowMomentOver_TheFirstSeek_PosesEveryTickFromTheStartThenShowsTheMoment(bool scripts)
+    public void ShowMomentOver_TheFirstSeek_PosesItsWindowThenShowsTheMoment(bool scripts)
     {
         Seeking seek = new(scripts);
 
         seek.Show(500d);
 
-        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {500 - Timeline.FirstTick} ticks before 500 ").ShouldBe(1);
-        seek.Frames.Checkpoints.ShouldBe(2);
+        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {FramePresenter.PreRollTicks} ticks before 500 ").ShouldBe(1);
         // Paused: the window runs through the target, then the landing (review 7 C).
-        seek.Shown.ShouldBe([.. Enumerable.Range(500 - SceneCheckpoints.PreRollTicks, SceneCheckpoints.PreRollTicks + 1).Select(static tick => (double)tick), 500d]);
+        seek.Shown.ShouldBe([.. Enumerable.Range(500 - FramePresenter.PreRollTicks, FramePresenter.PreRollTicks + 1).Select(static tick => (double)tick), 500d]);
     }
 
     /// <summary>

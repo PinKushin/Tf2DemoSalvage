@@ -13,11 +13,11 @@ namespace Tf2DemoSalvage.Presentation;
 /// **The engine keeps none**: `CParticleProperty::UpdateControlPoint` (particle_property.cpp:560-640) reads a followed point
 /// from the entity as it stands, one frame at a time. A landing here rebuilds its effects from an offer, stepping each from
 /// up to two seconds back, so it needs where the point stood on each of those ticks. The seek's own window drew exactly those
-/// ticks on the way (<see cref="SceneCheckpoints.PreRollTicks"/>), so what it drew is kept instead of asked of the recording.
+/// ticks on the way (<see cref="FramePresenter.PreRollTicks"/>), so what it drew is kept instead of asked of the recording.
 /// </remarks>
 internal sealed class DrawnPlayerHistory
 {
-    private readonly Slot[] _slots = new Slot[SceneCheckpoints.PreRollTicks + 1];
+    private readonly Slot[] _slots = new Slot[FramePresenter.PreRollTicks + 1];
 
     /// <summary>Keeps what a frame drew, in place of what an earlier frame of the same tick did.</summary>
     /// <param name="tick">The whole tick shown.</param>

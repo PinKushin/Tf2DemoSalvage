@@ -92,6 +92,8 @@ public sealed class ModelLoaderTests
                 ? wire ?? own.ModelPath
                 : null,
         };
+        // The render frame's own step, before what it references (`MomentPresenter.NextFrame`).
+        _ = scene.StepLoads();
         scene.Build([], props, info);
         scene.Pose(info);
         return scene.Instances.Count;
@@ -225,78 +227,14 @@ public sealed class ModelLoaderTests
     }
 
     /// <summary>
-    /// **A players-only show neither steps the loader nor references a model** (review 4, Fable F1): a seek's decal replay
-    /// re-shows earlier ticks, which no playthrough frame steps again, and its lists hold the players alone. A drawn frame
-    /// queues the medkit; a players-only show after it leaves the queue for the next step. The control: a full show steps,
-    /// finishing the medkit itself, so the next step has nothing left.
+    /// **A render frame steps the loader while a seek's pre-roll runs, a paused one included** (D283 group G): the loader is
+    /// the engine's, on the wall clock, so a frame between the pre-roll's batches is a frame, and what it finishes is not held
+    /// back by D279's freeze. The control: the paused frame with no pre-roll holds it back.
     /// </summary>
-    [TestCase(true, TestName = "Pack_APlayersOnlyShow_StepsNothing")]
-    [TestCase(false, TestName = "Pack_AFullShow_StepsTheLoader")]
+    [TestCase(true, 1, TestName = "NextFrame_PausedWhileASeeksPreRollRuns_DrawsTheLoadItFinishes")]
+    [TestCase(false, 0, TestName = "NextFrame_PausedWithNoPreRoll_HoldsTheLoadBack")]
     [Category(TestCategories.MutationHeavy)]
-    public void Pack_AShow_StepsTheLoaderUnlessPlayersOnly(bool playersOnly)
-    {
-        (MomentScene scene, ModelLoader loader) = Scene(Level(Medkit), () => 0);
-        Frame(scene, 1, MedkitProp).ShouldBe(0, "pending");
-
-        // As a seek's decal replay sets it: its lists hold the players alone, so no medkit is listed.
-        scene.PlayersOnly = playersOnly;
-        _ = Frame(scene, 2);
-
-        loader.Step().Finished.ShouldBe(playersOnly ? [Medkit] : []);
-    }
-
-    /// <summary>
-    /// **A players-only show keeps a loaded model's reference** (review 5, Gemini): its lists hold the players alone, and
-    /// taken as references they would let the medkit go, so a decal replay longer than the unload delay would unload a model
-    /// its entity still holds. The control: a full show with no medkit lets it go.
-    /// </summary>
-    [TestCase(true, false, TestName = "Pack_APlayersOnlyShowAfterALoad_KeepsTheModelsReference")]
-    [TestCase(false, true, TestName = "Pack_AFullShowWithoutTheModel_ReleasesItsReference")]
-    [Category(TestCategories.MutationHeavy)]
-    public void Pack_AShowWithoutTheModel_ReleasesItUnlessPlayersOnly(bool playersOnly, bool unloads)
-    {
-        long now = 0;
-        (MomentScene scene, ModelLoader _) = Scene(Level(Medkit), () => now);
-
-        Frame(scene, 1, MedkitProp);
-        Frame(scene, 2, MedkitProp);
-        Frame(scene, 3, MedkitProp).ShouldBe(1, "the control: the medkit is loaded and drawn");
-
-        scene.PlayersOnly = playersOnly;
-        _ = Frame(scene, 4);
-        scene.PlayersOnly = false;
-        scene.StepLoads().ShouldBeEmpty("the first played step starts the wall clock");
-
-        now = 600_000;
-        scene.StepLoads().ShouldBe(unloads ? [Medkit] : []);
-    }
-
-    /// <summary>
-    /// **A paused seek's landing holds back what its step finishes** (review 4, Fable F2, Gemini; D279): the landing is the
-    /// paused frame after the target, so a load it finishes is drawn on the resume, as a paused playthrough's frame holds it.
-    /// The control: an unpaused build draws it in the frame that finishes it.
-    /// </summary>
-    [TestCase(true, 0, TestName = "Pack_APausedLanding_HoldsBackTheLoadItFinishes")]
-    [TestCase(false, 1, TestName = "Pack_APlayedBuild_DrawsTheLoadItFinishes")]
-    [Category(TestCategories.MutationHeavy)]
-    public void Pack_ALoadFinishedInTheBuild_IsDrawnUnlessFrozen(bool frozen, int drawn)
-    {
-        (MomentScene scene, ModelLoader _) = Scene(Level(Medkit), () => 0);
-
-        Frame(scene, 1, MedkitProp).ShouldBe(0, "pending");
-
-        scene.LoadsFrozen = frozen;
-        Frame(scene, 2, MedkitProp).ShouldBe(drawn);
-    }
-
-    /// <summary>
-    /// **A render frame takes no loader step while a seek's pre-roll runs** (review 3, Fable): the pre-roll's ticks step on
-    /// the demo's clock, as the playthrough's did (D270). The control: the same render frame with no pre-roll steps.
-    /// </summary>
-    [TestCase(true, 0, TestName = "NextFrame_WhileASeeksPreRollRuns_TakesNoLoaderStep")]
-    [TestCase(false, 1, TestName = "NextFrame_WithNoPreRoll_TakesTheLoaderStep")]
-    [Category(TestCategories.MutationHeavy)]
-    public void NextFrame_APendingLoad_StepsOnlyWithNoPreRoll(bool rebuilding, int drawn)
+    public void NextFrame_APausedFrameFinishingALoad_DrawsItOnlyDuringAPreRoll(bool rebuilding, int drawn)
     {
         (MomentScene scene, ModelLoader _) = Scene(Level(Medkit), () => 0);
         Tf2DemoSalvage.Presentation.MomentPresenter presenter = new(scene, new Tf2DemoSalvage.Presentation.FrameLedger(), NullLogger.Instance);
@@ -305,53 +243,10 @@ public sealed class ModelLoaderTests
 
         // As a seek's `BeginRebuild` sets it, and its landing clears it.
         presenter.ShowsSkipFrames = rebuilding;
-        presenter.NextFrame(null);
+        presenter.NextFrame(null, viewerPaused: true);
         scene.Pose(First);
 
         scene.Instances.Count.ShouldBe(drawn);
-    }
-
-    /// <summary>
-    /// **A seek restores the loader with the set** (D270, B928): a checkpoint keeps which models are loaded, referenced and
-    /// stamped, and the unload clock. A rewind to before a model's load draws it a frame late again, as the playthrough did;
-    /// a forward seek lands with the playthrough's unloads. The control in each: the live state before the restore.
-    /// </summary>
-    [Test]
-    [Category(TestCategories.MutationHeavy)]
-    public void Restore_ACheckpointFromBeforeALoad_DrawsTheModelAFrameLateAgain()
-    {
-        EntityModelSet models = new();
-        ModelLoader loader = new(Level(Medkit), () => 0);
-        models.Geometry = loader.Geometry;
-        MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance) { Loader = loader, Upload = new Uploads() };
-        SavedEntityState before = models.Save();
-
-        Frame(scene, 1, MedkitProp);
-        Frame(scene, 2, MedkitProp).ShouldBe(1, "the control: loaded on the playthrough");
-
-        models.Restore(before);
-
-        loader.Save().Fingerprint().ShouldBe(before.Fingerprint().Split('\n')[^1]);
-        (Frame(scene, 1, MedkitProp), Frame(scene, 2, MedkitProp)).ShouldBe((0, 1));
-    }
-
-    /// <summary>
-    /// **The replay's unload clock is the playthrough's demo time** (D270): a pass stepping one frame a tick unloads a model
-    /// released 150 demo seconds earlier, whatever wall time the pass took. The control: one tick short.
-    /// </summary>
-    [TestCase(9_999, false, TestName = "StepAt_OneTickShortOfTheUnloadTime_Keeps")]
-    [TestCase(10_000, true, TestName = "StepAt_TheUnloadTimeInDemoSeconds_Unloads")]
-    [Category(TestCategories.MutationHeavy)]
-    public void StepAt_AReleasedModel_UnloadsOnTheDemoClock(int tick, bool unloads)
-    {
-        (MomentScene scene, ModelLoader loader) = Scene(Level(Medkit), () => 0);
-
-        Frame(scene, 1, MedkitProp);
-        Frame(scene, 2, MedkitProp);
-        Frame(scene, 3);
-
-        // Released at tick 3; 150 s at 0.015 s a tick is 10,000 ticks.
-        loader.StepAt((tick + 3) * 0.015).Unloaded.ShouldBe(unloads ? [Medkit] : []);
     }
 
     /// <summary>
@@ -381,6 +276,7 @@ public sealed class ModelLoaderTests
         scene.Build([], [medkit], info);
         scene.Pose(info);
         int first = scene.Instances.Count;
+        _ = scene.StepLoads();
         scene.Build([], [medkit], next);
         scene.Pose(next);
         int second = scene.Instances.Count;
@@ -434,46 +330,6 @@ public sealed class ModelLoaderTests
         ], 1_000);
 
         (assets.Geometry(Hat) is not null).ShouldBe(loads);
-    }
-
-    /// <summary>
-    /// **A checkpoint saved while a frozen frame held a load back restores it drawable** (review 3, Fable, Gemini): the
-    /// pause and its reveal are not saved. The control: the live loader, still frozen, draws nothing of it.
-    /// </summary>
-    [Test]
-    [Category(TestCategories.MutationHeavy)]
-    public void Restore_ACheckpointSavedWhileALoadWasHeldBack_DrawsIt()
-    {
-        long now = 0;
-        (MomentScene scene, ModelLoader loader) = Scene(Level(Medkit), () => now);
-
-        Frame(scene, 1, MedkitProp);
-        scene.StepLoads(frozen: true);
-        loader.Geometry(Medkit).ShouldBeNull("the control: finished while frozen, held back");
-
-        loader.Restore(loader.Save());
-        loader.Geometry(Medkit).ShouldNotBeNull();
-    }
-
-    /// <summary>
-    /// **A seek's first tick steps on the checkpoint's clock** (review 3, Fable): a played frame's step before the restore
-    /// does not stand for it. The control: with no restore between, the frame's step was taken.
-    /// </summary>
-    [TestCase(true, true, TestName = "StepAtUnlessStepped_AfterARestore_Steps")]
-    [TestCase(false, false, TestName = "StepAtUnlessStepped_AfterAPlayedStep_DoesNot")]
-    public void StepAtUnlessStepped_AfterAPlayedStep_StepsOnlyAfterARestore(bool restored, bool steps)
-    {
-        ModelLoader loader = new(Level());
-        SavedLoader saved = loader.Save();
-
-        _ = loader.Step();
-
-        if (restored)
-        {
-            _ = loader.Restore(saved);
-        }
-
-        (loader.StepAtUnlessStepped(1d) is not null).ShouldBe(steps);
     }
 
     /// <summary>

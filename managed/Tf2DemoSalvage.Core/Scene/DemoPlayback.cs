@@ -935,7 +935,7 @@ public sealed class DemoPlayback : IDisposable
     /// </summary>
     /// <returns>The walk, done at `dem_stop` or once this playback is disposed; faulted if the demo fails to play.</returns>
     /// <remarks>
-    /// A thread of its own at below-normal priority, as the checkpoint pass runs: a whole demo's decode on the pool would
+    /// A thread of its own at below-normal priority: a whole demo's decode on the pool would
     /// starve the frame's workers.
     /// </remarks>
     public Task WalkAhead() =>

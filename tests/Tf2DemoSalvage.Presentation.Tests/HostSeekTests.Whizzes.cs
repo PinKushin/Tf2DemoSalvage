@@ -14,7 +14,7 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// **The tracers' near-miss whiz after a seek** (B876 fix 11): only the view knows whom a tracer passes, so its 0.1 s wait is
 /// the sound presenter's, decided by a seek's window as playing does.
 /// </summary>
-public sealed partial class CheckpointPassTests
+public sealed partial class HostSeekTests
 {
     /// <summary>The camera that hears the tracers: ten units beside their path.</summary>
     private static readonly FreeCamera Listening = new() { Origin = (250f, 510f, 64f), Angles = (0f, 0f, 0f), Aspect = 16f / 9f };

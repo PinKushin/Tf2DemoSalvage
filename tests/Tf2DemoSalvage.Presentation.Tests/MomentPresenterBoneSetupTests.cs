@@ -17,37 +17,6 @@ public sealed class MomentPresenterBoneSetupTests
         new(7, "models/props_gameplay/resupply_locker.mdl", SceneModelKind.Studio, new ScenePose { X = 100f }, null);
 
     /// <summary>
-    /// **A players-only pose between a real one and its report does not take the real one's builds away** (B878 review 3,
-    /// Sonnet, the cavecrew reviewer): every pose starts a world pass whose builds alone the scene names. Shown and posed at
-    /// 10 with the locker, then the decal replay's players-only show and pose at 9: the report at the next frame names the
-    /// locker, for 10. The control: the first frame reports nothing set up.
-    /// </summary>
-    [Test]
-    public void Show_AfterAPlayersOnlyPose_StillReportsTheRealPosesBuilds()
-    {
-        EntityModelSet models = new();
-        models.Add([Locker], path => ModelFramesFixture.OneSecondLoop(path) with { HeaderBounds = new StudioBox(-16f, -16f, 0f, 16f, 16f, 64f) });
-        MomentPresenter presenter = new(new MomentScene(models, new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance);
-        Source source = new();
-        presenter.Source = source;
-
-        presenter.NextFrame(null);
-        presenter.Show(10d, View());
-        presenter.PoseNow();
-
-        presenter.PlayersOnly = true;
-        presenter.Show(9d, View());
-        presenter.PoseNow();
-        presenter.PlayersOnly = false;
-
-        presenter.NextFrame(null);
-        presenter.Show(11d, View());
-
-        source.Reports.ConvertAll(report => (report.Tick, string.Join(',', report.Entities)))
-            .ShouldBe([(10d, string.Empty), (10d, "7")]);
-    }
-
-    /// <summary>
     /// **A rewind reports no setup of the frame before it** (D270; B876 review 7 E): shown and posed at 800 with the locker,
     /// then a rewind to 500 through the production frame presenter — every report after the rewind began names a tick of its
     /// window or its landing, never 800, which no frame of the playthrough to 500 posed. The control: before the rewind the

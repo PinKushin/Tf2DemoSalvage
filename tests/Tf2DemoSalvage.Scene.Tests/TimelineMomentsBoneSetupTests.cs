@@ -46,7 +46,7 @@ public sealed class TimelineMomentsBoneSetupTests
 
     /// <summary>
     /// **A seek forgets the view's bone setups** (D270, B876 review 7 E): played to 45 posing the prop throughout, then sought
-    /// back (the production restore, <see cref="TimelineMoments.RestoreFeet"/>) and played from 10 posing nothing, the cycle at
+    /// back (the production reset, <see cref="TimelineMoments.ForgetView"/>) and played from 10 posing nothing, the cycle at
     /// 40 is the one a playthrough from 10 posing nothing samples — not one judged against the setup at 45 kept from before.
     /// The control: the playthrough's differs from one that posed the prop at 39.
     /// </summary>
@@ -81,7 +81,7 @@ public sealed class TimelineMomentsBoneSetupTests
         TimelineMoments sought = Moments();
 
         Played(sought, 10, 46, prop);
-        sought.RestoreFeet(null);
+        sought.ForgetView();
 
         Played(sought, 10, 40, []).ShouldBe(playthrough);
         Played(Moments(), 10, 40, prop).ShouldNotBe(playthrough, "the control: a setup changes the sample");

@@ -16,45 +16,31 @@ public sealed class PlayerFeetTests
     private const float Eyes = 100f;
 
     /// <summary>
-    /// **A seek draws the feet playing through drew** (D270, above Valve): standing feet keep a turn made long before, so a
-    /// seek restores them from a checkpoint (<see cref="PlayerFeet.Save"/>) taken one frame a tick, and turns them on one
-    /// frame a tick. Eyes at 0 to 120, then 100, then 30 from 160: the feet stop inside the 45 degree allowance and keep it.
-    /// The restoring feet had drawn 300 first. The control, restored from nothing, plants him under his eyes at 30.
+    /// **A seek forgets the feet drawn before it** (D270): eyes at 100 for 200 ticks leave the feet turned, and asked again
+    /// after <see cref="PlayerFeet.Forget"/> they stand as a set that drew nothing before. The control: without it they keep
+    /// their turn.
     /// </summary>
-    [TestCase(true, TestName = "Restore_ACheckpointThenATickAFrame_DrawsThePlaythroughsFeet")]
-    [TestCase(false, TestName = "Restore_NothingThenATickAFrame_PlantsAnotherYaw")]
-    public void Restore_ThenATickAFrame_DrawsWhatTheCheckpointCarries(bool kept)
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Forget_ThenAFrame_DrawsAsFeetThatDrewNothing(bool forgets)
     {
-        static float EyesAt(int tick) => tick switch { < 120 => 0f, < 160 => Eyes, _ => 30f };
+        PlayerFeet feet = new();
 
-        PlayerFeet played = new();
-        PlayerFeet seeker = new();
-        SavedFeet? checkpoint = null;
-        float drew = float.NaN;
-
-        for (int tick = 100; tick <= 300; tick++)
+        for (int tick = 100; tick < 300; tick++)
         {
-            drew = played.Advance(1, tick, EyesAt(tick), 0f, 0f, Interval);
-            seeker.Advance(1, tick, EyesAt(tick), 0f, 0f, Interval);
-            checkpoint = tick == 200 ? played.Save() : checkpoint;
+            feet.Advance(1, tick, Eyes, 0f, 0f, Interval);
         }
 
-        seeker.Restore(kept ? checkpoint : null);
-        float sought = float.NaN;
-
-        for (int tick = 201; tick <= 300; tick++)
+        if (forgets)
         {
-            sought = seeker.Advance(1, tick, EyesAt(tick), 0f, 0f, Interval);
+            feet.Forget();
         }
 
-        if (kept)
-        {
-            sought.ShouldBe(drew);
-        }
-        else
-        {
-            System.MathF.Abs(sought - drew).ShouldBeGreaterThan(0.5f);
-        }
+        float fresh = new PlayerFeet().Advance(1, 300, 130f, 0f, 0f, Interval);
+
+        float apart = System.MathF.Abs(feet.Advance(1, 300, 130f, 0f, 0f, Interval) - fresh);
+
+        (apart < 0.5f).ShouldBe(forgets, $"{apart} degrees apart");
     }
 
     [Test]

@@ -1004,7 +1004,7 @@ public sealed partial class EntityModelSet
     /// <summary>`IsGestureSlotActive( GESTURE_SLOT_ATTACK_AND_RELOAD )` as a voice command's `DoAnimationEvent` asks it.</summary>
     /// <remarks>
     /// **Asked once, on the first frame that sees the command** (`tf_playeranimstate.cpp:1053-1060`: a busy slot drops it),
-    /// and the answer kept — a seek restores the answers from its checkpoint (D270). `m_bActive` is set when `AddToGestureSlot` finds a sequence
+    /// and the answer kept until a seek forgets it. `m_bActive` is set when `AddToGestureSlot` finds a sequence
     /// and cleared only when an auto-kill gesture's cycle passes one in `UpdateGestureLayer`
     /// (`multiplayer_animstate.cpp:1287-1301`); one that does not auto-kill holds until replaced, and one whose activity
     /// resolved to nothing never became active. **The cycle is the gesture's frame-time clock** (<see cref="GestureBehind"/>,

@@ -64,13 +64,8 @@ public interface IMomentSource
     {
     }
 
-    /// <summary>The players' feet as the frames so far turned them, copied for a seek's checkpoint (D270); null for none carried.</summary>
-    /// <returns>The copy, or null.</returns>
-    public SavedFeet? SaveFeet() => null;
-
-    /// <summary>The feet put back as a checkpoint kept them, or forgotten for null (D270).</summary>
-    /// <param name="saved">The checkpoint's feet, or null.</param>
-    public void RestoreFeet(SavedFeet? saved)
+    /// <summary>What the view's frames built up is forgotten: a seek's window builds it again (D270).</summary>
+    public void ForgetView()
     {
     }
 
@@ -340,7 +335,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// </summary>
     public ClientShots? Shots => ShotsOf(Playback?.Host);
 
-    /// <summary>What a host's shots made as they fired: <see cref="Shots"/> of any host, the checkpoint pass's walk's included.</summary>
+    /// <summary>What a host's shots made as they fired: <see cref="Shots"/> of any host.</summary>
     /// <param name="host">The host, or null.</param>
     /// <returns>Its shots; null with no host.</returns>
     public static ClientShots? ShotsOf(DemoHost? host) => host?.Entities?.TempEntities as ClientShots;
@@ -494,15 +489,14 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     }
 
     /// <summary>
-    /// Whether a seek is before its window: from its start until its window's first tick, its light ticks and the frames held
-    /// meanwhile included. While true no show moves the host or takes the jump (D292); the seek path sets it.
+    /// Whether a seek is before its pre-roll: from its start until its first tick, the frames held meanwhile included. While
+    /// true no show moves the host or takes the jump (D292); the seek path sets it.
     /// </summary>
     public bool SeekHolds { get; set; }
 
     /// <summary>
     /// Whether a seek is held before it begins (D292) and the host drew the frame shown (<see cref="Drew"/>), so its corpses
     /// are the host's too; a held frame the timeline drew keeps the timeline's (step 2a review 5).
-    /// Not a begun seek's light ticks, which pose the timeline's (Sonnet, Fable, the lead, Gemini, step 2a reviews 3-4).
     /// </summary>
     public bool HoldsFrame { get; set; }
 
@@ -580,9 +574,9 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         int jumps = Jumps?.Invoke() ?? 0;
         bool jumped = jumps != _jumps;
 
-        // **A seek before its window holds the frame drawn, as TF2's skip freezes the screen** (D292): no show moves the host
-        // or takes the jump, playing or paused, so the window's first tick takes it. Asked at the frame drawn (a held frame's
-        // camera, sounds and bodies), it is that frame, untouched; asked anywhere else (a light tick) it is not the host's.
+        // **A seek before its pre-roll holds the frame drawn, as TF2's skip freezes the screen** (D292): no show moves the
+        // host or takes the jump, playing or paused, so the pre-roll's first tick takes it. Asked at the frame drawn (a held
+        // frame's camera, sounds and bodies), it is that frame, untouched; asked anywhere else it is not the host's.
         // Taken at the frame drawn, the jump would land where it started and the window would play the whole distance as one
         // frame (Sonnet, the lead, step 2a review 1).
         // Held as a paused frame is (Gemini, review 2): a frame played up to the jump would otherwise draw its released gates.
@@ -602,7 +596,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         // tick itself (a moment past it in the same tick is not drawn yet; Sonnet, review 5): a pause asks for the whole tick
         // (`ClientFrameTime.Of`; Sonnet, B944 review 1), and the host's own `DrawnTick` lands a hair short of a whole tick
         // through the float frame time (Sonnet, Fable, review 3; B954). Any other paused show, a
-        // seek's model-decal replay, a jump while paused, reverse or forward play through a recorded pause, keeps the timeline's
+        // jump while paused, reverse or forward play through a recorded pause, keeps the timeline's
         // as before the host drew a pause, and a jump stays pending for the playing show that takes it: which moment a
         // paused show is, the presenter knows and the reader does not, and four review rounds of reader rules each opened
         // another of its paths (B944 reviews 1-4, D269). The seek path, which owns that, replaces them (group G).
@@ -776,17 +770,14 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public void FrameStart(double lastRead, double frameTick) => timeline.FrameStart(lastRead, frameTick);
 
     /// <inheritdoc/>
-    public SavedFeet? SaveFeet() => _playerFeet.Save();
-
-    /// <inheritdoc/>
     /// <remarks>
-    /// **And the view's bone setups forgotten** (B876 review 7 E): a seek's window sets them up again as playing through it
-    /// would (each is remembered for less than the window), where a setup kept from after the target would judge the window's
-    /// samples against a frame the playthrough never drew. Made again at the next report, as a new source's.
+    /// The players' feet, and the view's bone setups (B876 review 7 E): a seek's window sets them up again as playing through
+    /// it would, where a setup kept from after the target would judge the window's samples against a frame the playthrough
+    /// never drew. Made again at the next report, as a new source's.
     /// </remarks>
-    public void RestoreFeet(SavedFeet? saved)
+    public void ForgetView()
     {
-        _playerFeet.Restore(saved);
+        _playerFeet.Forget();
         _setups = null;
     }
 
@@ -890,7 +881,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// the whole-demo corpse record stays on the timeline (<see cref="RecordedCorpses"/>, D181), which is above Valve. A jump
     /// the host has yet to land (D284) keeps the timeline's, as the props do, rather than the stale list it jumped from (D270),
     /// except while a seek is held before it begins (<see cref="HoldsFrame"/>, D292), whose frame drawn is the host's (Fable,
-    /// step 2a review 2); a begun seek's light ticks keep the timeline's (reviews 3-4).
+    /// step 2a review 2).
     /// </summary>
     /// <returns>The corpses.</returns>
     public IReadOnlyList<SceneRagdoll> CorpsesAt() =>

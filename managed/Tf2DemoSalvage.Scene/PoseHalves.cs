@@ -15,8 +15,8 @@ namespace Tf2DemoSalvage.Scene;
 internal sealed class PoseHalves
 {
     /// <summary>
-    /// The third copy, which no frame is handed: an entities-only pose's — a seek's pre-roll batch, light tick or window tick
-    /// (B876) — so a frame drawn between batches draws the last full frame's lists, static props included.
+    /// The third copy, which no frame is handed: an entities-only pose's — a seek's pre-roll batch (B876) — so a frame drawn
+    /// between batches draws the last full frame's lists, static props included.
     /// </summary>
     public const int Undrawn = 2;
 

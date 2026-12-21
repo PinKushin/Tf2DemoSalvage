@@ -225,7 +225,6 @@ public sealed partial class FramePresenter
         _frameParticles.SpritePlaces = _effectEntities.SpritePlace;
         _shadows = new ShadowEffects(models);
         _styleScale = _lights.Scale;
-        _lightStep = new LightStep(moments, moment, models);
 
         // A played frame's whizzes go through the sound presenter's wait, as a seek's window's do (fix 11).
         _bursts.Whizzes = sound.Whizzes;

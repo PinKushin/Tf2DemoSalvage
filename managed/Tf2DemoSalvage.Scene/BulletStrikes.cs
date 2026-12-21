@@ -8,7 +8,7 @@ using Tf2DemoSalvage.Core.Scene;
 namespace Tf2DemoSalvage.Scene;
 
 /// <summary>What a frame's decals and impacts read of the shots: what the host made as they fired, and its doors.</summary>
-/// <param name="Host">The host drawn, or the walk behind the checkpoint pass (D270); null with none.</param>
+/// <param name="Host">The host drawn; null with none.</param>
 public readonly record struct BulletScene(DemoHost? Host)
 {
     /// <summary>What the host's shots made as they fired (D283 group G); null with no host.</summary>
