@@ -251,8 +251,6 @@ public sealed class CheckpointPassProbe : IProbe
                 full.Moments.PoseNow(ViewFrustum.Nothing);
             }
 
-            full.Models.TakeFiredEvents([]);
-
             long between = Stopwatch.GetTimestamp();
 
             light.Step.Step(tick);
@@ -407,7 +405,6 @@ public sealed class CheckpointPassProbe : IProbe
             FreeCamera drawn = camera.At(shown).Camera;
 
             live.Moments.PoseNow(drawn.Frustum(), leaves?.From(drawn) ?? default, eye: drawn.Origin);
-            live.Models.TakeFiredEvents([]);
         }
 
         frames.Follow(pass);

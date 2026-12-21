@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace Tf2DemoSalvage.Content.Assets;
+namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>
 /// What an entity's animation-event walk remembers between frames.
@@ -16,7 +16,7 @@ namespace Tf2DemoSalvage.Content.Assets;
 /// <remarks>
 /// **State the engine keeps on the entity, returned instead** so the traversal is a function of its
 /// inputs. <c>C_BaseAnimating</c> holds both as members and mutates them inside
-/// <c>DoAnimationEvents</c>; a caller here holds this and hands it back next frame.
+/// <c>DoAnimationEvents</c>; <see cref="ClientEntity.EventState"/> holds this between frames.
 /// </remarks>
 public readonly record struct AnimationEventState(int Sequence, float PreviousCycle)
 {
@@ -41,11 +41,6 @@ public readonly record struct AnimationEventState(int Sequence, float PreviousCy
 /// flash, and guards for a missing header or an out-of-range sequence; those belong to the caller,
 /// which knows whether the entity is drawn and which model it has. What is left is the walk, and
 /// the walk is the part with the rules.
-///
-/// **The events were already read and nothing fired them.** `StudioSequence.FiredEvents` has
-/// carried them since the sequence reader learned about `mstudioevent_t`, and the only consumer was
-/// a probe printing them — so a taunt played silently and no foot ever landed. Same shape as B268
-/// and B269 earlier the same day: the hard half was done and the wiring was missing.
 /// </remarks>
 public static class AnimationEventFiring
 {
@@ -140,27 +135,71 @@ public static class AnimationEventFiring
             // "This makes sure events that occur at the end of a sequence occur are sent before
             // events that occur at the beginning of a sequence." One pass in cycle order would put
             // a footstep at 0.1 ahead of one at 0.9 that happened first.
-            foreach (StudioEvent fired in events)
-            {
-                if (fired.FiresOnTheClient() && fired.Cycle > previousCycle)
-                {
-                    into.Add(fired);
-                }
-            }
-
+            Between(events, previousCycle, float.PositiveInfinity, into);
             previousCycle = eventCycle - LoopBacktrack;
         }
 
-        foreach (StudioEvent fired in events)
+        Between(events, previousCycle, eventCycle, into);
+        return new AnimationEventState(sequence, eventCycle);
+    }
+
+    /// <summary>
+    /// One overlay's walk in `C_BaseAnimatingOverlay::DoAnimationEvents` (`c_baseanimatingoverlay.cpp:441-548`). Its rules are
+    /// not the root's: only a looping sequence can have looped, and only from a previous cycle above zero; the head of a loop
+    /// starts from −0.01, not from just behind the cycle.
+    /// </summary>
+    /// <param name="events">The overlay sequence's events.</param>
+    /// <param name="loops">`IsSequenceLooping( m_nSequence )`.</param>
+    /// <param name="cycle">The overlay's `m_flCycle`.</param>
+    /// <param name="previous">`m_flOverlayPrevEventCycle`, left where the walk got to.</param>
+    /// <param name="into">Collects what fired, in the order the engine fires it.</param>
+    /// <returns>False where a looping overlay backed up: the engine returns there, so no later overlay is walked.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static bool Overlay(IReadOnlyList<StudioEvent> events, bool loops, float cycle, ref float previous, ICollection<StudioEvent> into)
+    {
+        ArgumentNullException.ThrowIfNull(events);
+        ArgumentNullException.ThrowIfNull(into);
+
+        // "stalled?", bit for bit as in the root walk.
+        if (events.Count == 0 || BitConverter.SingleToInt32Bits(cycle) == BitConverter.SingleToInt32Bits(previous))
         {
-            if (fired.FiresOnTheClient() &&
-                fired.Cycle > previousCycle &&
-                fired.Cycle <= eventCycle)
+            return true;
+        }
+
+        if (loops && previous > 0f && cycle <= previous)
+        {
+            if (previous - cycle <= LoopThreshold)
+            {
+                return false;
+            }
+
+            Between(events, previous, float.PositiveInfinity, into);
+            previous = RestartCycle;
+        }
+
+        Between(events, previous, cycle, into);
+        previous = cycle;
+        return true;
+    }
+
+    /// <summary>The client's events after one cycle and up to another, in file order.</summary>
+    /// <param name="events">The sequence's events.</param>
+    /// <param name="after">The cycle already fired.</param>
+    /// <param name="upTo">The cycle reached, included.</param>
+    /// <param name="into">Collects them.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static void Between(IReadOnlyList<StudioEvent> events, float after, float upTo, ICollection<StudioEvent> into)
+    {
+        ArgumentNullException.ThrowIfNull(events);
+        ArgumentNullException.ThrowIfNull(into);
+
+        for (int index = 0; index < events.Count; index++)
+        {
+            StudioEvent fired = events[index];
+            if (fired.FiresOnTheClient() && fired.Cycle > after && fired.Cycle <= upTo)
             {
                 into.Add(fired);
             }
         }
-
-        return new AnimationEventState(sequence, eventCycle);
     }
 }

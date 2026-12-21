@@ -198,10 +198,9 @@ public static class DemoSounds
     /// <returns>Each wave once, in event then wave order.</returns>
     /// <remarks>
     /// `CModelSoundsCache::BuildAnimationEventSoundList` (`ModelSoundsCache.cpp:131-218`) adds the options of every
-    /// `CL_EVENT_SOUND` as a script, and `PrecacheSoundList` precaches each one's waves (B503). Only the event this viewer
-    /// plays (<see cref="SoundPresenter.PlaySoundEvent"/>), and only where the client fires it
-    /// (<see cref="StudioEvent.FiresOnTheClient()"/>); the list's other cases are HL2's footsteps, NPC script events and the
-    /// new event system's server sounds, which nothing here fires. `FindOrAddScriptSound` (`:112-124`) keeps only a name
+    /// `CL_EVENT_SOUND`, `AE_CL_PLAYSOUND` and `AE_CL_EXCLUDE_PLAYER_SOUND` as a script, and `PrecacheSoundList` precaches each
+    /// one's waves (B503). Only where the client fires it (<see cref="StudioEvent.FiresOnTheClient()"/>); the list's other
+    /// cases are HL2's footsteps, NPC script events and the new event system's server sounds, which nothing here fires. `FindOrAddScriptSound` (`:112-124`) keeps only a name
     /// `GetSoundIndex` finds, so a raw wave adds nothing here either.
     ///
     /// **A divergence, deliberately interim** (finding 87, B568): this is the SERVER's route. The client receives the same
@@ -219,7 +218,7 @@ public static class DemoSounds
         }
 
         return events
-            .Where(static one => one.Id == SoundPresenter.PlaySoundEvent && one.FiresOnTheClient() && one.Options.Length > 0)
+            .Where(static one => (one.PlaysSound || one.Id == AnimationEventList.ExcludePlayerSound) && one.FiresOnTheClient() && one.Options.Length > 0)
             .Select(static one => one.Options)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .SelectMany(script => scripts.TryGetValue(script, out SoundScriptEntry entry) ? entry.Waves : [])

@@ -5,7 +5,6 @@ using Tf2DemoSalvage.Content.Assets;
 
 // Named one by one, not by namespace: Scene.Tests compiles this file too (D214) and already has the namespace as a
 // global using, which a second `using` of it would collide with (CS8933).
-using FiredAnimationEvent = Tf2DemoSalvage.Scene.FiredAnimationEvent;
 using IPosedEntities = Tf2DemoSalvage.Scene.IPosedEntities;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
@@ -143,19 +142,6 @@ internal sealed class FakePosedEntities : IPosedEntities
 
     /// <summary>The viewer the last nearest-point question was asked from.</summary>
     public Vector3? LastViewer { get; private set; }
-
-    /// <summary>The animation events the next take hands over.</summary>
-    public List<FiredAnimationEvent> Fired { get; } = [];
-
-    public void TakeFiredEvents(ICollection<FiredAnimationEvent> into)
-    {
-        foreach (FiredAnimationEvent fired in Fired)
-        {
-            into.Add(fired);
-        }
-
-        Fired.Clear();
-    }
 
     public Tf2DemoSalvage.Scene.CollationView? WorldView { get; set; }
 

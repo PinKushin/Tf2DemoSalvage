@@ -414,7 +414,6 @@ public sealed class DemoCameraSeekTests
 
             played.Moments.Show(tick, LightStep.View(tick));
             played.Moments.PoseNow(camera.Frustum(), default, eye: camera.Origin);
-            played.Models.TakeFiredEvents([]);
 
             at399 = tick == 399 ? played.Models.Save().Fingerprint() : at399;
         }

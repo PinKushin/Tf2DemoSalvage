@@ -109,7 +109,6 @@ public sealed partial class CheckpointPassTests
         {
             played.Moments.Show(tick, LightStep.View(tick));
             played.Moments.PoseNow(Watching.Frustum(), default, eye: Watching.Origin);
-            played.Models.TakeFiredEvents([]);
 
             if (tick % SceneCheckpoints.SpacingTicks == 0)
             {
@@ -469,157 +468,6 @@ public sealed partial class CheckpointPassTests
         differedBefore.ShouldBe(differs, "the control: whether the approximate seek's deck was the playthrough's");
     }
 
-    /// <summary>
-    /// A scout walking 66 units a second, waist deep (`WL_Waist`), from 100 to 700, his class named by a player resource so
-    /// he is drawn and posed: each footstep (event 7001) turns `UpdateStepSound`'s shared skip counter (`iSkipStep`) whether
-    /// or not a surface is found, so a step leaves its mark on the feet a checkpoint keeps with no map.
-    /// </summary>
-    private static readonly byte[] Wading = SyntheticPlayer.DemoOfGestures(
-        0.015f,
-        SceneTeams.Red,
-        SyntheticPlayer.ScoutClass,
-        rules: null,
-        alwaysLoser: false,
-        [
-            .. Enumerable.Range(100, 601).Select(static tick => new SyntheticPlayer.GestureSnapshot(tick, 0f, PlayerActivityState.OnGround)
-            {
-                X = 64f + tick,
-                WaterLevel = 2,
-                PlayerResource = true,
-                ClientSideAnimation = true,
-            }),
-        ]);
-
-    /// <summary>
-    /// **The oracle for the footsteps**: the deck and feet a playthrough one frame a tick deals, each tick's played frame
-    /// posed under the watching camera and its fired events dealt as a played frame deals them.
-    /// </summary>
-    private static Dictionary<int, string> PlayedSteps(bool footsteps)
-    {
-        DemoTimeline timeline = DemoTimeline.Build(Wading);
-        Pipe played = Pipe.Over(timeline, footsteps: footsteps);
-        SoundPresenter deals = DeckDeals(timeline);
-        Dictionary<int, string> kept = [];
-        List<FiredAnimationEvent> fired = [];
-
-        played.Moment.EntitiesOnly = true;
-        played.Moments.PreRolls = true;
-
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick++)
-        {
-            played.Moments.Show(tick, LightStep.View(tick));
-            played.Moments.PoseNow(Watching.Frustum(), default, eye: Watching.Origin);
-            fired.Clear();
-            played.Models.TakeFiredEvents(fired);
-            deals.EmitAnimationSounds(tick, fired, played.Moments.Source);
-            deals.DealOnly(tick);
-            kept[tick] = deals.SaveDeck().Fingerprint();
-        }
-
-        return kept;
-    }
-
-    /// <summary>
-    /// **A footstep fired through the light step** (B876 review 8 item 4; D261): the background pass's light ticks walk the
-    /// drawn scout's events, deal each 7001 as a played frame does, and keep the feet in every checkpoint — equal to the
-    /// playthrough's at each. The controls: the feet move (the same demo with no footstep event keeps other feet), and the
-    /// scout is posed at all (his cycle is in the checkpoint).
-    /// </summary>
-    [Test]
-    public void Pass_AFootstepEvent_KeepsThePlaythroughsFeet()
-    {
-        Dictionary<int, string> played = PlayedSteps(footsteps: true);
-        Dictionary<int, string> silent = PlayedSteps(footsteps: false);
-        using CheckpointPass pass = new(
-            DemoTimeline.Build(Wading),
-            static _ =>
-            {
-                Posing posing = Pipe.Over(DemoTimeline.Build(Wading), footsteps: true).Posing;
-
-                return posing with { Deals = DeckDeals(posing.Timeline) };
-            },
-            NullLogger.Instance);
-
-        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
-        pass.Failed.ShouldBeNull();
-
-        foreach (int tick in new[] { 133, 266, 399, 532, 665 })
-        {
-            pass.Into.SoundsAt(tick).ShouldBeOfType<SavedDeals>().Fingerprint().ShouldBe(played[tick], $"the feet at {tick}");
-        }
-
-        // The skip counter runs 0, 1, 2, 3, 0 a step (`iSkipStep`), so it reads the steps modulo four: two by 266 and 532.
-        played[266].ShouldContain("steps skip 2 ", Case.Sensitive, "the control: the footsteps fired");
-        played[532].ShouldContain("steps skip 2 ", Case.Sensitive);
-        silent.Values.ShouldAllBe(static feet => feet.Contains("steps skip 0 "), "the control: no event, no step");
-
-        pass.Into.FingerprintAt(266)?.Models.ShouldContain($"cycles {ScoutEntity}=", Case.Sensitive, "the control: the scout is posed");
-    }
-
-    /// <summary>
-    /// **A first-person viewmodel's `AE_CL_PLAYSOUND` is the demo camera's deal alone** (D272; B876 fix 8d item 2): a
-    /// point-of-view demo's recorder holding one viewmodel whose sequences fire the deck's script at a quarter cycle, stepped
-    /// by the light step under a first-person demo camera following him, deals that script into the demo camera's deck and
-    /// not into the camera-free deck every seek starts from. The control: the same steps under a third-person shot (no
-    /// viewmodel drawn) leave both decks as they started.
-    /// </summary>
-    /// <param name="firstPerson">Whether the demo's camera is the recorder's eyes.</param>
-    [TestCase(true)]
-    [TestCase(false)]
-    public void Step_AFirstPersonViewmodelsPlaySound_DealsIntoTheDemoCamerasDeckAlone(bool firstPerson)
-    {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithViewmodel(owner: null));
-        Pipe pipe = Pipe.Over(timeline, sounds: true);
-
-        // As `DemoSystems.Bind` sets it for the window's and the pass's moments.
-        pipe.Moment.Viewmodels = new TimelineViewmodels(timeline);
-
-        SoundPresenter deals = SoundPresenter.DealsOnly(DeckPresenter().Scripts!, timeline: timeline);
-        SoundPresenter view = SoundPresenter.DealsOnly(DeckPresenter().Scripts!, timeline: timeline);
-        string fresh = deals.SaveDeck().Fingerprint();
-        LightStep step = new(pipe.Moments, pipe.Moment, pipe.Models)
-        {
-            Camera = _ => new DemoShot(Watching, FirstPerson: firstPerson, Followed: firstPerson ? 1 : null),
-        };
-
-        for (int tick = timeline.FirstTick; tick <= timeline.FirstTick + 200; tick++)
-        {
-            step.Step(tick, deals, view);
-        }
-
-        deals.SaveDeck().Fingerprint().ShouldBe(fresh, "the camera-free deck takes no view's sound");
-
-        if (firstPerson)
-        {
-            view.SaveDeck().Fingerprint().ShouldNotBe(fresh, "the demo camera's deck dealt the viewmodel's sound");
-        }
-        else
-        {
-            view.SaveDeck().Fingerprint().ShouldBe(fresh, "the control: no viewmodel drawn, nothing dealt");
-        }
-    }
-
-    /// <summary>
-    /// **A footstep fired through a seek's window** (B876 review 8 item 4; D261): a cold seek to 450 through
-    /// `FramePresenter`, playing, poses the scout from the first tick — light ticks, then the window under the watching
-    /// camera — deals each 7001, and lands with the playthrough's feet after 449. The control: with no footstep event the
-    /// feet differ.
-    /// </summary>
-    [Test]
-    public void Seek_AFootstepEventInThePreRoll_LandsThePlaythroughsFeet()
-    {
-        Dictionary<int, string> played = PlayedSteps(footsteps: true);
-        SoundPresenter sound = DeckPresenter();
-        Seeker seek = new(sound, bytes: Wading, footsteps: true) { Playing = true };
-
-        seek.Frames.CameraAt = static _ => Watching;
-        seek.Show(450d);
-
-        sound.SaveDeck().Fingerprint().ShouldBe(played[449]);
-        played[449].ShouldNotContain("steps skip 0 ", Case.Sensitive, "the control: the footsteps fired");
-        PlayedSteps(footsteps: false)[449].ShouldContain("steps skip 0 ", Case.Sensitive, "the control: no event, no step");
-    }
-
     private static CheckpointPass Gated(Seeker seek, ManualResetEventSlim gate, byte[] bytes) =>
         new(
             seek.Timeline,
@@ -630,12 +478,9 @@ public sealed partial class CheckpointPassTests
             },
             NullLogger.Instance);
 
-    /// <summary>A played frame's pose and event walk under the watching camera.</summary>
-    private static void Pose(Seeker seeker)
-    {
+    /// <summary>A played frame's pose under the watching camera.</summary>
+    private static void Pose(Seeker seeker) =>
         seeker.Moments.PoseNow(Watching.Frustum(), default, eye: Watching.Origin);
-        seeker.Models.TakeFiredEvents([]);
-    }
 
     /// <summary>
     /// **A seek under way when the pass restarts begins again over the new store** (B876 review 8, 5a; Fable L1): a pass that
@@ -874,7 +719,6 @@ public sealed partial class CheckpointPassTests
                 seek.Shown.Count.ShouldBe(shown, "nothing new shown while held");
                 seek.Frames.Skip.ShouldBe(before, "the skip is the landing's, not a held frame's (review 2)");
                 moments.HoldsFrame.ShouldBeTrue("the frame drawn, its corpses included, is the host's (review 4)");
-                seek.Models.Paused.ShouldBeTrue("a held frame covers no demo time, so it walks no events (review 6)");
                 moments.PropsAt(drawn, props);
                 BitConverter.DoubleToInt64Bits(playback.Host.DrawnTick).ShouldBe(hostDrawn, "the host holds the frame drawn");
                 held++;
@@ -1235,86 +1079,6 @@ public sealed partial class CheckpointPassTests
         bool landsPaused = !seek.Playing;
         landsPaused.ShouldBe(pressInLanding ? !beganPaused : beganPaused, "the control: the press turned the transport");
         windowTicks.Contains(near).ShouldBe(landsPaused, "a seek landing paused plays its target in its window (End = target + 1)");
-        seek.Models.Paused.ShouldBe(!seek.Playing, "the landing's pose reads the transport's pause as it lands");
-    }
-
-    /// <summary>
-    /// **A seek's landing is posed with the transport's pause at the landing**, however it began: unheld, held while
-    /// playing, a pause or a play pressed while held, or a new jump ending a hold (D270, D292; Fable, step 2a review 6, whose
-    /// test this is). The pose follows the landing's show, so the flag must outlive it. The control: held or not as asked,
-    /// and the seek spread over frames.
-    /// </summary>
-    /// <param name="what">The case.</param>
-    [TestCase("unheldPaused")]
-    [TestCase("unheldPlaying")]
-    [TestCase("heldPlaying")]
-    [TestCase("pausePressed")]
-    [TestCase("playPressed")]
-    [TestCase("rejump")]
-    public void StepSkip_ASpreadSeekLanding_PosesWithTheTransportsPause(string what)
-    {
-        ArgumentNullException.ThrowIfNull(what);
-        bool unheld = what.StartsWith("unheld", StringComparison.Ordinal);
-        Seeker seek = new() { Playing = what is not ("unheldPaused" or "playPressed") };
-        using DemoPlayback playback = new(
-            SyntheticDemo.Synced(Bytes), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
-            _ => new ClientEntityList(_ => false), 0);
-        int jumps = 0;
-        TimelineMoments moments = new(seek.Timeline) { Playback = playback, Jumps = () => jumps };
-        seek.Moments.Source = moments;
-        int near = seek.Timeline.FirstTick + 40;
-        List<SceneProp> props = [];
-
-        for (int tick = seek.Timeline.FirstTick; tick <= seek.Timeline.FirstTick + 20; tick++)
-        {
-            moments.PropsAt(tick, props);
-        }
-
-        playback.WalkFrame().ShouldBeTrue();
-
-        for (int frame = 0; frame < 400 && playback.WaitsFor(seek.Timeline.FirstTick + 1); frame++)
-        {
-            playback.WalkFrame().ShouldBeTrue();
-        }
-
-        seek.Frames.SkipsAcrossFrames = true;
-        jumps = 1;
-        double target = unheld ? near : 450d;
-        seek.Show(target);
-        seek.Frames.Holding.ShouldBe(!unheld, "the control: held or not");
-
-        if (!unheld)
-        {
-            seek.DemoSeconds = 0d;
-            seek.Playing = what != "pausePressed";
-            seek.Frames.StepSkip(seek.Window(target));
-            seek.Frames.Holding.ShouldBeTrue("still held");
-            seek.Models.Paused.ShouldBeTrue("a held frame covers no demo time, so it walks no events (Sonnet, review 6)");
-
-            if (what == "rejump")
-            {
-                jumps = 2;
-                target = near;
-                seek.Show(near);
-            }
-
-            for (int frame = 0; frame < 4000 && seek.Frames.Holding; frame++)
-            {
-                playback.WalkFrame();
-                seek.Frames.StepSkip(seek.Window(target));
-            }
-        }
-
-        seek.DemoSeconds = null;
-        seek.Frames.Skipping.ShouldBeTrue("the control: the seek is spread over frames");
-
-        for (int frame = 0; frame < 4000 && seek.Frames.Skipping; frame++)
-        {
-            seek.Frames.StepSkip(seek.Window(target));
-        }
-
-        seek.Shown[^1].ShouldBe(target, "the control: the last show is the landing");
-        seek.Models.Paused.ShouldBe(!seek.Playing, "the landing's pose reads the transport's pause");
     }
 
     /// <summary>
@@ -1384,7 +1148,6 @@ public sealed partial class CheckpointPassTests
         {
             played.Moments.Show(tick, view(tick));
             played.Moments.PoseNow(Watching.Frustum(), default, eye: Watching.Origin);
-            played.Models.TakeFiredEvents([]);
 
             if (tick % SceneCheckpoints.SpacingTicks == 0)
             {
@@ -1444,8 +1207,8 @@ public sealed partial class CheckpointPassTests
     }
 
     /// <summary>A presenter that only deals, as the pass's and a pre-roll's do, its demo's blasts sounding <see cref="Explode"/>.</summary>
-    private static SoundPresenter DeckDeals(DemoTimeline? timeline = null) =>
-        SoundPresenter.DealsOnly(DeckPresenter().Scripts!, timeline: timeline, explosionSound: Explode);
+    private static SoundPresenter DeckDeals() =>
+        SoundPresenter.DealsOnly(DeckPresenter().Scripts!, explosionSound: Explode);
 
     /// <summary>
     /// **The oracle**: the deck a playthrough one frame a tick from the demo's first tick leaves after each tick's update,
@@ -1607,17 +1370,16 @@ public sealed partial class CheckpointPassTests
     /// the frame a playthrough one frame a tick — the same presenter, played frames, the same camera — draws there: the
     /// scene's state after the frame's pose (the models' kept state, which holds the scout's main cycle, restarts and
     /// sequences, and his feet), the vision flags drawn and held, and the sound deck after the frame's update, which deals
-    /// the schedule's explosions (and any `AE_CL_PLAYSOUND` the scout's sequences fire at a quarter cycle — none here, below).
+    /// the schedule's explosions.
     /// The controls: the two targets' frames differ, and the scout's feet are held.
     /// </summary>
     /// <remarks>
     /// **What a synthetic demo cannot reach here, measured**: the posed skeleton and everything it drives. In this
     /// device-free pipeline the scout is never set up — `CycleOf` answers none, the kept state's cycles, sequences and
-    /// gestures are empty on both sides, and the `AE_CL_PLAYSOUND` the fixture's sequences declare never fires (the deck is
-    /// the explosions' alone) — the same instrument failure as B876's entity-level cull test (RISKS B876). So the compared
-    /// state is the feet, the frame clock, the vision flags (none: built without facts) and the deck;
-    /// `SeekDrawsThePlaythroughTests` holds the posed cycle and layers at the scene level, and the animation-event sound's
-    /// deal is held only by its shared code (`PlaySoundOf`, used by the played frame and the pre-roll alike). Also not here:
+    /// gestures are empty on both sides — the same instrument failure as B876's entity-level cull test (RISKS B876). So the
+    /// compared state is the feet, the frame clock, the vision flags (none: built without facts) and the deck;
+    /// `SeekDrawsThePlaythroughTests` holds the posed cycle and layers at the scene level, and `EntityFrameSoundsTests` an
+    /// animation event's sound across a host's checkpoint. Also not here:
     /// corpses (no death; `SeekCorpseOracleTests` holds them at the scene
     /// level), the HUD feed's entries (no HUD scheme outside an install; its events and flags are held by
     /// `FramePresenterHudTests`), vision flags that move (the scout demo is built without the install's facts, so both
@@ -1629,7 +1391,7 @@ public sealed partial class CheckpointPassTests
     public void Seek_ColdForwardAndRewind_LandOnThePlaythroughsWholeFrame()
     {
         SoundPresenter playedSound = DeckPresenter();
-        Seeker played = new(playedSound, eventSounds: true) { Playing = true };
+        Seeker played = new(playedSound) { Playing = true };
         Dictionary<int, string> drew = [];
 
         played.EntitiesOnly();
@@ -1653,7 +1415,7 @@ public sealed partial class CheckpointPassTests
         }
 
         SoundPresenter sound = DeckPresenter();
-        Seeker seek = new(sound, eventSounds: true) { Playing = true };
+        Seeker seek = new(sound) { Playing = true };
 
         seek.Frames.CameraAt = static _ => Watching;
         seek.EntitiesOnly();
@@ -1693,7 +1455,7 @@ public sealed partial class CheckpointPassTests
         string Played(bool throughTheWholeTick)
         {
             SoundPresenter playedSound = DeckPresenter();
-            Seeker played = new(playedSound, eventSounds: true) { Playing = true };
+            Seeker played = new(playedSound) { Playing = true };
             string drew = string.Empty;
 
             played.EntitiesOnly();
@@ -1724,7 +1486,7 @@ public sealed partial class CheckpointPassTests
         }
 
         SoundPresenter sound = DeckPresenter();
-        Seeker seek = new(sound, eventSounds: true) { Playing = true };
+        Seeker seek = new(sound) { Playing = true };
 
         seek.Frames.CameraAt = static _ => Watching;
         seek.EntitiesOnly();
@@ -1911,7 +1673,7 @@ public sealed partial class CheckpointPassTests
     public void Seek_WhilePaused_LandsOnPlayingToItThenPausing()
     {
         SoundPresenter playedSound = DeckPresenter();
-        Seeker played = new(playedSound, eventSounds: true) { Playing = true };
+        Seeker played = new(playedSound) { Playing = true };
         string playedFrame = string.Empty;
 
         played.EntitiesOnly();
@@ -1940,7 +1702,7 @@ public sealed partial class CheckpointPassTests
         played.Frames.HostFrame(false);
 
         SoundPresenter sound = DeckPresenter();
-        Seeker seek = new(sound, eventSounds: true) { Playing = false };
+        Seeker seek = new(sound) { Playing = false };
 
         seek.Frames.CameraAt = static _ => Watching;
         seek.EntitiesOnly();
@@ -1957,16 +1719,12 @@ public sealed partial class CheckpointPassTests
     private static readonly FreeCamera Watching = new() { Origin = (-400f, 0f, 40f), Angles = (0f, 0f, 0f), Aspect = 16f / 9f };
 
     /// <summary>
-    /// One frame's pose, events and sound update after its show, and everything the oracle compares; with a device, the
+    /// One frame's pose and sound update after its show, and everything the oracle compares; with a device, the
     /// frame is drawn too (its decals' step) before the update.
     /// </summary>
     private static string Landed(Seeker seeker, SoundPresenter sound, int tick, FakeFrameDevice? device = null)
     {
         seeker.Moments.PoseNow(Watching.Frustum(), default, eye: Watching.Origin);
-
-        List<FiredAnimationEvent> fired = [];
-        seeker.Models.TakeFiredEvents(fired);
-        sound.EmitAnimationSounds(tick, fired, seeker.Moments.Source);
 
         if (device is not null)
         {
@@ -1982,9 +1740,9 @@ public sealed partial class CheckpointPassTests
     /// <summary>A pipeline of the test's own, wired as the window's and the pass's are.</summary>
     private sealed class Pipe
     {
-        private Pipe(DemoTimeline timeline, bool sounds, bool footsteps = false)
+        private Pipe(DemoTimeline timeline)
         {
-            PropModels.ModelFrames frames = ScoutFrames(sounds, footsteps);
+            PropModels.ModelFrames frames = ScoutFrames();
 
             Models = new() { Geometry = _ => frames };
             Moment = new MomentScene(Models, new ViewmodelScene(), NullLogger.Instance) { Appearance = new Scout() };
@@ -2001,31 +1759,16 @@ public sealed partial class CheckpointPassTests
 
         public Posing Posing { get; }
 
-        public static Pipe Over(DemoTimeline timeline, bool sounds = false, bool footsteps = false) => new(timeline, sounds, footsteps);
+        public static Pipe Over(DemoTimeline timeline) => new(timeline);
 
-        /// <summary>
-        /// A stand, a run and a float, each one cycle a second (as `SeekDrawsThePlaythroughTests`); with
-        /// <paramref name="sounds"/>, every sequence fires an `AE_CL_PLAYSOUND` of the deck's script at a quarter cycle; with
-        /// <paramref name="footsteps"/>, a footstep (event 7001) there instead.
-        /// </summary>
-        private static PropModels.ModelFrames ScoutFrames(bool sounds, bool footsteps = false)
+        /// <summary>A stand, a run and a float, each one cycle a second (as `SeekDrawsThePlaythroughTests`).</summary>
+        private static PropModels.ModelFrames ScoutFrames()
         {
             PropModels.SkinnedModel model = SyntheticSkinnedModel.WithFlags(
                 ("ACT_MP_RUN_PRIMARY", Looping),
                 ("ACT_MP_RELOAD_STAND_PRIMARY", 0),
                 ("ACT_MP_STAND_PRIMARY", Looping),
                 ("ACT_MP_JUMP_FLOAT_PRIMARY", Looping));
-
-            if (sounds || footsteps)
-            {
-                StudioEvent fired = footsteps
-                    ? new StudioEvent(0.25f, SoundPresenter.FootstepEvent, StudioEvent.ClientType, string.Empty)
-                    : new StudioEvent(0.25f, SoundPresenter.PlaySoundEvent, StudioEvent.ClientType, ScriptWaveDeckConformanceTests.Script);
-                List<StudioSequence> sequences = [.. model.Groups[0].Sequences.Select(sequence => sequence with { Events = [fired] })];
-                List<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups = [(0, sequences)];
-
-                model = model with { Groups = groups, Sequences = StudioSequenceTable.Merge(groups) };
-            }
 
             return new(
                 [
@@ -2076,9 +1819,9 @@ public sealed partial class CheckpointPassTests
         private readonly Pipe _pipe;
         private int _jumps;
 
-        public Seeker(SoundPresenter? sound = null, bool eventSounds = false, byte[]? bytes = null, bool footsteps = false, DemoPlayback? playback = null)
+        public Seeker(SoundPresenter? sound = null, byte[]? bytes = null, DemoPlayback? playback = null)
         {
-            _pipe = Pipe.Over(DemoTimeline.Build(bytes ?? Bytes), eventSounds, footsteps);
+            _pipe = Pipe.Over(DemoTimeline.Build(bytes ?? Bytes));
 
             if (playback is not null)
             {

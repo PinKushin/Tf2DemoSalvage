@@ -7013,3 +7013,33 @@ host as `CritWeaponRules`.
 *Measured* on `b903_local.dem`: the `crit-glow` probe over the host finds the two boosts at ticks 177 and 829, where the
 timeline's walk found them, and the viewer drew `critgun_weaponmodel_red` on the view model from 177 and asked for
 `crit_power.wav` on that tick. *Not looked at or listened to.*
+
+### An animation event fires in the entity's frame, not in the drawing (2026-12-21)
+
+TF2 fires a sequence's events in `C_BaseAnimating::Simulate`, once a frame, for every simulated entity
+(c_baseanimating.cpp:5162, *read*; only when the frame's time is not 0). The viewer walked them while it posed models. So a
+pass that posed nothing walked nothing, and a seek had to pose the window before it to step each foot. `ClientEntity` now
+walks its own events, and `EntityFrameSounds` on the host turns them into sounds: `AE_CL_PLAYSOUND` and 5004, the footstep
+7001, and the recorder's predicted landing. Both are copied with the host, so a seek resumes the playthrough's feet.
+
+**Four engine rules the old walk did not have, all *read*.**
+
+- A recorder's own body is not walked: his main sequence's events need a render handle (:3568-3572). His gesture layers
+  are (c_baseanimatingoverlay.cpp:428-549).
+- A gesture slot that is reset runs its old sequence's events to completion (multiplayer_animstate.cpp:446-521).
+- A sequence number outside the model's range is sequence 0 (`CStudioHdr::pSeqdesc`, public/studio.cpp:932-949).
+- `AE_CL_EXCLUDE_PLAYER_SOUND` is heard from every player but the local one (c_tf_player.cpp:9194-9200).
+
+**What was believed and is wrong:** that TF2's models carry the old numbered events. *Measured* on `tf2_misc_dir.vpk`: most
+newer events are stored by NAME, with a number that means nothing until the client resolves it (`AE_CL_PLAYSOUND` on 298 player
+sequences, 178 others, 143 weapon sequences). None of them had ever fired here. Those that are not sounds now fire and are
+not acted on (B963).
+
+**A second fault the move uncovered.** Above the tick rate the host runs several frames at one tick, and the sound side took
+"everything after the last tick heard". So whatever a second frame of one tick made was never heard. It now counts what it
+heard as well.
+
+*Measured* on `20130518_0313_cp_granary_blu_blu` to tick 6000 (`animevents`): 2,234 footstep events on players make about
+1,770 footstep sounds, on concrete, metal, dirt and wood; the rest are steps the engine silences (standing or in the air).
+The first run of that probe found no sound at all, and the fault was the probe's: it loaded the map without its materials.
+*Not listened to.*

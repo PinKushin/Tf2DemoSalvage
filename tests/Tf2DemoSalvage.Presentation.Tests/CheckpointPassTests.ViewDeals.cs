@@ -156,15 +156,19 @@ public sealed partial class CheckpointPassTests
         compared.ShouldBeGreaterThan(30, "the control: the frames after the adoption deal on (670, 690, …)");
     }
 
-    /// <summary>A prop of the world whose sequence fires `AE_CL_PLAYSOUND`: the camera-free pass hears it.</summary>
+    /// <summary>A prop of the world whose sequence plays a sound: the host makes it, so the camera-free pass hears it.</summary>
     private const int WorldProp = 9;
 
-    /// <summary>The tick the animation events below fire on: inside the window before the checkpoint at 665, between two impacts.</summary>
+    /// <summary>Another entity, whose sound of the same script and tick draws another wave.</summary>
+    private const int ViewEntity = 11;
+
+    /// <summary>The tick the sounds below are made on: inside the window before the checkpoint at 665, between two impacts.</summary>
     private const int EventTick = 600;
 
-    /// <summary>`AE_CL_PLAYSOUND` fired by <paramref name="entity"/>, naming <paramref name="script"/>: by default the landings' (<see cref="LandingScript"/>), the schedule's too.</summary>
-    private static FiredAnimationEvent PlaySoundOn(int entity, string script = LandingScript) =>
-        new(entity, new StudioEvent(0.5f, SoundPresenter.PlaySoundEvent, StudioEvent.ClientType, script), (0f, 0f, 0f));
+    /// <summary><see cref="TiedScript"/> from <paramref name="entity"/> at <see cref="EventTick"/>, in the frame's `Simulate`.</summary>
+    private static SceneSound TiedFrom(int entity) =>
+        EntitySounds.Emit(
+            EventTick, entity, TiedScript, (0f, 0f, 0f), SharedPresenter().Scripts!.Entries, emitted: true, ClientSoundPhase.Simulate).ShouldNotBeNull();
 
     /// <summary>
     /// The tie's script: the explosions' three waves, which the landings' schedule never deals, so the two tied deals alone
@@ -173,37 +177,33 @@ public sealed partial class CheckpointPassTests
     /// </summary>
     private const string TiedScript = ScriptWaveDeckConformanceTests.Script;
 
-    /// <summary>No map, no install, no corpse: where the frame's client sounds are stepped.</summary>
-    private static readonly ClientSoundWorld NoSoundWorld =
-        new(null, null, null, new VphysicsSurfaceProps([]), new Dictionary<int, Vector3>());
-
-    /// <summary>
-    /// One played frame at <paramref name="tick"/> through the sound presenter's production steps: the client sounds of the
-    /// events the pose fired (<see cref="SoundPresenter.StepClientSoundsOver"/>, as `StepClientSounds` calls it), then the
-    /// update that deals them with the host's.
-    /// </summary>
+    /// <summary>One played frame at <paramref name="tick"/>: the view's sound of that tick emitted, then the update that deals it with the host's.</summary>
     /// <param name="sound">The presenter playing.</param>
     /// <param name="tick">The tick played.</param>
-    /// <param name="fired">The events the frame's pose fired.</param>
+    /// <param name="view">The view's sound, emitted on its own tick; null for none.</param>
     /// <param name="heard">What the demo's host read; null for <see cref="Bytes"/>'s.</param>
-    private static void PlayFrame(SoundPresenter sound, int tick, FiredAnimationEvent[] fired, HostReads? heard = null)
+    private static void PlayFrame(SoundPresenter sound, int tick, SceneSound? view = null, HostReads? heard = null)
     {
-        FakePosedEntities models = new();
+        if (view is { } made && made.Tick == tick)
+        {
+            sound.Emit(made, view: true);
+        }
 
-        models.Fired.AddRange(fired);
-        sound.StepClientSoundsOver(new ClientSoundFrame(null, null, null, tick, Vector3.Zero, null, tick, true, 0.015d), NoSoundWorld, models);
         sound.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d, host: heard ?? BytesHeard.Value);
     }
 
-    /// <summary>The deck after each tick of a playthrough one frame a tick from 100 to 760, each frame's pose firing <paramref name="fired"/>'s events.</summary>
-    private static Dictionary<int, string> PlayedWith(Func<int, FiredAnimationEvent[]> fired)
+    /// <summary><see cref="Bytes"/>'s host, one of whose entities made <paramref name="made"/>.</summary>
+    private static HostReads HeardWith(SceneSound made) => BytesHeard.Value!.Value with { Made = [made] };
+
+    /// <summary>The deck after each tick of a playthrough one frame a tick from 100 to 760, the host making one sound and the view the other.</summary>
+    private static Dictionary<int, string> PlayedWith(SceneSound made, SceneSound view)
     {
         SoundPresenter sound = SharedPresenter();
         Dictionary<int, string> decks = [];
 
         for (int tick = 100; tick <= 760; tick++)
         {
-            PlayFrame(sound, tick, fired(tick));
+            PlayFrame(sound, tick, view, HeardWith(made));
             decks[tick] = sound.SaveDeck().Waves.Fingerprint();
         }
 
@@ -211,19 +211,17 @@ public sealed partial class CheckpointPassTests
     }
 
     /// <summary>
-    /// The decks of an approximate seek to 450 played one frame a tick — each frame's pose firing <paramref name="fired"/>'s
-    /// events — that adopts in place, under another camera than the demo's, the checkpoint at 665 of a camera-free pass whose
-    /// ticks fired <paramref name="passFired"/>'s; each from 666 to 760.
+    /// The decks of an approximate seek to 450 played one frame a tick — the host making <paramref name="made"/> and the view
+    /// <paramref name="view"/> — that adopts in place, under another camera than the demo's, the checkpoint at 665 of a
+    /// camera-free pass, which hears the host's alone; each from 666 to 760.
     /// </summary>
-    private static (SavedDeals Checkpoint, Dictionary<int, string> Decks) AdoptedWith(
-        Func<int, FiredAnimationEvent[]> fired, Func<int, FiredAnimationEvent[]> passFired)
+    private static (SavedDeals Checkpoint, Dictionary<int, string> Decks) AdoptedWith(SceneSound made, SceneSound view)
     {
         SoundPresenter pass = ImpactDeals();
 
         for (int tick = 100; tick <= 665; tick++)
         {
-            pass.EmitAnimationSounds(tick, passFired(tick), null);
-            pass.DealOnly(tick, BytesHeard.Value);
+            pass.DealOnly(tick, HeardWith(made));
         }
 
         SavedDeals checkpoint = pass.SaveDeck();
@@ -237,7 +235,7 @@ public sealed partial class CheckpointPassTests
                 sound.AdoptCheckpointDeck(checkpoint, 665);
             }
 
-            PlayFrame(sound, tick, fired(tick));
+            PlayFrame(sound, tick, view, HeardWith(made));
 
             if (tick > 665)
             {
@@ -249,54 +247,25 @@ public sealed partial class CheckpointPassTests
     }
 
     /// <summary>
-    /// **The tie rule** (B876 fix 12, L4): a world prop and the first-person viewmodel fire `AE_CL_PLAYSOUND` of one script
-    /// (<see cref="TiedScript"/>) at 600, a key `InFrameOrder` cannot split (both `Simulate`, no temp entity, place 0). Its stable sort keeps the
-    /// emission order, and the frame emits the world's first — `MomentScene.Pose` poses the world (`_models.Instances`)
-    /// before `AddViewmodel` — so the camera-free deal comes before the view's. An approximate seek adopting the camera-free
+    /// **The tie rule** (B876 fix 12, L4): the host makes a sound of one script (<see cref="TiedScript"/>) at 600 and the view
+    /// another, a key `InFrameOrder` cannot split (both `Simulate`, no temp entity, place 0). Its stable sort keeps the
+    /// host's first, so the camera-free deal comes before the view's. An approximate seek adopting the camera-free
     /// pass's checkpoint at 665 in place under another camera deals the two in that order again, and from 666 every deck is
-    /// the playthrough's. The control: a playthrough whose frame emitted the viewmodel's first leaves another deck, so the
+    /// the playthrough's. The control: a playthrough with the two sounds exchanged leaves another deck, so the
     /// tie's order decides it.
     /// </summary>
     [Test]
     public void Seek_ACameraFreeAndAViewDealTiedInOneTickBeforeTheCheckpoint_AdoptsThePlaythroughsDeck()
     {
-        static FiredAnimationEvent[] Tied(int tick) =>
-            tick == EventTick ? [PlaySoundOn(WorldProp, TiedScript), PlaySoundOn(ViewmodelScene.ArmsEntityIndex, TiedScript)] : [];
+        SceneSound world = TiedFrom(WorldProp);
+        SceneSound other = TiedFrom(ViewEntity);
+        Dictionary<int, string> played = PlayedWith(world, other);
 
-        Dictionary<int, string> played = PlayedWith(Tied);
-        Dictionary<int, string> reversed = PlayedWith(static tick => [.. Enumerable.Reverse(Tied(tick))]);
+        PlayedWith(other, world)[665].ShouldNotBe(played[665], "the control: the tie's order decides the deck");
 
-        reversed[665].ShouldNotBe(played[665], "the control: the tie's order decides the deck");
+        (SavedDeals checkpoint, Dictionary<int, string> adopted) = AdoptedWith(world, other);
 
-        (SavedDeals checkpoint, Dictionary<int, string> adopted) = AdoptedWith(
-            Tied, static tick => tick == EventTick ? [PlaySoundOn(WorldProp, TiedScript)] : []);
-
-        checkpoint.Waves.Fingerprint().ShouldNotBe(played[665], "the control: the viewmodel's deal is in the playthrough's deck");
-        adopted.Count.ShouldBe(95);
-
-        foreach ((int tick, string deck) in adopted)
-        {
-            deck.ShouldBe(played[tick], $"the playthrough's deck at {tick}");
-        }
-    }
-
-    /// <summary>
-    /// **A first-person viewmodel's `AE_CL_PLAYSOUND` is the view's deal** (B876 fix 12, L4): the arms fire one at 600, in the
-    /// window before the checkpoint at 665, naming the script the camera-free pass deals at 550, 570, … 650. Tagged as the
-    /// view's where it is emitted (`ViewmodelScene.ArmsEntityIndex`), it is logged by the seek's played frames and dealt again
-    /// onto the camera-free checkpoint's deck when the seek adopts it in place under another camera; from 666 every deck is
-    /// the playthrough's. The control: the checkpoint's own deck is not the playthrough's.
-    /// </summary>
-    [Test]
-    public void Seek_AViewmodelsPlaySoundBeforeTheCheckpoint_AdoptsThePlaythroughsDeck()
-    {
-        Dictionary<int, string> played = PlayedWith(static tick => tick == EventTick ? [PlaySoundOn(ViewmodelScene.ArmsEntityIndex)] : []);
-
-        (SavedDeals checkpoint, Dictionary<int, string> adopted) = AdoptedWith(
-            static tick => tick == EventTick ? [PlaySoundOn(ViewmodelScene.ArmsEntityIndex)] : [],
-            static _ => []);
-
-        checkpoint.Waves.Fingerprint().ShouldNotBe(played[665], "the control: the viewmodel's deal is in the playthrough's deck");
+        checkpoint.Waves.Fingerprint().ShouldNotBe(played[665], "the control: the view's deal is in the playthrough's deck");
         adopted.Count.ShouldBe(95);
 
         foreach ((int tick, string deck) in adopted)
@@ -546,7 +515,7 @@ public sealed partial class CheckpointPassTests
 
             for (int tick = 450; tick <= 500; tick++)
             {
-                PlayFrame(sound, tick, []);
+                PlayFrame(sound, tick);
             }
 
             if (adopted)
@@ -558,7 +527,7 @@ public sealed partial class CheckpointPassTests
 
             for (int tick = 100; tick <= 760; tick++)
             {
-                PlayFrame(sound, tick, [], reopening);
+                PlayFrame(sound, tick, heard: reopening);
                 decks[tick] = sound.SaveDeck().Waves.Fingerprint();
             }
 
@@ -572,7 +541,7 @@ public sealed partial class CheckpointPassTests
     }
 
     /// <summary>
-    /// **A new demo forgets the old one's logged view deals** (review round 17, Fable): the old demo's viewmodel dealt
+    /// **A new demo forgets the old one's logged view deals** (review round 17, Fable): the old demo's view dealt
     /// <see cref="TiedScript"/> at 600, and the new demo adopts the camera-free checkpoint at 665 in place under another
     /// camera, which deals the view's own deals of the window again. The new demo's view dealt nothing, so its deck from 666
     /// is the one a viewer that never played the old demo lands with. The control: the old demo's view deal sits in that
@@ -594,7 +563,7 @@ public sealed partial class CheckpointPassTests
             {
                 for (int tick = 450; tick <= 620; tick++)
                 {
-                    PlayFrame(sound, tick, tick == EventTick ? [PlaySoundOn(ViewmodelScene.ArmsEntityIndex, TiedScript)] : []);
+                    PlayFrame(sound, tick, TiedFrom(ViewEntity));
 
                     if (tick == EventTick - 1)
                     {
@@ -616,7 +585,7 @@ public sealed partial class CheckpointPassTests
                     sound.AdoptCheckpointDeck(checkpoint, 665);
                 }
 
-                PlayFrame(sound, tick, []);
+                PlayFrame(sound, tick);
 
                 if (tick > 665)
                 {
@@ -633,34 +602,6 @@ public sealed partial class CheckpointPassTests
         (665 - EventTick).ShouldBeLessThan(SceneCheckpoints.SpacingTicks, "the old view deal is in the window");
         dealt.ShouldNotBe(before, "the control: the old demo's view dealt at 600, between the schedule's impacts");
         reopened.ShouldBe(fresh);
-    }
-
-    /// <summary>
-    /// **A new demo forgets each player's foot and keeps the skip counter** (review round 18, all four seats): an approximate
-    /// seek in the old demo put a checkpoint's feet back, player 3 on his left foot with a cached step. The setter forgets
-    /// the side and the cache, `C_BasePlayer` members gone with the entities, and keeps `UpdateStepSound`'s static
-    /// `iSkipStep`. The control: the adoption put the feet there.
-    /// </summary>
-    /// <param name="replaced">Whether a new demo opens after the adoption.</param>
-    /// <param name="expected">The feet's fingerprint after.</param>
-    [TestCase(false, "steps skip 5 sides 3=1 cache 3/1=step", TestName = "DemoOpen_KeptAfterAdoptedFeet_KeepsThem")]
-    [TestCase(true, "steps skip 5 sides  cache ", TestName = "DemoOpen_SetAfterAdoptedFeet_ForgetsEachPlayersFootAndKeepsTheSkip")]
-    public void DemoOpen_AfterAdoptedFeet_ForgetsOnlyThePlayers(bool replaced, string expected)
-    {
-        SavedDeals checkpoint = ImpactsCheckpoint() with
-        {
-            Feet = new SavedFootsteps(new Dictionary<int, int> { [3] = 1 }, new Dictionary<(int, int), (string, SceneSound)> { [(3, 1)] = ("step", ScriptWaveDeckConformanceTests.Dealt(FirstBlast, 0)) }, 5),
-        };
-        SoundPresenter sound = SharedPresenter();
-
-        sound.AdoptCheckpointDeck(checkpoint, 665, demoCamera: true);
-
-        if (replaced)
-        {
-            sound.DemoOpen = true;
-        }
-
-        sound.SaveDeck().Feet.Fingerprint().ShouldBe(expected);
     }
 
     /// <summary>

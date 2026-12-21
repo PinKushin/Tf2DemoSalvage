@@ -17,7 +17,7 @@ public static class HostTicks
     /// <param name="path">The demo, read once.</param>
     /// <param name="game">The install, for the level's model facts.</param>
     /// <param name="clientConVars">The watcher's own cvars, as the viewer's list reads them; null for defaults.</param>
-    /// <returns>As <see cref="Frames(byte[], IModelFacts?, ClientInterp, ITempEntityReceiver?, Func{string, string?}?)"/>.</returns>
+    /// <returns>As <see cref="Frames(byte[], IModelFacts?, ClientInterp, ITempEntityReceiver?, Func{string, string?}?, IClientSounds?, ValueTuple{GameContent, IPlayerAppearance}?)"/>.</returns>
     public static IEnumerable<(DemoHost Host, TimelineFrame Frame)> Frames(string path, GameContent game, Func<string, string?>? clientConVars = null)
     {
         byte[] file = File.ReadAllBytes(path);
@@ -36,6 +36,8 @@ public static class HostTicks
     /// <param name="client">The watcher's interp.</param>
     /// <param name="effects">What the client makes of each fired temp entity, as the viewer's playback holds one; null for none.</param>
     /// <param name="clientConVars">The watcher's own cvars, as the viewer's list reads them; null for defaults.</param>
+    /// <param name="sounds">What makes the entities' own sounds, as the viewer's playback holds one; null for none.</param>
+    /// <param name="players">What gives each player a model and his main sequence, as the viewer's list has it; null for players with none.</param>
     /// <returns>The host and its frame state. The host is disposed when the walk ends.</returns>
     /// <exception cref="InvalidOperationException">
     /// A frame's tick is neither the one after the last nor the 0 a <c>dem_synctick</c> restarts at, so the walk skipped.
@@ -47,7 +49,13 @@ public static class HostTicks
     /// ends for every packet tick the host count can reach (one near <see cref="int.MaxValue"/> is never reached).
     /// </remarks>
     public static IEnumerable<(DemoHost Host, TimelineFrame Frame)> Frames(
-        byte[] file, IModelFacts? facts, ClientInterp client, ITempEntityReceiver? effects = null, Func<string, string?>? clientConVars = null)
+        byte[] file,
+        IModelFacts? facts,
+        ClientInterp client,
+        ITempEntityReceiver? effects = null,
+        Func<string, string?>? clientConVars = null,
+        IClientSounds? sounds = null,
+        (GameContent Game, IPlayerAppearance Appearance)? players = null)
     {
         DemoHeader header = DemoHeader.Parse(file);
 
@@ -57,8 +65,14 @@ public static class HostTicks
             _ => new ClientEntityList(_ => false, facts is null ? null : facts.FactsOf)
             {
                 TempEntities = effects,
+                ClientSounds = sounds,
                 Install = () => facts,
                 ClientConVars = clientConVars,
+                ClassModel = playerClass => players?.Game.Classes?.Model(playerClass),
+                ClassScripts = () => players?.Game.ClassAnimation,
+                TranslateActivity = players is { } drawn
+                    ? (holder, activity, declared) => PlayerProps.TranslateActivity(holder, activity, drawn.Appearance, declared)
+                    : null,
             });
 
         int last = int.MinValue;

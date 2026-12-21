@@ -1,9 +1,9 @@
 using System.Collections.Generic;
 using System.Linq;
 
-using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Scene;
 
-namespace Tf2DemoSalvage.Content.Tests.Assets;
+namespace Tf2DemoSalvage.Core.Tests.Scene;
 
 /// <summary>
 /// <c>C_BaseAnimating::DoAnimationEvents</c> — which events a cycle crossed since the last frame.

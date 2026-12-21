@@ -11,9 +11,8 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// </summary>
 /// <remarks>
 /// **A new serial is a new C++ object** — `C_BaseEntity::Init( entnum, iSerialNum )` (<c>c_baseentity.cpp:1088-1125</c>) —
-/// so nothing the old occupant accumulated survives: `C_BaseAnimating`'s constructor sets the event walk to
-/// <c>m_nEventSequence = -1</c> and the parities to −1, holds no IK, jiggle or bone cache, and its transitioner member is
-/// empty (<c>c_baseanimating.cpp:673-748</c>); `CTFMinigun`'s `WeaponReset` zeroes the barrel
+/// so nothing the old occupant accumulated survives: `C_BaseAnimating`'s constructor sets the parities to −1, holds no IK,
+/// jiggle or bone cache, and its transitioner member is empty (<c>c_baseanimating.cpp:673-748</c>); `CTFMinigun`'s `WeaponReset` zeroes the barrel
 /// (<c>tf_weapon_minigun.cpp:144-147</c>). Every test plays an occupant, then a second one with the same index and model,
 /// and its control keeps the SAME serial — one entity going on, which keeps everything.
 /// </remarks>
@@ -57,35 +56,6 @@ public sealed class RecycledSlotConformanceTests
         models.Instances(drawn, [], seconds: 0.05d);
 
         models.TransitionsOf(4).ShouldNotBeNull().Select(static root => root.Sequence).ShouldBe(fading);
-    }
-
-    /// <remarks>
-    /// The old occupant walked to cycle 0.3. The newcomer's first frame, at 0.6, is a first frame of its sequence
-    /// (<c>m_nEventSequence</c> −1 ≠ it, <c>c_baseanimating.cpp:3621-3635</c>), so it fires only the event at zero; the
-    /// control walks (0.3, 0.6] and fires the one at a half.
-    /// </remarks>
-    [TestCase(0, "half")]
-    [TestCase(1, "zero")]
-    public void Instances_ASecondOccupantsFirstFrame_WalksItsEventsFromNothing(int secondSerial, string expected)
-    {
-        EntityModelSet models = new() { Geometry = _ => AnimationEventWalkConformanceTests.Built() };
-        SceneProp first = AnimationEventWalkConformanceTests.Playing();
-        List<FiredAnimationEvent> fired = [];
-
-        models.Add([first], _ => AnimationEventWalkConformanceTests.Built());
-        models.Instances([first], [], seconds: 0.1d);
-        models.TakeFiredEvents(fired);
-        fired.Select(static one => one.Event.Options).ShouldBe(["zero"], "the control: the first occupant's walk is live");
-        fired.Clear();
-
-        models.Instances([first], [], seconds: 0.3d);
-        models.TakeFiredEvents(fired);
-        fired.ShouldBeEmpty("and has walked to 0.3, short of the event at a half");
-
-        models.Instances([first with { SerialNumber = secondSerial }], [], seconds: 0.6d);
-        models.TakeFiredEvents(fired);
-
-        fired.Select(static one => one.Event.Options).ShouldBe([expected]);
     }
 
     /// <remarks>

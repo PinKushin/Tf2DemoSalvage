@@ -74,6 +74,26 @@ public sealed class StudioModelFacts(
         }
     }
 
+    /// <summary>
+    /// Each merged sequence's events, read once: a player's animations and their events live in the model his includes, so
+    /// his own file declares none.
+    /// </summary>
+    private static Func<int, IReadOnlyList<StudioEvent>> EventsOf(
+        StudioSequenceTable table, List<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups)
+    {
+        IReadOnlyList<StudioEvent>[] events = new IReadOnlyList<StudioEvent>[table.Count];
+        for (int sequence = 0; sequence < events.Length; sequence++)
+        {
+            events[sequence] = table.At(sequence) is { } where &&
+                where.Group < groups.Count &&
+                where.Local < groups[where.Group].Sequences.Count
+                    ? groups[where.Group].Sequences[where.Local].FiredEvents
+                    : [];
+        }
+
+        return sequence => (uint)sequence < (uint)events.Length ? events[sequence] : [];
+    }
+
     private ModelFacts Read(byte[] root)
     {
         StudioModelInfo model = StudioModel.Read(root);
@@ -110,6 +130,7 @@ public sealed class StudioModelFacts(
             SequenceGroundSpeed = rates.GroundSpeed,
             LookupSequence = rates.Find,
             SequenceDuration = rates.SequenceDuration,
+            SequenceEvents = EventsOf(table, groups),
             FindTransitionSequence = StudioTransitions.Read(files, table, StudioModelGroups.Read(root).Count > 0).FindTransitionSequence,
         };
     }

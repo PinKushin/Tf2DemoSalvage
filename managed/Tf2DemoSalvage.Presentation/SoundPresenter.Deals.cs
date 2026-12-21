@@ -18,8 +18,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// </summary>
 /// <remarks>
 /// **The checkpoint holds the deck exactly as the camera-free pass deals it** (B876 review 7 H, the lead's design): the
-/// host's sounds and the world's animation sounds, nothing a view decides. The view's own deals — the HUD's script sounds, a
-/// client bullet's landing, a first-person viewmodel's sounds — are added on top by the window's camera ticks, so the deck a
+/// host's sounds, nothing a view decides. The view's own deals — the HUD's script sounds, a client bullet's landing — are added on top by the window's camera ticks, so the deck a
 /// seek lands with is a function of its tick and its camera alone; a free camera's path before the window is not part of
 /// the picture at T (D270). It replaced a set of scripts "heard by the view", left out of every checkpoint, which grew with
 /// what the session heard, so one seek landed two decks.
@@ -31,15 +30,11 @@ public sealed partial class SoundPresenter
 
     /// <summary>A presenter that only deals, starting nothing, the sounds of the hosts it is handed (B876, D283).</summary>
     /// <param name="scripts">The level's catalog, which the window's presenter deals with.</param>
-    /// <param name="world">The map and install a footstep's ground trace and surfaces read (review 7 I); null finds no ground.</param>
-    /// <param name="timeline">The demo, whose flag list a footstep reads; null steps no foot.</param>
     /// <param name="explosionSound">The window's blast picker (<see cref="ExplosionSound"/>), or null to sound no blast.</param>
     /// <param name="medigunMode">The window's medigun type reader (<see cref="MedigunMode"/>), or null for the stock type.</param>
     /// <returns>The presenter.</returns>
     internal static SoundPresenter DealsOnly(
         SoundScriptCatalog scripts,
-        ClientSoundWorld? world = null,
-        DemoTimeline? timeline = null,
         Func<SceneExplosion, string>? explosionSound = null,
         Func<int, int>? medigunMode = null) =>
         new(new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance)
@@ -48,13 +43,8 @@ public sealed partial class SoundPresenter
             ExplosionSound = explosionSound,
             MedigunMode = medigunMode,
             DemoOpen = true,
-            _dealsTimeline = timeline,
-            _world = world ?? NoWorld,
             _logsEveryDeal = true,
         };
-
-    /// <summary>The demo a deals-only presenter's footsteps read their flag list from (<see cref="DealsOnly"/>).</summary>
-    private DemoTimeline? _dealsTimeline;
 
     /// <summary>The whiz decision this deck's tracers are heard through (B876 fix 11): kept, restored and adopted with the deck.</summary>
     public TracerWhizGate Whizzes { get; } = new();
@@ -94,24 +84,23 @@ public sealed partial class SoundPresenter
     }
 
     /// <summary>
-    /// The deck's flags and every foot, copied: what a checkpoint keeps (review 7 I: one mechanism for both); with a
-    /// deals-only presenter's window (L4) and the whiz decision's wait (fix 11).
+    /// The deck's flags, copied: what a checkpoint keeps; with a deals-only presenter's window (L4) and the whiz decision's
+    /// wait (fix 11).
     /// </summary>
     /// <returns>The copy.</returns>
     public SavedDeals SaveDeck() =>
-        new(_deck.Save(), _footsteps.Save())
+        new(_deck.Save())
         {
             Whiz = Whizzes.Save(),
             WindowStart = _windowStart,
             Window = _logsEveryDeal ? [.. _dealtLog] : null,
         };
 
-    /// <summary>A checkpoint's flags, feet and whiz wait put back, every patch forgotten: a pre-roll's own deck.</summary>
+    /// <summary>A checkpoint's flags and whiz wait put back, every patch forgotten: a pre-roll's own deck.</summary>
     /// <param name="saved">The copy, or null for a deck that has dealt nothing.</param>
     public void RestoreDeck(SavedDeals? saved)
     {
         _deck.Restore(saved?.Waves);
-        _footsteps.Restore(saved?.Feet);
         Whizzes.Restore(saved?.Whiz);
     }
 
@@ -126,7 +115,6 @@ public sealed partial class SoundPresenter
         ArgumentNullException.ThrowIfNull(from);
 
         _deck.ReplaceWaves(from._deck.Save());
-        _footsteps.Restore(from._footsteps.Save());
 
         // The pre-roll's whiz wait, its window heard under this camera (fix 11); and no view deal of before the seek is
         // dealt again by a later adoption.
@@ -143,8 +131,7 @@ public sealed partial class SoundPresenter
     private (SavedDeals Deck, int Through, bool WithTheView)? _checkpointDeck;
 
     /// <summary>
-    /// **An approximate seek made exact while playing** (B876 review 8 item 2): the feet are the checkpoint's now, and the
-    /// deck's flags are from the first sound this frame deals past <paramref name="keptAt"/> — the ones up to it were dealt by
+    /// **An approximate seek made exact while playing** (B876 review 8 item 2): the deck's flags are from the first sound this frame deals past <paramref name="keptAt"/> — the ones up to it were dealt by
     /// the deck playing built, the checkpoint's deck having dealt them already — so nothing is dealt twice and nothing stops.
     /// </summary>
     /// <param name="saved">The checkpoint's decks, or null with none kept (no demo open): nothing changes.</param>
@@ -161,7 +148,6 @@ public sealed partial class SoundPresenter
             return;
         }
 
-        _footsteps.Restore(saved.Feet);
         _checkpointDeck = (saved.Under(demoCamera), keptAt, !demoCamera);
     }
 
@@ -184,9 +170,8 @@ public sealed partial class SoundPresenter
     /// **One deck is one sequence of deals**, and a pick depends on the flags it meets, so the two halves cannot be dealt one
     /// after the other: for a script both deal in the window the order decides the flags. The window's order, read in the
     /// frame code: a tick's frame deals `InFrameOrder` over the host's sounds and then its emitted ones in emission order,
-    /// a stable sort by phase, tick, temp entity and place, the host's first; a pre-roll tick emits its fired events' sounds
-    /// first — the world pass's before the viewmodel's, `MomentScene.Pose` posing the world (`_models.Instances`) before
-    /// `AddViewmodel` — then the client bullets' landings, then the HUD's, then the whizzes (`FramePresenter.StepRebuild`).
+    /// a stable sort by phase, tick, temp entity and place, the host's first; a pre-roll tick emits
+    /// the client bullets' landings, then the HUD's, then the whizzes (`FramePresenter.StepRebuild`).
     /// So across ticks the frame decides, within one the sort's key, and on a tie the camera-free deal comes first: the
     /// stable merge of the two sequences below. A view deal is placed at its own tick's frame (a played frame may cover
     /// several), as the window would make it. Exact for a script only one half deals, and for both.
@@ -270,32 +255,8 @@ public sealed partial class SoundPresenter
         Move(tick, skipped: true);
         _playedTo = tick;
         _heardTo = tick;
+        _heardCounts = HeardCounts.ByTick;
         ClearEmitted();
-    }
-
-    /// <summary>
-    /// The sounds of a pre-roll tick's events, emitted for its <see cref="DealOnly"/>: its `AE_CL_PLAYSOUND`s and footsteps
-    /// (event 7001, which turns each foot), by the walk a played frame runs (review 7 I, GLM R1). A played frame of the
-    /// playthrough, so its players are sampled playing.
-    /// </summary>
-    /// <param name="tick">The tick.</param>
-    /// <param name="fired">The events its pose fired.</param>
-    /// <param name="source">Where the tick's players come from, for a footstep.</param>
-    /// <remarks>
-    /// With no posed entities here, an `AE_CL_PLAYSOUND` plays from the event's origin: where it plays decides nothing the
-    /// deck keeps, since its stream is seeded by tick and entity (`EntitySounds`).
-    /// </remarks>
-    public void EmitAnimationSounds(int tick, IReadOnlyList<FiredAnimationEvent> fired, IMomentSource? source)
-    {
-        ArgumentNullException.ThrowIfNull(fired);
-
-        if (Scripts is not { } scripts)
-        {
-            return;
-        }
-
-        _frame = new ClientSoundFrame(_dealsTimeline, null, null, tick, Vector3.Zero, source, tick, Playing: true, 0d);
-        SoundEvents(tick, Vector3.Zero, fired, scripts);
     }
 
     /// <summary>
@@ -370,6 +331,7 @@ public sealed partial class SoundPresenter
 
         _rebuiltTo = null;
         _heardTo = rebuilt;
+        _heardCounts = HeardCounts.ByTick;
         DealSilently(Heard(host, rebuilt, tick), _emitted, tick);
         ClearEmitted();
 
@@ -377,14 +339,13 @@ public sealed partial class SoundPresenter
     }
 }
 
-/// <summary>What a checkpoint keeps of the sounds (<see cref="SoundPresenter.SaveDeck"/>, B876): the deck's flags and every foot.</summary>
+/// <summary>What a checkpoint keeps of the sounds (<see cref="SoundPresenter.SaveDeck"/>, B876): the deck's flags.</summary>
 /// <param name="Waves">The deck's flags.</param>
-/// <param name="Feet">Every foot's side, step cache and the shared skip counter.</param>
-public sealed record SavedDeals(SavedScriptWaves Waves, SavedFootsteps Feet)
+public sealed record SavedDeals(SavedScriptWaves Waves)
 {
     /// <summary>
-    /// The demo camera's deck beside this camera-free one (D272; B876 fix 8c item 2): the same deals plus the view's — client
-    /// bullet landings and a first-person viewmodel's `AE_CL_PLAYSOUND`s — as that camera saw them; null when none was kept.
+    /// The demo camera's deck beside this camera-free one (D272; B876 fix 8c item 2): the same deals plus the view's, client
+    /// bullet landings, as that camera saw them; null when none was kept.
     /// </summary>
     public SavedDeals? View { get; init; }
 
@@ -405,7 +366,7 @@ public sealed record SavedDeals(SavedScriptWaves Waves, SavedFootsteps Feet)
     /// <returns>The deck.</returns>
     public SavedDeals Under(bool demoCamera) => demoCamera && View is { } view ? view : this;
 
-    /// <summary>Both as text, for a test comparing two.</summary>
+    /// <summary>The flags as text, for a test comparing two.</summary>
     /// <returns>The text.</returns>
-    public string Fingerprint() => $"{Waves.Fingerprint()} {Feet.Fingerprint()}{(View is { } view ? " view " + view.Fingerprint() : string.Empty)}";
+    public string Fingerprint() => $"{Waves.Fingerprint()}{(View is { } view ? " view " + view.Fingerprint() : string.Empty)}";
 }

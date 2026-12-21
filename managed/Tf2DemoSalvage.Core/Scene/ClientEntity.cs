@@ -156,6 +156,55 @@ public sealed class ClientEntity : IWeaponModelState
     /// <summary>`m_nPrevNewSequenceParity`, -1 from the constructor (`c_baseanimating.cpp:716`).</summary>
     public int PrevNewSequenceParity { get; private set; } = -1;
 
+    /// <summary>`m_nResetEventsParity`.</summary>
+    public int ResetEventsParity { get; set; }
+
+    /// <summary>`m_nPrevResetEventsParity`, -1 from the constructor (`c_baseanimating.cpp:717`).</summary>
+    internal int PrevResetEventsParity { get; set; } = -1;
+
+    /// <summary>`m_nEventSequence` and `m_flPrevEventCycle`: where `DoAnimationEvents` got to.</summary>
+    internal AnimationEventState EventState { get; set; } = AnimationEventState.Fresh;
+
+    /// <summary>`m_flOverlayPrevEventCycle[ MAX_OVERLAYS ]` (`c_baseanimatingoverlay.h:53`), made at the first overlay.</summary>
+    internal float[] OverlayEventCycles => _overlayEventCycles ??= new float[SceneAnimationLayers.MaximumOverlays];
+
+    private float[]? _overlayEventCycles;
+
+    /// <summary>Where this entity's `FireEvent` goes: its list's <see cref="ClientEntityList.FiredEvents"/>.</summary>
+    internal List<(ClientEntity Entity, StudioEvent Event)> Fired { get; init; } = [];
+
+    /// <summary>
+    /// `RunGestureSlotAnimEventsToCompletion` (`multiplayer_animstate.cpp:485-521`): the client events of a gesture's sequence
+    /// past its previous cycle and up to its cycle. A sequence out of range is sequence 0 (`CStudioHdr::pSeqdesc`,
+    /// `studio.cpp:932-949`).
+    /// </summary>
+    /// <param name="layer">The slot's overlay.</param>
+    internal void FireToCompletion(AnimationLayer layer)
+    {
+        if (Model is not { SequenceEvents: { } eventsOf } model)
+        {
+            return;
+        }
+
+        IReadOnlyList<StudioEvent> events = eventsOf((uint)layer.Sequence < (uint)model.SequenceCount ? layer.Sequence : 0);
+        if (events.Count > 0)
+        {
+            List<StudioEvent> crossed = [];
+            AnimationEventFiring.Between(events, layer.PrevCycle, layer.Cycle, crossed);
+            Fire(crossed);
+        }
+    }
+
+    /// <summary>`FireEvent` for each event a walk crossed.</summary>
+    /// <param name="crossed">The events, in order.</param>
+    internal void Fire(List<StudioEvent> crossed)
+    {
+        foreach (StudioEvent fired in crossed)
+        {
+            Fired.Add((this, fired));
+        }
+    }
+
     /// <summary>`m_bClientSideAnimation`.</summary>
     public bool ClientSideAnimation { get; set; }
 
@@ -277,13 +326,14 @@ public sealed class ClientEntity : IWeaponModelState
     /// <param name="sequence">The sequence.</param>
     /// <remarks>
     /// Not held here and so not reset: `m_flGroundSpeed`, `m_bSequenceLoops` (the cycle's looping is asked of the model per
-    /// frame), `m_bSequenceFinished`, `m_flLastEventCheck`, `m_nResetEventsParity` and the event index.
+    /// frame), `m_bSequenceFinished` and `m_flLastEventCheck`.
     /// </remarks>
     internal void ResetSequence(int sequence)
     {
         Sequence = sequence == -1 ? 0 : sequence;
         PlaybackRate = 1f;
         NewSequenceParity = (NewSequenceParity + 1) & ParityMask;
+        ResetEventsParity = (ResetEventsParity + 1) & ParityMask;
     }
 
     /// <summary>`VIEWMODEL_ANIMATION_PARITY_BITS` (`baseviewmodel_shared.cpp:33`): three.</summary>
@@ -376,6 +426,7 @@ public sealed class ClientEntity : IWeaponModelState
 
         // `m_PlayerAnimState = CreateTFPlayerAnimState( this )` in the constructor (`c_tf_player.cpp`).
         AnimState = new PlayerAnimState();
+        AnimState.Slots.Player = this;
     }
 
     /// <summary>`m_fFlags` (`DT_BasePlayer`).</summary>
@@ -1074,7 +1125,7 @@ public sealed class ClientEntity : IWeaponModelState
 
     /// <summary>The fields prediction copies, as they are now.</summary>
     internal PredictedFields SavePredicted() =>
-        new(Sequence, AnimationParity, PlaybackRate, AnimTime, _weapon, _weaponLocal, _player, _playerLocal, NewSequenceParity);
+        new(Sequence, AnimationParity, PlaybackRate, AnimTime, _weapon, _weaponLocal, _player, _playerLocal, NewSequenceParity, ResetEventsParity);
 
     /// <summary>
     /// `RestoreData` of one part of <paramref name="from"/> (`predictioncopy.cpp:1050-1056`): a view model's, a TF weapon's
@@ -1103,6 +1154,7 @@ public sealed class ClientEntity : IWeaponModelState
         if ((IsViewModel || IsTfWeapon) && networked)
         {
             NewSequenceParity = from.NewSequenceParity;
+            ResetEventsParity = from.ResetEventsParity;
         }
 
         if (IsTfWeapon)

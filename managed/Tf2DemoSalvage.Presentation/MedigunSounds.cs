@@ -58,6 +58,7 @@ public static class MedigunSounds
     /// <param name="through">The last tick to sound.</param>
     /// <param name="scripts">The sound scripts.</param>
     /// <param name="weaponModeOf">An item's `set_weapon_mode`, `GetMedigunType`; null for the stock type.</param>
+    /// <param name="known">How many were already sounded (<see cref="FeedSpan"/>).</param>
     /// <returns>One sound per act whose script is declared; an empty span allocates nothing.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public static IReadOnlyList<SceneSound> Between(
@@ -65,21 +66,15 @@ public static class MedigunSounds
         int after,
         int through,
         IReadOnlyDictionary<string, SoundScriptEntry> scripts,
-        Func<int, int>? weaponModeOf)
+        Func<int, int>? weaponModeOf,
+        int known = int.MaxValue)
     {
         ArgumentNullException.ThrowIfNull(acts);
         ArgumentNullException.ThrowIfNull(scripts);
 
-        // From the end: a played frame's acts are the feed's last.
-        int start = acts.Count;
-        while (start > 0 && acts[start - 1].Tick > after)
-        {
-            start--;
-        }
-
         List<SceneSound>? sounds = null;
 
-        for (int index = start; index < acts.Count && acts[index].Tick <= through; index++)
+        for (int index = FeedSpan.Start(acts, after, known, static act => act.Tick); index < acts.Count && acts[index].Tick <= through; index++)
         {
             if (Sound(acts[index], scripts, weaponModeOf) is { } sound)
             {

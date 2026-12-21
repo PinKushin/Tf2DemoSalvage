@@ -153,8 +153,4 @@ public interface IPosedEntities
     /// <param name="prop">The prop.</param>
     /// <returns>The lower and upper corners; a point at its origin when its model carries no bounds.</returns>
     public (Vector3 Min, Vector3 Max) RenderBoundsWorldspace(SceneProp prop);
-
-    /// <summary>Takes the animation events the last pose crossed: each is handed over once.</summary>
-    /// <param name="into">Where they go.</param>
-    public void TakeFiredEvents(ICollection<FiredAnimationEvent> into);
 }

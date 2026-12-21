@@ -750,59 +750,6 @@ public sealed partial class EntityModelSet
     private readonly Dictionary<int, (int Sequence, float Cycle, double Seconds, int Parity, float PlaybackRate)>
         _currentSequence = [];
 
-    /// <summary>Walks one entity's events for this frame.</summary>
-    /// <param name="prop">The entity.</param>
-    /// <param name="skinned">Its model, for the MERGED sequence list.</param>
-    /// <param name="sequence">The sequence it is playing.</param>
-    /// <param name="phase">Its cycle now, after the client's own advance.</param>
-    private void AnimationEvents(
-        SceneProp prop, PropModels.SkinnedModel skinned, int sequence, float phase)
-    {
-        // **Through the merged table, because a TF2 player model declares no events at all.** They
-        // live in the included `<class>_animations.mdl`, so asking the root model answers "none"
-        // for every player in every demo.
-        IReadOnlyList<StudioEvent> events = skinned.Events(sequence);
-
-        if (events.Count == 0)
-        {
-            return;
-        }
-
-        _eventStates.TryGetValue(
-            prop.EntityIndex, out (AnimationEventState State, int Parity) remembered);
-
-        _firedScratch.Clear();
-
-        AnimationEventState next = AnimationEventFiring.Fired(
-            events,
-            sequence,
-            remembered.State,
-            phase,
-            resetEvents: remembered.Parity != prop.Pose.ResetEventsParity,
-            into: _firedScratch);
-
-        if (_firedScratch.Count > 0 && _render.IsEnabled(LogLevel.Debug))
-        {
-            _render.LogDebug(
-                "{Message}",
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"event walk entity {prop.EntityIndex} model {prop.ModelPath} sequence {remembered.State.Sequence}->{sequence} cycle {remembered.State.PreviousCycle:0.000}->{phase:0.000} parity {remembered.Parity}->{prop.Pose.ResetEventsParity}: {_firedScratch.Count} fired"));
-        }
-
-        _eventStates[prop.EntityIndex] = (next, prop.Pose.ResetEventsParity);
-
-        foreach (StudioEvent fired in _firedScratch)
-        {
-            _fired.Add(new FiredAnimationEvent(
-                prop.EntityIndex,
-                fired,
-                (prop.Pose.X, prop.Pose.Y, prop.Pose.Z),
-                sequence,
-                phase));
-        }
-    }
-
     /// <summary>The sequence and cycle an entity's skeleton was last posed at.</summary>
     /// <param name="entityIndex">Slot in the entity table.</param>
     /// <returns>What `Simulate` computed, or null if the entity has not been posed.</returns>

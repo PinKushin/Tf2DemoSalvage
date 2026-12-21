@@ -52,24 +52,7 @@ public sealed partial class EntityModelSet
         return held;
     }
 
-    /// <summary>Whether a pose walks animation events — false for a pass the engine never makes, such as a decal replay.</summary>
-    /// <remarks>
-    /// The walk's state is the previous frame's cycle (`m_flPrevEventCycle`), so a pass of our own that walked would move
-    /// it to a moment the engine's client never rendered, and the next real frame would cross the wrong span (B504).
-    /// </remarks>
-    public bool WalksEvents { get; set; } = true;
-
-    /// <summary>Whether this frame covers no demo time — `gpGlobals->frametime == 0`, a paused demo — so no event is walked (B541).</summary>
-    /// <remarks>
-    /// `C_BaseAnimating::Simulate` calls `DoAnimationEvents` only `if ( gpGlobals->frametime != 0.0f )`
-    /// (`c_baseanimating.cpp:5162`), and the client's frametime is zero while `demoplayer->IsPlaybackPaused()`
-    /// (`CClientState::GetFrameTime`, engine.dll FUN_1800a2d40). **Not while it skips**: `IsPlaybackPaused` answers
-    /// false for the length of a skip whatever the pause flag says (FUN_1800729f0), so a skip's frames walk. The walk's
-    /// state is untouched by a paused frame, so the first frame time moves again walks from the last one it did.
-    /// </remarks>
-    public bool Paused { get; set; }
-
-    /// <summary>Whether a pose only advances cycles and walks events — a skip's frame, which draws nothing (B504).</summary>
+    /// <summary>Whether a pose only advances cycles — a skip's frame, which draws nothing (B504).</summary>
     public bool SimulatesOnly { get; set; }
 
     /// <summary>
@@ -82,7 +65,6 @@ public sealed partial class EntityModelSet
     /// <summary>Brings every entity's animation state up to date, before any bones are built.</summary>
     /// <param name="props">What exists at this tick.</param>
     /// <param name="seconds">Demo time, for advancing cycles.</param>
-    /// <param name="fireEvents">Whether these entities are visible, so `DoAnimationEvents` walks them.</param>
     /// <remarks>
     /// **A separate pass, and it is NOT an ordering pass.** This is the engine's own phase split:
     /// <c>SimulateEntities()</c> runs, then <c>ThreadedBoneSetup()</c>, then rendering
@@ -95,7 +77,7 @@ public sealed partial class EntityModelSet
     /// that happens. The old code guaranteed that with a sort. This guarantees it by doing all the
     /// state first, which is both simpler and what the engine does.
     /// </remarks>
-    private void Simulate(IReadOnlyList<SceneProp> props, double seconds, bool fireEvents = true)
+    private void Simulate(IReadOnlyList<SceneProp> props, double seconds)
     {
         // **Nothing composed while the pass's entities are brought up to date is kept** (B551) — a parent's bones may
         // not be posed yet. Set and cleared here, around the whole of it, so no return or throw can leave it set.
@@ -103,7 +85,7 @@ public sealed partial class EntityModelSet
 
         try
         {
-            SimulatePass(props, seconds, fireEvents);
+            SimulatePass(props, seconds);
         }
         finally
         {
@@ -112,16 +94,13 @@ public sealed partial class EntityModelSet
     }
 
     /// <summary><see cref="Simulate"/>'s body.</summary>
-    private void SimulatePass(IReadOnlyList<SceneProp> props, double seconds, bool fireEvents)
+    private void SimulatePass(IReadOnlyList<SceneProp> props, double seconds)
     {
         _simulatedSeconds = seconds;
 
         // **One `gpGlobals->frametime` for every pass of the frame** (B347): every barrel differences against the SAME
         // previous frame, taken at the frame's first pass.
         BarrelFrame(seconds);
-
-        // `if ( gpGlobals->frametime != 0.0f ) DoAnimationEvents(...)` (`c_baseanimating.cpp:5162`) — see `Paused`.
-        bool walks = fireEvents && WalksEvents && !Paused;
 
         // **Indexed first, because a placement follows its parent chain up** and the chain can
         // point anywhere in the list. This is what CalcAbsolutePosition walks (c_baseentity.cpp:4387).
@@ -131,19 +110,6 @@ public sealed partial class EntityModelSet
         // Resolved attachments belong to this pass's camera, not to the entity — see the field.
         _attachments.Clear();
         _absolute.Clear();
-
-        // Events are a per-FRAME answer; the WALK's state is per entity and survives. **Cleared when the time moves, not
-        // per pass**: a frame runs this three times (drawn, undrawn, viewmodel), and clearing per pass left only the
-        // viewmodel's events, so no player's footstep ever reached a listener (B172).
-        // By bits: the question is "the very value this frame handed every pass", not nearness.
-        long frame = BitConverter.DoubleToInt64Bits(seconds);
-
-        if (frame != _firedFrame)
-        {
-            _fired.Clear();
-            _walked.Clear();
-            _firedFrame = frame;
-        }
 
         foreach (SceneProp prop in props)
         {
@@ -156,7 +122,7 @@ public sealed partial class EntityModelSet
 
         BringHiddenWearerAhead(props);
 
-        SimulateEach(props, seconds, walks);
+        SimulateEach(props, seconds);
 
         // **Move children placed after every entity's state is this frame's** (B729): the engine interpolates every entity
         // before any bone is asked for (`cdll_client_int.cpp:2154-2205`) and composes a child's transform on demand
@@ -182,10 +148,9 @@ public sealed partial class EntityModelSet
     /// </remarks>
     /// <param name="props">The props.</param>
     /// <param name="seconds">The moment's time.</param>
-    /// <param name="walks">Whether animation events are walked.</param>
     /// <param name="still">A static prop's: posed at cycle 0 of its sequence, no advance and no realtime clock (B560).</param>
     /// <param name="counted">False for an entity brought up to date ahead of its own pass, which that pass counts (B729).</param>
-    private void SimulateEach(IReadOnlyList<SceneProp> props, double seconds, bool walks, bool still = false, bool counted = true)
+    private void SimulateEach(IReadOnlyList<SceneProp> props, double seconds, bool still = false, bool counted = true)
     {
         foreach (SceneProp prop in props)
         {
@@ -223,17 +188,12 @@ public sealed partial class EntityModelSet
 
             // **Once a frame** (B729): `SimulateEntities` brings every entity up to date once, before any bones
             // (`cdll_client_int.cpp:2154-2205`). An entity a child's attachment query brought up to date ahead of its own,
-            // later pass (`SimulateAhead`) keeps that state; its pass only walks its events, which that query did not.
+            // later pass (`SimulateAhead`) keeps that state.
             long secondsBits = BitConverter.DoubleToInt64Bits(seconds);
 
             if (!still && _stateFor.TryGetValue(prop.EntityIndex, out (long Frame, long Seconds, int Sequence, float Phase) current) &&
                 current.Frame == _boneFrames.Frame && current.Seconds == secondsBits)
             {
-                if (walks && _walked.Add(prop.EntityIndex))
-                {
-                    AnimationEvents(prop, skinned, current.Sequence, current.Phase);
-                }
-
                 continue;
             }
 
@@ -414,14 +374,9 @@ public sealed partial class EntityModelSet
 
             // **A frame that draws nothing stops here** (B504): what follows — layers, transitions, IK, the barrel, the duck
             // jump — is `SetupBones`' input, and the engine builds bones only for what it draws. `C_BaseAnimating::Simulate`
-            // advances the cycle and walks the events, which is all a skip's frame needs.
+            // advances the cycle, which is all a skip's frame needs.
             if (SimulatesOnly)
             {
-                if (walks && _walked.Add(prop.EntityIndex))
-                {
-                    AnimationEvents(prop, skinned, sequence, phase);
-                }
-
                 continue;
             }
 
@@ -446,21 +401,6 @@ public sealed partial class EntityModelSet
             // and its transition queue stands as its last setup left it.
             PendingBlend pending = PendingFor(prop.EntityIndex, animating);
             pending.Set(prop, skinned, sequence, phase, poseValues, seconds, still);
-
-
-            // **`DoAnimationEvents`, and it has to be HERE** (B275). The walk asks what the cycle
-            // crossed since last frame, and for a player the cycle is not on the wire at all — the
-            // client advances it, which is the `phase` computed a few lines up. A probe reading
-            // `m_flCycle` off the pose instead reported zero events on a demo full of them, because
-            // for every player that value is a constant.
-            //
-            // The engine's own call site is the same place: `C_BaseAnimating::FrameAdvance` runs
-            // the cycle forward and then dispatches, so an event is noticed on the frame the
-            // animation reached it rather than on the packet that mentioned the sequence.
-            if (walks && _walked.Add(prop.EntityIndex))
-            {
-                AnimationEvents(prop, skinned, sequence, phase);
-            }
 
             // Computed once above for the autolayer envelopes and reused here rather than asked
             // twice: the two-pass move_x rescale inside it opens the model.
@@ -618,7 +558,7 @@ public sealed partial class EntityModelSet
         Occupy(later);
         _ahead.Clear();
         _ahead.Add(later);
-        SimulateEach(_ahead, _simulatedSeconds, walks: false, counted: false);
+        SimulateEach(_ahead, _simulatedSeconds, counted: false);
         _ahead.Clear();
 
         if (_entities.TryGetValue(later.EntityIndex, out AnimatingEntity? animating))

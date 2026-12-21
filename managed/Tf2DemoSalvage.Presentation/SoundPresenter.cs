@@ -46,12 +46,14 @@ public readonly record struct SoundPhases(
 /// The tick it has read through (<see cref="DemoHost.PlaybackTick"/>), or null for every tick asked: a frame drawn at a tick
 /// can stand a tick short of it (the float frame time, B954), and what it has not read yet it has not heard.
 /// </param>
+/// <param name="Made">Every sound its entities made: animation events, footsteps, landings (<see cref="EntityFrameSounds"/>); null for none.</param>
 public readonly record struct HostReads(
     IReadOnlyList<SceneSound> Sounds,
     IReadOnlyList<SceneExplosion> Blasts,
     IReadOnlyList<SceneMedigunSound>? Mediguns = null,
     IReadOnlyList<SceneRagdoll>? Corpses = null,
-    int? Through = null)
+    int? Through = null,
+    IReadOnlyList<SceneSound>? Made = null)
 {
     /// <summary>A host's reads, or null with no host: the client has read nothing, so nothing of it sounds.</summary>
     /// <param name="host">The host, or null.</param>
@@ -59,7 +61,9 @@ public readonly record struct HostReads(
     public static HostReads? Of(DemoHost? host) =>
         host is null
             ? null
-            : new HostReads(host.Sounds, host.Effects.Explosions.All, host.MedigunSounds.All, host.Corpses.All, host.PlaybackTick);
+            : new HostReads(
+                host.Sounds, host.Effects.Explosions.All, host.MedigunSounds.All, host.Corpses.All, host.PlaybackTick,
+                host.Entities?.ClientSounds?.Made);
 
     /// <summary>The last tick heard of a frame at <paramref name="tick"/>: the tick, or the host's own where it stands short.</summary>
     /// <param name="host">The reads, or null.</param>
@@ -302,17 +306,16 @@ public sealed partial class SoundPresenter(
             // the new demo's deck at its first sound past the old checkpoint's tick, the second merge the old demo's view deals
             // into the new demo's first adoption under another camera.
             // And the client state a level start resets (round 18, all four seats): the whiz timer, which
-            // `CBulletWhizTimer::LevelInitPreEntity` zeroes (clientsideeffects_test.cpp:192-195), and each player's foot and
-            // step cache, `C_BasePlayer` members gone with the entities; `iSkipStep`, a function static, stays.
+            // `CBulletWhizTimer::LevelInitPreEntity` zeroes (clientsideeffects_test.cpp:192-195).
             _demoOpen = value;
             _playedTo = null;
             _heardTo = null;
+            _heardCounts = HeardCounts.ByTick;
             Jumped = false;
             _rebuiltTo = null;
             _checkpointDeck = null;
             _dealtLog.Clear();
             Whizzes.Restore(null);
-            _footsteps.ForgetPlayers();
         }
     }
 
@@ -328,12 +331,18 @@ public sealed partial class SoundPresenter(
     /// </summary>
     private int? _heardTo;
 
+    /// <summary>How much of what the host made was heard through <see cref="_heardTo"/>: a tick can have several frames.</summary>
+    private HeardCounts _heardCounts = HeardCounts.ByTick;
+
     /// <summary>Moves <see cref="_heardTo"/> past a pass: through what its host read, or to the tick a skip landed on.</summary>
     private void HeardPast(HostReads? host, int tick)
     {
         if (host is not null || _repositioned)
         {
-            _heardTo = HostReads.HeardThrough(host, tick);
+            int through = HostReads.HeardThrough(host, tick);
+
+            _heardTo = through;
+            _heardCounts = host is { } reads ? HeardCounts.Of(reads, through) : HeardCounts.ByTick;
         }
     }
 
@@ -482,10 +491,11 @@ public sealed partial class SoundPresenter(
     /// <summary>
     /// What the host's client made in (<paramref name="after"/>, <paramref name="through"/>] (D283): the sounds
     /// `TFExplosionCallback` emits for its blasts (`tf_fx_explosions.cpp:162-163`), then its mediguns' patches
-    /// (<see cref="MedigunSounds"/>), then its decapitated corpses' (<see cref="DecapitationSounds"/>); none with no host
-    /// or no catalog, and no blast with no picker.
+    /// (<see cref="MedigunSounds"/>), then its decapitated corpses' (<see cref="DecapitationSounds"/>), then its entities'
+    /// own (<see cref="EntityFrameSounds"/>); none with no host or no catalog, and no blast with no picker. Past what
+    /// <paramref name="known"/> counts as heard, so a second frame of <paramref name="after"/>'s tick is heard too.
     /// </summary>
-    private IReadOnlyList<SceneSound> HostMade(HostReads? host, int after, int through)
+    private IReadOnlyList<SceneSound> HostMade(HostReads? host, int after, int through, HeardCounts known)
     {
         if (host is not { } reads || Scripts is not { } scripts)
         {
@@ -493,20 +503,49 @@ public sealed partial class SoundPresenter(
         }
 
         IReadOnlyList<SceneSound> made = ExplosionSound is { } soundFor
-            ? ExplosionSounds.Between(reads.Blasts, after, through, soundFor, scripts.Entries)
+            ? ExplosionSounds.Between(reads.Blasts, after, through, soundFor, scripts.Entries, known.Blasts)
             : [];
 
-        if (reads.Mediguns is { } acts && MedigunSounds.Between(acts, after, through, scripts.Entries, MedigunMode) is { Count: > 0 } mediguns)
+        if (reads.Mediguns is { } acts &&
+            MedigunSounds.Between(acts, after, through, scripts.Entries, MedigunMode, known.Mediguns) is { Count: > 0 } mediguns)
         {
             made = ExplosionSounds.Merged(made, mediguns);
         }
 
-        if (reads.Corpses is { } corpses && DecapitationSounds.Between(corpses, after, through, scripts.Entries) is { Count: > 0 } heads)
+        if (reads.Corpses is { } corpses &&
+            DecapitationSounds.Between(corpses, after, through, scripts.Entries, known.Corpses) is { Count: > 0 } heads)
         {
             made = ExplosionSounds.Merged(made, heads);
         }
 
+        if (reads.Made is { } entities && EntitiesMade(entities, after, through, known.Made) is { Count: > 0 } own)
+        {
+            made = ExplosionSounds.Merged(made, own);
+        }
+
         return made;
+    }
+
+    /// <summary>The entities' own sounds in the span, one from an attachment moved to where its model has it.</summary>
+    private List<SceneSound>? EntitiesMade(IReadOnlyList<SceneSound> made, int after, int through, int known)
+    {
+        List<SceneSound>? heard = null;
+
+        for (int index = FeedSpan.Start(made, after, known, static sound => sound.Tick); index < made.Count && made[index].Tick <= through; index++)
+        {
+            SceneSound sound = made[index];
+
+            // `AE_CL_PLAYSOUND`: "GetAttachment( 1, attachOrigin, attachAngles )" when the model has any
+            // (`c_baseanimating.cpp:3989-3999`), else the entity's own origin.
+            if (sound.FromAttachment && _models?.AttachmentPoint(sound.EntityIndex, 1) is { } at)
+            {
+                sound = sound with { OriginX = at.At.X, OriginY = at.At.Y, OriginZ = at.At.Z };
+            }
+
+            (heard ??= []).Add(sound);
+        }
+
+        return heard;
     }
 
     /// <summary>
@@ -523,7 +562,7 @@ public sealed partial class SoundPresenter(
     /// <summary>Plays a sound the client decides as playback reaches it, such as its own bullet's impact (B415).</summary>
     /// <param name="sound">The sound, started at the next <see cref="Update"/> if its camera gate allows.</param>
     /// <param name="view">
-    /// Whether the view decided it — the HUD's, a client bullet's landing, a first-person viewmodel's, a tracer's whiz — so an
+    /// Whether the view decided it — the HUD's, a client bullet's landing, a tracer's whiz — so an
     /// in-place adoption under another camera deals it again onto the checkpoint's deck (B876 fix 11, L4).
     /// </param>
     /// <remarks>A seek before that pass drops it, as it silences everything in flight.</remarks>
@@ -867,7 +906,7 @@ public sealed partial class SoundPresenter(
         // The span (after, through] found from the end: the host's sounds are in tick order and a frame's span is at its tail.
         IReadOnlyList<SceneSound> held = reads.Sounds;
         (int start, int end) = SceneSound.Span(held, from, through);
-        IReadOnlyList<SceneSound> made = HostMade(host, from, through);
+        IReadOnlyList<SceneSound> made = HostMade(host, from, through, _heardCounts);
 
         // A silent frame, the usual one, allocates nothing.
         if (start == end)
@@ -945,7 +984,7 @@ public sealed partial class SoundPresenter(
         _skipDealt = SequenceHash.Empty;
 
         // The host's reliable blasts in the skipped ticks: a `svc_Sounds` names its wave, so deals nothing.
-        foreach (SceneSound sound in HostMade(host, after, HostReads.HeardThrough(host, to)))
+        foreach (SceneSound sound in HostMade(host, after, HostReads.HeardThrough(host, to), HeardCounts.ByTick))
         {
             if (sound.DealtBySkip)
             {

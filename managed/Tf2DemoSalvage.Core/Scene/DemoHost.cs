@@ -697,6 +697,7 @@ public sealed class DemoHost : IDisposable
         {
             counted.FrameCount = _frameCount;
             counted.ConVars = ConVars;
+            counted.ForgetFiredEvents();
         }
 
         // `FRAME_START` runs before the frame's ticks (`CEngine::Frame` before `HostState_Frame`), and there
@@ -820,6 +821,10 @@ public sealed class DemoHost : IDisposable
         // `engine->FireEvents()` (`cdll_client_int.cpp:2215`), on the frame's clock: `GetTime` adds the remainder outside
         // simulation. Only the player animation event has a receiver here yet.
         _events.RunDue(frame.CurTime, _fullyConnected, this, static (host, effect, tick) => host.Fire(effect, tick));
+
+        // What this frame's prediction, animation and `Simulate`s played (`ClientEntityList.FiredEvents`): sounds only, each
+        // carrying the phase it falls in, so making them here moves none.
+        Entities?.ClientSounds?.Frame(this);
 
         // The HUD paints after the frame; only a frame that ran a tick read anything new for it.
         if (ticks > 0)
@@ -1812,6 +1817,24 @@ public sealed class DemoHost : IDisposable
         _asked.Begin(table, _playerSlot, ConVars);
 
         return Received(_asked, entity, state, pose: null, default);
+    }
+
+    /// <summary>
+    /// The player an animation event fired on, as `C_TFPlayer::FireEvent` reads him (`c_tf_player.cpp:9064-9073`): his
+    /// received fields, at `GetAbsOrigin()`, moving at `EstimateAbsVelocity`'s horizontal speed. Null for no player's entity.
+    /// </summary>
+    /// <param name="entity">The entity.</param>
+    /// <returns>The player, or null.</returns>
+    public ScenePlayer? PlayerOf(ClientEntity entity)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        if (Entities is not { } list || !entity.IsPlayer || ReceivedOf(entity) is not { } received)
+        {
+            return null;
+        }
+
+        (float X, float Y, float Z) velocity = list.EstimateAbsVelocity(entity, _frameClock);
+        return list.Placed(received) with { Speed = MathF.Sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y)) };
     }
 
     /// <summary>

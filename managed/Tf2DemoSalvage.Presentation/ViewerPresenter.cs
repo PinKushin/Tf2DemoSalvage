@@ -800,18 +800,9 @@ public sealed partial class ViewerPresenter : IDisposable
             moments.Appearances = appearances;
             demos.Bind(moment, moments, appearances, timeline, new DemoPlayer(timeline) { ConVars = () => viewConVars });
 
-            // Bound to the map and install for the footsteps' ground trace and surfaces (review 7 I). No corpses: their impacts
-            // only read the deck (`PhysicsImpactSounds`, B503; B876 review 8, item 4). Two decks (B876 fix 8c item 2): the
-            // camera-free one, and the demo camera's with its view's sounds on top.
-            SoundPresenter? Dealing() =>
-                deck is { } dealing
-                    ? SoundPresenter.DealsOnly(
-                        dealing,
-                        ClientSoundWorld.Of(map, game, new Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps([]), new Dictionary<int, Vector3>()),
-                        timeline,
-                        explosionSound,
-                        medigunMode)
-                    : null;
+            // No corpses: their impacts only read the deck (`PhysicsImpactSounds`, B503; B876 review 8, item 4). Two decks
+            // (B876 fix 8c item 2): the camera-free one, and the demo camera's with its view's sounds on top.
+            SoundPresenter? Dealing() => deck is { } dealing ? SoundPresenter.DealsOnly(dealing, explosionSound, medigunMode) : null;
 
             // The decals each tick places and the landings the demo's camera hears, through decals of the pass's own over its own
             // models (D270, D272), each checkpoint keeping the pools.
@@ -1893,6 +1884,11 @@ public sealed partial class ViewerPresenter : IDisposable
 
                     // Each fired shot and dispatch traced against the loaded map as it fires (D283 group G).
                     TempEntities = new ClientShots(() => _loaded?.Shots),
+
+                    // What the entities sound as they simulate: animation events, footsteps, landings (D283 group G).
+                    ClientSounds = new EntityFrameSounds(() => _sound.Scripts is { } scripts
+                        ? new EntitySoundWorld(scripts.Entries, _loaded?.Level, _loaded?.ImpactDecals, _game?.Surfaces)
+                        : null),
                 },
                 SnapshotSpacing.ForMachine(_demo.LastTick * preRead.IntervalPerTick),
                 () => new DemoPlayer(preRead, schedule) { ConVars = _demoSystems.ViewConVars },

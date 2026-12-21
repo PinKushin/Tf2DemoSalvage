@@ -44,6 +44,36 @@ public sealed class SoundPresenterChannelPlaceTests
         ]);
     }
 
+    /// <summary>
+    /// `AE_CL_PLAYSOUND` (`c_baseanimating.cpp:3988-4005`) plays from attachment 1 of a model with any, else from the entity's
+    /// origin; the host makes it at the origin and marks it, and the models drawn know the attachment.
+    /// </summary>
+    /// <param name="attached">Whether the model drawn has attachment 1.</param>
+    /// <param name="marked">Whether the sound asks for it.</param>
+    /// <param name="x">Where it is placed.</param>
+    [TestCase(true, true, 1f)]
+    [TestCase(false, true, 10f)]
+    [TestCase(true, false, 10f)]
+    public void Update_AMadeSoundFromAnAttachment_IsPlacedAtAttachmentOneWhereTheModelHasIt(bool attached, bool marked, float x)
+    {
+        Sink sink = new();
+        SoundPresenter presenter = Presenter(origins: null);
+        FakePosedEntities models = new();
+        SceneSound made = new(50, "ui/a.wav", 1, Other, 0, 1f, 75, 100, 0f, 10f, 20f, 30f) { FromAttachment = marked };
+
+        if (attached)
+        {
+            models.Numbered[(Other, 1)] = Content.Assets.ParticleControlPoint.Unoriented(new System.Numerics.Vector3(1f, 2f, 3f));
+        }
+
+        presenter.StepClientSoundsOver(40, 0.015d, new CorpseSoundWorld(new Animation.Animating.VphysicsSurfaceProps([]), new Dictionary<int, System.Numerics.Vector3>()), models);
+        presenter.Scripts = SoundScriptCatalog.Load(static _ => null);
+        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4, host: new HostReads([], [], Made: [made]));
+        presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.6, host: new HostReads([], [], Made: [made]));
+
+        sink.Places.ShouldHaveSingleItem().Origin.ShouldNotBeNull().X.ShouldBe(x);
+    }
+
     [Test]
     public void Update_WithNoLocalPlayer_PlacesNoStartAsThePlayers()
     {

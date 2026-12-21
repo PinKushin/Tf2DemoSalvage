@@ -50506,6 +50506,27 @@ an empty `dem_packet` and reported 0. *Not established why*: the likely reading 
 info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
 case.
 
+## B963 — the client's animation events that are not sounds are fired and not acted on (2026-12-21) — OPEN
+
+Found moving animation events onto the demo player (group G). The host walks every sequence's events as
+`C_BaseAnimating::DoAnimationEvents` does and now resolves new-system events by name, which the viewer never had, so it
+fires events it has no handler for. **Read**, `C_TFPlayer::FireEvent` (`c_tf_player.cpp:9064-9203`),
+`C_BaseAnimating::FireEvent` (`c_baseanimating.cpp:3889`) and `FireObsoleteEvent`. **Counted** in `tf2_misc_dir.vpk`:
+
+| event | in TF2's models | what it does |
+|---|---|---|
+| `AE_WPN_HIDE`, `AE_WPN_UNHIDE` | 860, 409 | hides the player's weapon while a taunt plays, and shows it again |
+| `AE_CL_CREATE_PARTICLE_EFFECT`, `AE_CL_REMOVE_PARTICLE_EFFECT` | 314, 11 | a taunt's or a weapon's particles |
+| `AE_CL_BODYGROUP_SET_VALUE` | 195 | turns a body group on the model |
+| `AE_TAUNT_ENABLE_MOVE`, `AE_TAUNT_DISABLE_MOVE` | 84, 80 | taunt movement |
+| 6002, 5001 | 13, 13 | a shell casing, a muzzle flash |
+| `AE_WPN_PLAYWPNSOUND` | 2 | a sound by the weapon's own sound slot |
+
+And of the footstep's branch (7001) only the sound is made: the snow puffs and the Halloween footprints are not.
+`AE_CL_STOPSOUND` is not handled either; no model names it. The timeline had none of these, so none is a regression.
+*Not measured*: which of them a demo shows today without a handler; a hidden taunt weapon is the likely visible one,
+since `m_fEffects` may never be sent again to undo or repeat it.
+
 ## B962 — an update to a fixed user data table decoded nothing, so every cosmetic precached after signon had no model (2026-12-19) — FIXED
 
 Found by the `host-props` differential (group G): on `demostf-cp_process_f12-2026-08-08-2207`, about twenty

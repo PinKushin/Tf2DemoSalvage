@@ -25,21 +25,20 @@ public static class DecapitationSounds
     /// <param name="after">The last tick already sounded.</param>
     /// <param name="through">The last tick to sound.</param>
     /// <param name="scripts">The sound scripts.</param>
+    /// <param name="known">How many were already sounded (<see cref="FeedSpan"/>).</param>
     /// <returns>One sound per decapitation built in the span; an empty span allocates nothing.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public static IReadOnlyList<SceneSound> Between(
-        IReadOnlyList<SceneRagdoll> corpses, int after, int through, IReadOnlyDictionary<string, SoundScriptEntry> scripts)
+        IReadOnlyList<SceneRagdoll> corpses,
+        int after,
+        int through,
+        IReadOnlyDictionary<string, SoundScriptEntry> scripts,
+        int known = int.MaxValue)
     {
         ArgumentNullException.ThrowIfNull(corpses);
         ArgumentNullException.ThrowIfNull(scripts);
 
-        // From the end: a played frame's corpses are the feed's last.
-        int start = corpses.Count;
-        while (start > 0 && corpses[start - 1].BuiltTick > after)
-        {
-            start--;
-        }
-
+        int start = FeedSpan.Start(corpses, after, known, static corpse => corpse.BuiltTick);
         List<SceneSound>? sounds = null;
 
         for (int index = start; index < corpses.Count && corpses[index].BuiltTick is { } built && built <= through; index++)

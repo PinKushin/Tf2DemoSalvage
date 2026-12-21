@@ -48,6 +48,8 @@ public sealed class ClientEntityListClientStateConformanceTests
         "_pausedHold", // the viewer's pause drawn on these entities, given back before any frame runs (B944)
         "_landings", // the landing sounds this frame's prediction played, read the frame they were made
         "_landingsFrame",
+        "_fired", // the frame's animation events, forgotten as the next frame begins
+        "_crossed", // one walk's scratch
 
         // Given by the factory that builds every list.
         "<alwaysInterpolates>P",
@@ -57,6 +59,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<TranslateActivity>k__BackingField",
         "<WeaponPoseParameters>k__BackingField",
         "<TempEntities>k__BackingField",
+        "<ClientSounds>k__BackingField",
         "<LocalPrediction>k__BackingField",
         "<CommandSimulation>k__BackingField",
         "<ScenePlans>k__BackingField",

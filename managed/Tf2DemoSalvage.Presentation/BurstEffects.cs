@@ -1725,11 +1725,6 @@ public sealed class BurstEffects
         public Vector3? HitboxPointNearest(int entity, int number, Vector3 viewer) => null;
 
         public (Vector3 Min, Vector3 Max) RenderBoundsWorldspace(SceneProp prop) => default;
-
-        public void TakeFiredEvents(ICollection<FiredAnimationEvent> into)
-        {
-            // Nothing is animated here, so no event fires.
-        }
     }
 
     /// <summary>The same over the host's effects as data, which a test can supply (D214).</summary>

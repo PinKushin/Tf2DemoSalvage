@@ -239,6 +239,13 @@ resolved id back into `pevent->event`, ORs the registry's type flags into `peven
 the sequence `STUDIO_EVENT` (`studio.h:3091`) so it happens once. The registry itself is filled by
 `EventList_RegisterSharedEvents()` at world init (`c_world.cpp:73`).
 
+**CORRECTED, 2026-12-21: the count below was wrong, and so was what followed from it.** A new-system event's id in the
+file is a placeholder; the game resolves its NAME as the model loads (the paragraph above), and the parser never did. So
+every named event was counted under a number that means nothing. Resolved by name over `tf2_misc_dir.vpk`, TF2's models
+hold 860 `AE_WPN_HIDE`, 409 `AE_WPN_UNHIDE`, 314 `AE_CL_CREATE_PARTICLE_EFFECT`, 195 `AE_CL_BODYGROUP_SET_VALUE` and 619
+`AE_CL_PLAYSOUND`. The sounds and footsteps are built now, on the demo player (finding 118); what is not is RISKS B963.
+The rest of this section is kept as it was believed.
+
 **MEASURED, 2026-09-01, once the array could be read: the VISIBLE half has no content to act on.**
 The event array is now parsed (`StudioEvent`), so the question stopped being an argument about the
 engine and became a count over the game's own files. Client-side events in twelve real TF2 models —

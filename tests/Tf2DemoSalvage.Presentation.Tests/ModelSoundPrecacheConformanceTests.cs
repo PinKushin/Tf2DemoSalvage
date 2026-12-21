@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 
 using Tf2DemoSalvage.Audio;
-using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
 
@@ -27,8 +27,10 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 [TestFixture]
 public sealed class ModelSoundPrecacheConformanceTests
 {
-    /// <summary>`CL_EVENT_SOUND`, the event `SoundPresenter` plays.</summary>
-    private const int ClientSound = SoundPresenter.PlaySoundEvent;
+    /// <summary>`CL_EVENT_SOUND`, the old system's sound event.</summary>
+    private const int ClientSound = StudioEvent.ObsoleteSoundId;
+
+    private const int NewClientEvent = StudioEvent.NewSystemType | StudioEvent.ClientType;
 
     [Test]
     public void ModelWaves_ClientSoundEvents_NameEveryWaveOfTheirScriptOnce()
@@ -41,10 +43,14 @@ public sealed class ModelSoundPrecacheConformanceTests
             // The same script in a second sequence is one set of waves.
             new(0.1f, ClientSound, 0, "Weapon_Pipe.DrumOpen"),
 
+            // The new system's two, which TF2's models name: `AE_CL_PLAYSOUND` and `AE_CL_EXCLUDE_PLAYER_SOUND`.
+            new(0.6f, AnimationEventList.PlaySound, NewClientEvent, "Taunt.Guitar"),
+            new(0.7f, AnimationEventList.ExcludePlayerSound, NewClientEvent, "Taunt.Others"),
+
             // The controls: a footstep and a particle event are not sounds this list names, an empty option names
             // nothing, a raw wave is not a script, and a script the install does not have resolves to nothing.
             // Each names a script of its own, so leaking one in would show.
-            new(0.2f, SoundPresenter.FootstepEvent, 0, "Other.Footstep"),
+            new(0.2f, StudioEvent.FootstepId, 0, "Other.Footstep"),
             new(0.2f, ClientSound + 1, 0, "Other.Particle"),
             new(0.2f, ClientSound - 1, 0, "Other.Below"),
 
@@ -60,13 +66,16 @@ public sealed class ModelSoundPrecacheConformanceTests
         {
             ["Weapon_Pipe.DrumOpen"] = Script("Weapon_Pipe.DrumOpen", "weapons/drum_open1.wav", "weapons/drum_open2.wav"),
             ["Weapon_Pipe.DrumClose"] = Script("Weapon_Pipe.DrumClose", "weapons/drum_close.wav"),
+            ["Taunt.Guitar"] = Script("Taunt.Guitar", "player/guitar.wav"),
+            ["Taunt.Others"] = Script("Taunt.Others", "player/others.wav"),
             ["Other.Footstep"] = Script("Other.Footstep", "player/footstep.wav"),
             ["Other.Particle"] = Script("Other.Particle", "other/particle.wav"),
             ["Other.Below"] = Script("Other.Below", "other/below.wav"),
             ["Other.Server"] = Script("Other.Server", "other/server.wav"),
         };
 
-        DemoSounds.ModelWaves(events, scripts).ShouldBe(["weapons/drum_open1.wav", "weapons/drum_open2.wav", "weapons/drum_close.wav"]);
+        DemoSounds.ModelWaves(events, scripts).ShouldBe(
+            ["weapons/drum_open1.wav", "weapons/drum_open2.wav", "weapons/drum_close.wav", "player/guitar.wav", "player/others.wav"]);
     }
 
     [Test]

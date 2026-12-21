@@ -9,22 +9,6 @@ namespace Tf2DemoSalvage.Scene;
 
 public sealed partial class EntityModelSet
 {
-    /// <summary>What an entity's event walk remembers, and the parity it last saw.</summary>
-    private readonly Dictionary<int, (AnimationEventState State, int Parity)> _eventStates = [];
-
-    /// <summary>Scratch for one entity's events, so the walk allocates nothing per frame.</summary>
-    private readonly List<StudioEvent> _firedScratch = [];
-
-    /// <summary>Every client animation event that fired this frame, with where it fired.</summary>
-    private readonly List<FiredAnimationEvent> _fired = [];
-
-    /// <summary>
-    /// The entities whose events this frame has walked: `C_BaseAnimating::Simulate` calls `DoAnimationEvents` once per
-    /// entity per frame, and this frame's passes can each hold one entity — walked again under a different sequence, the
-    /// walk restarts and fires every event up to the cycle once more (B172).
-    /// </summary>
-    private readonly HashSet<int> _walked = [];
-
     /// <summary>
     /// Each player's cycle, the curtime it was advanced to — `m_flCycle` as the client keeps it — and the run time then, which
     /// tells a seek (B880 review 15, item 10).
@@ -748,30 +732,6 @@ public sealed partial class EntityModelSet
         }
 
         return true;
-    }
-
-    /// <summary>The bits of the demo time <see cref="_fired"/> belongs to; NaN's before the first frame.</summary>
-    private long _firedFrame = BitConverter.DoubleToInt64Bits(double.NaN);
-
-    /// <summary>Moves every client animation event crossed since the last take into <paramref name="into"/>.</summary>
-    /// <param name="into">Receives the events, in the order the engine fires them.</param>
-    /// <remarks>
-    /// **Taken, not read: `DoAnimationEvents` fires an event ONCE**, on the frame its cycle is crossed
-    /// (<c>c_baseanimating.cpp:3550</c>). This was a property read every frame, and the list was only cleared when the
-    /// demo time moved, so a paused demo handed the sound pass the same footsteps on every frame — 27,882 starts at one
-    /// tick in a UI session's log. Order is the engine's, which on a loop is the old lap's tail before the new head.
-    /// </remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="into"/> is null.</exception>
-    public void TakeFiredEvents(ICollection<FiredAnimationEvent> into)
-    {
-        ArgumentNullException.ThrowIfNull(into);
-
-        foreach (FiredAnimationEvent fired in _fired)
-        {
-            into.Add(fired);
-        }
-
-        _fired.Clear();
     }
 
     /// <summary>Resolves an entity's gestures into layers this model can actually play.</summary>

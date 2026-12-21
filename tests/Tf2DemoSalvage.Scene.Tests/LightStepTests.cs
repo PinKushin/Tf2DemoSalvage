@@ -88,13 +88,10 @@ public sealed class LightStepTests
         {
             _light = light;
             Models.SimulatesOnly = light;
-            Models.WalksEvents = true;
             _moment = new MomentScene(Models, new ViewmodelScene(), NullLogger.Instance) { EntitiesOnly = true, LightStep = light };
         }
 
         public EntityModelSet Models { get; } = new() { Geometry = _ => Frames() };
-
-        private readonly List<FiredAnimationEvent> _fired = [];
 
         public void Step(int tick)
         {
@@ -102,8 +99,6 @@ public sealed class LightStepTests
 
             _moment.Build([], [Player(tick), Prop(tick)], info);
             _moment.Pose(info, _light ? ViewFrustum.Nothing : default);
-            _fired.Clear();
-            Models.TakeFiredEvents(_fired);
         }
 
     private static SceneProp Player(int tick)

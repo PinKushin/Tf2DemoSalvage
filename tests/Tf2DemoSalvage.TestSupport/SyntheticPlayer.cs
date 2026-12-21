@@ -641,6 +641,12 @@ internal static class SyntheticPlayer
         /// the client runs the player's cycle and walks its events (B876 review 8); unset sends nothing.
         /// </summary>
         public bool ClientSideAnimation { get; init; }
+
+        /// <summary>
+        /// Whether this snapshot's packet opens with <c>net_Tick</c> naming its own tick, as every real one does. Without it
+        /// the client's clock during each read stands still, so every sample of a history takes one stamp and replaces the last.
+        /// </summary>
+        public bool StatesServerTick { get; init; }
     }
 
     /// <summary>Class id of the <c>CTFPlayerResource</c> a <see cref="GestureSnapshot.PlayerResource"/> demo sends.</summary>
@@ -878,6 +884,11 @@ internal static class SyntheticPlayer
                 byte[] effects = decoder.EncodeTempEntities(sent, reliable: false, lengthBits: 0);
 
                 messages.Add(new TempEntitiesMessage(Count: sent.Count, BodyBits: effects.Length * 8, Body: effects));
+            }
+
+            if (snapshot.StatesServerTick)
+            {
+                messages.Insert(0, new NetTickMessage(snapshot.Tick, 0, 0));
             }
 
             if (snapshot.SetPause is { } paused)
@@ -4688,6 +4699,7 @@ internal static class SyntheticPlayer
     /// <param name="parityOmittedLater">
     /// Restate the player and main hand whole at <see cref="HiddenTick"/>, the main hand without `m_nNewSequenceParity`.
     /// </param>
+    /// <param name="playerSlot">Who records: 0 the player (entity 1), whose own view model the client predicts.</param>
     public static byte[] DemoWithViewmodel(
         int? owner,
         int? offHandModelIndex = null,
@@ -4697,7 +4709,8 @@ internal static class SyntheticPlayer
         bool offHandHiddenLater = false,
         bool offHandStowedLater = false,
         bool ownerFlips = false,
-        bool parityOmittedLater = false)
+        bool parityOmittedLater = false,
+        byte playerSlot = 0)
     {
         DemoSchema schema = SchemaWithViewmodel();
         EntityDecoder decoder = new(
@@ -4793,7 +4806,7 @@ internal static class SyntheticPlayer
             SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,
                 0,
-                ServerInfo(),
+                ServerInfo(playerSlot: playerSlot),
 
                 // The precache is what turns the model index into a path, and without it the
                 // viewmodel decodes perfectly and resolves to nothing.

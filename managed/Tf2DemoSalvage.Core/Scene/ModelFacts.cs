@@ -81,6 +81,9 @@ public sealed record ModelFacts(IReadOnlyList<bool> PoseParameterLoops, bool Sta
     /// <summary>`SequenceDuration( sequence )` with the pose parameters given, normalised: 0.1 for none, 0 for a cps of 0.</summary>
     public Func<int, IReadOnlyList<float>, float>? SequenceDuration { get; init; }
 
+    /// <summary>`pSeqdesc( sequence ).pEvent`: a merged sequence's animation events in file order, empty for none.</summary>
+    public Func<int, IReadOnlyList<StudioEvent>>? SequenceEvents { get; init; }
+
     /// <summary>
     /// `FindTransitionSequence( current, goal, NULL )` (`c_baseanimating.cpp:5614-5634`): the next sequence through the node
     /// graph, the goal where none lies between, −1 for a backward step (B862).

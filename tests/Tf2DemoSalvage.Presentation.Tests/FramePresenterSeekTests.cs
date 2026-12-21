@@ -143,16 +143,13 @@ public sealed class FramePresenterSeekTests
         public List<double> Shown { get; } = [];
 
         /// <summary>What was held still each time the window was asked to show a tick.</summary>
-        public List<(bool Corpses, bool EntitiesOnly, bool SimulatesOnly, bool PlayersOnly, bool WalksEvents)> Held { get; } = [];
+        public List<(bool Corpses, bool EntitiesOnly, bool SimulatesOnly, bool PlayersOnly)> Held { get; } = [];
 
         /// <summary>Called each time the window is asked to show a tick, for a test that reads the presenter there.</summary>
         public Action? InShow { get; set; }
 
         /// <summary>A tick whose show throws, once, for a test of what a failure mid-rebuild leaves; null for none.</summary>
         public int? ThrowAt { get; set; }
-
-        /// <summary>Whether the models were told the frame covers no demo time, each time the window was asked to show a tick.</summary>
-        public List<bool> Paused { get; } = [];
 
         private int _jumps;
 
@@ -177,8 +174,7 @@ public sealed class FramePresenterSeekTests
 
                     InFlight.Add(Queue?.InFlight ?? false);
                     Shown.Add(shown);
-                    Held.Add((Models.HoldsCorpses, Moment.EntitiesOnly, Models.SimulatesOnly, Moments.PlayersOnly, Models.WalksEvents));
-                    Paused.Add(Models.Paused);
+                    Held.Add((Models.HoldsCorpses, Moment.EntitiesOnly, Models.SimulatesOnly, Moments.PlayersOnly));
                     InShow?.Invoke();
 
                     return Frame(shown, demoFrameSeconds);
@@ -280,7 +276,7 @@ public sealed class FramePresenterSeekTests
 
         seek.Frames.Skipping.ShouldBeFalse();
         seek.Render.Count(FramePresenter.RewindRebuiltLine).ShouldBe(0);
-        (seek.Models.HoldsCorpses, seek.Models.WalksEvents).ShouldBe((false, true));
+        seek.Models.HoldsCorpses.ShouldBeFalse();
         seek.Step().ShouldBeFalse("nothing is left to step");
     }
 
@@ -310,10 +306,10 @@ public sealed class FramePresenterSeekTests
 
     /// <remarks>
     /// The frame drawn between pre-roll batches shows nothing of its own (B876 review 8, item 3: it showed the tick posed last,
-    /// whose pose advanced what only a bone setup advances), and corpses stay held and events unwalked until the landing (B708).
+    /// whose pose advanced what only a bone setup advances), and corpses stay held until the landing (B708).
     /// </remarks>
     [Test]
-    public void StepSkip_TheFrameBetweenBatches_ShowsNothingWithCorpsesHeldAndEventsNotWalked()
+    public void StepSkip_TheFrameBetweenBatches_ShowsNothingWithCorpsesHeld()
     {
         Seeking seek = new();
 
@@ -323,12 +319,12 @@ public sealed class FramePresenterSeekTests
 
         seek.Frames.Skipping.ShouldBeTrue("the control: between batches");
         seek.Shown.ShouldBeEmpty("its light ticks show nothing, and the frame shows nothing of its own");
-        (seek.Models.HoldsCorpses, seek.Models.WalksEvents).ShouldBe((true, false), "held for the pose that follows it in the camera stage");
+        seek.Models.HoldsCorpses.ShouldBeTrue("held for the pose that follows it in the camera stage");
 
         seek.Frames.FinishSkip();
 
-        (seek.Models.HoldsCorpses, seek.Models.WalksEvents).ShouldBe((false, true), "released at the landing");
-        seek.Held[^1].ShouldBe((false, false, false, false, true));
+        seek.Models.HoldsCorpses.ShouldBeFalse("released at the landing");
+        seek.Held[^1].ShouldBe((false, false, false, false));
     }
 
     /// <summary>
@@ -378,26 +374,6 @@ public sealed class FramePresenterSeekTests
         device.MonitorParticles.ShouldHaveSingleItem().ShouldBeEmpty();
     }
 
-    /// <remarks>A paused seek's pre-roll walks its events, as playing through does; the landing's frame has the pause's frametime (B541).</remarks>
-    [Test]
-    public void StepSkip_ASeekWhilePausedAcrossFrames_WalksItsPreRollAndLandsPaused()
-    {
-        Seeking seek = new();
-
-        seek.Frames.SkipsAcrossFrames = true;
-        seek.Show(500d);
-
-        while (seek.Frames.Skipping)
-        {
-            seek.Step();
-        }
-
-        seek.Shown[^1].ShouldBe(500d);
-        seek.Paused[^1].ShouldBeTrue("the frame it lands on has the flag's frametime");
-        seek.Paused.ShouldContain(false, "the pre-roll's ticks do not");
-        seek.Models.Paused.ShouldBeTrue();
-    }
-
     /// <summary>
     /// Rewind is the owner's addition above the engine (D246). B504 made it read from tick 0 with nobody told; this test holds what
     /// came before: a step back never poses from the demo's start once checkpoints are kept — its shows are its window's.
@@ -422,9 +398,9 @@ public sealed class FramePresenterSeekTests
 
     /// <remarks>
     /// **A rewind rebuilds what playing accumulated in its entities** (B527, `docs/memory/a-seek-rebuilds-what-playing-accumulated.md`):
-    /// a transition fading out, the animation-event walk, the minigun's barrel speed and the duck jump are each built frame by frame, and
+    /// a transition fading out, the minigun's barrel speed and the duck jump are each built frame by frame, and
     /// each forgets its past within a second. So a rewind forgets every entity's state and poses the two seconds before its target from
-    /// the timeline — entities only, events walked and not dealt, no demo read (D246) — then shows the target. Since D270 the window
+    /// the timeline — entities only, no demo read (D246) — then shows the target. Since D270 the window
     /// starts after the newest checkpoint a pre-roll back (266, kept by the seek to 500), which here is the two seconds before 400.
     /// </remarks>
     [Test]
@@ -448,10 +424,10 @@ public sealed class FramePresenterSeekTests
         // A paused seek's window ends on its target, the played frame before the paused landing (review 7 C).
         preRoll.ShouldBe([.. Enumerable.Range(400 - SceneCheckpoints.PreRollTicks, SceneCheckpoints.PreRollTicks + 1).Select(static tick => (double)tick)]);
         // The window's shows set bones up as played frames do (B876 review 7 A).
-        seek.Held[..^1].ShouldAllBe(held => held.EntitiesOnly && !held.SimulatesOnly && held.WalksEvents && held.Corpses);
+        seek.Held[..^1].ShouldAllBe(held => held.EntitiesOnly && !held.SimulatesOnly && held.Corpses);
 
-        // Everything put back as it was before the rewind: the target is shown whole, walking its events, its corpses stepped.
-        seek.Held[^1].ShouldBe((false, false, false, false, true), "the target is shown with nothing held");
+        // Everything put back as it was before the rewind: the target is shown whole, its corpses stepped.
+        seek.Held[^1].ShouldBe((false, false, false, false), "the target is shown with nothing held");
     }
 
     /// <summary>
@@ -553,7 +529,7 @@ public sealed class FramePresenterSeekTests
         // A drawn frame between two batches shows the tick its batch posed last, so the window's ticks repeat but never go back.
         seek.Shown[posed..].ShouldBeInOrder();
         seek.Shown[posed..].Distinct().ShouldBe([.. Enumerable.Range(410 - SceneCheckpoints.PreRollTicks, SceneCheckpoints.PreRollTicks + 1).Select(static tick => (double)tick)]);
-        seek.Held[^1].ShouldBe((false, false, false, false, true), "the target is shown with nothing held");
+        seek.Held[^1].ShouldBe((false, false, false, false), "the target is shown with nothing held");
         seek.Frames.Skipping.ShouldBeFalse();
     }
 
@@ -585,7 +561,7 @@ public sealed class FramePresenterSeekTests
     }
 
     /// <summary>
-    /// A batch whose show throws leaves no rewind behind: the corpses, the event walk and the entities-only show are all put back, so
+    /// A batch whose show throws leaves no rewind behind: the corpses and the entities-only show are both put back, so
     /// the next show is a whole one rather than a viewer wedged holding them (review of B727).
     /// </summary>
     [Test]
@@ -603,7 +579,7 @@ public sealed class FramePresenterSeekTests
         Should.Throw<InvalidOperationException>(() => seek.Step());
 
         seek.Frames.Skipping.ShouldBeFalse();
-        (seek.Models.HoldsCorpses, seek.Moment.EntitiesOnly, seek.Models.SimulatesOnly, seek.Models.WalksEvents).ShouldBe((false, false, false, true));
+        (seek.Models.HoldsCorpses, seek.Moment.EntitiesOnly, seek.Models.SimulatesOnly).ShouldBe((false, false, false));
         seek.Shown.Clear();
 
         seek.Show(300d, jump: false);
@@ -612,11 +588,10 @@ public sealed class FramePresenterSeekTests
     }
 
     /// <summary>
-    /// A repaint of the target while the rebuild runs waits for the landing, and a pause taken there holds: the landing shows the
-    /// target with the pause its last frame gave, not the one the jump had (review of B727; `Paused` is per frame, B541).
+    /// A paused repaint of the target while the rebuild runs waits for the landing (review of B727).
     /// </summary>
     [Test]
-    public void Rewind_APausedRepaintOfItsTarget_WaitsAndLandsPaused()
+    public void Rewind_APausedRepaintOfItsTarget_WaitsForTheLanding()
     {
         Seeking seek = new();
 
@@ -636,7 +611,6 @@ public sealed class FramePresenterSeekTests
         seek.Frames.FinishSkip();
 
         seek.Shown[^1].ShouldBe(400d);
-        seek.Paused[^1].ShouldBeTrue("the landing shows the pause the last frame gave");
     }
 
     /// <summary>A step back that is no jump — reverse play, one tick a frame — rebuilds nothing: only a jump is a seek (D221).</summary>
@@ -693,22 +667,6 @@ public sealed class FramePresenterSeekTests
     }
 
     /// <remarks>
-    /// `C_BaseAnimating::Simulate` walks events only `if ( gpGlobals->frametime != 0.0f )` (`c_baseanimating.cpp:5162`). A seek
-    /// made while paused poses its pre-roll as the playthrough played it, walking events, and not the frame it lands on (B541).
-    /// </remarks>
-    [Test]
-    public void ShowMomentOver_ASeekWhilePaused_WalksEventsOnItsPreRollAndNotOnTheMoment()
-    {
-        Seeking seek = new();
-
-        seek.Show(500d);
-
-        seek.Paused.Count.ShouldBeGreaterThan(2, "the control: the seek showed its pre-roll");
-        seek.Paused.Take(seek.Paused.Count - 1).Distinct().ShouldBe([false], "the playthrough was not paused");
-        seek.Paused[^1].ShouldBeTrue("the frame the seek lands on is a paused frame: frametime zero");
-    }
-
-    /// <remarks>
     /// **A seek drains the render thread before its pre-roll poses** (B581, B585): the poses rewrite the bones, flex and
     /// instance lists the frame in flight draws. Deterministic: the in-flight draw is held on a gate only the drain opens,
     /// so a show before the drain sees the frame in flight however fast the machine is.
@@ -746,28 +704,6 @@ public sealed class FramePresenterSeekTests
     }
 
     [Test]
-    public void ShowMomentOver_WhilePlaying_WalksEventsOnTheMoment()
-    {
-        Seeking seek = new();
-
-        seek.Show(500d, demoFrameSeconds: 0.015d);
-
-        seek.Paused.Distinct().ShouldBe([false]);
-    }
-
-    /// <remarks>The pose comes after the show, so what the seek leaves set is what the landing frame's pose reads.</remarks>
-    [Test]
-    public void ShowMomentOver_ASeekWhilePaused_LeavesTheModelsPausedForTheMomentsPose()
-    {
-        Seeking seek = new();
-
-        seek.Show(500d, demoFrameSeconds: 0.015d);
-        seek.Show(900d);
-
-        seek.Models.Paused.ShouldBeTrue();
-    }
-
-    [Test]
     public void ShowMomentOver_APreRollsShows_AreShownWithCorpsesHeldAndOnlyEntitiesSimulatedAndTheMomentIsNot()
     {
         Seeking seek = new();
@@ -776,8 +712,8 @@ public sealed class FramePresenterSeekTests
 
         // The window's shows set bones up as played frames do, so not SimulatesOnly (B876 review 7 A).
         seek.Held.Take(seek.Held.Count - 1).Distinct()
-            .ShouldBe([(true, true, false, false, true)], "every window show: HoldsCorpses, EntitiesOnly, its bones set up");
-        seek.Held[^1].ShouldBe((false, false, false, false, true), "and the moment itself is shown with nothing held");
+            .ShouldBe([(true, true, false, false)], "every window show: HoldsCorpses, EntitiesOnly, its bones set up");
+        seek.Held[^1].ShouldBe((false, false, false, false), "and the moment itself is shown with nothing held");
     }
 
     [Test]

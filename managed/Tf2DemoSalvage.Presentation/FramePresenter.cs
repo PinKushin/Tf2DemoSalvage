@@ -683,18 +683,7 @@ public sealed partial class FramePresenter
 
         partAt = Part("camera particles/decals", partAt);
 
-        _sound.StepClientSounds(
-            new ClientSoundFrame(
-                _frame.Timeline,
-                _frame.Loaded,
-                _frame.Game,
-                tick,
-                new Vector3(viewing.Origin.X, viewing.Origin.Y, viewing.Origin.Z),
-                _moments.Source,
-                _frame.ShownTick,
-                _frame.Playing,
-                _frame.DemoFrameSeconds),
-            _models);
+        _sound.StepClientSounds(tick, _frame.DemoFrameSeconds, _models);
 
         partAt = Part("camera particles/sounds", partAt);
 

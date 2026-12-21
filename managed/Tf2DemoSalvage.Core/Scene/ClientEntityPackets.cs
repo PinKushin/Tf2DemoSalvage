@@ -647,6 +647,12 @@ public sealed class ClientEntityPackets(
         {
             entity.NewSequenceParity = state.NewSequenceParity() ?? 0;
         }
+
+        if (sent.ResetEventsParity)
+        {
+            entity.ResetEventsParity = state.ResetEventsParity() ?? 0;
+        }
+
         entity.ClientSideAnimation = state.ClientSideAnimation() is { } clientSide && clientSide != 0;
         entity.ClientSideFrameReset = state.ClientSideFrameReset() is { } frameReset && frameReset != 0;
     }
@@ -669,6 +675,7 @@ public sealed class ClientEntityPackets(
         entity.PlaybackRate = state.ViewmodelPlaybackRate() ?? 1f;
         entity.AnimationParity = state.ViewmodelAnimationParity() ?? 0;
         entity.NewSequenceParity = state.ViewmodelNewSequenceParity() ?? 0;
+        entity.ResetEventsParity = state.ViewmodelResetEventsParity() ?? 0;
         entity.ViewModelSlot = state.ViewmodelSlot() ?? 0;
         entity.ViewModelOwner = state.ViewmodelOwner();
         entity.ViewModelWeapon = state.ViewmodelWeapon();

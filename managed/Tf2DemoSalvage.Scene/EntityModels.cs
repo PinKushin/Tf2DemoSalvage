@@ -9,25 +9,6 @@ using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
 
-/// <summary>One animation event an entity's cycle crossed this frame.</summary>
-/// <param name="EntityIndex">Whose animation fired it.</param>
-/// <param name="Event">The event, as the model declares it.</param>
-/// <param name="Origin">Where that entity stands, which is where the engine plays it from.</param>
-/// <param name="Sequence">The sequence the walk crossed it in.</param>
-/// <param name="Cycle">The cycle the walk reached this frame.</param>
-/// <remarks>
-/// **<c>FireEvent( GetAbsOrigin(), GetAbsAngles(), event, options )</c>** — the engine hands the
-/// handler the entity's place along with the event, and for <c>AE_CL_PLAYSOUND</c> that is the
-/// position the sound is emitted at when the model has no attachments
-/// (<c>c_baseanimating.cpp:3988</c>).
-/// </remarks>
-public readonly record struct FiredAnimationEvent(
-    int EntityIndex,
-    StudioEvent Event,
-    (float X, float Y, float Z) Origin,
-    int Sequence = -1,
-    float Cycle = 0f);
-
 /// <summary>One model to draw, where it stands, and the light reaching it.</summary>
 /// <param name="ModelPath">Which packed model to draw.</param>
 /// <param name="Matrix">Sixteen floats, row major, for the shader's model constant.</param>

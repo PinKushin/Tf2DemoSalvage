@@ -55,11 +55,6 @@ public sealed class AnimationLayer
 /// `GestureSlot_t` over the player's seven overlays, restarted by `DoAnimationEvent` and advanced once a frame by
 /// `ComputeGestureSequence` (D283 step 6).
 /// </summary>
-/// <remarks>
-/// **Not ported:** `RunGestureSlotAnimEventsToCompletion` (`:480-521`), the client events a slot's sequence fires as it is
-/// cut off or finishes, with the `m_flOverlayPrevEventCycle` it and `DoAnimationEvents` read (`:653`); and
-/// `AddVCDSequenceToGestureSlot` (`:693-763`), the scene's taunt gestures.
-/// </remarks>
 public sealed class GestureSlots
 {
     /// <summary>`GESTURE_SLOT_COUNT` (`multiplayer_animstate.h:78-92`).</summary>
@@ -83,6 +78,9 @@ public sealed class GestureSlots
 
     /// <summary>The player's `m_AnimOverlay`, slot by slot.</summary>
     public IReadOnlyList<AnimationLayer> Layers => _layers;
+
+    /// <summary>`GetBasePlayer()`: whose events a slot cut off or finished fires; null fires none.</summary>
+    internal ClientEntity? Player { get; set; }
 
     /// <summary>`IsGestureSlotActive` (`:526-531`).</summary>
     /// <param name="slot">The slot.</param>
@@ -117,7 +115,6 @@ public sealed class GestureSlots
     /// <param name="sequence">The sequence.</param>
     /// <param name="cycle">The cycle to start at.</param>
     /// <param name="autoKill">Whether it removes itself at its end.</param>
-    /// <remarks>Not ported: `m_flOverlayPrevEventCycle`, read only by the overlay animation events.</remarks>
     public void AddVcd(GestureSlot slot, int sequence, float cycle, bool autoKill)
     {
         int index = (int)slot;
@@ -131,14 +128,32 @@ public sealed class GestureSlots
         layer.PrevCycle = 0f;
         layer.LayerAnimtime = 0f;
         layer.LayerFadeOuttime = 0f;
+
+#pragma warning disable S1244 // Valve's own test: `flCycle == 0.f ? -1.0 : flCycle` (`:728`).
+        SetEventCycle(index, cycle == 0f ? -1f : cycle);
+#pragma warning restore S1244
+    }
+
+    /// <summary>`m_flOverlayPrevEventCycle[ slot ]`, which a new gesture sets behind its first event.</summary>
+    private void SetEventCycle(int slot, float cycle)
+    {
+        if (Player is { } player)
+        {
+            player.OverlayEventCycles[slot] = cycle;
+        }
     }
 
     /// <summary>`ACT_MP_VCD`, the activity a scene's gesture is filed under.</summary>
     public const string VcdActivity = "ACT_MP_VCD";
 
-    /// <summary>`ResetGestureSlot`'s client half (`:448-478`): the slot cleared, its layer unused and reset.</summary>
+    /// <summary>
+    /// `ResetGestureSlot`'s client half (`:448-478`), active or not: "briefly set to 1.0 so we catch the events, before we
+    /// reset the slot", then the slot cleared, its layer unused and reset.
+    /// </summary>
     private void Reset(int slot)
     {
+        _layers[slot].Cycle = 1f;
+        Player?.FireToCompletion(_layers[slot]);
         _slots[slot] = (false, null, false);
         _layers[slot].Order = SceneAnimationLayers.MaximumOverlays;
         _layers[slot].Reset();
@@ -162,10 +177,11 @@ public sealed class GestureSlots
 
         if (!IsPlaying(slot, translated))
         {
-            // "run until the end": the cycle the events would be run to (not ported).
+            // "run until the end".
             if (IsActive(slot))
             {
                 layer.Cycle = 1f;
+                Player?.FireToCompletion(layer);
             }
 
             Add(slot, translate(translated), autoKill, select);
@@ -196,11 +212,13 @@ public sealed class GestureSlots
         layer.PrevCycle = 0f;
         layer.LayerAnimtime = 0f;
         layer.LayerFadeOuttime = 0f;
+        SetEventCycle(index, -1f);
     }
 
     /// <summary>
     /// `ComputeGestureSequence` (`:1257-1270`) with `UpdateGestureLayer`'s client half (`:1275-1305`): each active slot's
-    /// cycle advanced by the frame; past one, an auto-kill slot is reset and any other held at one.
+    /// cycle advanced by the frame; past one, its last events fire and an auto-kill slot is reset, which fires them a second
+    /// time, and any other is held at one.
     /// </summary>
     /// <param name="frameTime">`gpGlobals->frametime`.</param>
     /// <param name="gesturePlaybackRate">`GetGesturePlaybackRate()`.</param>
@@ -222,6 +240,7 @@ public sealed class GestureSlots
 
             if (cycle > 1f)
             {
+                Player?.FireToCompletion(layer);
                 if (_slots[slot].AutoKill)
                 {
                     Reset(slot);

@@ -121,21 +121,19 @@ public sealed class ChildBeforeParentConformanceTests
 
     /// <remarks>
     /// **A parent asked for first is advanced once, not again when the loop reaches it.** The parent plays a one-second
-    /// client-animated loop with events at 0 and 0.5; the frames at 0.1, 0.6 and 0.7 s fire "zero", "half", nothing —
-    /// the walk of <c>AnimationEventWalkConformanceTests</c> — in either order, two entities simulated a pass, and the
-    /// parent's frame is the same in both orders.
+    /// client-animated loop: two entities are simulated a pass in either order, and the parent's frame after 0.1, 0.6 and
+    /// 0.7 s is the same in both.
     /// </remarks>
     [Test]
     public void Instances_AChildBeforeAnAnimatingParent_AdvancesTheParentOnce()
     {
-        (string[][] childFirst, int simulatedChildFirst, (int, float)? frameChildFirst) = Walk(childFirst: true);
-        (string[][] parentFirst, int simulatedParentFirst, (int, float)? frameParentFirst) = Walk(childFirst: false);
+        (int simulatedChildFirst, (int, float)? frameChildFirst) = Walk(childFirst: true);
+        (int simulatedParentFirst, (int, float)? frameParentFirst) = Walk(childFirst: false);
 
-        parentFirst.ShouldBe([["zero"], ["half"], []], "the control: the walk in list order");
-        childFirst.ShouldBe([["zero"], ["half"], []]);
         simulatedParentFirst.ShouldBe(2);
         simulatedChildFirst.ShouldBe(2);
-        frameChildFirst.ShouldNotBeNull().ShouldBe(frameParentFirst.ShouldNotBeNull());
+        frameParentFirst.ShouldNotBeNull().Item2.ShouldBeGreaterThan(0f, "the control: the parent's cycle moved");
+        frameChildFirst.ShouldNotBeNull().ShouldBe(frameParentFirst.Value);
     }
 
     /// <remarks>
@@ -274,31 +272,27 @@ public sealed class ChildBeforeParentConformanceTests
         Spun(withChild: true).ShouldBe(control, 1e-4f);
     }
 
-    private static (string[][] Fired, int Simulated, (int, float)? Frame) Walk(bool childFirst)
+    private static (int Simulated, (int, float)? Frame) Walk(bool childFirst)
     {
-        PropModels.ModelFrames animated = AnimationEventWalkConformanceTests.Built() with
+        PropModels.ModelFrames animated = ModelFramesFixture.OneSecondLoop(ParentModel) with
         {
             Attachments = MoveChildPlacementConformanceTests.WithMuzzle().Attachments,
         };
-        SceneProp parent = AnimationEventWalkConformanceTests.Playing();
+        SceneProp parent = new(4, ParentModel, SceneModelKind.Studio, new ScenePose { Cycle = 0f }, null, ClientSideAnimated: true);
         SceneProp child = new(
             2, ChildModel, SceneModelKind.Studio, new ScenePose { X = 2f }, AttachedTo: parent.EntityIndex, AttachmentPoint: 1);
 
         EntityModelSet models = new() { Geometry = path => path == ChildModel ? MoveChildPlacementConformanceTests.WithMuzzle() : animated };
         models.Add([parent, child], path => path == ChildModel ? MoveChildPlacementConformanceTests.WithMuzzle() : animated);
 
-        List<string[]> walked = [];
         int simulated = 0;
 
         foreach (double seconds in new[] { 0.1d, 0.6d, 0.7d })
         {
-            List<FiredAnimationEvent> fired = [];
             models.Instances(childFirst ? [child, parent] : [parent, child], [], seconds: seconds);
             simulated = models.Simulated;
-            models.TakeFiredEvents(fired);
-            walked.Add([.. fired.Select(static one => one.Event.Options)]);
         }
 
-        return ([.. walked], simulated, models.CycleOf(parent.EntityIndex));
+        return (simulated, models.CycleOf(parent.EntityIndex));
     }
 }

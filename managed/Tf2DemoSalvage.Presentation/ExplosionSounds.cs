@@ -113,6 +113,7 @@ public static class ExplosionSounds
     /// <param name="through">The last tick to sound.</param>
     /// <param name="soundFor">The script name a blast plays — <c>ExplosionEffects.SoundFor</c>.</param>
     /// <param name="scripts">Every soundscript entry the game loaded, by name.</param>
+    /// <param name="known">How many were already sounded (<see cref="FeedSpan"/>).</param>
     /// <returns>One sound per blast in the span whose name a script declares; an empty frame allocates nothing.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public static IReadOnlyList<SceneSound> Between(
@@ -120,20 +121,15 @@ public static class ExplosionSounds
         int after,
         int through,
         Func<SceneExplosion, string> soundFor,
-        IReadOnlyDictionary<string, SoundScriptEntry> scripts)
+        IReadOnlyDictionary<string, SoundScriptEntry> scripts,
+        int known = int.MaxValue)
     {
         ArgumentNullException.ThrowIfNull(blasts);
         ArgumentNullException.ThrowIfNull(soundFor);
         ArgumentNullException.ThrowIfNull(scripts);
 
-        // From the end: a played frame's blasts are the feed's last.
-        int start = blasts.Count;
-
         // By the frame that fired each (`SceneExplosion.FrameTick`), which is where the callback emits its sound.
-        while (start > 0 && blasts[start - 1].FrameTick > after)
-        {
-            start--;
-        }
+        int start = FeedSpan.Start(blasts, after, known, static blast => blast.FrameTick);
 
         List<SceneSound>? sounds = null;
         UniformRandomStream? random = null;

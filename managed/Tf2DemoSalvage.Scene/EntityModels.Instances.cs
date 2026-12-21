@@ -216,7 +216,7 @@ public sealed partial class EntityModelSet
         long simulatedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         int buildsBefore = SkeletonPose.PoseBuilds;
 
-        Simulate(props, seconds, fireEvents: FiresEvents(pass));
+        Simulate(props, seconds);
 
         if (string.Equals(pass, WorldPass, StringComparison.Ordinal) && !LightStep)
         {

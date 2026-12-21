@@ -860,7 +860,6 @@ public sealed partial class EntityModelSet
         _pendingBlends.Remove(entity);
         _transitions.Remove(entity);
         _currentSequence.Remove(entity);
-        _eventStates.Remove(entity);
         _clientCycles.Remove(entity);
         _propClocks.Remove(entity);
         _restartCycles.Remove(entity);

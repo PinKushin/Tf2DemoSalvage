@@ -2,6 +2,8 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 
+using Tf2DemoSalvage.Core.Scene;
+
 using static Tf2DemoSalvage.Content.Assets.StudioLayout;
 
 namespace Tf2DemoSalvage.Content.Assets;
@@ -262,7 +264,7 @@ public static class StudioSequences
                 // points outside the description: the events sit elsewhere in the model and the
                 // offset is measured from the sequence's own start. Passing the slice would bound
                 // the read to 212 bytes and find nothing.
-                StudioEvent.Read(bytes, start),
+                StudioEvents.Read(bytes, start),
 
                 // **The COUNT only, and deliberately not the layers themselves.** Reading them
                 // would be building `AddSequenceLayers` without deciding to; reading how many

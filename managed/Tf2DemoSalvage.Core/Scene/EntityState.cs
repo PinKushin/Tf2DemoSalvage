@@ -1013,6 +1013,11 @@ public sealed partial class EntityState
             return sent with { NewSequenceParity = true };
         }
 
+        if (key.Equals(ResetEventsParityKey, StringComparison.Ordinal))
+        {
+            return sent with { ResetEventsParity = true };
+        }
+
         if (key.Equals(NextMeleeCritKey, StringComparison.Ordinal))
         {
             return sent with { NextMeleeCrit = true };
@@ -2349,7 +2354,10 @@ public sealed partial class EntityState
     /// twice in a row sound twice, since the sequence number never moves between them (B275).
     /// </remarks>
     public int? ResetEventsParity() =>
-        Integer($"{AnimatingTable}.m_nResetEventsParity");
+        Integer(ResetEventsParityKey);
+
+    /// <summary>`DT_BaseAnimating.m_nResetEventsParity`'s key.</summary>
+    private const string ResetEventsParityKey = $"{AnimatingTable}.m_nResetEventsParity";
 
     /// <summary>The counter that re-arms animation events — <c>m_nResetEventsParity</c>.</summary>
     /// <remarks>

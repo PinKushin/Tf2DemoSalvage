@@ -162,6 +162,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <remarks>Copied with the list: what it made is this client's state, and a checkpoint keeps it.</remarks>
     public ITempEntityReceiver? TempEntities { get; init; }
 
+    /// <summary>The sounds the client's entities make each frame (D283 group G), copied with the list; null makes none.</summary>
+    public IClientSounds? ClientSounds { get; init; }
+
     /// <summary>
     /// The install's model facts as the client has them loaded: what the attribute provision and vision step reads (D283
     /// group G). Asked, not held, since the install can arrive after the demo; null before one.
@@ -332,6 +335,20 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <summary>Every entity held.</summary>
     public IEnumerable<ClientEntity> All => _entities.Values;
 
+    /// <summary>
+    /// Every client animation event this host frame fired, in the order the engine calls `FireEvent` (D283 group G): the
+    /// walks of <see cref="Simulate"/>, and a gesture cut off or finished. The host clears it as a frame starts.
+    /// </summary>
+    public IReadOnlyList<(ClientEntity Entity, StudioEvent Event)> FiredEvents => _fired;
+
+    private readonly List<(ClientEntity Entity, StudioEvent Event)> _fired = [];
+
+    /// <summary>What one entity's walk crossed; reused.</summary>
+    private readonly List<StudioEvent> _crossed = [];
+
+    /// <summary>A new host frame: the last one's events were its own.</summary>
+    internal void ForgetFiredEvents() => _fired.Clear();
+
     /// <summary>A new entity at an index, replacing any there (`DATA_UPDATE_CREATED`).</summary>
     /// <param name="index">The entity index.</param>
     /// <param name="animating">Whether the class is a `C_BaseAnimating`.</param>
@@ -339,7 +356,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     public ClientEntity Create(int index, bool animating = false)
     {
         Remove(index);
-        ClientEntity entity = new(index, animating);
+        ClientEntity entity = new(index, animating) { Fired = _fired };
         _entities[index] = entity;
         return entity;
     }
@@ -1967,7 +1984,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             // `!pStudioHdr || !pStudioHdr->SequencesAvailable()` returns before the check (`:430-431`).
             if (frameTime != 0f && entity.Model is { } model)
             {
+                DoAnimationEvents(entity, model);
                 CheckForLayerChanges(entity, model, clock);
+                DoOverlayEvents(entity, model);
             }
 
             if (entity.IsNoInterpolationFrame)
@@ -1978,6 +1997,58 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     }
 
     /// <summary>
+    /// `C_BaseAnimating::DoAnimationEvents` (`c_baseanimating.cpp:3550-3735`): nothing for no sequence, an entity without a
+    /// render handle that is no view model, a sequence the model lacks, or one without events, each before the parity is
+    /// taken; then the walk (<see cref="AnimationEventFiring.Fired"/>).
+    /// </summary>
+    /// <remarks>Not ported: the muzzle flash (`:3575-3580`), and `IsMenuModel`, which no demo holds.</remarks>
+    private void DoAnimationEvents(ClientEntity entity, ModelFacts model)
+    {
+        if (entity.Sequence < 0 || entity.Sequence >= model.SequenceCount || !(entity.HasRenderHandle || entity.IsViewModel) ||
+            model.SequenceEvents?.Invoke(entity.Sequence) is not { Count: > 0 } events)
+        {
+            return;
+        }
+
+        bool reset = entity.ResetEventsParity != entity.PrevResetEventsParity;
+        entity.PrevResetEventsParity = entity.ResetEventsParity;
+        _crossed.Clear();
+        entity.EventState = AnimationEventFiring.Fired(events, entity.Sequence, entity.EventState, entity.Cycle[0], reset, _crossed);
+        entity.Fire(_crossed);
+    }
+
+    /// <summary>
+    /// `C_BaseAnimatingOverlay::DoAnimationEvents` after its base (`c_baseanimatingoverlay.cpp:443-548`), visible or not: each
+    /// overlay's walk — a player's gesture slots, anyone else's networked layers.
+    /// </summary>
+    private void DoOverlayEvents(ClientEntity entity, ModelFacts model)
+    {
+        IReadOnlyList<AnimationLayer>? gestures = entity.AnimState?.Slots.Layers;
+        int count = gestures?.Count ?? entity.Layers.Count;
+        _crossed.Clear();
+        for (int layer = 0; layer < count; layer++)
+        {
+            (int sequence, float cycle) = gestures is not null
+                ? (gestures[layer].Sequence, gestures[layer].Cycle)
+                : ((int)entity.Layers[layer].Data[ClientEntity.LayerSequence], entity.Layers[layer].Data[ClientEntity.LayerCycle]);
+
+            // Past the count is skipped (`:445-448`); below zero is sequence 0 (`CStudioHdr::pSeqdesc`, `studio.cpp:932-949`).
+            if (sequence >= model.SequenceCount || model.SequenceEvents?.Invoke(Math.Max(0, sequence)) is not { Count: > 0 } events)
+            {
+                continue;
+            }
+
+            bool loops = model.SequenceLooping?.Invoke(sequence) ?? false;
+            if (!AnimationEventFiring.Overlay(events, loops, cycle, ref entity.OverlayEventCycles[layer], _crossed))
+            {
+                break;
+            }
+        }
+
+        entity.Fire(_crossed);
+    }
+
+    /// <summary>
     /// `CheckForLayerChanges` (`c_baseanimatingoverlay.cpp:207-290`): where the bracket's head and the entry before it play
     /// different sequences, the two older entries are rewritten in place to the head's sequence ("fake up previous cycle
     /// values"), the element loops as the head's sequence does, and it is interpolated again at once. Bone setup calls it
@@ -1985,8 +2056,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     private static void CheckForLayerChanges(ClientEntity entity, ModelFacts model, ClientFrameClock clock)
     {
-        foreach (VarMapEntry layer in entity.Layers)
+        for (int element = 0; element < entity.Layers.Count; element++)
         {
+            VarMapEntry layer = entity.Layers[element];
             InterpolatedVar watcher = layer.Watcher;
 
             // `GetInterpolationInfo( currentTime, &iHead, &iPrev1, &iPrev2 )` with the watcher's own amount (`:892-905`).
@@ -2028,6 +2100,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             // `SetLooping` sets the struct's one flag, which only the cycle's blend reads.
             watcher.SetLooping(loops, ClientEntity.LayerCycle);
             watcher.Interpolate(clock.CurTime, clock.Interpolation, layer.Data, watcher.Looping, layer.Kinds.Span, extrapolation: null);
+
+            // "reset event indexes" (`:281`).
+            entity.OverlayEventCycles[element] = (float)(head[ClientEntity.LayerPrevCycle] - 0.01d);
         }
     }
 
@@ -2136,7 +2211,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
     /// <summary>
     /// `NotifyShouldTransmit` (`c_baseentity.cpp:2073-2134`): `SHOULDTRANSMIT_START` wakes the entity, `SHOULDTRANSMIT_END`
-    /// unlinks it from the hierarchy and makes it dormant; `SetDormant` recomputes the handle (`:4015-4024`).
+    /// unlinks it from the hierarchy and makes it dormant; `SetDormant` recomputes the handle (`:4015-4024`). A
+    /// `C_BaseAnimating` that starts takes its events from where it stands (`c_baseanimating.cpp:4664-4679`).
     /// </summary>
     /// <param name="entity">The entity.</param>
     /// <param name="transmit">True for `SHOULDTRANSMIT_START`.</param>
@@ -2150,6 +2226,11 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
         entity.IsDormant = !transmit;
         UpdateVisibility(entity);
+        if (transmit)
+        {
+            entity.PrevResetEventsParity = entity.ResetEventsParity;
+            entity.EventState = entity.EventState with { Sequence = entity.Sequence };
+        }
     }
 
     /// <summary>`HierarchySetParent` (`c_baseentity.cpp:2385-2408`): unlinked from the old parent, linked under the new.</summary>

@@ -76,7 +76,7 @@ public sealed partial class EntityModelSet
     /// <summary>
     /// The pass for what no view draws, a monitor's included: the zoomed local player (B598), for a decal's bones, and every
     /// weapon a player carries but does not draw, for a crit glow's hitboxes (B903). Simulated and in the scene, posed only
-    /// on a query's demand, and like <see cref="UndrawnPass"/> it fires no event.
+    /// on a query's demand.
     /// </summary>
     public const string HiddenPass = "hidden";
 
@@ -88,14 +88,8 @@ public sealed partial class EntityModelSet
         string.Equals(pass, HiddenPass, StringComparison.Ordinal) ||
         (!PosesUndrawn && string.Equals(pass, UndrawnPass, StringComparison.Ordinal));
 
-    /// <summary>Whether a pass fires animation events: not one whose props are invisible (`c_baseanimating.cpp:3569`).</summary>
-    private static bool FiresEvents(string pass) =>
-        !string.Equals(pass, UndrawnPass, StringComparison.Ordinal) && !string.Equals(pass, HiddenPass, StringComparison.Ordinal) &&
-        !string.Equals(pass, ShadowPass, StringComparison.Ordinal);
-
     /// <summary>
-    /// The pass for shadow casters no view drew, posed for their cells (<see cref="ShadowInstances"/>, B723): it fires no
-    /// event and puts nothing in <see cref="InView"/>, since no view drew them.
+    /// The pass for shadow casters no view drew, posed for their cells (<see cref="ShadowInstances"/>, B723): it puts nothing in <see cref="InView"/>, since no view drew them.
     /// </summary>
     public const string ShadowPass = "shadow";
 
@@ -761,7 +755,7 @@ public sealed partial class EntityModelSet
         {
             // **Still: no clock, no events** (B560, D255). The engine's static-prop draw (`engine.dll` `0x1800f1bd0`) has no
             // sequence, cycle, autoplay or bone step, and a static prop is on no list `SimulateEntities` walks.
-            SimulateEach(_staticsInView, seconds, walks: false, still: true);
+            SimulateEach(_staticsInView, seconds, still: true);
             SettleEach(_staticsInView, seconds);
         }
         finally

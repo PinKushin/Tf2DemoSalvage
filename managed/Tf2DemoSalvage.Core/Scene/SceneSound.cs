@@ -149,6 +149,13 @@ public readonly record struct SceneSound(
     /// </summary>
     public ScriptWaveDraw? WaveDraw { get; init; }
 
+    /// <summary>
+    /// Whether it plays from attachment 1 of its entity's model where the model has any (`AE_CL_PLAYSOUND`,
+    /// `c_baseanimating.cpp:3988-4005`): a place only a posed model knows, so the listener's side puts it there, and the
+    /// origin here is the entity's, which a model with none uses.
+    /// </summary>
+    public bool FromAttachment { get; init; }
+
     /// <summary>For a sound the client emits itself, where on its tick's frame it is made (B505); default for the demo's own.</summary>
     public ClientSoundOrder Order { get; init; }
 

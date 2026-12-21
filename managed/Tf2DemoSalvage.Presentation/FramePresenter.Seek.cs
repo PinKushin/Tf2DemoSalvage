@@ -24,9 +24,6 @@ public sealed partial class FramePresenter
     /// <summary>Shows a tick as the window shows it, and answers what the window knows of the frame afterwards.</summary>
     private Func<double, ViewFrame> _show = static _ => default;
 
-    /// <summary>The animation events a pre-roll tick crossed; reused.</summary>
-    private readonly List<FiredAnimationEvent> _firedEvents = [];
-
     /// <summary>Shows a moment: what a seek to it rebuilds first — its pre-roll — and then the moment.</summary>
     /// <param name="frame">What the window knows of the frame.</param>
     /// <param name="tick">The moment to show, which may fall between ticks.</param>
@@ -79,12 +76,6 @@ public sealed partial class FramePresenter
         _jumpsNow = jumps;
         _frame = frame;
         _show = show;
-
-        // `gpGlobals->frametime`, which is all `C_BaseAnimating::Simulate` asks before walking events (B541). Set before
-        // the moment is shown because its pose follows, and reads it. A held frame covers no demo time, so it is paused here
-        // too (D292); a seek's own pause is the transport's, read when it begins and lands (Fable, step 2a reviews 5-6).
-        _framePaused = frame.DemoFrameSeconds == 0d;
-        _models.Paused = _framePaused;
 
         ShowMomentNow(tick);
     }
@@ -161,9 +152,7 @@ public sealed partial class FramePresenter
             return;
         }
 
-        // The frame's own moment, after any seek this show finished: posed with the frame's own pause as it was given, not
-        // that landing's, nor one read again from a frame its shows replaced (Sonnet, the lead, step 2a reviews 7-8).
-        _models.Paused = _framePaused;
+        // The frame's own moment, after any seek this show finished.
         ShowOnly(tick);
     }
 
@@ -176,10 +165,6 @@ public sealed partial class FramePresenter
         if (_heldSeek is { } held)
         {
             _frame = frame;
-
-            // **A held frame covers no demo time** (D292), so it walks no animation events, whether or not it shows; the pause
-            // its seek lands with is the transport's, read from this frame when it begins (Sonnet, step 2a review 6).
-            _models.Paused = true;
 
             if (!ReferenceEquals(frame.Timeline, held.Timeline))
             {
@@ -250,14 +235,9 @@ public sealed partial class FramePresenter
     /// <summary>What holds from the start of a pre-roll to its landing, on its batches and the frames drawn between them (B708).</summary>
     /// <remarks>
     /// **Corpses**: a corpse is seeded at its death and stepped from there whatever tick first meets it (`SeekCorpseOracleTests`),
-    /// so a pre-roll steps none. **Events, because only a batch walks them**: a frame drawn between batches poses the last
-    /// batch's tick again.
+    /// so a pre-roll steps none.
     /// </remarks>
-    private void HoldSkip()
-    {
-        _models.HoldsCorpses = true;
-        _models.WalksEvents = false;
-    }
+    private void HoldSkip() => _models.HoldsCorpses = true;
 
     private void ShowOnly(double tick) => _frame = _show(tick);
 
@@ -444,8 +424,7 @@ public sealed partial class FramePresenter
         public int Frames { get; set; }
 
         /// <summary>The flags as they were before the rewind, which its landing puts back (not a default: `Land` has its own).</summary>
-        /// <remarks>Not `Paused`: each `ShowMoment` sets it from its own frame, so one taken at the jump is stale by the landing.</remarks>
-        public (bool Corpses, bool Walks, bool EntitiesOnly, bool SimulatesOnly) Was { get; init; }
+        public (bool Corpses, bool EntitiesOnly, bool SimulatesOnly) Was { get; init; }
 
         /// <summary>Deals what each pre-roll tick's played frame deals, silently, for the window's deck to adopt at the landing (B876); null with no schedule.</summary>
         /// <remarks>At the window's first tick it becomes <see cref="ViewDeals"/> for a seek watched with the demo's camera (D272).</remarks>
@@ -781,14 +760,14 @@ public sealed partial class FramePresenter
             HudFirst = hudFirst,
             HudReach = hudReach,
             Approximate = approximate,
-            Was = (_models.HoldsCorpses, _models.WalksEvents, _moment.EntitiesOnly, _models.SimulatesOnly),
+            Was = (_models.HoldsCorpses, _moment.EntitiesOnly, _models.SimulatesOnly),
             Deals = PreRollDeals(timeline, first, sounds as SavedDeals),
             Kept = sounds as SavedDeals,
             Restored = !approximate && first > timeline.FirstTick,
         };
         _rebuild.End = EndOf(_rebuild);
 
-        // Held between batches as a skip holds its frames (B708): no corpse made, and only a batch walks events.
+        // Held between batches as a skip holds its frames (B708): no corpse made.
         HoldSkip();
 
         // The engine's way back is a reload and a skip, whose frames are not paused (`CDemoPlayer::IsPlaybackPaused` false while
@@ -825,9 +804,6 @@ public sealed partial class FramePresenter
 
     /// <summary>A seek waiting to begin while its jump waits on the walk (D292), or null.</summary>
     private HeldSeek? _heldSeek;
-
-    /// <summary>The pause of the frame <see cref="ShowMomentOver"/> was given: no demo time covered (B541).</summary>
-    private bool _framePaused;
 
     /// <summary>Whether a seek waits to begin while its jump waits on the walk: the frame draws the tick shown last, paused (D292).</summary>
     public bool Holding => _heldSeek is not null;
@@ -873,10 +849,7 @@ public sealed partial class FramePresenter
             return null;
         }
 
-        // The window's map and install, which its footsteps' ground trace reads (review 7 I): the frame's, read now, never the
-        // last one the client sounds stepped, which after a load is the previous map's (review 8, item 5f).
-        SoundPresenter deals = SoundPresenter.DealsOnly(
-            scripts, _sound.WorldOf(_frame.Loaded, _frame.Game, _models), timeline, _sound.ExplosionSound, _sound.MedigunMode);
+        SoundPresenter deals = SoundPresenter.DealsOnly(scripts, _sound.ExplosionSound, _sound.MedigunMode);
 
         if (first > timeline.FirstTick)
         {
@@ -891,8 +864,7 @@ public sealed partial class FramePresenter
     /// The tick after a window's last, asked of the transport now. **A seek made paused is playing to the target, then
     /// pausing** (D270; review 7 C): the target itself is the window's last played frame, and the landing the paused frame
     /// after it. **So is a seek to a fraction** (review 8, 5b): the playthrough's frame before 500.5 is 500's own, and the
-    /// landing is the fraction's. The transport alone: only the landing asks the recorded pause (`LandsPaused`; step 2a
-    /// review 8). Asked again each step, since a pause or a play pressed while the window is under way is the landing's, and a
+    /// landing is the fraction's. The transport alone, never the recorded pause (step 2a review 8). Asked again each step, since a pause or a play pressed while the window is under way is the landing's, and a
     /// repaint at another fraction of the target moves the fraction (Fable, step 2a review 9). A step always begins with the
     /// target unposed (`Next` &lt; `End` &lt;= target + 1; a step reaching `End` lands), so it never drops below `Next`.
     /// </summary>
@@ -908,7 +880,6 @@ public sealed partial class FramePresenter
 
         long began = Stopwatch.GetTimestamp();
         int end = (int)Math.Min(rebuild.End, (long)rebuild.Next + ticks);
-        bool paused = _models.Paused;
         bool posed = false;
 
         // A window whose show re-enters `ShowMoment` must not take a posed tick for a new jump; the viewer's does not.
@@ -918,8 +889,6 @@ public sealed partial class FramePresenter
         // **The window's ticks set bones up as the played frames do** (B876 review 7 A): what the camera draws runs
         // `StandardBlendingRules` — the barrel, a missing sequence's reset, B878's setups. The light ticks set their own.
         _models.SimulatesOnly = false;
-        _models.WalksEvents = true;
-        _models.Paused = false;
         _moments.PreRolls = true;
 
         try
@@ -1048,12 +1017,6 @@ public sealed partial class FramePresenter
                     _moments.PoseNow(ViewFrustum.Nothing);
                 }
 
-                // Walked, so each entity's place in its events moves as playing moves it; dealt silently, never played, because
-                // they fired before the target (B876).
-                _firedEvents.Clear();
-                _models.TakeFiredEvents(_firedEvents);
-                rebuild.Deals?.EmitAnimationSounds(rebuild.Next, _firedEvents, _moments.Source);
-
                 // The decals the played frame places, on the hitboxes just posed under the camera, and the landings its decal
                 // step hears — the same step, nothing uploaded (D270, D295).
                 IReadOnlyList<SceneSound> placed = _decals.Advance(DecalFrameAt(rebuild.Next));
@@ -1089,16 +1052,13 @@ public sealed partial class FramePresenter
         }
         finally
         {
-            _firedEvents.Clear();
             _posingBatch = false;
             _moment.EntitiesOnly = rebuild.Was.EntitiesOnly;
             _models.SimulatesOnly = rebuild.Was.SimulatesOnly;
-            _models.WalksEvents = false;
-            _models.Paused = paused;
             _moments.PreRolls = false;
             rebuild.PosingTicks += Stopwatch.GetTimestamp() - began;
 
-            // A batch that failed leaves no rewind behind holding the corpses and the event walk; last, so nothing above undoes it.
+            // A batch that failed leaves no rewind behind holding the corpses; last, so nothing above undoes it.
             if (!posed)
             {
                 DropRebuild();
@@ -1120,7 +1080,6 @@ public sealed partial class FramePresenter
         _moments.PlaysThrough = false;
         HoldHost(false);
         _models.HoldsCorpses = rebuild.Was.Corpses;
-        _models.WalksEvents = rebuild.Was.Walks;
 
         // Carried from the batches (B243): what the rebuild cost, which a rewind waits on.
         // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
@@ -1153,21 +1112,10 @@ public sealed partial class FramePresenter
         // **The landing is the playthrough's frame at the target** (D270; review 7 G), whichever way the seek went: its own
         // frame reading on from the window's last tick, or — paused — the paused frame after it, reading its own tick. It was
         // TF2's way back for a rewind (D246, a jump from the file's start), which no playthrough frame is.
-        // **Paused as the transport and the demo are when it lands**, however long ago the seek began or held, and left so for
-        // the landing frame's pose, which follows (Fable, step 2a reviews 6-7).
         _moments.ShowsSkipFrames = false;
         _moments.NextPreRollFrame();
-        _models.Paused = LandsPaused(rebuild.Timeline, rebuild.Tick);
         ShowOnly(rebuild.Tick);
     }
-
-    /// <summary>
-    /// Whether a seek to <paramref name="tick"/> lands on a paused frame, asked of this frame when it lands (the landing's
-    /// pose): the transport paused, or the demo's own recorded pause at the tick, whose frames cover no demo time. Not the
-    /// frame's no-demo-time flag, nor the client's running clock, which a held seek also stops (D292; Fable, step 2a review
-    /// 5; every seat, reviews 6-8). The window's end asks the transport alone (review 8).
-    /// </summary>
-    private bool LandsPaused(DemoTimeline timeline, double tick) => _frame.TransportPaused || timeline.ServerPausedAt(tick);
 
     /// <summary>Forgets a rewind's pre-roll unlanded: what it posed stays, and whoever drops it rebuilds or shows what it needs.</summary>
     private void DropRebuild()
@@ -1189,7 +1137,6 @@ public sealed partial class FramePresenter
 
         _rebuild = null;
         _models.HoldsCorpses = rebuild.Was.Corpses;
-        _models.WalksEvents = rebuild.Was.Walks;
         _moments.ShowsSkipFrames = false;
     }
 

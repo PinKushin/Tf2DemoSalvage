@@ -11,7 +11,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <remarks>
 /// **A server pause is the viewer's pause to every client-side consumer** (B880 review 13b, item 2), so it is fed through
 /// the values the viewer's own pause (B399) already sets: `Playing` (no interpolation, the frame-start bookkeeping, the
-/// effects' paused branches) and the demo frame time (`FrameModels.Paused`, so no cycle advance or animation event; the
+/// effects' paused branches) and the demo frame time (the
 /// client sounds; the exposure; the chase camera's easing). *Read* (engine.dll x64 PE stamp <c>0x6AC41507</c>):
 /// `GetFrameTime` (<c>0x1800a4040</c>) returns 0 while `cl.IsPaused()`, and `_Host_RunFrame` sets `insimulation =
 /// IsPaused()` (<c>0x1801a6662</c>-<c>0x1801a6670</c>, in <c>0x1801a5eb0</c>) just before `GetTime`

@@ -47,4 +47,34 @@ public sealed class SoundPresenterHeardCursorTests
         Frame(462, 462);
         played.Count.ShouldBe(2, "each sound once");
     }
+
+    /// <summary>
+    /// **A second frame of one tick is heard too**: above the tick rate the host runs several frames at one tick, each
+    /// stamping what it makes with it. The host makes a sound in the first frame of 460 and another in the second; each
+    /// starts once, in its own frame.
+    /// </summary>
+    [Test]
+    public void Update_ASecondFrameOfOneTick_StartsWhatTheHostMadeInIt()
+    {
+        List<string> played = [];
+        SoundPresenter presenter = ScriptWaveDeckConformanceTests.Presenter(played, Exploded);
+        presenter.DemoOpen = true;
+        List<SceneSound> made = [];
+
+        void Frame(int tick) =>
+            presenter.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d, host: new HostReads([], [], Through: tick, Made: made));
+
+        Frame(459);
+        made.Add(ScriptWaveDeckConformanceTests.Dealt(460, 0));
+        Frame(460);
+        played.Count.ShouldBe(1, "the control: the first frame's");
+
+        made.Add(ScriptWaveDeckConformanceTests.Dealt(460, 1));
+        Frame(460);
+        played.Count.ShouldBe(2);
+
+        Frame(460);
+        Frame(461);
+        played.Count.ShouldBe(2, "each sound once");
+    }
 }

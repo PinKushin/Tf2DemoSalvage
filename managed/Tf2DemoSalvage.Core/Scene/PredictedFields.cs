@@ -17,6 +17,10 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="NewSequenceParity">
 /// `m_nNewSequenceParity`, in the send table: `C_BaseAnimating`'s prediction data, a view model's and a TF weapon's.
 /// </param>
+/// <param name="ResetEventsParity">
+/// `m_nResetEventsParity`, copied with it (`c_baseanimating.cpp:226`); a TF player's is `FTYPEDESC_PRIVATE`, not copied
+/// (`c_tf_player.cpp:3849`).
+/// </param>
 public readonly record struct PredictedFields(
     int Sequence,
     int AnimationParity,
@@ -26,7 +30,8 @@ public readonly record struct PredictedFields(
     WeaponHeld WeaponLocal = default,
     PlayerSent Player = default,
     PlayerHeld PlayerLocal = default,
-    int NewSequenceParity = 0);
+    int NewSequenceParity = 0,
+    int ResetEventsParity = 0);
 
 /// <summary>One of an entity's predicted slots (`m_pIntermediateData`, `c_baseentity.h:109`).</summary>
 /// <param name="Fields">The fields prediction copies.</param>
