@@ -281,14 +281,14 @@ public sealed class BurstEffects
     /// <summary>Every player's yaw this tick by entity, filled with <see cref="_playersNow"/>.</summary>
     private readonly Dictionary<int, float> _yawsNow = [];
 
-    /// <summary><see cref="PlayedAt"/>'s samples for the tick being shown, forgotten when it changes.</summary>
-    private readonly Dictionary<int, Dictionary<int, ScenePlayer>> _playedAt = [];
+    /// <summary>Where each played frame drew every player, a seek's window included (<see cref="KeepDrawn"/>).</summary>
+    private readonly DrawnPlayerHistory _drawn = new();
 
-    /// <summary>The tick <see cref="_playedAt"/> was filled for.</summary>
-    private int _playedTick = int.MinValue;
+    /// <summary>The ticks kept, for a test of who keeps them.</summary>
+    internal DrawnPlayerHistory Drawn => _drawn;
 
-    /// <summary>One sample being read, reused.</summary>
-    private readonly List<ScenePlayer> _playedScratch = [];
+    /// <summary>The demo <see cref="_drawn"/> is of.</summary>
+    private DemoTimeline? _drawnOf;
 
     /// <summary>Which players show overheal pluses, and since when.</summary>
     private readonly OverhealEffects _overheals = new();
@@ -615,7 +615,8 @@ public sealed class BurstEffects
         AddDecapitationBlood(timeline, frame.Source, tick, systems);
         partAt = Part("camera particles/bursts/decapitations", partAt);
 
-        DrawnPlayers(frame.Players, tick);
+        DrawnPlayers(frame.Players);
+        KeepDrawn(timeline, tick, frame.Players, frame.Source?.DormantPlayersAt(frame.ShownTick) ?? [], frame.Playing);
         partAt = Part("camera particles/bursts/players", partAt);
 
         AddHealBeams(timeline, tick, systems);
@@ -671,10 +672,31 @@ public sealed class BurstEffects
     }
 
     /// <summary>
-    /// **Where the frame DREW each player** (B523), for the effects that follow one; and the playing samples of
-    /// another tick are forgotten.
+    /// Keeps where a frame drew the players, for the effects a later landing steps over its tick. A paused frame draws them at
+    /// their last received places (B399), which no played frame did, so it is kept only for a tick nothing played.
     /// </summary>
-    internal void DrawnPlayers(IReadOnlyList<ScenePlayer> players, int tick)
+    /// <param name="timeline">The demo, whose change forgets every tick kept.</param>
+    /// <param name="tick">The whole tick shown.</param>
+    /// <param name="players">The players as drawn.</param>
+    /// <param name="dormant">The players out of the PVS.</param>
+    /// <param name="playing">Whether the frame played.</param>
+    internal void KeepDrawn(
+        DemoTimeline timeline, int tick, IReadOnlyList<ScenePlayer> players, IReadOnlyList<SceneDormantPlayer> dormant, bool playing)
+    {
+        if (!ReferenceEquals(timeline, _drawnOf))
+        {
+            _drawnOf = timeline;
+            _drawn.Forget();
+        }
+
+        if (playing || !_drawn.Holds(tick))
+        {
+            _drawn.Keep(tick, players, dormant);
+        }
+    }
+
+    /// <summary>**Where the frame DREW each player** (B523), for the effects that follow one.</summary>
+    internal void DrawnPlayers(IReadOnlyList<ScenePlayer> players)
     {
         _playersNow.Clear();
         _yawsNow.Clear();
@@ -683,12 +705,6 @@ public sealed class BurstEffects
         {
             _playersNow[player.EntityIndex] = new Vector3(player.X, player.Y, player.Z);
             _yawsNow[player.EntityIndex] = player.Yaw;
-        }
-
-        if (tick != _playedTick)
-        {
-            _playedAt.Clear();
-            _playedTick = tick;
         }
     }
 
@@ -1078,7 +1094,7 @@ public sealed class BurstEffects
         AddHealBeams(
             _frame.HealBeams?.All ?? [],
             timeline.RecorderEntityIndex,
-            then => PlayedAt(timeline, then),
+            _drawn.PlayersAt,
             beam => beam.Item is { } item ? items?.CustomParticle(item, beam.Team) : null,
             !_frame.Playing,
             _frame.HealTargetMarker,
@@ -1263,30 +1279,6 @@ public sealed class BurstEffects
         return (at, end);
     }
 
-    /// <summary>Every player as a PLAYING frame at a whole tick draws him — interpolated — by entity (B538).</summary>
-    /// <remarks>
-    /// What a followed control point read on that tick: `UpdateControlPoint` takes the entity's `GetAbsOrigin()`, which
-    /// is interpolated while playing. Kept for the tick being shown, so a paused frame asks once and a catch-up pays
-    /// once per tick it steps.
-    /// </remarks>
-    private Dictionary<int, ScenePlayer> PlayedAt(DemoTimeline timeline, int tick)
-    {
-        if (!_playedAt.TryGetValue(tick, out Dictionary<int, ScenePlayer>? players))
-        {
-            players = [];
-            timeline.PlayersAt((double)tick, _playedScratch);
-
-            foreach (ScenePlayer player in _playedScratch)
-            {
-                players[player.EntityIndex] = player;
-            }
-
-            _playedAt[tick] = players;
-        }
-
-        return players;
-    }
-
     /// <summary>Draws the pluses on every overhealed player — `C_TFPlayer::UpdateOverhealEffect` (B538).</summary>
     /// <remarks>
     /// `overhealedplayer_blue_pluses` or its red twin on the player's origin (`PATTACH_ABSORIGIN_FOLLOW`), born on his
@@ -1297,7 +1289,7 @@ public sealed class BurstEffects
         AddOverheals(
             timeline.PlayersAt,
             timeline.RecorderEntityIndex,
-            then => PlayedAt(timeline, then),
+            _drawn.PlayersAt,
             !_frame.Playing,
             _frame.FirstPerson ? _frame.Followed : null,
             tick,
@@ -1383,7 +1375,7 @@ public sealed class BurstEffects
             _critDormantAt = timeline.Dormancy.IsDormant;
             _critCurtimeAt = then => timeline.ServerTimeAt(then);
             _critDeletedAfter = timeline.Dormancy.DeletedAfter;
-            _critPlayedAt = then => PlayedAt(timeline, then);
+            _critPlayedAt = _drawn.PlayersAt;
             _critPower.Forget();
 
             // A new recording's glows are logged again, even one with the same start and player (B903 merge review).
@@ -1640,7 +1632,7 @@ public sealed class BurstEffects
             {
                 // Each tick's offer alone, as `StepOver` clears it.
                 bursts._burstsNow.Clear();
-                bursts.DrawnPlayers(recorded, tick);
+                bursts.DrawnPlayers(recorded);
                 bursts.AddCritBoosts(_ => recorded, null, static _ => [], paused: false, static _ => true, tick, systems);
                 glows = Math.Max(glows, bursts.Bursts.Count);
                 bursts.StepCritPower(tick, scripts, seeked: false);
@@ -1910,10 +1902,10 @@ public sealed class BurstEffects
     /// </summary>
     private void AddOverheadIcons(DemoTimeline timeline, int tick, IReadOnlyDictionary<string, ParticleSystem> systems) =>
         AddOverheadIcons(
-            timeline.PlayersAt,
-            timeline.DormantPlayersAt,
+            _ => _frame.Players,
+            _drawn.DormantAt,
             timeline.RecorderEntityIndex,
-            then => PlayedAt(timeline, then),
+            _drawn.PlayersAt,
             !_frame.Playing,
             _frame.FirstPerson ? _frame.Followed : null,
             new Vector3(_frame.Viewing.Origin.X, _frame.Viewing.Origin.Y, _frame.Viewing.Origin.Z),

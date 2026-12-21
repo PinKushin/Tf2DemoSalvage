@@ -6966,3 +6966,14 @@ to and sought to, so the wiring is what is tested.
 *Limits:* the viewer runs a frame's console before the host reads any of that frame's ticks, where `_Host_RunFrame` runs
 `Cbuf_Execute` before each. A frame of several ticks, one of which changes `sv_allow_wait_command`, takes the change at the
 next frame. The checkpoint pass's camera (`DemoCamera`) still asks the timeline; it goes with the pass.
+
+### An effect on a player steps along what the frames drew (2026-12-20)
+
+`CParticleProperty::UpdateControlPoint` (particle_property.cpp:560-640, *read*) takes a followed point from the entity as it
+stands, one frame at a time, and keeps no history. A landing here builds its effects afresh and steps each from up to two
+seconds back, so it needs where the point stood on each of those ticks. The timeline was asked. The seek's own window draws
+exactly those ticks on its way, so `DrawnPlayerHistory` keeps what each frame drew, 134 ticks of it, and the heal beams, the
+overheal pluses, the crit glows and the overhead icons read that. A paused frame draws players at their last received place
+(B399), so it takes no played tick's place; a paused seek's window plays its target, which is therefore held.
+
+*Not looked at* on a real demo.

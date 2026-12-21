@@ -1063,6 +1063,24 @@ public sealed partial class CheckpointPassTests
     }
 
     /// <summary>
+    /// **A seek's window keeps where each of its ticks drew the players** (D270): the landing's beams and glows are stepped
+    /// again over those ticks, as playing stepped them. A paused landing's target is one of them; a playing one's is its own
+    /// frame's to keep.
+    /// </summary>
+    /// <param name="playing">Whether the transport plays.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Show_ASeek_KeepsWhereItsWindowDrewThePlayers(bool playing)
+    {
+        Seeker seek = new() { Playing = playing };
+
+        seek.Show(450d);
+
+        Enumerable.Range(0, 600).Where(seek.Frames.Bursts.Drawn.Holds).ShouldBe(
+            Enumerable.Range(450 - SceneCheckpoints.PreRollTicks, SceneCheckpoints.PreRollTicks + (playing ? 0 : 1)));
+    }
+
+    /// <summary>
     /// **A jump that ends a hold lands with the transport's pause, not the held frames'** (D292; every seat, step 2a review 4;
     /// Fable, reviews 5-7): a held frame covers no demo time and its client clock is stopped whatever the transport does, so
     /// the seek reads the transport's own pause (`ViewFrame.TransportPaused`). A paused seek's window plays its target, and

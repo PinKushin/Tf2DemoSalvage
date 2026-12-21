@@ -62,12 +62,12 @@ public sealed class BurstEffectsTests
         new(Medigun, Patient, false, Blue, start, end) { Owner = Medic };
 
     /// <summary>The presenter over a posed medigun, with both players drawn on the tick.</summary>
-    private static (BurstEffects Bursts, FakePosedEntities Models) Drawn(int tick)
+    private static (BurstEffects Bursts, FakePosedEntities Models) Drawn()
     {
         FakePosedEntities models = new() { Posed = { Medigun }, Named = { [(Medigun, "muzzle")] = Muzzle } };
         BurstEffects bursts = new(new ParticleEffects(), models, new BulletStrikes(models, new RecordingLogger()), new RecordingLogger());
 
-        bursts.DrawnPlayers([MedicDrawn, PatientDrawn], tick);
+        bursts.DrawnPlayers([MedicDrawn, PatientDrawn]);
 
         return (bursts, models);
     }
@@ -75,7 +75,7 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddHealBeams_WhilePlaying_RunsFromTheMuzzleToFiftyAboveTheDrawnPatient()
     {
-        (BurstEffects bursts, _) = Drawn(150);
+        (BurstEffects bursts, _) = Drawn();
 
         bursts.AddHealBeams([Healing()], null, NobodyPlayed, NoCustom, paused: false, healTargetMarker: false, 150, Systems);
 
@@ -92,7 +92,7 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddHealBeams_WhilePaused_StaysWhereAPlayingFrameDrewBothEnds()
     {
-        (BurstEffects bursts, _) = Drawn(150);
+        (BurstEffects bursts, _) = Drawn();
 
         bursts.AddHealBeams([Healing()], null, _ => Played, NoCustom, paused: true, healTargetMarker: false, 150, Systems);
 
@@ -105,7 +105,7 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddHealBeams_AnEarlierTickOfACatchUp_IsAskedOfThePlayedSampleForThatTick()
     {
-        (BurstEffects bursts, _) = Drawn(150);
+        (BurstEffects bursts, _) = Drawn();
         List<int> asked = [];
 
         bursts.AddHealBeams(
@@ -135,7 +135,7 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddHealBeams_AMedigunNotPosedHere_OffersNoBeam()
     {
-        (BurstEffects bursts, FakePosedEntities models) = Drawn(150);
+        (BurstEffects bursts, FakePosedEntities models) = Drawn();
 
         models.Named.Clear();
         bursts.AddHealBeams([Healing()], null, NobodyPlayed, NoCustom, paused: false, healTargetMarker: false, 150, Systems);
@@ -155,7 +155,7 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddHealBeams_InTheMedicsEyes_StartsAtTheHandsMuzzleOnItsAxes()
     {
-        (BurstEffects bursts, FakePosedEntities models) = Drawn(150);
+        (BurstEffects bursts, FakePosedEntities models) = Drawn();
 
         models.Named[(ViewmodelScene.WeaponEntityIndex, "muzzle")] = HandsMuzzle;
         bursts.AddHealBeams(
@@ -170,7 +170,7 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddHealBeams_InTheMedicsEyesHoldingAnotherWeapon_StartsAtTheWorldMuzzle()
     {
-        (BurstEffects bursts, FakePosedEntities models) = Drawn(150);
+        (BurstEffects bursts, FakePosedEntities models) = Drawn();
 
         models.Named[(ViewmodelScene.WeaponEntityIndex, "muzzle")] = HandsMuzzle;
         bursts.AddHealBeams(
@@ -184,7 +184,7 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddHealBeams_InTheMedicsEyesWithNoHandsModelPosed_FallsBackToTheWorldMuzzle()
     {
-        (BurstEffects bursts, _) = Drawn(150);
+        (BurstEffects bursts, _) = Drawn();
 
         bursts.AddHealBeams(
             [Healing()], null, NobodyPlayed, NoCustom, paused: false, healTargetMarker: false, 150, Systems, inEyesOf: Medic);
@@ -196,7 +196,7 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddHealBeams_InAnotherPlayersEyes_StartsAtTheWorldMuzzle()
     {
-        (BurstEffects bursts, FakePosedEntities models) = Drawn(150);
+        (BurstEffects bursts, FakePosedEntities models) = Drawn();
 
         models.Named[(ViewmodelScene.WeaponEntityIndex, "muzzle")] = HandsMuzzle;
         bursts.AddHealBeams(
@@ -209,9 +209,9 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddHealBeams_APatientTheFrameDidNotDraw_OffersNoBeam()
     {
-        (BurstEffects bursts, _) = Drawn(150);
+        (BurstEffects bursts, _) = Drawn();
 
-        bursts.DrawnPlayers([MedicDrawn], 150);
+        bursts.DrawnPlayers([MedicDrawn]);
         bursts.AddHealBeams([Healing()], null, NobodyPlayed, NoCustom, paused: false, healTargetMarker: false, 150, Systems);
 
         bursts.Bursts.ShouldBeEmpty();
@@ -223,7 +223,7 @@ public sealed class BurstEffectsTests
     [TestCase(332, 0, TestName = "AddHealBeams_TwoSecondsAfterTheBeamStopped_OffersNone")]
     public void AddHealBeams_AroundABeamsLife_OffersItFromItsStartToTheEndOfItsFade(int tick, int expected)
     {
-        (BurstEffects bursts, _) = Drawn(tick);
+        (BurstEffects bursts, _) = Drawn();
 
         bursts.AddHealBeams([Healing(100, 200)], null, NobodyPlayed, NoCustom, paused: false, healTargetMarker: false, tick, Systems);
 
@@ -245,7 +245,7 @@ public sealed class BurstEffectsTests
     [TestCase(382, 0)]
     public void AddHealBeams_AStoppedBeamAcrossAServerPause_FadesOnTheClientsClock(int tick, int expected)
     {
-        (BurstEffects bursts, _) = Drawn(tick);
+        (BurstEffects bursts, _) = Drawn();
         ClientClock clock = new();
         clock.Pause(250, true);
         clock.Pause(300, false);
@@ -264,7 +264,7 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddHealBeams_EveryBeamOutsideItsLife_AllocatesNothing()
     {
-        (BurstEffects bursts, _) = Drawn(500);
+        (BurstEffects bursts, _) = Drawn();
         SceneHealBeam[] beams = [Healing(100, 200), Healing(600), Healing(100, 300)];
         bursts.AddHealBeams(beams, null, NobodyPlayed, NoCustom, paused: false, healTargetMarker: false, 500, Systems);
 
@@ -279,7 +279,7 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddHealBeams_ABeamMetBySeek_IsSteppedFromTwoSecondsBackAndKeepsThatUntilASeekBackward()
     {
-        (BurstEffects bursts, _) = Drawn(1000);
+        (BurstEffects bursts, _) = Drawn();
         SceneHealBeam[] beams = [Healing()];
 
         bursts.AddHealBeams(beams, null, NobodyPlayed, NoCustom, paused: false, healTargetMarker: false, 1000, Systems);
@@ -297,7 +297,7 @@ public sealed class BurstEffectsTests
     [TestCase(true, Patient, "medicgun_beam_blue", TestName = "AddHealBeams_AnotherMedicsBeamWithTheMarkerOn_IsThePlainSystem")]
     public void AddHealBeams_TheHealTargetMarker_IsOnlyTheRecordingMedicsOwn(bool marker, int recorder, string expected)
     {
-        (BurstEffects bursts, _) = Drawn(150);
+        (BurstEffects bursts, _) = Drawn();
 
         bursts.AddHealBeams([Healing()], recorder, NobodyPlayed, NoCustom, paused: false, marker, 150, Systems);
 
@@ -307,7 +307,7 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddHealBeams_AnItemWithACustomParticleSystem_AddsItBesideTheBeamOnTheSamePoints()
     {
-        (BurstEffects bursts, _) = Drawn(150);
+        (BurstEffects bursts, _) = Drawn();
 
         bursts.AddHealBeams(
             [Healing(), Healing()], null, NobodyPlayed, static _ => "medicgun_beam_custom", paused: false, healTargetMarker: false, 150, Systems);
@@ -362,7 +362,7 @@ public sealed class BurstEffectsTests
 
     private static (BurstEffects Bursts, FakePosedEntities Models) Overhealing()
     {
-        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        (BurstEffects bursts, FakePosedEntities models) = Drawn();
 
         models.Hitboxes[Patient] = Boxes;
 
@@ -413,7 +413,7 @@ public sealed class BurstEffectsTests
     {
         (BurstEffects bursts, _) = Overhealing();
 
-        bursts.DrawnPlayers([MedicDrawn], 1000);
+        bursts.DrawnPlayers([MedicDrawn]);
         bursts.AddOverheals(Recorded, null, NobodyPlayed, paused: false, inEyes: null, 1000, Systems);
 
         bursts.Bursts.ShouldBeEmpty();
@@ -442,7 +442,7 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddCritBoosts_ACritBoostedPlayersPosedWeapon_HasHisTeamsGlowOnHisDrawnOriginBornOnTheWeaponsHitboxes()
     {
-        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        (BurstEffects bursts, FakePosedEntities models) = Drawn();
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
 
         models.Hitboxes[PatientsGun] = Boxes;
@@ -471,7 +471,7 @@ public sealed class BurstEffectsTests
     [TestCase(false, TestName = "AddCritBoosts_TheRecordersGlowInThirdPerson_IsUndrawnInTheViewModelPass")]
     public void AddCritBoosts_TheRecordersGlow_IsOnHisViewModelInItsPass(bool firstPerson)
     {
-        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        (BurstEffects bursts, FakePosedEntities models) = Drawn();
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
         ParticleControlPoint arms = ParticleControlPoint.Facing(new Vector3(7f, 8f, 9f), 30f);
 
@@ -479,7 +479,7 @@ public sealed class BurstEffectsTests
 
         if (firstPerson)
         {
-            bursts.DrawnPlayers([MedicDrawn], 1000);
+            bursts.DrawnPlayers([MedicDrawn]);
             models.Hitboxes[ViewmodelScene.ArmsEntityIndex] = Boxes;
             models.Origins[ViewmodelScene.ArmsEntityIndex] = arms;
         }
@@ -509,7 +509,7 @@ public sealed class BurstEffectsTests
     [TestCase(false)]
     public void StepCritPower_ALandingWithNoInstall_IsHeard(bool landed)
     {
-        (BurstEffects bursts, FakePosedEntities _) = Drawn(1000);
+        (BurstEffects bursts, FakePosedEntities _) = Drawn();
 
         if (landed)
         {
@@ -533,7 +533,7 @@ public sealed class BurstEffectsTests
     public void StepOver_AFrameThatCannotDrawTheGlow_LeavesAPlayingLoop(bool reloaded, int startedAfterTheSeek)
     {
         int reloads = reloaded ? 1 : 0;
-        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        (BurstEffects bursts, FakePosedEntities models) = Drawn();
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
         Dictionary<string, Audio.SoundScriptEntry> scripts = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -574,7 +574,7 @@ public sealed class BurstEffectsTests
     public void StepOver_ASeekBackLandingWhereTheGlowCannotBeDrawn_StartsTheLoopAgain(bool reloaded, int started)
     {
         int reloads = reloaded ? 1 : 0;
-        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        (BurstEffects bursts, FakePosedEntities models) = Drawn();
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
         Dictionary<string, Audio.SoundScriptEntry> scripts = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -615,7 +615,7 @@ public sealed class BurstEffectsTests
 
             return tick >= 990 ? [PatientDrawn with { Conditions = conditions, ActiveWeapon = PatientsGun }] : [];
         };
-        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        (BurstEffects bursts, FakePosedEntities models) = Drawn();
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
         Dictionary<string, Audio.SoundScriptEntry> scripts = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -657,7 +657,7 @@ public sealed class BurstEffectsTests
     [TestCase(false, 0)]
     public void StepCritPower_ACritBoostedPlayer_StartsHisLoopFromWhereHeIsDrawn(bool scripted, int started)
     {
-        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        (BurstEffects bursts, FakePosedEntities models) = Drawn();
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
         Dictionary<string, Audio.SoundScriptEntry> scripts = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -711,7 +711,7 @@ public sealed class BurstEffectsTests
     [TestCase(false, 72f)]
     public void AddCritBoosts_TheRecordersUnposedGlow_IsAtHisEye(bool recorded, float eye)
     {
-        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        (BurstEffects bursts, FakePosedEntities models) = Drawn();
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
         Func<int, IReadOnlyList<ScenePlayer>> recordedAt = tick => recorded || tick != 1000 ? Kritzed(tick) : [];
 
@@ -727,14 +727,14 @@ public sealed class BurstEffectsTests
         Func<int, IReadOnlyList<ScenePlayer>> recordedAt,
         Func<int, IReadOnlyList<SceneDormantPlayer>>? dormantPlayersAt)
     {
-        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        (BurstEffects bursts, FakePosedEntities models) = Drawn();
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
         Dictionary<string, Audio.SoundScriptEntry> scripts = new(StringComparer.OrdinalIgnoreCase)
         {
             [CritPowerSounds.ScriptName] = new(CritPowerSounds.ScriptName, 1, new Audio.SoundRange(1f, 1f), new Audio.SoundRange(100f, 100f), new Audio.SoundRange(75f, 75f), ["crit_power.wav"]),
         };
 
-        bursts.DrawnPlayers(drawn, 1000);
+        bursts.DrawnPlayers(drawn);
         models.Hitboxes[PatientsGun] = Boxes;
         bursts.AddCritBoosts(
             recordedAt, null, NobodyPlayed, paused: false, static _ => true, 1000, systems, dormantPlayersAt: dormantPlayersAt);
@@ -760,7 +760,7 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddCritBoosts_AGlowWhoseWeaponWasDeleted_IsDrawnStoppedAndReleasedOnItsLastPoint()
     {
-        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        (BurstEffects bursts, FakePosedEntities models) = Drawn();
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
 
         models.Hitboxes[PatientsGun] = Boxes;
@@ -793,7 +793,7 @@ public sealed class BurstEffectsTests
     [TestCase(1000, 998)]
     public void AddCritBoosts_AReleasedGlowRestarted_EmitsAgainOnItsLastPointUntilItIsStopped(int tick, int? stop)
     {
-        (BurstEffects bursts, FakePosedEntities models) = Drawn(tick);
+        (BurstEffects bursts, FakePosedEntities models) = Drawn();
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
 
         models.Hitboxes[PatientsGun] = Boxes;
@@ -817,7 +817,7 @@ public sealed class BurstEffectsTests
     [TestCase(false)]
     public void AddCritBoosts_AReleasedGlowWhoseWeaponSleptRestarted_EmitsAgain(bool slept)
     {
-        (BurstEffects bursts, FakePosedEntities models) = Drawn(997);
+        (BurstEffects bursts, FakePosedEntities models) = Drawn();
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
 
         models.Hitboxes[PatientsGun] = Boxes;
@@ -837,7 +837,7 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddCritBoosts_AReleasedGlowWhoseIndexSleepsAfter_IsNotMadeDormant()
     {
-        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        (BurstEffects bursts, FakePosedEntities models) = Drawn();
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
 
         models.Hitboxes[PatientsGun] = Boxes;
@@ -861,7 +861,7 @@ public sealed class BurstEffectsTests
     [TestCase(985, false)]
     public void AddCritBoosts_AWeaponGoneDormant_StopsItsGlowOnlyAfterAWake(int dormantFrom, bool dormantAt1000)
     {
-        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        (BurstEffects bursts, FakePosedEntities models) = Drawn();
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
 
         models.Hitboxes[PatientsGun] = Boxes;
@@ -881,7 +881,7 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddCritBoosts_AWeaponMadeAsleepThatWakesAndSleepsAgain_StopsItsGlowAtTheSecondSleep()
     {
-        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        (BurstEffects bursts, FakePosedEntities models) = Drawn();
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
 
         models.Hitboxes[PatientsGun] = Boxes;
@@ -903,7 +903,7 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddCritBoosts_ASeekPastAWeaponGoneDormantBeforeTheWindow_KeepsItDormant()
     {
-        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        (BurstEffects bursts, FakePosedEntities models) = Drawn();
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
         Func<int, IReadOnlyList<ScenePlayer>> kritzedSince100 = static tick => Kritzed(tick >= 100 ? 990 : 0);
 
@@ -920,7 +920,7 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddCritBoosts_AWeaponNoPassHasPosed_IsOfferedUndrawnAndOneThatCannotBeBoostedNotAtAll()
     {
-        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        (BurstEffects bursts, FakePosedEntities models) = Drawn();
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
 
         models.Hitboxes[Patient] = Boxes;
@@ -931,7 +931,7 @@ public sealed class BurstEffectsTests
 
         // A fresh one: `CanBeCritBoosted` is read only when an event updates the effect, so turning it off mid-run with no
         // event would rightly keep the glow (`CritBoostEffects.Step`).
-        (BurstEffects unboostable, FakePosedEntities unboostableModels) = Drawn(1000);
+        (BurstEffects unboostable, FakePosedEntities unboostableModels) = Drawn();
         unboostableModels.Hitboxes[PatientsGun] = Boxes;
         unboostable.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => false, 1000, systems);
         unboostable.Bursts.ShouldBeEmpty("no_crit_boost");
@@ -962,7 +962,7 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddOverheadIcons_ADormantPlayersMark_StandsAtHisLastPlace()
     {
-        (BurstEffects bursts, _) = Drawn(1000);
+        (BurstEffects bursts, _) = Drawn();
         SceneDormantPlayer asleep = new(9, 500f, 0f, 0f, IsAlive: true)
         {
             OverheadEffects = [new OverheadIcon("mark_for_death", 995)], PlayerClass = 3,
@@ -988,7 +988,7 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddOverheadIcons_APlayerWithTwoIcons_StandsThemSideBySideAboveHim()
     {
-        (BurstEffects bursts, _) = Drawn(1000);
+        (BurstEffects bursts, _) = Drawn();
 
         bursts.AddOverheadIcons(Marked, NobodyDormant, Medic, _ => Played, paused: false, inEyes: null, Vector3.Zero, 1000, Icons);
 
@@ -1015,7 +1015,7 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddOverheadIcons_ARecorderInChase_SpacesThemFromTheCamera()
     {
-        (BurstEffects bursts, _) = Drawn(1000);
+        (BurstEffects bursts, _) = Drawn();
         Dictionary<int, ScenePlayer> chasing = new(Played) { [Medic] = Played[Medic] with { ObserverMode = ObserverModes.Chase } };
 
         bursts.AddOverheadIcons(
@@ -1028,7 +1028,7 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddOverheadIcons_WithNoRecorder_StandsStraightAboveHim()
     {
-        (BurstEffects bursts, _) = Drawn(1000);
+        (BurstEffects bursts, _) = Drawn();
 
         bursts.AddOverheadIcons(Marked, NobodyDormant, null, _ => Played, paused: false, inEyes: null, Vector3.Zero, 1000, Icons);
 
@@ -1042,7 +1042,7 @@ public sealed class BurstEffectsTests
     [Test]
     public void AddOverheadIcons_AnIconWhoseSystemIsMissing_LeavesTheOtherCentred()
     {
-        (BurstEffects bursts, _) = Drawn(1000);
+        (BurstEffects bursts, _) = Drawn();
         Dictionary<string, ParticleSystem> nemesisOnly = new(StringComparer.Ordinal)
         {
             ["particle_nemesis_blue"] = Icons["particle_nemesis_blue"],
@@ -1062,7 +1062,7 @@ public sealed class BurstEffectsTests
     [TestCase(false, 1, TestName = "AddOverheadIcons_AnIconWithoutTheSkipOnThePlayerInEyes_IsDrawn")]
     public void AddOverheadIcons_ThePlayerInEyes_HidesWhatSkipsTheCamera(bool skips, int drawn)
     {
-        (BurstEffects bursts, _) = Drawn(1000);
+        (BurstEffects bursts, _) = Drawn();
         Dictionary<string, ParticleSystem> mark = new(StringComparer.Ordinal)
         {
             ["mark_for_death"] = System("mark_for_death") with

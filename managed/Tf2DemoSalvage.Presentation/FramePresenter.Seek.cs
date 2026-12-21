@@ -1029,6 +1029,10 @@ public sealed partial class FramePresenter
                 HoldHost(false);
                 ShowOnly(rebuild.Next);
 
+                // Where the tick drew each player, for the effects the landing steps again over these ticks.
+                _bursts.KeepDrawn(
+                    rebuild.Timeline, rebuild.Next, _moments.Players, _moments.Source?.DormantPlayersAt(rebuild.Next) ?? [], playing: true);
+
                 // **Culled by the camera the view would have at this tick** (D271, the lead's design): B878's bone setups and
                 // `r_lightaverage` remember what was drawn, each for less than the window, so the window poses what playing
                 // through it with the same camera would have drawn. With no camera to ask (a test, a probe), nothing is drawn.
