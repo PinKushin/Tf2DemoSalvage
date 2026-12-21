@@ -159,13 +159,11 @@ public sealed partial class CheckpointPassTests
     [Test]
     public void Seek_WithAHud_HearsEachTickOfItsReachOnTheHostStandingOnIt()
     {
-        using CheckpointPass pass = new(DemoTimeline.Build(Bytes), static _ => Pipe.Over(DemoTimeline.Build(Bytes)).Posing, NullLogger.Instance);
-
-        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
-
         using DemoPlayback playback = Walked();
         Seeker seek = new(playback: playback) { Playing = true };
+        using CheckpointPass pass = new(seek.Timeline, static _ => Pipe.Over(DemoTimeline.Build(Bytes)).Posing, NullLogger.Instance);
 
+        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
         seek.Frames.Follow(pass);
         List<(int Tick, int? Landed)> asked = WithAHud(seek);
         seek.Frames.BuildOverlay(
@@ -185,13 +183,11 @@ public sealed partial class CheckpointPassTests
     [Test]
     public void BuildOverlay_AResetNoSeekLedTo_HearsEachTickOfItsReachOnTheHostStandingOnIt()
     {
-        using CheckpointPass pass = new(DemoTimeline.Build(Bytes), static _ => Pipe.Over(DemoTimeline.Build(Bytes)).Posing, NullLogger.Instance);
-
-        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
-
         using DemoPlayback playback = Walked();
         Seeker seek = new(playback: playback) { Playing = true };
+        using CheckpointPass pass = new(seek.Timeline, static _ => Pipe.Over(DemoTimeline.Build(Bytes)).Posing, NullLogger.Instance);
 
+        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
         seek.Frames.Follow(pass);
         seek.Show(1000d);
 

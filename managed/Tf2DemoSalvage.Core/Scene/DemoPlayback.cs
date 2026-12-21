@@ -45,6 +45,7 @@ public sealed class DemoPlayback : IDisposable
     private readonly ClientInterp _client;
     private readonly Func<DemoSchema, ClientEntityList> _entities;
     private readonly Func<DemoPlayer>? _view;
+    private readonly Func<IHostHud>? _hud;
 
     // The walk's snapshots, added by its thread and read by a seek's; `_aheadLock` guards the list.
     private readonly List<Snapshot> _ahead = [];
@@ -113,14 +114,16 @@ public sealed class DemoPlayback : IDisposable
     /// frame, infinity the start and that frame alone (<see cref="SnapshotSpacing.Fixed"/>).
     /// </param>
     /// <param name="view">Makes each host its own view half of `CDemoPlayer` (<see cref="DemoHost"/>); null for none.</param>
+    /// <param name="hud">Makes each host its own HUD carry (<see cref="IHostHud"/>); null for none.</param>
     public DemoPlayback(
         IEnumerable<DemoCommand> commands,
         ushort protocol,
         ClientInterp client,
         Func<DemoSchema, ClientEntityList> entities,
         double snapshotSeconds,
-        Func<DemoPlayer>? view = null)
-        : this(commands, protocol, client, entities, SnapshotSpacing.Fixed(snapshotSeconds), view)
+        Func<DemoPlayer>? view = null,
+        Func<IHostHud>? hud = null)
+        : this(commands, protocol, client, entities, SnapshotSpacing.Fixed(snapshotSeconds), view, hud)
     {
     }
 
@@ -131,24 +134,30 @@ public sealed class DemoPlayback : IDisposable
     /// <param name="entities">Makes the client entity list (<see cref="DemoHost"/>).</param>
     /// <param name="spacing">Demo seconds between snapshots after the first frame past `dem_synctick`, which is always one.</param>
     /// <param name="view">Makes each host its own view half of `CDemoPlayer` (<see cref="DemoHost"/>); null for none.</param>
+    /// <param name="hud">Makes each host its own HUD carry (<see cref="IHostHud"/>); null for none.</param>
     public DemoPlayback(
         IEnumerable<DemoCommand> commands,
         ushort protocol,
         ClientInterp client,
         Func<DemoSchema, ClientEntityList> entities,
         SnapshotSpacing spacing,
-        Func<DemoPlayer>? view = null)
+        Func<DemoPlayer>? view = null,
+        Func<IHostHud>? hud = null)
     {
         _commands = commands;
         _protocol = protocol;
         _client = client;
         _entities = entities;
         _view = view;
-        Host = new DemoHost(commands, protocol, client, entities, view?.Invoke());
+        _hud = hud;
+        Host = NewHost();
         _spacing = spacing;
         _snapshots.Add(new Snapshot(0, 0, 0d, Synced: false, Host.Checkpoint()));
         _recordEnd = (Host.PlaybackTick, Host.DrawnTick);
     }
+
+    /// <summary>A host at the demo's start, with a view and a HUD of its own.</summary>
+    private DemoHost NewHost() => new(_commands, _protocol, _client, _entities, _view?.Invoke(), _hud?.Invoke());
 
     /// <summary>The host being drawn; a seek replaces it.</summary>
     public DemoHost Host { get; private set; }
@@ -1012,7 +1021,7 @@ public sealed class DemoPlayback : IDisposable
     /// <returns>Whether it ran a frame; false at `dem_stop` or once disposed, when the walk has ended.</returns>
     internal bool WalkFrame()
     {
-        if (_disposed || (_walker ??= new DemoHost(_commands, _protocol, _client, _entities, _view?.Invoke())).Stopped)
+        if (_disposed || (_walker ??= NewHost()).Stopped)
         {
             if (!_disposed && _walker is { } ended)
             {

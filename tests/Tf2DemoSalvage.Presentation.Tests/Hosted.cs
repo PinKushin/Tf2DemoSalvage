@@ -59,7 +59,7 @@ internal static class Hosted
     public sealed class Walk(byte[] demo)
     {
         /// <summary>The host.</summary>
-        public DemoHost Played { get; } = SyntheticFog.Host(SyntheticDemo.Synced(demo));
+        public DemoHost Played { get; } = SyntheticFog.Host(SyntheticDemo.Synced(demo), new HudCarry());
 
         private bool _started;
 

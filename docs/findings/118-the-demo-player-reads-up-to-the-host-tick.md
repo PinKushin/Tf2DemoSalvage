@@ -6861,3 +6861,32 @@ beside the decals and restored by a seek. The reset frame then restores rather t
 first tick (`HoldHost`, D292), so no host stands on the ticks between. The carry must be stepped on each of them, by a
 host that walks them or by restoring the carry from a checkpoint no earlier than the HUD's first tick. Neither has been
 read through yet.
+
+### The duck banners and the tips ride the host, not the checkpoint pass (2026-12-20)
+
+The plan above was wrong about who steps the state. The pass was built first: it stepped the carry from
+`DemoPlayback.WalkedThrough(tick)`, and its component test counted 0 banners. Two reasons, both structural. `WalkedThrough`
+answers the first SNAPSHOT at or past a tick, so the pass never sees a host per tick; and a host that read `dem_stop`
+states playback tick 0, so "events up to the host's tick" was empty at the end of a file. A pass that has no host per
+tick cannot step per-tick state.
+
+The host does have one. In the engine this state lives in the client, as the entities do, so it now belongs to the host
+that plays it: `DemoHost.Hud` (`IHostHud`) is called after every frame that ran a tick, and `DemoHost.Checkpoint` copies
+it with everything else. A host landed on a tick then holds what playing to that tick left, with no restore step, and the
+HUD's reset frame reads it from the host standing there (`FramePresenter.CarryBefore`). The HUD's reach, the checkpoint
+pass and `SceneCheckpoints` are unchanged.
+
+`HudCarry` keeps two things so far:
+
+- how many `duck_xp_level_up` events make a banner, which is where the streak notice's random stream stands;
+- every update that changed the spectator tip, once for each value of `cl_use_tournament_specgui` (`TfTipClock`, the one
+  rule the drawn GUI uses too).
+
+Nothing in it depends on the watcher's settings; the reset frame applies them. The replays over `demo.GameEvents` and over
+the tip's half of the ledger are gone. The item walk still uses the ledger, and the voice list still replays.
+
+Two of the test demos had been wrong in a way worth knowing: a host reads a whole file in its first frame until a
+`dem_synctick` AND a full entity snapshot have been read, so a synthetic demo of messages alone never stands on a tick.
+
+*Not established:* the tips' text drawn after a seek on a real point-of-view demo; the tests read the carry, the replay
+and the duck banner drawn through the presenter.

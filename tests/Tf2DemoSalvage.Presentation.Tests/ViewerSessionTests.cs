@@ -4261,6 +4261,44 @@ public sealed class ViewerSessionTests
     }
 
     /// <summary>
+    /// **The session's hosts carry the HUD's unbounded state** (D270, D283 group G): a duck level-up at tick 250 is in the
+    /// carry of the host a seek to 300 lands and not in the one a seek back to 200 lands.
+    /// </summary>
+    [Test]
+    public async Task LoadDemo_ADuckLevelUpBetweenTwoSeeks_IsInTheHudCarryOfTheLaterTick()
+    {
+        using Rig rig = Build();
+        string demo = await WriteScoutDemo("duck", 400).ConfigureAwait(false);
+        List<DemoCommand> commands = [.. DemoCommandReader.Read((await File.ReadAllBytesAsync(demo).ConfigureAwait(false)).AsMemory(DemoHeader.SizeBytes))];
+
+        commands.Insert(
+            commands.FindIndex(static command => command.Tick >= 250),
+            Core.Tests.SyntheticDemo.Packet(
+                Core.Tests.SyntheticDemo.DefaultProtocol,
+                250,
+                new Core.Net.GameEventListMessage([new Core.Net.GameEventDefinition(1, "duck_xp_level_up", [new Core.Net.GameEventField("level", Core.Net.GameEventValueType.Short)])]),
+                new Core.Net.GameEventMessage(1, "duck_xp_level_up", new Dictionary<string, object?> { ["level"] = (short)2 })));
+        await File.WriteAllBytesAsync(
+            demo,
+            Core.Tests.SyntheticDemo.From(
+                Core.Tests.SyntheticDemo.DefaultProtocol,
+                [.. Core.Tests.SyntheticDemo.Synced(Core.Tests.SyntheticDemo.From(Core.Tests.SyntheticDemo.DefaultProtocol, [.. commands]))])).ConfigureAwait(false);
+
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+
+        (int? Tick, int? Banners) CarriedAt(int tick)
+        {
+            rig.Transport.Scrub(tick);
+            rig.Session.Presenter.FinishSkip();
+
+            Core.Scene.DemoHost? host = (rig.Session.Presenter.Moments.Source as TimelineMoments)?.Playback?.Host;
+            return (host?.PlaybackTick, (host?.Hud as HudCarry)?.DuckBanners);
+        }
+
+        (CarriedAt(300), CarriedAt(200)).ShouldBe(((300, 1), (200, 0)));
+    }
+
+    /// <summary>
     /// **Closing the presenter waits for its checkpoint pass to end** (B910): a pass left running after `Dispose` kept the
     /// demo's file open and went on building a timeline, and a test that wrote the same file again for a second presenter
     /// hit a sharing violation. The control: the pass was still running when the presenter closed. And it was cancelled, not

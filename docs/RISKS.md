@@ -56493,7 +56493,7 @@ playthrough a played frame a tick from the demo's start, the seek through produc
   a random span and a hidden GUI over a due change; red with nothing replayed at 1400 and 2600, with the tips not fresh at
   1400 and 3100, with the replay stepping where the GUI was hidden at 2850) and
   `FramePresenterHudTests.ShowMoment_APovSeekWithTheHudHearing_WalksTheTipInputsFromTheFirstTickOnce` (red with no cache,
-  and with no replay; replaying on SourceTV reddens the item-walk wiring test). *Interpolated:* a change lands on the first
+  and with no replay; replaying on SourceTV reddens the item-walk wiring test). *(2026-12-20, D283 group G: `ReplayTips` and that test are gone; the changes ride the host in `HudCarry` and `RestoreTips` reads them, finding 118.)* *Interpolated:* a change lands on the first
   tick past its time, where a playthrough's lands on the first frame — the same tip sequence, its times up to a tick apart.
   *Not measured:* the first walk's cost on a long POV demo, at the item walk's ~35 µs a tick about a second for 30 000 ticks.
 - **Gate phase 1** at `6695fcf77` (gcor): Core 4119, Cli 75, Logging 37, Fonts 6, Animation 5455, Scene 5652, Audio 672,
@@ -56612,7 +56612,7 @@ L4 test runs at 2.5 and 3 ticks a frame against the one-a-tick playthrough and p
   `CheckpointPassTests.Seek_ATracerFiredOnTheRestoredTick_IsNotWhizzedAgain`, red with the restored tick's tracer let through.
 - **The duck level-up stream: fixed** (`ad143d35a`): the reset frame starts `TfStreakNotice`'s stream again and draws once per
   banner `AddStreakMsg` passed before the window (`VguiHud.DuckBannersBefore`), as the tip walk is replayed. Test
-  `VguiHudStreakTests.Frame_ASeeksResetFrame_DrawsThePlaythroughsDuckLevelUps`, red with no restart and one draw short.
+  `VguiHudStreakTests.Frame_ASeeksResetFrame_DrawsThePlaythroughsDuckLevelUps`, red with no restart and one draw short. *(2026-12-20: the count now rides the host, `HudCarry.DuckBanners`; `DuckBannersBefore` is gone, finding 118.)*
 - **Grok's server-pause chat ageing: judged false** (`25c27e960`): a recording's demo ticks run on through a pause, only the
   client's tick is held (`ClientClock.PausedTicksAt`), so the pause's wall time is demo time already. The chat fade test gained
   a paused case; red only when `ReplayedRealTime` is made to drop the paused ticks. `HudClockAt`'s remark had said the reverse.

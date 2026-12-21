@@ -156,7 +156,7 @@ public sealed class FramePresenterHudTests
         public TimelineMoments HostedBy(byte[] demo, StudioModelFacts? facts = null)
         {
             DemoPlayback playback = new(
-                SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => false, facts is null ? null : facts.FactsOf) { Install = () => facts }, 0);
+                SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => false, facts is null ? null : facts.FactsOf) { Install = () => facts }, 0, hud: static () => new HudCarry());
 
             while (playback.WalkFrame())
             {
@@ -1512,31 +1512,40 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>
-    /// **A point-of-view seek's reset frame replays the spectator tip from the demo's first tick, and a second seek reuses what
-    /// the first walked** (D270, above Valve; B876 fix 10 (d)): the tip's inputs at every tick are built once per demo —
-    /// since fix 15 the whole demo's ledger, read from the demo off the window thread and begun by the demo's first HUD state,
-    /// so the count is the presenter's own (`HudStepsBuilt`), and neither seek builds again. The replay's values are
-    /// `TfSpectatorGuiTipReplayTests`'. Red with no cache (each seek begins it again, *sabotaged*); building on SourceTV
-    /// reddens <see cref="ShowMoment_ASeekWithTheHudHearing_AsksTheItemWalkBeforeItsPreRoll"/>, whose demo is one.
+    /// **A seek's reset frame takes the HUD's unbounded state from the host standing there** (D270, above Valve; D283 group G):
+    /// the recorder's duck levels up every 40 ticks from tick 20, far past the HUD's reach, and the banner a seek to 985 shows
+    /// is the one playing there shows — its stream one draw per level-up since the demo's first tick. Red with the carry not
+    /// handed to the HUD (*sabotaged*).
     /// </summary>
     [Test]
-    public void ShowMoment_APovSeekWithTheHudHearing_WalksTheTipInputsFromTheFirstTickOnce()
+    public void Seek_WithDuckLevelUpsBeforeTheHudsReach_DrawsThePlaythroughsBanner()
     {
-        DemoTimeline pov = Hosted.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.PointOfViewDemo(
-            [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
-            [])));
-        Window window = new(pov, hud: SchemeHud());
-        int target = pov.FirstTick + 1600;
-        int whole = pov.LastTick - pov.FirstTick + 1;
+        const int target = 985;
+        string hud = SchemeHud("ducks");
 
-        window.Overlay(pov.FirstTick);
+        System.IO.File.WriteAllBytes(System.IO.Path.Combine(hud, "resource", "tf_english.txt"), VguiHudStreakTests.Strings);
 
-        window.Frames.HudStepsBuilt.ShouldBe(whole, "the demo's first HUD state begins the whole ledger, before any seek");
+        DemoTimeline ducks = Hosted.Build(VguiHudStreakTests.DucksDemo());
+        Window played = new(ducks, hud: hud) { PlaysFrames = true };
 
-        window.Seek(target);
-        window.Seek(target - 200);
+        for (int tick = ducks.FirstTick; tick <= target; tick++)
+        {
+            played.Wall = (tick - ducks.FirstTick) * (double)ducks.IntervalPerTick;
+            played.Play(tick);
+            played.Overlay(tick);
+        }
 
-        window.Frames.HudStepsBuilt.ShouldBe(whole, "both seeks reuse it");
+        Window sought = new(ducks, hud: hud) { PlaysFrames = true, Wall = 0d };
+
+        sought.Overlay(ducks.FirstTick);
+        sought.Seek(target, showsMoments: true);
+        sought.Frames.FinishSkip();
+        sought.Overlay(target);
+
+        string banner = played.Frames.Hud.ShouldNotBeNull().DeathNotice.Streak.ShouldNotBeNull().Text;
+
+        banner.ShouldNotBeEmpty("the control: the playthrough shows the banner of 980");
+        sought.Frames.Hud.ShouldNotBeNull().DeathNotice.Streak.ShouldNotBeNull().Text.ShouldBe(banner);
     }
 
     /// <summary>
@@ -1715,9 +1724,9 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>A folder holding an empty `resource/ClientScheme.res`: chosen as the HUD, the HUD runs on defaults and hears.</summary>
-    private static string SchemeHud()
+    private static string SchemeHud(string name = "hud")
     {
-        string folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Tf2DemoSalvage.FramePresenterHudTests", "hud");
+        string folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Tf2DemoSalvage.FramePresenterHudTests", name);
 
         System.IO.Directory.CreateDirectory(System.IO.Path.Combine(folder, "resource"));
         System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, "resource", "ClientScheme.res"), []);

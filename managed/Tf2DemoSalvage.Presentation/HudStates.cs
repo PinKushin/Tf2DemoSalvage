@@ -107,6 +107,20 @@ public static class HudStates
         return HudStep.Of(state with { ConVars = state.ConVars with { Client = clientConVars } });
     }
 
+    /// <summary>The spectator tip's inputs as a host's last frame left them, without building the rest of a HUD state (<see cref="HudCarry"/>).</summary>
+    /// <param name="host">The host.</param>
+    /// <param name="clientConVars">The watcher's convars, which `cl_use_tournament_specgui` is read from.</param>
+    /// <returns>The step; its observer target is not read here.</returns>
+    public static HudStep Step(DemoHost host, Func<string, string?>? clientConVars)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+
+        return HudStep.Of(Local(
+            [], null, host.CurTime, host.IsHltv, host.SpectatorGuiShown, new HudConVars(host.ConVars.Lookup(), clientConVars),
+            host.Frame, null, null) with
+        { DesiredPlayerClass = host.LocalDesiredClass });
+    }
+
     /// <summary>
     /// **On SourceTV the local player's observer target is the HLTV camera's** (`C_BasePlayer::GetObserverTarget`,
     /// c_baseplayer.cpp:645): whom this viewer's camera follows in first person or on the shoulder, nobody when it is free.

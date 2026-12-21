@@ -342,9 +342,8 @@ public sealed partial class FramePresenter
     }
 
     /// <summary>
-    /// The spectator tip's and the item walk's inputs at every tick from the demo's first to the reset frame's (D270, above
-    /// Valve; B876 fix 10 (d)), for <see cref="TfSpectatorGui.ReplayTips"/> and <see cref="ItemWalkSeed"/> on a demo with a
-    /// recorded view: none on SourceTV, whose tip is one string and whose observer target is the camera's. **Kept across
+    /// The item walk's inputs at every tick from the demo's first to the reset frame's (D270, above Valve; B876 fix 10 (d)),
+    /// for <see cref="ItemWalkSeed"/> on a demo with a recorded view: none on SourceTV, whose observer target is the camera's. **Kept across
     /// seeks**: a tick's inputs are the demo's plus `cl_use_tournament_specgui`, so the whole demo's ledger is built once per
     /// demo and that setting, each step read straight from the demo (`HudStates.Step`), **off the window thread** (B876 fix
     /// 15), begun by the first HUD state of the demo (<see cref="BeginLedger"/>); a seek waits only for what is left of it.
@@ -494,28 +493,11 @@ public sealed partial class FramePresenter
             : null;
     }
 
-    /// <summary>The demo's duck level-ups at or before the reset frame's tick (<see cref="VguiHud.DuckLevelUpsBefore"/>): none with no demo.</summary>
-    private List<Core.Scene.SceneGameEvent> DuckLevelUpsBefore()
-    {
-        int tick = _hudFrame.Tick;
-        List<Core.Scene.SceneGameEvent> ducks = [];
-
-        if (_window?.At(tick).View.Timeline is { } demo)
-        {
-            foreach (Core.Scene.SceneGameEvent fired in demo.GameEvents)
-            {
-                if (fired.Tick <= tick && fired.Name == DuckLevelUp)
-                {
-                    ducks.Add(fired);
-                }
-            }
-        }
-
-        return ducks;
-    }
-
-    /// <summary>The duck level-up's game event.</summary>
-    private const string DuckLevelUp = "duck_xp_level_up";
+    /// <summary>
+    /// The HUD carry of the host standing on the reset frame (<see cref="VguiHud.CarryBefore"/>). A cheap reset restores it too:
+    /// it is read, not walked (D276).
+    /// </summary>
+    private HudCarry? CarryBefore() => _window?.At(_hudFrame.Tick).View.Host?.Hud as HudCarry;
 
     /// <summary>The engine's tools panel and `CFPSPanel` on it, drawn through VGUI; null until the game's files are open.</summary>
     /// <remarks>
@@ -722,7 +704,7 @@ public sealed partial class FramePresenter
             new VguiTextureSizes(
                 material => loads.Load(material) is { } texture ? (texture.MappingWidth, texture.MappingHeight) : (0, 0),
                 HudArchives).Size);
-        VguiHud hud = _vguiHud ?? new VguiHud(host, _models) { ItemWalkBefore = ItemWalkBefore, HudStepsBefore = HudStepsBefore, VoiceBefore = VoiceBefore, DuckLevelUpsBefore = DuckLevelUpsBefore };
+        VguiHud hud = _vguiHud ?? new VguiHud(host, _models) { ItemWalkBefore = ItemWalkBefore, VoiceBefore = VoiceBefore, CarryBefore = CarryBefore };
 
         return (loads, host, hud);
     }

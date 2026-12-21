@@ -1901,8 +1901,9 @@ internal static class SyntheticPlayer
     /// revenge, rune and item charge meters, the kart and the spawn counter, and weapon 30 carrying every per-weapon field.
     /// </summary>
     /// <param name="levelAt200">When given, a delta at tick 200 sets the weapon's `m_iEntityLevel` to it, and nothing else.</param>
+    /// <param name="sourceTv">Whether SourceTV recorded it.</param>
     /// <returns>A demo's bytes.</returns>
-    public static byte[] DemoWithItemEffectMeterFields(int? levelAt200 = null)
+    public static byte[] DemoWithItemEffectMeterFields(int? levelAt200 = null, bool sourceTv = true)
     {
         const int ItemClassId = 1;
         DemoSchema baseline = Schema(OriginTable.NonLocal);
@@ -2058,7 +2059,7 @@ internal static class SyntheticPlayer
         byte[] body = decoder.EncodeEntities(entities, [], isDelta: false, 0, out int bits);
         List<Core.Container.DemoCommand> commands =
         [
-            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo()),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo(sourceTv: sourceTv)),
             SyntheticDemo.DataTables(schema),
             SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,

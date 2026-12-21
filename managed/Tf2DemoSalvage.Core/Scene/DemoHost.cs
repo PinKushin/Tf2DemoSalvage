@@ -161,19 +161,31 @@ public sealed class DemoHost : IDisposable
     /// `CDemoPlayer`'s view half over the same demo, this host's own: what `SCR_UpdateScreen` interpolates each frame
     /// (finding 68). Null hands the local player no view angles.
     /// </param>
+    /// <param name="hud">What the client's HUD carries from frame to frame (<see cref="IHostHud"/>), this host's own; null for none.</param>
     public DemoHost(
         IEnumerable<DemoCommand> commands,
         ushort protocol,
         ClientInterp client,
         Func<DemoSchema, ClientEntityList> entities,
-        DemoPlayer? view = null)
+        DemoPlayer? view = null,
+        IHostHud? hud = null)
     {
+        Hud = hud;
         _reader = new DemoPacketReader(commands);
         _state = new NetDecodeState { NetworkProtocol = protocol };
         _client = client;
         _entities = entities;
         _view = view;
     }
+
+    /// <summary>What the client's HUD has carried to this frame, or null for a host given none.</summary>
+    public IHostHud? Hud { get; }
+
+    /// <summary>
+    /// `C_TFPlayer::GetLocalTFPlayer()->m_Shared.GetDesiredPlayerClassIndex()`: the class the local player asked for, 0 with
+    /// no local player or none sent.
+    /// </summary>
+    public int LocalDesiredClass => TryLocal(out EntityState? local) ? local!.Integer(DemoTimeline.DesiredClassProperty) ?? 0 : 0;
 
     /// <summary>The interpolation amount this frame runs under, in seconds (<see cref="RunFrame"/>).</summary>
     public float InterpolationAmount => _interpolation;
@@ -804,6 +816,12 @@ public sealed class DemoHost : IDisposable
         // `engine->FireEvents()` (`cdll_client_int.cpp:2215`), on the frame's clock: `GetTime` adds the remainder outside
         // simulation. Only the player animation event has a receiver here yet.
         _events.RunDue(frame.CurTime, _fullyConnected, this, static (host, effect, tick) => host.Fire(effect, tick));
+
+        // The HUD paints after the frame; only a frame that ran a tick read anything new for it.
+        if (ticks > 0)
+        {
+            Hud?.HearFrame(this);
+        }
     }
 
     /// <summary>

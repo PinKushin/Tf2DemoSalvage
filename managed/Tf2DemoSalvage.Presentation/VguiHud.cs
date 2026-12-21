@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Scene.Hud;
@@ -155,57 +156,16 @@ public sealed class VguiHud
     public Func<(IReadOnlyList<HudState> States, int Target, int Items)>? ItemWalkBefore { get; set; }
 
     /// <summary>
-    /// The spectator tip's inputs from the demo's first tick and how many precede a reset frame, over which its tip walk is
-    /// replayed (<see cref="TfSpectatorGui.ReplayTips"/>; D270, above Valve; B876 fix 10 (d)); null replays none.
-    /// </summary>
-    public Func<HudState, (IReadOnlyList<HudStep> Steps, int Count)>? HudStepsBefore { get; set; }
-
-    /// <summary>
     /// Who speaks at each tick before a reset frame, the demo's first tick, the frame's and the tick's length, over which its
     /// voice speaker list is replayed (<see cref="TfHudVoiceStatus.Replay"/>; D270, above Valve; B876 review 10); null replays none.
     /// </summary>
     public Func<(Func<int, IReadOnlySet<int>> SpeakingAt, int First, int Tick, float Interval)?>? VoiceBefore { get; set; }
 
     /// <summary>
-    /// The demo's `duck_xp_level_up` events at or before a reset frame's tick, over which the streak banner's stream is replayed
-    /// (<see cref="TfStreakNotice.ReplayDuckLevelUps"/>; D270, above Valve; B876 review 10); null replays none.
+    /// What a reset frame puts back of the HUD's unbounded state (D270, above Valve; D283 group G): the carry of the host
+    /// standing on the frame, which has heard the frame's own tick. Null, or a null carry, restores none.
     /// </summary>
-    public Func<IReadOnlyList<Core.Scene.SceneGameEvent>>? DuckLevelUpsBefore { get; set; }
-
-    /// <summary>
-    /// How many duck level-up banners the playthrough made before a reset frame's replayed window: each event of
-    /// <paramref name="ducks"/> not in <paramref name="replayed"/> that `AddStreakMsg` passes — a level of at least one
-    /// (`MinStreakForType`) and `cl_hud_killstreak_display_time` above zero at its tick — since `StreakUpdated` never refuses one.
-    /// </summary>
-    /// <param name="ducks">The demo's duck level-ups at or before the frame.</param>
-    /// <param name="replayed">The window the frame replays, whose events draw for themselves.</param>
-    /// <param name="state">The frame's state, whose ConVars each tick's are read from.</param>
-    /// <returns>The banners.</returns>
-    internal static int DuckBannersBefore(IReadOnlyList<Core.Scene.SceneGameEvent> ducks, IReadOnlyList<HudGameEvent>? replayed, in HudState state)
-    {
-        ArgumentNullException.ThrowIfNull(ducks);
-
-        HashSet<Core.Scene.SceneGameEvent> window = new(ReferenceEqualityComparer.Instance);
-
-        foreach (HudGameEvent fired in replayed ?? [])
-        {
-            window.Add(fired.Event);
-        }
-
-        int banners = 0;
-
-        foreach (Core.Scene.SceneGameEvent duck in ducks)
-        {
-            if (!window.Contains(duck)
-                && duck.GetInt("level") >= TfStreakNotice.MinStreakForType(TfStreakType.DuckLevelUp, mannVsMachine: false)
-                && state.ConVars.At(duck.Tick).GetInt("cl_hud_killstreak_display_time") > 0)
-            {
-                banners++;
-            }
-        }
-
-        return banners;
-    }
+    public Func<HudCarry?>? CarryBefore { get; set; }
 
     /// <summary>
     /// `CTFSpectatorGUI`'s item walk at a reset frame as the playthrough left it (D270; B876 fix 10): forgotten, then each tick
@@ -439,9 +399,16 @@ public sealed class VguiHud
             DeathNotice.Clear();
             DeathNotice.Streak?.Forget();
 
-            if (DeathNotice.Streak is { } streak && DuckLevelUpsBefore?.Invoke() is { } ducks)
+            HudCarry? carry = CarryBefore?.Invoke();
+
+            // The duck level-up stream as the playthrough left it, one draw per banner: the frame's own events draw theirs
+            // below. `AddStreakMsg` makes none with `cl_hud_killstreak_display_time` 0 (tf_hud_deathnotice.cpp:1187-1195).
+            if (carry is not null && DeathNotice.Streak is { } streak)
             {
-                streak.ReplayDuckLevelUps(DuckBannersBefore(ducks, events, state));
+                streak.ReplayDuckLevelUps(
+                    state.ConVars.GetInt("cl_hud_killstreak_display_time") > 0
+                        ? carry.DuckBanners - (events ?? []).Count(static fired => HudCarry.MakesABanner(fired.Event))
+                        : 0);
             }
 
             // A chat line from before the seek is not ended here: the HUD's clock lands a whole reach on (D275,
@@ -473,9 +440,9 @@ public sealed class VguiHud
             ReplayItemWalk(ItemWalkBefore);
 
             // SourceTV's tip is the one string `#Tip_HLTV`: nothing to replay.
-            if (!state.IsHltv && HudStepsBefore?.Invoke(state) is ({ } steps, int count))
+            if (!state.IsHltv && carry is not null)
             {
-                SpectatorGui.ReplayTips(steps, count, state);
+                SpectatorGui.RestoreTips(carry.TipChanges(state.ConVars.GetBool("cl_use_tournament_specgui")), state);
             }
         }
 

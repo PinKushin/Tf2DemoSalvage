@@ -75,9 +75,6 @@ public sealed class TfSpectatorGui : VguiEditablePanel
     private string? _loadedRes;
     private bool _newPlayerPanels;
 
-    /// <summary>The tip's step: `curtime + 10.0f` (:490).</summary>
-    private const float TipInterval = 10f;
-
     /// <summary>`wzTipLabel[512]` (:483).</summary>
     private const int TipLabelChars = 512;
 
@@ -94,8 +91,7 @@ public sealed class TfSpectatorGui : VguiEditablePanel
     private const int ObsAllowTeam = 1;
     private const int ObsAllowNone = 2;
 
-    private float _nextTipChangeTime;
-    private int _tipClass;
+    private TfTipClock _tipClock;
     private string _classOrTeamText = string.Empty;
     private VguiLabel? _switchCamModeKeyLabel;
     private readonly BoundText _classOrTeamBound = new();
@@ -760,17 +756,15 @@ public sealed class TfSpectatorGui : VguiEditablePanel
     private static TfTips NewTips() => new(new Core.Primitives.UniformRandomStream());
 
     /// <summary>
-    /// The tip's step in `UpdateKeyLabels` (:466-490): "if it's time to change the tip, or the player has changed desired
-    /// class, update the tip" (:470) — and, as the player panels' timer does, when a seek back left the next change further off
-    /// than one step. SourceTV shows `#Tip_HLTV`; a point-of-view recorder `GetNextClassTip( iClass )` under `#Tip_Fmt` into
-    /// `wzTipLabel[512]` (:483-487).
+    /// The tip's step in `UpdateKeyLabels` (:466-490), when <see cref="TfTipClock"/> says it changes: SourceTV shows
+    /// `#Tip_HLTV`; a point-of-view recorder `GetNextClassTip( iClass )` under `#Tip_Fmt` into `wzTipLabel[512]` (:483-487).
     /// </summary>
     /// <param name="step">The tick's inputs.</param>
     /// <param name="localize">The strings.</param>
     /// <param name="lookupBinding">`engine->Key_LookupBinding`: the watcher's, the same at every tick.</param>
     private void StepTip(HudStep step, Func<string, string?>? localize, Func<string, string?>? lookupBinding)
     {
-        if (step.CurTime < _nextTipChangeTime && _nextTipChangeTime - step.CurTime <= TipInterval && step.DesiredClass == _tipClass)
+        if (!_tipClock.Changes(step))
         {
             return;
         }
@@ -788,37 +782,29 @@ public sealed class TfSpectatorGui : VguiEditablePanel
 
             SetDialogVariable("tip", VguiLocalize.ConstructString(localize?.Invoke("Tip_Fmt"), TipLabelChars, tip));
         }
-
-        _nextTipChangeTime = step.CurTime + TipInterval;
-        _tipClass = step.DesiredClass;
     }
 
     /// <summary>
     /// **A seek's tip is the playthrough's** (D270, above Valve; B876 fix 10 (d)): `g_TFTips` walks one class-tip index and one
-    /// random stream at every tip change since the HUD was made, so the tip walk is replayed from a fresh one over every tick
-    /// before the reset frame — the steps where `UpdateKeyLabels` ran, the class and the clock each read — and the frame's own
-    /// update then runs on it as the playthrough's did. SourceTV's `#Tip_HLTV` is one string and needs none.
+    /// random stream at every tip change since the HUD was made, so where the walk stands is the changes the host's HUD carry
+    /// counted (D283 group G), drawn again from a fresh walk with this HUD's strings and key bindings. The frame's own update
+    /// then runs on it as the playthrough's did. SourceTV's `#Tip_HLTV` is one string and needs none.
     /// </summary>
-    /// <param name="steps">The tip's inputs at every tick from the demo's first, oldest first.</param>
-    /// <param name="count">How many of them precede the reset frame.</param>
-    /// <param name="now">The reset frame's state: its strings and the watcher's key bindings.</param>
-    public void ReplayTips(IReadOnlyList<HudStep> steps, int count, HudState now)
+    /// <param name="changes">Each update that changed the tip since the demo's start, oldest first (<see cref="TfTipClock"/>).</param>
+    /// <param name="now">The reset frame's state: the watcher's key bindings.</param>
+    public void RestoreTips(IReadOnlyList<HudStep> changes, HudState now)
     {
-        ArgumentNullException.ThrowIfNull(steps);
+        ArgumentNullException.ThrowIfNull(changes);
 
         _tips = NewTips();
-        _nextTipChangeTime = 0f;
-        _tipClass = 0;
+        _tipClock = default;
 
         Func<string, string?>? localize = HudViewport.Of(this)?.Context?.Localize;
 
         // By index: an interface's `foreach` enumerator is a heap object.
-        for (int at = 0; at < count; at++)
+        for (int at = 0; at < changes.Count; at++)
         {
-            if (steps[at] is { Updates: true } step)
-            {
-                StepTip(step, localize, now.KeyLookupBinding);
-            }
+            StepTip(changes[at], localize, now.KeyLookupBinding);
         }
     }
 

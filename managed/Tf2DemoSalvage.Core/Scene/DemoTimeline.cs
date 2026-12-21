@@ -1499,6 +1499,9 @@ public sealed class DemoTimeline
     /// <summary>`m_itHandle`, whom `IsIT` names (tf_gamerules.h:1325-1328).</summary>
     private const string ItHandleProperty = "DT_TFGameRules.m_itHandle";
 
+    /// <summary>The class a player asked for (<see cref="ScenePlayer.DesiredPlayerClass"/>).</summary>
+    internal const string DesiredClassProperty = "DT_TFPlayerShared.m_iDesiredPlayerClass";
+
     /// <summary>`mp_tournament`, which `IsInTournamentMode` reads (teamplayroundbased_gamerules.cpp:3487).</summary>
     private const string TournamentConVar = "mp_tournament";
 
@@ -2016,7 +2019,7 @@ public sealed class DemoTimeline
             CarryingObject = player.Integer(CarryingObjectProperty) is > 0,
             StunFlags = player.StunFlags(),
             StunIndex = player.StunIndex(),
-            DesiredPlayerClass = player.Integer("DT_TFPlayerShared.m_iDesiredPlayerClass"),
+            DesiredPlayerClass = player.Integer(DesiredClassProperty),
             MainRestarts = client.MainRestarts,
             IsCoaching = IsCoaching(player),
             Student = Student(entities, player),

@@ -66,19 +66,20 @@ internal static class SyntheticFog
     /// </summary>
     public sealed record Camera(int Index, int FogOn, int Active = 1, bool Leaves = false, float MaxDensity = 0f, int Radial = 0);
 
-    public static DemoHost Host(byte[] demo)
+    public static DemoHost Host(byte[] demo, IHostHud? hud = null)
     {
         ReadOnlyMemory<byte> file = demo;
-        return Host([.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])]);
+        return Host([.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])], hud);
     }
 
-    public static DemoHost Host(List<DemoCommand> commands)
+    public static DemoHost Host(List<DemoCommand> commands, IHostHud? hud = null)
     {
         return new DemoHost(
             commands,
             SyntheticDemo.DefaultProtocol,
             new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 64f),
-            _ => new ClientEntityList(_ => false));
+            _ => new ClientEntityList(_ => false),
+            hud: hud);
     }
 
     /// <summary>
