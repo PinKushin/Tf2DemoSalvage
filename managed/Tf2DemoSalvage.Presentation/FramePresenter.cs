@@ -261,6 +261,12 @@ public sealed partial class FramePresenter
     /// <summary>The drawn host's overheal pluses, filled each frame the effects run.</summary>
     private readonly List<OverhealRun> _overheals = [];
 
+    /// <summary>Its crit glows, filled the same way.</summary>
+    private readonly List<CritBoostRun> _critGlows = [];
+
+    /// <summary>Its `Weapon_General.CritPower` loops.</summary>
+    private readonly List<CritPowerLoop> _critLoops = [];
+
     /// <summary>
     /// What the bursts read at a tick nobody draws (B876 fix 11): a pre-roll's or the checkpoint pass's, heard from
     /// <paramref name="camera"/>, playing.
@@ -736,6 +742,7 @@ public sealed partial class FramePresenter
             _bursts.Parts = Parts;
             _overheals.Clear();
             DrawnHost?.OverhealsInto(_overheals);
+            DrawnHost?.CritBoostsInto(_critGlows, _critLoops);
 
             // The one-shot effects (D214). A tracer's near-miss whiz comes back for the sound presenter: presenters do
             // not reach sideways (D92).
@@ -760,7 +767,8 @@ public sealed partial class FramePresenter
                          DrawnHost?.HealBeams,
                          DrawnHost?.MuzzleFlashes,
                          DrawnHost?.Dormancy,
-                         Overheals: _overheals)))
+                         Overheals: _overheals,
+                         Crits: DrawnHost is { } crits ? new CritBoosts(_critGlows, _critLoops, crits.CritBoosts.ChargeCrits) : null)))
             {
                 _sound.Emit(whiz, view: true);
             }

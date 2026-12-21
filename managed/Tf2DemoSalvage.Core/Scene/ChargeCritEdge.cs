@@ -1,4 +1,4 @@
-namespace Tf2DemoSalvage.Scene;
+namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>
 /// A player's TF_COND_CRITBOOSTED_DEMO_CHARGE added or removed on the client (B906): `OnAddDemoCharge` or

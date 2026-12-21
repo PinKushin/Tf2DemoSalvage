@@ -408,6 +408,18 @@ public sealed class ClientEntity : IWeaponModelState
     /// <summary>`m_pOverHealedEffect`, made at the player's first `UpdateOverhealEffect`; null before.</summary>
     internal OverhealEffects? Overheal { get; set; }
 
+    /// <summary>`m_pCritBoostEffect` and `m_pCritBoostSoundLoop`, made at the player's first update; null before.</summary>
+    internal CritBoostGlow? CritGlow { get; set; }
+
+    /// <summary>`m_Shared.m_flHolsterAnimTime` as received, 0 when unsent (`tf_player_shared.cpp:908`).</summary>
+    internal float HolsterAnimTime { get; set; }
+
+    /// <summary>
+    /// `gpGlobals->curtime` as the first packet of the frame was read, when `CTFPlayerShared::OnPreDataChanged` runs
+    /// `SharedThink` (`tf_player_shared.cpp:1425-1430`).
+    /// </summary>
+    internal float SharedThinkTime { get; set; }
+
     /// <summary>`m_Shared.m_iStunFlags`, 0 when unsent.</summary>
     public int StunFlags { get; set; }
 

@@ -14,7 +14,7 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// `controller.Play( loop, 1.0, 100 )`, destroyed with it (`tf_player_shared.cpp:7541-7547`, `:7603-7611`).
 /// </summary>
 /// <remarks>
-/// <see cref="CritBoostEffects.Loops"/> says which loops live at a tick; this starts and stops them as the frames reach
+/// <see cref="CritBoostGlow"/> says which loops live, player by player; this starts and stops them as the frames reach
 /// them. A loop is state, not an event (docs/memory/a-loop-is-state-not-an-event.md): a seek silences every sound in flight,
 /// so the frame it lands on starts every loop alive there, as playing to it would have them.
 /// </remarks>

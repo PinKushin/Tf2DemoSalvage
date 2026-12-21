@@ -5,15 +5,14 @@ using System.IO;
 using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
-using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
-/// <summary>Every crit-boost glow a demo starts, by the production decision (B903).</summary>
+/// <summary>Every crit-boost glow a demo starts, as the host's players make them (B903).</summary>
 /// <remarks>
-/// Walks the timeline's frames forward through <see cref="CritBoostEffects.At"/> — the class the viewer asks — and prints
-/// each run the tick it first appears: player, weapon entity, team. Item attributes are not read (`no_crit_boost` answers
-/// yes), so a run on a weapon that cannot be boosted is listed. For choosing a tick to look at, not a measurement.
+/// Plays the demo on a host and reads <see cref="DemoHost.CritBoostsInto"/> each frame, as the viewer does, printing each
+/// glow the tick it was made: player, weapon entity, team. Item attributes are not read (`no_crit_boost` answers yes), so a
+/// glow on a weapon that cannot be boosted is listed. For choosing a tick to look at, not a measurement.
 /// <code>
 ///   crit-glow koth_product_final
 /// </code>
@@ -38,29 +37,37 @@ public sealed class CritGlowProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(path));
-        CritBoostEffects effects = new();
-        HashSet<(int Entity, int From)> seen = [];
-        int runs = 0;
+        HashSet<(int Entity, int Made)> seen = [];
+        List<CritBoostRun> glows = [];
+        List<CritPowerLoop> loops = [];
+        List<ScenePlayer> players = [];
+        int frames = 0;
+        int withPlayers = 0;
+        int charges = 0;
 
-        output.WriteLine($"recorder {timeline.RecorderEntityIndex?.ToString(CultureInfo.InvariantCulture) ?? "none"}");
-        output.WriteLine("no install read: IsCritBoosted's weapon branches and CanBeCritBoosted's no_crit_boost are off");
+        output.WriteLine("no weapon rules: IsCritBoosted's weapon branches and CanBeCritBoosted's no_crit_boost are off");
 
-        foreach (TimelineFrame frame in timeline.Frames)
+        using IEnumerator<(DemoHost Host, TimelineFrame Frame)> walk = HostTicks.Walk(path);
+
+        while (walk.MoveNext())
         {
-            foreach (CritBoostRun run in effects.At(
-                    frame.Tick, timeline.PlayersAt, timeline.RecorderEntityIndex, static _ => true, null, timeline.FirstTick,
-                    then => timeline.ServerTimeAt(then), timeline.Dormancy.DeletedAfter)
-                .Where(run => seen.Add((run.Entity, run.From))))
+            DemoHost host = walk.Current.Host;
+            frames++;
+            players.Clear();
+            host.PlayersInto(players);
+            withPlayers += players.Count > 0 ? 1 : 0;
+            host.CritBoostsInto(glows, loops);
+            charges = host.CritBoosts.ChargeCrits.Count;
+
+            foreach (CritBoostRun run in glows.Where(run => seen.Add((run.Entity, run.Made))))
             {
-                runs++;
                 output.WriteLine(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"  tick {run.From,7}  player {run.Entity,3}  weapon {run.Weapon,4}  team {run.Team}"));
+                    $"  tick {run.Made,7}  player {run.Entity,3}  weapon {run.Weapon,4}  team {run.Team}{(run.OnViewModel ? "  view model" : string.Empty)}"));
             }
         }
 
         // The control: a demo with no glow must still have had players to decide over.
-        output.WriteLine($"{runs} runs over {timeline.Frames.Count} frames");
+        output.WriteLine($"{seen.Count} glows and {charges} demo charge changes over {frames} frames, {withPlayers} with players");
     }
 }

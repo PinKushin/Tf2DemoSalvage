@@ -1880,6 +1880,13 @@ public sealed partial class ViewerPresenter : IDisposable
                     ItemDefinitionAttribute = (definition, name) =>
                         _game?.Weapons.Items is { } items ? new AttributeHooks(items).DefinitionAttribute(definition, name) : null,
 
+                    // Asked per update of a boosted player, the walk behind playback's too, so nothing is shared (B903).
+                    CritRules = new CritWeaponRules(
+                        player => _game?.Weapons is { } weapons &&
+                            CritBoostEffects.WeaponCrits(weapons, weapons.Items is { } crits ? new AttributeHooks(crits) : null)(player),
+                        player => CritBoostEffects.CanBeCritBoosted(
+                            _game?.Weapons.Items is { } boosts ? new AttributeHooks(boosts) : null, player)),
+
                     // Read per frame: `Bind` makes the prediction after the playback (B862).
                     LocalPrediction = (tick, input, list) => _demoSystems.Prediction?.FrameThrough(tick, input, list),
                     CommandSimulation = WeaponPrediction(),

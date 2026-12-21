@@ -216,7 +216,7 @@ public sealed class ClientEntityPackets(
                 }
             }
 
-            ClientEntityList.PreDataUpdate(entity, created);
+            ClientEntityList.PreDataUpdate(entity, created, clock.CurTime);
             // A new object writes everything over its constructor's values. A kept one takes only what its buffers name: a
             // re-entry its baseline overlaid by its wire (`CL_CopyNewEntity`, `0x180088f40`), a delta its wire.
             IReadOnlyList<DecodedProperty> received =
@@ -532,6 +532,7 @@ public sealed class ClientEntityPackets(
         entity.MovementStunAmount = state.MovementStunAmount();
         entity.MovementStunTime = state.MovementStunTime();
         entity.MovementStunParity = state.MovementStunParity();
+        entity.HolsterAnimTime = state.Number("DT_TFPlayerShared.m_flHolsterAnimTime") ?? 0f;
         entity.DisguiseTeam = state.DisguiseTeam();
         entity.HeldItem = table.Resolve(state.HeldItemHandle());
         entity.GrapplingHookTarget = table.Resolve(state.GrapplingHookTarget());

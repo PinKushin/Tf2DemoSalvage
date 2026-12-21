@@ -208,7 +208,7 @@ public sealed class LocalChargeGlow
     {
         PlayerConditions conditions = player.Conditions;
 
-        if (CritBoostEffects.IsCritBoosted(player, weaponCrits) ||
+        if (CritBoostGlow.IsCritBoosted(player, weaponCrits) ||
             conditions.Has(PlayerConditions.SodaPopperHype) ||
             conditions.Has(PlayerConditions.OffenseBuff) ||
             conditions.Has(PlayerConditions.EnergyBuff))

@@ -123,7 +123,7 @@ public sealed class ViewmodelScene
     /// has no equivalent — a viewmodel there is a real networked entity — so these are this
     /// project's own numbering and are kept together for that reason.
     /// </remarks>
-    public const int ArmsEntityIndex = 4096;
+    public const int ArmsEntityIndex = CritBoostGlow.ViewModelEntity;
 
     /// <summary>The viewmodel's collision box: <c>SetSize( (-8,-4,-2), (8,4,2) )</c>, <c>SOLID_NONE</c> (<c>baseviewmodel_shared.cpp:84-87</c>).</summary>
     internal static readonly SceneCollision ViewmodelBox =

@@ -358,10 +358,35 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
             // `CWeaponMedigun::UpdateOnRemove` and its destructor (`tf_weapon_medigun.cpp:459-483`, `:232-256`).
             entity.Medigun?.Removed(this);
+            CritBoostRemoved(entity);
             UnlinkFromHierarchy(entity);
             RemoveFromInterpolationList(entity);
             RemoveFromTeleportList(entity);
             RemoveFromClientSideAnimationList(entity);
+        }
+    }
+
+    /// <summary>
+    /// A deletion's half of the crit boosts (<see cref="CritBoostGlow"/>): a player's `RemoveAllCond` ends his effect and
+    /// removes the demo charge with the rest (B906), and a deleted weapon releases the effect on it.
+    /// </summary>
+    private void CritBoostRemoved(ClientEntity entity)
+    {
+        if (entity.IsPlayer)
+        {
+            entity.CritGlow?.Removed(FrameTick, CritBoosts);
+
+            if (entity.SharedConditions.Has(PlayerConditions.CritBoostedDemoCharge))
+            {
+                CritBoosts.Add(new ChargeCritEdge(FrameTick, entity.Index, Added: false, (entity.Origin[0], entity.Origin[1], entity.Origin[2])));
+            }
+        }
+        else if (entity.IsTfWeapon)
+        {
+            foreach (ClientEntity player in _entities.Values)
+            {
+                player.CritGlow?.WeaponRemoved(entity.Index, FrameTick);
+            }
         }
     }
 
@@ -385,7 +410,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <summary>`PreDataUpdate` (`c_baseentity.cpp:2149-2200`), with `OnPreDataChanged` (`:3303-3307`).</summary>
     /// <param name="entity">The entity about to be written.</param>
     /// <param name="created">`DATA_UPDATE_CREATED`.</param>
-    public static void PreDataUpdate(ClientEntity entity, bool created)
+    /// <param name="curtime">`gpGlobals->curtime` as the packet is read, which a player's `SharedThink` compares with.</param>
+    public static void PreDataUpdate(ClientEntity entity, bool created, float curtime = 0f)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -413,6 +439,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
             // `CTFPlayerShared::OnPreDataChanged` (`tf_player_shared.cpp:1424`).
             entity.OldMovementStunParity = entity.MovementStunParity;
+            entity.SharedThinkTime = curtime;
         }
 
         // "DATA_UPDATE_CREATED always overrides DATA_UPDATE_CHANGED." (`cdll_client_int.cpp:2028-2030`)
@@ -443,7 +470,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// `C_BaseAnimating`'s interpolation half, and a grenade's creation half after it (<see cref="ProjectileKind.Grenade"/>).
     /// </summary>
     /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
-    public void ProcessOnDataChangedEvents(float curtime)
+    /// <param name="received">A player as his fields now stand (`DemoHost`), which a crit boost asks about; null for none.</param>
+    public void ProcessOnDataChangedEvents(float curtime, Func<ClientEntity, ScenePlayer?>? received = null)
     {
         foreach (ClientEntity entity in _entities.Values)
         {
@@ -502,7 +530,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             if (entity.IsPlayer)
             {
                 StunDataChanged(entity, curtime);
-                ConditionsDataChanged(entity);
+                ConditionsDataChanged(entity, received);
             }
 
             if (created && entity.Projectile is ProjectileKind.Grenade or ProjectileKind.Pipebomb)
@@ -561,11 +589,20 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// order of the hooks inside one frame does not show.
     /// </summary>
     /// <param name="player">The player updated.</param>
-    private void ConditionsDataChanged(ClientEntity player)
+    /// <param name="received">The player as his fields now stand.</param>
+    private void ConditionsDataChanged(ClientEntity player, Func<ClientEntity, ScenePlayer?>? received)
     {
         PlayerConditions was = player.SharedConditions;
-        PlayerConditions now = PlayerConditions.Received(was, player.Conditions, player.SentConditions);
+        PlayerConditions landed = PlayerConditions.Received(was, player.Conditions, player.SentConditions);
+        PlayerConditions now = landed;
         bool local = player.Index == LocalPlayer;
+
+        // `OnConditionAdded`/`OnConditionRemoved` for 35 (`:1618`, `:1908`), as the data lands (B906).
+        bool charging = landed.Has(PlayerConditions.CritBoostedDemoCharge);
+        if (charging != was.Has(PlayerConditions.CritBoostedDemoCharge))
+        {
+            CritBoosts.Add(new ChargeCritEdge(FrameTick, player.Index, charging, (player.Origin[0], player.Origin[1], player.Origin[2])));
+        }
 
         // `m_nOldDisguiseClass != GetDisguiseClass() || m_nOldDisguiseTeam != GetDisguiseTeam()` (`:1476`).
         (int Class, int Team) disguise = (player.DisguiseClass, player.DisguiseTeam ?? 0);
@@ -586,6 +623,15 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             player.Overheal ??= new OverhealEffects();
             player.Overheal.Update(player.Index, OverhealEffects.ShownTeam(player, now, sameTeam), FrameTick);
         }
+
+        player.CritGlow ??= new CritBoostGlow();
+        player.CritGlow.DataChanged(
+            new CritBoostUpdate(
+                was, landed, now, player.HolsterAnimTime, player.SharedThinkTime, FrameTick, local, Get(LocalPlayer)?.Team ?? 0),
+            player,
+            received,
+            CritRules,
+            CritBoosts);
 
         player.SharedConditions = now;
         player.SentConditions = player.Conditions;
@@ -644,7 +690,13 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <summary>What the mediguns' sound patches did (<see cref="ClientMedigun"/>), handed by the host.</summary>
     public MedigunSoundFeed MedigunSounds { get; set; } = new();
 
-    /// <summary>The playback tick of the frame running, which a medigun's sound act is stamped with; set by the host.</summary>
+    /// <summary>What the crit boosts left outside any player (<see cref="CritBoostGlow"/>), handed by the host.</summary>
+    public CritBoostFeed CritBoosts { get; set; } = new();
+
+    /// <summary>What the install answers of a player's active weapon for his crit boost; nothing by default.</summary>
+    public CritWeaponRules CritRules { get; init; }
+
+    /// <summary>The playback tick of the frame running, which a medigun's sound act and a crit boost are stamped with; set by the host.</summary>
     public int FrameTick { get; set; }
 
     /// <summary>What each scene file holds, by the name the `Scenes` table gives it; null when the scenes cannot be read.</summary>

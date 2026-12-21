@@ -549,6 +549,9 @@ public sealed class DemoHost : IDisposable
     /// <summary>What the client's mediguns did to their sound patches (D283), frame by frame.</summary>
     public MedigunSoundFeed MedigunSounds { get; } = new();
 
+    /// <summary>What the crit boosts left outside any player: every demo charge's crit, and the effects fading (D283).</summary>
+    public CritBoostFeed CritBoosts { get; } = new();
+
     /// <summary>An entity as a corpse's gear is walked (<see cref="PlayerChild.Describe"/>).</summary>
     private PlayerChild Child(EntityState state) => PlayerChild.Describe(
         _table!,
@@ -793,7 +796,7 @@ public sealed class DemoHost : IDisposable
 
         ProvisionDataChanged();
         MedigunsDataChanged();
-        Entities?.ProcessOnDataChangedEvents(frame.CurTime);
+        Entities?.ProcessOnDataChangedEvents(frame.CurTime, _received ??= ReceivedOf);
 
         // `C_TFRagdoll::OnDataChanged( DATA_UPDATE_CREATED )` in the same queue (`cdll_client_int.cpp:2194`): each corpse this
         // frame's packets created, from the player as they all left him (`c_tf_player.cpp:1157-1266`). TF2 builds none created
@@ -1753,15 +1756,8 @@ public sealed class DemoHost : IDisposable
             }
 
             HostPlayerPose? pose = entity.PlayerPose();
-            DemoTimeline.Builder.PlayerClientDetail client = new(
-                list.Gestures.MainRestarts(entity.Index),
-                _screenOverlay,
-                entity.Overhead is { Carried.Count: > 0 } icons ? icons.Carried : null,
-                pose?.RenderAngles.Pitch ?? 0f,
-                pose?.RenderAngles.Roll ?? 0f,
-                DemoTimeline.BodyOf(entity.Index, table, alwaysLoser, classes)?.Posture ?? default);
-
-            ScenePlayer received = _players.Of(state, (entity.Origin[0], entity.Origin[1], entity.Origin[2]), client);
+            TfPosture posture = DemoTimeline.BodyOf(entity.Index, table, alwaysLoser, classes)?.Posture ?? default;
+            ScenePlayer received = Received(_players, entity, state, pose, posture);
             bool local = entity.Index == list.LocalPlayer;
             (float X, float Y, float Z) velocity = list.EstimateAbsVelocity(entity, _frameClock);
 
@@ -1787,6 +1783,46 @@ public sealed class DemoHost : IDisposable
 
         _drawnPlayers.Clear();
     }
+
+    /// <summary>A player's received half with what his client keeps, from a builder that began this frame.</summary>
+    private ScenePlayer Received(
+        DemoTimeline.Builder.ReceivedPlayers players, ClientEntity entity, EntityState state, HostPlayerPose? pose, TfPosture posture) =>
+        players.Of(
+            state,
+            (entity.Origin[0], entity.Origin[1], entity.Origin[2]),
+            new DemoTimeline.Builder.PlayerClientDetail(
+                Entities!.Gestures.MainRestarts(entity.Index),
+                _screenOverlay,
+                entity.Overhead is { Carried.Count: > 0 } icons ? icons.Carried : null,
+                pose?.RenderAngles.Pitch ?? 0f,
+                pose?.RenderAngles.Roll ?? 0f,
+                posture));
+
+    /// <summary>
+    /// A player as the frame's packets left him, for a data change that reads more of him than his entity holds
+    /// (<see cref="CritBoostGlow"/>): his weapon, its item and his health. Null for no player's entity.
+    /// </summary>
+    private ScenePlayer? ReceivedOf(ClientEntity entity)
+    {
+        if (_table is not { } table || !table.TryGet(entity.Index, out EntityState? state))
+        {
+            return null;
+        }
+
+        _asked.Begin(table, _playerSlot, ConVars);
+
+        return Received(_asked, entity, state, pose: null, default);
+    }
+
+    /// <summary>
+    /// <see cref="ReceivedOf"/>'s own builder: its players carry no pose, and a detail shared with <see cref="_players"/> would
+    /// differ from the drawn one's and be made anew by both every frame.
+    /// </summary>
+    private readonly DemoTimeline.Builder.ReceivedPlayers _asked = new();
+
+    /// <summary><see cref="ReceivedOf"/>, made once rather than each frame; a copy of the host makes its own.</summary>
+    [StateCopy.NotCopied]
+    private Func<ClientEntity, ScenePlayer?>? _received;
 
     /// <summary>Whether an entity is one of <see cref="PlayersInto"/>'s players, with his received state.</summary>
     private static bool TryPlayer(ClientEntity entity, EntityStateTable table, [NotNullWhen(true)] out EntityState? state)
@@ -1839,6 +1875,29 @@ public sealed class DemoHost : IDisposable
         foreach (ClientEntity entity in list.All)
         {
             entity.Overheal?.Into(entity.Index, PlaybackTick, into);
+        }
+    }
+
+    /// <summary>Every crit-boost glow that still has particles, and every `Weapon_General.CritPower` loop (<see cref="CritBoostGlow"/>).</summary>
+    /// <param name="glows">The glows, cleared first, a dormant player's included.</param>
+    /// <param name="loops">The loops, cleared first.</param>
+    public void CritBoostsInto(IList<CritBoostRun> glows, IList<CritPowerLoop> loops)
+    {
+        ArgumentNullException.ThrowIfNull(glows);
+        ArgumentNullException.ThrowIfNull(loops);
+        glows.Clear();
+        loops.Clear();
+        CritBoosts.Into(PlaybackTick, glows);
+
+        if (Entities is not { } list)
+        {
+            return;
+        }
+
+        foreach (ClientEntity entity in list.All)
+        {
+            entity.CritGlow?.Into(PlaybackTick, glows);
+            entity.CritGlow?.LoopInto(entity.Index, loops);
         }
     }
 
@@ -2298,6 +2357,7 @@ public sealed class DemoHost : IDisposable
 
         Entities.LocalPlayer = _playerSlot + 1;
         Entities.MedigunSounds = MedigunSounds;
+        Entities.CritBoosts = CritBoosts;
         Entities.IntervalPerTick = IntervalPerTick;
         Entities.MaxClients = _maxClients;
         Entities.FlagLayout = PlayerFlagLayout.For(schema);

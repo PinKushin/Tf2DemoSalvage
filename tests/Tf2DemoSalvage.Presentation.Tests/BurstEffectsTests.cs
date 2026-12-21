@@ -473,9 +473,17 @@ public sealed class BurstEffectsTests
 
     private static readonly ParticleSystem CritGlow = System("critgun_weaponmodel_blu");
 
-    /// <summary>The patient crit-boosted (`TF_COND_CRITBOOSTED`, 11) from tick 990, holding his gun.</summary>
-    private static IReadOnlyList<ScenePlayer> Kritzed(int tick) =>
-        tick >= 990 ? [PatientDrawn with { Conditions = new PlayerConditions(1 << 11, 0, 0, 0, 0), ActiveWeapon = PatientsGun }] : [];
+    /// <summary>The patient's glow, made on his gun at 990.</summary>
+    private static readonly CritBoostRun PatientsGlow = new(Patient, PatientsGun, Blue, 990);
+
+    /// <summary>What the host hands of it.</summary>
+    private static readonly IReadOnlyList<CritBoostRun> Kritzed = [PatientsGlow];
+
+    /// <summary>The same with his loop.</summary>
+    private static readonly CritBoosts Looping = new(Kritzed, [new CritPowerLoop(Patient, 990)], []);
+
+    /// <summary>The players <see cref="Drawn"/> drew.</summary>
+    private static readonly IReadOnlyList<ScenePlayer> BothDrawn = [MedicDrawn, PatientDrawn];
 
     [Test]
     public void AddCritBoosts_ACritBoostedPlayersPosedWeapon_HasHisTeamsGlowOnHisDrawnOriginBornOnTheWeaponsHitboxes()
@@ -484,7 +492,7 @@ public sealed class BurstEffectsTests
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
 
         models.Hitboxes[PatientsGun] = Boxes;
-        bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems);
+        bursts.AddCritBoosts(Kritzed, BothDrawn, NobodyPlayed, paused: false, 1000, systems);
 
         ParticleBurst glow = bursts.Bursts.ShouldHaveSingleItem();
 
@@ -515,14 +523,17 @@ public sealed class BurstEffectsTests
 
         models.Hitboxes[PatientsGun] = Boxes;
 
+        IReadOnlyList<ScenePlayer> drawn = firstPerson ? [MedicDrawn] : BothDrawn;
+
         if (firstPerson)
         {
-            bursts.DrawnPlayers([MedicDrawn]);
+            bursts.DrawnPlayers(drawn);
             models.Hitboxes[ViewmodelScene.ArmsEntityIndex] = Boxes;
             models.Origins[ViewmodelScene.ArmsEntityIndex] = arms;
         }
 
-        bursts.AddCritBoosts(Kritzed, Patient, NobodyPlayed, paused: false, static _ => true, 1000, systems);
+        bursts.AddCritBoosts(
+            [PatientsGlow with { Weapon = CritBoostGlow.ViewModelEntity, OnViewModel = true }], drawn, NobodyPlayed, paused: false, 1000, systems);
 
         ParticleBurst glow = bursts.Bursts.ShouldHaveSingleItem();
         (glow.ViewModel, glow.Undrawn).ShouldBe((true, !firstPerson));
@@ -555,7 +566,7 @@ public sealed class BurstEffectsTests
         }
 
         bursts.CritPowerLanding.ShouldBe(landed);
-        bursts.StepCritPower(1000, null, seeked: false);
+        bursts.StepCritPower(1000, Looping, null, seeked: false);
 
         (bursts.CritPowerLanding, bursts.CritPowerSounds.Count).ShouldBe((false, 0));
     }
@@ -579,8 +590,8 @@ public sealed class BurstEffectsTests
         };
 
         models.Hitboxes[PatientsGun] = Boxes;
-        bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems);
-        bursts.StepCritPower(1000, scripts, seeked: false);
+        bursts.AddCritBoosts(Kritzed, BothDrawn, NobodyPlayed, paused: false, 1000, systems);
+        bursts.StepCritPower(1000, Looping, scripts, seeked: false);
         bursts.CritPowerSounds.Count.ShouldBe(1);
 
         bursts.StepOver(
@@ -595,8 +606,8 @@ public sealed class BurstEffectsTests
 
         IReadOnlyList<SceneSound> GlowFrame(int tick, bool seeked)
         {
-            bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, tick, systems);
-            bursts.StepCritPower(tick, scripts, seeked, tick > 2001 ? reloads : 0);
+            bursts.AddCritBoosts(Kritzed, BothDrawn, NobodyPlayed, paused: false, tick, systems);
+            bursts.StepCritPower(tick, Looping, scripts, seeked, tick > 2001 ? reloads : 0);
 
             return bursts.CritPowerSounds;
         }
@@ -620,19 +631,19 @@ public sealed class BurstEffectsTests
         };
 
         models.Hitboxes[PatientsGun] = Boxes;
-        bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems);
-        bursts.StepCritPower(1000, scripts, seeked: false);
+        bursts.AddCritBoosts(Kritzed, BothDrawn, NobodyPlayed, paused: false, 1000, systems);
+        bursts.StepCritPower(1000, Looping, scripts, seeked: false);
         bursts.CritPowerSounds.Count.ShouldBe(1);
-        bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1200, systems);
-        bursts.StepCritPower(1200, scripts, seeked: false);
+        bursts.AddCritBoosts(Kritzed, BothDrawn, NobodyPlayed, paused: false, 1200, systems);
+        bursts.StepCritPower(1200, Looping, scripts, seeked: false);
         bursts.CritPowerSounds.ShouldBeEmpty();
 
         bursts.StepOver(
             new BurstFrame(null, null, null, 1100, new FreeCamera(), [], null, 1100d, true, false, null, true, false, null, true, reloads),
             new BurstWorld(null, null, null, null, null, null, scripts));
         bursts.CritPowerReloadsHeard.ShouldBe(reloads);
-        bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1101, systems);
-        bursts.StepCritPower(1101, scripts, seeked: false, reloads);
+        bursts.AddCritBoosts(Kritzed, BothDrawn, NobodyPlayed, paused: false, 1101, systems);
+        bursts.StepCritPower(1101, Looping, scripts, seeked: false, reloads);
 
         bursts.CritPowerSounds.Count.ShouldBe(started);
     }
@@ -646,25 +657,14 @@ public sealed class BurstEffectsTests
     [TestCase(false, 1)]
     public void StepOver_AChargeReachedOnAFrameThatCannotDrawTheGlow_IsNotHeardOnTheNext(bool passed, int heard)
     {
-        PlayerConditions charging = new(0, 1 << 3, 0, 0, 0);
-        Func<int, IReadOnlyList<ScenePlayer>> charges = tick =>
-        {
-            PlayerConditions conditions = tick >= 1000 ? charging : default;
-
-            return tick >= 990 ? [PatientDrawn with { Conditions = conditions, ActiveWeapon = PatientsGun }] : [];
-        };
-        (BurstEffects bursts, FakePosedEntities models) = Drawn();
-        Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
+        CritBoosts charged = new([], [], [new ChargeCritEdge(1000, Patient, Added: true)]);
+        (BurstEffects bursts, FakePosedEntities _) = Drawn();
         Dictionary<string, Audio.SoundScriptEntry> scripts = new(StringComparer.OrdinalIgnoreCase)
         {
             ["DemoCharge.ChargeCritOn"] = new("DemoCharge.ChargeCritOn", 6, new Audio.SoundRange(0.25f, 0.25f), new Audio.SoundRange(100f, 100f), new Audio.SoundRange(74f, 74f), ["weapons/weapon_crit_charged_on.wav"]),
         };
 
-        charging.Has(PlayerConditions.CritBoostedDemoCharge).ShouldBeTrue("the control: condition 35");
-        models.Hitboxes[PatientsGun] = Boxes;
-        bursts.AddCritBoosts(charges, null, NobodyPlayed, paused: false, static _ => true, 999, systems);
-        bursts.StepCritPower(999, scripts, seeked: false);
-        bursts.AddCritBoosts(charges, null, NobodyPlayed, paused: false, static _ => true, 1000, systems);
+        bursts.StepCritPower(999, new CritBoosts([], [], []), scripts, seeked: false);
 
         if (passed)
         {
@@ -673,8 +673,7 @@ public sealed class BurstEffectsTests
                 new BurstWorld(null, null, null, null, null, null, scripts));
         }
 
-        bursts.AddCritBoosts(charges, null, NobodyPlayed, paused: false, static _ => true, 1001, systems);
-        bursts.StepCritPower(1001, scripts, seeked: false);
+        bursts.StepCritPower(1001, charged, scripts, seeked: false);
 
         int on = 0;
 
@@ -688,7 +687,7 @@ public sealed class BurstEffectsTests
 
     /// <remarks>
     /// **The glow's player loops `Weapon_General.CritPower` from where the frame drew him** (`tf_player_shared.cpp:7603-7611`):
-    /// what the replay just reached is what is started, on the frame that reaches it. With no install there are no scripts and
+    /// the loop the host hands is what is started, on the frame that reaches it. With no install there are no scripts and
     /// nothing starts — the control.
     /// </remarks>
     [TestCase(true, 1)]
@@ -703,8 +702,8 @@ public sealed class BurstEffectsTests
         };
 
         models.Hitboxes[PatientsGun] = Boxes;
-        bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems);
-        bursts.StepCritPower(1000, scripted ? scripts : null, seeked: false);
+        bursts.AddCritBoosts(Kritzed, BothDrawn, NobodyPlayed, paused: false, 1000, systems);
+        bursts.StepCritPower(1000, Looping, scripted ? scripts : null, seeked: false);
 
         bursts.CritPowerSounds.Count.ShouldBe(started);
 
@@ -716,71 +715,29 @@ public sealed class BurstEffectsTests
     }
 
     /// <remarks>
-    /// **A player the frame did not draw loops from where the recording has him**, not the world's origin: the loop names his
-    /// entity (`SoundCreate( filter, entindex(), … )`, `tf_player_shared.cpp:7608`), and a dormant entity keeps its last
-    /// origin. Drawn elsewhere is the control: the frame's position wins.
+    /// **A dormant player loops from the origin last received** (`SceneDormantPlayer`), as the client still holds him: the
+    /// loop names his entity (`SoundCreate( filter, entindex(), … )`, `tf_player_shared.cpp:7608`). Drawn, the frame's
+    /// position wins, and one in neither list plays from the world's origin — the controls.
     /// </remarks>
-    [TestCase(false, 200f)]
-    [TestCase(true, 50f)]
-    public void StepCritPower_APlayerTheFrameDidNotDraw_StartsHisLoopWhereTheRecordingHasHim(bool drawn, float x)
+    [TestCase(false, true, 30f)]
+    [TestCase(true, true, 200f)]
+    [TestCase(false, false, 0f)]
+    public void StepCritPower_ADormantPlayer_StartsHisLoopWhereHeWasLastReceived(bool drawn, bool dormant, float x)
     {
-        StartedAt(drawn ? [MedicDrawn, PatientDrawn with { X = 50f }] : [MedicDrawn], Kritzed, null).ShouldBe((x, 0f, 0f));
-    }
-
-    /// <remarks>
-    /// **A dormant player loops from the origin last received** (`SceneDormantPlayer`), as the client still holds him; one in
-    /// no list plays from the world's origin, the control.
-    /// </remarks>
-    [TestCase(true, 30f)]
-    [TestCase(false, 0f)]
-    public void StepCritPower_ADormantPlayer_StartsHisLoopWhereHeWasLastReceived(bool dormant, float x)
-    {
-        Func<int, IReadOnlyList<ScenePlayer>> kritzedOnce = static tick => tick == 1000 ? [] : Kritzed(tick);
-
-        StartedAt([MedicDrawn], kritzedOnce, dormant ? _ => [new SceneDormantPlayer(Patient, 30f, 0f, 0f, true)] : null)
-            .ShouldBe((x, 0f, 0f));
-    }
-
-    /// <remarks>
-    /// The recorder's glow unposed, drawn but not recorded on the tick, has no class to read: `TF_CLASS_UNDEFINED`'s
-    /// standing eye, 72 (`tf_gamerules.cpp:1328`), above where he is drawn — never his feet. Recorded, his class's, 75.
-    /// </remarks>
-    [TestCase(true, 75f)]
-    [TestCase(false, 72f)]
-    public void AddCritBoosts_TheRecordersUnposedGlow_IsAtHisEye(bool recorded, float eye)
-    {
-        (BurstEffects bursts, FakePosedEntities models) = Drawn();
-        Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
-        Func<int, IReadOnlyList<ScenePlayer>> recordedAt = tick => recorded || tick != 1000 ? Kritzed(tick) : [];
-
-        models.Hitboxes[PatientsGun] = Boxes;
-        bursts.AddCritBoosts(recordedAt, Patient, NobodyPlayed, paused: false, static _ => true, 1000, systems);
-
-        bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(ParticleControlPoint.Facing(new Vector3(200f, 0f, eye), 90f));
-    }
-
-    /// <summary>Where the patient's loop starts at 1000, kritzed from 990, with these drawn and dormant.</summary>
-    private static (float X, float Y, float Z) StartedAt(
-        IReadOnlyList<ScenePlayer> drawn,
-        Func<int, IReadOnlyList<ScenePlayer>> recordedAt,
-        Func<int, IReadOnlyList<SceneDormantPlayer>>? dormantPlayersAt)
-    {
-        (BurstEffects bursts, FakePosedEntities models) = Drawn();
-        Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
+        (BurstEffects bursts, FakePosedEntities _) = Drawn();
         Dictionary<string, Audio.SoundScriptEntry> scripts = new(StringComparer.OrdinalIgnoreCase)
         {
             [CritPowerSounds.ScriptName] = new(CritPowerSounds.ScriptName, 1, new Audio.SoundRange(1f, 1f), new Audio.SoundRange(100f, 100f), new Audio.SoundRange(75f, 75f), ["crit_power.wav"]),
         };
 
-        bursts.DrawnPlayers(drawn);
-        models.Hitboxes[PatientsGun] = Boxes;
-        bursts.AddCritBoosts(
-            recordedAt, null, NobodyPlayed, paused: false, static _ => true, 1000, systems, dormantPlayersAt: dormantPlayersAt);
-        bursts.StepCritPower(1000, scripts, seeked: false);
+        bursts.DrawnPlayers(drawn ? BothDrawn : [MedicDrawn]);
+
+        // The frame's own tick, which no `StepOver` has set here.
+        bursts.Drawn.Keep(0, [], dormant ? [new SceneDormantPlayer(Patient, 30f, 0f, 0f, true)] : []);
+        bursts.StepCritPower(1000, Looping, scripts, seeked: false);
 
         SceneSound loop = bursts.CritPowerSounds.ShouldHaveSingleItem();
-
-        return (loop.OriginX, loop.OriginY, loop.OriginZ);
+        (loop.OriginX, loop.OriginY, loop.OriginZ).ShouldBe((x, 0f, 0f));
     }
 
     /// <summary>Where a playing frame drew the patient at a tick: one unit along x a tick.</summary>
@@ -803,8 +760,7 @@ public sealed class BurstEffectsTests
 
         models.Hitboxes[PatientsGun] = Boxes;
         bursts.AddCritBoosts(
-            Kritzed, null, PatientWalking, paused: false, static _ => true, 1000, systems,
-            deletedAfter: static (entity, after) => entity == PatientsGun && after < 995 ? 995 : null);
+            [PatientsGlow with { Released = 995 }], BothDrawn, PatientWalking, paused: false, 1000, systems);
 
         ParticleBurst glow = bursts.Bursts.ShouldHaveSingleItem();
         glow.Key.ShouldBe(CritBoostKeys + (990L << 7) + Patient, "the same effect, not a new one");
@@ -815,12 +771,8 @@ public sealed class BurstEffectsTests
         (history(993).At, history(998).At).ShouldBe((WalkedTo(993), WalkedTo(994)));
     }
 
-    /// <summary>The patient kritzed from 990 on his gun, and on a new one from the gun's deletion at 995 until 998.</summary>
-    private static IReadOnlyList<ScenePlayer> KritzedOnANewGun(int tick) =>
-        tick >= 995 ? [PatientDrawn with { Conditions = new PlayerConditions(KritzWord(tick), 0, 0, 0, 0), ActiveWeapon = PatientsGun + 1 }] : Kritzed(tick);
-
-    /// <summary>`m_nPlayerCond` with TF_COND_CRITBOOSTED until 998.</summary>
-    private static int KritzWord(int tick) => tick < 998 ? 1 << 11 : 0;
+    /// <summary>The patient's glow released by his gun's deletion at 995 and restarted at 996, on a new gun.</summary>
+    private static readonly CritBoostRun Restarted = PatientsGlow with { Released = 995, Rearmed = 996 };
 
     /// <remarks>
     /// **(a) Restarted, it emits again on its last point** (`tf_player_shared.cpp:7595-7598`): holding a new gun, the think
@@ -836,8 +788,7 @@ public sealed class BurstEffectsTests
 
         models.Hitboxes[PatientsGun] = Boxes;
         bursts.AddCritBoosts(
-            KritzedOnANewGun, null, PatientWalking, paused: false, static _ => true, tick, systems,
-            deletedAfter: static (entity, after) => entity == PatientsGun && after < 995 ? 995 : null);
+            [Restarted with { Stop = stop }], BothDrawn, PatientWalking, paused: false, tick, systems);
 
         ParticleBurst glow = bursts.Bursts.ShouldHaveSingleItem();
         (glow.Key, glow.StopTick, glow.Released, glow.Undrawn).ShouldBe((CritBoostKeys + (990L << 7) + Patient, stop, false, false));
@@ -860,8 +811,7 @@ public sealed class BurstEffectsTests
 
         models.Hitboxes[PatientsGun] = Boxes;
         bursts.AddCritBoosts(
-            KritzedOnANewGun, null, PatientWalking, paused: false, static _ => true, 997, systems,
-            deletedAfter: static (entity, after) => entity == PatientsGun && after < 995 ? 995 : null,
+            [Restarted], BothDrawn, PatientWalking, paused: false, 997, systems,
             dormantAt: (entity, then) => slept && entity == PatientsGun && then >= 993);
 
         Func<int, bool> stopped = bursts.Bursts.ShouldHaveSingleItem().DormantAt.ShouldNotBeNull();
@@ -880,8 +830,7 @@ public sealed class BurstEffectsTests
 
         models.Hitboxes[PatientsGun] = Boxes;
         bursts.AddCritBoosts(
-            Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems,
-            deletedAfter: static (entity, after) => entity == PatientsGun && after < 995 ? 995 : null,
+            [PatientsGlow with { Released = 995 }], BothDrawn, NobodyPlayed, paused: false, 1000, systems,
             dormantAt: static (entity, then) => entity == PatientsGun && then >= 997);
 
         Func<int, bool> dormant = bursts.Bursts.ShouldHaveSingleItem().DormantAt.ShouldNotBeNull();
@@ -904,7 +853,7 @@ public sealed class BurstEffectsTests
 
         models.Hitboxes[PatientsGun] = Boxes;
         bursts.AddCritBoosts(
-            Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems,
+            Kritzed, BothDrawn, NobodyPlayed, paused: false, 1000, systems,
             dormantAt: (entity, then) => entity == PatientsGun && then >= dormantFrom);
 
         Func<int, bool> dormant = bursts.Bursts.ShouldHaveSingleItem().DormantAt.ShouldNotBeNull();
@@ -924,7 +873,7 @@ public sealed class BurstEffectsTests
 
         models.Hitboxes[PatientsGun] = Boxes;
         bursts.AddCritBoosts(
-            Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems,
+            Kritzed, BothDrawn, NobodyPlayed, paused: false, 1000, systems,
             dormantAt: static (entity, then) => entity == PatientsGun && (then is >= 985 and <= 992 || then >= 996));
 
         Func<int, bool> dormant = bursts.Bursts.ShouldHaveSingleItem().DormantAt.ShouldNotBeNull();
@@ -934,45 +883,57 @@ public sealed class BurstEffectsTests
     }
 
     /// <remarks>
-    /// A seek to 1000 steps a glow made at 100 from the window's start, 934; the weapon, awake at the make, went dormant at 900,
-    /// a change that stopped the emission, so it is dormant at 1000 as playing through it was (D270) — the wake is counted
-    /// from the make, not from the window, where the weapon is already asleep.
+    /// A seek to 1000 steps a glow made at 100 from the window's start, 934 — the control, a weapon never dormant. One awake
+    /// at the make that went dormant at 900 stopped the emission, so it is dormant at 1000 as playing through it was (D270):
+    /// the wake is counted from the make, not from the window, where the weapon is already asleep, and no tick of the window
+    /// emits.
     /// </remarks>
-    [Test]
-    public void AddCritBoosts_ASeekPastAWeaponGoneDormantBeforeTheWindow_KeepsItDormant()
+    [TestCase(int.MaxValue, 934)]
+    [TestCase(900, 1000)]
+    public void AddCritBoosts_ASeekPastAWeaponGoneDormantBeforeTheWindow_KeepsItDormant(int sleeps, int from)
     {
         (BurstEffects bursts, FakePosedEntities models) = Drawn();
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
-        Func<int, IReadOnlyList<ScenePlayer>> kritzedSince100 = static tick => Kritzed(tick >= 100 ? 990 : 0);
 
         models.Hitboxes[PatientsGun] = Boxes;
         bursts.AddCritBoosts(
-            kritzedSince100, null, NobodyPlayed, paused: false, static _ => true, 1000, systems,
-            dormantAt: static (entity, then) => entity == PatientsGun && then >= 900);
+            [PatientsGlow with { Made = 100 }], BothDrawn, NobodyPlayed, paused: false, 1000, systems, seeked: true,
+            dormantAt: (entity, then) => entity == PatientsGun && then >= sleeps);
 
         ParticleBurst glow = bursts.Bursts.ShouldHaveSingleItem();
-        glow.Tick.ShouldBe(1000 - CritBoostEffects.WindowTicks, "control: the seek steps it from the window");
-        glow.DormantAt.ShouldNotBeNull()(1000).ShouldBeTrue();
+        glow.Tick.ShouldBe(from);
+        glow.DormantAt.ShouldNotBeNull()(1000).ShouldBe(sleeps <= 1000);
     }
 
     [Test]
-    public void AddCritBoosts_AWeaponNoPassHasPosed_IsOfferedUndrawnAndOneThatCannotBeBoostedNotAtAll()
+    public void AddCritBoosts_AWeaponNoPassHasPosed_IsOfferedUndrawn()
     {
         (BurstEffects bursts, FakePosedEntities models) = Drawn();
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
 
         models.Hitboxes[Patient] = Boxes;
-        bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems);
+        bursts.AddCritBoosts(Kritzed, BothDrawn, NobodyPlayed, paused: false, 1000, systems);
         ParticleBurst unposed = bursts.Bursts.ShouldHaveSingleItem("unoffered, it would be removed and later replayed afresh");
         unposed.Undrawn.ShouldBeTrue("his own boxes are not the weapon's");
         unposed.Model.ShouldBeNull();
+    }
 
-        // A fresh one: `CanBeCritBoosted` is read only when an event updates the effect, so turning it off mid-run with no
-        // event would rightly keep the glow (`CritBoostEffects.Step`).
-        (BurstEffects unboostable, FakePosedEntities unboostableModels) = Drawn();
-        unboostableModels.Hitboxes[PatientsGun] = Boxes;
-        unboostable.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => false, 1000, systems);
-        unboostable.Bursts.ShouldBeEmpty("no_crit_boost");
+    /// <remarks>
+    /// A glow met long after its making steps one second, its `_glow` child's life, and keeps that start while it plays; a
+    /// seek meets it again from its own second (D270).
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void AddCritBoosts_MetAgainWhilePlaying_KeepsTheTickItWasFirstSteppedFrom(bool seeked)
+    {
+        (BurstEffects bursts, FakePosedEntities models) = Drawn();
+        Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
+
+        models.Hitboxes[PatientsGun] = Boxes;
+        bursts.AddCritBoosts(Kritzed, BothDrawn, NobodyPlayed, paused: false, 2000, systems);
+        bursts.AddCritBoosts(Kritzed, BothDrawn, NobodyPlayed, paused: false, 2010, systems, seeked);
+
+        bursts.Bursts.Select(static burst => burst.Tick).ShouldBe([1934, seeked ? 1944 : 1934]);
     }
 
     [Test]

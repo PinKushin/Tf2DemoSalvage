@@ -50141,12 +50141,12 @@ player, not only the local one (`tf_player_shared.cpp:3397-3403`, `:6922-6928`).
 its channel (`StopSoundByHandle`, `SoundEmitterSystem.cpp:865-879`). The shipped scripts (`game_sounds_weapons.txt`) are
 CHAN_STATIC, SNDLVL_74dB, volume 0.25, one wave each.
 
-**Fixed.** `CritBoostEffects` records each add and remove of 35 where it already diffs a player's client conditions as a
-packet lands, and a removal at a charging player's deletion (`ChargeCrits`). `CritPowerSounds.Step` emits each one the
+**Fixed.** The host records each add and remove of 35 where it already diffs a player's client conditions as a packet
+lands, and a removal at a charging player's deletion (`CritBoostFeed.ChargeCrits`; `CritBoostEffects` until 2026-12-21). `CritPowerSounds.Step` emits each one the
 frame reaches, before the loop changes: a stop of every `…On` wave, then `…On` or `…Off` from the player, by script name.
 A change a seek's replay or its landing passes goes out on no frame.
 
-**Tested by:** `CritBoostEffectsConformanceTests.ChargeCrits_ADemoChargeAddedThenRemoved_IsAnAddThenARemoveAtThoseTicks`
+**Tested by:** `CritBoostGlowConformanceTests.ChargeCrits_ADemoChargeAddedThenRemoved_IsAnAddThenARemoveAtThoseTicks`
 (control: condition 11, which glows and is no charge) and `ChargeCrits_APlayerDeletedWhileCharging_RemovesTheChargeOnThatTick`
 (control: dormant keeps it); `CritPowerSoundsConformanceTests.Step_AChargeCritAddedOrRemoved_StopsTheOnThenEmitsFromThePlayer`
 and `Step_ChargeCritsAlreadyHeardOrPassedByASeek_AreNotEmittedAgain`. Each reddened with its piece undone (the deletion
@@ -53052,6 +53052,11 @@ and handed it to B595; B595 says its hitches are not JIT, so that hand-off was w
 Finding 117, rank 1 (*measured*: 29 rising edges of `TF_COND_CRITBOOSTED` over two players in one of three matches
 censused; bonus-time crits, condition 38, in two of three). TF2 tints and glows a crit-boosted player's weapons, world and
 view model, in the team's colour. Unread until now because the condition itself was never seen (B902).
+
+**The glow and its hum moved to the host's player on 2026-12-21** (finding 118): where the text below says
+`CritBoostEffects` decides, updates or loops, read `CritBoostGlow`, and its `At_`, `Loops_` and `ChargeCrits_` tests are in
+`CritBoostGlowConformanceTests`. `WeaponCrits`, `CanBeCritBoosted` and `EffectName` stayed. The tests of a seek's replay, of
+scripts arriving late and of two recordings went with the replay they tested.
 
 *Read*, three mechanisms:
 

@@ -153,7 +153,7 @@ public readonly record struct PlayerConditions(int Cond, int Ex, int Ex2, int Ex
 
     /// <summary>`CTFPlayerShared::IsCritBoosted`'s all-weapon conditions on the client (`tf_player_shared.cpp:8058-8069`).</summary>
     /// <remarks>
-    /// The weapon branches at :8075-8091 need the active weapon and are `CritBoostEffects.IsCritBoosted`'s.
+    /// The weapon branches at :8075-8091 need the active weapon and are <see cref="CritBoostGlow.IsCritBoosted"/>'s.
     /// </remarks>
     public bool AllWeaponCritBoosted
     {

@@ -435,7 +435,15 @@ internal static class SyntheticPlayer
     /// <returns>A demo's bytes.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="states"/> is null.</exception>
     public static byte[] DemoOfConditionListOverTicks(
-        float intervalPerTick, params (int Tick, int Conditions, int List)[] states)
+        float intervalPerTick, params (int Tick, int Conditions, int List)[] states) =>
+        DemoOfConditionListOverTicks(intervalPerTick, SourceTvSlot, states);
+
+    /// <inheritdoc cref="DemoOfConditionListOverTicks(float, ValueTuple{int, int, int}[])"/>
+    /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
+    /// <param name="playerSlot">The recording's slot, 0 for the player's own.</param>
+    /// <param name="states">One entry per snapshot: the tick, the <c>m_nPlayerCond</c> word and the list's bits.</param>
+    public static byte[] DemoOfConditionListOverTicks(
+        float intervalPerTick, byte playerSlot, params (int Tick, int Conditions, int List)[] states)
     {
         ArgumentNullException.ThrowIfNull(states);
 
@@ -446,7 +454,7 @@ internal static class SyntheticPlayer
         List<DemoCommand> commands =
         [
             SyntheticDemo.Packet(
-                SyntheticDemo.DefaultProtocol, 0, ServerInfo(intervalPerTick, playerSlot: SourceTvSlot)),
+                SyntheticDemo.DefaultProtocol, 0, ServerInfo(intervalPerTick, playerSlot: playerSlot)),
             SyntheticDemo.DataTables(schema),
         ];
 

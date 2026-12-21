@@ -6998,3 +6998,18 @@ his disguise's colour.
 
 *Not built:* the restart at the moment a cloak becomes complete (`IsEnteringOrExitingFullyInvisible`, `:6083`), as the host
 keeps no `m_flInvisibility`. It changes one more restart of a cloaked friend's pluses. *Not looked at* on a real demo.
+
+### The crit glow and its hum are the player's own too (2026-12-21)
+
+`m_pCritBoostEffect` and `m_pCritBoostSoundLoop` are members of `CTFPlayerShared`, updated by the same condition diff and by
+the think a packet runs before its data lands (`OnPreDataChanged`, tf_player_shared.cpp:1413-1430, *read*). The rules were
+already right (B903, B906); the place was not. A class beside the scene walked the timeline's ticks to keep every player's
+state, and a seek replayed a window of them. `CritBoostGlow` is now a field of the host's player, stepped as each packet
+lands, copied with a checkpoint, and gone with him. What outlives a player is the host's `CritBoostFeed`: a glow whose weapon
+was deleted and then stopped, still fading, and the list of demo charge crits the sound side emits from. The replay, its
+seek window and `TickRuns` are deleted. The install's two answers about a weapon (its type and its attributes) reach the
+host as `CritWeaponRules`.
+
+*Measured* on `b903_local.dem`: the `crit-glow` probe over the host finds the two boosts at ticks 177 and 829, where the
+timeline's walk found them, and the viewer drew `critgun_weaponmodel_red` on the view model from 177 and asked for
+`crit_power.wav` on that tick. *Not looked at or listened to.*

@@ -15,7 +15,7 @@ namespace Tf2DemoSalvage.Presentation;
 ///                            SoundCreate( CLocalPlayerFilter, entindex(), "Weapon_General.CritPower" )
 ///                            Play( loop, 1.0, 100 )                                                    (:7603-7611)
 /// </code>
-/// (`tf_player_shared.cpp`). Which loops live at a tick is <see cref="CritBoostEffects.Loops"/>'s; this turns their changes
+/// (`tf_player_shared.cpp`). Which loops live is the host's players' (<see cref="CritBoostGlow"/>); this turns their changes
 /// into starts and stops. **A loop is state, not an event**, so after a seek the playthrough's loops play (D270): a seek
 /// back reloads, which silences everything (`SoundPresenter.StopForReload`), and every loop alive is started again; a seek
 /// ahead stops nothing, so what plays on is kept and only the skipped ticks' changes are made. **Which it was is the sound
@@ -71,7 +71,7 @@ public sealed class CritPowerSounds
 
     /// <summary>One frame: the demo charges' crit sounds reached, the loops that ended stopped, then the loops that began started.</summary>
     /// <param name="tick">The frame's tick.</param>
-    /// <param name="loops">The loops alive at it (<see cref="CritBoostEffects.Loops"/>).</param>
+    /// <param name="loops">The loops alive at it (<see cref="DemoHost.CritBoostsInto"/>).</param>
     /// <param name="at">Where a player is drawn.</param>
     /// <param name="scripts">The sound scripts.</param>
     /// <param name="seeked">Whether the frame landed by a seek, whose emitted sounds are not started.</param>
@@ -80,7 +80,7 @@ public sealed class CritPowerSounds
     /// every loop playing — carried from where the reload was decided, never worked out again here (B903 merge review).
     /// </param>
     /// <param name="charges">
-    /// Every demo charge's crit added or removed so far, in tick order (<see cref="CritBoostEffects.ChargeCrits"/>), or null
+    /// Every demo charge's crit added or removed so far, in tick order (<see cref="CritBoostFeed.ChargeCrits"/>), or null
     /// for none: those after the last heard frame, up to this one, go out first (B906).
     /// </param>
     /// <returns>The stops and starts, valid until the next call.</returns>
