@@ -82,6 +82,12 @@ public sealed class ImpactDecalsConformanceTests
         Decals().ForEntity(7, 0, 0, static (_, _) => 0f).ShouldNotBeNull().Name.ShouldBe("decals/flesh/blood1");
     }
 
+    /// <remarks>`Impact` skips a decal whose group is flesh in Pyrovision or a truce (fx_impact.cpp:137-146), and no other.</remarks>
+    [TestCase(7, null)]
+    [TestCase(0, "decals/concrete/shot1")]
+    public void ForEntity_Bloodless_SkipsTheFleshGroupAlone(int surfaceProp, string? expected) =>
+        (Decals().ForEntity(surfaceProp, 0, 0, static (_, _) => 0f, bloodless: true)?.Name).ShouldBe(expected);
+
     [Test]
     public void ForEntity_ATransAlphaEntity_IsNoDecal()
     {

@@ -289,27 +289,6 @@ public sealed class AttachmentQueryTests
     }
 
     /// <summary>
-    /// A point five units along the bone's forward lies at local (5, 0, 0): the transpose of the rotation, not the
-    /// rotation. The box reaches 1 along X, so it is 4 outside, and 5 from the centre.
-    /// </summary>
-    [Test]
-    public void HitboxGap_APointAlongTheBonesForward_IsMeasuredInTheBonesFrame()
-    {
-        (float Outside, Vector3 FromCentre) gap =
-            Posed().HitboxGap(Entity, 0, new Vector3(100f, 205f, 300f)).ShouldNotBeNull();
-
-        gap.Outside.ShouldBe(4f, 1e-3f);
-        Near(gap.FromCentre, new Vector3(5f, 0f, 0f));
-    }
-
-    [TestCase(-1)]
-    [TestCase(1)]
-    public void HitboxGap_ForABoxTheSetLacks_IsNull(int box)
-    {
-        Posed().HitboxGap(Entity, box, Vector3.Zero).ShouldBeNull();
-    }
-
-    /// <summary>
     /// An item sharing no bone with its wearer hangs from the wearer's attachment — `m_iParentAttachment`, one-based — so
     /// its root bone is the attachment's world matrix: at (100, 201, 300), turned as the wearer is (B82).
     /// </summary>

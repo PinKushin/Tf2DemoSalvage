@@ -44,7 +44,7 @@ public sealed class FramePresenterTests
     }
 
     private static ViewFrame Frame(DemoTimeline? timeline = null, int tick = 4321) =>
-        new(timeline, null, null, tick, tick, false, false, null, 1280, 720, 0.016f, 0d, true, true, true, 2048, 50) { TransportPaused = true };
+        new(timeline, null, null, tick, tick, false, false, null, 1280, 720, 0.016f, 0d, true, true, true) { TransportPaused = true };
 
     /// <remarks>
     /// **The econ effects are decided at the pose, not the draw** (B69 g): the presenter hands the moment its decision and
@@ -186,11 +186,19 @@ public sealed class FramePresenterTests
         DemoTimeline timeline = SyntheticEffects.TimelineWrittenWith(PlayerFlagLayout.Current);
         LoadedMap map = SyntheticMap.Read(timeline.Precached);
 
-        // The light styles are the drawn host's (D283 group G), so the frame has one: a demo of one player, not yet played.
+        // The light styles are the drawn host's (D283 group G), and so are the decals: a demo of one player and two decals, played
+        // past the first.
         byte[] demo = SyntheticEffects.DemoWithLightStyles(
-            [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))], [], [], ["m"], []);
+            [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))], [], [], ["m"], [],
+            DecalEffectsTests.WorldDecal(20, 100f), DecalEffectsTests.WorldDecal(60, 200f));
         using DemoPlayback playback = new(
-            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => false), 0.25);
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => DecalEffectsTests.Client(map.DecalFaces), 0.25);
+
+        while (playback.Host.PlaybackTick < 40 && !playback.Host.Stopped)
+        {
+            playback.Host.RunFrame(playback.Host.IntervalPerTick);
+        }
+
         FramePresenter frames = Presenter(new TimelineMoments(timeline) { Playback = playback });
         FakeFrameDevice device = new();
 
@@ -200,23 +208,6 @@ public sealed class FramePresenterTests
         device.Calls.ShouldBe(
             [nameof(FakeFrameDevice.UpdateLightmap), nameof(FakeFrameDevice.UploadShotDecals), nameof(FakeFrameDevice.SetParticles)],
             "light styles first, because the decals and the particles are lit by them; the particles last, with the impacts joined");
-    }
-
-    /// <summary>
-    /// The model decals read the drawn host's fired dispatches (D283 group G), so the impacts on players are the ones it fired;
-    /// the control: with no playback there are none.
-    /// </summary>
-    [Test]
-    public void DecalFrameAt_WithAHostedPlayback_CarriesTheHostsDispatches()
-    {
-        DemoTimeline timeline = SyntheticEffects.TimelineWrittenWith(PlayerFlagLayout.Current);
-        byte[] demo = SyntheticEffects.Demo([new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))], [], [], []);
-        using DemoPlayback playback = new(
-            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => false), 0.25);
-
-        Presenter().DecalFrameAt(100).Dispatches.ShouldBeNull();
-        Presenter(new TimelineMoments(timeline) { Playback = playback }).DecalFrameAt(100).Dispatches
-            .ShouldBeSameAs(playback.Host.Effects.Dispatches);
     }
 
     /// <remarks>

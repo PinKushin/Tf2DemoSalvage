@@ -11,7 +11,17 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="Players">Every player in the PVS (<see cref="DemoHost.PlayersInto"/>).</param>
 /// <param name="Appearance">What the installed game says they look like.</param>
 /// <param name="Seconds">`gpGlobals->curtime`.</param>
-public sealed record ShotPoses(IReadOnlyList<ScenePlayer> Players, IPlayerAppearance Appearance, double Seconds);
+public sealed record ShotPoses(IReadOnlyList<ScenePlayer> Players, IPlayerAppearance Appearance, double Seconds)
+{
+    /// <summary>The props the host draws, whose worn items choose a player's body number; none for a trace, which reads no body.</summary>
+    public IReadOnlyList<SceneProp> Equipment { get; init; } = [];
+}
+
+/// <summary>A player's model as `CModelRender::AddDecal` is handed it: its mesh, its bones now and its body.</summary>
+/// <param name="Vertices">The model's corners, a triangle list.</param>
+/// <param name="Bones">Its skinning matrices.</param>
+/// <param name="Drawn">Whether a corner belongs to a body part `m_nBody` draws.</param>
+public sealed record DecalSkin(IReadOnlyList<WorldVertex> Vertices, IReadOnlyList<float[]> Bones, Func<int, bool> Drawn);
 
 /// <summary>
 /// The hitboxes of a map's players as a host has them posed, for the traces a client makes while its events fire (D283
@@ -48,19 +58,74 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
 
         lock (_gate)
         {
-            if (!ReferenceEquals(_posed, shot))
-            {
-                _posed = shot;
-                _asked.Clear();
-                _bodies.BeginTracePoses();
-            }
-
-            if (_asked.Add(entity))
-            {
-                Pose(shot, entity);
-            }
+            Ask(shot, entity);
 
             return _bodies.HitboxesOrUntested(entity, from, delta);
+        }
+    }
+
+    /// <summary>
+    /// A player's model for a decal: `CModelRender::AddDecal` sets up his bones itself, drawn or not, and hands
+    /// `CStudioRender::AddDecal` his `m_nBody`.
+    /// </summary>
+    /// <param name="shot">The frame asking.</param>
+    /// <param name="entity">The player.</param>
+    /// <returns>His skin, the caller's own; null for one with no skinned model here.</returns>
+    public DecalSkin? Skin(ShotPoses shot, int entity)
+    {
+        ArgumentNullException.ThrowIfNull(shot);
+
+        lock (_gate)
+        {
+            Ask(shot, entity);
+
+            if (_bodies.SkinningOf(entity) is not { } skin || models(skin.Model) is not { Geometry.Count: > 0 } frames)
+            {
+                return null;
+            }
+
+            IReadOnlyList<PropVertex> corners = frames.Geometry[0];
+
+            if (!_corners.TryGetValue(skin.Model, out WorldVertex[]? vertices))
+            {
+                IReadOnlyList<PropVertex> onward = frames.NextOf(0);
+                vertices = new WorldVertex[corners.Count];
+
+                for (int at = 0; at < vertices.Length; at++)
+                {
+                    vertices[at] = EntityModelSet.Packed(corners[at], at < onward.Count ? onward[at] : corners[at]);
+                }
+
+                _corners[skin.Model] = vertices;
+            }
+
+            float[][] bones = new float[skin.Bones.Count][];
+
+            for (int bone = 0; bone < bones.Length; bone++)
+            {
+                bones[bone] = [.. skin.Bones[bone]];
+            }
+
+            return new DecalSkin(
+                vertices, bones, at => EntityModelSet.Shows(skin.Parts, corners[at].BodyPart, corners[at].BodyModel, skin.Body));
+        }
+    }
+
+    /// <summary>Each struck model's corners as a decal copies them, once a model: a rebuild per decal was large-object garbage (finding 80).</summary>
+    private readonly Dictionary<string, WorldVertex[]> _corners = new(StringComparer.OrdinalIgnoreCase);
+
+    private void Ask(ShotPoses shot, int entity)
+    {
+        if (!ReferenceEquals(_posed, shot))
+        {
+            _posed = shot;
+            _asked.Clear();
+            _bodies.BeginTracePoses();
+        }
+
+        if (_asked.Add(entity))
+        {
+            Pose(shot, entity);
         }
     }
 
@@ -73,10 +138,19 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
                 continue;
             }
 
-            _made.Clear();
-            PlayerProps.Add([player], _made, shot.Appearance, NoBodygroups.Instance, curTime: (float)shot.Seconds);
-            foreach (SceneProp prop in _made)
+            // His model first: his body number is counted off its parts.
+            if (PlayerProps.ModelFor(player, shot.Appearance) is { } model)
             {
+                _bodies.HoldForTrace(model, models);
+            }
+
+            _made.Clear();
+            _made.AddRange(shot.Equipment);
+            PlayerProps.Add([player], _made, shot.Appearance, _bodies, curTime: (float)shot.Seconds);
+
+            for (int at = shot.Equipment.Count; at < _made.Count; at++)
+            {
+                SceneProp prop = _made[at];
                 _bodies.PoseForTrace(
                     prop with { Pose = prop.Pose with { HostBones = player.HostPose?.Bones } }, models, shot.Seconds);
             }

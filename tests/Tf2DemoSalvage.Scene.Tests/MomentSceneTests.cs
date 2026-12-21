@@ -2309,8 +2309,15 @@ public sealed class MomentSceneTests
         Prop(scene).DecalLight.ShouldBeSameAs(dark, "nothing changed: the kept instance");
     }
 
-    /// <summary>A colour-mesh static prop posed before any decal, with the pool it will be shot into.</summary>
-    private static (MomentScene Scene, EntityModelSet Models, ModelDecals Pool, LevelLighting Lighting) PosedBeforeItsDecal()
+    /// <remarks>
+    /// **The host places a decal before the frame's pose** (D283 group G), so the pose that draws it lights it with the full
+    /// state, as `engine.dll` does with the record's state built at load (`0x1800eac60`), and hands it to the instance. Posed
+    /// before the decal, it carries neither. Again after a `mat_phong` change, whose restore rebuilds the colour meshes and with
+    /// them the origins the light is built at (B720 review).
+    /// </remarks>
+    [TestCase(false, TestName = "Pose_AfterADecalWasPlaced_HandsItToThePropLit")]
+    [TestCase(true, TestName = "Pose_AfterASwitchChangeAndADecal_HandsItToThePropLit")]
+    public void Pose_ADecalPlacedSinceTheLast_IsTheInstancesAndLit(bool switched)
     {
         ModelDecals pool = new();
         EntityModelSet models = new()
@@ -2326,7 +2333,6 @@ public sealed class MomentSceneTests
             StaticPropColours = new Dictionary<int, float[]> { [PropModels.FirstStaticPropEntityIndex] = [.. Enumerable.Repeat(0.25f, 9)] },
             Decals = pool,
         };
-
         LevelLighting lighting = LevelLightingTests.Lit([LevelLightingTests.Lamp((0f, 0f, 120f), 400f)]);
         MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger())
         {
@@ -2339,243 +2345,34 @@ public sealed class MomentSceneTests
 
         scene.Build([], [], Info());
         scene.Pose(Info());
+        ModelInstance before = scene.Instances.ShouldHaveSingleItem();
+        (before.Decals is null, before.DecalLight is null).ShouldBe((true, true), "the control: posed before the decal");
 
-        return (scene, models, pool, lighting);
-    }
+        if (switched)
+        {
+            models.MaterialSwitches = new MaterialSwitches(BumpMapping: true, Phong: false);
+        }
 
-    /// <summary>Shoots the prop at lump 0, as the decal replay does after the pose.</summary>
-    private static void ShootTheProp(ModelDecals pool) =>
         pool.AddClipped(
-            DecalReplay.StaticPropKey(0), ModelDecalsDrawTests.Face, System.Numerics.Vector3.Zero,
+            ModelDecals.StaticPropKey(0), ModelDecalsDrawTests.Face, System.Numerics.Vector3.Zero,
             new System.Numerics.Vector3(-1.1f, 0f, 0f), 4f, 0).ShouldBeTrue("the control: the decal took");
+        scene.Pose(Info());
 
-    /// <remarks>
-    /// **The replay's real timing** (B642 review): `DecalEffects.StepOver` places a static prop's decals AFTER the pose — a
-    /// map's first frame, after a seek — and `MomentPresenter.PoseNow` poses once per build, so a paused viewer never poses
-    /// again. The first draw must still light the decal with the full state, as `engine.dll` does with the record's state
-    /// built at load (`0x1800eac60`), not with the prop's own flags-6 light.
-    /// </remarks>
-    [Test]
-    public void LightDecalHolders_ADecalPlacedAfterThePose_IsLitAtTheFirstDraw()
-    {
-        (MomentScene scene, EntityModelSet models, ModelDecals pool, LevelLighting lighting) = PosedBeforeItsDecal();
         ModelInstance prop = scene.Instances.ShouldHaveSingleItem();
-
-        prop.DecalLight.ShouldBeNull("the control: posed before the decal, it carries none");
-
-        ShootTheProp(pool);
-        ModelDecals.SourceOf(prop, ModelDecals.LightFor(prop, pool).DecalLit)
-            .ShouldBe(DecalLightSource.Fallback, "the control: placed and not yet lit, it is the defect's fallback");
-
-        models.LightDecalHolders();
-
-        (Content.Bsp.AmbientCube? light, SunLight? sun, IReadOnlyList<Content.Bsp.LocalLight>? locals, bool decalLit) = ModelDecals.LightFor(prop, pool);
-
+        prop.Decals.ShouldBeSameAs(pool.For(ModelDecals.StaticPropKey(0)).ShouldNotBeNull());
+        (Content.Bsp.AmbientCube? light, SunLight? sun, IReadOnlyList<Content.Bsp.LocalLight>? locals, bool decalLit) = ModelDecals.LightFor(prop);
         ModelDecals.SourceOf(prop, decalLit).ShouldBe(DecalLightSource.DecalLight, "no fallback for a colour-mesh holder");
         (float x, float y, float z) = models.IlluminationPoint(scene.StaticProps[0], scene.StaticProps[0].Pose);
         (Content.Bsp.PointLighting full, SunLight? fullSun) = lighting.StaticPropFullLightingAt(PropModels.FirstStaticPropEntityIndex, x, y, z);
-
-        decalLit.ShouldBeTrue("the first draw takes the decal light");
         light.ShouldBe(full.Cube);
         sun.ShouldBe(fullSun);
         locals.ShouldNotBeNull().ShouldHaveSingleItem().ShouldBe(full.Locals.ShouldHaveSingleItem(), "the style-0 lamp the colours hold");
-    }
 
-    /// <remarks>
-    /// **A paused seek** (B642 review): the seek clears the props' decals and the replay places them again, with no pose
-    /// between. The light follows the pool: gone with the decals, back with the new ones, all without a pose.
-    /// </remarks>
-    [Test]
-    public void LightDecalHolders_APausedSeekClearsThenReplacesTheDecal_FollowsThePoolWithoutAPose()
-    {
-        (MomentScene scene, EntityModelSet models, ModelDecals pool, _) = PosedBeforeItsDecal();
-        ModelInstance prop = scene.Instances.ShouldHaveSingleItem();
-
-        ShootTheProp(pool);
-        models.LightDecalHolders();
-        ModelDecals.LightFor(prop, pool).DecalLit.ShouldBeTrue("the control: lit before the seek");
-
-        pool.ClearWhere(DecalReplay.IsStaticPropKey);
-        models.LightDecalHolders();
-        pool.LateLightOf(DecalReplay.StaticPropKey(0)).ShouldBeNull("the seek took the decal and its light");
-
-        ShootTheProp(pool);
-        models.LightDecalHolders();
-        ModelDecals.LightFor(prop, pool).DecalLit.ShouldBeTrue("replayed after the seek, lit again with no pose");
-        models.LateDecalLights.ShouldBe(2, "lit once per change of the pool");
-    }
-
-    /// <remarks>
-    /// **Only a static prop's decals relight** (B642 review 3): a player's decal, heal, über, class change or cloak changes
-    /// the pool, and none of them changes a static prop's light. The pass is counted; the prop's decal is the control.
-    /// </remarks>
-    [Test]
-    public void LightDecalHolders_APlayersDecalThenAPropsDecal_RelightsOnlyForTheProps()
-    {
-        (_, EntityModelSet models, ModelDecals pool, _) = PosedBeforeItsDecal();
-
-        models.LightDecalHolders();
-        int passes = models.DecalLightPasses;
-
-        pool.AddClipped(4, ModelDecalsDrawTests.Face, System.Numerics.Vector3.Zero, new System.Numerics.Vector3(-1.1f, 0f, 0f), 4f, 0)
-            .ShouldBeTrue("the control: the player's decal took");
-        pool.Clear(4);
-        models.LightDecalHolders();
-        models.DecalLightPasses.ShouldBe(passes, "a player's decal kept and cleared lights nothing");
-
-        ShootTheProp(pool);
-        models.LightDecalHolders();
-        models.DecalLightPasses.ShouldBe(passes + 1, "the prop's decal does");
-    }
-
-    /// <remarks>
-    /// **A new pool is lit whatever its version** (B642 review 3): two pools each holding one prop decal share a static
-    /// version, so a pass that compared versions alone would skip the second.
-    /// </remarks>
-    [Test]
-    public void LightDecalHolders_ThePoolSwappedForOneOfTheSameVersion_LightsTheNewPool()
-    {
-        (_, EntityModelSet models, ModelDecals first, _) = PosedBeforeItsDecal();
-        ModelDecals second = new();
-
-        ShootTheProp(first);
-        ShootTheProp(second);
-        second.StaticPropVersion.ShouldBe(first.StaticPropVersion, "the control: the versions match");
-
-        models.LightDecalHolders();
-        models.Decals = second;
-        models.LightDecalHolders();
-
-        second.LateLightOf(DecalReplay.StaticPropKey(0)).ShouldNotBeNull();
-    }
-
-    /// <remarks>
-    /// **A pass allocates nothing of its own** (B642 review 3): its key and light lists are reused and walked by struct
-    /// enumerators. Measured on a pass with nothing left to light, after a warm pass has grown the lists.
-    /// </remarks>
-    [Test]
-    public void LightDecalHolders_APassWithNothingToLight_AllocatesNothing()
-    {
-        (_, EntityModelSet models, ModelDecals pool, _) = PosedBeforeItsDecal();
-
-        ShootTheProp(pool);
-        models.LightDecalHolders();
-        pool.ClearWhere(DecalReplay.IsStaticPropKey);
-        models.LightDecalHolders();
-        ShootTheProp(pool);
-        models.LightDecalHolders();
-        pool.ClearWhere(DecalReplay.IsStaticPropKey);
-
-        int passes = models.DecalLightPasses;
-        long before = System.GC.GetAllocatedBytesForCurrentThread();
-        models.LightDecalHolders();
-        long allocated = System.GC.GetAllocatedBytesForCurrentThread() - before;
-
-        models.DecalLightPasses.ShouldBe(passes + 1, "the control: the pass ran");
-        allocated.ShouldBe(0);
-    }
-
-    /// <remarks>
-    /// **A decal placed before the level's lighting is precached is lit once it is** (B642 review 3 follow-up): a map's
-    /// colours reset the origins, and the origins are recorded only when the next pack precaches the static props. A decal
-    /// step that ran in between found no origin and marked the pool lit; with nothing else changing the pool, a paused
-    /// viewer would draw that decal under the prop's own flags-6 light for ever. The precache must re-open the pass.
-    /// </remarks>
-    [Test]
-    public void LightDecalHolders_ADecalPlacedBeforeThePrecache_IsLitOnceThePrecacheRecordsItsOrigin()
-    {
-        Content.Bsp.AmbientCube cube = new((0.1f, 0.2f, 0.3f), default, default, default, default, default);
-        ModelDecals pool = new();
-        EntityModelSet models = new()
-        {
-            Geometry = _ => new PropModels.ModelFrames(
-                [new[] { new PropVertex(0, 0f, 0f, 0f, 0f, MaterialIndex: 3), new PropVertex(1, 0f, 0f, 0f, 0f, MaterialIndex: 3), new PropVertex(2, 0f, 0f, 0f, 0f, MaterialIndex: 3) }],
-                new Dictionary<int, (int Start, int Frames, float CyclesPerSecond)> { [0] = (0, 1, 0f) },
-                [0],
-                [true])
-            {
-                StudioFlags = Content.Assets.StudioModelFlags.StaticProp,
-            },
-            StaticPropColours = new Dictionary<int, float[]> { [PropModels.FirstStaticPropEntityIndex] = [.. Enumerable.Repeat(0.25f, 9)] },
-            StaticPropFullLighting = (_, _, _, _) => (Content.Bsp.PointLighting.Bounce(cube), null),
-            StaticProps = [PropModels.StaticModel(new Content.Bsp.BspStaticProp("models/props/dome.mdl", 0f, 0f, 100f, 0f, 0f, 0f, 1f), 0)],
-            Decals = pool,
-        };
-
-        ShootTheProp(pool);
-        models.LightDecalHolders();
-        pool.LateLightOf(DecalReplay.StaticPropKey(0)).ShouldBeNull("the control: no origin recorded yet, nothing lit");
-
-        models.Add([]);
-        models.LightDecalHolders();
-
-        pool.LateLightOf(DecalReplay.StaticPropKey(0)).ShouldNotBeNull("lit once the precache recorded the origin").Cube.ShouldBe(cube);
-    }
-
-    /// <remarks>
-    /// **A switch change builds the colour meshes again, and their decal origins with them** (B720 review): TF2's restore
-    /// after a `mat_bumpmap` or `mat_phong` change rebuilds the static props' colour data (`engine.dll` `FUN_1800f7b40`,
-    /// `CModelRender` +0x78). Clearing the origins and leaving them unrecorded would leave a decal placed after the change
-    /// under the prop's flags-6 light for good. The dome stays coloured under `mat_phong 0` (no `$phong` material), so it
-    /// must stay lit.
-    /// </remarks>
-    [Test]
-    public void LightDecalHolders_ADecalPlacedAfterASwitchChange_IsLit()
-    {
-        Content.Bsp.AmbientCube cube = new((0.1f, 0.2f, 0.3f), default, default, default, default, default);
-        ModelDecals pool = new();
-        EntityModelSet models = new()
-        {
-            Geometry = _ => new PropModels.ModelFrames(
-                [new[] { new PropVertex(0, 0f, 0f, 0f, 0f, MaterialIndex: 3), new PropVertex(1, 0f, 0f, 0f, 0f, MaterialIndex: 3), new PropVertex(2, 0f, 0f, 0f, 0f, MaterialIndex: 3) }],
-                new Dictionary<int, (int Start, int Frames, float CyclesPerSecond)> { [0] = (0, 1, 0f) },
-                [0],
-                [true])
-            {
-                StudioFlags = Content.Assets.StudioModelFlags.StaticProp,
-            },
-            StaticPropColours = new Dictionary<int, float[]> { [PropModels.FirstStaticPropEntityIndex] = [.. Enumerable.Repeat(0.25f, 9)] },
-            StaticPropFullLighting = (_, _, _, _) => (Content.Bsp.PointLighting.Bounce(cube), null),
-            StaticProps = [PropModels.StaticModel(new Content.Bsp.BspStaticProp("models/props/dome.mdl", 0f, 0f, 100f, 0f, 0f, 0f, 1f), 0)],
-            Decals = pool,
-        };
-
-        models.Add([]);
-        models.MaterialSwitches = new MaterialSwitches(BumpMapping: true, Phong: false);
-
-        ShootTheProp(pool);
-        models.LightDecalHolders();
-
-        pool.LateLightOf(DecalReplay.StaticPropKey(0)).ShouldNotBeNull().Cube.ShouldBe(cube);
-    }
-
-    /// <remarks>
-    /// **A pass that lights a holder allocates nothing either** (B642 review 3 follow-up): the prop is shot again under
-    /// unchanged light, so the pass walks a holder, asks for its full state, takes the kept instance back and refills the
-    /// late lights. The empty pass above cannot see an allocation in that half.
-    /// </remarks>
-    [Test]
-    public void LightDecalHolders_APassOverAHolderUnderUnchangedLight_AllocatesNothing()
-    {
-        (_, EntityModelSet models, ModelDecals pool, _) = PosedBeforeItsDecal();
-
-        ShootTheProp(pool);
-        models.LightDecalHolders();
-        DecalLighting kept = pool.LateLightOf(DecalReplay.StaticPropKey(0)).ShouldNotBeNull("the control: the warm pass lit it");
-        ShootTheProp(pool);
-        models.LightDecalHolders();
-        ShootTheProp(pool);
-
-        int passes = models.DecalLightPasses;
-        int lights = models.LateDecalLights;
-        long before = System.GC.GetAllocatedBytesForCurrentThread();
-        models.LightDecalHolders();
-        long allocated = System.GC.GetAllocatedBytesForCurrentThread() - before;
-
-        models.DecalLightPasses.ShouldBe(passes + 1, "the control: the pass ran");
-        models.LateDecalLights.ShouldBe(lights + 1, "the control: it lit the holder");
-        pool.LateLightOf(DecalReplay.StaticPropKey(0)).ShouldBeSameAs(kept, "the control: the kept instance, nothing rebuilt");
-        allocated.ShouldBe(0);
+        // What an instance was given is not the pool's next state: the frame in flight draws from it (the render thread).
+        PlacedModelDecals given = prop.Decals!;
+        int corners = given.Vertices.Count;
+        pool.ClearAll();
+        given.Vertices.Count.ShouldBe(corners);
     }
 
     /// <remarks>

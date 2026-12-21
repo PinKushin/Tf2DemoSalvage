@@ -165,7 +165,7 @@ public sealed class CheckpointPass : IDisposable
 
                 // Before the tick is published, as its checkpoint is (`Reached`).
                 shots?[tick - timeline.FirstTick] = posing.Step.Shot;
-                kept += Into.Keep(tick, posing.Models, posing.Moments.Source, drawn: shots is not null, decals: posing.Decals) ? 1 : 0;
+                kept += Into.Keep(tick, posing.Models, posing.Moments.Source, drawn: shots is not null) ? 1 : 0;
                 Volatile.Write(ref _reached, tick);
             }
 
@@ -197,18 +197,6 @@ public sealed record Posing(DemoTimeline Timeline, EntityModelSet Models, Moment
 {
     /// <summary>Its light step.</summary>
     internal LightStep Step { get; } = new(Moments, Moment, Models);
-
-    /// <summary>
-    /// Places a tick's decals, as the demo's camera posed it (`DecalEffects.Advance` of the pass's own, D270); null places none.
-    /// </summary>
-    public Action<int>? Places
-    {
-        get => Step.Decals;
-        init => Step.Decals = value;
-    }
-
-    /// <summary>Copies the decals <see cref="Places"/> placed, for each checkpoint (`DecalEffects.SaveDecals`, D270); null keeps none.</summary>
-    public Func<object?>? Decals { get; init; }
 
     /// <summary>
     /// The demo's own camera, which the pass culls and sets bones up by (D272); a `DemoCamera` of the pass's own, never

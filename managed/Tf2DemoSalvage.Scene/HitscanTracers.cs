@@ -118,9 +118,6 @@ public readonly record struct ShotImpact(
     /// frame it lands in, a tick after <see cref="Tick"/> when it was due inside the tick before. Null off the host.
     /// </summary>
     public int? FrameTick { get; init; }
-
-    /// <summary>The tick of the frame it lands in: <see cref="FrameTick"/>, or <see cref="Tick"/> off the host.</summary>
-    public int LandsAt => FrameTick ?? Tick;
 }
 
 /// <summary>Which bullets of a demo's shots draw a tracer, and where each ends (B415).</summary>

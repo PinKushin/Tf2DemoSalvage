@@ -29,7 +29,7 @@ public sealed partial class CheckpointPassTests
     /// <summary>
     /// A tracer every four ticks over <paramref name="from"/>..<paramref name="to"/>, each passing <see cref="Listening"/> —
     /// 0.06 s apart, inside the 0.1 s wait, so every other one whizzes and which ones is the wait carried from the first —
-    /// clear of the scout, shot by nobody posed: tracers with no map (`BurstEffects.Given`, as `DecalEffects.Given`).
+    /// clear of the scout, shot by nobody posed: tracers with no map (`BurstEffects.Given`).
     /// </summary>
     private static BurstWorld TracerWorld(int from, int to) =>
         new(

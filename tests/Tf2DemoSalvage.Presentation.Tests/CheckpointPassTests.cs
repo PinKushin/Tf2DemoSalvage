@@ -1139,36 +1139,6 @@ public sealed partial class CheckpointPassTests
     }
 
     /// <summary>
-    /// **Each checkpoint keeps the decals as its tick's landings left them** (D270): the pass saves them after stepping the
-    /// tick, so a seek restores what a playthrough held there. The save here names the last tick the landings stepped.
-    /// </summary>
-    [Test]
-    public void Pass_EveryCheckpointsDecals_AreSavedAfterItsTicksLandings()
-    {
-        using CheckpointPass pass = new(
-            DemoTimeline.Build(Bytes),
-            static _ =>
-            {
-                int stepped = int.MinValue;
-
-                return Pipe.Over(DemoTimeline.Build(Bytes)).Posing with
-                {
-                    Places = tick => stepped = tick,
-                    Decals = () => stepped,
-                };
-            },
-            NullLogger.Instance);
-
-        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
-        pass.Failed.ShouldBeNull();
-
-        for (int tick = SceneCheckpoints.SpacingTicks; tick <= 900; tick += SceneCheckpoints.SpacingTicks)
-        {
-            pass.Into.DecalsAt(tick).ShouldBe(tick, $"the decals at {tick}");
-        }
-    }
-
-    /// <summary>
     /// **A seek's deck is a function of its tick alone** (D270; B876 review 7 H, the lead's design): the same seek to 450
     /// twice in one session, with the HUD dealing a script at 800 in between, lands the same deck — a fresh one with the
     /// window's view deals (none here). The control: the HUD sound moved the deck.
@@ -1551,7 +1521,7 @@ public sealed partial class CheckpointPassTests
         /// while a seek is held, and the transport's own pause beside it (step 2a review 7).
         /// </summary>
         public ViewFrame Frame(double shown) =>
-            new(Timeline, null, null, (int)shown, shown, Playing && !Frames.Holding, false, null, 1280, 720, 0.016f, DemoSeconds ?? (Playing && !Frames.Holding ? Timeline.IntervalPerTick : 0d), true, true, true, 2048, 50) { TransportPaused = !Playing };
+            new(Timeline, null, null, (int)shown, shown, Playing && !Frames.Holding, false, null, 1280, 720, 0.016f, DemoSeconds ?? (Playing && !Frames.Holding ? Timeline.IntervalPerTick : 0d), true, true, true) { TransportPaused = !Playing };
 
         private ViewFrame Shows(double shown)
         {

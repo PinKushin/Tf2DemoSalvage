@@ -351,9 +351,6 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// </summary>
     public EffectFeeds? Effects => Playback?.Host.Effects;
 
-    /// <summary>The effect dispatches of <see cref="Effects"/>; null with no host.</summary>
-    public EffectDispatchFeed? Dispatches => Effects?.Dispatches;
-
     /// <summary>
     /// The doors as the drawn host's entities stand (D283 group G): what a footstep's ground trace and a decal riding a door
     /// meet now.

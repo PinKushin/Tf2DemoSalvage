@@ -62,7 +62,7 @@ public sealed class EffectFeeds
 
         return Explosions.Record(className, effect, tick, isPlayer, place, localTeam, frameTick) ||
             Shots.Record(className, effect, tick, shooter, place) ||
-            Decals.Record(className, effect, tick) ||
+            Decals.Record(className, effect, tick, place) ||
             Blood.Record(className, effect, tick, isPlayer) ||
             Dispatches.Record(className, effect, tick, place, frameTick, entity) ||
             TfParticleEffects.Record(className, effect, tick) ||

@@ -41,7 +41,24 @@ public sealed class LoadedMap
         Lighting = lighting;
         Problem = problem;
         _game = game;
+        _decalFaces = new Lazy<DecalWorld>(() => level.Leaves is { } tree && level.LeafFaces is { } leafFaces
+            ? DecalWorld.From(tree, leafFaces, level.Surfaces, level.Terrain)
+            : DecalWorld.Empty);
+        DecalAssets = assets is null
+            ? null
+            : new DecalAssets(assets.DecalMaterials, assets.Shaders, assets.Lightmaps.Rectangles, assets.PlacedProps);
     }
+
+    private readonly Lazy<DecalWorld> _decalFaces;
+
+    /// <summary>
+    /// The map as `R_DecalShoot` and `R_LightVec` walk it, built once on first use: the drawn host, the walk ahead's and the
+    /// frame's light all read it, on two threads.
+    /// </summary>
+    public DecalWorld DecalFaces => _decalFaces.Value;
+
+    /// <summary>What a decal is placed with of the map's assets; null when they would not load.</summary>
+    public DecalAssets? DecalAssets { get; }
 
     private readonly GameContent _game;
 

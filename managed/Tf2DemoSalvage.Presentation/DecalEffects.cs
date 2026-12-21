@@ -1,929 +1,171 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Numerics;
 
 using Microsoft.Extensions.Logging;
 
-using Tf2DemoSalvage.Animation.Animating;
-using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Content.Assets;
-using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Render;
 using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation;
 
-/// <summary>What one frame's decals are stepped against.</summary>
-/// <param name="Timeline">The loaded demo, or null.</param>
-/// <param name="Loaded">The loaded map, or null.</param>
-/// <param name="Game">The game's content, or null without an install.</param>
-/// <param name="Tick">The whole tick being shown.</param>
-/// <param name="PlayersShown">The players as the frame drew them when the frame is of <paramref name="Tick"/>; null otherwise.</param>
-/// <param name="Bullets">The shots the host fired, and its doors.</param>
-/// <param name="MaxDecals">`r_decals`.</param>
-/// <param name="MaxModelDecals">`r_maxmodeldecal`.</param>
-/// <param name="Dispatches">The drawn host's fired effect dispatches (D283 group G), whose impacts on entities decal them; null for none.</param>
-public readonly record struct DecalFrame(
-    DemoTimeline? Timeline,
-    LoadedMap? Loaded,
-    GameContent? Game,
-    int Tick,
-    IReadOnlyList<ScenePlayer>? PlayersShown,
-    BulletScene Bullets,
-    int MaxDecals,
-    int MaxModelDecals,
-    EffectDispatchFeed? Dispatches = null);
-
-/// <summary>Every decal a playthrough held at a tick, as <see cref="DecalEffects.SaveDecals"/> copied it (D270).</summary>
-/// <param name="Models">The model pool, the static props' share included, oldest first.</param>
-/// <param name="World">The world's walk and pool, or null before it was made.</param>
-/// <param name="Holders">Each player as the last step saw him, whose next change may wipe his decals.</param>
-/// <param name="Tick">The tick the model decals were brought to.</param>
-public sealed record SavedDecals(SavedModelDecals Models, SavedDecalWalk? World, IReadOnlyDictionary<int, ScenePlayer> Holders, int Tick);
-
-/// <summary>What a map's assets hold that the decals read, as data (D214).</summary>
-/// <param name="DecalMaterials">Decal material names to their table indices.</param>
-/// <param name="Shaders">Each material's shader, by index.</param>
-/// <param name="Lightmaps">The lightmap atlas's rectangles, by face.</param>
-/// <param name="PlacedProps">The static props, by their index in the map's lump.</param>
-internal sealed record DecalAssets(
-    IReadOnlyDictionary<string, int> DecalMaterials,
-    IReadOnlyList<string> Shaders,
-    IReadOnlyList<AtlasRect> Lightmaps,
-    IReadOnlyDictionary<int, PlacedProp> PlacedProps);
-
-/// <summary>What a loaded map holds that the decals read, as data (D214): a test supplies it by hand.</summary>
-/// <param name="Level">The map's geometry.</param>
-/// <param name="Impacts">Every bullet the drawn host's shots stopped so far.</param>
-/// <param name="ImpactDecals">The decal a struck surface takes, or null when the map's content would not load.</param>
+/// <summary>What the decals of one frame are drawn on.</summary>
+/// <param name="Faces">The map as the decal walk sees it.</param>
+/// <param name="Assets">The map's loaded materials and lightmap atlas.</param>
 /// <param name="Doors">The doors as the drawn host's entities stand.</param>
-/// <param name="Assets">The map's assets, or null when they would not load.</param>
-internal sealed record DecalMap(
-    MapLevel Level,
-    IReadOnlyList<ShotImpact> Impacts,
-    ImpactDecals? ImpactDecals,
-    SolidBrushEntities Doors,
-    DecalAssets? Assets);
+public sealed record DecalMap(DecalWorld Faces, DecalAssets Assets, SolidBrushEntities Doors);
 
-/// <summary>What a frame's map and game hold that the decals read.</summary>
-/// <param name="Map">The map, or null.</param>
-/// <param name="Surfaces">The game's surface properties, or null without a game.</param>
-internal readonly record struct DecalContent(DecalMap? Map, VphysicsSurfaceProps? Surfaces);
-
-/// <summary>
-/// The decals a demo leaves: bullet holes and the demo's own decal events on the world and its static props, and the
-/// server's impacts and the client's bullets on players' models (B415, B421).
-/// </summary>
+/// <summary>The device's copy of the world's decals (B415): the drawn host's pool as a mesh, uploaded when it changed.</summary>
 /// <remarks>
-/// **Moved out of `MainForm` whole** (D214, thin view slice 2), where it was `StepDecals`, `StepModelDecals`,
-/// `ReplayModelDecals` and the twenty methods they called: the same arithmetic, the same order, the same seeds. The
-/// view's side is the constructor, one <see cref="Step"/> a frame, and <see cref="ClearMap"/>.
-///
-/// **A seek lands with the playthrough's decals** (D270, D295): the checkpoint pass steps every tick as a played frame does
-/// (<see cref="Advance"/>) and keeps the pools (<see cref="SaveDecals"/>); a seek puts the newest back and advances its
-/// pre-roll the same way. A seek-time replay over the ticks skipped stood in for that until D283 and is gone.
-///
-/// **A presenter (D90): it decides WHICH decals exist and where.** Clipping one to the world is `WorldDecals`,
-/// projecting one onto a model is `ModelDecals`, both Scene's; drawing them is the device's, reached through
-/// <see cref="IDecalUpload"/>.
-///
-/// **It emits no sound itself** (D92). A client bullet's landing sound is decided here, because whether a player
-/// stopped it is, and is returned from <see cref="Step"/> for the caller to hand to the sound presenter.
+/// **It places nothing** (D283 group G): which decals exist is the host's client's (<see cref="ClientDecals"/>), placed as
+/// each event fires, so a seek draws the playthrough's (D270). A model's decals ride its instance
+/// (<see cref="ModelInstance.Decals"/>). `r_decals` and `r_maxmodeldecal` are read there too.
 /// </remarks>
-public sealed class DecalEffects
+/// <param name="render">The render log.</param>
+public sealed class DecalEffects(ILogger render)
 {
-    /// <summary>How far behind the frame an impact may be and still be projected: a frame's worth at any playback rate this runs.</summary>
-    private const int ModelDecalArrivalTicks = 8;
+    /// <summary>The pool last uploaded and how it stood: a seek draws another host's, whose version says nothing of this one's.</summary>
+    private WorldDecals? _uploaded;
 
-    /// <summary>`FL_DUCKING`.</summary>
-    private const int Ducking = 1 << 1;
-
-    private readonly IPosedEntities _models;
-
-    private readonly ILogger _renderLog;
-
-    /// <summary>The frame being stepped, for the methods <see cref="Step"/> calls.</summary>
-    private DecalFrame _frame;
-
-    /// <summary>What that frame's map and game hold.</summary>
-    private DecalContent _content;
-
-    /// <summary>The map <see cref="_map"/> was read out of.</summary>
-    private LoadedMap? _mapOf;
-
-    /// <summary>That map as data, made once a map.</summary>
-    private DecalMap? _map;
-
-    /// <summary>The world's decals, replayed from the demo — built on the first frame of a map, dropped with it.</summary>
-    private DecalReplay? _decalReplay;
-
-    /// <summary>The demo <see cref="_decalReplay"/> walks: another demo starts it again; another host of this one reads on.</summary>
-    private DemoTimeline? _decalTimeline;
-
-    /// <summary>The walk a restore put back before the walk was made, for <see cref="DecalReplayOf"/> to take (D270).</summary>
-    private SavedDecalWalk? _restoredWalk;
-
-    /// <summary>The map as both engine walks see it — the decal walk and `R_LightVec` — built once per map.</summary>
-    private DecalWorld? _decalWorld;
-
-    /// <summary>Every entity's model decals, drawn by the device after each model.</summary>
-    private readonly ModelDecals _modelDecals = new();
-
-    /// <summary>The server's impacts on entities the drawn host has fired, in fire order.</summary>
-    private readonly List<(int Index, SceneEffectDispatch Dispatch)> _entityImpacts = [];
-
-    /// <summary>The dispatch feed <see cref="_entityImpacts"/> was read from.</summary>
-    private EffectDispatchFeed? _entityImpactsOf;
-
-    /// <summary>How much of that feed has been read.</summary>
-    private int _entityImpactsRead;
-
-    /// <summary>The impact and bullet lists last checked for tick order, and whether each was in it.</summary>
-    private object? _impactsOrderOf;
-
-    private bool _impactsInOrder;
-
-    private object? _bulletsOrderOf;
-
-    private bool _bulletsInOrder;
-
-    /// <summary>The tick model decals were last brought up to; a step back clears them.</summary>
-    private int _modelDecalTick = int.MinValue;
-
-    /// <summary>Each player's state at the last step, for the changes that clear its decals.</summary>
-    private readonly Dictionary<int, ScenePlayer> _decalHolders = [];
-
-    /// <summary>The pool version last uploaded, so an unchanged pool costs nothing.</summary>
-    private int _decalVersion = -1;
-
-    private readonly List<PlacedDecal> _placedDecals = [];
-    private readonly List<WorldVertex> _decalVertices = [];
-    private readonly List<WorldBatch> _decalBatches = [];
-
-    /// <summary>Whether the terrain decals' first count has been logged.</summary>
-    private bool _reportedTerrainDecals;
-
-    /// <summary>Whether the static prop decals' refusals have been logged.</summary>
-    private bool _reportedPropRefusals;
+    private int _version;
 
     /// <summary>The summed origins of the doors carrying decals when the mesh was last built.</summary>
-    private Vector3 _decalDoorsAt;
+    private Vector3 _doorsAt;
+
+    private readonly List<PlacedDecal> _placed = [];
+    private readonly List<WorldVertex> _vertices = [];
+    private readonly List<WorldBatch> _batches = [];
 
     /// <summary>The decal runs on brush entities, drawn after them; reused.</summary>
-    private readonly List<WorldBatch> _entityDecalBatches = [];
+    private readonly List<WorldBatch> _entityBatches = [];
 
-    /// <summary>The view's own: the model set it draws with.</summary>
-    /// <param name="models">The posed entities, for hitboxes and skinning.</param>
-    /// <param name="render">The render log.</param>
-    public DecalEffects(EntityModelSet models, ILogger render)
-        : this(models, render, models)
-    {
-    }
+    /// <summary>Whether the terrain decals' first count has been logged.</summary>
+    private bool _reportedTerrain;
 
-    /// <summary>Over posed entities, with the model set that lights static props' decals apart (B642 review 3).</summary>
-    /// <param name="models">The posed entities, for hitboxes and skinning.</param>
-    /// <param name="render">The render log.</param>
-    /// <param name="lighting">The model set whose pose reads this pool and lights its static props' decals.</param>
-    internal DecalEffects(IPosedEntities models, ILogger render, EntityModelSet lighting)
-        : this(models, render)
-    {
-        ArgumentNullException.ThrowIfNull(lighting);
+    /// <summary>Whether the model decals' first count and refusals have been logged.</summary>
+    private bool _reportedModels;
 
-        // The pool the device draws, so the model pass lights only a static prop that holds a decal (B642), and the light
-        // for one the replay decals after the pose, built once the step is done.
-        lighting.Decals = _modelDecals;
-        _lightDecalHolders = lighting.LightDecalHolders;
-    }
-
-    /// <summary>Over any posed entities.</summary>
-    /// <param name="models">The posed entities, for hitboxes and skinning.</param>
-    /// <param name="render">The render log.</param>
-    public DecalEffects(IPosedEntities models, ILogger render)
-    {
-        _models = models;
-        _renderLog = render;
-    }
-
-    /// <summary>How many model decals are held, for an instrument.</summary>
-    internal int ModelDecalCount => _modelDecals.Count;
-
-    /// <summary>How many server impacts and client bullets the last model-decal step looked at, counted in its loops.</summary>
-    internal (int Impacts, int Bullets) ModelDecalExamined { get; private set; }
-
-    /// <summary>
-    /// `RemoveAllDecalsFromAllModels`, which the engine's restore calls on `MATERIAL_RESTORE_VERTEX_FORMAT_CHANGED`
-    /// (`engine.dll` `FUN_1800f7b40`, `CModelRender` +0x50): a `mat_bumpmap` or `mat_phong` change takes every model's
-    /// decals, the static props' too, and nothing places them again until a seek puts back a playthrough's (B720) — as
-    /// TF2's own way back, a reload and a skip, places them again.
-    /// </summary>
-    public void RemoveAllModelDecals()
-    {
-        _modelDecals.ClearAll();
-        _decalHolders.Clear();
-    }
-
-    /// <summary>
-    /// A copy of every decal and what places the next (D270): the model pool, the world's walk and pool, and each player as
-    /// last seen, for a checkpoint — kept by the checkpoint pass, which advances every tick as a played frame steps.
-    /// </summary>
-    /// <returns>The copy.</returns>
-    public SavedDecals SaveDecals() =>
-        new(_modelDecals.Save(), _decalReplay?.Save(), new Dictionary<int, ScenePlayer>(_decalHolders), _modelDecalTick);
-
-    /// <summary>
-    /// Puts back what <see cref="SaveDecals"/> copied — or, for null, the decals of a demo's first frame: none — so a seek's
-    /// pre-roll advances on from the playthrough's state (D270).
-    /// </summary>
-    /// <param name="saved">The copy, or null.</param>
-    /// <remarks>
-    /// The world's walk reads on over whichever host the next step draws (<see cref="DecalReplay.Impacts"/>); made later, it
-    /// takes the copy when it is made.
-    /// </remarks>
-    public void RestoreDecals(SavedDecals? saved)
-    {
-        _modelDecals.Restore(saved?.Models);
-        _decalHolders.Clear();
-
-        foreach ((int entity, ScenePlayer player) in saved?.Holders ?? new Dictionary<int, ScenePlayer>())
-        {
-            _decalHolders[entity] = player;
-        }
-
-        _modelDecalTick = saved?.Tick ?? int.MinValue;
-        _restoredWalk = _decalReplay is null ? saved?.World : null;
-        _decalReplay?.Restore(saved?.World);
-        _decalVersion = -1;
-    }
-
-    /// <summary>Forgets what belonged to the map that is going: its decal pool and its walk.</summary>
+    /// <summary>Forgets what was uploaded for the map that is going; the device's copy goes with its world.</summary>
     public void ClearMap()
     {
-        // The decal pool is the map's; the device's copy goes with ClearWorld.
-        _decalReplay = null;
-        _decalTimeline = null;
-        _restoredWalk = null;
-        _decalVersion = -1;
-        _decalWorld = null;
-
-        // **The model decals go too** (B642 follow-up): a static prop's key is its lump index, so the old map's prop decals
-        // would land on the new map's prop at that index, and every entity index names someone new.
-        _modelDecals.ClearAll();
-        _modelDecalTick = int.MinValue;
-        _decalHolders.Clear();
+        _uploaded = null;
+        _placed.Clear();
+        _reportedTerrain = false;
+        _reportedModels = false;
     }
 
-    /// <summary>The map as both engine walks see it, built once per map and shared with whoever else walks it.</summary>
-    /// <param name="loaded">The loaded map.</param>
-    /// <returns>The walk.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="loaded"/> is null.</exception>
-    public DecalWorld WorldOf(LoadedMap loaded)
-    {
-        ArgumentNullException.ThrowIfNull(loaded);
-
-        return DecalWorldOf(loaded.Level);
-    }
-
-    private DecalWorld DecalWorldOf(MapLevel level) =>
-        _decalWorld ??= level.Leaves is { } tree && level.LeafFaces is { } leafFaces
-            ? DecalWorld.From(tree, leafFaces, level.Surfaces, level.Terrain)
-            : DecalWorld.Empty;
-
-    /// <summary>Brings the world's and the models' decals to the frame's tick, uploading what changed.</summary>
-    /// <param name="frame">What this frame is stepped against.</param>
+    /// <summary>Uploads the drawn host's world decals when they, or a door one rides, moved.</summary>
+    /// <param name="decals">The drawn host's, or null with no host.</param>
+    /// <param name="map">The map, or null when it would not load.</param>
     /// <param name="device">The device that draws them.</param>
     /// <exception cref="ArgumentNullException"><paramref name="device"/> is null.</exception>
-    public void Step(in DecalFrame frame, IDecalUpload device)
+    public void Step(ClientDecals? decals, DecalMap? map, IDecalUpload device)
     {
         ArgumentNullException.ThrowIfNull(device);
 
-        StepOver(frame, ContentOf(frame), device);
-    }
-
-    /// <summary>
-    /// The same for a tick nobody draws — a seek's pre-roll or the checkpoint pass (D270): every decal placed as the played
-    /// frame places it, nothing uploaded. **One step for both**, so a seek's pool is the playthrough's.
-    /// </summary>
-    /// <param name="frame">The tick, posed as the played frame's would be.</param>
-    public void Advance(in DecalFrame frame) => StepOver(frame, ContentOf(frame), device: null);
-
-    /// <summary>The same, over what the frame's map and game hold as data and any device (D214).</summary>
-    /// <param name="frame">What this frame is stepped against; its map and game are not read here.</param>
-    /// <param name="content">What they hold.</param>
-    /// <param name="device">The device that draws them; null uploads nothing (<see cref="Advance"/>).</param>
-    internal void StepOver(in DecalFrame frame, in DecalContent content, IDecalUpload? device)
-    {
-        _frame = frame;
-        _content = content;
-
-        // With the tracers' player pass, after the model pass has posed this frame's hitboxes.
-        StepDecals(frame.Tick, device);
-        StepModelDecals(frame.Tick, device);
-
-        // A static prop the replay just decaled was posed with no decal light; light it before the draw (B642).
-        _lightDecalHolders?.Invoke();
-    }
-
-    /// <summary>The model set's late decal lighting, <see cref="EntityModelSet.LightDecalHolders"/>; null over a fake.</summary>
-    private readonly Action? _lightDecalHolders;
-
-    /// <summary>What every frame's map and game hold, in place of its loaded map's: a test's map without an install; null reads the frame's.</summary>
-    internal DecalContent? Given { get; set; }
-
-    /// <summary>What a frame's map and game hold, the map read out once.</summary>
-    private DecalContent ContentOf(in DecalFrame frame)
-    {
-        if (Given is { } given)
-        {
-            return given;
-        }
-
-        if (!ReferenceEquals(frame.Loaded, _mapOf))
-        {
-            _mapOf = frame.Loaded;
-            _map = frame.Loaded is { } loaded ? MapOf(loaded) : null;
-        }
-
-        // The bullets and the doors are the drawn host's, made as each fired and standing now (D283 group G): the map holds none.
-        return new DecalContent(
-            _map is null
-                ? null
-                : _map with
-                {
-                    Impacts = frame.Bullets.Shots?.Impacts ?? [],
-                    Doors = frame.Bullets.DoorsOn(_map.Level.BrushModels),
-                },
-            frame.Game?.Surfaces);
-    }
-
-    private static DecalMap MapOf(LoadedMap loaded) =>
-        new(
-            loaded.Level,
-            [],
-            loaded.ImpactDecals,
-            SolidBrushEntities.None,
-            loaded.Assets is { } assets
-                ? new DecalAssets(assets.DecalMaterials, assets.Shaders, assets.Lightmaps.Rectangles, assets.PlacedProps)
-                : null);
-
-    /// <summary>Puts every server impact on a player since the last step onto that player's model (B415).</summary>
-    /// <remarks>
-    /// <code>
-    /// ImpactCallback:    m_nDamageType ≠ the entity's team (TF carries the shooter's team there), and not a spy disguised
-    ///                    as that team
-    /// Impact:            GetImpactDecal → DamageDecal → TranslateDecalForGameMaterial → the weighted pick
-    /// C_TFPlayer::AddDecal: nothing while stealthed or disguised; an übercharge ricochets instead
-    /// AddStudioDecal:    ClipRayToEntity( MASK_SHOT ), which tests the hitboxes; a miss places nothing
-    /// CModelRender::AddDecal: radius = max( w, h ) · $decalScale / 2; no `$decalFadeDuration` decal; the bones now
-    /// </code>
-    /// And the clears `C_TFPlayer` makes: a heal to full, an übercharge, a new class (a new model), a cloak, a new
-    /// disguise class. A seek lands with the pool a playthrough held (<see cref="SaveDecals"/>, D270). *Not built:* the invulnerable
-    /// ricochet; a building's decal.
-    /// </remarks>
-    private void StepModelDecals(int tick, IDecalUpload? device)
-    {
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Timeline is not { } timeline ||
-            _content.Map is not { ImpactDecals: { } impacts, Assets: { } assets } loaded)
+        if (map is null)
         {
             return;
         }
 
-        device?.ModelDecals = _modelDecals;
-        _modelDecals.PerModel = _frame.MaxModelDecals;
-
-        if (tick < _modelDecalTick)
+        if (decals?.World is not { } pool)
         {
-            // Entities' only: the static props' share of the pool is the decal replay's to rebuild (B421).
-            _modelDecals.ClearWhere(static key => !DecalReplay.IsStaticPropKey(key));
-            _decalHolders.Clear();
-            _modelDecalTick = tick;
+            // Back before the first: what another host's pool left on the device goes.
+            if (_uploaded is not null)
+            {
+                _uploaded = null;
+                _placed.Clear();
+                device.UploadShotDecals([], [], []);
+            }
 
             return;
         }
 
-        // **Only what arrived just now is projected** — the engine places a decal as its effect arrives, with the bones as
-        // they stand then. After a jump the poses of the ticks passed over were never built, so their impacts are skipped
-        // rather than projected onto a pose they never met.
-        int from = Math.Max(_modelDecalTick, tick - ModelDecalArrivalTicks);
+        ReportModels(decals);
 
-        _modelDecalTick = tick;
-
-        if (from == int.MinValue)
+        // **A decal on a door rides it** (`R_DecalShoot` into the brush model), so a door that moved rebuilds the mesh too.
+        if (ReferenceEquals(pool, _uploaded) && pool.Version == _version && DoorsAt(map.Doors) == _doorsAt)
         {
             return;
         }
 
-        // **Where the frame DREW them, when the frame is of this tick** (B526): a decal's ray is clipped to the struck
-        // player's box at his abs origin, the interpolated one his hitboxes were posed at. The recording's newest frame
-        // stands in only for a replayed tick no frame showed.
-        IReadOnlyList<ScenePlayer> players = _frame.PlayersShown ?? timeline.PlayersAt(tick);
+        _uploaded = pool;
+        _version = pool.Version;
+        pool.Placed(_placed);
+        _doorsAt = DoorsAt(map.Doors);
+        ReportTerrain(map.Faces);
 
-        foreach (ScenePlayer player in players)
-        {
-            ClearOnChange(player);
-        }
+        DecalMesh.Build(
+            _placed,
+            material => material.Draws is { } drawn && map.Assets.DecalMaterials.TryGetValue(drawn, out int index) ? index : -1,
+            index => index < map.Assets.Shaders.Count && VmtMaterial.IsDecalModulateShader(map.Assets.Shaders[index]),
+            map.Assets.Lightmaps,
+            _vertices,
+            _batches,
+            entity => map.Doors.Of(entity)?.Origin,
+            _entityBatches);
 
-        // **Only the landings of this window are looked at** (`measurements/2026-10-22-model-decal-window.md`): the engine
-        // places a decal as its event arrives, and walking the whole match each frame to find this frame's (12,518 client
-        // bullets on f12) is a cost it never pays. Both lists are in tick order, so the window is found by search; a list
-        // that is not is walked whole, which visits the same items in the same order, since the guards below still run.
-        List<(int Index, SceneEffectDispatch Dispatch)> entityImpacts = EntityImpacts();
-        (int firstImpact, int impactsEnd) = LandedWindow.Landed(
-            entityImpacts, static impact => impact.Dispatch.LandsAt, ref _impactsOrderOf, ref _impactsInOrder, from, tick);
-        for (int at = firstImpact; at < impactsEnd; at++)
-        {
-            (int index, SceneEffectDispatch impact) = entityImpacts[at];
-
-            // **In the frame that fired it** (`CL_FireEvents` runs the callback there), a tick after its fire tick when it
-            // was due inside the tick before: keyed on the fire tick, a frame on a whole tick never met it (D283).
-            if (impact.LandsAt <= from || impact.LandsAt > tick)
-            {
-                continue;
-            }
-
-            // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-            if (Holder(players, impact.Entity) is not { } struck)
-            {
-                continue;
-            }
-
-            PlaceModelDecal(impact, struck, SeededDraw.For(SeededDraw.Of(-1 - index, 0)), impacts, assets);
-        }
-
-        ModelDecalExamined = (impactsEnd - firstImpact, LandBullets(from, tick, players, loaded, impacts, assets));
+        device.UploadShotDecals(_vertices, _batches, _entityBatches);
     }
 
-    /// <summary>
-    /// The decals of the client's own bullets that landed on a player in (<paramref name="from"/>, <paramref name="tick"/>]; what
-    /// a landing sounds is the host's (<see cref="ClientFrameSounds"/>).
-    /// </summary>
-    /// <returns>How many bullets the window held.</returns>
-    private int LandBullets(
-        int from, int tick, IReadOnlyList<ScenePlayer> players, DecalMap loaded, ImpactDecals impacts, DecalAssets assets)
+    /// <summary>The origins of the doors the mesh's decals ride, summed.</summary>
+    private Vector3 DoorsAt(SolidBrushEntities doors)
     {
-        (int firstBullet, int bulletsEnd) = LandedWindow.Landed(
-            loaded.Impacts, static bullet => bullet.LandsAt, ref _bulletsOrderOf, ref _bulletsInOrder, from, tick);
+        Vector3 sum = Vector3.Zero;
 
-        // **The client's own bullets, where one ends on an enemy's hitboxes** — `FireBullet` calls `UTIL_ImpactTrace` on
-        // any struck entity not on the shooter's team (`tf_player_shared.cpp:10524`), and `C_BaseEntity::ImpactTrace`
-        // dispatches `"Impact"` with the trace's end, start and surface. *Interpolated:* the surface is `flesh`, what TF2's
-        // player bones declare, rather than read from the struck hitbox's bone.
-        int flesh = _content.Surfaces?.GetSurfaceIndex("flesh") ?? -1;
-
-        for (int at = firstBullet; at < bulletsEnd; at++)
+        foreach (PlacedDecal placed in _placed)
         {
-            ShotImpact bullet = loaded.Impacts[at];
-
-            // Into water: a splash and nothing else — no decal on whoever stood in it (`BulletWater`). In the frame that fired
-            // it, as an entity impact (D283).
-            // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-            if (bullet.WaterEntry is not null || bullet.LandsAt <= from || bullet.LandsAt > tick || bullet.Struck is not { } who)
+            if (placed.Entity >= 0 && doors.Of(placed.Entity) is { } door)
             {
-                continue;
+                sum += door.Origin;
             }
-
-            // `FireBullet`'s teammate rule, then `ImpactCallback`'s gate on what `UTIL_ImpactTrace` dispatched (B796).
-            // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-            if (Holder(players, who) is not { } victim || victim.Team == bullet.Team || !ServerImpacts.Impacts(bullet.DamageType, victim))
-            {
-                continue;
-            }
-
-            PlaceModelDecal(
-                new SceneEffectDispatch(
-                    bullet.Tick, 0, bullet.End, bullet.Start, default, default, 0, 0f, 0, flesh, 0, bullet.DamageType, 0, who, 0),
-                victim,
-                SeededDraw.For(SeededDraw.Of(bullet.Shot, bullet.Bullet)),
-                impacts,
-                assets);
         }
 
-        return bulletsEnd - firstBullet;
+        return sum;
     }
 
-    /// <summary>Puts one impact's decal on the struck player's model, or logs why not.</summary>
-    private void PlaceModelDecal(
-        SceneEffectDispatch impact,
-        ScenePlayer struck,
-        Func<float, float, float> draw,
-        ImpactDecals impacts,
-        DecalAssets assets)
+    /// <summary>Once a map: how many models hold decals, and why hits placed none — the control that a missing one was refused.</summary>
+    private void ReportModels(ClientDecals decals)
     {
-        (ModelDecalShot? shot, string refused) = ModelDecalFor(draw, impact, struck, impacts, assets);
-
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (shot is not { } s)
+        if (_reportedModels || decals.Refusals.Count + decals.Models.Count == 0)
         {
-            // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
-            _renderLog.LogInformation(
-                "{Message}",
-                string.Create(CultureInfo.InvariantCulture, $"model decal tick {impact.Tick} entity {impact.Entity}: none, {refused}"));
-
             return;
         }
 
-        float scale = s.Decal.DecalScale > 0f ? s.Decal.DecalScale : 1f;
-        float radius = MathF.Max(s.Decal.Width * scale * 0.5f, s.Decal.Height * scale * 0.5f);
-
-        bool placed = _modelDecals.Add(
-            impact.Entity,
-            s.Vertices,
-            s.Bones,
-            s.Start,
-            s.Delta,
-            radius,
-            s.Material,
-            DrawnVertices(_models.PackedBatches(s.Model), s.Vertices.Count, s.Body, s.Parts));
-
-        string census = string.Empty;
-
-        if (!placed)
-        {
-            (int facing, int inside, float nearest) = StudioDecalProjection.Census(s.Vertices, s.Bones, s.Start, s.Delta, radius);
-
-            // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
-            census = string.Create(
-                CultureInfo.InvariantCulture,
-                $" ({facing} of {s.Vertices.Count} vertices face it, {inside} inside the square, the nearest {nearest:0.#} off its axis)");
-        }
+        _reportedModels = true;
 
         // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
-        _renderLog.LogInformation(
+        render.LogInformation(
             "{Message}",
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"model decal tick {impact.Tick} entity {impact.Entity} at ({struck.X:0} {struck.Y:0} {struck.Z:0}), shot from " +
-                $"({impact.Start.X:0} {impact.Start.Y:0} {impact.Start.Z:0}): {s.Decal.ModelMaterial ?? s.Decal.Name} radius {radius:0.##} " +
-                $"{(placed ? "placed" : "took no triangle")}{census}; {_modelDecals.Count} held"));
+                $"model decals: {decals.Models.Models.Count(ModelDecals.IsStaticPropKey)} props and {decals.Models.Models.Count(static key => key >= 0)} entities hold {decals.Models.Count}; refused ") +
+            string.Join("; ", decals.Refusals.Select(static pair => $"{pair.Value} {pair.Key}")));
     }
 
-    /// <summary>Everything one model decal needs once every guard has passed.</summary>
-    private readonly record struct ModelDecalShot(
-        Vector3 Start,
-        Vector3 Delta,
-        string Model,
-        IReadOnlyList<float[]> Bones,
-        int Body,
-        IReadOnlyList<(int Base, int Count)>? Parts,
-        IReadOnlyList<WorldVertex> Vertices,
-        DecalMaterial Decal,
-        int Material);
-
-    /// <summary>The guards between an impact and a decal on the struck model, in the engine's order; the reason when one refuses.</summary>
-    private (ModelDecalShot? Shot, string Refused) ModelDecalFor(
-        Func<float, float, float> draw, SceneEffectDispatch impact, ScenePlayer struck, ImpactDecals impacts, DecalAssets assets)
+    /// <summary>Once a map: what the displacement path placed (B415), the first of it with its face's plane.</summary>
+    private void ReportTerrain(DecalWorld world)
     {
-        // `ImpactCallback`'s gate, the one its sound takes (B796).
-        if (!ServerImpacts.Impacts(impact.DamageType, struck))
+        if (_reportedTerrain ||
+            _placed.FindIndex(placed =>
+                placed.Face >= 0 && placed.Face < world.Faces.Count && world.Faces[placed.Face] is { Displacement: true }) is not (>= 0 and int at))
         {
-            return (null, "same team");
+            return;
         }
 
-        if (struck.Conditions.IsStealthed || struck.Conditions.Has(PlayerConditions.Disguised) || struck.Conditions.IsInvulnerable)
-        {
-            return (null, "stealthed, disguised or invulnerable");
-        }
-
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (ServerImpacts.DecalRay(impact) is not { } ray)
-        {
-            return (null, "no ray");
-        }
-
-        // `AddStudioDecal`'s `ClipRayToEntity( ray, MASK_SHOT )`: `MASK_SHOT` holds `CONTENTS_HITBOX`, so the hitboxes, and a
-        // miss is a miss — the collision box answers only for a player whose hitboxes could not be tested. *This read "the
-        // box when they miss" until 2026-09-24*, and decaled bolts that stopped on the hull where TF2 draws nothing.
-        BulletTarget clipped = new(
-            impact.Entity, new Vector3(struck.X, struck.Y, struck.Z), ((struck.Flags ?? 0) & Ducking) != 0);
-
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (PlayerBulletTrace.ClipRayToEntity(clipped, ray.Start, ray.Delta, _models.HitboxesOrUntested) is not { } decalAt || decalAt >= 1f)
-        {
-            float away = MathF.Sqrt(
-                ((impact.Origin.X - struck.X) * (impact.Origin.X - struck.X)) + ((impact.Origin.Y - struck.Y) * (impact.Origin.Y - struck.Y)));
-
-            // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
-            return (null, _models.IsPosed(impact.Entity)
-                ? string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"the ray misses the hitboxes, the hit {away:0.#} across from the networked origin, {impact.Origin.Z - struck.Z:0.#} up; " +
-                    $"the server's box {impact.HitBox} is {Gap(_models.HitboxGap(impact.Entity, impact.HitBox, new Vector3(impact.Origin.X, impact.Origin.Y, impact.Origin.Z)))}; {StateOf(struck)}")
-                : "not posed");
-        }
-
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_models.SkinningOf(impact.Entity) is not { } pose || _models.PackedVertices(pose.Model) is not { } vertices)
-        {
-            return (null, "no skinned model");
-        }
-
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (impacts.ForEntity(impact.SurfaceProp, impact.DamageType, 0, draw) is not
-                { Fades: false } decal ||
-            !assets.DecalMaterials.TryGetValue(decal.ModelMaterial ?? decal.Draws ?? decal.Name, out int material))
-        {
-            return (null, "no decal material loaded");
-        }
-
-        return (new ModelDecalShot(
-            ray.Start, ray.Delta, pose.Model, pose.Bones, pose.Body, pose.Parts, vertices, decal, material), string.Empty);
-    }
-
-    /// <summary>A hitbox gap as a log fragment.</summary>
-    // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
-    private static string Gap((float Outside, Vector3 FromCentre)? gap) =>
-        gap is { } g
-            ? string.Create(
-                CultureInfo.InvariantCulture,
-                $"{g.Outside:0.#} outside it, ({g.FromCentre.X:0.#} {g.FromCentre.Y:0.#} {g.FromCentre.Z:0.#}) from its centre in its bone's frame")
-            : "not posed here";
-
-    /// <summary>What a struck player's pose was built from, for a decal that missed him: the questions a 30-unit gap asks.</summary>
-    private string StateOf(ScenePlayer struck)
-    {
-        string crouch = struck.IsCrouched ? "crouched" : "standing";
-        string air = struck.IsAirborne ? "airborne" : "grounded";
+        _reportedTerrain = true;
+        PlacedDecal first = _placed[at];
+        Vector3 corner = first.Polygon[0].Position;
+        Vector3 plane = world.Faces[first.Face]?.PlaneNormal ?? Vector3.Zero;
 
         // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
-        return string.Create(
-            CultureInfo.InvariantCulture,
-            $"he is {crouch}, {air}, duck-jump offset {_models.DuckJumpOffsetOf(struck.EntityIndex) ?? 0f:0.#}, " +
-            $"cycle {(_models.CycleOf(struck.EntityIndex) is { } at ? $"{at.Sequence} {at.Cycle:0.###}" : "none")}");
+        render.LogInformation(
+            "{Message}",
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"terrain decals over {world.Displacements.Count} displacements; the first, {first.Material.Name}, at ({corner.X:0.00} {corner.Y:0.00} {corner.Z:0.00}) on a face whose plane is ({plane.X:0.00} {plane.Y:0.00} {plane.Z:0.00})"));
     }
-
-    /// <summary>The player an impact names, when it is one playing now.</summary>
-    private static ScenePlayer? Holder(IReadOnlyList<ScenePlayer> players, int entity)
-    {
-        foreach (ScenePlayer player in players)
-        {
-            if (player.EntityIndex == entity)
-            {
-                return player;
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>`RemoveAllDecals` where `C_TFPlayer` calls it: full heal, übercharge, new model, cloak, new disguise class.</summary>
-    private void ClearOnChange(ScenePlayer player)
-    {
-        if (_decalHolders.TryGetValue(player.EntityIndex, out ScenePlayer was) && WipesDecals(was, player))
-        {
-            _modelDecals.Clear(player.EntityIndex);
-        }
-
-        _decalHolders[player.EntityIndex] = player;
-    }
-
-    /// <summary>
-    /// Whether going from one state of a player to the next makes `C_TFPlayer` call `RemoveAllDecals` — or is a new entity in
-    /// the slot, whose model instance is new and holds none (B727).
-    /// </summary>
-    internal static bool WipesDecals(ScenePlayer was, ScenePlayer now) =>
-        now.SerialNumber != was.SerialNumber ||
-        (now.Health > was.Health && now.Health >= now.MaxHealth) || now.Conditions.IsInvulnerable ||
-        now.PlayerClass != was.PlayerClass || (now.Conditions.IsStealthed && !was.Conditions.IsStealthed) ||
-        now.DisguiseClass != was.DisguiseClass;
-
-    /// <summary>
-    /// The server's impacts on entities the drawn host has fired (D283 group G), read on from where the last frame stopped; a
-    /// host restored from a checkpoint is another feed and is read from its start. None without a host.
-    /// </summary>
-    private List<(int Index, SceneEffectDispatch Dispatch)> EntityImpacts()
-    {
-        if (_frame.Dispatches is not { } dispatches)
-        {
-            _entityImpacts.Clear();
-            _entityImpactsOf = null;
-
-            return _entityImpacts;
-        }
-
-        if (!ReferenceEquals(dispatches, _entityImpactsOf))
-        {
-            _entityImpacts.Clear();
-            _entityImpactsOf = dispatches;
-            _entityImpactsRead = 0;
-        }
-
-        int had = _entityImpacts.Count;
-        ServerImpacts.CollectOnEntities(dispatches.All, dispatches.Names.Name, _entityImpactsRead, _entityImpacts);
-        _entityImpactsRead = dispatches.All.Count;
-
-        // The list grows in place, so the window's cached tick-order answer is asked again when what was added breaks it.
-        for (int at = Math.Max(1, had); at < _entityImpacts.Count; at++)
-        {
-            if (_entityImpacts[at - 1].Dispatch.LandsAt > _entityImpacts[at].Dispatch.LandsAt)
-            {
-                _impactsOrderOf = null;
-            }
-        }
-
-        return _entityImpacts;
-    }
-
-    /// <summary>Which of a model's vertices its body number draws, as the model pass chooses body parts.</summary>
-    internal static Func<int, bool> DrawnVertices(
-        IReadOnlyList<WorldBatch> batches, int count, int body, IReadOnlyList<(int Base, int Count)>? parts)
-    {
-        bool[] drawn = new bool[count];
-
-        foreach (WorldBatch batch in batches)
-        {
-            bool chosen = parts is null || batch.BodyPart >= parts.Count || parts[batch.BodyPart].Count <= 0 ||
-                          body / Math.Max(1, parts[batch.BodyPart].Base) % parts[batch.BodyPart].Count == batch.BodyModel;
-
-            for (int at = batch.FirstVertex; chosen && at < batch.FirstVertex + batch.VertexCount && at < count; at++)
-            {
-                drawn[at] = true;
-            }
-        }
-
-        return vertex => vertex >= 0 && vertex < drawn.Length && drawn[vertex];
-    }
-
-    /// <summary>Brings the world's decals to this tick and uploads them when they changed (B415); with no device, only brings them.</summary>
-    /// <remarks>
-    /// A bullet a player took was judged as it fired (<see cref="ClientShots"/>), so whenever it is met it leaves no hole in
-    /// the wall behind him.
-    /// </remarks>
-    private void StepDecals(int tick, IDecalUpload? device)
-    {
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_content.Map is not { Assets: { } assets } loaded || DecalReplayOf() is not { } replay)
-        {
-            return;
-        }
-
-        replay.AdvanceTo(tick);
-
-        if (device is null)
-        {
-            return;
-        }
-
-        if (!_reportedPropRefusals && replay.PropRefusals.Count + replay.PropDecals.Count > 0)
-        {
-            _reportedPropRefusals = true;
-            _renderLog.LogInformation(
-                "{Message}",
-                $"static prop decals by tick {tick}: {loaded.Impacts.Count(impact => impact.StaticProp >= 0 && impact.Tick <= tick)} prop hits due, " +
-                $"{replay.PropDecals.Models.Count(DecalReplay.IsStaticPropKey)} props and {replay.PropDecals.Models.Count(static key => key >= 0)} entities decaled, {replay.PropDecals.Count} model decals held in all; refused " +
-                string.Join("; ", replay.PropRefusals.Select(static pair => $"{pair.Value} {pair.Key}")));
-        }
-
-        // **A decal on a door rides it** (`R_DecalShoot` into the brush model), so a door that moved rebuilds the mesh too.
-        Vector3 doorsAt = Vector3.Zero;
-
-        foreach (PlacedDecal placed in _placedDecals)
-        {
-            if (placed.Entity >= 0 && loaded.Doors.Of(placed.Entity) is { } door)
-            {
-                doorsAt += door.Origin;
-            }
-        }
-
-        // **A static prop's decals are not in this mesh** (B642): they draw after their prop, in the model pass, from the
-        // shared pool the device already holds, so a change to them rebuilds nothing here.
-        if (replay.Decals.Version == _decalVersion && doorsAt == _decalDoorsAt)
-        {
-            return;
-        }
-
-        _decalVersion = replay.Decals.Version;
-        _decalDoorsAt = doorsAt;
-        replay.Decals.Placed(_placedDecals);
-
-        // What the displacement path placed (B415): the first time any terrain bullet is due, the fragments on displacements.
-        if (!_reportedTerrainDecals && loaded.Impacts.Any(impact => impact.DisplacementTexdata >= 0 && impact.Tick <= tick))
-        {
-            _reportedTerrainDecals = true;
-
-            DecalWorld world = DecalWorldOf(loaded.Level);
-            List<PlacedDecal> onTerrain = [.. _placedDecals.Where(placed =>
-                placed.Face >= 0 && placed.Face < world.Faces.Count && world.Faces[placed.Face] is { Displacement: true })];
-
-            // A bullet's own hole where there is one, the control that the impact path reaches terrain.
-            PlacedDecal? shown = onTerrain.Find(static placed => placed.Material.Name.Contains("shot", StringComparison.OrdinalIgnoreCase)) ??
-                (onTerrain.Count > 0 ? onTerrain[0] : null);
-            Vector3 first = shown?.Polygon[0].Position ?? Vector3.Zero;
-            Vector3 plane = shown is not null && world.Faces[shown.Face] is { } parent ? parent.PlaneNormal : Vector3.Zero;
-
-            // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
-            _renderLog.LogInformation(
-                "{Message}",
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"terrain decals at {tick}: {onTerrain.Count} fragments of {onTerrain.Select(static placed => placed.Slot).Distinct().Count()} decals, over {world.Displacements.Count} displacements; the first at ({first.X:0.00} {first.Y:0.00} {first.Z:0.00}) on a face whose plane is ({plane.X:0.00} {plane.Y:0.00} {plane.Z:0.00}); materials {string.Join(", ", onTerrain.Select(static placed => placed.Material.Name).Distinct())}; {loaded.Impacts.Count(impact => impact.DisplacementTexdata >= 0 && impact.Tick <= tick)} terrain bullets due"));
-        }
-
-        if (_renderLog.IsEnabled(LogLevel.Debug))
-        {
-            // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
-            _renderLog.LogDebug(
-                "{Message}",
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"decals rebuilt at {tick}: {_placedDecals.Count} placed, {_placedDecals.Count(static placed => placed.Entity >= 0)} on brush entities, {replay.PropDecals.Count} model decals held, props {string.Join(",", replay.PropDecals.Models.Where(DecalReplay.IsStaticPropKey))}"));
-
-            foreach (PlacedDecal placed in _placedDecals.Where(static placed => placed.Entity >= 0))
-            {
-                Vector3 at = placed.Polygon[0].Position + (loaded.Doors.Of(placed.Entity)?.Origin ?? Vector3.Zero);
-
-                // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
-                _renderLog.LogDebug(
-                    "{Message}",
-                    string.Create(CultureInfo.InvariantCulture, $"decal on entity {placed.Entity}, face {placed.Face}: corner at ({at.X:0} {at.Y:0} {at.Z:0})"));
-            }
-        }
-
-        DecalMesh.Build(
-            _placedDecals,
-            material => material.Draws is { } drawn && assets.DecalMaterials.TryGetValue(drawn, out int index) ? index : -1,
-            index => index < assets.Shaders.Count && VmtMaterial.IsDecalModulateShader(assets.Shaders[index]),
-            assets.Lightmaps,
-            _decalVertices,
-            _decalBatches,
-            entity => loaded.Doors.Of(entity)?.Origin,
-            _entityDecalBatches);
-
-        device.UploadShotDecals(_decalVertices, _decalBatches, _entityDecalBatches);
-    }
-
-    /// <summary>The prop corners a decal shot projects onto, reused across shots and only grown (finding 80).</summary>
-    private WorldVertex[] _propInWorld = [];
-
-    /// <summary>
-    /// A static prop's triangles in the world, written into <see cref="_propInWorld"/>: valid until the next call, which is
-    /// all <c>DecalReplay</c> asks, since the projection copies the corners it keeps. A new copy per shot was 33 MB of
-    /// large-object garbage per 20 s of f12 (finding 80).
-    /// </summary>
-    private ArraySegment<WorldVertex> PropInWorld(PlacedProp placed)
-    {
-        if (_propInWorld.Length < placed.Shape.Positions.Length)
-        {
-            _propInWorld = new WorldVertex[placed.Shape.Positions.Length];
-        }
-
-        return new ArraySegment<WorldVertex>(_propInWorld, 0, placed.InWorld(_propInWorld));
-    }
-
-    /// <summary>The world's decal replay, made on first use once a map and a timeline are loaded.</summary>
-    private DecalReplay? DecalReplayOf()
-    {
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Timeline is not { } timeline || _content.Map is not { Assets: { } assets, ImpactDecals: { } impacts } loaded)
-        {
-            return null;
-        }
-
-        // **The walk is the demo's** (D283 group G): another demo starts the pool again, from the first. It walks the drawn
-        // host's bullets, which a seek replaces with its checkpoint's copy and which are empty before playback has a host:
-        // every host of one demo holds the same bullets in the same order, so it reads on over whichever is drawn (D270).
-        if (!ReferenceEquals(timeline, _decalTimeline))
-        {
-            _decalTimeline = timeline;
-            _decalReplay = null;
-            _decalVersion = -1;
-            _modelDecals.ClearWhere(DecalReplay.IsStaticPropKey);
-        }
-
-        if (_decalReplay is { } walking)
-        {
-            walking.Impacts = loaded.Impacts;
-
-            return walking;
-        }
-
-        _decalReplay = MakeDecalReplay(timeline, loaded, assets, impacts);
-
-        // A restore made before there was a walk to put it into (D270).
-        if (_restoredWalk is { } restored)
-        {
-            _decalReplay.Restore(restored);
-            _restoredWalk = null;
-        }
-
-        return _decalReplay;
-    }
-
-    private DecalReplay MakeDecalReplay(DemoTimeline timeline, DecalMap loaded, DecalAssets assets, ImpactDecals impacts) =>
-        new(
-            new WorldDecals(DecalWorldOf(loaded.Level), _frame.MaxDecals),
-            loaded.Impacts,
-            timeline.Decals.All,
-            impacts.For,
-            index => timeline.Decals.Names.Name(index) is { } name ? impacts.Materials.Resolve(name) : null,
-            new StaticPropDecalSource(
-                prop => assets.PlacedProps.TryGetValue(prop, out PlacedProp placed) ? PropInWorld(placed) : (IReadOnlyList<WorldVertex>?)null,
-                material => assets.DecalMaterials.TryGetValue(material.ModelMaterial ?? material.Draws ?? material.Name, out int index)
-                    ? index
-                    : -1),
-
-            // **One pool for every model**, as `CStudioRender` keeps: a prop's decal and a player's share the limits.
-            _modelDecals);
 }

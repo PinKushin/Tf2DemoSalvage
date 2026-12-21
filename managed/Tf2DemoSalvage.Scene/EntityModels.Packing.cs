@@ -112,7 +112,6 @@ public sealed partial class EntityModelSet
         }
         _swaps.Clear();
         _raw.Clear();
-        _packedRebuilt.Clear();
         _packedOrder.Clear();
         _bakedByEntity.Clear();
         _refusedLoads.Clear();
@@ -641,78 +640,6 @@ public sealed partial class EntityModelSet
             TangentZ: corner.TangentZ,
             TangentW: corner.TangentW,
             FaceEdge: corner.FaceEdge);
-
-    /// <summary>A model's first frame as it was packed, rebuilt from its corners and packing order (finding 80).</summary>
-    /// <param name="modelPath">The model.</param>
-    /// <returns>The vertices, in buffer order, or null for a model not packed.</returns>
-    /// <remarks>
-    /// **For a decal on a skinned model, which projects onto the model's own mesh** (`CStudioRender::AddDecal`, B415). The
-    /// renderer kept a copy of every skinned model's packed vertices for that one reader: 623 MB on f12. The set already
-    /// keeps the corners (<see cref="_raw"/>) and the order they were packed in, so the rare decal rebuilds the list.
-    /// </remarks>
-    public IReadOnlyList<WorldVertex>? PackedVertices(string modelPath)
-    {
-        ArgumentNullException.ThrowIfNull(modelPath);
-
-        // Once per model struck, kept until the level lets its models go: a rebuild per decal was ~40 MB of large-object
-        // garbage per 20 s of f12 (finding 80).
-        if (_packedRebuilt.TryGetValue(modelPath, out WorldVertex[]? rebuilt))
-        {
-            return rebuilt;
-        }
-
-        if (!_raw.TryGetValue(modelPath, out IReadOnlyList<PropVertex>? corners) ||
-            !_packedOrder.TryGetValue(modelPath, out int[]? order) ||
-            !_frames.TryGetValue(modelPath, out PropModels.ModelFrames? model))
-        {
-            return null;
-        }
-
-        IReadOnlyList<PropVertex> onward = model.NextOf(0);
-        WorldVertex[] packed = new WorldVertex[Math.Min(corners.Count, order.Length)];
-
-        for (int at = 0; at < packed.Length; at++)
-        {
-            int corner = order[at];
-            packed[at] = Packed(corners[corner], corner < onward.Count ? onward[corner] : corners[corner]);
-        }
-
-        _packedRebuilt[modelPath] = packed;
-        return packed;
-    }
-
-    /// <inheritdoc/>
-    /// <remarks>Rebased as the device rebases a model's slice (`Device3D.UploadModels`): its lowest vertex over every frame is 0.</remarks>
-    public IReadOnlyList<WorldBatch> PackedBatches(string modelPath)
-    {
-        IReadOnlyList<IReadOnlyList<WorldBatch>> frames = AllFrames(modelPath);
-        int lowest = int.MaxValue;
-
-        foreach (IReadOnlyList<WorldBatch> frame in frames)
-        {
-            foreach (WorldBatch batch in frame)
-            {
-                lowest = Math.Min(lowest, batch.FirstVertex);
-            }
-        }
-
-        if (frames.Count == 0 || lowest == int.MaxValue)
-        {
-            return [];
-        }
-
-        List<WorldBatch> rebased = new(frames[0].Count);
-
-        foreach (WorldBatch batch in frames[0])
-        {
-            rebased.Add(batch with { FirstVertex = batch.FirstVertex - lowest });
-        }
-
-        return rebased;
-    }
-
-    /// <summary>The packed vertices rebuilt for models a decal has struck, by path (finding 80).</summary>
-    private readonly Dictionary<string, WorldVertex[]> _packedRebuilt = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>A brush entity's stored face planes in the order its packed vertices hold its faces (B803 review 6).</summary>
     /// <param name="modelPath">The model.</param>

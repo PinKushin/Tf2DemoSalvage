@@ -826,6 +826,9 @@ public sealed class DemoHost : IDisposable
         // carrying the phase it falls in, so making them here moves none.
         Entities?.ClientSounds?.Frame(this);
 
+        // What this frame's data changes wiped and its events shot, in the order the events fired.
+        Entities?.ClientDecals?.Frame(this);
+
         // The HUD paints after the frame; only a frame that ran a tick read anything new for it.
         if (ticks > 0)
         {

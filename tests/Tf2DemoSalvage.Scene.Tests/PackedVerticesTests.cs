@@ -6,13 +6,7 @@ using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene.Tests;
 
-/// <summary>A packed model's vertices rebuilt from what the set keeps, for a decal on a skinned model (finding 80).</summary>
-/// <remarks>
-/// **Why it exists.** `Device3D` kept its own copy of every skinned model's packed vertices for one reader, the decal a
-/// bullet leaves on a player. That was 623 MB on f12. The set already keeps each model's corners and its packing order,
-/// and the engine's decal projects onto the model's own mesh (`CStudioRender::AddDecal`). Rebuilt on demand, the copy can
-/// go. The rebuild must be the packing exactly, so the oracle is the list the set packed before it let it go.
-/// </remarks>
+/// <summary>How the set packs a model's corners into its one vertex list, and what a panel's load does with it (finding 80).</summary>
 public sealed class PackedVerticesTests
 {
     private const string Path = "models/player/test.mdl";
@@ -32,21 +26,6 @@ public sealed class PackedVerticesTests
             new Dictionary<int, (int Start, int Frames, float CyclesPerSecond)> { [0] = (0, 1, 0f) },
             [0],
             [true]);
-
-    [Test]
-    public void PackedVertices_AfterTheSetLetsItsCopyGo_AreTheVerticesItPacked()
-    {
-        EntityModelSet models = new() { Geometry = Skinned };
-
-        models.Precache([Path]);
-        List<WorldVertex> packed = [.. models.Vertices];
-        models.Uploaded();
-        models.ReleaseUploaded();
-
-        models.Vertices.ShouldBeEmpty("the control: the set's own copy is gone");
-        packed.Select(vertex => vertex.X).ShouldBe([1f, 7f, 4f, 1.5f], "the control: packing reordered the corners");
-        models.PackedVertices(Path).ShouldBe(packed);
-    }
 
     /// <remarks>
     /// **A corner's face edge survives the packing** (B803): a brush entity's surfaces are packed like a studio model's, and
@@ -82,22 +61,6 @@ public sealed class PackedVerticesTests
 
         models.Vertices.Count.ShouldBe(12, "the control: all three models packed");
         models.VertexBytes.ShouldBe((12L + EntityModelSet.PackHeadroom) * System.Runtime.CompilerServices.Unsafe.SizeOf<WorldVertex>());
-    }
-
-    /// <remarks>
-    /// **Rebuilt once per model struck, not once per decal** (finding 80: rebuilding per decal was about 40 MB of
-    /// large-object garbage per 20 s of f12). A second decal on the same model gets the same list; a level's end lets
-    /// it go with the model.
-    /// </remarks>
-    [Test]
-    public void PackedVertices_ASecondDecalOnTheSameModel_IsTheListTheFirstGot()
-    {
-        EntityModelSet models = new() { Geometry = Skinned };
-
-        models.Precache([Path]);
-        IReadOnlyList<WorldVertex>? first = models.PackedVertices(Path);
-
-        models.PackedVertices(Path).ShouldBeSameAs(first);
     }
 
     /// <remarks>

@@ -29,8 +29,6 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="DoPixelVisibility">`r_dopixelvisibility`.</param>
 /// <param name="DrawViewmodel">`r_drawviewmodel`.</param>
 /// <param name="HealTargetMarker">`hud_medichealtargetmarker`.</param>
-/// <param name="MaxDecals">`r_decals`.</param>
-/// <param name="MaxModelDecals">`r_maxmodeldecal`.</param>
 /// <param name="ThreadedParticles">`r_threaded_particles`: whether the played particle steps fork onto worker threads.</param>
 /// <param name="RenderToTextureShadows">`r_shadowrendertotexture`: whether shadows are drawn by shape or as blobs (B702).</param>
 /// <param name="BlobbyShadows">`cl_blobbyshadows`: whether players cast the blob (B702).</param>
@@ -54,8 +52,6 @@ public readonly record struct ViewFrame(
     bool DoPixelVisibility,
     bool DrawViewmodel,
     bool HealTargetMarker,
-    int MaxDecals,
-    int MaxModelDecals,
     bool ThreadedParticles = true,
     bool RenderToTextureShadows = true,
     bool BlobbyShadows = false,
@@ -150,11 +146,8 @@ public sealed partial class FramePresenter
     /// <summary>Every one-shot particle effect the demo starts (B415).</summary>
     private readonly BurstEffects _bursts;
 
-    /// <summary>The decals on the world, its props and the players' models (B415, B421).</summary>
+    /// <summary>The device's copy of the drawn host's world decals (B415).</summary>
     private readonly DecalEffects _decals;
-
-    /// <summary>The decals, for a test to give a map without an install (<see cref="DecalEffects.Given"/>).</summary>
-    internal DecalEffects Decals => _decals;
 
     /// <summary>The light styles, the lightmaps they rebuild and the faces under the dynamic lights (B424, B425).</summary>
     private readonly LightStyleEffects _lights;
@@ -181,7 +174,7 @@ public sealed partial class FramePresenter
     public (int Shadows, int Corners, int BrushCorners) ShadowCounts => _shadows.Last;
 
     /// <summary>The map as the engine's walks see it — the decals', which the lights and the impact colours share. One delegate, made once.</summary>
-    private readonly Func<LoadedMap, DecalWorld> _walk;
+    private static readonly Func<LoadedMap, DecalWorld> _walk = static loaded => loaded.DecalFaces;
 
     /// <summary>A light style's value now, for the impact colours. One delegate, made once.</summary>
     private readonly Func<int, float> _styleScale;
@@ -219,7 +212,7 @@ public sealed partial class FramePresenter
         // An item's created effect clears its fast-cull bit (B69 h), decided at the start of the pose that reads it (B69 g).
         _moment.FastCullClearedAt = _bursts.FastCullClearedAt;
         _moment.DecideEconParticles = DecideEconParticles;
-        _decals = new DecalEffects(models, render);
+        _decals = new DecalEffects(render);
         _lights = new LightStyleEffects(render);
         _impacts = new ImpactParticles(models, render);
         _idTargets = new IdTargets(models, map);
@@ -231,13 +224,8 @@ public sealed partial class FramePresenter
         };
         _frameParticles.SpritePlaces = _effectEntities.SpritePlace;
         _shadows = new ShadowEffects(models);
-        _walk = _decals.WorldOf;
         _styleScale = _lights.Scale;
-        _lightStep = new LightStep(moments, moment, models)
-        {
-            // A light tick's decals, as the window's pre-roll places its own (D270, D272).
-            Decals = tick => _decals.Advance(DecalFrameAt(tick)),
-        };
+        _lightStep = new LightStep(moments, moment, models);
 
         // A played frame's whizzes go through the sound presenter's wait, as a seek's window's do (fix 11).
         _bursts.Whizzes = sound.Whizzes;
@@ -307,10 +295,15 @@ public sealed partial class FramePresenter
     public ParticleWork ParticleWork => new(_particles.Alive, _particles.Steps, _particles.Slept, _particles.Gathered);
 
     /// <summary>What else the frame keeps alive, for the same census: projectile trails and decals on models.</summary>
-    public (int Trails, int ModelDecals) KeptCounts => (_particles.Count, _decals.ModelDecalCount);
+    public (int Trails, int ModelDecals) KeptCounts => (_particles.Count, ClientDecals.Of(DrawnHost)?.Models.Count ?? 0);
 
-    /// <summary>Every model's decals removed, as a material switch's reload removes them (B720).</summary>
-    public void RemoveAllModelDecals() => _decals.RemoveAllModelDecals();
+    /// <summary>
+    /// `RemoveAllDecalsFromAllModels`, which the engine's restore calls on `MATERIAL_RESTORE_VERTEX_FORMAT_CHANGED`
+    /// (`engine.dll` `FUN_1800f7b40`, `CModelRender` +0x50): a `mat_bumpmap` or `mat_phong` change takes every model's
+    /// decals, the static props' too, and nothing places them again until a seek draws another host (B720) — as TF2's own way
+    /// back, a reload and a skip, places them again.
+    /// </summary>
+    public void RemoveAllModelDecals() => ClientDecals.Of(DrawnHost)?.Models.ClearAll();
 
     /// <summary>Forgets what belonged to the map that is going.</summary>
     public void ClearMap()
@@ -521,19 +514,6 @@ public sealed partial class FramePresenter
     /// <summary>The drawn host, whose received feeds are read by window (D283 group G); null with none.</summary>
     private DemoHost? DrawnHost => (_moments.Source as TimelineMoments)?.Playback?.Host;
 
-    /// <summary>What the decals are stepped against at a tick this frame shows.</summary>
-    internal DecalFrame DecalFrameAt(int tick) =>
-        new(
-            _frame.Timeline,
-            _frame.Loaded,
-            _frame.Game,
-            tick,
-            _moments.PlayersShownAt(tick),
-            new BulletScene(DrawnHost),
-            _frame.MaxDecals,
-            _frame.MaxModelDecals,
-            DrawnHost?.Effects.Dispatches);
-
     /// <summary>`CVoiceStatus::DrawHeadLabels` for this frame (<see cref="HeadLabels"/>, B549), or none where its gate refuses.</summary>
     private IReadOnlyList<ParticleBatch> PlayerSprites(FreeCamera viewing)
     {
@@ -648,8 +628,12 @@ public sealed partial class FramePresenter
 
         partAt = Part("camera particles/lights", partAt);
 
-        // With the tracers' player pass, after the model pass has posed this frame's hitboxes.
-        _decals.Step(DecalFrameAt(tick), device);
+        _decals.Step(
+            ClientDecals.Of(DrawnHost),
+            _frame.Loaded is { DecalAssets: { } assets } map
+                ? new DecalMap(map.DecalFaces, assets, new BulletScene(DrawnHost).DoorsOn(map.Level.BrushModels))
+                : null,
+            device);
 
         partAt = Part("camera particles/decals", partAt);
 

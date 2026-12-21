@@ -695,8 +695,8 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         // again after creating its buffer — its own skip is keyed on the buffer — and keeping the copy held 412 MB on f12, a
         // second copy of `EntityModelSet`'s list. After the call rather than before, so a failed upload leaves them to retry.
         //
-        // **Skinned models' too** (finding 80): they were kept for a decal on a player, 623 MB on f12, and the model set now
-        // rebuilds a model's packed vertices from the corners it keeps (`IPosedEntities.PackedVertices`).
+        // **Skinned models' too** (finding 80): they were kept for a decal on a player, 623 MB on f12, which reads the
+        // model's own corners now (`HostBodies.Skin`).
         foreach (string path in fresh)
         {
             _packedModels[path] = _packedModels[path] with { Vertices = [] };
@@ -3930,9 +3930,6 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <c>viewrender.cpp:1426</c>, <c>:2849</c> and <c>:4982</c>, unlike `r_3dsky`'s `GetInt()`.
     /// </remarks>
     public bool DrawSkybox { get; set { Lock(); field = value; } } = true;
-
-    /// <summary>The decals on entities' models, drawn after each model with its bones (B415); null for none.</summary>
-    public ModelDecals? ModelDecals { get; set { Lock(); field = value; } }
 
     /// <summary>Gives the 2D skybox its six faces, replacing whichever it had.</summary>
     /// <param name="faces">
@@ -7374,15 +7371,13 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// </remarks>
     private void DrawDecalsOf(ModelInstance instance, ComPtr<ID3D11DepthStencilState> depth)
     {
-        if (_world is null ||
-            instance.EntityIndex <= 0 ||
-            ModelDecals?.For(DecalReplay.KeyOf(instance.EntityIndex)) is not { } decals)
+        if (_world is null || instance.Decals is not { } decals)
         {
             return;
         }
 
         (AmbientCube? light, SunLight? sun, IReadOnlyList<LocalLight>? locals, bool decalLit) =
-            ModelDecals.LightFor(instance, ModelDecals);
+            ModelDecals.LightFor(instance);
 
         _world.DrawModelDecals(
             _device, _context, decals.Vertices, decals.Batches, instance.Bones?.Count ?? 0, light, sun, locals);

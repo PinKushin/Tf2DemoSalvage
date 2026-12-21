@@ -486,12 +486,6 @@ public sealed partial class FramePresenter
             return false;
         }
 
-        // And the decals the playthrough held there (D270), which this frame's step advances from the checkpoint's tick.
-        if (_checkpoints.DecalsAt(at) is SavedDecals decals)
-        {
-            _decals.RestoreDecals(decals);
-        }
-
         _snap = null;
 
         // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
@@ -716,10 +710,6 @@ public sealed partial class FramePresenter
             _snap = null;
         }
 
-        // **The decals the playthrough held at the checkpoint, or none from the first tick** (D270, D295): the pre-roll's every
-        // tick then places what a played frame there placed. An approximate seek starts its window with none.
-        _decals.RestoreDecals(!approximate && first > timeline.FirstTick ? _checkpoints.DecalsAt(first - 1) as SavedDecals : null);
-
         // From there every HUD element — chat ages, the freeze cam, a loop's edge, a queued notice — reaches the playthrough's
         // state by the landing, with no replay of its own. Its clock lands at its own landing's (`HudClockAt`), taken at the
         // first tick heard.
@@ -900,8 +890,7 @@ public sealed partial class FramePresenter
                     // played, which the background pass's light step poses from the timeline.
                     if (!rebuild.Approximate && !hears)
                     {
-                        _checkpoints.Keep(
-                            rebuild.Next, _models, _moments.Source, drawn: _lightStep.Shot is not null, decals: _decals.SaveDecals);
+                        _checkpoints.Keep(rebuild.Next, _models, _moments.Source, drawn: _lightStep.Shot is not null);
                     }
 
                     // The HUD hears the tick on the host standing on it (D275, D283 group G), unpainted: no window to build a
@@ -960,11 +949,7 @@ public sealed partial class FramePresenter
                     _moments.PoseNow(ViewFrustum.Nothing);
                 }
 
-                // The decals the played frame places, on the hitboxes just posed under the camera — the same step, nothing
-                // uploaded (D270, D295).
-                _decals.Advance(DecalFrameAt(rebuild.Next));
-
-                // And its tracers' whizzes under that camera, for the wait each starts, which the landing hands to the played
+                // Its tracers' whizzes under that camera, for the wait each starts, which the landing hands to the played
                 // frames (B876 fix 11): the played frame's own walk, offering nothing. A whiz clears no wave flag, so it deals none.
                 if (watching is { } ears)
                 {

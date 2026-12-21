@@ -2188,11 +2188,19 @@ public sealed class ViewerPresenterTests
     [Test]
     public void ApplyMaterialSwitches_AChangeThenTheSameValue_RemovesTheModelDecalsOnlyOnTheChange()
     {
+        WriteMap();
         SettingsPresenter owner = new(NullLoggerFactory.Instance, new ViewerSettings(), Path.Combine(_folder, "settings.cfg"));
         (ViewerPresenter loader, _, _) = Loader(owner);
+        Questions asked = new();
 
         using (loader)
         {
+            // The pool is the drawn host's client's, which a pose hands the models (D283 group G).
+            loader.Models.Decals.ShouldBeNull("the control: no host drawn yet");
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
+            loader.LoadDemo(WriteDemo("switched", played: true)).Loaded.ShouldBeTrue();
+            loader.ShowMoment(12d);
+            loader.UploadCameraOver(new FakeViewerDevice(), new FakeFrameDevice(), flyTicks: 0, exposureSeconds: 0f, surfaceColours: false);
             ModelDecals pool = loader.Models.Decals.ShouldNotBeNull();
             PlaceAPropDecal(pool);
             loader.ApplyMaterialSwitches();
@@ -2262,7 +2270,7 @@ public sealed class ViewerPresenterTests
             new(0f, 0f, 100f, 0f, 0f, 0f, 0f, 1f, NormalX: 1f, NormalY: 0f, NormalZ: 0f),
         ];
 
-        pool.AddClipped(DecalReplay.StaticPropKey(3), face, System.Numerics.Vector3.Zero, new System.Numerics.Vector3(-1.1f, 0f, 0f), 4f, 1)
+        pool.AddClipped(ModelDecals.StaticPropKey(3), face, System.Numerics.Vector3.Zero, new System.Numerics.Vector3(-1.1f, 0f, 0f), 4f, 1)
             .ShouldBeTrue("the control: the prop took its decal");
     }
 

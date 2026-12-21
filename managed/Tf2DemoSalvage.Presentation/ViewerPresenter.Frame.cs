@@ -117,8 +117,6 @@ public sealed partial class ViewerPresenter
             _settings.DoPixelVisibility,
             _settings.DrawViewmodel,
             _settings.HealTargetMarker,
-            _settings.Decals,
-            _settings.MaxModelDecals,
             _settings.ThreadedParticles,
             _settings.ShadowRenderToTexture,
             _settings.BlobbyShadows,

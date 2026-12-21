@@ -11,9 +11,8 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 /// A pose query from a draw job would read them while the next frame rewrites them.
 /// </summary>
 /// <remarks>
-/// Held structurally: the render assembly references no `SkinningOf`. Its only callers are `DecalEffects.Step` and
-/// `DecalEffects.Replay` in Presentation, which the render assembly cannot reference, run from
-/// `ViewerPresenter.UploadCameraOver` after `PoseOver` and from the seek's replay after `QueuedRenderThread.Lock`.
+/// Held structurally: the render assembly references no `SkinningOf`. Its only caller is a host's own model set
+/// (<see cref="HostBodies"/>), and what a frame draws of a model's decals rides its instance.
 /// </remarks>
 public sealed class RenderThreadReachTests
 {

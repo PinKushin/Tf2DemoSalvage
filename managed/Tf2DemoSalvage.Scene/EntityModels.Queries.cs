@@ -554,15 +554,9 @@ public sealed partial class EntityModelSet
     /// <param name="seconds">`gpGlobals->curtime`.</param>
     internal void PoseForTrace(SceneProp prop, Func<string, PropModels.ModelFrames?> models, double seconds)
     {
-        if (!_frames.ContainsKey(prop.ModelPath))
+        if (!HoldForTrace(prop.ModelPath, models))
         {
-            if (models(prop.ModelPath) is not { } frames)
-            {
-                return;
-            }
-
-            _frames[prop.ModelPath] = frames;
-            _modelsGeneration++;
+            return;
         }
 
         Simulate([prop], seconds);
@@ -574,6 +568,28 @@ public sealed partial class EntityModelSet
         }
 
         scene[prop.EntityIndex] = prop;
+    }
+
+    /// <summary>Holds a model for its bones, hitboxes and body parts, with no vertex packed.</summary>
+    /// <param name="modelPath">The model.</param>
+    /// <param name="models">A model's frames by its path, or null for none.</param>
+    /// <returns>Whether it is held.</returns>
+    internal bool HoldForTrace(string modelPath, Func<string, PropModels.ModelFrames?> models)
+    {
+        if (_frames.ContainsKey(modelPath))
+        {
+            return true;
+        }
+
+        if (models(modelPath) is not { } frames)
+        {
+            return false;
+        }
+
+        _frames[modelPath] = frames;
+        _modelsGeneration++;
+
+        return true;
     }
 
     /// <summary>
@@ -619,39 +635,6 @@ public sealed partial class EntityModelSet
         ScenePose origin = seen.BoneMerged && seen.AttachedTo is { } wearer && InScene(wearer) is { } worn ? worn.Pose : seen.Pose;
 
         return (posed, new System.Numerics.Vector3(origin.X, origin.Y, origin.Z));
-    }
-
-    /// <summary>How far a point lies outside one of an entity's posed hitboxes, in the box's own frame — an instrument.</summary>
-    /// <param name="entity">The entity.</param>
-    /// <param name="box">The box's index in set 0, as a server `Impact`'s `m_nHitBox` names it.</param>
-    /// <param name="point">The world point, such as the server's hit.</param>
-    /// <returns>The distance from the box's surface, zero inside it, and the offset from its centre in its bone's
-    /// frame; null when the entity or box is not there.</returns>
-    public (float Outside, System.Numerics.Vector3 FromCentre)? HitboxGap(int entity, int box, System.Numerics.Vector3 point)
-    {
-        if (InScene(entity) is null ||
-            !_entities.TryGetValue(entity, out AnimatingEntity? animating) ||
-            !_entityModels.TryGetValue(entity, out string? model) ||
-            !_frames.TryGetValue(model, out PropModels.ModelFrames? frames) ||
-            frames.Hitboxes is not { Count: > 0 } sets || box < 0 || box >= sets[0].Count ||
-            !animating.SetupBones(StudioBoneFlags.UsedByAnything, _simulatedSeconds))
-        {
-            return null;
-        }
-
-        StudioHitbox hitbox = sets[0][box];
-        ReadOnlySpan<float> m = animating.Bones.Bone(hitbox.Bone);
-        System.Numerics.Vector3 relative = point - new System.Numerics.Vector3(m[3], m[7], m[11]);
-
-        // Into the bone's frame: the rotation's transpose.
-        System.Numerics.Vector3 local = new(
-            (m[0] * relative.X) + (m[4] * relative.Y) + (m[8] * relative.Z),
-            (m[1] * relative.X) + (m[5] * relative.Y) + (m[9] * relative.Z),
-            (m[2] * relative.X) + (m[6] * relative.Y) + (m[10] * relative.Z));
-
-        System.Numerics.Vector3 clamped = System.Numerics.Vector3.Clamp(local, hitbox.Min, hitbox.Max);
-
-        return (System.Numerics.Vector3.Distance(local, clamped), local - ((hitbox.Min + hitbox.Max) * 0.5f));
     }
 
     /// <summary>

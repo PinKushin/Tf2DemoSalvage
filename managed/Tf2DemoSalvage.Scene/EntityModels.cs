@@ -95,6 +95,7 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="Flex">The face's position and normal deltas per buffer vertex, or null (B513).</param>
 /// <param name="FlexRange">The slots of <paramref name="Flex"/> a flex can move, or null for all of them (B597).</param>
 /// <param name="DecalLight">The light its decals draw with, or null for the model's own (B642).</param>
+/// <param name="Decals">The decals its model holds, as the pose found them, or null for none (B415).</param>
 /// <param name="OutsideMainView">Posed for a water view alone, which no main or sky view draws (B711).</param>
 /// <param name="Face">The eye and teeth shaders' values, or null (B725).</param>
 /// <param name="WeaponSkin">The war paint a <c>WeaponSkin</c> proxy binds as <c>$basetexture</c>, or null (B754).</param>
@@ -250,6 +251,9 @@ public readonly record struct ModelInstance(
     // (`0x1800f1bd0`, `0x1800eb5e0`). Null for everything else, and for a prop holding no decal: the decals take `Light`,
     // `Sun` and `Locals`. A reference, so the struct copied on every sort and add grows by a pointer, not by the light.
     DecalLighting? DecalLight = null,
+
+    // **The decals its model holds, drawn after it with its bones** (B415), as the pose found them; null for none.
+    PlacedModelDecals? Decals = null,
 
     // **Posed for a water view alone** (B711): no main or sky view collated it, so neither draws it; the water views that did
     // list it in `EntityModelSet.WaterEntries`.

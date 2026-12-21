@@ -753,10 +753,6 @@ public sealed partial class ViewerPresenter : IDisposable
         DemoViewConVars viewConVars = demos.ViewConVars();
         _passViewConVars = viewConVars;
 
-        // The walk ahead of playback (D284), which plays the demo one tick a frame as the pass does: the pass's decals are what
-        // it fired (D283), through copies the walk will not touch again, since the pass's moments run no host.
-        DemoPlayback? walk = _playback;
-
         // **The demo's own camera, with the window's shape and settings now** (D272): one rig, the pass's, made on its thread and
         // played once a tick from the first; a seek's light ticks cull by what it answered (`CheckpointPass.ShotAt`; B876 review
         // 9, Fable M1). Its field of view and shape are the window's as they stand: a change restarts the pass (L2).
@@ -795,35 +791,11 @@ public sealed partial class ViewerPresenter : IDisposable
             moments.Appearances = appearances;
             demos.Bind(moment, moments, appearances, timeline, new DemoPlayer(timeline) { ConVars = () => viewConVars });
 
-            // The decals each tick places, through decals of the pass's own over its own models (D270, D272), each checkpoint
-            // keeping the pools.
-            DecalEffects decals = new(models, NullLogger.Instance);
-
-            // **The bullets, the doors and the dispatches are the walk's** (D283): the pass's moments run no host, so without it
-            // every bullet and impact it stepped would be none.
-            DecalFrame Placing(int tick)
-            {
-                DemoHost? walked = walk?.WalkedThrough(tick, token);
-
-                return new DecalFrame(
-                    timeline,
-                    map,
-                    game,
-                    tick,
-                    moments.PlayersShownAt(tick),
-                    new BulletScene(walked),
-                    settings.Decals,
-                    settings.MaxModelDecals,
-                    walked?.Effects.Dispatches);
-            }
-
             return new Posing(timeline, models, moment, moments)
             {
                 // The demo's own camera and the level's main-view walk, the pass's own instances (D272).
                 Camera = new DemoCamera(timeline, map, shape.Width, shape.Height, settings, Corpses(token)).At,
                 Leaves = map.Level.ViewLeaves(),
-                Places = tick => decals.Advance(Placing(tick)),
-                Decals = decals.SaveDecals,
             };
         }
 
@@ -1872,6 +1844,13 @@ public sealed partial class ViewerPresenter : IDisposable
                             ExplosionSound = _demoSystems.ExplosionSound,
                             MedigunMode = _demoSystems.MedigunMode,
                         }
+                        : null),
+
+                    // Every decal, placed in the frame its event fires (D283 group G). Read per frame, as the sounds' are.
+                    ClientDecals = new ClientDecals(() => _loaded is { ImpactDecals: { } impacts, DecalAssets: { } assets } map
+                        ? new ClientDecalWorld(
+                            map.DecalFaces, impacts, assets, _game?.Surfaces, map.Shots?.Bodies, _moment.Appearance,
+                            _settings.Decals, _settings.MaxModelDecals)
                         : null),
                 },
                 SnapshotSpacing.ForMachine(_demo.LastTick * preRead.IntervalPerTick),

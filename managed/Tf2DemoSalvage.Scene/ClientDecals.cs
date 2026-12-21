@@ -1,0 +1,531 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+using Tf2DemoSalvage.Animation.Animating;
+using Tf2DemoSalvage.Core.Scene;
+
+namespace Tf2DemoSalvage.Scene;
+
+/// <summary>What a map's assets hold that the decals read, as data (D214).</summary>
+/// <param name="DecalMaterials">Decal material names to their table indices.</param>
+/// <param name="Shaders">Each material's shader, by index.</param>
+/// <param name="Lightmaps">The lightmap atlas's rectangles, by face.</param>
+/// <param name="PlacedProps">The static props, by their index in the map's lump.</param>
+public sealed record DecalAssets(
+    IReadOnlyDictionary<string, int> DecalMaterials,
+    IReadOnlyList<string> Shaders,
+    IReadOnlyList<AtlasRect> Lightmaps,
+    IReadOnlyDictionary<int, PlacedProp> PlacedProps);
+
+/// <summary>What the client's decals are placed on and with: the loaded map's and the watcher's settings.</summary>
+/// <param name="Faces">The map as the decal walk sees it.</param>
+/// <param name="Impacts">The decal a struck surface takes.</param>
+/// <param name="Assets">The map's loaded materials and static props.</param>
+/// <param name="Surfaces">The game's surface properties, or null without a game.</param>
+/// <param name="Bodies">The players' models as a host poses them; null for a map with no models.</param>
+/// <param name="Appearance">What the installed game says a player looks like.</param>
+/// <param name="MaxDecals">`r_decals`, read when the world's pool is made.</param>
+/// <param name="MaxModelDecals">`r_maxmodeldecal`.</param>
+public sealed record ClientDecalWorld(
+    DecalWorld Faces,
+    ImpactDecals Impacts,
+    DecalAssets Assets,
+    VphysicsSurfaceProps? Surfaces,
+    HostBodies? Bodies,
+    IPlayerAppearance Appearance,
+    int MaxDecals,
+    int MaxModelDecals);
+
+/// <summary>
+/// The decals the client holds (D283 group G): the world's (`R_DecalShoot`'s pool) and every model's (`CStudioRender`'s
+/// lists), each placed in the frame its event fired, wiped and moved as the engine's data changes do it.
+/// </summary>
+/// <remarks>
+/// <code>
+/// CL_FireEvents:  C_TEWorldDecal / C_TEDecal → DecalShoot;  "Impact" and the client's own bullets → Impact →
+///                 AddBrushModelDecal | AddDecalToStaticProp | C_TFPlayer::AddDecal
+/// OnDataChanged:  RemoveAllDecals on a new disguise class (c_tf_player.cpp:4438), a heal to full or an übercharge (:4474),
+///                 a disguise put on or lost (:4591-4600); OnAddStealthed's (tf_player_shared.cpp:6965)
+/// instance freed: another model (c_baseentity.cpp:1786), the entity released (:1231)
+/// CreateTFRagdoll: SnatchModelInstance — a dead player's marks are his corpse's (c_tf_player.cpp:750)
+/// </code>
+///
+/// **State, not a function of the tick**: the pool is what every shot before it left, the oldest pushed out, so it is copied
+/// with the host and a seek that resumes a checkpoint holds the playthrough's (D270). Until D283 a replay from the demo's
+/// first tick stood in for it, and a pass behind playback for the players'.
+///
+/// *Not built (filed, finding 118):* the invulnerable ricochet; a decal on a building or any other entity's model; a spray;
+/// `AddDecal`'s Raid-mode refusal, whose mode TF2 does not ship.
+/// </remarks>
+/// <param name="world">The loaded map's, asked when there is something to place: null before a map, when what fired waits for it.</param>
+public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameStep
+{
+    /// <summary>`FL_DUCKING`.</summary>
+    private const int Ducking = 1 << 1;
+
+    /// <summary>`TF_VISION_FILTER_PYRO`.</summary>
+    private const int PyroVision = 1;
+
+    /// <summary>The world's, its doors' and its other brush models' decals; null before the first with a map loaded.</summary>
+    public WorldDecals? World { get; private set; }
+
+    /// <summary>
+    /// Every model's decals, a static prop's under <see cref="ModelDecals.StaticPropKey"/> and a corpse's under its drawn index
+    /// (<see cref="RagdollProps.FirstCorpseEntityIndex"/>). **One pool for every model**, as `CStudioRender` keeps.
+    /// </summary>
+    public ModelDecals Models { get; } = new();
+
+    /// <summary>How often a model's hit placed no decal, by reason: the control that a missing decal was refused.</summary>
+    public Dictionary<string, int> Refusals { get; } = [];
+
+    /// <summary>The models of entities holding decals, by their key in <see cref="Models"/>, with what a wipe compares.</summary>
+    private readonly Dictionary<int, Holder> _holders = [];
+
+    private int _event;
+    private int _impact;
+    private int _dispatch;
+    private int _corpse;
+
+    /// <summary>What a host's client holds.</summary>
+    /// <param name="host">The host, or null.</param>
+    /// <returns>Its decals; null with no host.</returns>
+    public static ClientDecals? Of(DemoHost? host) => host?.Entities?.ClientDecals as ClientDecals;
+
+    /// <inheritdoc />
+    public void Frame(DemoHost host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+
+        if (host.Entities is not { } list)
+        {
+            return;
+        }
+
+        // `ProcessOnDataChangedEvents`, a corpse's creation among them, before `CL_FireEvents`.
+        WipeChanged(host, list);
+        GiveToCorpses(host, list);
+        ShootFired(host, list);
+    }
+
+    /// <summary>An entity whose model holds decals.</summary>
+    /// <param name="entity">The client object the model instance belongs to.</param>
+    private sealed class Holder(ClientEntity entity)
+    {
+        /// <summary>The client object: another in its slot is another model instance, which holds none.</summary>
+        public ClientEntity Entity { get; } = entity;
+
+        /// <summary>For a player, the packet his state below was received in.</summary>
+        public int Packet { get; set; }
+
+        public int? Health { get; set; }
+
+        public int? DisguiseClass { get; set; }
+
+        public bool Disguised { get; set; }
+
+        public bool Stealthed { get; set; }
+
+        public string? Model { get; set; }
+
+        /// <summary>`m_iHealth`, his own, which `OnDataChanged` compares; the resource's where the demo sends no other.</summary>
+        private static int? HealthOf(ScenePlayer player) => player.EntityHealth ?? player.Health;
+
+        /// <summary>Takes a player's state as the last packet left it; a player not drawn keeps the model he had.</summary>
+        public void Take(ScenePlayer player, string? model, int packet)
+        {
+            Packet = packet;
+            Health = HealthOf(player);
+            DisguiseClass = player.DisguiseClass;
+            Disguised = player.Conditions.Has(PlayerConditions.Disguised);
+            Stealthed = player.Conditions.IsStealthed;
+            Model = model ?? Model;
+        }
+
+        /// <summary>Whether going to this state makes `C_TFPlayer` drop his decals.</summary>
+        public bool WipedBy(ScenePlayer now, string? model) =>
+            (HealthOf(now) is { } health && health > Health && health >= now.MaxHealth) || now.Conditions.IsInvulnerable
+            || now.DisguiseClass != DisguiseClass
+            || now.Conditions.Has(PlayerConditions.Disguised) != Disguised
+            || (now.Conditions.IsStealthed && !Stealthed)
+            || (model is not null && Model is not null && !string.Equals(model, Model, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void WipeChanged(DemoHost host, ClientEntityList list)
+    {
+        // Removing while walking a dictionary is allowed; nothing is added here.
+        foreach ((int key, Holder holder) in _holders)
+        {
+            if (!Models.Holds(key))
+            {
+                _holders.Remove(key);
+            }
+            else if (!ReferenceEquals(list.Get(holder.Entity.Index), holder.Entity) || Wiped(host, holder))
+            {
+                Models.Clear(key);
+                _holders.Remove(key);
+            }
+        }
+    }
+
+    /// <summary>Whether a player's `OnDataChanged` this frame drops his decals; false for one no packet reached, and for a corpse.</summary>
+    private bool Wiped(DemoHost host, Holder holder)
+    {
+        if (!holder.Entity.IsPlayer || host.Table is not { } table || !table.TryGet(holder.Entity.Index, out EntityState? state) ||
+            state.UpdatedInPacket == holder.Packet || host.PlayerOf(holder.Entity) is not { } now)
+        {
+            return false;
+        }
+
+        string? model = world() is { } at ? PlayerProps.ModelFor(now, at.Appearance) : null;
+        bool wiped = holder.WipedBy(now, model);
+        holder.Take(now, model, state.UpdatedInPacket);
+
+        return wiped;
+    }
+
+    /// <summary>`CreateTFRagdoll`'s `pPlayer->SnatchModelInstance( this )`, for each corpse built this frame.</summary>
+    private void GiveToCorpses(DemoHost host, ClientEntityList list)
+    {
+        IReadOnlyList<SceneRagdoll> corpses = host.Corpses.All;
+
+        for (; _corpse < corpses.Count; _corpse++)
+        {
+            SceneRagdoll corpse = corpses[_corpse];
+
+            // One released before its event ran was never built (`CorpseFeed`), and `!pPlayer->IsDormant()`.
+            if (corpse.LastTick < corpse.FirstTick || corpse.PlayerIndex is not { } player || !Models.Holds(player) ||
+                list.Get(player) is not { IsDormant: false } || list.Get(corpse.EntityIndex) is not { } body)
+            {
+                continue;
+            }
+
+            int key = RagdollProps.FirstCorpseEntityIndex + _corpse;
+            _holders.Remove(player);
+
+            if (key >= ViewmodelScene.ArmsEntityIndex)
+            {
+                // Past the indices a corpse is drawn under (`RagdollProps`).
+                Models.Clear(player);
+                continue;
+            }
+
+            Models.Move(player, key);
+            _holders[key] = new Holder(body);
+        }
+    }
+
+    /// <summary>Shoots what fired since the last frame, in the order it fired.</summary>
+    private void ShootFired(DemoHost host, ClientEntityList list)
+    {
+        IReadOnlyList<SceneDecal> events = host.Effects.Decals.All;
+        IReadOnlyList<ShotImpact> impacts = TimelineMoments.ShotsOf(host)?.Impacts ?? [];
+        IReadOnlyList<SceneEffectDispatch> dispatches = host.Effects.Dispatches.All;
+
+        if ((_event == events.Count && _impact == impacts.Count && _dispatch == dispatches.Count) || world() is not { } at)
+        {
+            return;
+        }
+
+        World ??= new WorldDecals(at.Faces, at.MaxDecals);
+        Models.PerModel = at.MaxModelDecals;
+        Shooting frame = new(host, list, at);
+
+        while (true)
+        {
+            int eventAt = _event < events.Count ? events[_event].TempEntity : int.MaxValue;
+            int impactAt = _impact < impacts.Count ? impacts[_impact].Place : int.MaxValue;
+            int dispatchAt = _dispatch < dispatches.Count ? dispatches[_dispatch].TempEntity : int.MaxValue;
+
+            if (eventAt == int.MaxValue && impactAt == int.MaxValue && dispatchAt == int.MaxValue)
+            {
+                return;
+            }
+
+            if (eventAt <= impactAt && eventAt <= dispatchAt)
+            {
+                ShootEvent(host, World, at, events[_event++]);
+            }
+            else if (impactAt <= dispatchAt)
+            {
+                ShootImpact(frame, World, impacts[_impact++]);
+            }
+            else
+            {
+                ShootDispatch(frame, dispatches[_dispatch], _dispatch++);
+            }
+        }
+    }
+
+    /// <summary>One frame's shooting: its host and map, and its players and what they wear, read once if a player is struck.</summary>
+    private sealed record Shooting(DemoHost Host, ClientEntityList List, ClientDecalWorld At)
+    {
+        /// <summary>
+        /// Whether `Impact` skips a flesh decal: `IsLocalPlayerUsingVisionFilterFlags( TF_VISION_FILTER_PYRO )` or
+        /// `IsTruceActive()` (`fx_impact.cpp:139`); `UTIL_IsLowViolence()` is a build of the game no install here is.
+        /// </summary>
+        public bool Bloodless { get; } =
+            (Host.RenderVision.Vision & PyroVision) != 0 || Host.Frame?.Rules.TruceActive is true;
+
+        private ShotPoses? _poses;
+
+        public ShotPoses Poses
+        {
+            get
+            {
+                if (_poses is null)
+                {
+                    List<ScenePlayer> players = [];
+                    List<SceneProp> props = [];
+                    Host.PlayersInto(players);
+                    Host.PropsInto(props);
+                    _poses = new ShotPoses(players, At.Appearance, Host.CurTime) { Equipment = props };
+                }
+
+                return _poses;
+            }
+        }
+    }
+
+    /// <remarks>
+    /// `C_TEWorldDecal` shoots at its origin; `C_TEDecal` on the world with no hitbox reaches `AddBrushModelDecal`, which
+    /// shoots at the origin too. *Not built:* a static prop (the world with a hitbox), another entity, and a spray.
+    /// </remarks>
+    private static void ShootEvent(DemoHost host, WorldDecals pool, ClientDecalWorld at, SceneDecal decal)
+    {
+        bool onWorld = decal.Kind == SceneDecalKind.World ||
+            (decal.Kind == SceneDecalKind.Entity && decal.Entity == 0 && decal.Hitbox == 0);
+
+        if (onWorld && host.Effects.Decals.Names.Name(decal.Index) is { } name && at.Impacts.Materials.Resolve(name) is { } material)
+        {
+            pool.Shoot(material, new Vector3(decal.Origin.X, decal.Origin.Y, decal.Origin.Z));
+        }
+    }
+
+    private void ShootImpact(Shooting frame, WorldDecals pool, ShotImpact impact)
+    {
+        // Into water: `ImpactWaterTrace`'s splash and none of the regular effects (`BulletWater`).
+        if (impact.WaterEntry is not null)
+        {
+            return;
+        }
+
+        if (impact.Struck is { } struck)
+        {
+            ShootStruck(frame, impact, struck);
+            return;
+        }
+
+        if (frame.At.Impacts.For(impact, frame.Bloodless) is not { } material)
+        {
+            if (impact.StaticProp >= 0)
+            {
+                Refuse("no decal material");
+            }
+
+            return;
+        }
+
+        // A static prop's hit goes to `AddDecalToStaticProp` alone — never into the brushes behind it.
+        if (impact.StaticProp >= 0)
+        {
+            Refuse(RefusalOfProp(frame.At.Assets, impact, material));
+            return;
+        }
+
+        Vector3 end = new(impact.End.X, impact.End.Y, impact.End.Z);
+
+        if (impact.Brush is { } brush)
+        {
+            pool.Shoot(material, end - brush.Origin, brush.HeadNode, brush.Entity);
+        }
+        else
+        {
+            pool.Shoot(material, end);
+        }
+    }
+
+    private void Refuse(string? why)
+    {
+        if (why is not null)
+        {
+            Refusals[why] = Refusals.GetValueOrDefault(why) + 1;
+        }
+    }
+
+    /// <summary>The prop corners a decal shot projects onto, reused across shots and only grown (finding 80); one a thread, as two hosts play.</summary>
+    [ThreadStatic]
+    private static WorldVertex[]? _propInWorld;
+
+    /// <summary>Places a static prop's decal, or says why not.</summary>
+    /// <remarks>
+    /// `fx_impact.cpp`'s `Impact` calls `AddDecalToStaticProp( vecStart, traceExt, hitbox − 1, decal, doTrace: true )`.
+    /// *Interpolated from `C_BaseEntity::AddStudioDecal`* (`c_baseentity.cpp:3640`), the published half of the same
+    /// shape — trace the model, then `betterRay` from the hit one unit into the face with `noPokeThru` — since
+    /// `CStaticPropMgr::AddDecalToStaticProp` is engine code not read: without a start at the face, `noPokeThru`'s depth
+    /// test (`studiorender.dll` `0x18000b690`, |depth| &lt; radius from the ray's start) would refuse every triangle. The
+    /// delta is bloated by 1.1 as `AddDecal` bloats a player's (<see cref="ServerImpacts.DecalRay"/>).
+    /// </remarks>
+    private string? RefusalOfProp(DecalAssets assets, ShotImpact impact, DecalMaterial material)
+    {
+        if (!assets.PlacedProps.TryGetValue(impact.StaticProp, out PlacedProp placed))
+        {
+            return "prop not drawn";
+        }
+
+        if (!assets.DecalMaterials.TryGetValue(OnModel(material), out int index))
+        {
+            return $"model material not loaded: {OnModel(material)}";
+        }
+
+        ArraySegment<WorldVertex> mesh = InWorld(placed);
+        Vector3 normal = new(impact.Normal.X, impact.Normal.Y, impact.Normal.Z);
+
+        return Models.AddClipped(
+            ModelDecals.StaticPropKey(impact.StaticProp), mesh, new Vector3(impact.End.X, impact.End.Y, impact.End.Z), -normal * 1.1f,
+            Radius(material), index)
+            ? null
+            : "took no triangle";
+    }
+
+    /// <summary>A static prop's corners where the map put it, in this thread's buffer: good until its next prop.</summary>
+    private static ArraySegment<WorldVertex> InWorld(PlacedProp placed)
+    {
+        if (_propInWorld is null || _propInWorld.Length < placed.Shape.Positions.Length)
+        {
+            _propInWorld = new WorldVertex[placed.Shape.Positions.Length];
+        }
+
+        return new ArraySegment<WorldVertex>(_propInWorld, 0, placed.InWorld(_propInWorld));
+    }
+
+    /// <summary>The material a decal draws with on a model: its `$modelmaterial`, else its own.</summary>
+    private static string OnModel(DecalMaterial material) => material.ModelMaterial ?? material.Draws ?? material.Name;
+
+    /// <summary>`CModelRender::AddDecal`: `max( w, h ) · $decalScale / 2`.</summary>
+    private static float Radius(DecalMaterial material) =>
+        MathF.Max(material.Width, material.Height) * (material.DecalScale > 0f ? material.DecalScale : 1f) * 0.5f;
+
+    /// <summary>
+    /// The client's own bullet, stopped by a player: `FireBullet` calls `UTIL_ImpactTrace` on any struck entity not on the
+    /// shooter's team (`tf_player_shared.cpp:10524`), and `C_BaseEntity::ImpactTrace` dispatches `"Impact"` with the trace's
+    /// end, start and surface.
+    /// </summary>
+    /// <remarks>
+    /// *Interpolated:* the surface is `flesh`, what TF2's player bones declare, rather than read from the struck hitbox's bone.
+    /// </remarks>
+    private void ShootStruck(Shooting frame, ShotImpact bullet, int struck)
+    {
+        if (PlayerOf(frame, struck) is { } victim && victim.Team == bullet.Team)
+        {
+            return;
+        }
+
+        int flesh = frame.At.Surfaces?.GetSurfaceIndex("flesh") ?? -1;
+
+        ShootPlayer(
+            frame,
+            new SceneEffectDispatch(
+                bullet.Tick, 0, bullet.End, bullet.Start, default, default, 0, 0f, 0, flesh, 0, bullet.DamageType, 0, struck, 0),
+            SeededDraw.For(SeededDraw.Of(bullet.Shot, bullet.Bullet)));
+    }
+
+    /// <summary>The server's own `"Impact"` on an entity; on the world it is one of the impacts.</summary>
+    private void ShootDispatch(Shooting frame, SceneEffectDispatch dispatch, int index)
+    {
+        if (dispatch.Entity > 0 && string.Equals(frame.Host.EffectName(dispatch.Name), ServerImpacts.ImpactEffect, StringComparison.Ordinal))
+        {
+            ShootPlayer(frame, dispatch, SeededDraw.For(SeededDraw.Of(-1 - index, 0)));
+        }
+    }
+
+    private static ScenePlayer? PlayerOf(Shooting frame, int entity)
+    {
+        foreach (ScenePlayer player in frame.Poses.Players)
+        {
+            if (player.EntityIndex == entity)
+            {
+                return player;
+            }
+        }
+
+        return null;
+    }
+
+    private void ShootPlayer(Shooting frame, SceneEffectDispatch impact, Func<float, float, float> draw)
+    {
+        if (PlayerOf(frame, impact.Entity) is not { } struck || frame.List.Get(impact.Entity) is not { } entity)
+        {
+            Refuse("no player here");
+            return;
+        }
+
+        string? refused = RefusalOfPlayer(frame, impact, struck, draw);
+        Refuse(refused);
+
+        if (refused is null && !_holders.ContainsKey(impact.Entity))
+        {
+            Holder holder = new(entity);
+            holder.Take(
+                struck,
+                PlayerProps.ModelFor(struck, frame.At.Appearance),
+                frame.Host.Table is { } table && table.TryGet(impact.Entity, out EntityState? state) ? state.UpdatedInPacket : 0);
+            _holders[impact.Entity] = holder;
+        }
+    }
+
+    /// <summary>Puts an impact's decal on the struck player's model, or says why not, in the engine's order.</summary>
+    /// <remarks>
+    /// <code>
+    /// ImpactCallback:       m_nDamageType against his team, and a spy disguised as the shooter's (B796)
+    /// Impact:               GetImpactDecal → DamageDecal → TranslateDecalForGameMaterial; none, or a flesh one skipped
+    /// C_TFPlayer::AddDecal: stealthed, TF_COND_DISGUISED, IsMiniBoss(), IsInvulnerable()  (c_tf_player.cpp:7883-7927)
+    /// AddStudioDecal:       ClipRayToEntity( ray, MASK_SHOT ), which tests the hitboxes; a miss places nothing
+    /// CModelRender::AddDecal: no `$decalFadeDuration` decal; the bones and `m_nBody` now
+    /// </code>
+    /// **`if ( tr.startsolid ) return;` never refuses here**: `Impact` clears its trace (`fx_impact.cpp:104`) and hands it on
+    /// untraced, `AddStudioDecal` filling it only after.
+    /// </remarks>
+    private string? RefusalOfPlayer(Shooting frame, SceneEffectDispatch impact, ScenePlayer struck, Func<float, float, float> draw)
+    {
+        if (!ServerImpacts.Impacts(impact.DamageType, struck))
+        {
+            return "same team";
+        }
+
+        if (struck.Conditions.IsStealthed || struck.Conditions.Has(PlayerConditions.Disguised) || struck.IsMiniBoss ||
+            struck.Conditions.IsInvulnerable)
+        {
+            return "stealthed, disguised, a giant or invulnerable";
+        }
+
+        if (ServerImpacts.DecalRay(impact) is not { } ray)
+        {
+            return "no ray";
+        }
+
+        BulletTarget target = new(impact.Entity, new Vector3(struck.X, struck.Y, struck.Z), ((struck.Flags ?? 0) & Ducking) != 0);
+
+        if (frame.At.Bodies is not { } bodies ||
+            PlayerBulletTrace.ClipRayToEntity(target, ray.Start, ray.Delta, (at, from, delta) => bodies.Hitboxes(frame.Poses, at, from, delta))
+                is not < 1f)
+        {
+            return "the ray misses him";
+        }
+
+        if (frame.At.Impacts.ForEntity(impact.SurfaceProp, impact.DamageType, 0, draw, frame.Bloodless) is not { Fades: false } decal ||
+            !frame.At.Assets.DecalMaterials.TryGetValue(OnModel(decal), out int material))
+        {
+            return "no decal material";
+        }
+
+        if (bodies.Skin(frame.Poses, impact.Entity) is not { } skin)
+        {
+            return "no skinned model";
+        }
+
+        return Models.Add(impact.Entity, skin.Vertices, skin.Bones, ray.Start, ray.Delta, Radius(decal), material, skin.Drawn)
+            ? null
+            : "took no triangle";
+    }
+}

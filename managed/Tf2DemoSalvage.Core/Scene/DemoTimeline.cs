@@ -1022,6 +1022,9 @@ public readonly record struct SceneGameRules(bool MannVsMachine, int HalloweenSc
     /// </summary>
     public bool UsesUpgrades => ForceUpgrades switch { 1 => false, 2 => true, _ => MannVsMachine };
 
+    /// <summary>`IsTruceActive()`: `m_bTruceActive` (tf_gamerules.cpp:1539), under which `Impact` skips a flesh decal.</summary>
+    public bool TruceActive { get; init; }
+
     /// <summary>`IsPlayingHybrid_CTF_CP()`: `m_bPlayingHybrid_CTF_CP`.</summary>
     public bool PlayingHybridCtfCp { get; init; }
 
@@ -5455,6 +5458,7 @@ public sealed class DemoTimeline
                 MultipleTrains = gameRules?.Integer("DT_TFGameRules.m_bMultipleTrains") is > 0,
                 CapturePointEnableTime = gameRules?.Number("DT_TFGameRules.m_flCapturePointEnableTime") ?? 0f,
                 ForceUpgrades = gameRules?.Integer("DT_TFGameRules.m_nForceUpgrades") ?? 0,
+                TruceActive = gameRules?.Integer("DT_TFGameRules.m_bTruceActive") is > 0,
                 PlayingHybridCtfCp = gameRules?.Integer("DT_TFGameRules.m_bPlayingHybrid_CTF_CP") is > 0,
                 RoundsPlayed = gameRules?.Integer("DT_TeamplayRoundBasedRules.m_nRoundsPlayed") ?? 0,
                 MapResetTime = gameRules?.Number("DT_TeamplayRoundBasedRules.m_flMapResetTime") ?? 0f,

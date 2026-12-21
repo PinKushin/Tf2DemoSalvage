@@ -100,8 +100,6 @@ public sealed class CheckpointPassProbe : IProbe
         // and set bones up through it, each pipeline its own rig. `nocamera` leaves the pass camera-free, for the comparison.
         bool camera = !arguments.Skip(3).Contains("nocamera");
 
-        // With the decals the demo's camera places, as production's pass has them (B876 fix 8c item 2): their hitbox traces
-        // set up whom they test, so they are part of both the cost and the kept state.
         Posing Drawn(DemoTimeline timeline)
         {
             Posing piped = Pipe(timeline);
@@ -111,7 +109,6 @@ public sealed class CheckpointPassProbe : IProbe
                 {
                     Camera = new DemoCamera(timeline, map, 1280, 720, new ViewerSettings()).At,
                     Leaves = map.Level.ViewLeaves(),
-                    Places = Places(piped, map, game),
                 }
                 : piped;
         }
@@ -199,16 +196,6 @@ public sealed class CheckpointPassProbe : IProbe
 #pragma warning restore S1215
         GC.WaitForPendingFinalizers();
         return GC.GetGCMemoryInfo(GCKind.Any).HeapSizeBytes;
-    }
-
-    /// <summary>Places a tick's decals, the pipeline's own, as production's pass does.</summary>
-    private static Action<int> Places(Posing posing, LoadedMap map, GameContent game)
-    {
-        DecalEffects decals = new(posing.Models, NullLogger.Instance);
-
-        return tick => decals.Advance(new DecalFrame(
-            posing.Timeline, map, game, tick, posing.Moments.PlayersShownAt(tick),
-            default, 0, 0, null));
     }
 
     /// <summary>Times a full and a light step over the same ticks and compares every checkpoint they keep.</summary>
@@ -327,7 +314,7 @@ public sealed class CheckpointPassProbe : IProbe
             NullLogger.Instance);
 
         ViewFrame Frame(double shown) =>
-            new(live.Timeline, null, null, (int)shown, shown, false, false, null, 1280, 720, 0.016f, 0d, true, true, true, 2048, 50) { TransportPaused = true };
+            new(live.Timeline, null, null, (int)shown, shown, false, false, null, 1280, 720, 0.016f, 0d, true, true, true) { TransportPaused = true };
 
         frames.Follow(held);
 
@@ -385,7 +372,7 @@ public sealed class CheckpointPassProbe : IProbe
             NullLogger.Instance);
 
         ViewFrame Frame(double shown) =>
-            new(live.Timeline, null, null, (int)shown, shown, true, false, null, 1280, 720, 0.016f, live.Timeline.IntervalPerTick, true, true, true, 2048, 50) { TransportPaused = false };
+            new(live.Timeline, null, null, (int)shown, shown, true, false, null, 1280, 720, 0.016f, live.Timeline.IntervalPerTick, true, true, true) { TransportPaused = false };
 
         ViewFrame Shows(double shown)
         {

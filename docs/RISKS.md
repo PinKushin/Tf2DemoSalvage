@@ -50506,6 +50506,20 @@ an empty `dem_packet` and reported 0. *Not established why*: the likely reading 
 info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
 case.
 
+## B964 — impacts leave no decal on buildings and other entities, and none ricochet off an übercharge (2026-12-21) — OPEN
+
+Found moving decals onto the demo player (group G, finding 118). None is a regression: the old replay had none of them.
+All *read* from the SDK.
+
+- **A building, or any other entity with a model, takes no decal.** `C_BaseEntity::AddDecal` → `AddStudioDecal`
+  (c_baseentity.cpp:3640) serves every studio model; ours serves players and static props. A building drops its decals when
+  healed to full (c_baseobject.cpp:252). The client's own bullets also pass through every entity that is not a player or a
+  brush, so half of this is the trace.
+- **A decal event on such an entity or on a static prop is dropped**, and so is a player's spray (`C_TEPlayerDecal`).
+- **An invulnerable player plays the `Ricochet` effect** where a bullet would have marked him (`C_TFPlayer::AddDecal`,
+  c_tf_player.cpp:7883-7927). Ours refuses the decal and draws nothing.
+- **A corpse fading under `cl_ragdoll_forcefade` drops its decals** (c_tf_player.cpp:1540). Not ported; the default is off.
+
 ## B963 — the client's animation events that are not sounds are fired and not acted on (2026-12-21) — OPEN
 
 Found moving animation events onto the demo player (group G). The host walks every sequence's events as

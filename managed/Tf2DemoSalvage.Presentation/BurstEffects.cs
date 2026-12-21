@@ -543,7 +543,7 @@ public sealed class BurstEffects
         }
     }
 
-    /// <summary>What a test gives in place of a map and a game (tracers without a map, as `DecalEffects.Given`); null reads the frame's.</summary>
+    /// <summary>What a test gives in place of a map and a game (tracers without a map); null reads the frame's.</summary>
     internal BurstWorld? Given { get; set; }
 
     /// <summary>What a frame's map and game hold, as data.</summary>
@@ -1677,18 +1677,6 @@ public sealed class BurstEffects
         public ParticleControlPoint ViewModelEffectPoint(ParticleControlPoint point) => point;
 
         public float? TraceHitboxes(int entity, Vector3 start, Vector3 delta, int mask) => null;
-
-        public (string Model, IReadOnlyList<float[]> Bones, int Body, IReadOnlyList<(int Base, int Count)>? Parts)? SkinningOf(int entity) => null;
-
-        public IReadOnlyList<WorldVertex>? PackedVertices(string modelPath) => null;
-
-        public IReadOnlyList<WorldBatch> PackedBatches(string modelPath) => [];
-
-        public (float Outside, Vector3 FromCentre)? HitboxGap(int entity, int box, Vector3 point) => null;
-
-        public (int Sequence, float Cycle)? CycleOf(int entityIndex) => null;
-
-        public float? DuckJumpOffsetOf(int entityIndex) => null;
 
         public Vector3? HitboxPointNearest(int entity, int number, Vector3 viewer) => null;
 

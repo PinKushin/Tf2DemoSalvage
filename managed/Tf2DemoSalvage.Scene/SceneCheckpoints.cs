@@ -30,12 +30,6 @@ public sealed class SceneCheckpoints
     private readonly SortedList<int, (SavedEntityState Models, SavedFeet? Feet, bool Drawn)> _kept = [];
 
     /// <summary>
-    /// The decals as the presenter copied them at each kept tick (D270; a Presentation type, opaque here): read by tick
-    /// (<see cref="DecalsAt"/>), since a restore says which tick it put back.
-    /// </summary>
-    private readonly Dictionary<int, object?> _decals = [];
-
-    /// <summary>
     /// **One lock over the list** (D271): the background pass keeps from its own thread while the window's seeks keep and
     /// restore from theirs. A `System.Threading.Lock`, held only for a lookup or an insert — the copies are made and put back
     /// outside it — so neither thread waits on the other's posing; a kept state is never written again, so reading it
@@ -63,10 +57,8 @@ public sealed class SceneCheckpoints
     /// <param name="models">The models it posed.</param>
     /// <param name="source">Where its players came from, whose feet it turned; null for none.</param>
     /// <param name="drawn">Whether the frame was posed under the demo's own camera (D272): its draw-dependent state is then that camera's.</param>
-    /// <param name="decals">Copies the decals (D270); null keeps none.</param>
     /// <returns>Whether this call kept one.</returns>
-    public bool Keep(
-        int tick, EntityModelSet models, IMomentSource? source, bool drawn = false, System.Func<object?>? decals = null)
+    public bool Keep(int tick, EntityModelSet models, IMomentSource? source, bool drawn = false)
     {
         System.ArgumentNullException.ThrowIfNull(models);
 
@@ -76,29 +68,10 @@ public sealed class SceneCheckpoints
         }
 
         (SavedEntityState, SavedFeet?, bool) saved = (models.Save(), source?.SaveFeet(), drawn);
-        object? placed = decals?.Invoke();
 
         lock (_gate)
         {
-            if (!_kept.TryAdd(tick, saved))
-            {
-                return false;
-            }
-
-            _decals[tick] = placed;
-
-            return true;
-        }
-    }
-
-    /// <summary>The decals kept at <paramref name="tick"/>, or null: none kept there, or a keeper that copied none.</summary>
-    /// <param name="tick">The checkpoint's tick — the one before what <see cref="Restore(int, int, EntityModelSet, IMomentSource?)"/> returns.</param>
-    /// <returns>What the keeper's copy made, or null.</returns>
-    public object? DecalsAt(int tick)
-    {
-        lock (_gate)
-        {
-            return _decals.GetValueOrDefault(tick);
+            return _kept.TryAdd(tick, saved);
         }
     }
 
@@ -213,7 +186,6 @@ public sealed class SceneCheckpoints
         lock (_gate)
         {
             _kept.Clear();
-            _decals.Clear();
         }
     }
 }

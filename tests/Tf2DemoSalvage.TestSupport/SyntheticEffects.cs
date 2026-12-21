@@ -89,13 +89,29 @@ internal static class SyntheticEffects
             Vector("m_vecOrigin"), Float("m_vecAngles[0]"), Float("m_vecAngles[1]"), Int("m_iWeaponID"),
             Int("m_iMode"), Int("m_iSeed"), Int("m_iPlayer"), Float("m_flSpread"), Int("m_bCritical"),
         ])),
+        (DecalFeed.WorldClassName, new SendTable("DT_TEWorldDecal", NeedsDecoder: true, [Vector("m_vecOrigin"), Int("m_nIndex")])),
+        (DecalFeed.EntityClassName, new SendTable("DT_TEDecal", NeedsDecoder: true,
+        [
+            Vector("m_vecOrigin"), Vector("m_vecStart"), Int("m_nEntity"), Int("m_nHitbox"), Int("m_nIndex"),
+        ])),
     ];
+
+    /// <summary>A brush door, drawn with the map's model <c>*1</c>: the `modelprecache` a demo with one of these carries, at index 1.</summary>
+    public const string DoorClass = "CBaseDoor";
+
+    /// <summary>The corpses' class (<see cref="SyntheticPlayer.DemoOfACorpse"/> has every field of it).</summary>
+    public const string RagdollClass = "CTFRagdoll";
+
+    /// <summary>The decal at index 1 of every demo's `decalprecache` table; index 0 is empty.</summary>
+    public const string DecalName = "decals/concrete/shot1";
 
     /// <summary>One entity, entering on <see cref="PlayersTick"/>.</summary>
     /// <param name="EntityIndex">Its slot.</param>
     /// <param name="ClassName">Its class: <see cref="PlayerClass"/> or <see cref="WeaponClass"/>.</param>
     /// <param name="Values">Its properties.</param>
-    internal sealed record Placed(int EntityIndex, string ClassName, IReadOnlyDictionary<string, PropertyValue> Values);
+    /// <param name="EntersAt">The tick it enters on, alone in a delta when later than <see cref="PlayersTick"/>.</param>
+    internal sealed record Placed(
+        int EntityIndex, string ClassName, IReadOnlyDictionary<string, PropertyValue> Values, int EntersAt = PlayersTick);
 
     /// <summary>A later change to one entity's properties, alone in its snapshot.</summary>
     /// <param name="Tick">The tick the snapshot arrives on.</param>
@@ -142,9 +158,14 @@ internal static class SyntheticEffects
 
             // The first players' classes, which name their models, and the rules a bullet's trace filter asks.
             new("m_iPlayerClass", NeedsDecoder: true, [Int("000"), Int("001"), Int("002"), Int("003")]),
-            new("DT_TFPlayerResource", NeedsDecoder: true, [Table("m_iPlayerClass", "m_iPlayerClass")]),
-            new("DT_TFGameRules", NeedsDecoder: true, [Int("m_bPlayingMannVsMachine")]),
+            new("m_iMaxHealth", NeedsDecoder: true, [Int("000"), Int("001"), Int("002"), Int("003")]),
+            new("DT_TFPlayerResource", NeedsDecoder: true,
+                [Table("m_iPlayerClass", "m_iPlayerClass"), Table("m_iMaxHealth", "m_iMaxHealth")]),
+            new("DT_TFGameRules", NeedsDecoder: true, [Int("m_bPlayingMannVsMachine"), Int("m_bTruceActive")]),
+            new("DT_TFPlayerShared", NeedsDecoder: true, [Int("m_nPlayerCond"), Int("m_nDisguiseClass"), Int("m_nDisguiseTeam")]),
+            new("DT_TFRagdoll", NeedsDecoder: true, [Int("m_iClass"), Int("m_iTeam"), Int("m_iPlayerIndex")]),
             new("DT_TFGameRulesProxy", NeedsDecoder: true, [Table("tf_gamerules_data", "DT_TFGameRules")]),
+            new("DT_BaseDoor", NeedsDecoder: true, [Table("baseclass", "DT_BaseEntity"), Vector("m_vecOrigin")]),
         ];
 
         return new DemoSchema(
@@ -155,6 +176,12 @@ internal static class SyntheticEffects
                         new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_hOwnerEntity")]),
                     "DT_BaseAnimating" =>
                         new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_nMuzzleFlashParity")]),
+                    "DT_BasePlayer" =>
+                        new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_iHealth")]),
+                    "DT_TFPlayer" =>
+                        new SendTable(
+                            table.Name, table.NeedsDecoder,
+                            [.. table.Properties, Int("m_bIsMiniBoss"), Table("playershared", "DT_TFPlayerShared")]),
                     _ => table,
                 }),
                 .. weapon,
@@ -170,6 +197,8 @@ internal static class SyntheticEffects
                 new ServerClass(players.ServerClasses.Count + 3 + EffectTables.Length, RopeImpulseFeed.RopeClassName, "DT_RopeKeyframe"),
                 new ServerClass(players.ServerClasses.Count + 4 + EffectTables.Length, RulesClass, "DT_TFGameRulesProxy"),
                 new ServerClass(players.ServerClasses.Count + 5 + EffectTables.Length, ResourceClass, "DT_TFPlayerResource"),
+                new ServerClass(players.ServerClasses.Count + 6 + EffectTables.Length, RagdollClass, "DT_TFRagdoll"),
+                new ServerClass(players.ServerClasses.Count + 7 + EffectTables.Length, DoorClass, "DT_BaseDoor"),
             ]);
     }
 
@@ -322,7 +351,13 @@ internal static class SyntheticEffects
             serverInfo,
             SyntheticDemo.StringTable(EffectDispatchFeed.TableName, [.. effectNames], maxEntries: 64),
             SyntheticDemo.StringTable(EffectDispatchFeed.ParticleTableName, [.. particleNames], maxEntries: 64),
+            SyntheticDemo.StringTable(DecalFeed.TableName, [string.Empty, DecalName], maxEntries: 64),
         ];
+
+        if (entities.Any(static entity => string.Equals(entity.ClassName, DoorClass, StringComparison.Ordinal)))
+        {
+            signon.Add(SyntheticDemo.StringTable("modelprecache", [string.Empty, "*1"], maxEntries: 64));
+        }
 
         if (lightStyles.Count > 0)
         {
@@ -347,7 +382,7 @@ internal static class SyntheticEffects
             // Ascending by slot: a snapshot's entity indices are delta-coded.
             List<DecodedEntity> entering =
             [
-                .. entities.OrderBy(entity => entity.EntityIndex).Select(entity => new DecodedEntity(
+                .. entities.Where(entity => entity.EntersAt == PlayersTick).OrderBy(entity => entity.EntityIndex).Select(entity => new DecodedEntity(
                     entity.EntityIndex,
                     ClassId(schema, entity.ClassName),
                     SerialNumber: entity.EntityIndex,
@@ -375,7 +410,10 @@ internal static class SyntheticEffects
         List<(int Tick, int Order, DemoCommand Command)> later = [];
         int from = PlayersTick;
 
-        foreach (Change change in changes)
+        IEnumerable<Change> entered = entities.Where(entity => entity.EntersAt != PlayersTick)
+            .Select(entity => new Change(entity.EntersAt, entity.EntityIndex, entity.Values, EntityUpdateType.Enter));
+
+        foreach (Change change in changes.Concat(entered).OrderBy(change => change.Tick))
         {
             int classId = ClassId(schema, entities.First(entity => entity.EntityIndex == change.EntityIndex).ClassName);
             DecodedEntity changed = new(

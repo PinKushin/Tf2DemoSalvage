@@ -7102,3 +7102,34 @@ tracers than playing did.
 **Tested by** seven deliberate breaks, each caught by the test meant for it: queue order, the teammate rule, the patch list,
 the landing's loop difference, a deck shared between copies, and the two halves of a shot's grouping (broken together).
 *Not listened to.*
+
+### The client's decals are placed in the host's frame (2026-12-21)
+
+A decal pool is what every shot before it left, with the oldest pushed out. It is state, and the viewer had it twice as a
+function of the tick: the world's was replayed from the demo's first tick, and the players' was built by the checkpoint pass
+running behind playback, with a second replay for shots that arrived late. Two device pools and three paths had to agree.
+
+The host now holds them (`ClientDecals`, one `IClientFrameStep`). Its frame wipes, moves and shoots in the engine's order:
+data changes first, then corpses, then what `CL_FireEvents` fired, decal events, bullets and server impacts interleaved by
+their place in the temp entity queue. A checkpoint copies the pool with the host. The device has no pool: each drawn model
+carries its own decals, and the world's are uploaded when the host's pool, its version or a door changes.
+
+**What the engine does, all *read*:**
+
+| rule | where |
+|---|---|
+| a player refuses a decal while stealthed, disguised, a giant, or invulnerable | `C_TFPlayer::AddDecal`, c_tf_player.cpp:7883-7927 |
+| its `tr.startsolid` refusal never runs from an impact: `Impact` clears the trace it hands over | fx_impact.cpp:104 |
+| a flesh decal is skipped in Pyrovision and in a truce | fx_impact.cpp:137-146 |
+| a player's decals go on a new disguise class, a heal to full, an übercharge, a disguise put on or lost, a cloak | c_tf_player.cpp:4438, :4474, :4591-4600; tf_player_shared.cpp:6965 |
+| another model takes them, and so does releasing the entity; going dormant does not | c_baseentity.cpp:1786, :1231 |
+| a corpse takes the dead player's | `CreateTFRagdoll`, c_tf_player.cpp:747-751 |
+
+The truce, the two flesh cases and the corpse's inheritance were not in the old replay.
+
+**Not done:** B964. *Interpolated:* that a client bullet into a player reads the surface `flesh`, and the shape of
+`AddDecalToStaticProp`, whose engine half was not read.
+
+**Tested by** nine deliberate breaks, each caught by the test meant for it: the heal check, the corpse's move, fire order,
+the truce, a door's own frame, a body group, a pool shared between copies, the pool handed to the drawn models, and the
+uploader's reasons to upload again. *Not looked at.*

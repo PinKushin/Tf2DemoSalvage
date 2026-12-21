@@ -95,7 +95,7 @@ public sealed class ClientFrameTimeTests
     [TestCase(5d, 3d)]
     [TestCase(8.5, 4.5)]
     public void CurTick_AroundAServerPause_IsTheClientsClock(double shown, double client) =>
-        new ViewFrame(Paused, null, null, (int)shown, shown, true, false, null, 0, 0, 0f, 0d, false, false, false, 0, 0) { TransportPaused = false }
+        new ViewFrame(Paused, null, null, (int)shown, shown, true, false, null, 0, 0, 0f, 0d, false, false, false) { TransportPaused = false }
             .CurTick.ShouldBe(client);
 
     /// <summary>

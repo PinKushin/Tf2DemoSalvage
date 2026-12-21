@@ -39,11 +39,6 @@ internal sealed class LightStep(MomentPresenter moments, MomentScene moment, Ent
     /// <summary>The level's main-view walk the camera's tick collates over, or null for every leaf (B876).</summary>
     public ViewLeaves? Leaves { get; set; }
 
-    /// <summary>
-    /// Places the decals of a tick, as the played frame steps them (`DecalEffects.Advance`, D270); null places none.
-    /// </summary>
-    public Action<int>? Decals { get; set; }
-
     /// <summary>Builds and poses one tick, light, entities only, with every flag the step sets put back afterwards.</summary>
     /// <param name="tick">The tick.</param>
     /// <remarks>The caller sets what a pre-roll holds around its ticks (corpses, the skip frames' reading on); this sets the step's own.</remarks>
@@ -78,9 +73,6 @@ internal sealed class LightStep(MomentPresenter moments, MomentScene moment, Ent
                 moments.Show(tick, view);
                 moments.PoseNow(ViewFrustum.Nothing);
             }
-
-            // After the pose, as the played frame's decal step: its hitbox traces set up whom they test.
-            Decals?.Invoke(tick);
         }
         finally
         {

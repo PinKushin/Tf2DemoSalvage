@@ -874,6 +874,12 @@ public sealed class MomentPresenter
 
         _untaken = !PlayersOnly;
 
+        // Each instance posed is given its model's decals, from the host this moment is read from.
+        if (_heard is { } models)
+        {
+            models.Decals = ClientDecals.Of((Source as TimelineMoments)?.Playback?.Host)?.Models;
+        }
+
         if (!PlayersOnly)
         {
             _setUpAt = info.Tick;

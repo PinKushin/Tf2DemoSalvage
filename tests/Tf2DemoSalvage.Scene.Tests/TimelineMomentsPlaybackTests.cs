@@ -906,18 +906,14 @@ public sealed class TimelineMomentsPlaybackTests
         (hosted.Single().X, control.Single().X).ShouldBe((200f, 100f));
     }
 
-    /// <summary>
-    /// The tracer lines and rope shakes read the dispatches the drawn host fired (D283 group G), never the timeline's; with
-    /// no host there are none.
-    /// </summary>
+    /// <summary>What fired is the drawn host's (D283 group G), never the timeline's; with no host there is none.</summary>
     [Test]
-    public void Dispatches_APlayback_AreItsHostsAndNoneWithout()
+    public void Effects_APlayback_AreItsHostsAndNoneWithout()
     {
         (TimelineMoments moments, DemoPlayback playback) = Moments();
         using DemoPlayback held = playback;
 
-        (moments.Effects, moments.Dispatches).ShouldBe((playback.Host.Effects, playback.Host.Effects.Dispatches));
-        TimelineMoments without = new(DemoTimeline.Build(Stepping()));
-        (without.Effects, without.Dispatches).ShouldBe((null, null));
+        moments.Effects.ShouldBeSameAs(playback.Host.Effects);
+        new TimelineMoments(DemoTimeline.Build(Stepping())).Effects.ShouldBeNull();
     }
 }

@@ -266,7 +266,7 @@ public sealed class DemoCameraSeekTests
         };
 
         ViewFrame Frame(double shown) =>
-            new(pipe.Posing.Timeline, null, null, (int)shown, shown, true, false, null, 1280, 720, 0.016f, pipe.Posing.Timeline.IntervalPerTick, true, true, true, 2048, 50) { TransportPaused = false };
+            new(pipe.Posing.Timeline, null, null, (int)shown, shown, true, false, null, 1280, 720, 0.016f, pipe.Posing.Timeline.IntervalPerTick, true, true, true) { TransportPaused = false };
 
         ViewFrame Show(double shown)
         {
@@ -362,7 +362,7 @@ public sealed class DemoCameraSeekTests
         frames.Follow(pass);
 
         ViewFrame Frame(double shown) =>
-            new(pass.Serves, null, null, (int)shown, shown, true, false, null, 1280, 720, 0.016f, pass.Serves.IntervalPerTick, true, true, true, 2048, 50) { TransportPaused = false };
+            new(pass.Serves, null, null, (int)shown, shown, true, false, null, 1280, 720, 0.016f, pass.Serves.IntervalPerTick, true, true, true) { TransportPaused = false };
 
         ViewFrame Show(double shown)
         {
@@ -440,7 +440,7 @@ public sealed class DemoCameraSeekTests
         frames.Follow(pass);
 
         ViewFrame Frame(double shown) =>
-            new(pass.Serves, null, null, (int)shown, shown, true, firstPerson, followed, 1280, 720, 0.016f, pass.Serves.IntervalPerTick, true, true, true, 2048, 50) { TransportPaused = false };
+            new(pass.Serves, null, null, (int)shown, shown, true, firstPerson, followed, 1280, 720, 0.016f, pass.Serves.IntervalPerTick, true, true, true) { TransportPaused = false };
 
         frames.ShowMomentOver(
             Frame(Target),

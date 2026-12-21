@@ -35,7 +35,11 @@ public readonly record struct SceneDecal(
     int Entity,
     int Hitbox,
     int Index,
-    int Player);
+    int Player)
+{
+    /// <summary>Its place among every temp entity fired, the order decals of one frame are shot in; 0 unknown.</summary>
+    public int TempEntity { get; init; }
+}
 
 /// <summary>Every decal a demo's temp entities carry, in fire order, and the table that names them (B415).</summary>
 /// <remarks>
@@ -68,10 +72,11 @@ public sealed class DecalFeed
     /// <param name="className">The class the effect's id resolved to.</param>
     /// <param name="effect">The decoded effect.</param>
     /// <param name="tick">The tick its packet arrived on.</param>
+    /// <param name="place">Its place among every temp entity fired (<see cref="SceneDecal.TempEntity"/>).</param>
     /// <returns><c>true</c> when it was a decal and was recorded.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>An unsent field is the client class's constructor default, which is zero for every one of them.</remarks>
-    public bool Record(string className, DecodedTempEntity effect, int tick)
+    public bool Record(string className, DecodedTempEntity effect, int tick, int place = 0)
     {
         ArgumentNullException.ThrowIfNull(className);
         ArgumentNullException.ThrowIfNull(effect);
@@ -107,7 +112,7 @@ public sealed class DecalFeed
             }
         }
 
-        _decals.Add(new SceneDecal(tick, kind, origin, start, entity, hitbox, index, player));
+        _decals.Add(new SceneDecal(tick, kind, origin, start, entity, hitbox, index, player) { TempEntity = place });
 
         return true;
     }

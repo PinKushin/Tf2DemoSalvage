@@ -24,7 +24,7 @@ commit as the feature. The list came from `docs/DECISIONS.md` and the transport 
 | A player's first-stated team, before the demo states it | D217 | `Build_PlayerEntersBeforeTheirTeamIsStated_ReadsTheFirstStatedTeamAtEntry` |
 | The HUD rebuilds after going back | D246 | `Seek_BackBeforeAChatLine_DrawsTheLineNoMore` |
 | A seek's HUD hears the HUD's whole reach before its target, a frame a tick | D275 | `ShowMoment_OnceTheHudExists_AsksTheWindowAtEachTickOfTheHudsReach` |
-| Decals rebuild after going back | D246 | `StepOver_AStepBackward_ClearsTheModelsDecals` |
+| A seek holds the decals the playthrough placed: they are the host's, copied with a snapshot | D246, D270 | `Checkpoint_BetweenShots_HoldsThePlaythroughsDecals` |
 | Particles a seek meets | D221 | `AddHealBeams_ABeamMetBySeek_IsSteppedFromTwoSecondsBackAndKeepsThatUntilASeekBackward` |
 | A demo opens with no map | D224 | `LoadDemo_WithNoMapAnywhere_OpensTheDemoAndSaysTheMapIsMissing` |
 | An entity entering with no baseline to decode from is refused and logged, and the recording plays on (the engine's `CL_CopyNewEntity` stops with a fatal `Error`, engine.dll `FUN_180088f40`). Playing on has two consequences the engine never reaches: a refused new serial over a held entity drops the old occupant (released as a delete), and every later delta or leave for the refused index is refused too, until an `Enter` lands — a delete or a full packet omitting it does not end the refusal | B880, D224's reasoning | `Apply_AnEnterWithNoBuffer_IsRefused`, `Apply_ARefusedNewSerialOverAHeldEntity_ReleasesTheOldOccupant` |

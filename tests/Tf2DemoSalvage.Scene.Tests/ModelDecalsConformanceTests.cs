@@ -28,7 +28,7 @@ public sealed class ModelDecalsConformanceTests
         }
 
         decals.Count.ShouldBe(ModelDecals.MaximumPerModel);
-        decals.For(1)!.Value.Batches[0].MaterialIndex.ShouldBe(1, "material 0 was the oldest");
+        decals.For(1)!.Batches[0].MaterialIndex.ShouldBe(1, "material 0 was the oldest");
     }
 
     [Test]
@@ -45,7 +45,7 @@ public sealed class ModelDecalsConformanceTests
         Shoot(decals, entity: 9, material: 99);
 
         decals.Count.ShouldBe(75);
-        decals.For(1)!.Value.Batches[0].MaterialIndex.ShouldBe(1);
+        decals.For(1)!.Batches[0].MaterialIndex.ShouldBe(1);
     }
 
     [Test]
@@ -56,7 +56,7 @@ public sealed class ModelDecalsConformanceTests
         Shoot(decals, entity: 1, material: 7);
 
         (System.Collections.Generic.IReadOnlyList<WorldVertex> vertices, System.Collections.Generic.IReadOnlyList<WorldBatch> batches) =
-            decals.For(1)!.Value;
+            decals.For(1)!;
 
         batches.ShouldHaveSingleItem().ShouldBe(new WorldBatch(7, 0, 3, Category: SurfaceCategory.Overlay));
         vertices[0].X.ShouldBe(0f);
@@ -78,7 +78,7 @@ public sealed class ModelDecalsConformanceTests
 
         decals.Add(1, tinted, [Identity], new Vector3(100f, 0f, 0f), new Vector3(-110f, 0f, 0f), 4f, material: 7).ShouldBeTrue();
 
-        foreach (WorldVertex corner in decals.For(1)!.Value.Vertices)
+        foreach (WorldVertex corner in decals.For(1)!.Vertices)
         {
             (corner.Red, corner.Green, corner.Blue).ShouldBe((1f, 1f, 1f), "a studio decal's corner is white");
             (corner.LightU, corner.LightV).ShouldBe((0f, 0f), "on the atlas's reserved white texel");
@@ -101,42 +101,44 @@ public sealed class ModelDecalsConformanceTests
     }
 
     /// <remarks>
-    /// **A restored pool retires as the saved one would** (D270): the cap counts every model's decals oldest first, so a seek
-    /// that put back only some, or in another order, would retire another decal than the playthrough. 75 across three
-    /// models, saved, restored into a fresh pool, then one more on each: both retire entity 1's first.
+    /// `SnatchModelInstance`: the marks move and what the taker held goes, and each keeps its age, so the next past the
+    /// pool's limit is still the oldest shot. 75 over three models, the oldest model's moved, then one more.
     /// </remarks>
     [Test]
-    public void Restore_ASavedPool_RetiresTheSameDecalAsTheOriginal()
+    public void Move_TheOldestModelsDecals_AreTheOthersAndStillTheOldest()
     {
-        ModelDecals played = new();
+        ModelDecals decals = new();
+        Shoot(decals, entity: 7, material: 70);
 
-        for (int shot = 0; shot < 75; shot++)
+        for (int shot = 0; shot < 74; shot++)
         {
-            Shoot(played, entity: 1 + (shot / 25), material: shot);
+            Shoot(decals, entity: 1 + (shot / 25), material: shot);
         }
 
-        ModelDecals restored = new();
-        Shoot(restored, entity: 7, material: 70);
-        restored.Restore(played.Save());
+        decals.Move(1, 7);
 
-        Shoot(played, entity: 9, material: 99);
-        Shoot(restored, entity: 9, material: 99);
+        decals.For(1).ShouldBeNull();
+        decals.Count.ShouldBe(74, "what the taker held is gone");
+        decals.For(7)!.Batches[0].MaterialIndex.ShouldBe(0);
 
-        restored.Count.ShouldBe(75);
-        restored.For(7).ShouldBeNull("what the pool held before the restore is gone");
-        restored.For(1)!.Value.Batches[0].MaterialIndex.ShouldBe(played.For(1)!.Value.Batches[0].MaterialIndex);
-        restored.For(1)!.Value.Batches[0].MaterialIndex.ShouldBe(1, "the control: material 0 was the oldest");
+        Shoot(decals, entity: 9, material: 98);
+        decals.For(7)!.Batches[0].MaterialIndex.ShouldBe(0, "the control: 75 are held and none retired");
+        Shoot(decals, entity: 9, material: 99);
+
+        decals.Count.ShouldBe(75);
+        decals.For(7)!.Batches[0].MaterialIndex.ShouldBe(1, "material 0 was the oldest");
     }
 
     [Test]
-    public void Restore_Null_HoldsNothing()
+    public void ClearAll_TwoModels_HoldsNothing()
     {
         ModelDecals decals = new();
         Shoot(decals, entity: 1, material: 0);
+        Shoot(decals, entity: 2, material: 0);
 
-        decals.Restore(null);
+        decals.ClearAll();
 
-        decals.Count.ShouldBe(0);
+        (decals.Count, decals.For(1), decals.For(2)).ShouldBe((0, null, null));
     }
 
     private static bool Shoot(ModelDecals decals, int entity, int material) =>

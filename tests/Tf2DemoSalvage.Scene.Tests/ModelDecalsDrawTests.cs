@@ -24,7 +24,7 @@ public sealed class ModelDecalsDrawTests
     {
         ModelDecals pool = new();
 
-        pool.AddClipped(DecalReplay.StaticPropKey(lumpIndex), Face, Vector3.Zero, new Vector3(-1.1f, 0f, 0f), 4f, 0)
+        pool.AddClipped(ModelDecals.StaticPropKey(lumpIndex), Face, Vector3.Zero, new Vector3(-1.1f, 0f, 0f), 4f, 0)
             .ShouldBeTrue("the control: the decal took the triangle");
 
         return pool;
@@ -47,34 +47,12 @@ public sealed class ModelDecalsDrawTests
     {
         ModelInstance entity = new("models/player/heavy.mdl", [], ModelCube, ModelSun, Locals: ModelLamps, EntityIndex: 4);
 
-        (AmbientCube? light, SunLight? sun, IReadOnlyList<LocalLight>? locals, bool decalLit) = ModelDecals.LightFor(entity, new ModelDecals());
+        (AmbientCube? light, SunLight? sun, IReadOnlyList<LocalLight>? locals, bool decalLit) = ModelDecals.LightFor(entity);
 
         light.ShouldBe(ModelCube);
         sun.ShouldBe(ModelSun);
         locals.ShouldBeSameAs(ModelLamps);
         decalLit.ShouldBeFalse();
-    }
-
-    /// <remarks>
-    /// **A decal the replay placed after the pose takes the pool's late light** (B642 review): the instance was posed with
-    /// no holder and carries no <see cref="ModelInstance.DecalLight"/>, and a paused viewer does not pose again.
-    /// </remarks>
-    [Test]
-    public void LightFor_AStaticPropPosedBeforeItsDecalWithALateLight_IsTheLateLight()
-    {
-        ModelInstance prop = new(
-            "models/props/crate.mdl", [], LevelLighting.NoStaticState, null, Locals: ModelLamps,
-            EntityIndex: PropModels.FirstStaticPropEntityIndex + 3);
-        ModelDecals pool = HoldingADecal(3);
-
-        pool.SetLateLights([new(DecalReplay.StaticPropKey(3), new DecalLighting(PropCube, PropSun, PropLamps))]);
-
-        (AmbientCube? light, SunLight? sun, IReadOnlyList<LocalLight>? locals, bool decalLit) = ModelDecals.LightFor(prop, pool);
-
-        light.ShouldBe(PropCube);
-        sun.ShouldBe(PropSun);
-        locals.ShouldBeSameAs(PropLamps);
-        decalLit.ShouldBeTrue();
     }
 
     /// <remarks>
@@ -88,7 +66,7 @@ public sealed class ModelDecalsDrawTests
             "models/props/crate.mdl", [], LevelLighting.NoStaticState, null, Locals: ModelLamps,
             EntityIndex: PropModels.FirstStaticPropEntityIndex, DecalLight: new DecalLighting(PropCube, PropSun, PropLamps));
 
-        (AmbientCube? light, SunLight? sun, IReadOnlyList<LocalLight>? locals, bool decalLit) = ModelDecals.LightFor(prop, null);
+        (AmbientCube? light, SunLight? sun, IReadOnlyList<LocalLight>? locals, bool decalLit) = ModelDecals.LightFor(prop);
 
         light.ShouldBe(PropCube);
         sun.ShouldBe(PropSun);
@@ -96,26 +74,10 @@ public sealed class ModelDecalsDrawTests
         decalLit.ShouldBeTrue();
     }
 
-    /// <remarks>
-    /// **The pose's light wins over a late one** (B642 review 3): a late light stays in the pool after a later pose sets the
-    /// instance's, and may carry a dead dlight's lamp; the pose's is current.
-    /// </remarks>
-    [Test]
-    public void LightFor_APosedLightAndALateLightBoth_IsThePosedLight()
-    {
-        ModelInstance prop = new(
-            "models/props/crate.mdl", [], LevelLighting.NoStaticState, null, Locals: ModelLamps,
-            EntityIndex: PropModels.FirstStaticPropEntityIndex + 3, DecalLight: new DecalLighting(PropCube, PropSun, PropLamps));
-        ModelDecals pool = HoldingADecal(3);
-
-        pool.SetLateLights([new(DecalReplay.StaticPropKey(3), new DecalLighting(ModelCube, ModelSun, ModelLamps))]);
-
-        (AmbientCube? light, SunLight? sun, IReadOnlyList<LocalLight>? locals, _) = ModelDecals.LightFor(prop, pool);
-
-        light.ShouldBe(PropCube);
-        sun.ShouldBe(PropSun);
-        locals.ShouldBeSameAs(PropLamps);
-    }
+    [TestCase(PropModels.FirstStaticPropEntityIndex, -2)]
+    [TestCase(PropModels.FirstStaticPropEntityIndex + 7, -9)]
+    [TestCase(4, 4)]
+    public void KeyOf_AStaticPropAndAnEntity_IsTheLumpsKeyAndItsOwnIndex(int entity, int key) => ModelDecals.KeyOf(entity).ShouldBe(key);
 
     [TestCase(4, false, DecalLightSource.Entity)]
     [TestCase(PropModels.FirstStaticPropEntityIndex, true, DecalLightSource.DecalLight)]
@@ -148,8 +110,8 @@ public sealed class ModelDecalsDrawTests
     {
         ModelDecals pool = HoldingADecal(3);
 
-        pool.Holds(DecalReplay.KeyOf(PropModels.FirstStaticPropEntityIndex + 3)).ShouldBeTrue();
-        pool.Holds(DecalReplay.KeyOf(PropModels.FirstStaticPropEntityIndex + 4)).ShouldBeFalse();
+        pool.Holds(ModelDecals.KeyOf(PropModels.FirstStaticPropEntityIndex + 3)).ShouldBeTrue();
+        pool.Holds(ModelDecals.KeyOf(PropModels.FirstStaticPropEntityIndex + 4)).ShouldBeFalse();
     }
 
     /// <remarks>
@@ -160,12 +122,12 @@ public sealed class ModelDecalsDrawTests
     public void Holds_AStaticPropWhoseOnlyDecalWasRetired_IsFalse()
     {
         ModelDecals pool = HoldingADecal(3);
-        int key = DecalReplay.StaticPropKey(3);
+        int key = ModelDecals.StaticPropKey(3);
 
         for (int shot = 0; shot < ModelDecals.MaximumPerModel * 3 / 2; shot++)
         {
             pool.AddClipped(
-                DecalReplay.StaticPropKey(10 + (shot / ModelDecals.MaximumPerModel)), Face, Vector3.Zero, new Vector3(-1.1f, 0f, 0f), 4f, 0)
+                ModelDecals.StaticPropKey(10 + (shot / ModelDecals.MaximumPerModel)), Face, Vector3.Zero, new Vector3(-1.1f, 0f, 0f), 4f, 0)
                 .ShouldBeTrue();
         }
 
@@ -185,10 +147,12 @@ public sealed class ModelDecalsDrawTests
         typeof(ModelInstance).GetProperty(nameof(ModelInstance.DecalLight))!.PropertyType.IsValueType.ShouldBeFalse();
 
         // And no other field grew with it: at most one pointer over the size before the field (B642 review 3) — one more for
-        // B725's `Face`, one for B754's `WeaponSkin` and one for B903's `Glow`, references for the same reason.
+        // B725's `Face`, one for B754's `WeaponSkin`, one for B903's `Glow` and one for the decals it draws with (D283 group G),
+        // references for the same reason.
         typeof(ModelInstance).GetProperty(nameof(ModelInstance.WeaponSkin))!.PropertyType.IsValueType.ShouldBeFalse();
         typeof(ModelInstance).GetProperty(nameof(ModelInstance.Glow))!.PropertyType.IsValueType.ShouldBeFalse();
-        System.Runtime.CompilerServices.Unsafe.SizeOf<ModelInstance>().ShouldBeLessThanOrEqualTo(SizeBeforeDecalLight + (4 * System.IntPtr.Size));
+        typeof(ModelInstance).GetProperty(nameof(ModelInstance.Decals))!.PropertyType.IsValueType.ShouldBeFalse();
+        System.Runtime.CompilerServices.Unsafe.SizeOf<ModelInstance>().ShouldBeLessThanOrEqualTo(SizeBeforeDecalLight + (5 * System.IntPtr.Size));
     }
 
     /// <summary><c>Unsafe.SizeOf&lt;ModelInstance&gt;()</c> at `56da2627`, before B642 added the field, on this runtime.</summary>

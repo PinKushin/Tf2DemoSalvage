@@ -104,41 +104,6 @@ public interface IPosedEntities
     /// <returns>True when it has.</returns>
     public bool IsPosed(int entity);
 
-    /// <summary>What a decal is skinned against: an entity's model, its bones as posed, and the body its model pass drew.</summary>
-    /// <param name="entity">The entity.</param>
-    /// <returns>The pose, or null when it is not posed here.</returns>
-    public (string Model, IReadOnlyList<float[]> Bones, int Body, IReadOnlyList<(int Base, int Count)>? Parts)? SkinningOf(int entity);
-
-    /// <summary>A model's own vertices as packed, which its batches index — what a decal on it projects onto (B415).</summary>
-    /// <param name="modelPath">The model.</param>
-    /// <returns>The vertices, or null for a model not packed.</returns>
-    public IReadOnlyList<WorldVertex>? PackedVertices(string modelPath);
-
-    /// <summary>
-    /// A model's first frame's runs, indexing <see cref="PackedVertices"/> — which body parts a decal may take; the model set's
-    /// own, so a decal placed where nothing draws (the checkpoint pass) takes what a drawn frame's would.
-    /// </summary>
-    /// <param name="modelPath">The model.</param>
-    /// <returns>The runs, or empty for a model not packed.</returns>
-    public IReadOnlyList<WorldBatch> PackedBatches(string modelPath);
-
-    /// <summary>How far a point is from one of an entity's hitboxes, for a log that says why a ray missed.</summary>
-    /// <param name="entity">The entity.</param>
-    /// <param name="box">The hitbox's index.</param>
-    /// <param name="point">The point, in the world.</param>
-    /// <returns>The distance outside the box and the point in its bone's frame, or null when it is not posed here.</returns>
-    public (float Outside, Vector3 FromCentre)? HitboxGap(int entity, int box, Vector3 point);
-
-    /// <summary>The sequence and cycle an entity was posed at, for the same log.</summary>
-    /// <param name="entityIndex">The entity.</param>
-    /// <returns>The cycle, or null.</returns>
-    public (int Sequence, float Cycle)? CycleOf(int entityIndex);
-
-    /// <summary>The duck-jump offset an entity's pose was built with, for the same log.</summary>
-    /// <param name="entityIndex">The entity.</param>
-    /// <returns>The offset, or null.</returns>
-    public float? DuckJumpOffsetOf(int entityIndex);
-
     /// <summary>The point of an entity's posed hitboxes nearest a viewer — a beam end on <c>FBEAM_USE_HITBOXES</c>.</summary>
     /// <param name="entity">The entity.</param>
     /// <param name="number">The beam's attachment number, which picks the hitbox.</param>

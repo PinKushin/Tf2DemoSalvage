@@ -165,6 +165,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <summary>The sounds the client's entities make each frame (D283 group G), copied with the list; null makes none.</summary>
     public IClientSounds? ClientSounds { get; init; }
 
+    /// <summary>The decals the client holds (D283 group G), copied with the list; null keeps none.</summary>
+    public IClientFrameStep? ClientDecals { get; init; }
+
     /// <summary>
     /// The install's model facts as the client has them loaded: what the attribute provision and vision step reads (D283
     /// group G). Asked, not held, since the install can arrive after the demo; null before one.
