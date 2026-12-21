@@ -4,7 +4,6 @@ namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>What one update hands a player's overhead effects, each the engine's own input (B765).</summary>
 /// <param name="IsLocal">`IsLocalPlayer()`: the recorder.</param>
-/// <param name="SourceTv">`IsHLTV()`: a SourceTV demo, whose `OnDataChanged` skips the IT, dueling and nemesis icons.</param>
 /// <param name="Team">`GetTeamNumber()`.</param>
 /// <param name="DisguiseTeam">`m_Shared.GetDisguiseTeam()`.</param>
 /// <param name="IsEnemy">`IsEnemyPlayer()`, against the recorder's team.</param>
@@ -17,7 +16,6 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="HideDominationIcons">`IsInTournamentMode() &amp;&amp; tf_tournament_hide_domination_icons`.</param>
 public readonly record struct OverheadInputs(
     bool IsLocal,
-    bool SourceTv,
     int? Team,
     int? DisguiseTeam,
     bool IsEnemy,
@@ -174,26 +172,28 @@ public sealed class OverheadEffects
         UpdateMark(inputs, forceStop: false);
     }
 
-    /// <summary>`OnDataChanged`'s icons, inside `if ( !IsHLTV() )` (:4557, :4564-4587).</summary>
+    /// <summary>`OnDataChanged`'s icons (:4564-4587).</summary>
+    /// <remarks>
+    /// They sit inside `if ( !IsHLTV() )` (:4557), which is false for SourceTV's own player alone:
+    /// `IsLocalPlayer() &amp;&amp; engine->IsHLTV()` (`c_baseplayer.cpp:527-530`). He is never IT to himself nor his own nemesis,
+    /// so the test decides nothing here and is not asked.
+    /// </remarks>
     private void DataChanged(in OverheadInputs inputs)
     {
-        if (!inputs.SourceTv)
+        bool it = inputs.IsIt && !inputs.IsLocal;
+
+        if (it != _it)
         {
-            bool it = inputs.IsIt && !inputs.IsLocal;
+            Toggle(ItIcon, it);
+            _it = it;
+        }
 
-            if (it != _it)
-            {
-                Toggle(ItIcon, it);
-                _it = it;
-            }
+        // The dueling icon is never shown here (see the remarks), so `!bShouldShowDuelingIcon` holds.
+        bool nemesis = !_it && ShowsNemesis(inputs);
 
-            // The dueling icon is never shown here (see the remarks), so `!bShouldShowDuelingIcon` holds.
-            bool nemesis = !_it && ShowsNemesis(inputs);
-
-            if (nemesis != _nemesis)
-            {
-                ShowNemesis(nemesis, inputs.Team);
-            }
+        if (nemesis != _nemesis)
+        {
+            ShowNemesis(nemesis, inputs.Team);
         }
     }
 

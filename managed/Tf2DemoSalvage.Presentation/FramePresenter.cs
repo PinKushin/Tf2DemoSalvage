@@ -258,6 +258,9 @@ public sealed partial class FramePresenter
         _bursts.Whizzes = sound.Whizzes;
     }
 
+    /// <summary>The drawn host's overheal pluses, filled each frame the effects run.</summary>
+    private readonly List<OverhealRun> _overheals = [];
+
     /// <summary>
     /// What the bursts read at a tick nobody draws (B876 fix 11): a pre-roll's or the checkpoint pass's, heard from
     /// <paramref name="camera"/>, playing.
@@ -731,6 +734,8 @@ public sealed partial class FramePresenter
         if (trails)
         {
             _bursts.Parts = Parts;
+            _overheals.Clear();
+            DrawnHost?.OverhealsInto(_overheals);
 
             // The one-shot effects (D214). A tracer's near-miss whiz comes back for the sound presenter: presenters do
             // not reach sideways (D92).
@@ -754,7 +759,8 @@ public sealed partial class FramePresenter
                          HostEffects,
                          DrawnHost?.HealBeams,
                          DrawnHost?.MuzzleFlashes,
-                         DrawnHost?.Dormancy)))
+                         DrawnHost?.Dormancy,
+                         Overheals: _overheals)))
             {
                 _sound.Emit(whiz, view: true);
             }

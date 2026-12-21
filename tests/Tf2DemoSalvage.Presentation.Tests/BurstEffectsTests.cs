@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
@@ -351,14 +352,11 @@ public sealed class BurstEffectsTests
         at.At.Z.ShouldBe(60f, 0.001f);
     }
 
-    private static readonly PlayerConditions Overhealed = new(1 << OverhealEffects.Overhealed, 0, 0, 0, 0);
-
     private static readonly (IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt) Boxes =
         ([ModelHitbox.At(-Vector3.One, Vector3.One, new Vector3(200f, 0f, 40f))], new Vector3(200f, 0f, 0f));
 
-    /// <summary>The patient overhealed from tick 990 on, and nobody before.</summary>
-    private static IReadOnlyList<ScenePlayer> Recorded(int tick) =>
-        tick >= 990 ? [PatientDrawn with { Conditions = Overhealed }] : [];
+    /// <summary>The patient's pluses, made at tick 990 and running.</summary>
+    private static readonly IReadOnlyList<OverhealRun> Overhealed = [new OverhealRun(Patient, SceneTeams.Blu, 990, null)];
 
     private static (BurstEffects Bursts, FakePosedEntities Models) Overhealing()
     {
@@ -374,7 +372,7 @@ public sealed class BurstEffectsTests
     {
         (BurstEffects bursts, _) = Overhealing();
 
-        bursts.AddOverheals(Recorded, null, NobodyPlayed, paused: false, inEyes: null, 1000, Systems);
+        bursts.AddOverheals(Overhealed, NobodyPlayed, paused: false, inEyes: null, 1000, Systems);
 
         ParticleBurst pluses = bursts.Bursts.ShouldHaveSingleItem();
 
@@ -392,31 +390,71 @@ public sealed class BurstEffectsTests
     {
         (BurstEffects bursts, _) = Overhealing();
 
-        bursts.AddOverheals(Recorded, null, NobodyPlayed, paused: false, inEyes: Patient, 1000, Systems);
+        bursts.AddOverheals(Overhealed, NobodyPlayed, paused: false, inEyes: Patient, 1000, Systems);
 
         bursts.Bursts.ShouldBeEmpty("control point 0 is the camera: CNewParticleEffect::DrawModel, particles_new.cpp:541-571");
     }
 
     [Test]
-    public void AddOverheals_APlayerNoPassHasPosed_IsNotOfferedYet()
+    public void AddOverheals_APlayerNoPassHasPosed_IsOfferedUndrawn()
     {
         (BurstEffects bursts, FakePosedEntities models) = Overhealing();
 
         models.Hitboxes.Clear();
-        bursts.AddOverheals(Recorded, null, NobodyPlayed, paused: false, inEyes: null, 1000, Systems);
+        bursts.AddOverheals(Overhealed, NobodyPlayed, paused: false, inEyes: null, 1000, Systems);
 
-        bursts.Bursts.ShouldBeEmpty("caught up without its boxes it is born on the control point, a heap at his feet");
+        ParticleBurst pluses = bursts.Bursts.ShouldHaveSingleItem();
+
+        (pluses.Undrawn, pluses.Model).ShouldBe((true, null), "built without its boxes it is born on the control point, a heap at his feet");
     }
 
     [Test]
-    public void AddOverheals_APlayerTheFrameDidNotDraw_ShowsNone()
+    public void AddOverheals_APlayerTheFrameDidNotDraw_IsOfferedUndrawn()
     {
         (BurstEffects bursts, _) = Overhealing();
 
         bursts.DrawnPlayers([MedicDrawn]);
-        bursts.AddOverheals(Recorded, null, NobodyPlayed, paused: false, inEyes: null, 1000, Systems);
+        bursts.AddOverheals(Overhealed, NobodyPlayed, paused: false, inEyes: null, 1000, Systems);
 
-        bursts.Bursts.ShouldBeEmpty();
+        bursts.Bursts.ShouldHaveSingleItem().Undrawn.ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// An effect met long after its making steps two seconds, its particles' lives, and keeps that start while it plays; a
+    /// seek or a clock gone back meets it again. Made 990; two seconds are 132 ticks.
+    /// </summary>
+    [Test]
+    public void AddOverheals_MetLongAfterItsMaking_StepsFromTwoSecondsBackUntilASeek()
+    {
+        (BurstEffects bursts, _) = Overhealing();
+        List<int> from = [];
+
+        foreach ((int tick, bool seeked) in (ReadOnlySpan<(int, bool)>)[(2000, false), (2001, false), (3000, true), (1500, false), (1000, false)])
+        {
+            bursts.AddOverheals(Overhealed, NobodyPlayed, paused: false, inEyes: null, tick, Systems, seeked);
+            from.Add(bursts.Bursts[^1].Tick);
+        }
+
+        from.ShouldBe([1868, 1868, 2868, 1368, 990]);
+        bursts.Bursts.Select(burst => burst.Key).Distinct().ShouldHaveSingleItem("one effect, by its making");
+    }
+
+    /// <summary>
+    /// `OwnerSetDormantTo` (particle_property.cpp:465-475): his dormancy stops the emission, one made on him already asleep
+    /// emits until he next sleeps, and one met after he woke steps from the wake, not from a tick it was stopped on.
+    /// </summary>
+    [Test]
+    public void AddOverheals_AnOwnerWhoSlept_IsStoppedWhileHeSleptAndMetFromHisWake()
+    {
+        (BurstEffects bursts, _) = Overhealing();
+
+        bursts.AddOverheals(
+            Overhealed, NobodyPlayed, paused: false, inEyes: null, 2000, Systems, dormantAt: static (_, tick) => tick is <= 995 or (>= 1500 and < 1950));
+
+        ParticleBurst pluses = bursts.Bursts.ShouldHaveSingleItem();
+        Func<int, bool> dormant = pluses.DormantAt.ShouldNotBeNull();
+
+        (pluses.Tick, dormant(990), dormant(1499), dormant(1500), dormant(1949), dormant(1950)).ShouldBe((1950, false, false, true, true, false));
     }
 
     [Test]
@@ -424,7 +462,7 @@ public sealed class BurstEffectsTests
     {
         (BurstEffects bursts, _) = Overhealing();
 
-        bursts.AddOverheals(Recorded, null, _ => Played, paused: true, inEyes: null, 1000, Systems);
+        bursts.AddOverheals(Overhealed, _ => Played, paused: true, inEyes: null, 1000, Systems);
 
         bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(ParticleControlPoint.Facing(new Vector3(190f, 0f, 0f), 45f));
     }
@@ -942,7 +980,7 @@ public sealed class BurstEffectsTests
     {
         (BurstEffects bursts, _) = Overhealing();
 
-        bursts.AddOverheals(Recorded, null, NobodyPlayed, paused: false, inEyes: null, 1000, Systems);
+        bursts.AddOverheals(Overhealed, NobodyPlayed, paused: false, inEyes: null, 1000, Systems);
 
         bursts.Bursts[0].History.ShouldNotBeNull()(995).ShouldBe((ParticleControlPoint.Facing(new Vector3(200f, 0f, 0f), 90f), null));
     }
@@ -1079,15 +1117,5 @@ public sealed class BurstEffectsTests
         bursts.AddOverheadIcons(Marked, NobodyDormant, Medic, _ => Played, paused: false, inEyes: Patient, Vector3.Zero, 1000, mark);
 
         bursts.Bursts.Count.ShouldBe(drawn);
-    }
-
-    [Test]
-    public void AddOverheals_TheRecordingPlayer_ShowsNone()
-    {
-        (BurstEffects bursts, _) = Overhealing();
-
-        bursts.AddOverheals(Recorded, Patient, NobodyPlayed, paused: false, inEyes: null, 1000, Systems);
-
-        bursts.Bursts.ShouldBeEmpty("IsLocalPlayer(): c_tf_player.cpp:10059");
     }
 }

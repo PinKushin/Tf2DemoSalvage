@@ -446,7 +446,7 @@ internal static class SyntheticPlayer
         List<DemoCommand> commands =
         [
             SyntheticDemo.Packet(
-                SyntheticDemo.DefaultProtocol, 0, ServerInfo(intervalPerTick)),
+                SyntheticDemo.DefaultProtocol, 0, ServerInfo(intervalPerTick, playerSlot: SourceTvSlot)),
             SyntheticDemo.DataTables(schema),
         ];
 

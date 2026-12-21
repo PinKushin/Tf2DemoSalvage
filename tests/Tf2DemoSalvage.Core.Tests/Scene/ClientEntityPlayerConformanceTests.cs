@@ -354,10 +354,11 @@ public sealed class ClientEntityPlayerConformanceTests
     }
 
     /// <summary>
-    /// `CTFPlayerShared::OnDataChanged` (`tf_player_shared.cpp:1440-1450`), run from `C_TFPlayer::OnDataChanged`'s update
-    /// branch only (`c_tf_player.cpp:4589`): a moved `m_iMovementStunParity` stamps the end at this curtime plus
-    /// `m_flMovementStunTime`, 1.5 s later for a control stun with an active index, and mirrors the amount and flags
-    /// (`:7458-7463`). The creating packet stamps nothing, and an update that keeps the parity leaves the mirror alone.
+    /// `CTFPlayerShared::OnDataChanged` (`tf_player_shared.cpp:1440-1450`), run from `C_TFPlayer::OnDataChanged` after its
+    /// created and update branches close (`c_tf_player.cpp:4589`): a moved `m_iMovementStunParity` stamps the end at this
+    /// curtime plus `m_flMovementStunTime`, 1.5 s later for a control stun with an active index, and mirrors the amount and
+    /// flags (`:7458-7463`). The creating packet's parity is moved from the new entity's 0, and an update that keeps the
+    /// parity leaves the mirror alone.
     /// </summary>
     [TestCase(1, 0, 8f)]
     [TestCase(3, 0, 9.5f)]
@@ -397,7 +398,7 @@ public sealed class ClientEntityPlayerConformanceTests
         Send(packets, table, Clock, new DecodedEntity(Player, 1, 0, EntityUpdateType.Delta, [Amount(200)]));
         list.ProcessOnDataChangedEvents(6f);
 
-        (created, stamped, entity.ActiveStun).ShouldBe(((0f, 0, 0), (end, 128, flags), (end, 128, flags)));
+        (created, stamped, entity.ActiveStun).ShouldBe(((1f, 0, 0), (end, 128, flags), (end, 128, flags)));
     }
 
     /// <summary>

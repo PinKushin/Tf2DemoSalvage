@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
@@ -24,6 +25,52 @@ public sealed class ParticleBurstTests
 {
     /// <summary>Ticks per second, as a demo runs.</summary>
     private const float Interval = 1f / 66f;
+
+    [Test]
+    public void Bursts_ABurstWithAModel_BearsItsParticlesOnTheBoxesWhereThePointWasThen()
+    {
+        // The boxes are posed for the tick being shown; a catch-up step to an earlier tick takes them where the
+        // point stood then, as the engine met the entity there.
+        ParticleSystem system = new(
+            "on_model",
+            [
+                new ParticleFunction(
+                    "emit_instantaneously",
+                    "emit_instantaneously",
+                    new Dictionary<string, DmxValue>(StringComparer.Ordinal)
+                    {
+                        ["num_to_emit"] = new DmxValue(DmxAttributeType.Whole, Number: 4d),
+                    }),
+            ],
+            [new ParticleFunction(PositionOnModel.Named, PositionOnModel.Named, new Dictionary<string, DmxValue>(StringComparer.Ordinal))],
+            [],
+            [],
+            [],
+            new Dictionary<string, DmxValue>(StringComparer.Ordinal));
+
+        Vector3 now = new(1000f, 0f, 0f);
+        Vector3 then = new(400f, 0f, 0f);
+        ModelHitbox box = ModelHitbox.At(Vector3.Zero, new Vector3(10f, 10f, 10f), now);
+
+        ParticleBurst burst = new(
+            Key: 5,
+            system,
+            ParticleControlPoint.Unoriented(now),
+            Tick: 100,
+            History: _ => (ParticleControlPoint.Unoriented(then), null))
+        {
+            Model = () => ([box], now),
+        };
+
+        ParticleEffects effects = new();
+
+        effects.Bursts([burst], Interval, null, tick: 110);
+
+        ParticleStore particles = effects.BurstEffect(5).ShouldNotBeNull().Particles;
+
+        particles.Count.ShouldBe(4);
+        Enumerable.Range(0, 4).Select(particles.PositionOf).ShouldAllBe(at => at.X >= 400f && at.X <= 410f);
+    }
 
     [Test]
     public void Bursts_AtTheTickItFired_HasNotBeenSteppedYet()

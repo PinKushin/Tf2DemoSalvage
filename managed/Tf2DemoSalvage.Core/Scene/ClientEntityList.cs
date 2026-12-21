@@ -497,10 +497,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 UpdateTauntItem(entity);
             }
 
-            // `m_Shared.OnDataChanged()`, later in the same branch (`c_tf_player.cpp:4589`).
-            if (!created && entity.IsPlayer)
+            // `m_Shared.OnDataChanged()`, after that branch closes, so the creation runs it too (`c_tf_player.cpp:4589`): inside
+            // `if ( !IsHLTV() )` (`:4557`), which is false only for SourceTV's own local player (`c_baseplayer.cpp:527-530`).
+            if (entity.IsPlayer)
             {
                 StunDataChanged(entity, curtime);
+                ConditionsDataChanged(entity);
             }
 
             if (created && entity.Projectile is ProjectileKind.Grenade or ProjectileKind.Pipebomb)
@@ -538,7 +540,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         const float ControlStunAnimTime = 1.5f;
         const int StunControls = 1 << 1;
 
-        if (player.OldMovementStunParity == player.MovementStunParity)
+        // Unsent is the zeroed entity's 0.
+        if ((player.OldMovementStunParity ?? 0) == (player.MovementStunParity ?? 0))
         {
             return;
         }
@@ -549,6 +552,44 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             (player.StunFlags & StunControls) != 0;
         float end = fade + (controlStunned ? ControlStunAnimTime : 0f);
         player.ActiveStun = (end, player.MovementStunAmount ?? 0, player.StunFlags);
+    }
+
+    /// <summary>
+    /// The rest of `CTFPlayerShared::OnDataChanged` (`tf_player_shared.cpp:1452-1500`) for what the effects on a player hang
+    /// off: `SyncConditions` against the conditions held before the frame's first packet, `OnDisguiseChanged`, then
+    /// `InvisibilityThink`'s safety net. `CreateOverhealEffect` reads every condition as all of the words left them, so the
+    /// order of the hooks inside one frame does not show.
+    /// </summary>
+    /// <param name="player">The player updated.</param>
+    private void ConditionsDataChanged(ClientEntity player)
+    {
+        PlayerConditions was = player.SharedConditions;
+        PlayerConditions now = PlayerConditions.Received(was, player.Conditions, player.SentConditions);
+        bool local = player.Index == LocalPlayer;
+
+        // `m_nOldDisguiseClass != GetDisguiseClass() || m_nOldDisguiseTeam != GetDisguiseTeam()` (`:1476`).
+        (int Class, int Team) disguise = (player.DisguiseClass, player.DisguiseTeam ?? 0);
+        bool updates = OverhealEffects.Updates(was, now) || disguise != player.SharedDisguise;
+
+        // `InvisibilityThink` (`:7979-7988`): "shouldn't happen", a player not a spy who is cloaked is uncloaked here, which
+        // `OnRemoveStealthed` hears (`:7123`). Until his class arrives he is taken for no class.
+        if (player.PlayerClass is not (0 or LoserState.Spy) && now.Has(PlayerConditions.Stealthed))
+        {
+            now = now with { Cond = now.Cond & ~(1 << PlayerConditions.Stealthed) };
+            updates = true;
+        }
+
+        if (updates && !local)
+        {
+            // `C_BaseEntity::InSameTeam` (`c_baseentity.cpp:3910`): on nobody's team with no local player.
+            bool sameTeam = Get(LocalPlayer) is { } watcher && watcher.Team == player.Team;
+            player.Overheal ??= new OverhealEffects();
+            player.Overheal.Update(player.Index, OverhealEffects.ShownTeam(player, now, sameTeam), FrameTick);
+        }
+
+        player.SharedConditions = now;
+        player.SentConditions = player.Conditions;
+        player.SharedDisguise = disguise;
     }
 
     /// <summary>

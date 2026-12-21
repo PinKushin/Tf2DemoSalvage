@@ -38906,8 +38906,8 @@ is, is B539's open item. The two "open" bullets below are answered there.
   not chased here. A capture of the same spot with no beam and no overheal would separate it.
 - *Interpolated, and stated:* a catch-up carries the hitboxes rigidly from the pose the frame has (`ParticleBurst.Model`),
   as `FollowedPoint` carries a muzzle; the skeleton's own motion over the two seconds is not rebuilt.
-- *Not built:* "force to be inside model" (no effect here declares it), the model's scale on a box, a brush model's
-  bounds, and the restart `UpdateSpyStateChange` gives a running overheal effect.
+- *Not built:* "force to be inside model" (no effect here declares it), the model's scale on a box, and a brush model's
+  bounds. The restart `UpdateSpyStateChange` gives a running overheal effect was built 2026-12-20 (finding 118).
 
 **Wrong turns, kept.** (1) An hour went to why the beam's curl cards are collinear; they are in the engine too — the
 path constraint and `Simulate` were re-read in `particles.obj` and match. (2) The glow "missing from his back" was

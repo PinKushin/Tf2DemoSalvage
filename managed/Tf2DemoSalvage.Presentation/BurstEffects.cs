@@ -38,6 +38,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// The client's shots of a host the frame's <paramref name="Source"/> does not run — the checkpoint pass's walk; null reads
 /// the source's (D283).
 /// </param>
+/// <param name="Overheals">The overheal pluses the drawn host's players carry (D283 group G); null draws none.</param>
 public readonly record struct BurstFrame(
     DemoTimeline? Timeline,
     LoadedMap? Loaded,
@@ -59,7 +60,8 @@ public readonly record struct BurstFrame(
     HealBeamFeed? HealBeams = null,
     MuzzleFlashFeed? MuzzleFlashes = null,
     EntityDormancy? Dormancy = null,
-    ClientShots? Shots = null);
+    ClientShots? Shots = null,
+    IReadOnlyList<OverhealRun>? Overheals = null);
 
 /// <summary>What a frame's map and game hold that the bursts read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="Systems">The map's particle systems by name.</param>
@@ -290,8 +292,11 @@ public sealed class BurstEffects
     /// <summary>The demo <see cref="_drawn"/> is of.</summary>
     private DemoTimeline? _drawnOf;
 
-    /// <summary>Which players show overheal pluses, and since when.</summary>
-    private readonly OverhealEffects _overheals = new();
+    /// <summary>The tick each overheal effect was first stepped from, by its key: its making, or two seconds before it was met.</summary>
+    private readonly Dictionary<long, int> _overhealFrom = [];
+
+    /// <summary>The tick the overheal effects were last offered at: a clock gone back meets each again.</summary>
+    private int _overhealTick = int.MinValue;
 
     /// <summary>Which weapons glow crit-boosted (B903).</summary>
     private readonly CritBoostEffects _critBoosts = new();
@@ -446,6 +451,7 @@ public sealed class BurstEffects
         _bloodBursts.Clear();
         _particleDispatchPoints.Clear();
         _healBeamFrom.Clear();
+        _overhealFrom.Clear();
         _lastOffers.Clear();
 
         // The level's entities go with it, and the next one's reuse their indices: each is made `NOT_VISIBLE` afresh
@@ -621,7 +627,7 @@ public sealed class BurstEffects
 
         AddHealBeams(timeline, tick, systems);
         partAt = Part("camera particles/bursts/beams", partAt);
-        AddOverheals(timeline, tick, systems);
+        AddOverheals(tick, systems);
         partAt = Part("camera particles/bursts/overheals", partAt);
         AddCritBoosts(timeline, tick, systems);
         partAt = Part("camera particles/bursts/crits", partAt);
@@ -1285,47 +1291,86 @@ public sealed class BurstEffects
     /// hitboxes and riding them. The definition's "control point to disable rendering if it is the camera" is 0, so the
     /// player whose eyes the view is in shows none (`CNewParticleEffect::DrawModel`, particles_new.cpp:541-571).
     /// </remarks>
-    private void AddOverheals(DemoTimeline timeline, int tick, IReadOnlyDictionary<string, ParticleSystem> systems) =>
+    private void AddOverheals(int tick, IReadOnlyDictionary<string, ParticleSystem> systems) =>
         AddOverheals(
-            timeline.PlayersAt,
-            timeline.RecorderEntityIndex,
+            _frame.Overheals ?? [],
             _drawn.PlayersAt,
             !_frame.Playing,
             _frame.FirstPerson ? _frame.Followed : null,
             tick,
-            systems);
+            systems,
+            _frame.Seeked,
+            _frame.Dormancy is { } dormancy ? dormancy.IsDormant : null);
 
-    /// <summary>The same over the demo's players as data, which a test can supply (D214).</summary>
-    /// <param name="recordedAt">The recorded players on a tick.</param>
-    /// <param name="recorder">The recording player's entity, or null.</param>
+    /// <summary>The same over the host's effects as data, which a test can supply (D214).</summary>
+    /// <param name="runs">Every player's effects that still have particles (`DemoHost.OverhealsInto`).</param>
     /// <param name="playedAt">Every player as a playing frame at a tick draws him, by entity.</param>
     /// <param name="paused">Whether playback is paused.</param>
     /// <param name="inEyes">The player whose eyes the view is in, or null.</param>
     /// <param name="tick">The tick being shown.</param>
     /// <param name="systems">The loaded particle systems by name.</param>
+    /// <param name="seeked">Whether the frame landed by a seek, which steps every effect again.</param>
+    /// <param name="dormantAt">Whether an entity was dormant on a tick, or null for never.</param>
     internal void AddOverheals(
-        Func<int, IReadOnlyList<ScenePlayer>> recordedAt,
-        int? recorder,
+        IReadOnlyList<OverhealRun> runs,
         Func<int, Dictionary<int, ScenePlayer>> playedAt,
         bool paused,
         int? inEyes,
         int tick,
-        IReadOnlyDictionary<string, ParticleSystem> systems)
+        IReadOnlyDictionary<string, ParticleSystem> systems,
+        bool seeked = false,
+        Func<int, int, bool>? dormantAt = null)
     {
-        foreach (OverhealRun run in _overheals.At(tick, recordedAt, recorder))
+        if (seeked || tick < _overhealTick)
         {
-            int entity = run.Entity;
+            _overhealFrom.Clear();
+        }
 
-            // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-            if (entity == inEyes ||
-                OverhealEffects.EffectName(run.Team) is not { } name ||
-                !systems.TryGetValue(name, out ParticleSystem? definition) ||
-                !_playersNow.TryGetValue(entity, out Vector3 drawn) ||
-                _models.PosedHitboxes(entity) is not { } posed)
+        _overhealTick = tick;
+
+        for (int index = 0; index < runs.Count; index++)
+        {
+            OverhealRun run = runs[index];
+            int entity = run.Entity;
+            long key = OverhealKeys + ((long)run.Made << 7) + entity;
+
+            if (entity == inEyes)
             {
-                // Not offered until his model is posed here: an effect caught up without its boxes is born on the
-                // control point, a heap of pluses at his feet.
+                // Not drawn there; out of his eyes again, it is met as a seek meets it.
+                _overhealFrom.Remove(key);
                 continue;
+            }
+
+            if (OverhealEffects.EffectName(run.Team) is not { } name || !systems.TryGetValue(name, out ParticleSystem? definition))
+            {
+                continue;
+            }
+
+            bool shown = _playersNow.TryGetValue(entity, out Vector3 drawn);
+            (IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt)? posed = _models.PosedHitboxes(entity);
+
+            // Not drawn or not posed: offered undrawn on its last points (ParticleEffects), never left out.
+            bool undrawn = !shown || posed is null;
+
+            // His dormancy stops its emission from his first wake after the make (`OwnerSetDormantTo`,
+            // particle_property.cpp:465-475), and none is stepped from a tick it had stopped on.
+            Func<int, bool>? dormant = dormantAt is null
+                ? null
+                : DormantFrom(dormantAt, entity, AwakeFrom(dormantAt, entity, run.Made, tick));
+
+            if (!_overhealFrom.TryGetValue(key, out int from))
+            {
+                from = Math.Max(run.Made, tick - OverhealEffects.FadeTicks);
+
+                while (from < tick && dormant?.Invoke(from) == true)
+                {
+                    from++;
+                }
+
+                if (!undrawn)
+                {
+                    _overhealFrom[key] = from;
+                }
             }
 
             ParticleControlPoint now = ParticleControlPoint.Facing(drawn, _yawsNow.GetValueOrDefault(entity));
@@ -1337,15 +1382,17 @@ public sealed class BurstEffects
 
             _burstsNow.Add(
                 new ParticleBurst(
-                    OverhealKeys + ((long)run.From << 7) + entity,
+                    key,
                     definition,
                     paused ? history(tick).At : now,
-                    run.From,
+                    from,
                     null,
                     run.Stop,
                     history)
                 {
-                    Model = () => posed,
+                    Model = posed is { } boxes ? () => boxes : null,
+                    Undrawn = undrawn,
+                    DormantAt = dormant,
                 });
         }
     }

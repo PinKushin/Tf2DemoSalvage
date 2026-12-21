@@ -393,6 +393,21 @@ public sealed class ClientEntity : IWeaponModelState
     /// <summary>`m_Shared`'s conditions, as `InCond` reads them (<see cref="EntityState.Conditions"/>).</summary>
     public PlayerConditions Conditions { get; set; }
 
+    /// <summary>
+    /// The conditions the client's copy holds after its last `CTFPlayerShared::OnDataChanged`, which the next one's hooks are
+    /// diffed against (`m_nOldConditions`, `tf_player_shared.cpp:1417`): the server's, less one the client removed itself.
+    /// </summary>
+    internal PlayerConditions SharedConditions { get; set; }
+
+    /// <summary><see cref="Conditions"/> at that call: a word the server has not changed since keeps the client's own.</summary>
+    internal PlayerConditions SentConditions { get; set; }
+
+    /// <summary>`m_nOldDisguiseClass` and `m_nOldDisguiseTeam` (`tf_player_shared.cpp:1422-1423`).</summary>
+    internal (int Class, int Team) SharedDisguise { get; set; }
+
+    /// <summary>`m_pOverHealedEffect`, made at the player's first `UpdateOverhealEffect`; null before.</summary>
+    internal OverhealEffects? Overheal { get; set; }
+
     /// <summary>`m_Shared.m_iStunFlags`, 0 when unsent.</summary>
     public int StunFlags { get; set; }
 

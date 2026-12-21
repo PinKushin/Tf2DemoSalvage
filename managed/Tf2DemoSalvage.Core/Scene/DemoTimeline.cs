@@ -2104,16 +2104,15 @@ public sealed class DemoTimeline
     /// <param name="player">His entity.</param>
     /// <param name="entities">The entity table as the client holds it.</param>
     /// <param name="recorderSlot">The local player's slot.</param>
-    /// <param name="sourceTv">Whether the demo is SourceTV's.</param>
     /// <param name="server">The server's convars.</param>
     /// <returns>The inputs.</returns>
     internal static OverheadInputs HostOverheadInputs(
-        EntityState player, EntityStateTable entities, int? recorderSlot, bool sourceTv, ServerConVars server)
+        EntityState player, EntityStateTable entities, int? recorderSlot, ServerConVars server)
     {
         EntityState? resource = entities.OfClass(ResourceClass).FirstOrDefault();
         EntityState? rules = entities.OfClass(GameRulesClass).FirstOrDefault();
         return OverheadInputsFor(
-            player, resource, recorderSlot, sourceTv, LocalTeam(entities, resource, recorderSlot),
+            player, resource, recorderSlot, LocalTeam(entities, resource, recorderSlot),
             OverheadFrameOf(entities, recorderSlot, rules, server));
     }
 
@@ -3928,7 +3927,7 @@ public sealed class DemoTimeline
         /// </summary>
         private OverheadInputs OverheadInputsOf(
             EntityState player, EntityState? resource, int? recorderTeam, OverheadFrame frame) =>
-            OverheadInputsFor(player, resource, recorderSlot, preRead.IsSourceTv, recorderTeam, frame);
+            OverheadInputsFor(player, resource, recorderSlot, recorderTeam, frame);
 
         /// <summary>
         /// The overhead icons' frame-wide inputs (B765): whom the recorder's nemeses are (`m_bPlayerDominatingMe`), who is
@@ -3943,14 +3942,13 @@ public sealed class DemoTimeline
 
         /// <summary>What one update hands a player's overhead icons (B765), for the timeline and the host alike (D293).</summary>
         internal static OverheadInputs OverheadInputsFor(
-            EntityState player, EntityState? resource, int? recorderSlot, bool sourceTv, int? recorderTeam, OverheadFrame frame)
+            EntityState player, EntityState? resource, int? recorderSlot, int? recorderTeam, OverheadFrame frame)
         {
             int slot = player.EntityIndex;
             int? team = PlayerTeam(player, resource);
 
             return new OverheadInputs(
                 IsLocal: slot == recorderSlot + 1,
-                SourceTv: sourceTv,
                 Team: team,
                 DisguiseTeam: player.DisguiseTeam(),
                 IsEnemy: IsEnemyTeam(recorderTeam, team),

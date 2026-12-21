@@ -6977,3 +6977,24 @@ overheal pluses, the crit glows and the overhead icons read that. A paused frame
 (B399), so it takes no played tick's place; a paused seek's window plays its target, which is therefore held.
 
 *Not looked at* on a real demo.
+
+### The overheal pluses are the player's own effect, made by his events (2026-12-20)
+
+`m_pOverHealedEffect` is a member of `C_TFPlayer`, and `UpdateOverhealEffect` (c_tf_player.cpp:10056-10115, *read*) runs only
+when something calls it: the overhealed condition added or removed, a cloak or a disguise added or removed
+(`UpdateSpyStateChange`), or a changed disguise (`OnDisguiseChanged`). Each call stops the effect there is, and makes another
+if one shows. The viewer worked the answer out of the timeline each frame instead, as "is he overhealed at this tick, and
+since when", so a cloaking friend's pluses never restarted. `OverhealEffects` is now held by the host's player beside his
+overhead icons, stepped by `CTFPlayerShared::OnDataChanged`'s diff of the conditions, and copied with the host.
+`DemoHost.OverhealsInto` hands the running and the fading ones to the bursts. A player not drawn or not posed offers his
+undrawn, and his dormancy stops the emission until he wakes (`OwnerSetDormantTo`, particle_property.cpp:465-475).
+
+**Three wrong readings this corrects.** `m_Shared.OnDataChanged()` was taken for the update branch's. That branch closes
+earlier, so a player created already overhealed, or with a moved stun parity, has his hooks run at his creation. The `if
+( !IsHLTV() )` round it was taken for a test of the demo; it is false for SourceTV's own player alone, which also freed the IT
+icon (finding 112). And the team test was "is he an enemy", where the engine asks `!InSameTeam( GetLocalTFPlayer() )`:
+SourceTV's player is a spectator, on neither team, so there a cloaked player's pluses are hidden and a disguised spy's are
+his disguise's colour.
+
+*Not built:* the restart at the moment a cloak becomes complete (`IsEnteringOrExitingFullyInvisible`, `:6083`), as the host
+keeps no `m_flInvisibility`. It changes one more restart of a cloaked friend's pluses. *Not looked at* on a real demo.

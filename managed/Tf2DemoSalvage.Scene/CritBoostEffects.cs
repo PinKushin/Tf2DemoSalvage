@@ -360,9 +360,6 @@ public sealed class CritBoostEffects
     /// <summary>`TF_CLASS_SPY`.</summary>
     private const int Spy = 8;
 
-    /// <summary>The condition list's bit in the first condition word as decoded (B902).</summary>
-    private const int ListBit = 1 << PlayerConditions.CritBoosted;
-
     /// <summary>Deletes reached on a walked tick, gathered before they are applied.</summary>
     private readonly List<int> _deleted = [];
 
@@ -601,7 +598,7 @@ public sealed class CritBoostEffects
             _chargeCrits.Add(new ChargeCritEdge(walked, entity, Added: false, Where(replaced.Player)));
         }
 
-        conditions = same ? Received(conditions, player.Conditions, seen.Player.Conditions) : player.Conditions;
+        conditions = same ? PlayerConditions.Received(conditions, player.Conditions, seen.Player.Conditions) : player.Conditions;
         ScenePlayer now = player with { Conditions = conditions };
 
         // `OnConditionAdded`/`OnConditionRemoved` for 35 (:1618, :1908), as the data lands (B906).
@@ -651,24 +648,6 @@ public sealed class CritBoostEffects
 
         return (Update(held, player with { Conditions = conditions }, true, localTeam, canBeCritBoosted, weaponCrits, tick, local), conditions);
     }
-
-    /// <summary>
-    /// The client's condition bits after a packet: each networked word (`m_nPlayerCond`, `…Ex` to `…Ex4`) takes the
-    /// server's value where the server changed it since the last one received, and keeps the client's own otherwise.
-    /// </summary>
-    /// <remarks>
-    /// The first word as decoded also carries the condition list's TF_COND_CRITBOOSTED (B902), which `AddCond` never
-    /// sets in `m_nPlayerCond` (`tf_player_shared.cpp:1135-1139`): that bit is the list's, always the server's, and a change
-    /// to it alone is not a new `m_nPlayerCond`. *Interpolated:* a PVS re-entry, which writes a word that differs from the
-    /// baseline whether or not it changed, is taken as an ordinary packet.
-    /// </remarks>
-    private static PlayerConditions Received(PlayerConditions client, PlayerConditions sent, PlayerConditions last) =>
-        new(
-            ((((sent.Cond ^ last.Cond) & ~ListBit) != 0 ? sent.Cond : client.Cond) & ~ListBit) | (sent.Cond & ListBit),
-            sent.Ex != last.Ex ? sent.Ex : client.Ex,
-            sent.Ex2 != last.Ex2 ? sent.Ex2 : client.Ex2,
-            sent.Ex3 != last.Ex3 ? sent.Ex3 : client.Ex3,
-            sent.Ex4 != last.Ex4 ? sent.Ex4 : client.Ex4);
 
     /// <summary>
     /// A player after `BaseClass::Weapon_Switch( m_hSwitchTo )` set `m_hActiveWeapon` (`basecombatcharacter_shared.cpp:62`):

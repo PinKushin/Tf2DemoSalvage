@@ -36,8 +36,10 @@ dueling icon, the Mannpower rune icon and `mark_for_death`. Their order is the `
 node reused first. `UpdateOverheadEffects` spaces them 24 units apart across the line from the local player's eyes
 (`c_tf_player.cpp:11616-11656`). So the nemesis icon cannot be placed without the others, and none was drawn.
 
-- The IT, dueling and nemesis toggles sit inside `if ( !IsHLTV() )` (`:4557`). **A SourceTV demo never shows them.**
-  The mark and the rune are toggled in `ClientThink` and show in either kind of demo.
+- The IT, dueling and nemesis toggles sit inside `if ( !IsHLTV() )` (`:4557`). **The wrong turn:** this was read as the
+  engine's `IsHLTV` and the three were hidden in every SourceTV demo until 2026-12-20. The player's own `IsHLTV` is
+  `IsLocalPlayer() && engine->IsHLTV()` (`c_baseplayer.cpp:527-530`), false for everyone but SourceTV's own player, so a
+  SourceTV demo shows the IT icon. It has no nemesis, as nobody dominates SourceTV's player.
 - **The dueling icon never shows during demo playback.** `DuelMiniGame_IsDuelingLocalPlayer` compares against an
   opponent set only by Game Coordinator messages (`tf_consumables.cpp:1937-1946`, cleared at `:2133`), and a demo
   carries none. Its custom-model test is real code that never decides anything here.

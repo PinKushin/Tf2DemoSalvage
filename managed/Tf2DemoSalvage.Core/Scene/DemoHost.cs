@@ -1705,7 +1705,7 @@ public sealed class DemoHost : IDisposable
         PlayerConditions conditions = state.Conditions();
         player.BurnStartSeconds = conditions.Has(PlayerConditions.Burning) ? player.BurnStartSeconds ?? seconds : null;
 
-        player.OverheadInputs = DemoTimeline.Builder.HostOverheadInputs(state, _table!, _playerSlot, _isSourceTv, ConVars);
+        player.OverheadInputs = DemoTimeline.Builder.HostOverheadInputs(state, _table!, _playerSlot, ConVars);
         player.Overhead ??= new OverheadEffects();
         if (left)
         {
@@ -1818,6 +1818,27 @@ public sealed class DemoHost : IDisposable
             {
                 into.Add((entity.Index, state.ObserverTarget() ?? 0));
             }
+        }
+    }
+
+    /// <summary>
+    /// Every player's overheal pluses that still have particles (<see cref="OverhealEffects"/>), a dormant player's included:
+    /// his effect is kept with him, only its emission stopped (`OwnerSetDormantTo`, particle_property.cpp:465-475).
+    /// </summary>
+    /// <param name="into">The effects, cleared first.</param>
+    public void OverhealsInto(IList<OverhealRun> into)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        into.Clear();
+
+        if (Entities is not { } list)
+        {
+            return;
+        }
+
+        foreach (ClientEntity entity in list.All)
+        {
+            entity.Overheal?.Into(entity.Index, PlaybackTick, into);
         }
     }
 
