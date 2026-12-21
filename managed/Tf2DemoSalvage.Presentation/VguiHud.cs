@@ -150,12 +150,6 @@ public sealed class VguiHud
     public TfHudPlayerStatus PlayerStatus { get; }
 
     /// <summary>
-    /// Who speaks at each tick before a reset frame, the demo's first tick, the frame's and the tick's length, over which its
-    /// voice speaker list is replayed (<see cref="TfHudVoiceStatus.Replay"/>; D270, above Valve; B876 review 10); null replays none.
-    /// </summary>
-    public Func<(Func<int, IReadOnlySet<int>> SpeakingAt, int First, int Tick, float Interval)?>? VoiceBefore { get; set; }
-
-    /// <summary>
     /// What a reset frame puts back of the HUD's unbounded state (D270, above Valve; D283 group G): the carry of the host
     /// standing on the frame, which has heard the frame's own tick. Null, or a null carry, restores none.
     /// </summary>
@@ -376,9 +370,15 @@ public sealed class VguiHud
             Crosshair.LevelShutdown();
             VoiceStatus.LevelShutdown();
 
-            if (VoiceBefore?.Invoke() is ({ } speakingAt, int first, int at, float interval))
+            // The speaker list stepped again over the spurts the host carries: this frame's own think steps the last tick.
+            if (carry?.Voices is { Tick: { } at } voices)
             {
-                VoiceStatus.Replay(speakingAt, VoiceStatus.ReplayFrom(speakingAt, first, at, interval), at, interval, state.CurTime);
+                HudConVars conVars = state.ConVars;
+                int first = voices.Speech.Count > 0 ? voices.Speech[0].StartTick : at;
+
+                IReadOnlySet<int> SpeakingAt(int tick) => carry.SpeakingAt(tick, conVars);
+
+                VoiceStatus.Replay(SpeakingAt, VoiceStatus.ReplayFrom(SpeakingAt, first, at, voices.Interval), at, voices.Interval, state.CurTime);
             }
 
             // `CTFHudObjectiveStatus::Reset` (tf_hud_objectivestatus.cpp:114-144), in its order: the flag panel, robot

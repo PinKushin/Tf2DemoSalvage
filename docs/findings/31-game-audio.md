@@ -1332,7 +1332,8 @@ packet that arrives, behind a fresh pad, a fresh gain and a fresh decoder.
 **Measured 2026-10-16.** On the heaviest voice demo in lcor (`2013-08-23-20-53-blu_vs_red-cp_granary.dem`: 6,861
 packets, 2.39 MB of voice, 908 spurts), the plan's heap is 0.56 MB and it lays out in 46 ms in Release — so it runs off
 the frame. The largest single render is 0.45 MB; the five largest together, the most five channels hold, 2.05 MB;
-every render at once, which the first version kept resident, would be 49.6 MB (`voice-memory` probe).
+every render at once, which the first version kept resident, would be 49.6 MB (`voice-memory` probe). *Superseded 2026-12-20:* the plan and the probe are gone (finding 118, "Who has been
+speaking rides the host").
 
 **Not measured in TF2.** The task asked for slow playback in TF2 at `host_timescale 0.25`. The current client would
 not play the voice demos available: z1800 and the 2020 ETF2L SourceTV demo both end at load with

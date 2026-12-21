@@ -920,13 +920,13 @@ public sealed class VoicePresenterConformanceTests
     }
 
     /// <summary>
-    /// The seek HUD's speakers are the playthrough's at every tick (D270, B928: one state machine): the plan is this
-    /// presenter's own passes, one every tick from the first packet's to the last channel's free, and a playthrough at 1x from tick 0 leaves the
-    /// same <see cref="VoicePresenter.Speaking"/> on each pass. The fixture: six speakers at once (the sixth finds no
+    /// The seek HUD's speakers are the playthrough's at every tick (D270, B928: one state machine): the host's walk is this
+    /// presenter's own passes, one every tick, and a playthrough at 1x from tick 0 leaves the same
+    /// <see cref="VoicePresenter.Speaking"/> on each pass. The fixture: six speakers at once (the sixth finds no
     /// channel), one speaking again after its channel ran dry, a second init ending everyone, and speech after it.
     /// </summary>
     [Test]
-    public void LaySpeakers_SixSpeakersAndASecondInit_IsThePlaythroughsSpeakingAtEveryTick()
+    public void SpeakerWalk_SixSpeakersAndASecondInit_IsThePlaythroughsSpeakingAtEveryTick()
     {
         HudHeard heard = new();
         heard.Add(new SceneVoiceInit(0, "vaudio_celt", 4, Rate));
@@ -941,21 +941,68 @@ public sealed class VoicePresenterConformanceTests
         heard.Add(new SceneVoiceInit(110, "vaudio_celt", 4, Rate));
         heard.Add(new SceneVoice(140, 2, false, ThreeFrames, Init: 1));
         VoicePresenter presenter = Presenter(firstTick: 0);
-        presenter.Plan = VoicePresenter.LaySpeakers(heard.VoiceInits, heard.Voice, Tick, 0, 0, decoders: _ => new Writing(_ => 1000)).Speech;
+        VoiceSpeakerWalk walk = new(_ => new Writing(_ => 1000));
         Recording sink = new();
         List<string> played = [];
-        List<string> planned = [];
+        List<string> walked = [];
 
         for (int tick = 0; tick <= 260; tick++)
         {
             presenter.Update(sink, tick, jumped: false, Origin, Ears, tick * (double)Tick, View, Nowhere, heard: heard);
+            walk.Step(heard, tick, Tick);
             played.Add(tick + ": " + string.Join(",", presenter.Speaking.Order()));
-            planned.Add(tick + ": " + string.Join(",", presenter.SpeakingAt(tick).Order()));
         }
 
-        planned.ShouldBe(played);
+        for (int tick = 0; tick <= 260; tick++)
+        {
+            walked.Add(tick + ": " + string.Join(",", walk.SpeakingAt(tick, string.Empty).Order()));
+        }
+
+        walked.ShouldBe(played);
         played.ShouldContain("16: 1,2,3,4,5", "the control: five speak at once and the sixth finds no channel");
-        presenter.Plan.Count.ShouldBeGreaterThanOrEqualTo(8, "the control: every speaker's spans, the second init's included");
+        walk.Speech.Count.ShouldBeGreaterThanOrEqualTo(8, "the control: every speaker's spans, the second init's included");
+    }
+
+    /// <summary>
+    /// What the host has let go of leaves the walk with the last silence before it, and not inside a spurt: player 2 speaks
+    /// alone, then 3 and 4 overlap, 3 ending first. Held after a tick where 4 still speaks, every span is kept, as a listed
+    /// speaker's place in the rows is; held after all three ended, only 5's, who speaks now, is left.
+    /// </summary>
+    [Test]
+    public void SpeakerWalk_OfAHostThatForgets_DropsSpansBackToASilence()
+    {
+        HudHeard heard = new();
+        heard.Add(new SceneVoiceInit(0, "vaudio_celt", 4, Rate));
+        heard.Add(new SceneVoice(10, 1, false, ThreeFrames, Init: 0));
+        heard.Add(new SceneVoice(60, 2, false, ThreeFrames, Init: 0));
+
+        foreach (int tick in new[] { 62, 66, 70, 74 })
+        {
+            heard.Add(new SceneVoice(tick, 3, false, ThreeFrames, Init: 0));
+        }
+
+        heard.Add(new SceneVoice(195, 4, false, ThreeFrames, Init: 0));
+
+        VoiceSpeakerWalk walk = new(_ => new Writing(_ => 1000));
+
+        for (int tick = 0; tick <= 200; tick++)
+        {
+            walk.Step(heard, tick, Tick);
+        }
+
+        walk.Speech.Select(static speech => speech.Entity).ShouldBe([2, 3, 4], "the control: every span so far");
+
+        int ended = walk.Speech[1].EndTick;
+
+        walk.Speech[2].EndTick.ShouldBeGreaterThan(ended + 1, "the control: the two overlap and 3 ends last");
+
+        heard.Forget(ended);
+        walk.Step(heard, 201, Tick);
+        walk.Speech.Select(static speech => speech.Entity).ShouldBe([2, 3, 4, 5], "4 speaks on over the tick, and 5 begins");
+
+        heard.Forget(150);
+        walk.Step(heard, 202, Tick);
+        walk.Speech.Select(static speech => (speech.Entity, speech.EndTick)).ShouldBe([(5, VoiceSpeech.Open)]);
     }
 
     /// <summary>
@@ -964,24 +1011,28 @@ public sealed class VoicePresenterConformanceTests
     /// it. Hand-computed, not compared with another run.
     /// </summary>
     [Test]
-    public void LaySpeakers_ARingNoPassPaints_SpeaksFromItsStartToTheDeinit()
+    public void SpeakerWalk_ARingNoPassPaints_SpeaksFromItsStartToTheDeinit()
     {
         HudHeard heard = new();
         heard.Add(new SceneVoiceInit(0, "vaudio_celt", 4, 8000));
         heard.Add(new SceneVoice(10, Speaker - 1, false, ThreeFrames, Init: 0));
         heard.Add(new SceneVoiceInit(50, "vaudio_celt", 4, 8000));
 
-        VoiceSpeakers laid = VoicePresenter.LaySpeakers(heard.VoiceInits, heard.Voice, Tick, 0, 0, decoders: _ => new Writing(_ => 1000));
+        VoiceSpeakerWalk walk = new(_ => new Writing(_ => 1000));
 
-        laid.Speech.ShouldBe([new VoiceSpeech(Speaker, 16, 50)]);
+        // A host's frame can run several ticks: each is stepped.
+        walk.Step(heard, 0, Tick);
+        walk.Step(heard, 60, Tick);
+
+        walk.Speech.ShouldBe([new VoiceSpeech(Speaker, 16, 50)]);
     }
 
     /// <summary>
     /// A packet on the demo's first tick: the walk's first pass is the playthrough's own first, a landing that plays that
-    /// one frame with no frame time before it (D270), so the plan is the playthrough's at every tick, from its first.
+    /// one frame with no frame time before it (D270), so the walk is the playthrough's at every tick, from its first.
     /// </summary>
     [Test]
-    public void LaySpeakers_APacketOnTheFirstTick_IsThePlaythroughsSpeakingAtEveryTick()
+    public void SpeakerWalk_APacketOnTheFirstTick_IsThePlaythroughsSpeakingAtEveryTick()
     {
         HudHeard heard = new();
         heard.Add(new SceneVoiceInit(0, "vaudio_celt", 4, Rate));
@@ -989,20 +1040,21 @@ public sealed class VoicePresenterConformanceTests
         heard.Add(new SceneVoice(6, Speaker - 1, false, ThreeFrames, Init: 0));
 
         VoicePresenter presenter = Presenter(firstTick: 5);
-        presenter.Plan = VoicePresenter.LaySpeakers(heard.VoiceInits, heard.Voice, Tick, 5, 0, decoders: _ => new Writing(_ => 1000)).Speech;
+        VoiceSpeakerWalk walk = new(_ => new Writing(_ => 1000));
         Recording sink = new();
         List<string> played = [];
-        List<string> planned = [];
+        List<string> walked = [];
 
         for (int tick = 5; tick <= 60; tick++)
         {
             presenter.Update(sink, tick, jumped: false, Origin, Ears, (tick - 5) * (double)Tick, View, Nowhere, heard: heard);
+            walk.Step(heard, tick, Tick);
             played.Add(tick + ": " + string.Join(",", presenter.Speaking.Order()));
-            planned.Add(tick + ": " + string.Join(",", presenter.SpeakingAt(tick).Order()));
+            walked.Add(tick + ": " + string.Join(",", walk.SpeakingAt(tick, string.Empty).Order()));
         }
 
-        planned.ShouldBe(played);
-        presenter.Plan.ShouldHaveSingleItem("the control: the speaker spoke").StartTick.ShouldBe(11);
+        walked.ShouldBe(played);
+        walk.Speech.ShouldHaveSingleItem("the control: the speaker spoke").StartTick.ShouldBe(11);
     }
 
     /// <summary>

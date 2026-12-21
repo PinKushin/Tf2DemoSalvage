@@ -6,6 +6,7 @@ using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Tests;
+using Tf2DemoSalvage.Scene;
 using Tf2DemoSalvage.Scene.Hud;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
@@ -93,6 +94,45 @@ public sealed class HudCarryTests
     }
 
     /// <summary>
+    /// **A host landed by a seek carries who speaks, and since when** (`IsPlayerSpeaking`; D270, above Valve): the player in
+    /// slot 2 has talked without a pause since tick 120 and the one in slot 1 since 400, so at 1500 both speak, 3 the first to
+    /// join — starts far before anything the host still holds. A watcher with `voice_enable 0`, or whose `cl_voice_filter`
+    /// names neither, hears nobody.
+    /// </summary>
+    [Test]
+    public void SpeakingAt_AHostLandedByASeek_IsWhomPlayingThereHeard()
+    {
+        const int tick = 1500;
+        using DemoPlayback played = Playback(VoiceDemo());
+        using DemoPlayback sought = Playback(VoiceDemo());
+
+        for (int at = 1; at <= tick; at++)
+        {
+            played.AdvanceTo(at, jumped: false).ShouldBeTrue();
+        }
+
+        // Somewhere else first, so the landing replaces a host that heard more.
+        sought.AdvanceTo(1690, jumped: true).ShouldBeTrue();
+        sought.AdvanceTo(tick, jumped: true).ShouldBeTrue();
+
+        foreach (DemoPlayback playback in new[] { played, sought })
+        {
+            HudCarry carry = Carry(playback);
+
+            carry.Voices.Tick.ShouldBe(tick);
+            carry.Voices.Refusal.ShouldBeNull();
+            playback.Host.HudHeard.CoveredAfter.ShouldBeGreaterThan(400, "the control: both began before what the host holds");
+            carry.Voices.Speech.ShouldBe(Carry(played).Voices.Speech);
+            carry.Voices.Speech.Select(static speech => (speech.Entity, speech.EndTick)).ShouldBe([(3, VoiceSpeech.Open), (2, VoiceSpeech.Open)]);
+            carry.Voices.Speech[0].StartTick.ShouldBeInRange(120, 135, "the pad: a tenth of a second");
+            carry.SpeakingAt(tick, new HudConVars(null)).ShouldBe([2, 3], ignoreOrder: true);
+            carry.SpeakingAt(200, new HudConVars(null)).ShouldBe([3]);
+            carry.SpeakingAt(tick, new HudConVars(null, static name => name == ViewerSettings.VoiceEnableCommand ? "0" : null)).ShouldBeEmpty();
+            carry.SpeakingAt(tick, new HudConVars(null, static name => name == "cl_voice_filter" ? "nobody" : null)).ShouldBeEmpty();
+        }
+    }
+
+    /// <summary>
     /// **The state the carry steps on, its players unbuilt, reads what the HUD's whole state reads** (D293): the tip's inputs,
     /// equal at a tick with the GUI up and at one before it opened, and the players the host lists for their observer targets.
     /// </summary>
@@ -146,6 +186,20 @@ public sealed class HudCarryTests
                 .Where(static command => command.Type != DemoCommandType.Stop),
             SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 1900),
         ]));
+
+    /// <summary>
+    /// The recorder's demo above with two players talking to its end, slot 2 from tick 120 and slot 1 from 400: a packet of
+    /// 1536 samples at 22050 every four ticks, more than the four play.
+    /// </summary>
+    /// <returns>The demo's bytes.</returns>
+    internal static byte[] VoiceDemo() => PovDemo(
+        [
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 110, new VoiceInitMessage("vaudio_celt", 255, 22050)),
+            .. Enumerable.Range(0, 395).Select(static packet => 120 + (packet * 4)).Select(static tick => SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol,
+                tick,
+                [.. (tick >= 400 ? new[] { 2, 1 } : [2]).Select(static slot => new VoiceDataMessage(slot, 0, 3 * 64 * 8, new byte[3 * 64]))])),
+        ]);
 
     /// <summary>The recorder's demo above, the spectator GUI opened and the tournament turned on in it.</summary>
     private static DemoPlayback Playback()

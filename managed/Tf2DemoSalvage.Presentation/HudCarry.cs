@@ -55,6 +55,18 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
     /// </summary>
     public int DuckBanners { get; private set; }
 
+    /// <summary>Who has been speaking, and since when: a spurt of speech has no bound, and the speaker list is in order of joining.</summary>
+    public VoiceSpeakerWalk Voices { get; } = new();
+
+    /// <summary>Who a watcher with these ConVars hears speaking at a tick (`IsPlayerSpeaking`): nobody with `voice_enable` 0.</summary>
+    /// <param name="tick">A tick the host has played, inside what <see cref="VoiceSpeakerWalk.Speech"/> keeps.</param>
+    /// <param name="conVars">The watcher's ConVars.</param>
+    /// <returns>The speakers.</returns>
+    public IReadOnlySet<int> SpeakingAt(int tick, HudConVars conVars) =>
+        conVars.GetBool(ViewerSettings.VoiceEnableCommand) ? Voices.SpeakingAt(tick, conVars.GetString("cl_voice_filter")) : NoSpeakers;
+
+    private static readonly HashSet<int> NoSpeakers = [];
+
     /// <summary>Each update that changed a point-of-view recorder's spectator tip so far, oldest first; none on SourceTV.</summary>
     /// <param name="tournamentGui">The watcher's `cl_use_tournament_specgui`, which decides whether the tip updates in a tournament.</param>
     /// <returns>The changes.</returns>
@@ -109,6 +121,8 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
         {
             _heard = events[^1].Read;
         }
+
+        Voices.Step(host.HudHeard, host.PlaybackTick, host.IntervalPerTick);
 
         HudState state = HudStates.WithoutPlayers(host);
 

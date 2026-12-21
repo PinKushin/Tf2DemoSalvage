@@ -56734,6 +56734,8 @@ unpainted frame a tick, on the seek's HUD clock; the scene's 133-tick pre-roll i
   duck level-ups' streams, the voice speaker list's `Replay` (a spurt of speech has no bound), the streak banner's
   `Forget` (`cl_hud_killstreak_display_time` is the watcher's, up to 100 s), Pass Time's `SeekReset` (a notice of the
   moment before runs on another `curtime`'s timers). Each kept replay runs at the reset frame, now the pre-roll's first tick.
+  *(2026-12-20, D283 group G: the walk, the streams and the speakers are carried on the host and no longer read the timeline,
+  finding 118.)*
 - **Not dealt before the window**: the HUD's script sounds over the ticks before the window are silent, as before D275 (the
   HUD's deals are the view's, which no checkpoint keeps, D272); the window's are dealt as before.
 - **Cost** (*measured*, Debug, `measurements/2026-12-02-b876-d275-hud-preroll.md`): about 69 µs a HUD tick on z1800 and 214

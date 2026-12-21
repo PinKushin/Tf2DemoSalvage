@@ -283,7 +283,7 @@ public static class HudStates
             AnimationPauses = view.AnimationPauses,
             Fov = view.Fov,
             View = view.Viewing,
-            Speaking = view.Speaking,
+            Speaking = view.Speaking ?? (view.Host?.Hud as HudCarry)?.SpeakingAt(view.Tick, new HudConVars(null, view.ClientConVars)),
 
             // `engine->WorldToScreenMatrix()`, which `GetVectorInHudSpace` projects through.
             WorldToScreen = worldToScreen,
@@ -325,7 +325,7 @@ public static class HudStates
 /// <param name="Mode">The camera the view is drawn through.</param>
 /// <param name="Followed">The player that camera follows, or null.</param>
 /// <param name="Viewing">The camera the last frame was drawn through: the local player's `CalcView`, or null before one.</param>
-/// <param name="Speaking">The speakers whose voice sounds now (`VoicePresenter.Speaking`), or null where none plays.</param>
+/// <param name="Speaking">The speakers whose voice sounds now (`VoicePresenter.Speaking`), or null to ask <paramref name="Host"/>'s carry.</param>
 /// <param name="ClientConVarsAt">The client's convars as a demo tick of the frame reads them, or null for all (B839).</param>
 public readonly record struct HudView(
     DemoTimeline? Timeline,

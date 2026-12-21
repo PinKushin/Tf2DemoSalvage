@@ -224,19 +224,6 @@ public sealed partial class FramePresenter
         static double Seconds(float value) => float.IsFinite(value) ? Math.Max(value, 0d) : 0d;
     }
 
-    /// <summary>Who a playthrough hears speaking at a tick (`VoicePresenter.SpeakingAt`), or null with no voice: the window's.</summary>
-    public Func<int, IReadOnlySet<int>>? SpeakingAt { get; set; }
-
-    /// <summary>The voice speaker list's replay before a reset frame (<see cref="VguiHud.VoiceBefore"/>): none with no voice or no demo.</summary>
-    private (Func<int, IReadOnlySet<int>> SpeakingAt, int First, int Tick, float Interval)? VoiceBefore()
-    {
-        (int tick, _, double interval) = _hudFrame;
-
-        return SpeakingAt is { } speakingAt && _window?.At(tick).View.Timeline is { } demo
-            ? (speakingAt, demo.FirstTick, tick, (float)interval)
-            : null;
-    }
-
     /// <summary>
     /// The HUD carry of the host standing on the reset frame (<see cref="VguiHud.CarryBefore"/>). A cheap reset restores it too:
     /// it is read, not walked (D276).
@@ -419,7 +406,7 @@ public sealed partial class FramePresenter
             new VguiTextureSizes(
                 material => loads.Load(material) is { } texture ? (texture.MappingWidth, texture.MappingHeight) : (0, 0),
                 HudArchives).Size);
-        VguiHud hud = _vguiHud ?? new VguiHud(host, _models) { VoiceBefore = VoiceBefore, CarryBefore = CarryBefore, Spectating = window.Spectating };
+        VguiHud hud = _vguiHud ?? new VguiHud(host, _models) { CarryBefore = CarryBefore, Spectating = window.Spectating };
 
         return (loads, host, hud);
     }

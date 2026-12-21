@@ -1538,6 +1538,47 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>
+    /// **A seek draws the speaker list the playthrough draws** (`CHudVoiceStatus`, hud_voicestatus.cpp:206; D270, above
+    /// Valve): both players have talked since long before the HUD's reach, slot 2 first, and a speaker joins at the tail, so
+    /// the rows are 3 then 2 — a list begun at the landing has them lowest first. A watcher with `voice_enable 0` has no rows.
+    /// Red with the reset frame not replaying the carry's speakers.
+    /// </summary>
+    [Test]
+    public void Seek_WithPlayersTalkingSinceBeforeTheHudsReach_DrawsThePlaythroughsSpeakerList()
+    {
+        const int target = 1500;
+        string hud = SchemeHud("voices");
+        DemoTimeline voices = Hosted.Build(HudCarryTests.VoiceDemo());
+        Window played = new(voices, hud: hud) { PlaysFrames = true };
+
+        for (int tick = voices.FirstTick; tick <= target; tick++)
+        {
+            played.Wall = (tick - voices.FirstTick) * (double)voices.IntervalPerTick;
+            played.Play(tick);
+            played.Overlay(tick);
+        }
+
+        Rows(played).ShouldBe([3, 2], "the control: the playthrough's order");
+        Rows(Sought(null)).ShouldBe([3, 2]);
+        Rows(Sought(static name => name == ViewerSettings.VoiceEnableCommand ? "0" : null)).ShouldBeEmpty();
+
+        Window Sought(Func<string, string?>? conVars)
+        {
+            Window window = new(voices, hud: hud) { PlaysFrames = true, Wall = 0d, ClientConVars = conVars };
+
+            window.Overlay(voices.FirstTick);
+            window.Seek(target, showsMoments: true);
+            window.Frames.FinishSkip();
+            window.Overlay(target);
+
+            return window;
+        }
+
+        static IEnumerable<int> Rows(Window window) =>
+            window.Frames.Hud.ShouldNotBeNull().VoiceStatus.Speakers.Select(static speaker => speaker.PlayerId);
+    }
+
+    /// <summary>
     /// **A seek past a point-of-view demo's last tick draws a HUD** (B876 fix 15): the transport runs on past the last recorded
     /// tick (a `--tick 20000` of a 17,493-tick demo threw), and the ticks beyond read as any tick does.
     /// </summary>

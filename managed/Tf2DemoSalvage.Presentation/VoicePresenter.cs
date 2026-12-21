@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Threading;
 
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Core.Net;
@@ -36,8 +35,6 @@ public sealed class VoicePresenter : IDisposable
     private readonly Sounding?[] _sounds = new Sounding?[VoiceChannels.Channels];
 
     private readonly HashSet<int> _speaking = [];
-    private readonly HashSet<int> _speakingAt = [];
-    private IReadOnlyList<VoiceSpeech> _plan = [];
     private VoiceChannels? _channels;
     private short[] _read = [];
 
@@ -61,16 +58,6 @@ public sealed class VoicePresenter : IDisposable
 
     /// <summary>The engine's five channel records, with their rings and decoders.</summary>
     internal VoiceChannels Channels => _channels ??= new VoiceChannels(Decoders);
-
-    /// <summary>
-    /// The demo's speakers laid out by <see cref="LaySpeakers"/>, for <see cref="SpeakingAt"/> alone: the played path is the
-    /// records', which a new plan leaves as they are.
-    /// </summary>
-    public IReadOnlyList<VoiceSpeech> Plan
-    {
-        get => _plan;
-        set => _plan = value ?? [];
-    }
 
     /// <summary>
     /// `cl_voice_filter`, which `ProcessVoiceData` asks of each packet the host heard as it is handed on: a speaker whose
@@ -183,13 +170,12 @@ public sealed class VoicePresenter : IDisposable
     /// </summary>
     public bool Frozen { get; set; }
 
-    /// <summary>Silences every voice this started and starts over with no plan, for a demo about to be replaced.</summary>
+    /// <summary>Silences every voice this started and starts over, for a demo about to be replaced.</summary>
     /// <param name="output">Where those voices went.</param>
     public void Withdraw(IAudioSink output)
     {
         ArgumentNullException.ThrowIfNull(output);
         SilenceAll(output);
-        Plan = [];
         _speaking.Clear();
         _lastTick = null;
         _covered = false;
@@ -704,127 +690,6 @@ public sealed class VoicePresenter : IDisposable
         }
     }
 
-    /// <summary>
-    /// Who a playthrough at normal speed hears speaking at <paramref name="tick"/> (D270), for a seek's HUD speaker list:
-    /// the <see cref="Speaking"/> a pass at that tick would leave, from <see cref="Plan"/>.
-    /// </summary>
-    /// <param name="tick">The tick.</param>
-    /// <returns>The speakers; one set, reused by the next call.</returns>
-    public IReadOnlySet<int> SpeakingAt(int tick)
-    {
-        _speakingAt.Clear();
-
-        foreach (VoiceSpeech speech in _plan)
-        {
-            if (speech.StartTick > tick)
-            {
-                // In order of start.
-                break;
-            }
-
-            if (tick < speech.EndTick)
-            {
-                _speakingAt.Add(speech.Entity);
-            }
-        }
-
-        return _speakingAt;
-    }
-
-    /// <summary>
-    /// The demo's speakers as a playthrough at 1x from its start has them (D270, B928: one state machine): this presenter's
-    /// own passes, one a tick, over every packet the host would hear, into a device that takes every start. Who speaks
-    /// depends only on what each packet writes to the ring and what the mixer reads, never on the samples, so the
-    /// decoders write silence (<see cref="VoiceChannels.Counting"/>).
-    /// </summary>
-    /// <param name="inits">Every voice init of the demo, in stream order.</param>
-    /// <param name="voice">Every voice packet of the demo, in stream order.</param>
-    /// <param name="interval">The demo's seconds per tick.</param>
-    /// <param name="firstTick">The tick the playthrough starts on (<see cref="FirstTick"/>).</param>
-    /// <param name="protocol">The demo's network protocol (<see cref="IsOldClientsDemo"/>).</param>
-    /// <param name="filter">`cl_voice_filter`.</param>
-    /// <param name="cancel">Abandons the walk.</param>
-    /// <param name="decoders">The decoders; <see cref="VoiceChannels.Counting"/> by default, a test's own to compare a run.</param>
-    /// <returns>Each speaker's spans, in order of start, and the channels' refusal if any.</returns>
-    public static VoiceSpeakers LaySpeakers(
-        IReadOnlyList<SceneVoiceInit> inits,
-        IReadOnlyList<SceneVoice> voice,
-        float interval,
-        int firstTick,
-        int protocol,
-        string filter = "",
-        Func<VoiceKind, IVoiceStreamDecoder>? decoders = null,
-        CancellationToken cancel = default)
-    {
-        ArgumentNullException.ThrowIfNull(inits);
-        ArgumentNullException.ThrowIfNull(voice);
-        List<VoiceSpeech> speech = [];
-
-        if (voice.Count == 0)
-        {
-            return new VoiceSpeakers(speech, null);
-        }
-
-        HudHeard heard = HudHeard.OfVoice(inits, voice);
-        using VoicePresenter run = new()
-        {
-            Decoders = decoders ?? VoiceChannels.Counting,
-            Interval = interval,
-            FirstTick = firstTick,
-            OldClient = IsOldClientsDemo(protocol, inits),
-            Filter = filter,
-            Enabled = true,
-        };
-        Tape tape = new(run._paint);
-        Dictionary<int, int> since = [];
-        List<int> ended = [];
-
-        // After the last packet and the last init, a channel that will be freed is freed within the longest pad and the
-        // time a full ring takes to drain at the slowest pass rate, 11025, plus the frame that sees it starve. One that is
-        // never freed (a ring no pass paints, or a start the device refused, held until a deinit) ends the walk there.
-        int lastEvent = Math.Max(voice[^1].Tick, inits.Count > 0 ? inits[^1].Tick : int.MinValue);
-        double drain = Math.Max(VoiceChannels.PadSeconds, VoiceChannels.SpeexPadSeconds) + (VoiceChannels.BufferSamples / 11025d);
-        int bound = lastEvent + (int)Math.Ceiling(drain / interval) + 2;
-
-        // Every tick is a pass, as the playthrough's, from its own first pass, so the walk is the playthrough; it ends once no
-        // channel is in use after the last packet and init. Its clock, `tick × interval` with the float interval widened, is
-        // exact below 2^29 ticks (24 bits times 29), so each pass's difference is the interval a landing's replay passes.
-        for (int tick = firstTick; tick <= bound && (tick <= lastEvent || run.Channels.InUse != 0); tick++)
-        {
-            cancel.ThrowIfCancellationRequested();
-            run.Update(tape, tick, jumped: false, default, default, tick * (double)interval, 0, _ => null, heard);
-            IReadOnlySet<int> speaking = run.Speaking;
-
-            foreach (int entity in speaking)
-            {
-                since.TryAdd(entity, tick);
-            }
-
-            ended.Clear();
-            foreach (KeyValuePair<int, int> open in since)
-            {
-                if (!speaking.Contains(open.Key))
-                {
-                    speech.Add(new VoiceSpeech(open.Key, open.Value, tick));
-                    ended.Add(open.Key);
-                }
-            }
-
-            foreach (int entity in ended)
-            {
-                since.Remove(entity);
-            }
-        }
-
-        foreach (KeyValuePair<int, int> open in since)
-        {
-            speech.Add(new VoiceSpeech(open.Key, open.Value, int.MaxValue));
-        }
-
-        speech.Sort((a, b) => a.StartTick != b.StartTick ? a.StartTick.CompareTo(b.StartTick) : a.Entity.CompareTo(b.Entity));
-        return new VoiceSpeakers(speech, run.Failure);
-    }
-
     /// <inheritdoc/>
     public void Dispose() => _channels?.Dispose();
 
@@ -843,7 +708,8 @@ public sealed class VoicePresenter : IDisposable
     /// rest: a refusal for want of a channel or a source, and a steal, come from the other sounds' starts, which the
     /// landing does not replay (finding 118, "step 3 review, round 3").
     /// </remarks>
-    private sealed class Tape(SoundPaint paint) : IAudioSink
+    /// <param name="paint">The mixer whose play position a stream is cut at, or null to keep no stream.</param>
+    internal sealed class Tape(SoundPaint? paint) : IAudioSink
     {
         private readonly List<Stream> _held = [];
         private long _from;
@@ -867,6 +733,11 @@ public sealed class VoicePresenter : IDisposable
         /// </summary>
         public short[] Unplayed(int voice)
         {
+            if (paint is null)
+            {
+                return [];
+            }
+
             Stream stream = _held[voice - 1];
             int skip = (int)Math.Min(stream.Samples.Count, Math.Max(0L, stream.WhollyPlayed(paint.Played) - stream.Dropped));
             return [.. stream.Samples.GetRange(skip, stream.Samples.Count - skip)];
@@ -880,6 +751,11 @@ public sealed class VoicePresenter : IDisposable
                 return 0;
             }
 
+            if (paint is null)
+            {
+                return 1;
+            }
+
             // A rate no pass paints is never fed, so its step is never asked for.
             _held.Add(new Stream(SoundPaint.OutputRate / (SoundPaint.Paints(first.SampleRate) ? first.SampleRate : SoundPaint.OutputRate)));
             return _held.Count;
@@ -887,6 +763,11 @@ public sealed class VoicePresenter : IDisposable
 
         public bool Feed(int voice, ReadOnlyMemory<short> samples)
         {
+            if (paint is null)
+            {
+                return true;
+            }
+
             Stream stream = _held[voice - 1];
             stream.First ??= _from;
 

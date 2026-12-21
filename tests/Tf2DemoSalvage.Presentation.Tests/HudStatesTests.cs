@@ -244,7 +244,7 @@ public sealed class HudStatesTests
         System.Collections.Generic.HashSet<int> speaking = [3, 5];
 
         HudStates.At(View(SourceTv) with { Speaking = speaking }, null, []).Speaking.ShouldBeSameAs(speaking);
-        HudStates.At(View(SourceTv), null, []).Speaking.ShouldBeNull("the control: no voice, no speakers");
+        HudStates.At(View(SourceTv), null, []).Speaking.ShouldNotBeNull().ShouldBeEmpty("the control: the host heard no voice, so nobody");
     }
 
     /// <remarks>

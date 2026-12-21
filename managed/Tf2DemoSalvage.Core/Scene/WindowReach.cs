@@ -66,8 +66,7 @@ public sealed record WindowSettings(ClientInterp? Client = null, double DeathNot
     ///   frame — its phase is a function of the edge, not of any period, so no finite reach bounds it. Not measured: the
     ///   longest one-shot sequence in TF2's shipped `scripts/hudanimations_*.txt`.
     /// - **Unbounded, carried on the host (`HudCarry`), not in the reach**: the spectator tip's stream, the item walk (a
-    ///   finished walk is absorbing) and the duck level-up stream. The voice speaker list (a spurt of speech has no bound) is
-    ///   still a per-demo replay at the reset frame (`TfHudVoiceStatus.Replay`).
+    ///   finished walk is absorbing), the duck level-up stream and who has been speaking (a spurt of speech has no bound).
     /// - **State-driven, no reach**: every panel rebuilt from the tick's state (flag panel, item meters, training, player
     ///   panels, timers' displays).
     /// </remarks>

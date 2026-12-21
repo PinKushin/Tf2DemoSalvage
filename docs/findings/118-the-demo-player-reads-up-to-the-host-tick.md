@@ -6883,7 +6883,7 @@ pass and `SceneCheckpoints` are unchanged.
   rule the drawn GUI uses too).
 
 Nothing in it depends on the watcher's settings; the reset frame applies them. The replays over `demo.GameEvents` and over
-the tip's half of the ledger are gone. The voice list still replays; the item walk went next (below).
+the tip's half of the ledger are gone. The item walk and the voice list went next (below).
 
 Two of the test demos had been wrong in a way worth knowing: a host reads a whole file in its first frame until a
 `dem_synctick` AND a full entity snapshot have been read, so a synthetic demo of messages alone never stands on a tick.
@@ -6900,7 +6900,7 @@ watches, which on SourceTV is the watcher's choice and can change between two se
 `HudCarry` carries one walk for each player seen, one for nobody (a roaming camera, or `cl_spec_carrieditems 0`), and one
 for whomever the camera follows unasked. The reset frame picks one (`HudCarry.ItemWalk`). The rule is one type,
 `TfItemWalk`, which the drawn GUI steps as well (D293). `ItemWalkBefore`, `ReplayItemPanel`, the ledger and
-`HudStates.Step` over the timeline are deleted; only the voice speaker list still replays from the timeline.
+`HudStates.Step` over the timeline are deleted. The voice speaker list went last (below).
 
 **The first version was too slow, and the walks were not why.** *Measured* with `walk-time` (Release, under the lock) on
 `demostf-cp_process_f12-2026-08-08-2207`, 96,629 frames:
@@ -6922,3 +6922,26 @@ item, so it proves little. The comparison was temporary and is not in the tree.
 
 *Not established:* the panel after a seek on a real demo has not been looked at; the tests read it through the presenter on
 a synthetic one. Walks stepped before the install opened hold no item, since the item schema was not there to read.
+
+### Who has been speaking rides the host (2026-12-20)
+
+`CHudVoiceStatus::OnThink` (hud_voicestatus.cpp:206, *read*) appends a speaker at the tail and removes it once it has faded
+out, so the rows are in order of joining and a player who talks without a pause holds his place for as long as he talks. No
+reach bounds that. Until now the whole demo's speakers were laid out off the frame from the timeline's packets
+(`VoicePresenter.LaySpeakers`) and laid out again on every `cl_voice_filter` change.
+
+`HudCarry.Voices` (`VoiceSpeakerWalk`) runs the same passes, one a tick, over what the host reads, and keeps each spurt's
+start and end. The reset frame steps the list over them. A spurt that ended before what the host holds is dropped once
+nobody spoke at that point. The setting and the filter are applied at the read, so a changed filter costs nothing and
+`voice_enable 0` now gives no rows on the reset frame, where the plan had given some. `LaySpeakers`, `Plan`, the pool task
+and the `voice-memory` probe are deleted, and with them the last of the four replays that read the timeline.
+
+*Differential, before the plan was deleted:* the walk and the plan gave the same spans, start and end, on both demos of five
+that carry voice: 29 of 29 on `20130518_0313_cp_granary_blu_blu` (557 packets) and 16 of 16 on `z1800` (806). At most four
+spans were held at once. *Measured* with `walk-time`: the whole carry is 19.2 µs a tick on
+`demostf-cp_process_f12-2026-08-08-2207` (13.9 before, no voice in it) and 10.7 on the granary.
+
+*Limits:* the walk hears everyone, so with more than five speaking at once a speaker the filter keeps can have found no
+channel in it that a filtered playthrough would give; and whether the demo plays on the 2011 client is decided from the
+inits read so far, where the played path still asks the timeline for all of them. *Not looked at:* the rows after a seek on
+a real demo.

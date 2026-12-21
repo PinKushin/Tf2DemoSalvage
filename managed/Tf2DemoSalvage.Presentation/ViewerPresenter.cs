@@ -338,9 +338,6 @@ public sealed partial class ViewerPresenter : IDisposable
             // A seek's pre-roll culls its window's ticks by the camera the view would have at each (D271).
             CameraAt = _camera.ViewCameraAt,
             FollowedAt = _camera.Followed,
-
-            // A seek's HUD speaker list, replayed from who the playthrough heard (B876 review 10): this demo's plan only.
-            SpeakingAt = tick => ReferenceEquals(_voiceTimeline, _timeline) ? _voice.SpeakingAt(tick) : NoSpeakers,
         };
 
         // **The one fact that travels from the models back to the demo** (B269). Only a model says
@@ -620,7 +617,7 @@ public sealed partial class ViewerPresenter : IDisposable
 
         _checkpointPass?.Dispose();
         _checkpointPass = null;
-        ReleaseVoice();
+        _voice.Dispose();
 
         _audio?.Dispose();
         _audio = null;
