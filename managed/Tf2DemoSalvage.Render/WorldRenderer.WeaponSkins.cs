@@ -32,13 +32,18 @@ internal sealed unsafe partial class WorldRenderer
 
     private CompositorRenderer? _compositor;
 
-    /// <summary>The proxy's materials and the compositor's sources, from a map load.</summary>
-    private void UploadWeaponSkins(MapAssets assets)
+    /// <summary>The proxy's materials from <paramref name="from"/> on, and at a map load the compositor's sources.</summary>
+    /// <param name="assets">The map's assets; the sources are every painted item's, whenever its model loads.</param>
+    /// <param name="from">The first material to read: 0 for a map load, else a late model's first (earlier ones' pixels may be gone).</param>
+    private void UploadWeaponSkins(MapAssets assets, int from)
     {
-        ReleaseWeaponSkins();
-        _compositorTextures = assets.CompositorTextures;
+        if (from == 0)
+        {
+            ReleaseWeaponSkins();
+            _compositorTextures = assets.CompositorTextures;
+        }
 
-        for (int material = 0; material < assets.Proxies.Count && material < assets.Textures.Count; material++)
+        for (int material = from; material < assets.Proxies.Count && material < assets.Textures.Count; material++)
         {
             foreach (MaterialProxy proxy in assets.Proxies[material])
             {
@@ -52,7 +57,7 @@ internal sealed unsafe partial class WorldRenderer
 
         // Its shaders compiled with the map's: the first painted weapon to be drawn held a frame for a third of a second.
         // A device that cannot build it loses war paint, never the map: CompositeOrNothing tries again and falls back.
-        if (_compositorTextures.Count > 0 && _weaponSkinMaterials.Count > 0)
+        if (_compositor is null && _compositorTextures.Count > 0 && _weaponSkinMaterials.Count > 0)
         {
             try
             {

@@ -4182,11 +4182,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         _mapLineFill = _lineFill.Any(material => !_wireframeIgnoresZ.ContainsKey(material));
 
         // Which materials run `WeaponSkin`, at what size, and what their composites read (B754).
-        // ponytail: level load only; a war paint first named by a late model would need its skin uploaded here too.
-        if (full)
-        {
-            UploadWeaponSkins(assets);
-        }
+        UploadWeaponSkins(assets, from);
 
         for (int index = from; index < assets.Details.Count; index++)
         {
