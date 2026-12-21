@@ -455,20 +455,9 @@ public sealed partial class EntityModelSet
             // **State per entity, because the answer depends on when the duck began** and when it
             // last held rather than on this frame — none of which the demo carries, since the
             // client derives all three from the flags over time.
-            if (!_duckJumps.TryGetValue(prop.EntityIndex, out DuckJump? duck))
-            {
-                duck = new DuckJump();
-                _duckJumps[prop.EntityIndex] = duck;
-            }
-
             // `VEC_HULL_MAX_SCALED( this )` — the hulls scale with the model, so a mini-sentry's
             // rider or a resized player gets a proportional correction rather than a fixed one.
-            // **`GetGroundEntity() == NULL`, the handle the client holds, not `FL_ONGROUND`** (B768): a remote player's is
-            // whatever the wire left, which the two disagree about — see `ScenePose.GroundEntity`.
-            posed.DuckJumpOffset = duck.Update(
-                prop.Pose.Flags is { } flags && (flags & PlayerActivityState.Ducking) != 0,
-                prop.Pose.GroundEntity is null,
-                seconds) * DuckHullDifference * prop.Pose.Scale;
+            posed.DuckJumpOffset = DuckJumpOf(prop, seconds) * DuckHullDifference * prop.Pose.Scale;
 
             posed.HeadScale = prop.Pose.HeadScale;
             posed.TorsoScale = prop.Pose.TorsoScale;

@@ -105,6 +105,26 @@ public sealed class HitscanTracersConformanceTests
         Tracers(Rifle, "bullet_tracer01").Trace([Shot(Rifle, tick: 1)], Empty, fixedSpread: false).Count.ShouldBe(0);
     }
 
+    /// <remarks>
+    /// A bullet only a player stops has a fraction below 1 like any other (`UTIL_PlayerBulletTrace`): its tracer ends on him,
+    /// and it takes its turn of `tracerCount`.
+    /// </remarks>
+    [Test]
+    public void TraceShot_ABulletOnlyAPlayerStops_EndsOnHimAndCounts()
+    {
+        List<ShotImpact> impacts = [];
+        List<ShotTracer> tracers = [];
+
+        int count = Tracers(Rifle, "bullet_tracer01", range: 1000f).TraceShot(
+            4, Shot(Rifle, tick: 1), Empty, fixedSpread: false, count: 0, impacts, tracers,
+            static (_, _, _) => (new System.Numerics.Vector3(290f, 0f, 0f), 7));
+
+        count.ShouldBe(1);
+        impacts.ShouldHaveSingleItem().Struck.ShouldBe(7);
+        impacts[0].End.ShouldBe((290f, 0f, 0f));
+        tracers.ShouldHaveSingleItem().End.ShouldBe((290f, 0f, 0f));
+    }
+
     /// <remarks>The tracer ends at `trace.endpos`: the start plus the bullet's whole range, times the fraction.</remarks>
     [Test]
     public void Trace_ABulletThatHits_EndsWhereTheTraceStopped()

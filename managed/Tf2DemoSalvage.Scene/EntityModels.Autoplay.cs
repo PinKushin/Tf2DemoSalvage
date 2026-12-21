@@ -402,121 +402,43 @@ public sealed partial class EntityModelSet
     {
         fading.Clear();
 
-        if (!_transitions.TryGetValue(prop.EntityIndex, out List<FadingSequence>? queue))
+        IReadOnlyList<FadingSequence> queue;
+
+        if (prop.Pose.HostBones is { } host)
         {
-            queue = [];
-            _transitions[prop.EntityIndex] = queue;
+            queue = host.Fading;
         }
-
-        if (!_currentSequence.TryGetValue(
-            prop.EntityIndex, out (int Sequence, float Cycle, double Seconds, int Parity, float PlaybackRate) was))
+        else
         {
-            _currentSequence[prop.EntityIndex] =
-                (sequence, cycle, seconds, prop.Pose.NewSequenceParity, prop.Pose.PlaybackRate);
+            if (!_transitions.TryGetValue(prop.EntityIndex, out SequenceTransitioner? transitioner))
+            {
+                transitioner = new SequenceTransitioner();
+                _transitions[prop.EntityIndex] = transitioner;
+            }
 
-            return;
-        }
-
-        // **A sequence can begin again without its NUMBER changing, and Valve's second term is
-        // exactly for that.** `CheckForSequenceChange` triggers on
-        // `currentblend->m_nSequence != nCurSequence || bForceNewSequence`
-        // (`sequence_Transitioner.cpp:38`), and `bForceNewSequence` is
-        // `m_nNewSequenceParity != m_nPrevNewSequenceParity` (`c_baseanimating.cpp:1831`) — a
-        // counter the server bumps on every `ResetSequenceInfo` (`baseanimating.cpp:1001`), so a cabinet opened twice
-        // restarts twice and only the counter says the second one began.
-        //
-        // **The parity itself, against the one this method last stored — at the last bone setup** (B880): the engine
-        // writes `m_nPrevNewSequenceParity` there (`:1835`) and nowhere else in a running entity. The timeline's
-        // `AnimationStartSeconds` was compared here before, and it is not the same signal: it also moves on a client-side
-        // entity's `m_bClientSideFrameReset` (which `SetCycle( 0 )`s and forces no transition), and it counts eight starts
-        // between two setups as a restart where the 3-bit counter has come back to the stored value. **A second store of
-        // the setup's parity beside B878's `BoneSetup.ParityThen`, deliberately**: that one is the newest update's, for the
-        // cycle history the timeline keeps; this one is the drawn pose's, as its sequence is — the two fields the
-        // transitioner compares must come from one moment.
-        bool restarted = prop.Pose.NewSequenceParity != was.Parity;
-
-        // **The other half of the same guard** (B346): `bInterpolate` is `!IsNoInterpolationFrame()`
-        // (`c_baseanimating.cpp:1832`), `m_ubOldInterpolationFrame != m_ubInterpolationFrame` (`c_baseentity.h:2166`) —
-        // "Call this to cause a discontinuity (teleport)" (`baseentity.h:878`). **The newest update's answer**, carried on
-        // the pose (`ScenePose.NoInterpolationFrame`): the old value is copied only in `PreDataUpdate`
-        // (`c_baseentity.cpp:2198`), so the test holds from the toggling update until the entity's next, however many
-        // frames (B880 review 3) — neither one simulated frame (review 2) nor everything since the last setup (review 1).
-        bool jumped = prop.Pose.NoInterpolationFrame;
-
-        if (was.Sequence != sequence || restarted)
-        {
-            // `if ((seqdesc.flags & STUDIO_SNAP) || !bInterpolate) m_animationQueue.RemoveAll();`
+            // **The newest update's `IsNoInterpolationFrame()`, carried on the pose** (`ScenePose.NoInterpolationFrame`, B346):
+            // the old value is copied only in `PreDataUpdate` (`c_baseentity.cpp:2198`), so the test holds from the toggling
+            // update until the entity's next, however many frames (B880 review 3). TF2 toggles it when a dead player becomes
+            // respawnable (`tf_player.cpp:14005`) and at every teleport (`baseentity.cpp:4955`).
             //
-            // **A teleport CUTS.** TF2 bumps the parity when a dead player becomes respawnable,
-            // straight after `StopAnimation()` (`tf_player.cpp:14005`), and `CBaseEntity::Teleport`
-            // bumps it for every entity given a new position (`baseentity.cpp:4955`) — every
-            // teleporter in the game. A transition only exists when the sequence changed, so this
-            // bites exactly where the two coincide, which is what a respawn is: without it the
-            // pre-death pose fades into the spawn animation instead of cutting.
-            if (skinned.SnapsTo(sequence) || jumped)
-            {
-                // **Counted where the clear HAPPENS, not recomputed by a second route** (B243).
-                // The unit tests prove the guard clears a queue when it is called with a jump;
-                // only this says a real demo ever reaches it, and it separates the two halves so a
-                // reader can tell a teleport from an authored cut rather than seeing one total.
-                if (jumped)
-                {
-                    QueuesClearedByADiscontinuity++;
-                }
-                else
-                {
-                    QueuesClearedBySnap++;
-                }
-
-                queue.Clear();
-            }
-            else
-            {
-                float window = MathF.Min(
-                    skinned.FadeOut(was.Sequence), skinned.FadeIn(sequence));
-
-                if (window > 0f)
-                {
-                    TransitionsCreated++;
-
-                    // **Pushed as `UpdateCurrent` last left it** (B712): `CheckForSequenceChange` restamps nothing, so its
-                    // `m_flLayerAnimtime`, `m_flCycle` and `m_flPlaybackRate` are the last setup's
-                    // (`sequence_Transitioner.cpp:36-65`, `:94-97`) — the rate too, not this frame's (B880 review 1, Fable).
-                    queue.Add(new FadingSequence(
-                        was.Sequence, was.Cycle, was.Seconds, window, was.PlaybackRate));
-                }
-            }
-
-            // **The CONTROL for the two clear counters, and it is not optional here.** An absence
-            // means nothing without something that must be present: zero clears can mean the guard
-            // never fires or that nothing ever changed sequence, and only this separates them. The
-            // first instrument written for B346 reported "0 and 0" for a demo that certainly
-            // contains both, and the cause was the probe sampling a single tick — a fact about the
-            // measurement rather than about the code.
-            SequenceChangesSeen++;
+            // **The parity is the pose's, a second store beside B878's `BoneSetup.ParityThen`, deliberately**: that one is
+            // the newest update's, for the cycle history the timeline keeps; this one is the drawn pose's, as its sequence
+            // is — the two fields the transitioner compares must come from one moment (B880).
+            CountTransition(transitioner.Maintain(
+                new SequenceSetup(sequence, cycle, seconds, prop.Pose.NewSequenceParity, prop.Pose.PlaybackRate),
+                prop.Pose.NoInterpolationFrame,
+                skinned,
+                static (model, of) => model.SequenceFadeOf(of)));
+            queue = transitioner.Fading;
         }
-
-        _currentSequence[prop.EntityIndex] =
-            (sequence, cycle, seconds, prop.Pose.NewSequenceParity, prop.Pose.PlaybackRate);
 
         for (int index = queue.Count - 1; index >= 0; index--)
         {
             FadingSequence leaving = queue[index];
-
-            double elapsed = seconds - leaving.LeftAtSeconds;
-
-            float weight = StudioSequenceFade.Fadeout(elapsed, leaving.FadeOutSeconds);
-
-            // `if (s > 0) … else m_animationQueue.Remove( i )` — a finished entry leaves the queue
-            // rather than being accumulated at no weight, which is what stops it growing.
-            if (weight <= 0f)
-            {
-                queue.RemoveAt(index);
-                continue;
-            }
+            float weight = leaving.WeightAt(seconds);
 
             double advanced = leaving.Cycle +
-                (elapsed * skinned.CyclesPerSecond(leaving.Sequence) * leaving.PlaybackRate);
+                ((seconds - leaving.LeftAtSeconds) * skinned.CyclesPerSecond(leaving.Sequence) * leaving.PlaybackRate);
 
             // **The FOURTH site of `STUDIO_REALTIME`, found by asking where else `AccumulatePose`
             // runs** (B309). `MaintainSequenceTransitions` ends with
@@ -539,6 +461,40 @@ public sealed partial class EntityModelSet
         // down to the oldest, each a partial slerp onto the result of the one before. Our queue holds only the outgoing
         // sequences, so our `Count - 1` is the engine's `Count() - 2`. This used to `Reverse()` under a comment saying the
         // engine walks from the front, which it does not in any of the four SDK trees.
+    }
+
+    /// <summary>`m_flDuckJumpInterp` at this setup (B314): the host's, or this entity's own stepped here.</summary>
+    /// <remarks>
+    /// **`GetGroundEntity() == NULL`, the handle the client holds, not `FL_ONGROUND`** (B768): a remote player's is
+    /// whatever the wire left, which the two disagree about — see `ScenePose.GroundEntity`.
+    /// </remarks>
+    private float DuckJumpOf(SceneProp prop, double seconds)
+    {
+        if (prop.Pose.HostBones is { } host)
+        {
+            return host.DuckJump;
+        }
+
+        if (!_duckJumps.TryGetValue(prop.EntityIndex, out DuckJump? duck))
+        {
+            duck = new DuckJump();
+            _duckJumps[prop.EntityIndex] = duck;
+        }
+
+        return duck.Update(
+            prop.Pose.Flags is { } flags && (flags & PlayerActivityState.Ducking) != 0, prop.Pose.GroundEntity is null, seconds);
+    }
+
+    /// <summary>
+    /// Counted where the queue is changed, not recomputed by a second route (B243): the two clears apart, so a reader can
+    /// tell a teleport from an authored cut, and every change as their control.
+    /// </summary>
+    private void CountTransition(SequenceTransition happened)
+    {
+        SequenceChangesSeen += happened is SequenceTransition.None ? 0 : 1;
+        TransitionsCreated += happened is SequenceTransition.Faded ? 1 : 0;
+        QueuesClearedBySnap += happened is SequenceTransition.Snapped ? 1 : 0;
+        QueuesClearedByADiscontinuity += happened is SequenceTransition.Jumped ? 1 : 0;
     }
 
     /// <summary>The bone a model spins procedurally, by the name the engine looks it up under.</summary>
@@ -736,19 +692,6 @@ public sealed partial class EntityModelSet
         _barrelBones[key] = found;
         return found;
     }
-
-    /// <summary>
-    /// What sequence each entity was playing at its last bone setup, where its cycle stood, that setup's demo time and the
-    /// parity it stored (B880).
-    /// </summary>
-    /// <remarks>
-    /// **`UpdateCurrent`'s job**, kept per entity for the same reason the queue is. The cycle is
-    /// remembered as well as the number because a sequence being left has to carry on from where it
-    /// was rather than restarting; the time is `m_flLayerAnimtime`, which its fade is measured from (B712). The parity is
-    /// `m_nPrevNewSequenceParity` (`c_baseanimating.cpp:1835`).
-    /// </remarks>
-    private readonly Dictionary<int, (int Sequence, float Cycle, double Seconds, int Parity, float PlaybackRate)>
-        _currentSequence = [];
 
     /// <summary>The sequence and cycle an entity's skeleton was last posed at.</summary>
     /// <param name="entityIndex">Slot in the entity table.</param>

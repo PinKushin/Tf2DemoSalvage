@@ -47,7 +47,7 @@ public sealed partial class CheckpointPassTests
 
     /// <summary>The decals' synthetic map, a client bullet landing at each of <see cref="ViewLandings"/>.</summary>
     private static DecalContent ViewLandingMap(SoundPresenter sound) =>
-        DecalEffectsTests.Content([.. ViewLandings.Select(static (tick, bullet) => DecalEffectsTests.Pellet(bullet) with { Tick = tick, BrushOnly = true })]) with
+        DecalEffectsTests.Content([.. ViewLandings.Select(static (tick, bullet) => DecalEffectsTests.Missed(bullet) with { Tick = tick })]) with
         {
             Scripts = sound.Scripts!.Entries,
         };
@@ -397,7 +397,7 @@ public sealed partial class CheckpointPassTests
             _ =>
             {
                 Pipe pipe = Pipe.Over(DemoTimeline.Build(Bytes));
-                BurstEffects bursts = new(new ParticleEffects(), pipe.Models, new BulletStrikes(pipe.Models, NullLogger.Instance), NullLogger.Instance)
+                BurstEffects bursts = new(new ParticleEffects(), pipe.Models, NullLogger.Instance)
                 {
                     Given = world,
                 };
@@ -450,7 +450,7 @@ public sealed partial class CheckpointPassTests
             _ =>
             {
                 Pipe pipe = Pipe.Over(DemoTimeline.Build(Bytes));
-                BurstEffects bursts = new(new ParticleEffects(), pipe.Models, new BulletStrikes(pipe.Models, NullLogger.Instance), NullLogger.Instance)
+                BurstEffects bursts = new(new ParticleEffects(), pipe.Models, NullLogger.Instance)
                 {
                     Given = world,
                 };

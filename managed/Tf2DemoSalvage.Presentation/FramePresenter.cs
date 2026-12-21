@@ -84,10 +84,9 @@ public readonly record struct ViewFrame(
 /// downward).
 /// </summary>
 /// <remarks>
-/// **The composition left `MainForm`** (D214, thin view slice 5). The window constructed eight presenters, shared one
-/// `BulletStrikes` among four of them by hand, and called them in order from `DrawParticles`; that order, and what is
-/// handed from one to the next, was behaviour living in a view. The window now constructs this, hands it what it knows
-/// of the frame (<see cref="ViewFrame"/>), and calls <see cref="Draw"/>.
+/// **The composition left `MainForm`** (D214, thin view slice 5). The window constructed eight presenters and called them
+/// in order from `DrawParticles`; that order, and what is handed from one to the next, was behaviour
+/// living in a view. The window now constructs this, hands it what it knows of the frame (<see cref="ViewFrame"/>), and calls <see cref="Draw"/>.
 ///
 /// **What each part decides is still that part's.** This is the order they run in, the sounds one hands back for the
 /// sound presenter to emit, and the two things two of them share: the map's walk and a light style's value.
@@ -149,9 +148,6 @@ public sealed partial class FramePresenter
 
     /// <summary>How many particle step lists were forked, ever — counted where the fork was taken, for `--measure`.</summary>
     public long ParticleForks => _particles.Workers.Forks;
-
-    /// <summary>Where a bullet stops and which a player stopped — `FX_FireBullets`' trace (tf_fx_shared.cpp).</summary>
-    private readonly BulletStrikes _strikes;
 
     /// <summary>Every one-shot particle effect the demo starts (B415).</summary>
     private readonly BurstEffects _bursts;
@@ -223,16 +219,15 @@ public sealed partial class FramePresenter
         _sound = sound;
         _renderLog = render;
         _audioLog = audio;
-        _strikes = new BulletStrikes(models, render);
-        _bursts = new BurstEffects(_particles, models, _strikes, render);
+        _bursts = new BurstEffects(_particles, models, render);
 
         // An item's created effect clears its fast-cull bit (B69 h), decided at the start of the pose that reads it (B69 g).
         _moment.FastCullClearedAt = _bursts.FastCullClearedAt;
         _moment.DecideEconParticles = DecideEconParticles;
-        _decals =new DecalEffects(models, _strikes, render);
+        _decals = new DecalEffects(models, render);
         _lights = new LightStyleEffects(render);
-        _impacts = new ImpactParticles(models, _strikes, render);
-        _idTargets = new IdTargets(_strikes, map);
+        _impacts = new ImpactParticles(models, render);
+        _idTargets = new IdTargets(models, map);
         _frameParticles = new FrameParticles(_particles, render);
         _effectEntities = new EffectEntities(models, render)
         {
@@ -247,7 +242,7 @@ public sealed partial class FramePresenter
         {
             // A light tick's decals, and its landings under the demo's camera, as the window's pre-roll steps its own (D270,
             // D272, B876 fix 8c item 2).
-            Landings = tick => _decals.Advance(LightDecalFrameAt(tick)),
+            Landings = tick => _decals.Advance(DecalFrameAt(tick)),
 
             // And its tracers' whizzes, through the pre-roll deck's wait (B876 fix 11).
             Whizzes = (tick, camera, gate) => _bursts.WhizzesAt(
@@ -339,7 +334,6 @@ public sealed partial class FramePresenter
         // everything they read of the map.
         _decals.ClearMap();
         _lights.ClearMap();
-        _strikes.Clear();
         _impacts.ClearMap();
         _shadows.ClearMap();
         ViewLeaves = null;
@@ -539,9 +533,6 @@ public sealed partial class FramePresenter
     /// <summary>The drawn host, whose received feeds are read by window (D283 group G); null with none.</summary>
     private DemoHost? DrawnHost => (_moments.Source as TimelineMoments)?.Playback?.Host;
 
-    /// <summary>What a bullet is traced against this frame.</summary>
-    private BulletScene BulletSceneNow => new(_frame.Timeline, _frame.Loaded?.Level, _moments.Source, _frame.ShownTick, _moments.SamplesPlaying(_frame.Playing));
-
     /// <summary>What the decals are stepped against at a tick this frame shows.</summary>
     internal DecalFrame DecalFrameAt(int tick) =>
         new(
@@ -550,15 +541,11 @@ public sealed partial class FramePresenter
             _frame.Game,
             tick,
             _moments.PlayersShownAt(tick),
-            BulletSceneNow,
+            new BulletScene(DrawnHost),
             _frame.MaxDecals,
             _frame.MaxModelDecals,
             _sound.Scripts,
             DrawnHost?.Effects.Dispatches);
-
-    /// <summary>The same for a light tick, which shows no frame of its own: its bullets traced at the tick, playing.</summary>
-    private DecalFrame LightDecalFrameAt(int tick) =>
-        DecalFrameAt(tick) with { Bullets = new BulletScene(_frame.Timeline, _frame.Loaded?.Level, _moments.Source, tick, Playing: true) };
 
     /// <summary>`CVoiceStatus::DrawHeadLabels` for this frame (<see cref="HeadLabels"/>, B549), or none where its gate refuses.</summary>
     private IReadOnlyList<ParticleBatch> PlayerSprites(FreeCamera viewing)
@@ -688,7 +675,7 @@ public sealed partial class FramePresenter
         partAt = Part("camera particles/sounds", partAt);
 
         ImpactFrame impacts = new(
-            _frame.Timeline, _frame.Loaded, tick, BulletSceneNow, viewing, _frame.ViewportWidth, _styleScale, _walk, device.DrawMonitors,
+            _frame.Timeline, _frame.Loaded, tick, new BulletScene(DrawnHost), viewing, _frame.ViewportWidth, _styleScale, _walk, device.DrawMonitors,
             LandedHost(tick), HostEffects);
 
         _impacts.Step(impacts);

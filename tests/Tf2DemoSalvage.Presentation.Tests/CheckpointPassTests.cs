@@ -1511,8 +1511,8 @@ public sealed partial class CheckpointPassTests
     /// **A client bullet's landing in the window is dealt as the played frame deals it** (B876, D270): a cold seek to 450 and
     /// a rewind to it land with the deck of a playthrough whose drawn frames (`DrawOver`, the decals' step) heard a bullet
     /// land on the world at 400 — the landing's own script dealt there, silently, by the pre-roll tick posed through the
-    /// camera at 400. The map is the decals' synthetic one (`DecalEffectsTests.Content`, no install): the bullet is a brush
-    /// trace, so no hitbox is asked. The control: the playthrough's deck moves at 400, where no explosion is scheduled.
+    /// camera at 400. The map is the decals' synthetic one (`DecalEffectsTests.Content`, no install): the bullet is one
+    /// no player stopped. The control: the playthrough's deck moves at 400, where no explosion is scheduled.
     /// </summary>
     /// <remarks>
     /// The forward skip to 800 between them is not compared: its checkpoint (665) is after the landing, and the landing's
@@ -1662,7 +1662,7 @@ public sealed partial class CheckpointPassTests
 
     /// <summary>The decals' synthetic map, one client bullet landing on its world at <see cref="LandingTick"/>, heard through <paramref name="sound"/>'s catalog.</summary>
     private static DecalContent LandingMap(SoundPresenter sound) =>
-        DecalEffectsTests.Content([DecalEffectsTests.Pellet() with { Tick = LandingTick, BrushOnly = true }]) with { Scripts = sound.Scripts!.Entries };
+        DecalEffectsTests.Content([DecalEffectsTests.Missed() with { Tick = LandingTick }]) with { Scripts = sound.Scripts!.Entries };
 
     /// <summary>
     /// **A seek made paused lands on what playing to the tick and then pausing draws** (D270; B876 review 7 C): the window's

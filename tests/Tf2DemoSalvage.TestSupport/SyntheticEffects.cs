@@ -38,6 +38,12 @@ internal static class SyntheticEffects
     /// <summary>The class a viewmodel entity is created with.</summary>
     public const string ViewmodelClass = "CTFViewModel";
 
+    /// <summary>The game rules' class, holding `m_bPlayingMannVsMachine`.</summary>
+    public const string RulesClass = "CTFGameRulesProxy";
+
+    /// <summary>The player resource's class, holding `m_iPlayerClass` by slot (`000` to `003`).</summary>
+    public const string ResourceClass = "CTFPlayerResource";
+
     private const int NoScale = 1 << 2;
 
     private static readonly (string Class, SendTable Table)[] EffectTables =
@@ -133,6 +139,12 @@ internal static class SyntheticEffects
 
             // A rope, which takes `SetForce`'s entity message as its impulse (B478).
             new("DT_RopeKeyframe", NeedsDecoder: true, [Table("baseclass", "DT_BaseEntity")]),
+
+            // The first players' classes, which name their models, and the rules a bullet's trace filter asks.
+            new("m_iPlayerClass", NeedsDecoder: true, [Int("000"), Int("001"), Int("002"), Int("003")]),
+            new("DT_TFPlayerResource", NeedsDecoder: true, [Table("m_iPlayerClass", "m_iPlayerClass")]),
+            new("DT_TFGameRules", NeedsDecoder: true, [Int("m_bPlayingMannVsMachine")]),
+            new("DT_TFGameRulesProxy", NeedsDecoder: true, [Table("tf_gamerules_data", "DT_TFGameRules")]),
         ];
 
         return new DemoSchema(
@@ -156,6 +168,8 @@ internal static class SyntheticEffects
                     new ServerClass(players.ServerClasses.Count + 2 + index, effect.Class, effect.Table.Name)),
                 new ServerClass(players.ServerClasses.Count + 2 + EffectTables.Length, PointCameraFeed.ClassName, PointCameraFeed.Table),
                 new ServerClass(players.ServerClasses.Count + 3 + EffectTables.Length, RopeImpulseFeed.RopeClassName, "DT_RopeKeyframe"),
+                new ServerClass(players.ServerClasses.Count + 4 + EffectTables.Length, RulesClass, "DT_TFGameRulesProxy"),
+                new ServerClass(players.ServerClasses.Count + 5 + EffectTables.Length, ResourceClass, "DT_TFPlayerResource"),
             ]);
     }
 
@@ -181,12 +195,14 @@ internal static class SyntheticEffects
     /// </summary>
     /// <param name="demo">The demo's bytes.</param>
     /// <param name="eachFrame">Called after every frame, or null.</param>
+    /// <param name="list">Makes the host's entity list, or null for a bare one.</param>
     /// <returns>The host, stopped at the demo's end; the caller owns it.</returns>
     /// <remarks>
     /// **An empty packet is added an interp window and more past the last**, so an effect in the demo's last packets
     /// fires: the host stops at the demo's end with any event still queued unfired, as the client does.
     /// </remarks>
-    public static DemoHost Played(ReadOnlyMemory<byte> demo, Action<DemoHost>? eachFrame = null)
+    public static DemoHost Played(
+        ReadOnlyMemory<byte> demo, Action<DemoHost>? eachFrame = null, Func<ClientEntityList>? list = null)
     {
         List<DemoCommand> read = [.. DemoCommandReader.Read(demo[DemoHeader.SizeBytes..]).Where(command => command.Type != DemoCommandType.Stop)];
         int last = read.Where(command => command.Type == DemoCommandType.Packet).Max(command => command.Tick);
@@ -197,7 +213,7 @@ internal static class SyntheticEffects
             [.. DemoCommandReader.Read(tailed.AsMemory(DemoHeader.SizeBytes))],
             SyntheticDemo.DefaultProtocol,
             new ClientInterp(),
-            _ => new ClientEntityList(_ => false));
+            _ => list?.Invoke() ?? new ClientEntityList(_ => false));
 
         while (!host.Stopped)
         {

@@ -24,4 +24,19 @@ public sealed record HostPlayerPose(
 {
     /// <summary>`m_angRender[YAW]`.</summary>
     public float Yaw => RenderAngles.Yaw;
+
+    /// <summary>What bone setup keeps on him between frames.</summary>
+    public PlayerBoneState Bones { get; init; } = PlayerBoneState.None;
+}
+
+/// <summary>
+/// What a player's bone setup keeps on the entity between frames: `m_SequenceTransitioner`'s queue and
+/// `m_flDuckJumpInterp`, as this frame left them.
+/// </summary>
+/// <param name="Fading">The sequences still fading out, oldest first.</param>
+/// <param name="DuckJump">`m_flDuckJumpInterp` (`c_tf_player.cpp:8764-8790`): the share of the hull difference taken off every bone.</param>
+public sealed record PlayerBoneState(IReadOnlyList<FadingSequence> Fading, float DuckJump)
+{
+    /// <summary>Nothing fading and no duck jump.</summary>
+    public static PlayerBoneState None { get; } = new([], 0f);
 }

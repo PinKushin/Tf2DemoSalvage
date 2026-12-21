@@ -1097,18 +1097,8 @@ public sealed partial class EntityModelSet : Hud.IMdlCache, IPosedEntities
     /// <summary>Which model each entity was last reported to <see cref="ModelResolved"/> for, skinned or baked (B726).</summary>
     private readonly Dictionary<int, string> _resolvedModels = [];
 
-    /// <summary>Each entity's outgoing sequences, still fading — Valve's animation queue.</summary>
-    /// <remarks>
-    /// **`CSequenceTransitioner`, which the engine keeps ON the entity**
-    /// (`C_BaseAnimating::m_SequenceTransitioner`), so this does too. Without it every sequence
-    /// change is a cut: a player who stops running snaps from the run pose to the idle in one
-    /// frame, and a door that starts opening jumps to its first frame.
-    ///
-    /// **A list rather than one entry, because Valve's is a queue.** Two changes inside one fade
-    /// window leave two sequences fading at once, and dropping the older would make a fast
-    /// direction change snap in a way a slow one does not.
-    /// </remarks>
-    private readonly Dictionary<int, List<FadingSequence>> _transitions = [];
+    /// <summary>Each entity's `m_SequenceTransitioner`, as its last bone setup here left it (B880).</summary>
+    private readonly Dictionary<int, SequenceTransitioner> _transitions = [];
 
     /// <summary>Each entity's duck-jump interpolation, which is state across frames (B314).</summary>
     private readonly Dictionary<int, DuckJump> _duckJumps = [];
@@ -1121,27 +1111,6 @@ public sealed partial class EntityModelSet : Hud.IMdlCache, IPosedEntities
     /// whole vector and subtracts it; only this component is ever non-zero.
     /// </remarks>
     private const float DuckHullDifference = 20f;
-
-    /// <summary>One sequence an entity has left, still contributing while it fades.</summary>
-    /// <param name="Sequence">The sequence being left.</param>
-    /// <param name="Cycle">Where its cycle stood when it stopped being current.</param>
-    /// <param name="LeftAtSeconds">Demo time at that moment — Valve's <c>m_flLayerAnimtime</c>.</param>
-    /// <param name="FadeOutSeconds">
-    /// How long it has to fade, <c>MIN( prevseqdesc.fadeouttime, seqdesc.fadeintime )</c>.
-    /// </param>
-    /// <param name="PlaybackRate">Its rate, so it keeps advancing while it fades.</param>
-    /// <remarks>
-    /// **It keeps PLAYING while it fades**, which is easy to miss:
-    /// `MaintainSequenceTransitions` advances the outgoing cycle by
-    /// `dt * m_flPlaybackRate * GetSequenceCycleRate( … )` before accumulating it
-    /// (`c_baseanimating.cpp:1853`). Freezing it instead would blend toward a still frame.
-    /// </remarks>
-    private readonly record struct FadingSequence(
-        int Sequence,
-        float Cycle,
-        double LeftAtSeconds,
-        float FadeOutSeconds,
-        float PlaybackRate);
 
     /// <summary>Which frame the bone caches belong to; advanced once per call.</summary>
     private readonly BoneFrameCounter _boneFrames = new();

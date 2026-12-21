@@ -70,7 +70,7 @@ public sealed class DrawnPlayerHistoryTests
     [Test]
     public void KeepDrawn_APausedFrameOverAPlayedOne_KeepsThePlayedOne()
     {
-        BurstEffects bursts = new(new ParticleEffects(), new FakePosedEntities(), new BulletStrikes(new FakePosedEntities(), new RecordingLogger()), new RecordingLogger());
+        BurstEffects bursts = new(new ParticleEffects(), new FakePosedEntities(), new RecordingLogger());
         DemoTimeline demo = DemoTimeline.Build(SyntheticDemo.Containing());
 
         bursts.KeepDrawn(demo, 10, [At(1f)], [], playing: true);

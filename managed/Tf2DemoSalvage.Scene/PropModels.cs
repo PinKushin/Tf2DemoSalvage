@@ -2574,63 +2574,11 @@ public static class PropModels
                 Models[where.Group], Groups[where.Group].Sequences[where.Local].Animation);
 
         // Stryker restore all
-        /// <summary>How long a sequence takes to blend in — <c>fadeintime</c>.</summary>
+
+        /// <summary>How a sequence fades in and out, and whether entering it cuts.</summary>
         /// <param name="sequence">The merged sequence number.</param>
-        /// <returns>Its fade-in time in seconds, or zero.</returns>
-        /// <remarks>
-        /// **One half of the cross-fade window**; the other is the outgoing sequence's
-        /// <see cref="FadeOut"/>, and `CheckForSequenceChange` takes the smaller
-        /// (`sequence_Transitioner.cpp:46`).
-        /// </remarks>
-        // Stryker disable all : a mutant that turns either '&&' into '||' can reach a
-        // 'where.Group'/'where.Local' access without 'Sequences.At' having matched, leaving
-        // 'where' unassigned (CS0170 on its 'Group'/'Local' fields), and Safe Mode then drops
-        // every mutation in this method — B410.
-        public float FadeIn(int sequence) =>
-            Sequences.At(sequence) is { } where &&
-            where.Group < Models.Count &&
-            where.Local < Groups[where.Group].Sequences.Count
-                ? StudioSequenceFade.In(Models[where.Group], where.Local)
-                : 0f;
-
-        // Stryker restore all
-
-        /// <summary>How long a sequence takes to blend out — <c>fadeouttime</c>.</summary>
-        /// <param name="sequence">The merged sequence number.</param>
-        /// <returns>Its fade-out time in seconds, or zero.</returns>
-        // Stryker disable all : a mutant that turns either '&&' into '||' can reach a
-        // 'where.Group'/'where.Local' access without 'Sequences.At' having matched, leaving
-        // 'where' unassigned (CS0170 on its 'Group'/'Local' fields), and Safe Mode then drops
-        // every mutation in this method — B410.
-        public float FadeOut(int sequence) =>
-            Sequences.At(sequence) is { } where &&
-            where.Group < Models.Count &&
-            where.Local < Groups[where.Group].Sequences.Count
-                ? StudioSequenceFade.Out(Models[where.Group], where.Local)
-                : 0f;
-
-        // Stryker restore all
-
-        /// <summary>Whether entering a sequence cuts rather than fades — <c>STUDIO_SNAP</c>.</summary>
-        /// <param name="sequence">The merged sequence number.</param>
-        /// <returns>Whether it carries <c>STUDIO_SNAP</c>.</returns>
-        /// <remarks>
-        /// **An authored cut, and the engine honours it by emptying the queue**:
-        /// `if ((seqdesc.flags &amp; STUDIO_SNAP) || !bInterpolate) m_animationQueue.RemoveAll()`
-        /// (`sequence_Transitioner.cpp:41`). Fading such a sequence in would be adding a blend the
-        /// animator deliberately removed.
-        /// </remarks>
-        // Stryker disable all : a mutant that turns any '&&' into '||' can reach a
-        // 'where.Group'/'where.Local' access without 'Sequences.At' having matched, leaving
-        // 'where' unassigned (CS0170 on its 'Group'/'Local' fields), and Safe Mode then drops
-        // every mutation in this method — B410.
-        public bool SnapsTo(int sequence) =>
-            Sequences.At(sequence) is { } where &&
-            where.Group < Models.Count &&
-            where.Local < Groups[where.Group].Sequences.Count &&
-            Groups[where.Group].Sequences[where.Local].Snaps;
-
-        // Stryker restore all
+        /// <returns>Its fade, zero and no cut for one the model lacks.</returns>
+        public SequenceFade SequenceFadeOf(int sequence) => StudioSequenceFade.Of(Models, Sequences, Groups, sequence);
 
         /// <summary>Whether a sequence composes its delta after the base — <c>STUDIO_POST</c>.</summary>
         /// <param name="sequence">The merged sequence number.</param>

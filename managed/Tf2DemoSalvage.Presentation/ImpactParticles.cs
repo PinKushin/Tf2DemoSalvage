@@ -16,7 +16,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Timeline">The loaded demo, or null.</param>
 /// <param name="Loaded">The loaded map, or null.</param>
 /// <param name="Tick">The whole tick being shown.</param>
-/// <param name="Bullets">What a bullet is traced against this frame.</param>
+/// <param name="Bullets">The shots the host fired.</param>
 /// <param name="Viewing">The frame's camera.</param>
 /// <param name="ViewportWidth">The viewport's width in pixels, which a tracer line's width is measured against.</param>
 /// <param name="StyleScale">A light style's value now, for a surface's colour.</param>
@@ -85,8 +85,6 @@ public sealed class ImpactParticles
     private const int SparkWindowTicks = 660;
 
     private readonly IPosedEntities _models;
-
-    private readonly BulletStrikes _strikes;
 
     private readonly ILogger _renderLog;
 
@@ -180,21 +178,18 @@ public sealed class ImpactParticles
 
     /// <summary>The view's own: the model set it draws with.</summary>
     /// <param name="models">The posed entities, for a tracer's barrel.</param>
-    /// <param name="strikes">Which bullets a player stopped.</param>
     /// <param name="render">The render log.</param>
-    public ImpactParticles(EntityModelSet models, BulletStrikes strikes, ILogger render)
-        : this((IPosedEntities)models, strikes, render)
+    public ImpactParticles(EntityModelSet models, ILogger render)
+        : this((IPosedEntities)models, render)
     {
     }
 
     /// <summary>Over any posed entities.</summary>
     /// <param name="models">The posed entities, for a tracer's barrel.</param>
-    /// <param name="strikes">Which bullets a player stopped.</param>
     /// <param name="render">The render log.</param>
-    public ImpactParticles(IPosedEntities models, BulletStrikes strikes, ILogger render)
+    public ImpactParticles(IPosedEntities models, ILogger render)
     {
         _models = models;
-        _strikes = strikes;
         _renderLog = render;
         _alphaOf = AlphaOf;
         _drawEffectsAt = DrawEffectsAt;
@@ -325,7 +320,7 @@ public sealed class ImpactParticles
             {
                 // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
                 if (impact.WaterEntry is not null ||
-                    _strikes.StruckPlayer(impact, tick, _frame.Bullets) ||
+                    impact.Struck is not null ||
                     impacts.For(impact) is null ||
                     impacts.Surface(impact) is not { } surface)
                 {

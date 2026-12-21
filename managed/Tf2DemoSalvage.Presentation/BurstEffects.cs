@@ -209,8 +209,6 @@ public sealed class BurstEffects
 
     private readonly IPosedEntities _models;
 
-    private readonly BulletStrikes _strikes;
-
     private readonly ILogger _renderLog;
 
     /// <summary>The frame being stepped, for the methods <see cref="Step"/> calls.</summary>
@@ -474,23 +472,20 @@ public sealed class BurstEffects
     /// <summary>The view's own: the model set it draws with.</summary>
     /// <param name="particles">The effects these bursts are stepped in.</param>
     /// <param name="models">The posed entities, for attachments and hitboxes.</param>
-    /// <param name="strikes">Where a tracer's bullet stops.</param>
     /// <param name="render">The render log.</param>
-    public BurstEffects(ParticleEffects particles, EntityModelSet models, BulletStrikes strikes, ILogger render)
-        : this(particles, (IPosedEntities)models, strikes, render)
+    public BurstEffects(ParticleEffects particles, EntityModelSet models, ILogger render)
+        : this(particles, (IPosedEntities)models, render)
     {
     }
 
     /// <summary>Over any posed entities.</summary>
     /// <param name="particles">The effects these bursts are stepped in.</param>
     /// <param name="models">The posed entities, for attachments and hitboxes.</param>
-    /// <param name="strikes">Where a tracer's bullet stops.</param>
     /// <param name="render">The render log.</param>
-    public BurstEffects(ParticleEffects particles, IPosedEntities models, BulletStrikes strikes, ILogger render)
+    public BurstEffects(ParticleEffects particles, IPosedEntities models, ILogger render)
     {
         _particles = particles;
         _models = models;
-        _strikes = strikes;
         _renderLog = render;
     }
 
@@ -880,22 +875,13 @@ public sealed class BurstEffects
 
                 (float X, float Y, float Z) start = muzzle ?? tracer.Start;
 
-                // **Players are clipped only for a tracer met on its own tick**, where this frame's bones are the ones
-                // the engine traced against when the shot arrived. Met later — a seek into the window — the players
-                // have moved and this frame's bones would strike whoever stands there now; the world's end is kept.
-                ((float X, float Y, float Z) end, bool judged, _) = tick - tracer.Tick <= 1
-                    ? _strikes.End(
-                        new ShotImpact(
-                            tracer.Shot, tracer.Bullet, tracer.Tick, tracer.Shooter, 0, tracer.Start, tracer.End, tracer.Reach, -1),
-                        new BulletScene(_frame.Timeline, _world.Level, _frame.Source, _frame.ShownTick, _frame.Playing))
-                    : (tracer.End, true, null);
-
-                path = (start, end);
+                path = (start, tracer.End);
 
                 // Asked again next frame until a model pass has answered: the first frame after a load or a seek offers
-                // tracers before any entity is posed. A muzzle, or any player posed for the hitbox pass, is an answer;
-                // a weapon that is never drawn — the spectated player's own, in first person — is not waited for.
-                if (muzzle is not null || _models.IsPosed(tracer.Weapon) || judged)
+                // tracers before any entity is posed. A muzzle, or the shooter posed, is an answer; a shooter this frame does
+                // not show, or a tracer past its own tick, is not waited for.
+                if (muzzle is not null || _models.IsPosed(tracer.Weapon) || _models.IsPosed(tracer.Shooter) ||
+                    !_playersNow.ContainsKey(tracer.Shooter) || tick > tracer.Tick)
                 {
                     _tracerStarts[index] = path;
 
@@ -911,8 +897,6 @@ public sealed class BurstEffects
                 {
                     float away = Vector3.Distance(
                         new Vector3(start.X, start.Y, start.Z), new Vector3(tracer.Start.X, tracer.Start.Y, tracer.Start.Z));
-                    float shortened = Vector3.Distance(
-                        new Vector3(path.To.X, path.To.Y, path.To.Z), new Vector3(tracer.End.X, tracer.End.Y, tracer.End.Z));
 
                     // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
                     _renderLog.LogDebug(
@@ -921,8 +905,7 @@ public sealed class BurstEffects
                             CultureInfo.InvariantCulture,
                             $"tracer {index} (shot {tracer.Shot}, weapon entity {tracer.Weapon}) starts at " +
                             $"{(muzzle is null ? "the bullet origin, no muzzle" : "the muzzle")}, {away:0.0} units from the origin" +
-                            $"{(_models.IsPosed(tracer.Weapon) ? string.Empty : "; weapon not posed yet")}; " +
-                            $"ends {shortened:0.0} units short of the world"));
+                            $"{(_models.IsPosed(tracer.Weapon) ? string.Empty : "; weapon not posed yet")}"));
                 }
             }
 
@@ -1624,7 +1607,7 @@ public sealed class BurstEffects
             EntityModelSet models = new();
             ParticleEffects particles = new();
             ILogger nowhere = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
-            BurstEffects bursts = new(particles, new OneWeaponPosed(Weapon), new BulletStrikes(models, nowhere), nowhere);
+            BurstEffects bursts = new(particles, new OneWeaponPosed(Weapon), nowhere);
             ScriptWaveDeck deck = new();
             IReadOnlyList<ScenePlayer> players = [new(Entity, 0f, 0f, 0f, 2, 150, 1) { ActiveWeapon = Weapon }];
             int glows = 0;

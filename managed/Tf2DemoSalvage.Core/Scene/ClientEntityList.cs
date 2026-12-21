@@ -1010,6 +1010,10 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     private void AnimatingOnNewModel(ClientEntity entity, float curtime)
     {
         entity.LoadedModelPath = entity.ModelPath;
+
+        // `m_SequenceTransitioner.RemoveAll()` (`c_baseanimating.cpp:1026`), header or not.
+        entity.Transitions.Clear();
+
         // "" is the NULL model (`SetModelByIndex` of an index no table holds), which has no studio header to read.
         entity.Model = entity.ModelPath is { Length: > 0 } path ? modelFacts?.Invoke(path) : null;
 
@@ -1988,6 +1992,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 CheckForLayerChanges(entity, model, clock);
                 DoOverlayEvents(entity, model);
             }
+
+            // His bones are set up after this, by the draw or by a bullet's trace (`CL_FireEvents` follows the simulation).
+            entity.KeepBoneState(clock.CurTime);
 
             if (entity.IsNoInterpolationFrame)
             {

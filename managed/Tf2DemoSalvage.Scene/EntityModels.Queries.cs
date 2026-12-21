@@ -531,6 +531,51 @@ public sealed partial class EntityModelSet
         return StudioHitboxes.Trace(sets[0], bone => animating.Bones.Bone(bone).ToArray(), start, delta, mask);
     }
 
+    /// <summary>The pass name of entities posed for a trace alone (<see cref="PoseForTrace"/>).</summary>
+    private const string TracePass = "trace";
+
+    /// <summary>
+    /// Starts a trace's poses on a new bone frame with nothing kept, so what is posed next depends on its own prop alone
+    /// (<see cref="HostBodies"/>).
+    /// </summary>
+    internal void BeginTracePoses()
+    {
+        ForgetEntities();
+        BeginScenes();
+        _boneFrames.Advance();
+    }
+
+    /// <summary>
+    /// Brings one entity's animation state up to date so <see cref="TraceHitboxes"/> can set up its bones: no draw, no light,
+    /// and its model held for its bones and hitboxes with no vertex packed.
+    /// </summary>
+    /// <param name="prop">The entity, following no other.</param>
+    /// <param name="models">A model's frames by its path, or null for none.</param>
+    /// <param name="seconds">`gpGlobals->curtime`.</param>
+    internal void PoseForTrace(SceneProp prop, Func<string, PropModels.ModelFrames?> models, double seconds)
+    {
+        if (!_frames.ContainsKey(prop.ModelPath))
+        {
+            if (models(prop.ModelPath) is not { } frames)
+            {
+                return;
+            }
+
+            _frames[prop.ModelPath] = frames;
+            _modelsGeneration++;
+        }
+
+        Simulate([prop], seconds);
+
+        if (!_scenes.TryGetValue(TracePass, out Dictionary<int, SceneProp>? scene))
+        {
+            scene = [];
+            _scenes[TracePass] = scene;
+        }
+
+        scene[prop.EntityIndex] = prop;
+    }
+
     /// <summary>
     /// An entity's hitboxes as the last pass posed them — <c>CParticleSystemQuery::GetControllingObjectHitBoxInfo</c>
     /// (`particlesystemquery.cpp:392-462`), for a particle effect that is born on and rides a model (B538).
@@ -819,7 +864,6 @@ public sealed partial class EntityModelSet
         // `c_baseanimating.cpp:1026`; B880 review 1, the cavecrew reviewer): a new model fades nothing of the old one's
         // sequences, and its first setup pushes nothing.
         _transitions.Remove(prop.EntityIndex);
-        _currentSequence.Remove(prop.EntityIndex);
 
         return animating;
     }
@@ -859,7 +903,6 @@ public sealed partial class EntityModelSet
         _resolvedModels.Remove(entity);
         _pendingBlends.Remove(entity);
         _transitions.Remove(entity);
-        _currentSequence.Remove(entity);
         _clientCycles.Remove(entity);
         _propClocks.Remove(entity);
         _restartCycles.Remove(entity);

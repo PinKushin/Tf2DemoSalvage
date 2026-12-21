@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
@@ -17,7 +18,7 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="Weapon">Their active weapon's entity index when the shot arrived, whose `muzzle` the drawn tracer starts from.</param>
 /// <param name="Effect">The particle system, <c>GetTracerType()</c> plus <c>_crit</c>.</param>
 /// <param name="Start">Where the bullet started, `m_vecOrigin` — the fallback when there is no muzzle.</param>
-/// <param name="End">Where the WORLD stopped the bullet; players are clipped against it later, by the renderer.</param>
+/// <param name="End">`trace.endpos`: where the world or a player stopped the bullet.</param>
 /// <param name="Reach">`vecEnd`, the origin plus the whole range, which the player pass extends.</param>
 public readonly record struct ShotTracer(
     int Shot,
@@ -34,14 +35,14 @@ public readonly record struct ShotTracer(
     public int Place { get; init; }
 }
 
-/// <summary>One bullet the world stopped — `UTIL_ImpactTrace`'s trace, before the players are counted (B415).</summary>
+/// <summary>One bullet the world or a player stopped — `UTIL_ImpactTrace`'s trace (B415).</summary>
 /// <param name="Shot">The shot's index in the timeline's feed.</param>
 /// <param name="Bullet">Which of its bullets.</param>
 /// <param name="Tick">The tick it fired on.</param>
 /// <param name="Shooter">The shooter's entity index.</param>
 /// <param name="Team">The shooter's team: `FireBullet` decals nothing on the shooter's own team.</param>
 /// <param name="Start">`trace.startpos`, the bullet's origin.</param>
-/// <param name="End">`trace.endpos` against the world alone.</param>
+/// <param name="End">`trace.endpos`.</param>
 /// <param name="Reach">The origin plus the whole range, for the player pass.</param>
 /// <param name="Texinfo">The struck brush side's texinfo — `trace.surface` — or −1 for terrain, whose surface is not traced.</param>
 /// <param name="Normal">`trace.plane.normal`; zero for terrain.</param>
@@ -73,6 +74,12 @@ public readonly record struct ShotImpact(
     int DamageType = 0,
     bool BrushOnly = false)
 {
+    /// <summary>
+    /// The player who stopped a client bullet, judged as it fired against the bones he stood in then; null when the world
+    /// did. His impact carries no world surface.
+    /// </summary>
+    public int? Struck { get; init; }
+
     /// <summary>Whether the server sent this impact rather than the client tracing it.</summary>
     public bool FromServer => Shot < 0 && !BrushOnly;
 
@@ -126,7 +133,7 @@ public readonly record struct ShotImpact(
 /// `docs/findings/57-the-shot-is-a-seed.md`. Per bullet, in the engine's order:
 ///
 /// <code>
-/// trace from m_vecOrigin along the rebuilt direction for the mode's m_flRange
+/// UTIL_PlayerBulletTrace from m_vecOrigin along the rebuilt direction for the mode's m_flRange
 /// if ( trace.fraction &lt; 1.0 ) and ( tracerCount++ % m_iTracerFreq ) == 0:
 ///     UTIL_ParticleTracer( GetTracerType() [+ "_crit"], muzzle, trace.endpos, … )
 /// </code>
@@ -140,11 +147,9 @@ public readonly record struct ShotImpact(
 /// `muzzle` attachment, which needs the posed world model and lives with the renderer; <see cref="ShotTracer.Start"/>
 /// is the bullet's own origin, which is what the engine keeps when there is no attachment.
 ///
-/// **Players are the renderer's half.** `UTIL_PlayerBulletTrace` also traces `CONTENTS_HITBOX`, which needs every
-/// player posed at the moment of the shot, so <see cref="ShotTracer.End"/> is the world's answer and the viewer clips
-/// it with <see cref="PlayerBulletTrace"/> when the tracer is first drawn. The counter is decided here, on the world
-/// alone. A player changes it only for a bullet the world would have let run its whole range: that bullet hits the
-/// player (fraction below 1) and counts, where the world alone says it missed. *Not measured* how often that happens.
+/// **Players are judged here too, by the caller's `players`**: `UTIL_PlayerBulletTrace` traces `CONTENTS_HITBOX` with every
+/// player as he stands when the shot fires (<see cref="HostBodies"/>), and a bullet only a player stopped counts for
+/// `tracerCount` like any other with a fraction below 1.
 /// </remarks>
 public sealed class HitscanTracers
 {
@@ -246,8 +251,12 @@ public sealed class HitscanTracers
     /// <param name="sweep">The world trace along a segment, as the world stands now.</param>
     /// <param name="fixedSpread">`IsFixedWeaponSpreadEnabled()` now.</param>
     /// <param name="count">The client's `tracerCount` before this shot.</param>
-    /// <param name="impacts">When given, added to: every bullet the world stopped.</param>
+    /// <param name="impacts">When given, added to: every bullet the world or a player stopped.</param>
     /// <param name="tracers">Added to: every tracer drawn.</param>
+    /// <param name="players">
+    /// A bullet's start, its whole range and the world's trace of it, answered with where it ends and whom it struck
+    /// (<see cref="PlayerBulletTrace.Clip"/>); null with no players.
+    /// </param>
     /// <returns>The `tracerCount` after this shot.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public int TraceShot(
@@ -257,7 +266,8 @@ public sealed class HitscanTracers
         bool fixedSpread,
         int count,
         ICollection<ShotImpact>? impacts,
-        ICollection<ShotTracer> tracers)
+        ICollection<ShotTracer> tracers,
+        Func<Vector3, Vector3, BspTrace, (Vector3 End, int? Struck)>? players = null)
     {
         ArgumentNullException.ThrowIfNull(sweep);
         ArgumentNullException.ThrowIfNull(tracers);
@@ -297,27 +307,36 @@ public sealed class HitscanTracers
 
             BspTrace hit = sweep(shot.Origin, end);
             float fraction = hit.Fraction;
+            (Vector3 at, int? struck) = players?.Invoke(
+                new Vector3(shot.Origin.X, shot.Origin.Y, shot.Origin.Z), new Vector3(end.X, end.Y, end.Z), hit) ?? default;
 
-            if (fraction >= 1f)
+            if (struck is null && fraction >= 1f)
             {
                 continue;
             }
 
-            (float X, float Y, float Z) stopped = (
-                shot.Origin.X + ((end.X - shot.Origin.X) * fraction),
-                shot.Origin.Y + ((end.Y - shot.Origin.Y) * fraction),
-                shot.Origin.Z + ((end.Z - shot.Origin.Z) * fraction));
+            (float X, float Y, float Z) stopped = struck is not null
+                ? (at.X, at.Y, at.Z)
+                : (shot.Origin.X + ((end.X - shot.Origin.X) * fraction),
+                   shot.Origin.Y + ((end.Y - shot.Origin.Y) * fraction),
+                   shot.Origin.Z + ((end.Z - shot.Origin.Z) * fraction));
 
-            impacts?.Add(new ShotImpact(
-                index, bullet, shot.Tick, shot.Shooter, by.Team, shot.Origin, stopped, end, hit.Texinfo, hit.Normal)
-            {
-                DisplacementTexdata = hit.DisplacementTexdata,
-                SurfaceProp2 = hit.SurfaceProp2,
-                StudioSurfaceProp = hit.StudioSurfaceProp,
-                BrushEntity = hit.BrushEntity,
-                StaticProp = hit.StaticProp,
-                Place = shot.TempEntity,
-            });
+            // A player's impact is on him, so nothing of the world's surface goes with it.
+            impacts?.Add(struck is not null
+                ? new ShotImpact(index, bullet, shot.Tick, shot.Shooter, by.Team, shot.Origin, stopped, end, -1)
+                {
+                    Struck = struck,
+                    Place = shot.TempEntity,
+                }
+                : new ShotImpact(index, bullet, shot.Tick, shot.Shooter, by.Team, shot.Origin, stopped, end, hit.Texinfo, hit.Normal)
+                {
+                    DisplacementTexdata = hit.DisplacementTexdata,
+                    SurfaceProp2 = hit.SurfaceProp2,
+                    StudioSurfaceProp = hit.StudioSurfaceProp,
+                    BrushEntity = hit.BrushEntity,
+                    StaticProp = hit.StaticProp,
+                    Place = shot.TempEntity,
+                });
 
             if ((count++ % frequency) != 0 || effect is null)
             {

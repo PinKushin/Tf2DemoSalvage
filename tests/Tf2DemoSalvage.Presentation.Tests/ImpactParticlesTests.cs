@@ -158,14 +158,14 @@ public sealed class ImpactParticlesTests
 
     private static ImpactFrame Frame(DemoTimeline timeline, int tick, int width = Width, bool drawMonitors = true) =>
         new(
-            timeline, null, tick, new BulletScene(timeline, Empty, null, tick, true), Camera, width, static _ => 1f,
+            timeline, null, tick, default, Camera, width, static _ => 1f,
             static _ => DecalWorld.Empty, drawMonitors, Effects: Hosted.Fired(timeline));
 
     private static (ImpactParticles Impacts, FakePosedEntities Models) Presenter()
     {
         FakePosedEntities models = new();
 
-        return (new ImpactParticles(models, new BulletStrikes(models, new RecordingLogger()), new RecordingLogger()), models);
+        return (new ImpactParticles(models, new RecordingLogger()), models);
     }
 
     /// <summary>The quads a tracer line from a start draws a number of ticks after it fired, as the presenter must draw them.</summary>
@@ -322,7 +322,7 @@ public sealed class ImpactParticlesTests
         DemoTimeline timeline = WithCamera(Spark(100), Spark(100, metal: true), TracerDispatch(100));
         int tick = timeline.Sparks.All[0].Tick + 3;
         FakePosedEntities models = new();
-        ImpactParticles impacts = new(models, new BulletStrikes(models, new RecordingLogger()), NullLogger.Instance);
+        ImpactParticles impacts = new(models, NullLogger.Instance);
         Map map = new();
         ParticleBatch given = new([new DetailSpriteVertex(9f, 9f, 9f, 0f, 0f, 1f, 1f, 1f, 1f, 0f, 0f, 0f)], default);
         IReadOnlyList<ParticleBatch> batches = [given];
@@ -365,7 +365,7 @@ public sealed class ImpactParticlesTests
                     Monitors: [new MonitorRenderableView(new RenderableView([6, 7, 0], default, eye.Origin, r, u, f, eye, 2, 1024f), 0)]),
                 null),
         };
-        ImpactParticles impacts = new(models, new BulletStrikes(models, new RecordingLogger()), NullLogger.Instance);
+        ImpactParticles impacts = new(models, NullLogger.Instance);
         Map map = new();
 
         impacts.StepOver(Frame(timeline, tick), map.Data());
@@ -401,7 +401,7 @@ public sealed class ImpactParticlesTests
                     Monitors: [new MonitorRenderableView(new RenderableView([6, 7, 0], default, eye.Origin, r, u, f, eye, 2, 1024f), 0)]),
                 null),
         };
-        ImpactParticles impacts = new(models, new BulletStrikes(models, new RecordingLogger()), NullLogger.Instance);
+        ImpactParticles impacts = new(models, NullLogger.Instance);
         Map map = new();
 
         impacts.StepOver(Frame(timeline, tick), map.Data());
@@ -522,13 +522,9 @@ public sealed class ImpactParticlesTests
     [Test]
     public void StepOver_ABulletAPlayerStopped_HasNoImpactEffectOnTheWorldBehindHim()
     {
-        (ImpactParticles impacts, FakePosedEntities models) = Presenter();
+        (ImpactParticles impacts, _) = Presenter();
 
-        // The victim stands on the bullet's line, and his hitboxes stop it.
-        models.Posed.Add(Victim);
-        models.Fractions[Victim] = 0.29f;
-
-        DrawnTwoTicksOn(impacts, Bullet(100, y: 0f)).ShouldBeEmpty("only where Impact returned true: a bullet with a decal on the world");
+        DrawnTwoTicksOn(impacts, Bullet(100, y: 0f) with { Struck = Victim }).ShouldBeEmpty("only where Impact returned true: a bullet with a decal on the world");
     }
 
     [Test]

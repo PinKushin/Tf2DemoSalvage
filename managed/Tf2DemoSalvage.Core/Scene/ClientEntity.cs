@@ -410,7 +410,50 @@ public sealed class ClientEntity : IWeaponModelState
         }
 
         return new HostPlayerPose(
-            path, Sequence, Cycle[0], PoseParameters[..Math.Min(model.PoseParameters.Count, MaxPoseParameters)], layers, state.RenderAngles);
+            path, Sequence, Cycle[0], PoseParameters[..Math.Min(model.PoseParameters.Count, MaxPoseParameters)], layers, state.RenderAngles)
+        {
+            Bones = Transitions.Fading.Count == 0 && _duckJumpInterp is 0f
+                ? PlayerBoneState.None
+                : new PlayerBoneState([.. Transitions.Fading], _duckJumpInterp),
+        };
+    }
+
+    /// <summary>`m_SequenceTransitioner`.</summary>
+    internal SequenceTransitioner Transitions { get; } = new();
+
+    private readonly DuckJump _duckJump = new();
+
+    /// <summary>`m_flDuckJumpInterp`.</summary>
+    private float _duckJumpInterp;
+
+    /// <summary>
+    /// The state a player's `SetupBones` keeps: `MaintainSequenceTransitions` (`c_baseanimating.cpp:1990`) and
+    /// `C_TFPlayer::BuildTransformations`' duck jump (`c_tf_player.cpp:8758-8790`).
+    /// </summary>
+    /// <param name="curtime">`gpGlobals->curtime`.</param>
+    /// <remarks>
+    /// **Once a frame for every player**, where the engine runs it in a frame that asks for his bones: a drawn player's, and
+    /// a bullet's trace. Both are idempotent within one frame time, so a player set up every frame, which one in view is,
+    /// has the engine's state. *Interpolated:* for one out of view it is kept up where the engine's stands at his last
+    /// setup, because what a view drew is not the demo's.
+    ///
+    /// `StandardBlendingRules` has run `SetSequence( 0 )` on a sequence the model lacks before the transitions
+    /// (`:1967-1970`), so they are compared on 0.
+    /// </remarks>
+    internal void KeepBoneState(double curtime)
+    {
+        if (AnimState is null || Model is not { SequenceFade: { } fades } model)
+        {
+            return;
+        }
+
+        int playing = Sequence >= 0 && Sequence < model.SequenceCount ? Sequence : 0;
+        Transitions.Maintain(
+            new SequenceSetup(playing, Cycle[0], curtime, NewSequenceParity, PlaybackRate),
+            IsNoInterpolationFrame,
+            fades,
+            static (of, sequence) => of(sequence));
+        _duckJumpInterp = _duckJump.Update((Flags & PlayerActivityState.Ducking) != 0, GroundEntity is null, curtime);
     }
 
     /// <summary>

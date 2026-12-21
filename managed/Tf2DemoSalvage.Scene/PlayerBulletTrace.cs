@@ -59,6 +59,10 @@ public static class PlayerBulletTrace
     /// <param name="players">Everyone it could strike.</param>
     /// <param name="hitboxes">A player's posed hitboxes against a ray (start, delta): the fraction, or null.</param>
     /// <param name="world">The world alone between two points: the fraction, 1 when clear.</param>
+    /// <param name="hitEntity">
+    /// Whether what stopped the world trace was an entity, such as a door: `DidHitNonWorldEntity()`, after which the
+    /// extended pass is not run.
+    /// </param>
     /// <returns>`trace.endpos`, and the player struck or null.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public static (Vector3 End, int? Struck) Clip(
@@ -67,7 +71,8 @@ public static class PlayerBulletTrace
         float worldFraction,
         IReadOnlyList<BulletTarget> players,
         Func<int, Vector3, Vector3, float?> hitboxes,
-        Func<Vector3, Vector3, float> world)
+        Func<Vector3, Vector3, float> world,
+        bool hitEntity = false)
     {
         ArgumentNullException.ThrowIfNull(players);
         ArgumentNullException.ThrowIfNull(hitboxes);
@@ -93,6 +98,11 @@ public static class PlayerBulletTrace
         if (struck is not null)
         {
             return (start + (delta * best), struck);
+        }
+
+        if (hitEntity)
+        {
+            return (clipped, null);
         }
 
         // `UTIL_ClipTraceToPlayers`, down a ray 40 units longer.

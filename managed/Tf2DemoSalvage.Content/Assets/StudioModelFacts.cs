@@ -94,6 +94,16 @@ public sealed class StudioModelFacts(
         return sequence => (uint)sequence < (uint)events.Length ? events[sequence] : [];
     }
 
+    /// <summary>Each merged sequence's fade, read once so the cache holds no model file.</summary>
+    private static Func<int, SequenceFade> FadesOf(
+        List<byte[]> files, StudioSequenceTable table, List<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups)
+    {
+        SequenceFade[] fades =
+            [.. Enumerable.Range(0, table.Count).Select(sequence => StudioSequenceFade.Of(files, table, groups, sequence))];
+
+        return sequence => (uint)sequence < (uint)fades.Length ? fades[sequence] : default;
+    }
+
     private ModelFacts Read(byte[] root)
     {
         StudioModelInfo model = StudioModel.Read(root);
@@ -131,6 +141,7 @@ public sealed class StudioModelFacts(
             LookupSequence = rates.Find,
             SequenceDuration = rates.SequenceDuration,
             SequenceEvents = EventsOf(table, groups),
+            SequenceFade = FadesOf(files, table, groups),
             FindTransitionSequence = StudioTransitions.Read(files, table, StudioModelGroups.Read(root).Count > 0).FindTransitionSequence,
         };
     }

@@ -66,7 +66,7 @@ public sealed class IdTargetProbe : IProbe
         }
 
         LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline.Precached, ItemLookAhead.Collect(File.ReadAllBytes(path)), 256, NullLoggerFactory.Instance, mapPath);
-        IdTargets targets = new(new BulletStrikes(new EntityModelSet(), NullLogger.Instance), NullLogger.Instance);
+        IdTargets targets = new(new EntityModelSet(), NullLogger.Instance);
 
         int from = arguments.Count > 2 ? int.Parse(arguments[2], CultureInfo.InvariantCulture) : timeline.FirstTick;
         int to = arguments.Count > 3 ? int.Parse(arguments[3], CultureInfo.InvariantCulture) : timeline.LastTick;

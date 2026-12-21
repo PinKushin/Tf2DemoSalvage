@@ -382,7 +382,7 @@ public sealed class LoadedMap
 
             return new LoadedMap(outline, level, assets, lighting, game, null)
             {
-                Shots = shots,
+                Shots = shots with { Bodies = new HostBodies(assets.Geometry) },
                 ImpactDecals = impactDecals,
                 LightSamples = lightSamples,
             };

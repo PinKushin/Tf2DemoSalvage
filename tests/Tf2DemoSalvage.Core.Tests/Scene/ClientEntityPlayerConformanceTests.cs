@@ -463,6 +463,45 @@ public sealed class ClientEntityPlayerConformanceTests
     }
 
     /// <summary>
+    /// What a player's bone setup keeps is on the entity, stepped with the frame: `MaintainSequenceTransitions` pushes the
+    /// sequence his new parity left (`c_baseanimating.cpp:1818-1862`), and `m_flDuckJumpInterp` for a ducked man with no ground
+    /// entity is `1 - 0.05 / 0.15` a twentieth of a second in (`c_tf_player.cpp:8764-8779`). A checkpoint holds both as they
+    /// stood, whatever the walk does after.
+    /// </summary>
+    [Test]
+    public void Simulate_APlayersBoneState_StepsWithTheFrameAndIsCopied()
+    {
+        ModelFacts facts = new([false], StaticProp: false, SequenceLoops: null)
+        {
+            SequenceCount = 1,
+            SequenceFade = _ => new SequenceFade(0.2f, 0.3f, Snap: false),
+        };
+        ClientEntityList list = new(_ => true, _ => facts) { LocalPlayer = Local, ClassModel = c => $"class{c}.mdl" };
+        ClientEntityPackets packets = new(list, _ => false, animating: _ => true, player: _ => true);
+        Send(
+            packets,
+            new EntityStateTable(EntityBaselines.None),
+            Clock,
+            new DecodedEntity(
+                Player, 1, Serial, EntityUpdateType.Enter, [Class(Spy), Property(1, "DT_BasePlayer", "m_fFlags", PropertyValue.FromInt(1 << 1))]));
+        ClientEntity entity = list.Get(Player)!;
+        list.Simulate(Clock, frameTime: 0.05f);
+        (entity.PlayerPose()!.Bones.Fading.Count, entity.PlayerPose()!.Bones.DuckJump).ShouldBe((0, 1f));
+
+        entity.NewSequenceParity++;
+        list.Simulate(Clock with { CurTime = 1.05f }, frameTime: 0.05f);
+
+        ClientEntityList copy = StateCopy.Of(list, new HashSet<object>(), null, out _);
+        list.Simulate(Clock with { CurTime = 2f }, frameTime: 0.05f);
+
+        PlayerBoneState kept = copy.Get(Player)!.PlayerPose()!.Bones;
+        kept.Fading.ShouldHaveSingleItem().LeftAtSeconds.ShouldBe(1d);
+        kept.DuckJump.ShouldBe(2f / 3f, 0.0001f);
+        PlayerBoneState walked = entity.PlayerPose()!.Bones;
+        (walked.Fading.Count, walked.DuckJump).ShouldBe((0, 0f));
+    }
+
+    /// <summary>
     /// `Taunt_ComputePoseParam_MoveX/MoveY` (`tf_playeranimstate.cpp:821-901`). `move_y` steps toward the sign of
     /// `m_flTauntYaw - m_flPrevTauntYaw` by `frametime / GetTauntTurnAccelerationTime()` (1 when that is 0), and back toward 0
     /// once the yaw holds; the prev is taken in `OnPreDataChanged` (`c_tf_player.cpp:4390`), so it holds between packets. The

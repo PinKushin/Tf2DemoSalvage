@@ -21,7 +21,7 @@ public sealed class DecalReplayTests
     {
         DecalReplay replay = Replay([]);
 
-        replay.AdvanceTo(15, static _ => false);
+        replay.AdvanceTo(15);
 
         replay.Decals.Count.ShouldBe(1);
     }
@@ -31,8 +31,8 @@ public sealed class DecalReplayTests
     {
         DecalReplay replay = Replay([]);
 
-        replay.AdvanceTo(25, static _ => false);
-        replay.AdvanceTo(15, static _ => false);
+        replay.AdvanceTo(25);
+        replay.AdvanceTo(15);
 
         replay.Decals.Count.ShouldBe(1);
     }
@@ -40,9 +40,10 @@ public sealed class DecalReplayTests
     [Test]
     public void AdvanceTo_ABulletAPlayerStopped_PlacesNothing()
     {
-        DecalReplay replay = Replay([]);
+        DecalReplay replay = new(
+            new WorldDecals(WorldDecalsConformanceTests.Wall()), [Impacts[0] with { Struck = 7 }, Impacts[1]], [], static _ => Hole, static _ => Hole);
 
-        replay.AdvanceTo(25, static impact => impact.Shot == 0);
+        replay.AdvanceTo(25);
 
         replay.Decals.Count.ShouldBe(1);
     }
@@ -62,7 +63,7 @@ public sealed class DecalReplayTests
             static _ => Hole,
             static _ => null);
 
-        replay.AdvanceTo(25, static _ => false);
+        replay.AdvanceTo(25);
 
         replay.Decals.Count.ShouldBe(1);
     }
@@ -89,7 +90,7 @@ public sealed class DecalReplayTests
             static _ => null,
             props: new StaticPropDecalSource(prop => prop == 4 ? face : null, static _ => 9));
 
-        replay.AdvanceTo(15, static _ => false);
+        replay.AdvanceTo(15);
 
         (IReadOnlyList<WorldVertex> vertices, IReadOnlyList<WorldBatch> batches) =
             replay.PropDecals.For(DecalReplay.StaticPropKey(4)).ShouldNotBeNull();
@@ -97,7 +98,7 @@ public sealed class DecalReplayTests
         batches[0].MaterialIndex.ShouldBe(9);
         System.MathF.Abs(vertices[0].Y).ShouldBe(5.12f, 1e-4f);
 
-        replay.AdvanceTo(5, static _ => false);
+        replay.AdvanceTo(5);
 
         replay.PropDecals.Count.ShouldBe(0);
     }
@@ -128,10 +129,10 @@ public sealed class DecalReplayTests
             props: new StaticPropDecalSource(prop => prop == 4 ? face : null, static _ => 9),
             propDecals: pool);
 
-        replay.AdvanceTo(15, static _ => false);
+        replay.AdvanceTo(15);
         pool.Count.ShouldBe(2);
 
-        replay.AdvanceTo(5, static _ => false);
+        replay.AdvanceTo(5);
 
         pool.Count.ShouldBe(1);
         pool.For(7).ShouldNotBeNull();
@@ -148,7 +149,7 @@ public sealed class DecalReplayTests
             static _ => Hole,
             static _ => null);
 
-        replay.AdvanceTo(25, static _ => false);
+        replay.AdvanceTo(25);
 
         replay.Decals.Count.ShouldBe(1);
     }
@@ -163,7 +164,7 @@ public sealed class DecalReplayTests
             new SceneDecal(4, SceneDecalKind.Entity, (0f, 400f, 100f), (8f, 400f, 100f), 0, 0, 7, 0),
         ]);
 
-        replay.AdvanceTo(5, static _ => false);
+        replay.AdvanceTo(5);
 
         replay.Decals.Count.ShouldBe(2);
     }
@@ -179,7 +180,7 @@ public sealed class DecalReplayTests
             new SceneDecal(3, SceneDecalKind.Player, (0f, 100f, 400f), default, 0, 0, 0, 2),
         ]);
 
-        replay.AdvanceTo(5, static _ => false);
+        replay.AdvanceTo(5);
 
         replay.Decals.Count.ShouldBe(0);
     }
@@ -207,14 +208,14 @@ public sealed class DecalReplayTests
     public void Restore_AWalkSavedBetweenImpacts_ContinuesAsTheSavedOne()
     {
         DecalReplay played = Replay([]);
-        played.AdvanceTo(15, static _ => false);
+        played.AdvanceTo(15);
 
         DecalReplay restored = Replay([]);
         restored.Restore(played.Save());
         restored.Decals.Count.ShouldBe(1, "the control: the restore holds the first");
 
-        played.AdvanceTo(25, static _ => false);
-        restored.AdvanceTo(25, static _ => false);
+        played.AdvanceTo(25);
+        restored.AdvanceTo(25);
 
         restored.Decals.Count.ShouldBe(played.Decals.Count);
         restored.Decals.Count.ShouldBe(2);
@@ -224,11 +225,11 @@ public sealed class DecalReplayTests
     public void Restore_Null_StartsTheWalkAgain()
     {
         DecalReplay replay = Replay([]);
-        replay.AdvanceTo(25, static _ => false);
+        replay.AdvanceTo(25);
 
         replay.Restore(null);
         replay.Decals.Count.ShouldBe(0);
-        replay.AdvanceTo(15, static _ => false);
+        replay.AdvanceTo(15);
 
         replay.Decals.Count.ShouldBe(1);
     }

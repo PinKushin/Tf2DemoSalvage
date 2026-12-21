@@ -7043,3 +7043,31 @@ heard as well.
 1,770 footstep sounds, on concrete, metal, dirt and wood; the rest are steps the engine silences (standing or in the air).
 The first run of that probe found no sound at all, and the fault was the probe's: it loaded the map without its materials.
 *Not listened to.*
+
+### A bullet is judged against the players when it fires (2026-12-21)
+
+`CTFPlayer::FireBullet` traces world and players at once, when the client reads the shot (tf_player_shared.cpp:10240-10560,
+*read*). A struck player's bones are set up on demand, inside the trace (`C_BaseAnimating::TestHitboxes`). The viewer had two
+steps: the host traced the world, and each drawn frame clipped the result against the players that frame had posed. So a
+decal, a puff and a tracer could each wait for a pose, and a seek had to pose the window to judge its bullets again.
+
+`ClientShots` now asks `HostBodies` for a player's hitboxes as the shot fires, and the impact carries who was struck
+(`ShotImpact.Struck`). `BulletStrikes` and the per-frame clip are gone from every effect.
+
+**A pose needs two things that last between frames**, and they were the drawing's: the sequence crossfades
+(`MaintainSequenceTransitions`, c_baseanimating.cpp:1818-1862, *read*) and the duck jump's offset
+(`C_TFPlayer::BuildTransformations`, c_tf_player.cpp:8758, *read*). `ClientEntity` keeps them now, so they are copied with a
+checkpoint, and a pose is a function of the host's frame.
+
+**Engine rules the old clip lacked, all *read*.** A teammate stops a bullet, except where upgrades are in use
+(`GameModeUsesUpgrades`: a forced value of 1 says no and 2 says yes, then Mann vs. Machine). A trace an entity stopped is not
+tried against the hitbox extension.
+
+*Measured* on `20130518_0313_cp_granary_blu_blu` (`tracers`): of 7,374 bullets that hit something, 550 stopped on a player,
+and for 342 of those the server sent blood on that player within a tick. The control, the same question about the next
+player slot, answers 5. The other 208 are not explained: client and server spread agree only by seed, and the server judges
+at a lag-compensated moment. *Not looked at.*
+
+**Not done.** A bullet still passes through buildings and every other entity that is not a player. A player out of view has
+his bone state stepped every frame, where the engine's stands at his last setup. `FX_FireBullets`' `DoAnimationEvent` and
+the `mult_bullets_per_shot` attribute are not ported.

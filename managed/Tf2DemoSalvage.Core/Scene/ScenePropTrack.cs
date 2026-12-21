@@ -467,6 +467,12 @@ public readonly record struct ScenePose
     /// </remarks>
     public bool NoInterpolationFrame { get; init; }
 
+    /// <summary>
+    /// A player's transitions and duck jump as the host keeps them, for a bullet judged against him (D283 group G); null
+    /// where the scene keeps its own, one per bone setup it makes (B880).
+    /// </summary>
+    public PlayerBoneState? HostBones { get; init; }
+
     /// <summary>A minigun's wind-up state, when this entity is one — <c>m_iWeaponState</c>.</summary>
     /// <remarks>
     /// **The only networked input to the barrel spin** (B347), which the client computes rather
@@ -6408,6 +6414,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponMode
             HandScale = from.HandScale,
             Decapitated = from.Decapitated,
             HeadSmashClass = from.HeadSmashClass,
+            HostBones = from.HostBones,
 
             Sequence = from.Sequence,
             Cycle = cycle,

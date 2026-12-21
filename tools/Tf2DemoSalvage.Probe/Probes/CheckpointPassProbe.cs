@@ -204,11 +204,11 @@ public sealed class CheckpointPassProbe : IProbe
     /// <summary>The landings at a tick through decals of the pipeline's own, as production's pass hears them.</summary>
     private static Func<int, IReadOnlyList<Core.Scene.SceneSound>> Landings(Posing posing, LoadedMap map, GameContent game)
     {
-        DecalEffects decals = new(posing.Models, new BulletStrikes(posing.Models, NullLogger.Instance), NullLogger.Instance);
+        DecalEffects decals = new(posing.Models, NullLogger.Instance);
 
         return tick => decals.Advance(new DecalFrame(
             posing.Timeline, map, game, tick, posing.Moments.PlayersShownAt(tick),
-            new BulletScene(posing.Timeline, map.Level, posing.Moments.Source, tick, Playing: true), 0, 0, null));
+            default, 0, 0, null));
     }
 
     /// <summary>Times a full and a light step over the same ticks and compares every checkpoint they keep.</summary>

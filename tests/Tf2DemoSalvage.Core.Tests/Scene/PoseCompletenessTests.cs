@@ -206,6 +206,9 @@ public sealed class PoseCompletenessTests
         // False is the default and every living player's answer (B746).
         Decapitated = true,
         HeadSmashClass = 5,
+
+        // Null is every drawn entity's; a bullet's trace poses a player with the host's.
+        HostBones = new PlayerBoneState([], 0.5f),
         Sequence = 5,
         Cycle = 0.25f,
 

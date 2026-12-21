@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Scene;
@@ -11,7 +12,11 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="Level">The map's geometry, static props included.</param>
 /// <param name="Tracing">The game's weapon scripts, read once for every host.</param>
 /// <param name="Texinfo">The map's texinfo, whose sky flag stops a bolt's arrow.</param>
-public sealed record ShotWorld(MapLevel Level, HitscanTracers Tracing, IReadOnlyList<BspTexinfo> Texinfo);
+public sealed record ShotWorld(MapLevel Level, HitscanTracers Tracing, IReadOnlyList<BspTexinfo> Texinfo)
+{
+    /// <summary>The players' hitboxes; null for a map with no models, where a player's collision box stands in.</summary>
+    public HostBodies? Bodies { get; init; }
+}
 
 /// <summary>
 /// The client's bullets, impacts and arrows, made as each temp entity fires (D283 group G): `C_TEFireBullets::PostDataUpdate`
@@ -19,8 +24,8 @@ public sealed record ShotWorld(MapLevel Level, HitscanTracers Tracing, IReadOnly
 /// gives it as the event fires, and `C_TEEffectDispatch` runs the named callback likewise.
 /// </summary>
 /// <remarks>
-/// **Everything is read at the fire, as the engine reads it**: who the shooter is and what he holds, the doors where they
-/// stand, `IsFixedWeaponSpreadEnabled()`. The timeline's feed read the shooter when the shot ARRIVED, an interpolation
+/// **Everything is read at the fire, as the engine reads it**: who the shooter is and what he holds, the doors and the
+/// players where they stand, `IsFixedWeaponSpreadEnabled()`. The timeline's feed read the shooter when the shot ARRIVED, an interpolation
 /// window early, and traced every shot against the doors' recorded track once at load.
 ///
 /// **The client's `tracerCount` is this object's**, copied with the host, so a seek that resumes a checkpoint resumes the
@@ -28,13 +33,20 @@ public sealed record ShotWorld(MapLevel Level, HitscanTracers Tracing, IReadOnly
 /// over it is a window over the playthrough's.
 ///
 /// *Not ported:* `FX_FireBullets`' client `DoAnimationEvent` for a non-local shooter, and `mult_bullets_per_shot`, which
-/// neither the load's trace nor this applies (filed in finding 118).
+/// neither the load's trace nor this applies (filed in finding 118). A building and a projectile stop no bullet.
 /// </remarks>
 /// <param name="world">The loaded map's, asked at each fire: null before a map, when nothing is traced.</param>
-public sealed class ClientShots(Func<ShotWorld?> world) : ITempEntityReceiver
+/// <param name="appearance">What the installed game says a player looks like, asked at each fire, for his hitboxes.</param>
+public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> appearance) : ITempEntityReceiver
 {
     /// <summary>`tf_use_fixed_weaponspreads`.</summary>
     public const string FixedSpreadConVar = "tf_use_fixed_weaponspreads";
+
+    /// <summary>`LIFE_ALIVE`.</summary>
+    private const int Alive = 0;
+
+    /// <summary>`FL_DUCKING`.</summary>
+    private const int Ducking = 1 << 1;
 
     private readonly EffectLog<ShotTracer> _tracers = new();
     private readonly EffectLog<ShotImpact> _impacts = new();
@@ -46,7 +58,7 @@ public sealed class ClientShots(Func<ShotWorld?> world) : ITempEntityReceiver
     /// <summary>Every tracer drawn so far, in fire order.</summary>
     public IReadOnlyList<ShotTracer> Tracers => _tracers;
 
-    /// <summary>Every bullet the world stopped so far — the client's, the server's and the bolts' — in fire order.</summary>
+    /// <summary>Every bullet the world or a player stopped so far — the client's, the server's and the bolts' — in fire order.</summary>
     public IReadOnlyList<ShotImpact> Impacts => _impacts;
 
     /// <summary>Every arrow a bolt left standing so far, in fire order.</summary>
@@ -93,7 +105,8 @@ public sealed class ClientShots(Func<ShotWorld?> world) : ITempEntityReceiver
         List<ShotImpact> stopped = [];
         List<ShotTracer> drawn = [];
         _tracerCount = at.Tracing.TraceShot(
-            index, shot, (from, to) => at.Level.Trace(from, to, 0f, doors.Standing), fixedSpread, _tracerCount, stopped, drawn);
+            index, shot, (from, to) => at.Level.Trace(from, to, 0f, doors.Standing), fixedSpread, _tracerCount, stopped, drawn,
+            PlayersFor(host, at, shot));
 
         foreach (ShotTracer tracer in drawn)
         {
@@ -114,6 +127,50 @@ public sealed class ClientShots(Func<ShotWorld?> world) : ITempEntityReceiver
                 shot.WeaponId,
                 Contents(at.Level)));
         }
+    }
+
+    /// <summary>
+    /// `FireBullet`'s `UTIL_PlayerBulletTrace` over the world's trace (`tf_player_shared.cpp:10289-10299`), against the players
+    /// as the host's frame left them; null with nobody to strike.
+    /// </summary>
+    /// <remarks>
+    /// `CTraceFilterSimple( this, … )` passes over the shooter, and a dead player is not solid. Under
+    /// `GameModeUsesUpgrades()` `CTraceFilterIgnoreFriendlyCombatItems` passes over his teammates too.
+    /// </remarks>
+    private Func<Vector3, Vector3, BspTrace, (Vector3 End, int? Struck)>? PlayersFor(DemoHost host, ShotWorld at, SceneShot shot)
+    {
+        // ponytail: every player is built again for every shot (about 0.2 ms); keep one list a frame if shots ever show in a
+        // measured frame.
+        List<ScenePlayer> players = [];
+        host.PlayersInto(players);
+
+        int? spared = host.Frame?.Rules.UsesUpgrades is true ? shot.By?.Team : null;
+        List<BulletTarget> targets = [];
+
+        foreach (ScenePlayer player in players)
+        {
+            if (player.EntityIndex != shot.Shooter && (player.LifeState ?? Alive) == Alive && (spared is null || player.Team != spared))
+            {
+                targets.Add(new BulletTarget(
+                    player.EntityIndex, new Vector3(player.X, player.Y, player.Z), ((player.Flags ?? 0) & Ducking) != 0));
+            }
+        }
+
+        if (targets.Count == 0)
+        {
+            return null;
+        }
+
+        ShotPoses poses = new(players, appearance(), host.CurTime);
+
+        return (start, end, stopped) => PlayerBulletTrace.Clip(
+            start,
+            end,
+            stopped.Fraction,
+            targets,
+            (entity, from, delta) => at.Bodies?.Hitboxes(poses, entity, from, delta),
+            (from, to) => at.Level.Sweep((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), 0f),
+            stopped.BrushEntity >= 0);
     }
 
     private void Dispatch(DemoHost host, DecodedTempEntity effect, int place, int index)

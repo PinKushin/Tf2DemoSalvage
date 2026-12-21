@@ -41,7 +41,7 @@ public sealed class CorpusEconParticleTests
 
         EntityModelSet models = new();
         MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance) { Weapons = game.Weapons };
-        BurstEffects bursts = new(new ParticleEffects(), models, new BulletStrikes(models, NullLogger.Instance), NullLogger.Instance);
+        BurstEffects bursts = new(new ParticleEffects(), models, NullLogger.Instance);
         scene.FastCullClearedAt = bursts.FastCullClearedAt;
 
         // Wired as `FramePresenter` wires it: decided at the start of the pose, the landing told once (B69 g).
@@ -122,7 +122,7 @@ public sealed class CorpusEconParticleTests
             Weapons = game.Weapons,
             Appearance = DemoAppearance.Ensure(DemoAppearance.None, timeline, game, NullLogger.Instance),
         };
-        BurstEffects bursts = new(new ParticleEffects(), models, new BulletStrikes(models, NullLogger.Instance), NullLogger.Instance);
+        BurstEffects bursts = new(new ParticleEffects(), models, NullLogger.Instance);
         scene.FastCullClearedAt = bursts.FastCullClearedAt;
         scene.DecideEconParticles = moment => bursts.DecideEconParticles(scene.EconItems, moment.CurrentTick, true, systems.ContainsKey);
 

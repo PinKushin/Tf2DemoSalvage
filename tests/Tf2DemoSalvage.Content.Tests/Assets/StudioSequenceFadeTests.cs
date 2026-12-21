@@ -53,39 +53,6 @@ public sealed class StudioSequenceFadeTests
             "0.2 is studiomdl's default and most sequences never override it");
     }
 
-    /// <remarks>
-    /// **The curve, checked at the three points that matter.** `GetFadeout` is
-    /// `3s² − 2s³` over `s = 1 − elapsed / fade` (`animationlayer.h:84`), which is a smoothstep: it
-    /// starts at full weight, ends at zero, and passes through exactly one half at the midpoint
-    /// where a LINEAR fade would also be — so the midpoint alone cannot tell the two apart, and the
-    /// quarter point can.
-    /// </remarks>
-    [Test]
-    public void Fadeout_AcrossItsWindow_FollowsValvesSpline()
-    {
-        StudioSequenceFade.Fadeout(0d, 0.2f).ShouldBe(1f, 0.001d, "no time has passed");
-        StudioSequenceFade.Fadeout(0.1d, 0.2f).ShouldBe(0.5f, 0.001d, "the midpoint");
-        StudioSequenceFade.Fadeout(0.2d, 0.2f).ShouldBe(0f, 0.001d, "the window has closed");
-
-        // s = 0.75 there; the spline gives 0.844 where a linear fade would give 0.75.
-        StudioSequenceFade.Fadeout(0.05d, 0.2f).ShouldBe(
-            0.84375f, 0.001d, "the spline, not a straight line");
-    }
-
-    /// <remarks>
-    /// **Both guards, and each is Valve's own.** A sequence authored with no fade-out disappears at
-    /// once rather than lingering at full weight, and a clock that has run backwards — which a demo
-    /// viewer scrubbing does routinely — is clamped to one rather than allowed past it.
-    /// </remarks>
-    [Test]
-    public void Fadeout_WithNoWindowOrABackwardClock_IsZeroAndOne()
-    {
-        StudioSequenceFade.Fadeout(0.1d, 0f).ShouldBe(0f, 0.001d, "no fade window is no weight");
-
-        StudioSequenceFade.Fadeout(-1d, 0.2f).ShouldBe(
-            1f, 0.001d, "Valve's own 'maybe curtime is behind animtime' clamp");
-    }
-
     /// <summary>Reads a model out of the installed game.</summary>
     private static ReadOnlyMemory<byte>? Read(string path)
     {

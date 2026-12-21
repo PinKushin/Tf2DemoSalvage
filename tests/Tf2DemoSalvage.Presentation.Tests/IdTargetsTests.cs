@@ -52,7 +52,7 @@ public sealed class IdTargetsTests
     /// <summary>Target ID over players nobody posed, whose hulls answer for them, and how often the eye was asked for.</summary>
     private sealed class Looking
     {
-        private readonly IdTargets _targets = new(new BulletStrikes(new FakePosedEntities(), new RecordingLogger()), new RecordingLogger());
+        private readonly IdTargets _targets = new(new FakePosedEntities(), new RecordingLogger());
 
         public int EyeAsked { get; private set; }
 

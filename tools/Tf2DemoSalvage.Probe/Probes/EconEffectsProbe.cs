@@ -229,7 +229,7 @@ public sealed class EconEffectsProbe : IProbe
 
     /// <summary>The viewer's own effects presenter over a model set, as the frame makes it.</summary>
     private static BurstEffects Bursts(EntityModelSet models) =>
-        new(new ParticleEffects(), models, new BulletStrikes(models, NullLogger.Instance), NullLogger.Instance);
+        new(new ParticleEffects(), models, NullLogger.Instance);
 
     /// <summary>What one decision answers for some items.</summary>
     private static IReadOnlyList<EconParticleRun> Decided(EntityModelSet models, IReadOnlyList<EconParticleItem> items, int tick, bool landed)

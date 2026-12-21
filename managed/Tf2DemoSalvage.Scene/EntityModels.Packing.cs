@@ -146,7 +146,6 @@ public sealed partial class EntityModelSet
 
         // Every entity is destroyed with the level, so the rest of what `Forget` drops for one goes for all (B727).
         _transitions.Clear();
-        _currentSequence.Clear();
         _duckJumps.Clear();
         _barrelSpin.Clear();
         _cycles.Clear();

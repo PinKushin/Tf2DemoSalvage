@@ -1,6 +1,6 @@
 using System;
 
-namespace Tf2DemoSalvage.Animation.Animating;
+namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>
 /// The duck-jump interpolation: how far a crouching airborne player's skeleton is offset.

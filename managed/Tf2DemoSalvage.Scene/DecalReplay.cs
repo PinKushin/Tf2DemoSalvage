@@ -124,15 +124,8 @@ public sealed class DecalReplay
 
     /// <summary>Shoots everything up to and including a tick, first clearing the pool when the tick went backwards.</summary>
     /// <param name="tick">The tick now shown.</param>
-    /// <param name="struckPlayer">
-    /// Whether a player stopped this bullet before the world did — `UTIL_PlayerBulletTrace`'s half, which needs the
-    /// players posed, so the caller answers it; a bullet a player stopped leaves no decal on the world.
-    /// </param>
-    /// <exception cref="ArgumentNullException"><paramref name="struckPlayer"/> is null.</exception>
-    public void AdvanceTo(int tick, Func<ShotImpact, bool> struckPlayer)
+    public void AdvanceTo(int tick)
     {
-        ArgumentNullException.ThrowIfNull(struckPlayer);
-
         if (tick < _tick)
         {
             Decals.Clear();
@@ -162,11 +155,12 @@ public sealed class DecalReplay
                     continue;
                 }
 
-                if (struckPlayer(impact) || _impactMaterial(impact) is not { } material)
+                // A bullet a player stopped leaves nothing on the world.
+                if (impact.Struck is not null || _impactMaterial(impact) is not { } material)
                 {
                     if (impact.StaticProp >= 0)
                     {
-                        PropRefusals["player or no decal material"] = PropRefusals.GetValueOrDefault("player or no decal material") + 1;
+                        PropRefusals["no decal material"] = PropRefusals.GetValueOrDefault("no decal material") + 1;
                     }
 
                     continue;

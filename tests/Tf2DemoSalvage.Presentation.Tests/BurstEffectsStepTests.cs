@@ -118,7 +118,7 @@ public sealed class BurstEffectsStepTests
         FakePosedEntities models = new();
         ParticleEffects particles = new();
 
-        return (new BurstEffects(particles, models, new BulletStrikes(models, new RecordingLogger()), new RecordingLogger()), models, particles);
+        return (new BurstEffects(particles, models, new RecordingLogger()), models, particles);
     }
 
     private static BurstFrame Frame(DemoTimeline timeline, int tick, FreeCamera? viewing = null, bool firstPerson = false, int? followed = null, bool drawViewmodel = true) =>
@@ -1238,7 +1238,7 @@ public sealed class BurstEffectsStepTests
     {
         RecordingLogger log = new();
         FakePosedEntities models = new();
-        BurstEffects bursts = new(new ParticleEffects(), models, new BulletStrikes(models, new RecordingLogger()), log);
+        BurstEffects bursts = new(new ParticleEffects(), models, log);
 
         models.Named[(ViewmodelScene.WeaponEntityIndex, "muzzle")] = OnTheHands;
         bursts.StepOver(Frame(FiringInFirstPerson, 100, firstPerson: true, followed: Scout), World());
@@ -1253,7 +1253,7 @@ public sealed class BurstEffectsStepTests
     {
         InformationOnly log = new();
         FakePosedEntities models = new();
-        BurstEffects bursts = new(new ParticleEffects(), models, new BulletStrikes(models, new RecordingLogger()), log);
+        BurstEffects bursts = new(new ParticleEffects(), models, log);
 
         models.Named[(ViewmodelScene.WeaponEntityIndex, "muzzle")] = OnTheHands;
         bursts.StepOver(Frame(FiringInFirstPerson, 100, firstPerson: true, followed: Scout), World());

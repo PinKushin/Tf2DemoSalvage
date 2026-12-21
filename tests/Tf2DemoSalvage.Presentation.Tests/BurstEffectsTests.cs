@@ -66,7 +66,7 @@ public sealed class BurstEffectsTests
     private static (BurstEffects Bursts, FakePosedEntities Models) Drawn()
     {
         FakePosedEntities models = new() { Posed = { Medigun }, Named = { [(Medigun, "muzzle")] = Muzzle } };
-        BurstEffects bursts = new(new ParticleEffects(), models, new BulletStrikes(models, new RecordingLogger()), new RecordingLogger());
+        BurstEffects bursts = new(new ParticleEffects(), models, new RecordingLogger());
 
         bursts.DrawnPlayers([MedicDrawn, PatientDrawn]);
 

@@ -143,7 +143,7 @@ public sealed class DecalEffectsTests
             null,
             tick,
             shown.Length > 0 ? shown : [ShooterShown, VictimShown],
-            new BulletScene(Timeline, Empty, null, tick, true),
+            default,
             2048,
             50,
             null,
@@ -163,7 +163,7 @@ public sealed class DecalEffectsTests
         FakeDecalUpload device = new();
         RecordingLogger log = new();
 
-        return (new DecalEffects(models, new BulletStrikes(models, new RecordingLogger()), log), device, models, log);
+        return (new DecalEffects(models, log), device, models, log);
     }
 
     /// <remarks>
@@ -175,7 +175,7 @@ public sealed class DecalEffectsTests
     public void StepOver_OverTheProductionModelSet_HandsTheDeviceTheModelSetsPool()
     {
         EntityModelSet models = new();
-        DecalEffects decals = new(models, new BulletStrikes(models, new RecordingLogger()), new RecordingLogger());
+        DecalEffects decals = new(models, new RecordingLogger());
         FakeDecalUpload device = new();
 
         decals.StepOver(Frame(50), Content(), device);
@@ -194,7 +194,7 @@ public sealed class DecalEffectsTests
     public void StepOver_OverTheProductionModelSet_RunsItsDecalLightPassOnce()
     {
         EntityModelSet models = new();
-        DecalEffects decals = new(models, new BulletStrikes(models, new RecordingLogger()), new RecordingLogger());
+        DecalEffects decals = new(models, new RecordingLogger());
 
         models.DecalLightPasses.ShouldBe(0, "the control: nothing lit before the step");
 
@@ -411,8 +411,12 @@ public sealed class DecalEffectsTests
         decals.ModelDecalCount.ShouldBe(1);
     }
 
-    /// <summary>The client's own bullet along −x from the shooter's side, which the world stops far behind the victim.</summary>
+    /// <summary>The client's own bullet along −x from the shooter's side, which the victim stopped as it fired.</summary>
     internal static ShotImpact Pellet(int bullet = 0, int team = Red) =>
+        Missed(bullet, team) with { End = (0f, 0f, 0f), Texinfo = -1, Struck = Victim };
+
+    /// <summary>The same bullet passing him, which the world stops far behind.</summary>
+    internal static ShotImpact Missed(int bullet = 0, int team = Red) =>
         new(0, bullet, BulletTick, Shooter, team, (100f, 0f, 0f), (-500f, 0f, 0f), (-900f, 0f, 0f), 0);
 
     private static IReadOnlyList<SceneSound> FleshSounds(int bullet) => ImpactSounds.For(
@@ -571,11 +575,9 @@ public sealed class DecalEffectsTests
     [Test]
     public void StepOver_AClientBulletThatMissesEveryone_SoundsOnTheWorldBehind()
     {
-        (DecalEffects decals, FakeDecalUpload device, FakePosedEntities models, _) = Presenter();
+        (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
 
-        models.Fractions.Clear();
-
-        IReadOnlyList<SceneSound> heard = decals.StepOver(Frame(BulletTick), Content([Pellet()]), device);
+        IReadOnlyList<SceneSound> heard = decals.StepOver(Frame(BulletTick), Content([Missed()]), device);
 
         heard.ShouldBe(
             ImpactSounds.For(
@@ -711,7 +713,7 @@ public sealed class DecalEffectsTests
         // The posing is the fixture's, with nobody in the bullet's way; the lighting is the production model set's.
         (_, _, FakePosedEntities posed, _) = Presenter();
         posed.Fractions.Clear();
-        DecalEffects decals = new(posed, new BulletStrikes(posed, new RecordingLogger()), new RecordingLogger(), models);
+        DecalEffects decals = new(posed, new RecordingLogger(), models);
         FakeDecalUpload device = new();
         DecalAssets assets = Assets() with
         {
@@ -846,7 +848,6 @@ public sealed class DecalEffectsTests
         Frame(tick) with
         {
             Timeline = timeline,
-            Bullets = new BulletScene(timeline, Empty, null, tick, true),
             Dispatches = Hosted.Fired(timeline)?.Dispatches,
         };
 

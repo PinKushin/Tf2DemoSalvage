@@ -806,8 +806,7 @@ public sealed partial class ViewerPresenter : IDisposable
 
             // The decals each tick places and the landings the demo's camera hears, through decals of the pass's own over its own
             // models (D270, D272), each checkpoint keeping the pools.
-            BulletStrikes strikes = new(models, NullLogger.Instance);
-            DecalEffects decals = new(models, strikes, NullLogger.Instance);
+            DecalEffects decals = new(models, NullLogger.Instance);
 
             // **The bullets, the doors and the dispatches are the walk's** (D283): the pass's moments run no host, so without it
             // every bullet and impact it stepped would be none.
@@ -821,7 +820,7 @@ public sealed partial class ViewerPresenter : IDisposable
                     game,
                     tick,
                     moments.PlayersShownAt(tick),
-                    new BulletScene(timeline, map.Level, moments.Source, tick, Playing: true, walked),
+                    new BulletScene(walked),
                     settings.Decals,
                     settings.MaxModelDecals,
                     deck,
@@ -829,7 +828,7 @@ public sealed partial class ViewerPresenter : IDisposable
             }
 
             // And the tracers' whizzes it hears, through bursts of the pass's own offering nothing (B876 fix 11).
-            BurstEffects bursts = new(new ParticleEffects(), models, strikes, NullLogger.Instance);
+            BurstEffects bursts = new(new ParticleEffects(), models, NullLogger.Instance);
 
             return new Posing(timeline, models, moment, moments)
             {
@@ -1883,7 +1882,7 @@ public sealed partial class ViewerPresenter : IDisposable
                     CommandSimulation = WeaponPrediction(),
 
                     // Each fired shot and dispatch traced against the loaded map as it fires (D283 group G).
-                    TempEntities = new ClientShots(() => _loaded?.Shots),
+                    TempEntities = new ClientShots(() => _loaded?.Shots, () => _moment.Appearance),
 
                     // What the entities sound as they simulate: animation events, footsteps, landings (D283 group G).
                     ClientSounds = new EntityFrameSounds(() => _sound.Scripts is { } scripts

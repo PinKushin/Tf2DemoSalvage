@@ -271,7 +271,7 @@ public sealed class EconParticleBurstsTests
 
         ParticleEffects playedEffects = new();
         BurstEffects played = new(
-            playedEffects, new FakePosedEntities { Named = { [(Hat, "bip_head")] = Head } }, new BulletStrikes(new FakePosedEntities(), new RecordingLogger()), new RecordingLogger());
+            playedEffects, new FakePosedEntities { Named = { [(Hat, "bip_head")] = Head } }, new RecordingLogger());
         played.AddEconParticles([hat with { State = EconParticleState.NotVisible }], 500, seeked: true, Systems, Dormant);
         played.AddEconParticles([hat], 700, seeked: false, Systems, Dormant);
         playedEffects.Bursts(played.Bursts, 1f / 66f, Systems, 700, seeked: true);
@@ -281,7 +281,7 @@ public sealed class EconParticleBurstsTests
 
         ParticleEffects seekedEffects = new();
         BurstEffects seeked = new(
-            seekedEffects, new FakePosedEntities { Named = { [(Hat, "bip_head")] = Head } }, new BulletStrikes(new FakePosedEntities(), new RecordingLogger()), new RecordingLogger());
+            seekedEffects, new FakePosedEntities { Named = { [(Hat, "bip_head")] = Head } }, new RecordingLogger());
         seeked.AddEconParticles([hat], 1132, seeked: true, Systems, Dormant);
         seekedEffects.Bursts(seeked.Bursts, 1f / 66f, Systems, 1132, seeked: true);
         long key = seeked.Bursts[^1].Key;
@@ -782,7 +782,7 @@ public sealed class EconParticleBurstsTests
     }
 
     private static BurstEffects Presenter(FakePosedEntities models) =>
-        new(new ParticleEffects(), models, new BulletStrikes(models, new RecordingLogger()), new RecordingLogger());
+        new(new ParticleEffects(), models, new RecordingLogger());
 
     private static EconParticleItem Unusual(string attachment) =>
         new(Hat, Wearable: true, Received: null, Dormant: false, EconParticleState.Visible,

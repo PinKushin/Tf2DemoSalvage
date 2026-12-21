@@ -18,6 +18,14 @@ public sealed class SceneGameRulesTests
         DemoTimeline.Build(SyntheticPlayer.DemoWithGameRules(mannVsMachine: false, halloweenScenario: 0, playerDestruction: false, inTraining))
             .RulesAt(100).InTraining.ShouldBe(inTraining);
 
+    /// <remarks>`GameModeUsesUpgrades()` (`tf_gamerules.cpp:2156-2168`): the map's force first, then the mode.</remarks>
+    [TestCase(0, false, false)]
+    [TestCase(0, true, true)]
+    [TestCase(1, true, false)]
+    [TestCase(2, false, true)]
+    public void UsesUpgrades_ForcedOrByMode_IsGameModeUsesUpgrades(int force, bool mannVsMachine, bool uses) =>
+        new SceneGameRules(mannVsMachine, 0, false) { ForceUpgrades = force }.UsesUpgrades.ShouldBe(uses);
+
     /// <remarks>
     /// **Before the first frame the rules are the client's unsent ones, not a zeroed struct** (B856): `default` skipped the
     /// initializers, reading match group 0 (MvM practice) for -1, respawn wave times 0 for -1 and the ropes' holiday

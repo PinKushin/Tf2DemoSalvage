@@ -89,6 +89,9 @@ public sealed record ModelFacts(IReadOnlyList<bool> PoseParameterLoops, bool Sta
     /// graph, the goal where none lies between, −1 for a backward step (B862).
     /// </summary>
     public Func<int, int, int>? FindTransitionSequence { get; init; }
+
+    /// <summary>A merged sequence's `fadeintime`, `fadeouttime` and `STUDIO_SNAP`; none of them for one the model lacks.</summary>
+    public Func<int, SequenceFade>? SequenceFade { get; init; }
 }
 
 /// <summary>One merged pose parameter, as `mstudioposeparamdesc_t` declares it.</summary>

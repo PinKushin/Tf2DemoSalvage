@@ -37,7 +37,7 @@ public readonly record struct IdTargetFrame(
 /// </remarks>
 public sealed class IdTargets
 {
-    private readonly BulletStrikes _strikes;
+    private readonly IPosedEntities _models;
 
     private readonly ILogger _mapLog;
 
@@ -47,12 +47,12 @@ public sealed class IdTargets
     /// <summary>That frame's map geometry.</summary>
     private MapLevel? _level;
 
-    /// <summary>Target ID over the posed hitboxes the bullets are traced against.</summary>
-    /// <param name="strikes">The players' posed hitboxes.</param>
+    /// <summary>Target ID over the players' hitboxes as the frame posed them.</summary>
+    /// <param name="models">The posed entities.</param>
     /// <param name="map">The map log, for a collide that would not read.</param>
-    public IdTargets(BulletStrikes strikes, ILogger map)
+    public IdTargets(IPosedEntities models, ILogger map)
     {
-        _strikes = strikes;
+        _models = models;
         _mapLog = map;
     }
 
@@ -186,7 +186,7 @@ public sealed class IdTargets
             targets,
             teams,
             _worldTrace!,
-            _strikes.HitboxesOrUntested,
+            _models.HitboxesOrUntested,
             boxes);
         (float x, float y, float z) = AngleVectors.Forward(eye.Angles.Pitch, eye.Angles.Yaw);
         Vector3 from = new(eye.Origin.X, eye.Origin.Y, eye.Origin.Z);

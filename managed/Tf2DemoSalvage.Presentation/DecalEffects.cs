@@ -22,7 +22,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Game">The game's content, or null without an install.</param>
 /// <param name="Tick">The whole tick being shown.</param>
 /// <param name="PlayersShown">The players as the frame drew them when the frame is of <paramref name="Tick"/>; null otherwise.</param>
-/// <param name="Bullets">What a bullet is traced against this frame.</param>
+/// <param name="Bullets">The shots the host fired, and its doors.</param>
 /// <param name="MaxDecals">`r_decals`.</param>
 /// <param name="MaxModelDecals">`r_maxmodeldecal`.</param>
 /// <param name="Scripts">The soundscripts the game loaded, or null.</param>
@@ -112,8 +112,6 @@ public sealed class DecalEffects
 
     private readonly IPosedEntities _models;
 
-    private readonly BulletStrikes _strikes;
-
     private readonly ILogger _renderLog;
 
     /// <summary>The frame being stepped, for the methods <see cref="Step"/> calls.</summary>
@@ -194,20 +192,18 @@ public sealed class DecalEffects
 
     /// <summary>The view's own: the model set it draws with.</summary>
     /// <param name="models">The posed entities, for hitboxes and skinning.</param>
-    /// <param name="strikes">Which bullets a player stopped.</param>
     /// <param name="render">The render log.</param>
-    public DecalEffects(EntityModelSet models, BulletStrikes strikes, ILogger render)
-        : this(models, strikes, render, models)
+    public DecalEffects(EntityModelSet models, ILogger render)
+        : this(models, render, models)
     {
     }
 
     /// <summary>Over posed entities, with the model set that lights static props' decals apart (B642 review 3).</summary>
     /// <param name="models">The posed entities, for hitboxes and skinning.</param>
-    /// <param name="strikes">Which bullets a player stopped.</param>
     /// <param name="render">The render log.</param>
     /// <param name="lighting">The model set whose pose reads this pool and lights its static props' decals.</param>
-    internal DecalEffects(IPosedEntities models, BulletStrikes strikes, ILogger render, EntityModelSet lighting)
-        : this(models, strikes, render)
+    internal DecalEffects(IPosedEntities models, ILogger render, EntityModelSet lighting)
+        : this(models, render)
     {
         ArgumentNullException.ThrowIfNull(lighting);
 
@@ -219,12 +215,10 @@ public sealed class DecalEffects
 
     /// <summary>Over any posed entities.</summary>
     /// <param name="models">The posed entities, for hitboxes and skinning.</param>
-    /// <param name="strikes">Which bullets a player stopped.</param>
     /// <param name="render">The render log.</param>
-    public DecalEffects(IPosedEntities models, BulletStrikes strikes, ILogger render)
+    public DecalEffects(IPosedEntities models, ILogger render)
     {
         _models = models;
-        _strikes = strikes;
         _renderLog = render;
     }
 
@@ -547,10 +541,8 @@ public sealed class DecalEffects
                 continue;
             }
 
-            ((float X, float Y, float Z) End, bool Judged, int? Struck) hit = bullet.BrushOnly ? (bullet.End, true, null) : _strikes.End(bullet, _frame.Bullets);
-
             // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-            if (hit.Struck is not { } who)
+            if (bullet.Struck is not { } who)
             {
                 EmitLanding(bullet, _content.Surfaces is { } surfaces ? WorldLanding(bullet, impacts, surfaces) : null);
                 continue;
@@ -565,11 +557,11 @@ public sealed class DecalEffects
 
             EmitLanding(
                 bullet,
-                new BulletLanding(bullet.Tick, hit.End, _content.Surfaces?.GetSurfaceData(flesh)?.BulletImpactSound, bullet.DamageType == Bullet));
+                new BulletLanding(bullet.Tick, bullet.End, _content.Surfaces?.GetSurfaceData(flesh)?.BulletImpactSound, bullet.DamageType == Bullet));
 
             PlaceModelDecal(
                 new SceneEffectDispatch(
-                    bullet.Tick, 0, hit.End, bullet.Start, default, default, 0, 0f, 0, flesh, 0, bullet.DamageType, 0, who, 0),
+                    bullet.Tick, 0, bullet.End, bullet.Start, default, default, 0, 0f, 0, flesh, 0, bullet.DamageType, 0, who, 0),
                 victim,
                 SeededDraw.For(SeededDraw.Of(bullet.Shot, bullet.Bullet)),
                 impacts,
@@ -679,7 +671,7 @@ public sealed class DecalEffects
             impact.Entity, new Vector3(struck.X, struck.Y, struck.Z), ((struck.Flags ?? 0) & Ducking) != 0);
 
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (PlayerBulletTrace.ClipRayToEntity(clipped, ray.Start, ray.Delta, _strikes.HitboxesOrUntested) is not { } decalAt || decalAt >= 1f)
+        if (PlayerBulletTrace.ClipRayToEntity(clipped, ray.Start, ray.Delta, _models.HitboxesOrUntested) is not { } decalAt || decalAt >= 1f)
         {
             float away = MathF.Sqrt(
                 ((impact.Origin.X - struck.X) * (impact.Origin.X - struck.X)) + ((impact.Origin.Y - struck.Y) * (impact.Origin.Y - struck.Y)));
@@ -878,10 +870,8 @@ public sealed class DecalEffects
 
     /// <summary>Brings the world's decals to this tick and uploads them when they changed (B415); with no device, only brings them.</summary>
     /// <remarks>
-    /// **Players are judged only for a bullet met on its own tick**, as a tracer's are: then this frame's bones are the
-    /// ones the engine traced against. Every tick a playthrough, the checkpoint pass or a seek's pre-roll steps meets its
-    /// own; met later — an approximate seek's window, walked from the start — the world's answer stands, and a bullet a
-    /// player took leaves a hole in the wall behind them, until the checkpoint is adopted (D271).
+    /// A bullet a player took was judged as it fired (<see cref="ClientShots"/>), so whenever it is met it leaves no hole in
+    /// the wall behind him.
     /// </remarks>
     private void StepDecals(int tick, IDecalUpload? device)
     {
@@ -891,7 +881,7 @@ public sealed class DecalEffects
             return;
         }
 
-        replay.AdvanceTo(tick, bullet => _strikes.StruckPlayer(bullet, tick, _frame.Bullets));
+        replay.AdvanceTo(tick);
 
         if (device is null)
         {

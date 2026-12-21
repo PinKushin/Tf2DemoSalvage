@@ -58,7 +58,8 @@ public sealed class TracerProbe : IProbe
         LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline.Precached, ItemLookAhead.Collect(demo), 256, NullLoggerFactory.Instance, mapPath);
 
         // **Played on the host with the viewer's own receiver** (D283 group G): the shots are made as each fires.
-        ClientShots made = new(() => map.Shots);
+        IPlayerAppearance appearance = DemoAppearance.Ensure(DemoAppearance.None, timeline, game, NullLogger.Instance);
+        ClientShots made = new(() => map.Shots, () => appearance);
         int frames = HostTicks.Frames(demo, ProbeInstall.LevelFacts(demo, game), ProbeInstall.Interp(), made).Count();
 
         IReadOnlyList<ShotTracer> tracers = made.Tracers;
@@ -139,6 +140,15 @@ public sealed class TracerProbe : IProbe
             CultureInfo.InvariantCulture,
             $"{timeline.Dispatches.All.Count} effect dispatches; {impacts.Count(one => one.FromServer)} server impacts on the world, " +
             $"{impacts.Count(one => one.BrushOnly)} bolt impacts, {made.Arrows.Count} arrows left standing"));
+
+        // Who the client's bullets struck, against whom the server bled on the same or the next tick; another player's
+        // index as the control.
+        HashSet<(int Tick, int Entity)> bled = [.. timeline.Blood.All.Select(static one => (one.Tick, one.Entity))];
+        List<ShotImpact> stopped = [.. impacts.Where(static one => one.Struck is not null)];
+        int Agreeing(int offset) => stopped.Count(one => Enumerable.Range(-1, 3).Any(late => bled.Contains((one.Tick + late, one.Struck!.Value + offset))));
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"{stopped.Count} bullets stopped by a player, {Agreeing(0)} with the server's blood on him that tick (control, the next slot: {Agreeing(1)})"));
 
         foreach (StuckArrow arrow in made.Arrows.Take(shown))
         {
