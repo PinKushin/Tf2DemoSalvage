@@ -61,6 +61,33 @@ public sealed class DrawnPropMemoryTests
         (next - asked).ShouldNotBeNull().ShouldBe(host.IntervalPerTick, 0.0001f, "the burn clock moved on by the frame");
     }
 
+    /// <summary>
+    /// A pause moves everything interpolated to where it was last received (`c_baseentity.cpp:2843-2849`), after the frame's
+    /// players were read; and playing on puts them back. The player runs between two origins at the default window.
+    /// </summary>
+    [Test]
+    public void PlayersNow_PausedAndGivenBackAfterARead_FollowsTheEntities()
+    {
+        PlayedDemo played = PlayedDemo.Recorded(
+            SyntheticPlayer.DemoOfGestures(
+                0.015f, SceneTeams.Red, 3, rules: null, alwaysLoser: false,
+                [.. Enumerable.Range(0, 20).Select(static at =>
+                    new SyntheticPlayer.GestureSnapshot(100 + at, 0f, PlayerActivityState.OnGround) { X = 4f * at })]),
+            new ClientInterp(),
+            static () => new ClientEntityList(static entity => entity.IsPlayer));
+        DemoHost host = played.At(115);
+        ClientEntityList list = host.Entities.ShouldNotBeNull();
+
+        float drawn = host.PlayersNow().Single().X;
+        list.HoldPaused();
+        float paused = host.PlayersNow().Single().X;
+        list.ReleasePaused().ShouldBeTrue();
+        float resumed = host.PlayersNow().Single().X;
+
+        paused.ShouldBeGreaterThan(drawn + 4f, "the last received origin is a window ahead of the drawn one");
+        resumed.ShouldBe(drawn);
+    }
+
     private static SceneProp Only(DemoHost host)
     {
         List<SceneProp> props = [];

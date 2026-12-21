@@ -665,7 +665,7 @@ public sealed class DemoHost : IDisposable
         HudHeard.Forget(PlaybackTick - WindowReach.HudTicks(HudReach, IntervalPerTick));
 
         _frameRan = false;
-        _playersBuilt = false;
+        _playersBuilt = null;
 
         // A new frame, not rendered yet (RenderView, RenderHeld).
         _rendered = null;
@@ -1747,18 +1747,19 @@ public sealed class DemoHost : IDisposable
     }
 
     /// <summary>
-    /// <see cref="PlayersInto"/>'s players without a copy: built once for a frame that has run, however many read them, and
-    /// anew for each reader inside one, whose packets and events still move them.
+    /// <see cref="PlayersInto"/>'s players without a copy: built once for a frame that has run, however many read them (again
+    /// when a pause moves them), and anew for each reader inside one, whose packets and events still move them.
     /// </summary>
     /// <returns>The players in entity order, refilled by the next frame.</returns>
     public IReadOnlyList<ScenePlayer> PlayersNow()
     {
         List<ScenePlayer> players = _drawnPlayers ??= [];
-        if (!_playersBuilt)
+        bool paused = Entities?.HoldsPaused == true;
+        if (_playersBuilt != paused)
         {
             players.Clear();
             BuildPlayers(players);
-            _playersBuilt = _frameRan;
+            _playersBuilt = _frameRan ? paused : null;
         }
 
         return players;
@@ -1986,9 +1987,12 @@ public sealed class DemoHost : IDisposable
     [StateCopy.NotCopied]
     private List<ScenePlayer>? _drawnPlayers;
 
-    /// <summary>Whether <see cref="_drawnPlayers"/> holds the frame that ran last.</summary>
+    /// <summary>
+    /// Whether <see cref="_drawnPlayers"/> holds the frame that ran last as a paused view draws it, whose entities stand where
+    /// they were last received (<see cref="ClientEntityList.HoldPaused"/>), or as it played; null when it holds neither.
+    /// </summary>
     [StateCopy.NotCopied]
-    private bool _playersBuilt;
+    private bool? _playersBuilt;
 
     /// <summary>Whether a frame has run and the next has not begun, so nothing moves the entities between two readers.</summary>
     [StateCopy.NotCopied]

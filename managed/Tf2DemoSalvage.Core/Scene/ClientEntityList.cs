@@ -1341,6 +1341,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         return true;
     }
 
+    /// <summary>Whether the entities stand as <see cref="HoldPaused"/> put them.</summary>
+    internal bool HoldsPaused => _pausedHold is not null;
+
     /// <summary>The origins and angles <see cref="HoldPaused"/> moved, or null when nothing is held.</summary>
     private List<(ClientEntity Entity, float[] Origin, float[] Angles)>? _pausedHold;
 
