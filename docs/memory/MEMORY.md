@@ -1,4 +1,4 @@
-- [[merge-gated-parts-as-they-land]] (D278) READ FIRST — B876 reset to `6b59c1fc3` 2026-12-03 (fix 16-26 dropped, tag `backup/b876-before-reset-2026-12-03`); seek HUD = fade window only; D276 merged `ba14aad14`.
+- [[merge-gated-parts-as-they-land]] (D278) READ FIRST.
 - [[playback-runs-on-the-servers-clock]] (B880) — slams only >10 ticks off; ONE stamp offset; `ClientTickAt` vs `CurTickAt`.
 - [[a-measurement-hook-checks-the-record-not-the-science]] — `git cat-file`, not `git show sha:path`.
 - [[vision-flags-sit-between-the-phases]] (B873 r5-12d) — flags rendered on the PLAYBACK side from recorded inputs.
@@ -7,15 +7,10 @@
 - [[the-timeline-is-coming-out]] — timeline-only gaps close by D283, not fixed in place; every review brief says so.
 - [[playback-at-100-before-anything-else]] (D277) — no new front ends or features until playback matches TF2 completely.
 - [[never-release-a-worse-product]] (D285) — no release of any kind till D283 done (main carries step 5, no cage); nothing worse than beta.71; release talk = work longer.
+- [[handoff-2026-12-21]] — group G: timeline deleted; frame 35→9.7 ms (`ba856cb63`), pause-hold fix `d17fac1b3`; reviews running, then gate + merge.
+- [[a-frame-cache-keys-on-every-writer]] — pause hold writes entities after the frame; oracle = cache-free checkpoint copy; count misses by reason.
 - [[handoff-2026-12-20]] — group G: decals in the checkpoint; HUD hears only the host, reach is the watcher's (`ad7da3cf2`); next ledger, step-4 readers.
-- [[handoff-2026-12-19]] — group G: 3c (A), (B), (C) done (`85f8ac70e`); next 3d / step 4, replay layer + timeline readers.
-- [[handoff-2026-12-18]] — group G at `a61ce11aa`: step 3 rule bugs + 3a pre-read done; next prediction onto host.
-- [[handoff-2026-12-17]] — D283 head `d46c19ead`; group G at `4c03655df`: steps 1, 2a, D294 step 2 done; next step 3 (one builder on the walk).
-- [[handoff-2026-12-16]] — D283 head `00a70f972`: B862 merged (18 rounds), B948 filed, GLM seat out till 2027-01-01; next B932 cleanup.
-- [[handoff-2026-12-14]] — D283 head `cbef815b2`: B935, B938, B936 merged; B942-B944 split (D289); next B862.
-- [[handoff-2026-12-12]] — D283 head `bd0c3fc39`: groups C (HUD, sounds) and E merged; voice research running; D, F, H, G left.
-- [[handoff-2026-12-09]] — B934 merged, main `b37add1ed` pushed with beta.72 notes UNTAGGED (D285); CI times out since B920; B933/B935, door 332 units, step 6 open.
-- Older handoffs, newest first: [[handoff-2026-12-02]] [[handoff-2026-11-30]] [[handoff-2026-11-29]] [[handoff-2026-11-27]] [[handoff-2026-11-26]] [[handoff-2026-11-25]] [[handoff-2026-11-24]] (beta.71) [[handoff-2026-11-17]] [[handoff-2026-11-16]] [[handoff-2026-11-14]] [[handoff-2026-11-13]] [[handoff-2026-11-11]] [[handoff-2026-11-08]] [[handoff-2026-10-31]] (beta.57) [[handoff-2026-10-21-batch-18]].
+- [[index-more]] — older handoffs; shader, material, Ghidra and worktree lessons.
 - [[an-above-valve-rule-holds-on-every-path]] (D268) — playback, seek replay, skip, rewind at once.
 - [[a-coverage-gap-found-is-tested-before-merge]]; [[an-open-list-is-not-a-stopping-point]] (D249); [[a-filed-part-is-not-split-off-to-merge]] (D261); [[a-bug-branch-merges-when-the-bug-is-done]] (D258) — hook `tf2-merge-closes-its-bug` refuses.
 - [[index-notes]] — D numbers formerly beside links.
@@ -73,8 +68,6 @@
 - [[a-player-has-two-viewmodels]]; [[a-player-is-not-a-prop-track]]; [[the-client-builds-what-the-demo-omits]]; [[the-player-send-table-excludes-the-animation]]; [[an-event-is-taken-not-read]] (B473).
 - [[two-matrix-conventions-on-purpose]] (D173); [[the-view-origin-is-the-camera-not-a-player]]; [[point-the-camera-from-the-data]]; [[compare-with-the-same-camera]]; [[measure-tf2-first-then-the-viewer-at-its-tick]]; [[check-which-object-the-pixels-belong-to]] (B669); [[log-the-engine-when-reading-stops]] (B669, B684); [[check-the-reference-subject-before-the-camera]] (B522); [[the-f12-demo-is-the-parity-reference]].
 - [[where-the-game-and-clients-live]] — game `F:`, decompilation `D:`; [[the-game-folder-is-the-users-to-provide]]; [[modern-tf2-is-not-a-stock-reference]]; [[a-client-starts-from-its-shipped-launcher]].
-- [[clip-the-surface-to-the-projection]]; [[a-reflection-is-tinted-and-masked-by-the-helper]] (B521); [[fit-the-reflection-against-every-cube]] (B669); [[a-d3d9-reference-can-carry-a-driver-halo]] (B669); [[the-engine-rewrites-data-between-the-file-and-the-shader]] (B514); [[a-phong-static-prop-is-not-vertex-lit]] (B514); [[a-model-shaders-color-is-gamma]] (B514); [[an-area-light-is-evaluated-at-a-distance]] (B669).
-- [[unlitgeneric-has-no-detailtint]]; [[water-lod-lives-in-a-material-proxy]]; [[a-water-surface-is-two-faces]] (B657); [[the-hud-draws-at-tone-map-scale-one]]; [[a-modulate-output-is-a-multiplier-not-light]] (B635); [[name-the-cvar-before-filing-a-branch-unused]] (B642); [[a-pose-time-gate-misses-what-the-step-adds-after]] (B642); [[tf2-barely-uses-dynamic-lights]] (B425); [[read-the-hdr-set]]; [[auto-exposure-settles]] (D192).
 - [[sound-the-demo-does-not-carry]]; [[a-loop-is-state-not-an-event]]; [[a-pass-must-establish-its-own-state]]; [[a-budget-rule-must-not-gate-a-correctness-rule]]; [[a-parity-rule-may-bound-the-cost]].
 - [[the-engine-decides-not-the-owner]] (D259).
 - [[the-valve-design-is-the-point]] — D283: moving state to where Valve keeps it IS the goal; no design-review gate, no "too big".
@@ -90,7 +83,6 @@
 - [[one-demo-player-serves-camera-and-recorder]] (B56); [[play-fast-to-find-lifecycle-bugs]] (B418); [[driving-tf2-demo-playback]]; [[interp-is-the-watchers-setting]] (D190); [[sourcetv-has-a-local-player]]; [[a-pov-demo-follows-the-recorder-in-everything]] (D188).
 - [[a-seek-rebuilds-what-playing-accumulated]] (B527, B712); [[a-directorless-stv-chase-does-not-turn]] (B535); [[a-paused-frame-is-two-moments]] (B538); [[a-paused-frame-walks-no-animation-event]] (B541); [[a-paused-frame-is-frozen]] (D279, above Valve).
 - [[a-declared-codec-is-not-the-payloads]] (B441); [[a-flag-that-changes-state-belongs-in-the-state-machine]] (B437); [[a-dropped-field-falls-to-a-computed-default]]; [[a-flag-with-no-field-is-set-by-the-loop]].
-- [[an-unanalysed-ghidra-program-shows-no-xrefs]] (B62); [[a-decompile-drops-the-float-return]] (B666); [[clangd-on-the-sdk]]; [[lcor-is-not-in-a-worktree]]; [[a-worktree-lcor-is-a-junction]]; [[temp-is-shared-across-worktrees]]; [[check-the-worktree-before-every-git-command]]; [[merge-the-gated-sha-not-the-branch-name]]; [[a-worktree-copies-gcor-demos-never-lfs-pull]]; [[long-desktop-runs-go-while-the-owner-is-away]]; [[start-tf2-directly-and-hijack-for-a-debugger]].
 - [[a-measure-needs-focus]]; [[a-reference-count-can-depend-on-fps]]; [[per-pass-gpu-needs-a-fixed-window-condition]].
 - [[count-the-changes-before-caching-on-unchanged]] (D236); [[the-bone-clock-advances-once-a-frame]]; [[a-split-carries-its-first-use-builds]]; [[a-call-count-is-half-an-instrument]].
 - [[a-track-walk-is-a-walk-of-the-whole-recording]] (B259); [[a-win-above-0-01-ms-counts-the-target-is-1000-fps]]; [[a-post-landing-trace-overstates-playback]] — divide per-20 s rates by ~2.5.

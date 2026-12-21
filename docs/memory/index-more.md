@@ -1,0 +1,11 @@
+---
+name: index-more
+description: Memory links moved out of MEMORY.md to keep it under its read limit: older handoffs, shader and material lessons, Ghidra and worktree lessons.
+metadata:
+  type: reference
+---
+
+- Older handoffs, newest first: [[handoff-2026-12-19]] [[handoff-2026-12-18]] [[handoff-2026-12-17]] [[handoff-2026-12-16]] (GLM out till 2027-01-01) [[handoff-2026-12-14]] [[handoff-2026-12-12]] [[handoff-2026-12-09]] (main `b37add1ed`, beta.72 notes untagged) [[handoff-2026-12-02]] [[handoff-2026-11-30]] [[handoff-2026-11-29]] [[handoff-2026-11-27]] [[handoff-2026-11-26]] [[handoff-2026-11-25]] [[handoff-2026-11-24]] (beta.71) [[handoff-2026-11-17]] [[handoff-2026-11-16]] [[handoff-2026-11-14]] [[handoff-2026-11-13]] [[handoff-2026-11-11]] [[handoff-2026-11-08]] [[handoff-2026-10-31]] (beta.57) [[handoff-2026-10-21-batch-18]].
+- Shaders: [[clip-the-surface-to-the-projection]]; [[a-reflection-is-tinted-and-masked-by-the-helper]] (B521); [[fit-the-reflection-against-every-cube]] (B669); [[a-d3d9-reference-can-carry-a-driver-halo]] (B669); [[the-engine-rewrites-data-between-the-file-and-the-shader]] (B514); [[a-phong-static-prop-is-not-vertex-lit]] (B514); [[a-model-shaders-color-is-gamma]] (B514); [[an-area-light-is-evaluated-at-a-distance]] (B669).
+- Materials and lighting: [[unlitgeneric-has-no-detailtint]]; [[water-lod-lives-in-a-material-proxy]]; [[a-water-surface-is-two-faces]] (B657); [[the-hud-draws-at-tone-map-scale-one]]; [[a-modulate-output-is-a-multiplier-not-light]] (B635); [[name-the-cvar-before-filing-a-branch-unused]] (B642); [[a-pose-time-gate-misses-what-the-step-adds-after]] (B642); [[tf2-barely-uses-dynamic-lights]] (B425); [[read-the-hdr-set]]; [[auto-exposure-settles]] (D192).
+- Ghidra and worktrees: [[an-unanalysed-ghidra-program-shows-no-xrefs]] (B62); [[a-decompile-drops-the-float-return]] (B666); [[clangd-on-the-sdk]]; [[lcor-is-not-in-a-worktree]]; [[a-worktree-lcor-is-a-junction]]; [[temp-is-shared-across-worktrees]]; [[check-the-worktree-before-every-git-command]]; [[merge-the-gated-sha-not-the-branch-name]]; [[a-worktree-copies-gcor-demos-never-lfs-pull]]; [[long-desktop-runs-go-while-the-owner-is-away]]; [[start-tf2-directly-and-hijack-for-a-debugger]].
