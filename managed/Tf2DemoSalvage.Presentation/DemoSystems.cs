@@ -116,7 +116,7 @@ public sealed class DemoSystems
 
     /// <summary>
     /// Sets what the client sounds itself from the install (B415): the picker each blast the host fires is sounded with
-    /// (<see cref="SoundPresenter.ExplosionSound"/>, D283), each medigun's mode, and the scripts to precache for them.
+    /// (<see cref="ExplosionSound"/>, D283), each medigun's mode, and the scripts to precache for them.
     /// </summary>
     /// <param name="game">The install, or null when none is open.</param>
     /// <param name="carried">The items the recording's players carry (<see cref="CarriedItems.Carried"/>), for <see cref="ClientScripts"/>.</param>
@@ -132,8 +132,8 @@ public sealed class DemoSystems
         ArgumentNullException.ThrowIfNull(carried);
 
         // An earlier install's picker sounds nothing of this one's.
-        _sound.ExplosionSound = null;
-        _sound.MedigunMode = null;
+        ExplosionSound = null;
+        MedigunMode = null;
         ClientScripts = [];
 
         if (game is null || _appearances.Timeline is null || _sound.Scripts is null)
@@ -145,11 +145,11 @@ public sealed class DemoSystems
         ExplosionEffects effects = new(game.Archives.Read);
 
         // **Each blast sounds from the host that fired it** (D283), with the local team it fired under.
-        _sound.ExplosionSound = ExplosionSounds.Picker(effects, items);
+        ExplosionSound = ExplosionSounds.Picker(effects, items);
 
         // **Each medigun sounds from the host's own** (`ClientMedigun`, D283): `GetMedigunType` is
         // `CALL_ATTRIB_HOOK_INT( iMode, set_weapon_mode )` from 0.
-        _sound.MedigunMode = item => (int)(items?.HookValue(item, "set_weapon_mode", 0f) ?? 0f);
+        MedigunMode = item => (int)(items?.HookValue(item, "set_weapon_mode", 0f) ?? 0f);
         ClientScripts =
         [
             .. ExplosionSounds.Scripts(effects, items, carried.Select(static item => item.DefinitionIndex).OfType<int>()),
@@ -172,6 +172,15 @@ public sealed class DemoSystems
     /// (<see cref="ExplosionSounds.Scripts"/>, <see cref="MedigunSounds.Precached"/>, <see cref="DecapitationSounds.Name"/>); set by <see cref="AddEffectSounds"/>, empty before it or without an install.
     /// </summary>
     public IReadOnlyList<string> ClientScripts { get; private set; } = [];
+
+    /// <summary>
+    /// The script a blast plays, for the host's client to sound it with (<see cref="ClientSoundWorld.ExplosionSound"/>); set by
+    /// <see cref="AddEffectSounds"/>, null before it or without an install.
+    /// </summary>
+    public Func<SceneExplosion, string>? ExplosionSound { get; private set; }
+
+    /// <summary>An item's `set_weapon_mode` (<see cref="ClientSoundWorld.MedigunMode"/>); set as <see cref="ExplosionSound"/> is.</summary>
+    public Func<int, int>? MedigunMode { get; private set; }
 
     /// <summary>Hands a newly-opened demo to everything that reads one.</summary>
     /// <param name="timeline">The decoded demo, or null when it carried no schema.</param>

@@ -89,10 +89,8 @@ public static class TracerWhiz
 }
 
 /// <summary>
-/// **The whiz decision and `g_BulletWhiz`'s 0.1 s wait, one per deck that hears** (B876 fix 11, D270): a played frame, a seek's
-/// pre-roll (its light ticks under the demo's camera, its window under the viewer's) and the checkpoint pass all ask through
-/// one of these, so the wait a seek lands with is the playthrough's; the landing hands the pre-roll's to the played frames
-/// (`SoundPresenter.AdoptDeck`), and a checkpoint keeps the demo camera's (`SavedDeals.Whiz`).
+/// **The whiz decision and `g_BulletWhiz`'s 0.1 s wait** (B876 fix 11, D270): the sound presenter's, asked by a played frame
+/// and by each of a seek's window under the viewer's camera, so the wait a seek lands with is the playthrough's.
 /// </summary>
 public sealed class TracerWhizGate
 {
@@ -151,16 +149,6 @@ public sealed class TracerWhizGate
         return whiz;
     }
 
-    /// <summary>The wait and the last time asked, copied.</summary>
-    /// <returns>The copy.</returns>
-    public SavedWhiz Save() => new(_nextSeconds, _lastAsked);
-
-    /// <summary>Puts a copy back; null is a client that has heard no whiz.</summary>
-    /// <param name="saved">The copy, or null.</param>
-    public void Restore(SavedWhiz? saved) => (_nextSeconds, _lastAsked) = saved is { } kept ? (kept.NextSeconds, kept.LastAsked) : (0d, 0d);
+    /// <summary>A client that has heard no whiz: a level's start, or a seek's window, whose two seconds outlast the wait.</summary>
+    public void Forget() => (_nextSeconds, _lastAsked) = (0d, 0d);
 }
-
-/// <summary>A <see cref="TracerWhizGate"/>'s state (B876 fix 11).</summary>
-/// <param name="NextSeconds">`m_nextWhizTime`, demo seconds.</param>
-/// <param name="LastAsked">The client run time last asked about, in ticks.</param>
-public readonly record struct SavedWhiz(double NextSeconds, double LastAsked);

@@ -68,8 +68,8 @@ public sealed class SoundPresenterChannelPlaceTests
 
         presenter.StepClientSoundsOver(40, 0.015d, new CorpseSoundWorld(new Animation.Animating.VphysicsSurfaceProps([]), new Dictionary<int, System.Numerics.Vector3>()), models);
         presenter.Scripts = SoundScriptCatalog.Load(static _ => null);
-        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4, host: new HostReads([], [], Made: [made]));
-        presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.6, host: new HostReads([], [], Made: [made]));
+        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4, host: new HostReads([], Made: [made]));
+        presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.6, host: new HostReads([], Made: [made]));
 
         sink.Places.ShouldHaveSingleItem().Origin.ShouldNotBeNull().X.ShouldBe(x);
     }
@@ -308,13 +308,13 @@ public sealed class SoundPresenterChannelPlaceTests
     private static SoundPresenter Opened(SoundPresenter presenter, params SceneSound[] sounds)
     {
         presenter.DemoOpen = true;
-        HeardBy.AddOrUpdate(presenter, new StrongBox<HostReads>(new HostReads(sounds, [])));
+        HeardBy.AddOrUpdate(presenter, new StrongBox<HostReads>(new HostReads(sounds)));
 
         return presenter;
     }
 
     /// <summary>What the presenter's host has read.</summary>
-    private static HostReads Heard(SoundPresenter presenter) => HeardBy.TryGetValue(presenter, out StrongBox<HostReads>? heard) ? heard.Value : new([], []);
+    private static HostReads Heard(SoundPresenter presenter) => HeardBy.TryGetValue(presenter, out StrongBox<HostReads>? heard) ? heard.Value : new([]);
 
     private sealed class Sink : IAudioSink
     {

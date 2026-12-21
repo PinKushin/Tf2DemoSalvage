@@ -21,7 +21,7 @@ internal sealed record CorpseSoundWorld(VphysicsSurfaceProps Surfaces, IReadOnly
 
 /// <summary>
 /// The sounds a corpse makes as it is simulated, which no demo carries (B172): its impacts and scrapes. An entity's own,
-/// an animation event's or a footstep, are the host's (<see cref="EntityFrameSounds"/>).
+/// an animation event's or a footstep, are the host's (<see cref="ClientFrameSounds"/>).
 /// </summary>
 /// <remarks>
 /// **In the sound presenter rather than beside it**: each of these ends in <see cref="Emit"/>, and a second presenter
@@ -33,7 +33,7 @@ public sealed partial class SoundPresenter
     public ILogger ClientSoundLog { get; set; } = NullLogger.Instance;
 
     /// <summary>The sounds emitted and not yet started, for a test of what a frame emitted.</summary>
-    internal IReadOnlyList<SceneSound> Emitted => [.. _emitted.Select(static emitted => emitted.Sound)];
+    internal IReadOnlyList<SceneSound> Emitted => _emitted;
 
     /// <summary>What the stepped frame's corpses hold.</summary>
     private CorpseSoundWorld _corpses = new(new VphysicsSurfaceProps([]), new Dictionary<int, Vector3>());

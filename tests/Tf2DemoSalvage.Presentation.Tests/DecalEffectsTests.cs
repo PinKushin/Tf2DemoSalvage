@@ -57,27 +57,17 @@ public sealed class DecalEffectsTests
         new(0f, -2f, -2f, 0f, 0f, 0f, 0f, 0f, NormalX: 1f, NormalZ: 0f, WeightA: 1f),
     ];
 
-    private static readonly VphysicsSurfaceProps Surfaces = ParseSurfaces(
+    internal static readonly VphysicsSurfaceProps Surfaces = ParseSurfaces(
         "\"default\" { \"bulletimpact\" \"Default.BulletImpact\" } \"flesh\" { \"bulletimpact\" \"Flesh.BulletImpact\" }");
-
-    private static readonly Dictionary<string, SoundScriptEntry> Scripts = new[] { "Default.BulletImpact", "Flesh.BulletImpact" }
-        .ToDictionary(
-            static name => name,
-            static name => new SoundScriptEntry(
-                name, 1, new SoundRange(1f, 1f), new SoundRange(100f, 100f), new SoundRange(75f, 75f), [name + ".wav"]),
-            StringComparer.OrdinalIgnoreCase);
 
     private static readonly MapLevel Empty = new(
         null, null, null, new Dictionary<int, string>(), null, null, null, [], [], [], [], null, new VertexNormals([], []));
 
     /// <summary>A shooter and a victim standing still, and the server's impact on the victim arriving at tick 100.</summary>
-    private static readonly DemoTimeline Timeline = ImpactTimeline(Blue);
+    private static readonly DemoTimeline Timeline = Hosted.Build(ImpactBytes(Blue));
 
     /// <summary>The same with the victim on <paramref name="victimTeam"/>, and the impact's damage bits <see cref="Red"/>.</summary>
-    private static DemoTimeline ImpactTimeline(int victimTeam) => Hosted.Build(ImpactBytes(victimTeam));
-
-    /// <summary>The demo <see cref="ImpactTimeline"/> is built from.</summary>
-    private static byte[] ImpactBytes(int victimTeam) => SyntheticEffects.Demo(
+    internal static byte[] ImpactBytes(int victimTeam) => SyntheticEffects.Demo(
         [
             new(Shooter, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(100f, 0f, -40f, Red)),
             new(Victim, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, -40f, victimTeam)),
@@ -109,7 +99,7 @@ public sealed class DecalEffectsTests
         return props;
     }
 
-    private static ImpactDecals Decals() =>
+    internal static ImpactDecals Decals() =>
         new(
             DecalEmitters.Parse(Encoding.UTF8.GetBytes(DecalScript)),
             new DecalMaterials(
@@ -134,7 +124,7 @@ public sealed class DecalEffectsTests
     }
 
     internal static DecalContent Content(IReadOnlyList<ShotImpact>? bullets = null, bool blood = true) =>
-        new(new DecalMap(Empty, bullets ?? [], Decals(), SolidBrushEntities.None, Assets(blood)), Surfaces, Scripts);
+        new(new DecalMap(Empty, bullets ?? [], Decals(), SolidBrushEntities.None, Assets(blood)), Surfaces);
 
     private static DecalFrame Frame(int tick, params ScenePlayer[] shown) =>
         new(
@@ -146,7 +136,6 @@ public sealed class DecalEffectsTests
             default,
             2048,
             50,
-            null,
             Hosted.Fired(Timeline)?.Dispatches);
 
     /// <summary>The presenter over a victim posed and skinned, a device holding his model, and what was logged.</summary>
@@ -269,7 +258,7 @@ public sealed class DecalEffectsTests
     {
         (DecalEffects decals, FakeDecalUpload device, _, RecordingLogger log) = Presenter();
 
-        decals.StepOver(Frame(ImpactLands), Content(), device).ShouldHaveSingleItem("the server's impact sounds where it decals (D283)");
+        decals.StepOver(Frame(ImpactLands), Content(), device);
 
         ModelDecals pool = device.ModelDecals.ShouldNotBeNull();
 
@@ -419,49 +408,35 @@ public sealed class DecalEffectsTests
     internal static ShotImpact Missed(int bullet = 0, int team = Red) =>
         new(0, bullet, BulletTick, Shooter, team, (100f, 0f, 0f), (-500f, 0f, 0f), (-900f, 0f, 0f), 0);
 
-    private static IReadOnlyList<SceneSound> FleshSounds(int bullet) => ImpactSounds.For(
-        new BulletLanding(BulletTick, (0f, 0f, 0f), "Flesh.BulletImpact", false)
-        {
-            Order = BulletStrikes.ShotOrder(0, bullet),
-        },
-        ImpactSounds.SeedFor(bullet),
-        Scripts);
-
     [Test]
-    public void StepOver_AClientBulletThatEndsOnAnEnemy_SoundsOnHimAndDecalsHisModel()
+    public void StepOver_AClientBulletThatEndsOnAnEnemy_DecalsHisModel()
     {
         (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
 
-        IReadOnlyList<SceneSound> heard = decals.StepOver(Frame(BulletTick), Content([Pellet()]), device);
+        decals.StepOver(Frame(BulletTick), Content([Pellet()]), device);
 
-        heard.ShouldNotBeEmpty();
-        heard.ShouldBe(FleshSounds(0), "flesh's bulletimpact at the trace's end, in the shot's place in the stream");
         device.ModelDecals.ShouldNotBeNull().For(Victim).ShouldNotBeNull().Batches.ShouldHaveSingleItem().MaterialIndex.ShouldBe(BloodMaterial);
     }
 
     /// <remarks>
     /// **A pre-roll tick steps the decals as a played frame at that tick does** (D270): no device, so nothing is uploaded,
-    /// but the same landings are heard and the same decals placed, so the landing draws the playthrough's. Two enemies'
-    /// pellets a tick apart, stepped one frame a tick on one presenter with a device and on another without.
+    /// but the same decals are placed, so the landing draws the playthrough's. Two enemies' pellets a tick apart, stepped one
+    /// frame a tick on one presenter with a device and on another without.
     /// </remarks>
     [Test]
-    public void StepOver_WithoutADevice_HearsAndPlacesWhatAPlayedFrameDoes()
+    public void StepOver_WithoutADevice_PlacesWhatAPlayedFrameDoes()
     {
         (DecalEffects played, FakeDecalUpload device, _, _) = Presenter();
         (DecalEffects preRoll, _, _, _) = Presenter();
         DecalContent content = Content([Pellet(), Pellet() with { Shot = 1, Tick = BulletTick + 1 }]);
-        List<SceneSound> heard = [];
-        List<SceneSound> dealt = [];
 
         for (int tick = BulletTick - 2; tick <= BulletTick + 2; tick++)
         {
-            heard.AddRange(played.StepOver(Frame(tick), content, device));
-            dealt.AddRange(preRoll.StepOver(Frame(tick), content, device: null));
+            played.StepOver(Frame(tick), content, device);
+            preRoll.StepOver(Frame(tick), content, device: null);
         }
 
-        heard.Select(static sound => sound.Tick).Distinct().ShouldBe([BulletTick, BulletTick + 1], "the control: both pellets heard, each at its tick");
         played.ModelDecalCount.ShouldBe(2, "the control: the played frames decal both");
-        dealt.ShouldBe(heard);
         preRoll.ModelDecalCount.ShouldBe(2);
     }
 
@@ -506,9 +481,8 @@ public sealed class DecalEffectsTests
             Pellet() with { Shot = 2000, Tick = BulletTick + 1 },
         ];
 
-        IReadOnlyList<SceneSound> heard = decals.StepOver(Frame(BulletTick), Content(bullets), device);
+        decals.StepOver(Frame(BulletTick), Content(bullets), device);
 
-        heard.ShouldBe(FleshSounds(0));
         decals.ModelDecalCount.ShouldBe(1);
         decals.ModelDecalExamined.ShouldBe((0, 1), "the server's impact and every other bullet are outside the window");
     }
@@ -525,66 +499,42 @@ public sealed class DecalEffectsTests
     }
 
     [Test]
-    public void StepOver_AClientBulletATeammateStopped_IsSilentAndLeavesNothing()
+    public void StepOver_AClientBulletATeammateStopped_LeavesNothing()
     {
         (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
 
-        decals.StepOver(Frame(BulletTick), Content([Pellet(team: Blue)]), device).ShouldBeEmpty("only an enemy gets UTIL_ImpactTrace");
+        decals.StepOver(Frame(BulletTick), Content([Pellet(team: Blue)]), device);
+
+        decals.ModelDecalCount.ShouldBe(0, "only an enemy gets UTIL_ImpactTrace");
+    }
+
+    [Test]
+    public void StepOver_TwoPelletsOfOneShotOnTheSameSpot_EachLeaveADecal()
+    {
+        (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
+
+        decals.StepOver(Frame(BulletTick), Content([Pellet(0), Pellet(1)]), device);
+
+        decals.ModelDecalCount.ShouldBe(2, "the shot's group drops a repeated sound, never a decal");
+    }
+
+    [Test]
+    public void StepOver_AClientBulletIntoWater_DecalsNobody()
+    {
+        (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
+
+        decals.StepOver(Frame(BulletTick), Content([Pellet() with { WaterEntry = (50f, 0f, 0f) }]), device);
 
         decals.ModelDecalCount.ShouldBe(0);
     }
 
     [Test]
-    public void StepOver_TwoPelletsOfOneShotOnTheSameSpot_SoundOnce()
+    public void StepOver_AClientBulletThatMissesEveryone_DecalsNobody()
     {
         (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
 
-        IReadOnlyList<SceneSound> heard = decals.StepOver(Frame(BulletTick), Content([Pellet(0), Pellet(1)]), device);
+        decals.StepOver(Frame(BulletTick), Content([Missed()]), device);
 
-        heard.ShouldBe(FleshSounds(0), "ImpactSoundGroup: the same sound within 300 units of one this shot played");
-        decals.ModelDecalCount.ShouldBe(2, "and each pellet still leaves its own decal");
-    }
-
-    /// <remarks>
-    /// **A shot's sound group lasts its own landing** (`StartGroupingSounds`/`EndGroupingSounds` around one
-    /// `FX_FireBullets`, `tf_fx_shared.cpp:40-99`; B876): a step back and the same shot landing again — playing on after a
-    /// rewind — is heard again, as it was the first time, rather than refused by the group its first landing left open.
-    /// </remarks>
-    [Test]
-    public void StepOver_AShotLandingAgainAfterAStepBack_IsHeardAgain()
-    {
-        (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
-        DecalContent content = Content([Pellet()]);
-
-        decals.StepOver(Frame(BulletTick), content, device).ShouldBe(FleshSounds(0), "the control: heard the first time");
-        decals.StepOver(Frame(BulletTick - 1), content, device);
-
-        decals.StepOver(Frame(BulletTick), content, device).ShouldBe(FleshSounds(0));
-    }
-
-    [Test]
-    public void StepOver_AClientBulletIntoWater_SoundsNowhereAndDecalsNobody()
-    {
-        (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
-
-        decals.StepOver(Frame(BulletTick), Content([Pellet() with { WaterEntry = (50f, 0f, 0f) }]), device).ShouldBeEmpty();
-
-        decals.ModelDecalCount.ShouldBe(0);
-    }
-
-    [Test]
-    public void StepOver_AClientBulletThatMissesEveryone_SoundsOnTheWorldBehind()
-    {
-        (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
-
-        IReadOnlyList<SceneSound> heard = decals.StepOver(Frame(BulletTick), Content([Missed()]), device);
-
-        heard.ShouldBe(
-            ImpactSounds.For(
-                new BulletLanding(BulletTick, (-500f, 0f, 0f), "Default.BulletImpact", false) { Order = BulletStrikes.ShotOrder(0, 0) },
-                ImpactSounds.SeedFor(0),
-                Scripts),
-            "the struck texinfo's surface, at the world's end");
         decals.ModelDecalCount.ShouldBe(0);
     }
 
@@ -676,8 +626,7 @@ public sealed class DecalEffectsTests
                             PropTransform.Identity),
                     },
                 }),
-            Surfaces,
-            Scripts);
+            Surfaces);
 
     /// <summary>A bullet that stops on the prop, coming along −x.</summary>
     private static ShotImpact OnTheProp() =>
@@ -733,7 +682,7 @@ public sealed class DecalEffectsTests
         };
 
         decals.StepOver(
-            Frame(50), new DecalContent(new DecalMap(Empty, [onTheProp], Decals(), SolidBrushEntities.None, assets), Surfaces, Scripts), device);
+            Frame(50), new DecalContent(new DecalMap(Empty, [onTheProp], Decals(), SolidBrushEntities.None, assets), Surfaces), device);
 
         ModelDecals pool = device.ModelDecals.ShouldNotBeNull();
         pool.Holds(DecalReplay.StaticPropKey(0)).ShouldBeTrue("the control: this step placed the prop's decal");
@@ -745,7 +694,7 @@ public sealed class DecalEffectsTests
     {
         (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
 
-        decals.StepOver(Frame(ImpactLands), new DecalContent(new DecalMap(Empty, [], Decals(), SolidBrushEntities.None, null), Surfaces, Scripts), device);
+        decals.StepOver(Frame(ImpactLands), new DecalContent(new DecalMap(Empty, [], Decals(), SolidBrushEntities.None, null), Surfaces), device);
 
         device.Uploads.ShouldBeEmpty();
         device.ModelDecals.ShouldBeNull();
@@ -790,165 +739,14 @@ public sealed class DecalEffectsTests
         Enumerable.Range(0, 6).Where(DecalEffects.DrawnVertices(batches, 6, body: 0, null)).ShouldBe([0, 1, 2, 3, 4, 5], "no parts: every run");
     }
 
-    /// <remarks>
-    /// D283: the server's `Impact` on an entity sounds as the host fires it, through <see cref="DecalEffects.Step"/>, at its
-    /// origin with its surfaceprop, at its own place in the stream, drawn from its number among the dispatches fired as a
-    /// server impact on the world is, in the frame that fired it (<see cref="SceneEffectDispatch.LandsAt"/>). The control:
-    /// the frame before it hears nothing.
-    /// </remarks>
     [Test]
-    public void StepOver_AServerImpactOnAnEntity_SoundsInTheFrameItFiresIn()
-    {
-        (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
-        SceneEffectDispatch dispatch = Hosted.Fired(Timeline).ShouldNotBeNull().Dispatches.All.Single();
-
-        decals.StepOver(Frame(dispatch.LandsAt - 1), Content(), device).ShouldBeEmpty();
-
-        // The surface file's reader lowercases what it reads; the soundscripts are looked up without regard to case.
-        decals.StepOver(Frame(dispatch.LandsAt), Content(), device).ShouldBe(
-            ImpactSounds.For(
-                new BulletLanding(dispatch.Tick, (0f, 0f, 0f), "flesh.bulletimpact", true)
-                {
-                    Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, dispatch.TempEntity, 0),
-                    Reliable = dispatch.Reliable,
-                },
-                ImpactSounds.SeedFor(-32),
-                Scripts));
-    }
-
-    /// <remarks>
-    /// D283: the step runs beside the drawn host, one frame at each of its playback ticks, as `FramePresenter` steps it, so
-    /// the impact is in the feed only from the frame that fired it — a tick after its fire tick when it was due inside the
-    /// tick before (`DemoHost.FiredTick`). It sounds once, in that frame. The control: the host fired it, stamped.
-    /// </remarks>
-    [Test]
-    public void StepOver_BesideAPlayingHost_SoundsAServerImpactOnAnEntityOnceInTheFrameThatFiredIt()
-    {
-        (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
-        List<(int Frame, int Sounds)> heard = [];
-
-        DemoHost host = SyntheticEffects.Played(
-            ImpactBytes(Blue),
-            played =>
-            {
-                if (played.Frame is not null)
-                {
-                    DecalFrame frame = Frame(played.PlaybackTick) with { Dispatches = played.Effects.Dispatches };
-                    heard.Add((played.PlaybackTick, decals.StepOver(frame, Content(), device).Count));
-                }
-            });
-
-        SceneEffectDispatch fired = host.Effects.Dispatches.All.Single();
-        fired.Struck.ShouldNotBeNull("the control: the host stamped it");
-        heard.Where(static frame => frame.Sounds > 0).ShouldBe([(fired.FrameTick.ShouldNotBeNull(), 1)], string.Join(" ", heard));
-    }
-
-    /// <summary>A frame of <paramref name="timeline"/>, reading its host's fired dispatches.</summary>
-    private static DecalFrame FrameOf(DemoTimeline timeline, int tick) =>
-        Frame(tick) with
-        {
-            Timeline = timeline,
-            Dispatches = Hosted.Fired(timeline)?.Dispatches,
-        };
-
-    /// <remarks>
-    /// D283 group G: the server's `Impact` on the world sounds as the host makes it, through <see cref="DecalEffects.Step"/>,
-    /// at its own place in the stream and with its own reliability, outside any shot's sound group; `UTIL_ImpactTrace` lets
-    /// nothing through on the sky. The control: the same impact on the sky beside it, at the same tick.
-    /// </remarks>
-    [Test]
-    public void StepOver_AServerImpactOnTheWorld_SoundsAtItsPlaceAndTheSkyIsSilent()
-    {
-        (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
-        ShotImpact onAWall = new(-1, 0, 50, Shooter, Red, (0f, 0f, 0f), (10f, 20f, 30f), (40f, 0f, 0f), 0, SurfaceProp: Flesh)
-        {
-            Place = 7,
-            Reliable = true,
-        };
-
-        decals.StepOver(Frame(50), Content([onAWall with { Shot = -2, Texinfo = 1 }, onAWall]), device).ShouldBe(
-            ImpactSounds.For(
-                new BulletLanding(50, (10f, 20f, 30f), "flesh.bulletimpact", false)
-                {
-                    Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 7, 0),
-                    Reliable = true,
-                },
-                ImpactSounds.SeedFor(-32),
-                Scripts));
-    }
-
-    /// <remarks>
-    /// B796: `ImpactCallback` (`tf_fx_impacts.cpp:35`) plays nothing when `m_nDamageType` — the damage BITS — equals the
-    /// struck entity's team number; `DMG_BULLET` is 2, `TF_TEAM_RED`. The fixture's bits are <see cref="Red"/>.
-    /// </remarks>
-    [TestCase(Red, 0, TestName = "StepOver_AServerImpactWhoseDamageBitsEqualTheStruckPlayersTeam_IsSilent")]
-    [TestCase(Blue, 1, TestName = "StepOver_AServerImpactWhoseDamageBitsNameAnotherTeam_Sounds")]
-    public void StepOver_AServerImpactOnAPlayer_IsGatedByHisTeam(int victimTeam, int expected) =>
-        StepAtTheImpact(ImpactTimeline(victimTeam)).Count.ShouldBe(expected);
-
-    /// <summary>What one step at <paramref name="timeline"/>'s one dispatch hears.</summary>
-    private static IReadOnlyList<SceneSound> StepAtTheImpact(DemoTimeline timeline)
-    {
-        (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
-        int tick = Hosted.Fired(timeline).ShouldNotBeNull().Dispatches.All.Single().LandsAt;
-
-        return decals.StepOver(FrameOf(timeline, tick), Content(), device);
-    }
-
-    /// <summary>A non-player entity — a weapon, standing in for a building — on a team, and the server's impact on it.</summary>
-    private static DemoTimeline EntityImpactTimeline(int entityTeam)
-    {
-        const int Struck = 5;
-
-        return Hosted.Build(SyntheticEffects.Demo(
-            [
-                new(Shooter, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(100f, 0f, -40f, Blue)),
-                new(Struck, SyntheticEffects.WeaponClass, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
-                {
-                    // An item and a place (its owner's) make a track; a building has its model and origin.
-                    ["m_iItemDefinitionIndex"] = PropertyValue.FromInt(13),
-                    ["m_fEffects"] = PropertyValue.FromInt(0x001),
-
-                    // A handle is slot and serial; the fixture gives each entity its slot as its serial.
-                    ["m_hOwnerEntity"] = PropertyValue.FromInt(Shooter | (Shooter << 11)),
-                    ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(entityTeam),
-                }),
-            ],
-            [string.Empty, "Impact"],
-            [],
-            [],
-            new SyntheticEffects.Effect(100, "CTEEffectDispatch", new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
-            {
-                ["m_iEffectName"] = PropertyValue.FromInt(1),
-                ["entindex"] = PropertyValue.FromInt(Struck),
-                ["m_vStart[0]"] = PropertyValue.FromFloat(100f),
-                ["m_nSurfaceProp"] = PropertyValue.FromInt(Flesh + 1),
-                ["m_nDamageType"] = PropertyValue.FromInt(Red),
-            })));
-    }
-
-    [TestCase(Red, 0, TestName = "StepOver_AServerImpactOnAnEntityOfTheDamageBitsTeam_IsSilent")]
-    [TestCase(Blue, 1, TestName = "StepOver_AServerImpactOnAnEntityOfAnotherTeam_Sounds")]
-    [TestCase(1, 1, TestName = "StepOver_AServerImpactOnAnEntityBelowTheFirstGameTeam_Sounds")]
-    public void StepOver_AServerImpactOnANonPlayer_IsGatedByItsTeam(int entityTeam, int expected)
-    {
-        DemoTimeline timeline = EntityImpactTimeline(entityTeam);
-
-        // The control: the host read the struck entity as it fired, on the team asked for.
-        Hosted.Fired(timeline).ShouldNotBeNull().Dispatches.All.Single().Struck.ShouldBe(new StruckEntity(entityTeam, null));
-
-        StepAtTheImpact(timeline).Count.ShouldBe(expected);
-    }
-
-    [Test]
-    public void StepOver_AClientBulletWhoseDamageBitsEqualTheVictimsTeam_IsSilentAndLeavesNothing()
+    public void StepOver_AClientBulletWhoseDamageBitsEqualTheVictimsTeam_LeavesNothing()
     {
         (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
 
-        decals.StepOver(Frame(BulletTick), Content([Pellet() with { DamageType = Blue }]), device)
-            .ShouldBeEmpty("ImpactCallback: no Impact and no sound");
+        decals.StepOver(Frame(BulletTick), Content([Pellet() with { DamageType = Blue }]), device);
 
-        decals.ModelDecalCount.ShouldBe(0);
+        decals.ModelDecalCount.ShouldBe(0, "ImpactCallback: no Impact");
     }
 
     /// <summary>B797: the server's impact on static prop 0 — the world with hitbox 1 — coming along −x.</summary>
@@ -957,31 +755,6 @@ public sealed class DecalEffectsTests
         {
             StaticProp = 0,
         };
-
-    [Test]
-    public void StepOver_AServerImpactOnAStaticProp_SoundsWithTheDispatchsSurfaceAtItsOrigin()
-    {
-        (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
-
-        // `PlayImpactSound` with the server's surfaceprop, which the trace's own does not replace on the same entity.
-        decals.StepOver(Frame(50), Content([OnStaticPropZero(Flesh)]), device).ShouldBe(
-            ImpactSounds.For(
-                new BulletLanding(50, (0f, 0f, 0f), "flesh.bulletimpact", false) { Order = BulletStrikes.ShotOrder(0, 0) },
-                ImpactSounds.SeedFor(-32),
-                Scripts));
-    }
-
-    /// <remarks>
-    /// B797 review 1: `PlayImpactSound` (`fx_impact.cpp:378-381`) takes the client trace's surface when the server named
-    /// none (surfaceprop 0) — a static prop's `$surfaceprop`. The control names flesh itself, which the trace's does not
-    /// replace.
-    /// </remarks>
-    [TestCase(0, ExpectedResult = "flesh.bulletimpact")]
-    [TestCase(Flesh, ExpectedResult = "flesh.bulletimpact")]
-    public string? WorldLanding_AServerPropImpactNamingNoSurface_SoundsAsThePropsOwn(int serverSurface) =>
-        DecalEffects.WorldLanding(
-            OnStaticPropZero(serverSurface) with { StudioSurfaceProp = serverSurface == 0 ? Flesh : 0 }, Decals(), Surfaces)?
-            .ImpactSound;
 
     [Test]
     public void StepOver_AServerImpactOnAStaticProp_HoldsThePropsDecal()
@@ -1005,7 +778,7 @@ public sealed class DecalEffectsTests
 
         decals.StepOver(
             Frame(50),
-            new DecalContent(new DecalMap(Empty, [OnStaticPropZero(0)], Decals(), SolidBrushEntities.None, assets), Surfaces, Scripts),
+            new DecalContent(new DecalMap(Empty, [OnStaticPropZero(0)], Decals(), SolidBrushEntities.None, assets), Surfaces),
             device);
 
         device.ModelDecals.ShouldNotBeNull()

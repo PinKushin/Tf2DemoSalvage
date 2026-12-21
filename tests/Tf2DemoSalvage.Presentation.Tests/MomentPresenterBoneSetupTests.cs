@@ -75,7 +75,6 @@ public sealed class MomentPresenterBoneSetupTests
             presenter,
             new SoundPresenter(new Audio.SoundscapeSystem(new Audio.ActiveLoops(), static _ => null, NullLogger.Instance), new Audio.ActiveLoops(), static _ => null, NullLogger.Instance),
             NullLogger.Instance,
-            NullLogger.Instance,
             NullLogger.Instance);
         ViewFrame Frame(double shown) =>
             new(timeline, null, null, (int)shown, shown, true, false, null, 1280, 720, 0.016f, timeline.IntervalPerTick, true, true, true, 2048, 50) { TransportPaused = false };

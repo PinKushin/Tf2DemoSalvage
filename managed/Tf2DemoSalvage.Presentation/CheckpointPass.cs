@@ -161,14 +161,11 @@ public sealed class CheckpointPass : IDisposable
 
             for (int tick = timeline.FirstTick; tick <= timeline.LastTick && !token.IsCancellationRequested; tick++)
             {
-                posing.Step.Step(tick, posing.Deals, posing.ViewDeals);
+                posing.Step.Step(tick);
 
                 // Before the tick is published, as its checkpoint is (`Reached`).
                 shots?[tick - timeline.FirstTick] = posing.Step.Shot;
-                kept += Into.Keep(
-                    tick, posing.Models, posing.Moments.Source, LightStep.SaveDecks(posing.Deals, posing.ViewDeals), drawn: shots is not null, decals: posing.Decals)
-                    ? 1
-                    : 0;
+                kept += Into.Keep(tick, posing.Models, posing.Moments.Source, drawn: shots is not null, decals: posing.Decals) ? 1 : 0;
                 Volatile.Write(ref _reached, tick);
             }
 
@@ -201,47 +198,20 @@ public sealed record Posing(DemoTimeline Timeline, EntityModelSet Models, Moment
     /// <summary>Its light step.</summary>
     internal LightStep Step { get; } = new(Moments, Moment, Models);
 
-    /// <summary>Deals what each tick's played frame deals, silently, into the deck each checkpoint keeps (B876); null keeps none.</summary>
-    public SoundPresenter? Deals { get; init; }
-
     /// <summary>
-    /// The demo camera's deck beside <see cref="Deals"/> (D272; B876 fix 8c item 2): the same deals plus the view's, kept in
-    /// each checkpoint for a seek watched with that camera; null keeps none. Its own presenter, never <see cref="Deals"/>.
+    /// Places a tick's decals, as the demo's camera posed it (`DecalEffects.Advance` of the pass's own, D270); null places none.
     /// </summary>
-    public SoundPresenter? ViewDeals { get; init; }
-
-    /// <summary>
-    /// The decal step at a tick, as the demo's camera posed it (`DecalEffects.Advance` of the pass's own, D270): its decals
-    /// placed, and its client bullets' landing sounds dealt; null places and hears none.
-    /// </summary>
-    public Func<int, IReadOnlyList<SceneSound>>? Landings
+    public Action<int>? Places
     {
-        get => Step.Landings;
-        init => Step.Landings = value;
+        get => Step.Decals;
+        init => Step.Decals = value;
     }
 
-    /// <summary>Copies the decals <see cref="Landings"/> placed, for each checkpoint (`DecalEffects.SaveDecals`, D270); null keeps none.</summary>
+    /// <summary>Copies the decals <see cref="Places"/> placed, for each checkpoint (`DecalEffects.SaveDecals`, D270); null keeps none.</summary>
     public Func<object?>? Decals { get; init; }
 
     /// <summary>
-    /// What the walk read and made through a tick, for its decks (D283; `DemoPlayback.WalkedThrough`): the pass's moments have
-    /// no host of their own. Null hears nothing a host reads.
-    /// </summary>
-    public Func<int, HostReads?>? Heard
-    {
-        get => Step.Heard;
-        init => Step.Heard = value;
-    }
-
-    /// <summary>The whizzes the demo's camera hears at a tick (`BurstEffects.WhizzesAt` of the pass's own, B876 fix 11); null hears none.</summary>
-    public Func<int, FreeCamera, TracerWhizGate, IReadOnlyList<SceneSound>>? Whizzes
-    {
-        get => Step.Whizzes;
-        init => Step.Whizzes = value;
-    }
-
-    /// <summary>
-    /// The demo's own camera, which the pass culls, sets bones up and deals by (D272); a `DemoCamera` of the pass's own, never
+    /// The demo's own camera, which the pass culls and sets bones up by (D272); a `DemoCamera` of the pass's own, never
     /// the window's, asked once a tick in order. Null draws nothing, and the checkpoints then hold no draw-dependent state.
     /// </summary>
     public Func<double, DemoShot>? Camera

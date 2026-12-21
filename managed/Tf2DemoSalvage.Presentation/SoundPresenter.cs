@@ -35,25 +35,20 @@ public readonly record struct SoundPhases(
     long Voice = 0);
 
 /// <summary>
-/// What the sounds take from a host (D283): the `svc_Sounds` it read, the blasts it fired, its mediguns' sound acts and
-/// the corpses it built, each in frame order.
+/// What the sounds take from a host (D283): the `svc_Sounds` it read and the sounds its client made, each in frame order.
 /// </summary>
 /// <param name="Sounds">Every sound it read (<see cref="DemoHost.Sounds"/>).</param>
-/// <param name="Blasts">Every blast it fired (<see cref="ExplosionFeed.All"/>), each sounded by `TFExplosionCallback`.</param>
-/// <param name="Mediguns">Every act of its mediguns' sound patches (<see cref="DemoHost.MedigunSounds"/>); null for none.</param>
-/// <param name="Corpses">Every corpse it built (<see cref="CorpseFeed.All"/>), a decapitation sounding (<see cref="DecapitationSounds"/>); null for none.</param>
+/// <param name="Made">Every sound its client made, dealt (<see cref="ClientFrameSounds.Made"/>); null for none.</param>
+/// <param name="Loops">The loops of those playing now (<see cref="ClientFrameSounds.Loops"/>); null for none.</param>
 /// <param name="Through">
 /// The tick it has read through (<see cref="DemoHost.PlaybackTick"/>), or null for every tick asked: a frame drawn at a tick
 /// can stand a tick short of it (the float frame time, B954), and what it has not read yet it has not heard.
 /// </param>
-/// <param name="Made">Every sound its entities made: animation events, footsteps, landings (<see cref="EntityFrameSounds"/>); null for none.</param>
 public readonly record struct HostReads(
     IReadOnlyList<SceneSound> Sounds,
-    IReadOnlyList<SceneExplosion> Blasts,
-    IReadOnlyList<SceneMedigunSound>? Mediguns = null,
-    IReadOnlyList<SceneRagdoll>? Corpses = null,
-    int? Through = null,
-    IReadOnlyList<SceneSound>? Made = null)
+    IReadOnlyList<SceneSound>? Made = null,
+    IReadOnlyCollection<SceneSound>? Loops = null,
+    int? Through = null)
 {
     /// <summary>A host's reads, or null with no host: the client has read nothing, so nothing of it sounds.</summary>
     /// <param name="host">The host, or null.</param>
@@ -62,8 +57,7 @@ public readonly record struct HostReads(
         host is null
             ? null
             : new HostReads(
-                host.Sounds, host.Effects.Explosions.All, host.MedigunSounds.All, host.Corpses.All, host.PlaybackTick,
-                host.Entities?.ClientSounds?.Made);
+                host.Sounds, host.Entities?.ClientSounds?.Made, (host.Entities?.ClientSounds as ClientFrameSounds)?.Loops, host.PlaybackTick);
 
     /// <summary>The last tick heard of a frame at <paramref name="tick"/>: the tick, or the host's own where it stands short.</summary>
     /// <param name="host">The reads, or null.</param>
@@ -297,25 +291,20 @@ public sealed partial class SoundPresenter(
         get => _demoOpen;
         set
         {
-            // A new demo plays from its start. The deck is NOT cleared: its flags live in soundemittersystem.dll for the
+            // A new demo plays from its start. The view's deck is NOT cleared: its flags live in soundemittersystem.dll for the
             // life of the process, across demos and maps alike (B504).
-            // An adopted pre-roll's landing is the old demo's: forgotten here, since the old demo's seek left it for a frame
+            // A seek's landing not yet taken is the old demo's: forgotten here, since the old demo's seek left it for a frame
             // that never came (round 16, all four seats), and a new demo's first pass need not be a skip (a fresh move
-            // that was a played step, `FrameSkip.Take` false; round 11). And so are a
-            // checkpoint's deck not yet taken and the view's logged deals (round 17, Sonnet, Fable): the first would replace
-            // the new demo's deck at its first sound past the old checkpoint's tick, the second merge the old demo's view deals
-            // into the new demo's first adoption under another camera.
+            // that was a played step, `FrameSkip.Take` false; round 11).
             // And the client state a level start resets (round 18, all four seats): the whiz timer, which
             // `CBulletWhizTimer::LevelInitPreEntity` zeroes (clientsideeffects_test.cpp:192-195).
             _demoOpen = value;
             _playedTo = null;
             _heardTo = null;
-            _heardCounts = HeardCounts.ByTick;
+            _heardMade = int.MaxValue;
             Jumped = false;
-            _rebuiltTo = null;
-            _checkpointDeck = null;
-            _dealtLog.Clear();
-            Whizzes.Restore(null);
+            _landsSeek = false;
+            Whizzes.Forget();
         }
     }
 
@@ -331,19 +320,46 @@ public sealed partial class SoundPresenter(
     /// </summary>
     private int? _heardTo;
 
-    /// <summary>How much of what the host made was heard through <see cref="_heardTo"/>: a tick can have several frames.</summary>
-    private HeardCounts _heardCounts = HeardCounts.ByTick;
+    /// <summary>
+    /// How many of the sounds the host made were heard through <see cref="_heardTo"/>, or <see cref="int.MaxValue"/> to go by
+    /// the tick alone: above the tick rate the host runs several frames at one tick, each stamping what it makes with it.
+    /// </summary>
+    private int _heardMade = int.MaxValue;
 
-    /// <summary>Moves <see cref="_heardTo"/> past a pass: through what its host read, or to the tick a skip landed on.</summary>
-    private void HeardPast(HostReads? host, int tick)
+    /// <summary>The host's loops playing at the last pass (<see cref="HostReads.Loops"/>): what a landing's are compared with.</summary>
+    private readonly List<SceneSound> _loopsHeard = [];
+
+    /// <summary>
+    /// Moves <see cref="_heardTo"/> past a pass: through what its host read, or to the tick a skip landed on, whatever was
+    /// made by then unheard.
+    /// </summary>
+    private void HeardPast(HostReads? host, int tick, bool landed)
     {
-        if (host is not null || _repositioned)
+        if (host is not null || landed)
         {
             int through = HostReads.HeardThrough(host, tick);
 
             _heardTo = through;
-            _heardCounts = host is { } reads ? HeardCounts.Of(reads, through) : HeardCounts.ByTick;
+            _heardMade = host is { Made: { } made } ? MadeAfter(made, through) : int.MaxValue;
         }
+
+        if (host is { Loops: { } playing })
+        {
+            _loopsHeard.Clear();
+            _loopsHeard.AddRange(playing);
+        }
+    }
+
+    /// <summary>The first of a host's made sounds after a tick, found from the end, where a played frame's are.</summary>
+    private static int MadeAfter(IReadOnlyList<SceneSound> made, int after)
+    {
+        int start = made.Count;
+        while (start > 0 && made[start - 1].Tick > after)
+        {
+            start--;
+        }
+
+        return start;
     }
 
     /// <summary>Whether the last <see cref="Update"/> landed a reload: every channel was stopped (B550).</summary>
@@ -440,16 +456,13 @@ public sealed partial class SoundPresenter(
     /// </summary>
     /// <param name="move">The frame's skip decision, or null.</param>
     /// <remarks>
-    /// **Not dealt** (B918 review, Sonnet): such a frame does not advance the last tick taken either, so dealing the emits alone
-    /// would put them ahead of the host's sounds the next pass deals for the same ticks, past a pending checkpoint deck, and
-    /// into a deal log nothing trims. The deck's divergence on these frames, read and emitted alike, is the one before this fix.
-    /// What the host read or made over a sat-out frame's ticks, decapitations included, plays at the next pass, which takes
-    /// the span from the last tick taken (or skips it, past `CatchUpTicks`).
+    /// The view's emits are not dealt either (B918 review, Sonnet). What the host read or made over a sat-out frame's ticks
+    /// plays at the next pass, which takes the span from the last tick taken (or skips it, past `CatchUpTicks`).
     /// </remarks>
     public void SitOut(FrameSkip? move)
     {
         Pass(move);
-        ClearEmitted();
+        _emitted.Clear();
     }
 
     /// <summary>The soundscripts the game loaded, or null until an install is opened.</summary>
@@ -473,65 +486,21 @@ public sealed partial class SoundPresenter(
         {
             field = value;
             ForgetPatches(_levelStops);
+
+            // The mediguns' loops are the host's patches, which the level change shuts down the same way.
+            foreach (SceneSound loop in _loopsHeard)
+            {
+                _levelStops.Add((loop.EntityIndex, loop.Channel, loop.Name));
+            }
+
+            _loopsHeard.Clear();
         }
     }
 
-    /// <summary>
-    /// The script a blast plays (`ExplosionEffects.SoundFor` with its item's replacement for the local team it fired under,
-    /// `tf_fx_explosions.cpp:127-157`), or null to sound no blast: set with the level's install (<c>DemoSystems.AddEffectSounds</c>).
-    /// </summary>
-    public Func<SceneExplosion, string>? ExplosionSound { get; set; }
-
-    /// <summary>
-    /// An item's `set_weapon_mode`, which picks a medigun's loop (`GetMedigunType`), or null for the stock type: set with the
-    /// level's install (<c>DemoSystems.AddEffectSounds</c>).
-    /// </summary>
-    public Func<int, int>? MedigunMode { get; set; }
-
-    /// <summary>
-    /// What the host's client made in (<paramref name="after"/>, <paramref name="through"/>] (D283): the sounds
-    /// `TFExplosionCallback` emits for its blasts (`tf_fx_explosions.cpp:162-163`), then its mediguns' patches
-    /// (<see cref="MedigunSounds"/>), then its decapitated corpses' (<see cref="DecapitationSounds"/>), then its entities'
-    /// own (<see cref="EntityFrameSounds"/>); none with no host or no catalog, and no blast with no picker. Past what
-    /// <paramref name="known"/> counts as heard, so a second frame of <paramref name="after"/>'s tick is heard too.
-    /// </summary>
-    private IReadOnlyList<SceneSound> HostMade(HostReads? host, int after, int through, HeardCounts known)
+    /// <summary>Adds what the host's client made in the span, one from an attachment moved to where its model has it.</summary>
+    private void HearMade(IReadOnlyList<SceneSound> made, int after, int through, List<SceneSound> into)
     {
-        if (host is not { } reads || Scripts is not { } scripts)
-        {
-            return [];
-        }
-
-        IReadOnlyList<SceneSound> made = ExplosionSound is { } soundFor
-            ? ExplosionSounds.Between(reads.Blasts, after, through, soundFor, scripts.Entries, known.Blasts)
-            : [];
-
-        if (reads.Mediguns is { } acts &&
-            MedigunSounds.Between(acts, after, through, scripts.Entries, MedigunMode, known.Mediguns) is { Count: > 0 } mediguns)
-        {
-            made = ExplosionSounds.Merged(made, mediguns);
-        }
-
-        if (reads.Corpses is { } corpses &&
-            DecapitationSounds.Between(corpses, after, through, scripts.Entries, known.Corpses) is { Count: > 0 } heads)
-        {
-            made = ExplosionSounds.Merged(made, heads);
-        }
-
-        if (reads.Made is { } entities && EntitiesMade(entities, after, through, known.Made) is { Count: > 0 } own)
-        {
-            made = ExplosionSounds.Merged(made, own);
-        }
-
-        return made;
-    }
-
-    /// <summary>The entities' own sounds in the span, one from an attachment moved to where its model has it.</summary>
-    private List<SceneSound>? EntitiesMade(IReadOnlyList<SceneSound> made, int after, int through, int known)
-    {
-        List<SceneSound>? heard = null;
-
-        for (int index = FeedSpan.Start(made, after, known, static sound => sound.Tick); index < made.Count && made[index].Tick <= through; index++)
+        for (int index = Math.Min(MadeAfter(made, after), _heardMade); index < made.Count && made[index].Tick <= through; index++)
         {
             SceneSound sound = made[index];
 
@@ -542,40 +511,73 @@ public sealed partial class SoundPresenter(
                 sound = sound with { OriginX = at.At.X, OriginY = at.At.Y, OriginZ = at.At.Z };
             }
 
-            (heard ??= []).Add(sound);
+            into.Add(sound);
         }
-
-        return heard;
     }
 
-    /// <summary>
-    /// Sounds the client emitted since the last pass, started by the next, each with whether it is the view's (<see cref="Emit"/>).
-    /// </summary>
-    private readonly List<(SceneSound Sound, bool View)> _emitted = [];
+    /// <summary>Sounds the view decided since the last pass, dealt and started by the next (<see cref="Emit"/>).</summary>
+    private readonly List<SceneSound> _emitted = [];
 
-    /// <summary>Every script's wave flags, as the sounds played so far left them (B503), and what each draw was dealt (B782).</summary>
+    /// <summary>
+    /// Every view script's wave flags, as the sounds played so far left them (B503), and what each draw was dealt (B782). What
+    /// the host's client makes is dealt there (<see cref="ClientFrameSounds.Deck"/>).
+    /// </summary>
     private readonly ScriptWaveDeck _deck = new();
 
     /// <summary>How many patches the deck holds for a later stop or change (B782 review).</summary>
     internal int PatchesHeld => _deck.PatchesHeld;
 
-    /// <summary>Plays a sound the client decides as playback reaches it, such as its own bullet's impact (B415).</summary>
-    /// <param name="sound">The sound, started at the next <see cref="Update"/> if its camera gate allows.</param>
-    /// <param name="view">
-    /// Whether the view decided it — the HUD's, a client bullet's landing, a tracer's whiz — so an
-    /// in-place adoption under another camera deals it again onto the checkpoint's deck (B876 fix 11, L4).
-    /// </param>
-    /// <remarks>A seek before that pass drops it, as it silences everything in flight.</remarks>
-    public void Emit(SceneSound sound, bool view = false)
+    /// <summary>The view's wave flags as text, for a test comparing a seek's with a playthrough's.</summary>
+    internal string DeckFingerprint => _deck.Fingerprint();
+
+    /// <summary>The whiz decision the view's tracers are heard through (B876 fix 11): a seek's window asks it as play does.</summary>
+    public TracerWhizGate Whizzes { get; } = new();
+
+    /// <summary>Whether the next <see cref="Update"/> lands a seek whose window was heard (<see cref="LandSeek"/>).</summary>
+    private bool _landsSeek;
+
+    /// <summary>
+    /// **A seek's window begins** (D270): the view's wave flags and the whiz wait are a client's that has heard nothing, and the
+    /// window's frames build them (<see cref="DealSilently(SceneSound)"/>, <see cref="Whizzes"/>). What the host's client dealt
+    /// needs no window: its deck was copied with it.
+    /// </summary>
+    public void BeginSeek()
     {
-        _emitted.Add((sound, view));
+        _deck.ForgetWaves();
+        Whizzes.Forget();
     }
+
+    /// <summary>Deals a sound a played frame of a seek's window would start, starting nothing.</summary>
+    /// <param name="sound">The sound.</param>
+    public void DealSilently(SceneSound sound)
+    {
+        if (Dealt(sound) is null)
+        {
+            NotInCatalog(sound);
+        }
+    }
+
+    /// <summary>The window is heard: the next <see cref="Update"/> starts nothing made by its tick, and brings the loops to the playthrough's.</summary>
+    public void LandSeek() => _landsSeek = true;
+
+    /// <summary>Plays a sound the view decides as playback reaches it: a HUD line, a tracer's whiz, a corpse's impact, a crit loop.</summary>
+    /// <param name="sound">The sound, started at the next <see cref="Update"/> if its camera gate allows.</param>
+    /// <remarks>A seek before that pass drops it, as it silences everything in flight.</remarks>
+    public void Emit(SceneSound sound) => _emitted.Add(sound);
 
     /// <summary>How many emits wait for the next pass (B918).</summary>
     internal int EmittedHeld => _emitted.Count;
 
-    /// <summary>Forgets what was emitted, dealt or dropped.</summary>
-    private void ClearEmitted() => _emitted.Clear();
+    /// <summary>Deals what was emitted, starting none, and forgets it.</summary>
+    private void DealEmittedSilently()
+    {
+        foreach (SceneSound sound in _emitted)
+        {
+            DealSilently(sound);
+        }
+
+        _emitted.Clear();
+    }
 
     /// <summary>The frames of a skip go on with what is playing: every channel follows the ears and its entity, and nothing starts (B708, B724).</summary>
     /// <param name="output">Where sound goes.</param>
@@ -593,9 +595,6 @@ public sealed partial class SoundPresenter(
         output.Reclaim();
         Attenuate(output, listener, right);
     }
-
-    /// <summary>The waves the last skip dealt, in order, hashed — logged so two builds' skips can be compared exactly.</summary>
-    private ulong _skipDealt;
 
     /// <summary>Whether a sound's own camera gate lets it start — <see cref="SceneSound.AudibleWithin"/>, strictly within.</summary>
     /// <param name="sound">The sound.</param>
@@ -673,8 +672,7 @@ public sealed partial class SoundPresenter(
             // is decided and the deck outlives demos (B504).
             Pass(move);
             Reloaded = false;
-            DealSilently([], _emitted, tick);
-            ClearEmitted();
+            DealEmittedSilently();
 
             return default;
         }
@@ -693,19 +691,18 @@ public sealed partial class SoundPresenter(
         }
 
         Move(tick, skipped);
-        IReadOnlyList<SceneSound> starting = _repositioned ? [] : Heard(host, _heardTo, tick);
 
-        // **A seek whose pre-roll dealt the deck lands here** (B876): its frame's deals are made silently, once, and no skip
-        // batch deals on top of the playthrough's deck.
-        bool landsARebuild = DealRebuiltLanding(tick, host);
+        // **A seek whose window was heard lands here** (B876): its frame's own emits are dealt silently, and nothing the host
+        // made by its tick starts.
+        bool landed = _repositioned || _landsSeek;
 
-        // What waits is the pre-roll's (`DealRebuiltLanding`, round 15): nothing the presenter queued before the seek, since
-        // the pre-roll dealt or queued its ticks again and a later tick is crossed again, and play crossing it again would
-        // play it twice.
-        if (landsARebuild)
+        if (_landsSeek)
         {
-            starting = [];
+            _landsSeek = false;
+            DealEmittedSilently();
         }
+
+        IReadOnlyList<SceneSound> starting = landed ? [] : Heard(host, _heardTo, tick);
 
         // **The engine cannot seek; it skips, and only a skip back reloads** (B550). `CDemoPlayer::SkipToTick` (engine.dll
         // FUN_180074e10) reloads the demo through `StartPlayback` (FUN_180074ed0) when the target is behind, and only sets
@@ -713,15 +710,11 @@ public sealed partial class SoundPresenter(
         int? from = _playedTo;
         bool reloads = _repositioned && (from is not { } was || tick < was);
 
-        // A seek's deck is its pre-roll's (`DealRebuiltLanding`); a reposition with none — the opening's, or a caller with no
-        // presenter — deals what a skip deals.
-        if (_repositioned && !landsARebuild)
-        {
-            Skip(_heardTo, tick, host);
-        }
+        // **A loop is state, so a landing plays the playthrough's** (D270), asked before this pass's are taken as heard.
+        List<SceneSound> loopsNow = landed ? LandingLoops(host, tick, reloads) : [];
 
         _playedTo = tick;
-        HeardPast(host, tick);
+        HeardPast(host, tick, landed);
         Reloaded = reloads;
 
         // **A reload silences what is in flight; a skip ahead does not.** `StartPlayback` opens with
@@ -791,66 +784,24 @@ public sealed partial class SoundPresenter(
         // `SND_STOP`. So cp_process's six `)ambient/machine_hum.wav`, static and started at tick 4, are running after any
         // skip past it, a static one-shot in the skipped ticks plays at the landing, a stop in them ends what it names —
         // and a dynamic sound in them, a loop included, never plays.
-        bool skipping = _repositioned;
-
-        if (skipping)
+        if (_repositioned)
         {
-            starting = SkipDispatched(host, reloads ? null : from, tick);
+            starting = [.. SkipDispatched(host, reloads ? null : from, tick), .. loopsNow];
+        }
+        else if (loopsNow.Count > 0)
+        {
+            starting = loopsNow;
         }
 
-        // **A loop is state, so a landing plays the playthrough's** (D270): the medigun loops alive at the landing that were
-        // not already playing, and a stop for each that ended in the ticks skipped (`MedigunSounds.Landing`).
-        if ((skipping || landsARebuild) && host is { Mediguns: { } acts } && Scripts is { } catalog &&
-            MedigunSounds.Landing(acts, reloads ? int.MinValue : from ?? int.MinValue, tick, catalog.Entries, MedigunMode) is { Count: > 0 } loopsNow)
+        // **Dealt before the camera gate**, since `GetParametersForSoundEx` deals in `EmitSoundByHandle` before the engine
+        // decides anything about audibility: the host's when it made them, the view's own now.
+        foreach ((SceneSound next, bool scheduled) in InFrameOrder(starting, Jumped ? [] : _emitted))
         {
-            starting = ExplosionSounds.Merged(starting, loopsNow);
-        }
-
-        // **The host's and the emitted sounds are dealt in ONE order, the frame's**, because a script's waves are one deck
-        // whoever emits them (B503) — and before the camera gate, since `GetParametersForSoundEx` deals in `EmitSoundByHandle`
-        // before the engine decides anything about audibility. The host's go first on a tie.
-        List<(SceneSound Sound, bool View)> emitted = Jumped ? [] : _emitted;
-
-        // The view's deals older than an adoption's window are no longer asked for (L4); the log is in deal order, so one left
-        // behind a later tick's is excluded by the window instead. **Never past a pending adoption's window** (B876 review 10,
-        // Gemini and Fable L1): a frame landing past the checkpoint's tick would forget the window's first deals before the
-        // merge below reads them.
-        int forgetThrough = tick - Scene.SceneCheckpoints.PreRollTicks;
-
-        if (_checkpointDeck is { WithTheView: true } pending)
-        {
-            forgetThrough = Math.Min(forgetThrough, pending.Through - Scene.SceneCheckpoints.PreRollTicks);
-        }
-
-        ForgetDealtThrough(forgetThrough);
-
-        foreach ((SceneSound next, bool scheduled, bool view) in InFrameOrder(starting, emitted))
-        {
-            // An adopted checkpoint's deck from its tick on (B876 review 8 item 2).
-            TakeCheckpointDeckBefore(next.Tick);
-
-            if (scheduled)
-            {
-                // A skip dispatches only `svc_Sounds`, which name their wave (`SkipDispatched`): nothing to deal.
-                if ((skipping ? next : Dealt(next)) is not { } sound)
-                {
-                    NotInCatalog(next);
-                }
-                else if (InRange(sound, listener))
-                {
-                    Start(output, sound, listener, right);
-                }
-
-                continue;
-            }
-
-            if (Dealt(next) is not { } live)
+            if ((scheduled ? next : Dealt(next)) is not { } live)
             {
                 NotInCatalog(next);
                 continue;
             }
-
-            NoteDealt(next, view, next.Tick);
 
             if (InRange(live, listener))
             {
@@ -868,8 +819,7 @@ public sealed partial class SoundPresenter(
             }
         }
 
-        ClearEmitted();
-        TakeCheckpointDeckBefore(tick + 1);
+        _emitted.Clear();
 
         return new SoundPhases(
             advanced - began,
@@ -882,18 +832,17 @@ public sealed partial class SoundPresenter(
     /// <summary>
     /// A played frame's sounds: the demo's own (`svc_Sounds`) the landed host read in (<paramref name="after"/>,
     /// <paramref name="tick"/>] (D283 groups C and G, <see cref="DemoHost.Sounds"/>, which forgets nothing), and what it made
-    /// in them (<see cref="HostMade"/>); with no host, nothing, as the client has read nothing.
+    /// in them (<see cref="HearMade"/>); with no host, nothing, as the client has read nothing.
     /// </summary>
-    /// <param name="host">What the host landed on <paramref name="tick"/> has read and fired, or null for none.</param>
+    /// <param name="host">What the host landed on <paramref name="tick"/> has read and made, or null for none.</param>
     /// <param name="after">The last tick already played, or null for none: every tick through <paramref name="tick"/>.</param>
     /// <param name="tick">The tick now played.</param>
-    /// <returns>The sounds, merged as one list merges them (<see cref="ExplosionSounds.Merged"/>), the read ones first on a tie.</returns>
+    /// <returns>The sounds, the read ones first; <see cref="InFrameOrder"/> puts them in the frame's order.</returns>
     /// <remarks>
     /// `CClientState::ProcessSounds` (engine.dll x64 `0x1801f98b0`) queues each sound as it is read and `CL_DispatchSounds`
-    /// (`0x18008bb10`) hands the queue on once a frame, in order, and empties it. One builder for every path that takes a
-    /// frame's sounds — a played frame, a pre-roll tick (<see cref="DealOnly"/>) and a rebuilt landing — so none can differ (D293).
+    /// (`0x18008bb10`) hands the queue on once a frame, in order, and empties it.
     /// </remarks>
-    private IReadOnlyList<SceneSound> Heard(HostReads? host, int? after, int tick)
+    private List<SceneSound> Heard(HostReads? host, int? after, int tick)
     {
         if (host is not { } reads)
         {
@@ -906,27 +855,54 @@ public sealed partial class SoundPresenter(
         // The span (after, through] found from the end: the host's sounds are in tick order and a frame's span is at its tail.
         IReadOnlyList<SceneSound> held = reads.Sounds;
         (int start, int end) = SceneSound.Span(held, from, through);
-        IReadOnlyList<SceneSound> made = HostMade(host, from, through, _heardCounts);
 
-        // A silent frame, the usual one, allocates nothing.
-        if (start == end)
-        {
-            return made;
-        }
+        _heard.Clear();
 
-        List<SceneSound> read = new(end - start);
         for (int index = start; index < end; index++)
         {
-            read.Add(held[index]);
+            _heard.Add(held[index]);
         }
 
-        return made.Count == 0 ? read : ExplosionSounds.Merged(read, made);
+        if (reads.Made is { } made)
+        {
+            HearMade(made, from, through, _heard);
+        }
+
+        return _heard;
+    }
+
+    /// <summary>What <see cref="Heard"/> answered for this pass; reused.</summary>
+    private readonly List<SceneSound> _heard = [];
+
+    /// <summary>
+    /// What a landing changes in the host's playing loops (D270: a seek is the playthrough, and a loop is state): a stop for
+    /// each playing that the landed host has none of, then a start for each of its that was not playing. A reload has stopped
+    /// everything already.
+    /// </summary>
+    /// <remarks>ponytail: a loop restarts at its first sample, not where the playthrough's would be.</remarks>
+    private List<SceneSound> LandingLoops(HostReads? host, int tick, bool reloads)
+    {
+        if (host is not { Loops: { } playing })
+        {
+            return [];
+        }
+
+        static bool Holds(IEnumerable<SceneSound> loops, SceneSound loop) =>
+            loops.Any(other => other.EntityIndex == loop.EntityIndex && other.WaveDraw == loop.WaveDraw);
+
+        IReadOnlyList<SceneSound> heard = reloads ? [] : _loopsHeard;
+
+        return
+        [
+            .. heard.Where(loop => !Holds(playing, loop)).Select(loop => loop with { Tick = tick, IsStop = true }),
+            .. playing.Where(loop => !Holds(heard, loop)).Select(loop => loop with { Tick = tick }),
+        ];
     }
 
     /// <summary>One frame's sounds in the order the client makes them: phase first, then tick, then place (B505).</summary>
     /// <param name="scheduled">The host's sounds this frame crossed (<see cref="Heard"/>), in tick order.</param>
-    /// <param name="emitted">The sounds the client emitted this frame, in tick order, each with whether it is the view's (<see cref="Emit"/>).</param>
-    /// <returns>Each sound, whether it came from the host, and whether it is the view's; the host's first on a tie.</returns>
+    /// <param name="emitted">The sounds the view emitted this frame, in tick order.</param>
+    /// <returns>Each sound and whether it came from the host; the host's first on a tie.</returns>
     /// <remarks>
     /// **A frame that crosses several ticks parses every one of them before it renders once.** `_Host_RunFrame` (engine.dll
     /// FUN_1801a4570) calls `_Host_RunFrame_Client` (FUN_1801a5860) → `CL_ReadPackets` once per tick it crossed, and each
@@ -935,81 +911,31 @@ public sealed partial class SoundPresenter(
     /// a later tick's HUD sound precedes an earlier tick's blast, and the phase outranks the tick. With one tick per frame
     /// this is the tick order it replaced.
     /// </remarks>
-    private static IEnumerable<(SceneSound Sound, bool Scheduled, bool View)> InFrameOrder(
-        IReadOnlyList<SceneSound> scheduled, List<(SceneSound Sound, bool View)> emitted)
+    private static IEnumerable<(SceneSound Sound, bool Scheduled)> InFrameOrder(
+        IReadOnlyList<SceneSound> scheduled, List<SceneSound> emitted)
     {
-        List<(SceneSound Sound, bool Scheduled, bool View)> frame = new(scheduled.Count + emitted.Count);
+        // A silent frame, the usual one, allocates nothing.
+        if (scheduled.Count + emitted.Count == 0)
+        {
+            return [];
+        }
+
+        List<(SceneSound Sound, bool Scheduled)> frame = new(scheduled.Count + emitted.Count);
 
         foreach (SceneSound sound in scheduled)
         {
-            frame.Add((sound, true, false));
+            frame.Add((sound, true));
         }
 
-        foreach ((SceneSound sound, bool view) in emitted)
+        foreach (SceneSound sound in emitted)
         {
-            frame.Add((sound, false, view));
+            frame.Add((sound, false));
         }
 
         // `OrderBy` is stable, so a tie keeps the host's first. *Interpolated, and untested:* a true tie is two sounds of
         // one phase on one tick — a server sound and a HUD sound, both during the parse — whose real order is the packet's,
         // which neither list carries.
         return frame.OrderBy(static entry => (entry.Sound.Order.Phase, entry.Sound.Tick, entry.Sound.Order.TempEntity, entry.Sound.Order.Within));
-    }
-
-    /// <summary>What `demo_gototick` does to the deck: deals the host-made sounds its skip still fires (B504).</summary>
-    /// <param name="from">Where playback was, or null when it was nowhere (the demo just opened).</param>
-    /// <param name="to">The tick sought to.</param>
-    /// <param name="host">What the host landed on <paramref name="to"/> read and fired, whose reliable blasts deal; null for none.</param>
-    /// <remarks>
-    /// **The engine cannot seek; it skips.** `CDemoPlayer::SkipToTick` (engine.dll FUN_180073b10) reads ahead from where
-    /// it is, and a target behind it first RELOADS the demo and reads ahead from its start. While it skips,
-    /// `svc_TempEntities` queueing (FUN_1801f9bc0) drops every UNRELIABLE message before queueing it — the demo player's
-    /// skip test, vtable +0x48, the slot `CDemoPlayer::ReadPacket` asks of itself — so an explosion or an impact in the
-    /// skipped ticks never fires and never deals. A reliable one (a zero count) is queued, and `CL_FireEvents`
-    /// (FUN_1800905d0) fires it with no skipping test; `EmitSoundByHandle` → `GetParametersForSoundEx`
-    /// (`SoundEmitterSystem.cpp:465`) has none either. Nothing resets the flags: they live in soundemittersystem.dll,
-    /// which a demo reload does not touch, so a skip back deals the start's reliable sounds AGAIN on top of whatever
-    /// playing dealt. A read deals nothing a later pick could see, so it is not replayed. TF2's client also renders a frame
-    /// per batch of packets while it skips, whose HUD and animation-event sounds deal; a seek in this viewer is the
-    /// playthrough's instead (D270; its pre-roll deals, `DealOnly`), so this is left only the opening's skip from nothing.
-    /// </remarks>
-    private void Skip(int? from, int to, HostReads? host)
-    {
-        long began = Stopwatch.GetTimestamp();
-        int after = from is { } at && at <= to ? at : int.MinValue;
-        int dealt = 0;
-
-        List<SceneSound> fired = [];
-
-        _skipDealt = SequenceHash.Empty;
-
-        // The host's reliable blasts in the skipped ticks: a `svc_Sounds` names its wave, so deals nothing.
-        foreach (SceneSound sound in HostMade(host, after, HostReads.HeardThrough(host, to), HeardCounts.ByTick))
-        {
-            if (sound.DealtBySkip)
-            {
-                fired.Add(sound);
-            }
-        }
-
-        // One frame, the landing's: its temp entities fire in the frame's order (`InFrameOrder`).
-        foreach ((SceneSound sound, _, _) in InFrameOrder(fired, []))
-        {
-            if (Dealt(sound) is { } played)
-            {
-                NoteDealt(sound, view: false, to);
-
-                _skipDealt = SequenceHash.Add(_skipDealt, played.Name);
-                dealt++;
-            }
-        }
-
-        audio.LogInformation(
-            "{Message}",
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"wave deck: a skip to tick {to} from {(after == int.MinValue ? "the start" : after.ToString(CultureInfo.InvariantCulture))} " +
-                $"dealt {dealt} script sounds (sequence {_skipDealt:x16}) in {Stopwatch.GetElapsedTime(began).TotalMilliseconds:0.0} ms"));
     }
 
     /// <summary>The sounds a skip's ticks still dispatch, in order: the server's `CHAN_STATIC` sounds and `SND_STOP`s (B550).</summary>
@@ -1020,7 +946,7 @@ public sealed partial class SoundPresenter(
     /// `CL_DispatchSound` (engine.dll FUN_18008caf0): `if ( !staticsound &amp;&amp; demoplayer->IsSkipping() &amp;&amp;
     /// !( flags &amp; SND_STOP ) ) return;`, where `staticsound` is `channel == CHAN_STATIC`. That is the dispatch of `svc_Sounds`; a
     /// sound the client emits by script name (one with a <see cref="SceneSound.WaveDraw"/>, a temp entity's) does not pass through
-    /// it, and is left to the deck's own skip rule (<see cref="Skip"/>).
+    /// it: the host made and dealt it as its frame ran, and a landing starts none.
     /// </remarks>
     private static List<SceneSound> SkipDispatched(HostReads? host, int? after, int to)
     {
@@ -1044,15 +970,12 @@ public sealed partial class SoundPresenter(
         return dispatched;
     }
 
-    /// <summary>Whether a sound picks a wave when it plays — a start — rather than naming one its start picked.</summary>
-    private static bool Deals(SceneSound sound) => !sound.IsStop && !sound.ChangesVolume && !sound.ChangesPitch;
-
     /// <summary>Logs a sound <see cref="Dealt"/> dropped: its script is not in the level's catalog, so `EmitSoundByHandle` emits nothing (B789).</summary>
     private void NotInCatalog(SceneSound sound)
     {
         if (audio.IsEnabled(LogLevel.Debug))
         {
-            string kind = Deals(sound) ? "a start" : "a change";
+            string kind = ScriptWaveDeck.Deals(sound) ? "a start" : "a change";
 
             audio.LogDebug(
                 "{Message}",
@@ -1060,29 +983,8 @@ public sealed partial class SoundPresenter(
         }
     }
 
-    /// <summary>
-    /// A script sound with what the deck deals it now — or null, nothing to play, when the catalog lacks its script (B789);
-    /// a stop or change named as its start was dealt; anything else as it is.
-    /// </summary>
-    private SceneSound? Dealt(SceneSound sound)
-    {
-        if (!Deals(sound))
-        {
-            // A change or stop of a patch whose script the catalog lacks: its start played nothing (B789), so a change must
-            // not fall through to a start of its own, and a stop, which would name the producer's wave, must not stop
-            // another voice playing it. The engine's patch keeps the script name (`soundenvelope.cpp:374-383`), and its
-            // `Shutdown` stops by that name (`:480-487`), which `StopSound` cannot resolve and so stops nothing
-            // (`SoundEmitterSystem.cpp:894-907`, `:882-888`).
-            if (Scripts is { } catalog && sound.WaveDraw is { } draw && !ScriptWaveDeck.Declares(draw, catalog.Entries, out _))
-            {
-                return null;
-            }
-
-            return _deck.Named(sound);
-        }
-
-        return Scripts is { } scripts ? _deck.Deal(sound, scripts.Entries) : sound;
-    }
+    /// <summary>One of the view's sounds with what the deck deals it now (<see cref="ScriptWaveDeck.Dealt"/>); as it is with no catalog.</summary>
+    private SceneSound? Dealt(SceneSound sound) => Scripts is { } scripts ? _deck.Dealt(sound, scripts.Entries) : sound;
 
     /// <summary>
     /// `SND_Spatialize` over every followed channel (B724): each moved to where its entity now is, then re-gained and

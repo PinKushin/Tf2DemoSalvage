@@ -19,7 +19,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// <remarks>
 /// **The control is every corpse, not only the decapitations**, which a match may hold none of: a host corpse with no
 /// timeline twin, or none at all, shows as a count, and a demo with no corpse exits 1. The host's sounds are counted through
-/// the production path, <see cref="DecapitationSounds.Between"/> over the whole feed.
+/// the production path, <see cref="DecapitationSounds.For"/> over the whole feed.
 /// </remarks>
 public sealed class DecapitationSoundsProbe : IProbe
 {
@@ -56,7 +56,7 @@ public sealed class DecapitationSoundsProbe : IProbe
         int[] offsets = [.. built.Where(static corpse => corpse.BuiltTick is not null).Select(static corpse => corpse.BuiltTick!.Value - corpse.FirstTick)];
         int unmatched = hosted.Count(corpse => !timelines.Contains((corpse.EntityIndex, corpse.Serial, corpse.FirstTick)));
         int timelineHeads = timeline.Corpses.Count(static corpse => corpse.LastTick >= corpse.FirstTick && !corpse.Gib && RagdollProps.IsDecapitation(corpse));
-        IReadOnlyList<SceneSound> sounds = DecapitationSounds.Between(hosted, int.MinValue, int.MaxValue, catalog.Entries);
+        IReadOnlyList<SceneSound> sounds = DecapitationSounds.For(hosted, catalog.Entries);
 
         string spread = string.Join(", ", offsets.GroupBy(static offset => offset).OrderBy(static group => group.Key).Select(static group => $"{group.Key}: {group.Count()}"));
         output.WriteLine(string.Create(

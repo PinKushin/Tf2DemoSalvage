@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Core.Scene;
@@ -21,6 +20,8 @@ namespace Tf2DemoSalvage.Presentation;
 public static class MedigunSounds
 {
     private const string DetachWorld = "WeaponMedigun.HealingDetachWorld";
+    private const string DetachHealer = "WeaponMedigun.HealingDetachHealer";
+    private const string DetachTarget = "WeaponMedigun.HealingDetachTarget";
     private const string Disrupt = "WeaponMedigun.HealingDisrupt";
     private const string Toggle = "WeaponMedigun_Vaccinator.Toggle";
 
@@ -43,38 +44,34 @@ public static class MedigunSounds
     public static IReadOnlyList<string> Precached { get; } =
     [
         "Weapon_Quick_Fix.Healing",
-        "WeaponMedigun.HealingDisrupt",
-        "WeaponMedigun.HealingDetachHealer",
-        "WeaponMedigun.HealingDetachTarget",
+        Disrupt,
+        DetachHealer,
+        DetachTarget,
         DetachWorld,
         "WeaponMedigun.HealingHealer",
         "WeaponMedigun.HealingTarget",
         "WeaponMedigun.HealingWorld",
     ];
 
-    /// <summary>The sounds of the acts done by the frames of (<paramref name="after"/>, <paramref name="through"/>].</summary>
+    /// <summary>The sounds of the acts from <paramref name="from"/> on.</summary>
     /// <param name="acts">Every act the host's mediguns did, in order (<see cref="MedigunSoundFeed.All"/>).</param>
-    /// <param name="after">The last tick already sounded.</param>
-    /// <param name="through">The last tick to sound.</param>
     /// <param name="scripts">The sound scripts.</param>
     /// <param name="weaponModeOf">An item's `set_weapon_mode`, `GetMedigunType`; null for the stock type.</param>
-    /// <param name="known">How many were already sounded (<see cref="FeedSpan"/>).</param>
-    /// <returns>One sound per act whose script is declared; an empty span allocates nothing.</returns>
+    /// <param name="from">How many were already sounded.</param>
+    /// <returns>One sound per act whose script is declared; none allocates nothing.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public static IReadOnlyList<SceneSound> Between(
+    public static IReadOnlyList<SceneSound> For(
         IReadOnlyList<SceneMedigunSound> acts,
-        int after,
-        int through,
         IReadOnlyDictionary<string, SoundScriptEntry> scripts,
         Func<int, int>? weaponModeOf,
-        int known = int.MaxValue)
+        int from = 0)
     {
         ArgumentNullException.ThrowIfNull(acts);
         ArgumentNullException.ThrowIfNull(scripts);
 
         List<SceneSound>? sounds = null;
 
-        for (int index = FeedSpan.Start(acts, after, known, static act => act.Tick); index < acts.Count && acts[index].Tick <= through; index++)
+        for (int index = from; index < acts.Count; index++)
         {
             if (Sound(acts[index], scripts, weaponModeOf) is { } sound)
             {
@@ -85,68 +82,10 @@ public static class MedigunSounds
         return sounds ?? (IReadOnlyList<SceneSound>)[];
     }
 
-    /// <summary>
-    /// What a landing on <paramref name="through"/> changes in the playing loops (D270: a seek is the playthrough, and a loop
-    /// is state): each heal or disrupt loop alive there that started after <paramref name="after"/>, started at the landing,
-    /// and a stop for each started by <paramref name="after"/> that ended since.
-    /// </summary>
-    /// <param name="acts">Every act the landed host's mediguns did, in order.</param>
-    /// <param name="after">The last tick heard before the landing; <see cref="int.MinValue"/> after a reload, which stopped everything.</param>
-    /// <param name="through">The landing's tick.</param>
-    /// <param name="scripts">The sound scripts.</param>
-    /// <param name="weaponModeOf">An item's `set_weapon_mode`; null for the stock type.</param>
-    /// <returns>The starts and stops, each drawn as its start was; empty when nothing changed.</returns>
-    /// <remarks>
-    /// A detach is a patch too, but one wave that ends by itself, which a landing long after its start would play from the
-    /// beginning: it is never restarted. ponytail: a loop restarts at its first sample, not where the playthrough's would be.
-    /// </remarks>
-    public static IReadOnlyList<SceneSound> Landing(
-        IReadOnlyList<SceneMedigunSound> acts,
-        int after,
-        int through,
-        IReadOnlyDictionary<string, SoundScriptEntry> scripts,
-        Func<int, int>? weaponModeOf)
-    {
-        ArgumentNullException.ThrowIfNull(acts);
-        ArgumentNullException.ThrowIfNull(scripts);
-
-        // Each medigun's heal and disrupt loop as the landing holds it.
-        Dictionary<(int Medigun, bool Disrupt), SceneMedigunSound> alive = [];
-        List<SceneSound>? sounds = null;
-
-        for (int index = 0; index < acts.Count && acts[index].Tick <= through; index++)
-        {
-            SceneMedigunSound act = acts[index];
-            switch (act.Act)
-            {
-                case MedigunSoundAct.HealStart or MedigunSoundAct.DisruptStart:
-                    alive[(act.Medigun, act.Act == MedigunSoundAct.DisruptStart)] = act;
-                    break;
-                case MedigunSoundAct.HealStop or MedigunSoundAct.DisruptStop:
-                    alive.Remove((act.Medigun, act.Act == MedigunSoundAct.DisruptStop));
-
-                    // Playing since before the landing's span, and ended in it.
-                    if (act.StartTick <= after && act.Tick > after && Sound(act, scripts, weaponModeOf) is { } stop)
-                    {
-                        (sounds ??= []).Add(stop with { Tick = through });
-                    }
-
-                    break;
-                default:
-                    break;
-            }
-        }
-
-        foreach (SceneMedigunSound loop in alive.Values.OrderBy(static loop => (loop.StartTick, loop.Medigun, loop.Act)))
-        {
-            if (loop.StartTick > after && Sound(loop, scripts, weaponModeOf) is { } start)
-            {
-                (sounds ??= []).Add(start with { Tick = through });
-            }
-        }
-
-        return sounds ?? (IReadOnlyList<SceneSound>)[];
-    }
+    /// <summary>Whether a script is a detach's: a patch, but one wave that ends by itself, so no landing starts it again.</summary>
+    /// <param name="script">The script's name.</param>
+    /// <returns>True for one of the three.</returns>
+    public static bool IsDetach(string script) => script is DetachWorld or DetachHealer or DetachTarget;
 
     /// <summary>One act's sound, or null when no script declares its name.</summary>
     /// <param name="act">The act.</param>
@@ -205,9 +144,9 @@ public static class MedigunSounds
     {
         if (targeted && act.LocalIsOwner)
         {
-            return "WeaponMedigun.HealingDetachHealer";
+            return DetachHealer;
         }
 
-        return targeted && act.LocalWasTarget ? "WeaponMedigun.HealingDetachTarget" : DetachWorld;
+        return targeted && act.LocalWasTarget ? DetachTarget : DetachWorld;
     }
 }

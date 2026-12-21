@@ -13,9 +13,9 @@ using Tf2DemoSalvage.Scene;
 namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>
-/// Every blast's sound as a played frame takes it from the host (D283, <see cref="ExplosionSounds.Between"/>), against the
-/// whole-demo list the schedule held before (<see cref="ExplosionSounds.For"/> over the timeline's blasts, each under the
-/// recorder's team at its tick).
+/// Every blast's sound as a frame's client makes it from the blasts the host just fired (D283, <see cref="ExplosionSounds.For"/>
+/// from its cursor), against the whole-demo list the schedule held before (the same over the timeline's blasts, each under
+/// the recorder's team at its tick).
 /// </summary>
 /// <remarks>
 /// **The control is the schedule's own count**: a demo whose blasts give no sound, or an install with no scripts, makes an
@@ -53,15 +53,13 @@ public sealed class BlastSoundsProbe : IProbe
             catalog.Entries);
 
         List<SceneSound> hosted = [];
-        int after = int.MinValue;
         int fired = 0;
         int late = 0;
 
         foreach ((DemoHost host, TimelineFrame _) in HostTicks.Frames(file, ProbeInstall.LevelFacts(file, game), ProbeInstall.Interp()))
         {
-            int tick = host.PlaybackTick;
             IReadOnlyList<SceneExplosion> blasts = host.Effects.Explosions.All;
-            hosted.AddRange(ExplosionSounds.Between(blasts, after, tick, picker, catalog.Entries));
+            hosted.AddRange(ExplosionSounds.For(blasts, picker, catalog.Entries, fired));
 
             // The blasts this frame fired whose stamp is an earlier tick: the ones a span by the stamp missed.
             for (int index = fired; index < blasts.Count; index++)
@@ -69,7 +67,6 @@ public sealed class BlastSoundsProbe : IProbe
                 late += blasts[index].Tick < blasts[index].FrameTick ? 1 : 0;
             }
 
-            after = tick;
             fired = blasts.Count;
         }
 

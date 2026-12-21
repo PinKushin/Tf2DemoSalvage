@@ -22,7 +22,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// side's decision, carried here as its reload count** (`SoundPresenter.Reloads`), never worked out a second time from the
 /// ticks this class happened to see — the second route kept going stale on frames it did not step (B903 reviews 16-21,
 /// merge review). **Not on the landing frame
-/// itself**, whose emitted sounds the sound presenter deals and does not start after a pre-roll (`DealRebuiltLanding`) or
+/// itself**, whose emitted sounds the sound presenter deals and does not start after a pre-roll (`SoundPresenter.LandSeek`) or
 /// drops after a jump, but on the frame after — on every landing alike, though one with neither would have started them. *Interpolated:* one frame late, in a seek that is ours (D221); the wave is drawn from the loop's
 /// own start either way. `SoundCreate`'s vision-filter translation (`soundenvelope.cpp:1050-1053`) changes
 /// nothing: `CTFGameRules`'s table names no `Weapon_General.CritPower` (`tf_gamerules.cpp:17124-17410`).
@@ -49,7 +49,7 @@ public sealed class CritPowerSounds
 
     /// <summary>
     /// A rebuild lands on the next frame, whose emitted sounds the sound presenter deals without starting
-    /// (`DealRebuiltLanding`): a paused snap, which takes no skip (B903 review 14, Fable), lands as a seek does.
+    /// (`SoundPresenter.LandSeek`): a paused snap, which takes no skip (B903 review 14, Fable), lands as a seek does.
     /// </summary>
     public void Land() => _seeking = true;
 

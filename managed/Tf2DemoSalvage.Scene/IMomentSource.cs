@@ -876,7 +876,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// read anything, whether or not it stands on the drawn tick — past `dem_stop`, a frame held across a tick, a step back
     /// inside one; the timeline's only before any host has (a seek's own host is group G's). Every per-frame reader takes
     /// this one list — the drawn bodies, the blood, the death camera, the freeze cam's callouts — and the decapitation sound
-    /// is the host's own build (`DecapitationSounds.Between`), because a host frame spanning ticks builds only what its entity list holds
+    /// is the host's own build (`DecapitationSounds.For`), because a host frame spanning ticks builds only what its entity list holds
     /// at its end: a corpse made and deleted inside one is a placeholder there, ending before it starts, with the player and
     /// feign death it was made with, which the timeline built in full. Only
     /// the whole-demo corpse record stays on the timeline (<see cref="RecordedCorpses"/>, D181), which is above Valve. A jump

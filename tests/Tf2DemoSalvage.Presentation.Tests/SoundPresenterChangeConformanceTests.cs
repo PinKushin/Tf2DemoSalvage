@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -109,11 +108,12 @@ public sealed class SoundPresenterChangeConformanceTests
     }
 
     /// <summary>
-    /// What the host made is dealt with what it read in the frame's order (D283 group C, B505): the frame from 50 to 60
-    /// parses both ticks before it fires the temp entities, so a blast on tick 55 sounds after the host's 55 and its 60.
+    /// What the host made is played with what it read in the frame's order (D283 group C, B505): the frame from 50 to 60
+    /// parses both ticks before it fires the temp entities, so a blast on tick 55 sounds after the host's 55 and its 60 —
+    /// once, though the frame is paused on.
     /// </summary>
     [Test]
-    public void Update_ABlastBesideTheHostsReads_SoundsAfterTheFramesParse()
+    public void Update_ABlastBesideTheHostsReads_SoundsOnceAfterTheFramesParse()
     {
         SceneSound[] heard =
         [
@@ -121,91 +121,46 @@ public sealed class SoundPresenterChangeConformanceTests
             Sound(55, Loop, volume: 1f) with { FromServer = true },
             Sound(60, Other, volume: 1f) with { FromServer = true },
         ];
-        SceneExplosion blast = new(55, 0f, 0f, 0f, (0f, 0f, 1f), WeaponId: 22, Entity: SceneExplosion.NoEntity, SceneExplosion.NoCustomParticle);
+        SceneSound blast = Sound(55, Third, volume: 1f) with { Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 0, 0) };
 
-        PlayedWith(heard, blasts: [blast]).ShouldBe([Other, Loop, Other, Third]);
+        PlayedWith(heard, made: [blast]).ShouldBe([Other, Loop, Other, Third]);
     }
 
     /// <summary>
-    /// **A decapitation sounds in the landed host's frame that built its corpse** (D283): `C_TFRagdoll::OnDataChanged` emits
-    /// `TFPlayer.Decapitated` (`c_tf_player.cpp:1239-1245`) once, in the frame whose `ProcessOnDataChangedEvents` builds it,
-    /// so a pause on that frame does not sound it again. A corpse made and released inside one host frame is a placeholder,
-    /// never built, and silent; with no landed host the client has built nothing.
+    /// **A landing starts the loops the landed host holds and stops those it lacks** (D270): a seek draws the playthrough and
+    /// a loop is state, though a skip drops every dynamic sound of its ticks (B550). Playing at 40 are one heal loop and a
+    /// second; the host landed on at 400 holds the second and one begun in the skipped ticks, so the first stops, the second
+    /// plays on and the third starts, once.
     /// </summary>
-    /// <param name="hosted">Whether a landed host is handed over.</param>
-    /// <param name="built">Whether the host built the corpse.</param>
-    /// <param name="expected">The waves played.</param>
-    [TestCase(true, true, new[] { Third }, TestName = "Update_ADecapitationTheLandedHostBuilt_SoundsOnceInItsFrame")]
-    [TestCase(true, false, new string[0], TestName = "Update_ADecapitationTheLandedHostNeverBuilt_IsSilent")]
-    [TestCase(false, true, new string[0], TestName = "Update_ADecapitationWithNoLandedHost_IsSilent")]
-    public void Update_ADecapitation_SoundsFromTheLandedHostsBuild(bool hosted, bool built, string[] expected)
+    [Test]
+    public void Update_ASeekToAHostWithOtherLoops_StopsAndStartsTheDifference()
     {
-        SceneRagdoll corpse = DecapitationSoundsConformanceTests.Corpse(20) with { BuiltTick = 55 };
+        static SceneSound Held(int entity, string name) =>
+            Sound(10, name, volume: 1f) with { EntityIndex = entity, WaveDraw = new ScriptWaveDraw("WeaponMedigun.HealingWorld", Emitted: false, default) { Kept = true } };
 
-        PlayedWith(hosted ? [] : null, corpses: [built ? corpse : corpse with { LastTick = corpse.FirstTick - 1 }]).ShouldBe(expected);
-    }
-
-    /// <summary>
-    /// **A blast sounds from the landed host's own feed** (D283): `TFExplosionCallback` emits its sound as the temp entity
-    /// fires (`tf_fx_explosions.cpp:162-163`), so the frame that crosses a blast the host fired sounds it, once, and a pause
-    /// on that frame does not sound it again. With no landed host the client has read nothing, so nothing sounds.
-    /// </summary>
-    /// <param name="hosted">Whether a landed host is handed over.</param>
-    /// <param name="expected">The waves played.</param>
-    [TestCase(true, new[] { Third }, TestName = "Update_ABlastTheLandedHostFired_SoundsOnceInItsFrame")]
-    [TestCase(false, new string[0], TestName = "Update_ABlastWithNoLandedHost_IsSilent")]
-    public void Update_ABlast_SoundsFromTheLandedHost(bool hosted, string[] expected)
-    {
-        SceneExplosion blast = new(55, 0f, 0f, 0f, (0f, 0f, 1f), WeaponId: 22, Entity: SceneExplosion.NoEntity, SceneExplosion.NoCustomParticle);
-
-        PlayedWith(hosted ? [] : null, blasts: [blast]).ShouldBe(expected);
-    }
-
-    /// <summary>
-    /// **A medigun's loop sounds from the landed host's own acts** (D283, <see cref="ClientMedigun"/>): the frame whose think
-    /// started it sounds it, once; with no landed host, nothing.
-    /// </summary>
-    /// <param name="hosted">Whether a landed host is handed over.</param>
-    /// <param name="expected">The waves played.</param>
-    [TestCase(true, new[] { Other }, TestName = "Update_AHealLoopTheLandedHostStarted_SoundsOnceInItsFrame")]
-    [TestCase(false, new string[0], TestName = "Update_AHealLoopWithNoLandedHost_IsSilent")]
-    public void Update_AHealLoop_SoundsFromTheLandedHost(bool hosted, string[] expected)
-    {
-        PlayedWith(hosted ? [] : null, mediguns: [MedigunSoundsConformanceTests.Act(55, MedigunSoundAct.HealStart)]).ShouldBe(expected);
-    }
-
-    /// <summary>
-    /// **A seek lands on the playthrough's loops** (D270): a heal loop the landed host holds, begun in the skipped ticks,
-    /// plays at the landing, though a skip drops every dynamic sound in those ticks (B550).
-    /// </summary>
-    /// <param name="alive">Whether the loop is still alive at the landing.</param>
-    /// <param name="expected">The waves played.</param>
-    [TestCase(true, new[] { Other }, TestName = "Update_ASeekPastAHealLoopsStart_PlaysTheLoopAtTheLanding")]
-    [TestCase(false, new string[0], TestName = "Update_ASeekPastAWholeHealLoop_PlaysNothing")]
-    public void Update_ASeekPastAHealLoop_PlaysItIfAlive(bool alive, string[] expected)
-    {
-        SceneMedigunSound loop = MedigunSoundsConformanceTests.Act(300, MedigunSoundAct.HealStart);
-        SceneMedigunSound[] acts = alive ? [loop] : [loop, loop with { Tick = 350, Act = MedigunSoundAct.HealStop }];
+        SceneSound ended = Held(30, Loop);
+        SceneSound kept = Held(31, Loop);
+        SceneSound begun = Held(32, Other);
         Recording sink = new(NameOf);
         SoundPresenter presenter = Presenter();
-        HostReads host = new([], [], acts);
 
-        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0d, host: host);
-        presenter.Update(sink, 400, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.15d, host: host);
+        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0d, host: new HostReads([], Loops: [ended, kept]));
+        sink.Played.ShouldBe([Loop, Loop], "the control: the opening lands on both");
 
-        sink.Played.ShouldBe(expected);
+        HostReads landed = new([], Loops: [kept, begun]);
+        presenter.Update(sink, 400, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.15d, host: landed);
+        presenter.Update(sink, 401, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.3d, host: landed);
+
+        sink.Played.ShouldBe([Loop, Loop, Other]);
+        sink.Stopped.ShouldBe([(30, Channel, Loop)]);
     }
 
-    /// <summary>Frames at 40, 50, 60 and 60 again (a pause), with what the host heard and fired handed to each.</summary>
-    private static List<string> PlayedWith(
-        IReadOnlyList<SceneSound>? heard,
-        IReadOnlyList<SceneRagdoll>? corpses = null,
-        IReadOnlyList<SceneExplosion>? blasts = null,
-        IReadOnlyList<SceneMedigunSound>? mediguns = null)
+    /// <summary>Frames at 40, 50, 60 and 60 again (a pause), with what the host heard and made handed to each.</summary>
+    private static List<string> PlayedWith(IReadOnlyList<SceneSound>? heard, IReadOnlyList<SceneSound>? made = null)
     {
         Recording sink = new(NameOf);
         SoundPresenter presenter = Presenter();
-        HostReads? host = heard is null ? null : new HostReads(heard, blasts ?? [], mediguns, corpses);
+        HostReads? host = heard is null ? null : new HostReads(heard, made);
 
         foreach ((int tick, double now) in new[] { (40, 0d), (50, 0.15d), (60, 0.3d), (60, 0.45d) })
         {
@@ -224,12 +179,6 @@ public sealed class SoundPresenterChangeConformanceTests
             [Third] = new(SampleRate: 22050, Channels: 1, Samples: new float[] { 0.1f, -0.1f }, Loops: true),
         };
 
-        byte[] manifest = Encoding.UTF8.GetBytes("\"game_sounds_manifest\"\n{\n\t\"precache_file\" \"scripts/test.txt\"\n}\n");
-        byte[] script = Encoding.UTF8.GetBytes(
-            "\"Test.Explode\"\n{\n\t\"wave\" \"" + Third + "\"\n}\n" +
-            "\"WeaponMedigun.HealingWorld\"\n{\n\t\"wave\" \"" + Other + "\"\n}\n" +
-            "\"TFPlayer.Decapitated\"\n{\n\t\"wave\" \"" + Third + "\"\n}\n");
-
         return new(
             new SoundscapeSystem(new ActiveLoops(), _ => null, NullLogger.Instance),
             new ActiveLoops(),
@@ -237,13 +186,6 @@ public sealed class SoundPresenterChangeConformanceTests
             NullLogger.Instance)
         {
             DemoOpen = true,
-            Scripts = SoundScriptCatalog.Load(path => path switch
-            {
-                "scripts/game_sounds_manifest.txt" => manifest,
-                "scripts/test.txt" => script,
-                _ => null,
-            }),
-            ExplosionSound = static _ => "Test.Explode",
 
             // Everything these tests open stays held; a stop asks what is held and loads nothing.
             Held = name => samples.TryGetValue(name, out SoundSample sample) ? sample : null,
@@ -255,7 +197,7 @@ public sealed class SoundPresenterChangeConformanceTests
     private static Recording Run(Action<Recording> between, params SceneSound[] sounds)
     {
         SoundPresenter presenter = Presenter();
-        HostReads host = new(sounds, []);
+        HostReads host = new(sounds);
 
         Recording sink = new(NameOf);
 

@@ -260,9 +260,9 @@ public sealed partial class FramePresenter
         // the HUD painted on a frame drawn between its batches is no frame of the playthrough.
         if (_rebuild is { } rebuilding)
         {
-            if (_preRollHud && rebuilding.Deals is { } deals && HudSounds.Emit(rebuilding.Next, scriptName, scripts.Entries) is { } dealt)
+            if (_preRollHud && HudSounds.Emit(rebuilding.Next, scriptName, scripts.Entries) is { } dealt)
             {
-                deals.Emit(dealt);
+                _sound.DealSilently(dealt);
             }
 
             return;
@@ -270,7 +270,7 @@ public sealed partial class FramePresenter
 
         if (HudSounds.Emit(tick, scriptName, scripts.Entries) is { } sound)
         {
-            _sound.Emit(sound, view: true);
+            _sound.Emit(sound);
         }
     }
 
@@ -415,9 +415,6 @@ public sealed partial class FramePresenter
         /// <summary>Whether a checkpoint at the tick before <see cref="First"/> was put back, which the first tick reads on from.</summary>
         public bool Restored { get; init; }
 
-        /// <summary>The decks the restored checkpoint kept, or null: the demo camera's is made from it when first needed.</summary>
-        public SavedDeals? Kept { get; init; }
-
         /// <summary>Stopwatch ticks spent posing, added up batch by batch: what the rewind waits on, frames between excluded.</summary>
         public long PosingTicks { get; set; }
 
@@ -425,22 +422,7 @@ public sealed partial class FramePresenter
 
         /// <summary>The flags as they were before the rewind, which its landing puts back (not a default: `Land` has its own).</summary>
         public (bool Corpses, bool EntitiesOnly, bool SimulatesOnly) Was { get; init; }
-
-        /// <summary>Deals what each pre-roll tick's played frame deals, silently, for the window's deck to adopt at the landing (B876); null with no schedule.</summary>
-        /// <remarks>At the window's first tick it becomes <see cref="ViewDeals"/> for a seek watched with the demo's camera (D272).</remarks>
-        public SoundPresenter? Deals { get; set; }
-
-        /// <summary>
-        /// The demo camera's deck over the light ticks, beside <see cref="Deals"/> (D272; B876 fix 8c item 2): what a seek
-        /// watched with that camera goes on dealing from the window's first tick; made at the first tick that needs it
-        /// (review 9, ponytail), so null until then, and with no demo open.
-        /// </summary>
-        public SoundPresenter? ViewDeals { get; set; }
     }
-
-    /// <summary>The demo camera's deck of a pre-roll, made from its checkpoint's on first asking (D272).</summary>
-    private SoundPresenter? ViewDealsOf(Rebuild rebuild) =>
-        rebuild.ViewDeals ??= PreRollDeals(rebuild.Timeline, rebuild.First, rebuild.Kept?.Under(demoCamera: true));
 
     /// <summary>The rewind whose pre-roll is under way, or null.</summary>
     private Rebuild? _rebuild;
@@ -499,14 +481,10 @@ public sealed partial class FramePresenter
         // (`WatchesWithTheDemosCamera`): the window's camera is never asked about a tick other than its frame's.
         bool demoCamera = WatchesWithTheDemosCamera(pass.ShotAt(at), at);
 
-        if (!_checkpoints.Adopt(at, _models, _moments.Source, out object? sounds, demoCamera))
+        if (!_checkpoints.Adopt(at, _models, _moments.Source, demoCamera))
         {
             return false;
         }
-
-        // The deck's flags are the checkpoint's from its tick on (`SoundPresenter.AdoptCheckpointDeck`): this frame's sounds
-        // up to it are dealt from the deck playing built. The demo camera's deck for a frame watched with it (D272).
-        _sound.AdoptCheckpointDeck(sounds as SavedDeals, at, demoCamera);
 
         // And the decals the playthrough held there (D270), which this frame's step advances from the checkpoint's tick.
         if (_checkpoints.DecalsAt(at) is SavedDecals decals)
@@ -710,7 +688,6 @@ public sealed partial class FramePresenter
         // owed for when the pass reaches the target (`Snap`). Nothing of it is kept: its ticks are all the window's.
         bool approximate = _pass is { Ended: false } pass && ReferenceEquals(pass.Serves, timeline) && !pass.Covers(target);
         int first;
-        object? sounds = null;
 
         // The view's bone setups are posed again by the window (review 7 E); the source's go with the feet (`RestoreFeet`).
         _moments.ForgetSetUps();
@@ -735,7 +712,7 @@ public sealed partial class FramePresenter
             // every tick from there posed. The checkpoint's draw-dependent state too, kept under the demo's camera (D272): the
             // window forgets it for another camera (`StepRebuild`; B876 review 9, Fable L1), deciding at one tick, the window's.
             int before = Math.Min(target, hudFrom - 1 + SceneCheckpoints.PreRollTicks);
-            first = Math.Min(_checkpoints.Restore(before, timeline.FirstTick, _models, _moments.Source, out sounds), target);
+            first = Math.Min(_checkpoints.Restore(before, timeline.FirstTick, _models, _moments.Source), target);
             _snap = null;
         }
 
@@ -743,15 +720,16 @@ public sealed partial class FramePresenter
         // tick then places what a played frame there placed. An approximate seek starts its window with none.
         _decals.RestoreDecals(!approximate && first > timeline.FirstTick ? _checkpoints.DecalsAt(first - 1) as SavedDecals : null);
 
-        // So are the tracers' paths, each met on its own tick and its whiz decided there (fix 11); one fired before the
-        // pre-roll was decided before it (review 10, Grok).
-        _bursts.ForgetTracers(first);
-
         // From there every HUD element — chat ages, the freeze cam, a loop's edge, a queued notice — reaches the playthrough's
         // state by the landing, with no replay of its own. Its clock lands at its own landing's (`HudClockAt`), taken at the
         // first tick heard.
         int windowFirst = Math.Max(first, target - SceneCheckpoints.PreRollTicks);
         int hudFirst = Math.Min(hudFrom, windowFirst);
+
+        // The tracers' paths, each met on its own tick of the window and its whiz decided there (B876 fix 11); one fired before
+        // the window was decided before it. What the view sounds itself is built by the pre-roll's frames too.
+        _bursts.ForgetTracers(windowFirst);
+        _sound.BeginSeek();
 
         BeginHudPreRoll(timeline, hudFirst);
 
@@ -761,8 +739,6 @@ public sealed partial class FramePresenter
             HudReach = hudReach,
             Approximate = approximate,
             Was = (_models.HoldsCorpses, _moment.EntitiesOnly, _models.SimulatesOnly),
-            Deals = PreRollDeals(timeline, first, sounds as SavedDeals),
-            Kept = sounds as SavedDeals,
             Restored = !approximate && first > timeline.FirstTick,
         };
         _rebuild.End = EndOf(_rebuild);
@@ -838,29 +814,6 @@ public sealed partial class FramePresenter
     }
 
     /// <summary>
-    /// The pre-roll's own deck (B876, the lead's call): the checkpoint's put back and its cursor after the checkpoint's tick,
-    /// or — from the demo's first tick — a deck that has dealt nothing, whose first tick is the opening's skip as a played
-    /// frame's is. Null with no demo open or no catalog.
-    /// </summary>
-    private SoundPresenter? PreRollDeals(DemoTimeline timeline, int first, SavedDeals? kept)
-    {
-        if (_sound.Scripts is not { } scripts || !_sound.DemoOpen)
-        {
-            return null;
-        }
-
-        SoundPresenter deals = SoundPresenter.DealsOnly(scripts, _sound.ExplosionSound, _sound.MedigunMode);
-
-        if (first > timeline.FirstTick)
-        {
-            deals.RestoreDeck(kept);
-            deals.PositionAt(first - 1);
-        }
-
-        return deals;
-    }
-
-    /// <summary>
     /// The tick after a window's last, asked of the transport now. **A seek made paused is playing to the target, then
     /// pausing** (D270; review 7 C): the target itself is the window's last played frame, and the landing the paused frame
     /// after it. **So is a seek to a fraction** (review 8, 5b): the playthrough's frame before 500.5 is 500's own, and the
@@ -930,7 +883,6 @@ public sealed partial class FramePresenter
                 // the same state. The window's ticks rebuild everything that forgets its past, under the watcher's view.
                 if (rebuild.Next < rebuild.Target - SceneCheckpoints.PreRollTicks)
                 {
-                    SoundPresenter? viewDeals = _lightStep.Camera is null ? null : ViewDealsOf(rebuild);
                     bool hears = rebuild.Next >= rebuild.HudFirst;
 
                     // **From the HUD's first tick the host walks** (D283 group G): the seek's hold ends there rather than at the
@@ -942,14 +894,14 @@ public sealed partial class FramePresenter
                         HoldHost(false);
                     }
 
-                    _lightStep.Step(rebuild.Next, rebuild.Deals, viewDeals);
+                    _lightStep.Step(rebuild.Next);
 
                     // An approximate seek's state is not the playthrough's, so it keeps none (D271); nor does a tick the host
                     // played, which the background pass's light step poses from the timeline.
                     if (!rebuild.Approximate && !hears)
                     {
                         _checkpoints.Keep(
-                            rebuild.Next, _models, _moments.Source, LightStep.SaveDecks(rebuild.Deals, viewDeals), drawn: _lightStep.Shot is not null, decals: _decals.SaveDecals);
+                            rebuild.Next, _models, _moments.Source, drawn: _lightStep.Shot is not null, decals: _decals.SaveDecals);
                     }
 
                     // The HUD hears the tick on the host standing on it (D275, D283 group G), unpainted: no window to build a
@@ -965,22 +917,13 @@ public sealed partial class FramePresenter
                     continue;
                 }
 
-                if (rebuild.Next == Math.Max(rebuild.First, rebuild.Target - SceneCheckpoints.PreRollTicks))
+                // **Watched with another camera, the window rebuilds what only a bone setup writes with that camera** (D272):
+                // what the checkpoint and the light ticks drew under the demo's camera is not this view's. Decided at one
+                // tick, the last the demo's camera drew before the window (B876 review 9, Fable L1, L3).
+                if (rebuild.Next == rebuild.WindowFirst &&
+                    !WatchesWithTheDemosCamera(_lightStep.Camera?.Invoke(rebuild.Next - 1), rebuild.Next - 1))
                 {
-                    // **Watched with another camera, the window rebuilds what only a bone setup writes with that camera** (D272):
-                    // what the checkpoint and the light ticks drew under the demo's camera is not this view's. Decided at one
-                    // tick, the last the demo's camera drew before the window (B876 review 9, Fable L1, L3).
-                    bool demoCamera = WatchesWithTheDemosCamera(_lightStep.Camera?.Invoke(rebuild.Next - 1), rebuild.Next - 1);
-
-                    if (!demoCamera)
-                    {
-                        _models.ForgetDrawn();
-                    }
-
-                    // **And deals on from the deck of the camera watching** (B876 fix 8c item 2): the demo camera's, its view's
-                    // sounds before the window included, or the camera-free one, which the window adds its own view's to.
-                    rebuild.Deals = demoCamera ? ViewDealsOf(rebuild) ?? rebuild.Deals : rebuild.Deals;
-                    rebuild.ViewDeals = null;
+                    _models.ForgetDrawn();
                 }
 
                 // **The window's ticks are the playthrough's frames, vision flags included** (D270, B876): each renders its
@@ -1017,34 +960,20 @@ public sealed partial class FramePresenter
                     _moments.PoseNow(ViewFrustum.Nothing);
                 }
 
-                // The decals the played frame places, on the hitboxes just posed under the camera, and the landings its decal
-                // step hears — the same step, nothing uploaded (D270, D295).
-                IReadOnlyList<SceneSound> placed = _decals.Advance(DecalFrameAt(rebuild.Next));
+                // The decals the played frame places, on the hitboxes just posed under the camera — the same step, nothing
+                // uploaded (D270, D295).
+                _decals.Advance(DecalFrameAt(rebuild.Next));
 
-                if (rebuild.Deals is { } landings)
+                // And its tracers' whizzes under that camera, for the wait each starts, which the landing hands to the played
+                // frames (B876 fix 11): the played frame's own walk, offering nothing. A whiz clears no wave flag, so it deals none.
+                if (watching is { } ears)
                 {
-                    foreach (SceneSound landed in placed)
-                    {
-                        landings.Emit(landed);
-                    }
-
-                    // And its tracers' whizzes under that camera, through the pre-roll deck's wait, which the landing hands to
-                    // the played frames (B876 fix 11): the played frame's own walk, offering nothing.
-                    if (watching is { } ears)
-                    {
-                        foreach (SceneSound whiz in _bursts.WhizzesAt(
-                                     LightBurstFrame(_frame.Timeline, _frame.Loaded, _frame.Game, rebuild.Next, ears, _moments.Source, _sound.Scripts), landings.Whizzes))
-                        {
-                            landings.Emit(whiz);
-                        }
-                    }
+                    _ = _bursts.WhizzesAt(
+                        LightBurstFrame(_frame.Timeline, _frame.Loaded, _frame.Game, rebuild.Next, ears, _moments.Source, _sound.Scripts));
                 }
 
                 // The HUD hears the tick's events as the played frame's would, and its script sounds are dealt, not played (B876).
                 HearHud(rebuild.Timeline, rebuild.Next, window: true);
-
-                TimelineMoments? rebuilt = _moments.Source as TimelineMoments;
-                rebuild.Deals?.DealOnly(rebuild.Next, HostReads.Of(rebuilt?.DrawnHost(rebuild.Next)));
             }
 
             rebuild.HudSpent = (rebuild.HudSpent.Total + hudSpent, Math.Max(rebuild.HudSpent.Worst, hudSpent));
@@ -1097,17 +1026,10 @@ public sealed partial class FramePresenter
                 CultureInfo.InvariantCulture,
                 $"{HudPreRollLine} {rebuild.WindowFirst - rebuild.HudFirst} ticks before the window of {rebuild.Target} in {rebuild.HudSpent.Total * 1000d / Stopwatch.Frequency:0.0} ms, at most {rebuild.HudSpent.Worst * 1000d / Stopwatch.Frequency:0.0} ms a frame"));
 
-        // **The deck is the pre-roll's** (B876): the frame's update lands it, dealing the target's own frame silently.
-        if (rebuild.Deals is { } deals)
-        {
-            _sound.AdoptDeck(deals, rebuild.End - 1);
-
-            // Its frame's emitted sounds are dealt, not started: a loop's start there would be lost (B903 review 14).
-            _bursts.LandCritPower();
-
-            // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
-            _audioLog.LogInformation("{Message}", string.Create(CultureInfo.InvariantCulture, $"wave deck: a seek to {rebuild.Target} lands with its pre-roll's deck, dealt from {rebuild.First}"));
-        }
+        // **The frame's update starts nothing the window heard** (B876): its emitted sounds are dealt, not started, so a loop's
+        // start there would be lost (B903 review 14).
+        _sound.LandSeek();
+        _bursts.LandCritPower();
 
         // **The landing is the playthrough's frame at the target** (D270; review 7 G), whichever way the seek went: its own
         // frame reading on from the window's last tick, or — paused — the paused frame after it, reading its own tick. It was

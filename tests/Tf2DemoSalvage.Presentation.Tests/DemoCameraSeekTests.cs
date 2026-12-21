@@ -260,7 +260,6 @@ public sealed class DemoCameraSeekTests
             pipe.Moments,
             new SoundPresenter(new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance),
             NullLogger.Instance,
-            NullLogger.Instance,
             NullLogger.Instance)
         {
             CameraAt = static _ => Sees,
@@ -354,7 +353,6 @@ public sealed class DemoCameraSeekTests
             pipe.Moments,
             new SoundPresenter(new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance),
             NullLogger.Instance,
-            NullLogger.Instance,
             NullLogger.Instance)
         {
             CameraAt = static _ => Sees,
@@ -431,7 +429,6 @@ public sealed class DemoCameraSeekTests
             pipe.Moment,
             pipe.Moments,
             new SoundPresenter(new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance),
-            NullLogger.Instance,
             NullLogger.Instance,
             NullLogger.Instance)
         {

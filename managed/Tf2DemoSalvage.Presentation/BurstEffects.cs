@@ -240,7 +240,7 @@ public sealed class BurstEffects
 
     /// <summary>
     /// The whiz decision a played frame asks (B876 fix 11): the sound presenter's own (`SoundPresenter.Whizzes`, wired by
-    /// `FramePresenter`), which a seek's landing hands its pre-roll's wait to; one of its own otherwise.
+    /// `FramePresenter`), which a seek's window asks too; one of its own otherwise.
     /// </summary>
     internal TracerWhizGate Whizzes { get; set; } = new();
 
@@ -249,9 +249,9 @@ public sealed class BurstEffects
     /// tick as the playthrough did, and decides their whizzes; a path fixed by playing elsewhere would keep a tracer from it.
     /// </summary>
     /// <param name="from">
-    /// The pre-roll's first tick. **A tracer fired before it whizzes no more** (B876 review 10, Grok): the playthrough met it on
-    /// its own tick, before the restored state, and decided its whiz there — with that tick's ears and path, which the restored
-    /// wait carries; met again a tick later it would be judged from the next tick's camera, and could whiz where playing did not.
+    /// The window's first tick. **A tracer fired before it whizzes no more** (B876 review 10, Grok): the playthrough met it on
+    /// its own tick and decided its whiz there, with that tick's ears and path; met again a tick later it would be judged from
+    /// the next tick's camera, and could whiz where playing did not.
     /// </param>
     public void ForgetTracers(int from)
     {
@@ -786,49 +786,34 @@ public sealed class BurstEffects
     }
 
     /// <summary>
-    /// **The whizzes the tracers of a tick nobody draws make** (B876 fix 11, D270): a seek's pre-roll tick or the checkpoint
-    /// pass's, posed as the played frame at the tick would be, its tracers met and their paths fixed by the played frame's own
-    /// walk (<see cref="AddTracers"/>) and their whizzes decided through <paramref name="gate"/>, from <paramref name="frame"/>'s
+    /// **The whizzes the tracers of a tick nobody draws make** (B876 fix 11, D270): a seek's window tick, posed as the played
+    /// frame at the tick would be, its tracers met and their paths fixed by the played frame's own walk
+    /// (<see cref="AddTracers"/>) and their whizzes decided through <see cref="Whizzes"/>, from <paramref name="frame"/>'s
     /// camera — starting no effect.
     /// </summary>
     /// <param name="frame">The tick, posed; <see cref="BurstFrame.Viewing"/> is the ears.</param>
-    /// <param name="gate">The deck's whiz decision.</param>
     /// <returns>The whizzes, valid until the next call.</returns>
-    public IReadOnlyList<SceneSound> WhizzesAt(in BurstFrame frame, TracerWhizGate gate)
+    public IReadOnlyList<SceneSound> WhizzesAt(in BurstFrame frame)
     {
         ReadFrom(frame.Game);
 
-        return WhizzesOver(frame, WorldOf(frame), gate);
+        return WhizzesOver(frame, WorldOf(frame));
     }
 
     /// <summary>The same, over what the frame's map and game hold as data, which a test can supply (D214).</summary>
     /// <param name="frame">The tick.</param>
     /// <param name="world">What its map and game hold.</param>
-    /// <param name="gate">The deck's whiz decision.</param>
     /// <returns>The whizzes.</returns>
-    internal IReadOnlyList<SceneSound> WhizzesOver(in BurstFrame frame, in BurstWorld world, TracerWhizGate gate)
+    internal IReadOnlyList<SceneSound> WhizzesOver(in BurstFrame frame, in BurstWorld world)
     {
         _frame = frame;
         _world = world;
         _whizzes.Clear();
 
         // The played frame's own guards (`StepOver`): no whiz where it would offer no tracer.
-        if (frame.Timeline is null || world.Read is null || world.Systems is not { Count: > 0 } systems)
-        {
-            return _whizzes;
-        }
-
-        TracerWhizGate played = Whizzes;
-
-        Whizzes = gate;
-
-        try
+        if (frame.Timeline is not null && world.Read is not null && world.Systems is { Count: > 0 } systems)
         {
             AddTracers(frame.Tick, systems, new Vector3(frame.Viewing.Origin.X, frame.Viewing.Origin.Y, frame.Viewing.Origin.Z), offer: false);
-        }
-        finally
-        {
-            Whizzes = played;
         }
 
         return _whizzes;

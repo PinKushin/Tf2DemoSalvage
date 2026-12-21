@@ -12,15 +12,16 @@ using Tf2DemoSalvage.Core.Tests;
 namespace Tf2DemoSalvage.Presentation.Tests;
 
 /// <summary>
-/// The sounds a host's entities make as its frame runs (<see cref="EntityFrameSounds"/>, D283 group G), over a demo player
+/// The sounds a host's entities make as its frame runs (<see cref="ClientFrameSounds"/>, D283 group G), over a demo player
 /// playing an authored demo whose one model fires one animation event a cycle.
 /// </summary>
 /// <remarks>
 /// What each sound is has its own suite (`FootstepsConformanceTests`), and when an event fires has
-/// `ClientEntityAnimationEventsConformanceTests` (Core); here is which entity sounds which event. **Not here:** a footstep on
-/// ground a trace found, which needs a map with a floor and its surface properties.
+/// `ClientEntityAnimationEventsConformanceTests` (Core); here is which entity sounds which event. What a frame's temp entities
+/// and corpses sound is <see cref="ClientFrameSoundsEffectTests"/>. **Not here:** a footstep on ground a trace found, which
+/// needs a map with a floor and its surface properties.
 /// </remarks>
-public sealed class EntityFrameSoundsTests
+public sealed class ClientFrameSoundsTests
 {
     private const int Player = 1;
 
@@ -39,7 +40,7 @@ public sealed class EntityFrameSoundsTests
     /// <summary>`FL_CLIENT` in a nine-bit (2007-2009) demo's `m_fFlags`, `FL_ATCONTROLS` in the current one (B501).</summary>
     private const int Bit7 = 1 << 7;
 
-    private static readonly EntitySoundWorld World = new(Scripts(), null, null, Surfaces());
+    private static readonly ClientSoundWorld World = new(Scripts(), null, null, Surfaces());
 
     private static VphysicsSurfaceProps Surfaces()
     {
@@ -105,7 +106,7 @@ public sealed class EntityFrameSoundsTests
             new ClientInterp(),
             _ => new ClientEntityList(static entity => entity.IsViewModel, _ => facts)
             {
-                ClientSounds = new EntityFrameSounds(static () => World),
+                ClientSounds = new ClientFrameSounds(static () => World),
                 LocalPrediction = predictsLandings
                     ? (_, _, _) => new PredictedFrame([new PredictedCommand(0, (1f, 2f, 3f), ++sequence) { Landing = (0.85f, "water") }])
                     : null,

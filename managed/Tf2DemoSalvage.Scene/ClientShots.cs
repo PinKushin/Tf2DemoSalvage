@@ -94,7 +94,6 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         SceneShot shot = ShotFeed.Decode(effect, host.FiredTick, player => ShotShooter.Of(table, player)) with
         {
             TempEntity = place,
-            Reliable = effect.IsReliable,
         };
 
         SolidBrushEntities doors = at.Level.BrushModels is { } models
@@ -120,7 +119,6 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
             _impacts.Add(BulletWater.Mark(
                 impact with
                 {
-                    Reliable = shot.Reliable,
                     Brush = impact.BrushEntity >= 0 ? doors.Of(impact.BrushEntity) : null,
                     FrameTick = host.PlaybackTick,
                 },
@@ -183,7 +181,6 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         SceneEffectDispatch dispatch = EffectDispatchFeed.Decode(effect, host.FiredTick) with
         {
             TempEntity = place,
-            Reliable = effect.IsReliable,
         };
         string? name = host.EffectName(dispatch.Name);
         MapLevel level = at.Level;

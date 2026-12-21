@@ -67,7 +67,6 @@ public sealed class ExplosionFeed
     /// `C_BaseEntity::Instance` returns for it. Never asked about "no entity".
     /// </param>
     /// <param name="tempEntity">Its place among all the demo's temp entities, or 0.</param>
-    /// <param name="reliable">Whether it came reliably.</param>
     /// <returns><c>true</c> when it was an explosion and was recorded.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
@@ -83,7 +82,6 @@ public sealed class ExplosionFeed
         int tick,
         Func<int, bool> isPlayer,
         int tempEntity = 0,
-        bool reliable = false,
         int? localTeam = null,
         int? frameTick = null)
     {
@@ -126,7 +124,7 @@ public sealed class ExplosionFeed
         // `INVALID_EHANDLE.Get()` is null, so "no entity" is never a player and is never looked up.
         bool struck = entity != SceneExplosion.NoEntity && isPlayer(entity);
 
-        SceneExplosion blast = new(tick, x, y, z, normal, weapon, entity, custom, struck, item, sound) { TempEntity = tempEntity, Reliable = reliable, LocalTeam = localTeam };
+        SceneExplosion blast = new(tick, x, y, z, normal, weapon, entity, custom, struck, item, sound) { TempEntity = tempEntity, LocalTeam = localTeam };
         _blasts.Add(frameTick is { } framed ? blast with { FrameTick = framed } : blast);
 
         return true;

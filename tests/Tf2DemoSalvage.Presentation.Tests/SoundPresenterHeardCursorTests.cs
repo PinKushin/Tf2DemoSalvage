@@ -36,7 +36,7 @@ public sealed class SoundPresenterHeardCursorTests
         SceneSound[] read = [ScriptWaveDeckConformanceTests.Dealt(459, 0), ScriptWaveDeckConformanceTests.Dealt(460, 1)];
 
         void Frame(int tick, int through) =>
-            presenter.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d, host: new HostReads(read, [], Through: through));
+            presenter.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d, host: new HostReads(read, Through: through));
 
         Frame(457, 457);
         played.Count.ShouldBe(0, "the control: nothing read yet");
@@ -62,7 +62,7 @@ public sealed class SoundPresenterHeardCursorTests
         List<SceneSound> made = [];
 
         void Frame(int tick) =>
-            presenter.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d, host: new HostReads([], [], Through: tick, Made: made));
+            presenter.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d, host: new HostReads([], made, Through: tick));
 
         Frame(459);
         made.Add(ScriptWaveDeckConformanceTests.Dealt(460, 0));

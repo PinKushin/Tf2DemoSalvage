@@ -1,7 +1,5 @@
 using System;
-using System.Collections.Generic;
 
-using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation;
@@ -38,46 +36,18 @@ internal sealed class LightStep(MomentPresenter moments, MomentScene moment, Ent
     /// <summary>The shot the last <see cref="Step"/> culled by, or null when it drew nothing: what the pass records.</summary>
     public DemoShot? Shot { get; private set; }
 
-    /// <summary>What a checkpoint keeps of the two decks: the camera-free one, the demo camera's beside it; null with no deck.</summary>
-    /// <param name="deals">The camera-free deck, or null.</param>
-    /// <param name="viewDeals">The demo camera's, or null.</param>
-    /// <returns>The copy to keep, or null.</returns>
-    /// <remarks>The demo camera's deck keeps no window: only an adoption under another camera merges one (L4).</remarks>
-    public static Func<object?>? SaveDecks(SoundPresenter? deals, SoundPresenter? viewDeals) =>
-        deals is null ? null : () => deals.SaveDeck() with { View = viewDeals is null ? null : viewDeals.SaveDeck() with { Window = null, WindowStart = null } };
-
     /// <summary>The level's main-view walk the camera's tick collates over, or null for every leaf (B876).</summary>
     public ViewLeaves? Leaves { get; set; }
 
     /// <summary>
-    /// The decal step at a tick, as the played frame steps it (`DecalEffects.Advance`, D270): every tick places its decals,
-    /// and under the demo's camera the client bullets' landing sounds it answers are dealt. Null places and hears none.
+    /// Places the decals of a tick, as the played frame steps them (`DecalEffects.Advance`, D270); null places none.
     /// </summary>
-    public Func<int, IReadOnlyList<SceneSound>>? Landings { get; set; }
-
-    /// <summary>
-    /// What a host read and made through a tick, for the decks to deal (D283): the checkpoint pass's walk
-    /// (`DemoPlayback.WalkedThrough`). Null reads the host its moments landed on the tick, as a seek's pre-roll does.
-    /// </summary>
-    public Func<int, HostReads?>? Heard { get; set; }
-
-    /// <summary>
-    /// The whizzes the tracers made at a tick make, heard from a camera through a deck's whiz decision (`BurstEffects.WhizzesAt`,
-    /// B876 fix 11): beside <see cref="Landings"/>, under the demo's camera; null hears none.
-    /// </summary>
-    public Func<int, FreeCamera, TracerWhizGate, IReadOnlyList<SceneSound>>? Whizzes { get; set; }
+    public Action<int>? Decals { get; set; }
 
     /// <summary>Builds and poses one tick, light, entities only, with every flag the step sets put back afterwards.</summary>
     /// <param name="tick">The tick.</param>
-    /// <param name="deals">
-    /// Deals what a played frame at the tick deals, silently (B876), **the view's own
-    /// excepted**: the camera-free deck every seek starts from; null deals nothing.
-    /// </param>
-    /// <param name="viewDeals">
-    /// The demo camera's deck (D272; B876 fix 8c item 2): the same deals plus the view's — <see cref="Landings"/> — which a seek watched with that camera restores; null keeps none.
-    /// </param>
     /// <remarks>The caller sets what a pre-roll holds around its ticks (corpses, the skip frames' reading on); this sets the step's own.</remarks>
-    public void Step(int tick, SoundPresenter? deals = null, SoundPresenter? viewDeals = null)
+    public void Step(int tick)
     {
         (bool light, bool entities, bool simulates, bool preRolls) =
             (moment.LightStep, moment.EntitiesOnly, models.SimulatesOnly, moments.PreRolls);
@@ -109,34 +79,8 @@ internal sealed class LightStep(MomentPresenter moments, MomentScene moment, Ent
                 moments.PoseNow(ViewFrustum.Nothing);
             }
 
-            // After the pose, as the played frame's decal step: its hitbox traces set up whom they test, deck or none. Every
-            // tick, since it places the decals a checkpoint keeps; heard only under the demo's camera, whose deck it is.
-            IReadOnlyList<SceneSound> stepped = Landings?.Invoke(tick) ?? [];
-            IReadOnlyList<SceneSound> landed = shot is not null ? stepped : [];
-
-            // What a host read and made through the tick, whose sounds the decks deal (D283).
-            HostReads? hosted = Heard is { } reads ? reads(tick) : HostReads.Of((moments.Source as TimelineMoments)?.DrawnHost(tick));
-
-            if (viewDeals is not null)
-            {
-                foreach (SceneSound landing in landed)
-                {
-                    viewDeals.Emit(landing);
-                }
-
-                // The tracers' whizzes through the demo camera's own wait, as its played frame hears them (fix 11).
-                if (shot is { } heard && Whizzes is { } whizzes)
-                {
-                    foreach (SceneSound whiz in whizzes(tick, heard.Camera, viewDeals.Whizzes))
-                    {
-                        viewDeals.Emit(whiz);
-                    }
-                }
-
-                viewDeals.DealOnly(tick, host: hosted);
-            }
-
-            deals?.DealOnly(tick, host: hosted);
+            // After the pose, as the played frame's decal step: its hitbox traces set up whom they test.
+            Decals?.Invoke(tick);
         }
         finally
         {

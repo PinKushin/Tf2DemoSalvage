@@ -40,7 +40,7 @@ public sealed class SoundPresenterEmittedTests
             });
 
         presenter.DemoOpen = true;
-        HostReads host = new(emitted, []);
+        HostReads host = new([], Made: emitted);
 
         Recording sink = new();
 
@@ -80,8 +80,7 @@ public sealed class SoundPresenterEmittedTests
     /// **The open's own frame plays what the client emitted in it** (B903 re-review, Fable): `StartPlayback` runs
     /// `S_StopAllSounds( true )` BEFORE the first frame, so that frame's client sounds — a HUD sound, an impact, a whiz —
     /// start after it. Here the frame's emitters run before the sound pass that takes the open's reload, and it keeps them;
-    /// dropping them, as a seek back's are (`Jumped`), silenced them and dealt the deck one way while the checkpoint pass dealt
-    /// it the other.
+    /// dropping them, as a seek back's are (`Jumped`), silenced them.
     /// </summary>
     [Test]
     public void Update_AnEmitOnTheOpensFrame_PlaysAfterItsReload()
@@ -99,8 +98,7 @@ public sealed class SoundPresenterEmittedTests
     /// <summary>
     /// **A pass with no demo open forgets what was emitted** (B907). `DemoOpen` is false while no demo with a timeline is open
     /// (`DemoSystems.Open`), and `StartPlayback`'s `S_StopAllSounds( true )` ends anything started before the open, so an emit
-    /// from then never plays into the demo opened later. `DealOnly` already dropped them; `Update` kept them and the open's
-    /// first pass started them all. The open's own frame keeps its emits (<see cref="Update_AnEmitOnTheOpensFrame_PlaysAfterItsReload"/>).
+    /// from then never plays into the demo opened later. `Update` kept them and the open's first pass started them all. The open's own frame keeps its emits (<see cref="Update_AnEmitOnTheOpensFrame_PlaysAfterItsReload"/>).
     /// </summary>
     [Test]
     public void Update_AnEmitBeforeADemoOpens_NeverPlays()

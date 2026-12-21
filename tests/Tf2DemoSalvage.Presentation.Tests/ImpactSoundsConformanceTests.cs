@@ -5,6 +5,7 @@ using System.Linq;
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
 
@@ -54,6 +55,36 @@ public sealed class ImpactSoundsConformanceTests
 
         impact.WaveDraw!.Stream.ShouldBe(new RandomStreamPosition(7, 1));
     }
+
+    /// <remarks>`UTIL_ImpactTrace` lets nothing through on the sky; the fixture's texinfo 1 is sky and 0 is a wall.</remarks>
+    [TestCase(0, "default.bulletimpact")]
+    [TestCase(1, null)]
+    public void OnWorld_AMissedBullet_SoundsAsTheWallsSurfaceAndNotOnTheSky(int texinfo, string? expected)
+    {
+        BulletLanding? landing = ImpactSounds.OnWorld(
+            DecalEffectsTests.Missed() with { Texinfo = texinfo }, DecalEffectsTests.Decals(), DecalEffectsTests.Surfaces);
+
+        landing?.ImpactSound.ShouldBe(expected);
+        landing?.At.ShouldBe((-500f, 0f, 0f));
+        (landing is null).ShouldBe(expected is null);
+    }
+
+    /// <remarks>
+    /// B797 review 1: `PlayImpactSound` (`fx_impact.cpp:378-381`) takes the client trace's surface when the server named
+    /// none (surfaceprop 0) — a static prop's `$surfaceprop`. The control names flesh itself, which the trace's does not
+    /// replace.
+    /// </remarks>
+    [TestCase(0, 1, ExpectedResult = "flesh.bulletimpact")]
+    [TestCase(1, 0, ExpectedResult = "flesh.bulletimpact")]
+    public string? OnWorld_AServerPropImpactNamingNoSurface_SoundsAsThePropsOwn(int serverSurface, int propSurface) =>
+        ImpactSounds.OnWorld(
+            new ShotImpact(-1, 0, 50, 0, 0, (100f, 0f, 0f), (0f, 0f, 0f), (8.8f, 0f, 0f), -1, Normal: (1f, 0f, 0f), SurfaceProp: serverSurface)
+            {
+                StaticProp = 0,
+                StudioSurfaceProp = propSurface,
+            },
+            DecalEffectsTests.Decals(),
+            DecalEffectsTests.Surfaces)?.ImpactSound;
 
     [Test]
     public void InRange_ASoundGatedTo1024_PlaysNearerAndNotAtOrBeyond()

@@ -92,49 +92,30 @@ public static class ExplosionSounds
         return effects.Sounds().Concat(replaced).Distinct(StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>The sound each blast makes, in the blasts' own order.</summary>
-    /// <param name="blasts">The explosions, in tick order.</param>
+    /// <summary>
+    /// The sounds of the blasts from <paramref name="from"/> on: what `TFExplosionCallback` emits in the frame that fires them
+    /// (D283), each drawn from its place in <paramref name="blasts"/>.
+    /// </summary>
+    /// <param name="blasts">Every blast the host fired, in tick order (<c>ExplosionFeed.All</c>).</param>
     /// <param name="soundFor">The script name a blast plays — <c>ExplosionEffects.SoundFor</c>.</param>
     /// <param name="scripts">Every soundscript entry the game loaded, by name.</param>
-    /// <returns>One sound per blast whose name a script declares.</returns>
+    /// <param name="from">How many were already sounded.</param>
+    /// <returns>One sound per blast whose name a script declares; none allocates nothing.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public static IReadOnlyList<SceneSound> For(
         IReadOnlyList<SceneExplosion> blasts,
         Func<SceneExplosion, string> soundFor,
-        IReadOnlyDictionary<string, SoundScriptEntry> scripts) =>
-        Between(blasts, int.MinValue, int.MaxValue, soundFor, scripts);
-
-    /// <summary>
-    /// The sounds of the blasts fired by the frames of (<paramref name="after"/>, <paramref name="through"/>]: what
-    /// `TFExplosionCallback` emits in a frame that fires them (D283), each drawn from its place in <paramref name="blasts"/>.
-    /// </summary>
-    /// <param name="blasts">Every blast the host fired, in tick order (<c>ExplosionFeed.All</c>).</param>
-    /// <param name="after">The last tick already sounded.</param>
-    /// <param name="through">The last tick to sound.</param>
-    /// <param name="soundFor">The script name a blast plays — <c>ExplosionEffects.SoundFor</c>.</param>
-    /// <param name="scripts">Every soundscript entry the game loaded, by name.</param>
-    /// <param name="known">How many were already sounded (<see cref="FeedSpan"/>).</param>
-    /// <returns>One sound per blast in the span whose name a script declares; an empty frame allocates nothing.</returns>
-    /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public static IReadOnlyList<SceneSound> Between(
-        IReadOnlyList<SceneExplosion> blasts,
-        int after,
-        int through,
-        Func<SceneExplosion, string> soundFor,
         IReadOnlyDictionary<string, SoundScriptEntry> scripts,
-        int known = int.MaxValue)
+        int from = 0)
     {
         ArgumentNullException.ThrowIfNull(blasts);
         ArgumentNullException.ThrowIfNull(soundFor);
         ArgumentNullException.ThrowIfNull(scripts);
 
-        // By the frame that fired each (`SceneExplosion.FrameTick`), which is where the callback emits its sound.
-        int start = FeedSpan.Start(blasts, after, known, static blast => blast.FrameTick);
-
         List<SceneSound>? sounds = null;
         UniformRandomStream? random = null;
 
-        for (int index = start; index < blasts.Count && blasts[index].FrameTick <= through; index++)
+        for (int index = from; index < blasts.Count; index++)
         {
             SceneExplosion blast = blasts[index];
 
@@ -150,7 +131,6 @@ public static class ExplosionSounds
             (sounds ??= []).Add(FromWorldAt(entry, random, blast.Tick, (blast.X, blast.Y, blast.Z), emitted: true) with
             {
                 Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, blast.TempEntity, 0),
-                DealtBySkip = blast.Reliable,
             });
         }
 
@@ -209,44 +189,4 @@ public static class ExplosionSounds
             WaveDraw = draw,
         };
     }
-
-    /// <summary>
-    /// Two tick-ordered sound lists as one: within a tick by <see cref="SceneSound.Order"/> — `OnRenderStart`'s phases, then
-    /// the temp entities' stream order (B505) — and the first list's first where both are equal.
-    /// </summary>
-    /// <param name="demo">What the recording carried, in tick order.</param>
-    /// <param name="effects">What the client emits itself, in tick order.</param>
-    /// <returns>Both, in tick order.</returns>
-    /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    /// <remarks>
-    /// A merge rather than a sort, because both inputs are already in order; a sort would also be free to reorder two
-    /// sounds on one tick, which a merge never does.
-    /// </remarks>
-    public static IReadOnlyList<SceneSound> Merged(IReadOnlyList<SceneSound> demo, IReadOnlyList<SceneSound> effects)
-    {
-        ArgumentNullException.ThrowIfNull(demo);
-        ArgumentNullException.ThrowIfNull(effects);
-
-        List<SceneSound> merged = new(demo.Count + effects.Count);
-
-        int fromDemo = 0;
-        int fromEffects = 0;
-
-        while (fromDemo < demo.Count || fromEffects < effects.Count)
-        {
-            bool takeDemo = fromEffects == effects.Count ||
-                (fromDemo < demo.Count && Precedes(demo[fromDemo], effects[fromEffects]));
-
-            merged.Add(takeDemo ? demo[fromDemo++] : effects[fromEffects++]);
-        }
-
-        return merged;
-    }
-
-    /// <summary>Whether one sound is made no later than another: its tick, then its place on that tick's frame.</summary>
-    /// <param name="first">The sound asked about.</param>
-    /// <param name="second">The one it is compared with.</param>
-    /// <returns>True when <paramref name="first"/> goes first, or they are made together.</returns>
-    public static bool Precedes(SceneSound first, SceneSound second) =>
-        first.Tick != second.Tick ? first.Tick < second.Tick : first.Order <= second.Order;
 }

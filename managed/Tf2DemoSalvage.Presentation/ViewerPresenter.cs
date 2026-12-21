@@ -333,7 +333,7 @@ public sealed partial class ViewerPresenter : IDisposable
         Frames = new FrameReporter(ledger, _models, new StopwatchTime(), _renderLog);
 
         // Everything a frame makes around its models, composed in one presenter (D92, D214).
-        _effects = new FramePresenter(_models, _moment, _moments, _sound, _renderLog, _mapLog, _audioLog)
+        _effects = new FramePresenter(_models, _moment, _moments, _sound, _renderLog, _mapLog)
         {
             // A seek's pre-roll culls its window's ticks by the camera the view would have at each (D271).
             CameraAt = _camera.ViewCameraAt,
@@ -753,13 +753,8 @@ public sealed partial class ViewerPresenter : IDisposable
         DemoViewConVars viewConVars = demos.ViewConVars();
         _passViewConVars = viewConVars;
 
-        // The window's catalog with a demo open, read here on its thread: the pass deals its own host's sounds with it (B876, D283).
-        SoundScriptCatalog? deck = _sound.DemoOpen ? _sound.Scripts : null;
-        Func<SceneExplosion, string>? explosionSound = _sound.ExplosionSound;
-        Func<int, int>? medigunMode = _sound.MedigunMode;
-
-        // The walk ahead of playback (D284), which plays the demo one tick a frame as the pass does: the pass's decks hear what
-        // it read and made (D283), through copies the walk will not touch again, since the pass's moments run no host.
+        // The walk ahead of playback (D284), which plays the demo one tick a frame as the pass does: the pass's decals are what
+        // it fired (D283), through copies the walk will not touch again, since the pass's moments run no host.
         DemoPlayback? walk = _playback;
 
         // **The demo's own camera, with the window's shape and settings now** (D272): one rig, the pass's, made on its thread and
@@ -800,12 +795,8 @@ public sealed partial class ViewerPresenter : IDisposable
             moments.Appearances = appearances;
             demos.Bind(moment, moments, appearances, timeline, new DemoPlayer(timeline) { ConVars = () => viewConVars });
 
-            // No corpses: their impacts only read the deck (`PhysicsImpactSounds`, B503; B876 review 8, item 4). Two decks
-            // (B876 fix 8c item 2): the camera-free one, and the demo camera's with its view's sounds on top.
-            SoundPresenter? Dealing() => deck is { } dealing ? SoundPresenter.DealsOnly(dealing, explosionSound, medigunMode) : null;
-
-            // The decals each tick places and the landings the demo's camera hears, through decals of the pass's own over its own
-            // models (D270, D272), each checkpoint keeping the pools.
+            // The decals each tick places, through decals of the pass's own over its own models (D270, D272), each checkpoint
+            // keeping the pools.
             DecalEffects decals = new(models, NullLogger.Instance);
 
             // **The bullets, the doors and the dispatches are the walk's** (D283): the pass's moments run no host, so without it
@@ -823,27 +814,16 @@ public sealed partial class ViewerPresenter : IDisposable
                     new BulletScene(walked),
                     settings.Decals,
                     settings.MaxModelDecals,
-                    deck,
                     walked?.Effects.Dispatches);
             }
-
-            // And the tracers' whizzes it hears, through bursts of the pass's own offering nothing (B876 fix 11).
-            BurstEffects bursts = new(new ParticleEffects(), models, NullLogger.Instance);
 
             return new Posing(timeline, models, moment, moments)
             {
                 // The demo's own camera and the level's main-view walk, the pass's own instances (D272).
                 Camera = new DemoCamera(timeline, map, shape.Width, shape.Height, settings, Corpses(token)).At,
                 Leaves = map.Level.ViewLeaves(),
-                Deals = Dealing(),
-                ViewDeals = Dealing(),
-                Heard = tick => HostReads.Of(walk?.WalkedThrough(tick, token)),
-                Landings = tick => decals.Advance(Placing(tick)),
+                Places = tick => decals.Advance(Placing(tick)),
                 Decals = decals.SaveDecals,
-                Whizzes = (tick, camera, gate) => bursts.WhizzesAt(
-                    FramePresenter.LightBurstFrame(
-                        timeline, map, game, tick, camera, moments.Source, deck, TimelineMoments.ShotsOf(walk?.WalkedThrough(tick, token))),
-                    gate),
             };
         }
 
@@ -1884,9 +1864,14 @@ public sealed partial class ViewerPresenter : IDisposable
                     // Each fired shot and dispatch traced against the loaded map as it fires (D283 group G).
                     TempEntities = new ClientShots(() => _loaded?.Shots, () => _moment.Appearance),
 
-                    // What the entities sound as they simulate: animation events, footsteps, landings (D283 group G).
-                    ClientSounds = new EntityFrameSounds(() => _sound.Scripts is { } scripts
-                        ? new EntitySoundWorld(scripts.Entries, _loaded?.Level, _loaded?.ImpactDecals, _game?.Surfaces)
+                    // What the client sounds itself, dealt as it is made (D283 group G). Read per frame: the install's half
+                    // arrives with the map read, before the walk starts.
+                    ClientSounds = new ClientFrameSounds(() => _sound.Scripts is { } scripts
+                        ? new ClientSoundWorld(scripts.Entries, _loaded?.Level, _loaded?.ImpactDecals, _game?.Surfaces)
+                        {
+                            ExplosionSound = _demoSystems.ExplosionSound,
+                            MedigunMode = _demoSystems.MedigunMode,
+                        }
                         : null),
                 },
                 SnapshotSpacing.ForMachine(_demo.LastTick * preRead.IntervalPerTick),
@@ -1966,6 +1951,9 @@ public sealed partial class ViewerPresenter : IDisposable
         // it on this thread. A failure is logged; a jump then lands from the snapshots it made, else replays here.
         // **After the map read** (D283 group G, step (C)): the walk's host traces each shot against the level as it fires
         // (`ClientShots`), and a shot fired before the level is read traces nothing, so its snapshots would lack it.
+        // **And after the scripts of every sound the client emits and no demo carries** (B415), set here by the load alone (B814
+        // review 1): the map read opens the install whose scripts name them, and the walk's host sounds each as it fires.
+        _demoSystems.AddEffectSounds(_game, _items.Carried);
         _playback?.WalkAhead().ContinueWith(
             ended => _demoLog.LogError(ended.Exception, "{Message}", "The walk ahead of playback failed; a jump past its snapshots replays here"),
             CancellationToken.None,
@@ -1992,10 +1980,6 @@ public sealed partial class ViewerPresenter : IDisposable
         // path — `read ?? ReadDemoMap(...)` — so there is no single call whose result could carry it.
         // The comment above is the whole of the guarantee here, which is exactly why the other call
         // site was changed to carry it structurally instead.
-        //
-        // **The scripts of every sound the client emits and no demo carries** (B415), set here by the load alone (B814 review
-        // 1): after the map read, because that is what opens the install whose scripts name them.
-        _demoSystems.AddEffectSounds(_game, _items.Carried);
         PrecacheTheDemosLevel(_precached, _items);
 
         // **Where the memory is, once everything is loaded** (B407): the process held ~16 GB after a map load and nobody could say

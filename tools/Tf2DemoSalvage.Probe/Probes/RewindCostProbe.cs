@@ -106,7 +106,7 @@ public sealed class RewindCostProbe : IProbe
             static _ => null,
             NullLogger.Instance);
         LineLogger render = new();
-        FramePresenter frames = new(models, moment, moments, sound, render, NullLogger.Instance, NullLogger.Instance);
+        FramePresenter frames = new(models, moment, moments, sound, render, NullLogger.Instance);
 
         ViewFrame Frame(double shown) =>
             new(timeline, null, null, (int)shown, shown, false, false, null, 1280, 720, 0.016f, 0d, true, true, true, 2048, 50) { TransportPaused = true };

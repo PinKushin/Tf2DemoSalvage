@@ -249,38 +249,6 @@ public sealed class ScriptWaveDrawConformanceTests
     }
 
     /// <remarks>
-    /// When the flags reset, what was dealt against them goes too: a chained impact dealt after the reset replays its
-    /// shrapnel against the fresh flags (two waves, so a number) rather than the one wave left when it was dealt.
-    /// </remarks>
-    [Test]
-    public void Deal_AfterTheFlagsReset_AChainedImpactReplaysItsShrapnelAgainstTheFreshFlags()
-    {
-        SoundScriptEntry shrapnel = Entry(ImpactSounds.Shrapnel, "bounce1.wav", "bounce2.wav");
-        SoundScriptEntry impact = Entry("Test.Impact", "x.wav", "y.wav");
-        Dictionary<string, SoundScriptEntry> scripts = Scripts(shrapnel, impact);
-        int seed = RicochetSeed();
-
-        IReadOnlyList<SceneSound> sounds = ImpactSounds.For(new BulletLanding(5, Origin, impact.Name, Ricochets: true), seed, scripts);
-
-        ScriptWaveDeck deck = new();
-        deck.Deal(ExplosionSounds.FromWorldAt(shrapnel, Seeded(99), 4, Origin, emitted: true), scripts);
-        deck.Deal(sounds[0], scripts);
-        deck.Clear();
-        SceneSound dealt = deck.Deal(sounds[1], scripts).ShouldNotBeNull();
-
-        UniformRandomStream control = Seeded(seed);
-        control.RandomInt(1, 10);
-        control.RandomFloat(shrapnel.Volume.Low, shrapnel.Volume.High);
-        control.RandomFloat(shrapnel.Pitch.Low, shrapnel.Pitch.High);
-        control.RandomInt(0, 1);
-        control.RandomFloat(shrapnel.SoundLevel.Low, shrapnel.SoundLevel.High);
-        float volume = control.RandomFloat(impact.Volume.Low, impact.Volume.High);
-        int pitch = (int)control.RandomFloat(impact.Pitch.Low, impact.Pitch.High);
-
-        (dealt.Volume, dealt.Pitch).ShouldBe((volume, pitch));
-    }
-
-    /// <remarks>
     /// Only a draw another follows (a shrapnel before its impact) is held for it, and only a patch a change or stop will
     /// name is held for that: a hundred one-shots hold nothing.
     /// </remarks>
@@ -325,7 +293,7 @@ public sealed class ScriptWaveDrawConformanceTests
         }
 
         ScriptWaveDeck deck = new();
-        IReadOnlyList<SceneSound> sounds = MedigunSounds.Between(acts, int.MinValue, int.MaxValue, scripts, null);
+        IReadOnlyList<SceneSound> sounds = MedigunSounds.For(acts, scripts, null);
         sounds.Count(static sound => sound.Name == "detach.wav" && !sound.IsStop).ShouldBe(100, "the condition: a hundred detaches are dealt");
 
         foreach (SceneSound sound in sounds)

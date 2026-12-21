@@ -1,0 +1,354 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+
+using Tf2DemoSalvage.Animation.Animating;
+using Tf2DemoSalvage.Audio;
+using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Scene;
+
+namespace Tf2DemoSalvage.Presentation;
+
+/// <summary>What the client's own sounds are made from: the level's scripts, its ground and the game's surfaces.</summary>
+/// <param name="Scripts">The level's sound scripts, by name.</param>
+/// <param name="Level">The map's geometry, or null with no map: no footstep finds ground.</param>
+/// <param name="ImpactDecals">The map's surfaces by trace, or null when its content would not load: no bullet's landing sounds.</param>
+/// <param name="Surfaces">The install's surface properties, or null with no install.</param>
+public sealed record ClientSoundWorld(
+    IReadOnlyDictionary<string, SoundScriptEntry> Scripts, MapLevel? Level, ImpactDecals? ImpactDecals, VphysicsSurfaceProps? Surfaces)
+{
+    /// <summary>
+    /// The script a blast plays (`ExplosionEffects.SoundFor` with its item's replacement for the local team it fired under,
+    /// `tf_fx_explosions.cpp:127-157`), or null to sound no blast.
+    /// </summary>
+    public Func<SceneExplosion, string>? ExplosionSound { get; init; }
+
+    /// <summary>An item's `set_weapon_mode`, which picks a medigun's loop (`GetMedigunType`), or null for the stock type.</summary>
+    public Func<int, int>? MedigunMode { get; init; }
+}
+
+/// <summary>
+/// The sounds the client makes as its frame runs, which no demo carries (B172, B415, D283 group G), each with the wave its
+/// script's deck deals it: its mediguns' patches, a decapitated corpse's, an animation event's (`C_BaseAnimating::FireEvent`,
+/// `C_BaseViewModel::FireEvent`), TF2's footstep (`C_TFPlayer::FireEvent`), the recorder's predicted landing, a blast's
+/// (`TFExplosionCallback`) and a bullet's where it lands (`ImpactCallback`).
+/// </summary>
+/// <remarks>
+/// **On the host, not beside the drawing**: TF2 fires them in the frame, whether or not a view holds the entity. The viewer
+/// walked them as it posed models, so a pass that posed nothing walked nothing, and a seek had to pose the window before it to
+/// step each foot. Each host has its own, copied with it, so a seek resumes the playthrough's feet with the entities they
+/// belong to.
+///
+/// **And so is the deck** (B503, D270): a script's `available` flags are what every wave dealt since the level loaded left, so
+/// no window before a seek rebuilds them, and a sound's wave is settled here, as `EmitSoundByHandle` settles it before the
+/// engine asks who hears it. What only a view decides (a tracer's whiz, a corpse's impacts, a HUD line) is the sound
+/// presenter's.
+///
+/// *Not ported here:* an event that is no sound (a weapon hidden, a particle, a body group), the snow puff and the
+/// Halloween footprints of 7001 (B963).
+/// </remarks>
+/// <param name="world">The loaded level's, asked each frame: null before one, when nothing sounds.</param>
+public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSounds
+{
+    private readonly EffectLog<SceneSound> _made = new();
+    private readonly Footsteps _footsteps = new();
+
+    /// <summary>The shot whose pellets are landing now, and the impact sounds it has played.</summary>
+    private readonly ShotSoundGroup _shotSounds = new();
+
+    /// <summary>The frame's sounds before they are dealt; empty between frames.</summary>
+    private readonly List<SceneSound> _frame = [];
+
+    /// <summary>Each medigun's heal and disrupt patch playing now, as it was dealt, by its draw.</summary>
+    private readonly Dictionary<ScriptWaveDraw, SceneSound> _loops = [];
+
+    /// <summary>How much of each of the host's lists earlier frames sounded.</summary>
+    private int _blasts;
+    private int _acts;
+    private int _corpses;
+    private int _impacts;
+    private int _dispatches;
+
+    /// <inheritdoc />
+    public IReadOnlyList<SceneSound> Made => _made;
+
+    /// <summary>
+    /// The mediguns' loops playing now, for a landing to match (D270: a loop is state, and a seek lands on the playthrough's).
+    /// A detach is a patch too, but one wave that ends by itself, so it is not among them.
+    /// </summary>
+    public IReadOnlyCollection<SceneSound> Loops => _loops.Values;
+
+    /// <summary>Every script's wave flags as this client's sounds left them.</summary>
+    public ScriptWaveDeck Deck { get; } = new();
+
+    /// <inheritdoc />
+    public void Frame(DemoHost host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        if (host.Entities is not { } list)
+        {
+            return;
+        }
+
+        IReadOnlyList<SceneExplosion> blasts = host.Effects.Explosions.All;
+        IReadOnlyList<SceneMedigunSound> acts = host.MedigunSounds.All;
+        IReadOnlyList<SceneRagdoll> corpses = host.Corpses.All;
+        IReadOnlyList<ShotImpact> impacts = TimelineMoments.ShotsOf(host)?.Impacts ?? [];
+        EffectDispatchFeed dispatches = host.Effects.Dispatches;
+
+        (int blast, int act, int corpse, int impact, int dispatch) = (_blasts, _acts, _corpses, _impacts, _dispatches);
+        (_blasts, _acts, _corpses, _impacts, _dispatches) = (blasts.Count, acts.Count, corpses.Count, impacts.Count, dispatches.All.Count);
+
+        // A silent frame, the usual one, asks nothing and allocates nothing.
+        bool silent = blast == _blasts && act == _acts && corpse == _corpses && impact == _impacts && dispatch == _dispatches &&
+            list.Landings.Count == 0 && list.FiredEvents.Count == 0;
+        if (silent || world() is not { } at)
+        {
+            return;
+        }
+
+        if (at.ExplosionSound is { } soundFor)
+        {
+            _frame.AddRange(ExplosionSounds.For(blasts, soundFor, at.Scripts, blast));
+        }
+
+        _frame.AddRange(MedigunSounds.For(acts, at.Scripts, at.MedigunMode, act));
+        _frame.AddRange(DecapitationSounds.For(corpses, at.Scripts, corpse));
+        Simulated(host, list, at);
+        Landed(host, list, at, impacts, impact, dispatches, dispatch);
+
+        // The order the frame makes them in: its phases, then — for the packets a long frame read — the tick, and for the temp
+        // entities the queue's own order, which no tick of theirs outranks. Stable, so a tie keeps the order above.
+        foreach (SceneSound sound in _frame.OrderBy(static one => (
+                     one.Order.Phase, one.Order.Phase == ClientSoundPhase.TempEntities ? 0 : one.Tick, one.Order.TempEntity, one.Order.Within)))
+        {
+            // On the frame's tick, which is when it starts.
+            if (Deck.Dealt(sound, at.Scripts) is not { } dealt)
+            {
+                continue;
+            }
+
+            SceneSound made = dealt with { Tick = host.PlaybackTick };
+            _made.Add(made);
+
+            // Of what this client makes only a medigun's patches are named again; a stop is its start's draw.
+            if (made.WaveDraw is { Kept: true } patch && !MedigunSounds.IsDetach(patch.Script))
+            {
+                if (made.IsStop)
+                {
+                    _loops.Remove(patch);
+                }
+                else
+                {
+                    _loops[patch] = made;
+                }
+            }
+        }
+
+        _frame.Clear();
+    }
+
+    /// <summary>What the frame's prediction and `Simulate`s played.</summary>
+    private void Simulated(DemoHost host, ClientEntityList list, ClientSoundWorld at)
+    {
+        int tick = host.PlaybackTick;
+
+        // `CheckFalling` -> `PlayStepSound` (`gamemovement.cpp:3995`): only the recorder's, as no client runs movement for
+        // anyone else and the server sends their landings beyond the PVS (`baseplayer_shared.cpp:717-722`). First, as
+        // `CL_RunPrediction` runs before the frame renders.
+        foreach (PredictedCommand landed in list.Landings)
+        {
+            (float volume, string? name) = landed.Landing!.Value;
+            Keep(_footsteps.Land(tick, list.LocalPlayer, landed.Origin, name is null ? null : Named(at, name), volume, at.Scripts));
+        }
+
+        foreach ((ClientEntity entity, StudioEvent fired) in list.FiredEvents)
+        {
+            if (fired.PlaysSound)
+            {
+                // "We override sound requests so that we can play them locally on the owning player"
+                // (`c_baseviewmodel.cpp:138-147`): the engine then follows its source, the owner.
+                ClientEntity? owner = entity.IsViewModel && entity.ViewModelOwner is { } index ? list.Get(index) : null;
+                Emit(tick, owner ?? entity, fired.Options, fromAttachment: owner is null, at);
+            }
+            else if (fired.Id == AnimationEventList.ExcludePlayerSound && entity.IsPlayer)
+            {
+                // `if ( !IsLocalPlayer() ) EmitSound( options )` (`c_tf_player.cpp:9194-9200`); nothing else handles it.
+                if (entity.Index != list.LocalPlayer)
+                {
+                    Emit(tick, entity, fired.Options, fromAttachment: false, at);
+                }
+            }
+            else if (fired.Id == StudioEvent.FootstepId && host.PlayerOf(entity) is { } stepper)
+            {
+                Keep(_footsteps.Step(tick, stepper, Ground(host, stepper, at), name => Named(at, name), at.Scripts, list.FlagLayout));
+            }
+        }
+    }
+
+    /// <summary>
+    /// The sounds of the bullets and server impacts that landed this frame (`ImpactCallback`, `tf_fx_impacts.cpp:30-133`),
+    /// each against whom it struck as the frame left him.
+    /// </summary>
+    private void Landed(
+        DemoHost host,
+        ClientEntityList list,
+        ClientSoundWorld at,
+        IReadOnlyList<ShotImpact> impacts,
+        int firstImpact,
+        EffectDispatchFeed dispatches,
+        int firstDispatch)
+    {
+        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
+        if (at.ImpactDecals is not { } surfaces)
+        {
+            return;
+        }
+
+        for (int index = firstImpact; index < impacts.Count; index++)
+        {
+            ShotImpact bullet = impacts[index];
+
+            // Into water: a splash and nothing else (`BulletWater`).
+            if (bullet.WaterEntry is null && LandingOf(host, list, at, surfaces, bullet) is { } landing)
+            {
+                Land(landing, bullet, at);
+            }
+        }
+
+        // **A shot's group closes with its landing** (`EndGroupingSounds`, `tf_fx_shared.cpp:99`): its pellets all land in the
+        // frame that fired it.
+        _shotSounds.End();
+
+        if (firstDispatch == dispatches.All.Count)
+        {
+            return;
+        }
+
+        List<(int Index, SceneEffectDispatch Dispatch)> onEntities = [];
+        ServerImpacts.CollectOnEntities(dispatches.All, dispatches.Names.Name, firstDispatch, onEntities);
+
+        // The server's `Impact` on an entity (B415): `PlayImpactSound` takes the server's origin and surfaceprop whenever the
+        // client's trace hit the same entity, and that trace's end is the hitbox a few units away. Outside any shot's group.
+        foreach ((int index, SceneEffectDispatch impact) in onEntities)
+        {
+            if (ServerImpacts.Impacts(impact))
+            {
+                BulletLanding landing = new(
+                    impact.Tick,
+                    impact.Origin,
+                    at.Surfaces?.GetSurfaceData(impact.SurfaceProp)?.BulletImpactSound,
+                    impact.DamageType == ImpactSounds.DamageBullet)
+                {
+                    Order = BulletStrikes.ShotOrder(impact.TempEntity, 0),
+                };
+
+                // The dispatch's number among every dispatch fired, as a server impact on the world draws by (`ShotImpact.Shot`).
+                _frame.AddRange(ImpactSounds.For(landing, ImpactSounds.SeedFor((-1 - index) * 32), at.Scripts));
+            }
+        }
+    }
+
+    /// <summary>
+    /// What one bullet sounds as where it landed, or null for nothing: `UTIL_ImpactTrace` is only for an entity off the
+    /// shooter's team (`tf_player_shared.cpp:10510-10527`), so a bullet a teammate stopped is silent, an enemy's sounds on him,
+    /// and a miss on the world behind.
+    /// </summary>
+    private static BulletLanding? LandingOf(
+        DemoHost host, ClientEntityList list, ClientSoundWorld at, ImpactDecals surfaces, ShotImpact bullet)
+    {
+        if (bullet.Struck is not { } who)
+        {
+            return at.Surfaces is { } props ? ImpactSounds.OnWorld(bullet, surfaces, props) : null;
+        }
+
+        // `FireBullet`'s teammate rule, then `ImpactCallback`'s gate on what `UTIL_ImpactTrace` dispatched (B796).
+        // *Interpolated:* the surface is `flesh`, what TF2's player bones declare, not read from the struck hitbox's bone.
+        return list.Get(who) is { } entity && host.PlayerOf(entity) is { } victim &&
+            victim.Team != bullet.Team && ServerImpacts.Impacts(bullet.DamageType, victim)
+                ? new BulletLanding(
+                    bullet.Tick,
+                    bullet.End,
+                    at.Surfaces?.GetSurfaceData(at.Surfaces.GetSurfaceIndex("flesh"))?.BulletImpactSound,
+                    bullet.DamageType == ImpactSounds.DamageBullet)
+                : null;
+    }
+
+    /// <summary>
+    /// A bullet's landing, but for a repeat in its shot's sound group (`ImpactSoundGroup`, `tf_fx_shared.cpp:40`): the same
+    /// impact sound within 300 units of one the shot already played. The server's impacts are not a shot's:
+    /// `StartGroupingSounds` brackets `FX_FireBullets` alone.
+    /// </summary>
+    private void Land(BulletLanding landing, ShotImpact bullet, ClientSoundWorld at)
+    {
+        if (!bullet.FromServer)
+        {
+            _shotSounds.Start(bullet.Shot);
+
+            if (landing.ImpactSound is { } name && !_shotSounds.Allows(name, new Vector3(landing.At.X, landing.At.Y, landing.At.Z)))
+            {
+                return;
+            }
+        }
+
+        _frame.AddRange(ImpactSounds.For(
+            landing with { Order = BulletStrikes.ShotOrder(bullet.Place, bullet.Bullet) },
+            ImpactSounds.SeedFor((bullet.Shot * 32) + bullet.Bullet),
+            at.Scripts));
+    }
+
+    private void Emit(int tick, ClientEntity entity, string script, bool fromAttachment, ClientSoundWorld at)
+    {
+        // `GetAbsOrigin()`. ponytail: a parented entity's is its root parent's, whose offset and turn are not applied; the
+        // channel follows the entity wherever the drawn scene has it.
+        ClientEntity root = entity;
+        while (root.MoveParent is { } parent)
+        {
+            root = parent;
+        }
+
+        if (EntitySounds.Emit(
+                tick, entity.Index, script, root.LocalOrigin, at.Scripts, emitted: true,
+                ClientSoundPhase.Simulate) is { } sound)
+        {
+            Keep(sound with { FromAttachment = fromAttachment });
+        }
+    }
+
+    private void Keep(SceneSound? sound)
+    {
+        if (sound is { } made)
+        {
+            _frame.Add(made);
+        }
+    }
+
+    /// <summary>
+    /// `C_BasePlayer::GetGroundSurface`: the surface a hull trace 64 units down finds, or null for none. *Interpolated:* the
+    /// level's own mask stands in for `MASK_PLAYERSOLID_BRUSHONLY`, which keeps brush entities, so a door underfoot is ground.
+    /// </summary>
+    private static StepSurface? Ground(DemoHost host, ScenePlayer player, ClientSoundWorld at)
+    {
+        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
+        if (at is not { Level: { } level, ImpactDecals: { } decals })
+        {
+            return null;
+        }
+
+        BspTrace trace = level.GroundTrace(
+            (player.X, player.Y, player.Z), TimelineMoments.DoorsOf(host, level.BrushModels).Standing);
+
+        return trace.Fraction >= 1f ? null : Surface(at, decals.SurfacePropOfTrace(trace));
+    }
+
+    private static StepSurface? Named(ClientSoundWorld at, string name) =>
+        at.Surfaces is { } surfaces && surfaces.GetSurfaceIndex(name) is >= 0 and int index ? Surface(at, index) : null;
+
+    private static StepSurface? Surface(ClientSoundWorld at, int index) =>
+        at.Surfaces?.GetSurfaceData(index) is { } surface
+            ? new StepSurface(surface.GameMaterial, surface.Sounds.StepLeft, surface.Sounds.StepRight)
+            : null;
+}

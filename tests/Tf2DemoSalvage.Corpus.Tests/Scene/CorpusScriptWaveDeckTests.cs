@@ -50,10 +50,11 @@ public sealed class CorpusScriptWaveDeckTests
 
         string SoundFor(SceneExplosion blast) => effects.SoundFor(blast, static (_, _) => null, hasLocalPlayer: false);
 
+        // The blasts as a host fires them (D283): the same feed, which `host-effects` measures equal to the host's, dealt by
+        // the deck the host's `ClientFrameSounds` deals from.
         IReadOnlyList<SceneSound> sounds = ExplosionSounds.For(timeline.Explosions.All, SoundFor, catalog.Entries);
-
-        // The blasts as a host fires them (D283): the same feed, which `host-effects` measures equal to the host's.
-        HostReads host = new([], timeline.Explosions.All);
+        ScriptWaveDeck deck = new();
+        HostReads host = new([], Made: [.. sounds.Select(sound => deck.Dealt(sound, catalog.Entries)).OfType<SceneSound>()]);
 
         List<string> played = [];
         SoundSample sample = new(SampleRate: 22050, Channels: 1, Samples: new float[] { 0.5f });
@@ -69,7 +70,6 @@ public sealed class CorpusScriptWaveDeckTests
             NullLogger.Instance)
         {
             Scripts = catalog,
-            ExplosionSound = SoundFor,
             DemoOpen = true,
         };
 

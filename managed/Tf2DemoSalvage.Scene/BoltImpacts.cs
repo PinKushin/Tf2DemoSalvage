@@ -274,7 +274,6 @@ public static class BoltImpacts
             (reach.X, reach.Y, reach.Z), hit.Texinfo, hit.Normal, BrushOnly: true)
         {
             Place = dispatch.TempEntity,
-            Reliable = dispatch.Reliable,
         };
     }
 }

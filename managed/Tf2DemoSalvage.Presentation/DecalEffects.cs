@@ -25,7 +25,6 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Bullets">The shots the host fired, and its doors.</param>
 /// <param name="MaxDecals">`r_decals`.</param>
 /// <param name="MaxModelDecals">`r_maxmodeldecal`.</param>
-/// <param name="Scripts">The soundscripts the game loaded, or null.</param>
 /// <param name="Dispatches">The drawn host's fired effect dispatches (D283 group G), whose impacts on entities decal them; null for none.</param>
 public readonly record struct DecalFrame(
     DemoTimeline? Timeline,
@@ -36,7 +35,6 @@ public readonly record struct DecalFrame(
     BulletScene Bullets,
     int MaxDecals,
     int MaxModelDecals,
-    SoundScriptCatalog? Scripts,
     EffectDispatchFeed? Dispatches = null);
 
 /// <summary>Every decal a playthrough held at a tick, as <see cref="DecalEffects.SaveDecals"/> copied it (D270).</summary>
@@ -73,11 +71,7 @@ internal sealed record DecalMap(
 /// <summary>What a frame's map and game hold that the decals read.</summary>
 /// <param name="Map">The map, or null.</param>
 /// <param name="Surfaces">The game's surface properties, or null without a game.</param>
-/// <param name="Scripts">The soundscripts the game loaded, or null.</param>
-internal readonly record struct DecalContent(
-    DecalMap? Map,
-    VphysicsSurfaceProps? Surfaces,
-    IReadOnlyDictionary<string, SoundScriptEntry>? Scripts);
+internal readonly record struct DecalContent(DecalMap? Map, VphysicsSurfaceProps? Surfaces);
 
 /// <summary>
 /// The decals a demo leaves: bullet holes and the demo's own decal events on the world and its static props, and the
@@ -104,9 +98,6 @@ public sealed class DecalEffects
     /// <summary>How far behind the frame an impact may be and still be projected: a frame's worth at any playback rate this runs.</summary>
     private const int ModelDecalArrivalTicks = 8;
 
-    /// <summary>`DMG_BULLET` — the only damage type `ImpactCallback` offers the ricochet, which no TF gun has.</summary>
-    private const int Bullet = 1 << 1;
-
     /// <summary>`FL_DUCKING`.</summary>
     private const int Ducking = 1 << 1;
 
@@ -125,9 +116,6 @@ public sealed class DecalEffects
 
     /// <summary>That map as data, made once a map.</summary>
     private DecalMap? _map;
-
-    /// <summary>The landing sounds the step being run has made, handed back by <see cref="Step"/>; reused.</summary>
-    private readonly List<SceneSound> _landed = [];
 
     /// <summary>The world's decals, replayed from the demo — built on the first frame of a map, dropped with it.</summary>
     private DecalReplay? _decalReplay;
@@ -167,9 +155,6 @@ public sealed class DecalEffects
 
     /// <summary>Each player's state at the last step, for the changes that clear its decals.</summary>
     private readonly Dictionary<int, ScenePlayer> _decalHolders = [];
-
-    /// <summary>The shot whose pellets are landing now, and the impact sounds it has played.</summary>
-    private readonly ShotSoundGroup _shotSounds = new();
 
     /// <summary>The pool version last uploaded, so an unchanged pool costs nothing.</summary>
     private int _decalVersion = -1;
@@ -309,13 +294,12 @@ public sealed class DecalEffects
     /// <summary>Brings the world's and the models' decals to the frame's tick, uploading what changed.</summary>
     /// <param name="frame">What this frame is stepped against.</param>
     /// <param name="device">The device that draws them.</param>
-    /// <returns>The landing sounds of the client bullets met this frame, to be emitted in this order; valid until the next call.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="device"/> is null.</exception>
-    public IReadOnlyList<SceneSound> Step(in DecalFrame frame, IDecalUpload device)
+    public void Step(in DecalFrame frame, IDecalUpload device)
     {
         ArgumentNullException.ThrowIfNull(device);
 
-        return StepOver(frame, ContentOf(frame), device);
+        StepOver(frame, ContentOf(frame), device);
     }
 
     /// <summary>
@@ -323,19 +307,16 @@ public sealed class DecalEffects
     /// frame places it, nothing uploaded. **One step for both**, so a seek's pool is the playthrough's.
     /// </summary>
     /// <param name="frame">The tick, posed as the played frame's would be.</param>
-    /// <returns>The landing sounds, as <see cref="Step"/> returns them.</returns>
-    public IReadOnlyList<SceneSound> Advance(in DecalFrame frame) => StepOver(frame, ContentOf(frame), device: null);
+    public void Advance(in DecalFrame frame) => StepOver(frame, ContentOf(frame), device: null);
 
     /// <summary>The same, over what the frame's map and game hold as data and any device (D214).</summary>
-    /// <param name="frame">What this frame is stepped against; its map, game and scripts are not read here.</param>
+    /// <param name="frame">What this frame is stepped against; its map and game are not read here.</param>
     /// <param name="content">What they hold.</param>
     /// <param name="device">The device that draws them; null uploads nothing (<see cref="Advance"/>).</param>
-    /// <returns>The landing sounds, as <see cref="Step"/> returns them.</returns>
-    internal IReadOnlyList<SceneSound> StepOver(in DecalFrame frame, in DecalContent content, IDecalUpload? device)
+    internal void StepOver(in DecalFrame frame, in DecalContent content, IDecalUpload? device)
     {
         _frame = frame;
         _content = content;
-        _landed.Clear();
 
         // With the tracers' player pass, after the model pass has posed this frame's hitboxes.
         StepDecals(frame.Tick, device);
@@ -343,8 +324,6 @@ public sealed class DecalEffects
 
         // A static prop the replay just decaled was posed with no decal light; light it before the draw (B642).
         _lightDecalHolders?.Invoke();
-
-        return _landed;
     }
 
     /// <summary>The model set's late decal lighting, <see cref="EntityModelSet.LightDecalHolders"/>; null over a fake.</summary>
@@ -376,8 +355,7 @@ public sealed class DecalEffects
                     Impacts = frame.Bullets.Shots?.Impacts ?? [],
                     Doors = frame.Bullets.DoorsOn(_map.Level.BrushModels),
                 },
-            frame.Game?.Surfaces,
-            frame.Scripts?.Entries);
+            frame.Game?.Surfaces);
     }
 
     private static DecalMap MapOf(LoadedMap loaded) =>
@@ -466,8 +444,6 @@ public sealed class DecalEffects
                 continue;
             }
 
-            EmitEntityImpact(index, impact);
-
             // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
             if (Holder(players, impact.Entity) is not { } struck)
             {
@@ -481,30 +457,9 @@ public sealed class DecalEffects
     }
 
     /// <summary>
-    /// The sounds of the server's `Impact` on an entity (B415): `ImpactCallback`'s gate on the struck entity as the host read
-    /// it firing, then the shrapnel and `PlayImpactSound` at the server's origin with its surfaceprop — `PlayImpactSound`
-    /// takes the server's whenever the client's trace hit the same entity, and that trace's end is the hitbox a few units
-    /// away. Outside any shot's sound group, as the server's impact on the world (`tf_fx_impacts.cpp:30-133`).
+    /// The decals of the client's own bullets that landed on a player in (<paramref name="from"/>, <paramref name="tick"/>]; what
+    /// a landing sounds is the host's (<see cref="ClientFrameSounds"/>).
     /// </summary>
-    private void EmitEntityImpact(int index, SceneEffectDispatch impact)
-    {
-        if (_content.Scripts is not { } scripts || !ServerImpacts.Impacts(impact))
-        {
-            return;
-        }
-
-        BulletLanding landing = new(
-            impact.Tick, impact.Origin, _content.Surfaces?.GetSurfaceData(impact.SurfaceProp)?.BulletImpactSound, impact.DamageType == Bullet)
-        {
-            Order = BulletStrikes.ShotOrder(impact.TempEntity, 0),
-            Reliable = impact.Reliable,
-        };
-
-        // The dispatch's number among every dispatch fired, as a server impact on the world draws by (`ShotImpact.Shot`).
-        _landed.AddRange(ImpactSounds.For(landing, ImpactSounds.SeedFor((-1 - index) * 32), scripts));
-    }
-
-    /// <summary>The client's own bullets landing in (<paramref name="from"/>, <paramref name="tick"/>]: their sounds, and their decals.</summary>
     /// <returns>How many bullets the window held.</returns>
     private int LandBullets(
         int from, int tick, IReadOnlyList<ScenePlayer> players, DecalMap loaded, ImpactDecals impacts, DecalAssets assets)
@@ -516,35 +471,17 @@ public sealed class DecalEffects
         // any struck entity not on the shooter's team (`tf_player_shared.cpp:10524`), and `C_BaseEntity::ImpactTrace`
         // dispatches `"Impact"` with the trace's end, start and surface. *Interpolated:* the surface is `flesh`, what TF2's
         // player bones declare, rather than read from the struck hitbox's bone.
-        // ponytail: a scan of every landing per frame; a cursor if a demo ever carries far more than f12's 12,518.
-        //
-        // **Its sound is decided here too, for the same reason** (`tf_player_shared.cpp:10510-10527`): the trace stops at
-        // any player, a teammate included outside MvM (`CTraceFilterSimple`), and only an enemy gets `UTIL_ImpactTrace` — so
-        // a bullet a teammate stopped is silent, an enemy's sounds on him, and only a miss sounds on the world behind.
         int flesh = _content.Surfaces?.GetSurfaceIndex("flesh") ?? -1;
 
         for (int at = firstBullet; at < bulletsEnd; at++)
         {
             ShotImpact bullet = loaded.Impacts[at];
 
-            // Into water: a splash and nothing else — no impact sound, no decal on whoever stood in it (`BulletWater`).
-            // In the frame that fired it, as an entity impact (D283).
-            if (bullet.WaterEntry is not null || bullet.LandsAt <= from || bullet.LandsAt > tick)
-            {
-                continue;
-            }
-
-            // The server's `Impact` on the world: `ImpactCallback` plays it as it arrives, outside any shot's sound group.
-            if (bullet.FromServer)
-            {
-                EmitLanding(bullet, _content.Surfaces is { } server ? WorldLanding(bullet, impacts, server) : null);
-                continue;
-            }
-
+            // Into water: a splash and nothing else — no decal on whoever stood in it (`BulletWater`). In the frame that fired
+            // it, as an entity impact (D283).
             // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-            if (bullet.Struck is not { } who)
+            if (bullet.WaterEntry is not null || bullet.LandsAt <= from || bullet.LandsAt > tick || bullet.Struck is not { } who)
             {
-                EmitLanding(bullet, _content.Surfaces is { } surfaces ? WorldLanding(bullet, impacts, surfaces) : null);
                 continue;
             }
 
@@ -555,10 +492,6 @@ public sealed class DecalEffects
                 continue;
             }
 
-            EmitLanding(
-                bullet,
-                new BulletLanding(bullet.Tick, bullet.End, _content.Surfaces?.GetSurfaceData(flesh)?.BulletImpactSound, bullet.DamageType == Bullet));
-
             PlaceModelDecal(
                 new SceneEffectDispatch(
                     bullet.Tick, 0, bullet.End, bullet.Start, default, default, 0, 0f, 0, flesh, 0, bullet.DamageType, 0, who, 0),
@@ -567,10 +500,6 @@ public sealed class DecalEffects
                 impacts,
                 assets);
         }
-
-        // **A shot's group closes with its landing** (`EndGroupingSounds`, `tf_fx_shared.cpp:99`): its pellets all land on
-        // its own tick, so none is held past this step, and a shot landing again after a seek back is heard again (B876).
-        _shotSounds.End();
 
         return bulletsEnd - firstBullet;
     }
@@ -701,57 +630,6 @@ public sealed class DecalEffects
 
         return (new ModelDecalShot(
             ray.Start, ray.Delta, pose.Model, pose.Bones, pose.Body, pose.Parts, vertices, decal, material), string.Empty);
-    }
-
-    /// <summary>A bullet's landing on the world, or null where `UTIL_ImpactTrace` refuses it (sky, nodraw).</summary>
-    /// <param name="impact">The bullet.</param>
-    /// <param name="decals">The map's surfaces.</param>
-    /// <param name="surfaces">The game's surface properties.</param>
-    /// <returns>The landing, or null.</returns>
-    internal static BulletLanding? WorldLanding(ShotImpact impact, ImpactDecals decals, VphysicsSurfaceProps surfaces)
-    {
-        // Terrain's `surface.flags` is 0 (engine.dll `FUN_18016f290`): never sky, never nodraw.
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (impact.DisplacementTexdata < 0 &&
-            (decals.Surface(impact) is not { } surface ||
-             (surface.Flags & (Tf2DemoSalvage.Content.Bsp.SurfaceProperties.Sky | Tf2DemoSalvage.Content.Bsp.SurfaceProperties.NoDraw)) != 0))
-        {
-            return null;
-        }
-
-        return new BulletLanding(
-            impact.Tick,
-            impact.End,
-            surfaces.GetSurfaceData(decals.SoundSurfacePropOf(impact))?.BulletImpactSound,
-            impact.DamageType == Bullet);
-    }
-
-    /// <summary>Plays one of the client's own bullets where it landed (B415).</summary>
-    private void EmitLanding(ShotImpact bullet, BulletLanding? landing)
-    {
-        if (landing is { } l && _content.Scripts is { } scripts)
-        {
-            // **One shot's pellets share a sound group** (`ImpactSoundGroup`, `tf_fx_shared.cpp:40`): the same impact
-            // sound within 300 units of one this shot already played is not played again.
-            // The server's impacts are not a shot's: `StartGroupingSounds` brackets `FX_FireBullets` alone.
-            if (!bullet.FromServer)
-            {
-                _shotSounds.Start(bullet.Shot);
-
-                if (l.ImpactSound is { } name && !_shotSounds.Allows(name, new Vector3(l.At.X, l.At.Y, l.At.Z)))
-                {
-                    return;
-                }
-            }
-
-            foreach (SceneSound sound in ImpactSounds.For(
-                l with { Order = BulletStrikes.ShotOrder(bullet.Place, bullet.Bullet), Reliable = bullet.Reliable },
-                ImpactSounds.SeedFor((bullet.Shot * 32) + bullet.Bullet),
-                scripts))
-            {
-                _landed.Add(sound);
-            }
-        }
     }
 
     /// <summary>A hitbox gap as a log fragment.</summary>

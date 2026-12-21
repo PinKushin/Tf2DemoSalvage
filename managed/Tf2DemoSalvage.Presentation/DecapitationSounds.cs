@@ -20,34 +20,27 @@ public static class DecapitationSounds
     /// <summary>The script the ragdoll emits.</summary>
     public const string Name = "TFPlayer.Decapitated";
 
-    /// <summary>The sounds of the decapitated corpses the host frames of (<paramref name="after"/>, <paramref name="through"/>] built.</summary>
+    /// <summary>The sounds of the decapitated corpses the host built, from <paramref name="from"/> on.</summary>
     /// <param name="corpses">Every corpse the host built, in frame order (<see cref="CorpseFeed.All"/>).</param>
-    /// <param name="after">The last tick already sounded.</param>
-    /// <param name="through">The last tick to sound.</param>
     /// <param name="scripts">The sound scripts.</param>
-    /// <param name="known">How many were already sounded (<see cref="FeedSpan"/>).</param>
-    /// <returns>One sound per decapitation built in the span; an empty span allocates nothing.</returns>
+    /// <param name="from">How many were already sounded.</param>
+    /// <returns>One sound per decapitation; none allocates nothing.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public static IReadOnlyList<SceneSound> Between(
-        IReadOnlyList<SceneRagdoll> corpses,
-        int after,
-        int through,
-        IReadOnlyDictionary<string, SoundScriptEntry> scripts,
-        int known = int.MaxValue)
+    public static IReadOnlyList<SceneSound> For(
+        IReadOnlyList<SceneRagdoll> corpses, IReadOnlyDictionary<string, SoundScriptEntry> scripts, int from = 0)
     {
         ArgumentNullException.ThrowIfNull(corpses);
         ArgumentNullException.ThrowIfNull(scripts);
 
-        int start = FeedSpan.Start(corpses, after, known, static corpse => corpse.BuiltTick);
         List<SceneSound>? sounds = null;
 
-        for (int index = start; index < corpses.Count && corpses[index].BuiltTick is { } built && built <= through; index++)
+        for (int index = from; index < corpses.Count; index++)
         {
             SceneRagdoll corpse = corpses[index];
 
             // `if ( m_bGib ) CreateTFGibs( … ); else { CreateTFRagdoll(); if ( IsDecapitation() ) … }`; a placeholder, released
-            // before its data change, ends before it starts.
-            if (corpse.LastTick < corpse.FirstTick || corpse.Gib || !RagdollProps.IsDecapitation(corpse))
+            // before its data change, was never built and ends before it starts.
+            if (corpse.BuiltTick is not { } built || corpse.LastTick < corpse.FirstTick || corpse.Gib || !RagdollProps.IsDecapitation(corpse))
             {
                 continue;
             }

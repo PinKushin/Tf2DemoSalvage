@@ -85,7 +85,7 @@ public sealed class FramePresenterHudTests
                 HostedBy(demo);
             }
 
-            Frames = new FramePresenter(models, moment, Moments, sound, NullLogger.Instance, NullLogger.Instance, Audio);
+            Frames = new FramePresenter(models, moment, Moments, sound, NullLogger.Instance, NullLogger.Instance);
             Frames.AttachHud(new HudWindow(
                 new FpsPanelTests.SolidGdi(),
                 () => Game,
@@ -183,8 +183,6 @@ public sealed class FramePresenterHudTests
         public MomentScene Moment { get; }
 
         public FramePresenter Frames { get; }
-
-        public RecordingLogger Audio { get; } = new();
 
         /// <summary>Every tick the HUD asked the window about, in order.</summary>
         public List<int> Asked { get; } = [];
@@ -742,19 +740,16 @@ public sealed class FramePresenterHudTests
         window.Seek(500d);
         window.Sound.Update(new ScriptWaveDeckConformanceTests.Silent(), 500, (0f, 0f, 0f), (0f, -1f, 0f), now: 0d, move: window.Frames.Skip);
 
-        SoundPresenter played = SoundPresenter.DealsOnly(window.Sound.Scripts!);
+        ScriptWaveDeck played = new();
 
         // A paused seek's window runs through its target, the played frame before the paused landing (review 7 C).
         foreach (int tick in new[] { 400, 450, 500 })
         {
-            played.Emit(HudSounds.Emit(tick, "Hud.Hint", window.Sound.Scripts!.Entries).ShouldNotBeNull());
-            played.DealOnly(tick);
+            played.Deal(HudSounds.Emit(tick, "Hud.Hint", window.Sound.Scripts!.Entries).ShouldNotBeNull(), window.Sound.Scripts.Entries);
         }
 
-        string expected = played.SaveDeck().Fingerprint();
-
         window.Sound.Emitted.ShouldBeEmpty("dealt, never played");
-        (window.Sound.SaveDeck().Fingerprint() == expected).ShouldBe(asks);
+        (window.Sound.DeckFingerprint == played.Fingerprint()).ShouldBe(asks);
     }
 
     /// <summary>

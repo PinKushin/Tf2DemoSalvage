@@ -7019,7 +7019,7 @@ timeline's walk found them, and the viewer drew `critgun_weaponmodel_red` on the
 TF2 fires a sequence's events in `C_BaseAnimating::Simulate`, once a frame, for every simulated entity
 (c_baseanimating.cpp:5162, *read*; only when the frame's time is not 0). The viewer walked them while it posed models. So a
 pass that posed nothing walked nothing, and a seek had to pose the window before it to step each foot. `ClientEntity` now
-walks its own events, and `EntityFrameSounds` on the host turns them into sounds: `AE_CL_PLAYSOUND` and 5004, the footstep
+walks its own events, and `ClientFrameSounds` on the host turns them into sounds: `AE_CL_PLAYSOUND` and 5004, the footstep
 7001, and the recorder's predicted landing. Both are copied with the host, so a seek resumes the playthrough's feet.
 
 **Four engine rules the old walk did not have, all *read*.**
@@ -7071,3 +7071,34 @@ at a lag-compensated moment. *Not looked at.*
 **Not done.** A bullet still passes through buildings and every other entity that is not a player. A player out of view has
 his bone state stepped every frame, where the engine's stands at his last setup. `FX_FireBullets`' `DoAnimationEvent` and
 the `mult_bullets_per_shot` attribute are not ported.
+
+### The client's own sounds are made in the host's frame, and the wave deck lives there (2026-12-21)
+
+A sound script with several waves is dealt like a deck: a wave is not played again until the others have been, and the flags
+that remember it last for the whole process. The sound presenter kept that deck, and it saw the client's own sounds as
+drawn frames found them. So a seek had to deal a window again in silence, and a checkpoint had to carry the deck.
+
+The host now makes them. `ClientFrameSounds` (`EntityFrameSounds` until this step) runs once a host frame, gathers what
+that frame made — animation events, footsteps, explosions, medigun patches, decapitations, bullet and dispatch landings —
+puts it in the order the engine's frame makes it, and deals each sound's wave. The deck is copied with the host, so a seek
+that lands on a checkpoint has the playthrough's deck and needs no window. The presenter plays what the host made, as it is.
+
+- **Temp entities sound in the queue's order.** An explosion and an impact fired in one frame are dealt in the order their
+  events were queued, not all of one kind first.
+- **A medigun's heal and disrupt patches are state** (D270). The host holds those playing now, and a landing seek stops and
+  starts the difference. *ponytail:* a loop started by a landing begins at its first sample.
+- **A new demo starts with a fresh deck.** The engine's flags outlive a demo, but what the process played before is unknown.
+
+**Still the presenter's, with a deck of its own:** the HUD's sounds, a bullet's whiz, corpse impacts and scrapes, and the
+crit loops. They depend on the camera or on simulation the host does not run. *Interpolated:* that none of their scripts is
+one whose flags the host's frame clears.
+
+**Two known differences.** `ImpactCallback` asks whether the camera is within 1024 units before it plays
+(tf_fx_impacts.cpp:30-133, *read*), so a far impact takes no wave from the engine's deck; ours deals first and gates after,
+because a deck that depended on the camera would make a seek differ from playing. And a seek starts the whiz's 0.1 s wait
+empty and rebuilds it over its two-second window: an unbroken chain of near tracers longer than that can whiz on other
+tracers than playing did.
+
+**Tested by** seven deliberate breaks, each caught by the test meant for it: queue order, the teammate rule, the patch list,
+the landing's loop difference, a deck shared between copies, and the two halves of a shot's grouping (broken together).
+*Not listened to.*

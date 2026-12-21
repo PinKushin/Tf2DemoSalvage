@@ -76,7 +76,7 @@ public sealed class CritPowerSoundsConformanceTests
 
     /// <remarks>
     /// **The frame a seek lands on changes nothing**: the sound presenter deals that frame's emitted sounds and starts none
-    /// (`SoundPresenter.DealRebuiltLanding`, and a jump drops them), so a start there would be lost while this believed it
+    /// (`SoundPresenter.LandSeek`, and a jump drops them), so a start there would be lost while this believed it
     /// playing. The changes go out on the frame after — the control is the same step without the seek, which starts.
     /// </remarks>
     [TestCase(true, 0)]

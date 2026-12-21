@@ -192,7 +192,6 @@ public static class ServerImpacts
             // The trace's own surface, which `PlayImpactSound` takes when the server named none (B797 review 1).
             StudioSurfaceProp = hit.StudioSurfaceProp,
             Place = dispatch.TempEntity,
-            Reliable = dispatch.Reliable,
         };
     }
 }

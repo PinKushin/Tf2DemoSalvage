@@ -1025,7 +1025,6 @@ public sealed class DemoHost : IDisposable
             tick,
             index => DemoTimeline.Builder.IsPlayer(table, index),
             index => ShotShooter.Of(table, index),
-            effect.IsReliable,
             Frame?.RecorderTeam,
             PlaybackTick,
             entities.Get);

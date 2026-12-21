@@ -115,8 +115,6 @@ public sealed partial class FramePresenter
 
     private readonly ILogger _renderLog;
 
-    private readonly ILogger _audioLog;
-
     /// <summary>The one pool every within-frame fork runs on (finding 105 C): the physical cores less one, the game thread included.</summary>
     /// <remarks>One core is left for `mat_queue_mode 2`'s render thread (finding 103). Ours; TF2's pool size is in the closed `vstdlib`.</remarks>
     internal static readonly GameWorkers Workers = new() { Degree = Tf2DemoSalvage.Render.MaterialQueueMode.PhysicalCores() - 1 };
@@ -201,15 +199,13 @@ public sealed partial class FramePresenter
     /// <param name="sound">Where a sound a part hands back is emitted.</param>
     /// <param name="render">The render log.</param>
     /// <param name="map">The map log.</param>
-    /// <param name="audio">The audio log, where a seek's skip is reported.</param>
     public FramePresenter(
         EntityModelSet models,
         MomentScene moment,
         MomentPresenter moments,
         SoundPresenter sound,
         ILogger render,
-        ILogger map,
-        ILogger audio)
+        ILogger map)
     {
         ArgumentNullException.ThrowIfNull(sound);
 
@@ -218,7 +214,6 @@ public sealed partial class FramePresenter
         _moments = moments;
         _sound = sound;
         _renderLog = render;
-        _audioLog = audio;
         _bursts = new BurstEffects(_particles, models, render);
 
         // An item's created effect clears its fast-cull bit (B69 h), decided at the start of the pose that reads it (B69 g).
@@ -240,16 +235,11 @@ public sealed partial class FramePresenter
         _styleScale = _lights.Scale;
         _lightStep = new LightStep(moments, moment, models)
         {
-            // A light tick's decals, and its landings under the demo's camera, as the window's pre-roll steps its own (D270,
-            // D272, B876 fix 8c item 2).
-            Landings = tick => _decals.Advance(DecalFrameAt(tick)),
-
-            // And its tracers' whizzes, through the pre-roll deck's wait (B876 fix 11).
-            Whizzes = (tick, camera, gate) => _bursts.WhizzesAt(
-                LightBurstFrame(_frame.Timeline, _frame.Loaded, _frame.Game, tick, camera, _moments.Source, _sound.Scripts), gate),
+            // A light tick's decals, as the window's pre-roll places its own (D270, D272).
+            Decals = tick => _decals.Advance(DecalFrameAt(tick)),
         };
 
-        // A played frame's whizzes go through the sound presenter's wait, which a seek's landing hands its pre-roll's (fix 11).
+        // A played frame's whizzes go through the sound presenter's wait, as a seek's window's do (fix 11).
         _bursts.Whizzes = sound.Whizzes;
     }
 
@@ -263,8 +253,8 @@ public sealed partial class FramePresenter
     private readonly List<CritPowerLoop> _critLoops = [];
 
     /// <summary>
-    /// What the bursts read at a tick nobody draws (B876 fix 11): a pre-roll's or the checkpoint pass's, heard from
-    /// <paramref name="camera"/>, playing.
+    /// What the bursts read at a tick nobody draws (B876 fix 11): a seek's window's, heard from <paramref name="camera"/>,
+    /// playing.
     /// </summary>
     /// <param name="timeline">The demo.</param>
     /// <param name="loaded">The map.</param>
@@ -273,12 +263,10 @@ public sealed partial class FramePresenter
     /// <param name="camera">The ears.</param>
     /// <param name="source">Where the tick's players come from, for a tracer's hitbox test.</param>
     /// <param name="scripts">The level's catalog.</param>
-    /// <param name="shots">The shots of a host <paramref name="source"/> does not run, or null for its own.</param>
     /// <returns>The frame.</returns>
-    internal static BurstFrame LightBurstFrame(
-        DemoTimeline? timeline, LoadedMap? loaded, GameContent? game, int tick, FreeCamera camera, IMomentSource? source, SoundScriptCatalog? scripts,
-        ClientShots? shots = null) =>
-        new(timeline, loaded, game, tick, camera, [], source, tick, Playing: true, FirstPerson: false, Followed: null, DrawViewmodel: false, HealTargetMarker: false, scripts, Shots: shots);
+    private static BurstFrame LightBurstFrame(
+        DemoTimeline? timeline, LoadedMap? loaded, GameContent? game, int tick, FreeCamera camera, IMomentSource? source, SoundScriptCatalog? scripts) =>
+        new(timeline, loaded, game, tick, camera, [], source, tick, Playing: true, FirstPerson: false, Followed: null, DrawViewmodel: false, HealTargetMarker: false, scripts);
 
     /// <summary>Whether every glow's brightness has settled, for a capture that waits on it.</summary>
     public bool GlowsSettled => _frameParticles.GlowsSettled;
@@ -544,7 +532,6 @@ public sealed partial class FramePresenter
             new BulletScene(DrawnHost),
             _frame.MaxDecals,
             _frame.MaxModelDecals,
-            _sound.Scripts,
             DrawnHost?.Effects.Dispatches);
 
     /// <summary>`CVoiceStatus::DrawHeadLabels` for this frame (<see cref="HeadLabels"/>, B549), or none where its gate refuses.</summary>
@@ -662,11 +649,7 @@ public sealed partial class FramePresenter
         partAt = Part("camera particles/lights", partAt);
 
         // With the tracers' player pass, after the model pass has posed this frame's hitboxes.
-        // A client bullet's landing sound comes back for the sound presenter: presenters do not reach sideways (D92).
-        foreach (SceneSound landed in _decals.Step(DecalFrameAt(tick), device))
-        {
-            _sound.Emit(landed, view: true);
-        }
+        _decals.Step(DecalFrameAt(tick), device);
 
         partAt = Part("camera particles/decals", partAt);
 
@@ -746,7 +729,7 @@ public sealed partial class FramePresenter
                          Overheals: _overheals,
                          Crits: DrawnHost is { } crits ? new CritBoosts(_critGlows, _critLoops, crits.CritBoosts.ChargeCrits) : null)))
             {
-                _sound.Emit(whiz, view: true);
+                _sound.Emit(whiz);
             }
 
             // The crit-boosted players' loops, which are the demo's, not the camera's.

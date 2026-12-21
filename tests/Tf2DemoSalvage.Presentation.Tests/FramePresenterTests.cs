@@ -40,7 +40,7 @@ public sealed class FramePresenterTests
             static _ => null,
             NullLogger.Instance);
 
-        return new FramePresenter(models, moment, moments, sound, NullLogger.Instance, NullLogger.Instance, NullLogger.Instance);
+        return new FramePresenter(models, moment, moments, sound, NullLogger.Instance, NullLogger.Instance);
     }
 
     private static ViewFrame Frame(DemoTimeline? timeline = null, int tick = 4321) =>
@@ -60,7 +60,7 @@ public sealed class FramePresenterTests
 
         _ = new FramePresenter(
             models, moment, new MomentPresenter(moment, new FrameLedger(), NullLogger.Instance), sound,
-            NullLogger.Instance, NullLogger.Instance, NullLogger.Instance);
+            NullLogger.Instance, NullLogger.Instance);
 
         (moment.DecideEconParticles is not null, moment.FastCullClearedAt is not null).ShouldBe((true, true));
         Should.NotThrow(() => moment.DecideEconParticles!(new MomentInfo(1d, 1, false, null, null, 0.015f, 54f)));
@@ -80,7 +80,7 @@ public sealed class FramePresenterTests
             new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance);
         FramePresenter presenter = new(
             models, moment, new MomentPresenter(moment, new FrameLedger(), NullLogger.Instance), sound,
-            NullLogger.Instance, NullLogger.Instance, NullLogger.Instance);
+            NullLogger.Instance, NullLogger.Instance);
         EconParticleHolder worn = new(true, true, false, false, false, true, false, false, null);
         EconParticleItem hat = new(
             40, Wearable: true, Received: null, Dormant: false, EconParticleState.Visible,
@@ -255,7 +255,7 @@ public sealed class FramePresenterTests
             new ActiveLoops(),
             static _ => null,
             NullLogger.Instance) { DemoOpen = true };
-        FramePresenter frames = new(models, moment, moments, sound, NullLogger.Instance, NullLogger.Instance, NullLogger.Instance);
+        FramePresenter frames = new(models, moment, moments, sound, NullLogger.Instance, NullLogger.Instance);
         ScriptWaveDeckConformanceTests.Silent sink = new();
 
         sound.Update(sink, 100, (0f, 0f, 0f), (0f, -1f, 0f), 1.5d);

@@ -21,7 +21,7 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// **What each sound is has its own suites** (`PhysicsImpactSoundsConformanceTests`,
 /// `PhysicsFrictionSoundsConformanceTests`); asserted here is which reports a frame turns into sounds, from where, and that
 /// each reaches <see cref="SoundPresenter.Emit"/>. The sounds an entity's own frame makes — an animation event's, a
-/// footstep's, a landing's — are the host's (<see cref="EntityFrameSoundsTests"/>).
+/// footstep's, a landing's — are the host's (<see cref="ClientFrameSoundsTests"/>).
 /// </remarks>
 public sealed class SoundPresenterClientSoundsTests
 {
@@ -119,7 +119,7 @@ public sealed class SoundPresenterClientSoundsTests
     /// **A corpse's impacts deal nothing from the deck** (B876 review 8, item 4, found false): `physicssound::PlayImpactSounds`
     /// reads its script with a plain `GetParametersForSound` and emits the wave it names (`vphysics_sound.h:61, 71, 77`), so
     /// `PhysicsImpactSounds.For` draws with `emitted: false` (B503) and a playthrough's deck is the same with or without them —
-    /// which is why the checkpoint pass and a seek's pre-roll, which make no corpse, need not deal them. An impact every third
+    /// which is why a seek's window, which makes no corpse, need not deal them. An impact every third
     /// tick from 100 to 140 on a three-wave script, a frame a tick through the production step and update. The control: the
     /// same script emitted by name (`emitted: true`) moves the deck.
     /// </summary>
@@ -127,7 +127,7 @@ public sealed class SoundPresenterClientSoundsTests
     public void Update_CorpseImpactsPlayedFrameAfterFrame_DealNothingFromTheDeck()
     {
         SoundPresenter played = ImpactPresenter();
-        string fresh = played.SaveDeck().Fingerprint();
+        string fresh = played.DeckFingerprint;
         int impacts = 0;
 
         for (int tick = 100; tick <= 140; tick++)
@@ -143,12 +143,12 @@ public sealed class SoundPresenterClientSoundsTests
         }
 
         impacts.ShouldBe(13, "the control: every impact (102, 105 … 138) was emitted");
-        played.SaveDeck().Fingerprint().ShouldBe(fresh);
+        played.DeckFingerprint.ShouldBe(fresh);
 
         played.Emit(EntitySounds.Emit(141, 0, "Flesh.ImpactSoft", (0f, 0f, 0f), played.Scripts!.Entries, emitted: true, ClientSoundPhase.Physics).ShouldNotBeNull());
         played.Update(new ScriptWaveDeckConformanceTests.Silent(), 141, (0f, 0f, 0f), (0f, -1f, 0f), 0d);
 
-        played.SaveDeck().Fingerprint().ShouldNotBe(fresh, "the control: the script emitted by name deals");
+        played.DeckFingerprint.ShouldNotBe(fresh, "the control: the script emitted by name deals");
     }
 
     /// <summary>A presenter whose catalog has the corpse impact scripts with three waves each, so a deal moves the flags.</summary>

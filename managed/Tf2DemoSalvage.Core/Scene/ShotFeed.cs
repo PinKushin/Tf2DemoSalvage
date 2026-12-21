@@ -30,11 +30,10 @@ public sealed class ShotFeed
     /// <param name="tick">The demo tick it fires on (`FireTick`).</param>
     /// <param name="shooter">The player at an entity index as the client's list has them now, or null.</param>
     /// <param name="tempEntity">Its place among all the demo's temp entities, or 0.</param>
-    /// <param name="reliable">Whether it came reliably.</param>
     /// <returns><c>true</c> when it was a shot and was recorded.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>An unsent field is the client's default: mode 0, not critical, player 0.</remarks>
-    public bool Record(string className, DecodedTempEntity effect, int tick, Func<int, ShotShooter?> shooter, int tempEntity = 0, bool reliable = false)
+    public bool Record(string className, DecodedTempEntity effect, int tick, Func<int, ShotShooter?> shooter, int tempEntity = 0)
     {
         ArgumentNullException.ThrowIfNull(className);
         ArgumentNullException.ThrowIfNull(effect);
@@ -45,7 +44,7 @@ public sealed class ShotFeed
             return false;
         }
 
-        _shots.Add(Decode(effect, tick, shooter) with { TempEntity = tempEntity, Reliable = reliable });
+        _shots.Add(Decode(effect, tick, shooter) with { TempEntity = tempEntity });
 
         return true;
     }

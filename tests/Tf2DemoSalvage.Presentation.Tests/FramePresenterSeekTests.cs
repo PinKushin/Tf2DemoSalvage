@@ -122,7 +122,7 @@ public sealed class FramePresenterSeekTests
                 });
             }
 
-            Frames = new FramePresenter(Models, Moment, Moments, Sound, Render, NullLogger.Instance, Audio);
+            Frames = new FramePresenter(Models, Moment, Moments, Sound, Render, NullLogger.Instance);
         }
 
         public EntityModelSet Models { get; } = new();
@@ -782,22 +782,18 @@ public sealed class FramePresenterSeekTests
     }
 
     /// <summary>
-    /// A landing that adopts its pre-roll's deck has its frame's emitted sounds dealt, not started (`DealRebuiltLanding`), so
-    /// the crit-boost loops hold their changes for the frame after (B903 review 14-15). Without scripts no deck is adopted
-    /// and the sound presenter starts them as ever — the control.
+    /// A landing has its frame's emitted sounds dealt, not started (<see cref="SoundPresenter.LandSeek"/>), so the crit-boost
+    /// loops hold their changes for the frame after (B903 review 14-15).
     /// </summary>
-    /// <param name="scripts">Whether the sound presenter has a catalog.</param>
-    [TestCase(true)]
-    [TestCase(false)]
-    public void ShowMomentOver_ASeekLandingItsDeck_HoldsTheCritPowerLoops(bool scripts)
+    [Test]
+    public void ShowMomentOver_ASeeksLanding_HoldsTheCritPowerLoops()
     {
-        Seeking seek = new(scripts);
+        Seeking seek = new();
 
-        // A pre-roll deals only with a schedule to deal from (`PreRollDeals`); without scripts it has none either way.
-        seek.Sound.DemoOpen = true;
+        seek.Frames.CritPowerLanding.ShouldBeFalse("the control: nothing landed yet");
         seek.Show(500d);
 
-        seek.Frames.CritPowerLanding.ShouldBe(scripts);
+        seek.Frames.CritPowerLanding.ShouldBeTrue();
     }
 
     /// <summary>A HUD sound asked for while a seek's pre-roll shows is neither played nor dealt there (D246): it is at a tick before the target.</summary>

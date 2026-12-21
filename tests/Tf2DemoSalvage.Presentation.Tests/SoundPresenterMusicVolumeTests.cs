@@ -619,7 +619,7 @@ public sealed class SoundPresenterMusicVolumeTests
             Held = name => samples.TryGetValue(Tf2DemoSalvage.Core.Net.SoundName.SfxKey(name), out SoundSample sample) ? sample : null,
         };
 
-        return (presenter, new Sink { Loops = loops, Heard = new HostReads(sounds, []) });
+        return (presenter, new Sink { Loops = loops, Heard = new HostReads(sounds) });
     }
 
     private sealed class Sink : IAudioSink
@@ -632,7 +632,7 @@ public sealed class SoundPresenterMusicVolumeTests
         public ActiveLoops Loops { get; init; } = new();
 
         /// <summary>What the host read, handed to each pass.</summary>
-        public HostReads Heard { get; init; } = new([], []);
+        public HostReads Heard { get; init; } = new([]);
 
         public List<float> Started { get; } = [];
 

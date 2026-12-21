@@ -147,7 +147,7 @@ public sealed class SeekPoseProbe : IProbe
             DemoOpen = true,
         };
 
-        FramePresenter frames = new(models, moment, moments, sound, NullLogger.Instance, NullLogger.Instance, NullLogger.Instance)
+        FramePresenter frames = new(models, moment, moments, sound, NullLogger.Instance, NullLogger.Instance)
         {
             SkipsAcrossFrames = spread[0] > 0,
         };

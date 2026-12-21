@@ -24,8 +24,10 @@ namespace Tf2DemoSalvage.Presentation;
 /// every later draw on the stream — is known only against the flags at that moment. Each sound carries its stream
 /// (<see cref="ScriptWaveDraw.Stream"/>) instead of its numbers.
 ///
-/// **One instance for everything the client emits**, because the flags live on the entry: an explosion, an impact and
-/// an animation event naming one script draw from one deck, in the order the client makes them.
+/// **One instance for everything a client's frame emits** (`ClientFrameSounds`, copied with its host), because the flags
+/// live on the entry: an explosion, an impact and an animation event naming one script draw from one deck, in the order the
+/// client makes them. *Interpolated:* what only the view decides (the HUD's lines, a whiz, a corpse's impacts and scrapes,
+/// the crit loops) draws from the sound presenter's own, on the reading that none of those scripts is one the frame clears.
 /// </remarks>
 public sealed class ScriptWaveDeck
 {
@@ -35,7 +37,7 @@ public sealed class ScriptWaveDeck
     /// Each patch a later change or stop names (<see cref="ScriptWaveDraw.Kept"/>), dealt and not yet stopped: its wave
     /// and script volume. Nothing else is ever named again.
     /// </summary>
-    private readonly Dictionary<ScriptWaveDraw, Dealt> _patches = [];
+    private readonly Dictionary<ScriptWaveDraw, Patch> _patches = [];
 
     /// <summary>
     /// Each chain head (<see cref="ScriptWaveDraw.Leads"/>) dealt and not yet followed, by reference — the follower names
@@ -144,7 +146,7 @@ public sealed class ScriptWaveDeck
 
         if (draw.Kept)
         {
-            _patches[draw] = new Dealt(wave, drawn.Volume, sound.EntityIndex, sound.Channel);
+            _patches[draw] = new Patch(wave, drawn.Volume, sound.EntityIndex, sound.Channel);
         }
 
         SceneSound dealt = sound with { Name = wave, SoundLevel = drawn.SoundLevel };
@@ -179,7 +181,7 @@ public sealed class ScriptWaveDeck
     /// <returns>It, named; as it is when its start was never dealt, which the engine would find not playing.</returns>
     public SceneSound Named(SceneSound sound)
     {
-        if (sound.WaveDraw is not { } draw || !_patches.TryGetValue(draw, out Dealt dealt))
+        if (sound.WaveDraw is not { } draw || !_patches.TryGetValue(draw, out Patch dealt))
         {
             return sound;
         }
@@ -192,53 +194,35 @@ public sealed class ScriptWaveDeck
         return sound with { Name = dealt.Wave, Volume = sound.Volume * dealt.Volume };
     }
 
-    /// <summary>
-    /// Each script's available waves, copied (D270): what every wave emitted since the level loaded left, which a seek's
-    /// checkpoint keeps. The draws are not kept — each deal reseeds the stream from its sound's position — nor the playing
-    /// patches, which a reload's `S_StopAllSounds` ends anyway (<see cref="ForgetPlaying"/>).
-    /// </summary>
-    /// <returns>The copy, which <see cref="Restore"/> puts back.</returns>
-    public SavedScriptWaves Save()
-    {
-        Dictionary<string, bool[]> copy = new(_available.Count, StringComparer.OrdinalIgnoreCase);
-
-        foreach (KeyValuePair<string, bool[]> pair in _available)
-        {
-            copy[pair.Key] = (bool[])pair.Value.Clone();
-        }
-
-        return new SavedScriptWaves(copy);
-    }
-
-    /// <summary>The available waves as <see cref="Save"/> copied them, every patch and chain forgotten (D270).</summary>
-    /// <param name="saved">The copy; null leaves every wave available, as a client that has emitted nothing.</param>
-    public void Restore(SavedScriptWaves? saved)
-    {
-        Clear();
-        ReplaceWaves(saved);
-    }
+    /// <summary>Whether a sound picks a wave when it plays — a start — rather than naming one its start picked.</summary>
+    /// <param name="sound">The sound.</param>
+    /// <returns>True for a start.</returns>
+    public static bool Deals(SceneSound sound) => !sound.IsStop && !sound.ChangesVolume && !sound.ChangesPitch;
 
     /// <summary>
-    /// Every script's available waves replaced by <paramref name="saved"/>'s, the patches and chains in flight kept (B876, the
-    /// lead's call): what a seek's pre-roll dealt, adopted by the deck the window plays from.
+    /// A script sound with what the deck deals it now — or null, nothing to play, when the catalog lacks its script (B789);
+    /// a stop or change named as its start was dealt; anything else as it is.
     /// </summary>
-    /// <param name="saved">The copy; null leaves every wave available.</param>
-    public void ReplaceWaves(SavedScriptWaves? saved)
+    /// <param name="sound">The sound, as its producer made it.</param>
+    /// <param name="scripts">Every soundscript entry the game loaded, by name.</param>
+    /// <returns>The sound to play, or null for none.</returns>
+    public SceneSound? Dealt(SceneSound sound, IReadOnlyDictionary<string, SoundScriptEntry> scripts)
     {
-        _available.Clear();
-
-        foreach (KeyValuePair<string, bool[]> pair in saved?.Available ?? new Dictionary<string, bool[]>())
+        if (Deals(sound))
         {
-            _available[pair.Key] = (bool[])pair.Value.Clone();
+            return Deal(sound, scripts);
         }
+
+        // A change or stop of a patch whose script the catalog lacks: its start played nothing (B789), so a change must
+        // not fall through to a start of its own, and a stop, which would name the producer's wave, must not stop
+        // another voice playing it. The engine's patch keeps the script name (`soundenvelope.cpp:374-383`), and its
+        // `Shutdown` stops by that name (`:480-487`), which `StopSound` cannot resolve and so stops nothing
+        // (`SoundEmitterSystem.cpp:894-907`, `:882-888`).
+        return sound.WaveDraw is { } draw && !Declares(draw, scripts, out _) ? null : Named(sound);
     }
 
-    /// <summary>Every wave available again — the state of a client that has emitted nothing — and nothing dealt against them.</summary>
-    public void Clear()
-    {
-        _available.Clear();
-        ForgetPlaying();
-    }
+    /// <summary>Every wave available again, the patches and chains in flight kept: a seek's pre-roll starts here (D270).</summary>
+    public void ForgetWaves() => _available.Clear();
 
     /// <summary>
     /// What a reload's `S_StopAllSounds` (B550) or a level change's `CSoundControllerImp::SystemReset`
@@ -251,7 +235,7 @@ public sealed class ScriptWaveDeck
     {
         if (ended is not null)
         {
-            foreach (Dealt patch in _patches.Values)
+            foreach (Patch patch in _patches.Values)
             {
                 ended.Add((patch.Entity, patch.Channel, patch.Wave));
             }
@@ -322,26 +306,20 @@ public sealed class ScriptWaveDeck
     private readonly record struct Parameters(float Volume, int Pitch, int Wave, int SoundLevel, int Available);
 
     /// <summary>A dealt patch: its wave, the script volume it drew, and the entity and channel it plays on.</summary>
-    private readonly record struct Dealt(string Wave, float Volume, int Entity, int Channel);
-}
+    private readonly record struct Patch(string Wave, float Volume, int Entity, int Channel);
 
-/// <summary>A deck's available waves at one tick (<see cref="ScriptWaveDeck.Save"/>, D270).</summary>
-/// <param name="Available">Each script's flags.</param>
-public sealed record SavedScriptWaves(IReadOnlyDictionary<string, bool[]> Available)
-{
     /// <summary>
     /// The flags as text, script by script in ordinal order, for a test comparing two decks; a script with every wave available
     /// is left out, since a read makes one and it deals as no entry does.
     /// </summary>
-    /// <param name="only">Which scripts to print; null for all.</param>
     /// <returns>The text.</returns>
-    public string Fingerprint(Func<string, bool>? only = null)
+    public string Fingerprint()
     {
         System.Text.StringBuilder text = new();
 
-        foreach (KeyValuePair<string, bool[]> pair in System.Linq.Enumerable.OrderBy(Available, static pair => pair.Key.ToUpperInvariant(), StringComparer.Ordinal))
+        foreach (KeyValuePair<string, bool[]> pair in System.Linq.Enumerable.OrderBy(_available, static pair => pair.Key.ToUpperInvariant(), StringComparer.Ordinal))
         {
-            if (Array.TrueForAll(pair.Value, static one => one) || only?.Invoke(pair.Key) == false)
+            if (Array.TrueForAll(pair.Value, static one => one))
             {
                 continue;
             }

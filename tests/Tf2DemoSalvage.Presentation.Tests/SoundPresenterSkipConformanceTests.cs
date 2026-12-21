@@ -135,7 +135,7 @@ public sealed class SoundPresenterSkipConformanceTests
             Held = name => samples.TryGetValue(name, out SoundSample sample) ? sample : null,
         };
 
-        return (presenter, new Recording { Heard = new HostReads(sounds, []) });
+        return (presenter, new Recording { Heard = new HostReads(sounds) });
     }
 
     private static SceneSound Sound(int tick, string name, int entity, int channel) =>
@@ -146,7 +146,7 @@ public sealed class SoundPresenterSkipConformanceTests
         private readonly Dictionary<(int, int), List<string>> _playing = [];
 
         /// <summary>What the host read, handed to each pass.</summary>
-        public HostReads Heard { get; init; } = new([], []);
+        public HostReads Heard { get; init; } = new([]);
 
         public float MasterGain { get; set; } = 1f;
 

@@ -17,7 +17,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// <summary>Which animation events a demo's host fires, and which sounds its entities make of them.</summary>
 /// <remarks>
 /// **The production path** (B275, D283 group G): the host's own walk (`C_BaseAnimating::DoAnimationEvents`) and the
-/// <see cref="EntityFrameSounds"/> the viewer hangs on its list, one tick a frame from the demo's start, since the walk is
+/// <see cref="ClientFrameSounds"/> the viewer hangs on its list, one tick a frame from the demo's start, since the walk is
 /// stateful. With no map installed no footstep finds ground, which the first line says.
 /// </remarks>
 public sealed class AnimationEventProbe : IProbe
@@ -49,12 +49,12 @@ public sealed class AnimationEventProbe : IProbe
         byte[] file = File.ReadAllBytes(path);
         int to = arguments.Count > 1 ? int.Parse(arguments[1], CultureInfo.InvariantCulture) : int.MaxValue;
         byte[]? map = ProbeInstall.Map(DemoHeader.Parse(file).MapName) is { } mapPath ? File.ReadAllBytes(mapPath) : null;
-        EntitySoundWorld world = new(
+        ClientSoundWorld world = new(
             SoundScriptCatalog.Load(archives.Read).Entries,
             map is null ? null : MapLevel.Read(map, NullLogger.Instance),
             map is null ? null : ImpactDecals.Load(map, archives, game.Surfaces),
             game.Surfaces);
-        EntityFrameSounds sounds = new(() => world);
+        ClientFrameSounds sounds = new(() => world);
 
         Dictionary<string, int> fired = [];
         Dictionary<string, int> by = [];

@@ -17,7 +17,7 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// <summary>
 /// **Every per-frame corpse reader takes the host's list once it has a frame** (D283 group F, round 6): the death camera and
 /// the freeze cam read <see cref="TimelineMoments.CorpsesAt"/>, and a corpse the host never built makes no sound
-/// (<see cref="DecapitationSounds.Between"/>).
+/// (<see cref="DecapitationSounds.For"/>).
 /// </summary>
 /// <remarks>
 /// **Read from published source.** `C_TFRagdoll::OnDataChanged` runs once a client frame, for what the entity list holds at
@@ -71,7 +71,7 @@ public sealed class HostCorpseReadersTests
         (ObserverRagdolls.Of(timeline.Corpses, roots, DeadPlayer, MadeTick) is not null,
             ObserverRagdolls.Of(hosted, roots, DeadPlayer, MadeTick) is not null).ShouldBe((true, false));
         (string.Join(",", timeline.Corpses.Select(static corpse => corpse.FirstTick)),
-            string.Join(",", DecapitationSounds.Between(hosted, int.MinValue, int.MaxValue, Scripts).Select(static sound => sound.Tick)))
+            string.Join(",", DecapitationSounds.For(hosted, Scripts).Select(static sound => sound.Tick)))
             .ShouldBe(("100,105", "0"), "the control: the timeline holds both; the first built in the host's first frame, playback tick 0");
     }
 
@@ -389,7 +389,7 @@ public sealed class HostCorpseReadersTests
     /// the same slot and tick, so a placeholder there must not drop the built one's sound.
     /// </summary>
     [Test]
-    public void Between_ACorpseRemadeInOneFrame_SoundsTheBuiltOneOnce()
+    public void For_ACorpseRemadeInOneFrame_SoundsTheBuiltOneOnce()
     {
         byte[] demo = SyntheticPlayer.DemoOfACorpse(
             Soldier, string.Empty, damageCustom: Decapitation, corpseLater: [(104, EntityUpdateType.Delete)], madeTwiceAt: MadeTick);
@@ -403,7 +403,7 @@ public sealed class HostCorpseReadersTests
         moments.PropsAt(MadeTick, props);
         IReadOnlyList<SceneRagdoll> hosted = moments.CorpsesAt();
 
-        IReadOnlyList<SceneSound> sounds = DecapitationSounds.Between(hosted, int.MinValue, int.MaxValue, Scripts);
+        IReadOnlyList<SceneSound> sounds = DecapitationSounds.For(hosted, Scripts);
 
         (hosted.Count(static corpse => corpse.FirstTick == MadeTick), string.Join(",", sounds.Select(static sound => sound.Tick)))
             .ShouldBe((2, "0,105"), "the control: the placeholder and the built corpse both at 105; the first corpse built in the host's first frame, playback tick 0");

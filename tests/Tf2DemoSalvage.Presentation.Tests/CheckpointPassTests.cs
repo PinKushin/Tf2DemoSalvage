@@ -29,9 +29,6 @@ public sealed partial class CheckpointPassTests
     /// <summary>A red scout from tick 100 to 1000, walking back and forth, jumping at 300 and landing at 320.</summary>
     private static readonly byte[] Bytes = Jumping(turns: false, 300);
 
-    /// <summary>What a host that played <see cref="Bytes"/> through read: every playthrough's sound updates hear it.</summary>
-    private static readonly Lazy<HostReads?> BytesHeard = new(static () => HostReads.Of(SyntheticEffects.Played(Bytes)));
-
     /// <summary>
     /// The same scout, jumping at each of <paramref name="jumps"/> and landing 20 ticks later; turning, he stands and his eyes
     /// turn 30 degrees further three ticks before each checkpoint tick, so his feet (`PlayerFeet`, which a checkpoint keeps)
@@ -405,67 +402,6 @@ public sealed partial class CheckpointPassTests
         seek.Frames.Approximate.ShouldBeFalse("the control: made exact by the frame");
         seek.Render.Count(FramePresenter.AdoptedLine).ShouldBe(1, "the control: one adoption");
         seek.Render.Count($"{FramePresenter.AdoptedLine} 931,").ShouldBe(1, "the newest crossed");
-    }
-
-    /// <summary>
-    /// **The adoption takes the checkpoint's deck from its tick on** (B876 review 8 item 2): an approximate seek to 450 deals
-    /// only its window, so its deck is not the playthrough's; played on two and a half ticks a frame, the frame crossing 665
-    /// adopts the pass's deck there, and every frame's update from then on leaves the deck a playthrough's updates leave at
-    /// that tick — nothing dealt twice across the crossing frame. The second case crosses 798 on a frame from 780 to 800, whose
-    /// sound at 790 the checkpoint has dealt and whose sound at 800 it has not. The control (the first case): before it, the
-    /// deck differed; the second's approximate deck happens to match the playthrough's, so its control is the sabotage that
-    /// takes the checkpoint's deck at the frame's start (790 dealt twice), which reddens it.
-    /// </summary>
-    /// <param name="target">The approximate seek's tick.</param>
-    /// <param name="step">The ticks each played frame covers.</param>
-    /// <param name="crossed">The checkpoint the frames cross first, a pre-roll past the landing.</param>
-    /// <param name="differs">Whether the approximate deck differs from the playthrough's before the crossing.</param>
-    [TestCase(450, 2.5d, 665, true)]
-    [TestCase(540, 20d, 798, false)]
-    public void Seek_ApproximateWhilePlaying_AdoptsTheCheckpointsDeck(int target, double step, int crossed, bool differs)
-    {
-        Dictionary<int, string> played = PlayedDecks();
-        SoundPresenter sound = DeckPresenter();
-        using ManualResetEventSlim gate = new();
-        using DemoPlayback playback = Walked();
-        Seeker seek = new(sound, playback: playback) { Playing = true };
-        using CheckpointPass pass = new(
-            seek.Timeline,
-            token =>
-            {
-                gate.Wait(token);
-                return Pipe.Over(DemoTimeline.Build(Bytes)).Posing with { Deals = DeckDeals(), Heard = static _ => BytesHeard.Value };
-            },
-            NullLogger.Instance);
-
-        seek.Frames.Follow(pass);
-        seek.Show(target);
-        sound.Update(new ScriptWaveDeckConformanceTests.Silent(), target, Ears, EarsRight, now: 0d, move: seek.Frames.Skip, host: seek.Heard(target));
-        gate.Set();
-        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
-
-        bool differedBefore = false;
-
-        foreach (double shown in Enumerable.Range(1, 120).Select(frame => target + (frame * step)).Where(static shown => shown <= 1000d))
-        {
-            seek.Frames.StepSkip(seek.Window(shown)).ShouldBeFalse();
-            seek.Play(shown);
-            sound.Update(new ScriptWaveDeckConformanceTests.Silent(), (int)shown, Ears, EarsRight, now: 0d, move: seek.Frames.Skip, host: seek.Heard((int)shown));
-
-            string deck = sound.SaveDeck().Fingerprint();
-            seek.Frames.Approximate.ShouldBe(shown < crossed, $"exact from {crossed} on, at {shown}");
-
-            if (shown >= crossed)
-            {
-                deck.ShouldBe(played[(int)shown], $"the playthrough's deck at {shown}");
-            }
-            else
-            {
-                differedBefore |= deck != played[(int)shown];
-            }
-        }
-
-        differedBefore.ShouldBe(differs, "the control: whether the approximate seek's deck was the playthrough's");
     }
 
     private static CheckpointPass Gated(Seeker seek, ManualResetEventSlim gate, byte[] bytes) =>
@@ -1188,77 +1124,18 @@ public sealed partial class CheckpointPassTests
     /// <summary>The ticks from one of the jumping demo's blasts to the next.</summary>
     private const int BlastEvery = 20;
 
-    /// <summary>The script each of the demo's blasts sounds: the three-wave one, each blast's draw seeded by its place in the feed.</summary>
-    private static string Explode(SceneExplosion blast) => ScriptWaveDeckConformanceTests.Script;
-
     private static readonly (float X, float Y, float Z) Ears = (0f, 0f, 0f);
 
     private static readonly (float X, float Y, float Z) EarsRight = (0f, -1f, 0f);
 
-    /// <summary>A sound presenter whose demo's blasts sound <see cref="Explode"/>, its catalog the script's three waves.</summary>
+    /// <summary>A sound presenter with a demo open, its catalog one script of three waves.</summary>
     private static SoundPresenter DeckPresenter()
     {
         SoundPresenter sound = ScriptWaveDeckConformanceTests.Presenter([], ScriptWaveDeckConformanceTests.Entry(0, "a.wav", "b.wav", "c.wav"));
 
         sound.DemoOpen = true;
-        sound.ExplosionSound = Explode;
 
         return sound;
-    }
-
-    /// <summary>A presenter that only deals, as the pass's and a pre-roll's do, its demo's blasts sounding <see cref="Explode"/>.</summary>
-    private static SoundPresenter DeckDeals() =>
-        SoundPresenter.DealsOnly(DeckPresenter().Scripts!, explosionSound: Explode);
-
-    /// <summary>
-    /// **The oracle**: the deck a playthrough one frame a tick from the demo's first tick leaves after each tick's update,
-    /// through the production <see cref="SoundPresenter.Update"/>, hearing what a host that played the same bytes read.
-    /// </summary>
-    private static Dictionary<int, string> PlayedDecks()
-    {
-        SoundPresenter played = DeckPresenter();
-        DemoTimeline timeline = DemoTimeline.Build(Bytes);
-        Dictionary<int, string> decks = [];
-
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick++)
-        {
-            played.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d, host: BytesHeard.Value);
-
-            decks[tick] = played.SaveDeck().Fingerprint();
-        }
-
-        return decks;
-    }
-
-    /// <summary>
-    /// **The pass deals what a playthrough deals, silently, and every checkpoint keeps its deck** (B876 item 4, the lead's
-    /// call): each checkpoint's deck equals the deck a playthrough's sound updates leave at that tick. The control: the decks
-    /// move from one checkpoint to the next.
-    /// </summary>
-    [Test]
-    public void Pass_EveryCheckpointsDeck_EqualsAPlaythroughs()
-    {
-        Dictionary<int, string> played = PlayedDecks();
-        using CheckpointPass pass = new(
-            DemoTimeline.Build(Bytes),
-            static _ => Pipe.Over(DemoTimeline.Build(Bytes)).Posing with { Deals = DeckDeals(), Heard = static _ => BytesHeard.Value },
-            NullLogger.Instance);
-
-        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
-        pass.Failed.ShouldBeNull();
-
-        List<string> kept = [];
-
-        for (int tick = SceneCheckpoints.SpacingTicks; tick <= 1000; tick += SceneCheckpoints.SpacingTicks)
-        {
-            string deck = pass.Into.SoundsAt(tick).ShouldBeOfType<SavedDeals>().Fingerprint();
-
-            deck.ShouldBe(played[tick], $"the deck at {tick}");
-            kept.Add(deck);
-        }
-
-        kept.Count.ShouldBeGreaterThanOrEqualTo(6, "the control: the demo runs past 900");
-        kept.Distinct().Count().ShouldBeGreaterThan(1, "the control: the deck moves");
     }
 
     /// <summary>
@@ -1276,11 +1153,7 @@ public sealed partial class CheckpointPassTests
 
                 return Pipe.Over(DemoTimeline.Build(Bytes)).Posing with
                 {
-                    Landings = tick =>
-                    {
-                        stepped = tick;
-                        return [];
-                    },
+                    Places = tick => stepped = tick,
                     Decals = () => stepped,
                 };
             },
@@ -1296,49 +1169,9 @@ public sealed partial class CheckpointPassTests
     }
 
     /// <summary>
-    /// **A seek lands with the playthrough's deck** (B876 items 4 and 6; D270): with the pass done, a cold seek forward to
-    /// 450, a rewind from 800 to 450 and a forward skip from 450 to 800, each pre-rolled from the checkpoint before its window,
-    /// leave after the landing's update the deck a playthrough's updates leave there. The host's blasts before a window are
-    /// in the checkpoint's deck alone: TF2's skip never fires an unreliable one (B504), so with no checkpoint a seek's deck
-    /// is approximate until it adopts one. The control: the two targets' decks differ, so a seek landing with the wrong one
-    /// reddens.
-    /// </summary>
-    [Test]
-    public void Seek_ColdRewindAndForward_LandWithThePlaythroughsDeck()
-    {
-        Dictionary<int, string> played = PlayedDecks();
-        SoundPresenter sound = DeckPresenter();
-        using DemoPlayback playback = Walked();
-        Seeker seek = new(sound, playback: playback);
-        using CheckpointPass pass = new(
-            seek.Timeline,
-            static _ => Pipe.Over(DemoTimeline.Build(Bytes)).Posing with { Deals = DeckDeals(), Heard = static _ => BytesHeard.Value },
-            NullLogger.Instance);
-
-        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
-        seek.Frames.Follow(pass);
-
-        string Land(double tick)
-        {
-            seek.Show(tick);
-            sound.Update(new ScriptWaveDeckConformanceTests.Silent(), (int)tick, Ears, EarsRight, now: 0d, move: seek.Frames.Skip, host: seek.Heard((int)tick));
-
-            return sound.SaveDeck().Fingerprint();
-        }
-
-        played[450].ShouldNotBe(played[800], "the control: the decks at the two targets differ");
-
-        Land(450d).ShouldBe(played[450], "a cold seek to 450");
-        Land(800d).ShouldBe(played[800], "a forward skip to 800");
-        Land(450d).ShouldBe(played[450], "a rewind to 450");
-    }
-
-    /// <summary>
-    /// **A seek's deck is a function of its tick and its camera alone** (D270; B876 review 7 H, the lead's design): the same
-    /// seek to 450 twice in one session, with the HUD dealing the schedule's own script at 800 in between, lands the same deck
-    /// — the checkpoint's as the camera-free pass dealt it, plus the window's view deals (none here). It replaced a set of
-    /// scripts heard by the view, which the HUD sound grew, so the second seek left that script out of the checkpoint. The
-    /// control: the HUD sound moved the deck.
+    /// **A seek's deck is a function of its tick alone** (D270; B876 review 7 H, the lead's design): the same seek to 450
+    /// twice in one session, with the HUD dealing a script at 800 in between, lands the same deck — a fresh one with the
+    /// window's view deals (none here). The control: the HUD sound moved the deck.
     /// </summary>
     [Test]
     public void Seek_TheSameTwiceWithAHudSoundHeardBetween_LandsTheSameDeck()
@@ -1351,7 +1184,7 @@ public sealed partial class CheckpointPassTests
             seek.Show(tick);
             sound.Update(new ScriptWaveDeckConformanceTests.Silent(), (int)tick, Ears, EarsRight, now: 0d, move: seek.Frames.Skip, host: seek.Heard((int)tick));
 
-            return sound.SaveDeck().Fingerprint();
+            return sound.DeckFingerprint;
         }
 
         string first = Land(450d);
@@ -1359,7 +1192,7 @@ public sealed partial class CheckpointPassTests
 
         seek.Frames.HudSound(800, ScriptWaveDeckConformanceTests.Script, hudReplaying: false);
         sound.Update(new ScriptWaveDeckConformanceTests.Silent(), 800, Ears, EarsRight, now: 0d, move: seek.Frames.Skip, host: seek.Heard(800));
-        sound.SaveDeck().Fingerprint().ShouldNotBe(before, "the control: the HUD's sound was dealt");
+        sound.DeckFingerprint.ShouldNotBe(before, "the control: the HUD's sound was dealt");
 
         Land(450d).ShouldBe(first);
     }
@@ -1369,8 +1202,7 @@ public sealed partial class CheckpointPassTests
     /// 800 and a rewind to 450, each through the production <see cref="FramePresenter"/> with a playing transport, land on
     /// the frame a playthrough one frame a tick — the same presenter, played frames, the same camera — draws there: the
     /// scene's state after the frame's pose (the models' kept state, which holds the scout's main cycle, restarts and
-    /// sequences, and his feet), the vision flags drawn and held, and the sound deck after the frame's update, which deals
-    /// the schedule's explosions.
+    /// sequences, and his feet), the vision flags drawn and held, and the view's sound deck after the frame's update.
     /// The controls: the two targets' frames differ, and the scout's feet are held.
     /// </summary>
     /// <remarks>
@@ -1378,14 +1210,13 @@ public sealed partial class CheckpointPassTests
     /// device-free pipeline the scout is never set up — `CycleOf` answers none, the kept state's cycles, sequences and
     /// gestures are empty on both sides — the same instrument failure as B876's entity-level cull test (RISKS B876). So the
     /// compared state is the feet, the frame clock, the vision flags (none: built without facts) and the deck;
-    /// `SeekDrawsThePlaythroughTests` holds the posed cycle and layers at the scene level, and `EntityFrameSoundsTests` an
-    /// animation event's sound across a host's checkpoint. Also not here:
+    /// `SeekDrawsThePlaythroughTests` holds the posed cycle and layers at the scene level, and `ClientFrameSoundsTests` an
+    /// animation event's sound across a host's checkpoint and the deck of what the host's client makes. Also not here:
     /// corpses (no death; `SeekCorpseOracleTests` holds them at the scene
     /// level), the HUD feed's entries (no HUD scheme outside an install; its events and flags are held by
     /// `FramePresenterHudTests`), vision flags that move (the scout demo is built without the install's facts, so both
     /// sides draw none — `FrameAt_AJump_DrawsAndHearsThePlaythrough` holds them in Core), B878's camera-dependent bone setups
-    /// and `r_lightaverage` (no map with leaves and lighting), and a client bullet's landing sound (the decals' synthetic map,
-    /// <see cref="Seek_AClientBulletLandingInTheWindow_LandsWithThePlaythroughsDeck"/>).
+    /// and `r_lightaverage` (no map with leaves and lighting).
     /// </remarks>
     [Test]
     public void Seek_ColdForwardAndRewind_LandOnThePlaythroughsWholeFrame()
@@ -1501,169 +1332,6 @@ public sealed partial class CheckpointPassTests
         sought.ShouldBe(expected);
     }
 
-    /// <summary>The tick the window's client bullet lands on: inside 450's window (317-449), between two explosions.</summary>
-    private const int LandingTick = 400;
-
-    /// <summary>The world's bullet impact in the decals' synthetic surfaces (`DecalEffectsTests`).</summary>
-    private const string LandingScript = "Default.BulletImpact";
-
-    /// <summary>
-    /// **A client bullet's landing in the window is dealt as the played frame deals it** (B876, D270): a cold seek to 450 and
-    /// a rewind to it land with the deck of a playthrough whose drawn frames (`DrawOver`, the decals' step) heard a bullet
-    /// land on the world at 400 — the landing's own script dealt there, silently, by the pre-roll tick posed through the
-    /// camera at 400. The map is the decals' synthetic one (`DecalEffectsTests.Content`, no install): the bullet is one
-    /// no player stopped. The control: the playthrough's deck moves at 400, where no explosion is scheduled.
-    /// </summary>
-    /// <remarks>
-    /// The forward skip to 800 between them is not compared: its checkpoint (665) is after the landing, and the landing's
-    /// script, heard by the view, is put back fresh there (the lead's call) where the playthrough dealt it at 400.
-    /// </remarks>
-    [Test]
-    public void Seek_AClientBulletLandingInTheWindow_LandsWithThePlaythroughsDeck()
-    {
-        SoundPresenter playedSound = LandingPresenter();
-        Seeker played = new(playedSound) { Playing = true };
-        FakeFrameDevice device = new();
-        Dictionary<int, string> decks = [];
-
-        played.Frames.Decals.Given = LandingMap(playedSound);
-        played.EntitiesOnly();
-
-        for (int tick = played.Timeline.FirstTick; tick <= 450; tick++)
-        {
-            if (tick == played.Timeline.FirstTick)
-            {
-                played.Show(tick);
-            }
-            else
-            {
-                played.Play(tick);
-            }
-
-            Landed(played, playedSound, tick, device);
-            decks[tick] = playedSound.SaveDeck().Fingerprint();
-        }
-
-        SoundPresenter sound = LandingPresenter();
-        Seeker seek = new(sound) { Playing = true };
-
-        seek.Frames.Decals.Given = LandingMap(sound);
-        seek.Frames.CameraAt = static _ => Watching;
-        seek.EntitiesOnly();
-
-        string Seek(int tick)
-        {
-            seek.Show(tick);
-            Landed(seek, sound, tick, device);
-
-            return sound.SaveDeck().Fingerprint();
-        }
-
-        decks[LandingTick].ShouldNotBe(decks[LandingTick - 1], "the control: the landing deals at 400");
-
-        Seek(450).ShouldBe(decks[450], "a cold seek to 450");
-        Seek(800);
-        Seek(450).ShouldBe(decks[450], "a rewind to 450");
-    }
-
-    /// <summary>
-    /// **A landing before the window is the demo camera's deal** (D272; B876 fix 8c item 2, two decks per checkpoint): the
-    /// light ticks deal the demo camera's view sounds into a deck of their own beside the camera-free one, so a seek to 800
-    /// watched with the demo's camera — cold, then again from the checkpoint at 665 after a rewind to 450 — lands with the deck
-    /// of a playthrough that heard the bullet land at 400, before the window (667-799). Watched with another camera, it lands
-    /// the camera-free deck plus its window's: a playthrough's that heard no landing at all.
-    /// </summary>
-    [Test]
-    public void Seek_ALandingBeforeTheWindow_LandsTheDeckOfTheCameraWatching()
-    {
-        string Played(bool landing)
-        {
-            SoundPresenter playedSound = LandingPresenter();
-            Seeker played = new(playedSound) { Playing = true };
-            FakeFrameDevice device = new();
-
-            played.Frames.Decals.Given = landing ? LandingMap(playedSound) : NoLandingMap(playedSound);
-            played.EntitiesOnly();
-
-            for (int tick = played.Timeline.FirstTick; tick <= 800; tick++)
-            {
-                if (tick == played.Timeline.FirstTick)
-                {
-                    played.Show(tick);
-                }
-                else
-                {
-                    played.Play(tick);
-                }
-
-                Landed(played, playedSound, tick, device);
-            }
-
-            return playedSound.SaveDeck().Fingerprint();
-        }
-
-        Func<double, string> Seeking(FreeCamera watched)
-        {
-            SoundPresenter sound = LandingPresenter();
-            Seeker seek = new(sound) { Playing = true };
-            FakeFrameDevice device = new();
-
-            seek.Frames.Decals.Given = LandingMap(sound);
-            seek.Frames.CameraAt = _ => watched;
-            seek.Frames.DemoShotsAt = static _ => new DemoShot(Watching, FirstPerson: false, Followed: null);
-            seek.EntitiesOnly();
-
-            return tick =>
-            {
-                seek.Show(tick);
-                Landed(seek, sound, (int)tick, device);
-
-                return sound.SaveDeck().Fingerprint();
-            };
-        }
-
-        string heard = Played(landing: true);
-        string unheard = Played(landing: false);
-
-        heard.ShouldNotBe(unheard, "the control: the landing at 400 is in the playthrough's deck at 800");
-
-        Func<double, string> demo = Seeking(Watching);
-
-        demo(800).ShouldBe(heard, "a cold seek watched with the demo's camera");
-        demo(450);
-        demo(800).ShouldBe(heard, "from the checkpoint at 665, watched with the demo's camera");
-
-        Func<double, string> other = Seeking(Beside);
-
-        other(800).ShouldBe(unheard, "a cold seek watched with another camera: the camera-free deck and its window's");
-        other(450);
-        other(800).ShouldBe(unheard, "from the checkpoint at 665, watched with another camera");
-    }
-
-    /// <summary>Another camera than the demo's: a unit aside, drawing the same.</summary>
-    private static readonly FreeCamera Beside = new() { Origin = (-400f, 1f, 40f), Angles = (0f, 0f, 0f), Aspect = 16f / 9f };
-
-    /// <summary>The decals' synthetic map with no client bullet.</summary>
-    private static DecalContent NoLandingMap(SoundPresenter sound) => DecalEffectsTests.Content([]) with { Scripts = sound.Scripts!.Entries };
-
-    /// <summary>A sound presenter whose demo's blasts sound <see cref="Explode"/>, its catalog the explosion's script and the world's bullet impact.</summary>
-    private static SoundPresenter LandingPresenter()
-    {
-        SoundPresenter sound = ScriptWaveDeckConformanceTests.Presenter(
-            [],
-            ScriptWaveDeckConformanceTests.Entry(0, "a.wav", "b.wav", "c.wav"),
-            ScriptWaveDeckConformanceTests.Entry(0, "d.wav", "e.wav", "f.wav") with { Name = LandingScript });
-
-        sound.DemoOpen = true;
-        sound.ExplosionSound = Explode;
-
-        return sound;
-    }
-
-    /// <summary>The decals' synthetic map, one client bullet landing on its world at <see cref="LandingTick"/>, heard through <paramref name="sound"/>'s catalog.</summary>
-    private static DecalContent LandingMap(SoundPresenter sound) =>
-        DecalEffectsTests.Content([DecalEffectsTests.Missed() with { Tick = LandingTick }]) with { Scripts = sound.Scripts!.Entries };
-
     /// <summary>
     /// **A seek made paused lands on what playing to the tick and then pausing draws** (D270; B876 review 7 C): the window's
     /// ticks are the playthrough's played frames, so they sample as playing whatever the transport says, and only the landing
@@ -1718,23 +1386,15 @@ public sealed partial class CheckpointPassTests
     /// <summary>The camera both sides watch through: behind the scout, looking along x at him.</summary>
     private static readonly FreeCamera Watching = new() { Origin = (-400f, 0f, 40f), Angles = (0f, 0f, 0f), Aspect = 16f / 9f };
 
-    /// <summary>
-    /// One frame's pose and sound update after its show, and everything the oracle compares; with a device, the
-    /// frame is drawn too (its decals' step) before the update.
-    /// </summary>
-    private static string Landed(Seeker seeker, SoundPresenter sound, int tick, FakeFrameDevice? device = null)
+    /// <summary>One frame's pose and sound update after its show, and everything the oracle compares.</summary>
+    private static string Landed(Seeker seeker, SoundPresenter sound, int tick)
     {
         seeker.Moments.PoseNow(Watching.Frustum(), default, eye: Watching.Origin);
-
-        if (device is not null)
-        {
-            seeker.Frames.DrawOver(seeker.Frame(tick), Watching, device);
-        }
 
         sound.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d, move: seeker.Frames.Skip, host: seeker.Heard(tick));
 
         return $"{seeker.Models.Save().Fingerprint()} {seeker.Moments.Source?.SaveFeet()?.Fingerprint()} " +
-            $"vision {seeker.Moments.VisionDrawn?.Vision} deck {sound.SaveDeck().Fingerprint()}";
+            $"vision {seeker.Moments.VisionDrawn?.Vision} deck {sound.DeckFingerprint}";
     }
 
     /// <summary>A pipeline of the test's own, wired as the window's and the pass's are.</summary>
@@ -1793,8 +1453,7 @@ public sealed partial class CheckpointPassTests
     }
 
     /// <summary>
-    /// A playback of <see cref="Bytes"/> as the window's, its walk run to the end so no jump waits on it: with
-    /// <see cref="BytesHeard"/>'s interpolation, since a temp entity fires when the client's clock reaches it.
+    /// A playback of <see cref="Bytes"/> as the window's, its walk run to the end so no jump waits on it.
     /// </summary>
     private static DemoPlayback Walked()
     {
@@ -1834,7 +1493,6 @@ public sealed partial class CheckpointPassTests
                 _pipe.Moments,
                 sound ?? new SoundPresenter(new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance),
                 Render,
-                NullLogger.Instance,
                 NullLogger.Instance);
         }
 

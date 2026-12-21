@@ -78,7 +78,7 @@ public sealed class VolumeRampProbe : IProbe
 
         // Every sound read so far, as a host landed on the tick holds them (`DemoHost.Sounds`).
         List<SceneSound> read = [];
-        HostReads heard = new(read, []);
+        HostReads heard = new(read);
 
         float interval = timeline.IntervalPerTick;
         int frames = (int)Math.Round(Rate * (double)interval);

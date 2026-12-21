@@ -122,50 +122,15 @@ public sealed class ExplosionSoundsTests
     /// feed, so a frame's sounds are exactly what one walk of the whole feed gives the same blasts, however the frames cut it.
     /// </remarks>
     [Test]
-    public void Between_AFramesSpan_IsTheWholeWalksSoundsOfItsBlasts()
+    public void For_BlastsAlreadySounded_AreSkippedAndTheRestDrawAsInTheWholeFeed()
     {
         SceneExplosion[] blasts = [.. new[] { 40, 50, 55, 55, 60, 70 }.Select(tick => Blast(tick: tick))];
         IReadOnlyDictionary<string, SoundScriptEntry> scripts = Scripts(Entry("Test.Explode", 1, 95, "a.wav", "b.wav", "c.wav"));
 
         IReadOnlyList<SceneSound> all = ExplosionSounds.For(blasts, static _ => "Test.Explode", scripts);
 
-        ExplosionSounds.Between(blasts, 50, 60, static _ => "Test.Explode", scripts).ShouldBe([all[2], all[3], all[4]]);
-        ExplosionSounds.Between(blasts, 70, 80, static _ => "Test.Explode", scripts).ShouldBeEmpty("the control: a frame past every blast");
-    }
-
-    /// <remarks>
-    /// **A blast sounds in the frame that fired it, not its stamp's** (`TFExplosionCallback` emits from `CL_FireEvents`,
-    /// `tf_fx_explosions.cpp:162-163`): a frame on a whole tick fires an event due inside the tick before it, so a blast
-    /// stamped 54 that the frame at 55 fired sounds in that frame's span, and the sound keeps its stamp.
-    /// </remarks>
-    [Test]
-    public void Between_ABlastStampedATickBeforeTheFrameThatFiredIt_SoundsInThatFrame()
-    {
-        SceneExplosion[] blasts = [Blast(tick: 54) with { FrameTick = 55 }];
-        IReadOnlyDictionary<string, SoundScriptEntry> scripts = Scripts(Entry("Test.Explode", 1, 95, "a.wav"));
-
-        ExplosionSounds.Between(blasts, 53, 54, static _ => "Test.Explode", scripts).ShouldBeEmpty();
-        ExplosionSounds.Between(blasts, 54, 55, static _ => "Test.Explode", scripts).ShouldHaveSingleItem().Tick.ShouldBe(54);
-    }
-
-    [Test]
-    public void Merged_TwoTickOrderedLists_AreOneTickOrderedListWithTheDemosFirstOnATie()
-    {
-        SceneSound[] demo = [Sound(10, "demo10"), Sound(20, "demo20"), Sound(30, "demo30")];
-        SceneSound[] effects = [Sound(5, "blast5"), Sound(20, "blast20"), Sound(40, "blast40")];
-
-        ExplosionSounds.Merged(demo, effects).Select(sound => sound.Name)
-            .ShouldBe(["blast5", "demo10", "demo20", "blast20", "demo30", "blast40"]);
-    }
-
-    /// <remarks>Within a tick the client's own sounds keep `OnRenderStart`'s order, temp entities by their place (B505).</remarks>
-    [Test]
-    public void Merged_TwoEffectsOnOneTick_TakeTheClientsOrder()
-    {
-        SceneSound late = Sound(20, "late") with { Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 9, 0) };
-        SceneSound early = Sound(20, "early") with { Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 4, 0) };
-
-        ExplosionSounds.Merged([late], [early]).Select(sound => sound.Name).ShouldBe(["early", "late"]);
+        ExplosionSounds.For(blasts, static _ => "Test.Explode", scripts, from: 2).ShouldBe(all.Skip(2));
+        ExplosionSounds.For(blasts, static _ => "Test.Explode", scripts, from: 6).ShouldBeEmpty("the control: a frame that fired none");
     }
 
     /// <remarks>
@@ -212,7 +177,4 @@ public sealed class ExplosionSoundsTests
 
     private static Dictionary<string, SoundScriptEntry> Scripts(params SoundScriptEntry[] entries) =>
         entries.ToDictionary(entry => entry.Name, StringComparer.OrdinalIgnoreCase);
-
-    private static SceneSound Sound(int tick, string name) =>
-        new(tick, name, -1, 0, 0, 1f, 75, 100, 0f, 0f, 0f, 0f);
 }

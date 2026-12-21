@@ -100,7 +100,7 @@ public sealed class CheckpointPassProbe : IProbe
         // and set bones up through it, each pipeline its own rig. `nocamera` leaves the pass camera-free, for the comparison.
         bool camera = !arguments.Skip(3).Contains("nocamera");
 
-        // With the landings the demo's camera hears, as production's pass has them (B876 fix 8c item 2): their hitbox traces
+        // With the decals the demo's camera places, as production's pass has them (B876 fix 8c item 2): their hitbox traces
         // set up whom they test, so they are part of both the cost and the kept state.
         Posing Drawn(DemoTimeline timeline)
         {
@@ -111,7 +111,7 @@ public sealed class CheckpointPassProbe : IProbe
                 {
                     Camera = new DemoCamera(timeline, map, 1280, 720, new ViewerSettings()).At,
                     Leaves = map.Level.ViewLeaves(),
-                    Landings = Landings(piped, map, game),
+                    Places = Places(piped, map, game),
                 }
                 : piped;
         }
@@ -201,8 +201,8 @@ public sealed class CheckpointPassProbe : IProbe
         return GC.GetGCMemoryInfo(GCKind.Any).HeapSizeBytes;
     }
 
-    /// <summary>The landings at a tick through decals of the pipeline's own, as production's pass hears them.</summary>
-    private static Func<int, IReadOnlyList<Core.Scene.SceneSound>> Landings(Posing posing, LoadedMap map, GameContent game)
+    /// <summary>Places a tick's decals, the pipeline's own, as production's pass does.</summary>
+    private static Action<int> Places(Posing posing, LoadedMap map, GameContent game)
     {
         DecalEffects decals = new(posing.Models, NullLogger.Instance);
 
@@ -315,7 +315,6 @@ public sealed class CheckpointPassProbe : IProbe
             live.Moments,
             new SoundPresenter(new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance),
             render,
-            NullLogger.Instance,
             NullLogger.Instance);
 
         using CheckpointPass held = new(
@@ -369,7 +368,6 @@ public sealed class CheckpointPassProbe : IProbe
             live.Moments,
             new SoundPresenter(new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance),
             render,
-            NullLogger.Instance,
             NullLogger.Instance)
         {
             // As the window's session sets it (`ViewerSession.Window`): a seek spreads over drawn frames.

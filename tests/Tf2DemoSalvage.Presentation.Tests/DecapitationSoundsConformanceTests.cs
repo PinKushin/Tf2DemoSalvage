@@ -21,9 +21,9 @@ public sealed class DecapitationSoundsConformanceTests
     };
 
     [Test]
-    public void Between_ADecapitatedCorpseBuiltInTheSpan_EmitsTheSoundFromItInItsFrame()
+    public void For_ADecapitatedCorpseTheHostBuilt_EmitsTheSoundFromItInItsFrame()
     {
-        SceneSound sound = DecapitationSounds.Between([Corpse(20) with { BuiltTick = 302 }], 300, 310, Scripts).ShouldHaveSingleItem();
+        SceneSound sound = DecapitationSounds.For([Corpse(20) with { BuiltTick = 302 }], Scripts).ShouldHaveSingleItem();
 
         (sound.Name, sound.Tick, sound.EntityIndex, sound.Script).ShouldBe(("player/flow.wav", 302, 77, DecapitationSounds.Name));
         (sound.OriginX, sound.OriginY, sound.OriginZ).ShouldBe((1f, 2f, 3f));
@@ -35,33 +35,23 @@ public sealed class DecapitationSoundsConformanceTests
     /// sound (`:1235-1237`); a placeholder, made and released inside one frame, never reaches `OnDataChanged`.
     /// </remarks>
     [Test]
-    public void Between_AnOrdinaryGibbedOrNeverBuiltCorpse_IsSilent()
+    public void For_AnOrdinaryGibbedOrNeverBuiltCorpse_IsSilent()
     {
         SceneRagdoll built = Corpse(20) with { BuiltTick = 305 };
 
-        DecapitationSounds.Between(
-            [Corpse(null) with { BuiltTick = 305 }, built with { Gib = true }, built with { LastTick = built.FirstTick - 1 }], 300, 310, Scripts)
+        DecapitationSounds.For(
+            [Corpse(null) with { BuiltTick = 305 }, built with { Gib = true }, built with { LastTick = built.FirstTick - 1 }, Corpse(20)], Scripts)
             .ShouldBeEmpty();
     }
 
-    /// <summary>Only the frames of (after, through]: one built at <c>after</c> was sounded already, one past <c>through</c> is not yet.</summary>
+    /// <summary>The corpses before `from` were sounded in the frames that built them.</summary>
     [Test]
-    public void Between_CorpsesBuiltAroundTheSpan_SoundsOnlyThoseInIt()
+    public void For_CorpsesAlreadySounded_AreNotSoundedAgain()
     {
         SceneRagdoll corpse = Corpse(20);
 
-        IReadOnlyList<SceneSound> sounds = DecapitationSounds.Between(
-            [corpse with { BuiltTick = 300 }, corpse with { BuiltTick = 301 }, corpse with { BuiltTick = 310 }, corpse with { BuiltTick = 311 }],
-            300, 310, Scripts);
-
-        sounds.Select(static sound => sound.Tick).ShouldBe([301, 310]);
-    }
-
-    /// <summary>A corpse on the timeline's path carries no build frame, and the host's span holds none of it.</summary>
-    [Test]
-    public void Between_ACorpseWithNoBuildFrame_IsSilent()
-    {
-        DecapitationSounds.Between([Corpse(20)], int.MinValue, int.MaxValue, Scripts).ShouldBeEmpty();
+        DecapitationSounds.For([corpse with { BuiltTick = 300 }, corpse with { BuiltTick = 301 }], Scripts, from: 1)
+            .Select(static sound => sound.Tick).ShouldBe([301]);
     }
 
     /// <summary>A decapitated corpse made at tick 300, built, with no build frame yet.</summary>

@@ -101,7 +101,6 @@ public sealed class ReverseHudProbe : IProbe
             moments,
             new SoundPresenter(new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance),
             new LineLogger(lines),
-            NullLogger.Instance,
             NullLogger.Instance);
 
         presenter.AttachHud(new HudWindow(

@@ -51,9 +51,6 @@ public readonly record struct SceneEffectDispatch(
     /// <summary>Its 1-based place among every temp entity the demo carried — `CL_FireEvents`' order (B505); 0 when unknown.</summary>
     public int TempEntity { get; init; }
 
-    /// <summary>Whether it came reliably (a zero count), which a demo skip still queues (B504).</summary>
-    public bool Reliable { get; init; }
-
     /// <summary>`m_flMagnitude`, 0 unless sent — what `ShakeRopes` shakes by (`c_rope.cpp:860`, B478).</summary>
     public float Magnitude { get; init; }
 
@@ -160,7 +157,6 @@ public sealed class EffectDispatchFeed
     /// <param name="effect">The decoded effect.</param>
     /// <param name="tick">The tick its packet arrived on.</param>
     /// <param name="tempEntity">Its place among all the demo's temp entities, or 0.</param>
-    /// <param name="reliable">Whether it came reliably.</param>
     /// <param name="frameTick">The firing host frame's playback tick, or null off the host.</param>
     /// <param name="entity">The host's client entity at an index, read for an `"Impact"` on an entity; null off the host.</param>
     /// <returns><c>true</c> when it was a dispatch and was recorded.</returns>
@@ -170,7 +166,6 @@ public sealed class EffectDispatchFeed
         DecodedTempEntity effect,
         int tick,
         int tempEntity = 0,
-        bool reliable = false,
         int? frameTick = null,
         Func<int, ClientEntity?>? entity = null)
     {
@@ -182,7 +177,7 @@ public sealed class EffectDispatchFeed
             return false;
         }
 
-        SceneEffectDispatch dispatch = Decode(effect, tick) with { TempEntity = tempEntity, Reliable = reliable, FrameTick = frameTick };
+        SceneEffectDispatch dispatch = Decode(effect, tick) with { TempEntity = tempEntity, FrameTick = frameTick };
         string? name = Names.Name(dispatch.Name);
 
         if (entity is not null && dispatch.Entity > 0 && string.Equals(name, ImpactName, StringComparison.Ordinal))
