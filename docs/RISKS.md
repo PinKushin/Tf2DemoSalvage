@@ -56477,6 +56477,9 @@ playthrough a played frame a tick from the demo's start, the seek through produc
   person view then restarts the walk at its first item, as a playthrough in the free camera that switched at 20011 would. The
   lead's played comparison had been in first person for 600 ticks: another camera history (D272). The chat lines are drawn in
   the same shot.
+- *(2026-12-20, D283 group G: the item walk's replay, its ledger and their tests are gone; the walks ride the host in
+  `HudCarry`, one per player, and the reset frame reads one, finding 118. So the span limit above, the cost in (e) and
+  "still above a frame, open" below no longer apply.)*
 - **(e) The item walk's replay cost** (*measured*, `measurements/2026-12-01-b876-item-walk-replay.md`; z1800, Debug, one landed seek to 20011): 1,068 ticks in 37.3 ms (a first run
   35.9 ms), about 35 µs a tick; a twelve-item player's 3,734-tick span would be about 130 ms (*interpolated*).
 - **(d) The spectator tip after a seek.** *Read*: on SourceTV the tip is the constant `Tip_HLTV` (`TfSpectatorGui.UpdateKeyLabels`,

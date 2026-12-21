@@ -228,7 +228,7 @@ public sealed partial class CheckpointPassTests
             static () => default,
             static () => 2.5d,
             static () => null,
-            static _ => null));
+            static () => null));
 
         return asked;
     }

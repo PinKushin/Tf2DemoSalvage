@@ -87,38 +87,20 @@ public static class HudStates
     }
 
     /// <summary>
-    /// What a seek's replays read of the HUD at a tick (<see cref="HudStep"/>), straight from the demo: the same fields
-    /// <see cref="At"/> would give, without building the rest of a HUD state (B876 fix 15) — a whole state cost about 12 µs a
-    /// tick, so a point-of-view demo's per-demo ledger took 697 ms on z1800's first seek.
+    /// The same state with no player built, for <see cref="HudCarry"/>, which steps every tick: the clock, the rules, the round,
+    /// the kind, the spectator GUI, the ConVars and the class the local player asked for.
     /// </summary>
-    /// <param name="timeline">The demo.</param>
-    /// <param name="tick">The tick.</param>
-    /// <param name="clientConVars">The watcher's convars, which `cl_use_tournament_specgui` is read from.</param>
-    /// <returns>The step; on a demo with no recorded view its observer target is 0, the camera's to give (<see cref="ObserverTargetOf"/>).</returns>
-    public static HudStep Step(DemoTimeline timeline, int tick, Func<string, string?>? clientConVars)
-    {
-        ArgumentNullException.ThrowIfNull(timeline);
-
-        HudState state = Local(
-            timeline.PlayersAt(tick), timeline.RecorderEntityIndex, (float)(timeline.CurTickAt(tick) * Interval(timeline.IntervalPerTick)),
-            timeline.IsSourceTv, timeline.SpectatorGuiShownAt(tick), new HudConVars(timeline.ServerConVarsAt(tick).Lookup()),
-            timeline.FrameStateAt(tick), null, null);
-
-        return HudStep.Of(state with { ConVars = state.ConVars with { Client = clientConVars } });
-    }
-
-    /// <summary>The spectator tip's inputs as a host's last frame left them, without building the rest of a HUD state (<see cref="HudCarry"/>).</summary>
-    /// <param name="host">The host.</param>
-    /// <param name="clientConVars">The watcher's convars, which `cl_use_tournament_specgui` is read from.</param>
-    /// <returns>The step; its observer target is not read here.</returns>
-    public static HudStep Step(DemoHost host, Func<string, string?>? clientConVars)
+    /// <param name="host">The host that ran the frame.</param>
+    /// <returns>The state, its players null and no local player.</returns>
+    public static HudState WithoutPlayers(DemoHost host)
     {
         ArgumentNullException.ThrowIfNull(host);
 
-        return HudStep.Of(Local(
-            [], null, host.CurTime, host.IsHltv, host.SpectatorGuiShown, new HudConVars(host.ConVars.Lookup(), clientConVars),
-            host.Frame, null, null) with
-        { DesiredPlayerClass = host.LocalDesiredClass });
+        return Local([], null, host.CurTime, host.IsHltv, host.SpectatorGuiShown, new HudConVars(host.ConVars.Lookup()), host.Frame, null, null) with
+        {
+            RoundState = host.Frame?.RoundState,
+            DesiredPlayerClass = host.LocalDesiredClass,
+        };
     }
 
     /// <summary>

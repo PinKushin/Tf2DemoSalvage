@@ -150,12 +150,6 @@ public sealed class VguiHud
     public TfHudPlayerStatus PlayerStatus { get; }
 
     /// <summary>
-    /// The states of the ticks before a reset frame over which its spectator item walk is replayed, the first the seed, and
-    /// whom the span was taken for with how many items he carried; null or empty replays none (D270, above Valve; B876 fix 10).
-    /// </summary>
-    public Func<(IReadOnlyList<HudState> States, int Target, int Items)>? ItemWalkBefore { get; set; }
-
-    /// <summary>
     /// Who speaks at each tick before a reset frame, the demo's first tick, the frame's and the tick's length, over which its
     /// voice speaker list is replayed (<see cref="TfHudVoiceStatus.Replay"/>; D270, above Valve; B876 review 10); null replays none.
     /// </summary>
@@ -167,42 +161,8 @@ public sealed class VguiHud
     /// </summary>
     public Func<HudCarry?>? CarryBefore { get; set; }
 
-    /// <summary>
-    /// `CTFSpectatorGUI`'s item walk at a reset frame as the playthrough left it (D270; B876 fix 10): forgotten, then each tick
-    /// of the states <paramref name="states"/> gives replayed, with the viewport's state at that tick — `ShowPanel` reads it —
-    /// so the eight-second steps, the observer target changes and the show transitions land where playing to the frame put them.
-    /// </summary>
-    private void ReplayItemWalk(Func<(IReadOnlyList<HudState> States, int Target, int Items)>? states)
-    {
-        long began = System.Diagnostics.Stopwatch.GetTimestamp();
-        (IReadOnlyList<HudState> walk, int target, int items) = states?.Invoke() ?? ([], 0, 0);
-
-        SpectatorGui.ResetItemPanel();
-
-        for (int at = 0; at < walk.Count; at++)
-        {
-            Viewport.SetState(walk[at]);
-
-            if (at == 0)
-            {
-                SpectatorGui.SeedItemPanel(walk[at]);
-            }
-            else
-            {
-                SpectatorGui.ReplayItemPanel(walk[at]);
-            }
-        }
-
-        // Carried from the replay itself (B243): its ticks, the stopwatch over building their states and walking them, and the
-        // span's two inputs.
-        LastItemWalk = (walk.Count, System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds, target, items);
-    }
-
-    /// <summary>
-    /// The last reset frame's item-walk replay: how many ticks, the milliseconds it took, states built included, and whom the
-    /// span was taken for with how many items.
-    /// </summary>
-    public (int Ticks, double Milliseconds, int Target, int Items) LastItemWalk { get; private set; }
+    /// <summary>Whom the watcher asked a SourceTV camera to follow, which picks the carry's item walk (<see cref="HudCarry.ItemWalk"/>).</summary>
+    public Func<int?>? Spectating { get; set; }
 
     /// <summary>Lays out and paints this frame into the host's list, begun already.</summary>
     /// <param name="state">What `CHud::IsHidden` reads.</param>
@@ -437,7 +397,10 @@ public sealed class VguiHud
             ObjectiveStatus.Passtime.BallStatus.SeekReset(state);
             ObjectiveStatus.Training.Reset();
             FreezePanel.Reset();
-            ReplayItemWalk(ItemWalkBefore);
+
+            // `ShowPanel` reads the viewport's state.
+            Viewport.SetState(state);
+            SpectatorGui.RestoreItems(carry?.ItemWalk(state, Spectating?.Invoke()) ?? default, state);
 
             // SourceTV's tip is the one string `#Tip_HLTV`: nothing to replay.
             if (!state.IsHltv && carry is not null)

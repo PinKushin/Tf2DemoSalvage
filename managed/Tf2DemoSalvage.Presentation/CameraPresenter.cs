@@ -642,6 +642,9 @@ public sealed class CameraPresenter
         _spectator.AutoDirector = autoDirector;
     }
 
+    /// <summary>Whom the watcher asked to follow (`--spectate`, a spectate key), or null for whom the spectator picks.</summary>
+    public int? Spectating => _spectator.Spectating;
+
     /// <summary>The watcher's `spec_autodirector`, leaving whom the spectator follows as it is (B816 review 2).</summary>
     /// <param name="autoDirector">Whether the director picks the view.</param>
     public void UseAutoDirector(bool autoDirector) => _spectator.AutoDirector = autoDirector;

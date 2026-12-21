@@ -3654,18 +3654,7 @@ public sealed class ViewerSessionTests
         using Rig rig = Build();
 
         // A scout from tick 100 to 1000 on the map the synthetic demos name, so the timeline reaches past 700.
-        string demo = Path.Combine(_folder, "snap.dem");
-
-        File.Copy(Path.Combine(_folder, "maps", Map + ".bsp"), Path.Combine(_folder, "maps", "cp_process_final.bsp"));
-        await File.WriteAllBytesAsync(
-            demo,
-            Core.Tests.SyntheticPlayer.DemoOfGestures(
-                0.015f,
-                Core.Scene.SceneTeams.Red,
-                Core.Tests.SyntheticPlayer.ScoutClass,
-                rules: null,
-                alwaysLoser: false,
-                [.. Enumerable.Range(100, 901).Select(static tick => new Core.Tests.SyntheticPlayer.GestureSnapshot(tick, 0f, Core.Scene.PlayerActivityState.OnGround) { X = 64f + (tick % 200) })])).ConfigureAwait(false);
+        string demo = await WriteScoutDemo("snap", 1000).ConfigureAwait(false);
         (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
         rig.Session.Presenter.FinishSkip();
 
@@ -4211,13 +4200,13 @@ public sealed class ViewerSessionTests
 
         await File.WriteAllBytesAsync(
             demo,
-            Core.Tests.SyntheticPlayer.DemoOfGestures(
+            Core.Tests.SyntheticDemo.SyncedFile(Core.Tests.SyntheticPlayer.DemoOfGestures(
                 0.015f,
                 Core.Scene.SceneTeams.Red,
                 Core.Tests.SyntheticPlayer.ScoutClass,
                 rules: null,
                 alwaysLoser: false,
-                [.. Enumerable.Range(100, last - 99).Select(static tick => new Core.Tests.SyntheticPlayer.GestureSnapshot(tick, 0f, Core.Scene.PlayerActivityState.OnGround) { X = 64f + (tick % 200) })])).ConfigureAwait(false);
+                [.. Enumerable.Range(100, last - 99).Select(static tick => new Core.Tests.SyntheticPlayer.GestureSnapshot(tick, 0f, Core.Scene.PlayerActivityState.OnGround) { X = 64f + (tick % 200) })]))).ConfigureAwait(false);
 
         return demo;
     }

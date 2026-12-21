@@ -85,9 +85,8 @@ public sealed class VguiHudSpectatorGuiTests
     /// again; `UpdateItemPanel` (tf_spectatorgui.cpp:928) steps a walk every eight seconds, restarts it for each new target,
     /// and hides the panel when it comes round, and the first show's scheme reload hides it until the next step
     /// (SpectatorGUI.cpp:609-613). A seek to each of eight ticks, its window (133 ticks) heard a played frame a
-    /// tick after a reset frame that replays the walk over the span production takes (`FramePresenter.ItemWalkBefore`), lands
-    /// on the playthrough's panel: shown or not, and which item. Red with no replay (the reset restarted the walk at the window)
-    /// at 300, 700, 1100, 2600 and 3000; with the first show's reload not made again for a replay from the demo's start, at 300.
+    /// tick after a reset frame handed the walk stepped along every tick before (<see cref="TfItemWalk.Step"/>, as the host's
+    /// HUD carry steps it; D283 group G), lands on the playthrough's panel: shown or not, and which item.
     /// </summary>
     /// <param name="target">The tick sought.</param>
     /// <param name="item">
@@ -115,9 +114,7 @@ public sealed class VguiHudSpectatorGuiTests
     /// **A walk finished before a respawn stays finished** (B876 review 10, Fable M2): a point-of-view recorder dead from the
     /// start watches the Spy through his whole walk (done by 1068), respawns at 3000 — an alive recorder's update leaves the
     /// walk untouched (tf_spectatorgui.cpp:944), the GUI down — and dies again at 6000 watching the Spy: the playthrough keeps
-    /// the panel hidden (`m_hPrevItemPlayer` the Spy and `m_bShownItems`, :946/:962). A seek to 6100 replays from where that
-    /// walk began, the demo's first tick — red with the old fixed span of one walk before the window, which restarted the Spy's
-    /// walk at 2767 and showed his knife at 6000.
+    /// the panel hidden (`m_hPrevItemPlayer` the Spy and `m_bShownItems`, :946/:962), and so does a seek to 6100.
     /// </summary>
     [Test]
     public void Frame_ASeekAfterARespawnIntoAFinishedWalk_KeepsThePanelHidden()
@@ -144,8 +141,7 @@ public sealed class VguiHudSpectatorGuiTests
 
     /// <summary>
     /// The panel after a seek to <paramref name="target"/>: another moment drawn first, then a reset frame at the window's first
-    /// tick (133 before) replaying the walk over the span production finds (`FramePresenter.ItemWalkSeed` over the ledger of
-    /// `HudStep`s), then the window's ticks a frame each.
+    /// tick (133 before) handed the walk stepped to it, then the window's ticks a frame each.
     /// </summary>
     private static (bool, int?) Sought(System.Func<int, HudState> at, int target)
     {
@@ -155,20 +151,21 @@ public sealed class VguiHudSpectatorGuiTests
 
         // Whatever the viewer drew before: another moment entirely.
         ItemFrame(sought, at(8000), reset: false);
-        sought.ItemWalkBefore = () =>
+
+        TfItemWalk walk = default;
+        Dictionary<int, int> targets = [];
+
+        for (int tick = 0; tick <= first; tick++)
         {
-            HudState now = at(first);
-            List<HudStep> steps = [.. Enumerable.Range(0, first).Select(tick => HudStep.Of(at(tick)))];
-            int seed = FramePresenter.ItemWalkSeed(
-                index => steps[index], first, 0, player => (int)System.Math.Ceiling(((now.Player(player)?.Items?.Count ?? 0) + 2) * 8d / Interval));
-            int from = System.Math.Max(seed + 1, 0);
+            HudState state = at(tick);
 
-            return ([seed < 0 ? default : at(seed), .. Enumerable.Range(from, first - from).Where(tick => FramePresenter.MovesTheItemWalk(steps[tick])).Select(at)], now.ObserverTarget, 0);
-        };
+            walk.Step(state, state.ObserverTarget, TfItemWalk.TargetsChanged(targets, state.Players), Schema);
+        }
 
-        (bool, int?) seek = ItemFrame(sought, at(first), reset: true);
+        ItemFrame(sought, at(first), reset: true);
+        sought.SpectatorGui.RestoreItems(walk, at(first));
 
-        sought.ItemWalkBefore = null;
+        (bool, int?) seek = default;
 
         for (int tick = first + 1; tick <= target; tick++)
         {
@@ -259,53 +256,74 @@ public sealed class VguiHudSpectatorGuiTests
     /// <summary>A HUD over an empty scheme with the spectator GUI's item panel and five items' schema.</summary>
     private static VguiHud ItemHud()
     {
-        Dictionary<string, byte[]> files = new()
-        {
-            ["resource/ClientScheme.res"] = [],
-            [TfSpectatorGui.SpectatorRes] = Encoding.UTF8.GetBytes("""
-                "Resource/UI/Spectator.res"
-                {
-                    "specgui" { }
-                    "itempanel"
-                    {
-                        "ControlName" "CItemModelPanel" "fieldName" "itempanel" "wide" "190" "tall" "100" "visible" "0"
-                        "model_wide" "90" "model_tall" "60" "text_xpos" "10" "text_ypos" "10" "text_wide" "170"
-                        "itemmodelpanel" { "fieldName" "itemmodelpanel" "use_item_rendertarget" "0" "useparentbg" "1" }
-                        "ItemLabel" { "ControlName" "Label" "fieldName" "ItemLabel" "wide" "270" "tall" "9" "labelText" "#FreezePanel_Item" }
-                    }
-                }
-                """),
-            ["Resource/UI/econ/ItemModelPanel.res"] = Encoding.UTF8.GetBytes("""
-                "Resource/UI/ItemModelPanel.res"
-                {
-                    "MainContentsContainer"
-                    {
-                        "ControlName" "EditablePanel" "fieldName" "MainContentsContainer" "wide" "f0" "tall" "f0" "visible" "1"
-                        "itemmodelpanel" { "ControlName" "CEmbeddedItemModelPanel" "fieldName" "itemmodelpanel" "wide" "140" "tall" "100" }
-                        "namelabel" { "ControlName" "CExLabel" "fieldName" "namelabel" "wide" "140" "tall" "30" "labelText" "%itemname%" }
-                        "attriblabel" { "ControlName" "CExLabel" "fieldName" "attriblabel" "ypos" "30" "wide" "140" "tall" "60" "labelText" "%attriblist%" }
-                    }
-                }
-                """),
-        };
-        VguiSurfaceHost host = new(files.GetValueOrDefault, _ => null, new FpsPanelTests.SolidGdi(), _ => (0, 0));
+        VguiSurfaceHost host = new(ItemPanelFiles.GetValueOrDefault, _ => null, new FpsPanelTests.SolidGdi(), _ => (0, 0));
         VguiHud hud = new(host, new EntityModelSet());
 
-        hud.Viewport.Items = Content.Assets.ItemSchema.Read(Encoding.UTF8.GetBytes("""
-            "items_game"
-            {
-                "items"
-                {
-                    "200" { "name" "Knife" "item_name" "#Knife" "item_slot" "melee" "model_player" "models/knife.mdl" }
-                    "201" { "name" "Hidden" "item_name" "#Hidden" "item_slot" "pda" "hidden" "1" }
-                    "202" { "name" "Revolver" "item_name" "#Revolver" "item_slot" "secondary" "model_player" "models/revolver.mdl" }
-                    "300" { "name" "Hat" "item_name" "#Hat" "item_slot" "head" "model_player" "models/hat.mdl" }
-                    "400" { "name" "Flamethrower" "item_name" "#Flamethrower" "item_slot" "primary" "model_player" "models/flamethrower.mdl" }
-                }
-            }
-            """));
+        hud.Viewport.Items = Schema;
         host.BeginFrame(640, 480);
 
         return hud;
     }
+
+    /// <summary>The item panel's files written into a HUD folder a window can choose.</summary>
+    /// <param name="hud">The folder.</param>
+    /// <returns><paramref name="hud"/>.</returns>
+    internal static string WriteItemPanelFiles(string hud)
+    {
+        foreach ((string file, byte[] content) in ItemPanelFiles)
+        {
+            System.IO.FileInfo path = new(System.IO.Path.Combine(hud, file));
+
+            path.Directory?.Create();
+            System.IO.File.WriteAllBytes(path.FullName, content);
+        }
+
+        return hud;
+    }
+
+    /// <summary>An empty scheme, and the spectator GUI's item panel.</summary>
+    private static readonly Dictionary<string, byte[]> ItemPanelFiles = new()
+    {
+        ["resource/ClientScheme.res"] = [],
+        [TfSpectatorGui.SpectatorRes] = Encoding.UTF8.GetBytes("""
+            "Resource/UI/Spectator.res"
+            {
+                "specgui" { }
+                "itempanel"
+                {
+                    "ControlName" "CItemModelPanel" "fieldName" "itempanel" "wide" "190" "tall" "100" "visible" "0"
+                    "model_wide" "90" "model_tall" "60" "text_xpos" "10" "text_ypos" "10" "text_wide" "170"
+                    "itemmodelpanel" { "fieldName" "itemmodelpanel" "use_item_rendertarget" "0" "useparentbg" "1" }
+                    "ItemLabel" { "ControlName" "Label" "fieldName" "ItemLabel" "wide" "270" "tall" "9" "labelText" "#FreezePanel_Item" }
+                }
+            }
+            """),
+        ["Resource/UI/econ/ItemModelPanel.res"] = Encoding.UTF8.GetBytes("""
+            "Resource/UI/ItemModelPanel.res"
+            {
+                "MainContentsContainer"
+                {
+                    "ControlName" "EditablePanel" "fieldName" "MainContentsContainer" "wide" "f0" "tall" "f0" "visible" "1"
+                    "itemmodelpanel" { "ControlName" "CEmbeddedItemModelPanel" "fieldName" "itemmodelpanel" "wide" "140" "tall" "100" }
+                    "namelabel" { "ControlName" "CExLabel" "fieldName" "namelabel" "wide" "140" "tall" "30" "labelText" "%itemname%" }
+                    "attriblabel" { "ControlName" "CExLabel" "fieldName" "attriblabel" "ypos" "30" "wide" "140" "tall" "60" "labelText" "%attriblist%" }
+                }
+            }
+            """),
+    };
+
+    /// <summary>Five items: a Spy's knife, a hidden one, his revolver, a hat, and a flamethrower.</summary>
+    internal static Content.Assets.ItemSchema Schema { get; } = Content.Assets.ItemSchema.Read(Encoding.UTF8.GetBytes("""
+        "items_game"
+        {
+            "items"
+            {
+                "200" { "name" "Knife" "item_name" "#Knife" "item_slot" "melee" "model_player" "models/knife.mdl" }
+                "201" { "name" "Hidden" "item_name" "#Hidden" "item_slot" "pda" "hidden" "1" }
+                "202" { "name" "Revolver" "item_name" "#Revolver" "item_slot" "secondary" "model_player" "models/revolver.mdl" }
+                "300" { "name" "Hat" "item_name" "#Hat" "item_slot" "head" "model_player" "models/hat.mdl" }
+                "400" { "name" "Flamethrower" "item_name" "#Flamethrower" "item_slot" "primary" "model_player" "models/flamethrower.mdl" }
+            }
+        }
+        """));
 }

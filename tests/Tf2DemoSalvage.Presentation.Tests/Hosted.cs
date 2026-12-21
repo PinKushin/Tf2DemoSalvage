@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Tests;
 
@@ -56,10 +57,11 @@ internal static class Hosted
     /// packet in its first frame.
     /// </summary>
     /// <param name="demo">The demo's bytes.</param>
-    public sealed class Walk(byte[] demo)
+    /// <param name="items">The item schema the HUD's carry walks; none by default.</param>
+    public sealed class Walk(byte[] demo, ItemSchema? items = null)
     {
         /// <summary>The host.</summary>
-        public DemoHost Played { get; } = SyntheticFog.Host(SyntheticDemo.Synced(demo), new HudCarry());
+        public DemoHost Played { get; } = SyntheticFog.Host(SyntheticDemo.Synced(demo), new HudCarry(() => items));
 
         private bool _started;
 

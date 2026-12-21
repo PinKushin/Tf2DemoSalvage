@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Scene;
 using Tf2DemoSalvage.Scene.Hud;
@@ -15,19 +16,35 @@ namespace Tf2DemoSalvage.Presentation;
 /// </summary>
 /// <remarks>
 /// It replaces the per-demo replays that read the timeline at the reset frame (D295). It keeps nothing that depends on the
-/// watcher's settings: a setting is applied as the reset frame reads the carry, so one changed mid-demo is right.
+/// watcher's settings or camera: each is applied as the reset frame reads the carry, so one changed mid-demo is right.
 /// </remarks>
-public sealed class HudCarry : IHostHud
+/// <param name="items">The item schema, asked each step since the install can arrive after the demo; null for none.</param>
+public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
 {
     /// <summary>The duck level-up's game event.</summary>
     private const string DuckLevelUp = "duck_xp_level_up";
 
     private const string TournamentGui = "cl_use_tournament_specgui";
 
+    // The walks not of a named player: of nobody (a free camera), and of whom the spectator follows by itself — on
+    // SourceTV `SpectatorTarget.Choose`'s, on a point-of-view demo the recorder's own observer target.
+    private const int Nobody = 0;
+    private const int Unasked = -1;
+
     private readonly List<HudStep> _tips = [];
     private readonly List<HudStep> _tournamentTips = [];
     private TfTipClock _tipClock;
     private TfTipClock _tournamentTipClock;
+
+    /// <summary>
+    /// The item walk a watcher of each player since the demo's first tick has, by entity index, and the two above: whom he
+    /// watches is asked only at the reset frame, so every answer is walked.
+    /// </summary>
+    private readonly Dictionary<int, TfItemWalk> _itemWalks = new() { [Nobody] = default, [Unasked] = default };
+    private readonly Dictionary<int, int> _observerTargets = [];
+
+    /// <summary>This frame's targets, kept so a frame allocates none.</summary>
+    private readonly List<(int Player, int Target)> _targets = [];
 
     /// <summary>The last event heard, by the command that read it (<see cref="SceneGameEvent.Read"/>).</summary>
     private int _heard = int.MinValue;
@@ -42,6 +59,25 @@ public sealed class HudCarry : IHostHud
     /// <param name="tournamentGui">The watcher's `cl_use_tournament_specgui`, which decides whether the tip updates in a tournament.</param>
     /// <returns>The changes.</returns>
     public IReadOnlyList<HudStep> TipChanges(bool tournamentGui) => tournamentGui ? _tournamentTips : _tips;
+
+    /// <summary>
+    /// The spectator GUI's item walk so far, as a watcher with this camera and `cl_spec_carrieditems` had it from the demo's
+    /// first tick (`UpdateItemPanel`, tf_spectatorgui.cpp:928).
+    /// </summary>
+    /// <param name="state">The reset frame's state.</param>
+    /// <param name="spectating">Whom the watcher asked a SourceTV camera to follow (`SpectatorView.Spectating`), or null.</param>
+    /// <returns>The walk.</returns>
+    public TfItemWalk ItemWalk(in HudState state, int? spectating)
+    {
+        if (!state.ConVars.GetBool(TfItemWalk.CarriedItemsConVar) || (state.IsHltv && state.ObserverMode == ObserverModes.Roaming))
+        {
+            return _itemWalks[Nobody];
+        }
+
+        return state.IsHltv && spectating is { } asked && _itemWalks.TryGetValue(asked, out TfItemWalk walk)
+            ? walk
+            : _itemWalks[Unasked];
+    }
 
     /// <summary>
     /// `AddStreakMsg`'s minimum for a duck level-up (tf_hud_deathnotice.cpp:1187-1195); `StreakUpdated` refuses none. The
@@ -74,19 +110,73 @@ public sealed class HudCarry : IHostHud
             _heard = events[^1].Read;
         }
 
+        HudState state = HudStates.WithoutPlayers(host);
+
         // SourceTV's tip is the one string `#Tip_HLTV`.
-        if (!host.IsHltv)
+        if (!state.IsHltv)
         {
-            StepTip(HudStates.Step(host, static name => name == TournamentGui ? "0" : null), ref _tipClock, _tips);
-            StepTip(HudStates.Step(host, static name => name == TournamentGui ? "1" : null), ref _tournamentTipClock, _tournamentTips);
+            StepTip(WithTournamentGui(state, static name => name == TournamentGui ? "0" : null), ref _tipClock, _tips);
+            StepTip(WithTournamentGui(state, static name => name == TournamentGui ? "1" : null), ref _tournamentTipClock, _tournamentTips);
         }
+
+        StepItemWalks(host, state);
     }
+
+    private static HudStep WithTournamentGui(HudState state, Func<string, string?> client) =>
+        HudStep.Of(state with { ConVars = state.ConVars with { Client = client } });
 
     private static void StepTip(HudStep step, ref TfTipClock clock, List<HudStep> changes)
     {
         if (step.Updates && clock.Changes(step))
         {
             changes.Add(step);
+        }
+    }
+
+    private void StepItemWalks(DemoHost host, HudState state)
+    {
+        bool targetsChanged = false;
+
+        host.ObserverTargetsInto(_targets);
+
+        // Himself the local player never watches (`pPlayer != pLocalPlayer`, tf_spectatorgui.cpp:944): his walk is nobody's.
+        int himself = Nobody;
+
+        foreach ((int player, int watched) in _targets)
+        {
+            himself = player == host.LocalPlayer ? player : himself;
+            targetsChanged |= TfItemWalk.TargetChanged(_observerTargets, player, watched);
+
+            // Until a player was seen, a camera asked to follow him followed whom it would unasked (`SpectatorView.Target`).
+            if (state.IsHltv)
+            {
+                _itemWalks.TryAdd(player, _itemWalks[Unasked]);
+            }
+        }
+
+        // The players are built only for a walk that reads one: *measured* on demostf-cp_process_f12-2026-08-08-2207, 14
+        // microseconds a tick against 291 with them built each tick, every walk the same.
+        foreach ((int asked, TfItemWalk walk) in _itemWalks)
+        {
+            if (asked != Nobody && asked != himself && walk.ReadsItsPlayer(state, targetsChanged))
+            {
+                state = HudStates.For(host);
+                break;
+            }
+        }
+
+        ItemSchema? schema = items?.Invoke();
+        int unasked = state.IsHltv ? SpectatorTarget.Choose(state.Players ?? [])?.EntityIndex ?? Nobody : state.ObserverTarget;
+
+        foreach ((int asked, TfItemWalk before) in _itemWalks)
+        {
+            TfItemWalk walk = before;
+            int target = asked == Nobody || state.Player(asked) is not null ? asked : unasked;
+
+            walk.Step(state, target, targetsChanged, schema);
+
+            // Setting the value of a key already there leaves the enumeration valid.
+            _itemWalks[asked] = walk;
         }
     }
 }

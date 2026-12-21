@@ -65,10 +65,9 @@ public sealed record WindowSettings(ClientInterp? Client = null, double DeathNot
     ///   pre-roll runs the edge and every frame after it. *Limit*: a loop whose edge came before the reach runs from the reset
     ///   frame — its phase is a function of the edge, not of any period, so no finite reach bounds it. Not measured: the
     ///   longest one-shot sequence in TF2's shipped `scripts/hudanimations_*.txt`.
-    /// - **Unbounded, kept as a per-demo replay at the reset frame, not in the reach**: the spectator tip's stream
-    ///   (`TfSpectatorGui.ReplayTips`), the item walk (a finished walk is absorbing, `ReplayItemWalk`), the duck level-up
-    ///   stream (`TfStreakNotice.ReplayDuckLevelUps`) and the voice speaker list (a spurt of speech has no bound,
-    ///   `TfHudVoiceStatus.Replay`).
+    /// - **Unbounded, carried on the host (`HudCarry`), not in the reach**: the spectator tip's stream, the item walk (a
+    ///   finished walk is absorbing) and the duck level-up stream. The voice speaker list (a spurt of speech has no bound) is
+    ///   still a per-demo replay at the reset frame (`TfHudVoiceStatus.Replay`).
     /// - **State-driven, no reach**: every panel rebuilt from the tick's state (flag panel, item meters, training, player
     ///   panels, timers' displays).
     /// </remarks>

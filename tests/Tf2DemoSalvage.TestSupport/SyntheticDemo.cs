@@ -519,4 +519,12 @@ internal static class SyntheticDemo
         commands.Insert(signedOn, new DemoCommand(DemoCommandType.SyncTick, 0, ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty));
         return commands;
     }
+
+    /// <summary>
+    /// <see cref="Synced"/> as a file, for a test that opens one: without the mark the demo player reads the whole file in
+    /// its first frame, and again for each tick it is asked for.
+    /// </summary>
+    /// <param name="demo">A demo's bytes.</param>
+    /// <returns>The demo's bytes with the mark, its header unchanged.</returns>
+    public static byte[] SyncedFile(byte[] demo) => DemoWriter.Write(DemoHeader.Parse(demo.AsSpan(0, DemoHeader.SizeBytes)), Synced(demo));
 }

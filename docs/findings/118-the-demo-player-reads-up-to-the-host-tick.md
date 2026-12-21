@@ -6883,10 +6883,42 @@ pass and `SceneCheckpoints` are unchanged.
   rule the drawn GUI uses too).
 
 Nothing in it depends on the watcher's settings; the reset frame applies them. The replays over `demo.GameEvents` and over
-the tip's half of the ledger are gone. The item walk still uses the ledger, and the voice list still replays.
+the tip's half of the ledger are gone. The voice list still replays; the item walk went next (below).
 
 Two of the test demos had been wrong in a way worth knowing: a host reads a whole file in its first frame until a
 `dem_synctick` AND a full entity snapshot have been read, so a synthetic demo of messages alone never stands on a tick.
 
 *Not established:* the tips' text drawn after a seek on a real point-of-view demo; the tests read the carry, the replay
 and the duck banner drawn through the presenter.
+
+### The "is carrying" walk rides the host too, one for each player (2026-12-20)
+
+`CTFSpectatorGUI::UpdateItemPanel` (tf_spectatorgui.cpp:928, *read*) steps through the watched player's items every eight
+seconds and hides the panel for him once it has come round. Its state is five fields and depends on whom the camera
+watches, which on SourceTV is the watcher's choice and can change between two seeks. So the host cannot carry "the" walk.
+
+`HudCarry` carries one walk for each player seen, one for nobody (a roaming camera, or `cl_spec_carrieditems 0`), and one
+for whomever the camera follows unasked. The reset frame picks one (`HudCarry.ItemWalk`). The rule is one type,
+`TfItemWalk`, which the drawn GUI steps as well (D293). `ItemWalkBefore`, `ReplayItemPanel`, the ledger and
+`HudStates.Step` over the timeline are deleted; only the voice speaker list still replays from the timeline.
+
+**The first version was too slow, and the walks were not why.** *Measured* with `walk-time` (Release, under the lock) on
+`demostf-cp_process_f12-2026-08-08-2207`, 96,629 frames:
+
+| version | carry, whole demo | a tick |
+|---|---|---|
+| the HUD's whole state built each tick | 28.13 s | 291.2 µs |
+| players built only when a walk reads one | 25.54 s | 264.3 µs |
+| the same, the local player's own walk skipped | 1.35 s | 13.9 µs |
+
+Building the players (`DemoHost.PlayersInto`) was all of the cost. The second row changed almost nothing because a walk that
+finds no player never sets its next time, so it is due on every tick: SourceTV's own client is such a player always, since
+the panel never shows the local player (`pPlayer != pLocalPlayer`, :944).
+
+*Differential:* a carry that built the players every tick ran beside the light one, and every walk was compared after every
+frame: 0 differences on that demo (1,295,279 of the readings with an item in the panel), on
+`20130518_0313_cp_granary_blu_blu` (1,324,200) and on `hudref-cp_process_f12-2026-10-17-pov`, whose panel never showed an
+item, so it proves little. The comparison was temporary and is not in the tree.
+
+*Not established:* the panel after a seek on a real demo has not been looked at; the tests read it through the presenter on
+a synthetic one. Walks stepped before the install opened hold no item, since the item schema was not there to read.

@@ -1730,12 +1730,17 @@ internal static class SyntheticPlayer
     /// The serial `m_hActiveWeapon` carries for the first weapon, or null for that weapon's own — so a test can name a
     /// slot whose occupant has changed.
     /// </param>
+    /// <param name="second">
+    /// When given, a second player (entity 2) holding these weapons, both on RED, and SourceTV's own client entity 10, so its
+    /// camera can follow either.
+    /// </param>
     /// <returns>A demo's bytes.</returns>
     public static byte[] DemoWithLoadout(
         (int Entity, int Definition)[] weapons,
         (int Entity, int Definition)[] wearables,
         int? staleWearable = null,
-        int? activeWeaponSerial = null)
+        int? activeWeaponSerial = null,
+        (int Entity, int Definition)[]? second = null)
     {
         ArgumentNullException.ThrowIfNull(weapons);
         ArgumentNullException.ThrowIfNull(wearables);
@@ -1806,9 +1811,34 @@ internal static class SyntheticPlayer
             player[$"_ST_m_hMyWearables_8.{wearables.Length:D3}"] = LoadoutHandle(stale);
         }
 
-        List<DecodedEntity> entities = [Entity(decoder, PlayerClassId, 1, player)];
+        List<DecodedEntity> entities = [];
 
-        foreach ((int entity, int definition) in weapons.Concat(wearables).OrderBy(item => item.Entity))
+        if (second is null)
+        {
+            entities.Add(Entity(decoder, PlayerClassId, 1, player));
+        }
+        else
+        {
+            player["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(2);
+
+            Dictionary<string, PropertyValue> other = new()
+            {
+                ["m_vecOrigin"] = PropertyValue.FromVectorXY(64f, 0f),
+                ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
+                ["m_lifeState"] = PropertyValue.FromInt(0),
+                ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(2),
+            };
+
+            for (int slot = 0; slot < second.Length; slot++)
+            {
+                other[$"m_hMyWeapons.{slot:D3}"] = LoadoutHandle(second[slot].Entity);
+            }
+
+            entities.Add(Entity(decoder, PlayerClassId, 1, player));
+            entities.Add(Entity(decoder, PlayerClassId, 2, other));
+        }
+
+        foreach ((int entity, int definition) in weapons.Concat(wearables).Concat(second ?? []).OrderBy(item => item.Entity))
         {
             // Every weapon's clip is 5 on the wire: `SendProxy_IntAddOne` of a clip of 4.
             entities.Add(Entity(decoder, ItemClassId, entity, new Dictionary<string, PropertyValue>
@@ -1822,7 +1852,7 @@ internal static class SyntheticPlayer
 
         return SyntheticDemo.From(
             SyntheticDemo.DefaultProtocol,
-            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo()),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo(playerSlot: (byte)(second is null ? 0 : 9))),
             SyntheticDemo.DataTables(schema),
             SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,

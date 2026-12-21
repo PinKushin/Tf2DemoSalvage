@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
 using Tf2DemoSalvage.Core.Container;
@@ -1745,8 +1746,7 @@ public sealed class DemoHost : IDisposable
 
         foreach (ClientEntity entity in list.All)
         {
-            if (!entity.IsPlayer || entity.IsDormant || !table.TryGet(entity.Index, out EntityState? state) ||
-                !string.Equals(state.ClassName, DemoTimeline.PlayerClassName, StringComparison.Ordinal) || state.Origin() is null)
+            if (!TryPlayer(entity, table, out EntityState? state))
             {
                 continue;
             }
@@ -1785,6 +1785,39 @@ public sealed class DemoHost : IDisposable
         }
 
         _drawnPlayers.Clear();
+    }
+
+    /// <summary>Whether an entity is one of <see cref="PlayersInto"/>'s players, with his received state.</summary>
+    private static bool TryPlayer(ClientEntity entity, EntityStateTable table, [NotNullWhen(true)] out EntityState? state)
+    {
+        state = null;
+
+        return entity.IsPlayer && !entity.IsDormant && table.TryGet(entity.Index, out state)
+            && string.Equals(state.ClassName, DemoTimeline.PlayerClassName, StringComparison.Ordinal) && state.Origin() is not null;
+    }
+
+    /// <summary>
+    /// Each of <see cref="PlayersInto"/>'s players with whom he observes (<see cref="ScenePlayer.ObserverTarget"/>, 0 for
+    /// nobody) and nothing else built: what the HUD's carry asks every tick (*measured*: the whole players are 0.2 ms).
+    /// </summary>
+    /// <param name="into">The pairs, cleared first, in no order.</param>
+    public void ObserverTargetsInto(IList<(int Player, int Target)> into)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        into.Clear();
+
+        if (Entities is not { } list || _table is not { } table)
+        {
+            return;
+        }
+
+        foreach (ClientEntity entity in list.All)
+        {
+            if (TryPlayer(entity, table, out EntityState? state))
+            {
+                into.Add((entity.Index, state.ObserverTarget() ?? 0));
+            }
+        }
     }
 
     /// <summary>

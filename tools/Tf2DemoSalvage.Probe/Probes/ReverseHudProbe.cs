@@ -84,13 +84,9 @@ public sealed class ReverseHudProbe : IProbe
 
             each.Sort();
 
-            // The item walks' own milliseconds, carried from their lines (B243): the counted frames' only.
-            List<string> walks = [.. lines.Where(line => line.StartsWith(FramePresenter.ItemWalkLine, StringComparison.Ordinal)).Skip(1)];
-            double walked = walks.Sum(line => double.Parse(line.Split(" in ")[1].Split(' ')[0], CultureInfo.InvariantCulture));
-
             output.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
-                $"{way} from {from}, {frames} frames a tick apart: median {each[each.Count / 2]:0.0} ms, worst {each[^1]:0.0} ms, all {each.Sum():0} ms; item walks {walks.Count}, {walked:0} ms of it"));
+                $"{way} from {from}, {frames} frames a tick apart: median {each[each.Count / 2]:0.0} ms, worst {each[^1]:0.0} ms, all {each.Sum():0} ms"));
         }
     }
 
@@ -116,7 +112,7 @@ public sealed class ReverseHudProbe : IProbe
             static () => default,
             static () => 1d,
             static () => null,
-            static _ => null));
+            static () => null));
 
         return presenter;
     }

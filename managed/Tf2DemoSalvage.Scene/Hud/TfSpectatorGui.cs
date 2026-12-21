@@ -98,22 +98,9 @@ public sealed class TfSpectatorGui : VguiEditablePanel
     private readonly BoundText _switchBound = new();
     private readonly BoundText _fwdBound = new();
     private readonly BoundText _revBound = new();
-    // `m_flNextItemPanelUpdate`, `m_iPrevItemShown`, `m_iFirstItemShown`, `m_bShownItems`, `m_hPrevItemPlayer` (:109-114),
-    // and each player's observer target last seen, whose change is `spec_target_updated`. *Interpolated:* the engine's
-    // handles also compare serials; here entity indices.
-    private float _nextItemPanelUpdate;
-    private int _prevItemShown;
-    private int _firstItemShown;
-    private bool _shownItems;
-    private int? _prevItemPlayer;
+    // The item panel's walk, and each player's observer target last seen, whose change is `spec_target_updated`.
+    private TfItemWalk _itemWalk;
     private readonly Dictionary<int, int> _observerTargets = [];
-    private bool _reloadedOnFirstShow;
-
-    /// <summary>`curtime + 8.0` (:959): the item walk's step, which a seek's replay span is measured in too.</summary>
-    public const float ItemPanelInterval = 8f;
-
-    /// <summary>`GR_STATE_TEAM_WIN`.</summary>
-    private const int RoundTeamWin = 5;
 
     private string? _mapLevel;
     private string? _mapFormat;
@@ -356,7 +343,7 @@ public sealed class TfSpectatorGui : VguiEditablePanel
         // `spec_target_updated` (`FireGameEvent`, :906), heard whether shown or not: `C_BasePlayer::SetObserverTarget`, the
         // receive proxy of EVERY player's `m_hObserverTarget`, fires it when one arrives changed (c_baseplayer.cpp:598-609).
         // A second in the same frame finds the eight-second gate shut (:946), so one update stands for all.
-        if (ObserverTargetsChanged(state))
+        if (TfItemWalk.TargetsChanged(_observerTargets, state.Players))
         {
             UpdateItemPanel(state);
         }
@@ -380,7 +367,7 @@ public sealed class TfSpectatorGui : VguiEditablePanel
         UpdateKeyLabels(state);
         UpdateStudent(state);
 
-        if (_nextItemPanelUpdate < state.CurTime)
+        if (_itemWalk.Due(state.CurTime))
         {
             UpdateItemPanel(state);
         }
@@ -711,7 +698,7 @@ public sealed class TfSpectatorGui : VguiEditablePanel
             {
                 InvalidateLayout();
                 _nextPlayerPanelUpdate = 0f;
-                _nextItemPanelUpdate = 0f;
+                _itemWalk.Open();
 
                 // :887-893, before `BaseClass::ShowPanel`'s reload below.
                 HudState state = HudViewport.Of(this)?.State ?? default;
@@ -723,33 +710,12 @@ public sealed class TfSpectatorGui : VguiEditablePanel
 
         // `CSpectatorGUI::ShowPanel` (SpectatorGUI.cpp:593-613): the first show — `m_iWasSteamController` still -1 — reloads
         // the scheme at once, which loads the `.res` again over what `UpdateItemPanel` just set.
-        if (show && !Visible && !_reloadedOnFirstShow && HudViewport.Of(this)?.Context is { } context)
+        if (show && !Visible && HudViewport.Of(this)?.Context is { } context && _itemWalk.FirstShow())
         {
-            _reloadedOnFirstShow = true;
             InvalidateLayout(layoutNow: true, reloadScheme: true, context);
         }
 
         Visible = show;
-    }
-
-    /// <summary>Whether any player's networked `m_hObserverTarget` arrived different from the last frame's.</summary>
-    /// <remarks>A first sighting counts when its handle is set: the client's starts invalid, so the proxy sees a change.</remarks>
-    private bool ObserverTargetsChanged(HudState state)
-    {
-        bool changed = false;
-        IReadOnlyList<ScenePlayer> players = state.Players ?? [];
-
-        // By index: an interface's `foreach` enumerator is a heap object every frame.
-        for (int at = 0; at < players.Count; at++)
-        {
-            ScenePlayer player = players[at];
-            int target = player.ObserverTarget ?? 0;
-
-            changed |= _observerTargets.TryGetValue(player.EntityIndex, out int before) ? before != target : target != 0;
-            _observerTargets[player.EntityIndex] = target;
-        }
-
-        return changed;
     }
 
     /// <summary>`g_TFTips` as the HUD made it: a fresh `RandomInt` stream and no hours played, both interpolated (<see cref="TfTips"/>).</summary>
@@ -809,153 +775,59 @@ public sealed class TfSpectatorGui : VguiEditablePanel
     }
 
     /// <summary>
-    /// The item walk forgotten for a seek: no player walked, no update due, every observer target seen afresh. A seek then
-    /// replays the walk the playthrough made (<see cref="SeedItemPanel"/>, <see cref="ReplayItemPanel"/>; D270, B876 fix 10).
+    /// **A seek's item panel is the playthrough's** (D270, above Valve): the walk the host's HUD carry made to the reset frame
+    /// (D283 group G), the GUI up or down as it left it, and what it had last put in the panel. The frame's own update, whose
+    /// tick the carry has heard, then finds nothing to do.
     /// </summary>
-    public void ResetItemPanel()
+    /// <param name="walk">The walk; default for none made, whose first show reloads the scheme again (SpectatorGUI.cpp:607-613).</param>
+    /// <param name="state">The reset frame's state, the viewport's too.</param>
+    public void RestoreItems(TfItemWalk walk, HudState state)
     {
-        _nextItemPanelUpdate = 0f;
-        _prevItemShown = 0;
-        _firstItemShown = 0;
-        _shownItems = false;
-        _prevItemPlayer = null;
+        // The show's own update and first-show reload are in the walk already.
+        _ = _itemWalk.FirstShow();
+        ShowPanel(walk.GuiShown);
+
+        _itemWalk = walk;
         _observerTargets.Clear();
-        ItemPanel.Visible = false;
-    }
+        _ = TfItemWalk.TargetsChanged(_observerTargets, state.Players);
+        ItemPanel.Visible = ShowItem();
 
-    /// <summary>
-    /// A replayed walk's start (D270, above Valve; B876 fix 10): the GUI shown or hidden as the playthrough had it at the tick
-    /// before the replay, the walk forgotten, and every player's observer target taken as already seen then — so the replay's
-    /// first tick hears only a change the playthrough heard.
-    /// </summary>
-    /// <param name="state">
-    /// The state at the tick before the replay, the viewport's too; `default` — not in game — for a replay from the demo's first
-    /// tick, before which the playthrough had shown nothing, so its first show reloads the scheme again (SpectatorGUI.cpp:607-613).
-    /// </param>
-    public void SeedItemPanel(HudState state)
-    {
-        if (!state.InGame)
+        if (walk.Reloaded && HudViewport.Of(this)?.Context is { } context)
         {
-            _reloadedOnFirstShow = false;
-        }
-
-        ShowPanel(IsShown(state));
-        ResetItemPanel();
-        _ = ObserverTargetsChanged(state);
-    }
-
-    /// <summary>
-    /// One tick of the playthrough's item walk replayed for a seek (D270, above Valve; B876 fix 10): what <see cref="Update"/>
-    /// does to the walk — a changed observer target, the show or hide, the eight-second step — and nothing else.
-    /// </summary>
-    /// <param name="state">The state at the tick, the viewport's too.</param>
-    public void ReplayItemPanel(HudState state)
-    {
-        if (ObserverTargetsChanged(state))
-        {
-            UpdateItemPanel(state);
-        }
-
-        bool shown = IsShown(state);
-
-        ShowPanel(shown);
-
-        if (shown && _nextItemPanelUpdate < state.CurTime)
-        {
-            UpdateItemPanel(state);
+            InvalidateLayout(layoutNow: true, reloadScheme: true, context);
         }
     }
 
-    /// <summary>
-    /// `UpdateItemPanel` (:928): every eight seconds the spectated player's next item — weapons then wearables, by
-    /// `GetInspectItem` — until the walk comes round to the first again, which hides the panel for that player.
-    /// </summary>
+    /// <summary>`UpdateItemPanel` (:928): the walk's step (<see cref="TfItemWalk.Update"/>), and what it left into the panel.</summary>
     /// <param name="state">The game state.</param>
-    /// <remarks>*Not ported:* `CTFStatPanel`, whose showing hides the panel; `ForceItemPanelCycle`, a key bind.</remarks>
     private void UpdateItemPanel(HudState state)
     {
-        bool visible = false;
-
-        if (state.RoundState != RoundTeamWin && state.ConVars.GetBool("cl_spec_carrieditems")
-            && (state.HasLocalPlayer || state.IsHltv)
-            && state.Player(state.ObserverTarget) is { } player
-            && (!state.HasLocalPlayer || player.EntityIndex != state.LocalIndex))
+        if (_itemWalk.Update(state, state.ObserverTarget, HudViewport.Of(this)?.Items))
         {
-            if (_nextItemPanelUpdate != 0f && _nextItemPanelUpdate > state.CurTime && _prevItemPlayer == player.EntityIndex)
-            {
-                return;
-            }
-
-            // `TF_TEAM_PVE_INVADERS`: MvM's robots are BLU.
-            if (state.Rules.MannVsMachine && player.Team == SceneTeams.Blu)
-            {
-                return;
-            }
-
-            if (_prevItemPlayer != player.EntityIndex)
-            {
-                _prevItemShown = 0;
-                _firstItemShown = 0;
-                _shownItems = false;
-                _prevItemPlayer = player.EntityIndex;
-            }
-
-            _nextItemPanelUpdate = state.CurTime + ItemPanelInterval;
-
-            // "Don't reshow the items for a player unless we're being forced to".
-            if (!_shownItems)
-            {
-                visible = ShowNextItem(state, player);
-            }
+            ItemPanel.Visible = ShowItem();
         }
-
-        ItemPanel.Visible = visible;
     }
 
-    /// <summary>The body of :964-1012: the next item into the panel, or the loop closed. Whether it shows.</summary>
-    private bool ShowNextItem(HudState state, ScenePlayer player)
+    /// <summary>The walk's item into the panel (:985-1011). Whether there is one.</summary>
+    private bool ShowItem()
     {
-        if (HudViewport.Of(this) is not { Items: { } schema } viewport)
+        if (_itemWalk.Item is not { } shown || HudViewport.Of(this) is not { Items: { } schema } viewport
+            || TfItemView.From(shown.Item, schema) is not { } item)
         {
             return false;
         }
 
-        TfItemView? item = InspectItem(player, schema, ref _prevItemShown);
-
-        // "If we've looped, we're done. Hide the item."
-        if (_firstItemShown != 0 && _firstItemShown == _prevItemShown)
-        {
-            _firstItemShown = 0;
-            _prevItemShown = 0;
-            _shownItems = true;
-            return false;
-        }
-
-        if (item is null)
-        {
-            return false;
-        }
-
-        if (_firstItemShown == 0)
-        {
-            _firstItemShown = _prevItemShown;
-        }
-
-        Core.Scene.ScenePlayer? originalOwner = state.PlayerByAccountId(item.AccountId);
-
-        // `FindControl<Label>( "ItemLabel" )`: a direct child. The spectated player's own account against the item's.
+        // `FindControl<Label>( "ItemLabel" )`: a direct child.
         if (ItemPanel.FindChildByName("ItemLabel", false) is VguiLabel itemLabel)
         {
-            bool originalOwnerHolds = originalOwner is null || state.AccountId(player.EntityIndex) == item.AccountId;
-
-            itemLabel.SetText(originalOwnerHolds ? "#FreezePanel_Item" : "#FreezePanel_ItemOtherOwner", Localize);
+            itemLabel.SetText(shown.OwnerHolds ? "#FreezePanel_Item" : "#FreezePanel_ItemOtherOwner", Localize);
         }
 
-        ItemPanel.SetDialogVariable("killername", state.Names?.GetValueOrDefault(player.EntityIndex) ?? string.Empty);
+        ItemPanel.SetDialogVariable("killername", shown.Killer);
 
-        if (originalOwner is { } owner)
+        if (shown.Owner is { } owner)
         {
-            ItemPanel.SetDialogVariable("ownername", state.Names?.GetValueOrDefault(owner.EntityIndex) ?? string.Empty);
+            ItemPanel.SetDialogVariable("ownername", owner);
         }
 
         ItemPanel.SetItem(item);
@@ -966,47 +838,6 @@ public sealed class TfSpectatorGui : VguiEditablePanel
             (int)(viewport.Wide - HudViewport.XRes(this, 10) - ItemPanel.Wide),
             (int)(viewport.Tall - HudViewport.YRes(this, 12) - ItemPanel.Tall));
         return true;
-    }
-
-    /// <summary>
-    /// `C_TFPlayer::GetInspectItem( &amp;iLast )` (c_tf_player.cpp:10257): the item after the <paramref name="last"/>th — the
-    /// valid weapons that are not hidden, then the valid wearables — else the first, as item 1; null with none.
-    /// </summary>
-    private static TfItemView? InspectItem(ScenePlayer player, ItemSchema schema, ref int last)
-    {
-        // Counting, as the engine does; only the chosen item is resolved into a view.
-        SceneItem? first = null;
-        int found = 0;
-
-        foreach (bool weapons in (bool[])[true, false])
-        {
-            foreach (SceneItem carried in player.Items ?? [])
-            {
-                if (carried.IsWeapon != weapons || carried.DefinitionIndex is not { } definition || !schema.HasDefinition(definition)
-                    || (weapons && schema.IsItemHidden(definition)))
-                {
-                    continue;
-                }
-
-                first ??= carried;
-
-                // "Found the next item, we're done."
-                if (++found > last)
-                {
-                    last = found;
-                    return TfItemView.From(carried, schema);
-                }
-            }
-        }
-
-        // "If we didn't find an item, go back to the first one."
-        if (first is not { } wrapped)
-        {
-            return null;
-        }
-
-        last = 1;
-        return TfItemView.From(wrapped, schema);
     }
 
     /// <summary>`g_pVGuiLocalize->Find`, by token without its `#`.</summary>
