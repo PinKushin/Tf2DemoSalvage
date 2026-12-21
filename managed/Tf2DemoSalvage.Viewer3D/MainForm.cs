@@ -15,18 +15,6 @@ using System.Windows.Forms;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
-// **`Content.Bsp` and `System.Net.Http` were imported here until 2026-08-26** (B208). Neither
-// contributed a type any more — HTTP survived only inside a COMMENT — and a stale using is a false
-// statement about what this file depends on, which is exactly what `ImplicitUsings` is disabled to
-// prevent.
-//
-// **`Content.Assets` stays, and checking it was the point.** A grep for likely type names said it
-// was dead too; the compiler said `GlyphAtlas` and `SchemeFont`. Guessing which types a namespace
-// contributes is not a test of whether it is used — removing it and building is.
-//
-// `Core.Scene` is the honest remaining coupling: the window held a timeline, a
-// `PlaybackClock`, and lists of `ScenePlayer` and `ScenePoint` to hand to the presenters that act
-// on them. It reasons about none of them.
 using Tf2DemoSalvage.Logging;
 
 namespace Tf2DemoSalvage.Viewer3D;

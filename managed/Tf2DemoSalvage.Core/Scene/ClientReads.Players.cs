@@ -394,10 +394,29 @@ internal static partial class ClientReads
         {
             EntityStateTable entities = _entities ?? throw new InvalidOperationException("Begin reads the frame first.");
             int slot = player.EntityIndex;
+            Dictionary<int, Made> made = _made ??= [];
+
+            // He is a function of the table and what his client keeps, and several frames are drawn between two packets.
+            if (made.TryGetValue(slot, out Made held) && held.Edits == entities.Edits && held.RecorderSlot == _recorderSlot &&
+                held.Client == client && ReferenceEquals(held.State, player))
+            {
+                return held.Player with { X = origin.X, Y = origin.Y, Z = origin.Z };
+            }
+
             ScenePlayerDetail detail = ReceivedDetail(
                 player, entities, _resource, _recorderSlot, SameAsBefore(_carried, slot, CarriedItems(player, entities, _items)), client);
-            return Received(player, origin, entities, _resource, RecorderTeam, SharedDetail(_details, slot, detail));
+            ScenePlayer now = Received(player, origin, entities, _resource, RecorderTeam, SharedDetail(_details, slot, detail));
+            made[slot] = new Made(player, entities.Edits, _recorderSlot, client, now);
+            return now;
         }
+
+        /// <summary>A player as last made, and all he was made from but his origin.</summary>
+        private readonly record struct Made(
+            EntityState State, long Edits, int? RecorderSlot, PlayerClientDetail Client, ScenePlayer Player);
+
+        /// <summary>Each slot's <see cref="Made"/>; null until the first, and in a copied host.</summary>
+        [StateCopy.NotCopied]
+        private Dictionary<int, Made>? _made;
     }
 
     /// <summary>`m_Shared.GetDisguiseWeapon()`'s item (tf_hud_playerstatus.cpp:457), or null.</summary>

@@ -421,9 +421,8 @@ public sealed partial class EntityModelSet
             // update until the entity's next, however many frames (B880 review 3). TF2 toggles it when a dead player becomes
             // respawnable (`tf_player.cpp:14005`) and at every teleport (`baseentity.cpp:4955`).
             //
-            // **The parity is the pose's, a second store beside B878's `BoneSetup.ParityThen`, deliberately**: that one is
-            // the newest update's, for the cycle history the timeline keeps; this one is the drawn pose's, as its sequence
-            // is — the two fields the transitioner compares must come from one moment (B880).
+            // The parity is the drawn pose's, as its sequence is: the two fields the transitioner compares must come from
+            // one moment (B880).
             CountTransition(transitioner.Maintain(
                 new SequenceSetup(sequence, cycle, seconds, prop.Pose.NewSequenceParity, prop.Pose.PlaybackRate),
                 prop.Pose.NoInterpolationFrame,

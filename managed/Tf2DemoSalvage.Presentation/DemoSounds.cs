@@ -114,7 +114,7 @@ public static class DemoSounds
                 ToPrecache(
                     // **The surfaces' sounds FIRST, as the engine precaches them at level init before the demo's.** The
                     // order matters only at the cache's cap, which the engine does not have: `SoundCache` lets the least
-                    // recently used go, so the first precached are the first evicted — a step wave before a timeline
+                    // recently used go, so the first precached are the first evicted — a step wave before a demo's own
                     // sound. f12 holds 277 MB of 512 (finding 84).
                     // **Then the packed models' event sounds**, as the server's `PrecacheModelComponents` does with each model
                     // (finding 87; the client's route is the soundprecache table, B568): a viewmodel's draw and reload are the

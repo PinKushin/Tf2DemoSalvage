@@ -79,11 +79,19 @@ public sealed class EntityStateTable
                 : null;
     }
 
+    /// <summary>
+    /// Moved by every update and class name the table takes, and by nothing else: a read of several entities at one count
+    /// answers the same, so its answer may be handed out again while the count holds.
+    /// </summary>
+    internal long Edits { get; private set; }
+
     /// <summary>Names a networked class, so accumulated entities can report it.</summary>
     /// <param name="classId">The id entity snapshots carry.</param>
     /// <param name="className">The server class name, e.g. <c>CTFPlayer</c>.</param>
     public void SetClassName(int classId, string className)
     {
+        Edits++;
+
         if (_classNames.TryGetValue(classId, out string? previous))
         {
             _classIds[previous].Remove(classId);
@@ -359,6 +367,7 @@ public sealed class EntityStateTable
     public bool Apply(DecodedEntity entity, bool inFullPacket)
     {
         System.ArgumentNullException.ThrowIfNull(entity);
+        Edits++;
 
         // **An `Enter` with no buffer is refused, as the engine refuses it** (B880 review 9, Sonnet): `CL_CopyNewEntity`
         // ends in a fatal `Error( "CL_CopyNewEntity: GetClassBaseline(%d) failed." )` (engine.dll x64 PE stamp

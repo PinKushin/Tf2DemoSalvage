@@ -40,8 +40,8 @@ public static class HudStates
             return default;
         }
 
-        List<ScenePlayer> players = [];
-        host.PlayersInto(players);
+        // Copied: a HUD state is kept past the frame whose players these are.
+        List<ScenePlayer> players = [.. host.PlayersNow()];
         float interval = Interval(host.IntervalPerTick);
         HostFrame? frame = host.Frame;
 

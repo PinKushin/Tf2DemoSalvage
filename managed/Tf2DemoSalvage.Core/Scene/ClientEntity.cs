@@ -268,6 +268,26 @@ public sealed class ClientEntity
     /// <summary>A sprite's brightness ramp as its think left it (B378).</summary>
     internal SpriteRamp? SpriteBrightnessRamp { get; set; }
 
+    /// <summary>What its last prop was built from the wire with (<see cref="ReceivedProp"/>); null until drawn, and in a copied host.</summary>
+    [field: StateCopy.NotCopied]
+    internal ReceivedProp? Received { get; set; }
+
+    /// <summary>Its last prop and where it stood (<see cref="DrawnProp"/>); null until drawn, and in a copied host.</summary>
+    [field: StateCopy.NotCopied]
+    internal DrawnProp? Drawn { get; set; }
+
+    /// <summary>What <see cref="Placed(ScenePose)"/> writes over a received pose, but the two arrays.</summary>
+    internal PlacedAt Placement
+    {
+        get
+        {
+            float? barrel = IsMinigun ? Barrel.Angle : null;
+            return new PlacedAt(
+                Origin[0], Origin[1], Origin[2], Angles[0], Angles[1], Angles[2],
+                IsAnimating ? (Sequence, Cycle[0], PlaybackRate, barrel) : null);
+        }
+    }
+
     /// <summary>An econ item's last update tick, so each update of one is a stamp (B69); null for anything else.</summary>
     internal int? ItemReceived { get; set; }
 

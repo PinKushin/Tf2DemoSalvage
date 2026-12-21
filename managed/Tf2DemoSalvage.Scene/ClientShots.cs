@@ -137,11 +137,7 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
     /// </remarks>
     private Func<Vector3, Vector3, BspTrace, (Vector3 End, int? Struck)>? PlayersFor(DemoHost host, ShotWorld at, SceneShot shot)
     {
-        // ponytail: every player is built again for every shot (about 0.2 ms); keep one list a frame if shots ever show in a
-        // measured frame.
-        List<ScenePlayer> players = [];
-        host.PlayersInto(players);
-
+        IReadOnlyList<ScenePlayer> players = host.PlayersNow();
         int? spared = host.Frame?.Rules.UsesUpgrades is true ? shot.By?.Team : null;
         List<BulletTarget> targets = [];
 

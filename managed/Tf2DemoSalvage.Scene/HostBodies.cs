@@ -150,9 +150,7 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
 
             for (int at = shot.Equipment.Count; at < _made.Count; at++)
             {
-                SceneProp prop = _made[at];
-                _bodies.PoseForTrace(
-                    prop with { Pose = prop.Pose with { HostBones = player.HostPose?.Bones } }, models, shot.Seconds);
+                _bodies.PoseForTrace(_made[at], models, shot.Seconds);
             }
 
             return;

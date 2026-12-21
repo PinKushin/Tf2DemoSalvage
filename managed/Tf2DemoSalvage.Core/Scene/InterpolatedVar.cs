@@ -36,6 +36,10 @@ public sealed class InterpolatedVar(int width)
     /// <summary>The entries, newest first (`m_VarHistory`).</summary>
     private readonly List<(float ChangeTime, float[] Values)> _history = [];
 
+    /// <summary>The array of an entry pruned since, for the next one: a latch adds one and prunes one.</summary>
+    [StateCopy.NotCopied]
+    private float[]? _spare;
+
     /// <summary>The floats the live array holds: the template's `COUNT`, which the constructor sets `m_nMaxCount` to.</summary>
     public int Width { get; } = Math.Max(1, width);
 
@@ -458,8 +462,11 @@ public sealed class InterpolatedVar(int width)
             }
         }
 
-        float[] entry = new float[MaxCount];
-        values[..Math.Min(values.Length, MaxCount)].CopyTo(entry);
+        float[] entry = _spare is { } spare && spare.Length == MaxCount ? spare : new float[MaxCount];
+        _spare = null;
+        int given = Math.Min(values.Length, MaxCount);
+        values[..given].CopyTo(entry);
+        entry.AsSpan(given).Clear();
         _history.Insert(slot, (changeTime, entry));
     }
 
@@ -472,6 +479,7 @@ public sealed class InterpolatedVar(int width)
             {
                 if (index + 3 < _history.Count)
                 {
+                    _spare = _history[^1].Values;
                     _history.RemoveRange(index + 3, _history.Count - (index + 3));
                 }
 

@@ -3064,6 +3064,14 @@ public sealed class ItemSchema
             return null;
         }
 
+        // Asked for every player every frame, of a schema that does not change once it is read.
+        return _activityReplacements.GetOrAdd((definitionIndex, section), _ => ReplacementsOf(item, section));
+    }
+
+    private readonly ConcurrentDictionary<(int Item, string Section), IReadOnlyDictionary<string, string>?> _activityReplacements = new();
+
+    private Dictionary<string, string>? ReplacementsOf(Entry item, string section)
+    {
         Dictionary<string, string> found = new(StringComparer.OrdinalIgnoreCase);
 
         Walk(item, LongestChain, entry =>

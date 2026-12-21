@@ -7186,3 +7186,25 @@ two lists' `_version` fields: how many writes a list has had, not what it holds.
 batches posed and drew that tick. Such a tick builds nothing now, and the frame keeps drawing the last one drawn (D292).
 
 *Not looked at.*
+
+### The timeline is deleted, and its tests found what the host had missed (2026-12-21)
+
+`DemoTimeline`, which read a whole demo into lists before a frame was drawn, is gone. The viewer opens a demo, reads its
+header, tables and events once, and plays it. The timeline's tests were moved onto the host rather than dropped, and each
+failure was a place where the host was wrong:
+
+- a pause taken while playing never redrew the frame it stopped on;
+- a corpse started from no pose, a landing played no gesture, and a weapon set no model on the update that named it;
+- the first tick was the first packet's and not the sign-on's, and the HUD stepped back one tick at a pause;
+- an empty first full snapshot still connects the client, so the packets after it wait for their tick;
+- a viewmodel's attachment ran its own cycle. `C_ViewmodelAttachmentModel` is never client-side animated
+  (`c_baseanimating.cpp:714`, `econ_entity.cpp:843-854`), so it holds its first frame.
+
+**The first version ran at 28 frames a second where the last release ran at 118.** The host rebuilt every player and prop from
+their received properties on every frame, and six readers a frame each asked for the players again. Several frames are drawn
+between two packets, so nearly all of it gave the answer it gave before. The host now keeps what it built while nothing it
+was built from has changed. **Wrong turn, kept:** the first cache for props looked right and saved nothing, because beams
+were excluded from it and a match has about 280 of them. Counting the misses by reason showed it at once: 509,574 of 520,000.
+Numbers: `docs/measurements/2026-12-21-d283-host-frame.md`.
+
+A cache is checked against a copy of the host, which starts with none (`CorpusDrawnFrameTests`): both build the same frame.

@@ -21854,6 +21854,10 @@ One live reload layer; the stale doublejump and flinch correctly auto-killed.
 
 ## B283 — a viewmodel was never advanced, so no draw, reload or fire ever played — FIXED
 
+**The other direction, fixed 2026-12-21 (D283):** a viewmodel's ATTACHMENT was advanced too, and TF2's is not.
+`C_ViewmodelAttachmentModel` is a client entity whose constructor leaves `m_bClientSideAnimation` false
+(`c_baseanimating.cpp:714`; `InitializeAsClientEntity`, `econ_entity.cpp:843-854`), so it holds cycle 0 of sequence 0.
+
 **The owner:** *"no weapon change animation"*.
 
 **There is no third-person weapon-switch gesture in TF2 at all.** `PlayerAnimEvent_t` names no draw
@@ -25100,6 +25104,12 @@ further down the render path; the cosmetics, whose `m_hRagWearables` IS networke
 and the gold, ice and zombie overrides.
 
 ### B316 CLOSED: a corpse stands upright, and `RagdollSpawn` is the wrong branch to fix it with
+
+**2026-12-21 (D283): the starting pose is copied, not reconstructed.** The host's client entity still holds the player as
+his last frame posed him, so the corpse takes his sequence, cycle, layers and render angles as `CreateTFRagdoll` does
+(`c_tf_player.cpp:748-795`, `:879-915`; `SceneRagdoll.Died`). The reconstruction from speed and ground flag described
+below is deleted. *Not done:* bones the physics does not drive do not go to `ACT_DIERAGDOLL` after the start, and the local
+player's own `RagdollSpawn` case.
 
 **Closed 2026-09-24 on its own terms.** The entry was left open for one thing, the client's ragdoll simulation (B58).
 That now runs: `CorpsePhysics` steps every corpse through the ported vphysics environment, whether or not it is
@@ -38606,8 +38616,9 @@ ours did not, read whole** (*read from published source*, hltvcamera.cpp:30-34, 
   all of which `MASK_SOLID` with `COLLISION_GROUP_NONE` also hits.
 - **`m_flDistance`, `m_flOffset`, `m_flTheta`, `m_flPhi` are the director's**, set by each `hltv_chase` while
   `spec_autodirector` is on — or off with the PVS locked (`tv_transmitall` 0). The SDK's director sends 96 or 112.
-  A spectated chase here takes 96 and no offsets; `DirectorShot` decodes the events and nothing in the spectated
-  path reads them. Not changed: which applies depends on the watcher's `spec_autodirector`, below.
+  A spectated chase here takes 96 and no offsets. `DirectorShot`, which decoded the events and which nothing in the
+  spectated path read, is deleted with the timeline (D283, D180), so the director is not decoded at all until the
+  camera takes it. Not changed: which applies depends on the watcher's `spec_autodirector`, below.
 - **With `spec_autodirector` off the camera's angles are the WATCHER's** (`engine->GetViewAngles`), set to the
   target's eye angles once when the target is chosen and not following him afterwards; with it on and no second
   target they are his eye yaw with the pitch zeroed, which is what ours draws.
@@ -53235,7 +53246,7 @@ scripts arriving late and of two recordings went with the replay they tested.
    (`Show_APlayersOnlyReplay_HandsTheMomentNoHiddenProp`, Fable). Frame cost: none measurable on f12
    (`docs/measurements/2026-12-04-b903-undrawn-weapon-posing.md`). Round 7 carried the last posed boxes rigidly instead,
    which a seek onto a holstered weapon could not have (Gemini, Sonnet, Fable, round 8). *Interpolated:* the hidden
-   weapon's prop is its last stated pose (`DemoTimeline.HiddenPropAt`, built once while pose and facts hold,
+   weapon's prop is its last stated pose (`DemoTimeline.HiddenPropAt`, now `DemoHost.HiddenProp`, built once while pose and facts hold,
    `HiddenPropAt_AskedAgainAtAnUnchangedPose_ReturnsTheSameProp`); a bone-merged weapon's bones are its wearer's. A
    hidden weapon fires no animation events, as `DoAnimationEvents` skips one not visible (`c_baseanimating.cpp:3569-3585`). *Not carried:* by the fade convention a seek drops a released glow still fading,
    which playing through shows. A delayed switch to a

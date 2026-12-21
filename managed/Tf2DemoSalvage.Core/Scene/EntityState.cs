@@ -503,8 +503,9 @@ public sealed partial class EntityState
     private string? _className;
 
     /// <summary>
-    /// Moved by every write, forget and class rename, and by nothing else: one state at one version answers every read
-    /// the same, so an answer remembered with it may be handed out again while it holds.
+    /// Moved by every write, forget, class rename and change of <see cref="IsVisible"/> or
+    /// <see cref="OldNoInterpolationParity"/>, and by nothing else: one state at one version answers every read of its
+    /// fields the same, so an answer remembered with it may be handed out again while it holds.
     /// </summary>
     internal long Version { get; private set; }
 
@@ -517,7 +518,17 @@ public sealed partial class EntityState
     /// returns with a delta rather than a fresh enter, so its properties must survive — but a
     /// viewer must not draw it while it is gone.
     /// </remarks>
-    public bool IsVisible { get; internal set; } = true;
+    public bool IsVisible
+    {
+        get => _isVisible;
+        internal set
+        {
+            Version += _isVisible == value ? 0 : 1;
+            _isVisible = value;
+        }
+    }
+
+    private bool _isVisible = true;
 
     /// <summary>The atmosphere this entity describes, or null when it is not a fog controller.</summary>
     /// <remarks>
@@ -541,7 +552,7 @@ public sealed partial class EntityState
 
     /// <summary>A controller's whole <c>m_fog</c> (<c>c_env_fog_controller.cpp:18-37</c>), for the local player's fog.</summary>
     /// <returns>The fields as received; one never sent keeps <c>C_FogController</c>'s constructor value (<c>:42-48</c>).</returns>
-    public FogParams ControllerFog() => FogParamsAt(FogControllerTable, "m_fog", unsentMaxDensity: 1f);
+    public FogParams ControllerFog() => FogParamsAt(ControllerFogKeys, unsentMaxDensity: 1f);
 
     /// <summary>The local player's whole <c>m_skybox3d.fog</c>, which the 3D sky reads as it stands.</summary>
     /// <returns>
@@ -549,7 +560,7 @@ public sealed partial class EntityState
     /// (<c>playernet_vars.h:20-48</c>) and the client entity is zeroed; only <c>C_FogController</c> sets 1
     /// (<c>c_env_fog_controller.cpp:46</c>).
     /// </returns>
-    public FogParams SkyboxFogParams() => FogParamsAt(LocalTable, "m_skybox3d.fog", unsentMaxDensity: 0f);
+    public FogParams SkyboxFogParams() => FogParamsAt(SkyboxFogKeys, unsentMaxDensity: 0f);
 
     /// <summary>
     /// The local player's `m_skybox3d.area` (`playerlocaldata.cpp:64`, 8 bits unsigned), 255 on a map with no 3D sky
@@ -558,29 +569,40 @@ public sealed partial class EntityState
     /// <returns>The area.</returns>
     public int Skybox3dArea() => Integer($"{LocalTable}.m_skybox3d.area") ?? 0;
 
-    private FogParams FogParamsAt(string table, string path, float unsentMaxDensity)
+    /// <summary>`fogparams_t`'s fields as <see cref="FogParamsAt"/> reads them, their keys built once: every frame reads both.</summary>
+    private static string[] FogKeys(string path) =>
+    [
+        $"{path}.dirPrimary", $"{path}.colorPrimary", $"{path}.colorSecondary", $"{path}.colorPrimaryLerpTo",
+        $"{path}.colorSecondaryLerpTo", $"{path}.start", $"{path}.end", $"{path}.farz", $"{path}.maxdensity",
+        $"{path}.startLerpTo", $"{path}.endLerpTo", $"{path}.lerptime", $"{path}.duration", $"{path}.enable",
+        $"{path}.blend", $"{path}.radial",
+    ];
+
+    private static readonly string[] ControllerFogKeys = FogKeys($"{FogControllerTable}.m_fog");
+    private static readonly string[] SkyboxFogKeys = FogKeys($"{LocalTable}.m_skybox3d.fog");
+
+    private FogParams FogParamsAt(string[] keys, float unsentMaxDensity)
     {
-        string Key(string field) => $"{table}.{path}.{field}";
-        uint Colour(string field) => (uint)(Integer(Key(field)) ?? 0);
-        float Float(string field) => Number(Key(field)) ?? 0f;
+        uint Colour(int field) => (uint)(Integer(keys[field]) ?? 0);
+        float Float(int field) => Number(keys[field]) ?? 0f;
 
         return new FogParams(
-            Vector(Key("dirPrimary")) ?? default,
-            Colour("colorPrimary"),
-            Colour("colorSecondary"),
-            Colour("colorPrimaryLerpTo"),
-            Colour("colorSecondaryLerpTo"),
-            Float("start"),
-            Float("end"),
-            Float("farz"),
-            Number(Key("maxdensity")) ?? unsentMaxDensity,
-            Float("startLerpTo"),
-            Float("endLerpTo"),
-            Float("lerptime"),
-            Float("duration"),
-            Integer(Key("enable")) is not (null or 0),
-            Integer(Key("blend")) is not (null or 0),
-            Integer(Key("radial")) is not (null or 0));
+            Vector(keys[0]) ?? default,
+            Colour(1),
+            Colour(2),
+            Colour(3),
+            Colour(4),
+            Float(5),
+            Float(6),
+            Float(7),
+            Number(keys[8]) ?? unsentMaxDensity,
+            Float(9),
+            Float(10),
+            Float(11),
+            Float(12),
+            Integer(keys[13]) is not (null or 0),
+            Integer(keys[14]) is not (null or 0),
+            Integer(keys[15]) is not (null or 0));
     }
 
     /// <summary>The handle of the fog controller this player views through, <c>m_PlayerFog.m_hCtrl</c>.</summary>
@@ -1994,7 +2016,17 @@ public sealed partial class EntityState
     /// engine recreates (B877, B880 review 7): the first sighting is not a toggle (B346's rule; the engine compares
     /// against a zeroed old value, B875).
     /// </remarks>
-    internal int? OldNoInterpolationParity { get; set; }
+    internal int? OldNoInterpolationParity
+    {
+        get => _oldNoInterpolationParity;
+        set
+        {
+            Version += _oldNoInterpolationParity == value ? 0 : 1;
+            _oldNoInterpolationParity = value;
+        }
+    }
+
+    private int? _oldNoInterpolationParity;
 
     /// <summary>
     /// `m_ubInterpolationFrame` as the client entity holds it: the newest value stated, or 0 on an object that never had
@@ -3516,17 +3548,19 @@ public sealed partial class EntityState
         // prop, and 3,846 rocket updates in `z1800` produced nothing to draw. The named tables are
         // still tried FIRST, because a player's local/non-local pair genuinely has a priority
         // between them that this fallback must not disturb.
-        string suffix = $".{OriginProperty}";
+        const string suffix = $".{OriginProperty}";
         string? declaring = null;
         long newest = long.MinValue;
 
-        foreach (string key in _properties.Keys)
+        // The keys that end so, found again only when the entity holds another number of properties: none leaves but by `Forget`.
+        if (_originDeclarers is not { } declarers || declarers.Of != _properties.Count)
         {
-            if (!key.EndsWith(suffix, StringComparison.Ordinal))
-            {
-                continue;
-            }
+            declarers = (_properties.Count, [.. _properties.Keys.Where(static key => key.EndsWith(suffix, StringComparison.Ordinal))]);
+            _originDeclarers = declarers;
+        }
 
+        foreach (string key in declarers.Keys)
+        {
             long when = Sequence(key);
 
             if (when > newest)
@@ -3555,6 +3589,10 @@ public sealed partial class EntityState
 
         return null;
     }
+
+    /// <summary><see cref="Origin"/>'s keys in tables other than the three it names, and how many properties they were found among.</summary>
+    [StateCopy.NotCopied]
+    private (int Of, string[] Keys)? _originDeclarers;
 
     /// <summary>Each eye-angle component's key in the local table and in the non-local one, built once (B407).</summary>
     private static readonly (string Local, string NonLocal) EyePitchKeys =
@@ -3642,6 +3680,7 @@ public sealed partial class EntityState
     internal void Forget()
     {
         _properties.Clear();
+        _originDeclarers = null;
         Version++;
         _econ[0] = _econ[1] = null;
         SimulatedAtTick = AnimatedAtTick = null;

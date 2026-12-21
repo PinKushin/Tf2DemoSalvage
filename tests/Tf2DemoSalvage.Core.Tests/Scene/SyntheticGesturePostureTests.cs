@@ -528,7 +528,7 @@ public sealed class SyntheticGesturePostureTests
     /// **An event fires an interpolation window after it arrives, and reads the posture THEN** (B437). `CL_QueueEvent`
     /// delays a temp entity by `GetClientInterpAmount()` during playback (B415), and `DoAnimationEvent` reads
     /// `GetFlags()` when it fires. A tenth of a second at 0.015 s a tick is six ticks: a reload arriving standing at 101
-    /// fires at 107, by which time the player has crouched. With no window it fires on arrival and stands — the control.
+    /// fires at 108, by which time the player has crouched. With no window it fires on arrival and stands — the control.
     /// </remarks>
     [Test]
     public void Build_AReloadThatFiresAfterACrouch_TakesTheCrouchingReloadAtTheFireTick()

@@ -252,6 +252,9 @@ public sealed class FrameParticles
     /// <summary>The 3D skybox view's batches from the last build (B711): its particles, its sprites, then its strips.</summary>
     public IReadOnlyList<ParticleBatch> SkyBatches => _sky;
 
+    /// <summary>The last frame's effects and glows, refilled by the next.</summary>
+    private readonly List<ParticleBatch> _batchesAndGlows = [];
+
     private readonly List<ParticleBatch> _sky = [];
     private readonly EntitySpriteBatches _skySprites = new();
     private Func<(Vector3 Min, Vector3 Max), bool>? _skySpriteSeesMade;
@@ -945,9 +948,10 @@ public sealed class FrameParticles
 
         if (glows.Count > 0)
         {
-            List<ParticleBatch> both = [.. batches, .. glows];
-
-            batches = both;
+            _batchesAndGlows.Clear();
+            _batchesAndGlows.AddRange(batches);
+            _batchesAndGlows.AddRange(glows);
+            batches = _batchesAndGlows;
         }
 
         _ = FrameParts.Lap(Parts, "camera particles/build/end", partAt);

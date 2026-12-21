@@ -2321,6 +2321,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </remarks>
     internal bool ShouldInterpolate(ClientEntity entity)
     {
+        // Every latch asks, and nearly every entity answers for itself.
+        if (InterpolatesItself(entity) is { } itself)
+        {
+            return itself;
+        }
+
         HashSet<ClientEntity> asked = new(ReferenceEqualityComparer.Instance);
         Stack<ClientEntity> pending = new([entity]);
         while (pending.TryPop(out ClientEntity? next))
@@ -2330,24 +2336,14 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 continue;
             }
 
-            // The overrides first, then the base's view clause: the local player's (`c_baseplayer.cpp:1426-1437`; its
-            // HLTV camera man clause is not ported), and `C_SpotlightEnd`'s.
-            if (alwaysInterpolates(next)
-                || (next.IsPlayer && next.Index == LocalPlayer)
-                || next.IsSpotlightEnd
-                || next.Index == ViewEntity)
+            if (InterpolatesItself(next) is { } answer)
             {
-                return true;
-            }
+                if (answer)
+                {
+                    return true;
+                }
 
-            if (next.Index == 0 || string.IsNullOrEmpty(next.LoadedModelPath))
-            {
                 continue;
-            }
-
-            if (next.HasRenderHandle)
-            {
-                return true;
             }
 
             foreach (ClientEntity child in next.MoveChildren)
@@ -2357,6 +2353,32 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         }
 
         return false;
+    }
+
+    /// <summary><see cref="ShouldInterpolate"/> before the move children: null when they decide.</summary>
+    private bool? InterpolatesItself(ClientEntity entity)
+    {
+        // The overrides first, then the base's view clause: the local player's (`c_baseplayer.cpp:1426-1437`; its
+        // HLTV camera man clause is not ported), and `C_SpotlightEnd`'s.
+        if (alwaysInterpolates(entity)
+            || (entity.IsPlayer && entity.Index == LocalPlayer)
+            || entity.IsSpotlightEnd
+            || entity.Index == ViewEntity)
+        {
+            return true;
+        }
+
+        if (entity.Index == 0 || string.IsNullOrEmpty(entity.LoadedModelPath))
+        {
+            return false;
+        }
+
+        if (entity.HasRenderHandle)
+        {
+            return true;
+        }
+
+        return entity.MoveChildren.Count == 0 ? false : null;
     }
 
     /// <summary>`UpdateVisibility` (`c_baseentity.cpp:1422-1431`): a render handle exactly while drawn and awake.</summary>

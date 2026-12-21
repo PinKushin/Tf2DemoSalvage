@@ -49,6 +49,12 @@ internal sealed unsafe partial class WorldRenderer
                 }
             }
         }
+
+        // Its shaders compiled with the map's: the first painted weapon to be drawn held a frame for a third of a second.
+        if (_compositorTextures.Count > 0 && _weaponSkinMaterials.Count > 0)
+        {
+            _compositor = CompositorRenderer.Create(_device);
+        }
     }
 
     /// <summary>Composites what this draw's `WeaponSkin` materials will bind, before any of its state is set.</summary>

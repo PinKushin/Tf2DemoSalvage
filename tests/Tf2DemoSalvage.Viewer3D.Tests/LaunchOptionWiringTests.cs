@@ -10,9 +10,8 @@ namespace Tf2DemoSalvage.Viewer3D.Tests;
 /// <remarks>
 /// **This level exists because both cheaper ones are structurally blind to the bug it catches.**
 /// `LaunchOptionsTests` proves the command line is READ; it cannot see whether anything obeys it.
-/// `DemoSystemsTests` proves autoplay starts the clock — and cannot reach that path at all, because
-/// <c>DemoHost</c>'s constructor is private, so every test there passes <c>timeline: null</c>
-/// and returns before the clock is built.
+/// `DemoSystemsTests` proves autoplay starts the clock — and cannot see whether the window hands
+/// it the option.
 ///
 /// So the only instrument that can fail is a real <see cref="MainForm"/> loading a real demo, which
 /// is <c>docs/memory/output-level-assertion-or-it-is-not-done.md#three-test-levels-and-the-third-is-missing</c> stated for launch options.

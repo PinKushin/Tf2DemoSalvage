@@ -664,6 +664,9 @@ public sealed class DemoHost : IDisposable
         // The HUD streams are kept for the watcher's HUD reach: above Valve only in what is retained (`HudHeard`).
         HudHeard.Forget(PlaybackTick - WindowReach.HudTicks(HudReach, IntervalPerTick));
 
+        _frameRan = false;
+        _playersBuilt = false;
+
         // A new frame, not rendered yet (RenderView, RenderHeld).
         _rendered = null;
         _preRender = null;
@@ -829,6 +832,8 @@ public sealed class DemoHost : IDisposable
         {
             Hud?.HearFrame(this);
         }
+
+        _frameRan = true;
     }
 
     /// <summary>The local player while he is a demoman, the one class the charge glow is stepped for.</summary>
@@ -1735,7 +1740,32 @@ public sealed class DemoHost : IDisposable
     {
         ArgumentNullException.ThrowIfNull(into);
         into.Clear();
+        foreach (ScenePlayer player in PlayersNow())
+        {
+            into.Add(player);
+        }
+    }
 
+    /// <summary>
+    /// <see cref="PlayersInto"/>'s players without a copy: built once for a frame that has run, however many read them, and
+    /// anew for each reader inside one, whose packets and events still move them.
+    /// </summary>
+    /// <returns>The players in entity order, refilled by the next frame.</returns>
+    public IReadOnlyList<ScenePlayer> PlayersNow()
+    {
+        List<ScenePlayer> players = _drawnPlayers ??= [];
+        if (!_playersBuilt)
+        {
+            players.Clear();
+            BuildPlayers(players);
+            _playersBuilt = _frameRan;
+        }
+
+        return players;
+    }
+
+    private void BuildPlayers(List<ScenePlayer> players)
+    {
         if (Entities is not { } list || _table is not { } table)
         {
             return;
@@ -1756,7 +1786,7 @@ public sealed class DemoHost : IDisposable
             bool local = entity.Index == list.LocalPlayer;
             (float X, float Y, float Z) velocity = list.EstimateAbsVelocity(entity, _frameClock);
 
-            _drawnPlayers.Add(list.Placed(received) with
+            players.Add(list.Placed(received) with
             {
                 HostPose = pose,
                 Yaw = pose?.RenderAngles.Yaw ?? received.Yaw,
@@ -1770,13 +1800,7 @@ public sealed class DemoHost : IDisposable
             });
         }
 
-        _drawnPlayers.Sort(static (left, right) => left.EntityIndex.CompareTo(right.EntityIndex));
-        foreach (ScenePlayer player in _drawnPlayers)
-        {
-            into.Add(player);
-        }
-
-        _drawnPlayers.Clear();
+        players.Sort(static (left, right) => left.EntityIndex.CompareTo(right.EntityIndex));
     }
 
     /// <summary>A player's received half with what his client keeps, from a builder that began this frame.</summary>
@@ -1958,8 +1982,17 @@ public sealed class DemoHost : IDisposable
         }
     }
 
-    /// <summary>The frame's players, sorted before they are handed on.</summary>
-    private readonly List<ScenePlayer> _drawnPlayers = [];
+    /// <summary><see cref="PlayersNow"/>'s list; null until the first, and in a copied host.</summary>
+    [StateCopy.NotCopied]
+    private List<ScenePlayer>? _drawnPlayers;
+
+    /// <summary>Whether <see cref="_drawnPlayers"/> holds the frame that ran last.</summary>
+    [StateCopy.NotCopied]
+    private bool _playersBuilt;
+
+    /// <summary>Whether a frame has run and the next has not begun, so nothing moves the entities between two readers.</summary>
+    [StateCopy.NotCopied]
+    private bool _frameRan;
 
     /// <summary>The players' received half and the copies it shares across frames (D293).</summary>
     private readonly ClientReads.ReceivedPlayers _players = new();
@@ -2119,52 +2152,41 @@ public sealed class DemoHost : IDisposable
         int protocol,
         int? recorderTeam)
     {
-        int? attachedTo = table.Resolve(state.AttachmentHandle());
-        if (attachedTo is null && state.Origin() is null)
+        ReceivedProp received = ReceivedProp.Of(entity, state, feed, precache, protocol);
+        int? attachedTo = table.Resolve(received.ParentHandle);
+        if (attachedTo is null && !received.HasOrigin)
         {
             return null;
         }
 
         int classId = state.ClassId;
-        bool boneMerged = state.IsBoneMerged || feed.MergesItself.Contains(classId);
-        int? item = state.ItemDefinitionIndex();
-        EconAttributeWire? econ = ItemFields.EconWire(state);
-        (int Entity, int Serial)? associated = state.WeaponAssociatedWith();
-
-        ScenePropFacts facts = new(
-            entity.ModelPath ?? string.Empty,
-            item,
-            state.ClassName ?? string.Empty,
-            state.OfDisguise(),
-            ClientReads.TeamOf(state),
-            attachedTo,
-            boneMerged,
-            state.Owner(),
-            state.ParentAttachment(),
-            econ is { Local.Count: > 0 } or { NetworkedForDemos.Count: > 0 } ? econ : null,
-            ItemTeam: state.Integer(ItemFields.ItemTeamProperty),
+        ScenePropFacts facts = received.Facts with
+        {
+            ModelPath = entity.ModelPath ?? string.Empty,
+            AttachedTo = attachedTo,
             // `CBaseHandle::Get`: a handle whose slot holds another serial names nothing (B770).
-            WeaponAssociatedWith: associated is { } handle && table.TryGet(handle.Entity, out EntityState? weapon) &&
+            WeaponAssociatedWith = received.Associated is { } handle && table.TryGet(handle.Entity, out EntityState? weapon) &&
                 weapon.SerialNumber == handle.Serial
-                ? associated
+                ? handle
                 : null,
-            RepurposedForTaunt: state.RepurposedForTaunt(),
-            BoneMergeFastCull: state.IsBoneMergeFastCull || feed.MergesItself.Contains(classId),
-            Collision: entity.Collision,
-            Received: item is null ? null : entity.ItemReceived,
-            EffectsReceived: entity.EffectsReceived,
-            ExtraWearable: state.ExtraWearable(),
-            ExtraWearableViewModel: state.ExtraWearableViewModel(),
-            MoveType: state.MoveType ?? 0,
-            Vision: entity.Vision);
+            Collision = entity.Collision,
+            Received = received.Facts.ItemDefinitionIndex is null ? null : entity.ItemReceived,
+            EffectsReceived = entity.EffectsReceived,
+            Vision = entity.Vision,
+        };
 
-        ScenePose received = ReceivedPose.Of(
-            state, precache, protocol, feed.CombatWeapons.Contains(classId), entity.ChamberStartedSeconds,
-            entity.SpriteScaleRamp, entity.SpriteBrightnessRamp);
+        // An entity that stands as it stood is the same prop, the object included: what a scene remembers of a prop is keyed by it.
+        PlacedAt at = entity.Placement;
+        if (entity.Drawn is { } drawn && drawn.Holds(entity, received, facts, at, recorderTeam))
+        {
+            return drawn.Prop;
+        }
 
-        return ClientReads.PropOf(
+        SceneProp prop = ClientReads.PropOf(
             entity.Index, state.SerialNumber, feed.NoIk.Contains(classId), feed.Weapons.Wearables.Contains(classId), facts,
-            entity.Placed(received), recorderTeam);
+            entity.Placed(received.Pose), recorderTeam);
+        entity.Drawn = new DrawnProp(received, facts, at, recorderTeam, prop);
+        return prop;
     }
 
     /// <summary>

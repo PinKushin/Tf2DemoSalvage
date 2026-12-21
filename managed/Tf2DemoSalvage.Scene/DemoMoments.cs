@@ -214,11 +214,14 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
     {
         ArgumentNullException.ThrowIfNull(into);
         into.Clear();
-        Host?.PlayersInto(into);
-
-        for (int at = 0; at < into.Count; at++)
+        if (Host is not { } host)
         {
-            into[at] = Playback.FirstStated.Fill(into[at]);
+            return;
+        }
+
+        foreach (ScenePlayer player in host.PlayersNow())
+        {
+            into.Add(Playback.FirstStated.Fill(player));
         }
     }
 
