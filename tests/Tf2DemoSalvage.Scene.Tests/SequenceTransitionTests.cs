@@ -472,9 +472,10 @@ public sealed class SequenceTransitionTests
     /// <returns>The prop.</returns>
     /// <param name="rate">`m_flPlaybackRate`.</param>
     /// <param name="path">Its model.</param>
+    /// <param name="cycle">`m_flCycle` as the client's entity holds it this frame.</param>
     internal static SceneProp Playing(
         int sequence, int parity = 0, float rate = 1f,
-        string path = "models/props_gameplay/resupply_locker.mdl", bool noInterp = false) =>
+        string path = "models/props_gameplay/resupply_locker.mdl", bool noInterp = false, float cycle = 0f) =>
         new(
             4,
             path,
@@ -482,7 +483,7 @@ public sealed class SequenceTransitionTests
             new ScenePose
             {
                 Sequence = sequence,
-                Cycle = 0f,
+                Cycle = cycle,
                 NoInterpolationFrame = noInterp,
                 NewSequenceParity = parity,
                 PlaybackRate = rate,

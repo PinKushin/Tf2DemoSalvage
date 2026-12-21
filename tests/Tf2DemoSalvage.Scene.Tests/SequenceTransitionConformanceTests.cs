@@ -42,7 +42,9 @@ public sealed class SequenceTransitionConformanceTests
 
     /// <remarks>
     /// Current at 0 and again at 0.1, seen changed at 0.15. `s = 1 - (0.15 - 0.1) / 0.2 = 0.75`, splined
-    /// `3s² - 2s³ = 0.84375`. The cycle runs on from 0.1 (one cycle a second) by 0.05 to 0.15: frame 4.5 of 30.
+    /// `3s² - 2s³ = 0.84375`. The cycle runs on from the 0.1 the entity held when last current (`UpdateCurrent`,
+    /// sequence_Transitioner.cpp; the client's entity advances it, not the renderer), one cycle a second, by 0.05 to
+    /// 0.15: frame 4.5 of 30.
     /// Stamped at the change instead, the weight is 1 and the cycle 0.1, frame 3.
     /// </remarks>
     [Test]
@@ -53,6 +55,7 @@ public sealed class SequenceTransitionConformanceTests
 
         models.Add(drawn, _ => SequenceTransitionTests.Frames());
         models.Instances(drawn, [], seconds: 0d);
+        drawn[0] = SequenceTransitionTests.Playing(sequence: 0, cycle: 0.1f);
         models.Instances(drawn, [], seconds: 0.1d);
 
         drawn[0] = SequenceTransitionTests.Playing(sequence: 1);
