@@ -12,7 +12,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// <remarks>
 /// **This exists because a defaulted field silently claimed the opposite of the truth** (B231).
 /// `SceneProp.BoneMerged` was added so a prop parented to brushwork could take
-/// <c>CalcAbsolutePosition</c>'s transform branch instead of looking for a skeleton. `DemoTimeline`
+/// <c>CalcAbsolutePosition</c>'s transform branch instead of looking for a skeleton. `DemoHost`
 /// was taught to set it. `ViewmodelScene` was not — and it builds the held weapon with
 /// <c>AttachedTo: ArmsEntityIndex</c>, so the weapon defaulted to "not merged", fell into the
 /// transform branch, and the first-person weapon vanished.
@@ -23,7 +23,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// field arrives, one caller sets it, and the others take a default nobody chose.
 ///
 /// **It cost three rebuilds and an evening**, because the measurement used to check the change
-/// walked `DemoTimeline.PropsAt` and the viewmodel is not in it. A test that discovers the
+/// walked `DemoHost.PropsAt` and the viewmodel is not in it. A test that discovers the
 /// construction sites cannot have that blind spot.
 /// </remarks>
 public sealed class ParentedPropPlacementTests
@@ -109,14 +109,14 @@ public sealed class ParentedPropPlacementTests
                 // - `EntityModels`' synthetic prop — a path with no entity behind it, built to
                 //   load a model rather than to draw one.
                 //
-                // Only `DemoTimeline` sets them, because only it has the entity.
+                // Only `DemoHost` sets them, because only it has the entity.
                 nameof(SceneProp.BoneMerged),
                 nameof(SceneProp.ItemDefinitionIndex),
                 nameof(SceneProp.ClassName),
 
                 // **`OfDisguise`, added for the spy's borrowed cosmetics and weapon.** Every other
                 // construction site was visited and keeps the default deliberately, for the same
-                // reason as the two above: only `DemoTimeline` has the entity, and only an entity
+                // reason as the two above: only `DemoHost` has the entity, and only an entity
                 // can say `m_bDisguiseWearable` or `m_bDisguiseWeapon`. A player's own prop, the
                 // viewmodel's three, and the synthetic load-set prop are none of them a disguise's
                 // gear, and false is the true answer for all four rather than an absent one.
@@ -124,7 +124,7 @@ public sealed class ParentedPropPlacementTests
 
                 // **`OfRecordersTeam`, added for the spawn walls a team does not see through its
                 // own doorway.** Same answer as the three above, and for a sharper reason: the
-                // comparison is against the LOCAL player, which only `DemoTimeline` knows —
+                // comparison is against the LOCAL player, which only `DemoHost` knows —
                 // `PropsAt` reads the recorder's team off the frame at that tick. A viewmodel, a
                 // player's own prop and the synthetic load-set prop have no team relation to
                 // report, and false is the value that DRAWS, which is what the engine does for
@@ -135,12 +135,12 @@ public sealed class ParentedPropPlacementTests
                 // construction site keeps the default deliberately, and null is the TRUE answer at
                 // each: a player's body prop, the viewmodel's three and the synthetic load-set prop
                 // are not econ entities, and a brush hung on a door has no attribute lists rather
-                // than empty ones. Only `DemoTimeline` has the accumulated state the two lists and
+                // than empty ones. Only `DemoHost` has the accumulated state the two lists and
                 // the item id live in.
                 nameof(SceneProp.Econ),
 
                 // **`FirstPerson`, the display-flag mask selector** (B252). False is true
-                // everywhere but `ViewmodelScene`'s three sites, which set it — the timeline, the
+                // everywhere but `ViewmodelScene`'s three sites, which set it — the demo, the
                 // players and the synthetic load-set prop are all world-view by construction.
                 nameof(SceneProp.FirstPerson),
 
@@ -206,55 +206,55 @@ public sealed class ParentedPropPlacementTests
                 // viewmodel, and `ShouldFlipViewModel` is false for anything that is not (`c_baseanimating.cpp:2097`).
                 nameof(SceneProp.FlipViewModel),
 
-                // **`SerialNumber`** (B727): which occupant of the slot. `DemoTimeline` sets the track's serial,
+                // **`SerialNumber`** (B727): which occupant of the slot. `DemoHost` sets the serial,
                 // `PlayerProps` the player entity's, `RagdollProps` the corpse's on its gibs, and `BoltImpacts` each lap of its
                 // slots. Zero is true for the rest: a viewmodel's three and the synthetic load-set prop are one object each,
                 // and a corpse body and its worn items already have an index of their own (B318).
                 nameof(SceneProp.SerialNumber),
 
-                // **`NoIk`, a NextBot's `ENTCLIENTFLAG_DONTUSEIK`** (B739). Only `DemoTimeline` has the entity's class;
+                // **`NoIk`, a NextBot's `ENTCLIENTFLAG_DONTUSEIK`** (B739). Only `DemoHost` has the entity's class;
                 // false is the true answer at every other site — a player, a viewmodel, a corpse and the synthetic
                 // load-set prop are none of them a NextBot.
                 nameof(SceneProp.NoIk),
 
                 // **`TfWearable`, a `CTFWearable` class that draws its networked model** (D283 group D,
-                // `tf_item_wearable.cpp:453-509`). Only `DemoTimeline` has the entity's class; false is the true answer for
+                // `tf_item_wearable.cpp:453-509`). Only `DemoHost` has the entity's class; false is the true answer for
                 // a player, a viewmodel, a corpse and the synthetic load-set prop, none of them a wearable.
                 nameof(SceneProp.TfWearable),
 
-                // **`ItemTeam`, the item view's `m_iTeamNumber`** (B754). `DemoTimeline` sets it from the entity and
+                // **`ItemTeam`, the item view's `m_iTeamNumber`** (B754). `DemoHost` sets it from the entity and
                 // `ViewmodelScene`'s weapon props from the viewmodel's weapon; null is the true answer for a player, a
                 // corpse and the synthetic load-set prop, which are not econ items.
                 nameof(SceneProp.ItemTeam),
 
                 // **`WeaponAssociatedWith` and `RepurposedForTaunt`** (B770): `m_hWeaponAssociatedWith` is on `DT_TFWearable`
-                // and `m_bBeingRepurposedForTaunt` on `DT_TFWeaponBase`, so only `DemoTimeline` has the entity to read them
+                // and `m_bBeingRepurposedForTaunt` on `DT_TFWeaponBase`, so only `DemoHost` has the entity to read them
                 // from. A player, a viewmodel, a corpse and its gibs are neither a tied wearable nor a taunting weapon.
                 nameof(SceneProp.WeaponAssociatedWith),
                 nameof(SceneProp.RepurposedForTaunt),
 
                 // **`BoneMergeFastCull` and `Collision`** (B69): `GetAimEntOrigin` centres a fast-cull merge on its parent's
-                // `WorldSpaceCenter`. `DemoTimeline` sets the flag (wire or class), `PlayerProps` the hull, `ViewmodelScene`
+                // `WorldSpaceCenter`. `DemoHost` sets the flag (wire or class), `PlayerProps` the hull, `ViewmodelScene`
                 // the attachment's flag and the arms' box. False at `RagdollProps`' worn items deliberately: a
                 // `C_EconWearableGib` is attached by `FollowEntity` alone, which adds no fast-cull.
                 nameof(SceneProp.BoneMergeFastCull),
                 nameof(SceneProp.Collision),
 
                 // **`Received`, `EffectsReceived` and `TeamNumber`, for an econ item's particle systems** (B69): its update
-                // ticks and its own team. Visited: only `DemoTimeline` has the entity's updates; `PlayerProps`' player and
-                // `ViewmodelScene`'s three are not the items `EconParticleItems` reads (it walks the timeline's props),
+                // ticks and its own team. Visited: only `DemoHost` has the entity's updates; `PlayerProps`' player and
+                // `ViewmodelScene`'s three are not the items `EconParticleItems` reads (it walks the demo's props),
                 // and null is "never received", which nothing reads for them.
                 nameof(SceneProp.Received),
                 nameof(SceneProp.EffectsReceived),
                 nameof(SceneProp.TeamNumber),
 
-                // **A weapon's extra-wearable handles** (B69 part 4): only `DemoTimeline` has the entity that networks
+                // **A weapon's extra-wearable handles** (B69 part 4): only `DemoHost` has the entity that networks
                 // `m_hExtraWearable`/`m_hExtraWearableViewModel`. A player's prop is no weapon; `ViewmodelScene`'s three are
                 // not the items `EconParticleItems` reads; null is "names none", which is what each of them is.
                 nameof(SceneProp.ExtraWearable),
                 nameof(SceneProp.ExtraWearableViewModel),
 
-                // **`Vision`, what `ValidateModelIndex` chooses among at every draw** (B873 review 6): only `DemoTimeline`
+                // **`Vision`, what `ValidateModelIndex` chooses among at every draw** (B873 review 6): only `DemoHost`
                 // has the entity's overrides and creation model. A player prop's are the engine's 0 (no server caller
                 // targets a player), the viewmodel's are drawn through `ViewmodelScene`, and the synthetic prop has no
                 // entity — null, "no flag changes the model", is the right answer at each.
@@ -262,7 +262,7 @@ public sealed class ParentedPropPlacementTests
             ],
             ignoreOrder: true,
             "a defaulted field on SceneProp is a claim every construction site makes silently. "
-            + "Adding one means visiting every `new SceneProp(` — DemoTimeline, PlayerProps and "
+            + "Adding one means visiting every `new SceneProp(` — DemoHost, PlayerProps and "
             + "ViewmodelScene's three — and deciding what it should say there.");
     }
 }

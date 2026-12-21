@@ -12,7 +12,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// </summary>
 /// <remarks>
 /// **The wire's origin is local.** <c>SendProxy_Origin</c> sends <c>entity-&gt;GetLocalOrigin()</c>
-/// (<c>server/baseentity.cpp:199</c>), so <c>DemoTimeline.PropsAt</c> — which answers what the wire stated — hands a child
+/// (<c>server/baseentity.cpp:199</c>), so <c>DemoHost.PropsAt</c> — which answers what the wire stated — hands a child
 /// its offset from the parent, and composing it is this layer's job. <c>C_BaseEntity::CalcAbsolutePosition</c>
 /// (<c>client/c_baseentity.cpp:4393-4401</c>):
 ///
@@ -28,7 +28,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// **The lighting origin is the same absolute place.** Everything that samples light, a cubemap or a distance fade
 /// for an entity asks <c>GetAbsOrigin()</c> / the render origin, never the local one.
 ///
-/// Subjects: a parent at (199, 0, 0) and a child 2 units along it — the fixture the timeline test that found this
+/// Subjects: a parent at (199, 0, 0) and a child 2 units along it — the fixture the demo test that found this
 /// authored — and the same child one level deeper, under a parent that is itself hung 99 units off a grandparent
 /// at (100, 0, 0). Both must land at X = 201.
 /// </remarks>

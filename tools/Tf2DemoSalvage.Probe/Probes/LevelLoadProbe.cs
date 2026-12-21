@@ -16,8 +16,8 @@ namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>What a demo's level load costs on the CPU side: its model list, the time, and the managed heap it leaves (D283 group D).</summary>
 /// <remarks>
-/// **The production path**, as <c>CorpseRecordProbe</c> runs it: <c>LoadedMap.Read</c> with the demo's timeline and D287's
-/// pairs, <c>LevelSystems.Bind</c>, then <c>DemoModels.Precache</c>. The timeline is built before the clock starts, so the
+/// **The production path**, as <c>CorpseRecordProbe</c> runs it: <c>LoadedMap.Read</c> with the demo's pre-read and D287's
+/// pairs, <c>LevelSystems.Bind</c>, then <c>DemoModels.Precache</c>. The demo is built before the clock starts, so the
 /// time is the level load alone. The heap is read after full collections, with the map and the packed models alive.
 ///
 /// **The control** is a class model (<c>models/player/*.mdl</c>) among the loaded entity models and a packed count above
@@ -44,7 +44,7 @@ public sealed class LevelLoadProbe : IProbe
         }
 
         byte[] file = File.ReadAllBytes(path);
-        DemoTimeline timeline = ProbeInstall.Timeline(file, output);
+        PlayedDemo played = ProbeInstall.Play(file, output);
         string mapName = Core.Container.DemoHeader.Parse(file).MapName;
 
         if (mapName.Length == 0 || ProbeInstall.Map(mapName) is not { } mapPath || ProbeInstall.Game(output) is not { Archives.IsEmpty: false } game)
@@ -55,16 +55,16 @@ public sealed class LevelLoadProbe : IProbe
 
         byte[] mapBytes = File.ReadAllBytes(mapPath);
         CarriedItems items = ItemLookAhead.Collect(file);
-        int listed = DemoModels.Needed(timeline.Precached, items, game).Count;
-        int sprites = DemoModels.Sprites(timeline.Precached, items).Count;
+        int listed = DemoModels.Needed(played.Precached, items, game).Count;
+        int sprites = DemoModels.Sprites(played.Precached, items).Count;
 
         long before = Settled();
         Stopwatch taken = Stopwatch.StartNew();
-        LoadedMap map = LoadedMap.Read(mapBytes, game, timeline.Precached, items, 0, NullLoggerFactory.Instance, mapPath);
+        LoadedMap map = LoadedMap.Read(mapBytes, game, played.Precached, items, 0, NullLoggerFactory.Instance, mapPath);
         EntityModelSet models = new();
         MomentScene moment = new(models, new ViewmodelScene(), NullLogger.Instance);
         LevelSystems.Bind(moment, models, map, LevelLighting.Unlit(NullLogger.Instance));
-        DemoModels.Precache(models, timeline.Precached, items, game, NullLogger.Instance);
+        DemoModels.Precache(models, played.Precached, items, game, NullLogger.Instance);
         double seconds = taken.Elapsed.TotalSeconds;
         long after = Settled();
 

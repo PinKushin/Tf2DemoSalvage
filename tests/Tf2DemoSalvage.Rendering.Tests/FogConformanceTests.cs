@@ -18,8 +18,8 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 /// compared against itself. Nothing in <c>Tf2DemoSalvage.Viewer3D</c> was ever involved.
 ///
 /// **It is not involved because there is nothing to involve.** <c>SceneFog</c> is decoded per
-/// tick, retained on the timeline, and read by no production code anywhere — the only consumers of
-/// <c>DemoTimeline.FogSamples</c> and <c>FogAt</c> in the entire repository are tests. Filed as
+/// tick, retained on the demo, and read by no production code anywhere — the only consumers of
+/// <c>DemoHost.FogSamples</c> and <c>FogAt</c> in the entire repository are tests. Filed as
 /// **B139**.
 ///
 /// That is the fourth instance of the pattern in

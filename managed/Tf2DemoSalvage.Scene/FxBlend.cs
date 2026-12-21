@@ -11,7 +11,7 @@ using Tf2DemoSalvage.Core.Scene;
 namespace Tf2DemoSalvage.Scene;
 
 // **`RenderModes` moved to `Tf2DemoSalvage.Core.Scene`** (B385). `ShouldDraw`'s first test is
-// `kRenderNone` and `DemoTimeline` needs it to answer `ShouldInterpolate`, so the constants had to sit
+// `kRenderNone` and the client's entity list needs it to answer `ShouldInterpolate`, so the constants had to sit
 // below Core. What is left here is what a RENDERER does with a mode, which is a different subject.
 
 /// <summary>The <c>kRenderFx_*</c> values, <c>public/const.h:368</c>.</summary>

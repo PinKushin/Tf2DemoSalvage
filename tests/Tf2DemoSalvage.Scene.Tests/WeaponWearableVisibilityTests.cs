@@ -114,7 +114,7 @@ public sealed class WeaponWearableVisibilityTests
     }
 
     /// <remarks>
-    /// **A weapon in no list at all still resolved**: the timeline dereferences against every entity, so a weapon kept out
+    /// **A weapon in no list at all still resolved**: the demo dereferences against every entity, so a weapon kept out
     /// of the props (`EF_NODRAW`) is a weapon that does not draw, and a third-person wearable goes even with it out.
     /// Measured on `demostf-cp_process_f12-2026-08-08-2207` tick 20000 for the holstered case: sticky launcher 360 absent
     /// from the props while its Botkiller 364 named it.

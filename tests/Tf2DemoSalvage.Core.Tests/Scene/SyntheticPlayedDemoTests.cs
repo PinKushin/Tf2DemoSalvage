@@ -7,12 +7,12 @@ using Tf2DemoSalvage.Core.Schema;
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
 /// <summary>
-/// <c>DemoTimeline</c> driven by a demo this test wrote, schema included.
+/// <c>DemoHost</c> driven by a demo this test wrote, schema included.
 /// </summary>
 /// <remarks>
-/// **The first timeline test in this project that needs no recording.** Everything the timeline
+/// **The first demo test in this project that needs no recording.** Everything the demo
 /// does was corpus-only until now for one reason: a schema arrives in <c>dem_datatables</c> and
-/// nothing here could write one. It shows in the coverage — 424 of <c>DemoTimeline</c>'s 528 lines
+/// nothing here could write one. It shows in the coverage — 424 of <c>DemoHost</c>'s 528 lines
 /// were never executed by <c>Core.Tests</c>, and the entity decoder, the entity assembly and the
 /// send-prop encoder sat in the same position.
 ///
@@ -21,7 +21,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// actually was; this puts them at a chosen coordinate and asserts it. That is the difference
 /// between a plausibility range and a prediction.
 /// </remarks>
-public sealed class SyntheticTimelineTests
+public sealed class SyntheticPlayedDemoTests
 {
     [Test]
     public void Build_APlayerAtAKnownPosition_PlacesThemThere()
@@ -32,7 +32,7 @@ public sealed class SyntheticTimelineTests
         // The Z coordinate travels in a different table from X and Y - m_vecOrigin carries two
         // components and m_vecOrigin[2] the third - which is exactly the split a fixture is
         // useful for pinning.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.Demo(new Dictionary<string, PropertyValue>
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.Demo(new Dictionary<string, PropertyValue>
         {
             ["m_vecOrigin"] = PropertyValue.FromVectorXY(512f, -1024f),
             ["m_vecOrigin[2]"] = PropertyValue.FromFloat(64f),
@@ -40,7 +40,7 @@ public sealed class SyntheticTimelineTests
             ["m_lifeState"] = PropertyValue.FromInt(0),
         }));
 
-        ScenePlayer player = timeline.PlayersAt(66).ShouldHaveSingleItem();
+        ScenePlayer player = played.PlayersAt(66).ShouldHaveSingleItem();
 
         player.X.ShouldBe(512f, 0.5f);
         player.Y.ShouldBe(-1024f, 0.5f);
@@ -52,7 +52,7 @@ public sealed class SyntheticTimelineTests
     {
         // Team decides which side a player is drawn on and life state whether they are drawn at
         // all, so both are read by the renderer rather than merely decoded.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.Demo(new Dictionary<string, PropertyValue>
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.Demo(new Dictionary<string, PropertyValue>
         {
             ["m_vecOrigin"] = PropertyValue.FromVectorXY(0f, 0f),
             ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
@@ -60,7 +60,7 @@ public sealed class SyntheticTimelineTests
             ["m_lifeState"] = PropertyValue.FromInt(0),
         }));
 
-        ScenePlayer player = timeline.PlayersAt(66).ShouldHaveSingleItem();
+        ScenePlayer player = played.PlayersAt(66).ShouldHaveSingleItem();
 
         player.Team.ShouldBe(SceneTeams.Blu);
         player.IsPlaying.ShouldBeTrue();
@@ -70,10 +70,10 @@ public sealed class SyntheticTimelineTests
     [Test]
     public void Build_ADeadPlayer_IsNotAlive()
     {
-        // A non-zero life state means dead, and the timeline derives IsAlive from it. Worth its
+        // A non-zero life state means dead, and the demo derives IsAlive from it. Worth its
         // own case because the corpus can only find a dead player by looking for one, and a demo
         // where nobody dies would leave this path unexercised without saying so.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.Demo(new Dictionary<string, PropertyValue>
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.Demo(new Dictionary<string, PropertyValue>
         {
             ["m_vecOrigin"] = PropertyValue.FromVectorXY(0f, 0f),
             ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
@@ -81,7 +81,7 @@ public sealed class SyntheticTimelineTests
             ["m_lifeState"] = PropertyValue.FromInt(1),
         }));
 
-        timeline.PlayersAt(66).ShouldHaveSingleItem().IsAlive.ShouldBeFalse();
+        played.PlayersAt(66).ShouldHaveSingleItem().IsAlive.ShouldBeFalse();
     }
 
     [Test]
@@ -95,21 +95,21 @@ public sealed class SyntheticTimelineTests
     }
 
     [Test]
-    public void Build_NoDataTablesCommand_YieldsAnEmptyTimelineRatherThanThrowing()
+    public void Build_NoDataTablesCommand_YieldsNoFramesRatherThanThrowing()
     {
         // A demo whose schema never arrives is not corrupt - the launch-build SourceTV recording
-        // in the corpus truncates its schema at exactly 64 KiB - and the timeline is expected to
+        // in the corpus truncates its schema at exactly 64 KiB - and the demo is expected to
         // come back empty rather than fail. Reproducible synthetically without a 20 MB file.
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticDemo.Containing(SyntheticDemo.DefaultProtocol));
 
-        timeline.Frames.ShouldBeEmpty();
-        timeline.PlayersAt(66).ShouldBeEmpty();
+        played.Frames.ShouldBeEmpty();
+        played.PlayersAt(66).ShouldBeEmpty();
     }
 
     /// <summary>A player carrying the given movement flags, at the origin.</summary>
     private static ScenePlayer Player(int flags) =>
-        DemoTimeline.Build(SyntheticPlayer.Demo(new Dictionary<string, PropertyValue>
+        PlayedDemo.Build(SyntheticPlayer.Demo(new Dictionary<string, PropertyValue>
         {
             ["m_vecOrigin"] = PropertyValue.FromVectorXY(0f, 0f),
             ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),

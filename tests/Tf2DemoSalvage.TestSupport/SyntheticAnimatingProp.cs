@@ -266,7 +266,7 @@ internal static class SyntheticAnimatingProp
 
     /// <summary>
     /// The prop with one overlay element whose weight each update states (B876 item 3): the decoded half of the overlay
-    /// latch, through the timeline, with `m_bClientSideAnimation` stated on every update.
+    /// latch, through the demo, with `m_bClientSideAnimation` stated on every update.
     /// </summary>
     /// <param name="models">The model precache table.</param>
     /// <param name="clientSideAnimated">Whether every update states the entity client-side animated.</param>

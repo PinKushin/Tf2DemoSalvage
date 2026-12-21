@@ -308,7 +308,7 @@ public static class DemoModels
     /// (engine.dll x64 <c>0x1800a3d10</c>) loads every <c>modelprecache</c> entry with <c>RES_PRELOAD</c> as it arrives, and a
     /// client <c>PrecacheModel</c> is only a lookup (<c>c_baseentity.cpp:4730-4733</c>), so what the server precached is
     /// what the client holds: every class model, every viewmodel, the arrows and the dispenser, a robot, the ghosts, the
-    /// server's gibs, whether or not this recording shows them. This replaced a walk of the timeline (props, viewmodels,
+    /// server's gibs, whether or not this recording shows them. This replaced a walk of the demo (props, viewmodels,
     /// held weapons, the class roster), which named only what the recording showed. The owner: *"its literally called a
     /// PREchache"*.
     ///
@@ -562,7 +562,7 @@ public static class DemoModels
     /// <c>breakModel.modelName</c> it finds under <c>break</c>.
     ///
     /// **Nothing else in this file can bring a gib in**, which is why the omission drew nothing
-    /// rather than drawing late: a gib is in no <c>ScenePropTrack</c>, no string table and no item
+    /// rather than drawing late: a gib is in no packet, no string table and no item
     /// schema, because it is not an entity until a player gibs. By then the loader is a dictionary
     /// rather than an on-demand read, so a gib missing from these sets packs to nothing for ever —
     /// B195 one layer over, and the reason it belongs in <see cref="Needed"/>.

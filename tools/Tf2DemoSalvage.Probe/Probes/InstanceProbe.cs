@@ -61,10 +61,10 @@ public sealed class InstanceProbe : IProbe
         int tick = int.Parse(arguments[1], CultureInfo.InvariantCulture);
         string filter = arguments[2];
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(demo), output);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(demo), output);
 
 
-        // The map from the demo's HEADER, which is where a demo names it — the timeline carries the
+        // The map from the demo's HEADER, which is where a demo names it — the demo carries the
         // CRC for identity (a demo names a map VERSION) but not the name.
         string mapName = Tf2DemoSalvage.Core.Container.DemoHeader
             .Parse(File.ReadAllBytes(demo)).MapName;
@@ -79,7 +79,7 @@ public sealed class InstanceProbe : IProbe
 
 
         LoadedMap map = LoadedMap.Read(
-            File.ReadAllBytes(mapPath), game, timeline.Precached, ItemLookAhead.Collect(File.ReadAllBytes(demo)), 0, NullLoggerFactory.Instance, mapPath);
+            File.ReadAllBytes(mapPath), game, played.Precached, ItemLookAhead.Collect(File.ReadAllBytes(demo)), 0, NullLoggerFactory.Instance, mapPath);
 
         if (map.Assets is not { } assets)
         {
@@ -88,14 +88,14 @@ public sealed class InstanceProbe : IProbe
         }
 
         List<SceneProp> props = [];
-        timeline.PropsAt(tick, props);
+        played.PropsAt(tick, props);
 
         EntityModelSet models = new() { Geometry = assets.Geometry };
 
         models.Add(props, assets.Geometry);
 
         List<ModelInstance> instances = [];
-        models.Instances(props, instances, seconds: tick * timeline.IntervalPerTick);
+        models.Instances(props, instances, seconds: tick * played.IntervalPerTick);
 
         output.WriteLine(
             $"{Path.GetFileName(demo)} on {mapName} tick "

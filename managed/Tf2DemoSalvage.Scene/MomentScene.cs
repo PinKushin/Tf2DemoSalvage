@@ -600,7 +600,7 @@ public sealed class MomentScene : IGameSystemPerFrame
     private Func<int, (float X, float Y, float Z)?>? _originOf;
 
     /// <summary>Rebuilds the scene for one moment.</summary>
-    /// <param name="players">Everyone the timeline says is present.</param>
+    /// <param name="players">Everyone the host says is present.</param>
     /// <param name="props">Every non-player entity it says is present.</param>
     /// <param name="info">Everything else the rebuild needs, rather than reaching for it.</param>
     /// <returns>Where the time went.</returns>
@@ -668,13 +668,12 @@ public sealed class MomentScene : IGameSystemPerFrame
         // draws (`c_baseanimating.cpp:3194-3196`), so an override or a translation follows THIS frame's vision flags, an
         // update or not. After the item's model, which is the `m_nModelIndex` it falls back to.
         // A frame with no flags (no recording) validates no vision choice, but the TF2VRH's branch reads none and still runs;
-        // its copies end with the frame either way (B873 review 8, item 9).
         HeadsetLookup headset = new(Weapons.VrHeadsetModel, ModelTables, info.Tick);
-        ValidateModels(_drawn, players, info.Vision, _validated, headset);
+        ValidateModels(_drawn, players, info.Vision, headset);
 
         // And the no-draw holstered ones: `ValidateModelIndex` runs on every update, drawn or not
         // (`c_baseentity.cpp:2609`), and a glow reads the validated model's hitboxes (B903 review 9).
-        ValidateModels(_holstered, players, info.Vision, _validatedHidden, headset);
+        ValidateModels(_holstered, players, info.Vision, headset);
 
         // **An item's `attached_models`, asked per prop because the answer needs the owner's TEAM**
         // — `GetNumAttachedModels( GetTeamNumber() )`, and the Quick-Fix's `c_overhealer.mdl` is
@@ -965,7 +964,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         // **A wearable a weapon controls draws with that weapon** (B770, `tf_item_wearable.cpp:378-410`). **Last of all**:
         // `!pWeapon->ShouldDraw()` is read as "its weapon left this list", so every rule that can remove a weapon — the
         // vision filter above included, `CEconEntity::ShouldDraw` being the weapon's too — must already have run. Both lists,
-        // for the monitor's reason above; `props` only lends the weapon's taunt flag, the timeline having dereferenced the
+        // for the monitor's reason above; `props` only lends the weapon's taunt flag, the host having dereferenced the
         // handle.
         DrawList.KeepOnly(_drawn, WeaponWearableVisibility.Visible(_drawn, props, players));
         DrawList.KeepOnly(_undrawn, WeaponWearableVisibility.Visible(_undrawn, props, players));
@@ -1196,13 +1195,7 @@ public sealed class MomentScene : IGameSystemPerFrame
     }
 
     /// <summary>Each prop with a fast-cull bit this pose, by the prop it replaces, so every list shares one copy.</summary>
-    private Dictionary<SceneProp, SceneProp> _unculled = new(ReferenceEqualityComparer.Instance);
-
-    /// <summary>
-    /// The last pose's <see cref="_unculled"/>: a source prop met again — the moment's props are the timeline's cached ones
-    /// — takes the copy it was given then, rather than a new one each pose (B69 review). Swapped, so it holds one pose only.
-    /// </summary>
-    private Dictionary<SceneProp, SceneProp> _unculledBefore = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SceneProp, SceneProp> _unculled = new(ReferenceEqualityComparer.Instance);
 
     /// <summary><see cref="FastCullClearedAt"/> and the tick for <see cref="Unculled"/>, this pose's.</summary>
     private (Func<int, int?> ClearedAt, int Tick) _uncullAt;
@@ -1223,7 +1216,6 @@ public sealed class MomentScene : IGameSystemPerFrame
             return;
         }
 
-        (_unculledBefore, _unculled) = (_unculled, _unculledBefore);
         _unculled.Clear();
         _uncullAt = (clearedAt, tick);
         _unculledOf ??= Unculled;
@@ -1253,9 +1245,7 @@ public sealed class MomentScene : IGameSystemPerFrame
 
             if (EconParticleRuns.Unculls(prop, _uncullAt.ClearedAt(prop.EntityIndex), _uncullAt.Tick))
             {
-                made = _unculledBefore.TryGetValue(prop, out SceneProp? before) && !ReferenceEquals(before, prop)
-                    ? before
-                    : prop with { BoneMergeFastCull = false };
+                made = prop with { BoneMergeFastCull = false };
             }
 
             _unculled[prop] = made;
@@ -1928,17 +1918,11 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <param name="drawn">The props.</param>
     /// <param name="players">This moment's players, for a parachute owner's condition.</param>
     /// <param name="frame">The frame's vision flags; null for a caller with no recording, which validates no vision choice.</param>
-    /// <param name="validated">The copies made for earlier frames, reused while their sample and model stand; null for none.</param>
     /// <param name="headset">The TF2VRH's lookups; null for none.</param>
-    /// <remarks>
-    /// **No copy a frame for an unchanged prop** (B873 review 7, S5): a track's sample is cached between frames
-    /// (`ScenePropTrack.Live`), so the same sample validated to the same model is handed the copy made the first time.
-    /// </remarks>
     internal static void ValidateModels(
         List<SceneProp> drawn,
         IReadOnlyList<ScenePlayer> players,
         (int Vision, int WeaponVision)? frame,
-        ValidatedProps? validated = null,
         HeadsetLookup? headset = null)
     {
         for (int index = 0; index < drawn.Count; index++)
@@ -1951,8 +1935,7 @@ public sealed class MomentScene : IGameSystemPerFrame
                 // No overrides and no creation model to differ: `GetWorldModelIndex` is the headset's or the wire's.
                 if (headsetModel is not null && !string.Equals(headsetModel, prop.ModelPath, StringComparison.Ordinal))
                 {
-                    drawn[index] = validated?.Copy(prop, headsetModel)
-                        ?? prop with { ModelPath = headsetModel, Kind = SceneMath.Classify(headsetModel) };
+                    drawn[index] = prop with { ModelPath = headsetModel, Kind = SceneMath.Classify(headsetModel) };
                 }
 
                 continue;
@@ -1973,11 +1956,9 @@ public sealed class MomentScene : IGameSystemPerFrame
 
             if (!string.Equals(model, prop.ModelPath, StringComparison.Ordinal))
             {
-                drawn[index] = validated?.Copy(prop, model) ?? prop with { ModelPath = model, Kind = SceneMath.Classify(model) };
+                drawn[index] = prop with { ModelPath = model, Kind = SceneMath.Classify(model) };
             }
         }
-
-        validated?.EndFrame();
     }
 
     /// <summary>`TF_COND_PARACHUTE_ACTIVE` (`tf_shareddefs.h:770`).</summary>
@@ -1990,7 +1971,7 @@ public sealed class MomentScene : IGameSystemPerFrame
     public IReadOnlyDictionary<string, int>? ModelTables { get; set; }
 
     /// <summary>Each model's first arrival in the two model tables, for <see cref="ModelTables"/>.</summary>
-    /// <param name="arrivals">The timeline's precache arrivals.</param>
+    /// <param name="arrivals">The demo's precache arrivals.</param>
     /// <returns>Model name to the tick it first arrived, case ignored as the tables' lookup ignores it.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="arrivals"/> is null.</exception>
     public static Dictionary<string, int> FirstModelArrivals(IEnumerable<PrecacheArrival> arrivals)
@@ -2126,12 +2107,6 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// (`cdll_util.cpp:125`); <c>TF_VISION_FILTER_PYRO</c> is 1 (B478).
     /// </summary>
     public int ViewerVisionFlags { get; private set; }
-
-    /// <summary>The validated copies of the frames before, reused while their sample and model stand (B873 review 7, S5).</summary>
-    private readonly ValidatedProps _validated = new();
-
-    /// <summary>The same for the no-draw weapons of <see cref="_holstered"/> (B903 review 10), which end their own frame.</summary>
-    private readonly ValidatedProps _validatedHidden = new();
 
     /// <summary>The jarate multiplier for the player in an entity slot (B336).</summary>
     /// <param name="entity">The slot, or null for a prop nobody owns.</param>

@@ -191,7 +191,7 @@ public static class DemoCorpus
     /// <summary>The delta-from tick, present only on a delta.</summary>
     private const int DeltaTickBits = 32;
 
-    /// <summary>Every entity snapshot in a demo, read the way <c>DemoTimeline.Build</c> reads them (B443).</summary>
+    /// <summary>Every entity snapshot in a demo, read the way <c>PlayedDemo.Build</c> reads them (B443).</summary>
     /// <param name="bytes">The whole demo file.</param>
     /// <param name="commandLimit">How many commands to walk from the start.</param>
     /// <returns>Each snapshot with a body, in stream order, with the command it came in.</returns>

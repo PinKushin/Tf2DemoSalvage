@@ -60,11 +60,11 @@ public readonly record struct SceneEffectDispatch(
     /// <summary>
     /// For an `"Impact"` on an entity the host fired, the struck entity as `ImpactCallback` read it then
     /// (<see cref="StruckEntity.Of"/>); null where the client had no entity at that index — the callback returns
-    /// (`tf_fx_impacts.cpp:32`) — and for every other dispatch, and on the timeline's path, which reads no client entity (D283).
+    /// (`tf_fx_impacts.cpp:32`) — and for every other dispatch.
     /// </summary>
     public StruckEntity? Struck { get; init; }
 
-    /// <summary>The playback tick of the host frame that fired it (<see cref="SceneExplosion.FrameTick"/>); null on the timeline's path.</summary>
+    /// <summary>The playback tick of the host frame that fired it (<see cref="SceneExplosion.FrameTick"/>).</summary>
     public int? FrameTick { get; init; }
 }
 
@@ -221,7 +221,7 @@ public sealed class EffectDispatchFeed
         }
     }
 
-    /// <summary>One `CTEEffectDispatch` as a dispatch: the timeline's record and the host's fire read it alike (D293).</summary>
+    /// <summary>One `CTEEffectDispatch` as a dispatch.</summary>
     /// <param name="effect">The decoded effect.</param>
     /// <param name="tick">The tick it fires on.</param>
     /// <returns>The dispatch.</returns>

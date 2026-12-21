@@ -117,8 +117,8 @@ public sealed class RecorderPredictionInputTests
 
     /// <summary>
     /// The host's own list answers which `m_fFlags` list the demo was written with (B501, D283 group G). The recorder's
-    /// `1&lt;&lt;3` is `FL_WATERJUMP` in the timeline's current list, a move this port declines; in a nine-bit list it is
-    /// `FL_ONTRAIN`, and he falls. The flag is on his client entity alone, the timeline's player carrying none, so the
+    /// `1&lt;&lt;3` is `FL_WATERJUMP` in the demo's current list, a move this port declines; in a nine-bit list it is
+    /// `FL_ONTRAIN`, and he falls. The flag is on his client entity alone, the demo's player carrying none, so the
     /// declined case also holds that the host's ask restores him from his own entity, as `CPrediction::_Update` restores the
     /// local player's (`prediction.cpp:1781-1786`; D283 group G step 3).
     /// </summary>
@@ -142,7 +142,7 @@ public sealed class RecorderPredictionInputTests
 
     /// <summary>
     /// The host's own list answers the server's convars (D283 group G): its `sv_gravity` as read, the engine's global
-    /// state when prediction runs, where the timeline's are the defaults. At 400 two commands fall 12; the control, with no
+    /// state when prediction runs, where the demo's are the defaults. At 400 two commands fall 12; the control, with no
     /// `net_SetConVar`, falls 24.
     /// </summary>
     /// <param name="gravity">The `sv_gravity` the host has read; null for none.</param>
@@ -167,7 +167,7 @@ public sealed class RecorderPredictionInputTests
     /// The host's own list answers `IsLoser()` (D283 group G), off its game rules: a red recorder ducking on the ground
     /// after blue's win cannot move (`CTFGameMovement::HandleDuckingSpeedCrop`, `tf_gamemovement.cpp:3375-3383`), and with
     /// no game rules proxy received `TFGameRules()` is null and he is no loser (`tf_player_shared.cpp:13659`), so he
-    /// moves. The timeline carries no rules in either case.
+    /// moves. The demo carries no rules in either case.
     /// </summary>
     /// <param name="rulesReceived">Whether the list has received the proxy.</param>
     /// <param name="moves">Whether the command moves him along the ground.</param>
@@ -194,7 +194,7 @@ public sealed class RecorderPredictionInputTests
     /// <summary>
     /// The host's own entities are the world his movement meets (D283 group G): a blue player standing half a unit past
     /// his box stops a red recorder's first step on a floor, which would carry him 0.9 units (`sv_accelerate` 10 ×
-    /// 0.015 × 400 = 60 a second). The timeline holds no such player. The control: the same player out of the
+    /// 0.015 × 400 = 60 a second). The demo holds no such player. The control: the same player out of the
     /// partition, dormant, and he walks.
     /// </summary>
     /// <param name="dormant">Whether the blue player is dormant.</param>
@@ -224,7 +224,7 @@ public sealed class RecorderPredictionInputTests
 
     /// <summary>
     /// The player his grappling hook holds is the host's own entity (D283 group G): with player 2 in the partition
-    /// prediction places the hook and runs; with him dormant it cannot place it and declines (B450), where the timeline
+    /// prediction places the hook and runs; with him dormant it cannot place it and declines (B450), where the demo
     /// holds neither.
     /// </summary>
     /// <param name="dormant">Whether player 2 is dormant.</param>
@@ -294,7 +294,7 @@ public sealed class RecorderPredictionInputTests
         null, null, null, new Dictionary<int, string>(), TfGameMovementConformanceTests.HalfSpace(0f, 0f, 1f, 0f), null, null,
         [], [], [], [], null, default);
 
-    /// <summary>The list with the recorder's client entity as <see cref="Recorder"/> is on the timeline, his flags given.</summary>
+    /// <summary>The list with the recorder's client entity as <see cref="Recorder"/> is on the demo, his flags given.</summary>
     private static ClientEntityList WithRecorder(ClientEntityList list, int flags = 0)
     {
         list.LocalPlayer = Recorder.EntityIndex;

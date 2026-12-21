@@ -5,28 +5,28 @@ using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
-/// <summary>A <c>CBeam</c> through <c>DemoTimeline</c>: admitted, carrying its beam, and standing where it was last sent.</summary>
+/// <summary>A <c>CBeam</c> through <c>DemoHost</c>: admitted, carrying its beam, and standing where it was last sent.</summary>
 /// <remarks>
 /// **The admission gate is the defect these exist for.** `RecordProp` refuses an entity with neither a model nor an item,
 /// and a beam's model index is on its own NOBASE table — so until the accessors read it there, 18,942 corpus beams
 /// produced no track, and nothing downstream ever saw one. These build the beam on the wire, through the real decoder, and
-/// read what the timeline hands the viewer.
+/// read what the demo hands the viewer.
 /// </remarks>
-public sealed class BeamTimelineTests
+public sealed class BeamPropTests
 {
-    private static List<SceneProp> PropsAt(DemoTimeline timeline, double tick)
+    private static List<SceneProp> PropsAt(PlayedDemo played, double tick)
     {
         List<SceneProp> props = [];
-        timeline.PropsAt(tick, props);
+        played.PropsAt(tick, props);
         return props;
     }
 
     [Test]
     public void PropsAt_ASpotlightBeamOnTheWire_IsAPropCarryingItsBeam()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticBeam.Demo([(10, -712f, -1f, 1056f), (20, -712f, -1f, 1056f)]));
+        PlayedDemo played = PlayedDemo.Build(SyntheticBeam.Demo([(10, -712f, -1f, 1056f), (20, -712f, -1f, 1056f)]));
 
-        SceneProp beam = PropsAt(timeline, 15).Single(prop => prop.EntityIndex == SyntheticBeam.BeamEntityIndex);
+        SceneProp beam = PropsAt(played, 15).Single(prop => prop.EntityIndex == SyntheticBeam.BeamEntityIndex);
 
         beam.ModelPath.ShouldBe(SyntheticBeam.ModelPath);
         beam.Kind.ShouldBe(SceneModelKind.Sprite, "a beam's model is a sprite; its class decides how it draws");
@@ -51,9 +51,9 @@ public sealed class BeamTimelineTests
     [Test]
     public void PropsAt_ABeamResentAtANewOrigin_StandsAtTheLastOneReceived()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticBeam.Demo([(10, 0f, 0f, 500f), (20, 100f, 0f, 500f)]));
+        PlayedDemo played = PlayedDemo.Build(SyntheticBeam.Demo([(10, 0f, 0f, 500f), (20, 100f, 0f, 500f)]));
 
-        SceneProp beam = PropsAt(timeline, 21).Single(prop => prop.EntityIndex == SyntheticBeam.BeamEntityIndex);
+        SceneProp beam = PropsAt(played, 21).Single(prop => prop.EntityIndex == SyntheticBeam.BeamEntityIndex);
 
         beam.Pose.X.ShouldBe(100f, 0.01f);
     }

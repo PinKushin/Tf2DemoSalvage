@@ -68,7 +68,7 @@ public sealed class WeaponModelProbe : IProbe
         output.WriteLine($"game folder: {folder ?? "NOT FOUND — every lookup will answer null"}");
 
         GameContent game = ProbeInstall.Game(output);
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), game);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), game);
         WeaponPropModels resolver = new();
 
         // Keyed on what the ANSWER depends on, which is Valve's own invalidation tuple: the item
@@ -78,13 +78,13 @@ public sealed class WeaponModelProbe : IProbe
         List<ScenePlayer> players = [];
         List<SceneProp> props = [];
 
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick += stride)
+        for (int tick = played.FirstTick; tick <= played.LastTick; tick += stride)
         {
             players.Clear();
-            timeline.PlayersAt(tick, players);
+            played.PlayersAt(tick, players);
 
             props.Clear();
-            timeline.PropsAt(tick, props);
+            played.PropsAt(tick, props);
 
             // Before, so the wire's own answer is visible beside the resolved one — the two
             // disagreeing is the interesting case and a report of only the outcome hides it.

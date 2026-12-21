@@ -243,7 +243,7 @@ public sealed record GameAppearance(
     }
 }
 
-/// <summary>Turns the timeline's players into props the draw loop can pose.</summary>
+/// <summary>Turns the host's players into props the draw loop can pose.</summary>
 /// <remarks>
 /// **Players become props rather than getting a pipeline of their own.** A player is a model at a
 /// pose, which is exactly what the prop path already draws, lights and interpolates — and a second
@@ -251,9 +251,9 @@ public sealed record GameAppearance(
 ///
 /// **The conversion is OURS, not the engine's**, and that is why it carries this much comment.
 /// Valve has no equivalent step: a player is already a <c>C_BaseAnimating</c> in the renderables
-/// list (<c>clientleafsystem.h:48</c>). Ours exists because <c>DemoTimeline</c> keeps
+/// list (<c>clientleafsystem.h:48</c>). Ours exists because <c>DemoHost</c> keeps
 /// <c>PlayerTracks</c> apart from <c>Props</c> — a player's model is never networked, so the
-/// timeline cannot name it and resolves it from the installed game instead.
+/// host cannot name it and resolves it from the installed game instead.
 /// </remarks>
 public static class PlayerProps
 {
@@ -323,7 +323,7 @@ public static class PlayerProps
 
         // **Then `pClass->GetModelName()`** (`:9015-9021`): the custom model when one is set
         // (`tf_playerclass_shared.cpp:136`, B763), as a Mann vs. Machine robot carries. Only with an install, as the
-        // class model is: the custom one is loaded beside the roster (`DemoTimeline.CustomModels`).
+        // class model is: the custom one is loaded beside the roster (`ScenePlayer.CustomModel`).
         return player.CustomModel ?? classModel;
     }
 
@@ -343,7 +343,7 @@ public static class PlayerProps
         player.Conditions.Has(PlayerConditions.HalloweenGhostMode) ? 1.5f : player.HeadScale;
 
     /// <summary>Adds a prop for every player who should be drawn.</summary>
-    /// <param name="players">The players at this moment, from the timeline.</param>
+    /// <param name="players">The players at this moment, from the host.</param>
     /// <param name="into">The draw list to add to.</param>
     /// <param name="appearance">What the installed game says they look like.</param>
     /// <param name="bodygroups">
@@ -437,7 +437,7 @@ public static class PlayerProps
 
                     // **Carried through, because this pose is built field by field** (B312). A
                     // value with no assignment here is one the renderer never sees whatever the
-                    // timeline decoded — the failure `docs/memory/output-level-assertion-or-it-is-not-done.md#a-moves-regressions-are-wiring`
+                    // demo decoded — the failure `docs/memory/output-level-assertion-or-it-is-not-done.md#a-moves-regressions-are-wiring`
                     // records, where three fields shipped lost with the suite green.
                     HeadScale = HeadScaleOf(player),
                     TorsoScale = player.TorsoScale,

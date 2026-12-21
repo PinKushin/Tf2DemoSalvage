@@ -1629,7 +1629,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         // Its own water views under its own fog, the under-water refraction through its own target (B711). From inside a
         // volume its world view draws under the volume's fog instead, as the main view's does (`SetFogVolumeState`).
-        Core.Scene.SceneFog? monitorFog = MonitorView.Fog(pointCamera, Drawn.Feeds.WorldFog);
+        Core.Scene.SceneFog? monitorFog = pointCamera.DrawnFog;
         WaterDraw? monitorWater = monitor.Water.WaterDraw is { } planned
             ? planned with { Frame = world.CameraFrame, Fog = monitorFog, MonitorAt = at }
             : null;

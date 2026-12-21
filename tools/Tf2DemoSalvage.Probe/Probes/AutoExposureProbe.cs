@@ -82,7 +82,7 @@ public sealed class AutoExposureProbe : IProbe
         TonemapFeed? feed = null;
         int ticks = 0;
         int withController = 0;
-        foreach ((DemoHost host, TimelineFrame _) in HostTicks.Frames(path, ProbeInstall.Game(output)))
+        foreach ((DemoHost host, HostFrame _) in HostTicks.Frames(path, ProbeInstall.Game(output)))
         {
             feed = host.Tonemap;
             ticks++;

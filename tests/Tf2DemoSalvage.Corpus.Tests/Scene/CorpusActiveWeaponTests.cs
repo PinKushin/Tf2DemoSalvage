@@ -37,11 +37,11 @@ public sealed class CorpusActiveWeaponTests
     {
         string path = Corpus.Demo(MovementDemo);
 
-        DemoTimeline timeline = CorpusPlay.Of(path);
+        PlayedDemo played = CorpusPlay.Of(path);
 
         List<ScenePlayer> armed =
         [
-            .. timeline.PlayersAcross()
+            .. played.PlayersAcross()
                 .SelectMany(entry => entry.Players)
                 .Where(player => player.IsPlaying && player.WeaponClass is not null),
         ];
@@ -77,11 +77,11 @@ public sealed class CorpusActiveWeaponTests
         // entity with a model, which a mis-decoded slot would not reliably be.
         string path = Corpus.Demo(MovementDemo);
 
-        DemoTimeline timeline = CorpusPlay.Of(path);
+        PlayedDemo played = CorpusPlay.Of(path);
 
         List<int> weapons =
         [
-            .. timeline.PlayersAcross()
+            .. played.PlayersAcross()
                 .SelectMany(entry => entry.Players)
                 .Where(player => player.IsPlaying && player.ActiveWeapon is not null)
                 .Select(player => player.ActiveWeapon!.Value),

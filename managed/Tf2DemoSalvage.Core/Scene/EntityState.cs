@@ -306,7 +306,7 @@ public sealed partial class EntityState
     /// 2 for unowned.
     ///
     /// Retained late. Everything downstream existed first — the renderer reads
-    /// <c>prop.Pose.Skin</c>, <c>ScenePropTrack</c> copies it through its clone — so the value was
+    /// <c>prop.Pose.Skin</c> — so the value was
     /// structurally zero for every entity, and zero is a legitimate skin, which is why nothing
     /// reported it.
     /// </remarks>
@@ -389,7 +389,7 @@ public sealed partial class EntityState
     /// <summary><c>NUM_AUDIO_LOCAL_SOUNDS</c>, <c>playernet_vars.h:16</c>.</summary>
     private const int AudioLocalSounds = 8;
 
-    // Built once (B613): the timeline reads all eight slots of every entity it samples, and formatting each key afresh
+    // Built once (B613): the host reads all eight slots of every animating entity, and formatting each key afresh
     // was most of a gigabyte of the f12 decode. A vector array, so its elements are bracketed, not dotted.
     private static readonly string[] LocalSoundKeys =
     [
@@ -621,7 +621,7 @@ public sealed partial class EntityState
 
             // **Absent means 1, not 0.** maxdensity caps the fog; a controller that does not send
             // it wants no cap, and defaulting to zero would switch fog off entirely while
-            // reporting that it is on. The host's sky reads 0 instead (SkyboxFogParams): the timeline's sky is group G.
+            // reporting that it is on. The host's sky reads 0 instead (SkyboxFogParams).
             Number(Key(FogMaxDensityProperty)) ?? 1f,
 
             // Absent before the field existed — the 2007 table has no `m_fog.radial` — and absent
@@ -654,7 +654,7 @@ public sealed partial class EntityState
     /// </remarks>
     public IReadOnlyList<EconAttributeValue> EconAttributes(EconAttributeList list)
     {
-        // Cached until a key under either list is written, or the state is forgotten: the timeline
+        // Cached until a key under either list is written, or the state is forgotten: the item read
         // asks for every carried item's list on every packet, and walking every property each time
         // was 22 of z1800's 50 profiled seconds.
         int slot = list == EconAttributeList.Local ? 0 : 1;
@@ -2071,7 +2071,7 @@ public sealed partial class EntityState
 
     /// <summary>
     /// The entity's networked solidity, or null when its `m_Collision` states no solid type: what the recorder's movement
-    /// trace meets (B450). One reader for the timeline's tracks and the host's client entities (D293).
+    /// trace meets (B450).
     /// </summary>
     public SceneCollision? Collision() =>
         Integer("DT_CollisionProperty.m_nSolidType") is { } solidType
@@ -2248,7 +2248,7 @@ public sealed partial class EntityState
     /// <remarks>
     /// `m_hWeaponAssociatedWith`, a `CNetworkHandle` on `DT_TFWearable` (`tf_item_wearable.h:84`), which
     /// `CTFWeaponBase::UpdateExtraWearables` sets on a weapon's extra wearables (`tf_weaponbase.cpp:993`, `:1021`). Kept
-    /// undereferenced: `GetWeaponAssociatedWith` resolves it when the wearable is drawn, so `DemoTimeline` does, against
+    /// undereferenced: `GetWeaponAssociatedWith` resolves it when the wearable is drawn, so the host does, against
     /// every entity alive at that tick.
     /// </remarks>
     public (int Entity, int Serial)? WeaponAssociatedWith() => Handle($"{WearableTable}.m_hWeaponAssociatedWith");
@@ -2502,7 +2502,7 @@ public sealed partial class EntityState
     /// <c>m_fEffects</c> at all** — because `CEconWearable::Spawn` adds it on the CLIENT, for every
     /// wearable any client creates, so it never needs to travel. The other half is
     /// <c>SchemaClasses.BoneMergesItself</c>, which derives the same thing from the class the way
-    /// the engine does; `DemoTimeline` combines them.
+    /// the engine does; `ReceivedPose` combines them.
     ///
     /// Using this alone sent every hat, cosmetic and powerup bottle down the transform path and
     /// broke the viewer outright.
@@ -2514,7 +2514,7 @@ public sealed partial class EntityState
     /// <remarks>
     /// The other half is the class: <c>CEconWearable::Spawn</c> (<c>econ_wearable.cpp:115-116</c>) and
     /// <c>CBaseCombatWeapon::Spawn</c> (<c>basecombatweapon_shared.cpp:229</c>) add it on the client, outside any server
-    /// guard; `DemoTimeline` combines them (B69).
+    /// guard; `ReceivedPose` combines them (B69).
     /// </remarks>
     public bool IsBoneMergeFastCull => (Effects() & BoneMergeFastCull) != 0;
 
@@ -3512,8 +3512,8 @@ public sealed partial class EntityState
         //
         // **Every projectile in the game arrives this way and every one of them was dropped.**
         // `CTFBaseRocket` declares its own origin and angles (`tf_weaponbase_rocket.cpp:43`), so a
-        // rocket's position was invisible to this method, `DemoTimeline` returned before creating a
-        // track, and 3,846 rocket updates in `z1800` produced nothing to draw. The named tables are
+        // rocket's position was invisible to this method, the reader returned before making a
+        // prop, and 3,846 rocket updates in `z1800` produced nothing to draw. The named tables are
         // still tried FIRST, because a player's local/non-local pair genuinely has a priority
         // between them that this fallback must not disturb.
         string suffix = $".{OriginProperty}";
@@ -3632,7 +3632,7 @@ public sealed partial class EntityState
     /// wire into it, writing only what each names (`RecvTable_Decode`, `FUN_18018b740`), so a re-entry keeps what both
     /// omit. `EntityStateTable.Apply` calls this for a new object and a full packet's restatement (the engine recreates
     /// it, B877) — and for nothing else: review 7 also forgot on a buffer this reader "did not hold" (B896), a case the
-    /// timeline's route never meets (B880 review 8). B245's bonesaw is held by its baseline's `m_iState 1`, not by this.
+    /// full route never meets (B880 review 8). B245's bonesaw is held by its baseline's `m_iState 1`, not by this.
     /// A forgotten entity holds no decoded time either (<see cref="NoteTickEncodedTimes(int)"/>).
     ///
     /// **The sequence counter is deliberately NOT reset.** It orders writes so the most recent

@@ -930,8 +930,7 @@ public sealed class PlayerFogConformanceTests
 
         Play(host, 3);
 
-        ((host.MonitorsDrawn[0].EntityIndex, host.MonitorsDrawn[0].HasDrawnFog), (host.MonitorsDrawn[1].EntityIndex, host.MonitorsDrawn[1].HasDrawnFog), host.MonitorsDrawn.Count)
-            .ShouldBe(((201, true), (200, true), 2));
+        host.MonitorsDrawn.Select(camera => camera.EntityIndex).ShouldBe([201, 200]);
     }
 
     /// <summary>
@@ -946,7 +945,7 @@ public sealed class PlayerFogConformanceTests
         Play(host, 3);
 
         ScenePointCamera drawn = host.MonitorsDrawn.ShouldHaveSingleItem();
-        (drawn.EntityIndex, drawn.HasDrawnFog, drawn.DrawnFog).ShouldBe((200, true, (SceneFog?)null));
+        (drawn.EntityIndex, drawn.DrawnFog).ShouldBe((200, (SceneFog?)null));
     }
 
     /// <summary>

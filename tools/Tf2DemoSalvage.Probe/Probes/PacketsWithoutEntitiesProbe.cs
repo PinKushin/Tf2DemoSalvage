@@ -11,7 +11,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// Packet commands after the first entity snapshot that carry no <c>svc_PacketEntities</c> (B891 round 12, Fable).
 /// </summary>
 /// <remarks>
-/// **Why**: the timeline's read grid notes every packet command, and before round 12 it took the next one after a
+/// **Why**: the demo's read grid notes every packet command, and before round 12 it took the next one after a
 /// leave as the read that relinks a move child (`LocalVisionHistory.RelinkAfter` now takes the next holding
 /// entities). Only a packet holding `svc_PacketEntities` runs
 /// `CL_ReadPreserveEnt` or `PostDataUpdate`, so a packet without one relinks nothing. **Control**: the packets that
@@ -73,7 +73,7 @@ public sealed class PacketsWithoutEntitiesProbe : IProbe
 
         foreach (DemoCommand command in DemoCommandReader.Read(bytes.AsMemory(DemoHeader.SizeBytes)))
         {
-            // The timeline's own route, every command it walks, so the decode state is production's.
+            // The demo's own route, every command it walks, so the decode state is production's.
             if (DemoStringTables.MessagesOf(command, state) is not { } messages)
             {
                 continue;

@@ -13,7 +13,7 @@ using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
-/// <summary>A probe's timeline is the viewer's: its install, found as the viewer finds it, and the watcher's interp (B874).</summary>
+/// <summary>A probe's demo is the viewer's: its install, found as the viewer finds it, and the watcher's interp (B874).</summary>
 /// <remarks>
 /// **Here and not in `Core.Tests`, synthetic ones included** (D38, review 3): every test here asks <see cref="ProbeInstall"/>,
 /// which is in the probe tool, and only this assembly references it — `Core.Tests` references Core alone, and the tool
@@ -272,7 +272,7 @@ public sealed class ProbeInstallTests
         GameContent none = ProbeInstall.Open(folder: null, output: null);
         byte[] demo = SyntheticPlayer.ScoutJump();
 
-        double Window(ClientInterp interp) => ProbeInstall.Timeline(demo, none, interp).Interpolation.AmountAt(100);
+        double Window(ClientInterp interp) => ProbeInstall.Play(demo, none, interp).Interpolation.AmountAt(100);
 
         Window(new ClientInterp(0f, 0f, 66f)).ShouldNotBe(Window(new ClientInterp()));
     }

@@ -98,7 +98,7 @@ public sealed class WeaponPropModels
             // TF_DLL`, the server's (econ_entity.cpp:382-420), as is `InternalSetPlayerDisplayModel` from `Spawn`
             // (econ_wearable.cpp:66-111): the server resolves the item with the wearer's backpack style and networks the
             // result. `CTFWearable::GetWorldModelIndex` draws `m_nWorldModelIndex`, the creating update's `m_nModelIndex`
-            // (tf_item_wearable.cpp:453-509, :800-805), which the timeline already latched; when that is 0 it returns
+            // (tf_item_wearable.cpp:453-509, :800-805), which the host already latched; when that is 0 it returns
             // `m_nModelIndex` (:455), and a wire naming no model draws nothing.
             if (prop.ItemDefinitionIndex is null || prop.TfWearable)
             {

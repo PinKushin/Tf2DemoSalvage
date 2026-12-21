@@ -93,8 +93,8 @@ public sealed class FogDecodeTests
     /// <summary>The fog the host draws at the end of a demo, or a skip when the demo is absent.</summary>
     private static SceneFog OnlyFog(string name)
     {
-        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo(name));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo(name));
 
-        return timeline.At(timeline.LastTick - 1).WorldFog.ShouldNotBeNull();
+        return played.At(played.LastTick - 1).WorldFog.ShouldNotBeNull();
     }
 }

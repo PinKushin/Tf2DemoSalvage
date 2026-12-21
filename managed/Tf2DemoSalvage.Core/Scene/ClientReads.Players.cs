@@ -94,7 +94,7 @@ internal static partial class ClientReads
     /// <remarks>
     /// **Every frame's player keeps its lists for the life of the demo, and they almost never change** (B433): on z1800 the
     /// per-frame item copies were 2.19 million `SceneItem`s, 2.21 million wires and 315 thousand lists — ~340 MB of the
-    /// timeline's 1.1 GB — and the gesture slots another 315 thousand. Both element types are immutable records with
+    /// 1.1 GB then held for the whole demo — and the gesture slots another 315 thousand. Both element types are immutable records with
     /// structural equality (an item's wire compares by value), so handing one instance to two frames is indistinguishable
     /// to every reader.
     /// </remarks>
@@ -669,7 +669,7 @@ internal static partial class ClientReads
 
     /// <summary>
     /// What `CalcMainActivity` and `HandleJumping` read off a player beyond his flags, speed and water (B437): the inputs the
-    /// timeline's body loop gathers, asked by the host's anim state (D283 step 6) so the two read one rule.
+    /// host's anim state asks for (D283 step 6).
     /// </summary>
     /// <param name="player">The player's entity index.</param>
     /// <param name="entities">The entity table.</param>
@@ -952,7 +952,7 @@ internal static partial class ClientReads
             entities.Resolve(rules?.Integer(ItHandleProperty)),
             HidesDominationIcons(server));
 
-    /// <summary>What one update hands a player's overhead icons (B765), for the timeline and the host alike (D293).</summary>
+    /// <summary>What one update hands a player's overhead icons (B765).</summary>
     internal static OverheadInputs OverheadInputsFor(
         EntityState player, EntityState? resource, int? recorderSlot, int? recorderTeam, OverheadFrame frame)
     {

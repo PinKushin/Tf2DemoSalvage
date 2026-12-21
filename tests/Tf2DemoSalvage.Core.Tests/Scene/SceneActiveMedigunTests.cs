@@ -10,7 +10,7 @@ public sealed class SceneActiveMedigunTests
     [Test]
     public void PlayersAt_AMedigunInHand_CarriesItsHealTargetAndCharge()
     {
-        ScenePlayer[] players = [.. DemoTimeline.Build(SyntheticPlayer.DemoWithMedigun(0.75f)).PlayersAt(100).OrderBy(player => player.EntityIndex)];
+        ScenePlayer[] players = [.. PlayedDemo.Build(SyntheticPlayer.DemoWithMedigun(0.75f)).PlayersAt(100).OrderBy(player => player.EntityIndex)];
 
         (players[0].ActiveMedigun, players[1].ActiveMedigun).ShouldBe((((int?)2, 0.75f), ((int? HealTarget, float Charge)?)null));
     }

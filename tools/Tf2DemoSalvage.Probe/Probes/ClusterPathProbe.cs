@@ -16,7 +16,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// <summary>How often a first-person eye changes PVS cluster, and what one re-mark costs — the PVS walk's miss path (B259).</summary>
 /// <remarks>
 /// **The eye is the RECORDED one, a tick at a time**: the player's origin plus its view offset (68 when the demo sends
-/// none), from <see cref="DemoTimeline.PlayersAt(int)"/>. The viewer's first-person camera is interpolated between ticks, so
+/// none), from <see cref="PlayedDemo.PlayersAt(int)"/>. The viewer's first-person camera is interpolated between ticks, so
 /// a boundary is crossed in the same number of places; what this misses is a crossing and recrossing inside one tick.
 ///
 /// **The cost is the production instrument**, <see cref="WorldVisibility.MarkTicks"/>, read after a <see cref="WorldVisibility.Leaves"/>
@@ -53,13 +53,13 @@ public sealed class ClusterPathProbe : IProbe
         ReadOnlyMemory<byte> file = File.ReadAllBytes(map);
         BspLeafTree tree = BspLeafTree.Read(file);
         BspVisibility pvs = BspVisibility.Read(file);
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(demo), output);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(demo), output);
 
         List<(int Tick, int Cluster, (float X, float Y, float Z) Eye)> path = [];
 
         for (int tick = from; tick <= to; tick++)
         {
-            foreach (ScenePlayer player in timeline.PlayersAt(tick))
+            foreach (ScenePlayer player in played.PlayersAt(tick))
             {
                 if (player.EntityIndex == entity)
                 {

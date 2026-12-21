@@ -2752,13 +2752,13 @@ public sealed class ViewerSessionTests
     [TestCase(false, false)]
     public void IsSourceTv_ADemoWithNoRecordedView_IsTrueOnlyWhenItsServerInfoSaysSo(bool sourceTv, bool expected)
     {
-        DemoMoments timeline = Hosted.Build(Core.Tests.SyntheticDemo.From(
+        DemoMoments whole = Hosted.Build(Core.Tests.SyntheticDemo.From(
             Core.Tests.SyntheticDemo.DefaultProtocol,
             Core.Tests.SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
             Core.Tests.SyntheticDemo.Packet(Core.Tests.SyntheticDemo.DefaultProtocol, 0, Info(sourceTv))));
-        timeline.HasRecordedView.ShouldBeFalse("the control: neither demo recorded a view");
+        whole.HasRecordedView.ShouldBeFalse("the control: neither demo recorded a view");
 
-        timeline.IsSourceTv.ShouldBe(expected);
+        whole.IsSourceTv.ShouldBe(expected);
     }
 
     /// <summary>A ServerInfo, SourceTV or not.</summary>
@@ -3647,7 +3647,7 @@ public sealed class ViewerSessionTests
             rig.Session.Presenter.FinishSkip();
         }
 
-        DemoMoments timeline = rig.Session.Presenter.Client.ShouldNotBeNull();
+        DemoMoments whole = rig.Session.Presenter.Client.ShouldNotBeNull();
         rig.Transport.Scrub(300);
         rig.Session.Presenter.FinishSkip();
         rig.Transport.PressPlayPause(true);
@@ -3672,7 +3672,7 @@ public sealed class ViewerSessionTests
         // Facing +X over his own place at x 1000 (no killer, no corpse, no wall), the eye is the chase distance behind it.
         for (int frame = 1; frame < eyes.Count; frame++)
         {
-            double seconds = (eyes[frame].Tick - eyes[frame - 1].Tick) * timeline.IntervalPerTick;
+            double seconds = (eyes[frame].Tick - eyes[frame - 1].Tick) * whole.IntervalPerTick;
             float was = 1000f - eyes[frame - 1].Eye.X;
 
             (1000f - eyes[frame].Eye.X).ShouldBe((float)Math.Min(was + (seconds * 48d), 96d), 0.01f, $"frame {frame} backed off by its {seconds:0.0000} s; {string.Join(", ", eyes.Select(static eye => $"{eye.Tick:0.00}:{1000f - eye.Eye.X:0.00}"))}");

@@ -10,10 +10,10 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// **Every reader at the playback frame the engine reads a command on** (B880 review 13b, item 4). `CDemoPlayer::ReadPacket`
 /// (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1800741e0</c>) holds a command whose tick is past the playback tick only
 /// once the signon state is 6, which the first full <c>PacketEntities</c> sets (<c>0x18006ac80</c>:
-/// <c>if ( state == 5 ) SetSignonState( 6, … )</c>). Asserted on what the timeline hands its readers: the tick of each
+/// <c>if ( state == 5 ) SetSignonState( 6, … )</c>). Asserted on what the demo hands its readers: the tick of each
 /// recorded view, which `DemoPlayer` plays and the camera draws.
 /// </summary>
-public sealed class FirstFullSnapshotTimelineTests
+public sealed class FirstFullSnapshotFrameTests
 {
     /// <summary>
     /// The full packet at demo 6 is read at frame 0, and so is drawn from playback start; a later packet at demo 6 is held
@@ -22,13 +22,13 @@ public sealed class FirstFullSnapshotTimelineTests
     [Test]
     public void Build_AFullFirstPacketThenAPacketAtItsTick_ReadsTheFirstAtZeroAndHoldsTheSecond()
     {
-        DemoTimeline timeline = DemoTimeline.Build(Demo(
+        PlayedDemo played = PlayedDemo.Build(Demo(
             Full(SyntheticViews.Packet(6, (6f, 0f, 0f))),
             SyntheticViews.Packet(6, (60f, 0f, 0f)),
             SyntheticViews.Packet(7, (7f, 0f, 0f))));
 
-        PacketTicks(timeline).ShouldBe([0, 6, 7]);
-        timeline.RecordedViewAt(0)!.Value.Origin.X.ShouldBe(6f, "the first snapshot drawn at frame 0");
+        PacketTicks(played).ShouldBe([0, 6, 7]);
+        played.RecordedViewAt(0)!.Value.Origin.X.ShouldBe(6f, "the first snapshot drawn at frame 0");
     }
 
     /// <summary>
@@ -38,17 +38,17 @@ public sealed class FirstFullSnapshotTimelineTests
     [Test]
     public void Build_AFirstPacketThatIsNotFull_ReadsOnAtZeroThroughTheFirstFullPacket()
     {
-        DemoTimeline timeline = DemoTimeline.Build(Demo(
+        PlayedDemo played = PlayedDemo.Build(Demo(
             SyntheticViews.Packet(5, (5f, 0f, 0f)),
             With(SyntheticViews.Packet(6, (6f, 0f, 0f)), new PacketEntitiesMessage(64, true, 5, false, 0, 0, false, default)),
             Full(SyntheticViews.Packet(8, (8f, 0f, 0f))),
             SyntheticViews.Packet(9, (9f, 0f, 0f))));
 
-        PacketTicks(timeline).ShouldBe([0, 0, 0, 9]);
+        PacketTicks(played).ShouldBe([0, 0, 0, 9]);
     }
 
-    private static int[] PacketTicks(DemoTimeline timeline) =>
-        [.. timeline.PreRead.ViewCommands.Where(static command => command.Type == DemoCommandType.Packet).Select(static command => command.Tick)];
+    private static int[] PacketTicks(PlayedDemo played) =>
+        [.. played.PreRead.ViewCommands.Where(static command => command.Type == DemoCommandType.Packet).Select(static command => command.Tick)];
 
     private static DemoCommand Full(DemoCommand packet) => packet with { Payload = SyntheticDemo.SignonFull().Payload };
 

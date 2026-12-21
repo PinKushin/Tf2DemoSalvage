@@ -10,8 +10,8 @@ public sealed class SceneIdEntityTests
     [Test]
     public void IdEntitiesAt_ADroppedWeaponAndAReviveMarker_ReadEveryField()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithIdEntities());
-        IReadOnlyList<SceneIdEntity> found = timeline.IdEntitiesAt(100);
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithIdEntities());
+        IReadOnlyList<SceneIdEntity> found = played.IdEntitiesAt(100);
 
         found.Count.ShouldBe(2);
         found[0].ShouldBe(new SceneIdEntity(60, SceneIdEntityKind.DroppedWeapon)
@@ -46,7 +46,7 @@ public sealed class SceneIdEntityTests
     [Test]
     public void RulesAt_TheRespawnWaveArraysAndRobotLogic_AreReadPerTeam()
     {
-        SceneGameRules rules = DemoTimeline.Build(SyntheticPlayer.DemoWithIdEntities()).RulesAt(100);
+        SceneGameRules rules = PlayedDemo.Build(SyntheticPlayer.DemoWithIdEntities()).RulesAt(100);
 
         rules.NextRespawnWave.ShouldBe((120.5f, 131.25f));
         rules.TeamRespawnWaveTimes.ShouldBe((6f, -1f));

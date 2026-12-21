@@ -163,8 +163,8 @@ public sealed class DemoPacketReader(IEnumerable<DemoCommand> commands) : IDispo
 
     /// <summary>
     /// Every command, in file order, read as the sign-on phase reads: nothing waits, each packet is returned and every
-    /// other command handed over as it passes. The whole-recording timeline reads this way (D283 step 2), because it is
-    /// built ahead of playback and places each command at its own read tick (`EntityStateTable.ReadAt`).
+    /// other command handed over as it passes. A reader that runs
+    /// ahead of playback places each command at its own read tick (`EntityStateTable.ReadAt`).
     /// </summary>
     /// <param name="commands">The demo's commands, in file order.</param>
     /// <returns>The same commands, in the same order, pulled no further than the next packet.</returns>

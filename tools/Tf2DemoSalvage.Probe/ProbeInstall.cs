@@ -185,27 +185,27 @@ public static class ProbeInstall
     /// <param name="file">The whole demo file.</param>
     /// <param name="output">Where an absent install is said, once.</param>
     /// <returns>The demo, asked by tick.</returns>
-    public static DemoTimeline Timeline(ReadOnlyMemory<byte> file, TextWriter? output) => Timeline(file, Game(output));
+    public static PlayedDemo Play(ReadOnlyMemory<byte> file, TextWriter? output) => Play(file, Game(output));
 
     /// <summary>A demo to play, with <paramref name="game"/> and the watcher's interp.</summary>
     /// <param name="file">The whole demo file.</param>
     /// <param name="game">The install.</param>
     /// <returns>The demo, asked by tick.</returns>
-    public static DemoTimeline Timeline(ReadOnlyMemory<byte> file, GameContent game) => Timeline(file, game, Interp());
+    public static PlayedDemo Play(ReadOnlyMemory<byte> file, GameContent game) => Play(file, game, Interp());
 
     /// <summary>A demo to play, with <paramref name="game"/> and <paramref name="interp"/>, its entity list made as the viewer makes it.</summary>
     /// <param name="file">The whole demo file.</param>
     /// <param name="game">The install.</param>
     /// <param name="interp">The watcher's `cl_interp` settings.</param>
     /// <returns>The demo, asked by tick.</returns>
-    public static DemoTimeline Timeline(ReadOnlyMemory<byte> file, GameContent game, ClientInterp interp)
+    public static PlayedDemo Play(ReadOnlyMemory<byte> file, GameContent game, ClientInterp interp)
     {
         ArgumentNullException.ThrowIfNull(game);
 
         StudioModelFacts facts = LevelFacts(file, game);
         IPlayerAppearance appearance = DemoAppearance.Ensure(NoAppearance.Instance, demo: null, game, NullLogger.Instance);
 
-        return DemoTimeline.Recorded(file.ToArray(), interp, () => new ClientEntityList(_ => false, facts.FactsOf)
+        return PlayedDemo.Recorded(file.ToArray(), interp, () => new ClientEntityList(_ => false, facts.FactsOf)
         {
             Install = () => facts,
             ClassModel = playerClass => game.Classes?.Model(playerClass),

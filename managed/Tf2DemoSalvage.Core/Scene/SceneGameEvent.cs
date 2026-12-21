@@ -22,13 +22,13 @@ public sealed record SceneGameEvent(int Tick, string Name, IReadOnlyDictionary<s
     /// <summary>
     /// `GetLocalPlayerVisionFilterFlags()` as its listeners find it: the flags of the render before the frame that read it,
     /// whose packets fire their events before that frame's `UpdateLocalPlayerVisionFlags` (`cdll_client_int.cpp:2151`).
-    /// Stamped by the host that read it (D283 group G); null from the timeline's build.
+    /// Stamped by the host that read it (D283 group G); null when no host did.
     /// </summary>
     public int? Vision { get; init; }
 
     /// <summary>
-    /// The world its listeners read while it is handled, stamped by the host that read it (D283 group G); null from the
-    /// timeline's build. `ProcessGameEvent` (engine.dll x64 `0x1801f9510`) fires it inside the packet's read.
+    /// The world its listeners read while it is handled, stamped by the host that read it (D283 group G); null when none
+    /// did. `ProcessGameEvent` (engine.dll x64 `0x1801f9510`) fires it inside the packet's read.
     /// </summary>
     public EventWorld? World { get; init; }
 

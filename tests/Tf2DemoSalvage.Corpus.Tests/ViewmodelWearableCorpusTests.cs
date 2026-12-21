@@ -26,9 +26,9 @@ public sealed class ViewmodelWearableCorpusTests
     [TestCase(20000, false, TestName = "Build_OnF12WithTheLauncherHolstered_DrawsItsViewmodelWearableNowhere")]
     public void Build_OnF12_PlacesTheBotkillersViewmodelTwinOnlyOnTheArms(int tick, bool onArms)
     {
-        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo(Match));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo(Match));
         List<SceneProp> props = [];
-        timeline.PropsAt(tick, props);
+        played.PropsAt(tick, props);
         MomentScene scene = new(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance);
         MomentInfo info = new(
             Tick: tick,
@@ -36,12 +36,12 @@ public sealed class ViewmodelWearableCorpusTests
             FirstPerson: true,
             Followed: Demoman,
             EyeCamera: null,
-            IntervalPerTick: timeline.IntervalPerTick,
-            ViewmodelFieldOfView: 54f) { Recorder = timeline.RecorderEntityIndex };
+            IntervalPerTick: played.IntervalPerTick,
+            ViewmodelFieldOfView: 54f) { Recorder = played.RecorderEntityIndex };
 
-        scene.Build(timeline.PlayersAt(tick), props, info);
+        scene.Build(played.PlayersAt(tick), props, info);
         ViewmodelSceneResult firstPerson = new ViewmodelScene().Build(
-            new HostHands(timeline.At(tick)),
+            new HostHands(played.At(tick)),
             Demoman,
             new ViewmodelPlacement(0f, 0f, 0f, 0f, 0f, 0f),
             hands: null,

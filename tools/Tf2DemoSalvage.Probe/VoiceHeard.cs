@@ -12,11 +12,11 @@ namespace Tf2DemoSalvage.Probe;
 public static class VoiceHeard
 {
     /// <summary>Every voice init and packet of a demo, in stream order.</summary>
-    /// <param name="timeline">The demo.</param>
+    /// <param name="played">The demo.</param>
     /// <returns>The heard set.</returns>
-    public static HudHeard From(DemoTimeline timeline)
+    public static HudHeard From(PlayedDemo played)
     {
-        ArgumentNullException.ThrowIfNull(timeline);
-        return HudHeard.OfVoice(timeline.VoiceInits, timeline.Voice);
+        ArgumentNullException.ThrowIfNull(played);
+        return HudHeard.OfVoice(played.VoiceInits, played.Voice);
     }
 }

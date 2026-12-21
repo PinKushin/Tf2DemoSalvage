@@ -46,16 +46,16 @@ public sealed class SpeechDuckProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
-        output.WriteLine($"{Path.GetFileName(path)}: {timeline.Voice.Count} voice packets");
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
+        output.WriteLine($"{Path.GetFileName(path)}: {played.Voice.Count} voice packets");
 
         foreach (bool off in new[] { true, false })
         {
-            Play(output, timeline, SpeechDucking.Engine with { Off = off });
+            Play(output, played, SpeechDucking.Engine with { Off = off });
         }
     }
 
-    private static void Play(TextWriter output, DemoTimeline timeline, SpeechDucking ducking)
+    private static void Play(TextWriter output, PlayedDemo played, SpeechDucking ducking)
     {
         using AudioOutput? device = AudioOutput.TryCreateLoopback(Rate, NullLogger.Instance);
 
@@ -65,9 +65,9 @@ public sealed class SpeechDuckProbe : IProbe
             return;
         }
 
-        int view = timeline.RecorderEntityIndex ?? 0;
-        HudHeard heard = VoiceHeard.From(timeline);
-        using VoicePresenter voice = new() { Interval = timeline.IntervalPerTick, FirstTick = timeline.FirstTick, OldClient = VoicePresenter.IsOldClientsDemo(timeline.Protocol, timeline.VoiceInits) };
+        int view = played.RecorderEntityIndex ?? 0;
+        HudHeard heard = VoiceHeard.From(played);
+        using VoicePresenter voice = new() { Interval = played.IntervalPerTick, FirstTick = played.FirstTick, OldClient = VoicePresenter.IsOldClientsDemo(played.Protocol, played.VoiceInits) };
 
         // The subject: a second of tone, looping, on an entity no voice uses.
         float[] tone = new float[Rate];
@@ -78,9 +78,9 @@ public sealed class SpeechDuckProbe : IProbe
         }
 
         int subject = device.Play(new SoundSample(Rate, 1, tone, Loops: true), 1f, 1f, gain: 1f, entity: -1, channel: 1);
-        int frames = (int)Math.Round(Rate * (double)timeline.IntervalPerTick);
-        int first = timeline.FirstTick;
-        int last = timeline.Frames[^1].Tick;
+        int frames = (int)Math.Round(Rate * (double)played.IntervalPerTick);
+        int first = played.FirstTick;
+        int last = played.Frames[^1].Tick;
         int ducked = 0;
         int firstDucked = -1;
         float lowest = 1f;
@@ -88,8 +88,8 @@ public sealed class SpeechDuckProbe : IProbe
 
         for (int tick = first; tick <= last; tick++)
         {
-            voice.Update(device, tick, jumped: false, (0f, 0f, 0f), (0f, -1f, 0f), (tick - first) * (double)timeline.IntervalPerTick, view, _ => null, heard);
-            device.Update(ducking, timeline.IntervalPerTick);
+            voice.Update(device, tick, jumped: false, (0f, 0f, 0f), (0f, -1f, 0f), (tick - first) * (double)played.IntervalPerTick, view, _ => null, heard);
+            device.Update(ducking, played.IntervalPerTick);
             _ = device.Render(frames);
 
             float used = device.GainOf(subject);

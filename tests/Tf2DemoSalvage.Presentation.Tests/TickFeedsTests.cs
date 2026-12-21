@@ -6,7 +6,7 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 
 /// <summary>
 /// Which source <see cref="TickFeeds.Of"/> reads (D283 group B): a landed host's own render when there is one, the
-/// timeline's record when there is not.
+/// demo's record when there is not.
 /// </summary>
 public sealed class TickFeedsTests
 {

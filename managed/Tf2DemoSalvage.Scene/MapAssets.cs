@@ -2082,7 +2082,7 @@ public sealed class MapAssets
         // mid-match and re-uploading it, which is a hitch exactly where the viewer is trying to
         // look smooth.
         //
-        // Every model the demo uses is already known: the timeline is built before anything is
+        // Every model the demo uses is already known: the demo is pre-read before anything is
         // drawn, which is the same trade this project makes everywhere - know it all up front,
         // and playback costs nothing. TF2 launches a listen server to play a demo, so the budget
         // here is generous.

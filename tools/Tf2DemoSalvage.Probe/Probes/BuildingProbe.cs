@@ -13,7 +13,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// holds on that tick. A builder that never resolves means the read is broken, not the demo; so does no building at all,
 /// and either exits 1. The host's frame lists no players (`DemoHost` reads its frame state with none), so the builder is
 /// checked against the entity table rather than the frame. Played one tick a frame (<see cref="HostTicks.Frames(string, Tf2DemoSalvage.Scene.GameContent, System.Func{string, string?})"/>);
-/// before D283 group H it read the timeline's `BuildingsAt` over every tick.
+/// one host frame a tick.
 /// </remarks>
 public sealed class BuildingProbe : IProbe
 {
@@ -41,7 +41,7 @@ public sealed class BuildingProbe : IProbe
         int ticks = 0;
         int withBuildings = 0;
 
-        foreach ((DemoHost host, TimelineFrame frame) in HostTicks.Frames(path, ProbeInstall.Game(output)))
+        foreach ((DemoHost host, HostFrame frame) in HostTicks.Frames(path, ProbeInstall.Game(output)))
         {
             int tick = host.PlaybackTick;
             ticks++;

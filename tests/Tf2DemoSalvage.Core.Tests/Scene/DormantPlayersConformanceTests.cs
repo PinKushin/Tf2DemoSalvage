@@ -23,7 +23,7 @@ public sealed class DormantPlayersConformanceTests
     [TestCase(2, false)]
     public void DormantPlayersAt_APlayerWhoLeftThePvs_IsHeldAtHisLastOriginAndLife(int lifeState, bool alive)
     {
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticPlayer.DemoOfGestures(
                 Interval,
                 SceneTeams.Red,
@@ -34,19 +34,19 @@ public sealed class DormantPlayersConformanceTests
                 new SyntheticPlayer.GestureSnapshot(110, 0f, PlayerActivityState.OnGround) { Dormant = true }),
             client: NoWindow);
 
-        timeline.DormantPlayersAt(100).ShouldBeEmpty("the control: in the PVS, he is a player, not a dormant one");
+        played.DormantPlayersAt(100).ShouldBeEmpty("the control: in the PVS, he is a player, not a dormant one");
 
-        SceneDormantPlayer dormant = timeline.DormantPlayersAt(110).ShouldHaveSingleItem();
+        SceneDormantPlayer dormant = played.DormantPlayersAt(110).ShouldHaveSingleItem();
 
         (dormant.EntityIndex, dormant.X, dormant.Z, dormant.IsAlive).ShouldBe((1, 80f, 0f, alive));
-        timeline.PlayersAt(110).ShouldBeEmpty("no one draws a dormant player");
+        played.PlayersAt(110).ShouldBeEmpty("no one draws a dormant player");
     }
 
     /// <remarks>**Re-entered, he is a player again and no longer dormant.** Dormant at 110 and 120, back at 130.</remarks>
     [Test]
     public void DormantPlayersAt_WhileDormantAndAfterReEntering_ListsHimThenNone()
     {
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticPlayer.DemoOfGestures(
                 Interval,
                 SceneTeams.Red,
@@ -59,8 +59,8 @@ public sealed class DormantPlayersConformanceTests
                 new SyntheticPlayer.GestureSnapshot(130, 0f, PlayerActivityState.OnGround) { X = 90f }),
             client: NoWindow);
 
-        timeline.DormantPlayersAt(110).ShouldHaveSingleItem("the control: he is dormant");
-        timeline.DormantPlayersAt(120).ShouldHaveSingleItem();
-        timeline.DormantPlayersAt(130).ShouldBeEmpty();
+        played.DormantPlayersAt(110).ShouldHaveSingleItem("the control: he is dormant");
+        played.DormantPlayersAt(120).ShouldHaveSingleItem();
+        played.DormantPlayersAt(130).ShouldBeEmpty();
     }
 }

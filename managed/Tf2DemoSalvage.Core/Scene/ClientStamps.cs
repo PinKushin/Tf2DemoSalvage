@@ -5,7 +5,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>
 /// What a prop's client stamps at its data updates, on its own clock: the chamber's start, the sprite's ramps, the item's
-/// receive and the `m_fEffects` receive. One rule for the timeline's tracks and the host's entities both (D283, D293).
+/// receive and the `m_fEffects` receive.
 /// </summary>
 internal static class ClientStamps
 {

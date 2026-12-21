@@ -138,7 +138,7 @@ public sealed class MomentCostLog
     /// <param name="phases">What <c>MomentScene.Build</c> measured.</param>
     /// <param name="playerTicks">What PlayersAt cost, of that total (B258).</param>
     /// <param name="sampleTicks">
-    /// Reading the tick's players and props off the timeline, which is measured outside
+    /// Reading the tick's players and props off the host, which is measured outside
     /// <paramref name="phases"/> and is its own column — 2 to 6.5 ms in the breakdowns seen so far,
     /// so dropping it would hide a real cost.
     /// </param>

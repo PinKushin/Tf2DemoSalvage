@@ -198,8 +198,8 @@ internal static partial class ClientReads
     /// <summary>
     /// What a corpse is made of, read once, off the ragdoll and the player as the client holds them when its
     /// `OnDataChanged( DATA_UPDATE_CREATED )` builds it (`CreateTFRagdoll`, `c_tf_player.cpp:681-930`; later updates build
-    /// nothing, `:1267-1274`): at the frame's data-change events, by the one <see cref="CorpseFeed"/> both paths run (D283
-    /// group F round 5), the timeline's frame a read tick and the host's a host frame. Its last tick is
+    /// nothing, `:1267-1274`): at the frame's data-change events, by <see cref="CorpseFeed"/> (D283
+    /// group F round 5). Its last tick is
     /// <see cref="CorpseFeed.Open"/>, the caller's to close.
     /// </summary>
     /// <param name="corpse">The `CTFRagdoll`.</param>
@@ -251,7 +251,7 @@ internal static partial class ClientReads
         // Measured on `serveme-627619-stv-2026-08-07`: 150 of 159 corpses have their player's
         // wearables present on the tick they appear, 531 in total. The nine that do not are
         // players the recorder could not see.
-        // **The engine's order, whoever walks them**, the host's table or the timeline's tracks: the dead player's own lists.
+        // **The engine's order**: the dead player's own lists.
         // The body's passes walk `GetWeapon( i )` up `m_hMyWeapons` (`tf_weaponbase.cpp:6202`) and `GetWearable( i )` up
         // `m_hMyWearables` (`econ_wearable.cpp:300`), so weapons in the one, then wearables in the other; the attachments walk
         // `m_hMyWearables` DOWN (`c_tf_player.cpp:10176`). A child in neither list is on neither walk, so it is dropped; only a

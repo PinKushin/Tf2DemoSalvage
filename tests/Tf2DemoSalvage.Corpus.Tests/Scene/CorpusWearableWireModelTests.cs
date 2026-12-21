@@ -29,7 +29,7 @@ public sealed class CorpusWearableWireModelTests
     [Test]
     public void Resolve_EveryWearableInZ1800_DrawsItsWireModel()
     {
-        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("z1800"));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo("z1800"));
         WeaponModels weapons = GameContent.Open(GameInstall.Require(), NullLoggerFactory.Instance).Weapons;
         WeaponPropModels resolver = new();
         List<SceneProp> props = [];
@@ -38,10 +38,10 @@ public sealed class CorpusWearableWireModelTests
         HashSet<(int Item, string Model)> itemDiffers = [];
         List<string> redrawn = [];
 
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick += Step)
+        for (int tick = played.FirstTick; tick <= played.LastTick; tick += Step)
         {
-            timeline.PropsAt(tick, props);
-            timeline.PlayersAt(tick, players);
+            played.PropsAt(tick, props);
+            played.PlayersAt(tick, players);
             List<SceneProp> before = [.. props];
 
             resolver.Resolve(props, players, weapons.For, weapons.WorldDisplayModel);

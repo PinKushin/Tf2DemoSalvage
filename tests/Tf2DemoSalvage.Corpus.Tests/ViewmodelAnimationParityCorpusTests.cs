@@ -31,7 +31,7 @@ public sealed class ViewmodelAnimationParityCorpusTests
     [Test]
     public void ViewmodelAt_AcrossAMatch_ReportsAParityThatChanges()
     {
-        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("cp_process_f12"));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo("cp_process_f12"));
 
         HashSet<int> parities = [];
         HashSet<int> starts = [];
@@ -40,11 +40,11 @@ public sealed class ViewmodelAnimationParityCorpusTests
 
         // Every player present, because which one the recording followed is not this test's
         // business — sampling one is how a test ends up measuring a spectator who never fires.
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick && (parities.Count < 2 || starts.Count < 2); tick += 8)
+        for (int tick = played.FirstTick; tick <= played.LastTick && (parities.Count < 2 || starts.Count < 2); tick += 8)
         {
-            foreach (ScenePlayer player in timeline.PlayersAt(tick))
+            foreach (ScenePlayer player in played.PlayersAt(tick))
             {
-                if (timeline.ViewmodelAt(tick, player.EntityIndex) is not { } viewmodel)
+                if (played.ViewmodelAt(tick, player.EntityIndex) is not { } viewmodel)
                 {
                     continue;
                 }

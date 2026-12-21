@@ -107,7 +107,7 @@ internal static class SyntheticWeapon
                 SyntheticDemo.DefaultProtocol,
                 0,
 
-                // **`svc_ServerInfo` first, because the timeline needs a tick interval.** Every
+                // **`svc_ServerInfo` first, because the demo needs a tick interval.** Every
                 // other synthetic fixture sends one; leaving it out here produced no tracks at all
                 // and looked exactly like the entity being filtered.
                 ServerInfo(),
@@ -127,7 +127,7 @@ internal static class SyntheticWeapon
 
                     // **From the array, never a literal.** The decoder reads exactly this many
                     // entities and stops; a hardcoded 1 against two encoded entities read the owner,
-                    // never reached the weapon, and reported an empty timeline — which looks
+                    // never reached the weapon, and reported an empty demo — which looks
                     // identical to the entity being filtered out by the code under test.
                     UpdatedEntries: entities.Length,
                     LengthBits: bits,
@@ -256,7 +256,7 @@ internal static class SyntheticWeapon
     /// `m_iState`**. So its owner drew a medigun and a melee weapon in the same hand.
     ///
     /// **The class gets the instance baseline the real one has** (B880 review 8): `CTFBonesaw`'s, read through the
-    /// timeline's route (the `dem_stringtables` block, B452), states `m_iState 1`, `WEAPON_IS_CARRIED_BY_PLAYER`, and
+    /// demo's route (the `dem_stringtables` block, B452), states `m_iState 1`, `WEAPON_IS_CARRIED_BY_PLAYER`, and
     /// every one of those re-entries decodes it from there (`reentry-fields`). Until review 8 this fixture had none, on
     /// a probe's report that the real class had none (68 of 363 — the probe skipped the block, B896), and the
     /// re-entry's "reset" was this reader forgetting; the engine keeps the object (`CL_CopyNewEntity`, engine.dll x64
@@ -385,7 +385,7 @@ internal static class SyntheticWeapon
     /// <summary><c>WEAPON_IS_CARRIED_BY_PLAYER</c>, <c>shareddefs.h:297</c>: what the real bonesaw's baseline states.</summary>
     public const int WeaponCarriedByPlayer = 1;
 
-    /// <summary>The <c>svc_ServerInfo</c> a timeline needs to know its tick rate.</summary>
+    /// <summary>The <c>svc_ServerInfo</c> a demo needs to know its tick rate.</summary>
     private static ServerInfoMessage ServerInfo() => new(
         NetworkProtocol: SyntheticDemo.DefaultProtocol,
         ServerCount: 1,

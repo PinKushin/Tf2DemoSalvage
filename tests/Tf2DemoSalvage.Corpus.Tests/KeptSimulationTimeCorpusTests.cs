@@ -37,10 +37,10 @@ public sealed class KeptSimulationTimeCorpusTests
             return;
         }
 
-        DemoTimeline timeline = CorpusPlay.Of(path);
+        PlayedDemo played = CorpusPlay.Of(path);
         List<SceneProp> drawn = [];
 
-        timeline.PropsAt(Tick, drawn);
+        played.PropsAt(Tick, drawn);
 
         ScenePose pose = drawn.SingleOrDefault(prop => prop.EntityIndex == Entity).ShouldNotBeNull($"entity {Entity} drawn at {Tick}").Pose;
 
@@ -56,5 +56,5 @@ public sealed class KeptSimulationTimeCorpusTests
     }
 
     // The POV case (entity 534 at 13,596 on `tf2-2026-pub-pov-clean`, review 10 item 2) is now synthetic, D38:
-    // `ClientClockTimelineTests.PropsAt_ADriftInsideTheLimit_DrawsAtTheFirstOffsetsTarget` (B880 review 12d, item 3).
+    // `ClientClockPlaybackTests.PropsAt_ADriftInsideTheLimit_DrawsAtTheFirstOffsetsTarget` (B880 review 12d, item 3).
 }

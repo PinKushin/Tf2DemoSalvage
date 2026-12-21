@@ -17,11 +17,11 @@ internal static class CorpusPlay
     /// <param name="path">Full path to the demo.</param>
     /// <returns>The demo, asked by tick.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="path"/> is <c>null</c>.</exception>
-    public static DemoTimeline Of(string path)
+    public static PlayedDemo Of(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
 
         // No install, and the interpolation Valve's defaults give.
-        return DemoTimeline.Recorded(File.ReadAllBytes(path), new ClientInterp(), static () => new ClientEntityList(_ => false));
+        return PlayedDemo.Recorded(File.ReadAllBytes(path), new ClientInterp(), static () => new ClientEntityList(_ => false));
     }
 }

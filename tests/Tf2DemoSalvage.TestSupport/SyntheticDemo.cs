@@ -345,7 +345,7 @@ internal static class SyntheticDemo
     /// reader that saw ServerInfo earlier reads it at the demo's real one. Every width that depends on the protocol
     /// then disagrees: <c>svc_TempEntities</c> states its length in 17 bits at protocol 23 and below and as a VarInt
     /// above, and the body lands nine bits from where it was written — which surfaced as a gesture event decoding to
-    /// "no class" and every gesture in a synthetic timeline silently missing (B112).
+    /// "no class" and every gesture in a synthetic demo silently missing (B112).
     /// </remarks>
     public static DemoCommand PacketAfter(ServerInfoMessage serverInfo, int tick, params INetMessage[] messages)
     {

@@ -39,19 +39,19 @@ public sealed class CameraPresenterTests
         (0, (0f, 0f, 64f)), (200, (0f, 0f, 64f))));
 
     private static (CameraPresenter Camera, FakeLoadView Window, SpectatorView Spectator) Camera(
-        DemoMoments? timeline, int tick = BothAlive, System.Func<Core.Net.ServerConVars?>? server = null)
+        DemoMoments? played, int tick = BothAlive, System.Func<Core.Net.ServerConVars?>? server = null)
     {
         // The camera reads the client where the frame drawn left it.
-        timeline?.Run(tick, playing: true);
+        played?.Run(tick, playing: true);
 
         FakeLoadView window = new() { Window = new CameraWindow(tick, tick, 1280, 720, false) };
         SpectatorView spectator = new(NullLogger.Instance)
         {
-            Eyes = timeline is null ? null : new DemoEyes(timeline),
+            Eyes = played is null ? null : new DemoEyes(played),
         };
 
         CameraPresenter camera = new(
-            window, spectator, NullLoggerFactory.Instance, () => window.Window, () => timeline, server ?? (static () => null), static () => null,
+            window, spectator, NullLoggerFactory.Instance, () => window.Window, () => played, server ?? (static () => null), static () => null,
             static () => new ViewerSettings());
 
         return (camera, window, spectator);
@@ -72,7 +72,7 @@ public sealed class CameraPresenterTests
     [Test]
     public void EnterCamera_WithNobodyToFollow_SaysWhyAndLeavesTheModeAlone()
     {
-        (CameraPresenter camera, FakeLoadView window, _) = Camera(timeline: null);
+        (CameraPresenter camera, FakeLoadView window, _) = Camera(played: null);
 
         camera.EnterCamera(CameraMode.ThirdPerson).ShouldBeTrue("the key was the camera's whether or not it could be entered");
 
@@ -128,14 +128,14 @@ public sealed class CameraPresenterTests
     [Test]
     public void EffectiveMode_InTheEyesOfADeadTarget_IsTheChaseWhileTheModeAskedForStays()
     {
-        DemoMoments timeline = SourceTv();
-        (CameraPresenter camera, FakeLoadView window, SpectatorView spectator) = Camera(timeline);
+        DemoMoments played = SourceTv();
+        (CameraPresenter camera, FakeLoadView window, SpectatorView spectator) = Camera(played);
         spectator.Spectating = First;
         camera.ToggleFirstPerson();
 
         camera.EffectiveMode.ShouldBe(CameraMode.FirstPerson, "the control: alive at this tick");
 
-        timeline.Run(FirstDead, playing: true);
+        played.Run(FirstDead, playing: true);
         window.Window = new CameraWindow(FirstDead, FirstDead, 1280, 720, false);
 
         camera.Mode.ShouldBe(CameraMode.FirstPerson);

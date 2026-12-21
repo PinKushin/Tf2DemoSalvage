@@ -14,10 +14,10 @@ public sealed class TonemapCorpusTests
     [Test]
     public void TonemapAt_F12AcrossARoundRestart_IsTheMapsValuesThenTheCvarsThenTheMapsAgain()
     {
-        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("demostf-cp_process_f12-2026-08-08-2207"));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo("demostf-cp_process_f12-2026-08-08-2207"));
         SceneTonemap configured = new(true, 0.5f, true, 0.7f, true, 0.5f);
 
-        TonemapFeed tonemap = timeline.At(20100).Tonemap;
+        TonemapFeed tonemap = played.At(20100).Tonemap;
 
         tonemap.At(100).ShouldBe(configured);
         tonemap.At(340).ShouldBe(default(SceneTonemap), "a fresh controller sends zeros until configured");

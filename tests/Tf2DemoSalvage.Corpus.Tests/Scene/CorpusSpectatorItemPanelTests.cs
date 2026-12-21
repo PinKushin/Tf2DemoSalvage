@@ -30,7 +30,7 @@ public sealed class CorpusSpectatorItemPanelTests
             Assert.Ignore("the game is not present");
         }
 
-        using IEnumerator<(DemoHost Host, TimelineFrame Frame)> walk = Probe.HostTicks.Walk(Corpus.Demo("rgl-pug-2026-08-10-pov"));
+        using IEnumerator<(DemoHost Host, HostFrame Frame)> walk = Probe.HostTicks.Walk(Corpus.Demo("rgl-pug-2026-08-10-pov"));
         (HudViewport viewport, TfSpectatorGui gui) = Built(ItemSchema.Read(System.IO.File.ReadAllBytes(schemaPath)));
         (int Tick, int? Definition, string Label)? seen = null;
         HudState shownAt = default;

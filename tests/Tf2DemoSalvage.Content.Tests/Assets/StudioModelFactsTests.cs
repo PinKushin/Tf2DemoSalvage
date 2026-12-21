@@ -129,7 +129,7 @@ public sealed class StudioModelFactsTests
 
     /// <summary>
     /// **A failed read is remembered too** (B870 review 4): an unreadable or invalid model is read once, so every build
-    /// of the session — the whole timeline and a window walk — gets the same answer.
+    /// of the session — the whole demo and a window walk — gets the same answer.
     /// </summary>
     /// <param name="locked">Whether the read fails with `IOException` rather than returning bytes that are no model.</param>
     [TestCase(true)]

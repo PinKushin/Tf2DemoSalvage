@@ -34,7 +34,7 @@ public sealed class HudHeard
     public int CoveredAfter { get; private set; } = int.MinValue;
 
     /// <summary>
-    /// The voice packets read (`svc_VoiceData` with a body), in the order read, each as the timeline records it, compressed:
+    /// The voice packets read (`svc_VoiceData` with a body), in the order read, compressed:
     /// decoding is the presenter's (D283 group C).
     /// </summary>
     public IReadOnlyList<SceneVoice> Voice => _voice;
@@ -49,8 +49,7 @@ public sealed class HudHeard
     private readonly List<SceneVoiceInit> _voiceInits = [];
 
     /// <summary>
-    /// What a host that covered the whole file has heard of its voice: every init and packet, never pruned, as the
-    /// timeline records them.
+    /// What a host that covered the whole file has heard of its voice: every init and packet, never pruned.
     /// </summary>
     /// <param name="inits">The voice inits, in stream order.</param>
     /// <param name="voice">The voice packets, in stream order.</param>

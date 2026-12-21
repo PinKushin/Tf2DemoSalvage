@@ -87,7 +87,7 @@ public sealed class VisionVisibilityWiringTests
 
     /// <remarks>
     /// **The scene computes no flags of its own** (B873 review 7, item 2): a recorder holding the Rainblower, whose grant
-    /// the frame's flags do not carry, does not see the Balloonicorn — the timeline decides who provides, not the drawn
+    /// the frame's flags do not carry, does not see the Balloonicorn — the demo decides who provides, not the drawn
     /// list. Review 6's scene ORed the recorder's worn grants and drew it.
     /// </remarks>
     [Test]

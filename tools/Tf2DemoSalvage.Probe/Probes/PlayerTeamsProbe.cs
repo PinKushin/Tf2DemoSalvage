@@ -9,11 +9,11 @@ using Tf2DemoSalvage.Core.Tests;
 namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>
-/// Every change of each player's team, and of whether he is the recorder's enemy, as the timeline reports them (B65).
+/// Every change of each player's team, and of whether he is the recorder's enemy, as the demo reports them (B65).
 /// </summary>
 /// <remarks>
 /// **The team the skin is drawn from**: `C_TFPlayer::GetSkin` switches on `GetTeamNumber()` (c_tf_player.cpp:7795),
-/// the entity's own `m_iTeamNum`. Printing the timeline's answer per change, rather than recomputing it, is what lets a
+/// the entity's own `m_iTeamNum`. Printing the demo's answer per change, rather than recomputing it, is what lets a
 /// run before and after a change to the team's source be diffed line for line.
 /// </remarks>
 public sealed class PlayerTeamsProbe : IProbe
@@ -22,7 +22,7 @@ public sealed class PlayerTeamsProbe : IProbe
     public string Name => "player-teams";
 
     /// <inheritdoc/>
-    public string Summary => "each player's team and enemy flag as the timeline reports them, per change (B65): player-teams <demo>";
+    public string Summary => "each player's team and enemy flag as the demo reports them, per change (B65): player-teams <demo>";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -36,11 +36,11 @@ public sealed class PlayerTeamsProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
         Dictionary<int, (int? Team, bool IsEnemy)> last = [];
         int changes = 0;
 
-        foreach ((int tick, IReadOnlyList<ScenePlayer> players) in timeline.PlayersAcross())
+        foreach ((int tick, IReadOnlyList<ScenePlayer> players) in played.PlayersAcross())
         {
             foreach (ScenePlayer player in players)
             {

@@ -122,7 +122,7 @@ public sealed class PlaybackClockTests
     public void Advance_PastTheLastTick_StopsAtTheEndRatherThanRunningPast()
     {
         // The scrub bar's maximum is the last tick, and a clock that walked past it would ask the
-        // timeline for frames that do not exist - which answers with the last one anyway, so the
+        // demo for frames that do not exist - which answers with the last one anyway, so the
         // demo would appear to freeze while still claiming to play.
         PlaybackClock clock = new(intervalPerTick: 0.015f, lastTick: 100);
 
@@ -255,7 +255,7 @@ public sealed class PlaybackClockTests
     public void Constructor_AnIntervalOfZero_FallsBackToTheEngineDefault()
     {
         // **A demo with no svc_ServerInfo still has to play.** DEFAULT_TICK_INTERVAL from Valve's
-        // const.h is 0.015, and choosing it here rather than inside the timeline keeps the reader
+        // const.h is 0.015, and choosing it here rather than inside the demo keeps the reader
         // honest about what the demo actually said.
         PlaybackClock clock = new(intervalPerTick: 0f, lastTick: 100_000);
 

@@ -72,7 +72,7 @@ public static class WeaponWearableVisibility
     private static bool Keep(
         SceneProp prop, IReadOnlyList<SceneProp> drawn, IReadOnlyList<SceneProp> moment, IReadOnlyList<ScenePlayer> players)
     {
-        // `GetWeaponAssociatedWith`, which the timeline dereferenced against every entity: present means the weapon exists,
+        // `GetWeaponAssociatedWith`, which the host dereferenced against every entity: present means the weapon exists,
         // whether or not it is in the moment (a holstered one carries `EF_NODRAW` and is not).
         if (prop.WeaponAssociatedWith is not { } weapon)
         {

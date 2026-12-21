@@ -23,7 +23,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 ///
 /// So a medic whose medigun was holstered at the end of the recording had it holstered for the
 /// whole recording, and drew empty-handed at every tick. Measured on `tf2-2026-pub-pov-clean`:
-/// entity 1137's state is 2 from tick 13417 onward, and the timeline reported 1 at tick 14000 —
+/// entity 1137's state is 2 from tick 13417 onward, and the demo reported 1 at tick 14000 —
 /// while the player's own `m_hActiveWeapon` named that very entity. Two to six players contradicted
 /// themselves that way at every tick sampled.
 ///
@@ -49,13 +49,13 @@ public sealed class WeaponStateOverTimeTests
         // **The regression, stated by value.** Active at 100, holstered at 200: at tick 150 the
         // demo has said nothing but "active", so that is what a client holds. Reading the track's
         // scalar answers 1 — the state at the END — which is what drew every medic empty-handed.
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticWeapon.DemoOfStates(
                 ownerEntity: 3,
                 (100, EntityState.WeaponActive),
                 (200, WeaponCarried)));
 
-        WeaponAt(timeline, 150 + Delay).ShouldBe(
+        WeaponAt(played, 150 + Delay).ShouldBe(
             EntityState.WeaponActive,
             "at tick 150 the demo has only ever said ACTIVE; the holster is fifty ticks away");
     }
@@ -67,13 +67,13 @@ public sealed class WeaponStateOverTimeTests
         // track that answers ACTIVE always — including one that simply returned the FIRST state
         // instead of the last, which is the same bug mirrored. This is the case that separates
         // "samples the tick" from "froze at the beginning".
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticWeapon.DemoOfStates(
                 ownerEntity: 3,
                 (100, EntityState.WeaponActive),
                 (200, WeaponCarried)));
 
-        WeaponAt(timeline, 250 + Delay).ShouldBe(
+        WeaponAt(played, 250 + Delay).ShouldBe(
             WeaponCarried, "the holster was stated at 200 and nothing has contradicted it");
     }
 
@@ -83,14 +83,14 @@ public sealed class WeaponStateOverTimeTests
         // **The other direction, because a weapon is drawn as well as holstered.** A fix that
         // carried only the first keyframe's state forward would pass both tests above and fail
         // this one — the switch TO active is what puts a weapon back in a player's hands.
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticWeapon.DemoOfStates(
                 ownerEntity: 3,
                 (100, WeaponCarried),
                 (200, EntityState.WeaponActive)));
 
-        WeaponAt(timeline, 150 + Delay).ShouldBe(WeaponCarried);
-        WeaponAt(timeline, 250 + Delay).ShouldBe(EntityState.WeaponActive);
+        WeaponAt(played, 150 + Delay).ShouldBe(WeaponCarried);
+        WeaponAt(played, 250 + Delay).ShouldBe(EntityState.WeaponActive);
     }
 
     [Test]
@@ -102,10 +102,10 @@ public sealed class WeaponStateOverTimeTests
         // "this class has no instance baseline, 68 of 363" was a probe that skipped the `dem_stringtables` block — so
         // each silent re-entry restates carried, and the weapon leaves the hand. Forgetting (review 7) gave 0 here, and
         // keeping without the baseline would give ACTIVE: both are wrong, and only the buffer's 1 is the engine's.
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticWeapon.DemoOfPvsCycle(ownerEntity: 3, active: EntityState.WeaponActive));
 
-        WeaponAt(timeline, 350 + Delay).ShouldBe(
+        WeaponAt(played, 350 + Delay).ShouldBe(
             SyntheticWeapon.WeaponCarriedByPlayer,
             "the re-entry decodes its class baseline, which states carried, into the object it keeps");
     }
@@ -118,13 +118,13 @@ public sealed class WeaponStateOverTimeTests
         // `m_iState` means "unchanged" — `CL_CopyExistingEntity`, the other path in that same
         // switch. A reader that reset on every update would lose the state between switches and
         // draw nobody holding anything.
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticWeapon.DemoOfStates(
                 ownerEntity: 3,
                 (100, EntityState.WeaponActive),
                 (200, EntityState.WeaponActive)));
 
-        WeaponAt(timeline, 250 + Delay).ShouldBe(
+        WeaponAt(played, 250 + Delay).ShouldBe(
             EntityState.WeaponActive, "no leave, no reset — a delta that omits a value means it held");
     }
 
@@ -135,6 +135,6 @@ public sealed class WeaponStateOverTimeTests
     /// <remarks>
     /// Asked of the prop the host builds, drawn or not: a holstered weapon is not drawn, and says so by this field.
     /// </remarks>
-    private static int? WeaponAt(DemoTimeline timeline, int tick) =>
-        timeline.PropAt(tick, SyntheticWeapon.WeaponEntityIndex)?.WeaponState;
+    private static int? WeaponAt(PlayedDemo played, int tick) =>
+        played.PropAt(tick, SyntheticWeapon.WeaponEntityIndex)?.WeaponState;
 }

@@ -18,7 +18,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// a valid item view (`m_bInitialized`) with no definition index, and how many name definition 0.
 /// </summary>
 /// <remarks>
-/// **The production path**: `DemoTimeline.Build` with the install's `GameContent.ModelFacts`, every question recorded as the
+/// **The production path**: `PlayedDemo.Build` with the install's `GameContent.ModelFacts`, every question recorded as the
 /// build handed it — the value the code USED, not one recomputed. **The control** is the count of questions with both a
 /// valid view and a definition, which must be above zero on any demo with a TF weapon, or the instrument saw no question.
 /// <code>
@@ -58,7 +58,7 @@ public sealed class WeaponQuestionsProbe : IProbe
             }
 
             Recording facts = new(game.ModelFacts);
-            _ = DemoTimeline.Build(File.ReadAllBytes(path), models: facts);
+            _ = PlayedDemo.Build(File.ReadAllBytes(path), models: facts);
 
             int validNoDefinition = facts.Questions.Count(question => question.ItemInitialized == true && question.Item is null);
             int definitionZero = facts.Questions.Count(question => question.Item == 0);

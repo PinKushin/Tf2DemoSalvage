@@ -50,7 +50,7 @@ public sealed partial class EntityModelSet
     /// is `m_hRender != INVALID_CLIENT_RENDER_HANDLE` (`c_baseentity.h:691`), which
     /// `UpdateVisibility` sets from `ShouldDraw() &amp;&amp; !IsDormant()` (`c_baseentity.cpp:1421`).
     /// No frustum, no frame, no skeleton. Filled where it was, it held no brush entity at all, so no
-    /// door in any map was ever interpolated. `DemoTimeline` answers `ShouldInterpolate` itself now.
+    /// door in any map was ever interpolated. The client's entity answers `ShouldInterpolate` itself now.
     ///
     /// **What is left is the one consumer that genuinely wanted a cull.**
     /// `C_TFRagdoll::IsRagdollVisible` is `engine->IsBoxInViewCluster` and then `engine->CullBox`

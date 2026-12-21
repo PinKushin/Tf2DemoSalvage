@@ -43,8 +43,8 @@ public sealed class FramePresenterTests
         return new FramePresenter(models, moment, moments, sound, NullLogger.Instance, NullLogger.Instance);
     }
 
-    private static ViewFrame Frame(DemoMoments? timeline = null, int tick = 4321) =>
-        new(timeline, null, null, tick, tick, false, false, null, 1280, 720, 0.016f, 0d, true, true, true) { TransportPaused = true };
+    private static ViewFrame Frame(DemoMoments? whole = null, int tick = 4321) =>
+        new(whole, null, null, tick, tick, false, false, null, 1280, 720, 0.016f, 0d, true, true, true) { TransportPaused = true };
 
     /// <remarks>
     /// **The econ effects are decided at the pose, not the draw** (B69 g): the presenter hands the moment its decision and
@@ -132,15 +132,15 @@ public sealed class FramePresenterTests
     public void DrawOver_BeforeAndAfterTheHostReadASet_GatesTheVoiceIconsByItsValues()
     {
         byte[] demo = SyntheticPlayer.DemoOfOnePlayerWithMessagesAt((1, []), (10, [new Core.Net.SetConVarMessage([new("mp_tournament", "2")])]));
-        DemoMoments timeline = Hosted.Build(demo);
+        DemoMoments whole = Hosted.Build(demo);
         using DemoPlayback playback = new(
             SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => false), 0.25);
         FramePresenter frames = Presenter(Hosted.On(demo, playback), out MomentPresenter moments);
 
-        frames.DrawOver(Frame(timeline, 0), AlongX, new FakeFrameDevice());
+        frames.DrawOver(Frame(whole, 0), AlongX, new FakeFrameDevice());
         string before = frames.VoiceIconConVars.GetString("mp_tournament");
         playback.AdvanceTo(10, jumped: false).ShouldBeTrue();
-        frames.DrawOver(Frame(timeline, 10), AlongX, new FakeFrameDevice());
+        frames.DrawOver(Frame(whole, 10), AlongX, new FakeFrameDevice());
         string after = frames.VoiceIconConVars.GetString("mp_tournament");
         moments.Source = null;
         frames.DrawOver(Frame(), AlongX, new FakeFrameDevice());
@@ -183,8 +183,8 @@ public sealed class FramePresenterTests
     [Test]
     public void DrawOver_WithAMapLoaded_UploadsTheLightmapThenTheDecalsThenTheParticles()
     {
-        DemoMoments timeline = Hosted.OnePlayer();
-        LoadedMap map = SyntheticMap.Read(timeline.Precached);
+        DemoMoments whole = Hosted.OnePlayer();
+        LoadedMap map = SyntheticMap.Read(whole.Precached);
 
         // The light styles are the drawn host's (D283 group G), and so are the decals: a demo of one player and two decals, played
         // past the first.
@@ -203,7 +203,7 @@ public sealed class FramePresenterTests
         FakeFrameDevice device = new();
 
         frames.LevelInit(map, doPixelVisibility: true);
-        frames.DrawOver(Frame(timeline) with { Loaded = map, Game = SyntheticMap.NoInstall() }, AlongX, device);
+        frames.DrawOver(Frame(whole) with { Loaded = map, Game = SyntheticMap.NoInstall() }, AlongX, device);
 
         device.Calls.ShouldBe(
             [nameof(FakeFrameDevice.UpdateLightmap), nameof(FakeFrameDevice.UploadShotDecals), nameof(FakeFrameDevice.SetParticles)],

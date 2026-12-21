@@ -26,7 +26,7 @@ namespace Tf2DemoSalvage.Core.Tests;
 /// this wrong produces a player with no position and a test that fails for a reason unrelated to
 /// what it measures. See <c>docs/memory/a-property-name-needs-its-declaring-table.md</c>.
 ///
-/// This is a MINIMAL player, not a faithful one. It carries what the timeline reads and nothing
+/// This is a MINIMAL player, not a faithful one. It carries what the demo reads and nothing
 /// else, which is the right trade for a fixture: a test that fails should point at the property it
 /// names rather than at three hundred it does not.
 /// </remarks>
@@ -90,7 +90,7 @@ internal static class SyntheticPlayer
                 Int("m_fEffects", bits: 11),
 
                 // **Team lives here and not on DT_TFPlayer**, which is where the first draft of
-                // this fixture put it. The timeline looks for "DT_BaseEntity.m_iTeamNum" by its
+                // this fixture put it. The demo looks for "DT_BaseEntity.m_iTeamNum" by its
                 // fully qualified name, so the wrong table is not a near miss — it is silently no
                 // match, and the player comes back with a null team.
                 // See docs/memory/a-property-name-needs-its-declaring-table.md.
@@ -301,7 +301,7 @@ internal static class SyntheticPlayer
     /// <returns>A demo's bytes.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="snapshots"/> is null.</exception>
     /// <remarks>
-    /// **The bystander is what makes an omitted update expressible**: every packet still carries a player, so the timeline
+    /// **The bystander is what makes an omitted update expressible**: every packet still carries a player, so the demo
     /// records a frame where player 1 had no update — the frame the engine's `IsNoInterpolationFrame()` still holds on
     /// (`c_baseentity.h:2164-2167`). `SendPropInt( SENDINFO( m_ubInterpolationFrame ), NOINTERP_PARITY_MAX_BITS,
     /// SPROP_UNSIGNED )` (`baseentity.cpp:273`), two bits.
@@ -405,8 +405,8 @@ internal static class SyntheticPlayer
     /// <param name="Updated">Whether it updates player 1, with a new position; false leaves player 1 out of the packet.</param>
     /// <param name="NoInterp">Player 1's parity, or null where the update omits it as an unchanged field.</param>
     /// <param name="UnplacedFull">
-    /// A full packet restating both players, player 1 with no origin: its rebuilt bag has none, so the timeline's player loop
-    /// skips it on that packet (`DemoTimeline`'s origin guard).
+    /// A full packet restating both players, player 1 with no origin: its rebuilt bag has none, so the demo's player loop
+    /// skips it on that packet (`DemoHost`'s origin guard).
     /// </param>
     public readonly record struct InterpolationSnapshot(int Tick, bool Updated, int? NoInterp, bool UnplacedFull = false);
 
@@ -635,7 +635,7 @@ internal static class SyntheticPlayer
 
         /// <summary>
         /// Read from the FIRST snapshot only: whether a <c>CTFPlayerResource</c> names the player's team and class, which is
-        /// where a drawn player's class is read (`DemoTimeline`), so the player has a model and is posed (B876 review 8).
+        /// where a drawn player's class is read (`DemoHost`), so the player has a model and is posed (B876 review 8).
         /// </summary>
         public bool PlayerResource { get; init; }
     }
@@ -1000,7 +1000,7 @@ internal static class SyntheticPlayer
             ["m_fEffects"] = PropertyValue.FromInt(snapshot.Effects),
             ["m_nWaterLevel"] = PropertyValue.FromInt(snapshot.WaterLevel),
 
-            // Qualified, because the fixture's DT_TFPlayer declares an m_iTeamNum too and the timeline reads this one.
+            // Qualified, because the fixture's DT_TFPlayer declares an m_iTeamNum too and the demo reads this one.
             ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(team),
             ["m_iClass"] = PropertyValue.FromInt(playerClass),
             ["m_iszCustomModel"] = PropertyValue.FromString(snapshot.CustomModel),
@@ -1049,7 +1049,7 @@ internal static class SyntheticPlayer
     /// **A variant rather than a change to <see cref="Schema()"/>**, for the reason
     /// <see cref="SchemaWithConditions"/> gives: a property added to the shared schema shifts every flattened index
     /// for every test that uses it. The round state is reached through
-    /// <c>teamplayroundbased_gamerules_data</c> as TF2's proxy reaches it, so the key the timeline reads is
+    /// <c>teamplayroundbased_gamerules_data</c> as TF2's proxy reaches it, so the key the demo reads is
     /// <c>DT_TeamplayRoundBasedRules.m_iRoundState</c>.
     /// </remarks>
     private static DemoSchema SchemaWithGestures()
@@ -3392,7 +3392,7 @@ internal static class SyntheticPlayer
     /// or not that slot has a positioned <c>CTFPlayer</c> this tick — this fixture's resource slots
     /// carry no position at all, the same as a spectator or a mid-connect player. A frame is only
     /// recorded when the packet moved something, so one positioned entity is what makes the frame
-    /// exist for <see cref="Core.Scene.TimelineFrame.ScoreboardPlayers"/> to find, exactly as
+    /// exist for <see cref="Core.Scene.HostFrame.ScoreboardPlayers"/> to find, exactly as
     /// <see cref="DemoWithBuilding"/> pairs its building with a player entity for the same reason.
     /// </remarks>
     public static byte[] DemoWithScoreboard(
@@ -4264,7 +4264,7 @@ internal static class SyntheticPlayer
     /// <param name="players">Each player's entity index and soundscape index.</param>
     /// <returns>A demo's bytes.</returns>
     /// <remarks>
-    /// **The SourceTV shape D217 found**: more than one entity carries `m_audio`, so the timeline's sampler meets a
+    /// **The SourceTV shape D217 found**: more than one entity carries `m_audio`, so the demo's sampler meets a
     /// different soundscape at every entity it walks within a single tick.
     /// </remarks>
     public static byte[] DemoOfSoundscapes(int[] ticks, params (int EntityIndex, int Soundscape)[] players) =>
@@ -4378,7 +4378,7 @@ internal static class SyntheticPlayer
     /// </param>
     /// <returns>A demo's bytes.</returns>
     /// <remarks>
-    /// **What it is for**: the timeline's choreography list has a run's stop written into it when the scene ends —
+    /// **What it is for**: the demo's choreography list has a run's stop written into it when the scene ends —
     /// at whatever index that run sits — and the soundscape sampler drops its last sample when another arrives in the
     /// same tick, including from a second packet on that tick. Those are the rewrites a resumed build must not inherit
     /// from a run that went on.
@@ -4522,7 +4522,7 @@ internal static class SyntheticPlayer
 
         // **A prop earns a track by resolving its model index through the precache**, so without
         // this table the entity decodes correctly, gets no model, and never becomes a prop the
-        // timeline can report. Index 7 is what the entity below names.
+        // demo can report. Index 7 is what the entity below names.
         List<string> models = [.. Enumerable.Repeat(string.Empty, 7), "models/props_gameplay/resupply_locker.mdl"];
 
         List<DemoCommand> commands =
@@ -4787,7 +4787,7 @@ internal static class SyntheticPlayer
             [.. entities], [], isDelta: false, 0, out int bits);
 
         // **The same scene again with the watch put away**, sent whole rather than as a delta so
-        // the fixture exercises the timeline rather than the delta decoder.
+        // the fixture exercises the demo rather than the delta decoder.
         List<DemoCommand> later = [];
 
         if ((offHandHiddenLater || offHandStowedLater) && offHandModelIndex is { } present)
@@ -4800,7 +4800,7 @@ internal static class SyntheticPlayer
         }
 
         // **The main hand restated whole without its parity** (B880 review 3, Fable): a full packet re-enters the entity
-        // with a rebuilt property bag (B877), so the timeline's carry of the earlier record's parity is all that keeps it.
+        // with a rebuilt property bag (B877), so the demo's carry of the earlier record's parity is all that keeps it.
         if (parityOmittedLater)
         {
             Dictionary<string, PropertyValue> restated = Viewmodel(modelIndex: 4, slot: 0, owner);

@@ -13,15 +13,15 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// named one object name one copy (D217).
 /// </summary>
 /// <remarks>
-/// **Why one generic copier rather than a <c>Clone</c> on every type.** The timeline builder's in-place state is some
-/// twenty types — the entity table and every <c>EntityState</c>, the decoder's baselines, the feeds, every
-/// <c>ScenePropTrack</c> and its histories — and they reference each other: a track sits in a dictionary by slot AND in
-/// the list of every track. Hand-written clones would each have to agree on that sharing, and a field added later would
+/// **Why one generic copier rather than a <c>Clone</c> on every type.** The host's in-place state is dozens of
+/// types — the entity table and every <c>EntityState</c>, the decoder's baselines, the feeds, every client entity
+/// and its histories — and they reference each other: an entity sits in a dictionary by slot AND in
+/// several lists. Hand-written clones would each have to agree on that sharing, and a field added later would
 /// be silently left out of one. Copying by reflection copies every field there is, and the identity map keeps the
 /// sharing. What it must NOT copy is said by the caller (the <c>share</c> set) and by <see cref="Immutable"/>.
 ///
-/// **Held by a test of the whole thing, not by inspection:** a builder snapshotted mid-demo and resumed must produce
-/// the timeline a straight build produces (<c>TimelineBuilderSnapshotTests</c>).
+/// **Held by a test of the whole thing, not by inspection:** a host snapshotted mid-demo and resumed must reach
+/// what a straight play reaches (<c>DemoPlaybackConformanceTests</c>).
 /// </remarks>
 internal static class StateCopy
 {
@@ -816,7 +816,7 @@ internal static class StateCopy
     /// **A <see cref="ReadOnlyMemory{T}"/> is here, and that is a decision about the input, not about the type.**
     /// `DemoCommandReader` slices the demo's own bytes, and nothing writes through a read-only view; following one would
     /// copy the backing array — the whole FILE if it is a slice of it — and would clone a `MemoryManager`'s handle (a
-    /// mapped view). So the view and what it views are shared. *Measured* (`timeline-resume … cost`, 2026-10-15; the probe is deleted, finding 118 group H restores it): the
+    /// mapped view). So the view and what it views are shared. *Measured* (2026-10-15, on the old timeline builder): the
     /// builder's state reaches no slice of the file at the half-way snapshot — following or sharing gave the same bytes
     /// on movement-test (103.6 vs 103.7 MB) and f12 (780.4 both) — so this guards a later field, not a present cost.
     /// </remarks>

@@ -35,7 +35,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// Balloonicorn, the Pet Reindoonicorn, the Infernal Orchestrina, the Burning Bongos) and nineteen
 /// MvM robot skins at `TF_VISION_FILTER_ROME` (`shareddefs.h:977`).
 ///
-/// **The viewer's flags are `g_nLocalPlayerVisionFlags`, one value a frame** (B873 review 7, item 2): the timeline's
+/// **The viewer's flags are `g_nLocalPlayerVisionFlags`, one value a frame** (B873 review 7, item 2): the demo's
 /// `LocalVisionHistory` with the watcher's cvar, tested where it is computed (`WeaponWorldModelBranchConformanceTests`,
 /// `VisionFrameTests`). The scene's own recomputation from the recorder's worn items, and its tests, are deleted.
 /// </remarks>

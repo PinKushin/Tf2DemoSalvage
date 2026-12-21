@@ -238,7 +238,7 @@ public readonly record struct ScenePose
     /// them, so their presence identifies the class without a name comparison.
     ///
     /// **Carried rather than resolved here** because the blend needs the VIEW ORIGIN, which the
-    /// timeline does not have and must not acquire — the same division that keeps
+    /// demo does not have — the same division that keeps
     /// <see cref="FadeMinimumDistance"/> a decoded number rather than an alpha.
     /// </remarks>
     public (float FadeStart, float FadeEnd, float TranslucencyLimit)? PortalWindow { get; init; }
@@ -250,9 +250,9 @@ public readonly record struct ScenePose
     /// (<c>server/baseanimating.cpp:243</c>) and <c>tf_player.cpp:769</c> excludes them, because a
     /// player's are computed by <c>CBasePlayerAnimState</c> on the client.
     ///
-    /// **Treated as immutable.** <c>ScenePropTrack.At</c> hands the same array through when two keyframes
-    /// agree rather than allocating a copy per sampled frame, so a caller that wrote into one would
-    /// be writing into the track's stored keyframe.
+    /// **Treated as immutable.** The client's entity hands the same array to every frame
+    /// rather than allocating a copy, so a caller that wrote into one would
+    /// be writing into the entity.
     /// </remarks>
     public IReadOnlyList<float> PoseParameters { get; init; } = [];
 
@@ -348,9 +348,7 @@ public readonly record struct ScenePose
     /// **Update-scoped, as the engine's test is**: `m_ubOldInterpolationFrame != m_ubInterpolationFrame`
     /// (`c_baseentity.h:2164-2167`), the old copied only in `PreDataUpdate` (`c_baseentity.cpp:2198`), so it holds from the
     /// toggling update until the entity's next update, however many frames that is. The entity's own answer
-    /// (`EntityState.IsNoInterpolationFrame`) is copied onto each pose the timeline records, and onto the track for an
-    /// update that records none (`RecordProp`'s early returns), whose `PreDataUpdate` still ends the flag; the track's
-    /// `At` reads the newest UPDATE's answer, not the keyframe's (B880 review 5).
+    /// (`EntityState.IsNoInterpolationFrame`) is the newest UPDATE's, whether or not that update moved it (B880 review 5).
     /// It replaced `DiscontinuitySeconds`, a stamp compared between frames, which no production code read after B880
     /// review 3 (deleted in review 4, D180).
     /// </remarks>
@@ -689,7 +687,7 @@ public sealed record SceneProp(
     //
     // **Computed here rather than in the scene, for the same reason `ScenePlayer.IsEnemy` is**: it
     // compares against the local player, and in a recording that is whoever recorded it — which
-    // only the timeline knows.
+    // only the host knows.
     //
     // **Not `IsEnemy`, and the difference matters.** With no local player at all — a SourceTV
     // recording — the engine's `pLocalPlayer &&` short-circuits and the visualizer DRAWS. "On the
@@ -699,7 +697,7 @@ public sealed record SceneProp(
 
     // **The wire's half of `IterateAttributes`, unresolved** (B234). Null is the honest default
     // for everything that is not an econ entity — a door has no attribute lists, not empty ones —
-    // and only `DemoTimeline` can fill it, because only the accumulated entity state holds the
+    // and only the host can fill it, because only the accumulated entity state holds the
     // two lists and the item id. The consumer completes the resolution with the schema's branch 4.
     EconAttributeWire? Econ = null,
 
@@ -784,7 +782,7 @@ public sealed record SceneProp(
     int? ItemTeam = null,
 
     // **The weapon a wearable draws with** (B770): `m_hWeaponAssociatedWith`, slot and serial, present only while it names
-    // a live entity — `DemoTimeline` dereferences it as `GetWeaponAssociatedWith` does, drawn or not. Null for everything
+    // a live entity — the host dereferences it as `GetWeaponAssociatedWith` does, drawn or not. Null for everything
     // else, and for a handle naming nothing.
     (int Entity, int Serial)? WeaponAssociatedWith = null,
 

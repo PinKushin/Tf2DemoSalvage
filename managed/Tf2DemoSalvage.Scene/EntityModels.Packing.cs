@@ -163,7 +163,7 @@ public sealed partial class EntityModelSet
     public AmbientBoost AmbientBoost { get; } = new();
 
     /// <summary>Packs whatever a moment needs that is not packed already.</summary>
-    /// <param name="props">What exists at this tick, from the timeline.</param>
+    /// <param name="props">What exists at this tick, from the host.</param>
     /// <returns>Whether anything was added, so the caller knows to re-upload.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="props"/> is null.</exception>
     /// <remarks>
@@ -174,7 +174,7 @@ public sealed partial class EntityModelSet
     public bool Add(IReadOnlyList<SceneProp> props) => Add(props, Geometry);
 
     /// <summary>Packs a moment's models, reading through a source given here.</summary>
-    /// <param name="props">What exists at this tick, from the timeline.</param>
+    /// <param name="props">What exists at this tick, from the host.</param>
     /// <param name="load">Reads a model in its own coordinates, or answers null.</param>
     /// <returns>Whether anything was added, so the caller knows to re-upload.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>

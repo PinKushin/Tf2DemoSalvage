@@ -21,7 +21,7 @@ public sealed class EntityStateTable
     private readonly Dictionary<int, string> _classNames = [];
 
     // Live entities by class id, and class ids by name: `OfClass` without a walk of every entity.
-    // The timeline asks it dozens of times per packet, and the walk was 57 of z1800's 77 s build.
+    // The host asks it dozens of times per packet, and the walk was 57 of z1800's 77 s build.
     // The client does the same thing with direct pointers (`g_TF_PR`, `TFGameRules()`).
     private readonly Dictionary<int, Dictionary<int, EntityState>> _byClass = [];
     private readonly Dictionary<string, List<int>> _classIds = new(System.StringComparer.Ordinal);
@@ -208,8 +208,8 @@ public sealed class EntityStateTable
     }
 
     /// <summary>
-    /// One snapshot as the timeline applies it: <see cref="WithFullPacketReleases"/>, then <see cref="Apply(DecodedEntity, bool)"/>
-    /// each in order (B880 review 12b, item 7) — the route a walker shares, in one place, the timeline's included (B880
+    /// One snapshot applied: <see cref="WithFullPacketReleases"/>, then <see cref="Apply(DecodedEntity, bool)"/>
+    /// each in order (B880 review 12b, item 7) — the route every walker shares, in one place (B880
     /// review 13, item 3).
     /// </summary>
     /// <param name="decoded">What the snapshot listed, in wire order.</param>
@@ -238,7 +238,7 @@ public sealed class EntityStateTable
     /// <c>PacketEntities</c> already read would flip it.
     /// </summary>
     // ponytail: a packet is told from the last by its demo tick, so a walker that never calls NotePacket reads a second
-    // packet at the same tick with the first's latch; the timeline calls NotePacket at every packet's start.
+    // packet at the same tick with the first's latch; the host calls NotePacket at every packet's start.
     private void StartsPacket(DemoCommandType type, int demoTick)
     {
         if (type == DemoCommandType.Packet && demoTick != _reads.LastPacketTick)
@@ -528,7 +528,7 @@ public sealed class EntityStateTable
         //
         // **No exception for a buffer "this reader does not hold"** (B880 review 8; review 7 forgot there, B896). That
         // premise came from the `reentry-fields` probe walking packets and signons and skipping the `dem_stringtables`
-        // block, which this timeline has read since B452: through the timeline's own route (`DemoStringTables.MessagesOf`,
+        // block, which this project has read since B452: through the full route (`DemoStringTables.MessagesOf`,
         // `BaselineBuilder.Route`) `tf2-2026-pub-pov-clean` holds 107 class baselines, `CTFBonesaw`'s among them, and not
         // one of its 29,440 `Enter`s finds no buffer. B245's bonesaw re-enters with `m_iState 1` STATED by its baseline
         // (8317, 10901: carried, not active), so keeping is the engine's answer there as everywhere. The engine itself has
@@ -537,7 +537,7 @@ public sealed class EntityStateTable
         // **`Interp_RestoreToLastNetworked` needs no step here** (B880 review 8, the cavecrew reviewer): the engine's
         // `PreDataUpdate` for a kept object (`c_baseentity.cpp:2164-2167`) first puts back the last NETWORKED values of its
         // interpolated variables, which its per-frame interpolation had overwritten with blended ones. This table never
-        // writes a blended value into an entity — interpolation happens on the timeline's tracks — so what it holds is
+        // writes a blended value into an entity — interpolation happens on the client's entities — so what it holds is
         // already the last networked value, and the copy of the old parity above runs against exactly what the engine's
         // does. A forget, the only reset, runs after that copy and only for a new object, whose old parity is null.
         //

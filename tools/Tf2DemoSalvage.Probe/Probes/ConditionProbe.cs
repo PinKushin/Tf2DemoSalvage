@@ -71,9 +71,9 @@ public sealed class ConditionProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
 
-        output.WriteLine($"{Path.GetFileName(path)}: ticks {timeline.FirstTick} to {timeline.LastTick}");
+        output.WriteLine($"{Path.GetFileName(path)}: ticks {played.FirstTick} to {played.LastTick}");
         output.WriteLine();
 
         // Per condition: how many player-frames carry it, and how many distinct episodes — a run of
@@ -92,7 +92,7 @@ public sealed class ConditionProbe : IProbe
 
         int samples = 0;
 
-        foreach ((int tick, IReadOnlyList<ScenePlayer> players) in timeline.PlayersAcross())
+        foreach ((int tick, IReadOnlyList<ScenePlayer> players) in played.PlayersAcross())
         {
             int burningHere = 0;
             float peakHere = 0f;

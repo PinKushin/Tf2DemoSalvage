@@ -48,7 +48,7 @@ public readonly record struct ShotShooter(int Team, int? Weapon, int? Item)
 
     /// <summary>
     /// `ToTFPlayer( GetBaseEntity( iPlayer ) )` for a shot, with what the tracer asks of it, or null where no player stands
-    /// at <paramref name="index"/>: one reader for the timeline's feed and the host's fire (D293).
+    /// at <paramref name="index"/>: the host's one reader (D293).
     /// </summary>
     /// <param name="entities">The client's entities as they stand.</param>
     /// <param name="index">The shooter's entity index, `m_iPlayer + 1`.</param>

@@ -15,7 +15,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// read. A named timer missing from the list means the read is broken, not the demo. A map that names none (KOTH) makes
 /// that control 0 of 0, so the ticks holding any timer are counted beside it: a timer entity every round map carries.
 /// Either failing exits 1. Read off the demo player's host, one tick a frame (<see cref="HostTicks.Frames(string, Tf2DemoSalvage.Scene.GameContent, System.Func{string, string?})"/>, D283 group
-/// B); before group H it read the timeline over every tick.
+/// B); before group H it read the demo over every tick.
 /// </remarks>
 public sealed class RoundTimerProbe : IProbe
 {
@@ -43,7 +43,7 @@ public sealed class RoundTimerProbe : IProbe
         int ticks = 0;
         int withTimers = 0;
 
-        foreach ((DemoHost host, TimelineFrame frame) in HostTicks.Frames(path, ProbeInstall.Game(output)))
+        foreach ((DemoHost host, HostFrame frame) in HostTicks.Frames(path, ProbeInstall.Game(output)))
         {
             int tick = host.PlaybackTick;
             SceneGameRules rules = frame.Rules;

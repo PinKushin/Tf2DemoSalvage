@@ -24,7 +24,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 ///   attribute-census 520 134 2000       the same, a sample every 2000 ticks
 /// </code>
 ///
-/// Through the production path: <see cref="DemoTimeline.Build"/> and <c>DemoTimeline.PlayersAt</c>, each player's
+/// Through the production path: <see cref="PlayedDemo.Build"/> and <c>DemoHost.PlayersAt</c>, each player's
 /// <see cref="SceneItem.Wire"/> as the viewer resolves it. A sampled census: an item worn only between samples is missed.
 /// </remarks>
 public sealed class AttributeCensusProbe : IProbe
@@ -49,11 +49,11 @@ public sealed class AttributeCensusProbe : IProbe
 
         foreach (string path in DemoCorpus.Files(output))
         {
-            DemoTimeline timeline;
+            PlayedDemo played;
 
             try
             {
-                timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
+                played = ProbeInstall.Play(File.ReadAllBytes(path), output);
             }
             catch (Exception failure) when (failure is InvalidDataException or IOException or ArgumentException or InvalidOperationException)
             {
@@ -65,10 +65,10 @@ public sealed class AttributeCensusProbe : IProbe
             HashSet<(int Entity, int Item)> withAsked = [];
             HashSet<(int Entity, int Item)> withControl = [];
 
-            for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick += stride)
+            for (int tick = played.FirstTick; tick <= played.LastTick; tick += stride)
             {
                 players.Clear();
-                timeline.PlayersAt(tick, players);
+                played.PlayersAt(tick, players);
 
                 foreach (ScenePlayer player in players)
                 {

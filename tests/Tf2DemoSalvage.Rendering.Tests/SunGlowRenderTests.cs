@@ -15,7 +15,7 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 ///
 /// **The sun is written down, not read from a recording** (D213): entity 189 of
 /// `tf2-2026-pov-koth_lakeside-triggers.dem` as `entity-census` decoded it (2026-10-14) — direction
-/// (-0.469, -0.671, 0.574), rendercolor 228 202 186, sizes 32. That the timeline produces it from those bytes is the
+/// (-0.469, -0.671, 0.574), rendercolor 228 202 186, sizes 32. That the demo produces it from those bytes is the
 /// corpus suite's to say.
 ///
 /// **The control is a wall.** <c>light_glow02_add_noz</c> is <c>$ignorez</c>, so no depth test can hide the sun's quads:

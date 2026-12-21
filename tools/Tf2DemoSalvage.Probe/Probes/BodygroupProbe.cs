@@ -90,7 +90,7 @@ public sealed class BodygroupProbe : IProbe
         byte[] bytes = File.ReadAllBytes(path);
 
         GameContent game = ProbeInstall.Game(output);
-        DemoTimeline timeline = ProbeInstall.Timeline(bytes, game);
+        PlayedDemo played = ProbeInstall.Play(bytes, game);
 
         // **The map is loaded for its GEOMETRY LOADER, which is the only route to a `.mdl`.**
         // `EntityModelSet.Geometry` answers nothing until a map sets it, so a set built without one
@@ -106,7 +106,7 @@ public sealed class BodygroupProbe : IProbe
         }
 
         LoadedMap map = LoadedMap.Read(
-            File.ReadAllBytes(mapPath), game, timeline.Precached, ItemLookAhead.Collect(bytes), 0, NullLoggerFactory.Instance, mapPath);
+            File.ReadAllBytes(mapPath), game, played.Precached, ItemLookAhead.Collect(bytes), 0, NullLoggerFactory.Instance, mapPath);
 
         if (map.Assets is not { } assets)
         {
@@ -118,10 +118,10 @@ public sealed class BodygroupProbe : IProbe
             DemoAppearance.None, demo: null, game, NullLogger.Instance);
 
         List<ScenePlayer> players = [];
-        timeline.PlayersAt(tick, players);
+        played.PlayersAt(tick, players);
 
         List<SceneProp> props = [];
-        timeline.PropsAt(tick, props);
+        played.PropsAt(tick, props);
 
         new WeaponPropModels().Resolve(props, players, game.Weapons.For, game.Weapons.WorldDisplayModel);
 

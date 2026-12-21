@@ -374,7 +374,7 @@ internal static partial class ClientReads
         _ => null,
     };
 
-    /// <summary>An `svc_VoiceData` with a body, as the timeline records it (shared with <see cref="DemoHost"/>, D283 group C).</summary>
+    /// <summary>An `svc_VoiceData` with a body, as <see cref="DemoHost"/> keeps it (D283 group C).</summary>
     /// <param name="spoken">The message.</param>
     /// <param name="tick">The tick it is read at.</param>
     /// <param name="init">The ordinal of the `svc_VoiceInit` in force, by stream order, or -1 for none.</param>
@@ -390,7 +390,7 @@ internal static partial class ClientReads
             // `GetPlayerInfo( m_nFromClient + 1 )`: the roster is keyed by entity, the slot plus one.
             roster.TryGetValue(spoken.Client + 1, out PlayerInfo speaker) ? speaker.Name : null);
 
-    /// <summary>An `svc_VoiceInit`, as the timeline records it (shared with <see cref="DemoHost"/>).</summary>
+    /// <summary>An `svc_VoiceInit`, as <see cref="DemoHost"/> keeps it.</summary>
     /// <param name="init">The message.</param>
     /// <param name="tick">The tick it is read at.</param>
     /// <param name="protocol">The demo's network protocol, which dates the client the init met.</param>
@@ -412,8 +412,8 @@ internal static partial class ClientReads
     /// <param name="materials">The names the objective resource's icons are interned in.</param>
     /// <param name="now">The frame's time, in seconds.</param>
     /// <returns>The frame.</returns>
-    internal static TimelineFrame ReadFrame(
-        int tick, EntityStateTable entities, TimelineFrame? last, int? recorderTeam,
+    internal static HostFrame ReadFrame(
+        int tick, EntityStateTable entities, HostFrame? last, int? recorderTeam,
         Func<int, bool> isDormant, Func<int, string?> modelPath, NameTable materials, float now)
     {
             // **The round, from the game rules entity there is exactly one of.** `m_iRoundState`
@@ -472,7 +472,7 @@ internal static partial class ClientReads
                     : null,
             };
 
-            return new TimelineFrame(
+            return new HostFrame(
                 tick, recorderTeam, roundState, rules, entities.PacketTick > 0 ? entities.PacketTick : null,
                 RoundTimers(entities), Buildings(entities), Teams(entities), ScoreboardPlayers(entities),
                 IdEntities(entities, modelPath),
@@ -552,8 +552,7 @@ internal static partial class ClientReads
     }
 
     /// <summary>
-    /// The one builder of a drawn prop from an entity's identity and pose (D293), for the timeline's tracks and the host's
-    /// entities both.
+    /// The one builder of a drawn prop from an entity's identity and pose (D293).
     /// </summary>
     /// <param name="entityIndex">The entity's slot.</param>
     /// <param name="serialNumber">The occupant's serial.</param>

@@ -43,7 +43,7 @@ public sealed partial class EntityModelSet
     /// hundreds of ticks that never happened.
     ///
     /// **Set by the caller each frame** rather than derived here, because only the caller knows
-    /// which tick it asked the timeline for.
+    /// which tick it asked for.
     /// </remarks>
     public double CurrentTick { get; set; }
 

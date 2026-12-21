@@ -11,7 +11,7 @@ namespace Tf2DemoSalvage.Scene;
 /// </summary>
 /// <remarks>
 /// **A SourceTV camera is a player as far as the wire is concerned, and it does not move.** The
-/// first version of the first-person view took the first player the timeline reported, and on the
+/// first version of the first-person view took the first player the demo reported, and on the
 /// corpus's only real match that is the SourceTV camera every time: the view sat in a resupply room
 /// for the whole fourteen minutes, producing the identical frame at ticks 2883, 20000 and 40000
 /// while the world around it changed. Nothing failed; the picture was simply of the wrong subject.
@@ -39,7 +39,7 @@ public static class SpectatorTarget
     private const int LastPlayingTeam = 3;
 
     /// <summary>Whether the engine would let you observe this player.</summary>
-    /// <param name="player">A player the timeline reports.</param>
+    /// <param name="player">A player the host reports.</param>
     /// <returns>Whether they are a valid observer target.</returns>
     /// <remarks>
     /// **`CBasePlayer::IsValidObserverTarget`, and the team check was only its first clause.**
@@ -71,7 +71,7 @@ public static class SpectatorTarget
         player.IsAlive;
 
     /// <summary>The player to spectate, or <c>null</c> when nobody is playing.</summary>
-    /// <param name="players">Everyone the timeline reports at a tick.</param>
+    /// <param name="players">Everyone the host reports at a tick.</param>
     /// <returns>A playing player, or <c>null</c>.</returns>
     /// <remarks>
     /// **Lowest entity index rather than any other order**, because the answer has to be the same
@@ -106,7 +106,7 @@ public static class SpectatorTarget
     }
 
     /// <summary>Everyone a spectator can actually reach, in cycling order.</summary>
-    /// <param name="players">The roster at a tick, as the timeline holds it.</param>
+    /// <param name="players">The roster at a tick, as the host holds it.</param>
     /// <returns>The observable players, ordered by entity index.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="players"/> is null.</exception>
     /// <remarks>
@@ -135,7 +135,7 @@ public static class SpectatorTarget
     }
 
     /// <summary>The next player to spectate, cycling forward or back from the current one.</summary>
-    /// <param name="players">Everyone the timeline reports at a tick.</param>
+    /// <param name="players">Everyone the host reports at a tick.</param>
     /// <param name="current">The entity currently followed, or <c>null</c> for none.</param>
     /// <param name="reverse">Whether to go backwards.</param>
     /// <returns>The player to follow, or <c>null</c> when nobody is playing.</returns>

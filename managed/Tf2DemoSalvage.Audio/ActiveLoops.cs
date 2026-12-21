@@ -77,11 +77,11 @@ public sealed class ActiveLoops
     public int Count => _loops.Count;
 
     /// <summary>Starts following a looping sound gained by its entity and channel.</summary>
-    /// <param name="sound">The sound, as the timeline recorded it.</param>
+    /// <param name="sound">The sound, as the host heard it.</param>
     public void Track(SceneSound sound) => Track(sound, 0);
 
     /// <summary>Starts following a looping sound the sink started as one voice, so its gain reaches that voice only.</summary>
-    /// <param name="sound">The sound, as the timeline recorded it.</param>
+    /// <param name="sound">The sound, as the host heard it.</param>
     /// <param name="voice">The handle <see cref="IAudioSink.Play"/> returned, or 0.</param>
     /// <param name="stereo">Whether its wave has two channels, for its mono weight (<see cref="SpeakerPan.Mono"/>).</param>
     /// <remarks>

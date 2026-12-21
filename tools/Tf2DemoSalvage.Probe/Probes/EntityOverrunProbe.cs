@@ -78,7 +78,7 @@ public sealed class EntityOverrunProbe : IProbe
         byte[] bytes = File.ReadAllBytes(path);
         ushort protocol = (ushort)DemoHeader.Parse(bytes).NetworkProtocol;
 
-        // **The first dem_datatables in the file, as DemoTimeline.Build takes it** — found before the walk, so a
+        // **The first dem_datatables in the file, as PlayedDemo.Build takes it** — found before the walk, so a
         // snapshot is never met without the schema it needs.
         DemoCommand tables = DemoCommandReader.Read(bytes.AsMemory(DemoHeader.SizeBytes))
             .FirstOrDefault(command => command.Type == DemoCommandType.DataTables);

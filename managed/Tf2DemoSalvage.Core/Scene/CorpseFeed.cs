@@ -55,8 +55,7 @@ internal readonly record struct PlayerChild(
 /// <summary>
 /// What a dead player's gear was last validated with when his corpse copies it (`CreateBoneAttachmentsFromWearables`,
 /// `c_tf_player.cpp:10169-10251`): the frame's packets, in the order their entities queued `OnDataChanged`s, and the frame
-/// before's draw (D283 group F round 4). One per <see cref="CorpseFeed"/>, which both paths run: the timeline's frame is a
-/// tick, the host's a host frame.
+/// before's draw (D283 group F round 4). One per <see cref="CorpseFeed"/>.
 /// </summary>
 internal sealed class GearValidation
 {
@@ -177,7 +176,7 @@ internal sealed class GearValidation
         _disguisedBefore.Clear();
         _packs.Clear();
 
-        // The frame's last packet, not the table's count now: the timeline ends a frame once the next tick's command is
+        // The frame's last packet, not the table's count now: a frame can end once the next tick's command is
         // already counted.
         PacketsBefore = _packetsRead;
     }
@@ -353,7 +352,7 @@ public sealed class CorpseFeed
 
         _gear.Packet(applied, table);
 
-        // Each player's held weapon after the corpses, as the timeline's frame reads it after its entities, and his disguise
+        // Each player's held weapon after the corpses, and his disguise
         // as the packet left it, in one walk.
         foreach (EntityState player in table.OfClass(ClientReads.PlayerClass))
         {
@@ -380,9 +379,9 @@ public sealed class CorpseFeed
     /// <param name="child">An entity as a child of a player (<see cref="PlayerChild.Describe"/>); null when not <see cref="Building"/>.</param>
     /// <param name="renders">
     /// The host's flags, the render before this frame's and this frame's own, which a corpse's gear is baked with
-    /// (<see cref="SceneRagdoll.GearVision"/>); null on the timeline's path, which resolves them at the draw.
+    /// (<see cref="SceneRagdoll.GearVision"/>); null leaves them to the draw.
     /// </param>
-    /// <param name="frameTick">The host frame's playback tick (<see cref="SceneRagdoll.BuiltTick"/>); null on the timeline's path.</param>
+    /// <param name="frameTick">The host frame's playback tick (<see cref="SceneRagdoll.BuiltTick"/>).</param>
     /// <param name="posed">A player as his last frame posed him (<see cref="SceneRagdoll.Died"/>).</param>
     internal void DataChanged(
         EntityStateTable table,
@@ -406,7 +405,7 @@ public sealed class CorpseFeed
             if (unbuilt || !table.TryGet(index, out EntityState? state) || state.SerialNumber != serial)
             {
                 // Never built and never drawn: no class, and gone before it began. Kept so each later corpse keeps the place,
-                // and so the drawn index, the timeline gives it (`RagdollProps`, D181). **But the death happened**: the server
+                // and so the drawn index (`RagdollProps`, D181). **But the death happened**: the server
                 // killed the player, so his respawn purged his spawned gibs (`ClientPlayerRespawn`, `c_tf_player.cpp:7994`)
                 // and a feign death left his handles, whether or not the client built the ragdoll. So it keeps the ragdoll's
                 // own networked player and feign death, as its packet carried them, and every walk of a player's corpses

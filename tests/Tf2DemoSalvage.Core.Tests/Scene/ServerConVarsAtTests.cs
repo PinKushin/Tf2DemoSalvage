@@ -15,27 +15,27 @@ public sealed class ServerConVarsAtTests
     [Test]
     public void ServerConVarsAt_EachTick_IsWhatTheServerHadSentByThen()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithMessagesAt(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithMessagesAt(
             (10, [SetConVar("sv_gravity", "400")]),
             (20, [SetConVar("sv_gravity", "200")])));
 
-        timeline.ServerConVarsAt(5).Number("sv_gravity").ShouldBe(800f, "Valve's default before anything was sent");
-        timeline.ServerConVarsAt(10).Number("sv_gravity").ShouldBe(400f);
-        timeline.ServerConVarsAt(19).Number("sv_gravity").ShouldBe(400f);
-        timeline.ServerConVarsAt(20).Number("sv_gravity").ShouldBe(200f);
-        timeline.ServerConVarsAt(500).Number("sv_gravity").ShouldBe(200f);
+        played.ServerConVarsAt(5).Number("sv_gravity").ShouldBe(800f, "Valve's default before anything was sent");
+        played.ServerConVarsAt(10).Number("sv_gravity").ShouldBe(400f);
+        played.ServerConVarsAt(19).Number("sv_gravity").ShouldBe(400f);
+        played.ServerConVarsAt(20).Number("sv_gravity").ShouldBe(200f);
+        played.ServerConVarsAt(500).Number("sv_gravity").ShouldBe(200f);
     }
 
     [Test]
     public void ServerConVarsAt_ATickBeforeAChange_KeepsTheOtherNamesSentEarlier()
     {
         // A message carries only the names it changes; the rest stand.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithMessagesAt(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithMessagesAt(
             (10, [SetConVar("sv_friction", "6")]),
             (20, [SetConVar("sv_gravity", "200")])));
 
-        timeline.ServerConVarsAt(20).Number("sv_friction").ShouldBe(6f);
-        timeline.ServerConVarsAt(10).Number("sv_gravity").ShouldBe(800f);
+        played.ServerConVarsAt(20).Number("sv_friction").ShouldBe(6f);
+        played.ServerConVarsAt(10).Number("sv_gravity").ShouldBe(800f);
     }
 
     [Test]
@@ -55,7 +55,7 @@ public sealed class ServerConVarsAtTests
     public void ServerConVarsAt_ASetFromTheSignon_HoldsFromTheFirstTick()
     {
         // As recorded, the signon before the first packet (`SyntheticDemo.From` would put its tick-0 packet ahead of it).
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticDemo.AsRecorded(
+        PlayedDemo played = PlayedDemo.Build(SyntheticDemo.AsRecorded(
             SyntheticDemo.DefaultProtocol,
             [
                 SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
@@ -69,8 +69,8 @@ public sealed class ServerConVarsAtTests
                 .. Enumerable.Range(6, 5).Select(tick => SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick)),
             ]));
 
-        (timeline.ServerConVarsAt(1).Number("sv_gravity"), timeline.ServerConVarsAt(5).Number("sv_gravity"),
-            timeline.ServerConVarsAt(600).Number("sv_gravity"))
+        (played.ServerConVarsAt(1).Number("sv_gravity"), played.ServerConVarsAt(5).Number("sv_gravity"),
+            played.ServerConVarsAt(600).Number("sv_gravity"))
             .ShouldBe((400f, 200f, 200f));
     }
 
@@ -83,10 +83,10 @@ public sealed class ServerConVarsAtTests
     [Test]
     public void ServerConVarsAt_ASignonAfterAPacketsSet_HoldsFromWhereItWasRead()
     {
-        DemoTimeline timeline = DemoTimeline.Build(LateSignonDemo());
+        PlayedDemo played = PlayedDemo.Build(LateSignonDemo());
 
-        (timeline.ServerConVarsAt(4).Number("sv_gravity"), timeline.ServerConVarsAt(6).Number("sv_gravity"),
-            timeline.ServerConVarsAt(7).Number("sv_gravity"), timeline.ServerConVarsAt(9).Number("sv_gravity"))
+        (played.ServerConVarsAt(4).Number("sv_gravity"), played.ServerConVarsAt(6).Number("sv_gravity"),
+            played.ServerConVarsAt(7).Number("sv_gravity"), played.ServerConVarsAt(9).Number("sv_gravity"))
             .ShouldBe((300f, 200f, 100f, 100f));
     }
 
@@ -166,8 +166,8 @@ public sealed class ServerConVarsAtTests
     [Test]
     public void Lookup_AskedTwice_IsTheSameDelegate()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithMessagesAt((10, [SetConVar("sv_gravity", "400")])));
-        ServerConVars atTen = timeline.ServerConVarsAt(10);
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithMessagesAt((10, [SetConVar("sv_gravity", "400")])));
+        ServerConVars atTen = played.ServerConVarsAt(10);
 
         atTen.Lookup().ShouldBeSameAs(atTen.Lookup());
         atTen.Lookup()("sv_gravity").ShouldBe("400", "the control");

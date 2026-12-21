@@ -148,11 +148,11 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="GearVision">
 /// The flags <paramref name="Worn"/> was copied with, baked by the host that built the corpse: its render before the corpse's
 /// frame, or that frame's own when <paramref name="GearRevalidated"/>, each with the watcher's cvar as that render read it
-/// (`c_tf_player.cpp:10219`, `:10232`: the gib keeps the model name it was given). Null on the timeline's path (D283 group G).
+/// (`c_tf_player.cpp:10219`, `:10232`: the gib keeps the model name it was given). Null leaves them to the draw.
 /// </param>
 /// <param name="BuiltTick">
 /// The playback tick of the host frame whose `ProcessOnDataChangedEvents` built it, or released it unbuilt — the frame its
-/// `OnDataChanged` sounds in (`c_tf_player.cpp:1239-1245`). Null on the timeline's path.
+/// `OnDataChanged` sounds in (`c_tf_player.cpp:1239-1245`).
 /// </param>
 /// <param name="Died">
 /// The player as his last frame posed him, which `CreateTFRagdoll` copies: his sequence, cycle, layers and render angles

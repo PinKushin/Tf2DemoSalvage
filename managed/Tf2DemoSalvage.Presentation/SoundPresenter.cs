@@ -211,7 +211,7 @@ public sealed partial class SoundPresenter(
     // `MainForm.Apply` opens the demo and THEN reads the map: `DemoSystems.Open` set the schedule,
     // `LoadMap` called `ClearMap` called `LevelSystems.Shutdown()`, and this nulled it again before
     // a single frame was drawn. `Update` then returned at its first guard for the rest of the
-    // session. Measured on cp_process_f12: 23,772 sounds on the timeline, 542 precached, 110 frames
+    // session. Measured on cp_process_f12: 23,772 sounds in the demo, 542 precached, 110 frames
     // drawn, and not one sound submitted.
     //
     // **The lifetime is Valve's answer rather than a preference.** `CSoundEmitterSystem` does not
@@ -657,7 +657,7 @@ public sealed partial class SoundPresenter(
 
         if (!DemoOpen)
         {
-            // No demo with a timeline open (B907): the open's `S_StopAllSounds` ends whatever was started before it, so nothing
+            // No playable demo open (B907): the open's `S_StopAllSounds` ends whatever was started before it, so nothing
             // emitted now plays into the demo opened later. Each is still dealt, as `EmitSoundByHandle` deals before audibility
             // is decided and the deck outlives demos (B504).
             Pass(move);
@@ -1309,7 +1309,7 @@ public sealed partial class SoundPresenter(
         {
             // **The audio subsystem had no output-level instrument at all**, which is why "we lost
             // sound at some point in the past 2 days" could not be placed. Every audio line in a run
-            // is setup — output opened, N sounds on the timeline, N precached — and all of those are
+            // is setup — output opened, N sounds in the demo, N precached — and all of those are
             // CAPABILITIES. None of them says a sound was ever submitted, so total silence and a
             // healthy subsystem produce identical logs. See
             // `docs/memory/measure-the-output-not-the-capability.md`, which this is a textbook case

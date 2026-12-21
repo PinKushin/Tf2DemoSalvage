@@ -31,7 +31,7 @@ public sealed class PlayerFlagsTests
 
     [Test]
     public void Build_TheSyntheticElevenBitPlayer_HasTheCurrentLayout() =>
-        DemoTimeline.Build(SyntheticPlayer.DemoWithItemEffectMeterFields()).AtTheEnd().Entities.ShouldNotBeNull().FlagLayout.ShouldBe(PlayerFlagLayout.Current);
+        PlayedDemo.Build(SyntheticPlayer.DemoWithItemEffectMeterFields()).AtTheEnd().Entities.ShouldNotBeNull().FlagLayout.ShouldBe(PlayerFlagLayout.Current);
 
     [Test]
     public void Frozen_NoPlayerTable_IsTheCurrentBit() =>

@@ -27,11 +27,11 @@ public sealed class CorpusWorldDynamicLightTests
             return;
         }
 
-        DemoTimeline timeline = CorpusPlay.Of(path);
-        int recorder = timeline.RecorderEntityIndex.ShouldNotBeNull();
+        PlayedDemo played = CorpusPlay.Of(path);
+        int recorder = played.RecorderEntityIndex.ShouldNotBeNull();
 
-        (int fireballs, int pushed) = Walk(timeline, recorder);
-        (int _, int control) = Walk(timeline, 17);
+        (int fireballs, int pushed) = Walk(played, recorder);
+        (int _, int control) = Walk(played, 17);
 
         fireballs.ShouldBeGreaterThan(0, "the instrument must see the fireballs");
         control.ShouldBeGreaterThan(0, "with the owner as the recorder the lights must reach the world");
@@ -39,7 +39,7 @@ public sealed class CorpusWorldDynamicLightTests
     }
 
     /// <summary>Every fourth tick through a production <see cref="MomentScene"/>: fireballs seen, and lights the world walk would take.</summary>
-    private static (int Fireballs, int Pushed) Walk(DemoTimeline timeline, int recorder)
+    private static (int Fireballs, int Pushed) Walk(PlayedDemo played, int recorder)
     {
         MomentScene scene = new(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance);
         List<SceneProp> props = [];
@@ -47,9 +47,9 @@ public sealed class CorpusWorldDynamicLightTests
         int pushed = 0;
 
         // A fireball lives for a fraction of a second, so four ticks cannot step over one.
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick += 4)
+        for (int tick = played.FirstTick; tick <= played.LastTick; tick += 4)
         {
-            timeline.PropsAt(tick, props);
+            played.PropsAt(tick, props);
 
             bool any = false;
 
@@ -66,7 +66,7 @@ public sealed class CorpusWorldDynamicLightTests
             fireballs++;
 
             MomentInfo info = new(
-                tick, tick, false, null, null, timeline.IntervalPerTick, 54f, Recorder: recorder);
+                tick, tick, false, null, null, played.IntervalPerTick, 54f, Recorder: recorder);
 
             scene.Build([], props, info);
             scene.Pose(info);

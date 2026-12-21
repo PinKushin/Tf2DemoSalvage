@@ -16,7 +16,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// the one that was lost.** B259 lost `ClientSideAnimated` — no parameter at all, so every player
 /// animated on the wrong clock. B312 lost the three per-bone scales, which is what
 /// `PlayerBoneScaleWiringTests` guards. B346 lost `DiscontinuitySeconds` (since replaced by
-/// `NoInterpolationFrame`, B880), and the timeline stamped zero across 570 prop tracks while every unit
+/// `NoInterpolationFrame`, B880), and the demo stamped zero across 570 prop tracks while every unit
 /// test passed.
 ///
 /// **A test per lost field cannot catch the next one**, which is the whole reason this exists. It
@@ -25,7 +25,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// to come back holding something other than its default.
 ///
 /// **`PlayerProps.Add` builds the pose field by field**, so a value with no assignment there is one
-/// the renderer never sees however well the timeline decoded it — and a missing assignment is a
+/// the renderer never sees however well the demo decoded it — and a missing assignment is a
 /// DEFAULT rather than an error, which is why nothing else notices.
 ///
 /// **Exemptions are named individually with the reason**, never as a blanket. A field the pose

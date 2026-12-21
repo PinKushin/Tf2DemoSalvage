@@ -46,19 +46,19 @@ public sealed class HudProbe : IProbe
         {
             AttributeHooks? hooks = items is null ? null : new AttributeHooks(items);
             // With the install's facts, as the viewer builds it: without them no vision flag is computed (B873 review 12, item 12).
-            Tf2DemoSalvage.Core.Tests.DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(arguments[0]), output);
+            Tf2DemoSalvage.Core.Tests.PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(arguments[0]), output);
             int tick = int.Parse(arguments[1], CultureInfo.InvariantCulture);
 
             // The host played to the tick, as the viewer's HUD reads it (D283), and the events a seek to that tick's first
             // overlay hears from it, as the viewer's feed delivers them.
             bool reset;
             IReadOnlyList<Tf2DemoSalvage.Core.Scene.SceneGameEvent> crossed;
-            using (IEnumerator<(Tf2DemoSalvage.Core.Scene.DemoHost Host, Tf2DemoSalvage.Core.Scene.TimelineFrame Frame)> walk =
+            using (IEnumerator<(Tf2DemoSalvage.Core.Scene.DemoHost Host, Tf2DemoSalvage.Core.Scene.HostFrame Frame)> walk =
                 HostTicks.Frames(arguments[0], ProbeInstall.Game(output)).GetEnumerator())
             {
                 Tf2DemoSalvage.Core.Scene.DemoHost? landed = HostTicks.WalkTo(walk, tick);
                 state = HudStates.For(landed, new TfWeaponData(archives.Read), hooks);
-                (reset, crossed, messages) = new HudEventFeed().Advance(timeline.IntervalPerTick, landed, tick);
+                (reset, crossed, messages) = new HudEventFeed().Advance(played.IntervalPerTick, landed, tick);
             }
 
             // `spectate <entity>`: SourceTV's in-eye camera on that player, as the viewer's first-person camera sets it.

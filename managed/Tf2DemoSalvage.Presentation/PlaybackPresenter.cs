@@ -112,7 +112,7 @@ public sealed class PlaybackPresenter
     /// assignment records the same fault being found and fixed once before.
     ///
     /// Silent when nothing is loaded, because the startup path calls it before it knows whether a
-    /// timeline was decoded.
+    /// demo was decoded.
     /// </remarks>
     /// <summary>Where playback currently is, in ticks, or null when no demo is open.</summary>
     /// <remarks>

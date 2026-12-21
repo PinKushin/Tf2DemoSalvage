@@ -16,7 +16,7 @@ public readonly record struct OverheadIconRun(int Entity, string Name, int From,
 
 /// <summary>
 /// The icons over players' heads, each as `C_TFPlayer::UpdateOverheadEffects` places it (B765). Which icons and in what
-/// order is the timeline's (<see cref="ScenePlayer.OverheadEffects"/>); this is where they stand and since when.
+/// order is the host's (<see cref="ScenePlayer.OverheadEffects"/>); this is where they stand and since when.
 /// </summary>
 /// <remarks>
 /// The engine is quoted in `OverheadIconsConformanceTests`. An icon is removed instantly (`RemoveOverheadEffect( ..., true )`),

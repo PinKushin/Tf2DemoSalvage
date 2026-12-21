@@ -10,7 +10,7 @@ using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Probe;
 
-/// <summary>A demo played on the demo player's host one tick a frame, for the probes moved off the timeline (D283 group H).</summary>
+/// <summary>A demo played on the demo player's host one tick a frame, for the probes moved off the demo (D283 group H).</summary>
 public static class HostTicks
 {
     /// <summary>Plays the demo at <paramref name="path"/> with the install's level facts and the watcher's interp.</summary>
@@ -18,7 +18,7 @@ public static class HostTicks
     /// <param name="game">The install, for the level's model facts.</param>
     /// <param name="clientConVars">The watcher's own cvars, as the viewer's list reads them; null for defaults.</param>
     /// <returns>As <see cref="Frames(byte[], IModelFacts?, ClientInterp, ITempEntityReceiver?, Func{string, string?}?, IClientSounds?, ValueTuple{GameContent, IPlayerAppearance}?)"/>.</returns>
-    public static IEnumerable<(DemoHost Host, TimelineFrame Frame)> Frames(string path, GameContent game, Func<string, string?>? clientConVars = null)
+    public static IEnumerable<(DemoHost Host, HostFrame Frame)> Frames(string path, GameContent game, Func<string, string?>? clientConVars = null)
     {
         byte[] file = File.ReadAllBytes(path);
         return Frames(file, ProbeInstall.LevelFacts(file, game), ProbeInstall.Interp(), clientConVars: clientConVars);
@@ -48,7 +48,7 @@ public static class HostTicks
     /// <c>dem_synctick</c>, which is read once. Every frame either reads a command or waits for the rising tick, so the walk
     /// ends for every packet tick the host count can reach (one near <see cref="int.MaxValue"/> is never reached).
     /// </remarks>
-    public static IEnumerable<(DemoHost Host, TimelineFrame Frame)> Frames(
+    public static IEnumerable<(DemoHost Host, HostFrame Frame)> Frames(
         byte[] file,
         IModelFacts? facts,
         ClientInterp client,
@@ -98,17 +98,17 @@ public static class HostTicks
         }
     }
 
-    /// <summary>A walk of the demo at <paramref name="path"/> with no install's facts and the default interp, as the corpus tests build timelines.</summary>
+    /// <summary>A walk of the demo at <paramref name="path"/> with no install's facts and the default interp, as the corpus tests build demos.</summary>
     /// <param name="path">The demo.</param>
     /// <returns>The walk, not started; dispose it to dispose the host.</returns>
-    public static IEnumerator<(DemoHost Host, TimelineFrame Frame)> Walk(string path) =>
+    public static IEnumerator<(DemoHost Host, HostFrame Frame)> Walk(string path) =>
         Frames(File.ReadAllBytes(path), null, new ClientInterp()).GetEnumerator();
 
     /// <summary>Moves a walk of <see cref="Frames(string, GameContent, Func{string, string?})"/> on to the first frame at or past <paramref name="tick"/>.</summary>
     /// <param name="walk">The walk, started or not.</param>
     /// <param name="tick">The tick asked for.</param>
     /// <returns>The host there, or the last one where the demo ends first; null where it has no frame at all.</returns>
-    public static DemoHost? WalkTo(IEnumerator<(DemoHost Host, TimelineFrame Frame)> walk, int tick)
+    public static DemoHost? WalkTo(IEnumerator<(DemoHost Host, HostFrame Frame)> walk, int tick)
     {
         ArgumentNullException.ThrowIfNull(walk);
 

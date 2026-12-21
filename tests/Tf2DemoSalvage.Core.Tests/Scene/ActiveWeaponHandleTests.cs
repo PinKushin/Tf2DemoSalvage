@@ -21,10 +21,10 @@ public sealed class ActiveWeaponHandleTests
     public void PlayersAt_AnActiveWeaponHandle_NamesTheWeaponOnlyWhenItsSerialIsTheOccupants(
         int? serial, int? weapon, string? weaponClass, int? item)
     {
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticPlayer.DemoWithLoadout([(5, 200)], [], activeWeaponSerial: serial));
 
-        ScenePlayer recorder = timeline.PlayersAt(100).Single(player => player.EntityIndex == 1);
+        ScenePlayer recorder = played.PlayersAt(100).Single(player => player.EntityIndex == 1);
 
         (recorder.ActiveWeapon, recorder.WeaponClass, recorder.WeaponItem).ShouldBe((weapon, weaponClass, item));
     }

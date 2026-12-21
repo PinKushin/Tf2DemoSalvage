@@ -513,7 +513,7 @@ public sealed class SpectatorViewTests
         view.Eye(tick: 100.5, aspect: 1f)!.Origin.X.ShouldBe(7f, 0.001f);
     }
 
-    /// <summary>Players as a function of the moment, the whole tick and the drawn fraction alike, as the timeline answers.</summary>
+    /// <summary>Players as a function of the moment, the whole tick and the drawn fraction alike, as the demo answers.</summary>
     /// <param name="at">The players playing, interpolated.</param>
     /// <param name="held">The players paused; the same as playing when not given.</param>
     private sealed class Moving(Func<double, ScenePlayer[]> at, Func<double, ScenePlayer[]>? held = null) : IEyeSource

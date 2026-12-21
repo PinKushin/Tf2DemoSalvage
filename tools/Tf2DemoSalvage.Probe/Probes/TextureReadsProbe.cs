@@ -15,7 +15,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>How many texture file reads one map load repeats, counted at the read (finding 80).</summary>
 /// <remarks>
-/// Loads the map by the production path, <see cref="LoadedMap.Read"/>, with the demo's timeline so its models' materials
+/// Loads the map by the production path, <see cref="LoadedMap.Read"/>, with the demo's pre-read so its models' materials
 /// resolve too, as in the viewer. The tally is <see cref="MapAssets.TextureReads"/>, recorded inside the resolve's own
 /// read; nothing here recomputes it. The control: a real map must read hundreds of textures, so an empty tally is a broken
 /// hook, not a fact about the map.
@@ -50,7 +50,7 @@ public sealed class TextureReadsProbe : IProbe
         }
 
         byte[] demoBytes = arguments.Count > 1 && arguments[1] != "-" ? File.ReadAllBytes(arguments[1]) : [];
-        DemoTimeline? timeline = demoBytes.Length > 0 ? ProbeInstall.Timeline(demoBytes, game) : null;
+        PlayedDemo? played = demoBytes.Length > 0 ? ProbeInstall.Play(demoBytes, game) : null;
         CarriedItems items = demoBytes.Length > 0 ? ItemLookAhead.Collect(demoBytes) : [];
         TextureReadTally tally = new();
         MapAssets.TextureReads = tally;
@@ -61,7 +61,7 @@ public sealed class TextureReadsProbe : IProbe
 
         try
         {
-            _ = LoadedMap.Read(mapBytes, game, timeline?.Precached, items, size, NullLoggerFactory.Instance, path);
+            _ = LoadedMap.Read(mapBytes, game, played?.Precached, items, size, NullLoggerFactory.Instance, path);
         }
         finally
         {

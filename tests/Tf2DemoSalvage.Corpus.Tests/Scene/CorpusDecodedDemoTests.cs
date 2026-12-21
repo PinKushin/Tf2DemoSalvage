@@ -17,7 +17,7 @@ namespace Tf2DemoSalvage.Core.Tests.SceneDecode;
 /// </summary>
 /// <remarks>
 /// **The assertion the unit tests cannot make.** <c>DecodedDemoTests</c> pins the two failure
-/// shapes, which needs no demo — but a decode that returns a header with an empty timeline, or one
+/// shapes, which needs no demo — but a decode that returns a header with an empty playback, or one
 /// whose report says "0 red, 0 blu" for a match with twelve players, passes every one of them. Only
 /// a real file can tell.
 ///
@@ -29,7 +29,7 @@ namespace Tf2DemoSalvage.Core.Tests.SceneDecode;
 public sealed class CorpusDecodedDemoTests
 {
     [Test]
-    public void Read_OnACorpusDemo_AnswersAHeaderAndATimeline()
+    public void Read_OnACorpusDemo_AnswersAHeaderAndAPlayback()
     {
         // **A demo the committed corpus always has**, so this runs under TF2DEMOSALVAGE_GCOR_ONLY
         // rather than skipping in CI and testing nothing there.

@@ -164,7 +164,7 @@ public sealed class DemoPreReadConformanceTests
     }
 
     /// <summary>
-    /// A demo player built from the pre-read alone, before any timeline, plays as the engine does: on a single-player
+    /// A demo player built from the pre-read alone, before any host, plays as the engine does: on a single-player
     /// 33-tick server (0.03 s, not the 0.015 a missing interval falls back to) whose `sv_client_min_interp_ratio` rises to 4
     /// at tick 110, the view at 120.5 rolls back 1 + (int)(0.2 / 0.03 + 0.5) = 8 ticks, to 112.5, where the line is at 450
     /// (`CDemoPlayer::InterpolateViewpoint`, B849). That needs every value the pre-read holds: the view commands,

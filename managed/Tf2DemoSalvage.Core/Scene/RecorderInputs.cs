@@ -5,7 +5,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>
 /// The recorder's networked state that prediction restores and reads (`CPrediction::_Update`, `prediction.cpp:1781-1786`):
-/// one record, so the timeline's player and the host's client entity can each hand it over (D283 group G). Each member
+/// one record, read off the host's client entity (D283 group G). Each member
 /// is the <see cref="ScenePlayer"/> member of the same name.
 /// </summary>
 public sealed record RecorderInputs
@@ -22,7 +22,7 @@ public sealed record RecorderInputs
     /// <summary>`m_vecOrigin`'s Z.</summary>
     public float Z { get; init; }
 
-    /// <summary>`m_vecVelocity`; the timeline's form is null when unsent, the host's never (his zeroed field).</summary>
+    /// <summary>`m_vecVelocity`; never null from the host (his zeroed field).</summary>
     public (float X, float Y, float Z)? Velocity { get; init; }
 
     /// <summary>`m_fFlags`; null when unsent.</summary>
@@ -123,8 +123,7 @@ public sealed record RecorderInputs
     /// <param name="player">His client entity.</param>
     /// <param name="list">The list his handles resolve in: the active weapon's class, and `HasTheFlag()`'s `m_hItem`.</param>
     /// <param name="items">
-    /// The providers his hooks visit. The timeline's, weapons then wearables, until step 4 moves the provider list to the
-    /// host with the vision flags that build it (`VisionStep`; D293: one builder).
+    /// The providers his hooks visit, weapons then wearables.
     /// </param>
     /// <returns>His inputs.</returns>
     public static RecorderInputs From(ClientEntity player, ClientEntityList list, IReadOnlyList<SceneItem>? items)
@@ -179,45 +178,4 @@ public sealed record RecorderInputs
             GrapplingHookTarget = player.GrapplingHookTarget,
         };
     }
-
-    /// <summary>The timeline's player's inputs. Goes with the timeline (D283 step 3c).</summary>
-    /// <param name="player">The player.</param>
-    /// <returns>His inputs.</returns>
-    public static RecorderInputs From(ScenePlayer player) => new()
-    {
-        EntityIndex = player.EntityIndex,
-        X = player.X,
-        Y = player.Y,
-        Z = player.Z,
-        Velocity = player.Velocity,
-        Flags = player.Flags,
-        MaxSpeed = player.MaxSpeed,
-        IsAlive = player.IsAlive,
-        PlayerClass = player.PlayerClass,
-        Conditions = player.Conditions,
-        PlayerState = player.PlayerState,
-        WaterLevel = player.WaterLevel,
-        Team = player.Team,
-        DisguiseTeam = player.DisguiseTeam,
-        Gravity = player.Gravity,
-        HypeMeter = player.HypeMeter,
-        ActiveWeapon = player.ActiveWeapon,
-        WeaponClass = player.WeaponClass,
-        Items = player.Items,
-        OwnAttributes = player.OwnAttributes,
-        Movement = player.Movement,
-        ViewOffsetZ = player.ViewOffsetZ,
-        StunIndex = player.StunIndex,
-        StunFlags = player.StunFlags,
-        MovementStunAmount = player.MovementStunAmount,
-        MovementStunTime = player.MovementStunTime,
-        MovementStunParity = player.MovementStunParity,
-        HasTheFlag = player.HasTheFlag,
-        AllowMoveDuringTaunt = player.AllowMoveDuringTaunt,
-        ActiveTauntSlot = player.ActiveTauntSlot,
-        TauntItemDefIndex = player.TauntItemDefIndex,
-        CurrentTauntMoveSpeed = player.CurrentTauntMoveSpeed,
-        VehicleReverseTime = player.VehicleReverseTime,
-        GrapplingHookTarget = player.GrapplingHookTarget,
-    };
 }

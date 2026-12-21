@@ -104,15 +104,15 @@ public sealed class SeekBatchTests
         pipe.Moment.Instances.Select(static instance => instance.ModelPath).ShouldBe(full, "the landing draws its own, the crate included");
     }
 
-    private static Pipeline Pipe(DemoMoments timeline)
+    private static Pipeline Pipe(DemoMoments played)
     {
         EntityModelSet models = new() { Geometry = static _ => Minigun() };
         MomentScene moment = new(models, new ViewmodelScene(), NullLogger.Instance);
-        MomentPresenter moments = new(moment, new FrameLedger(), NullLogger.Instance) { Source = timeline };
+        MomentPresenter moments = new(moment, new FrameLedger(), NullLogger.Instance) { Source = played };
 
         moments.Hear(models);
 
-        return new Pipeline(timeline, models, moment, moments);
+        return new Pipeline(played, models, moment, moments);
     }
 
     /// <summary>A one-sequence model with a barrel bone, as `MinigunBarrelWiringTests.Frames` builds it.</summary>

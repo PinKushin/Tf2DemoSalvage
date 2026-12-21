@@ -12,7 +12,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// <summary>Where a demo's spies cloak, and every screen overlay its recorder's condition hooks leave.</summary>
 /// <remarks>
 /// **Through the production path**: the cloak is <c>PlayerInvisibility.Percent</c> on the server clock the viewer uses,
-/// and the overlay is the <c>ScenePlayer.ScreenOverlayMaterial</c> the timeline stepped. **The control** is the spy
+/// and the overlay is the <c>ScenePlayer.ScreenOverlayMaterial</c> the demo stepped. **The control** is the spy
 /// count: a demo whose spies number zero cannot answer "nobody cloaked".
 /// <code>
 ///   cloak &lt;demo&gt;
@@ -40,8 +40,8 @@ public sealed class CloakProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
-        float interval = timeline.IntervalPerTick;
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
+        float interval = played.IntervalPerTick;
         HashSet<int> spies = [];
         Dictionary<int, string> watchesOf = [];
         List<string> dry = [];
@@ -50,11 +50,11 @@ public sealed class CloakProbe : IProbe
         string? overlay = null;
         int overlayChanges = 0;
 
-        output.WriteLine($"{Path.GetFileName(path)}: ticks {timeline.FirstTick} to {timeline.LastTick}, recorder {timeline.RecorderEntityIndex?.ToString(CultureInfo.InvariantCulture) ?? "none (SourceTV)"}");
+        output.WriteLine($"{Path.GetFileName(path)}: ticks {played.FirstTick} to {played.LastTick}, recorder {played.RecorderEntityIndex?.ToString(CultureInfo.InvariantCulture) ?? "none (SourceTV)"}");
 
-        foreach ((int tick, IReadOnlyList<ScenePlayer> players) in timeline.PlayersAcross())
+        foreach ((int tick, IReadOnlyList<ScenePlayer> players) in played.PlayersAcross())
         {
-            float serverTime = (timeline.ServerTickAt(tick) ?? tick) * interval;
+            float serverTime = (played.ServerTickAt(tick) ?? tick) * interval;
 
             foreach (ScenePlayer player in players)
             {
@@ -102,7 +102,7 @@ public sealed class CloakProbe : IProbe
                     full.Add(at);
                 }
 
-                if (player.EntityIndex == timeline.RecorderEntityIndex && tick % 20 == 0 && arguments.Count > 1 &&
+                if (player.EntityIndex == played.RecorderEntityIndex && tick % 20 == 0 && arguments.Count > 1 &&
                     Math.Abs(tick - int.Parse(arguments[1], CultureInfo.InvariantCulture)) < 100)
                 {
                     output.WriteLine(string.Create(
@@ -110,7 +110,7 @@ public sealed class CloakProbe : IProbe
                         $"  recorder --tick {tick} at {player.X:0} {player.Y:0} {player.Z:0} eye yaw {player.EyeYaw:0} pitch {player.EyePitch:0}"));
                 }
 
-                if (player.EntityIndex == timeline.RecorderEntityIndex && player.ScreenOverlayMaterial != overlay)
+                if (player.EntityIndex == played.RecorderEntityIndex && player.ScreenOverlayMaterial != overlay)
                 {
                     overlay = player.ScreenOverlayMaterial;
                     overlayChanges++;
@@ -134,10 +134,10 @@ public sealed class CloakProbe : IProbe
         }
 
         // The control for "no feign death": every corpse is counted, so zero cloaked of zero corpses says nothing.
-        List<SceneRagdoll> cloaked = [.. timeline.Corpses.Where(corpse => corpse.Cloaked || corpse.FeignDeath)];
+        List<SceneRagdoll> cloaked = [.. played.Corpses.Where(corpse => corpse.Cloaked || corpse.FeignDeath)];
 
         output.WriteLine(
-            $"corpses: {timeline.Corpses.Count}, m_bCloaked: {cloaked.Count(corpse => corpse.Cloaked)}, m_bFeignDeath: {cloaked.Count(corpse => corpse.FeignDeath)}");
+            $"corpses: {played.Corpses.Count}, m_bCloaked: {cloaked.Count(corpse => corpse.Cloaked)}, m_bFeignDeath: {cloaked.Count(corpse => corpse.FeignDeath)}");
 
         foreach (SceneRagdoll corpse in cloaked.Take(10))
         {

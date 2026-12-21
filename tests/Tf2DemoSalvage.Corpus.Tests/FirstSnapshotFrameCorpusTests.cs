@@ -27,12 +27,12 @@ public sealed class FirstSnapshotFrameCorpusTests
             return;
         }
 
-        DemoTimeline timeline = CorpusPlay.Of(path);
+        PlayedDemo played = CorpusPlay.Of(path);
         List<SceneProp> drawn = [];
 
-        timeline.PropsAt(0, drawn);
+        played.PropsAt(0, drawn);
 
-        timeline.FirstTick.ShouldBe(0, "the first snapshot's frame");
+        played.FirstTick.ShouldBe(0, "the first snapshot's frame");
         drawn.ShouldNotBeEmpty("the first snapshot's props drawn at frame 0");
     }
 }

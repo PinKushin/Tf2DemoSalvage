@@ -12,7 +12,7 @@ using Tf2DemoSalvage.Core.Tests;
 namespace Tf2DemoSalvage.Scene.Tests;
 
 /// <summary>
-/// Reading a demo and building its timeline, and which of the two a failure is allowed to cost.
+/// Reading a demo and opening its playback, and which of the two a failure is allowed to cost.
 /// </summary>
 /// <remarks>
 /// **The two failures are deliberately different shapes, and that is the whole of what is worth
@@ -28,7 +28,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// of the two.** A corpus test skips when the corpus is absent and takes minutes when it is not, so
 /// it kills no mutants — and more importantly a real demo cannot isolate the case that matters here,
 /// because every real demo carries a schema. Writing one that deliberately does NOT is what puts the
-/// header on one side of the guard and the timeline on the other
+/// header on one side of the guard and the playback on the other
 /// (<c>docs/memory/author-the-specimen-the-corpus-lacks.md</c>).
 ///
 /// <c>DemoWriter</c> is production code, so the specimen costs nothing to keep. An end-to-end
@@ -328,7 +328,7 @@ public sealed class DecodedDemoTests
     /// hand from a reading of the format would prove only that the two readings agree.
     ///
     /// One <c>dem_stop</c> and nothing else: the header is complete and parses, and there is no
-    /// <c>dem_datatables</c> — which produces an EMPTY timeline rather than a failed one, the fact
+    /// <c>dem_datatables</c> — which produces an EMPTY playback rather than a failed one, the fact
     /// that corrected the first version of these tests.
     /// </remarks>
     private static byte[] SchemalessDemo(string map) => Demo(map, []);

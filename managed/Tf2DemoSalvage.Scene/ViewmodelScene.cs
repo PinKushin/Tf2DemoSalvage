@@ -59,7 +59,7 @@ public sealed class HostViewmodels(DemoPlayback playback) : IViewmodelSource
 /// call was to split it before fixing them rather than after: *"theres no need doing double work"*.
 ///
 /// **It lives in Scene rather than in the viewer, and that is B184's half of the same job.** Nothing
-/// here needs WinForms: it reads the timeline, names models and builds <c>SceneProp</c>s. Putting it
+/// here needs WinForms: it reads the demo, names models and builds <c>SceneProp</c>s. Putting it
 /// here means its tests are a plain <c>net10.0</c> project — which runs on the Linux measurement
 /// boxes and under Stryker, neither of which the viewer's suite can do.
 ///
@@ -291,7 +291,7 @@ public sealed class ViewmodelScene
                 //
                 // That default is what broke the viewmodel: the held weapon fell into the
                 // transform branch and was composed onto the arms' origin instead of merged onto
-                // their skeleton. `DemoTimeline` was updated when the field was added and this site
+                // their skeleton. The decode was updated when the field was added and this site
                 // was not, which is the shape `docs/memory/output-level-assertion-or-it-is-not-done.md#a-moves-regressions-are-wiring`
                 // records — the field arrived, one caller set it, and the rest silently took a
                 // default that is also a legitimate value.

@@ -84,7 +84,7 @@ public sealed class RagdollPropsTests
     }
 
     /// <remarks>
-    /// **The control that this APPENDS.** `DemoTimeline.PropsAt` clears the buffer as its first act
+    /// **The control that this APPENDS.** `DemoHost.PropsAt` clears the buffer as its first act
     /// and runs immediately before this; a second clear here would empty the whole scene and leave a
     /// match containing nothing but its dead — which would look like a catastrophic rendering bug
     /// rather than like a corpse feature.

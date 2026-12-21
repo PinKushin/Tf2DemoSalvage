@@ -56,8 +56,7 @@ public readonly record struct SceneExplosion(
     /// <summary>
     /// The local player's team as it fired, null with no local player: what `TFExplosionCallback` passes
     /// `GetWeaponReplacementSound` (`tf_fx_explosions.cpp:136-143`, `C_TFPlayer::GetLocalTFPlayer()->GetTeamNumber()`), which
-    /// the client reads in `CL_FireEvents` after the frame's packets. Stamped by the host (D283 group G); null on the
-    /// timeline's own walk.
+    /// the client reads in `CL_FireEvents` after the frame's packets. Stamped by the host (D283 group G).
     /// </summary>
     public int? LocalTeam { get; init; }
 

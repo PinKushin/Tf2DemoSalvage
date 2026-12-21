@@ -163,7 +163,7 @@ public interface IAudioSink
 
     /// <summary>Silences everything at once, for a seek.</summary>
     /// <remarks>
-    /// **A seek silences the world rather than fading it.** Sounds are scheduled from the timeline
+    /// **A seek silences the world rather than fading it.** Sounds are scheduled from the demo
     /// by tick, so after a jump the ones in flight belong to a moment the viewer has left, and
     /// letting them finish plays the old place over the new one.
     /// </remarks>

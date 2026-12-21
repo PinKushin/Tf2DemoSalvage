@@ -25,7 +25,7 @@ public sealed record ShotWorld(MapLevel Level, HitscanTracers Tracing, IReadOnly
 /// </summary>
 /// <remarks>
 /// **Everything is read at the fire, as the engine reads it**: who the shooter is and what he holds, the doors and the
-/// players where they stand, `IsFixedWeaponSpreadEnabled()`. The timeline's feed read the shooter when the shot ARRIVED, an interpolation
+/// players where they stand, `IsFixedWeaponSpreadEnabled()`. Our feed once read the shooter when the shot ARRIVED, an interpolation
 /// window early, and traced every shot against the doors' recorded track once at load.
 ///
 /// **The client's `tracerCount` is this object's**, copied with the host, so a seek that resumes a checkpoint resumes the

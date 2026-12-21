@@ -46,7 +46,7 @@ public sealed partial class ViewerSession
     /// </remarks>
     public void ShowMoment(double tick)
     {
-        // Whether there is a timeline, and what a seek rebuilds on the way, are the presenter's (D214); it comes back
+        // Whether there is a playback, and what a seek rebuilds on the way, are the presenter's (D214); it comes back
         // here through `ShowOnly` to show each tick it needs.
         _presenter.ShowMoment(tick);
     }
@@ -598,7 +598,7 @@ public sealed partial class ViewerSession
         bool onScreen = _presenter.HasDemo && _presenter.LoadsInFlight == 0 && openedBefore && !_presenter.Skipping && !_openingLanding;
 
         // Nothing is opening once a frame has drawn with nothing to show and no load: a window with nothing to watch needs no beat.
-        // The timeline and not the demo: one whose schema failed has a header and no timeline, and its opening state never applies.
+        // The playback and not the demo: one whose schema failed has a header and no playback, and its opening state never applies.
         if (onScreen || (!_presenter.HasClient && _presenter.LoadsInFlight == 0))
         {
             _windowThread.Stop();
@@ -1010,13 +1010,7 @@ public sealed partial class ViewerSession
     /// </remarks>
     private void ReprojectScene()
     {
-        // **The `_timeline is null` guard here was redundant and is gone** (2026-08-26).
-        // `ShowMoment` opens with the same test, so this one could not change what happened — and a
-        // condition nothing can distinguish from its absence is dead code that also survives every
-        // mutation of itself. The same argument retired a `ticket != 0` guard in `LoadTickets` an
-        // hour earlier.
-        //
-        // The guard at `MomentChanged` is NOT redundant and stays: it also skips a
+        // `ShowMoment` tests for an open demo itself, so this does not. The guard at `MomentChanged` also skips a
         // `_viewport.Invalidate()`, so removing it would repaint for a demo that is not there.
         ShowMoment(_playback.Position ?? _transport.CurrentTick);
     }

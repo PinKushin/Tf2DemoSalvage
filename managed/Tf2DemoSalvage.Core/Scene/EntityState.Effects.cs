@@ -7,8 +7,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// **Two of the three are NOBASE tables**, and that is what kept them out of the viewer for its whole life:
 /// <c>DT_Beam</c> (`beam_shared.cpp:147`) and <c>DT_RopeKeyframe</c> (`c_rope.cpp:42`) inherit nothing from
 /// <c>DT_BaseEntity</c> and declare their own copies of the members they need. An accessor that looks only in
-/// <c>DT_BaseEntity</c> answers null for every one of them, and <c>DemoTimeline</c>'s admission gate drops an
-/// entity with no model — so 18,942 spotlight beams across the corpus produced no track at all.
+/// <c>DT_BaseEntity</c> answers null for every one of them, and an admission gate that dropped an
+/// entity with no model lost 18,942 spotlight beams across the corpus.
 /// </remarks>
 public sealed partial class EntityState
 {

@@ -13,8 +13,8 @@ namespace Tf2DemoSalvage.Scene;
 /// Turns the corpses a demo describes into props the scene can draw (B315).
 /// </summary>
 /// <remarks>
-/// **A corpse cannot become a <c>ScenePropTrack</c> where every other prop does, and the reason is
-/// the layering rather than the format.** A track is built inside `DemoTimeline`, which takes
+/// **A corpse cannot be made in Core where every other prop is, and the reason is
+/// the layering rather than the format.** A prop is built by the host, which takes
 /// nothing but the demo's bytes — deliberately, so decoding runs on a machine with no TF2 installed
 /// (`docs/memory/ci-is-the-machine-without-tf2.md`). A corpse's model is not in the demo at all; it
 /// is derived from `m_iClass` through `scripts/playerclasses/*.txt` inside the game's VPKs. So the
@@ -87,7 +87,7 @@ public static class RagdollProps
     /// <returns>How many were appended.</returns>
     /// <remarks>
     /// **Appended rather than cleared, because this runs after the props.** The scene's buffer is
-    /// filled by `DemoTimeline.PropsAt`, which clears it as its first act; clearing again here would
+    /// filled by `DemoMoments.PropsInto`, which clears it as its first act; clearing again here would
     /// throw away every prop in the scene and leave a match containing nothing but its dead.
     ///
     /// **Two bounds, and only the second is what a viewer sees.** The entity's window
@@ -282,7 +282,7 @@ public static class RagdollProps
         // would give the second occupant of a reused slot the first one's per-entity caches, and
         // two class models do not have the same bone count — which is the crash this fixes,
         // narrowed rather than removed. The position in the list is unique for the life of the
-        // timeline, which is what a per-entity cache needs.
+        // demo, which is what a per-entity cache needs.
         int drawnAs = FirstCorpseEntityIndex + at;
 
         if (drawnAs >= ViewmodelScene.ArmsEntityIndex)

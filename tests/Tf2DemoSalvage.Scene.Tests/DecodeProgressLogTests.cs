@@ -3,7 +3,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// <summary>Which of a decode's progress reports reach the log (B613).</summary>
 /// <remarks>
 /// The f12 decode reports 200 fractions over about four minutes, and the log said nothing between
-/// "protocol 24" and the timeline's total, so a reader of the log could not tell a slow decode from
+/// "protocol 24" and the demo's total, so a reader of the log could not tell a slow decode from
 /// a hung one. One line per tenth is nine lines a load, whatever its length.
 /// </remarks>
 public sealed class DecodeProgressLogTests

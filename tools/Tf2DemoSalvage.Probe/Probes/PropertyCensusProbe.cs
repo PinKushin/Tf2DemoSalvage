@@ -13,7 +13,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>
 /// For named properties of named classes: how many instances ever hold a non-zero value, how many times the value
-/// CHANGES, and its commonest values — over a whole demo, by the timeline's own route.
+/// CHANGES, and its commonest values — over a whole demo, by the demo's own route.
 /// </summary>
 /// <remarks>
 /// **What <c>entity-census</c> cannot say**: it tallies a property at an entity's ENTRY, so a field that is zero at

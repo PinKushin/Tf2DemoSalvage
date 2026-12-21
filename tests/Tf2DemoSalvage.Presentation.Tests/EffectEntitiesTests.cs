@@ -583,7 +583,7 @@ public sealed class EffectEntitiesTests
     {
         EffectEntities effects = new(new FakePosedEntities(), new RecordingLogger());
 
-        effects.SpritePlace(Glowing(Handle(Rocket), 1)).ShouldBeNull("nothing taken: no timeline, no drawn entity");
+        effects.SpritePlace(Glowing(Handle(Rocket), 1)).ShouldBeNull("nothing taken: no demo, no drawn entity");
 
         effects.Take(Frame(RocketProp));
 

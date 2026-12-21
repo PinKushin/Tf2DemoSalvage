@@ -10,7 +10,7 @@ namespace Tf2DemoSalvage.Scene;
 /// that Direct3D exists.
 ///
 /// **One method, because one call is all the scene rebuild needs from a window.** Everything else in
-/// <see cref="MomentScene"/> — sampling the timeline, deciding what is drawn, packing, posing, the
+/// <see cref="MomentScene"/> — sampling the demo, deciding what is drawn, packing, posing, the
 /// viewmodel, the diagnostics — needs no device at all. Threading the whole device through would
 /// have pinned the scene to a renderer for the sake of a single upload (B188, D90).
 /// </remarks>

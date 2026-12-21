@@ -53,12 +53,12 @@ public sealed class SoundscapeCatalog
     /// <summary>Every wave any soundscape in this catalog can loop.</summary>
     /// <returns>Wave paths, without duplicates and in no particular order.</returns>
     /// <remarks>
-    /// **The half of the sound precache the timeline cannot name.** A demo's sound list carries what
+    /// **The half of the sound precache the demo cannot name.** A demo's sound list carries what
     /// the server told the client to play; a soundscape's loops come from the MAP's
     /// <c>env_soundscape</c> entities by way of <c>scripts/soundscapes.txt</c>, so they appear in no
-    /// demo message at all. Precaching only the timeline's sounds therefore left these to decode on
+    /// demo message at all. Precaching only the demo's sounds therefore left these to decode on
     /// first play — measured 2026-08-25, `ambient/indoors.wav` cost 103 ms in one frame, which is
-    /// the largest single stall left after the timeline precache landed.
+    /// the largest single stall left after the demo's precache landed.
     ///
     /// **Every soundscape, not just the ones this recording enters.** Which soundscape a player is
     /// in is a runtime fact that changes as they walk, and a seek can land anywhere; the catalog is

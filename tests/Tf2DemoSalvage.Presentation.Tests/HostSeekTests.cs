@@ -98,10 +98,10 @@ public sealed partial class HostSeekTests
     }
 
     /// <summary>Every tick of the HUD's reach before <paramref name="target"/> asked once, in order, each on a host landed there.</summary>
-    private static void ShouldHaveHeardTheReachOnTheHost(List<(int Tick, int? Landed)> asked, DemoMoments timeline, int target)
+    private static void ShouldHaveHeardTheReachOnTheHost(List<(int Tick, int? Landed)> asked, DemoMoments whole, int target)
     {
-        int reach = WindowReach.HudTicks(new WindowSettings(), timeline.IntervalPerTick);
-        int from = Math.Max(timeline.FirstTick, target - reach);
+        int reach = WindowReach.HudTicks(new WindowSettings(), whole.IntervalPerTick);
+        int from = Math.Max(whole.FirstTick, target - reach);
         List<(int Tick, int? Landed)> heard = [.. asked.Where(pair => pair.Tick < target)];
 
         heard.Select(pair => pair.Tick).ShouldBe(Enumerable.Range(from, target - from), "the control: the HUD heard its reach");
@@ -392,7 +392,7 @@ public sealed partial class HostSeekTests
         seek.Frames.Holding.ShouldBeFalse("a seek dropped under way leaves nothing to hold");
         seek.Frames.Skipping.ShouldBeTrue("the second seek begins");
 
-        // And it poses nothing off the timeline while its jump waits: its first tick is the host's.
+        // And it poses nothing off the demo while its jump waits: its first tick is the host's.
         seek.Shown.Clear();
         int waited = 0;
 
@@ -995,15 +995,15 @@ public sealed partial class HostSeekTests
     /// <summary>A pipeline of the test's own, wired as the window's is.</summary>
     private sealed class Pipe
     {
-        private Pipe(DemoMoments timeline)
+        private Pipe(DemoMoments whole)
         {
             PropModels.ModelFrames frames = ScoutFrames();
 
             Models = new() { Geometry = _ => frames };
             Moment = new MomentScene(Models, new ViewmodelScene(), NullLogger.Instance) { Appearance = new Scout() };
-            Moments = new MomentPresenter(Moment, new FrameLedger(), NullLogger.Instance) { Source = timeline };
+            Moments = new MomentPresenter(Moment, new FrameLedger(), NullLogger.Instance) { Source = whole };
             Moments.Hear(Models);
-            Timeline = timeline;
+            Timeline = whole;
         }
 
         public EntityModelSet Models { get; }
@@ -1014,7 +1014,7 @@ public sealed partial class HostSeekTests
 
         public DemoMoments Timeline { get; }
 
-        public static Pipe Over(DemoMoments timeline) => new(timeline);
+        public static Pipe Over(DemoMoments whole) => new(whole);
 
         /// <summary>A stand, a run and a float, each one cycle a second (as `SeekDrawsThePlaythroughTests`).</summary>
         private static PropModels.ModelFrames ScoutFrames()

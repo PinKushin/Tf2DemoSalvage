@@ -10,7 +10,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>
 /// How many of a demo's sounds carry `SND_SPEAKER`, a speaker entity, or a compatibility-mode soundlevel (256 and up),
-/// through the timeline the viewer plays from (B724).
+/// through the demo the viewer plays from (B724).
 /// </summary>
 /// <remarks>
 /// The three are the inputs of rules read out of engine.dll that no held demo may ever exercise: a channel with
@@ -47,7 +47,7 @@ public sealed class SoundFlagsProbe : IProbe
 
             try
             {
-                sounds = ProbeInstall.Timeline(File.ReadAllBytes(demo), output).Sounds;
+                sounds = ProbeInstall.Play(File.ReadAllBytes(demo), output).Sounds;
             }
             catch (InvalidDataException unreadable)
             {

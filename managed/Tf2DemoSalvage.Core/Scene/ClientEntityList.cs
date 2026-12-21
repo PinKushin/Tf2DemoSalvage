@@ -709,8 +709,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
     /// <remarks>
     /// ponytail: `m_iStunAnimState` is taken as `STUN_ANIM_NONE`. The animation state machine that moves it, and that
-    /// rewrites the end as the stun animation finishes (`tf_playeranimstate.cpp:673-716`), is not ported, here or in the
-    /// timeline (B961).
+    /// rewrites the end as the stun animation finishes (`tf_playeranimstate.cpp:673-716`), is not ported (B961).
     /// </remarks>
     internal static void StunDataChanged(ClientEntity player, float curtime)
     {
@@ -2332,7 +2331,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             }
 
             // The overrides first, then the base's view clause: the local player's (`c_baseplayer.cpp:1426-1437`; its
-            // HLTV camera man clause is not ported, as the timeline does not port it), and `C_SpotlightEnd`'s.
+            // HLTV camera man clause is not ported), and `C_SpotlightEnd`'s.
             if (alwaysInterpolates(next)
                 || (next.IsPlayer && next.Index == LocalPlayer)
                 || next.IsSpotlightEnd

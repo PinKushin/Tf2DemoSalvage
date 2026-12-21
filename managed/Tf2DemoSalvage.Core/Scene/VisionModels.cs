@@ -57,7 +57,7 @@ public sealed record VisionModels(
     /// `c_tf_ammo_pack.cpp:96-97`).
     /// </summary>
     /// <returns>The choices without the world model's translation or the parachute.</returns>
-    /// <remarks>A method, not a property: a reflection walk of the record (`TimelineFingerprint`) would recurse into it.</remarks>
+    /// <remarks>A method, not a property: a reflection walk of the record would recurse into it.</remarks>
     public VisionModels AtCreation() => this with { World = null, WorldPyro = null, ParachuteOwner = null };
 
     /// <summary>`TF_VISION_FILTER_ROME`.</summary>

@@ -40,7 +40,7 @@ public sealed class SyntheticFacingTests
         // somewhere".
         //
         // Here the two are put at opposite headings by construction.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.Demo(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.Demo(
             SyntheticPlayer.OriginTable.NonLocal,
             tick: 66,
             (1, Facing(eyeYaw: 0f)),
@@ -48,7 +48,7 @@ public sealed class SyntheticFacingTests
 
         float[] yaws =
         [
-            .. timeline.PlayersAt(66)
+            .. played.PlayersAt(66)
                 .OrderBy(player => player.EntityIndex)
                 .Select(player => player.EyeYaw.ShouldNotBeNull()),
         ];
@@ -62,12 +62,12 @@ public sealed class SyntheticFacingTests
         // Pitch and yaw arrive as two elements of the same array — m_angEyeAngles[0] and [1] — so
         // a reader taking the wrong element gets a plausible angle from the wrong axis. A player
         // looking sharply up with zero yaw separates them: the pitch is large and the yaw is not.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.Demo(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.Demo(
             SyntheticPlayer.OriginTable.NonLocal,
             tick: 66,
             (1, Facing(eyeYaw: 0f, eyePitch: -60f))));
 
-        ScenePlayer player = timeline.PlayersAt(66).ShouldHaveSingleItem();
+        ScenePlayer player = played.PlayersAt(66).ShouldHaveSingleItem();
 
         player.EyePitch.ShouldNotBeNull().ShouldBe(-60f, 1f);
         player.EyeYaw.ShouldNotBeNull().ShouldBe(0f, 1f);
@@ -80,7 +80,7 @@ public sealed class SyntheticFacingTests
         // every update since said 209.384 in the local one. The client holds one m_angEyeAngles and the last
         // write is what it holds (c_tf_player.cpp:3745-3746, :3764-3765); this reported 336.422 for the whole
         // demo, so the recorder's body faced the way they spawned.
-        ScenePlayer recorder = DemoTimeline.Build(B442Recorder()).PlayersAt(B442Tick).ShouldHaveSingleItem();
+        ScenePlayer recorder = PlayedDemo.Build(B442Recorder()).PlayersAt(B442Tick).ShouldHaveSingleItem();
 
         recorder.EyeYaw.ShouldNotBeNull().ShouldBe(LookingYaw, EyeYawQuantum);
     }
@@ -99,7 +99,7 @@ public sealed class SyntheticFacingTests
         //
         // Read from the stale 336.422 instead, flYaw is -125.63 and the answer is (-0.717, 1.000) — the
         // backward half of the grid, which is what the corpus reported (-0.674 there, from its own heading).
-        (float x, float y) = DemoTimeline.Build(B442Recorder()).MoveAt(B442Tick);
+        (float x, float y) = PlayedDemo.Build(B442Recorder()).MoveAt(B442Tick);
 
         x.ShouldBe(1f, 1e-3f);
         y.ShouldBe(-0.0245f, 1e-3f);

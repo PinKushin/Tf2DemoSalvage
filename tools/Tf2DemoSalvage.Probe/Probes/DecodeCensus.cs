@@ -1285,7 +1285,7 @@ internal sealed class DemoCensus
 /// dropped. What it looks for is what the corpus tests look for — `stopped after` (the reader could not finish a
 /// packet, `Trace_EveryDemo_HasNoUnreadableBlock`), an anonymous `svc_x bits N` (a message with no decoder,
 /// `Trace_EveryMessage_IsNamed`) — plus `undecoded`, which the trace writes in place of a sound, temp entity or
-/// entity snapshot that threw, and which the timeline swallows without a count.
+/// entity snapshot that threw, and which the demo swallows without a count.
 ///
 /// A marker counts only at the START of a line, never inside one, because player text is quoted inside lines and a
 /// chat message saying "stopped after" is not a stopped reader.

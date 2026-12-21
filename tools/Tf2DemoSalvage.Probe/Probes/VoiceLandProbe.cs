@@ -43,30 +43,30 @@ public sealed class VoiceLandProbe : IProbe
         }
 
         int jumps = arguments.Count > 1 ? int.Parse(arguments[1], CultureInfo.InvariantCulture) : 10;
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
-        HudHeard heard = VoiceHeard.From(timeline);
-        int first = timeline.FirstTick;
-        int last = timeline.Frames[^1].Tick;
-        int view = timeline.RecorderEntityIndex ?? 0;
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
+        HudHeard heard = VoiceHeard.From(played);
+        int first = played.FirstTick;
+        int last = played.Frames[^1].Tick;
+        int view = played.RecorderEntityIndex ?? 0;
         double worst = 0;
 
         output.WriteLine($"{Path.GetFileName(path)}: {heard.Voice.Count} voice packets, ticks {first}..{last}");
 
-        int reach = WindowReach.HudTicks(new WindowSettings(), timeline.IntervalPerTick);
+        int reach = WindowReach.HudTicks(new WindowSettings(), played.IntervalPerTick);
         double worstWindowed = 0;
         output.WriteLine($"  the viewer's host holds {reach} ticks (DemoHost's HUD reach)");
 
         for (int jump = 1; jump <= jumps; jump++)
         {
             int tick = first + (int)((long)(last - first) * jump / jumps);
-            HudHeard windowed = VoiceHeard.From(timeline);
+            HudHeard windowed = VoiceHeard.From(played);
             windowed.Forget(tick - reach);
 
             // Timed warm, both: the first landing on a path pays its JIT, which no later jump does.
-            _ = Land(heard, tick, timeline.IntervalPerTick, first, timeline.Protocol, view);
-            (int replayed, double ms, double replay) = Land(heard, tick, timeline.IntervalPerTick, first, timeline.Protocol, view);
-            _ = Land(windowed, tick, timeline.IntervalPerTick, first, timeline.Protocol, view);
-            (int windowReplayed, double windowMs, double windowReplay) = Land(windowed, tick, timeline.IntervalPerTick, first, timeline.Protocol, view);
+            _ = Land(heard, tick, played.IntervalPerTick, first, played.Protocol, view);
+            (int replayed, double ms, double replay) = Land(heard, tick, played.IntervalPerTick, first, played.Protocol, view);
+            _ = Land(windowed, tick, played.IntervalPerTick, first, played.Protocol, view);
+            (int windowReplayed, double windowMs, double windowReplay) = Land(windowed, tick, played.IntervalPerTick, first, played.Protocol, view);
             worst = Math.Max(worst, ms);
             worstWindowed = Math.Max(worstWindowed, windowMs);
 

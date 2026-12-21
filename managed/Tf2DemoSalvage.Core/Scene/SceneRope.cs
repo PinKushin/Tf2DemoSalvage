@@ -18,7 +18,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <remarks>
 /// **A NOBASE table** (`c_rope.cpp:42-64`), like <c>DT_Beam</c>: it declares its own origin and move parent and no model
 /// index at all. A rope's material arrives as <c>m_iRopeMaterialModelIndex</c>, a <c>modelprecache</c> index, which is
-/// what the timeline carries as the rope's model path. Everything else about a rope — its nodes, its sag, its sway — is
+/// what the host hands over as the rope's model path. Everything else about a rope — its nodes, its sag, its sway — is
 /// simulated by the client and appears nowhere on the wire.
 /// </remarks>
 public sealed record SceneRope(

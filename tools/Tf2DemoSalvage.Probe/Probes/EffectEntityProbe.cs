@@ -14,7 +14,7 @@ using Tf2DemoSalvage.Scene;
 namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>
-/// The beams a moment holds, as the timeline hands them to the viewer, each with a camera that can see it.
+/// The beams a moment holds, as the demo hands them to the viewer, each with a camera that can see it.
 /// </summary>
 /// <remarks>
 /// **The camera comes from the data** (`docs/memory/point-the-camera-from-the-data.md`): two blind captures of a
@@ -57,16 +57,16 @@ public sealed class EffectEntityProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
-        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline.Precached, ItemLookAhead.Collect(File.ReadAllBytes(path)), 256, NullLoggerFactory.Instance, mapPath);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
+        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, played.Precached, ItemLookAhead.Collect(File.ReadAllBytes(path)), 256, NullLoggerFactory.Instance, mapPath);
 
         double tick = arguments.Count > 2
             ? double.Parse(arguments[2], CultureInfo.InvariantCulture)
-            : timeline.Frames[timeline.Frames.Count / 2].Tick;
+            : played.Frames[played.Frames.Count / 2].Tick;
         int shown = arguments.Count > 3 ? int.Parse(arguments[3], CultureInfo.InvariantCulture) : 5;
 
         List<SceneProp> props = [];
-        timeline.PropsAt(tick, props);
+        played.PropsAt(tick, props);
 
         List<SceneProp> beams = [.. props.Where(prop => prop.Pose.Beam is not null)];
 

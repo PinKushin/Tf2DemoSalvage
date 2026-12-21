@@ -84,11 +84,11 @@ public sealed class SpectatorGuiCorpusTests
     public void Frame_AnStvDemoOnTheStockLayout_LabelsTheDemosOwnMap()
     {
         string demo = Corpus.Demo("cp_process_f12");
-        DemoTimeline timeline = CorpusPlay.Of(demo);
+        PlayedDemo played = CorpusPlay.Of(demo);
         GameArchives archives = GameArchives.Open(GameInstall.Require()).WithoutCustom();
         HudState state = HostStates.At(demo, Tick);
 
-        timeline.At(Tick).LevelName.ShouldBe("cp_process_f12", "the ServerInfo's map, carried");
+        played.At(Tick).LevelName.ShouldBe("cp_process_f12", "the ServerInfo's map, carried");
 
         (VguiHud off, _) = Painted(archives, state, specGui: false);
         TfSpectatorGui gui = off.SpectatorGui;
@@ -199,28 +199,28 @@ public sealed class SpectatorGuiCorpusTests
     public void SpectatorGuiShownAt_APovMatchRecorderWhoDies_FollowsTheServersVguiMenus()
     {
         string demo = Corpus.Demo("rgl-pug-2026-08-10-pov");
-        DemoTimeline timeline = CorpusPlay.Of(demo);
+        PlayedDemo played = CorpusPlay.Of(demo);
 
-        timeline.PreRead.IsSourceTv.ShouldBeFalse();
-        TfSpectatorGui.IsShown(HudStates.For(timeline.At(timeline.FirstTick))).ShouldBeFalse("the control: nothing opened it yet");
+        played.PreRead.IsSourceTv.ShouldBeFalse();
+        TfSpectatorGui.IsShown(HudStates.For(played.At(played.FirstTick))).ShouldBeFalse("the control: nothing opened it yet");
 
-        int tick = timeline.FirstTick;
+        int tick = played.FirstTick;
 
-        while (tick < timeline.LastTick && !timeline.At(tick).SpectatorGuiShown)
+        while (tick < played.LastTick && !played.At(tick).SpectatorGuiShown)
         {
             tick++;
         }
 
-        tick.ShouldBeLessThan(timeline.LastTick, "a recorder in a real match dies at least once");
-        TfSpectatorGui.IsShown(HudStates.For(timeline.At(tick))).ShouldBeTrue();
+        tick.ShouldBeLessThan(played.LastTick, "a recorder in a real match dies at least once");
+        TfSpectatorGui.IsShown(HudStates.For(played.At(tick))).ShouldBeTrue();
 
-        while (tick < timeline.LastTick && timeline.At(tick).SpectatorGuiShown)
+        while (tick < played.LastTick && played.At(tick).SpectatorGuiShown)
         {
             tick++;
         }
 
-        tick.ShouldBeLessThan(timeline.LastTick, "and spawns again");
-        TfSpectatorGui.IsShown(HudStates.For(timeline.At(tick))).ShouldBeFalse();
+        tick.ShouldBeLessThan(played.LastTick, "and spawns again");
+        TfSpectatorGui.IsShown(HudStates.For(played.At(tick))).ShouldBeFalse();
     }
 
     private static int Inside(VguiSurfaceHost host, VguiPanel panel) => host.List.Quads.Count(quad =>

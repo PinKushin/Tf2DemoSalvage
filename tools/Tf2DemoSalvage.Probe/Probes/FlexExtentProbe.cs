@@ -62,7 +62,7 @@ public sealed class FlexExtentProbe : IProbe
         int start = int.Parse(arguments[1], CultureInfo.InvariantCulture);
         double seconds = double.Parse(arguments[2], CultureInfo.InvariantCulture);
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
         string mapName = Tf2DemoSalvage.Core.Container.DemoHeader.Parse(File.ReadAllBytes(path)).MapName;
 
         if (ProbeInstall.Game(output) is not { Archives.IsEmpty: false } game || mapName.Length == 0 || ProbeInstall.Map(mapName) is not { } mapPath)
@@ -72,7 +72,7 @@ public sealed class FlexExtentProbe : IProbe
         }
 
         IPlayerAppearance appearance = DemoAppearance.Ensure(DemoAppearance.None, demo: null, game, NullLogger.Instance);
-        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline.Precached, ItemLookAhead.Collect(File.ReadAllBytes(path)), 0, NullLoggerFactory.Instance, mapPath);
+        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, played.Precached, ItemLookAhead.Collect(File.ReadAllBytes(path)), 0, NullLoggerFactory.Instance, mapPath);
 
         if (map.Assets is not { } assets)
         {
@@ -80,7 +80,7 @@ public sealed class FlexExtentProbe : IProbe
             return;
         }
 
-        EntityModelSet models = new() { Geometry = assets.Geometry, IntervalPerTick = timeline.IntervalPerTick };
+        EntityModelSet models = new() { Geometry = assets.Geometry, IntervalPerTick = played.IntervalPerTick };
         MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance)
         {
             Appearance = appearance,
@@ -91,16 +91,16 @@ public sealed class FlexExtentProbe : IProbe
         Dictionary<string, Model> seen = new(StringComparer.OrdinalIgnoreCase);
         List<SceneProp> drawn = [];
         List<ScenePlayer> players = [];
-        int end = start + (int)Math.Round(seconds / timeline.IntervalPerTick);
+        int end = start + (int)Math.Round(seconds / played.IntervalPerTick);
         int frames = 0;
         long faces = 0;
 
         // A stride for a census of which models appear over a whole match; 1 (every frame) for the motion columns.
         int stride = arguments.Count > 3 ? Math.Max(1, int.Parse(arguments[3], CultureInfo.InvariantCulture)) : 1;
 
-        for (int index = 0; index < timeline.Frames.Count; index += stride)
+        for (int index = 0; index < played.Frames.Count; index += stride)
         {
-            int tick = timeline.Frames[index].Tick;
+            int tick = played.Frames[index].Tick;
 
             if (tick < start || tick > end)
             {
@@ -109,13 +109,13 @@ public sealed class FlexExtentProbe : IProbe
 
             drawn.Clear();
             players.Clear();
-            timeline.PlayersAt(tick, players);
-            timeline.PropsAt(tick, drawn);
+            played.PlayersAt(tick, players);
+            played.PropsAt(tick, drawn);
 
             MomentInfo info = new(
-                tick, tick, FirstPerson: false, Followed: null, EyeCamera: null, timeline.IntervalPerTick,
-                ViewmodelFieldOfView: 54f, DrawViewmodel: false, RoundState: timeline.FrameAt(tick)?.RoundState,
-                Recorder: timeline.RecorderEntityIndex);
+                tick, tick, FirstPerson: false, Followed: null, EyeCamera: null, played.IntervalPerTick,
+                ViewmodelFieldOfView: 54f, DrawViewmodel: false, RoundState: played.FrameAt(tick)?.RoundState,
+                Recorder: played.RecorderEntityIndex);
 
             scene.Build(players, drawn, info);
             scene.Pose(info);

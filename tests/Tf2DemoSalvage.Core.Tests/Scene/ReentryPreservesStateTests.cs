@@ -174,7 +174,7 @@ public sealed class ReentryPreservesStateTests
     /// `CL_CopyNewEntity` (`FUN_180088f40`) keeps a same-serial object and decodes the chosen baseline and the wire into
     /// it with `RecvTable_Decode` (`FUN_18018b740`), which writes only the indices its buffer names — no zeroing pass.
     /// The control is the same `Enter` with a new serial: a new object, zeroed, so the field is unknown. Review 7 forgot
-    /// on a baseline this reader "did not hold" (B896) as well; through the timeline's route every `Enter` has one (B880
+    /// on a baseline this reader "did not hold" (B896) as well; through the demo's route every `Enter` has one (B880
     /// review 8), and the engine forgets on none.
     ///
     /// **And `IsNoInterpolationFrame()` follows what is kept** (B880 review 8, the cavecrew reviewer): the old parity is
@@ -334,7 +334,7 @@ public sealed class ReentryPreservesStateTests
     /// <summary>
     /// **A refused new serial over a held entity releases the old occupant** (B880 review 10): the slot's object is gone
     /// in the engine's last frame either way, so the table drops it and the snapshot's list carries a delete for it just
-    /// before the refused `Enter`, which the timeline's observers end as any delete. Control: the same `Enter` with a
+    /// before the refused `Enter`, which the demo's observers end as any delete. Control: the same `Enter` with a
     /// buffer, which replaces it without a release.
     /// </summary>
     [Test]

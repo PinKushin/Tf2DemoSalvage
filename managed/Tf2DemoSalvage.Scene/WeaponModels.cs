@@ -592,7 +592,7 @@ public sealed partial class WeaponModels : IWeaponModelFacts
     /// <remarks>
     /// **Both teams, because a prop's owner can change sides** and geometry is loaded once before
     /// the first frame — the engine treats a mid-play load as a programming error (D86), so the
-    /// packing set is deliberately wider than any single moment needs. The timeline overload this replaced was deleted
+    /// packing set is deliberately wider than any single moment needs. The whole-demo overload this replaced was deleted
     /// once production read the pairs (D180).
     /// </remarks>
     public IEnumerable<string> AllAttachmentsIn(IEnumerable<(string ClassName, int Item)> items)

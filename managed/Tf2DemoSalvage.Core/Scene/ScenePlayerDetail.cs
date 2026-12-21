@@ -8,10 +8,10 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// consecutive frames can share one copy (D217). Each member is documented where it is read, on <see cref="ScenePlayer"/>.
 /// </summary>
 /// <remarks>
-/// **Measured before the split**: `ScenePlayer` was an 800-byte struct, f12's timeline held 1,255,344 of them — one per
-/// player per frame, 1,498 MB of a 2,948 MB timeline — and most of those bytes were these fields, identical to the tick
+/// **Measured before the split**: `ScenePlayer` was an 800-byte struct, f12 then held 1,255,344 of them — one per
+/// player per frame, 1,498 MB of 2,948 MB — and most of those bytes were these fields, identical to the tick
 /// before. The positional half (origin, angles, conditions) changes every tick and stays inline; this half is a
-/// reference, and `DemoTimeline` hands a frame the previous frame's instance whenever every value is equal, the way
+/// reference, and the read hands a frame the previous frame's instance whenever every value is equal, the way
 /// B433's `SameAsBefore` already shares item lists.
 ///
 /// **Record equality is unchanged**: lists still compare by reference, as they did on the struct. Only the sharing

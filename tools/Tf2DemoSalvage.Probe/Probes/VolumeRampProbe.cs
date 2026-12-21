@@ -66,7 +66,7 @@ public sealed class VolumeRampProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
         SoundCache sounds = new(NullLogger.Instance);
         sounds.Level(archives.Read);
         ActiveLoops loops = new();
@@ -81,10 +81,10 @@ public sealed class VolumeRampProbe : IProbe
         List<SceneSound> read = [];
         HostReads heard = new(read);
 
-        float interval = timeline.IntervalPerTick;
+        float interval = played.IntervalPerTick;
         int frames = (int)Math.Round(Rate * (double)interval);
-        int first = timeline.Frames[0].Tick;
-        int last = timeline.Frames[^1].Tick;
+        int first = played.Frames[0].Tick;
+        int last = played.Frames[^1].Tick;
         // Each ear's volume is its own channel speaker (B724), so each is followed on its own.
         Dictionary<(int Voice, bool Right), (float Current, int Target)> seen = [];
         int viewed = 0;
@@ -99,14 +99,14 @@ public sealed class VolumeRampProbe : IProbe
 
         for (int tick = first; tick <= last; tick++)
         {
-            RecordedView? view = timeline.RecordedViewAt(tick);
+            RecordedView? view = played.RecordedViewAt(tick);
             viewed += view is null ? 0 : 1;
             (float X, float Y, float Z) ears = view?.ViewOrigin ?? (0f, 0f, 0f);
             float yaw = (view?.ViewAngles.Yaw ?? 0f) * MathF.PI / 180f;
 
-            while (read.Count < timeline.Sounds.Count && timeline.Sounds[read.Count].Tick <= tick)
+            while (read.Count < played.Sounds.Count && played.Sounds[read.Count].Tick <= tick)
             {
-                read.Add(timeline.Sounds[read.Count]);
+                read.Add(played.Sounds[read.Count]);
             }
 
             _ = presenter.Update(device, tick, ears, (MathF.Sin(yaw), -MathF.Cos(yaw), 0f), (tick - first) * (double)interval, host: heard);
@@ -149,7 +149,7 @@ public sealed class VolumeRampProbe : IProbe
 
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"{Path.GetFileName(path)}: {timeline.Sounds.Count} sounds ({timeline.Sounds.Count(static s => s.ChangesVolume)} SND_CHANGE_VOL) " +
+            $"{Path.GetFileName(path)}: {played.Sounds.Count} sounds ({played.Sounds.Count(static s => s.ChangesVolume)} SND_CHANGE_VOL) " +
             $"over {last - first + 1} ticks, {viewed} with a recorded view; {started} ears started (two a voice), " +
             $"{startedOffTarget} off their target on their first frame; {reaimed} ear re-aims after the first frame (the control); " +
             $"{rampFrames} ear-frames mid-ramp, {fullSteps} of them a full 20-unit step; {snapped} landings; largest step {largest:0.###}"));

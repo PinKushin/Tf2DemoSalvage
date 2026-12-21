@@ -12,7 +12,7 @@ public sealed class SceneMovementModeFieldsTests
     [Test]
     public void PlayersAt_TheMovementModeFields_ReachTheScenePlayer()
     {
-        ScenePlayer player = DemoTimeline.Build(SyntheticPlayer.DemoWithMovementModeFields()).PlayersAt(100).ShouldHaveSingleItem();
+        ScenePlayer player = PlayedDemo.Build(SyntheticPlayer.DemoWithMovementModeFields()).PlayersAt(100).ShouldHaveSingleItem();
 
         player.ViewOffsetZ.ShouldBe(68f);
         player.MovementStunTime.ShouldBe(2.5f);

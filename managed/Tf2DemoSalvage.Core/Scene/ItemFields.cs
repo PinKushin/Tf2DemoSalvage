@@ -1,6 +1,6 @@
 namespace Tf2DemoSalvage.Core.Scene;
 
-/// <summary>An item entity's networked econ fields, read once for the host, the look-ahead and the timeline (D283).</summary>
+/// <summary>An item entity's networked econ fields, read once for the host and the look-ahead (D283).</summary>
 internal static class ItemFields
 {
     /// <summary>`m_iTeamNumber` of the item view (econ_item_view.cpp:205): set with the weapon's team (tf_weaponbase.cpp:5886-5895).</summary>

@@ -3,8 +3,8 @@ using System.Collections.Generic;
 namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>
-/// An entity's pose as its networked fields stand: the one builder of what the wire says about how it is drawn, for the
-/// timeline's tracks and the host's entities both (D283, D293).
+/// An entity's pose as its networked fields stand: the one builder of what the wire says about how it is
+/// drawn (D283, D293).
 /// </summary>
 /// <remarks>
 /// What the client computes for itself is not here: the animation clock (`m_flAnimTime` and the start it implies), a TF

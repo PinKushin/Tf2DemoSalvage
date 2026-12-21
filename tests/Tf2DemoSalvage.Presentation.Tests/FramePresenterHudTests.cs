@@ -47,10 +47,10 @@ public sealed class FramePresenterHudTests
     /// <summary>A frame presenter with a window attached that records everything the HUD asks it.</summary>
     private sealed class Window
     {
-        public Window(DemoMoments? timeline = null, string hintWaves = "\t\"wave\" \"ui/hint.wav\"\n", string? hud = null, ItemSchema? items = null)
+        public Window(DemoMoments? whole = null, string hintWaves = "\t\"wave\" \"ui/hint.wav\"\n", string? hud = null, ItemSchema? items = null)
         {
             _items = items;
-            _timeline = timeline ?? Timeline;
+            _timeline = whole ?? Timeline;
             EntityModelSet models = new();
             MomentScene moment = new(models, new ViewmodelScene(), NullLogger.Instance);
             SoundPresenter sound = new(
@@ -154,7 +154,7 @@ public sealed class FramePresenterHudTests
         /// The window's moments drawn by a host playing <paramref name="demo"/>, its walk run to the end so no jump waits on it,
         /// as production binds them (`DemoSystems.Bind`).
         /// </summary>
-        /// <param name="demo">The timeline's bytes.</param>
+        /// <param name="demo">The demo's bytes.</param>
         /// <param name="facts">The install's model facts, which the host's vision flags need; none by default.</param>
         /// <returns>The source.</returns>
         public DemoMoments HostedBy(byte[] demo, StudioModelFacts? facts = null)
@@ -251,7 +251,7 @@ public sealed class FramePresenterHudTests
 
         private readonly DemoMoments _timeline;
 
-        /// <summary>The demo the frames are of: the one the window plays, or its timeline while a stub is the source.</summary>
+        /// <summary>The demo the frames are of: the one the window plays, or its own while a stub is the source.</summary>
         private DemoMoments Demo => Moments.Source as DemoMoments ?? _timeline;
 
         // The item schema the host's HUD carry walks: none by default, as with no install.
@@ -561,7 +561,7 @@ public sealed class FramePresenterHudTests
     /// **A panel set up before the first load is released by it** (B779 reviews 12-14): the first load's model-set shutdown
     /// clears the set (`EntityModelSet.LevelShutdown`), and the panels go with it. The engine's first load returns early
     /// (`cdll_client_int.cpp:1714-1715`) and would keep such a model until the dirty `SetupModel` replaces it — a
-    /// divergence on paper only: in the viewer nothing sets a panel up before the first load (no timeline, so no local
+    /// divergence on paper only: in the viewer nothing sets a panel up before the first load (no demo, so no local
     /// player, no paint, no event, no skip; finding 75). The sign here is set up by hand (`SignWithAModel`), which is
     /// also the control.
     /// </remarks>
@@ -958,7 +958,7 @@ public sealed class FramePresenterHudTests
     /// <summary>
     /// **An event takes the world and flags its host stamped on it** (<see cref="SceneGameEvent.World"/>,
     /// <see cref="SceneGameEvent.Vision"/>, D283 group G). The control: one no host read carries no world and is refused,
-    /// since the timeline's lookup at its tick is gone (D295).
+    /// since the demo's lookup at its tick is gone (D295).
     /// </summary>
     /// <param name="hostRead">Whether a host read the event.</param>
     [TestCase(true)]
@@ -1024,14 +1024,14 @@ public sealed class FramePresenterHudTests
                     GameEventAt = (eventFrame, "object_destroyed"),
                 },
                 frames);
-        DemoMoments timeline = Hosted.Build(demo);
-        Window window = new(timeline);
+        DemoMoments whole = Hosted.Build(demo);
+        Window window = new(whole);
         DemoMoments source = window.HostedBy(demo, facts);
         const int last = 10 + (319 / 2);
         int target = rewind ? 105 : last;
         List<(string, int)> heard = [];
 
-        window.Overlay(timeline.FirstTick);
+        window.Overlay(whole.FirstTick);
 
         if (rewind)
         {
@@ -1072,26 +1072,26 @@ public sealed class FramePresenterHudTests
         int target = Timeline.FirstTick + 800;
         byte[] body = [0, .. "hi\0"u8, 1];
         (int Tick, INetMessage[] Messages) line = (target - 700, [new UserMessage(SceneUserMessage.SayText, "SayText", body.Length * 8, Body: body)]);
-        DemoMoments timeline = WithMessagesAt(serverPause
+        DemoMoments whole = WithMessagesAt(serverPause
             ? [line, (target - 500, [new SetPauseMessage(true)]), (target - 300, [new SetPauseMessage(false)])]
             : [line]);
 
-        Hosted.At(Hosted.DemoOf(timeline).ShouldNotBeNull(), target - 400).Paused.ShouldBe(serverPause, "the control: the window runs through a pause");
+        Hosted.At(Hosted.DemoOf(whole).ShouldNotBeNull(), target - 400).Paused.ShouldBe(serverPause, "the control: the window runs through a pause");
 
-        Window played = new(timeline, hud: SchemeHud()) { PlaysFrames = true };
+        Window played = new(whole, hud: SchemeHud()) { PlaysFrames = true };
 
-        for (int tick = timeline.FirstTick; tick <= target; tick++)
+        for (int tick = whole.FirstTick; tick <= target; tick++)
         {
-            played.Wall = (tick - timeline.FirstTick) * (double)timeline.IntervalPerTick;
+            played.Wall = (tick - whole.FirstTick) * (double)whole.IntervalPerTick;
             played.Play(tick);
             played.Overlay(tick);
         }
 
         List<(string Text, int Alpha)> playthrough = played.Frames.Hud.ShouldNotBeNull().Chat.History.FadedRuns();
 
-        Window sought = new(timeline, hud: SchemeHud()) { PlaysFrames = true, Wall = 0d };
+        Window sought = new(whole, hud: SchemeHud()) { PlaysFrames = true, Wall = 0d };
 
-        sought.Overlay(timeline.FirstTick);
+        sought.Overlay(whole.FirstTick);
 
         if (slow)
         {
@@ -1103,7 +1103,7 @@ public sealed class FramePresenterHudTests
 
         List<(string Text, int Alpha)> seek = sought.Frames.Hud.ShouldNotBeNull().Chat.History.FadedRuns();
 
-        Hosted.At(Hosted.DemoOf(timeline).ShouldNotBeNull(), target).HudHeard.Messages.ShouldHaveSingleItem().Tick.ShouldBe(target - 700, "the control: the demo carries the line");
+        Hosted.At(Hosted.DemoOf(whole).ShouldNotBeNull(), target).HudHeard.Messages.ShouldHaveSingleItem().Tick.ShouldBe(target - 700, "the control: the demo carries the line");
         playthrough.ShouldContain(("\nhi", 153),"the control: the playthrough draws the line in its fade");
         seek.ShouldBe(playthrough);
     }
@@ -1333,25 +1333,25 @@ public sealed class FramePresenterHudTests
     public void Overlay_TheFrameAfterReversePlayStops_DrawsThePlaythroughsChat()
     {
         int target = Timeline.FirstTick + 800;
-        DemoMoments timeline = WithAChatLineAt(target - 700);
-        Window played = new(timeline, hud: SchemeHud()) { PlaysFrames = true };
+        DemoMoments whole = WithAChatLineAt(target - 700);
+        Window played = new(whole, hud: SchemeHud()) { PlaysFrames = true };
 
-        for (int tick = timeline.FirstTick; tick <= target; tick++)
+        for (int tick = whole.FirstTick; tick <= target; tick++)
         {
-            played.Wall = (tick - timeline.FirstTick) * (double)timeline.IntervalPerTick;
+            played.Wall = (tick - whole.FirstTick) * (double)whole.IntervalPerTick;
             played.Play(tick);
             played.Overlay(tick);
         }
 
         List<(string Text, int Alpha)> playthrough = played.Frames.Hud.ShouldNotBeNull().Chat.History.FadedRuns();
-        Window reversed = new(timeline, hud: SchemeHud()) { Wall = 0d };
+        Window reversed = new(whole, hud: SchemeHud()) { Wall = 0d };
 
-        reversed.Overlay(timeline.FirstTick);
+        reversed.Overlay(whole.FirstTick);
         reversed.Overlay(target + 20);
 
         for (int tick = target + 19; tick >= target; tick--)
         {
-            reversed.Wall += timeline.IntervalPerTick;
+            reversed.Wall += whole.IntervalPerTick;
             reversed.Overlay(tick, reversing: true);
         }
 

@@ -4,7 +4,7 @@ using Tf2DemoSalvage.Core.Schema;
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
 /// <summary>
-/// The weapon in the followed player's hands, as the timeline reports it.
+/// The weapon in the followed player's hands, as the demo reports it.
 /// </summary>
 /// <remarks>
 /// **A viewmodel has no origin and no angles, so it cannot be a prop track like anything else.**
@@ -18,7 +18,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// only ever receive your own; a modern SourceTV recording carries one per player and every owner
 /// handle resolves. So the lookup takes the player being followed and answers with theirs.
 /// </remarks>
-public sealed class TimelineViewmodelTests
+public sealed class ViewmodelByTickTests
 {
     /// <summary>The player being followed in these fixtures.</summary>
     private const int Follower = 1;
@@ -30,10 +30,10 @@ public sealed class TimelineViewmodelTests
         // viewmodel and no owner handle at all, so a lookup that required a match would find
         // nothing and the weapon would simply never appear — which is exactly how this feature
         // would have failed silently.
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticPlayer.DemoWithViewmodel(owner: null));
 
-        SceneViewmodel weapon = timeline.ViewmodelAt(66, Follower).ShouldNotBeNull();
+        SceneViewmodel weapon = played.ViewmodelAt(66, Follower).ShouldNotBeNull();
 
         weapon.ModelPath.ShouldBe("models/weapons/v_scattergun.mdl");
         weapon.Sequence.ShouldBe(7);
@@ -46,9 +46,9 @@ public sealed class TimelineViewmodelTests
     [Test]
     public void ViewmodelAt_AViewmodelsSequenceParity_IsTheWires()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithViewmodel(owner: Follower));
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithViewmodel(owner: Follower));
 
-        timeline.ViewmodelAt(66, Follower).ShouldNotBeNull().NewSequenceParity.ShouldBe(5);
+        played.ViewmodelAt(66, Follower).ShouldNotBeNull().NewSequenceParity.ShouldBe(5);
     }
 
     /// <remarks>
@@ -59,19 +59,19 @@ public sealed class TimelineViewmodelTests
     [Test]
     public void ViewmodelAt_AnyViewmodel_NamesItsOwnEntity()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithViewmodel(owner: Follower));
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithViewmodel(owner: Follower));
 
-        timeline.ViewmodelAt(66, Follower).ShouldNotBeNull().EntityIndex.ShouldBe(8);
+        played.ViewmodelAt(66, Follower).ShouldNotBeNull().EntityIndex.ShouldBe(8);
     }
 
     [Test]
     public void ViewmodelAt_ASourceTvDemo_AnswersWithTheOneOwnedByThatPlayer()
     {
         // The STV case: several viewmodels, each naming its owner, and the follower gets theirs.
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticPlayer.DemoWithViewmodel(owner: Follower));
 
-        timeline.ViewmodelAt(66, Follower).ShouldNotBeNull()
+        played.ViewmodelAt(66, Follower).ShouldNotBeNull()
             .ModelPath.ShouldBe("models/weapons/v_scattergun.mdl");
     }
 
@@ -81,10 +81,10 @@ public sealed class TimelineViewmodelTests
         // **The control, and it is the difference between a weapon and somebody else's weapon.**
         // A lookup that ignored the owner would satisfy both tests above and put the wrong gun in
         // frame whenever a SourceTV demo carries more than one.
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticPlayer.DemoWithViewmodel(owner: 9));
 
-        timeline.ViewmodelAt(66, Follower).ShouldBeNull();
+        played.ViewmodelAt(66, Follower).ShouldBeNull();
     }
 
     [Test]
@@ -101,10 +101,10 @@ public sealed class TimelineViewmodelTests
         //
         // The off hand is recorded SECOND here on purpose: with it first, a reader that just keeps
         // the last one would answer correctly by accident and this test could not fail.
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticPlayer.DemoWithViewmodel(owner: null, offHandModelIndex: 3));
 
-        timeline.ViewmodelAt(66, Follower).ShouldNotBeNull()
+        played.ViewmodelAt(66, Follower).ShouldNotBeNull()
             .ModelPath.ShouldBe("models/weapons/v_scattergun.mdl");
     }
 
@@ -123,15 +123,15 @@ public sealed class TimelineViewmodelTests
         //     player 2 class 2: c_demo_arms    owner none  <- wrong
         //
         // So an unowned viewmodel is only anybody's when the demo names NO owners at all.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithViewmodel(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithViewmodel(
             owner: 9, offHandModelIndex: 3, secondUnowned: true));
 
-        timeline.ViewmodelAt(66, Follower).ShouldBeNull(
+        played.ViewmodelAt(66, Follower).ShouldBeNull(
             "an unowned viewmodel belongs to nobody once the demo has named an owner");
 
         // The control: the player who IS named still gets theirs, so the fix cannot have simply
         // stopped answering.
-        timeline.ViewmodelAt(66, 9).ShouldNotBeNull()
+        played.ViewmodelAt(66, 9).ShouldNotBeNull()
             .ModelPath.ShouldBe("models/weapons/v_scattergun.mdl");
     }
 
@@ -143,13 +143,13 @@ public sealed class TimelineViewmodelTests
         // everything goes transparent". So the off hand is not an alternative to the weapon — it is
         // a second model beside it, and answering with only the main hand draws a cloaking spy one
         // model short.
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticPlayer.DemoWithViewmodel(owner: null, offHandModelIndex: 3));
 
-        timeline.ViewmodelAt(66, Follower).ShouldNotBeNull()
+        played.ViewmodelAt(66, Follower).ShouldNotBeNull()
             .ModelPath.ShouldBe("models/weapons/v_scattergun.mdl");
 
-        timeline.OffHandViewmodelAt(66, Follower).ShouldNotBeNull()
+        played.OffHandViewmodelAt(66, Follower).ShouldNotBeNull()
             .ModelPath.ShouldBe("models/weapons/v_watch.mdl");
     }
 
@@ -160,10 +160,10 @@ public sealed class TimelineViewmodelTests
         // suggests grenades do too, but TF2's were cut before release and no shipped item names
         // them. So every other class must answer nothing here rather than being handed the weapon
         // a second time.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithViewmodel(owner: null));
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithViewmodel(owner: null));
 
-        timeline.ViewmodelAt(66, Follower).ShouldNotBeNull();
-        timeline.OffHandViewmodelAt(66, Follower).ShouldBeNull();
+        played.ViewmodelAt(66, Follower).ShouldNotBeNull();
+        played.OffHandViewmodelAt(66, Follower).ShouldBeNull();
     }
 
     [Test]
@@ -174,13 +174,13 @@ public sealed class TimelineViewmodelTests
         // 400 snapshots, in a Highlander match with one spy. So "there is an off-hand entity" is
         // not "draw an off-hand model" — the engine decides with EF_NODRAW, set by
         // `CTFWeaponInvis::SetWeaponVisible` on the viewmodel itself.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithViewmodel(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithViewmodel(
             owner: null, offHandModelIndex: 3, offHandHidden: true));
 
-        timeline.OffHandViewmodelAt(66, Follower).ShouldBeNull();
+        played.OffHandViewmodelAt(66, Follower).ShouldBeNull();
 
         // The control: hiding the watch must not take the weapon with it.
-        timeline.ViewmodelAt(66, Follower).ShouldNotBeNull()
+        played.ViewmodelAt(66, Follower).ShouldNotBeNull()
             .ModelPath.ShouldBe("models/weapons/v_scattergun.mdl");
     }
 
@@ -192,13 +192,13 @@ public sealed class TimelineViewmodelTests
         // are indistinguishable — both answer nothing. They differ here: skipping leaves the last
         // recorded sample saying "visible", so the lookup keeps handing out a watch that was put
         // away, for the rest of the demo.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithViewmodel(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithViewmodel(
             owner: null, offHandModelIndex: 3, offHandHiddenLater: true));
 
-        timeline.OffHandViewmodelAt(66, Follower).ShouldNotBeNull(
+        played.OffHandViewmodelAt(66, Follower).ShouldNotBeNull(
             "the watch is out at the first tick");
 
-        timeline.OffHandViewmodelAt(SyntheticPlayer.HiddenTick, Follower).ShouldBeNull(
+        played.OffHandViewmodelAt(SyntheticPlayer.HiddenTick, Follower).ShouldBeNull(
             "it was put away, and the last state is the one that counts");
     }
 
@@ -212,11 +212,11 @@ public sealed class TimelineViewmodelTests
         // It is not, for the reason the EF_NODRAW case is not: a viewmodel that HELD a model and
         // then stops keeps its last recorded sample, and the lookup goes on answering with a watch
         // that is no longer there.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithViewmodel(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithViewmodel(
             owner: null, offHandModelIndex: 3, offHandStowedLater: true));
 
-        timeline.OffHandViewmodelAt(66, Follower).ShouldNotBeNull();
-        timeline.OffHandViewmodelAt(SyntheticPlayer.HiddenTick, Follower).ShouldBeNull();
+        played.OffHandViewmodelAt(66, Follower).ShouldNotBeNull();
+        played.OffHandViewmodelAt(SyntheticPlayer.HiddenTick, Follower).ShouldBeNull();
     }
 
     [Test]
@@ -224,20 +224,20 @@ public sealed class TimelineViewmodelTests
     {
         // B515: the owner's `m_bFlipViewModels` travels with the sample, because a SourceTV viewer
         // spectating in-eye uses the spectated player's handedness (`c_baseviewmodel.cpp:96-109`).
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticPlayer.DemoWithViewmodel(owner: Follower, ownerFlips: true));
 
-        timeline.ViewmodelAt(66, Follower).ShouldNotBeNull().OwnerFlipsViewModels.ShouldBe(true);
+        played.ViewmodelAt(66, Follower).ShouldNotBeNull().OwnerFlipsViewModels.ShouldBe(true);
     }
 
     [Test]
     public void ViewmodelAt_AnOwnerWhoNeverSentIt_IsRightHanded()
     {
         // The control: an unsent bool is the engine's false, not "unknown" — the owner IS known.
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticPlayer.DemoWithViewmodel(owner: Follower));
 
-        timeline.ViewmodelAt(66, Follower).ShouldNotBeNull().OwnerFlipsViewModels.ShouldBe(false);
+        played.ViewmodelAt(66, Follower).ShouldNotBeNull().OwnerFlipsViewModels.ShouldBe(false);
     }
 
     [Test]
@@ -245,10 +245,10 @@ public sealed class TimelineViewmodelTests
     {
         // No owner, so no spectated player to ask: the watcher's own `cl_flipviewmodels` decides,
         // which null leaves for the viewer to supply.
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticPlayer.DemoWithViewmodel(owner: null, ownerFlips: true));
 
-        timeline.ViewmodelAt(66, Follower).ShouldNotBeNull().OwnerFlipsViewModels.ShouldBeNull();
+        played.ViewmodelAt(66, Follower).ShouldNotBeNull().OwnerFlipsViewModels.ShouldBeNull();
     }
 
     [Test]
@@ -256,12 +256,12 @@ public sealed class TimelineViewmodelTests
     {
         // Every era demo before the modern ones carries a viewmodel, but a recording that does not
         // must not produce an empty model path that a loader would then report as missing.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.Demo(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.Demo(
             new System.Collections.Generic.Dictionary<string, PropertyValue>
             {
                 ["m_lifeState"] = PropertyValue.FromInt(0),
             }));
 
-        timeline.ViewmodelAt(66, Follower).ShouldBeNull();
+        played.ViewmodelAt(66, Follower).ShouldBeNull();
     }
 }

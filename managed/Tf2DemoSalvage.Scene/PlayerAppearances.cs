@@ -24,9 +24,9 @@ public interface IAppearanceSource
 /// <param name="log">Where the resolved weapon-role table is reported.</param>
 /// <remarks>
 /// **This was `MainForm.EnsureWeaponRoles` and the two fields it read** (B188, D90): one line in the
-/// window, called from `ShowMoment` on every frame, reaching for `_timeline` and `_game`.
+/// window, called from `ShowMoment` on every frame, reaching for the demo and `_game`.
 ///
-/// **Two settable properties, because there are genuinely two lifecycles.** The timeline arrives
+/// **Two settable properties, because there are genuinely two lifecycles.** The demo arrives
 /// when a demo opens and changes with each one; the install is located on the first map read and
 /// never again. Nothing sees both moments, which is exactly why this ended up in the window — the
 /// form was the only object that happened to hold both. A holder with two owners is the honest shape

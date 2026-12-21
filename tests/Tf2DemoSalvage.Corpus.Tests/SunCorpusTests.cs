@@ -15,9 +15,9 @@ public sealed class SunCorpusTests
     [Test]
     public void SunsAt_Lakeside_IsTheMapsSunWithItsMaterialsNamed()
     {
-        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("tf2-2026-pov-koth_lakeside-triggers"));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo("tf2-2026-pov-koth_lakeside-triggers"));
 
-        SceneSun sun = timeline.AtTheEnd().Suns.At(int.MaxValue).ShouldHaveSingleItem();
+        SceneSun sun = played.AtTheEnd().Suns.At(int.MaxValue).ShouldHaveSingleItem();
 
         sun.On.ShouldBeTrue();
         sun.Render.ShouldBe(((byte)228, (byte)202, (byte)186), "rendercolor, red from the high byte");

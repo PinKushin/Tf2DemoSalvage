@@ -85,16 +85,16 @@ public sealed class CorpusViewmodelTests
 
         foreach (string path in Corpus.FilesWithSchema())
         {
-            DemoTimeline timeline = CorpusPlay.Of(path);
+            PlayedDemo played = CorpusPlay.Of(path);
 
-            if (timeline.RecorderEntityIndex is not { } recorder)
+            if (played.RecorderEntityIndex is not { } recorder)
             {
                 continue;
             }
 
-            int midway = timeline.FirstTick + ((timeline.LastTick - timeline.FirstTick) / 2);
+            int midway = played.FirstTick + ((played.LastTick - played.FirstTick) / 2);
 
-            if (timeline.ViewmodelAt(midway, recorder) is not { } weapon)
+            if (played.ViewmodelAt(midway, recorder) is not { } weapon)
             {
                 continue;
             }
@@ -127,7 +127,7 @@ public sealed class CorpusViewmodelTests
 
         EntityStateTable entities = new(decoder);
 
-        // **Class names have to be seeded or every entity is anonymous.** DemoTimeline.Build does
+        // **Class names have to be seeded or every entity is anonymous.** PlayedDemo.Build does
         // this and a hand-rolled walk does not, so the owner-is-a-player check silently compared
         // against null for every entity — the measurement said "0 owners are players" and meant
         // "this harness never learned any class names".
@@ -141,7 +141,7 @@ public sealed class CorpusViewmodelTests
 
         foreach (DemoCommand command in DemoCommandReader.Read(bytes.AsMemory(DemoHeader.SizeBytes)))
         {
-            // **The timeline's route, baselines and all** (B880 review 10): this walk read packets raw with no baseline, so
+            // **The demo's route, baselines and all** (B880 review 10): this walk read packets raw with no baseline, so
             // every Enter decoded from the wire alone.
             EntityWalk.Apply([command], state, decoder, entities);
 

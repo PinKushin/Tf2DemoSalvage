@@ -21,7 +21,7 @@ public sealed class HudEventFeedTests
     /// **An event a host read is heard with the world its listener read** (D283 group G): `ProcessGameEvent`
     /// (`0x1801f9510`) fires it inside the packet's read, where `gpGlobals->curtime` is the packet's `net_Tick`
     /// (`ProcessTick`, `0x1801fb8c0`) — the clock the HUD's curtime runs on, which a death notice's creation time is
-    /// compared with. The demo's tick, 100, is a thousand off the server's 1100; the timeline's tick would put it there.
+    /// compared with. The demo's tick, 100, is a thousand off the server's 1100; the demo's tick would put it there.
     /// </summary>
     [Test]
     public void Resolve_AnEventAHostRead_IsAtThePacketsServerTime()
@@ -125,7 +125,7 @@ public sealed class HudEventFeedTests
 
     /// <remarks>
     /// **The longest move a played frame makes is the HUD's reach (`WindowReach.HudTicks`), the one the seek's pre-roll and
-    /// the timeline's output lists use**: a 9 s kill feed lives 18 s for the local player, 1,200 ticks, so 1,100 ticks forward
+    /// the demo's output lists use**: a 9 s kill feed lives 18 s for the local player, 1,200 ticks, so 1,100 ticks forward
     /// is no reset and 1,300 is. Superseded: the reset's replay of that span.
     /// </remarks>
     /// <param name="to">The tick moved to from 100.</param>
@@ -157,7 +157,7 @@ public sealed class HudEventFeedTests
     /// at all forty.
     /// </remarks>
     [Test]
-    public void Advance_AnOrderedTimeline_ExaminesOnlyTheCrossedItems()
+    public void Advance_AnOrderedList_ExaminesOnlyTheCrossedItems()
     {
         HudEventFeed feed = new();
         IReadOnlyList<SceneUserMessage> messages = [.. Events.Select(fired => Message(fired.Tick))];
@@ -169,7 +169,7 @@ public sealed class HudEventFeedTests
     }
 
     [Test]
-    public void Advance_AnUnorderedTimeline_ExaminesEveryItem()
+    public void Advance_AnUnorderedList_ExaminesEveryItem()
     {
         HudEventFeed feed = new();
         IReadOnlyList<SceneGameEvent> unordered = [.. Events.Reverse()];
@@ -182,7 +182,7 @@ public sealed class HudEventFeedTests
 
     /// <remarks>
     /// The control is the walk this replaced, run beside the feed over one random sequence of ticks: steps forward, seeks
-    /// back, skips past the window, repeats of the same tick and frames on the window's exact edge. The timeline has
+    /// back, skips past the window, repeats of the same tick and frames on the window's exact edge. The demo has
     /// duplicate ticks; the third case is out of order and must still match, walked whole.
     /// </remarks>
     [TestCase(false, false)]
@@ -253,8 +253,8 @@ public sealed class HudEventFeedTests
     public void Advance_AHostATickShortOfTheFrame_HearsItsItemTheFrameItReadsIt()
     {
         int at = FramePresenterHudTests.FirstTick + 100;
-        DemoMoments timeline = FramePresenterHudTests.WithAnObjectDestroyedAt(at);
-        Hosted.Walk walk = new(Hosted.DemoOf(timeline).ShouldNotBeNull());
+        DemoMoments played = FramePresenterHudTests.WithAnObjectDestroyedAt(at);
+        Hosted.Walk walk = new(Hosted.DemoOf(played).ShouldNotBeNull());
         HudEventFeed feed = new();
 
         feed.Advance(Interval, walk.To(at - 2), at - 2);

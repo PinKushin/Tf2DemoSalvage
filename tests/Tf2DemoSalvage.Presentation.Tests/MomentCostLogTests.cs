@@ -97,7 +97,7 @@ public sealed class MomentCostLogTests
     }
 
     /// <remarks>
-    /// Sampling the timeline is measured outside <see cref="MomentPhases"/> and is a real column —
+    /// Sampling the demo is measured outside <see cref="MomentPhases"/> and is a real column —
     /// 2 to 6.5 ms in the only breakdowns seen so far — so it has to be averaged alongside rather
     /// than dropped.
     /// </remarks>

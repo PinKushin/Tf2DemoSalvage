@@ -15,10 +15,9 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// The camera's own fog when <c>m_bFogEnable</c>, or null for the view's (world) fog. It also decides the monitor's
 /// <c>zFar</c> (`viewrender.cpp:3207`).
 /// </param>
-/// <param name="HasDrawnFog">Whether <paramref name="DrawnFog"/> is the host's: false on the timeline, which walks no fog.</param>
 /// <param name="DrawnFog">
 /// The world fog the monitor drew through on the host (<see cref="DemoHost.MonitorsDrawn"/>): a fogged camera's through
-/// the local player's fog state, an unfogged one's the player's own; null, when <paramref name="HasDrawnFog"/>, is no fog.
+/// the local player's fog state, an unfogged one's the player's own; null is no fog.
 /// </param>
 public readonly record struct ScenePointCamera(
     int EntityIndex,
@@ -27,7 +26,6 @@ public readonly record struct ScenePointCamera(
     float FieldOfView,
     bool UseScreenAspectRatio,
     SceneFog? Fog,
-    bool HasDrawnFog = false,
     SceneFog? DrawnFog = null);
 
 /// <summary>The cameras <c>CViewRender::DrawMonitors</c> renders, in its order, tick by tick (B511, B715).</summary>

@@ -17,7 +17,7 @@ internal static class HostStates
     /// <returns>The state.</returns>
     public static HudState At(string path, int tick)
     {
-        using IEnumerator<(DemoHost Host, TimelineFrame Frame)> walk = HostTicks.Walk(path);
+        using IEnumerator<(DemoHost Host, HostFrame Frame)> walk = HostTicks.Walk(path);
         return HudStates.For(HostTicks.WalkTo(walk, tick));
     }
 }

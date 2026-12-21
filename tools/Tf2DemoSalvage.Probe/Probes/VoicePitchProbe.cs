@@ -47,8 +47,8 @@ public sealed class VoicePitchProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
-        HudHeard heard = VoiceHeard.From(timeline);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
+        HudHeard heard = VoiceHeard.From(played);
         Dictionary<(int Entity, VoiceKind Kind), VoiceStreamDecoder> decoders = [];
         Dictionary<int, List<short>> streams = [];
         Dictionary<int, SortedSet<int>> rates = [];

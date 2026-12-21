@@ -173,7 +173,7 @@ public sealed class TempEntityCodecTests
     /// <summary>An effect carrying no properties, which is the shape this codec decides.</summary>
     /// <remarks>
     /// Properties are deliberately empty: they are decoded against the schema by the same path
-    /// entities use, which <c>SyntheticTimelineTests</c> covers. What is unique to a temp entity
+    /// entities use, which <c>SyntheticPlayedDemoTests</c> covers. What is unique to a temp entity
     /// is the class-repeat rule, the biased id and the delay, and a fixture carrying properties
     /// would make a failure in any of those look like a property bug.
     /// </remarks>

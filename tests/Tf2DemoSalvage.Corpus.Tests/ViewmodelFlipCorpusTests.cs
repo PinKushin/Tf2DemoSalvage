@@ -19,16 +19,16 @@ public sealed class ViewmodelFlipCorpusTests
     [Test]
     public void Build_OnF12_FlipsTheViewmodelOfALeftHandedPlayerAndNotTheOthers()
     {
-        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("cp_process_f12"));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo("cp_process_f12"));
 
         HashSet<bool> owners = [];
         HashSet<bool> drawn = [];
 
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick && (owners.Count < 2 || drawn.Count < 2); tick += 2000)
+        for (int tick = played.FirstTick; tick <= played.LastTick && (owners.Count < 2 || drawn.Count < 2); tick += 2000)
         {
-            HostHands source = new(timeline.At(tick));
+            HostHands source = new(played.At(tick));
 
-            foreach (ScenePlayer player in timeline.PlayersAt(tick))
+            foreach (ScenePlayer player in played.PlayersAt(tick))
             {
                 if (source.MainHandAt(player.EntityIndex) is not { OwnerFlipsViewModels: { } flips })
                 {

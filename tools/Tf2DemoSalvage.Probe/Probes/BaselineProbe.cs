@@ -93,7 +93,7 @@ public sealed class BaselineProbe : IProbe
         // **State is carried across commands**, because `UpdateStringTableMessage` names a table by
         // id and only the create that preceded it says which table that is.
         //
-        // **And it carries the PROTOCOL, which is not optional** — `DemoTimeline` sets it from the
+        // **And it carries the PROTOCOL, which is not optional** — `DemoHost` sets it from the
         // header for the same reason. Without it an era demo decodes to nothing at all and the
         // probe reports a confident zero: this one claimed `tf2-2007-build3258-pov` had no class
         // baselines whatsoever, when its `instancebaseline` table is created with 26 entries.
@@ -127,8 +127,8 @@ public sealed class BaselineProbe : IProbe
             }
         }
 
-        // **The timeline's route** (B880 review 9): the `dem_stringtables` block as creates (B452), and a create REPLACES
-        // where this probe used to merge it — `BaselineBuilder.Route` is what the timeline calls.
+        // **The demo's route** (B880 review 9): the `dem_stringtables` block as creates (B452), and a create REPLACES
+        // where this probe used to merge it — `BaselineBuilder.Route` is what the demo calls.
         foreach (DemoCommand command in commands)
         {
             foreach (INetMessage message in DemoStringTables.MessagesOf(command, state) ?? [])

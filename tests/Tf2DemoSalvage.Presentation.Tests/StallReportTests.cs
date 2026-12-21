@@ -144,7 +144,7 @@ public sealed class StallReportTests
     public void Moment_SlowOnlyBecauseOfSampling_IsStillReported()
     {
         // **The threshold covers the whole moment, not just the scene rebuild.** Sampling the
-        // timeline and building the markers are measured here rather than inside `MomentScene`, so
+        // demo and building the markers are measured here rather than inside `MomentScene`, so
         // a threshold on the rebuild's own total would miss a moment made slow by either — and
         // report nothing at all for it.
         RecordingLogger log = new();

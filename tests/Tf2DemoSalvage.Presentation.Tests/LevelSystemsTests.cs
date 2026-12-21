@@ -95,7 +95,7 @@ public sealed class LevelSystemsTests
         // schedule in `LevelShutdownPreEntity`, and `MainForm.Apply` reads the map AFTER
         // `DemoSystems.Open` has set it — so every load ran `Open` (schedule set), then `LoadMap` →
         // `ClearMap` → `Shutdown()` (schedule nulled), and `Update` returned at its first guard for
-        // the rest of the session. Measured: 23,772 sounds on the f12 timeline, 542 precached, 110
+        // the rest of the session. Measured: 23,772 sounds on the f12 demo, 542 precached, 110
         // frames drawn, and not one sound submitted.
         //
         // **The lifetime is Valve's answer, not a preference.** `CSoundEmitterSystem` does not

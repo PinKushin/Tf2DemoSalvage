@@ -44,9 +44,9 @@ public sealed class VoiceRateProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
-        HudHeard heard = VoiceHeard.From(timeline);
-        float interval = timeline.IntervalPerTick;
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
+        HudHeard heard = VoiceHeard.From(played);
+        float interval = played.IntervalPerTick;
         Dictionary<int, List<(int Tick, int Samples)>> open = [];
         List<(int Entity, List<(int Tick, int Samples)> Packets)> spurts = [];
 

@@ -8,7 +8,7 @@ public sealed class SceneBuildingTests
     [Test]
     public void BuildingsAt_ASentrygun_ReadsEveryField()
     {
-        SceneBuilding building = DemoTimeline.Build(SyntheticPlayer.DemoWithBuilding()).BuildingsAt(100).ShouldHaveSingleItem();
+        SceneBuilding building = PlayedDemo.Build(SyntheticPlayer.DemoWithBuilding()).BuildingsAt(100).ShouldHaveSingleItem();
 
         building.ShouldBe(new SceneBuilding(55)
         {

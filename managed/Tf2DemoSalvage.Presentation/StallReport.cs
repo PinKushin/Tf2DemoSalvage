@@ -158,7 +158,7 @@ public static class StallReport
 
     /// <summary>Reports a scene rebuild that took too long, naming each phase and sub-phase.</summary>
     /// <param name="phases">What <see cref="MomentScene.Build"/> measured.</param>
-    /// <param name="sampleTicks">Reading the tick's players and props off the timeline.</param>
+    /// <param name="sampleTicks">Reading the tick's players and props off the host.</param>
     /// <param name="playerTicks">Building the overhead marker list.</param>
     /// <param name="log">Where the line goes.</param>
     /// <exception cref="ArgumentNullException"><paramref name="log"/> is null.</exception>

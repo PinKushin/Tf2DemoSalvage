@@ -10,7 +10,7 @@ using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation;
 
-/// <summary>What a window knows about a moment that the timeline does not.</summary>
+/// <summary>What a window knows about a moment that the demo does not.</summary>
 /// <param name="CurrentTick">Where the transport says playback is.</param>
 /// <param name="FirstPerson">Whether the view is through a player's eyes.</param>
 /// <param name="Followed">The entity being spectated, or null.</param>
@@ -82,12 +82,10 @@ public readonly record struct MomentView(
 /// <remarks>
 /// **This was `MainForm.ShowMoment` and the two buffers it filled** (B188, D90). The owner's
 /// question is what found it — *"does the view need to hold them to pass them on?"* — and the answer
-/// was no: the window held a `DemoTimeline`, a `List&lt;ScenePlayer&gt;` and a `List&lt;SceneProp&gt;`
+/// was no: the window held the demo, a `List&lt;ScenePlayer&gt;` and a `List&lt;SceneProp&gt;`
 /// only because the sampling happened there.
 ///
-/// **It had no tests and could not have had any.** `DemoTimeline`'s constructor is private and
-/// `Build` takes the bytes of a real file, so anything sampling one directly needs a demo shipped
-/// into the test project and, here, a window to hold it. `IMomentSource` is what changes that.
+/// `IMomentSource` lets a test hand it a moment without a demo.
 ///
 /// **One path from "which moment" to "what is drawn".** Scrubbing and playing both come through
 /// here, so the two cannot disagree about what a tick looks like — which they did once, when
@@ -224,7 +222,7 @@ public sealed class MomentPresenter
     /// <summary>Where the players' appearance comes from, or null when nothing can build one.</summary>
     /// <remarks>
     /// **This was `MainForm.EnsureWeaponRoles`** (B188, D90): one line in the window, called every
-    /// frame, reaching for the timeline and the game install. It is a property rather than a
+    /// frame, reaching for the demo and the game install. It is a property rather than a
     /// constructor argument because the appearance depends on two things with different lifetimes —
     /// a demo, and an install located later — so there is no moment at which a finished one could be
     /// handed over.

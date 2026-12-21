@@ -259,7 +259,7 @@ public sealed class DemoMomentsPlaybackTests
     [Test]
     public void Fill_ACorpseDrawnLater_AsksForItsFirstTicksFlags()
     {
-        SceneRagdoll corpse = DemoTimeline.Build(SpectatedPyroHat()).Corpses[1];
+        SceneRagdoll corpse = PlayedDemo.Build(SpectatedPyroHat()).Corpses[1];
         List<int> asked = [];
         List<SceneProp> props = [];
 

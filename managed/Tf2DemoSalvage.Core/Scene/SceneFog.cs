@@ -26,9 +26,9 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// both 2011 koth_viaduct recordings. A demo without one draws no fog rather than a default, which
 /// is the honest reading — the alternative invents weather.
 ///
-/// **The timeline's record takes the current values only**; the host's (<see cref="PlayerFog"/>) runs the
+/// **These are the current values only**; <see cref="PlayerFog"/> runs the
 /// handle-change transition, the <c>lerptime</c> lerp and the <c>blend</c> mix as the client does, and the
-/// camera draws the host's where it has landed (finding 118).
+/// camera draws that (finding 118).
 /// </remarks>
 public readonly record struct SceneFog(
     float Start,

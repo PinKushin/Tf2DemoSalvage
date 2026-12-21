@@ -80,7 +80,7 @@ public sealed class SpyDrawProbe : IProbe
 
         output.WriteLine($"{Path.GetFileName(path)} ticks {from}-{to}");
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
 
         List<ScenePlayer> players = [];
         List<SceneProp> props = [];
@@ -89,10 +89,10 @@ public sealed class SpyDrawProbe : IProbe
         for (int tick = from; tick <= to; tick++)
         {
             players.Clear();
-            timeline.PlayersAt(tick, players);
+            played.PlayersAt(tick, players);
 
             props.Clear();
-            timeline.PropsAt(tick, props);
+            played.PropsAt(tick, props);
 
             foreach (ScenePlayer spy in players
                 .Where(player => player.Conditions.Has(PlayerConditions.Disguised)))
@@ -127,7 +127,7 @@ public sealed class SpyDrawProbe : IProbe
 
             // **What the body is actually drawn as**, which is the half a props listing cannot
             // show: the spy's own model and skin are decided by `Disguise`, and `PlayerProps` adds
-            // that prop inside `MomentScene` rather than in the timeline.
+            // that prop inside `MomentScene` rather than in the demo.
             + $"-> drawnclass "
             + $"{Disguise.VisibleClass(spy)?.ToString(CultureInfo.InvariantCulture) ?? "none"} "
             + $"skin {Disguise.VisibleSkin(spy).ToString(CultureInfo.InvariantCulture)} "
@@ -150,7 +150,7 @@ public sealed class SpyDrawProbe : IProbe
         }
 
         // **Through the visibility rule, as the scene applies it.** Reporting the raw props would
-        // say what the timeline holds; what matters is what survives `DisguiseVisibility`, which is
+        // say what the demo holds; what matters is what survives `DisguiseVisibility`, which is
         // what a screen shows.
         foreach (SceneProp prop in DisguiseVisibility.Visible(props, players).Where(prop =>
             Near(prop.Pose.X, prop.Pose.Y, prop.Pose.Z, spy)

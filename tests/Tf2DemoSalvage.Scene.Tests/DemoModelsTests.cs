@@ -11,8 +11,8 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// **This was <c>MainForm.DemoModelPaths</c> and <c>WornModelPaths</c>** (B188, D90) — a question
 /// about a demo and an install, asked from a window, and therefore untested.
 ///
-/// **What is NOT covered here, said rather than left to look covered: the three timeline sources.**
-/// Props, viewmodels and held weapons all need a `DemoTimeline`, whose only public factory reads a
+/// **What is NOT covered here, said rather than left to look covered: the three demo sources.**
+/// Props, viewmodels and held weapons all need a `DemoHost`, whose only public factory reads a
 /// demo file — so a device-free test cannot reach them, and they are covered end to end by the
 /// corpus suites instead. What IS here is the source that needs no demo at all, and it is the one
 /// that fails silently.
@@ -28,7 +28,7 @@ public sealed class DemoModelsTests
     // Pointing it at a better path would have hidden that rather than fixed it: a deterministic
     // suite that passes or fails on where somebody installed a game is not deterministic. The roster
     // needs an install, so it belongs with the suites that skip without one, alongside the three
-    // timeline sources named above.
+    // demo sources named above.
 
     /// <remarks>
     /// B548: only a material a rope held gets its `_back` anti-aliasing material (`c_rope.cpp:1323`); which materials those
@@ -214,7 +214,7 @@ public sealed class DemoModelsTests
     public void Precache_WithAnInstallButNoDemo_StillDoesNothing()
     {
         // **The control on the guard above**, and it separates the two conditions. With only one
-        // case, a `Precache` that checked the game and ignored the timeline would pass identically.
+        // case, a `Precache` that checked the game and ignored the demo would pass identically.
         RecordingLogger log = new();
         GameContent game = GameContent.Open(folder: null, new RecordingLoggerFactory());
 
@@ -278,7 +278,7 @@ public sealed class DemoModelsTests
     }
 
     [Test]
-    public void Needed_WithNoTimeline_ComparesPathsIgnoringCase()
+    public void Needed_WithNoDemo_ComparesPathsIgnoringCase()
     {
         // A demo names models as the server sent them and the archives are case-insensitive, so a
         // set that treated `Models/Player/Scout.mdl` and `models/player/scout.mdl` as two would pack
@@ -342,7 +342,7 @@ public sealed class DemoModelsTests
     /// <remarks>
     /// **A robot's pieces are loaded** (B763): the model is the table's (`SetCustomModel` precaches it,
     /// `tf_playerclass_shared.cpp:95-101`), but the break list is the CLIENT's, built by `InitPlayerGibs` from the custom
-    /// model (`c_tf_player.cpp:7362`), so the pieces come from the timeline's custom models. The install is loose files:
+    /// model (`c_tf_player.cpp:7362`), so the pieces come from the demo's custom models. The install is loose files:
     /// one class script and the robot's `.phy`. A demo with no custom model is the control.
     /// </remarks>
     [TestCase("models/bots/spy/bot_spy.mdl", true, TestName = "Needed_ADemoWithARobot_HoldsItsPieces")]

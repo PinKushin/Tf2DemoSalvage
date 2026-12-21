@@ -46,7 +46,7 @@ namespace Tf2DemoSalvage.Core.Tests.Schema;
 /// already stored. Read against the CLASS baseline instead, those two properties leave the entity
 /// wearing a stranger's model and a stranger's position — `cp_fulgur`'s BLU spawn door came out as
 /// `resupply_locker.mdl` at `prop_locker_blu_5`'s world origin, and the spawn cabinets acquired a
-/// second keyframe thousands of units away that the timeline then interpolated through.
+/// second keyframe thousands of units away that the demo then interpolated through.
 ///
 /// `docs/RISKS.md:388` listed this first under **Still to read** during the B12/B13 hunt, with the
 /// note that *"a baseline swap that changes how a later delta is interpreted would look exactly

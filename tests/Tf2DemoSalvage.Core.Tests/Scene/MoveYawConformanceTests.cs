@@ -164,7 +164,7 @@ public sealed class MoveYawConformanceTests
 
     /// <summary>A hundred ticks of one travel, played on the host, and what its last frame draws.</summary>
     private static (float X, float Y) Moving((float X, float Y) perTick, float bodyYaw) =>
-        DemoTimeline.Build(SyntheticPlayer.DemoOfARecorder(
+        PlayedDemo.Build(SyntheticPlayer.DemoOfARecorder(
             intervalPerTick: 0.015f, ticks: (0, 100), enter: (0f, 0f, bodyYaw), perTick, eyeYaw: bodyYaw))
             .MoveAt(100);
 }

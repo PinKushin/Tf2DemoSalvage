@@ -85,11 +85,11 @@ public sealed class EntityStateTableTests
     [TestCase(0, 1f, true)]
     public void Build_ADeltaBeforeTheFirstFullSnapshot_IsDropped(int firstFull, float? firstX, bool full)
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoWithFullAt(
+        PlayedDemo played = PlayedDemo.Build(SyntheticProp.DemoWithFullAt(
             firstFull, [.. Enumerable.Range(1, 10).Select(tick => (tick, 1000 + tick, (int?)null, (float?)tick, true))]));
 
-        timeline.PreRead.ReadAFullSnapshot.ShouldBe(full);
-        Enumerable.Range(0, 11).SelectMany(timeline.PropsAt).Select(prop => (float?)prop.Pose.X).DefaultIfEmpty(null).Min().ShouldBe(firstX);
+        played.PreRead.ReadAFullSnapshot.ShouldBe(full);
+        Enumerable.Range(0, 11).SelectMany(played.PropsAt).Select(prop => (float?)prop.Pose.X).DefaultIfEmpty(null).Min().ShouldBe(firstX);
     }
 
     /// <summary>An empty full <c>PacketEntities</c>: signon state 6 (<see cref="EntityStateTable.ReadAt"/>).</summary>
@@ -508,7 +508,7 @@ public sealed class EntityStateTableTests
         // NAME wherever the property is declared, which is what makes the table a detail here.
         //
         // **Reading only a fixed list of tables dropped every projectile in the game** (B372):
-        // `Origin()` answered null, `DemoTimeline` returned before creating a track, and 3,846
+        // `Origin()` answered null, `DemoHost` returned before creating a track, and 3,846
         // rocket updates in `z1800` produced nothing to draw while the decoder saw all of them.
         //
         // The values are a real rocket's, out of that demo's own trace at entity 658.

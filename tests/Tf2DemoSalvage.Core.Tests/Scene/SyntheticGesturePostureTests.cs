@@ -53,19 +53,19 @@ public sealed class SyntheticGesturePostureTests
     [Test]
     public void Build_AReloadMidAirWalk_TakesTheAirwalkActivity()
     {
-        DemoTimeline timeline = Build(
+        PlayedDemo played = Build(
             Soldier,
             At(100, 0f, OnGround),
             At(101, 6f, InAir),
             At(102, 12f, InAir) with { Events = [PlayerAnimEvent.Reload] });
 
-        Reload(timeline, 102).ShouldBe("ACT_MP_RELOAD_AIRWALK");
+        Reload(played, 102).ShouldBe("ACT_MP_RELOAD_AIRWALK");
     }
 
     [Test]
     public void Build_AReloadAfterTheLanding_Stands()
     {
-        DemoTimeline timeline = Build(
+        PlayedDemo played = Build(
             Soldier,
             At(100, 0f, OnGround),
             At(101, 6f, InAir),
@@ -73,7 +73,7 @@ public sealed class SyntheticGesturePostureTests
             At(103, 0f, OnGround),
             At(104, 0f, OnGround) with { Events = [PlayerAnimEvent.Reload] });
 
-        Reload(timeline, 104).ShouldBe("ACT_MP_RELOAD_STAND");
+        Reload(played, 104).ShouldBe("ACT_MP_RELOAD_STAND");
     }
 
     /// <remarks>
@@ -84,38 +84,38 @@ public sealed class SyntheticGesturePostureTests
     [Test]
     public void Build_AReloadFiringWithTheLanding_Stands()
     {
-        DemoTimeline timeline = Build(
+        PlayedDemo played = Build(
             Soldier,
             At(100, 0f, OnGround),
             At(101, 6f, InAir),
             At(102, 8f, InAir),
             At(103, 0f, OnGround) with { Events = [PlayerAnimEvent.Reload] });
 
-        Reload(timeline, 103).ShouldBe("ACT_MP_RELOAD_STAND");
+        Reload(played, 103).ShouldBe("ACT_MP_RELOAD_STAND");
     }
 
     [Test]
     public void Build_AnOrdinaryJumpsRise_DoesNotAirWalk()
     {
-        DemoTimeline timeline = Build(
+        PlayedDemo played = Build(
             Soldier,
             At(100, 0f, OnGround),
             At(101, 4f, InAir),
             At(102, 8f, InAir) with { Events = [PlayerAnimEvent.Reload] });
 
-        Reload(timeline, 102).ShouldBe("ACT_MP_RELOAD_STAND");
+        Reload(played, 102).ShouldBe("ACT_MP_RELOAD_STAND");
     }
 
     [Test]
     public void Build_ARiseWhileDucked_TakesTheCrouchingReload()
     {
-        DemoTimeline timeline = Build(
+        PlayedDemo played = Build(
             Soldier,
             At(100, 0f, OnGround),
             At(101, 6f, InAir | Ducking),
             At(102, 12f, InAir | Ducking) with { Events = [PlayerAnimEvent.Reload] });
 
-        Reload(timeline, 102).ShouldBe("ACT_MP_RELOAD_CROUCH");
+        Reload(played, 102).ShouldBe("ACT_MP_RELOAD_CROUCH");
     }
 
     /// <remarks>
@@ -148,7 +148,7 @@ public sealed class SyntheticGesturePostureTests
             _ => interrupted,
         };
 
-        DemoTimeline timeline = Build(
+        PlayedDemo played = Build(
             Soldier,
             At(100, 0f, OnGround),
             At(101, 6f, InAir),
@@ -156,7 +156,7 @@ public sealed class SyntheticGesturePostureTests
             At(103, 9f, InAir),
             At(104, 10f, InAir) with { Events = [PlayerAnimEvent.Reload] });
 
-        Reload(timeline, 104).ShouldBe(expected);
+        Reload(played, 104).ShouldBe(expected);
     }
 
     /// <remarks>
@@ -168,7 +168,7 @@ public sealed class SyntheticGesturePostureTests
     [TestCase(1, "ACT_MP_RELOAD_AIRWALK")]
     public void Build_ASerialAtTheSlotMidAirWalk_ClearsTheLatchOnlyForANewcomer(int serial, string expected)
     {
-        DemoTimeline timeline = Build(
+        PlayedDemo played = Build(
             Soldier,
             At(100, 0f, OnGround),
             At(101, 6f, InAir),
@@ -176,7 +176,7 @@ public sealed class SyntheticGesturePostureTests
             At(103, 9f, InAir) with { Serial = serial },
             At(104, 10f, InAir) with { Serial = serial, Events = [PlayerAnimEvent.Reload] });
 
-        Reload(timeline, 104).ShouldBe(expected);
+        Reload(played, 104).ShouldBe(expected);
     }
 
     /// <remarks>
@@ -189,14 +189,14 @@ public sealed class SyntheticGesturePostureTests
     [TestCase(Soldier, Aiming, "ACT_MP_RELOAD_STAND")]
     public void Build_ALandingWhileAHeavyFires_KeepsTheLatch(int playerClass, int condition, string expected)
     {
-        DemoTimeline timeline = Build(
+        PlayedDemo played = Build(
             playerClass,
             At(100, 0f, OnGround),
             At(101, 6f, InAir),
             At(102, 0f, OnGround) with { PlayerCond = condition },
             At(103, 0f, OnGround) with { PlayerCond = condition, Events = [PlayerAnimEvent.Reload] });
 
-        Reload(timeline, 103).ShouldBe(expected);
+        Reload(played, 103).ShouldBe(expected);
     }
 
     /// <remarks>
@@ -212,7 +212,7 @@ public sealed class SyntheticGesturePostureTests
     [TestCase(null, 1, "ACT_MP_RELOAD_STAND")]
     public void Build_AGrappledPlayerRisingSlowly_AirWalksOnlyWhileHooked(int? target, int serial, string expected)
     {
-        DemoTimeline timeline = Decode(Demo(
+        PlayedDemo played = Decode(Demo(
             Interval,
             SceneTeams.Red,
             Soldier,
@@ -225,7 +225,7 @@ public sealed class SyntheticGesturePostureTests
                 GrapplingHookTarget = target, GrapplingHookSerial = serial, Events = [PlayerAnimEvent.Reload],
             }));
 
-        Reload(timeline, 102).ShouldBe(expected);
+        Reload(played, 102).ShouldBe(expected);
     }
 
     /// <remarks>
@@ -237,7 +237,7 @@ public sealed class SyntheticGesturePostureTests
     [TestCase(SceneTeams.Red, "ACT_MP_DOUBLEJUMP")]
     public void Build_ADoubleJumpDuringHumiliation_IsTheLosersOnlyOnTheLosingTeam(int winningTeam, string expected)
     {
-        DemoTimeline timeline = Decode(Demo(
+        PlayedDemo played = Decode(Demo(
             Interval,
             SceneTeams.Red,
             Scout,
@@ -246,18 +246,18 @@ public sealed class SyntheticGesturePostureTests
             At(100, 0f, OnGround),
             At(101, 4f, InAir) with { Events = [PlayerAnimEvent.DoubleJump] }));
 
-        Gesture(timeline, 101, GestureSlot.Jump).ShouldBe(expected);
+        Gesture(played, 101, GestureSlot.Jump).ShouldBe(expected);
     }
 
     /// <remarks>
-    /// **"No loser mode in competitive"** (`tf_player_shared.cpp:13663`), read by the timeline from the game rules'
+    /// **"No loser mode in competitive"** (`tf_player_shared.cpp:13663`), read by the demo from the game rules'
     /// `m_nMatchGroupType`: in a ladder match the losing team's air dash is the ordinary one.
     /// </remarks>
     [TestCase(NoMatchGroup, "ACT_MP_DOUBLEJUMP_LOSERSTATE")]
     [TestCase(LadderMatchGroup, "ACT_MP_DOUBLEJUMP")]
     public void Build_ADoubleJumpDuringACompetitiveHumiliation_IsTheOrdinaryOne(int matchGroup, string expected)
     {
-        DemoTimeline timeline = Decode(Demo(
+        PlayedDemo played = Decode(Demo(
             Interval,
             SceneTeams.Red,
             Scout,
@@ -266,18 +266,18 @@ public sealed class SyntheticGesturePostureTests
             At(100, 0f, OnGround),
             At(101, 4f, InAir) with { Events = [PlayerAnimEvent.DoubleJump] }));
 
-        Gesture(timeline, 101, GestureSlot.Jump).ShouldBe(expected);
+        Gesture(played, 101, GestureSlot.Jump).ShouldBe(expected);
     }
 
     /// <remarks>
-    /// **Waist-deep water clears the latch** (`tf_playeranimstate.cpp:1455-1458`), read by the timeline from
+    /// **Waist-deep water clears the latch** (`tf_playeranimstate.cpp:1455-1458`), read by the demo from
     /// `m_nWaterLevel`; water at the feet does not, which is the control on the threshold.
     /// </remarks>
     [TestCase(2, "ACT_MP_RELOAD_STAND")]
     [TestCase(1, "ACT_MP_RELOAD_AIRWALK")]
     public void Build_AnAirWalkIntoWater_ClearsOnlyAtTheWaist(int waterLevel, string expected)
     {
-        DemoTimeline timeline = Build(
+        PlayedDemo played = Build(
             Soldier,
             At(100, 0f, OnGround),
             At(101, 6f, InAir),
@@ -285,7 +285,7 @@ public sealed class SyntheticGesturePostureTests
             At(103, 9f, InAir),
             At(104, 10f, InAir) with { Events = [PlayerAnimEvent.Reload] });
 
-        Reload(timeline, 104).ShouldBe(expected);
+        Reload(played, 104).ShouldBe(expected);
     }
 
     /// <remarks>
@@ -297,7 +297,7 @@ public sealed class SyntheticGesturePostureTests
     [TestCase(false, "ACT_MP_DOUBLEJUMP")]
     public void Build_ADoubleJumpUnderTfAlwaysLoser_IsTheLosers(bool alwaysLoser, string expected)
     {
-        DemoTimeline timeline = Decode(Demo(
+        PlayedDemo played = Decode(Demo(
             Interval,
             SceneTeams.Red,
             Scout,
@@ -306,7 +306,7 @@ public sealed class SyntheticGesturePostureTests
             At(100, 0f, OnGround),
             At(101, 4f, InAir) with { Events = [PlayerAnimEvent.DoubleJump] }));
 
-        Gesture(timeline, 101, GestureSlot.Jump).ShouldBe(expected);
+        Gesture(played, 101, GestureSlot.Jump).ShouldBe(expected);
     }
 
     /// <remarks>
@@ -318,7 +318,7 @@ public sealed class SyntheticGesturePostureTests
     [TestCase("0x1", "ACT_MP_DOUBLEJUMP_LOSERSTATE")]
     public void Build_ADoubleJumpUnderTfAlwaysLoserText_ReadsItAsGetBool(string sent, string expected)
     {
-        DemoTimeline timeline = Decode(SyntheticPlayer.DemoOfGesturesSendingAlwaysLoser(
+        PlayedDemo played = Decode(SyntheticPlayer.DemoOfGesturesSendingAlwaysLoser(
             Interval,
             SceneTeams.Red,
             Scout,
@@ -326,7 +326,7 @@ public sealed class SyntheticGesturePostureTests
             sent,
             Ahead([At(100, 0f, OnGround), At(101, 4f, InAir) with { Events = [PlayerAnimEvent.DoubleJump] }])));
 
-        Gesture(timeline, 101, GestureSlot.Jump).ShouldBe(expected);
+        Gesture(played, 101, GestureSlot.Jump).ShouldBe(expected);
     }
 
     /// <remarks>
@@ -340,8 +340,8 @@ public sealed class SyntheticGesturePostureTests
     [TestCase("0", "1", true)]
     public void Build_ANemesisUnderATournamentSwitch_ShowsTheIconAsGetBoolReads(string tournament, string hide, bool shown)
     {
-        DemoTimeline timeline = Decode(SyntheticPlayer.DemoOfANemesis(tournament, hide));
-        ScenePlayer nemesis = timeline.PlayersAt(100).Single(player => player.EntityIndex == 2);
+        PlayedDemo played = Decode(SyntheticPlayer.DemoOfANemesis(tournament, hide));
+        ScenePlayer nemesis = played.PlayersAt(100).Single(player => player.EntityIndex == 2);
 
         (nemesis.OverheadEffects?.Any(icon => icon.Name == "particle_nemesis_blue") ?? false).ShouldBe(shown);
     }
@@ -355,7 +355,7 @@ public sealed class SyntheticGesturePostureTests
     [TestCase(SceneTeams.Red, PlayerActivityOverride.None)]
     public void Build_DuringHumiliation_TheLosingTeamTakesTheLoserTable(int winningTeam, PlayerActivityOverride expected)
     {
-        DemoTimeline timeline = Decode(Demo(
+        PlayedDemo played = Decode(Demo(
             Interval,
             SceneTeams.Red,
             Scout,
@@ -364,7 +364,7 @@ public sealed class SyntheticGesturePostureTests
             At(100, 0f, OnGround),
             At(101, 0f, OnGround)));
 
-        Body(timeline, 101).Context.Holder.ShouldNotBeNull().ActivityOverride.ShouldBe(expected);
+        Body(played, 101).Context.Holder.ShouldNotBeNull().ActivityOverride.ShouldBe(expected);
     }
 
     [Test]
@@ -404,7 +404,7 @@ public sealed class SyntheticGesturePostureTests
     [Test]
     public void Build_TheBodysAirWalk_IsTheSameLatchTheReloadReads()
     {
-        DemoTimeline timeline = Build(
+        PlayedDemo played = Build(
             Soldier,
             At(100, 0f, OnGround),
             At(101, 6f, InAir),
@@ -414,7 +414,7 @@ public sealed class SyntheticGesturePostureTests
 
         // Ducked while latched, HandleJumping returns true having set nothing: ACT_MP_STAND_IDLE (B437).
         IEnumerable<PlayerActivity?> answered = new[] { 100, 101, 102, 103, 104 }
-            .Select(tick => timeline.AnimStateAt(tick).JumpAnswer);
+            .Select(tick => played.AnimStateAt(tick).JumpAnswer);
 
         answered.ShouldBe([null, PlayerActivity.Airwalk, PlayerActivity.StandIdle, PlayerActivity.StandIdle, null]);
     }
@@ -431,7 +431,7 @@ public sealed class SyntheticGesturePostureTests
     public void Build_ALanding_RestartsTheJumpSlotAsTheEngineDoes(
         float rise, PlayerAnimEvent? jump, bool oldJump, string? inTheAir, string? landed)
     {
-        DemoTimeline timeline = Build(
+        PlayedDemo played = Build(
             Soldier,
             new Scripts(Soldier, new(DontDoAirwalk: false, DontDoNewJump: oldJump)),
             At(100, 0f, OnGround),
@@ -442,11 +442,11 @@ public sealed class SyntheticGesturePostureTests
             At(116, 0f, OnGround),
             At(117, 0f, OnGround));
 
-        (Gesture(timeline, 102, GestureSlot.Jump), Gesture(timeline, 117, GestureSlot.Jump)).ShouldBe((inTheAir, landed));
+        (Gesture(played, 102, GestureSlot.Jump), Gesture(played, 117, GestureSlot.Jump)).ShouldBe((inTheAir, landed));
     }
 
     /// <remarks>
-    /// **The class script reaches the timeline** (B437). `DemoTimeline.Build` takes the scripts the client reads —
+    /// **The class script reaches the demo** (B437). `PlayedDemo.Build` takes the scripts the client reads —
     /// `scripts/playerclasses/*.txt` — so a class that sets `DontDoAirwalk` never latches, and one that sets
     /// `DontDoNewJump` jumps as the single `ACT_MP_JUMP`. Without them the engine's own default holds: every class
     /// air-walks and jumps the new way.
@@ -461,8 +461,8 @@ public sealed class SyntheticGesturePostureTests
             At(102, 12f, InAir),
         ];
 
-        PlayerActivity? Answer(DemoTimeline timeline) =>
-            timeline.AnimStateAt(102).JumpAnswer;
+        PlayerActivity? Answer(PlayedDemo played) =>
+            played.AnimStateAt(102).JumpAnswer;
 
         Answer(Build(Soldier, rocketJump)).ShouldBe(PlayerActivity.Airwalk, "no scripts: the engine's defaults");
 
@@ -487,7 +487,7 @@ public sealed class SyntheticGesturePostureTests
     public void Build_ADuckedReloadDuringHumiliation_CrouchesOnlyIfTheModelHasTheLosersCrouchWalk(
         int winningTeam, bool modelHasIt, string expected)
     {
-        DemoTimeline timeline = Decode(
+        PlayedDemo played = Decode(
             Demo(
                 Interval,
                 SceneTeams.Red,
@@ -498,7 +498,7 @@ public sealed class SyntheticGesturePostureTests
                 At(101, 0f, OnGround | Ducking) with { Events = [PlayerAnimEvent.Reload] }),
             new LoserCrouchWalk(modelHasIt));
 
-        Reload(timeline, 101).ShouldBe(expected);
+        Reload(played, 101).ShouldBe(expected);
     }
 
     /// <remarks>
@@ -509,7 +509,7 @@ public sealed class SyntheticGesturePostureTests
     [TestCase(true, PlayerActivity.StandIdle)]
     public void Build_ALatchedLoserWhoDucks_AirWalksUnlessTheModelHasTheLosersCrouchWalk(bool modelHasIt, PlayerActivity expected)
     {
-        DemoTimeline timeline = Decode(
+        PlayedDemo played = Decode(
             Demo(
                 Interval,
                 SceneTeams.Red,
@@ -521,7 +521,7 @@ public sealed class SyntheticGesturePostureTests
                 At(102, 7f, InAir | Ducking)),
             new LoserCrouchWalk(modelHasIt));
 
-        timeline.AnimStateAt(102).JumpAnswer.ShouldBe(expected);
+        played.AnimStateAt(102).JumpAnswer.ShouldBe(expected);
     }
 
     /// <remarks>
@@ -542,12 +542,12 @@ public sealed class SyntheticGesturePostureTests
         byte[] demo = SyntheticPlayer.DemoOfGestures(
             Interval, SceneTeams.Red, Soldier, rules: null, alwaysLoser: false, snapshots);
 
-        DemoTimeline windowed = DemoTimeline.Build(demo, client: new ClientInterp());
+        PlayedDemo windowed = PlayedDemo.Build(demo, client: new ClientInterp());
 
         Reload(windowed, 107).ShouldBeNull("it has not fired yet");
         Reload(windowed, 108).ShouldBe("ACT_MP_RELOAD_CROUCH");
 
-        Reload(DemoTimeline.Build(demo, client: new ClientInterp(0f, 0f, 66f)), 101)
+        Reload(PlayedDemo.Build(demo, client: new ClientInterp(0f, 0f, 66f)), 101)
             .ShouldBe("ACT_MP_RELOAD_STAND", "no window: it fires on arrival");
     }
 
@@ -559,7 +559,7 @@ public sealed class SyntheticGesturePostureTests
     [Test]
     public void Build_AnEventDueBetweenPackets_ReadsTheEarlierPacketsPosture()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfGestures(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoOfGestures(
             Interval,
             SceneTeams.Red,
             Soldier,
@@ -570,8 +570,8 @@ public sealed class SyntheticGesturePostureTests
             At(104, 1f, OnGround),
             At(110, 0f, OnGround | Ducking)), client: new ClientInterp());
 
-        Reload(timeline, 107).ShouldBeNull("it has not fired yet");
-        Reload(timeline, 108).ShouldBe("ACT_MP_RELOAD_STAND");
+        Reload(played, 107).ShouldBeNull("it has not fired yet");
+        Reload(played, 108).ShouldBe("ACT_MP_RELOAD_STAND");
     }
 
     /// <remarks>
@@ -586,7 +586,7 @@ public sealed class SyntheticGesturePostureTests
     [TestCase(null, SceneTeams.Red, "ACT_MP_RELOAD_CROUCH")]
     public void Build_ADuckedReload_AsksTheModelAboutTheHeldWeaponsCrouchWalk(int? item, int team, string expected)
     {
-        DemoTimeline timeline = Decode(
+        PlayedDemo played = Decode(
             Demo(
                 Interval,
                 team,
@@ -597,7 +597,7 @@ public sealed class SyntheticGesturePostureTests
                 At(101, 0f, OnGround | Ducking) with { WeaponItem = item, Events = [PlayerAnimEvent.Reload] }),
             new WeaponCrouchWalk());
 
-        Reload(timeline, 101).ShouldBe(expected);
+        Reload(played, 101).ShouldBe(expected);
     }
 
     /// <remarks>`HandleJumping` asks the same weapon (`:1429-1433`): a latched red soldier holding item 18 keeps air-walking.</remarks>
@@ -605,7 +605,7 @@ public sealed class SyntheticGesturePostureTests
     [TestCase(19, PlayerActivity.StandIdle)]
     public void Build_ALatchedPlayerWhoDucks_AsksTheModelAboutTheHeldWeaponsCrouchWalk(int item, PlayerActivity expected)
     {
-        DemoTimeline timeline = Decode(
+        PlayedDemo played = Decode(
             Demo(
                 Interval,
                 SceneTeams.Red,
@@ -617,7 +617,7 @@ public sealed class SyntheticGesturePostureTests
                 At(102, 7f, InAir | Ducking) with { WeaponItem = item }),
             new WeaponCrouchWalk());
 
-        timeline.AnimStateAt(102).JumpAnswer.ShouldBe(expected);
+        played.AnimStateAt(102).JumpAnswer.ShouldBe(expected);
     }
 
     /// <remarks>
@@ -629,11 +629,11 @@ public sealed class SyntheticGesturePostureTests
     [TestCase(SceneTeams.Red, false)]
     public void Build_DuringHumiliation_CarriesIsLoserToThePosture(int winningTeam, bool expected)
     {
-        DemoTimeline timeline = Decode(Demo(
+        PlayedDemo played = Decode(Demo(
             Interval, SceneTeams.Red, Scout, (TeamWin, winningTeam, NoMatchGroup), alwaysLoser: false,
             At(100, 0f, OnGround), At(101, 0f, OnGround)));
 
-        Body(timeline, 101).Posture.IsLoser.ShouldBe(expected);
+        Body(played, 101).Posture.IsLoser.ShouldBe(expected);
     }
 
     /// <remarks>
@@ -645,11 +645,11 @@ public sealed class SyntheticGesturePostureTests
     [TestCase(Scout, 0, 1, false, true)]
     public void Build_TheAimAndTheAirDash_ReachThePosture(int playerClass, int condition, int airDash, bool aiming, bool dashing)
     {
-        DemoTimeline timeline = Decode(Demo(
+        PlayedDemo played = Decode(Demo(
             Interval, SceneTeams.Red, playerClass, rules: null, alwaysLoser: false,
             At(100, 0f, OnGround), At(101, 0f, OnGround) with { PlayerCond = condition, AirDash = airDash }));
 
-        TfPosture posture = Body(timeline, 101).Posture;
+        TfPosture posture = Body(played, 101).Posture;
         (posture.IsAiming, posture.AirDashing).ShouldBe((aiming, dashing));
     }
 
@@ -667,10 +667,10 @@ public sealed class SyntheticGesturePostureTests
         SyntheticPlayer.GestureSnapshot Held(int tick, float x = 64f) =>
             At(tick, 0f, OnGround) with { WeaponItem = 14, SniperRifle = true, PlayerCond = Zoomed, X = x };
 
-        bool Holds(DemoTimeline timeline, int tick) =>
-            timeline.AnimStateAt(tick).CurrentMainSequenceActivity == PlayerActivity.DeployedIdle;
+        bool Holds(PlayedDemo played, int tick) =>
+            played.AnimStateAt(tick).CurrentMainSequenceActivity == PlayerActivity.DeployedIdle;
 
-        DemoTimeline still = Decode(Demo(
+        PlayedDemo still = Decode(Demo(
             Interval, SceneTeams.Red, Sniper, rules: null, alwaysLoser: false,
             Held(100), Held(101) with { Events = [PlayerAnimEvent.AttackPrimary] }, Held(102), Held(234), Held(236)));
 
@@ -679,7 +679,7 @@ public sealed class SyntheticGesturePostureTests
         Holds(still, 234).ShouldBeTrue("101 + 2 s is tick 234.3");
         Holds(still, 236).ShouldBeFalse();
 
-        DemoTimeline moved = Decode(Demo(
+        PlayedDemo moved = Decode(Demo(
             Interval, SceneTeams.Red, Sniper, rules: null, alwaysLoser: false,
             Held(100), Held(101) with { Events = [PlayerAnimEvent.AttackPrimary] }, Held(102, x: 70f), Held(103, x: 70f)));
 
@@ -717,8 +717,8 @@ public sealed class SyntheticGesturePostureTests
     private static SyntheticPlayer.GestureSnapshot At(int tick, float z, int flags) => new(tick, z, flags);
 
     /// <summary>Plays with the shortest window, one tick, which every test here but the fire-time ones assumes.</summary>
-    private static DemoTimeline Decode(byte[] demo, IClassAnimationScripts? classes = null) =>
-        DemoTimeline.Build(demo, classes: classes);
+    private static PlayedDemo Decode(byte[] demo, IClassAnimationScripts? classes = null) =>
+        PlayedDemo.Build(demo, classes: classes);
 
     /// <summary>A demo of snapshots whose motion and events are named by the tick the client moves and fires at.</summary>
     private static byte[] Demo(
@@ -748,20 +748,20 @@ public sealed class SyntheticGesturePostureTests
         }),
     ];
 
-    private static DemoTimeline Build(int playerClass, IClassAnimationScripts classes, params SyntheticPlayer.GestureSnapshot[] snapshots) =>
+    private static PlayedDemo Build(int playerClass, IClassAnimationScripts classes, params SyntheticPlayer.GestureSnapshot[] snapshots) =>
         Decode(
             Demo(Interval, SceneTeams.Red, playerClass, rules: null, alwaysLoser: false, snapshots),
             classes);
 
-    private static DemoTimeline Build(int playerClass, params SyntheticPlayer.GestureSnapshot[] snapshots) =>
+    private static PlayedDemo Build(int playerClass, params SyntheticPlayer.GestureSnapshot[] snapshots) =>
         Decode(Demo(
             Interval, SceneTeams.Red, playerClass, rules: null, alwaysLoser: false, snapshots));
 
     /// <summary>What the anim state's main sequence reads off the player at a tick, by the host's own read.</summary>
-    private static PlayerBody Body(DemoTimeline timeline, int tick) =>
-        ClientReads.PlayerBodyOf(1, timeline.At(tick).Table.ShouldNotBeNull(), alwaysLoser: false, classes: null).ShouldNotBeNull();
+    private static PlayerBody Body(PlayedDemo played, int tick) =>
+        ClientReads.PlayerBodyOf(1, played.At(tick).Table.ShouldNotBeNull(), alwaysLoser: false, classes: null).ShouldNotBeNull();
 
-    private static string? Reload(DemoTimeline timeline, int tick) => timeline.GestureAt(tick, GestureSlot.AttackAndReload);
+    private static string? Reload(PlayedDemo played, int tick) => played.GestureAt(tick, GestureSlot.AttackAndReload);
 
-    private static string? Gesture(DemoTimeline timeline, int tick, GestureSlot slot) => timeline.GestureAt(tick, slot);
+    private static string? Gesture(PlayedDemo played, int tick, GestureSlot slot) => played.GestureAt(tick, slot);
 }

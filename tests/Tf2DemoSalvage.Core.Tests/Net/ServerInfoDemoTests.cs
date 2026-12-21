@@ -123,7 +123,7 @@ public sealed class ServerInfoDemoTests
 
     /// <summary>The host at the end of a demo of an empty schema and one packet of these messages.</summary>
     private static Core.Scene.DemoHost Played(params INetMessage[] messages) =>
-        DemoTimeline.Build(SyntheticDemo.From(
+        PlayedDemo.Build(SyntheticDemo.From(
             SyntheticDemo.DefaultProtocol,
             SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
             SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, messages))).AtTheEnd();

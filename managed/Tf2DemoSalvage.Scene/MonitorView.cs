@@ -28,14 +28,4 @@ public static class MonitorView
             FarZ = camera.Fog is { } fog ? fog.End : main.FarZ,
             Aspect = camera.UseScreenAspectRatio ? main.Aspect : 1f,
         };
-    }
-
-    /// <summary>The world fog the monitor draws through (`DrawOneMonitor`, `viewrender.cpp:3168-3238`).</summary>
-    /// <param name="camera">The camera on the monitor.</param>
-    /// <param name="worldFog">The view's world fog, for a camera the host did not walk.</param>
-    /// <returns>
-    /// The host's drawn fog where it walked the monitors, null there being no fog; otherwise the camera's own, or the view's.
-    /// </returns>
-    public static SceneFog? Fog(ScenePointCamera camera, SceneFog? worldFog) =>
-        camera.HasDrawnFog ? camera.DrawnFog : camera.Fog ?? worldFog;
-}
+    }}

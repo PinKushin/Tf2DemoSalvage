@@ -32,10 +32,10 @@ public readonly record struct MapWanted(
     /// <summary>Builds what a demo wants for its map, from the two facts a demo carries about it.</summary>
     /// <param name="mapName">The map, as the demo header names it.</param>
     /// <param name="mapHash">
-    /// <c>DemoTimeline.MapHash</c> — the field this project's own research settled as the map's
+    /// The <c>ServerInfo</c> map hash — the field this project's own research settled as the map's
     /// checksum on every era, four bytes through 2011 and sixteen (MD5) from 2013
-    /// (<c>docs/findings/43-what-identifies-a-map.md</c>). <c>DemoTimeline.MapCrc</c> is a
-    /// different, unidentified 32-bit field found in the same message and never matches a real
+    /// (<c>docs/findings/43-what-identifies-a-map.md</c>). Its map CRC is a
+    /// different, unidentified 32-bit field of the same message and never matches a real
     /// map; passing it here would compare against the wrong number on every pre-2013 demo.
     /// </param>
     /// <param name="serverConVars">The demo's own server ConVars, or null when none were ever sent.</param>

@@ -9,7 +9,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// inline fields it replaced.
 /// </summary>
 /// <remarks>
-/// **Why it exists**: an 800-byte struct per player per frame was 1,498 MB of f12's 2,948 MB timeline, and most of it
+/// **Why it exists**: an 800-byte struct per player per frame was 1,498 MB of f12's 2,948 MB demo, and most of it
 /// was these fields, unchanged since the tick before. Sharing is only safe while nothing a reader can observe changes —
 /// values, `with`, equality — which is what these hold.
 /// </remarks>
@@ -71,9 +71,9 @@ public sealed class ScenePlayerDetailTests
     [TestCase(8, 8)]
     public void PlayersAt_ARecordersHideHud_IsReadAtEveryTick(int? changedTo, int last)
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfLocalData([10, 11, 12], changedTo, (1, 5, 4)));
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoOfLocalData([10, 11, 12], changedTo, (1, 5, 4)));
 
-        new[] { 10, 11, 12 }.Select(tick => timeline.PlayersAt(tick).Single(player => player.EntityIndex == 1).HideHud)
+        new[] { 10, 11, 12 }.Select(tick => played.PlayersAt(tick).Single(player => player.EntityIndex == 1).HideHud)
             .ShouldBe([4, 4, last]);
     }
 }

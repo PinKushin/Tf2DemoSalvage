@@ -8,7 +8,7 @@ public sealed class SceneItemEffectMeterFieldsTests
     [Test]
     public void PlayersAt_TheMeterFields_ReachTheScenePlayer()
     {
-        ScenePlayer player = DemoTimeline.Build(SyntheticPlayer.DemoWithItemEffectMeterFields()).PlayersAt(100).ShouldHaveSingleItem();
+        ScenePlayer player = PlayedDemo.Build(SyntheticPlayer.DemoWithItemEffectMeterFields()).PlayersAt(100).ShouldHaveSingleItem();
 
         player.RageMeter.ShouldBe(88.25f);
         player.RageDraining.ShouldBeTrue();
@@ -28,7 +28,7 @@ public sealed class SceneItemEffectMeterFieldsTests
         // `m_bPlayerDominatingMe` (tf_player_shared.cpp:523, `DT_TFPlayerSharedLocal`): who dominates the recorder. On the
         // client a killer's `IsPlayerDominated( local )` is this array's entry for him (:7737-7751), which the freeze
         // panel's nemesis line reads (B748).
-        ScenePlayer player = DemoTimeline.Build(SyntheticPlayer.DemoWithItemEffectMeterFields()).PlayersAt(100).ShouldHaveSingleItem();
+        ScenePlayer player = PlayedDemo.Build(SyntheticPlayer.DemoWithItemEffectMeterFields()).PlayersAt(100).ShouldHaveSingleItem();
 
         player.DominatingMe.ShouldBe((System.UInt128.One << 3) | (System.UInt128.One << 64));
         player.IsDominatedBy(3).ShouldBeTrue();
@@ -40,7 +40,7 @@ public sealed class SceneItemEffectMeterFieldsTests
     {
         // `DT_TFPlayerShared.m_iDesiredPlayerClass` (tf_player_shared.cpp:367, sent to everyone): what
         // `GetDesiredPlayerClassIndex()` answers and the spectator bar's tip is chosen by (tf_spectatorgui.cpp:466, B733).
-        DemoTimeline.Build(SyntheticPlayer.DemoWithItemEffectMeterFields()).PlayersAt(100).ShouldHaveSingleItem()
+        PlayedDemo.Build(SyntheticPlayer.DemoWithItemEffectMeterFields()).PlayersAt(100).ShouldHaveSingleItem()
             .DesiredPlayerClass.ShouldBe(4);
     }
 
@@ -49,7 +49,7 @@ public sealed class SceneItemEffectMeterFieldsTests
     {
         // `DT_TFLocalPlayerExclusive.m_bIsCoaching` and `m_hStudent`, the student resolved through its serial to entity
         // 30: what the spectator GUI's coaching reads (tf_spectatorgui.cpp:314-331, B733).
-        ScenePlayer player = DemoTimeline.Build(SyntheticPlayer.DemoWithItemEffectMeterFields()).PlayersAt(100).ShouldHaveSingleItem();
+        ScenePlayer player = PlayedDemo.Build(SyntheticPlayer.DemoWithItemEffectMeterFields()).PlayersAt(100).ShouldHaveSingleItem();
 
         player.IsCoaching.ShouldBeTrue();
         player.Student.ShouldBe(30);
@@ -60,13 +60,13 @@ public sealed class SceneItemEffectMeterFieldsTests
     {
         // `CBasePlayer::GetGravity` is `m_flGravity`, which StartGravity and FinishGravity scale gravity by when nonzero
         // (gamemovement.cpp:1250, :1689) — D205's prediction reads it off the recorder.
-        DemoTimeline.Build(SyntheticPlayer.DemoWithItemEffectMeterFields()).PlayersAt(100).ShouldHaveSingleItem().Gravity.ShouldBe(0.5f);
+        PlayedDemo.Build(SyntheticPlayer.DemoWithItemEffectMeterFields()).PlayersAt(100).ShouldHaveSingleItem().Gravity.ShouldBe(0.5f);
     }
 
     [Test]
     public void PlayersAt_TheWeaponMeterFields_ReachTheSceneItem()
     {
-        SceneItem item = DemoTimeline.Build(SyntheticPlayer.DemoWithItemEffectMeterFields()).PlayersAt(100).ShouldHaveSingleItem()
+        SceneItem item = PlayedDemo.Build(SyntheticPlayer.DemoWithItemEffectMeterFields()).PlayersAt(100).ShouldHaveSingleItem()
             .Items.ShouldNotBeNull().ShouldHaveSingleItem();
 
         item.EffectBarRegenTime.ShouldBe(311.25f);
@@ -93,7 +93,7 @@ public sealed class SceneItemEffectMeterFieldsTests
     {
         // `m_iEntityLevel` and `m_iAccountID` (econ_item_view.cpp:183, :187): the item panel's "Level 37" line and whose
         // backpack the item came from (B751).
-        SceneItem item = DemoTimeline.Build(SyntheticPlayer.DemoWithItemEffectMeterFields()).PlayersAt(100).ShouldHaveSingleItem()
+        SceneItem item = PlayedDemo.Build(SyntheticPlayer.DemoWithItemEffectMeterFields()).PlayersAt(100).ShouldHaveSingleItem()
             .Items.ShouldNotBeNull().ShouldHaveSingleItem();
 
         item.Level.ShouldBe(37);
@@ -107,9 +107,9 @@ public sealed class SceneItemEffectMeterFieldsTests
     [Test]
     public void PlayersAt_AnItemChangedByALaterDelta_ReadsTheChangeAtItsTick()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithItemEffectMeterFields(levelAt200: 52));
-        SceneItem before = timeline.PlayersAt(100).ShouldHaveSingleItem().Items.ShouldNotBeNull().ShouldHaveSingleItem();
-        SceneItem after = timeline.PlayersAt(200).ShouldHaveSingleItem().Items.ShouldNotBeNull().ShouldHaveSingleItem();
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithItemEffectMeterFields(levelAt200: 52));
+        SceneItem before = played.PlayersAt(100).ShouldHaveSingleItem().Items.ShouldNotBeNull().ShouldHaveSingleItem();
+        SceneItem after = played.PlayersAt(200).ShouldHaveSingleItem().Items.ShouldNotBeNull().ShouldHaveSingleItem();
 
         (before.Level, after.Level).ShouldBe((37, 52));
         after.ShouldBe(before with { Level = 52 });

@@ -122,7 +122,7 @@ public sealed class DemoHost : IDisposable
     /// <summary>`svc_ServerInfo`'s map name as written, which `engine->GetLevelName()` answers as `maps/NAME.bsp`; null before one.</summary>
     public string? LevelName { get; private set; }
 
-    /// <summary>The roster events read since its last change carry, shared between them as the timeline shares it.</summary>
+    /// <summary>The roster events read since its last change carry, shared between them.</summary>
     private Dictionary<int, PlayerInfo>? _rosterAtEvent;
 
     /// <summary>
@@ -242,7 +242,7 @@ public sealed class DemoHost : IDisposable
 
     /// <summary>
     /// Reads every command to `dem_stop` (or the commands' end) as a skip from the start reads them, a frame at a time:
-    /// nothing waits for its tick and prediction does not run (`IsSkipping`). The timeline's build (D283 group G, 3b).
+    /// nothing waits for its tick and prediction does not run (`IsSkipping`).
     /// </summary>
     internal void ReadToEnd()
     {
@@ -265,7 +265,7 @@ public sealed class DemoHost : IDisposable
     /// they stand when drawn. Read again after each packet's entities, the cap pulse stamped at the packet's tick
     /// (the receive stamps it); null before the first. Its players are empty: they are the entity list's (group A).
     /// </summary>
-    public TimelineFrame? Frame { get; private set; }
+    public HostFrame? Frame { get; private set; }
 
     /// <summary>The server's replicated convars as read: every `net_SetConVar` so far, Valve's defaults before any.</summary>
     public ServerConVars ConVars { get; private set; } = new();
@@ -277,8 +277,8 @@ public sealed class DemoHost : IDisposable
     public HudHeard HudHeard { get; } = new();
 
     /// <summary>
-    /// Every one of the demo's own sounds (`svc_Sounds`) read since the file's start, in tick order, each as the timeline
-    /// records it, never forgotten (D283 group G): a played frame takes its span (<see cref="SceneSound.Span"/>), and what a
+    /// Every one of the demo's own sounds (`svc_Sounds`) read since the file's start, in tick order,
+    /// never forgotten (D283 group G): a played frame takes its span (<see cref="SceneSound.Span"/>), and what a
     /// skip still dispatches and a seek's deck deals reach back further. `CClientState::ProcessSounds` (engine.dll x64
     /// `0x1801f98b0`) queues each and `CL_DispatchSounds` (`0x18008bb10`) hands the queue on once a frame and empties it, so
     /// this is above Valve only in what it retains.
@@ -311,7 +311,7 @@ public sealed class DemoHost : IDisposable
         TfWeaponModels weapons = Props!.Weapons;
         if (weapons.Step is null)
         {
-            // A cache every copy reads and none owns (B870), as the timeline builder's checkpoints share it.
+            // A cache every copy reads and none owns (B870), as every checkpoint shares it.
             _shared.Add(install);
         }
 
@@ -448,10 +448,6 @@ public sealed class DemoHost : IDisposable
     /// The frame's `OnDataChanged`s as far as provision goes (`attribute_manager.cpp:146-160`, `econ_entity.cpp:285-307`),
     /// each queued entity once in the queue's order, after this render's vision flags (<see cref="RunFrame"/>).
     /// </summary>
-    /// <remarks>
-    /// The timeline computes the flags again after this loop, for a next frame whose timing it cannot know (B882); the host
-    /// runs that frame itself, so it does not (D295 addendum).
-    /// </remarks>
     private void ProvisionDataChanged()
     {
         if (Props?.Weapons is not { Step: not null } weapons || Entities is null || _table is null)
@@ -575,7 +571,7 @@ public sealed class DemoHost : IDisposable
     /// The monitors the last <see cref="RenderView"/>'s `DrawMonitors` drew (`viewrender.cpp:3240-3293`), in its order, the last the one left in the
     /// target: every active, non-dormant camera newest-constructed first (<see cref="PointCameraFeed.Walk"/>), less a fogged
     /// one with no local player, which `DrawOneMonitor` returns from before drawing (`:3183-3186`). Each carries the world
-    /// fog it drew through in <see cref="ScenePointCamera.DrawnFog"/> (<see cref="ScenePointCamera.HasDrawnFog"/> set): a
+    /// fog it drew through in <see cref="ScenePointCamera.DrawnFog"/>: a
     /// fogged camera's through the local player's fog state (<see cref="PlayerFog.Monitor"/>), an unfogged one's the
     /// player's own, null for none.
     /// </summary>
@@ -603,7 +599,7 @@ public sealed class DemoHost : IDisposable
 
     /// <summary>
     /// Prediction's inputs as read (D283 group E): each `dem_usercmd` and each packet's acknowledgement, at the tick the
-    /// timeline places it (`EntityStateTable.ReadAt`).
+    /// read places it (`EntityStateTable.ReadAt`).
     /// </summary>
     public CommandBuffer Input { get; } = new();
 
@@ -982,13 +978,13 @@ public sealed class DemoHost : IDisposable
         {
             if (camera.Fog is null)
             {
-                drawn.Add(camera with { HasDrawnFog = true, DrawnFog = hasLocal ? _fog.World(curtime, eye) : null });
+                drawn.Add(camera with { DrawnFog = hasLocal ? _fog.World(curtime, eye) : null });
             }
             // The camera's own fields again, not `camera.Fog`: that carries the colour scaled to 0..1, and `GetFogColor`
             // blends the `color32` bytes `DrawOneMonitor` copied (`:3194-3205`, `:1548-1581`).
             else if (hasLocal && table.TryGet(camera.EntityIndex, out EntityState? state) && state.PointCameraFog() is { } own)
             {
-                drawn.Add(camera with { HasDrawnFog = true, DrawnFog = _fog.Monitor(own, curtime, eye) });
+                drawn.Add(camera with { DrawnFog = _fog.Monitor(own, curtime, eye) });
             }
         }
 
@@ -1052,7 +1048,7 @@ public sealed class DemoHost : IDisposable
     /// <summary>
     /// Every one-shot temp entity this host fired, by kind, each at the tick its fire time falls in and in fire order, with
     /// the decal, `EffectDispatch` and `ParticleEffectNames` tables as received (D283 group G): what each class's
-    /// `PostDataUpdate` reads as it fires, kept whole so a seek back finds it. The same feeds the timeline builds (D293).
+    /// `PostDataUpdate` reads as it fires, kept whole so a seek back finds it.
     /// </summary>
     public EffectFeeds Effects { get; } = new();
 
@@ -1072,8 +1068,7 @@ public sealed class DemoHost : IDisposable
     public EntityDormancy Dormancy { get; } = new();
 
     /// <summary>
-    /// A received entity's medigun beam and muzzle flash counters, read from the table as the packet left it: the one
-    /// builder the timeline's walk calls too (D293).
+    /// A received entity's medigun beam and muzzle flash counters, read from the table as the packet left it.
     /// </summary>
     internal static void ObserveWeaponFeeds(
         DecodedEntity entity,
@@ -1269,7 +1264,7 @@ public sealed class DemoHost : IDisposable
         }
 
         // Prediction's inputs (`CDemoPlayer::ReadPacket`, `0x180072ee0`): the usercmd into the client's ring, the packet's
-        // acknowledgement before its messages. Placed as the timeline places them; with no table nothing is FULL yet.
+        // acknowledgement before its messages. With no table nothing is FULL yet.
         int readAt = ReadAt(command);
         if (command.Type == DemoCommandType.UserCmd && command.Prologue.Length >= sizeof(int))
         {
@@ -1587,11 +1582,11 @@ public sealed class DemoHost : IDisposable
         _packets.Apply(applied, _table, new ClientFrameClock(LastTimeStamp, _interpolation, LastTimeStamp), WeaponModel);
         _entityUpdates++;
         ValidateModels(applied);
-        // On the stamp axis the timeline's tracks stamp on (`StampAt`).
+        // On the client's stamp axis (`StampAt`).
         NoteReceived(applied, StampAt(command));
 
         // Each corpse its packet creates, built at the frame's data-change events (`RunFrame`, D283 group F), at the tick of
-        // the frame that reads it, `ReadAt`, as the timeline's feed: a signon command is read before any frame.
+        // the frame that reads it, `ReadAt`: a signon command is read before any frame.
         Corpses.Observe(applied, _table, ReadAt(command));
 
         // The HUD's entities change as they are received: `RecvProxy_CappingTeam` calls `SetCappingTeam`, which stamps
@@ -1646,7 +1641,7 @@ public sealed class DemoHost : IDisposable
     /// </summary>
     private void NoteReceived(List<DecodedEntity> applied, int tick)
     {
-        // `gpGlobals->curtime` for the client's stamps: the client's clock, as the timeline's tracks stamp them (B880 review 14).
+        // `gpGlobals->curtime` for the client's stamps: the client's clock (B880 review 14).
         double seconds = _table!.Clock.CurTickAt(tick) * (double)IntervalPerTick;
 
         foreach (DecodedEntity entity in applied)
@@ -1681,7 +1676,7 @@ public sealed class DemoHost : IDisposable
         }
     }
 
-    /// <summary>An entity's client stamps at a data update (<see cref="ClientStamps"/>), as the timeline's tracks keep them.</summary>
+    /// <summary>An entity's client stamps at a data update (<see cref="ClientStamps"/>).</summary>
     private static void Stamp(ClientEntity entity, EntityState state, DecodedEntity update, int tick, double seconds)
     {
         (entity.ChamberStartedSeconds, entity.ChamberWasSettled) =
@@ -2173,7 +2168,7 @@ public sealed class DemoHost : IDisposable
     }
 
     /// <summary>
-    /// The tick a command is placed at as it is read (`EntityStateTable.ReadAt`), as the timeline places it. Before
+    /// The tick a command is placed at as it is read (`EntityStateTable.ReadAt`). Before
     /// `dem_datatables` there is no table, so a fresh one's answer.
     /// </summary>
     internal int ReadAt(DemoCommand command) =>
@@ -2197,7 +2192,7 @@ public sealed class DemoHost : IDisposable
 
     /// <summary>
     /// What the HUD hears of a message as it is read (D283 group C): the roster the listeners resolve names with
-    /// (`userinfo`), each game event with that roster, and each user message the HUD keeps, as the timeline records them.
+    /// (`userinfo`), each game event with that roster, and each user message the HUD keeps.
     /// </summary>
     private void Hear(INetMessage message, DemoCommand command)
     {
@@ -2280,7 +2275,7 @@ public sealed class DemoHost : IDisposable
     /// (`0x18008b7f0`) is never taken here.
     /// </summary>
     /// <remarks>
-    /// A signon's sounds are placed at the first packet sound's tick, as the timeline places them: its tick is the server's
+    /// A signon's sounds are placed at the first packet sound's tick: its tick is the server's
     /// at the moment recording began, not the demo's.
     /// </remarks>
     private void HearSounds(IEnumerable<SceneSound> read)
@@ -2305,7 +2300,7 @@ public sealed class DemoHost : IDisposable
             }
             else if (_firstPacketSoundTick is { } first)
             {
-                // A signon read after the first packet sound goes where the timeline's stable sort puts it: after every
+                // A signon read after the first packet sound goes where a stable sort by tick puts it: after every
                 // held sound at or before that tick. No demo has been seen to carry one.
                 SceneSound placed = sound with { Tick = first };
                 List<SceneSound> later = [];
@@ -2330,7 +2325,7 @@ public sealed class DemoHost : IDisposable
 
     /// <summary>`CClientState::ProcessTempEntities` to `CL_QueueEvent`: each event, an interpolation window late.</summary>
     /// <remarks>
-    /// A body that fails to decode is skipped whole, as the timeline skips it: the rest of the packet does not depend on it.
+    /// A body that fails to decode is skipped whole: the rest of the packet does not depend on it.
     /// </remarks>
     private void QueueEvents(TempEntitiesMessage message)
     {
@@ -2341,7 +2336,7 @@ public sealed class DemoHost : IDisposable
         }
         catch (Exception error) when (error is System.IO.InvalidDataException or System.IO.EndOfStreamException)
         {
-            // Skipped, not thrown: a malformed effects body costs only its effects (the timeline's `RecordEffects`).
+            // Skipped, not thrown: a malformed effects body costs only its effects.
             return;
         }
 

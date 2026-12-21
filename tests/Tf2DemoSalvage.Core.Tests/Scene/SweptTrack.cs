@@ -17,7 +17,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// prop leaving and entering the PVS.
 /// </summary>
 /// <remarks>
-/// The sweep it was written for compared checkpoint windows with the whole timeline, both gone (D283,
+/// The sweep it was written for compared checkpoint windows with the whole demo, both gone (D283,
 /// `docs/findings/118`). The generator stays because the playback suites draw their tracks from it.
 /// </remarks>
 internal static class SweptTrack

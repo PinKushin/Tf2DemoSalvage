@@ -11,7 +11,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 
 /// <summary>
 /// D287's look-ahead: every <c>(class name, m_iItemDefinitionIndex)</c> a recording's entities ever carry, read by the
-/// host's own decode steps with no timeline (finding 118, "Group D, the plan after the measurements").
+/// host's own decode steps with no host (finding 118, "Group D, the plan after the measurements").
 /// </summary>
 public sealed class ItemLookAheadTests
 {

@@ -94,7 +94,7 @@ public sealed class MovementWorld
         List<ClientEntity> entities = [.. host.All];
         entities.Sort((left, right) => left.Index.CompareTo(right.Index));
 
-        // Players first, then buildings, as the timeline's boxes are listed.
+        // Players first, then buildings, in the order boxes are listed.
         foreach (ClientEntity entity in entities)
         {
             if (!entity.IsDormant && entity.IsPlayer &&

@@ -9,7 +9,7 @@ using Tf2DemoSalvage.TestSupport;
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
 /// <summary>
-/// The host's players (D283 group G): the wire's fields by the one builder the timeline used (D293), with what the client
+/// The host's players (D283 group G): the wire's fields by the one builder the demo used (D293), with what the client
 /// keeps on `C_TFPlayer` stamped as his updates arrive and thought once a frame: `OnAddBurning`'s start time
 /// (`tf_player_shared.cpp:7295-7306`, cleared by `OnRemoveBurning`, `:6884`), the overhead icons `OnDataChanged` and
 /// `ClientThink` keep (B765), and `UTIL_PlayerByIndex` holding a dormant player at his last place (B725).
@@ -75,7 +75,7 @@ public sealed class DemoHostPlayersConformanceTests
 
     /// <summary>
     /// The overhead icons as `OnDataChanged` sets them on the host's player (B765): the recorder's nemesis wears the icon
-    /// unless a tournament hides it (`tf_tournament_hide_domination_icons`), as the timeline's do.
+    /// unless a tournament hides it (`tf_tournament_hide_domination_icons`), as the demo's do.
     /// </summary>
     /// <param name="tournament">`mp_tournament`.</param>
     /// <param name="hide">`tf_tournament_hide_domination_icons`.</param>

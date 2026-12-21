@@ -5,7 +5,7 @@ using System.Globalization;
 namespace Tf2DemoSalvage.Presentation;
 
 /// <summary>The particle phase's direct counters at one moment, running totals (finding 82).</summary>
-/// <param name="Searches">Frames that searched the timeline for bursts to offer.</param>
+/// <param name="Searches">Frames that searched for bursts to offer.</param>
 /// <param name="SearchTicks">Stopwatch ticks in that search; it contains the attachment queries the muzzle flashes make.</param>
 /// <param name="BurstTicks">Stopwatch ticks starting and stepping the bursts found.</param>
 /// <param name="AttachmentQueries">Attachment queries from outside the pass that reached a bone setup.</param>

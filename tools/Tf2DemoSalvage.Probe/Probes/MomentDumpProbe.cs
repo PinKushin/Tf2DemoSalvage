@@ -9,7 +9,7 @@ using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
-/// <summary>Every field of the props and players a tick holds under the given entity indices, as the timeline hands them over.</summary>
+/// <summary>Every field of the props and players a tick holds under the given entity indices, as the demo hands them over.</summary>
 /// <remarks>
 /// **For writing a specimen down** (D213): a unit test builds its entity from measured constants rather than opening the
 /// recording, and this is where the constants come from. The records print themselves, so nothing is chosen or renamed
@@ -40,20 +40,20 @@ public sealed class MomentDumpProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
         double tick = double.Parse(arguments[1], CultureInfo.InvariantCulture);
         HashSet<int> wanted = [.. arguments.Skip(2).Select(text => int.Parse(text, CultureInfo.InvariantCulture))];
 
         List<SceneProp> props = [];
         List<ScenePlayer> players = [];
-        timeline.PropsAt(tick, props);
-        timeline.PlayersAt(tick, players);
+        played.PropsAt(tick, props);
+        played.PlayersAt(tick, players);
 
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"tick {tick}: interval {timeline.IntervalPerTick}, recorder {timeline.RecorderEntityIndex}, " +
+            $"tick {tick}: interval {played.IntervalPerTick}, recorder {played.RecorderEntityIndex}, " +
             $"{props.Count} props, {players.Count} players, server time " +
-            $"{timeline.At((int)tick).CurTime:R}"));
+            $"{played.At((int)tick).CurTime:R}"));
 
         if (wanted.Count == 0)
         {
@@ -70,7 +70,7 @@ public sealed class MomentDumpProbe : IProbe
         }
 
         // What drives a face: the scenes an entity acts in around this tick, and the sounds on it or spoken by it.
-        foreach (ClientEntity entity in timeline.At((int)tick).Entities?.All ?? [])
+        foreach (ClientEntity entity in played.At((int)tick).Entities?.All ?? [])
         {
             if (entity.Scene is { IsPlayingBack: true } scene && scene.Actors.Any(wanted.Contains))
             {
@@ -78,15 +78,15 @@ public sealed class MomentDumpProbe : IProbe
             }
         }
 
-        foreach (SceneSound sound in timeline.Sounds.Where(sound =>
+        foreach (SceneSound sound in played.Sounds.Where(sound =>
             (wanted.Contains(sound.EntityIndex) || wanted.Contains(sound.SpeakerEntity)) && Math.Abs(sound.Tick - tick) <= 200))
         {
             output.WriteLine(sound);
         }
 
-        for (int at = 0; at < timeline.Corpses.Count; at++)
+        for (int at = 0; at < played.Corpses.Count; at++)
         {
-            if (timeline.Corpses[at] is { PlayerIndex: { } owner } corpse && wanted.Contains(owner) &&
+            if (played.Corpses[at] is { PlayerIndex: { } owner } corpse && wanted.Contains(owner) &&
                 corpse.FirstTick <= tick && corpse.LastTick >= tick)
             {
                 output.WriteLine($"corpse {at}: {corpse}");

@@ -30,7 +30,7 @@ namespace Tf2DemoSalvage.Presentation;
 ///
 /// **Moved out of the window whole, in the order and on the threads it ran there** [no engine counterpart: the engine
 /// loads a level on one thread behind a loading screen it draws itself; the worker and the barrier are this viewer's,
-/// B146]. The window constructed these collaborators, kept the four things a load assigns (the demo, its timeline, the
+/// B146]. The window constructed these collaborators, kept the four things a load assigns (the demo, its playback, the
 /// install, the map) as its own fields, and ran the load from a click handler. It keeps what a window has: the dialog,
 /// the progress display, the device, the camera — each asked for through <see cref="ILoadView"/> at the moment the old
 /// code reached for it — and one call.

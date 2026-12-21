@@ -161,7 +161,7 @@ public sealed class BoneSetupConformanceTests
             "at zero; STUDIO_SNAP empties the queue. Both of CheckForSequenceChange's triggers are " +
             "here since B300: the sequence NUMBER changing, and bForceNewSequence — a sequence " +
             "restarting at the same number, which reaches this layer as a changed " +
-            "AnimationStartSeconds because that is what the timeline makes of the parity. Measured " +
+            "AnimationStartSeconds because that is what the demo makes of the parity. Measured " +
             "as real but rare: 8 restarts against 3121 number changes over 1508 tracks of z1800, " +
             "every one on a hidden entity. The only piece left out is the clip-to-time-remaining " +
             "block, which Valve has commented out — writing it would be a divergence, not parity."),

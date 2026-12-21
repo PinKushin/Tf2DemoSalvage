@@ -274,7 +274,7 @@ public sealed partial class FramePresenter
     public (long Ticks, long At) WeaponScriptPrecache => (_bursts.PrecacheTicks, _bursts.PrecachedAt);
 
     /// <summary>
-    /// The particle phase's direct counters, ever (finding 82): the bursts' timeline search and stepping, and the attachment
+    /// The particle phase's direct counters, ever (finding 82): the bursts' search and stepping, and the attachment
     /// queries that set up bones outside the pass — each carried from where it ran.
     /// </summary>
     public ParticleCost ParticleCost => new(
@@ -324,8 +324,8 @@ public sealed partial class FramePresenter
         // calls that a hack and gives no other reason). Ours releases exactly what the panels hold, so a panel holding
         // nothing loses nothing. **A divergence on paper, unreachable** (reviews 13-14): a model set up before the first
         // load would be released here, where the engine's first load would keep it until the dirty `SetupModel` replaces
-        // it (basemodelpanel.cpp:395). Nothing sets one up then: with no demo there is no timeline, so the HUD's state is
-        // `default` with no local player and no panel paints, sets up or hears an event; a skip needs a timeline, and both
+        // it (basemodelpanel.cpp:395). Nothing sets one up then: with no demo there is no host, so the HUD's state is
+        // `default` with no local player and no panel paints, sets up or hears an event; a skip needs a demo, and both
         // load routes run this before a frame shows one (finding 75). Interpolated: that the engine sets no model
         // panel up before its first level is not read from source. No flag: reviews 9-11 armed
         // one, and every arming site was a place it could miss. **The event half at every load**: the next map's

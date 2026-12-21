@@ -70,7 +70,7 @@ public sealed class PoseLayerProbe : IProbe
         int? only = arguments.Count > 3 ? int.Parse(arguments[3], CultureInfo.InvariantCulture) : null;
 
         byte[] bytes = File.ReadAllBytes(path);
-        DemoTimeline timeline = ProbeInstall.Timeline(bytes, output);
+        PlayedDemo played = ProbeInstall.Play(bytes, output);
         string mapName = Tf2DemoSalvage.Core.Container.DemoHeader.Parse(bytes).MapName;
 
         if (mapName.Length == 0 || ProbeInstall.Map(mapName) is not { } mapPath || ProbeInstall.Game(output) is not { Archives.IsEmpty: false } game)
@@ -79,7 +79,7 @@ public sealed class PoseLayerProbe : IProbe
             return;
         }
 
-        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline.Precached, ItemLookAhead.Collect(bytes), 0, NullLoggerFactory.Instance, mapPath);
+        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, played.Precached, ItemLookAhead.Collect(bytes), 0, NullLoggerFactory.Instance, mapPath);
 
         if (map.Assets is not { } assets)
         {
@@ -105,8 +105,8 @@ public sealed class PoseLayerProbe : IProbe
 
         for (int tick = from; tick <= to; tick++)
         {
-            timeline.PlayersAt(tick, players);
-            timeline.PropsAt(tick, drawn);
+            played.PlayersAt(tick, players);
+            played.PropsAt(tick, drawn);
             PlayerProps.Add(players, drawn, new GameAppearance(game.Classes, null), NoBodygroups.Instance);
 
             if (players.Count > 0)
@@ -116,7 +116,7 @@ public sealed class PoseLayerProbe : IProbe
 
             models.Add(drawn, assets.Geometry);
             models.Occupy(drawn);
-            models.Instances(drawn, instances, seconds: tick * timeline.IntervalPerTick);
+            models.Instances(drawn, instances, seconds: tick * played.IntervalPerTick);
 
             foreach (int entity in players.Select(player => player.EntityIndex))
             {
@@ -138,7 +138,7 @@ public sealed class PoseLayerProbe : IProbe
                 if (lastMain.TryGetValue(entity, out (int Sequence, int ChangedAt) seen) &&
                     seen.Sequence != now)
                 {
-                    if ((tick - seen.ChangedAt) * timeline.IntervalPerTick < 0.2 && doubles++ < 5)
+                    if ((tick - seen.ChangedAt) * played.IntervalPerTick < 0.2 && doubles++ < 5)
                     {
                         output.WriteLine(
                             string.Create(CultureInfo.InvariantCulture, $"two changes inside 0.2 s: tick {tick}"));

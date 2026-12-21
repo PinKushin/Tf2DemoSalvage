@@ -468,7 +468,7 @@ public sealed class HudViewport : VguiEditablePanel
     /// Each listens for it from its constructor (<c>basemodelpanel.cpp:56</c>) and marks itself dirty, so its models are set up
     /// again from the new level's (<c>:196-205</c>; review 2), at any depth. Its one production caller is
     /// <c>FramePresenter.ClearMap</c>, at every load, a first one included. The viewport's own <c>game_newmap</c> (the
-    /// spectator GUI's) is carried by the timeline instead (B516).
+    /// spectator GUI's) is carried by the host's frame instead (B516).
     /// </remarks>
     public void NewMap() => Walk(this, static panel =>
     {

@@ -22,10 +22,10 @@ public sealed class WeaponItemModelConformanceTests
     public void PropsAt_AWeaponWhoseItemNoInstallNames_IsNotDrawn()
     {
         // `C_BaseEntity::ShouldDraw` needs a model: with no install to name the item's, there is none.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticWeapon.Demo(
+        PlayedDemo played = PlayedDemo.Build(SyntheticWeapon.Demo(
             item: MediGun, worldModelIndex: null, ownerEntity: 3));
 
-        timeline.PropsAt(timeline.LastTick)
+        played.PropsAt(played.LastTick)
             .ShouldNotContain(prop => prop.EntityIndex == SyntheticWeapon.WeaponEntityIndex);
     }
 
@@ -34,10 +34,10 @@ public sealed class WeaponItemModelConformanceTests
     {
         // Core cannot read `items_game.txt` and must not try; what it owes the Scene layer is the
         // item number, which is the whole of what the engine needs to name the model.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticWeapon.Demo(
+        PlayedDemo played = PlayedDemo.Build(SyntheticWeapon.Demo(
             item: MediGun, worldModelIndex: null, ownerEntity: 3));
 
-        timeline.PropAt(timeline.LastTick, SyntheticWeapon.WeaponEntityIndex)
+        played.PropAt(played.LastTick, SyntheticWeapon.WeaponEntityIndex)
             .ShouldNotBeNull()
             .ItemDefinitionIndex
             .ShouldBe(MediGun);

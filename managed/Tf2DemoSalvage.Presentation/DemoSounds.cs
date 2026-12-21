@@ -20,10 +20,10 @@ namespace Tf2DemoSalvage.Presentation;
 /// about a demo and an install, asked from a window that had neither to do with it. It is
 /// <c>DemoModels.Needed</c>'s sibling and shares its reasoning.
 ///
-/// **Two sources, and the second is easy to forget.** The timeline names every sound the recording
-/// plays; the soundscape catalog names the AMBIENCE, which no timeline mentions because a soundscape
+/// **Two sources, and the second is easy to forget.** The recording names every sound it
+/// plays; the soundscape catalog names the AMBIENCE, which no recording mentions because a soundscape
 /// is chosen by the server and reaches the client as an index in private per-player data that a
-/// SourceTV recording carries for nobody (B173). A precache built from the timeline alone therefore
+/// SourceTV recording carries for nobody (B173). A precache built from the recording alone therefore
 /// decodes every ambient loop mid-playback, which is exactly the stall precaching exists to remove.
 ///
 /// **Valve has no equivalent, and that is worth stating rather than leaving as a silence.** Source
@@ -102,9 +102,9 @@ public static class DemoSounds
         {
             // **The map's ambience is listed alongside the demo's own sounds, because no demo
             // message names it.** A soundscape's loops come from the map's `env_soundscape`
-            // entities via `scripts/soundscapes.txt`, so the timeline cannot list them and the
+            // entities via `scripts/soundscapes.txt`, so the recording cannot list them and the
             // first pass here missed them entirely: measured 2026-08-25, `ambient/indoors.wav`
-            // still cost 103 ms in one frame after the timeline's 395 sounds were already
+            // still cost 103 ms in one frame after the recording's 395 sounds were already
             // precached.
             //
             // Every soundscape in the catalog rather than the ones this recording enters — which
@@ -256,15 +256,12 @@ public static class DemoSounds
     }
 
     /// <summary>The names to decode before playback, from the demo and from the map's ambience.</summary>
-    /// <param name="fromDemo">What the timeline says the recording plays.</param>
+    /// <param name="fromDemo">What the recording plays.</param>
     /// <param name="soundscape">The ambience system, for its catalog.</param>
     /// <returns>The union, which is what a precache should decode.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
-    /// **Takes the demo's LIST rather than the demo**, because a `DemoTimeline` can only be built
-    /// from a real file — its constructor is private and `Build` takes bytes. A function that
-    /// demanded one could not be tested without shipping a demo into this project's fixtures, and
-    /// the union is the whole of what this decides.
+    /// **Takes the demo's LIST rather than the demo**: the union is the whole of what this decides.
     /// </remarks>
     public static IEnumerable<string> ToPrecache(
         IEnumerable<string> fromDemo, SoundscapeSystem soundscape)

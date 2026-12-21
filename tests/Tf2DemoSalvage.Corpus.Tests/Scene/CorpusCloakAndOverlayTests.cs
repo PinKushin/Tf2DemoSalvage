@@ -23,29 +23,29 @@ public sealed class CorpusCloakAndOverlayTests
     [Test]
     public void Build_TheUberedRecordersEyes_DrawTheRedInvulnOverlay()
     {
-        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("rgl-pug-2026-08-10-pov"));
-        int recorder = timeline.RecorderEntityIndex ?? -1;
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo("rgl-pug-2026-08-10-pov"));
+        int recorder = played.RecorderEntityIndex ?? -1;
         MomentScene scene = new(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance);
         List<ScenePlayer> players = [];
         List<SceneProp> props = [];
 
-        timeline.PlayersAt(95960, players);
-        timeline.PropsAt(95960, props);
+        played.PlayersAt(95960, players);
+        played.PropsAt(95960, props);
 
         ScenePlayer self = players.Single(player => player.EntityIndex == recorder);
 
         (self.Conditions.IsInvulnerable || self.Conditions.Has(28)).ShouldBeTrue("the control: an uber is on him");
         self.Team.ShouldBe(2);
 
-        scene.Build(players, props, Info(95960, recorder, firstPerson: true, timeline.IntervalPerTick));
+        scene.Build(players, props, Info(95960, recorder, firstPerson: true, played.IntervalPerTick));
         scene.ScreenOverlay.ShouldBe(ScreenOverlay.InvulnRed);
 
-        scene.Build(players, props, Info(95960, recorder, firstPerson: false, timeline.IntervalPerTick));
+        scene.Build(players, props, Info(95960, recorder, firstPerson: false, played.IntervalPerTick));
         scene.ScreenOverlay.ShouldBeNull("not his view, not his overlay");
 
-        timeline.PlayersAt(96200, players);
-        timeline.PropsAt(96200, props);
-        scene.Build(players, props, Info(96200, recorder, firstPerson: true, timeline.IntervalPerTick));
+        played.PlayersAt(96200, players);
+        played.PropsAt(96200, props);
+        scene.Build(players, props, Info(96200, recorder, firstPerson: true, played.IntervalPerTick));
         scene.ScreenOverlay.ShouldBeNull();
     }
 
@@ -58,23 +58,23 @@ public sealed class CorpusCloakAndOverlayTests
     public void CloakOf_ASourceTvSpyCloaking_RisesToTheTeammateCap()
     {
         const int SpyEntity = 7;
-        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("serveme-627619-stv-2026-08-07"));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo("serveme-627619-stv-2026-08-07"));
         List<ScenePlayer> players = [];
         SceneProp body = new(SpyEntity, "models/player/spy.mdl", SceneModelKind.Studio, new ScenePose());
 
-        timeline.PlayersAt(63730, players);
+        played.PlayersAt(63730, players);
         players.Single(player => player.EntityIndex == SpyEntity).PlayerClass.ShouldBe(8, "the control: a spy");
 
-        CloakBind half = MomentScene.CloakOf(body, players, timeline.RecorderEntityIndex, timeline.At(63730).CurTime, null);
+        CloakBind half = MomentScene.CloakOf(body, players, played.RecorderEntityIndex, played.At(63730).CurTime, null);
 
         half.Cloaking.ShouldBeTrue($"{half}");
         half.SpyInvis.ShouldBe(half.Invis);
         half.SpyInvis.ShouldBeInRange(0.3f, 0.8f);
         half.PlayerTint.ShouldBe(CloakPass.TeamTint(2));
 
-        timeline.PlayersAt(63800, players);
+        played.PlayersAt(63800, players);
 
-        CloakBind full = MomentScene.CloakOf(body, players, timeline.RecorderEntityIndex, timeline.At(63800).CurTime, null);
+        CloakBind full = MomentScene.CloakOf(body, players, played.RecorderEntityIndex, played.At(63800).CurTime, null);
 
         full.ShouldBe(new CloakBind(0.95f, 0.95f, CloakPass.TeamTint(2), Undrawn: false));
     }
@@ -90,23 +90,23 @@ public sealed class CorpusCloakAndOverlayTests
     {
         const int SpyEntity = 15;
         const int Tick = 55005;
-        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("demostf-pl_upward_f12-1491354"));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo("demostf-pl_upward_f12-1491354"));
         GameContent content = GameContent.Open(SdkReference.GameInstall.Require(), NullLoggerFactory.Instance);
         List<ScenePlayer> players = [];
         List<SceneProp> props = [];
 
-        timeline.PlayersAt(Tick, players);
-        timeline.PropsAt(Tick, props);
+        played.PlayersAt(Tick, players);
+        played.PropsAt(Tick, props);
 
         ScenePlayer spy = players.Single(player => player.EntityIndex == SpyEntity);
 
         spy.Items!.Single(item => item.ClassName == "CTFWeaponInvis").DefinitionIndex.ShouldBe(60, "the control: the Cloak and Dagger");
 
         SceneProp body = new(SpyEntity, "models/player/spy.mdl", SceneModelKind.Studio, new ScenePose());
-        MomentInfo info = Info(Tick, timeline.RecorderEntityIndex ?? -1, firstPerson: false, timeline.IntervalPerTick) with
+        MomentInfo info = Info(Tick, played.RecorderEntityIndex ?? -1, firstPerson: false, played.IntervalPerTick) with
         {
-            Recorder = timeline.RecorderEntityIndex,
-            ServerTime = timeline.At(Tick).CurTime,
+            Recorder = played.RecorderEntityIndex,
+            ServerTime = played.At(Tick).CurTime,
         };
 
         EntityModelSet models = new();

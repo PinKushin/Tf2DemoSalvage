@@ -7,7 +7,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <summary>Every feed a demo's one-shot temp entities are offered to, in the order they are asked (B415).</summary>
 /// <remarks>
 /// **One place to add a feed.** Each says for itself whether an effect is its business; the first that takes it ends
-/// the offer. A new temp entity class is a new feed here, not a new parameter threaded through the timeline's walk.
+/// the offer. A new temp entity class is a new feed here, not a new parameter threaded through the packet read.
 /// </remarks>
 public sealed class EffectFeeds
 {

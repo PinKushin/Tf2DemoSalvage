@@ -18,7 +18,7 @@ namespace Tf2DemoSalvage.Core.Tests;
 /// real tables quantise; what a feed does with the number afterwards is what these demos are for, and the wire widths
 /// have their own conformance tests.
 ///
-/// **An effect FIRES an interpolation window after it arrives** (`DemoTimeline.FireTick`), six ticks at the default
+/// **An effect FIRES an interpolation window after it arrives** (`DemoHost.FireTick`), six ticks at the default
 /// 0.1 s and this demo's 0.015 s a tick. A test reads the tick off the feed rather than adding six.
 /// </remarks>
 internal static class SyntheticEffects
@@ -130,7 +130,7 @@ internal static class SyntheticEffects
     /// <summary>The players' schema, a weapon class, and a table and class for each effect.</summary>
     /// <remarks>
     /// The players' `DT_BaseEntity` gains `m_hOwnerEntity` and their `DT_BaseAnimating` `m_nMuzzleFlashParity`, appended,
-    /// because the timeline reads both by their declaring table's name and a second table of that name cannot be
+    /// because the demo reads both by their declaring table's name and a second table of that name cannot be
     /// declared. Only this fixture's demos carry them.
     /// </remarks>
     public static DemoSchema Schema()
@@ -220,7 +220,7 @@ internal static class SyntheticEffects
 
     /// <summary>
     /// A host played through <paramref name="demo"/> to its end (D283 group G), at the default interp: its feeds are what
-    /// the viewer's presenters read in place of the timeline's lists.
+    /// the viewer's presenters read in place of the demo's lists.
     /// </summary>
     /// <param name="demo">The demo's bytes.</param>
     /// <param name="eachFrame">Called after every frame, or null.</param>

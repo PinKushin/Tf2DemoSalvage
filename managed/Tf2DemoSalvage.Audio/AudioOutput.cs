@@ -1450,7 +1450,7 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
     /// <summary>Stops everything at once, for a seek or a pause.</summary>
     /// <exception cref="ObjectDisposedException">The output has been disposed.</exception>
     /// <remarks>
-    /// **A seek has to silence the world, not fade it.** Sounds are scheduled from the timeline by
+    /// **A seek has to silence the world, not fade it.** Sounds are scheduled from the demo by
     /// tick, so after a jump the ones in flight belong to a moment the viewer is no longer at.
     /// Letting them finish would play the old place over the new one.
     /// </remarks>

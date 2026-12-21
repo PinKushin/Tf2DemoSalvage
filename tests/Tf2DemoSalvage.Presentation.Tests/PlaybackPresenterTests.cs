@@ -645,7 +645,7 @@ public sealed class PlaybackPresenterTests
 
     /// <summary>Playing a presenter with no demo loaded does nothing rather than throwing.</summary>
     /// <remarks>
-    /// The startup path calls this before it is certain a timeline was decoded — a file with no
+    /// The startup path calls this before it is certain a demo was decoded — a file with no
     /// schema still opens and still has a length — so "no clock" is an ordinary state here rather
     /// than a caller's mistake.
     /// </remarks>

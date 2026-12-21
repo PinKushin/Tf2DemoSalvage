@@ -9,7 +9,7 @@ public sealed class ScenePlayerClassHudTests
     public void PlayersAt_TheSpyAndWeaponFields_ReachTheScenePlayer()
     {
         // Distinct values everywhere, and an account ID above 2^31, so a signed read or a swapped field shows.
-        ScenePlayer player = DemoTimeline.Build(SyntheticPlayer.DemoWithPlayerClassHud(
+        ScenePlayer player = PlayedDemo.Build(SyntheticPlayer.DemoWithPlayerClassHud(
                 invisChangeCompleteTime: 12.5f, cloakMeter: 37.25f, disguiseWeapon: 44, velocity: (100f, -50f, 25f), accountId: 0x80000123u, quality: 11))
             .PlayersAt(100).ShouldHaveSingleItem();
 
@@ -27,7 +27,7 @@ public sealed class ScenePlayerClassHudTests
     public void PlayersAt_ADisguiseWeaponHandle_CarriesThatWeaponsItem()
     {
         // `GetDisguiseWeapon()->GetAttributeContainer()->GetItem()` (tf_hud_playerstatus.cpp:459): the handle names weapon 30.
-        ScenePlayer player = DemoTimeline.Build(SyntheticPlayer.DemoWithPlayerClassHud(
+        ScenePlayer player = PlayedDemo.Build(SyntheticPlayer.DemoWithPlayerClassHud(
                 invisChangeCompleteTime: 0f, cloakMeter: 0f, disguiseWeapon: 30, velocity: (0f, 0f, 0f), accountId: 1u, quality: 11))
             .PlayersAt(100).ShouldHaveSingleItem();
 

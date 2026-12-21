@@ -19,7 +19,7 @@ namespace Tf2DemoSalvage.Core.Net;
 /// **The entry index is the CLIENT SLOT, and the entity is the slot plus one** (B398). Entity 0 is
 /// the world, so players are entities 1..maxClients — `UTIL_PlayerByIndex` requires
 /// `playerIndex &gt; 0 &amp;&amp; playerIndex &lt;= gpGlobals-&gt;maxClients` (`game/server/util.cpp:565`),
-/// the same rule `DemoTimeline.RecorderEntityIndex` applies to `PlayerSlot`. This used to say the
+/// the same rule `DemoHost.LocalPlayer` applies to `PlayerSlot`. This used to say the
 /// entity index WAS the entry index, which put every name one entity short. In a create message
 /// each entry also carries its slot as decimal text; an update carries none, so the index is the
 /// only source and both paths share the one offset.

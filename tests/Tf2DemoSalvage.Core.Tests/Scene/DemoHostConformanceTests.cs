@@ -173,7 +173,7 @@ public sealed class DemoHostConformanceTests
             host.RunFrame(host.IntervalPerTick);
         }
 
-        TimelineFrame frame = host.Frame.ShouldNotBeNull();
+        HostFrame frame = host.Frame.ShouldNotBeNull();
         (frame.RoundState, frame.Rules.WinningTeam, frame.Rules.Present).ShouldBe(((int?)5, (int?)2, true));
     }
 
@@ -221,7 +221,7 @@ public sealed class DemoHostConformanceTests
             0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
             new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround),
             new SyntheticPlayer.GestureSnapshot(101, 0f, PlayerActivityState.OnGround));
-        int local = DemoTimeline.Build(gestures).AtTheEnd().LocalPlayer.ShouldNotBeNull();
+        int local = PlayedDemo.Build(gestures).AtTheEnd().LocalPlayer.ShouldNotBeNull();
         byte[] menu = [.. "specgui\0"u8, 1, 0];
         List<DemoCommand> commands = [.. DemoCommandReader.Read(gestures.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
         commands.Add(SyntheticDemo.Packet(
@@ -1472,7 +1472,7 @@ public sealed class DemoHostConformanceTests
     /// </summary>
     /// <remarks>
     /// The hash is of values that were each compared with a reference model of `interpolatedvar.h` and found within a
-    /// ten-thousandth (`EngineInterpolationModel`, at commit `0e0b588a5`, which took its latches from the old timeline and
+    /// ten-thousandth (`EngineInterpolationModel`, at commit `0e0b588a5`, which took its latches from the old demo and
     /// went with it). It says only that something moved: `docs/findings/118` step 3e says how to compare again.
     /// </remarks>
     [Test]

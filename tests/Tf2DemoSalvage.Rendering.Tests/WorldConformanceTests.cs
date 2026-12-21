@@ -134,12 +134,12 @@ public sealed class WorldConformanceTests
         // - The render log lists *57, *61 and *65 among its posed models, at positions like
         //   (1077, 4602, -8). A compiled submodel's own origin is zero, so that number can only
         //   have come from the entity — steps 2 to 4.
-        // - `BrushEntityMotionTests` reads the timeline directly: 45 brush entities move across 9
+        // - `BrushEntityMotionTests` reads the demo directly: 45 brush entities move across 9
         //   corpus demos, several by exactly 126 units, which is a granary spawn door's travel.
         //
         // The third is the one that matters, and it is why this is now an assertion rather than a
         // deletion: the first two establish that brushwork is PLACED by its entity, and only the
-        // timeline establishes that the placement CHANGES. Every run available when this was
+        // demo establishes that the placement CHANGES. Every run available when this was
         // reviewed had opened at a tick and stayed there, so the renderer's own `brush … seconds`
         // instrument reported each entity once, at second zero, and could not answer.
         BrushModels.SubmodelPrefix.ShouldBe(

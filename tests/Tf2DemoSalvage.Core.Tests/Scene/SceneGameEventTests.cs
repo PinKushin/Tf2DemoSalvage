@@ -10,7 +10,7 @@ using Tf2DemoSalvage.Core.Text;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
-/// <summary>The game events a timeline keeps for the HUD, each with the roster as it stood when it arrived.</summary>
+/// <summary>The game events a demo keeps for the HUD, each with the roster as it stood when it arrived.</summary>
 /// <remarks>
 /// A listener resolves `userid` through `engine->GetPlayerForUserID` and names through `GetPlayerInfo` WHILE handling the
 /// event (hud_basedeathnotice.cpp:460), so a slot reused later must not rename an earlier death.
@@ -20,9 +20,9 @@ public sealed class SceneGameEventTests
     [Test]
     public void GameEvents_ADeath_IsKeptWithItsFields()
     {
-        DemoTimeline timeline = Watching(Roster("Alice", 7), Death(7, 3));
+        PlayedDemo played = Watching(Roster("Alice", 7), Death(7, 3));
 
-        SceneGameEvent death = timeline.GameEvents.ShouldHaveSingleItem();
+        SceneGameEvent death = played.GameEvents.ShouldHaveSingleItem();
 
         (death.Name, death.GetInt("userid"), death.GetInt("attacker"), death.Tick).ShouldBe(("player_death", 7, 3, 0));
     }
@@ -30,15 +30,15 @@ public sealed class SceneGameEventTests
     [Test]
     public void PlayerForUserId_ASlotReusedAfterTheEvent_StillNamesTheFirstOccupant()
     {
-        DemoTimeline timeline = Watching(
+        PlayedDemo played = Watching(
             Roster("Alice", 7),
             Death(7, 0),
             SyntheticDemo.UpdateTable(0, [("0", Record("Bob", 9))]),
             Death(9, 0));
 
-        timeline.GameEvents.Count.ShouldBe(2);
-        SceneGameEvent first = timeline.GameEvents[0];
-        SceneGameEvent second = timeline.GameEvents[1];
+        played.GameEvents.Count.ShouldBe(2);
+        SceneGameEvent first = played.GameEvents[0];
+        SceneGameEvent second = played.GameEvents[1];
 
         first.PlayerForUserId(7).ShouldBe(1, "entry 0 is entity 1");
         first.Roster[1].Name.ShouldBe("Alice");
@@ -77,9 +77,9 @@ public sealed class SceneGameEventTests
     {
         // **A player who joined before recording began** (B452): the signon's `userinfo` predates
         // them, and the demo player rebuilds the table from `dem_stringtables`.
-        DemoTimeline timeline = WatchingAfterBlock(BlockedRoster("Alice", 7));
+        PlayedDemo played = WatchingAfterBlock(BlockedRoster("Alice", 7));
 
-        timeline.Roster[1].Name.ShouldBe("Alice", "entry 0 is entity 1");
+        played.Roster[1].Name.ShouldBe("Alice", "entry 0 is entity 1");
     }
 
     [Test]
@@ -97,7 +97,7 @@ public sealed class SceneGameEventTests
             BlockedRoster("Alice", 7),
             SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, Declaration, Death(7, 0)));
 
-        DemoTimeline.Build(demo).GameEvents.ShouldHaveSingleItem().Roster.Keys.ShouldBe([1]);
+        PlayedDemo.Build(demo).GameEvents.ShouldHaveSingleItem().Roster.Keys.ShouldBe([1]);
     }
 
     [Test]
@@ -129,8 +129,8 @@ public sealed class SceneGameEventTests
     private static DemoCommand BlockedRoster(string name, int userId) => new(
         DemoCommandType.StringTables, 0, Net.DemoStringTablesTests.Block(("userinfo", [("0", Record(name, userId))])));
 
-    private static DemoTimeline WatchingAfterBlock(DemoCommand? block) =>
-        DemoTimeline.Build(SyntheticDemo.From(
+    private static PlayedDemo WatchingAfterBlock(DemoCommand? block) =>
+        PlayedDemo.Build(SyntheticDemo.From(
             SyntheticDemo.DefaultProtocol,
             [
                 SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
@@ -162,8 +162,8 @@ public sealed class SceneGameEventTests
         new GameEventDefinition(2, "hltv_chase", [new GameEventField("target1", GameEventValueType.Short)]),
     ]);
 
-    private static DemoTimeline Watching(params INetMessage[] messages) =>
-        DemoTimeline.Build(SyntheticDemo.From(
+    private static PlayedDemo Watching(params INetMessage[] messages) =>
+        PlayedDemo.Build(SyntheticDemo.From(
             SyntheticDemo.DefaultProtocol,
             SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
             SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, [Declaration, .. messages])));

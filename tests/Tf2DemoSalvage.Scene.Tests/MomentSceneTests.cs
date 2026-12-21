@@ -51,7 +51,7 @@ public sealed class MomentSceneTests
     public void Build_WithPlayers_TurnsThemIntoProps()
     {
         // **A player is a model at a pose, which is what the prop path already draws.** Ours needs
-        // this step only because `DemoTimeline` splits `PlayerTracks` from `Props`; Valve has no
+        // this step only because `DemoHost` hands players apart from props; Valve has no
         // equivalent, since a player is already a `C_BaseAnimating` in the renderables list.
         MomentScene scene = Scene();
 
@@ -353,7 +353,7 @@ public sealed class MomentSceneTests
 
     /// <remarks>
     /// **A recorder whose custom model is not visible to himself is hidden the same way** (B765): the test sits just above
-    /// the zoom's in `C_TFPlayer::ShouldDraw` (`c_tf_player.cpp:8008-8012`). The timeline sets it on the recorder only;
+    /// the zoom's in `C_TFPlayer::ShouldDraw` (`c_tf_player.cpp:8008-8012`). The demo sets it on the recorder only;
     /// another player carrying it is the control, drawn. **His cosmetics stay**: `C_TFWearable::ShouldDraw` repeats the
     /// zoom's test (`tf_item_wearable.cpp:338-340`) and not this one. His weapon goes, its owner not drawing
     /// (`c_basecombatweapon.cpp:427-431`), **and the wearable his weapon controls goes with it** (B770,
@@ -621,37 +621,6 @@ public sealed class MomentSceneTests
     }
 
     /// <remarks>
-    /// **An unculled prop met again takes the copy it was given** (B69 review: a per-frame allocation is a defect at 1000 fps):
-    /// the moment's props are the timeline's cached ones, so the same source prop in the next pose is handed the last pose's
-    /// copy, not a new one. The control: the copy is not the source, and has no fast-cull bit.
-    /// </remarks>
-    [Test]
-    public void Pose_AnUnculledPropMetAgain_KeepsTheCopyItWasGiven()
-    {
-        EntityModelSet models = new();
-        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger()) { Upload = new Uploads(), Appearance = new Appearance() };
-        SceneProp hat = Prop("models/props/crate.mdl", entity: 42) with
-        {
-            AttachedTo = 3,
-            OwnedBy = 3,
-            BoneMerged = true,
-            BoneMergeFastCull = true,
-            ClassName = "CTFWearable",
-        };
-        scene.FastCullClearedAt = entity => entity == 42 ? Info().CurrentTick : null;
-
-        scene.Build([Soldier(entity: 3)], [hat], Info());
-        scene.Pose(Info());
-        SceneProp first = scene.Drawn.Single(prop => prop.EntityIndex == 42);
-        (ReferenceEquals(first, hat), first.BoneMergeFastCull).ShouldBe((false, false), "the control");
-
-        scene.Build([Soldier(entity: 3)], [hat], Info());
-        scene.Pose(Info());
-
-        scene.Drawn.Single(prop => prop.EntityIndex == 42).ShouldBeSameAs(first);
-    }
-
-    /// <remarks>
     /// **The decision runs at the start of the pose, with the frame's econ items** (B69 g), so its clear is read by the
     /// same pose; and the model set has posed nothing yet when it runs.
     /// </remarks>
@@ -714,7 +683,7 @@ public sealed class MomentSceneTests
     /// **The viewer's own vision, not none** (B772 review): a recorder carrying the Rainblower has Pyrovision
     /// (`IsLocalPlayerUsingVisionFilterFlags`, `econ_entity.cpp:1824`), so the Pyroland item he wears shows in his mirror —
     /// him, the Rainblower and the item. A filter handed zero flags would drop it. The flags are the frame's
-    /// `g_nLocalPlayerVisionFlags` (B873 review 7, item 2), which the timeline computed from his providers.
+    /// `g_nLocalPlayerVisionFlags` (B873 review 7, item 2), which the demo computed from his providers.
     /// </remarks>
     [Test]
     public void Pose_AMonitorOfARecorderWithPyrovision_ShowsHisPyrolandItem()

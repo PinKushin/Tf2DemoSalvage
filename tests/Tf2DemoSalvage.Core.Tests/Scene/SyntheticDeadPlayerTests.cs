@@ -14,7 +14,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// **A dead player's entity follows whoever they are spectating.** The engine keeps the slot alive
 /// and moves it with the camera, so interpolating that track would walk the corpse across the map
 /// and stand it inside a living player — which looks like a rendering bug and is actually the
-/// timeline believing the entity.
+/// demo believing the entity.
 ///
 /// So the position recorded for a dead player is held rather than interpolated: it is where they
 /// fell. The distinction is invisible on a stationary player and invisible again on a demo where
@@ -90,7 +90,7 @@ public sealed class SyntheticDeadPlayerTests
     /// distinction being tested is between interpolating and holding. Both players travel the same
     /// distance over the same ticks, so the only difference between them is the life state.
     /// </remarks>
-    private static DemoTimeline Timeline() => DemoTimeline.Build(
+    private static PlayedDemo Timeline() => PlayedDemo.Build(
         SyntheticPlayer.DemoOfPlayersOverTicks(
             Interval,
             (100, [(Dead, 0f, 2), (Alive, 0f, 0)]),

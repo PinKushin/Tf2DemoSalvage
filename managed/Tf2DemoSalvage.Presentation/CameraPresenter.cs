@@ -873,7 +873,7 @@ public sealed class CameraPresenter
     /// <c>GetLocalVelocity().Length()</c>, a 3D velocity the server sends; `m_vecVelocity` lives in
     /// <c>DT_LocalPlayerExclusive</c>, so a SourceTV recording carries nobody's and a POV recording
     /// carries only the recorder's. `ScenePlayer.Speed` is differenced from position over a tenth
-    /// of a second and is HORIZONTAL — see `DemoTimeline.SpeedAt` — so this line is that number,
+    /// of a second and is HORIZONTAL, so this line is that number,
     /// which is the same quantity the animation system already runs on. It is close for a player
     /// running and reads low for one falling.
     /// </remarks>

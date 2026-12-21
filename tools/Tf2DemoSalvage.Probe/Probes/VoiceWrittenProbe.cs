@@ -40,8 +40,8 @@ public sealed class VoiceWrittenProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
-        HudHeard heard = VoiceHeard.From(timeline);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
+        HudHeard heard = VoiceHeard.From(played);
         using VoiceChannels channels = new();
         SortedDictionary<int, (int Packets, long Framed, long Written)> speakers = [];
         int init = -1;

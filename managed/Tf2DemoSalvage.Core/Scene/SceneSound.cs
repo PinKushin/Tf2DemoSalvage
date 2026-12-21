@@ -46,7 +46,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <remarks>
 /// **A flat record per sound rather than a track per entity**, which is the opposite of how props
 /// are carried and deliberately so. A prop persists and is interpolated between keyframes; a sound
-/// is an instant — it happens at a tick and is then the player's business, not the timeline's.
+/// is an instant — it happens at a tick and is then the player's business, not the demo's.
 /// Modelling it as state to be sampled would mean asking "what sound is entity 12 at tick 4000",
 /// which is not a question the format can answer.
 ///

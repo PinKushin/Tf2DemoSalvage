@@ -14,7 +14,7 @@ namespace Tf2DemoSalvage.Core.Tests.Net;
 /// <remarks>
 /// **z1800 because it is committed and carries voice** — 806 <c>vaudio_celt</c> packets (findings/02), so this runs on
 /// every machine with the CELT library. The unit tests prove the channels and the presenter with values they chose; this
-/// is the only one that fails if the timeline, the framing, the native decoder, the rings and the presenter are not wired
+/// is the only one that fails if the demo, the framing, the native decoder, the rings and the presenter are not wired
 /// to each other. Played at 1x through the heard packets a host that covered the whole file holds (<see cref="VoiceHeard"/>).
 /// </remarks>
 public sealed class CorpusVoicePlaybackTests
@@ -22,24 +22,24 @@ public sealed class CorpusVoicePlaybackTests
     [Test]
     public void Update_PlayingZ1800ThroughItsVoice_StreamsSpeechOnEveryChannelStarted()
     {
-        DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(Corpus.Demo("z1800")));
+        PlayedDemo played = PlayedDemo.Build(File.ReadAllBytes(Corpus.Demo("z1800")));
 
         if (VoiceDecoding.Unavailable(VoiceKind.Celt) is { } refusal)
         {
             Assert.Ignore("voice could not be decoded on this machine: " + refusal);
         }
 
-        HudHeard heard = VoiceHeard.From(timeline);
-        int view = timeline.RecorderEntityIndex ?? 0;
+        HudHeard heard = VoiceHeard.From(played);
+        int view = played.RecorderEntityIndex ?? 0;
         Sink sink = new();
-        int first = timeline.FirstTick;
-        using VoicePresenter presenter = new() { Interval = timeline.IntervalPerTick, FirstTick = first, OldClient = VoicePresenter.IsOldClientsDemo(timeline.Protocol, timeline.VoiceInits) };
-        int last = timeline.Frames[^1].Tick;
+        int first = played.FirstTick;
+        using VoicePresenter presenter = new() { Interval = played.IntervalPerTick, FirstTick = first, OldClient = VoicePresenter.IsOldClientsDemo(played.Protocol, played.VoiceInits) };
+        int last = played.Frames[^1].Tick;
 
         for (int tick = first; tick <= last; tick++)
         {
             sink.Tick = tick;
-            presenter.Update(sink, tick, jumped: false, (0f, 0f, 0f), (0f, -1f, 0f), (tick - first) * (double)timeline.IntervalPerTick, view, _ => null, heard);
+            presenter.Update(sink, tick, jumped: false, (0f, 0f, 0f), (0f, -1f, 0f), (tick - first) * (double)played.IntervalPerTick, view, _ => null, heard);
         }
 
         presenter.Failure.ShouldBeNull();

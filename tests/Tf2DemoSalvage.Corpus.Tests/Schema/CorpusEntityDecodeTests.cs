@@ -35,7 +35,7 @@ public sealed class CorpusEntityDecodeTests
     // index delta: the encoder writes the GAP to the next occupied slot rather than the slot
     // itself, so 1, 2, 5 covers what 1, 2, 3 cannot.
     //
-    // Tracker_HoldsMorePropertiesThanAnySingleUpdateCarried is SyntheticTimelineFrameTests
+    // Tracker_HoldsMorePropertiesThanAnySingleUpdateCarried is SyntheticFrameTests
     // .Build_APropertyOnlyTheFirstSnapshotSent_IsRetainedAcrossDeltas, where the property rides on
     // the entering snapshot alone and is read three snapshots later.
     //

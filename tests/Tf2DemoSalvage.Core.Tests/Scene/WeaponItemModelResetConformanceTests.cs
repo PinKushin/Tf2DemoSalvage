@@ -53,11 +53,11 @@ public sealed class WeaponItemModelResetConformanceTests
     [Test]
     public void At_AWeaponWhoseWireNamesNoModel_ResizesThePoseHistoryToItsItemsModel()
     {
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticAnimatingProp.WeaponDemo(Models, Medigun, (0, 0, [0.2f, 0.4f], null, null), (10, 0, [0.6f, 0.8f], null, null)),
             models: Facts(itemModelStatic: false, itemParameters: 1));
 
-        PoseWidth(timeline).ShouldBe(1, "the item model's one parameter");
+        PoseWidth(played).ShouldBe(1, "the item model's one parameter");
     }
 
     /// <summary>
@@ -67,11 +67,11 @@ public sealed class WeaponItemModelResetConformanceTests
     [Test]
     public void At_AWeaponWhoseItemTheInstallCannotName_KeepsTheFullPoseHistoryWidth()
     {
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticAnimatingProp.WeaponDemo(Models, Medigun, (0, 0, [0.2f, 0.4f], null, null), (10, 0, [0.6f, 0.8f], null, null)),
             models: Facts(itemModelStatic: false, itemParameters: 1).Naming(null));
 
-        PoseWidth(timeline).ShouldBe(24);
+        PoseWidth(played).ShouldBe(24);
     }
 
     /// <summary>
@@ -138,12 +138,12 @@ public sealed class WeaponItemModelResetConformanceTests
     public void Build_ACreatingUpdateWithAWireViewmodel_SetsOnlyTheItemsModel()
     {
         Recording weapon = Facts(itemModelStatic: false, itemParameters: 1);
-        _ = DemoTimeline.Build(
+        _ = PlayedDemo.Build(
             SyntheticAnimatingProp.WeaponDemo(Models, Medigun, (0, 1, [0.5f, 0.5f], null, null), (10, 1, [0.5f, 0.5f], null, null)),
             models: weapon);
 
         Recording prop = Facts(itemModelStatic: false, itemParameters: 1);
-        _ = DemoTimeline.Build(
+        _ = PlayedDemo.Build(
             SyntheticAnimatingProp.Demo(Models, (0, 1, [0.5f, 0.5f], null, null), (10, 1, [0.5f, 0.5f], null, null)),
             models: prop);
 
@@ -160,7 +160,7 @@ public sealed class WeaponItemModelResetConformanceTests
     {
         Recording facts = Facts(itemModelStatic: false, itemParameters: 1);
 
-        _ = DemoTimeline.Build(
+        _ = PlayedDemo.Build(
             SyntheticAnimatingProp.WeaponDemo(
                 Models, Medigun, (0, 3, [0.5f, 0.5f], null, null), (10, 3, [0.5f, 0.5f], null, null), (20, 1, [0.5f, 0.5f], null, null)),
             models: facts);
@@ -179,7 +179,7 @@ public sealed class WeaponItemModelResetConformanceTests
     {
         Recording facts = Facts(itemModelStatic: false, itemParameters: 1);
 
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec { Item = Medigun, ItemFromFrame = 1 },
@@ -188,9 +188,9 @@ public sealed class WeaponItemModelResetConformanceTests
             models: facts);
 
         facts.Asked.ShouldBe([(null, "CWeaponMedigun", (int?)null)]);
-        PoseWidth(timeline).ShouldBe(1, "resized at creation to the named model's one parameter");
+        PoseWidth(played).ShouldBe(1, "resized at creation to the named model's one parameter");
 
-        DemoTimeline control = DemoTimeline.Build(
+        PlayedDemo control = PlayedDemo.Build(
             SyntheticAnimatingProp.Demo(Models, (0, 0, [0.2f, 0.4f], null, null), (10, 0, [0.6f, 0.8f], null, null)),
             models: Facts(itemModelStatic: false, itemParameters: 1));
 
@@ -206,7 +206,7 @@ public sealed class WeaponItemModelResetConformanceTests
     {
         Recording facts = Facts(itemModelStatic: false, itemParameters: 2);
 
-        _ = DemoTimeline.Build(
+        _ = PlayedDemo.Build(
             SyntheticAnimatingProp.WeaponDemo(
                 Models, Medigun, (0, 0, [0.5f, 0.5f], null, null), (10, 0, [0.5f, 0.5f], null, null), (20, 0, [0.5f, 0.5f], null, null)),
             models: facts);
@@ -225,7 +225,7 @@ public sealed class WeaponItemModelResetConformanceTests
     {
         Recording facts = Facts(itemModelStatic: false, itemParameters: 2);
 
-        _ = DemoTimeline.Build(
+        _ = PlayedDemo.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec { Item = Medigun, ItemFromFrame = itemFromFrame },
@@ -252,7 +252,7 @@ public sealed class WeaponItemModelResetConformanceTests
     {
         Recording facts = Facts(itemModelStatic: false, itemParameters: 2);
 
-        _ = DemoTimeline.Build(
+        _ = PlayedDemo.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec
@@ -280,7 +280,7 @@ public sealed class WeaponItemModelResetConformanceTests
     {
         Recording facts = Facts(itemModelStatic: false, itemParameters: 1);
 
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec
@@ -298,7 +298,7 @@ public sealed class WeaponItemModelResetConformanceTests
                 (10, 0, [0.6f, 0.8f], null, null)),
             models: facts);
 
-        (facts.FactsAsked.Distinct().Single(), PoseWidth(timeline))
+        (facts.FactsAsked.Distinct().Single(), PoseWidth(played))
             .ShouldBe(recordedByOwner ? (WireModel, 2) : (ItemModel, 1), "the viewmodel's two parameters, or the item model's one");
     }
 
@@ -312,7 +312,7 @@ public sealed class WeaponItemModelResetConformanceTests
     [TestCase(false)]
     public void At_AWorldModelWeapon_PlaysSequenceZero(bool recordedByOwner)
     {
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec
@@ -327,7 +327,7 @@ public sealed class WeaponItemModelResetConformanceTests
                 (10, 0, [0.5f, 0.5f], null, null)),
             models: Facts(itemModelStatic: false, itemParameters: 2));
 
-        Weapon(timeline.AtTheEnd()).Sequence.ShouldBe(recordedByOwner ? 5 : 0);
+        Weapon(played.AtTheEnd()).Sequence.ShouldBe(recordedByOwner ? 5 : 0);
     }
 
     /// <summary>
@@ -339,7 +339,7 @@ public sealed class WeaponItemModelResetConformanceTests
     {
         Recording facts = Facts(itemModelStatic: false, itemParameters: 2);
 
-        _ = DemoTimeline.Build(
+        _ = PlayedDemo.Build(
             SyntheticAnimatingProp.Weapon(
                 [.. Models, CaberNormal, CaberBroken],
                 new TfWeaponSpec { ClassName = SyntheticAnimatingProp.StickBombClass, Item = 307, DetonatedFromFrame = 1 },
@@ -360,7 +360,7 @@ public sealed class WeaponItemModelResetConformanceTests
     {
         Recording facts = Facts(itemModelStatic: false, itemParameters: 2);
 
-        _ = DemoTimeline.Build(
+        _ = PlayedDemo.Build(
             SyntheticAnimatingProp.Demo(Models, (0, 1, [0.5f, 0.5f], null, null), (10, 1, [0.5f, 0.5f], null, null)),
             models: facts);
 
@@ -382,7 +382,7 @@ public sealed class WeaponItemModelResetConformanceTests
     {
         Recording facts = Facts(itemModelStatic: false, itemParameters: 1);
 
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticAnimatingProp.Weapon(Models, InEye(liveSerial), (0, 0, [0.5f, 0.5f], null, null), (10, 0, [0.5f, 0.5f], null, null)),
             models: facts);
 
@@ -395,7 +395,7 @@ public sealed class WeaponItemModelResetConformanceTests
             facts.FactsAsked.ShouldBe([ItemModel], "the control: a stale target is no in-eye target");
         }
 
-        PoseWidth(timeline).ShouldBe(1, "both end the update on the item's one-parameter world model");
+        PoseWidth(played).ShouldBe(1, "both end the update on the item's one-parameter world model");
     }
 
     /// <summary>
@@ -408,7 +408,7 @@ public sealed class WeaponItemModelResetConformanceTests
     [TestCase(false)]
     public void At_ARestartWatchedInEye_ReadsTheViewmodelsStaticPropFlag(bool liveSerial)
     {
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 InEye(liveSerial),
@@ -417,7 +417,7 @@ public sealed class WeaponItemModelResetConformanceTests
                 (20, 0, [0.5f, 0.5f], null, 1)),
             models: Facts(itemModelStatic: true, itemParameters: 2));
 
-        CycleHistoryStart(timeline).ShouldBe(liveSerial ? 20 : 0, liveSerial
+        CycleHistoryStart(played).ShouldBe(liveSerial ? 20 : 0, liveSerial
             ? "the viewmodel the parity block reads is no static prop, so the history resets at the restart"
             : "the control: the static-prop item model keeps the history from the creation");
     }
@@ -435,7 +435,7 @@ public sealed class WeaponItemModelResetConformanceTests
     {
         Recording facts = Facts(itemModelStatic: false, itemParameters: 2);
 
-        _ = DemoTimeline.Build(
+        _ = PlayedDemo.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec
@@ -469,7 +469,7 @@ public sealed class WeaponItemModelResetConformanceTests
     {
         Recording facts = Facts(itemModelStatic: false, itemParameters: 2);
 
-        _ = DemoTimeline.Build(
+        _ = PlayedDemo.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec { Item = Medigun, OwnerClass = 5, OwnerTeam = team },
@@ -494,7 +494,7 @@ public sealed class WeaponItemModelResetConformanceTests
         Recording facts = Facts(itemModelStatic: false, itemParameters: 1).Answering(question =>
             new WeaponModelAnswer(question.Item is null ? scriptModel : ItemModel, FromScript: question.Item is null));
 
-        _ = DemoTimeline.Build(
+        _ = PlayedDemo.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec { Item = Medigun, ItemFromFrame = 1 },
@@ -517,7 +517,7 @@ public sealed class WeaponItemModelResetConformanceTests
     {
         Recording facts = Facts(itemModelStatic: false, itemParameters: 1).Naming(installNames ? ItemModel : null);
 
-        _ = DemoTimeline.Build(
+        _ = PlayedDemo.Build(
             SyntheticAnimatingProp.WeaponDemo(Models, Medigun, (0, 1, [0.5f, 0.5f], null, null), (10, 1, [0.5f, 0.5f], null, null)),
             models: facts);
 
@@ -537,7 +537,7 @@ public sealed class WeaponItemModelResetConformanceTests
         Recording facts = Facts(itemModelStatic: false, itemParameters: 1)
             .Answering(_ => new WeaponModelAnswer(ItemModel, fromScript));
 
-        _ = DemoTimeline.Build(
+        _ = PlayedDemo.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec { Item = Medigun, WorldModelIndex = 2 },
@@ -560,7 +560,7 @@ public sealed class WeaponItemModelResetConformanceTests
     {
         Recording facts = Facts(itemModelStatic: false, itemParameters: 1).Building(built);
 
-        _ = DemoTimeline.Build(
+        _ = PlayedDemo.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec
@@ -600,7 +600,7 @@ public sealed class WeaponItemModelResetConformanceTests
     /// <summary>Where the cycle history starts after a weapon restarted at 20, its wire model 1 until then.</summary>
     private static int CycleAfterARestart(Recording facts, IReadOnlyList<string> models, int wireModelAt20)
     {
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticAnimatingProp.WeaponDemo(
                 models,
                 Medigun,
@@ -609,25 +609,25 @@ public sealed class WeaponItemModelResetConformanceTests
                 (20, wireModelAt20, [0.5f, 0.5f], null, 1)),
             models: facts);
 
-        return CycleHistoryStart(timeline);
+        return CycleHistoryStart(played);
     }
 
     /// <summary>
     /// Where `m_iv_flCycle`'s history starts in the frame that reads the update at 20: 20 where a parity block's `Reset()`
     /// re-seeded it (`interpolatedvar.h:740-751`); 0 where its oldest entry is still the creation's.
     /// </summary>
-    internal static int CycleHistoryStart(DemoTimeline timeline)
+    internal static int CycleHistoryStart(PlayedDemo played)
     {
-        ClientEntity weapon = Weapon(timeline.At(20));
+        ClientEntity weapon = Weapon(played.At(20));
         InterpolatedVar cycle = weapon.WatcherOf(weapon.Cycle).ShouldNotBeNull();
 
-        return cycle.ChangeTimeAt(cycle.Count - 1) > 15f * timeline.At(20).IntervalPerTick ? 20 : 0;
+        return cycle.ChangeTimeAt(cycle.Count - 1) > 15f * played.At(20).IntervalPerTick ? 20 : 0;
     }
 
     /// <summary>`m_iv_flPoseParameter`'s `m_nMaxCount` once the demo is played.</summary>
-    private static int PoseWidth(DemoTimeline timeline)
+    private static int PoseWidth(PlayedDemo played)
     {
-        ClientEntity weapon = Weapon(timeline.AtTheEnd());
+        ClientEntity weapon = Weapon(played.AtTheEnd());
         return weapon.WatcherOf(weapon.PoseParameters).ShouldNotBeNull().MaxCount;
     }
 

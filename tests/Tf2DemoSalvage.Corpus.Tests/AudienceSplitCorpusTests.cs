@@ -19,8 +19,8 @@ public sealed class AudienceSplitCorpusTests
     [Test]
     public void WeaponClip1_PovAndStvOfOneSession_ArriveInBoth()
     {
-        DemoTimeline pov = CorpusPlay.Of(Corpus.Demo("tf2-2011-build4604-spec-pov-cp_granary"));
-        DemoTimeline stv = CorpusPlay.Of(Corpus.Demo("tf2-2011-build4604-spec-stv-cp_granary"));
+        PlayedDemo pov = CorpusPlay.Of(Corpus.Demo("tf2-2011-build4604-spec-pov-cp_granary"));
+        PlayedDemo stv = CorpusPlay.Of(Corpus.Demo("tf2-2011-build4604-spec-stv-cp_granary"));
 
         Clipped(pov).ShouldBeGreaterThan(0, "the recorder's own clip is in the local table, sent to the recorder");
         Clipped(stv).ShouldBeGreaterThan(0, "SourceTV is handed the owner-only local table as well");
@@ -33,12 +33,12 @@ public sealed class AudienceSplitCorpusTests
     }
 
     /// <summary>Player samples carrying a clip, across ticks spread over the demo.</summary>
-    private static int Clipped(DemoTimeline timeline)
+    private static int Clipped(PlayedDemo played)
     {
-        int step = System.Math.Max(1, (timeline.LastTick - timeline.FirstTick) / 50);
+        int step = System.Math.Max(1, (played.LastTick - played.FirstTick) / 50);
 
         return Enumerable.Range(0, 51)
-            .Select(sample => timeline.FirstTick + (sample * step))
-            .Sum(tick => timeline.PlayersAt(tick).Count(player => player.WeaponClip1 is not null));
+            .Select(sample => played.FirstTick + (sample * step))
+            .Sum(tick => played.PlayersAt(tick).Count(player => player.WeaponClip1 is not null));
     }
 }

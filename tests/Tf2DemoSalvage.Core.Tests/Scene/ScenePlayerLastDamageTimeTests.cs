@@ -17,7 +17,7 @@ public sealed class ScenePlayerLastDamageTimeTests
     [TestCase("m_flLastDamageTime", TestName = "PlayersAt_TheOlderLastDamageTimeName_ReachesTheScenePlayer")]
     public void PlayersAt_ALastDamageTimeSent_ReachesTheScenePlayer(string name)
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.Demo(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.Demo(
             new Dictionary<string, PropertyValue>
             {
                 ["m_vecOrigin"] = PropertyValue.FromVectorXY(0f, 0f),
@@ -27,12 +27,12 @@ public sealed class ScenePlayerLastDamageTimeTests
                 [name] = PropertyValue.FromFloat(12.5f),
             }));
 
-        timeline.PlayersAt(66).ShouldHaveSingleItem().LastDamageTimeMvMOnly.ShouldNotBeNull().ShouldBe(12.5f, 0.01f);
+        played.PlayersAt(66).ShouldHaveSingleItem().LastDamageTimeMvMOnly.ShouldNotBeNull().ShouldBe(12.5f, 0.01f);
     }
 
     [Test]
     public void PlayersAt_NoLastDamageTimeSent_IsNull() =>
-        DemoTimeline.Build(SyntheticPlayer.Demo(
+        PlayedDemo.Build(SyntheticPlayer.Demo(
                 new Dictionary<string, PropertyValue>
                 {
                     ["m_vecOrigin"] = PropertyValue.FromVectorXY(0f, 0f),
@@ -49,7 +49,7 @@ public sealed class ScenePlayerLastDamageTimeTests
     [TestCase(1, 7, TestName = "PlayersAt_AForcedSkinWithItsFlag_IsTheForcedSkin")]
     [TestCase(0, null, TestName = "PlayersAt_AForcedSkinNumberWithoutItsFlag_ForcesNothing")]
     public void PlayersAt_AForcedSkin_IsReadOnlyUnderItsFlag(int flag, int? expected) =>
-        DemoTimeline.Build(SyntheticPlayer.Demo(
+        PlayedDemo.Build(SyntheticPlayer.Demo(
                 new Dictionary<string, PropertyValue>
                 {
                     ["m_vecOrigin"] = PropertyValue.FromVectorXY(0f, 0f),

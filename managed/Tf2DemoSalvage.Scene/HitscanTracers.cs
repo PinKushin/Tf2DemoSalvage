@@ -11,7 +11,7 @@ using Tf2DemoSalvage.Core.Scene;
 namespace Tf2DemoSalvage.Scene;
 
 /// <summary>One tracer a shot draws: which effect, from where, to where.</summary>
-/// <param name="Shot">The shot's index in the timeline's feed.</param>
+/// <param name="Shot">The shot's index in the host's feed.</param>
 /// <param name="Bullet">Which of its bullets.</param>
 /// <param name="Tick">The tick it fired on.</param>
 /// <param name="Shooter">The shooter's entity index.</param>
@@ -36,7 +36,7 @@ public readonly record struct ShotTracer(
 }
 
 /// <summary>One bullet the world or a player stopped — `UTIL_ImpactTrace`'s trace (B415).</summary>
-/// <param name="Shot">The shot's index in the timeline's feed.</param>
+/// <param name="Shot">The shot's index in the host's feed.</param>
 /// <param name="Bullet">Which of its bullets.</param>
 /// <param name="Tick">The tick it fired on.</param>
 /// <param name="Shooter">The shooter's entity index.</param>

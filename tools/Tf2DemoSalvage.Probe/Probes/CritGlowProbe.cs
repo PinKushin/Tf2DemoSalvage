@@ -47,7 +47,7 @@ public sealed class CritGlowProbe : IProbe
 
         output.WriteLine("no weapon rules: IsCritBoosted's weapon branches and CanBeCritBoosted's no_crit_boost are off");
 
-        using IEnumerator<(DemoHost Host, TimelineFrame Frame)> walk = HostTicks.Walk(path);
+        using IEnumerator<(DemoHost Host, HostFrame Frame)> walk = HostTicks.Walk(path);
 
         while (walk.MoveNext())
         {

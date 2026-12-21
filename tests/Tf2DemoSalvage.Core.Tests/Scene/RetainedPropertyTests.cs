@@ -42,7 +42,7 @@ public sealed class RetainedPropertyTests
     [Test]
     public void RetainedProperties_TheAnimatingTable_KeepsEverythingThePoseNeeds()
     {
-        // Each name here is read by ScenePose construction in DemoTimeline. The list is asserted
+        // Each name here is read by ScenePose construction in DemoHost. The list is asserted
         // whole so that adding a field to the pose without retaining it — or retaining one and
         // forgetting to read it — shows up as a difference rather than as a silent zero.
         //

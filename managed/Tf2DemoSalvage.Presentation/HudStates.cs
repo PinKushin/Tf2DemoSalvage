@@ -43,7 +43,7 @@ public static class HudStates
         List<ScenePlayer> players = [];
         host.PlayersInto(players);
         float interval = Interval(host.IntervalPerTick);
-        TimelineFrame? frame = host.Frame;
+        HostFrame? frame = host.Frame;
 
         // Replicated cvars as the host's messages left them (FCVAR_REPLICATED, iconvar.h), and for an event, as they stood at
         // its own tick: a frame of several ticks, or a seek's replay, hears events older than the last set (B843).
@@ -122,7 +122,7 @@ public static class HudStates
     /// <summary>The local player's state with the clock, rules, kind, spectator GUI and server ConVars.</summary>
     private static HudState Local(
         IReadOnlyList<ScenePlayer> players, int? local, float curTime, bool hltv, bool guiShown, HudConVars conVars,
-        TimelineFrame? frame, TfWeaponData? scripts, AttributeHooks? hooks)
+        HostFrame? frame, TfWeaponData? scripts, AttributeHooks? hooks)
     {
         HudState state = new(InGame: true, HasLocalPlayer: false, HideHud: 0, Health: 0, Alive: false);
 

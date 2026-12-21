@@ -106,7 +106,7 @@ public static class TfAmmo
     /// <remarks>
     /// **Not modelled:** an energy weapon's `Energy_GetMaxEnergy`, which the weapon prediction computes for itself and the
     /// HUD does not. The HUD's caller passes no
-    /// decapitations: the timeline's player does not carry them (D283 replaces it).
+    /// decapitations: the drawn player does not carry them.
     /// </remarks>
     public static int MaxClip1(Func<string, float, float> onWeapon, string className, int scriptClip, PlayerConditions conditions, int decapitations = 0)
     {

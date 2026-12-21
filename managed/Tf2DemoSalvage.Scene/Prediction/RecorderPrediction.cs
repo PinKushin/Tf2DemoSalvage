@@ -446,7 +446,7 @@ public sealed class RecorderPrediction
 
     /// <summary>
     /// <c>GetGrapplingHookTarget()</c> resolved; false when the hook's target is one this class cannot place — a hook
-    /// projectile, whose position the timeline does not hand it (B450) — so prediction declines.
+    /// projectile, whose position the host does not hand it (B450) — so prediction declines.
     /// </summary>
     private static bool TryGrapple(Func<int, Hooked?> players, RecorderInputs recorder, out GrapplingTarget? target)
     {

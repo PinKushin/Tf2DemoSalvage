@@ -11,7 +11,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// What a straight build of a demo answers. Moved here from the checkpoint window tests when the windows went (D283 group G):
 /// these two were about the build, not about a window.
 /// </summary>
-public sealed class DemoTimelineBuildTests
+public sealed class PlayedDemoBuildTests
 {
     /// <summary>A demo with no `dem_datatables` decodes nothing, but the demo player still reads it to `dem_stop` (B937 review 4).</summary>
     [Test]
@@ -26,9 +26,9 @@ public sealed class DemoTimelineBuildTests
                 new DemoCommand(DemoCommandType.Stop, 40, ReadOnlyMemory<byte>.Empty),
             ]);
 
-        DemoTimeline timeline = DemoTimeline.Build(demo);
+        PlayedDemo played = PlayedDemo.Build(demo);
 
-        timeline.LastTick.ShouldBe(0, "the control: nothing decoded");
-        timeline.PreRead.StopTick.ShouldBe(40);
+        played.LastTick.ShouldBe(0, "the control: nothing decoded");
+        played.PreRead.StopTick.ShouldBe(40);
     }
 }

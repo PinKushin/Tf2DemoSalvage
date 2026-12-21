@@ -62,11 +62,11 @@ public sealed class PortalWindowProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
 
         int tick = arguments.Count > 1
             ? int.Parse(arguments[1], CultureInfo.InvariantCulture)
-            : timeline.FirstTick + ((timeline.LastTick - timeline.FirstTick) / 2);
+            : played.FirstTick + ((played.LastTick - played.FirstTick) / 2);
 
         (float X, float Y, float Z)? eye = arguments.Count > 4
             ? (float.Parse(arguments[2], CultureInfo.InvariantCulture),
@@ -75,7 +75,7 @@ public sealed class PortalWindowProbe : IProbe
             : null;
 
         List<SceneProp> props = [];
-        timeline.PropsAt(tick, props);
+        played.PropsAt(tick, props);
 
         List<SceneProp> windows =
             [.. props.Where(prop => prop.ClassName == "CFuncAreaPortalWindow")];

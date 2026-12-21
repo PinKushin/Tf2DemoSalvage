@@ -41,7 +41,7 @@ public sealed class PlaylistMapLoadTests
 
     [Test]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
-    public async Task LoadDemoAsync_TheFirstDemoOpened_ReadsItsMapWithItsOwnTimeline()
+    public async Task LoadDemoAsync_TheFirstDemoOpened_ReadsItsMapWithItsOwnPlayback()
     {
         if (!File.Exists(DemoPath))
         {

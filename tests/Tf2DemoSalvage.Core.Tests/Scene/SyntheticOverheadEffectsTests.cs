@@ -4,7 +4,7 @@ using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
-/// <summary>A player's overhead icons, carried by an authored demo through the timeline to the scene (B765).</summary>
+/// <summary>A player's overhead icons, carried by an authored demo to the scene (B765).</summary>
 /// <remarks>The rules are <see cref="OverheadEffectsConformanceTests"/>'; these hold the wiring.</remarks>
 public sealed class SyntheticOverheadEffectsTests
 {
@@ -19,14 +19,14 @@ public sealed class SyntheticOverheadEffectsTests
     [TestCase((byte)0, null, TestName = "Build_TheRecorderMarkedForDeath_CarriesNone")]
     public void Build_AMarkedPlayer_CarriesTheMarkUnlessHeIsTheRecorder(byte recorderSlot, string[]? expected)
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfGestures(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoOfGestures(
             0.015f, SceneTeams.Blu, 3, rules: null, alwaysLoser: false,
             new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround)
             {
                 PlayerCond = Marked, RecorderSlot = recorderSlot,
             }));
 
-        timeline.PlayersAt(100).Single().OverheadEffects?.Select(icon => icon.Name)
+        played.PlayersAt(100).Single().OverheadEffects?.Select(icon => icon.Name)
             .ShouldBe(expected);
     }
 
@@ -41,7 +41,7 @@ public sealed class SyntheticOverheadEffectsTests
     [Test]
     public void Build_APlayerThroughDormancy_KeepsHisMarkInItsPlace()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfGestures(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoOfGestures(
             0.015f, SceneTeams.Blu, 3, rules: null, alwaysLoser: false,
             new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround) { PlayerCond = Marked, RecorderSlot = 4 },
             new SyntheticPlayer.GestureSnapshot(101, 0f, PlayerActivityState.OnGround) { Dormant = true },
@@ -50,10 +50,10 @@ public sealed class SyntheticOverheadEffectsTests
                 PlayerCond = Marked, PlayerCondEx2 = 1 << (91 - 64),
             }));
 
-        timeline.PlayersAt(100).Single().OverheadEffects
+        played.PlayersAt(100).Single().OverheadEffects
             .ShouldBe([new OverheadIcon("mark_for_death", 100)], "the control: first made at 100");
-        timeline.DormantPlayersAt(101).ShouldHaveSingleItem().OverheadEffects.ShouldBe([new OverheadIcon("mark_for_death", 101)]);
-        timeline.PlayersAt(102).Single().OverheadEffects
+        played.DormantPlayersAt(101).ShouldHaveSingleItem().OverheadEffects.ShouldBe([new OverheadIcon("mark_for_death", 101)]);
+        played.PlayersAt(102).Single().OverheadEffects
             .ShouldBe([new OverheadIcon("mark_for_death", 101), new OverheadIcon("powerup_icon_haste_blue", 102)]);
     }
 }

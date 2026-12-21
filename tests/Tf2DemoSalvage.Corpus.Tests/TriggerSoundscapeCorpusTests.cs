@@ -31,7 +31,7 @@ public sealed class TriggerSoundscapeCorpusTests
     [Test]
     public void Touch_TheRecordersEyeOnKothLakeside_NamesTheEntityTheServerWrote()
     {
-        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("tf2-2026-pov-koth_lakeside-triggers"));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo("tf2-2026-pov-koth_lakeside-triggers"));
 
         byte[] bytes = File.ReadAllBytes(GameInstall.RequireFile("maps/koth_lakeside_final.bsp"));
         SoundscapeCatalog catalog = SoundscapeCatalog.ForLevel(
@@ -46,9 +46,9 @@ public sealed class TriggerSoundscapeCorpusTests
         int samples = 0;
         HashSet<int> seen = [];
 
-        for (int tick = timeline.FirstTick; tick < timeline.LastTick; tick++)
+        for (int tick = played.FirstTick; tick < played.LastTick; tick++)
         {
-            if (timeline.RecordedViewAt(tick) is not { } view)
+            if (played.RecordedViewAt(tick) is not { } view)
             {
                 continue;
             }
@@ -69,7 +69,7 @@ public sealed class TriggerSoundscapeCorpusTests
                 BspVisibility.Read(bytes));
 
             // Compared where the server's answer changes: between changes both hold.
-            if (timeline.SoundscapeAt(tick) is not { } written || written.EntityIndex == last)
+            if (played.SoundscapeAt(tick) is not { } written || written.EntityIndex == last)
             {
                 continue;
             }
@@ -94,8 +94,8 @@ public sealed class TriggerSoundscapeCorpusTests
     [Test]
     public void Update_FirstPersonOnTheRecorder_PlaysTheRecordedSoundscapeEveryTick()
     {
-        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo("tf2-2026-pov-koth_lakeside-triggers"));
-        int recorder = timeline.RecorderEntityIndex.ShouldNotBeNull();
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo("tf2-2026-pov-koth_lakeside-triggers"));
+        int recorder = played.RecorderEntityIndex.ShouldNotBeNull();
 
         SoundscapeSystem system = new(new ActiveLoops(), _ => null, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)
         {
@@ -104,12 +104,12 @@ public sealed class TriggerSoundscapeCorpusTests
         Silent sink = new();
         int compared = 0;
 
-        Tf2DemoSalvage.Presentation.SoundPresenter.RecordedSoundscape(timeline.At(timeline.FirstTick + 1), recorder + 1)
+        Tf2DemoSalvage.Presentation.SoundPresenter.RecordedSoundscape(played.At(played.FirstTick + 1), recorder + 1)
             .ShouldBeNull("the control: someone else's eyes get the simulation");
 
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick++)
+        for (int tick = played.FirstTick; tick <= played.LastTick; tick++)
         {
-            SceneSoundscape? recorded = Tf2DemoSalvage.Presentation.SoundPresenter.RecordedSoundscape(timeline.At(tick), recorder);
+            SceneSoundscape? recorded = Tf2DemoSalvage.Presentation.SoundPresenter.RecordedSoundscape(played.At(tick), recorder);
 
             system.Update(sink, (0f, 0f, 0f), (1f, 0f, 0f), now: tick * 0.015, recorded);
 
@@ -123,7 +123,7 @@ public sealed class TriggerSoundscapeCorpusTests
             compared++;
         }
 
-        compared.ShouldBeGreaterThan((timeline.LastTick - timeline.FirstTick) / 2, "every tick from the first sample on");
+        compared.ShouldBeGreaterThan((played.LastTick - played.FirstTick) / 2, "every tick from the first sample on");
     }
 
     private sealed class Silent : IAudioSink

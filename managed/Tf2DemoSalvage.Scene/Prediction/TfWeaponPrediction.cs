@@ -1163,7 +1163,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// </summary>
         /// <remarks>
         /// `SendWeaponAnim`'s override also sets `m_iGoalTube` and `m_flBarrelRotateBeginTime` (`:320-327`); only the
-        /// timeline draws the chamber from them, so nothing here reads a predicted copy.
+        /// client's entity draws the chamber from them, so nothing here reads a predicted copy.
         /// </remarks>
         private void LaunchPipe()
         {

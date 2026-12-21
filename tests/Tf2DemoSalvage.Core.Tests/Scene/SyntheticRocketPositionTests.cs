@@ -19,7 +19,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 ///
 /// **This is the fourth check, and it uses a rocket-shaped schema rather than a player's** —
 /// `SyntheticRocket.Schema` declares `m_vecOrigin` on `DT_TFBaseRocket`, exactly as
-/// `EntityStateTableTests` established for B372, run through `DemoTimeline.Build` rather than
+/// `EntityStateTableTests` established for B372, run through `PlayedDemo.Build` rather than
 /// `EntityStateTable` in isolation. `SyntheticInterpolationTests` already proves this arithmetic
 /// correct for a PLAYER; if a rocket's own class shape diverges anywhere between the wire and the
 /// drawn pose, this is where it would show.
@@ -38,14 +38,14 @@ public sealed class SyntheticRocketPositionTests
         // The client's clock has run on alone since 110's packet, so the frame at 120 stands at client tick 121 and draws
         // eight behind it: 113, three ticks into the ten-tick span from 110 to 120. The rocket covers 200 units of X in
         // that span, so it is 60 past the 110 keyframe.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticRocket.DemoOverTicks(
+        PlayedDemo played = PlayedDemo.Build(SyntheticRocket.DemoOverTicks(
             Interval,
             (100, -2478f, -2452f, 699f),
             (110, -2278f, -2452f, 699f),
             (120, -2078f, -2452f, 699f)), new ClientInterp());
 
         List<SceneProp> shown = [];
-        timeline.PropsAt(120.0, shown);
+        played.PropsAt(120.0, shown);
 
         SceneProp rocket = shown.ShouldHaveSingleItem();
 
@@ -61,12 +61,12 @@ public sealed class SyntheticRocketPositionTests
         // that merely happens to appear — a wrong table would answer null just as it did for
         // origin before that fix, and a track with no owner is indistinguishable from one whose
         // owner property was never read at all.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticRocket.DemoOverTicks(
+        PlayedDemo played = PlayedDemo.Build(SyntheticRocket.DemoOverTicks(
             Interval, (100, -2478f, -2452f, 699f), (110, -2278f, -2452f, 699f)));
 
         List<SceneProp> shown = [];
         // Past the 0.2 s it is hidden for.
-        timeline.PropsAt(120.0, shown);
+        played.PropsAt(120.0, shown);
 
         shown.ShouldHaveSingleItem().OwnedBy.ShouldBe(SyntheticRocket.OwnerEntityIndex);
     }
@@ -75,13 +75,13 @@ public sealed class SyntheticRocketPositionTests
     public void PropsAt_ARocketsFirstFifthOfASecond_DrawsNothing()
     {
         // `C_TFBaseRocket::DrawModel` returns 0 until 0.2 s after its spawn (`tf_weaponbase_rocket.cpp:237-244`), 13.3 ticks.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticRocket.DemoOverTicks(
+        PlayedDemo played = PlayedDemo.Build(SyntheticRocket.DemoOverTicks(
             Interval,
             (100, -2478f, -2452f, 699f),
             (110, -2278f, -2452f, 699f),
             (120, -2078f, -2452f, 699f)));
 
-        timeline.PropsAt(112).ShouldBeEmpty();
-        timeline.PropsAt(115).ShouldHaveSingleItem();
+        played.PropsAt(112).ShouldBeEmpty();
+        played.PropsAt(115).ShouldHaveSingleItem();
     }
 }

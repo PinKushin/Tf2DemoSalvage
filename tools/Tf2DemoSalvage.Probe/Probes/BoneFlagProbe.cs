@@ -67,7 +67,7 @@ public sealed class BoneFlagProbe : IProbe
         }
 
         byte[] file = File.ReadAllBytes(path);
-        DemoTimeline timeline = ProbeInstall.Timeline(file, output);
+        PlayedDemo played = ProbeInstall.Play(file, output);
 
         string mapName = Tf2DemoSalvage.Core.Container.DemoHeader.Parse(file).MapName;
 
@@ -81,13 +81,13 @@ public sealed class BoneFlagProbe : IProbe
 
         int tick = arguments.Count > 1
             ? int.Parse(arguments[1], CultureInfo.InvariantCulture)
-            : timeline.FirstTick + ((timeline.LastTick - timeline.FirstTick) / 2);
+            : played.FirstTick + ((played.LastTick - played.FirstTick) / 2);
 
         List<SceneProp> props = [];
-        timeline.PropsAt(tick, props);
+        played.PropsAt(tick, props);
 
         List<ScenePlayer> players = [];
-        timeline.PlayersAt(tick, players);
+        played.PlayersAt(tick, players);
 
 
         // **Players are not props, and IK lives on nothing else.** `PropsAt` reports entities with
@@ -101,7 +101,7 @@ public sealed class BoneFlagProbe : IProbe
         new WeaponPropModels().Resolve(props, players, game.Weapons.For, game.Weapons.WorldDisplayModel);
 
         LoadedMap map = LoadedMap.Read(
-            File.ReadAllBytes(mapPath), game, timeline.Precached, ItemLookAhead.Collect(file), 0, NullLoggerFactory.Instance, mapPath);
+            File.ReadAllBytes(mapPath), game, played.Precached, ItemLookAhead.Collect(file), 0, NullLoggerFactory.Instance, mapPath);
 
         if (map.Assets is not { } assets)
         {
@@ -325,7 +325,7 @@ public sealed class BoneFlagProbe : IProbe
         posed.Occupy(props);
 
         List<ModelInstance> instances = [];
-        posed.Instances(props, instances, seconds: tick * timeline.IntervalPerTick);
+        posed.Instances(props, instances, seconds: tick * played.IntervalPerTick);
 
         output.WriteLine(
             string.Create(
@@ -757,7 +757,7 @@ public sealed class BoneFlagProbe : IProbe
         // solving rules live on the aim-matrix idles, and whether a player is in one at a given
         // moment is a fact about that moment. Loading the map dominates the cost, so the scan walks
         // ticks inside one load rather than being a shell loop over the whole probe.
-        Scan(output, timeline, game, assets, mapName);
+        Scan(output, played, game, assets, mapName);
     }
 
     /// <summary>How many ticks the scan samples across the demo.</summary>
@@ -775,12 +775,12 @@ public sealed class BoneFlagProbe : IProbe
     /// </remarks>
     private static void Scan(
         TextWriter output,
-        DemoTimeline timeline,
+        PlayedDemo played,
         GameContent game,
         MapAssets assets,
         string mapName)
     {
-        int span = timeline.LastTick - timeline.FirstTick;
+        int span = played.LastTick - played.FirstTick;
 
         if (span <= 0)
         {
@@ -792,13 +792,13 @@ public sealed class BoneFlagProbe : IProbe
 
         for (int sample = 0; sample < Samples; sample++)
         {
-            int at = timeline.FirstTick + (sample * step);
+            int at = played.FirstTick + (sample * step);
 
             List<SceneProp> props = [];
-            timeline.PropsAt(at, props);
+            played.PropsAt(at, props);
 
             List<ScenePlayer> players = [];
-            timeline.PlayersAt(at, players);
+            played.PlayersAt(at, players);
 
             PlayerProps.Add(
                 players, props, new GameAppearance(game.Classes, null), NoBodygroups.Instance);
@@ -817,7 +817,7 @@ public sealed class BoneFlagProbe : IProbe
             models.Occupy(props);
 
             List<ModelInstance> instances = [];
-            models.Instances(props, instances, seconds: at * timeline.IntervalPerTick);
+            models.Instances(props, instances, seconds: at * played.IntervalPerTick);
 
             (int _, int ruled, int weighed) = models.IkWork;
 
@@ -839,7 +839,7 @@ public sealed class BoneFlagProbe : IProbe
             string.Create(
                 CultureInfo.InvariantCulture,
                 $"IK scan: no chain solved across {Samples} ticks of {mapName} from " +
-                $"{timeline.FirstTick} to {timeline.LastTick}; " +
+                $"{played.FirstTick} to {played.LastTick}; " +
                 $"{ruledAnywhere} SELF rules were read in total"));
     }
 

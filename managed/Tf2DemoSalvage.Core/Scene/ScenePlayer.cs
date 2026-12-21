@@ -560,7 +560,7 @@ public readonly record struct ScenePlayer(
 
     private ScenePlayerDetail D => _detail ?? ScenePlayerDetail.Empty;
 
-    /// <summary>The detail as a whole: set in one assignment by the timeline, and handed between frames to share it.</summary>
+    /// <summary>The detail as a whole: set in one assignment, and handed between frames to share it.</summary>
     internal ScenePlayerDetail Detail { get => _detail ?? ScenePlayerDetail.Empty; init => _detail = ScenePlayerDetail.Normal(value); }
 
     /// <summary>Whether the player is crouched, when the recording says.</summary>

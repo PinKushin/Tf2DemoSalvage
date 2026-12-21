@@ -11,7 +11,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>Where one thread's time goes in a window of a <c>dotnet-trace</c> CPU sample (finding 82).</summary>
 /// <remarks>
-/// **A window, because a whole-process trace of the viewer is mostly its load**: the timeline build alone is minutes of
+/// **A window, because a whole-process trace of the viewer is mostly its load**: the demo build alone is minutes of
 /// samples, and a frame question is about the last seconds. The EventPipe sampler samples every managed thread whether
 /// it runs or waits, so the thread is chosen by id; with none given, each thread's sample count and top leaf are listed
 /// so the render thread can be picked. **Control:** the inclusive share of the frame's own entry point should be near

@@ -9,7 +9,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// <remarks>
 /// **Written to isolate a decode that produced nothing on nine real demos.** The properties were
 /// demonstrably arriving — a trace of the 2011 koth_viaduct recording shows
-/// <c>DT_FogController.m_fog.enable 1</c>, <c>m_fog.end 6500</c> and the rest — and the timeline
+/// <c>DT_FogController.m_fog.enable 1</c>, <c>m_fog.end 6500</c> and the rest — and the demo
 /// still recorded zero samples. Everything between those two facts is this method, so this is where
 /// the question gets asked with values chosen rather than decoded.
 ///

@@ -163,7 +163,7 @@ public sealed class WeaponModelsTests
     [TestCase(null, WireStyleZeroModel)]
     public void Build_AStyleTheWireChooses_IsTheModelTheWeaponHolds(float? wireStyle, string expected)
     {
-        Tf2DemoSalvage.Core.Tests.DemoTimeline timeline = Tf2DemoSalvage.Core.Tests.DemoTimeline.Build(
+        Tf2DemoSalvage.Core.Tests.PlayedDemo played = Tf2DemoSalvage.Core.Tests.PlayedDemo.Build(
             Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.Weapon(
                 [string.Empty, WireStyleZeroModel, WireStyleOneModel],
                 new Tf2DemoSalvage.Core.Tests.TfWeaponSpec
@@ -176,7 +176,7 @@ public sealed class WeaponModelsTests
                 (10, 0, [0.5f, 0.5f], null, null)),
             models: new Tf2DemoSalvage.Content.Assets.StudioModelFacts(_ => null, Weapons()));
 
-        timeline.AtTheEnd().Entities.ShouldNotBeNull().Get(Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.EntityIndex).ShouldNotBeNull()
+        played.AtTheEnd().Entities.ShouldNotBeNull().Get(Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.EntityIndex).ShouldNotBeNull()
             .ModelPath.ShouldBe(expected);
     }
 
@@ -358,7 +358,7 @@ public sealed class WeaponModelsTests
     [TestCase(RocketLauncherItem, PlainFlamethrowerModel)]
     public void Build_TheRecordersGoggles_HookPyrovisionThroughTheSchema(int carried, string expected)
     {
-        Tf2DemoSalvage.Core.Tests.DemoTimeline timeline = Tf2DemoSalvage.Core.Tests.DemoTimeline.Build(
+        Tf2DemoSalvage.Core.Tests.PlayedDemo played = Tf2DemoSalvage.Core.Tests.PlayedDemo.Build(
             Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.Weapon(
                 [string.Empty, RainblowerModel, PlainFlamethrowerModel],
                 new Tf2DemoSalvage.Core.Tests.TfWeaponSpec
@@ -376,7 +376,7 @@ public sealed class WeaponModelsTests
                 (20, 0, [0.5f, 0.5f], null, null)),
             models: new Tf2DemoSalvage.Content.Assets.StudioModelFacts(_ => null, Weapons()));
 
-        timeline.AtTheEnd().Entities.ShouldNotBeNull().Get(Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.EntityIndex).ShouldNotBeNull()
+        played.AtTheEnd().Entities.ShouldNotBeNull().Get(Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.EntityIndex).ShouldNotBeNull()
             .ModelPath.ShouldBe(expected);
     }
 
@@ -405,7 +405,7 @@ public sealed class WeaponModelsTests
             },
             weapons);
 
-        Tf2DemoSalvage.Core.Tests.DemoTimeline timeline = Tf2DemoSalvage.Core.Tests.DemoTimeline.Build(
+        Tf2DemoSalvage.Core.Tests.PlayedDemo played = Tf2DemoSalvage.Core.Tests.PlayedDemo.Build(
             Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.Weapon(
                 [string.Empty, GunslingerArms, "hands/9.mdl"],
                 new Tf2DemoSalvage.Core.Tests.TfWeaponSpec
@@ -423,7 +423,7 @@ public sealed class WeaponModelsTests
                 (20, 0, [0.5f, 0.5f], null, null)),
             models: facts);
 
-        timeline.AtTheEnd().Entities.ShouldNotBeNull().Get(Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.EntityIndex).ShouldNotBeNull()
+        played.AtTheEnd().Entities.ShouldNotBeNull().Get(Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.EntityIndex).ShouldNotBeNull()
             .ModelPath.ShouldBe(expected);
         read.ShouldContain(expected, "the reader was asked the model set");
     }

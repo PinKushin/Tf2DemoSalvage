@@ -21,7 +21,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// level's preload (`MapAssets.Geometry`, a lookup over `DemoModels.Needed`), so a panel model missing from that list never
 /// loads. This runs the production HUD (`VguiHud`, over `GameContent.HudArchives` with no HUD chosen — the stock files, as
 /// the preload reads them) over the demo — the state `HudStates.For` reads at each sampled tick and the events the viewer's
-/// feed delivers — with a model cache that records each `LoadMdl` and answers only what `DemoModels.Needed(timeline, game)`
+/// feed delivers — with a model cache that records each `LoadMdl` and answers only what `DemoModels.Needed(demo, game)`
 /// lists, as production's loader would. It reports the paths asked, and those the preload does not hold.
 ///
 /// **"Held" means LISTED, not loaded**: the cache answers from the list alone and reads no file, so a listed path whose
@@ -39,7 +39,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 ///
 /// **Layout census**: every `.res` the HUD read during the run is walked for model blocks, and any file with one outside
 /// `HudPanelModels.Layouts` fails the run — the list of layouts is measured each run rather than trusted. It also times the
-/// level's two lists as a load runs them — a fresh timeline each run, `Needed` walking and `ToPack` taking the held walk —
+/// level's two lists as a load runs them — a fresh demo each run, `Needed` walking and `ToPack` taking the held walk —
 /// and the carried-item walk alone, each a warm median of three.
 /// <code>
 ///   hud-model-loads "F:/SteamLibrary/steamapps/common/Team Fortress 2/tf/tf2-2026-pub-pov-clean.dem" [stride] [from]
@@ -73,18 +73,18 @@ public sealed class HudModelLoadsProbe : IProbe
         GameContent game = ProbeInstall.Game(output);
         game.ChosenHud = null;
         GameArchives archives = game.HudArchives;
-        // Built with the install's facts, as the viewer builds it (B873 review 11, item 10): without them the timeline computes
+        // Built with the install's facts, as the viewer builds it (B873 review 11, item 10): without them the demo computes
         // no vision flags at all, and every event resolved 0 — the control below caught it.
         byte[] demoBytes = File.ReadAllBytes(arguments[0]);
-        DemoTimeline timeline = ProbeInstall.Timeline(demoBytes, game);
+        PlayedDemo played = ProbeInstall.Play(demoBytes, game);
         CarriedItems pairs = ItemLookAhead.Collect(demoBytes);
 
         // The level's list asked twice, as a load asks it (map read, then precache; review 21 item 6, one method): a FRESH
         // look-ahead each run, so the first ask resolves the carried items as a load's does and the second takes the held
         // result; one discarded warm-up, then the median of three of each ask and of the two together. The resolve alone is
         // timed the same way. "ToPack" below names the second ask.
-        HashSet<string> needed = DemoModels.Needed(timeline.Precached, pairs, game);
-        HashSet<string> toPack = DemoModels.Needed(timeline.Precached, pairs, game);
+        HashSet<string> needed = DemoModels.Needed(played.Precached, pairs, game);
+        HashSet<string> toPack = DemoModels.Needed(played.Precached, pairs, game);
         System.Diagnostics.Stopwatch clock = new();
         List<(double Needed, double ToPack, double Walk)> runs = [];
         HashSet<string> carried = new(StringComparer.OrdinalIgnoreCase);
@@ -93,10 +93,10 @@ public sealed class HudModelLoadsProbe : IProbe
         {
             CarriedItems fresh = ItemLookAhead.Collect(demoBytes);
             clock.Restart();
-            DemoModels.Needed(timeline.Precached, fresh, game);
+            DemoModels.Needed(played.Precached, fresh, game);
             double neededRun = clock.Elapsed.TotalMilliseconds;
             clock.Restart();
-            DemoModels.Needed(timeline.Precached, fresh, game);
+            DemoModels.Needed(played.Precached, fresh, game);
             double toPackRun = clock.Elapsed.TotalMilliseconds;
             carried.Clear();
             clock.Restart();
@@ -121,7 +121,7 @@ public sealed class HudModelLoadsProbe : IProbe
             $"warm medians of 3, fresh timeline each: Needed {Median(runs.Select(r => r.Needed)):F1} ms ({needed.Count} models, walks), " +
             $"ToPack {Median(runs.Select(r => r.ToPack)):F1} ms ({toPack.Count}, takes the held walk), both " +
             $"{Median(runs.Select(r => r.Needed + r.ToPack)):F1} ms; the carried-item walk alone {Median(runs.Select(r => r.Walk)):F1} ms " +
-            $"({carried.Count} paths); {timeline.Frames.Count} frames"));
+            $"({carried.Count} paths); {played.Frames.Count} frames"));
 
         AskedCache cache = new(needed);
         ItemSchema? items = game.Weapons.Items;
@@ -175,17 +175,17 @@ public sealed class HudModelLoadsProbe : IProbe
         int withClass = 0;
         HashSet<int> classesSeen = [];
 
-        int from = arguments.Count >= 3 ? int.Parse(arguments[2], CultureInfo.InvariantCulture) : timeline.FirstTick;
+        int from = arguments.Count >= 3 ? int.Parse(arguments[2], CultureInfo.InvariantCulture) : played.FirstTick;
 
         // The HUD's state and events from a host played to each tick, as the viewer's HUD reads them (D283).
-        using IEnumerator<(DemoHost Host, TimelineFrame Frame)> walk = HostTicks.Frames(arguments[0], game).GetEnumerator();
-        using IEnumerator<(DemoHost Host, TimelineFrame Frame)> controlWalk =
+        using IEnumerator<(DemoHost Host, HostFrame Frame)> walk = HostTicks.Frames(arguments[0], game).GetEnumerator();
+        using IEnumerator<(DemoHost Host, HostFrame Frame)> controlWalk =
             HostTicks.Frames(arguments[0], game, name => name == "tf_spectate_pyrovision" ? "1" : null).GetEnumerator();
 
-        for (int tick = from; tick <= timeline.LastTick; tick += stride)
+        for (int tick = from; tick <= played.LastTick; tick += stride)
         {
             DemoHost? landed = HostTicks.WalkTo(walk, tick);
-            (bool reset, IReadOnlyList<SceneGameEvent> crossed, IReadOnlyList<SceneUserMessage> messages) = feed.Advance(timeline.IntervalPerTick, landed, tick);
+            (bool reset, IReadOnlyList<SceneGameEvent> crossed, IReadOnlyList<SceneUserMessage> messages) = feed.Advance(played.IntervalPerTick, landed, tick);
             HudState state = HudStates.For(landed, scripts, hooks);
 
             // The watcher's ConVars at their engine defaults, as a fresh config has them (`cl_hud_playerclass_use_playermodel`
@@ -203,12 +203,12 @@ public sealed class HudModelLoadsProbe : IProbe
             }
 
             DemoHost? control = HostTicks.WalkTo(controlWalk, tick);
-            (_, IReadOnlyList<SceneGameEvent> controlCrossed, _) = controlFeed.Advance(timeline.IntervalPerTick, control, tick);
+            (_, IReadOnlyList<SceneGameEvent> controlCrossed, _) = controlFeed.Advance(played.IntervalPerTick, control, tick);
 
             foreach (HudGameEvent fired in HudEventFeed.ResolveFrame(controlCrossed, map))
             {
                 // Before the playthrough's first render nothing is computed: 0 (B876, D270).
-                bool firstLoop = fired.Event.Tick <= timeline.FirstTick;
+                bool firstLoop = fired.Event.Tick <= played.FirstTick;
                 SortedDictionary<int, int> counts = firstLoop ? controlFirstLoop : controlCounts;
                 counts[fired.LocalVisionFlags] = counts.GetValueOrDefault(fired.LocalVisionFlags) + 1;
             }
@@ -235,7 +235,7 @@ public sealed class HudModelLoadsProbe : IProbe
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"frames with a local player: {local}, of them with a class: {withClass}; class panel: class {classPanel.CurrentClassIndex}, model '{classPanel.ModelName}', " +
-            $"shown {classPanel.Visible}, class element shown {hud.PlayerStatus.PlayerClass.Visible}; recorder {timeline.RecorderEntityIndex}"));
+            $"shown {classPanel.Visible}, class element shown {hud.PlayerStatus.PlayerClass.Visible}; recorder {played.RecorderEntityIndex}"));
         output.WriteLine($"HUD layout models (HudPanelModels): {string.Join(", ", HudPanelModels.Named(archives.Read))}");
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
@@ -254,7 +254,7 @@ public sealed class HudModelLoadsProbe : IProbe
             $"events heard, by the vision flags they resolved with: {string.Join(", ", flagCounts.Select(pair => $"{pair.Key}: {pair.Value}"))}; " +
             $"control (tf_spectate_pyrovision 1): first open's first loop {string.Join(", ", controlFirstLoop.Select(pair => $"{pair.Key}: {pair.Value}"))}" +
             $" (none when empty), after it {string.Join(", ", controlCounts.Select(pair => $"{pair.Key}: {pair.Value}"))}; " +
-            $"the control first drew Pyro at tick {spectatorFrom?.ToString(CultureInfo.InvariantCulture) ?? "never"} (first tick {timeline.FirstTick})"));
+            $"the control first drew Pyro at tick {spectatorFrom?.ToString(CultureInfo.InvariantCulture) ?? "never"} (first tick {played.FirstTick})"));
 
         // The controls.
         List<string> failed = [];
@@ -263,7 +263,7 @@ public sealed class HudModelLoadsProbe : IProbe
         // the first render already had — every event after the first open's first loop must resolve with Pyro, every event
         // inside it with 0, and an empty run proves nothing. Fable F9, Sonnet F10, GLM F3: "some Pyro" passed a broken
         // instrument that resolved most events 0.
-        if (timeline.PreRead.IsSourceTv)
+        if (played.PreRead.IsSourceTv)
         {
             if (controlCounts.Count == 0)
             {
@@ -368,7 +368,7 @@ public sealed class HudModelLoadsProbe : IProbe
 
             HashSet<(int, ulong)> reported = [];
 
-            foreach (ScenePlayer player in timeline.PlayersAcross().SelectMany(static frame => frame.Players))
+            foreach (ScenePlayer player in played.PlayersAcross().SelectMany(static frame => frame.Players))
             {
                 foreach (SceneItem item in (player.Items ?? []).Concat(player.DisguiseWeaponItem is { } disguise ? [disguise] : []))
                 {

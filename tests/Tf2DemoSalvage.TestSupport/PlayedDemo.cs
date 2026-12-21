@@ -20,7 +20,7 @@ namespace Tf2DemoSalvage.Core.Tests;
 /// An entity-less packet twenty ticks past the demo's last lets everything the last one started finish. **With model facts
 /// the demo is played through at once**, so facts that record what they are asked have heard every question.
 /// </remarks>
-public sealed class DemoTimeline
+public sealed class PlayedDemo
 {
     private readonly List<DemoCommand> _commands;
 
@@ -38,9 +38,9 @@ public sealed class DemoTimeline
 
     private int? _recorder;
 
-    private IReadOnlyList<TimelineFrame>? _frames;
+    private IReadOnlyList<HostFrame>? _frames;
 
-    private DemoTimeline(
+    private PlayedDemo(
         byte[] demo, ClientInterp? client, IModelFacts? models, IClassAnimationScripts? classes, Func<string, string?>? conVars)
     {
         // Without a `dem_synctick` a host reads every packet in its first frame.
@@ -80,7 +80,7 @@ public sealed class DemoTimeline
     public int? RecorderEntityIndex => _recorder ??= At(Math.Max(FirstTick, _host?.PlaybackTick ?? 0)).LocalPlayer;
 
     /// <summary>The state each frame read, from the first with an entity table through the demo's end.</summary>
-    public IReadOnlyList<TimelineFrame> Frames => _frames ??= ReadFrames();
+    public IReadOnlyList<HostFrame> Frames => _frames ??= ReadFrames();
 
     /// <summary>A demo to play.</summary>
     /// <param name="demo">The demo's bytes.</param>
@@ -89,7 +89,7 @@ public sealed class DemoTimeline
     /// <param name="classes">The installed game's class scripts, or null for none.</param>
     /// <param name="conVars">The watcher's console variables by name, or null for every default.</param>
     /// <returns>The demo.</returns>
-    public static DemoTimeline Build(
+    public static PlayedDemo Build(
         byte[] demo,
         ClientInterp? client = null,
         IModelFacts? models = null,
@@ -105,7 +105,7 @@ public sealed class DemoTimeline
     /// <param name="client">The watcher's interpolation settings.</param>
     /// <param name="entities">Makes the client's entity list.</param>
     /// <returns>The demo.</returns>
-    public static DemoTimeline Recorded(byte[] demo, ClientInterp client, Func<ClientEntityList> entities) =>
+    public static PlayedDemo Recorded(byte[] demo, ClientInterp client, Func<ClientEntityList> entities) =>
         new(demo, client, models: null, classes: null, conVars: null) { Entities = entities };
 
     /// <summary>The host once its frame at a tick has run, or its last frame where the demo ends first.</summary>
@@ -220,7 +220,7 @@ public sealed class DemoTimeline
     /// <summary>The state the frame at a tick read.</summary>
     /// <param name="tick">The playback tick.</param>
     /// <returns>The state, or null before an entity table.</returns>
-    public TimelineFrame? FrameAt(int tick) => At(tick).Frame;
+    public HostFrame? FrameAt(int tick) => At(tick).Frame;
 
     /// <summary>The game rules the frame at a tick read.</summary>
     /// <param name="tick">The playback tick.</param>
@@ -350,9 +350,9 @@ public sealed class DemoTimeline
         HudReach = new WindowSettings(SayTextSeconds: 1e6),
     };
 
-    private List<TimelineFrame> ReadFrames()
+    private List<HostFrame> ReadFrames()
     {
-        List<TimelineFrame> frames = [];
+        List<HostFrame> frames = [];
         DemoHost host = NewHost();
 
         while (!host.Stopped)

@@ -56,7 +56,7 @@ public interface IEyeSource
     /// <param name="tick">The drawn frame's playback position, the fraction included.</param>
     /// <param name="into">Where the players go; cleared first.</param>
     /// <param name="interpolating">False while paused, as the moment's own sample is (B399).</param>
-    /// <remarks>A stand-in without a timeline answers the whole tick.</remarks>
+    /// <remarks>A stand-in without a host answers the whole tick.</remarks>
     public void PlayersAt(double tick, ICollection<ScenePlayer> into, bool interpolating = true)
     {
         ArgumentNullException.ThrowIfNull(into);
@@ -378,7 +378,7 @@ public sealed class SpectatorView
     /// recording's, and the log is where that gets settled after the fact.
     ///
     /// **Which case applies is asked PER TICK, and the form asked it per DEMO.** `MainForm` read
-    /// `DemoTimeline.HasRecordedView`, which is true when the demo carries any recorded view at all
+    /// `DemoPreRead.HasRecordedView`, which is true when the demo carries any recorded view at all
     /// — so on a demo whose recorded views stop partway it announced "following the recording's own
     /// camera" while <see cref="Eye"/> was in fact spectating a player, because `Eye` has always
     /// decided per tick. A deliberate correction rather than a move, and small: it changes a
@@ -992,7 +992,7 @@ public sealed class SpectatorView
 
     /// <summary>Everyone as drawn at <paramref name="drawn"/> into <see cref="_drawnPlayers"/>, and one of them by index.</summary>
     /// <returns>
-    /// The chosen player as drawn; the tick's own when the drawn moment lists no such player, which the timeline cannot
+    /// The chosen player as drawn; the tick's own when the drawn moment lists no such player, which the host cannot
     /// do — its drawn players are the same tick's roster — and only a stand-in can.
     /// </returns>
     private ScenePlayer AsDrawn(double drawn, ScenePlayer chosen, bool interpolating)

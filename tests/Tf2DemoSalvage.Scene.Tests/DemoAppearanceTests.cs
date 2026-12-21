@@ -8,7 +8,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// Building what the players in a demo look like, once the install is open.
 /// </summary>
 /// <remarks>
-/// **This was <c>MainForm.EnsureWeaponRoles</c>** (B188, D90) — walking a timeline, reading an
+/// **This was <c>MainForm.EnsureWeaponRoles</c>** (B188, D90) — walking a demo, reading an
 /// archive and building an appearance, none of which is window work and none of which had a test.
 ///
 /// **It is the member that already caused a shipped regression.** When `AddViewmodel` moved out, the

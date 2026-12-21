@@ -132,7 +132,7 @@ public sealed class PlayerConditionConformanceTests
 
     /// <summary>The first player's conditions on an authored demo with one snapshot.</summary>
     private static PlayerConditions Decoded(int conditions, int list) =>
-        DemoTimeline.Build(SyntheticPlayer.DemoOfConditionListOverTicks(0.015f, (100, conditions, list)))
+        PlayedDemo.Build(SyntheticPlayer.DemoOfConditionListOverTicks(0.015f, (100, conditions, list)))
             .PlayersAt(100)[0].Conditions;
 
     [TestCase(5)]

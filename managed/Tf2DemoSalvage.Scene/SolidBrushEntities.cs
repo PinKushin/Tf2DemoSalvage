@@ -24,7 +24,7 @@ public readonly record struct SolidBrush(int HeadNode, Vector3 Origin, int Entit
 /// a rotated brush entity's angles — a `func_door` slides and does not turn.
 ///
 /// **Read off the client's entities as they stand** (D283 group G): a trace meets the door where the client has it at that
-/// moment, which the timeline's recorded track only approximated.
+/// moment.
 /// </remarks>
 public sealed class SolidBrushEntities
 {

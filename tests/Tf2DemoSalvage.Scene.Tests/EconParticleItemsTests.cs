@@ -308,7 +308,7 @@ public sealed class EconParticleItemsTests
     /// **A dormant owner's item is decided as the engine decides it, not forced hidden** (B69 review B): the
     /// <c>VISIBLE_VM</c> promotion asks only that the local player own it, hold it in his view model, be watched in his eyes
     /// and be alive (econ_entity.cpp:1243-1253) — not his dormancy — so the recorder's active weapon stays on the view model
-    /// while the timeline holds him dormant, alive by his dormant record. The control: that record dead, not visible.
+    /// while the demo holds him dormant, alive by his dormant record. The control: that record dead, not visible.
     /// </summary>
     [TestCase(true, EconParticleState.VisibleViewModel)]
     [TestCase(false, EconParticleState.NotVisible)]
@@ -400,8 +400,8 @@ public sealed class EconParticleItemsTests
     }
 
     /// <summary>
-    /// **An item's facts survive new instances of equal values** (B69 fourth round, item 6): the timeline shares a player's
-    /// item list only while EVERY element equals the last frame's (<c>DemoTimeline.SameAsBefore</c>, B433), so another item
+    /// **An item's facts survive new instances of equal values** (B69 fourth round, item 6): the demo shares a player's
+    /// item list only while EVERY element equals the last frame's (<c>DemoHost.SameAsBefore</c>, B433), so another item
     /// changing — a weapon's last fire time — hands this hat a new <c>SceneItem</c>; and a rebuild hands a new own-attribute
     /// list. Each frame here gets new instances of the same values; the least of five frames allocates nothing. The control:
     /// the hat is decided with its head origin and offset.

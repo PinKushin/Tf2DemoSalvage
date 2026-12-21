@@ -32,7 +32,7 @@ public sealed class SyntheticSceneTests
         //
         // Three chosen positions make it exact. A constant fails, an axis swap fails, and a scale
         // error fails, none of which a spread heuristic distinguishes.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.Demo(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.Demo(
             SyntheticPlayer.OriginTable.NonLocal,
             tick: 66,
             (1, Player(x: 512f, y: -1024f, team: SceneTeams.Red, skin: 0)),
@@ -42,7 +42,7 @@ public sealed class SyntheticSceneTests
             // distance to the next occupied slot, so 1, 2, 5 exercises a gap that 1, 2, 3 does not.
             (5, Player(x: 0f, y: 0f, team: SceneTeams.Red, skin: 0))));
 
-        IReadOnlyList<ScenePlayer> players = timeline.PlayersAt(66);
+        IReadOnlyList<ScenePlayer> players = played.PlayersAt(66);
         players.Count.ShouldBe(3);
 
         players.Select(player => (player.X, player.Y))
@@ -70,12 +70,12 @@ public sealed class SyntheticSceneTests
             SyntheticPlayer.OriginTable.Local,
         })
         {
-            DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.Demo(
+            PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.Demo(
                 table,
                 tick: 66,
                 (1, Player(x: 640f, y: -320f, team: SceneTeams.Blu, skin: 1))));
 
-            ScenePlayer player = timeline.PlayersAt(66).ShouldHaveSingleItem();
+            ScenePlayer player = played.PlayersAt(66).ShouldHaveSingleItem();
 
             player.X.ShouldBe(640f, 0.5f, table.ToString());
             player.Y.ShouldBe(-320f, 0.5f, table.ToString());

@@ -15,7 +15,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// reset frame reads it back.
 /// </summary>
 /// <remarks>
-/// It replaces the per-demo replays that read the timeline at the reset frame (D295). It keeps nothing that depends on the
+/// It keeps nothing that depends on the
 /// watcher's settings or camera: each is applied as the reset frame reads the carry, so one changed mid-demo is right.
 /// </remarks>
 /// <param name="items">The item schema, asked each step since the install can arrive after the demo; null for none.</param>

@@ -7,12 +7,12 @@ using Tf2DemoSalvage.Core.Scene;
 namespace Tf2DemoSalvage.Scene.Tests;
 
 /// <summary>
-/// Turning the timeline's players into props the draw loop can pose.
+/// Turning the demo's players into props the draw loop can pose.
 /// </summary>
 /// <remarks>
-/// **This adapter exists because OUR timeline splits players from props, not because the engine
+/// **This adapter exists because OUR host splits players from props, not because the engine
 /// does.** In Valve a player is already a `C_BaseAnimating` in the renderables list
-/// (`clientleafsystem.h:48`) and needs no conversion; `DemoTimeline.PlayerTracks` is separate from
+/// (`clientleafsystem.h:48`) and needs no conversion; `DemoHost.PlayersInto` is separate from
 /// `Props` because a player's model is never networked — it is resolved from the installed game by
 /// `CTFPlayerClassShared::GetModelName`.
 ///

@@ -153,9 +153,8 @@ public sealed class CarriedItems : HashSet<(string ClassName, int Item)>
 /// <remarks>
 /// **The host's own decode steps, and nothing else** (<c>DemoHost.ReadDataTables</c> and its packet path):
 /// <c>SendTableParser</c>, <c>EntityDecoder</c>, an <c>EntityStateTable</c> given the server class names, the baselines
-/// routed by <c>BaselineBuilder.Route</c> (early ones once the schema arrives), and each snapshot applied. No host frame, no
-/// timeline. Measured with the `item-pass` probe: 1.6 s on z1800 and 3.2 s on a 2026 match, against 56 s and 126 s for a
-/// timeline build, with every pair the timeline holds.
+/// routed by <c>BaselineBuilder.Route</c> (early ones once the schema arrives), and each snapshot applied. No host frame.
+/// Measured with the `item-pass` probe: 1.6 s on z1800 and 3.2 s on a 2026 match.
 /// </remarks>
 public static class ItemLookAhead
 {
@@ -214,7 +213,7 @@ public static class ItemLookAhead
 
             foreach (INetMessage message in DemoStringTables.MessagesOf(command, state) ?? [])
             {
-                // The two model tables, as the timeline build keeps them, so an index resolves to the name it had then.
+                // The two model tables, so an index resolves to the name it had then.
                 switch (message)
                 {
                     case CreateStringTableMessage { Name: ModelPrecache.TableName } created:
@@ -283,7 +282,7 @@ public static class ItemLookAhead
                         continue;
                     }
 
-                    // The model the wire names, the index the timeline's `ModelFor` reads for a track: a weapon's world
+                    // The model the wire names, the index the client reads: a weapon's world
                     // model, else its model, else a rope's material (c_rope.cpp:1294-1309).
                     string? model = (entity.WorldModelIndex() ?? entity.ModelIndex() ?? entity.RopeMaterialIndex()) is { } index
                         ? precache.Path(ModelPrecache.Unpack(index, protocol))
@@ -308,7 +307,7 @@ public static class ItemLookAhead
                         pairs.Add((name, item));
 
                         // The wire as created, and again when an update carries an attribute element (B234, B754): a walk
-                        // of the whole bag on every positional delta is what the timeline's track skips too.
+                        // of the whole bag on every positional delta buys nothing.
                         if (applied.UpdateType == EntityUpdateType.Enter
                             || applied.Properties.Any(static property => property.Definition.ElementScoped))
                         {
@@ -386,7 +385,7 @@ public static class ItemLookAhead
             pairs.HeldWeapons.Add((active?.ItemDefinitionIndex(), active?.ClassName, player.PlayerClass() ?? 0));
         }
 
-        // The items a frame's player carries (the timeline's `CarriedItems`: none listed without a weapon) and his disguise
+        // The items a frame's player carries (`CarriedItems`: none listed without a weapon) and his disguise
         // weapon (`m_Shared.GetDisguiseWeapon()`, tf_hud_playerstatus.cpp:457).
         IReadOnlyList<int> weapons = player.MyWeapons();
         if (weapons.Count > 0)

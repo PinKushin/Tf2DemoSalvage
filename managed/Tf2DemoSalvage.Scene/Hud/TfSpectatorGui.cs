@@ -232,7 +232,7 @@ public sealed class TfSpectatorGui : VguiEditablePanel
 
     /// <summary>
     /// `C_BasePlayer::GetLocalPlayer()->GetTeamNumber()`. On SourceTV the local player is the SourceTV client itself, a
-    /// spectator (team 1) — so a recording whose ServerInfo names no slot the timeline found still has one, on team 1.
+    /// spectator (team 1) — so a recording whose ServerInfo names no slot the host found still has one, on team 1.
     /// </summary>
     /// <param name="state">The game state.</param>
     /// <returns>The local team.</returns>

@@ -299,8 +299,17 @@ public sealed class RecorderPredictionRestoreTests
     {
         // DT_Local (playerlocaldata.cpp:30-35, :49, :59) and DT_LocalPlayerExclusive (c_baseplayer.cpp:236, :246) are what
         // prediction restores before re-running the commands; FL_DUCKING stays the flag's.
-        ScenePlayer recorder = new(1, 10f, 20f, 30f, Team: 3, Health: 100, PlayerClass: 1, LifeState: 0, Flags: 1 | 2, MaxSpeed: 400f)
+        RecorderInputs recorder = new()
         {
+            EntityIndex = 1,
+            X = 10f,
+            Y = 20f,
+            Z = 30f,
+            Team = 3,
+            PlayerClass = 1,
+            IsAlive = true,
+            Flags = 1 | 2,
+            MaxSpeed = 400f,
             Movement = new SceneLocalMovement
             {
                 Ducked = true,
@@ -319,7 +328,7 @@ public sealed class RecorderPredictionRestoreTests
             },
         };
 
-        PredictedPlayer player = RecorderPrediction.Restore(RecorderInputs.From(recorder), intervalPerTick: 0.015f, packetTick: 3000);
+        PredictedPlayer player = RecorderPrediction.Restore(recorder, intervalPerTick: 0.015f, packetTick: 3000);
 
         player.Ducked.ShouldBeTrue();
         player.Ducking.ShouldBeFalse();
@@ -343,9 +352,9 @@ public sealed class RecorderPredictionRestoreTests
     public void Restore_WithNoDtLocal_DucksFromTheFlagAndTimesFromThePacket()
     {
         // The control: a demo without DT_Local keeps the flag-only start, and curtime falls back to the packet's tick.
-        ScenePlayer recorder = new(1, 0f, 0f, 0f, Team: 2, Health: 100, PlayerClass: 1, LifeState: 0, Flags: 2, MaxSpeed: 400f);
+        RecorderInputs recorder = new() { EntityIndex = 1, Team = 2, PlayerClass = 1, IsAlive = true, Flags = 2, MaxSpeed = 400f };
 
-        PredictedPlayer player = RecorderPrediction.Restore(RecorderInputs.From(recorder), intervalPerTick: 0.015f, packetTick: 3000);
+        PredictedPlayer player = RecorderPrediction.Restore(recorder, intervalPerTick: 0.015f, packetTick: 3000);
 
         player.Ducked.ShouldBeTrue();
         player.FlDucking.ShouldBeTrue();

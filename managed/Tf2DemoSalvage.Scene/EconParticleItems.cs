@@ -255,7 +255,7 @@ public static class EconParticleItems
     /// <summary>
     /// What an item's definition, attributes and owner decide that no frame changes, kept per item entity in
     /// <paramref name="owners"/> and answered again while the values it was made from are the same — not the instances: the
-    /// timeline hands a new <see cref="SceneItem"/> whenever any item of the player changes (B433 shares a list only while
+    /// host hands a new <see cref="SceneItem"/> whenever any item of the player changes (B433 shares a list only while
     /// every element equals) — so a repeat frame asks no hook and builds no view (B69 review 4, fourth round item 6; the
     /// target is 1000 fps). Made fresh each call with no <paramref name="owners"/>.
     /// </summary>

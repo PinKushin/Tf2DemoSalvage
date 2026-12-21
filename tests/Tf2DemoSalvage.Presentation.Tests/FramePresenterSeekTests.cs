@@ -18,7 +18,7 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// frame a tick (D270, above Valve).
 /// </summary>
 /// <remarks>
-/// The demo is one this file wrote (D38, D213): one player, and a temp entity late enough that the timeline spans a few
+/// The demo is one this file wrote (D38, D213): one player, and a temp entity late enough that the demo spans a few
 /// hundred ticks. No map is loaded, so nothing lands; asserted here is which ticks a seek shows, what is held still around
 /// them and what the log lines say.
 ///

@@ -27,7 +27,7 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 public sealed class DemoSystemsTests
 {
     [Test]
-    public void Open_WithNoTimeline_ClearsEverySourceRatherThanLeavingThem()
+    public void Open_WithNoMoments_ClearsEverySourceRatherThanLeavingThem()
     {
         // **The null path is the one that matters, and it is easy to write as an `if` that only
         // assigns when there is something to assign.** A demo whose schema failed to decode still
@@ -54,7 +54,7 @@ public sealed class DemoSystemsTests
         Systems(spectator, moment, moments, appearances, sound, playback)
             .Open(demo: null, protocol: 24, lastTick: 100, audio: null, autoPlay: false, autoPlayReason: "X");
 
-        playback.HasDemo.ShouldBeFalse("there is no timeline to run a clock over");
+        playback.HasDemo.ShouldBeFalse("there is no demo to run a clock over");
         spectator.Eyes.ShouldBeNull();
         moment.Viewmodels.ShouldBeNull();
         moments.Source.ShouldBeNull("a closed demo goes on being SAMPLED, which draws its players");
@@ -75,7 +75,7 @@ public sealed class DemoSystemsTests
     }
 
     [Test]
-    public void Open_WithNoTimeline_StillForgetsTheAppearance()
+    public void Open_WithNoMoments_StillForgetsTheAppearance()
     {
         // The appearance is FORGOTTEN rather than rebuilt, on both paths: the archives open later
         // than this, so building now caches nothing for the life of the demo.
@@ -90,7 +90,7 @@ public sealed class DemoSystemsTests
     }
 
     [Test]
-    public void Open_WithNoTimeline_ForgetsThePreviousDemosClock()
+    public void Open_WithNoMoments_ForgetsThePreviousDemosClock()
     {
         // **The clock was the one source `Open` did NOT clear**, and the test above could not see
         // it: it asserts `HasDemo` is false on a presenter that was never loaded, so the
@@ -117,7 +117,7 @@ public sealed class DemoSystemsTests
     }
 
     [Test]
-    public void Open_WithNoTimeline_StillSizesTheTransport()
+    public void Open_WithNoMoments_StillSizesTheTransport()
     {
         // **A demo has a LENGTH even when it has no clock, and this is the case that proves the
         // length was not folded into `Load`.** A recording whose schema failed to decode returns

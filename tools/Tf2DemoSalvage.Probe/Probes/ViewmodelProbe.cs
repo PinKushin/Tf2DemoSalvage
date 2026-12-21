@@ -16,7 +16,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// <remarks>
 /// **Written to answer "which tick shows the thing you saw".** The owner: *"the red sleeve was seen
 /// when i switched to the solly shotgun, so if you look for those ticks you can see it"* — and
-/// finding that by scrubbing is minutes of somebody's attention for a question the timeline can
+/// finding that by scrubbing is minutes of somebody's attention for a question the demo can
 /// answer outright.
 ///
 /// Reports the OWNER as well as the model, because the viewmodel's owner is what decides its skin
@@ -77,17 +77,17 @@ public sealed class ViewmodelProbe : IProbe
             }
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
 
         // **The recorder is the wrong subject on a SourceTV demo, and the probe ANSWERED rather
         // than failing** — entity 1 is the SourceTV, which holds nothing, so this reported "the
         // recorder never held anything matching that" for every STV file in the corpus. That is
         // half the corpus, and the half where first-person parity has to be checked at all: a POV
         // recording carries one viewmodel and never names an owner, while an STV recording carries
-        // one per player and names every one, which is the case `DemoTimeline.Viewmodel`'s owner
+        // one per player and names every one, which is the case `DemoHost.Viewmodel`'s owner
         // rule exists for. An instrument that reports absence for a whole class of input is the
         // shape `docs/memory/instrument-bugs-outnumber-decoder-bugs.md#an-empty-search-needs-a-control` is about.
-        if ((asked ?? timeline.RecorderEntityIndex) is not { } follower)
+        if ((asked ?? played.RecorderEntityIndex) is not { } follower)
         {
             output.WriteLine(
                 "The demo names no recorder, so name a player: viewmodels <demo> <player entity>.");
@@ -97,15 +97,15 @@ public sealed class ViewmodelProbe : IProbe
         output.WriteLine(
             $"{Path.GetFileName(path)} player {follower.ToString(CultureInfo.InvariantCulture)}"
             + (asked is null ? " (the recorder)" : string.Empty)
-            + $", ticks {timeline.FirstTick.ToString(CultureInfo.InvariantCulture)}"
-            + $"-{timeline.LastTick.ToString(CultureInfo.InvariantCulture)}, filter '{filter}'");
+            + $", ticks {played.FirstTick.ToString(CultureInfo.InvariantCulture)}"
+            + $"-{played.LastTick.ToString(CultureInfo.InvariantCulture)}, filter '{filter}'");
 
         string was = string.Empty;
         int changes = 0;
 
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick++)
+        for (int tick = played.FirstTick; tick <= played.LastTick; tick++)
         {
-            if (timeline.ViewmodelAt(tick, follower) is not { } weapon)
+            if (played.ViewmodelAt(tick, follower) is not { } weapon)
             {
                 continue;
             }

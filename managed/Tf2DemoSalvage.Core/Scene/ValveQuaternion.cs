@@ -8,7 +8,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// **Not <c>System.Numerics</c>, which is close and not the same.** <c>Quaternion.Slerp</c> aligns by the dot's sign rather
 /// than <c>QuaternionAlign</c>'s sums of squares and weighs by <c>sin · (1 / sin ω)</c> where Valve divides by
 /// <c>sin ω</c>, so it misses the exact input at <c>t = 0</c> and the exact aligned target at <c>t = 1</c>. Core holds it
-/// because the demo's own viewpoint interpolation (<c>ScenePropTrack</c>) needs it as much as the skeleton does.
+/// because the demo's own viewpoint interpolation (<c>DemoPlayer</c>) needs it as much as the skeleton does.
 /// </remarks>
 public static class ValveQuaternion
 {

@@ -57,20 +57,20 @@ public sealed class RosterProbe : IProbe
 
         string filter = arguments.Count > 1 ? arguments[1] : string.Empty;
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
 
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"{Path.GetFileName(path)}: {timeline.Roster.Count} roster entries"
-            + $"{(timeline.RecorderEntityIndex is { } recorder ? $", recorder entity {recorder}" : string.Empty)}"));
+            $"{Path.GetFileName(path)}: {played.Roster.Count} roster entries"
+            + $"{(played.RecorderEntityIndex is { } recorder ? $", recorder entity {recorder}" : string.Empty)}"));
 
-        if (timeline.Roster.Count == 0)
+        if (played.Roster.Count == 0)
         {
             output.WriteLine("  none — the demo carried no player_info string table at all.");
             return;
         }
 
-        foreach (PlayerInfo player in timeline.Roster.Values
+        foreach (PlayerInfo player in played.Roster.Values
             .Where(player => filter.Length == 0 ||
                 player.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
             .OrderBy(player => player.EntityIndex))

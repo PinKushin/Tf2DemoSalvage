@@ -7,7 +7,7 @@ namespace Tf2DemoSalvage.Core.Tests;
 /// </summary>
 /// <remarks>
 /// Entity 1138 (`CTFBonesaw`) of `tf2-2026-pub-pov-clean` re-enters the visible set at 8317 and 10901 (B245). Review 7
-/// forgot it there, on the premise that this reader holds no `CTFBonesaw` baseline (B896); through the timeline's route
+/// forgot it there, on the premise that this reader holds no `CTFBonesaw` baseline (B896); through the demo's route
 /// it does, and the `reentry-fields` probe traces each re-entry's `m_iState` to its baseline: 1,
 /// `WEAPON_IS_CARRIED_BY_PLAYER` (`basecombatweapon_shared.h`). `CL_CopyNewEntity` keeps the object and decodes that
 /// baseline into it (engine.dll x64 PE stamp `0x6AC41507`, `FUN_180088f40`), so the state is 1, not the ACTIVE 2 a
@@ -42,10 +42,10 @@ public sealed class ReentryWeaponStateCorpusTests
     [TestCase(21687, 2, false)]
     public void Held_TheBonesawAtAReEntry_CarriesTheStateItsBufferStates(int tick, int expected, bool hidden)
     {
-        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo(Specimen));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo(Specimen));
 
         // Carried (1), the weapon is `EF_NODRAW` and no frame draws it — the engine's answer too — so it is asked for hidden.
-        SceneProp? prop = hidden ? timeline.At(tick).HiddenProp(Bonesaw) : timeline.PropAt(tick, Bonesaw);
+        SceneProp? prop = hidden ? played.At(tick).HiddenProp(Bonesaw) : played.PropAt(tick, Bonesaw);
         ScenePose pose = prop.ShouldNotBeNull($"entity {Bonesaw} at {tick}").Pose;
 
         pose.WeaponState.ShouldBe(expected, $"entity {Bonesaw} at its re-entry at {tick}");

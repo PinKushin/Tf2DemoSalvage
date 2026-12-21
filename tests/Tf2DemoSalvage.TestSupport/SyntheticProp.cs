@@ -65,7 +65,7 @@ internal static class SyntheticProp
     /// <param name="at">The playback tick.</param>
     /// <returns>The prop's pose.</returns>
     /// <exception cref="InvalidOperationException">The prop was not drawn at that tick.</exception>
-    public static ScenePose PoseAt(DemoTimeline played, int at)
+    public static ScenePose PoseAt(PlayedDemo played, int at)
     {
         ArgumentNullException.ThrowIfNull(played);
 
@@ -195,7 +195,7 @@ internal static class SyntheticProp
     /// **The engine keeps the object and the restatement names no model** (B880 review 8): `CL_CopyNewEntity` keeps a
     /// same-serial object and decodes only what its buffers name (installed engine.dll, PE stamp `0x6AC41507`,
     /// `FUN_180088f40`, `RecvTable_Decode` `FUN_18018b740`), so the prop keeps its origin, and model index 0 is no model
-    /// (`ModelPrecache.Path(0)` is null). `DemoTimeline.RecordProp` returns before recording a pose — an update the engine
+    /// (`ModelPrecache.Path(0)` is null). `DemoHost.RecordProp` returns before recording a pose — an update the engine
     /// still runs `PreDataUpdate` for (`c_baseentity.cpp:2198`). Review 7's version restated the model and relied on this
     /// reader forgetting the origin from a baseline it did not hold (B896), a forget the engine never makes; until review 7
     /// it was a FULL packet, whose `Enter` is a new object and compares no parity (B877, B346). The parameter keeps its

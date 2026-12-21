@@ -9,10 +9,10 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <c>CDemoPlayer</c>'s view half: the packets read so far, <c>InterpolateViewpoint</c>, and the state it keeps (B56).
 /// </summary>
 /// <remarks>
-/// **One per playing viewer, never on the timeline.** A timeline is shared and locked
-/// (<c>docs/memory/a-cached-timeline-samples-for-everyone.md</c>); this is the engine's per-client state — the last
+/// **One per playing viewer.** This is
+/// the engine's per-client state — the last
 /// packet read, the parse-ahead list (+0x5d0), <c>m_bInterpolateView</c> (+0x63c), <c>m_bResetInterpolation</c>
-/// (+0x63d) and the last interpolated tick (+0x554) — and it reads the timeline's stream the way <c>ReadPacket</c>
+/// (+0x63d) and the last interpolated tick (+0x554) — and it reads the recorded packets the way <c>ReadPacket</c>
 /// (<c>0x180072ee0</c>; this file's addresses are an earlier engine.dll's — in PE stamp <c>0x6AC41507</c>
 /// <c>ReadPacket</c> is <c>0x1800741e0</c>, B873 review 12) reads the file. The playback clock is <see cref="PlaybackClock"/>, whose fractional position is
 /// what this is handed.

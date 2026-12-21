@@ -13,7 +13,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// </summary>
 /// <remarks>
 /// **The output-level assertion** (<c>docs/memory/output-level-assertion-or-it-is-not-done.md</c>): the HUD's state for
-/// each tick, as <see cref="HudStates.For"/> builds it from the timeline, through <see cref="FreezeEvents"/>. The recorder
+/// each tick, as <see cref="HudStates.For"/> builds it from the demo, through <see cref="FreezeEvents"/>. The recorder
 /// of `etf2l-12025-pov-2020-07-21` dies at tick 2008 and is in the freeze cam from about 2023 to 2095. lcor; skips
 /// without it.
 /// </remarks>
@@ -24,7 +24,7 @@ public sealed class CorpusFreezePanelTests
     [Test]
     public void Advance_ARealFreezeCam_ShowsAPlayerKillerThenStartsThenHides()
     {
-        using IEnumerator<(DemoHost Host, TimelineFrame Frame)> walk = Probe.HostTicks.Walk(Corpus.Demo(PovDemo));
+        using IEnumerator<(DemoHost Host, HostFrame Frame)> walk = Probe.HostTicks.Walk(Corpus.Demo(PovDemo));
         FreezeEvents events = new();
         List<(int Tick, SceneGameEvent Event, HudState State)> fired = [];
         Dictionary<int, HudState> states = [];
@@ -157,7 +157,7 @@ public sealed class CorpusFreezePanelTests
         }
 
         string demo = Corpus.Demo("rgl-pug-2026-08-10-pov");
-        DemoTimeline timeline = CorpusPlay.Of(demo);
+        PlayedDemo played = CorpusPlay.Of(demo);
         HudState state = HostStates.At(demo, 32800);
         ScenePlayer killer = state.Player(state.ObserverTarget).ShouldNotBeNull();
         SceneItem carried = killer.Items.ShouldNotBeNull().Single(item => item.IsWeapon && item.EntityIndex == killer.ActiveWeapon);
@@ -169,7 +169,7 @@ public sealed class CorpusFreezePanelTests
             .Attribute(schema, "paintkit_proto_def_index").ShouldNotBeNull().RawBits);
 
         List<SceneProp> props = [];
-        timeline.PropsAt(32800, props);
+        played.PropsAt(32800, props);
         SceneProp drawn = props.Single(prop => prop.EntityIndex == carried.EntityIndex);
 
         // Minimal Wear is category 2 (`EconWear_ToIntCategory`); the drawn prop's own item, 207; BLU's item view, 3, as the
@@ -185,10 +185,10 @@ public sealed class CorpusFreezePanelTests
     {
         // The nemesis input is local data, sent to the recorder alone: present for him on a POV demo (B748).
         string demo = Corpus.Demo(PovDemo);
-        DemoTimeline timeline = CorpusPlay.Of(demo);
-        int recorder = timeline.RecorderEntityIndex.ShouldNotBeNull();
+        PlayedDemo played = CorpusPlay.Of(demo);
+        int recorder = played.RecorderEntityIndex.ShouldNotBeNull();
 
-        timeline.PlayersAt(2050).Single(player => player.EntityIndex == recorder).DominatingMe.ShouldNotBeNull();
-        timeline.PlayersAt(2050).Where(player => player.EntityIndex != recorder).ShouldAllBe(player => player.DominatingMe == null);
+        played.PlayersAt(2050).Single(player => player.EntityIndex == recorder).DominatingMe.ShouldNotBeNull();
+        played.PlayersAt(2050).Where(player => player.EntityIndex != recorder).ShouldAllBe(player => player.DominatingMe == null);
     }
 }

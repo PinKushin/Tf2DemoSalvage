@@ -62,30 +62,6 @@ public sealed class ValidateModelsWiringTests
         drawn[0].ModelPath.ShouldBe(expected);
     }
 
-    /// <summary>
-    /// **An unchanged sample validated to the same model is handed last frame's copy** (B873 review 7, S5): the sample is
-    /// cached by its track, so a second frame allocates nothing for it. The control: the next frame without Pyrovision
-    /// draws the wire again, and the frame after with Pyro makes a new copy, the old one dropped.
-    /// </summary>
-    [Test]
-    public void ValidateModels_AnUnchangedSampleNextFrame_ReusesItsCopy()
-    {
-        SceneProp sample = new(1, Wire, SceneModelKind.Studio, default, Vision: new VisionModels(null, PyroModel, null, null, null, null));
-        ValidatedProps validated = new();
-        (int Vision, int WeaponVision) pyro = (VisionModels.PyroFlag, VisionModels.PyroFlag);
-
-        SceneProp first = Validated(sample, pyro, validated);
-        SceneProp second = Validated(sample, pyro, validated);
-        SceneProp plain = Validated(sample, (0, 0), validated);
-        SceneProp third = Validated(sample, pyro, validated);
-
-        first.ShouldSatisfyAllConditions(
-            () => first.ModelPath.ShouldBe(PyroModel),
-            () => second.ShouldBeSameAs(first),
-            () => plain.ShouldBeSameAs(sample),
-            () => third.ShouldNotBeSameAs(first));
-    }
-
     private const string Headset = "models/player/items/all_class/all_class_oculus_soldier.mdl";
 
     private const string HeadsetOn = "models/player/items/all_class/all_class_oculus_soldier_on.mdl";
@@ -179,13 +155,6 @@ public sealed class ValidateModelsWiringTests
         (HeadsetItem, 0) => HeadsetOnScout,
         _ => null,
     };
-
-    private static SceneProp Validated(SceneProp sample, (int Vision, int WeaponVision) frame, ValidatedProps validated)
-    {
-        List<SceneProp> drawn = [sample];
-        MomentScene.ValidateModels(drawn, [], frame, validated);
-        return drawn[0];
-    }
 
     /// <summary>
     /// **The moment source reads the watcher's cvar every frame** (`c_tf_player.cpp:8083`; review 6, item 3): a SourceTV

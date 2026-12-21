@@ -19,7 +19,7 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// (`IdTargetTraceConformanceTests`, `IdTargetTracesTests`); asserted here is who is in them, from which eye, and when
 /// nothing is traced at all.
 ///
-/// **Not here:** a building's box and a dropped weapon's collide, which need a timeline that carries them.
+/// **Not here:** a building's box and a dropped weapon's collide, which need a demo that carries them.
 /// </remarks>
 public sealed class IdTargetsTests
 {
@@ -56,10 +56,10 @@ public sealed class IdTargetsTests
 
         public int EyeAsked { get; private set; }
 
-        public HudState With(HudState state, DemoMoments? timeline, IReadOnlyList<ScenePlayer>? shown, MapLevel? level, FreeCamera? eye)
+        public HudState With(HudState state, DemoMoments? played, IReadOnlyList<ScenePlayer>? shown, MapLevel? level, FreeCamera? eye)
         {
             IdTargetFrame frame = new(
-                timeline,
+                played,
                 null,
                 null,
                 shown,

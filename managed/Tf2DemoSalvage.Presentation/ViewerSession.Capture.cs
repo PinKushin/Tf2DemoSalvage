@@ -203,9 +203,9 @@ public sealed partial class ViewerSession
     ///
     /// **It used to be reachable only at one frame, and that stopped working the day a demo could
     /// arrive late.** The block sat inside the capture countdown, guarded by
-    /// `_shotDelay == 40 &amp;&amp; _timeline is not null` — a single frame, about forty frames after the
+    /// the capture countdown at 40 and a demo being open — a single frame, about forty frames after the
     /// window opened. That was safe while a demo named on the command line was loaded inside the
-    /// constructor, so the timeline always existed by the first frame. It is not safe now: opening
+    /// constructor, so the demo always existed by the first frame. It is not safe now: opening
     /// several files lists them without loading any, so the playlist supplies the demo *after* that
     /// frame has gone, the guard fails once, and the opening state is lost for the rest of the run.
     ///

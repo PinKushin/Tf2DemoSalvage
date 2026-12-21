@@ -154,7 +154,7 @@ public sealed class FeetYawTests
     [Test]
     public void AnimState_APlayerFirstSeenMoving_HasHisFeetUnderHisEyesOnASeekToo()
     {
-        DemoTimeline demo = DemoTimeline.Build(SyntheticPlayer.DemoOfEyesOverTicks(
+        PlayedDemo demo = PlayedDemo.Build(SyntheticPlayer.DemoOfEyesOverTicks(
             0.015f, [.. Enumerable.Range(100, 101).Select(tick => (tick, (tick - 100) * 4.5f, 90f, 0f))]));
 
         demo.AnimStateAt(103).Feet.Current.ShouldBe(90f, 0.1f);

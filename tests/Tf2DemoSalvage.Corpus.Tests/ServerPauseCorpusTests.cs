@@ -32,7 +32,7 @@ public sealed class ServerPauseCorpusTests
     public void PausedTicksAt_TheGranaryPause_CountsEachPausedFrame(double tick, int paused) =>
         Timeline().AtTheEnd().Table.ShouldNotBeNull().Clock.PausedTicksAt(tick).ShouldBe(paused);
 
-    private static DemoTimeline Timeline()
+    private static PlayedDemo Timeline()
     {
         if (Corpus.Demo(Demo) is { } path)
         {

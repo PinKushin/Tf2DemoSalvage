@@ -15,7 +15,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// stamp axis) − 100 wherever the target is bracketed: stamps are server ticks at the first <c>net_Tick</c>'s offset
 /// (−4900), and X = server − 5000.
 /// </remarks>
-public sealed class ClientClockTimelineTests
+public sealed class ClientClockPlaybackTests
 {
     /// <summary>
     /// **The packet that slams the clock back moves what is drawn** — the gate for the wiring (`NoteNetTick`).
@@ -27,10 +27,10 @@ public sealed class ClientClockTimelineTests
     [Test]
     public void PropsAt_AfterAPacketSetsTheClockBack_DrawsOnTheClientsClock()
     {
-        DemoTimeline timeline = DemoTimeline.Build(StoppedServer(), new ClientInterp());
-        int delay = timeline.Interpolation.TicksAt(150);
+        PlayedDemo played = PlayedDemo.Build(StoppedServer(), new ClientInterp());
+        int delay = played.Interpolation.TicksAt(150);
 
-        float x = DrawnX(timeline, 150);
+        float x = DrawnX(played, 150);
 
         x.ShouldBe(35f - delay, 0.001f);
         x.ShouldNotBe(35f, "the control: on the demo's clock the frame would aim past the newest entry");
@@ -49,14 +49,14 @@ public sealed class ClientClockTimelineTests
     [Test]
     public void PropsAt_ADriftInsideTheLimit_DrawsAtTheFirstOffsetsTarget()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoWithMotion(
+        PlayedDemo played = PlayedDemo.Build(SyntheticProp.DemoWithMotion(
         [
             .. Enumerable.Range(100, 30).Select(Moving(4900)),
             .. Enumerable.Range(130, 30).Select(Moving(4905)),
         ]), new ClientInterp());
-        int delay = timeline.Interpolation.TicksAt(150);
+        int delay = played.Interpolation.TicksAt(150);
 
-        float x = DrawnX(timeline, 150);
+        float x = DrawnX(played, 150);
 
         x.ShouldBe(50f - delay, 0.001f);
         x.ShouldNotBe(55f - delay, "the control: review 9's per-packet stamps");
@@ -73,11 +73,11 @@ public sealed class ClientClockTimelineTests
     [Test]
     public void PropsAt_ATwoPacketTickThatSlamsTheClock_KeepsTheCreatingPacketsBirth()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoWithMotion(
+        PlayedDemo played = PlayedDemo.Build(SyntheticProp.DemoWithMotion(
             (100, 5000, 5000, 0f, true), (100, 5020, 5020, 20f, true), (101, 5021, null, null, true)), new ClientInterp());
-        int delay = timeline.Interpolation.TicksAt(100);
+        int delay = played.Interpolation.TicksAt(100);
 
-        DrawnX(timeline, 100).ShouldBe(20f - delay, 0.001f);
+        DrawnX(played, 100).ShouldBe(20f - delay, 0.001f);
     }
 
     /// <summary>
@@ -91,11 +91,11 @@ public sealed class ClientClockTimelineTests
     [Test]
     public void PropsAt_ASignonStampedWithTheServersStartTick_DrawsOnThePacketsClock()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoWithSignonClock(
+        PlayedDemo played = PlayedDemo.Build(SyntheticProp.DemoWithSignonClock(
             [(3725, 70), (3822, 119)], [.. Enumerable.Range(100, 30).Select(Moving(4900))]), new ClientInterp());
-        int delay = timeline.Interpolation.TicksAt(120);
+        int delay = played.Interpolation.TicksAt(120);
 
-        DrawnX(timeline, 120).ShouldBe(20f - delay, 0.001f);
+        DrawnX(played, 120).ShouldBe(20f - delay, 0.001f);
     }
 
     /// <summary>
@@ -118,7 +118,7 @@ public sealed class ClientClockTimelineTests
     [Test]
     public void PlayersAt_EveryFrameOfAServerPause_DrawsTheLastReceivedValue()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfAServerPause(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoOfAServerPause(
             0.015f,
             [
                 .. Enumerable.Range(0, 20).Select(tick => (tick, 1000 + tick, (float)tick, (bool?)null)),
@@ -126,9 +126,9 @@ public sealed class ClientClockTimelineTests
                 (60, 1021, 21f, false),
                 .. Enumerable.Range(61, 10).Select(tick => (tick, 961 + tick, tick - 39f, (bool?)null)),
             ]), new ClientInterp());
-        int delay = timeline.Interpolation.TicksAt(40);
+        int delay = played.Interpolation.TicksAt(40);
 
-        new[] { 19d, 20d, 21d, 40d, 60d, 70d }.Select(tick => DrawnPlayerX(timeline, tick))
+        new[] { 19d, 20d, 21d, 40d, 60d, 70d }.Select(tick => DrawnPlayerX(played, tick))
             .ShouldBe([19f - delay, 20f, 20f, 20f, 20f, 30f - delay], 0.001f);
     }
 
@@ -142,15 +142,15 @@ public sealed class ClientClockTimelineTests
     [Test]
     public void PropsAt_EveryFrameOfAServerPause_DrawsTheLastReceivedValue()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoWithMotionAndPauses(
+        PlayedDemo played = PlayedDemo.Build(SyntheticProp.DemoWithMotionAndPauses(
             [(119, true), (140, false)],
             [
                 .. Enumerable.Range(100, 20).Select(tick => (tick, 4900 + tick, (int?)null, (float?)tick, true)),
                 (140, 5020, null, 120f, true),
             ]), new ClientInterp());
-        int delay = timeline.Interpolation.TicksAt(130);
+        int delay = played.Interpolation.TicksAt(130);
 
-        new[] { 118d, 119d, 130d, 140d }.Select(tick => DrawnX(timeline, tick))
+        new[] { 118d, 119d, 130d, 140d }.Select(tick => DrawnX(played, tick))
             .ShouldBe([118f - delay, 119f, 119f, 119f - delay], 0.001f);
     }
 
@@ -167,30 +167,30 @@ public sealed class ClientClockTimelineTests
     [Test]
     public void PropsAt_AfterAnUnpauseUntilItsNextUpdate_HoldsTheLastReceivedValue()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoWithMotionAndPauses(
+        PlayedDemo played = PlayedDemo.Build(SyntheticProp.DemoWithMotionAndPauses(
             [(119, true), (140, false)],
             [
                 .. Enumerable.Range(100, 20).Select(tick => (tick, 4900 + tick, (int?)null, (float?)tick, true)),
                 .. Enumerable.Range(140, 10).Select(tick => (tick, 4880 + tick, (int?)null, (float?)null, false)),
                 (150, 5030, null, 130f, true),
             ]), new ClientInterp());
-        int delay = timeline.Interpolation.TicksAt(150);
+        int delay = played.Interpolation.TicksAt(150);
 
-        new[] { 140d, 145d, 150d }.Select(tick => DrawnX(timeline, tick)).ShouldBe([119f, 119f, 129f - delay], 0.001f);
+        new[] { 140d, 145d, 150d }.Select(tick => DrawnX(played, tick)).ShouldBe([119f, 119f, 129f - delay], 0.001f);
     }
 
-    private static float DrawnPlayerX(DemoTimeline timeline, double tick)
+    private static float DrawnPlayerX(PlayedDemo played, double tick)
     {
         List<ScenePlayer> drawn = [];
-        timeline.PlayersAt(tick, drawn);
+        played.PlayersAt(tick, drawn);
 
         return drawn.Single().X;
     }
 
-    private static float DrawnX(DemoTimeline timeline, double tick)
+    private static float DrawnX(PlayedDemo played, double tick)
     {
         List<SceneProp> drawn = [];
-        timeline.PropsAt(tick, drawn);
+        played.PropsAt(tick, drawn);
 
         return drawn.Single(prop => prop.EntityIndex == SyntheticProp.PropEntityIndex).Pose.X;
     }

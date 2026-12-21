@@ -109,7 +109,7 @@ public sealed class ModelPathsStringTablesBlockTests
     /// <summary>The model the demo's prop is drawn with at its last packet, or null when it is not drawn.</summary>
     private static string? Drawn(byte[] demo)
     {
-        DemoTimeline played = DemoTimeline.Build(demo);
+        PlayedDemo played = PlayedDemo.Build(demo);
         return played.PropsAt(played.LastTick).SingleOrDefault(prop => prop.EntityIndex == SyntheticProp.PropEntityIndex)?.ModelPath;
     }
 

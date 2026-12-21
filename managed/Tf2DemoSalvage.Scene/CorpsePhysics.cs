@@ -13,7 +13,7 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="EntityIndex">The index the corpse is drawn under.</param>
 /// <param name="Ragdoll">The model's bodies and joints.</param>
 /// <param name="Entity">The animating entity whose bones the simulation will drive.</param>
-/// <param name="BornAt">The tick this corpse died, or null when the timeline did not record it.</param>
+/// <param name="BornAt">The tick this corpse died, or null when unknown.</param>
 /// <param name="Force">The killing blow — <c>m_vecForce</c>, an impulse in kg·in/s.</param>
 /// <param name="ForceBone">Which body it landed on — <c>m_nForceBone</c>.</param>
 /// <param name="Velocity">What the corpse was already carrying — <c>m_vecRagdollVelocity</c>; for a gib, its own throw.</param>
@@ -66,7 +66,7 @@ public sealed record CorpseUpdate(int Count, (Vector3 Min, Vector3 Max)? AsleepB
 /// it, stepped once per tick. Some of its state is environment-wide — the margin-decay look counter at `env+0x13c`, the random
 /// stream, the time code — so a corpse's path depends on the others that shared the world with it, as the engine's does.
 ///
-/// **A corpse is the one drawn thing whose pose depends on its own past**, so a stepped timeline and a freshly built one cannot agree
+/// **A corpse is the one drawn thing whose pose depends on its own past**, so a play and a fresh seek cannot agree
 /// exactly. **The rule (D179, the owner's choice):** the world steps forward with the demo, and anything it cannot reach by stepping
 /// forward — a seek backwards, or a corpse whose death is behind the world's tick — rebuilds the world and replays it from the
 /// earliest death among the corpses in the moment. A corpse that has already gone is not replayed, so a rewind can differ from
@@ -167,7 +167,7 @@ public sealed class CorpsePhysics
     /// <summary>How many friction contacts hold each corpse, by entity index.</summary>
     public IReadOnlyDictionary<int, int> Contacts => _contacts;
 
-    /// <summary>The tick each corpse was seeded at — its death, when the timeline records one.</summary>
+    /// <summary>The tick each corpse was seeded at — its death, when known.</summary>
     public IReadOnlyDictionary<int, int> Born => _born;
 
     /// <summary>Where each corpse's root body was placed when it was seeded.</summary>
@@ -628,7 +628,7 @@ public sealed class CorpsePhysics
     internal CorpseUpdate? UpdateOf(int entity) => _updates.GetValueOrDefault(entity);
 
     /// <summary>
-    /// The tick a corpse is seeded at: its death when the timeline recorded one no later than now; else, for a corpse already in the
+    /// The tick a corpse is seeded at: its death when known and no later than now; else, for a corpse already in the
     /// world, the tick it was seeded at; else now.
     /// </summary>
     /// <remarks>

@@ -10,11 +10,11 @@ namespace Tf2DemoSalvage.Audio.Tests;
 /// The waves a map's soundscapes can loop, which the sound precache needs and a demo never names.
 /// </summary>
 /// <remarks>
-/// **These are invisible to the timeline, and that is the whole point of this list.** A demo carries
+/// **These are invisible to the demo, and that is the whole point of this list.** A demo carries
 /// the sounds the server told the client to play; a soundscape's loops come from the map's
 /// <c>env_soundscape</c> entities via <c>scripts/soundscapes.txt</c> and appear in no demo message.
 ///
-/// Measured on cp_process 2026-08-25: after the timeline's 395 sounds were precached,
+/// Measured on cp_process 2026-08-25: after the demo's 395 sounds were precached,
 /// `ambient/indoors.wav` still cost **103 ms in one frame** — the largest single stall left, and a
 /// soundscape wave every time.
 ///

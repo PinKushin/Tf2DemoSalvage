@@ -49,7 +49,7 @@ public sealed class ShotFeed
         return true;
     }
 
-    /// <summary>One `CTEFireBullets` as a shot: the timeline's record and the host's fire read it alike (D293).</summary>
+    /// <summary>One `CTEFireBullets` as a shot.</summary>
     /// <param name="effect">The decoded effect.</param>
     /// <param name="tick">The tick it fires on.</param>
     /// <param name="shooter">The player at an entity index as the client's list has them now, or null.</param>

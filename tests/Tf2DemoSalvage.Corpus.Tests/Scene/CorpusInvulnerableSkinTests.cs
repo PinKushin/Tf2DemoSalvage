@@ -27,7 +27,7 @@ public sealed class CorpusInvulnerableSkinTests
     [Test]
     public void Add_AnUberchargedPlayerInARealMatch_IsDrawnInHisTeamsInvulnerableSkin()
     {
-        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo(Recording));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo(Recording));
         EchoesTheClass appearance = new();
 
         List<ScenePlayer> players = [];
@@ -36,10 +36,10 @@ public sealed class CorpusInvulnerableSkinTests
         int controls = 0;
         string? first = null;
 
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick += 33)
+        for (int tick = played.FirstTick; tick <= played.LastTick; tick += 33)
         {
             players.Clear();
-            timeline.PlayersAt(tick, players);
+            played.PlayersAt(tick, players);
 
             if (!players.Any(player => player.Conditions.Has(PlayerConditions.Invulnerable)))
             {
@@ -47,7 +47,7 @@ public sealed class CorpusInvulnerableSkinTests
             }
 
             drawn.Clear();
-            PlayerProps.Add(players, drawn, appearance, NoBodygroups.Instance, curTime: timeline.At(tick).CurTime);
+            PlayerProps.Add(players, drawn, appearance, NoBodygroups.Instance, curTime: played.At(tick).CurTime);
 
             foreach (SceneProp prop in drawn)
             {

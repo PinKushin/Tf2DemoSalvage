@@ -12,7 +12,7 @@ namespace Tf2DemoSalvage.Scene;
 
 /// <summary>What the players in a demo look like, resolved once the install is open.</summary>
 /// <remarks>
-/// **This was <c>MainForm.EnsureWeaponRoles</c>** (B188, D90): walking a timeline, reading an
+/// **This was <c>MainForm.EnsureWeaponRoles</c>** (B188, D90): walking the demo, reading an
 /// archive and building an appearance. None of it is window work and none of it had a test.
 ///
 /// **It is the member that already caused a shipped regression, which is why its shape changed.**

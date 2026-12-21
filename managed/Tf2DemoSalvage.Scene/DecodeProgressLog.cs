@@ -6,7 +6,7 @@ namespace Tf2DemoSalvage.Scene;
 /// <summary>Which of a decode's progress reports become a log line: the first past each tenth, short of the end (B613).</summary>
 /// <remarks>
 /// **The decode's fractions reached the overlay and nothing else**, so the log said nothing between the demo's header line
-/// and the timeline's total: 252 s on f12 in Debug (`docs/measurements/2026-11-13-b613-load-phases.md`), long enough that
+/// and the old whole-demo build: 252 s on f12 in Debug (`docs/measurements/2026-11-13-b613-load-phases.md`), long enough that
 /// a reader of the log could not tell a slow load from a hung one. TF2's own loading screen is a fraction and a status
 /// text (`IGameUI::UpdateProgressBar( float progress, const char *statusText )`, `common/GameUI/IGameUI.h:70`); the
 /// overlay is that, and this is the same report written down, naming the demo so two loads cannot be confused.

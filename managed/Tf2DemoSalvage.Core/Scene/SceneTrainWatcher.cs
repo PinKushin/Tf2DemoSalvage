@@ -52,7 +52,7 @@ public readonly record struct SceneTrainWatcher(int Team, float Progress, int Sp
 /// `CTFHudEscort`'s two panels as the train watchers' client-side events leave them: each `CTeamTrainWatcher` against its
 /// own last state, as `OnDataChanged` compares (c_team_train_watcher.cpp), its events applied to the panels they reach: a
 /// team's, or both for team 0 (tf_hud_escort.cpp:879-881). A watcher no longer held is forgotten, so one made again starts
-/// from the constructor's values. One reader for the timeline's walk and the host (D283 group B).
+/// from the constructor's values.
 /// </summary>
 public sealed class EscortPanels
 {

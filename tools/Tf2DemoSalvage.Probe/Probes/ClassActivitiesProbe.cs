@@ -12,7 +12,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// <summary>Whether a class model declares the activities named, and what its script says of the jump (B523).</summary>
 /// <remarks>
 /// **Through `PlayerClassModels`, which is what the decode asks** — `DeclaresActivity` is the same call
-/// `ClassAnimation.HasCrouchWalk` makes, and `ScriptOf` the same script the timeline's `HandleJumping` reads. The
+/// `ClassAnimation.HasCrouchWalk` makes, and `ScriptOf` the same script the demo's `HandleJumping` reads. The
 /// question it was written for: the decode said a soldier's script sets `DontDoNewJump`, so `HandleJumping` leaves
 /// `ACT_MP_JUMP` (`tf_playeranimstate.cpp:1528`) — does `soldier.mdl` have a sequence for what the weapon table makes
 /// of it? It does not, which is what exposed the reading as wrong: the key is commented out in the shipped script.

@@ -20,7 +20,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// <remarks>
 /// **The next packet is the control, and it is the server's own answer.** Its acknowledgement covers exactly the
 /// commands prediction re-ran, so a faithful port lands on the velocity it carries; holding the last packet's velocity —
-/// what the timeline did before — is the baseline prediction has to beat. The 2009 POV badlands demo is chosen because
+/// what the demo did before — is the baseline prediction has to beat. The 2009 POV badlands demo is chosen because
 /// its packets arrive every three or four ticks, so there are commands to re-run; the 2013 one acknowledges every
 /// command in the packet that follows it and prediction would add nothing.
 ///

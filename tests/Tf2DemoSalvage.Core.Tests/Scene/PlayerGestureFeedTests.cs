@@ -420,7 +420,7 @@ public sealed class PlayerGestureFeedTests
 
     /// <remarks>
     /// **Everything `ClearAnimationState` resets, for the player it names and nobody else** — the same call
-    /// the timeline makes on every tick a player is not being animated: dead, `EF_NODRAW` or dormant
+    /// the demo makes on every tick a player is not being animated: dead, `EF_NODRAW` or dormant
     /// (`multiplayer_animstate.cpp:1381-1395`).
     /// </remarks>
     [Test]

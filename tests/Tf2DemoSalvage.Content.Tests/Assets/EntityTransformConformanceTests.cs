@@ -35,7 +35,7 @@ namespace Tf2DemoSalvage.Content.Tests.Assets;
 /// **This project implemented branches 1 and 2 and treated "has a parent" as "is bone-merged"**, so
 /// branch 3 — ordinary parenting — had no home. Measured on `cp_fulgur`: every gate is an invisible
 /// `func_door` with a visible <c>prop_dynamic</c> parented to it, and all six grate props sit at
-/// <c>(0, 0, 0)</c> because the timeline zeroes a parented entity's origin and then looks for a
+/// <c>(0, 0, 0)</c> because the demo zeroes a parented entity's origin and then looks for a
 /// skeleton the door does not have. 49 of 1228 entities on that map declare a parent.
 ///
 /// **The angle shortcut is part of the mechanism, not an optimisation to skip.** A child with zero

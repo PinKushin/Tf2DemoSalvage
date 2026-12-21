@@ -554,10 +554,10 @@ public sealed class BurstEffects
 
     private long Part(string name, long since) => FrameParts.Lap(Parts, name, since);
 
-    /// <summary>Frames that searched the timeline for what to offer, ever (finding 82).</summary>
+    /// <summary>Frames that searched for what to offer, ever (finding 82).</summary>
     internal long Searches { get; private set; }
 
-    /// <summary>Time spent searching the timeline for this frame's bursts, in stopwatch ticks (finding 82).</summary>
+    /// <summary>Time spent searching for this frame's bursts, in stopwatch ticks (finding 82).</summary>
     internal long SearchTicks { get; private set; }
 
     /// <summary>Time spent starting and stepping the bursts found, in stopwatch ticks (finding 82).</summary>
@@ -596,7 +596,7 @@ public sealed class BurstEffects
         int tick = frame.Tick;
         FreeCamera viewing = frame.Viewing;
 
-        // **Timed, both halves, where they run** (finding 82, B243): finding what the timeline offers this frame, and
+        // **Timed, both halves, where they run** (finding 82, B243): finding what the host offers this frame, and
         // stepping the bursts it found.
         long searchingAt = System.Diagnostics.Stopwatch.GetTimestamp();
 
@@ -1039,7 +1039,8 @@ public sealed class BurstEffects
     /// </code>
     /// The ragdoll owns it, so it follows the `head` attachment of the drawn body, which a decapitated corpse answers with
     /// the head left on (`GetAttachment`, `:1321-1333`), and it is offered while the body is posed. A finished one is not
-    /// offered while playing, as an owned dispatch is not (finding 86). **The corpses are the client's.** The bleeding places are listed as the list
+    /// offered while playing, as an owned dispatch is not (finding 86). **The corpses are the client's.** The bleeding
+    /// places are listed as the list grows, so a frame walks only them; a list replaced or shorter is listed again.
     /// *Interpolated:* `UseSillyGibs` is false (no `-sillygibs`, an ordinary client's violence, and no Pyrovision, which is
     /// not built), and the corpse's own team stands for its found player's.
     /// </remarks>
@@ -2158,7 +2159,7 @@ public sealed class BurstEffects
             // **Released in the frame its owner's dormancy changed: removed, not faded** (B69 d). `StopEmission`'s
             // `bRemoveInstantly` is `m_iDormancyChangedAtFrame == gpGlobals->framecount` (particle_property.cpp:251-281), the
             // stamp `OwnerSetDormantTo` writes (:465-475). Left unoffered, its instant stop removes it. *Interpolated:* a frame
-            // is read as the tick it shows, the dormancy as the timeline holds it there.
+            // is read as the tick it shows, the dormancy as the host holds it there.
             if (run.Released && dormantAt is not null && dormantAt(run.Owner, tick) != dormantAt(run.Owner, tick - 1))
             {
                 continue;
@@ -2533,7 +2534,7 @@ public sealed class BurstEffects
         // effect once, when its dispatch arrives (`C_TEEffectDispatch::PostDataUpdate`, c_te_effect_dispatch.cpp:146-154),
         // and updates only the effects it holds (`CParticleProperty::UpdateParticleEffect`, particle_property.cpp:507-519).
         // Both drops are for good while playing: gone stays gone until a landed frame clears `_spent`, and a tick past the
-        // fade only grows. A landed frame — or a new timeline, which cleared `_owned` — starts again from the first.
+        // fade only grows. A landed frame — or a new demo, which cleared `_owned` — starts again from the first.
         if (!played || WalkEveryOwnedDispatch)
         {
             _liveOwned.Clear();
@@ -2596,7 +2597,7 @@ public sealed class BurstEffects
         }
     }
 
-    /// <summary>An owned dispatch's dormancy question, made once per dispatch and timeline rather than once a frame (B577).</summary>
+    /// <summary>An owned dispatch's dormancy question, made once per dispatch and demo rather than once a frame (B577).</summary>
     private static Func<int, bool> DormantAt(EntityDormancy? dormancy, int owner) =>
         dormancy is null ? static _ => false : at => dormancy.IsDormant(owner, at);
 

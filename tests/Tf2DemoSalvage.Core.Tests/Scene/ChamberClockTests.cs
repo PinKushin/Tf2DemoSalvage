@@ -31,12 +31,12 @@ public sealed class ChamberClockTests
     [Test]
     public void Build_WhenTheGoalTubeFirstDiffers_StampsThatMoment()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.Demo(
+        PlayedDemo played = PlayedDemo.Build(SyntheticProp.Demo(
             clientSideAnimation: false,
             (Tick: 0, Sequence: 0, Parity: 0, FrameReset: 0, NoInterp: 0, GoalTube: 0),
             (Tick: 660, Sequence: 0, Parity: 0, FrameReset: 0, NoInterp: 0, GoalTube: 1)));
 
-        Started(timeline, at: 660).ShouldBeGreaterThan(
+        Started(played, at: 660).ShouldBeGreaterThan(
             0d,
             "the rotation began when the goal changed, not when the recording opened");
     }
@@ -49,20 +49,20 @@ public sealed class ChamberClockTests
     [Test]
     public void Build_WhileTheTubesStayApart_KeepsTheFirstStamp()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.Demo(
+        PlayedDemo played = PlayedDemo.Build(SyntheticProp.Demo(
             clientSideAnimation: false,
             (Tick: 0, Sequence: 0, Parity: 0, FrameReset: 0, NoInterp: 0, GoalTube: 0),
             (Tick: 660, Sequence: 0, Parity: 0, FrameReset: 0, NoInterp: 0, GoalTube: 1),
             (Tick: 1320, Sequence: 1, Parity: 1, FrameReset: 0, NoInterp: 0, GoalTube: 1)));
 
-        double first = Started(timeline, at: 660);
+        double first = Started(played, at: 660);
 
         // **Non-zero FIRST, because equality alone passes when nothing is stamped at all.** With
         // the assignment deleted both reads are zero and `ShouldBe` holds vacuously — found by
         // sabotage, and it is the difference between catching a REWRITE and catching an absence.
         first.ShouldBeGreaterThan(0d, "the clock was stamped when the goal first differed");
 
-        Started(timeline, at: 1320).ShouldBe(
+        Started(played, at: 1320).ShouldBe(
             first, "the chamber is still turning from the same moment it set off");
     }
 
@@ -74,12 +74,12 @@ public sealed class ChamberClockTests
     [Test]
     public void Build_WhenTheTubesNeverDiffer_NeverStamps()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.Demo(
+        PlayedDemo played = PlayedDemo.Build(SyntheticProp.Demo(
             clientSideAnimation: false,
             (Tick: 0, Sequence: 0, Parity: 0, FrameReset: 0, NoInterp: 0, GoalTube: 0),
             (Tick: 660, Sequence: 1, Parity: 1, FrameReset: 0, NoInterp: 0, GoalTube: 0)));
 
-        Started(timeline, at: 660).ShouldBe(0d);
+        Started(played, at: 660).ShouldBe(0d);
     }
 
     /// <remarks>
@@ -89,23 +89,23 @@ public sealed class ChamberClockTests
     [Test]
     public void Build_ATurningChamber_CarriesBothTubes()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.Demo(
+        PlayedDemo played = PlayedDemo.Build(SyntheticProp.Demo(
             clientSideAnimation: false,
             (Tick: 0, Sequence: 0, Parity: 0, FrameReset: 0, NoInterp: 0, GoalTube: 0),
             (Tick: 660, Sequence: 0, Parity: 0, FrameReset: 0, NoInterp: 0, GoalTube: 4)));
 
         (int Current, int Goal, double StartedSeconds) chamber =
-            Chamber(timeline, at: 660).ShouldNotBeNull();
+            Chamber(played, at: 660).ShouldNotBeNull();
 
         chamber.Current.ShouldBe(0);
         chamber.Goal.ShouldBe(4);
     }
 
     /// <summary>When the chamber showing at that tick began turning.</summary>
-    private static double Started(DemoTimeline timeline, int at) =>
-        Chamber(timeline, at).ShouldNotBeNull().StartedSeconds;
+    private static double Started(PlayedDemo played, int at) =>
+        Chamber(played, at).ShouldNotBeNull().StartedSeconds;
 
     /// <summary>The chamber the pose at that tick carries.</summary>
-    private static (int Current, int Goal, double StartedSeconds)? Chamber(DemoTimeline timeline, int at) =>
-        timeline.PropsAt(at).Single(prop => prop.EntityIndex == Prop).Pose.Chamber;
+    private static (int Current, int Goal, double StartedSeconds)? Chamber(PlayedDemo played, int at) =>
+        played.PropsAt(at).Single(prop => prop.EntityIndex == Prop).Pose.Chamber;
 }

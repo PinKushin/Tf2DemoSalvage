@@ -23,7 +23,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 ///
 /// inside <c>BEGIN_NETWORK_TABLE_NOBASE( CBeam, DT_Beam )</c> (`:147`). **NOBASE is the whole story**: the table inherits
 /// nothing from <c>DT_BaseEntity</c> and declares its own copies of the model, origin, parent and render state, so every
-/// accessor that reads only <c>DT_BaseEntity</c> answered null for a beam — and the timeline drops an entity with no model.
+/// accessor that reads only <c>DT_BaseEntity</c> answered null for a beam — and the demo drops an entity with no model.
 /// </remarks>
 public sealed class BeamStateConformanceTests
 {
@@ -119,7 +119,7 @@ public sealed class BeamStateConformanceTests
     /// <remarks>
     /// **The model, the render state and the parent are the ENTITY's members, received through the beam's own table**
     /// — <c>RecvPropInt( RECVINFO(m_nModelIndex) )</c> and its neighbours inside the NOBASE table. Read only from
-    /// <c>DT_BaseEntity</c>, a beam has no model, so <c>DemoTimeline</c> refused it a track: 18,942 beams across the
+    /// <c>DT_BaseEntity</c>, a beam has no model, so the reader dropped it: 18,942 beams across the
     /// corpus, none drawn.
     /// </remarks>
     [Test]

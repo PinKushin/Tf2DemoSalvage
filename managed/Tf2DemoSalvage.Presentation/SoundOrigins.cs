@@ -103,7 +103,7 @@ internal static class SoundOrigins
 
     /// <summary>The same over any pose lookup, so a test can drive it.</summary>
 
-    /// <summary>The timeline's lookup over any pose lookup, so a test can drive it.</summary>
+    /// <summary>The lookup over any pose lookup, so a test can drive it.</summary>
     /// <param name="poseOf">An entity's pose and model at a tick, or null when the client would answer nothing.</param>
     /// <param name="brushes">The map's brush models.</param>
     /// <param name="read">

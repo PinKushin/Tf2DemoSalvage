@@ -10,8 +10,8 @@ namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>One player's recorded origin, eye angles, health and life state tick by tick, and the director's shot in force (B535).</summary>
 /// <remarks>
-/// **The recorded frame, `DemoTimeline.PlayersAt( int )`** — the newest state on that tick, which is what a HUD prints
-/// and what a paused frame draws; a playing frame draws an interpolation delay behind it. One timeline, every tick asked
+/// **The recorded frame, `DemoHost.PlayersAt( int )`** — the newest state on that tick, which is what a HUD prints
+/// and what a paused frame draws; a playing frame draws an interpolation delay behind it. One demo, every tick asked
 /// for, where `moment-dump` builds one a tick. The director's column is `DirectorAt`: `-` on a demo with no director.
 /// </remarks>
 public sealed class PlayerTrackProbe : IProbe
@@ -35,7 +35,7 @@ public sealed class PlayerTrackProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
         int entity = int.Parse(arguments[1], CultureInfo.InvariantCulture);
         int from = int.Parse(arguments[2], CultureInfo.InvariantCulture);
         int to = int.Parse(arguments[3], CultureInfo.InvariantCulture);
@@ -47,7 +47,7 @@ public sealed class PlayerTrackProbe : IProbe
         {
             bool found = false;
 
-            foreach (ScenePlayer player in timeline.PlayersAt(tick))
+            foreach (ScenePlayer player in played.PlayersAt(tick))
             {
                 if (player.EntityIndex != entity)
                 {

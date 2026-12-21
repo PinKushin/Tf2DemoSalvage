@@ -173,7 +173,7 @@ public sealed class MapProvider : IDisposable
     /// <summary>Finds a map, and says which of two failures happened when it cannot.</summary>
     /// <param name="mapName">The map the demo names.</param>
     /// <param name="checksum">
-    /// The demo's <c>DemoTimeline.MapHash</c> (never <c>MapCrc</c>, an unidentified field — finding
+    /// The demo's <c>ServerInfo</c> map hash (never <c>MapCrc</c>, an unidentified field — finding
     /// 43), or null to accept whatever copy is on disk. A Valve map keeps its name across an update,
     /// so a name match alone says nothing about the version.
     /// </param>

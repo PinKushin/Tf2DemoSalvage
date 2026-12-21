@@ -91,13 +91,13 @@ public sealed class CarriedProbe : IProbe
             + $"game {folder ?? "NOT FOUND — every model lookup will answer null"}");
 
         GameContent game = ProbeInstall.Game(output);
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), game);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), game);
 
         List<ScenePlayer> players = [];
-        timeline.PlayersAt(tick, players);
+        played.PlayersAt(tick, players);
 
         List<SceneProp> props = [];
-        timeline.PropsAt(tick, props);
+        played.PropsAt(tick, props);
 
         // **The scene's own answer, third person** (B770 review): every filter in the order `MomentScene.Build` runs them,
         // so the last column cannot disagree with the viewer the way a chain rebuilt here could. The columns before it only
@@ -112,8 +112,8 @@ public sealed class CarriedProbe : IProbe
                 FirstPerson: false,
                 Followed: null,
                 EyeCamera: null,
-                IntervalPerTick: timeline.IntervalPerTick,
-                ViewmodelFieldOfView: 54f) { Recorder = timeline.RecorderEntityIndex });
+                IntervalPerTick: played.IntervalPerTick,
+                ViewmodelFieldOfView: 54f) { Recorder = played.RecorderEntityIndex });
         HashSet<int> sceneDraws = [.. scene.Drawn.Select(prop => prop.EntityIndex)];
 
         new WeaponPropModels().Resolve(props, players, game.Weapons.For, game.Weapons.WorldDisplayModel);

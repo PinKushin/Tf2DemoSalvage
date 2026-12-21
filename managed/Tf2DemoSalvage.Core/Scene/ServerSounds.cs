@@ -5,7 +5,7 @@ using Tf2DemoSalvage.Core.Net;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
-/// <summary>An `svc_Sounds` as scene sounds, read once for the host, the look-ahead and the timeline (D283 group C).</summary>
+/// <summary>An `svc_Sounds` as scene sounds, read once for the host and the look-ahead (D283 group C).</summary>
 internal static class ServerSounds
 {
     /// <summary>`SND_IGNORE_PHONEMES`, soundflags.h:128.</summary>

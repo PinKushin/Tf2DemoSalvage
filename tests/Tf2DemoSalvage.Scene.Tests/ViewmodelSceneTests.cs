@@ -73,7 +73,7 @@ public sealed class ViewmodelSceneTests
     [Test]
     public void Build_AViewmodelThatNamesNoOwner_DrawsInTheFirstFamily()
     {
-        // **An era demo does not always send `m_hOwner`** — `DemoTimeline._viewmodelsNameOwners`
+        // **An era demo does not always send `m_hOwner`** — `DemoHost._viewmodelsNameOwners`
         // exists for exactly that — so the team cannot be asked for and family 0 is the honest
         // answer. The same rule `PlayerSkin.ForTeam` applies to a player whose team is not yet
         // known, rather than flashing them blue for a tick.

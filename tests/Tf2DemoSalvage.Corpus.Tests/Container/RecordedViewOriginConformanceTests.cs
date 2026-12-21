@@ -34,7 +34,7 @@ namespace Tf2DemoSalvage.Core.Tests.Container;
 /// ticks on the 2007 specimen alone.
 ///
 /// **While the recorder is DEAD the two part company**, because the camera follows whoever they
-/// are spectating and this project's timeline holds a dead player's last position instead. Three
+/// are spectating and this project's demo holds a dead player's last position instead. Three
 /// of the four demos carrying dead ticks still measure zero — the recorder was watching from near
 /// where they fell — and the 2009 badlands demo measures −168.97, which is somebody spectating
 /// across the map. That is why the identity above is stated for living ticks and asserted over
@@ -74,7 +74,7 @@ public sealed class RecordedViewOriginConformanceTests
                 continue;
             }
 
-            DemoTimeline timeline = CorpusPlay.Of(path);
+            PlayedDemo played = CorpusPlay.Of(path);
 
             // The median rise over every tick where both paths spoke, so one odd frame — a
             // respawn, a teleport, a tick either path lacks — cannot decide the answer.
@@ -89,7 +89,7 @@ public sealed class RecordedViewOriginConformanceTests
                 // conclusion. See docs/memory/nullable-pattern-on-a-struct-is-dead-code.md.
                 List<ScenePlayer> matches =
                 [
-                    .. timeline.PlayersAt(tick)
+                    .. played.PlayersAt(tick)
                         .Where(player => player.EntityIndex == slot + 1),
                 ];
 
@@ -181,7 +181,7 @@ public sealed class RecordedViewOriginConformanceTests
                 continue;
             }
 
-            DemoTimeline timeline = CorpusPlay.Of(path);
+            PlayedDemo played = CorpusPlay.Of(path);
             List<float> alive = [];
             List<float> dead = [];
 
@@ -189,7 +189,7 @@ public sealed class RecordedViewOriginConformanceTests
             {
                 List<ScenePlayer> matches =
                 [
-                    .. timeline.PlayersAt(tick).Where(player => player.EntityIndex == slot + 1),
+                    .. played.PlayersAt(tick).Where(player => player.EntityIndex == slot + 1),
                 ];
 
                 if (matches.Count == 0)
@@ -217,13 +217,13 @@ public sealed class RecordedViewOriginConformanceTests
         // **Measured 2026-08-19, and the answer is that it does NOT hold while dead.** Four
         // point-of-view demos carry dead ticks; three give a median difference of zero and the
         // 2009 badlands demo gives −168.97. The recorder was spectating someone across the map,
-        // and this project's own timeline HOLDS a dead player's last position rather than
+        // and this project's own demo HOLDS a dead player's last position rather than
         // following the camera — so the two quantities genuinely part company.
         //
         // Asserted as "at least one demo diverges" rather than as a number, because the size of
         // the divergence is a fact about where somebody happened to be standing. What is being
         // pinned is that the identity is alive-only: a future change that made the dead case agree
-        // everywhere would mean the timeline had started following the spectated target, which is
+        // everywhere would mean the demo had started following the spectated target, which is
         // a real behavioural change and should not pass silently.
         //
         // **The 2009 badlands demo is still the only witness** (2026-10-29): the seven scripted

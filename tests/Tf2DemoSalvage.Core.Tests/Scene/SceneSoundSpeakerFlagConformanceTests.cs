@@ -4,7 +4,7 @@ using Tf2DemoSalvage.Core.Scene;
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
 /// <summary>
-/// <c>SND_SPEAKER</c>, bit 6 of a sound's flags (<c>soundflags.h:125</c>), reaches the timeline's sound (B724).
+/// <c>SND_SPEAKER</c>, bit 6 of a sound's flags (<c>soundflags.h:125</c>), reaches the demo's sound (B724).
 /// </summary>
 /// <remarks>
 /// <c>env_microphone</c> sets it on what it plays again through its speaker (<c>envmicrophone.cpp:479</c>), the flags
@@ -42,18 +42,18 @@ public sealed class SceneSoundSpeakerFlagConformanceTests
 
         (byte[] body, int bits) = SoundEncoder.Encode([sound], Modern);
 
-        // After the signon's server info, as the timeline reads it: a packet written without one is read at protocol 0
-        // and its sound never arrives. A demo with no dem_datatables builds an empty timeline, so it carries a schema,
+        // After the signon's server info, as the demo reads it: a packet written without one is read at protocol 0
+        // and its sound never arrives. A demo with no dem_datatables plays nothing, so it carries a schema,
         // which nothing here uses.
         ServerInfoMessage serverInfo = ServerInfo();
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticDemo.From(
+        PlayedDemo whole = PlayedDemo.Build(SyntheticDemo.From(
             Modern,
             SyntheticDemo.Packet(Modern, 0, serverInfo),
             SyntheticDemo.DataTables(SyntheticBeam.Schema()),
             SyntheticDemo.PacketAfter(serverInfo, 10, new SoundsMessage(IsReliable: false, Count: 1, BodyBits: bits, Body: body))));
 
         // The entity index is the control: the sound arrived, and decoded at the width it was written at.
-        SceneSound played = timeline.Sounds.ShouldHaveSingleItem();
+        SceneSound played = whole.Sounds.ShouldHaveSingleItem();
         played.EntityIndex.ShouldBe(55);
         played.ThroughSpeaker.ShouldBe(expected);
     }

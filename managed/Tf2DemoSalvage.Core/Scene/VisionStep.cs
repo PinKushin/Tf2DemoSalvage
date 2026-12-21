@@ -250,7 +250,7 @@ internal sealed class VisionStep(IModelFacts facts)
     /// </summary>
     /// <param name="spectatePyrovision">
     /// The watcher's `tf_spectate_pyrovision` as this render reads it, which <see cref="Vision"/> and
-    /// <see cref="WeaponVision"/> include (<see cref="LocalVisionFlags.With"/>); the timeline's build reads none.
+    /// <see cref="WeaponVision"/> include (<see cref="LocalVisionFlags.With"/>).
     /// </param>
     /// <returns>The flags, without the watcher's cvar.</returns>
     public LocalVisionFlags Render(bool spectatePyrovision = false)

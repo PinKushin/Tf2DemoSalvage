@@ -33,26 +33,4 @@ public sealed class MonitorViewConformanceTests
 
         (view.Aspect, view.FarZ).ShouldBe((16f / 9f, 28_000f));
     }
-
-    private static readonly SceneFog Own = new(192f, 1024f, 0.1f, 0.2f, 0.3f, 1f);
-
-    private static readonly SceneFog World = new(100f, 1100f, 0.4f, 0.5f, 0.6f, 1f);
-
-    private static readonly SceneFog Drawn = new(50f, 500f, 0.7f, 0.8f, 0.9f, 0.5f, Radial: true);
-
-    /// <summary>
-    /// The fog the monitor draws through: what the host's walk drew (`DrawOneMonitor`, `viewrender.cpp:3168-3238`), where it
-    /// walked, a null there being no fog and not the view's; otherwise, on the timeline, the camera's own or the view's.
-    /// The far plane stays the camera's own fog end (`:3207`).
-    /// </summary>
-    [Test]
-    public void Fog_DrawnByTheHostOrNot_IsTheHostsElseTheCamerasElseTheWorlds()
-    {
-        (MonitorView.Fog(Mirror(false, Own) with { HasDrawnFog = true, DrawnFog = Drawn }, World),
-         MonitorView.Fog(Mirror(false, null) with { HasDrawnFog = true }, World),
-         MonitorView.Fog(Mirror(false, Own), World),
-         MonitorView.Fog(Mirror(false, null), World),
-         MonitorView.Camera(Mirror(false, Own) with { HasDrawnFog = true, DrawnFog = Drawn }, Main).FarZ)
-            .ShouldBe(((SceneFog?)Drawn, (SceneFog?)null, (SceneFog?)Own, (SceneFog?)World, 1024f));
-    }
 }

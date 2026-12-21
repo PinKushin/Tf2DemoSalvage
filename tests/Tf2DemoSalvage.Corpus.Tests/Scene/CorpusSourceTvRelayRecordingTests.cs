@@ -19,10 +19,10 @@ public sealed class CorpusSourceTvRelayRecordingTests
     [TestCase("pcgs_tcm-vs-crack-28092008-badlands-srctv")]
     public void PreRead_ARelayClientsRecording_IsSourceTvWithNoRecordedView(string demo)
     {
-        DemoTimeline timeline = CorpusPlay.Of(Corpus.Demo(demo));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo(demo));
 
-        timeline.PreRead.IsSourceTv.ShouldBeTrue("the condition: svc_ServerInfo says SourceTV");
-        timeline.PreRead.HasRecordedView.ShouldBeFalse();
-        timeline.At(timeline.FirstTick + 100).Viewpoint.ShouldBeNull("first person reads the viewpoint: the relay's is not one");
+        played.PreRead.IsSourceTv.ShouldBeTrue("the condition: svc_ServerInfo says SourceTV");
+        played.PreRead.HasRecordedView.ShouldBeFalse();
+        played.At(played.FirstTick + 100).Viewpoint.ShouldBeNull("first person reads the viewpoint: the relay's is not one");
     }
 }

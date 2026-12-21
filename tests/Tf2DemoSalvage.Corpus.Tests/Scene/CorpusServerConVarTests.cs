@@ -10,7 +10,7 @@ using Tf2DemoSalvage.Scene;
 namespace Tf2DemoSalvage.Core.Tests.SceneConVars;
 
 /// <summary>
-/// That a real demo's replicated ConVars reach the timeline, and that a vanilla one changes nothing.
+/// That a real demo's replicated ConVars reach the demo, and that a vanilla one changes nothing.
 /// </summary>
 /// <remarks>
 /// **This is the assertion the unit tests cannot make.** `ServerConVarsTests` proves the type works
@@ -50,13 +50,13 @@ public sealed class CorpusServerConVarTests
     [Test]
     public void ServerConVars_OnAnStvDemo_CarryWhatTheServerActuallySent()
     {
-        DemoTimeline timeline = TimelineOf(StvDemo);
+        PlayedDemo played = Played(StvDemo);
 
         // **`sv_skyname` rather than a count**, because a count is satisfied by any six values and
         // this names one the server genuinely set. It is also the one that proves the pairing
         // survived: a decoder that lost the name/value alignment would answer with a tick limit or
         // a physics flag here.
-        timeline.ServerConVars.Value("sv_skyname")
+        played.ServerConVars.Value("sv_skyname")
             .ShouldNotBeNullOrWhiteSpace("this recording's server named its skybox");
     }
 
@@ -70,14 +70,14 @@ public sealed class CorpusServerConVarTests
     [Test]
     public void ServerConVars_OnAVanillaDemo_LeaveEveryMovementConVarAtItsDefault()
     {
-        DemoTimeline timeline = TimelineOf(VanillaStvDemo);
+        PlayedDemo played = Played(VanillaStvDemo);
 
-        timeline.ServerConVars.Changed.ShouldBeEmpty(
+        played.ServerConVars.Changed.ShouldBeEmpty(
             "no era specimen was recorded on a server that changed movement");
 
-        timeline.ServerConVars.Number("sv_maxspeed").ShouldBe(320f);
-        timeline.ServerConVars.Number("sv_specspeed").ShouldBe(3f);
-        timeline.ServerConVars.Number("cl_forwardspeed").ShouldBe(450f);
+        played.ServerConVars.Number("sv_maxspeed").ShouldBe(320f);
+        played.ServerConVars.Number("sv_specspeed").ShouldBe(3f);
+        played.ServerConVars.Number("cl_forwardspeed").ShouldBe(450f);
     }
 
     /// <summary>That a demo carrying no such message still answers with the defaults.</summary>
@@ -89,10 +89,10 @@ public sealed class CorpusServerConVarTests
     [Test]
     public void ServerConVars_OnADemoThatSendsNoConVars_AreValvesDefaults()
     {
-        DemoTimeline timeline = TimelineOf(PovDemo);
+        PlayedDemo played = Played(PovDemo);
 
-        timeline.ServerConVars.Number("sv_maxspeed").ShouldBe(320f);
-        timeline.ServerConVars.Changed.ShouldBeEmpty();
+        played.ServerConVars.Number("sv_maxspeed").ShouldBe(320f);
+        played.ServerConVars.Changed.ShouldBeEmpty();
     }
 
     /// <summary>That every ConVar the server sent is answerable, not only the declared few.</summary>
@@ -109,9 +109,9 @@ public sealed class CorpusServerConVarTests
     [Test]
     public void ServerConVars_ForANameNothingDeclares_KeepWhatTheServerSent()
     {
-        DemoTimeline timeline = TimelineOf(StvDemo);
+        PlayedDemo played = Played(StvDemo);
 
-        timeline.ServerConVars.Value("sv_turbophysics")
+        played.ServerConVars.Value("sv_turbophysics")
             .ShouldNotBeNull("an undeclared ConVar the server sent is kept, not dropped");
     }
 
@@ -125,12 +125,12 @@ public sealed class CorpusServerConVarTests
     [Test]
     public void ServerConVarsAt_TheFirstTick_IsWhatTheSignonSent()
     {
-        DemoTimeline timeline = TimelineOf(StvDemo);
-        string? sent = timeline.ServerConVars.Value("sv_turbophysics");
+        PlayedDemo played = Played(StvDemo);
+        string? sent = played.ServerConVars.Value("sv_turbophysics");
 
         sent.ShouldNotBeNull("the control: the signon sent it");
-        timeline.ServerConVarsAt(0).Value("sv_turbophysics").ShouldBe(sent);
+        played.ServerConVarsAt(0).Value("sv_turbophysics").ShouldBe(sent);
     }
 
-    private static DemoTimeline TimelineOf(string name) => CorpusPlay.Of(Corpus.Demo(name));
+    private static PlayedDemo Played(string name) => CorpusPlay.Of(Corpus.Demo(name));
 }

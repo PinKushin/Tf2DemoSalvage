@@ -8,7 +8,7 @@ using Tf2DemoSalvage.Core.Scene;
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
 /// <summary>
-/// A fog controller written into a demo, decoded off the wire into the timeline's fog sample.
+/// A fog controller written into a demo, decoded off the wire into the host's fog.
 /// </summary>
 /// <remarks>
 /// **The send table is Valve's**, <c>fogcontroller.cpp:78-88</c>:
@@ -67,11 +67,11 @@ public sealed class FogSampleDecodeTests
     public void FogSamples_TheSameControllerWithFogDisabled_IsEmpty()
     {
         // The control: one property changed, and the sample the two tests above read is gone — so it came from this
-        // entity's decoded values, not from a default the timeline holds anyway.
-        DemoTimeline.Build(Demo(enable: 0, ViaductColour, start: 0f, end: 6500f, density: 1f)).AtTheEnd().WorldFog.ShouldBeNull();
+        // entity's decoded values, not from a default the demo holds anyway.
+        PlayedDemo.Build(Demo(enable: 0, ViaductColour, start: 0f, end: 6500f, density: 1f)).AtTheEnd().WorldFog.ShouldBeNull();
     }
 
-    private static SceneFog OnlyFog(byte[] demo) => DemoTimeline.Build(demo).AtTheEnd().WorldFog.ShouldNotBeNull();
+    private static SceneFog OnlyFog(byte[] demo) => PlayedDemo.Build(demo).AtTheEnd().WorldFog.ShouldNotBeNull();
 
     /// <summary>
     /// One <c>CFogController</c> entering at tick 66, its table as Valve declares it, and a player whose

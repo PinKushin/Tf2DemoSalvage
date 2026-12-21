@@ -7,12 +7,12 @@ namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>Every explosion a demo carries, in the order they fired (B415).</summary>
 /// <remarks>
-/// **An explosion is a one-shot at a tick, which is a different lifetime from anything else the timeline holds.**
-/// A player has a state at every tick and a prop has a track; a blast happens once and its effect then runs for its
+/// **An explosion is a one-shot at a tick, which is a different lifetime from anything else the demo carries.**
+/// A player has a state at every tick and a prop has a pose; a blast happens once and its effect then runs for its
 /// own duration. So this is a list in tick order and a range search over it, rather than a per-tick sample — a
 /// viewer asks what fired in a window and replays each from where it started.
 ///
-/// **The same shape as `PlayerGestureFeed`, filled from the same walk.** `DemoTimeline` decodes each
+/// **Filled from the packet read.** The host decodes each
 /// `svc_TempEntities` body once and offers every effect in it to the feeds that want one; this takes
 /// `CTETFExplosion` and leaves the rest alone.
 ///

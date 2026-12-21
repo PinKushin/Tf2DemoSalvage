@@ -43,7 +43,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="Flags">Every capture flag and capture zone, or null when there is none.</param>
 /// <param name="Passtime">The Pass Time logic, ball and goals, or null when there is none.</param>
 /// <param name="RobotDestruction">The robot destruction logic and robot groups, or null when there is none.</param>
-public readonly record struct TimelineFrame(
+public readonly record struct HostFrame(
     int Tick,
     int? RecorderTeam = null,
     int? RoundState = null,

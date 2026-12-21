@@ -396,7 +396,7 @@ public sealed class DemoPlaybackConformanceTests
 
     /// <summary>
     /// D284: while the walk has yet to reach a jump's target, the jump waits with the host untouched (the viewer draws
-    /// the timeline meanwhile), and once the walk comes within a spacing of the target it lands from the walk's latest
+    /// the demo meanwhile), and once the walk comes within a spacing of the target it lands from the walk's latest
     /// snapshot, short of the one a finished walk would give.
     /// </summary>
     [Test]
