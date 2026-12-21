@@ -38,6 +38,7 @@ public sealed class CorpusDrawnFrameTests
             if (frame % 100 == 0)
             {
                 using DemoHost checkpoint = host.Checkpoint();
+                using DemoHost played = host;
                 host = DemoHost.FromCheckpoint(checkpoint);
             }
 
@@ -63,6 +64,7 @@ public sealed class CorpusDrawnFrameTests
             compared += props.Count + host.PlayersNow().Count;
         }
 
+        host.Dispose();
         (compared >= least, same >= least).ShouldBe((true, true), $"compared {compared}, handed back {same}: the control");
     }
 

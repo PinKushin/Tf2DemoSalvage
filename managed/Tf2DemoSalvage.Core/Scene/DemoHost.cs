@@ -1156,11 +1156,7 @@ public sealed class DemoHost : IDisposable
     public static DemoHost FromCheckpoint(DemoHost checkpoint)
     {
         ArgumentNullException.ThrowIfNull(checkpoint);
-        DemoHost resumed = StateCopy.Of(checkpoint, checkpoint.Shared());
-
-        // A checkpoint is taken at the end of a frame, so the players a reader asks for stand still until the next one.
-        resumed._frameRan = true;
-        return resumed;
+        return StateCopy.Of(checkpoint, checkpoint.Shared());
     }
 
     /// <summary>A hash of everything a copy copies: two hosts in the same state agree (<see cref="StateCopy.Digest"/>).</summary>
@@ -1998,8 +1994,10 @@ public sealed class DemoHost : IDisposable
     [StateCopy.NotCopied]
     private bool? _playersBuilt;
 
-    /// <summary>Whether a frame has run and the next has not begun, so nothing moves the entities between two readers.</summary>
-    [StateCopy.NotCopied]
+    /// <summary>
+    /// Whether a frame has run and the next has not begun, so nothing moves the entities between two readers. Copied: a
+    /// checkpoint of a host that has run no frame yet (the playback's first) resumes as one that has not.
+    /// </summary>
     private bool _frameRan;
 
     /// <summary>The players' received half and the copies it shares across frames (D293).</summary>

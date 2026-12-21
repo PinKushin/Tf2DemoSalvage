@@ -51,9 +51,17 @@ internal sealed unsafe partial class WorldRenderer
         }
 
         // Its shaders compiled with the map's: the first painted weapon to be drawn held a frame for a third of a second.
+        // A device that cannot build it loses war paint, never the map: CompositeOrNothing tries again and falls back.
         if (_compositorTextures.Count > 0 && _weaponSkinMaterials.Count > 0)
         {
-            _compositor = CompositorRenderer.Create(_device);
+            try
+            {
+                _compositor = CompositorRenderer.Create(_device);
+            }
+            catch (Exception failure) when (failure is System.Runtime.InteropServices.ExternalException or InvalidOperationException)
+            {
+                _render.LogWarning(failure, "the war paint compositor did not build at map load");
+            }
         }
     }
 
