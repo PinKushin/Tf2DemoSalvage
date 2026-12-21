@@ -50535,6 +50535,22 @@ them. *Not looked at.*
   `StandardBlendingRules` is what turns it, and that weapon may not be drawn while its owner is watched in the eye. Ours
   follows the weapon's render handle.
 
+## B966 — two HUD pre-roll edges where a seek's HUD is not the playthrough's (2026-12-21) — OPEN
+
+Found by Fable's review of group G. Both are D270 divergences of the HUD only, each for at most a few ticks or one frame.
+*Read from our code, not measured.*
+
+- **An opening seek near the demo's start, before the HUD exists.** The HUD's wait frame needs `First < WindowFirst`
+  (`FramePresenter.Seek.cs`, the batch loop). A `--tick` target less than 133 ticks after the first tick leaves the first
+  batch's eight window ticks unheard (`HearHud` returns with no HUD), so their events arrive together in one reset frame
+  and their ages are off by up to eight ticks.
+- **The first frame after reverse play stops, at a fraction.** `HudPreRollBefore` lands with the overlay's whole tick
+  (`OverlayFrame.Tick` is an int) after the camera and pose stage, so that frame's scene build and shown tick become the
+  whole tick, unposed. The draw still uses the earlier pose; the next frame is right.
+
+The same review found a held seek that a HUD reset replaced leaving the corpses held for the session; that one is fixed
+(`HudPreRollBefore_WhileASeekIsHeld_LandsWithTheCorpsesAsTheyWere`).
+
 ## B964 — impacts leave no decal on buildings and other entities, and none ricochet off an übercharge (2026-12-21) — OPEN
 
 Found moving decals onto the demo player (group G, finding 118). None is a regression: the old replay had none of them.

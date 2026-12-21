@@ -349,6 +349,42 @@ public sealed partial class HostSeekTests
     }
 
     /// <summary>
+    /// A HUD reset run while a seek is held begins its own seek and then the held one, which replaces it before it lands
+    /// (Fable, group G review): the corpses the first held for its pre-roll are given back as they were before either, not
+    /// held for the rest of the session.
+    /// </summary>
+    [Test]
+    public void HudPreRollBefore_WhileASeekIsHeld_LandsWithTheCorpsesAsTheyWere()
+    {
+        Seeker seek = new();
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(Bytes), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false), 0);
+        int jumps = 0;
+        DemoMoments moments = Hosted.On(Bytes, playback);
+        moments.Jumps = () => jumps;
+        seek.Moments.Source = moments;
+        playback.WalkFrame().ShouldBeTrue("the control: the walk is under way");
+        seek.Frames.SkipsAcrossFrames = true;
+        jumps = 1;
+        seek.Show(450);
+        seek.Frames.Holding.ShouldBeTrue("the control: held");
+        seek.Models.HoldsCorpses.ShouldBeFalse("the control: nothing held them before");
+
+        System.Threading.Tasks.Task walk = System.Threading.Tasks.Task.Run(() =>
+        {
+            while (playback.WalkFrame())
+            {
+                // Walks the demo to its end, which every jump waits on.
+            }
+        });
+        seek.Frames.HudPreRollBefore(moments, 300);
+        walk.Wait();
+
+        (seek.Frames.Holding, seek.Frames.Skipping, seek.Models.HoldsCorpses).ShouldBe((false, false, false));
+    }
+
+    /// <summary>
     /// **A jump that drops a seek under way begins at once, even while it would wait** (D292; Fable, step 2a review 3): the
     /// dropped seek has restored the scene and published its skip, so the frame drawn is no longer the last landed one. The
     /// control: the second jump waits when asked, and the first seek was under way.

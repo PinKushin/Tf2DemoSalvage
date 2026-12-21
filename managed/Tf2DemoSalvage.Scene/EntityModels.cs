@@ -996,9 +996,6 @@ public sealed partial class EntityModelSet : Hud.IMdlCache, IPosedEntities
     /// <summary>What per-prop reporting has cost, ever.</summary>
     public long ReportTicks { get; set; }
 
-    /// <summary>How much of <see cref="ReportTicks"/> was spent inside the log sink.</summary>
-    public long ReportLogTicks => _reports.LogTicks;
-
     /// <summary>What sampling light for WORN items has cost, ever — the uncached path.</summary>
     /// <remarks>
     /// **Valve has both halves of this and we have one.** `m_hLightingOrigin` makes an entity take

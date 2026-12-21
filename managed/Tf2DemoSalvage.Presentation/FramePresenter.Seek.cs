@@ -182,7 +182,7 @@ public sealed partial class FramePresenter
             }
 
             // A seek whose jump could not hold (it dropped one under way) poses nothing until the walk can land it (D292).
-            if (JumpWaits(PreRollFirst(rebuilding.Demo, rebuilding.Target)))
+            if (JumpWaits(rebuilding.First))
             {
                 return true;
             }
@@ -211,7 +211,7 @@ public sealed partial class FramePresenter
 
         while (_rebuild is { } rebuilding)
         {
-            rebuilding.Demo.AwaitJump(PreRollFirst(rebuilding.Demo, rebuilding.Target));
+            rebuilding.Demo.AwaitJump(rebuilding.First);
             StepRebuild(rebuilding, int.MaxValue);
         }
     }
@@ -476,7 +476,8 @@ public sealed partial class FramePresenter
         _rebuild = new Rebuild(demo, target, tick, first)
         {
             HudReach = hudReach,
-            Was = (_models.HoldsCorpses, _moment.EntitiesOnly),
+            // A seek that replaces one under way gives back what was there before that one held it.
+            Was = _rebuild?.Was ?? (_models.HoldsCorpses, _moment.EntitiesOnly),
         };
         _rebuild.End = EndOf(_rebuild);
 

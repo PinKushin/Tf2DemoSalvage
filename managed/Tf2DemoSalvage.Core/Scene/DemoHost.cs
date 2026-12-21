@@ -1156,7 +1156,11 @@ public sealed class DemoHost : IDisposable
     public static DemoHost FromCheckpoint(DemoHost checkpoint)
     {
         ArgumentNullException.ThrowIfNull(checkpoint);
-        return StateCopy.Of(checkpoint, checkpoint.Shared());
+        DemoHost resumed = StateCopy.Of(checkpoint, checkpoint.Shared());
+
+        // A checkpoint is taken at the end of a frame, so the players a reader asks for stand still until the next one.
+        resumed._frameRan = true;
+        return resumed;
     }
 
     /// <summary>A hash of everything a copy copies: two hosts in the same state agree (<see cref="StateCopy.Digest"/>).</summary>

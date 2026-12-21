@@ -365,7 +365,7 @@ public sealed partial class FramePresenter
     /// the one walk from the host's snapshot before the HUD's reach (D283 group G), whose every tick the HUD hears on the host
     /// standing on it, unpainted, so the frame reads on from the tick before as a seek's landing does.
     /// </summary>
-    private void HudPreRollBefore(DemoMoments demo, int tick)
+    internal void HudPreRollBefore(DemoMoments demo, int tick)
     {
         bool finished = false;
 
@@ -561,8 +561,8 @@ public sealed partial class FramePresenter
 
         partAt = Part("hud wiring", partAt);
 
-        // Between a seek's batches: the surface begun, the HUD wired, no frame heard (above).
-        if (_rebuild is not null)
+        // Between a seek's batches, or while a seek is held (D292): the surface begun, the HUD wired, no frame heard (above).
+        if (_rebuild is not null || _heldSeek is not null)
         {
             return _vguiHost.List;
         }

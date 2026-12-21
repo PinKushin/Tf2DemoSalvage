@@ -11,23 +11,36 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// What the host remembers of a prop and a player between two drawn frames, against a copy of it that remembers nothing:
 /// a copied host starts with none of it, so the two agree only while the memory is right.
 /// </summary>
+/// <remarks>
+/// A SourceTV match (z1800: every player, worn items, overhead icons) and a point-of-view recording (predicted velocity,
+/// the recorder's view angles and screen overlay). Every 100th frame the host is replaced by one resumed from its own
+/// checkpoint, as a seek lands, and plays on from there.
+/// </remarks>
 public sealed class CorpusDrawnFrameTests
 {
-    /// <summary>
-    /// A match's frames, two to a tick, so half of them read no packet; the copy is a whole host, so one frame in seven.
-    /// </summary>
-    [Test]
-    public void PropsIntoAndPlayersNow_OnFramesOfAMatch_AreWhatAHostWithNoMemoryBuilds()
+    /// <summary>Frames two to a tick, so half of them read no packet; the copy is a whole host, so one frame in seven.</summary>
+    /// <param name="demo">The gcor demo.</param>
+    /// <param name="tick">Where to start.</param>
+    /// <param name="least">The fewest players and props compared, and handed back unchanged: the control.</param>
+    [TestCase("z1800", 2000, 5000)]
+    [TestCase("tf2-live-build11138802-spec-pov-cp_granary", 1500, 300)]
+    public void PropsIntoAndPlayersNow_OnFramesOfARecording_AreWhatAHostWithNoMemoryBuilds(string demo, int tick, int least)
     {
-        DemoHost host = CorpusPlay.Of(Corpus.Demo("z1800")).At(2000);
+        DemoHost host = CorpusPlay.Of(Corpus.Demo(demo)).At(tick);
         List<SceneProp> props = [];
         List<SceneProp> fresh = [];
         int compared = 0;
         int same = 0;
         HashSet<SceneProp> before = new(ReferenceEqualityComparer.Instance);
 
-        for (int frame = 0; frame < 700; frame++)
+        for (int frame = 1; frame <= 700; frame++)
         {
+            if (frame % 100 == 0)
+            {
+                using DemoHost checkpoint = host.Checkpoint();
+                host = DemoHost.FromCheckpoint(checkpoint);
+            }
+
             host.RunFrame(host.IntervalPerTick / 2f);
             host.PropsInto(props);
             foreach (SceneProp prop in props)
@@ -50,7 +63,7 @@ public sealed class CorpusDrawnFrameTests
             compared += props.Count + host.PlayersNow().Count;
         }
 
-        (compared > 5000, same > 5000).ShouldBe((true, true), $"compared {compared}, handed back {same}: the control");
+        (compared >= least, same >= least).ShouldBe((true, true), $"compared {compared}, handed back {same}: the control");
     }
 
     private static void AssertSame<T>(IReadOnlyList<T> held, IReadOnlyList<T> fresh, int frame)

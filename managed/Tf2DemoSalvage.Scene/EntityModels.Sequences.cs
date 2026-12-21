@@ -373,11 +373,6 @@ public sealed partial class EntityModelSet
         return swaps[skin >= 0 && skin < swaps.Count ? skin : 0];
     }
 
-    /// <summary>Which baked frame a prop's sequence and cycle select.</summary>
-    /// <param name="prop">The prop, carrying the sequence and cycle the demo networked.</param>
-    /// <returns>A frame index for <see cref="Batches(string, int)"/>.</returns>
-    public int FrameFor(SceneProp prop) => SelectFor(prop).Frame;
-
     /// <summary>Which baked frames a prop falls between, and how far.</summary>
     /// <param name="prop">The prop, carrying the sequence and cycle the demo networked.</param>
     /// <returns>The frame to draw, the one after it, and the blend between them.</returns>
