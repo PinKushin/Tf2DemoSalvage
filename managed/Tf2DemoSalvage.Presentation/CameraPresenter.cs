@@ -77,6 +77,7 @@ public sealed class CameraPresenter
     private readonly ILogger _spectateLog;
     private readonly Func<CameraWindow> _window;
     private readonly Func<DemoTimeline?> _timelineNow;
+    private readonly Func<Core.Net.ServerConVars?> _serverNow;
     private readonly Func<LoadedMap?> _loadedNow;
     private readonly Func<ViewerSettings> _settingsNow;
 
@@ -112,6 +113,7 @@ public sealed class CameraPresenter
     /// <param name="loggers">The viewer's loggers, by area.</param>
     /// <param name="window">The window's tick and shape, asked for when a camera is.</param>
     /// <param name="timeline">The open demo's timeline as it is when asked.</param>
+    /// <param name="server">The server's replicated ConVars as the demo player has read them when asked; null before it has read any.</param>
     /// <param name="map">The open map as it is when asked.</param>
     /// <param name="settings">The window's settings as they are when asked.</param>
     public CameraPresenter(
@@ -120,6 +122,7 @@ public sealed class CameraPresenter
         ILoggerFactory loggers,
         Func<CameraWindow> window,
         Func<DemoTimeline?> timeline,
+        Func<Core.Net.ServerConVars?> server,
         Func<LoadedMap?> map,
         Func<ViewerSettings> settings)
     {
@@ -128,6 +131,7 @@ public sealed class CameraPresenter
         ArgumentNullException.ThrowIfNull(loggers);
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(timeline);
+        ArgumentNullException.ThrowIfNull(server);
         ArgumentNullException.ThrowIfNull(map);
         ArgumentNullException.ThrowIfNull(settings);
 
@@ -135,6 +139,7 @@ public sealed class CameraPresenter
         _spectator = spectator;
         _window = window;
         _timelineNow = timeline;
+        _serverNow = server;
         _loadedNow = map;
         _settingsNow = settings;
         _log = loggers.CreateLogger("viewer");
@@ -349,7 +354,7 @@ public sealed class CameraPresenter
     /// </remarks>
     private bool FovRestricted()
     {
-        string? sent = _timeline?.ServerConVarsAt(_window().Tick).Value(ViewFov.RestrictAspectConVar);
+        string? sent = _serverNow()?.Value(ViewFov.RestrictAspectConVar);
 
         return ViewFov.RestrictsAspect(
             sent is null ? 1 : Core.Net.ConVarNumber.GetInt(sent),
@@ -707,12 +712,11 @@ public sealed class CameraPresenter
         // **The free camera flies at the SERVER's speeds** (D106). `sv_maxspeed * sv_specspeed` is
         // what TF2's roaming spectator clamps to, both are replicated, and a mod that changes
         // movement sends the new values in this demo. One assignment, here, because this is where
-        // the timeline arrives — and a camera whose speed is decided anywhere else is the shape
+        // the demo arrives — and a camera whose speed is decided anywhere else is the shape
         // B193 collected six of.
-        // A demo whose timeline failed to build keeps Valve's defaults, which is what the engine
-        // would use for a server that changed nothing — and the alternative, carrying the PREVIOUS
-        // demo's server, would be silently wrong rather than merely vanilla.
-        _freeCamera.SetServer(_timeline?.ServerConVarsAt(_window().Tick) ?? FreeFlightPath.Shipped);
+        // Valve's defaults until the new demo has been read (`Fly` asks on every move): carrying the PREVIOUS
+        // demo's server would be silently wrong rather than merely vanilla.
+        _freeCamera.SetServer(FreeFlightPath.Shipped);
     }
 
     /// <summary>The demo's systems are open: a demo that refuses the free camera enters its recorder's eyes.</summary>
@@ -848,10 +852,7 @@ public sealed class CameraPresenter
         // **The server's values as of this tick** (B848): `FullNoClipMove` reads `sv_maxspeed` and `sv_specspeed` on every
         // move, and the client applies each `net_SetConVar` as its packet is read, so a mid-recording change flies at the
         // new speed from its tick on, not over the whole demo.
-        if (_timeline is { } timeline)
-        {
-            _freeCamera.SetServer(timeline.ServerConVarsAt(_window().Tick));
-        }
+        _freeCamera.SetServer(_serverNow() ?? FreeFlightPath.Shipped);
 
         return _freeCamera.Fly(intent(), seconds, FreeLookCamera().Origin);
     }

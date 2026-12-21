@@ -27,11 +27,13 @@ public sealed class FramePresenterTests
 {
     private static readonly FreeCamera AlongX = new() { Origin = (0f, 0f, 0f), Angles = (0f, 0f, 0f) };
 
-    private static FramePresenter Presenter(IMomentSource? source = null)
+    private static FramePresenter Presenter(IMomentSource? source = null) => Presenter(source, out _);
+
+    private static FramePresenter Presenter(IMomentSource? source, out MomentPresenter moments)
     {
         EntityModelSet models = new();
         MomentScene moment = new(models, new ViewmodelScene(), NullLogger.Instance);
-        MomentPresenter moments = new(moment, new FrameLedger(), NullLogger.Instance) { Source = source };
+        moments = new(moment, new FrameLedger(), NullLogger.Instance) { Source = source };
         SoundPresenter sound = new(
             new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance),
             new ActiveLoops(),
@@ -122,24 +124,28 @@ public sealed class FramePresenterTests
     }
 
     /// <remarks>
-    /// **The voice icons are gated by the server's ConVars as of the frame's tick** (B843 review 1): `mp_tournament` was
-    /// set to 1 at tick 10 and 2 at 20, so a frame at 15 reads 1 where the recording's last value is 2, and one at 25
-    /// reads 2, which is not the default either (review 2, Sonnet). Drawing with no demo then lets the timeline go (Fable).
+    /// **The voice icons are gated by the server's ConVars as the drawn host has read them** (B843 review 1): `mp_tournament`
+    /// was set to 2, which is not the default (review 2, Sonnet), so a frame before the host has read anything has the
+    /// default and one after has 2. Drawing with no demo then lets the values go (Fable).
     /// </remarks>
-    [TestCase(15, "1")]
-    [TestCase(25, "2")]
-    public void DrawOver_AFrameBetweenTwoSets_GatesTheVoiceIconsByItsTicksValues(int tick, string expected)
+    [Test]
+    public void DrawOver_BeforeAndAfterTheHostReadASet_GatesTheVoiceIconsByItsValues()
     {
-        FramePresenter frames = Presenter();
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithMessagesAt(
-            (10, [new Core.Net.SetConVarMessage([new("mp_tournament", "1")])]),
-            (20, [new Core.Net.SetConVarMessage([new("mp_tournament", "2")])])));
+        byte[] demo = SyntheticPlayer.DemoWithMessagesAt((10, [new Core.Net.SetConVarMessage([new("mp_tournament", "2")])]));
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => false), 0.25);
+        FramePresenter frames = Presenter(new TimelineMoments(timeline) { Playback = playback }, out MomentPresenter moments);
 
-        frames.DrawOver(Frame(timeline, tick), AlongX, new FakeFrameDevice());
-        string? gated = frames.VoiceIconConVars.GetString("mp_tournament");
+        frames.DrawOver(Frame(timeline, 0), AlongX, new FakeFrameDevice());
+        string before = frames.VoiceIconConVars.GetString("mp_tournament");
+        playback.AdvanceTo(10, jumped: false).ShouldBeTrue();
+        frames.DrawOver(Frame(timeline, 10), AlongX, new FakeFrameDevice());
+        string after = frames.VoiceIconConVars.GetString("mp_tournament");
+        moments.Source = null;
         frames.DrawOver(Frame(), AlongX, new FakeFrameDevice());
 
-        (gated, frames.VoiceIconConVars.FindAt).ShouldBe((expected, null));
+        (before, after, frames.VoiceIconConVars.Find).ShouldBe(("0", "2", null));
     }
 
     /// <remarks>

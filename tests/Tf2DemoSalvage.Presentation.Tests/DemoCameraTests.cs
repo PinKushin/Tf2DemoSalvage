@@ -25,7 +25,8 @@ public sealed class DemoCameraTests
         FakeLoadView window = new() { Window = new CameraWindow(Tick, Tick, 1280, 720, false) };
         SpectatorView spectator = new(NullLogger.Instance) { Eyes = new TimelineEyes(timeline, new DemoPlayer(timeline)) };
         CameraPresenter camera = new(
-            window, spectator, NullLoggerFactory.Instance, () => window.Window, () => timeline, static () => null, static () => new ViewerSettings());
+            window, spectator, NullLoggerFactory.Instance, () => window.Window, () => timeline, static () => null, static () => null,
+            static () => new ViewerSettings());
 
         camera.DemoOpening(null);
         camera.DemoOpened();

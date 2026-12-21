@@ -20,8 +20,10 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Drawn">The entities the frame drew.</param>
 /// <param name="ViewportWidth">The viewport's width in pixels, which a rope's width is measured against.</param>
 /// <param name="ViewerVisionFlags">The local player's vision filter flags, for Pyrovision's holiday lights.</param>
-/// <param name="Dispatches">The effect dispatches the drawn host fired (D283 group G), whose `ShakeRopes` shake; null shakes none.</param>
-/// <param name="RopeImpulses">The rope impulses the drawn host received (D283 group G); null kicks none.</param>
+/// <param name="Host">
+/// The drawn host (D283 group G): its fired `ShakeRopes` and received impulses move the ropes, and its rules and server ConVars
+/// decide their holiday lights. Null moves none and lights none.
+/// </param>
 public readonly record struct EffectEntityFrame(
     DemoTimeline? Timeline,
     LoadedMap? Loaded,
@@ -30,8 +32,7 @@ public readonly record struct EffectEntityFrame(
     IReadOnlyList<SceneProp> Drawn,
     int ViewportWidth,
     int ViewerVisionFlags,
-    EffectDispatchFeed? Dispatches = null,
-    RopeImpulseFeed? RopeImpulses = null);
+    DemoHost? Host = null);
 
 /// <summary>What a loaded map holds that the effect entities read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="SpriteMaterials">The entity sprite materials by path; null when the map's assets would not load.</param>
@@ -95,7 +96,7 @@ public sealed class EffectEntities
         _ropeLight = RopeLight;
         _ropeCollide = RopeCollide;
         _ropeEndDormant = RopeEndDormantWithModel;
-        _christmas = ChristmasActive;
+        _christmas = () => ChristmasActive(_frame.Host);
         _beamSees = box => _boxes.Sees(_models.WorldView!, box.Min, box.Max);
         _trailPlace = box => _boxes.Place(_models.WorldView!, box.Min, box.Max);
         _beamBox = BeamBox;
@@ -268,7 +269,7 @@ public sealed class EffectEntities
             KickRopes(previousTick + 1, (int)tick);
         }
 
-        int? holidayStyle = RopeHolidayStyle((int)tick);
+        int? holidayStyle = RopeHolidayStyle();
 
         // `CHolidayLightManager::Update`: the lights the last frame dispatched are made or moved now.
         _ropeLights.Update(seconds, holidayStyle ?? 0);
@@ -614,14 +615,14 @@ public sealed class EffectEntities
             return;
         }
 
-        TickWindow.Between(_frame.RopeImpulses?.All ?? [], static impulse => impulse.Tick, fromTick, toTick, _ropeImpulsesNow);
+        TickWindow.Between(_frame.Host?.RopeImpulses.All ?? [], static impulse => impulse.Tick, fromTick, toTick, _ropeImpulsesNow);
 
         foreach ((int _, SceneRopeImpulse impulse) in _ropeImpulsesNow)
         {
             _ropes.Impulse(impulse.EntityIndex, new Vector3(impulse.Impulse.X, impulse.Impulse.Y, impulse.Impulse.Z));
         }
 
-        if (_frame.Dispatches is not { } dispatches)
+        if (_frame.Host?.Effects.Dispatches is not { } dispatches)
         {
             return;
         }
@@ -641,21 +642,15 @@ public sealed class EffectEntities
     /// <c>CRopeManager::IsHolidayLightMode</c>'s answer this tick, as a style or null (B478): the game rules' gates, Christmas
     /// on the watcher's calendar, and the local player's Pyrovision.
     /// </summary>
-    private int? RopeHolidayStyle(int tick)
+    private int? RopeHolidayStyle()
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Timeline is not { } timeline)
+        if (_frame.Host?.Frame is not { Rules: { } rules })
         {
             return null;
         }
 
-        SceneGameRules rules = timeline.RulesAt(tick);
-
-        // The Christmas question is asked lazily, through one delegate made once over the frame and these rules rather
-        // than a closure per frame (B599). It reads the frame's own timeline, so no field of its own holds one (B612).
-        _holidayTimeline = timeline;
-        _holidayTick = tick;
-
+        // The Christmas question is asked lazily, through one delegate made once rather than a closure per frame (B599).
         return _ropeHolidayMode.Style(
             rules.Present,
             rules.PowerupMode,
@@ -664,17 +659,15 @@ public sealed class EffectEntities
             (_frame.ViewerVisionFlags & PyroVisionFlag) == PyroVisionFlag);
     }
 
-    /// <summary>The timeline and tick <see cref="RopeHolidayStyle"/> last read the rules at (B848).</summary>
-    private Core.Scene.DemoTimeline? _holidayTimeline;
-
-    private int _holidayTick;
-
     /// <summary>
-    /// `IsChristmasActive` at the tick <see cref="RopeHolidayStyle"/> last read: the rules and every `net_SetConVar` read by
-    /// then (B848), not the recording's last.
+    /// `TF_IsHolidayActive( kHoliday_Christmas )` (tf_gamerules.cpp:1030-1060) as a host stands: its rules and every
+    /// `net_SetConVar` it has read (B848), or the watcher's calendar.
     /// </summary>
-    private bool ChristmasActive() =>
-        _holidayTimeline is { } timeline && TimelineMoments.ChristmasActiveAt(timeline, _holidayTick);
+    /// <param name="host">The drawn host, or null.</param>
+    /// <returns>Whether Christmas is active; false with no host.</returns>
+    internal static bool ChristmasActive(DemoHost? host) =>
+        host is not null &&
+        TfHolidays.IsChristmasActive(host.ConVars.Value, host.Frame?.Rules.MapHolidayType ?? 0, TfHolidays.WatcherClock);
 
     /// <summary>
     /// The local player's `GetAbsOrigin()` at a tick, where he is drawn: his predicted pose, a tick back whatever the delay

@@ -166,8 +166,8 @@ public sealed class ServerConVarsAtTests
     }
 
     /// <remarks>
-    /// **Each lookup is one delegate, made once** (B843 review 2, Gemini, Sonnet): the HUD asks for them every frame, so a
-    /// fresh delegate per call is an allocation a frame the fix removed. The control: the delegates answer.
+    /// **A set's lookup is one delegate, made once** (B843 review 2, Gemini, Sonnet): the HUD asks for it every frame, so a
+    /// fresh delegate per call is an allocation a frame the fix removed. The control: the delegate answers.
     /// </remarks>
     [Test]
     public void Lookup_AskedTwice_IsTheSameDelegate()
@@ -176,9 +176,7 @@ public sealed class ServerConVarsAtTests
         ServerConVars atTen = timeline.ServerConVarsAt(10);
 
         atTen.Lookup().ShouldBeSameAs(atTen.Lookup());
-        timeline.ServerLookupAt().ShouldBeSameAs(timeline.ServerLookupAt());
-        timeline.ServerLookupAt()(10).ShouldBeSameAs(atTen.Lookup(), "a tick's lookup is its set's, not a new one (review 3, Fable)");
-        timeline.ServerLookupAt()(10)!("sv_gravity").ShouldBe("400", "the control");
+        atTen.Lookup()("sv_gravity").ShouldBe("400", "the control");
     }
 
     private static SetConVarMessage SetConVar(string name, string value) => new([new KeyValuePair<string, string>(name, value)]);

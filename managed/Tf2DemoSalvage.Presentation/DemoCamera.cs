@@ -84,6 +84,7 @@ public sealed class DemoCamera
             NullLoggerFactory.Instance,
             () => new CameraWindow((int)Math.Floor(_tick), _tick, width, height, FullScreenExclusive: false),
             () => timeline,
+            () => timeline.ServerConVarsAt((int)Math.Floor(_tick)),
             () => map,
             () => settings);
 

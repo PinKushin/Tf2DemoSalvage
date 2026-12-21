@@ -530,7 +530,7 @@ public sealed partial class ViewerSession
         // build 1007 FUN_1801a5eb0) calls `Cbuf_Execute` before its tick loop, whatever else the frame does. Every tick
         // this frame reads comes after it, so its sets are in force for all of them (B839).
         _conVarsByTick.BeginFrame();
-        ExecuteConsole(_transport.CurrentTick);
+        ExecuteConsole();
 
         // **Nothing is drawn while a map is being read on another thread (B146).** That read
         // replaces a dozen fields one at a time — the outline, the surfaces, the assets, the
@@ -848,17 +848,18 @@ public sealed partial class ViewerSession
     /// <summary>One `Cbuf_Execute`, with `wait` taken as the demo's <c>sv_allow_wait_command</c> says (B832).</summary>
     /// <remarks>
     /// A replicated ConVar whose default is 1 (`engine.dll` build 1007 FUN_18000b680), read as its integer at each
-    /// `Cbuf_Execute` (FUN_180166a10); a demo sets it as a server's <c>net_SetConVar</c> does.
+    /// `Cbuf_Execute` (FUN_180166a10); a demo sets it as a server's <c>net_SetConVar</c> does. **The value is the demo player's
+    /// as the last frame left it**: the viewer runs a frame's console before the host reads any of its ticks, so in a frame of
+    /// several ticks a set one of them carries is seen by the next frame's runs, not by the ticks after it (finding 118).
     /// </remarks>
-    /// <param name="tick">The demo tick it runs at: the clock's, inside a frame's advance (B832 review 1, Fable).</param>
-    private void ExecuteConsole(int tick) =>
-        _console.Execute(ConfigConsole.WaitAllowed(_presenter.Timeline?.ServerConVarsAt(tick).Value(ConfigConsole.AllowWaitConVar)));
+    private void ExecuteConsole() =>
+        _console.Execute(ConfigConsole.WaitAllowed(_presenter.ServerConVars?.Value(ConfigConsole.AllowWaitConVar)));
 
     /// <summary>What runs before each tick a frame plays, made once so a played tick allocates nothing (B839 review 1, Gemini).</summary>
     private Action<int>? _beforeEachTick;
 
     /// <summary><see cref="ExecuteConsole"/> as a delegate, made once.</summary>
-    private Action<int>? _executeConsole;
+    private Action? _executeConsole;
 
     /// <summary>The client ConVars each demo tick of this frame reads, for the game events the HUD hears at its end (B839).</summary>
     private readonly ConVarsByTick _conVarsByTick = new();

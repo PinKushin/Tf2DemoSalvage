@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -23,5 +26,42 @@ public sealed class HudHeardTests
         heard.Voice.ShouldHaveSingleItem().Tick.ShouldBe(12, "the control: a packet after the forgotten tick is kept");
         heard.VoiceInits.Count.ShouldBe(2);
         heard.CoveredAfter.ShouldBe(10);
+    }
+
+    /// <summary>
+    /// **An event's tick answers the server's ConVars in force then** (B843): Valve's 800 before any set, 400 from tick 10,
+    /// 200 from tick 20, and still so once the HUD's items through tick 30 are forgotten. A set stamped before the last one
+    /// holds from the last one's tick. The delegate is one, made once, and a copy makes its own.
+    /// </summary>
+    [Test]
+    public void ServerLookupAt_EachTick_IsWhatTheServerHadSentByThen()
+    {
+        HudHeard heard = new();
+        heard.Add(10, Gravity("400"));
+        heard.Add(20, Gravity("200"));
+        heard.Forget(30);
+
+        At(9).ShouldBe("800");
+        At(10).ShouldBe("400");
+        At(19).ShouldBe("400");
+        At(20).ShouldBe("200");
+
+        heard.Add(5, Gravity("100"));
+        (At(19), At(20)).ShouldBe(("400", "100"));
+
+        heard.ServerLookupAt().ShouldBeSameAs(heard.ServerLookupAt());
+        heard.ServerLookupAt()(20).ShouldBeSameAs(heard.ServerLookupAt()(21), "a set's lookup is one delegate too");
+        HudHeard copy = StateCopy.Of(heard, new HashSet<object>());
+        heard.Add(40, Gravity("50"));
+        copy.ServerLookupAt()(40)!("sv_gravity").ShouldBe("100");
+
+        string? At(int tick) => heard.ServerLookupAt()(tick)!("sv_gravity");
+
+        static ServerConVars Gravity(string value)
+        {
+            ServerConVars conVars = new();
+            conVars.Apply(new SetConVarMessage([new KeyValuePair<string, string>("sv_gravity", value)]));
+            return conVars;
+        }
     }
 }

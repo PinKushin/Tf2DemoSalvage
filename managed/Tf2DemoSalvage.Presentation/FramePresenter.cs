@@ -554,16 +554,16 @@ public sealed partial class FramePresenter
     /// <summary>`CVoiceStatus::DrawHeadLabels` for this frame (<see cref="HeadLabels"/>, B549), or none where its gate refuses.</summary>
     private IReadOnlyList<ParticleBatch> PlayerSprites(FreeCamera viewing)
     {
-        if (_frame.Timeline is not { } timeline)
+        if (DrawnHost is not { } host)
         {
-            // Its `FindAt` holds the timeline, which a closed demo must let go (B843 review 2, Fable).
+            // The lookup holds the host's values, which a closed demo must let go (B843 review 2, Fable).
             VoiceIconConVars = default;
             return [];
         }
 
         ((float X, float Y, float Z) _, (float X, float Y, float Z) right, (float X, float Y, float Z) _) = viewing.Basis();
 
-        VoiceIconConVars = HudStates.ServerConVars(timeline, _frame.Tick);
+        VoiceIconConVars = new Scene.Hud.HudConVars(host.ConVars.Lookup());
 
         return _headLabels.For(
             VoiceIconConVars,
@@ -771,7 +771,7 @@ public sealed partial class FramePresenter
 
             EffectEntityFrame strips = new(
                 _frame.Timeline, _frame.Loaded, tick, viewing, _moment.Drawn, _frame.ViewportWidth, _moment.ViewerVisionFlags,
-                HostEffects?.Dispatches, DrawnHost?.RopeImpulses);
+                DrawnHost);
 
             _frameParticles.Parts = Parts;
             _effectEntities.Parts = Parts;

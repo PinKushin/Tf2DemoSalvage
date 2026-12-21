@@ -45,9 +45,9 @@ public static class HudStates
         float interval = Interval(host.IntervalPerTick);
         TimelineFrame? frame = host.Frame;
 
-        // Replicated cvars as the host's messages left them: the HUD hears each event in the frame that reads it, so the
-        // values at the event are the values now (FCVAR_REPLICATED, iconvar.h).
-        HudConVars conVars = new(host.ConVars.Lookup());
+        // Replicated cvars as the host's messages left them (FCVAR_REPLICATED, iconvar.h), and for an event, as they stood at
+        // its own tick: a frame of several ticks, or a seek's replay, hears events older than the last set (B843).
+        HudConVars conVars = new(host.ConVars.Lookup(), FindAt: host.HudHeard.ServerLookupAt());
 
         return Local(players, host.LocalPlayer, host.CurTime, host.IsHltv, host.SpectatorGuiShown, conVars, frame, scripts, hooks) with
         {
@@ -149,18 +149,6 @@ public static class HudStates
             // Replicated cvars: what the server sent, or Valve's declared default (FCVAR_REPLICATED, iconvar.h).
             ConVars = conVars,
         };
-    }
-
-    /// <summary>The server's replicated ConVars as the HUD reads them at a tick, and at each event's own tick (B843).</summary>
-    /// <param name="timeline">The demo.</param>
-    /// <param name="tick">The tick shown.</param>
-    /// <returns>Every `net_SetConVar` read by the tick (`DemoTimeline.ServerConVarsAt`), not the recording's last values.</returns>
-    public static HudConVars ServerConVars(DemoTimeline timeline, int tick)
-    {
-        ArgumentNullException.ThrowIfNull(timeline);
-
-        // Both delegates are made once per timeline and per ConVar set, so a frame allocates none (B843 review 1).
-        return new HudConVars(timeline.ServerConVarsAt(tick).Lookup(), FindAt: timeline.ServerLookupAt());
     }
 
     /// <summary>The state with every player where the frame drew him — his `GetAbsOrigin()` — and all else as newest recorded (B531).</summary>

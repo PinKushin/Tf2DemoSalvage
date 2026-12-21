@@ -2276,8 +2276,8 @@ public sealed class ViewerSessionTests
     /// <remarks>
     /// **The demo's server turns `wait` off where it set `sv_allow_wait_command 0`** (B832 review 2, Fable): `Cbuf_Execute`
     /// (`engine.dll` build 1007 FUN_180166a10) reads the replicated ConVar, which the demo's `net_SetConVar` set at tick 2,
-    /// so after a frame at tick 50 a key's `wait; togglefullscreen` runs both at once. The control: a demo that never set
-    /// it keeps `wait`, and nothing is performed yet.
+    /// so once the demo player stands there a key's `wait; togglefullscreen` runs both at once. The control: a demo that
+    /// never set it keeps `wait`, and nothing is performed yet.
     /// </remarks>
     [TestCase(true, 1)]
     [TestCase(false, 0)]
@@ -2293,12 +2293,43 @@ public sealed class ViewerSessionTests
         using Rig rig = BuildWithAutoexec("bind \"k\" \"wait; togglefullscreen\"\n").WithDevice();
         rig.Session.WindowShown();
         (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
-        rig.Transport.CurrentTick = 50;
+        rig.Transport.Scrub(2);
+        rig.Session.Presenter.FinishSkip();
 
         rig.Session.RenderFrame();
         rig.Session.KeyPressed(Key("k", static _ => false));
 
         rig.Window.Told.Count(told => told == "PerformMenuAction FullScreen").ShouldBe(performed);
+    }
+
+    /// <remarks>
+    /// **The presenter hands its camera the demo player's server ConVars** (D283 group G; `FullNoClipMove`,
+    /// `gamemovement.cpp:2260`): the server set `sv_maxspeed 640` and `sv_specspeed 6` at tick 2, so a tenth of a second's
+    /// flight is 384 units there. The control: before the demo is open it is Valve's 96.
+    /// </remarks>
+    [Test]
+    public async Task Camera_OverADemoWhoseServerRaisedItsSpeeds_FliesAtThem()
+    {
+        byte[] bytes = Core.Tests.SyntheticPlayer.DemoWithMessagesAt(
+            (2, [new Core.Net.SetConVarMessage([new("sv_maxspeed", "640"), new("sv_specspeed", "6")])]));
+        string demo = await WriteDemoBesideTheMap("fastserver", bytes, 100).ConfigureAwait(false);
+        using Rig rig = Build();
+        CameraPresenter camera = rig.Session.Presenter.Camera;
+        float before = Flown();
+
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Transport.Scrub(2);
+        rig.Session.Presenter.FinishSkip();
+
+        (before, Flown()).ShouldBe((96f, 384f));
+
+        float Flown()
+        {
+            camera.Free.Angles = (0f, 0f);
+            float from = camera.Free.Origin?.X ?? 0f;
+            camera.Fly(static () => new FlightInput(Forward: 1f, Right: 0f, Up: 0f, Walk: false), FreeCameraController.MaximumFrameSeconds);
+            return MathF.Round(camera.Free.Origin!.Value.X - from, 2);
+        }
     }
 
     /// <remarks>

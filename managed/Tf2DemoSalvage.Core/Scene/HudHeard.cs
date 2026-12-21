@@ -1,4 +1,7 @@
+using System;
 using System.Collections.Generic;
+
+using Tf2DemoSalvage.Core.Net;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -65,6 +68,38 @@ public sealed class HudHeard
     /// for the viewer to load in the frame that reads them (D286).
     /// </summary>
     public IReadOnlyList<PrecacheArrival> Precaches => _precaches;
+
+    /// <summary>
+    /// The server's replicated ConVars as an event read at a tick hears them (B843): every `net_SetConVar` read by then, by
+    /// tick and not by stream position. Never forgotten: a server sends a handful, and one set long ago is still in force.
+    /// </summary>
+    /// <returns>The lookup at a tick, one delegate made once: the HUD asks for it every frame (B843 review 1).</returns>
+    public Func<int, Func<string, string?>?> ServerLookupAt() => _serverLookupAt ??= tick => ConVarsAt(tick).Lookup();
+
+    [StateCopy.NotCopied]
+    private Func<int, Func<string, string?>?>? _serverLookupAt;
+
+    private readonly List<(int Tick, ServerConVars ConVars)> _conVars = [];
+    private readonly ServerConVars _defaultConVars = new();
+
+    private ServerConVars ConVarsAt(int tick)
+    {
+        for (int index = _conVars.Count - 1; index >= 0; index--)
+        {
+            if (_conVars[index].Tick <= tick)
+            {
+                return _conVars[index].ConVars;
+            }
+        }
+
+        return _defaultConVars;
+    }
+
+    /// <summary>A `net_SetConVar` read.</summary>
+    /// <param name="tick">The tick it is read on (<see cref="ReadTicks.ReadAt"/>); taken as the last set's where it is earlier.</param>
+    /// <param name="conVars">The values after it.</param>
+    internal void Add(int tick, ServerConVars conVars) =>
+        _conVars.Add((_conVars.Count > 0 ? Math.Max(tick, _conVars[^1].Tick) : tick, conVars));
 
     /// <summary>A voice packet read.</summary>
     /// <param name="voice">The packet.</param>

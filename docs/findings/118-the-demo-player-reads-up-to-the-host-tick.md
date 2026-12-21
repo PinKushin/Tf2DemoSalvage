@@ -4900,9 +4900,11 @@ corpses and props agree on whose frame is held.
 packet, until the target. Ours freezes while the walk thread reads ahead, then lands from its snapshot (D284). The
 frozen screen is the same; what runs behind it differs by the snapshots, D283's one addition.
 
-**Left with the timeline.** A seek wanted now (`FinishSkip`, or `SkipsAcrossFrames` off), or made by a jump that drops a
-seek under way, cannot hold, so its window
-still draws the timeline while the jump waits. A headless `--shot` spreads, so it holds.
+**Left with the timeline then, gone 2026-12-20.** A seek wanted now (`FinishSkip`, or `SkipsAcrossFrames` off), or made by
+a jump that drops a seek under way, cannot hold, and its window drew the timeline while the jump waited. The first now
+waits for the walk in its call (`DemoPlayback.AwaitWalk`), as `demo_gototick` returns with its target reached; the second
+begins and poses nothing until the walk can land it. Found by a session test that read the host after a finished seek and
+passed or failed with the machine's load: the host had not moved, because the seek had landed on the timeline.
 
 ### Group G, step 2b: what a host seek carries, and what only the window builds (2026-12-17, census)
 
@@ -6637,9 +6639,9 @@ Three readings changed with the source:
   slam sets it to the server's (measured on the slam fixture: 1020 at tick 19, 995 at tick 20). So the seek clock is now
   the host tick count, which runs on through a slam.
 
-**Removed with it:** the per-event server ConVars (`HudConVars.FindAt` from `DemoTimeline.ServerLookupAt`). They answered
-"what did the server's ConVars hold at this event's tick" for events replayed in a window. The host hands the HUD each
-event in the frame that reads it, so the values at the event are the values now.
+**Dropped with it, wrongly, and restored** (see "The server's ConVars are the host's" below): the per-event server ConVars
+(`HudConVars.FindAt`, B843). The reasoning was that the host hands the HUD each event in the frame that reads it, so the
+values at the event are the values now. That is false for a seek's replay and for a frame of several ticks.
 
 **The ledger-equals-state test is deleted.** `HudStates.Step` still reads the timeline for the seek's item-walk ledger,
 which is the next piece to come out. It can no longer equal a state read from the host: the timeline's curtime is
@@ -6945,3 +6947,22 @@ spans were held at once. *Measured* with `walk-time`: the whole carry is 19.2 µ
 channel in it that a filtered playthrough would give; and whether the demo plays on the 2011 client is decided from the
 inits read so far, where the played path still asks the timeline for all of them. *Not looked at:* the rows after a seek on
 a real demo.
+
+### The server's ConVars are the host's (2026-12-20)
+
+`CBaseClientState::ProcessSetConVar` sets each replicated value as its message is read, and every client reader takes the
+value in force. The free camera's speeds (`FullNoClipMove`, gamemovement.cpp:2260), the field of view's 1.85:1 stop
+(view.cpp:1077), the voice icons, the ropes' Christmas (`TF_IsHolidayActive`, tf_gamerules.cpp:1030) and the console's `wait`
+(`sv_allow_wait_command`) now read `DemoHost.ConVars`, and the ropes' rules, shakes and impulses the same host. They looked up
+`DemoTimeline.ServerConVarsAt` by tick before. `ChristmasActiveAt`, `FixedWeaponSpreadAt`, `HudStates.ServerConVars` and
+`ServerLookupAt` are deleted from the timeline's side.
+
+**A regression this found.** B843 made an event hear the server's ConVars of its own tick. When the HUD's state moved to the
+host that lookup was no longer supplied, and `VguiHudTickConVarsTests` stayed green because it hands the HUD its own. A
+replay after a seek therefore heard every past event with the values of now. `HudHeard` keeps each set with its read tick
+and never forgets one (a server sends a handful), and `HudStates.For` supplies it. `HudCarryTests` asks a real host, played
+to and sought to, so the wiring is what is tested.
+
+*Limits:* the viewer runs a frame's console before the host reads any of that frame's ticks, where `_Host_RunFrame` runs
+`Cbuf_Execute` before each. A frame of several ticks, one of which changes `sv_allow_wait_command`, takes the change at the
+next frame. The checkpoint pass's camera (`DemoCamera`) still asks the timeline; it goes with the pass.

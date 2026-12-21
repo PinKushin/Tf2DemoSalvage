@@ -970,6 +970,96 @@ public sealed partial class CheckpointPassTests
 
         seek.Frames.Holding.ShouldBeFalse("a seek dropped under way leaves nothing to hold");
         seek.Frames.Skipping.ShouldBeTrue("the second seek begins");
+
+        // And it poses nothing off the timeline while its jump waits: its first tick is the host's.
+        seek.Shown.Clear();
+        int waited = 0;
+
+        for (int frame = 0; frame < 400 && moments.JumpWaits(450 - SceneCheckpoints.PreRollTicks + 1); frame++)
+        {
+            seek.Frames.StepSkip(seek.Window(450d)).ShouldBeTrue("the seek takes the frame");
+            seek.Shown.ShouldBeEmpty("nothing posed while the jump waits");
+            playback.WalkFrame().ShouldBeTrue("the walk reaches the window before dem_stop");
+            waited++;
+        }
+
+        waited.ShouldBeGreaterThan(1, "the control: the jump waited over several frames");
+
+        // The light ticks before the window show nothing, so it is stepped to its first shown batch.
+        for (int frame = 0; frame < 400 && seek.Shown.Count == 0; frame++)
+        {
+            seek.Frames.StepSkip(seek.Window(450d)).ShouldBeTrue();
+        }
+
+        seek.Shown.ShouldNotBeEmpty("the window poses once the walk can land it");
+        playback.Host.PlaybackTick.ShouldBe((int)seek.Shown[^1], "on the host");
+    }
+
+    /// <summary>
+    /// **A seek wanted in one call waits for the walk and lands on the host** (D292): `demo_gototick` returns with its target
+    /// reached. The walk is held before its first command until the seek waits on it; held or spread first, the seek ends on
+    /// the host standing at its target. The control: the jump waits when asked, and nothing of the demo was walked.
+    /// </summary>
+    /// <param name="spread">Whether the seek was made spread over frames, so held, and then wanted now.</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void FinishSkip_AJumpTheWalkHasYetToReach_WaitsAndLandsOnTheHost(bool spread)
+    {
+        using ManualResetEventSlim walks = new();
+        Thread asking = Thread.CurrentThread;
+        Seeker seek = new();
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(Bytes),
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ =>
+            {
+                if (Thread.CurrentThread != asking)
+                {
+                    walks.Wait();
+                }
+
+                return new ClientEntityList(_ => false);
+            },
+            0);
+        int jumps = 0;
+        TimelineMoments moments = new(seek.Timeline) { Playback = playback, Jumps = () => jumps };
+        seek.Moments.Source = moments;
+        playback.WalkAhead();
+        seek.Frames.SkipsAcrossFrames = spread;
+        jumps = 1;
+
+        // Let go once the seek waits on it, or after a bound for a seek that never does.
+        Thread release = new(() =>
+        {
+            SpinWait.SpinUntil(() => asking.ThreadState.HasFlag(ThreadState.WaitSleepJoin), TimeSpan.FromSeconds(20));
+            walks.Set();
+        });
+
+        try
+        {
+            moments.JumpWaits(450).ShouldBeTrue("the control: the walk has read nothing");
+            seek.Frames.Holding.ShouldBeFalse();
+
+            if (spread)
+            {
+                seek.Show(450d);
+                seek.Frames.Holding.ShouldBeTrue("the control: held");
+                release.Start();
+                seek.Frames.FinishSkip();
+            }
+            else
+            {
+                release.Start();
+                seek.Show(450d);
+            }
+
+            (playback.Host.PlaybackTick, (int)seek.Shown[^1]).ShouldBe((450, 450));
+        }
+        finally
+        {
+            walks.Set();
+        }
     }
 
     /// <summary>

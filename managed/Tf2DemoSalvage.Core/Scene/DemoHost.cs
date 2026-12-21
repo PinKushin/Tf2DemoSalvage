@@ -1396,6 +1396,7 @@ public sealed class DemoHost : IDisposable
                 // messages, which a reader asking every frame relies on (B848).
                 _conVars.Apply(conVars);
                 ConVars = _conVars.Snapshot();
+                HudHeard.Add(ReadAt(command), ConVars);
 
                 // The list reads the same instance (prediction keys its movement convars on it), handed over as read.
                 if (Entities is { } reading)

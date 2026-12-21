@@ -41,32 +41,6 @@ public sealed class TimelineMomentsTests
     }
 
     /// <remarks>
-    /// **The ropes' Christmas check reads the server's ConVars as of its tick** (B848 review 1, Fable, Sonnet):
-    /// `TF_IsHolidayActive` reads `tf_forced_holiday` when asked (`tf_gamerules.cpp:1030-1060`). Christmas (3) forced at
-    /// tick 10.
-    /// </remarks>
-    [Test]
-    public void ChristmasActiveAt_BeforeAndAfterTheServerForcedChristmas_FollowsEachTick()
-    {
-        DemoTimeline timeline = HolidayForcedAtTen(3);
-
-        (TimelineMoments.ChristmasActiveAt(timeline, 5), TimelineMoments.ChristmasActiveAt(timeline, 15)).ShouldBe((false, true));
-    }
-
-    /// <remarks>
-    /// **A shot's fixed spread reads `tf_use_fixed_weaponspreads` as of its tick** (B848 review 1, Fable, Sonnet):
-    /// `IsFixedWeaponSpreadEnabled` (`tf_fx_shared.cpp:415-434`) is read as `FX_FireBullets` runs.
-    /// </remarks>
-    [Test]
-    public void FixedWeaponSpreadAt_BeforeAndAfterTheServerTurnedItOn_FollowsEachTick()
-    {
-        DemoTimeline timeline = DemoTimeline.Build(Core.Tests.SyntheticPlayer.DemoWithMessagesAt(
-            (10, [new Core.Net.SetConVarMessage([new("tf_use_fixed_weaponspreads", "1")])])));
-
-        (TimelineMoments.FixedWeaponSpreadAt(timeline, 5), TimelineMoments.FixedWeaponSpreadAt(timeline, 15)).ShouldBe((false, true));
-    }
-
-    /// <remarks>
     /// **A match group's description overrides the ConVar** (B848 review 1, Fable): `IsFixedWeaponSpreadEnabled` takes
     /// `BUsesFixedWeaponSpread()` whenever `GetMatchGroupDescription` finds one (`tf_fx_shared.cpp:419-423`). Only the ladder
     /// description sets it (`tf_match_description_comp.cpp:42`), which 6v6 ladder (2) and the event placeholder (8) use;

@@ -61,7 +61,7 @@ public sealed class DemoPlayback : IDisposable
     private (int Tick, double Drawn) _walked = (int.MinValue, double.NegativeInfinity);
     private volatile bool _walkEnded;
 
-    // Pulsed when the walk takes a snapshot or ends, for a reader waiting on it (`WalkedThrough`); `_walkedWhole` is the
+    // Pulsed at each frame of the walk and its end, for a reader waiting on it (`WalkedThrough`, `AwaitWalk`); `_walkedWhole` is the
     // walk's host copied at `dem_stop`, set under it.
     private readonly object _walkSignal = new();
     private Snapshot? _walkedWhole;
@@ -706,6 +706,22 @@ public sealed class DemoPlayback : IDisposable
         PlanReplay(tick, (_, drawn) => drawn < tick, (_, drawn) => (drawn - tick) * Host.IntervalPerTick < SameFrameSeconds).Waits;
 
     /// <summary>
+    /// Waits until a jump to <paramref name="tick"/> can land (<see cref="WaitsFor"/>), as `demo_gototick` reads every packet
+    /// to its target before it returns. Returns at once with no walk on its own thread: nothing more comes by waiting.
+    /// </summary>
+    /// <param name="tick">The jump's target.</param>
+    public void AwaitWalk(double tick)
+    {
+        lock (_walkSignal)
+        {
+            while (_walk is not null && WaitsFor(tick))
+            {
+                Monitor.Wait(_walkSignal);
+            }
+        }
+    }
+
+    /// <summary>
     /// Whether the frame drawn answers <paramref name="tick"/> as it is: the tick already drawn, a tick behind it but past
     /// the frame before, or ahead after `dem_stop` (D279).
     /// </summary>
@@ -1053,11 +1069,8 @@ public sealed class DemoPlayback : IDisposable
             _walked = _walker.Synced ? (_walker.PlaybackTick, _walker.DrawnTick) : _walked;
         }
 
-        if (taken is not null)
-        {
-            Wake();
-        }
-
+        // Every frame, not only a snapshot's: a jump lands once the walk passes its target (`AwaitWalk`).
+        Wake();
         return true;
     }
 

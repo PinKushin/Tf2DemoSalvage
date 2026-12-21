@@ -174,6 +174,22 @@ public sealed class EffectEntitiesTests
     }
 
     /// <remarks>
+    /// **The ropes' Christmas is the drawn host's** (B848 review 1, Fable, Sonnet): `TF_IsHolidayActive` reads
+    /// `tf_forced_holiday` when asked (`tf_gamerules.cpp:1030-1060`). Christmas (3) forced lights them; every holiday held
+    /// off (`tf_force_holidays_off`, read before the calendar) does not, on any date; nor does no host.
+    /// </remarks>
+    [Test]
+    public void ChristmasActive_AsTheHostsServerForcesIt_FollowsItsConVars()
+    {
+        (EffectEntities.ChristmasActive(Forcing("tf_forced_holiday", "3")),
+            EffectEntities.ChristmasActive(Forcing("tf_force_holidays_off", "1")),
+            EffectEntities.ChristmasActive(null)).ShouldBe((true, false, false));
+
+        static DemoHost Forcing(string name, string value) =>
+            Hosted.At(SyntheticPlayer.DemoWithMessagesAt((10, [new Core.Net.SetConVarMessage([new(name, value)])])), 10);
+    }
+
+    /// <remarks>
     /// **A beam's build allocates nothing either** (B612). Measured 176 bytes a frame on 2026-10-29, location never found;
     /// on 2026-11-15 the spotlight's second build allocates none while it draws (the control). An array allocated at the
     /// top of the build reddens this.

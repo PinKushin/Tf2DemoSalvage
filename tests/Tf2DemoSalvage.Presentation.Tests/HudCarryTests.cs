@@ -94,6 +94,27 @@ public sealed class HudCarryTests
     }
 
     /// <summary>
+    /// **An event replayed after a seek hears the server's ConVars of its own tick** (B843): `net_SetConVar` is applied as its
+    /// packet is read, so with `mp_tournament 1` set at 900 the state of a frame at 1500 answers 0 for tick 899, 1 from 900
+    /// and 1 for the frame itself, on a host that played there and on one that sought there.
+    /// </summary>
+    [Test]
+    public void For_AHostPastASet_AnswersTheServersConVarsOfEachTick([Values] bool jumped)
+    {
+        using DemoPlayback playback = Playback();
+
+        for (int at = jumped ? 1500 : 1; at <= 1500; at++)
+        {
+            playback.AdvanceTo(at, jumped).ShouldBeTrue();
+        }
+
+        HudConVars conVars = HudStates.For(playback.Host).ConVars;
+
+        (conVars.ServerAt(899).GetString("mp_tournament"), conVars.ServerAt(900).GetString("mp_tournament"), conVars.GetString("mp_tournament"))
+            .ShouldBe(("0", "1", "1"));
+    }
+
+    /// <summary>
     /// **A host landed by a seek carries who speaks, and since when** (`IsPlayerSpeaking`; D270, above Valve): the player in
     /// slot 2 has talked without a pause since tick 120 and the one in slot 1 since 400, so at 1500 both speak, 3 the first to
     /// join — starts far before anything the host still holds. A watcher with `voice_enable 0`, or whose `cl_voice_filter`

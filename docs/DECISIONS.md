@@ -12589,8 +12589,8 @@ frame while the frame still showed the target tick; review 1 found the HUD's eve
 the rosters all broken by it, one at a time (B944). The freeze therefore comes with the seek path, which owns the tick a
 frame shows: the frame shows the held frame's own tick until the jump lands. Until then D284's timeline stands.
 *Landed* in group G step 2a (2026-12-17): a spread seek waits to begin while its jump would wait, its frames the tick
-shown last as paused frames (RISKS B944, finding 118). A seek wanted in one call still draws the timeline until the
-timeline goes.
+shown last as paused frames (RISKS B944, finding 118). A seek wanted in one call waits for the
+walk instead (2026-12-20, finding 118).
 
 ## D293 — correction: the prop tracks are built once, from the host's one walk, not by two feeds (2026-12-17)
 

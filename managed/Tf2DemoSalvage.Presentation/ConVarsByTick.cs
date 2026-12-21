@@ -29,15 +29,15 @@ public sealed class ConVarsByTick
     /// reads the next tick's packets, so the ticks from that one on read its sets.
     /// </summary>
     /// <param name="tick">The tick the clock is on when the run is made.</param>
-    /// <param name="run">The run, handed the tick; a cached delegate, so a played tick allocates nothing (B839 review 1, Gemini).</param>
-    public void BeforeTick(int tick, Action<int> run)
+    /// <param name="run">The run; a cached delegate, so a played tick allocates nothing (B839 review 1, Gemini).</param>
+    public void BeforeTick(int tick, Action run)
     {
         ArgumentNullException.ThrowIfNull(run);
         _running = tick + 1;
 
         try
         {
-            run(tick);
+            run();
         }
         finally
         {

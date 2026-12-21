@@ -207,6 +207,12 @@ public sealed partial class FramePresenter
                 return false;
             }
 
+            // A seek whose jump could not hold (it dropped one under way) poses nothing until the walk can land it (D292).
+            if (JumpWaits(HeldWindowFirst(rebuilding.Timeline, rebuilding.Target)))
+            {
+                return true;
+            }
+
             rebuilding.Frames++;
             StepRebuild(rebuilding, RewindTicksPerFrame);
 
@@ -223,12 +229,17 @@ public sealed partial class FramePresenter
     }
 
     /// <summary>Runs a seek under way to its landing, for a caller that needs the tick reached now.</summary>
+    /// <remarks>
+    /// `demo_gototick` returns with its target reached, so a jump the walk has yet to reach is waited for (D292), not drawn
+    /// off the timeline.
+    /// </remarks>
     public void FinishSkip()
     {
         BeginHeld();
 
         while (_rebuild is { } rebuilding)
         {
+            (_moments.Source as TimelineMoments)?.AwaitJump(HeldWindowFirst(rebuilding.Timeline, rebuilding.Target));
             StepRebuild(rebuilding, int.MaxValue);
         }
     }
@@ -335,7 +346,7 @@ public sealed partial class FramePresenter
         // **A jump the walk has yet to reach freezes the frame drawn, as TF2's skip does** (D292): the seek waits to begin,
         // and so does the skip it publishes, so each frame meanwhile draws, sounds and lights the tick shown last as a paused
         // frame (`Holding`) until the walk can land the jump; the landing takes the skip (every seat, step 2a review 2). A
-        // seek wanted now (`FinishSkip`) begins at once, its window drawn from the timeline as before.
+        // seek wanted now (`FinishSkip`) waits for the walk in its call.
         if (skipped && mayHold && SkipsAcrossFrames && _frame.Timeline is { } waiting && JumpWaits(HeldWindowFirst(waiting, target)))
         {
             _heldSeek = new HeldSeek(waiting, target, tick, _jumpsNow);
@@ -789,7 +800,8 @@ public sealed partial class FramePresenter
         HoldHost(true);
 
         // No more to pose than a frame's share (a target near the demo's first tick): it lands in this call.
-        if (!SkipsAcrossFrames || target - first <= RewindTicksPerFrame)
+        // One spread over frames waits for the walk between them (`StepSkip`), never in this call.
+        if (!SkipsAcrossFrames || (target - first <= RewindTicksPerFrame && !JumpWaits(HeldWindowFirst(timeline, target))))
         {
             FinishSkip();
         }

@@ -140,10 +140,6 @@ public sealed class HudStatesTests
         ((state.CurTime - start) / interval).ShouldBeInRange(0f, 1f);
     }
 
-    [Test]
-    public void ServerConVars_NoTimeline_Throws() =>
-        Should.Throw<System.ArgumentNullException>(() => HudStates.ServerConVars(null!, 0));
-
     private static Core.Net.SetConVarMessage SetConVar(string name, string value) =>
         new([new System.Collections.Generic.KeyValuePair<string, string>(name, value)]);
 

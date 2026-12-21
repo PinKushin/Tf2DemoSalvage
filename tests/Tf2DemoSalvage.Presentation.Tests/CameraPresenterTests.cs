@@ -38,7 +38,8 @@ public sealed class CameraPresenterTests
     private static DemoTimeline Pov() => DemoTimeline.Build(SyntheticPlayer.DemoWithRecordedViews(
         (0, (0f, 0f, 64f)), (200, (0f, 0f, 64f))));
 
-    private static (CameraPresenter Camera, FakeLoadView Window, SpectatorView Spectator) Camera(DemoTimeline? timeline, int tick = BothAlive)
+    private static (CameraPresenter Camera, FakeLoadView Window, SpectatorView Spectator) Camera(
+        DemoTimeline? timeline, int tick = BothAlive, System.Func<Core.Net.ServerConVars?>? server = null)
     {
         FakeLoadView window = new() { Window = new CameraWindow(tick, tick, 1280, 720, false) };
         SpectatorView spectator = new(NullLogger.Instance)
@@ -47,7 +48,8 @@ public sealed class CameraPresenterTests
         };
 
         CameraPresenter camera = new(
-            window, spectator, NullLoggerFactory.Instance, () => window.Window, () => timeline, static () => null, static () => new ViewerSettings());
+            window, spectator, NullLoggerFactory.Instance, () => window.Window, () => timeline, server ?? (static () => null), static () => null,
+            static () => new ViewerSettings());
 
         return (camera, window, spectator);
     }
@@ -306,23 +308,24 @@ public sealed class CameraPresenterTests
     }
 
     /// <remarks>
-    /// **The free camera flies at the server's speeds as of the shown tick** (B848): `FullNoClipMove` reads `sv_maxspeed`
-    /// and `sv_specspeed` on every move (`gamemovement.cpp:2260`), and the client applies each `net_SetConVar` as its
-    /// packet is read. The server quadrupled the ceiling at tick 30: a frame at tick 20 moves Valve's 96 units in a
-    /// tenth of a second, one at tick 40 moves 384, and back at tick 20 it is 96 again.
+    /// **The free camera flies at the server's speeds as they stand at each move** (B848): `FullNoClipMove` reads
+    /// `sv_maxspeed` and `sv_specspeed` on every move (`gamemovement.cpp:2260`), and the client applies each `net_SetConVar`
+    /// as its packet is read. Before the demo player has read anything a move is Valve's 96 units in a tenth of a second;
+    /// once the server quadrupled the ceiling it is 384; and with no demo it is 96 again.
     /// </remarks>
     [Test]
-    public void Fly_BeforeAndAfterTheServerRaisedItsSpeeds_MovesAtEachTicksSpeed()
+    public void Fly_BeforeAndAfterTheServerRaisedItsSpeeds_MovesAtTheSpeedInForce()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithMessagesAt(
-            (30, [new Core.Net.SetConVarMessage([new("sv_maxspeed", "640"), new("sv_specspeed", "6")])])));
-        (CameraPresenter camera, FakeLoadView window, _) = Camera(timeline, tick: 20);
+        Core.Net.ServerConVars raised = new();
+        raised.Apply(new Core.Net.SetConVarMessage([new("sv_maxspeed", "640"), new("sv_specspeed", "6")]));
+        Core.Net.ServerConVars? server = null;
+        (CameraPresenter camera, _, _) = Camera(SourceTv(), server: () => server);
         camera.Free.Angles = (0f, 0f);
         System.Collections.Generic.List<float> moved = [];
 
-        foreach (int tick in (int[])[20, 40, 20])
+        foreach (Core.Net.ServerConVars? read in (Core.Net.ServerConVars?[])[null, raised, null])
         {
-            window.Window = new CameraWindow(tick, tick, 1280, 720, false);
+            server = read;
             float before = camera.Free.Origin?.X ?? 0f;
             camera.Fly(static () => new FlightInput(Forward: 1f, Right: 0f, Up: 0f, Walk: false), FreeCameraController.MaximumFrameSeconds);
             moved.Add(camera.Free.Origin!.Value.X - before);

@@ -51077,10 +51077,9 @@ tests for `Snap`'s; each reddened by a sabotage of its rule. *Untested, to close
 of `Holding` (its tick, its paused clock and `ViewerPaused`, the sound gate, the bloom), the held answer's
 `DrawPaused`, a landing in a recorded pause (`LandsPaused`'s second half), and the frame's own show after a seek it
 finished (step 2a review 7); the session rig
-cannot hold (its walk lands at once), so these need a presenter-level fake device and sink. *Still the timeline's*: a seek wanted
-now (`FinishSkip`, or `SkipsAcrossFrames` off) or a jump that drops a seek under way draws its window from the timeline
-while the jump waits; and should the walk's spacing shrink
-between the check and the window's first tick, that window does too (the lead; not reproduced). *Not verified by
+cannot hold (its walk lands at once), so these need a presenter-level fake device and sink. *Still the timeline's*: should the walk's
+spacing shrink between the check and the window's first tick, that window draws it (the lead; not reproduced); a seek
+wanted now and one that drops another wait for the walk since 2026-12-20 (finding 118). *Not verified by
 looking.* The history, kept: the
 first try (step 1, review 1) showed why it cannot be done reader by reader: drawn at the target
 tick, a held frame breaks everything keyed on the tick, and each break was found separately. The HUD's event feed marks

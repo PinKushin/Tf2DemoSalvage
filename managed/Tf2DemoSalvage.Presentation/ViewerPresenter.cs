@@ -265,7 +265,7 @@ public sealed partial class ViewerPresenter : IDisposable
                 return _moments?.SamplesPlaying(playing) ?? playing;
             },
         };
-        _camera = new CameraPresenter(cameraView, _spectator, loggers, window, () => _timeline, () => _loaded, () => settings.Current);
+        _camera = new CameraPresenter(cameraView, _spectator, loggers, window, () => _timeline, () => ServerConVars, () => _loaded, () => settings.Current);
         _maps = maps;
         _settingsOwner = settings;
         _shutdown = shutdown;
@@ -562,6 +562,11 @@ public sealed partial class ViewerPresenter : IDisposable
 
     /// <summary>The open demo's timeline, or null.</summary>
     public DemoTimeline? Timeline => _timeline;
+
+    /// <summary>
+    /// The server's replicated ConVars, every `net_SetConVar` the demo player has read (D283 group G); null with no demo.
+    /// </summary>
+    internal Core.Net.ServerConVars? ServerConVars => _playback?.Host.ConVars;
 
     /// <summary>The install, once a map read or a decode has opened it.</summary>
     public GameContent? Game => _game;

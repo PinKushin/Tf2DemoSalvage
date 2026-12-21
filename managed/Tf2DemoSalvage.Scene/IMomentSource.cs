@@ -530,6 +530,20 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         (_waitingThisFrame == jumps || playback.WaitsFor(tick));
 
     /// <summary>
+    /// Waits until a jump not yet landed can land at <paramref name="tick"/>, for a seek wanted in one call: `demo_gototick`
+    /// returns with its target reached (D292). Every later reader of the frame finds it landed.
+    /// </summary>
+    /// <param name="tick">The tick the jump lands at.</param>
+    public void AwaitJump(double tick)
+    {
+        if (JumpWaits(tick))
+        {
+            Playback?.AwaitWalk(tick);
+            _waitingThisFrame = null;
+        }
+    }
+
+    /// <summary>
     /// Runs <see cref="Playback"/> to the drawn tick and draws the host's props in place of the timeline's; false when the
     /// host does not stand on the tick. A paused frame draws the host's last received positions (B399, <see cref="DemoPlayback.DrawPaused"/>); a jump the
     /// walk has yet to reach keeps the timeline's (D284).
@@ -553,8 +567,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// second reader of a frame finds the tick drawn, which `AdvanceTo` answers without playing. A paused show of the frame
     /// drawn holds it as TF2 draws one (<see cref="DemoPlayback.DrawPaused"/>, B399) and runs nothing; any other paused show
     /// is not the host's. A seek before its window (<see cref="SeekHolds"/>) holds the frame drawn the same way and takes no
-    /// jump (D292). False while a jump waits on the walk (D284): the seek path holds before its window meanwhile, so only a
-    /// seek wanted in one call draws the timeline then.
+    /// jump (D292). False while a jump waits on the walk (D284): the seek path holds before its window meanwhile, and a seek
+    /// wanted in one call waits (<see cref="AwaitJump"/>).
     /// </summary>
     private bool Advance(double tick, bool interpolating)
     {
@@ -907,31 +921,9 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
             : 0;
     }
 
-    /// <summary>`TF_IsHolidayActive( kHoliday_Christmas )` at a tick: the server's ConVars and rules as of it (B848).</summary>
-    /// <param name="timeline">The demo.</param>
-    /// <param name="tick">The tick asked about.</param>
-    /// <returns>Whether Christmas is active then, by the server or the watcher's calendar.</returns>
-    public static bool ChristmasActiveAt(DemoTimeline timeline, int tick)
-    {
-        ArgumentNullException.ThrowIfNull(timeline);
-        return TfHolidays.IsChristmasActive(
-            timeline.ServerConVarsAt(tick).Value, timeline.RulesAt(tick).MapHolidayType, TfHolidays.WatcherClock);
-    }
-
-    /// <summary>`IsFixedWeaponSpreadEnabled()` for a shot at a tick (`tf_fx_shared.cpp:415-434`), B848.</summary>
-    /// <param name="timeline">The demo.</param>
-    /// <param name="tick">The shot's tick.</param>
-    /// <returns>Whether the shot's pellets take the fixed pattern.</returns>
-    /// <remarks>`GetInt`, so 0.5 is off and `1 x` on (B823 review 1, Fable). The weapon attribute branch is dead for a
-    /// demo's shot, which `FX_FireBullets` runs with no weapon.</remarks>
-    public static bool FixedWeaponSpreadAt(DemoTimeline timeline, int tick)
-    {
-        ArgumentNullException.ThrowIfNull(timeline);
-        return FixedWeaponSpreadFor(timeline.RulesAt(tick).MatchGroup, timeline.ServerConVarsAt(tick).GetBool("tf_use_fixed_weaponspreads"));
-    }
-
     /// <summary>
-    /// The match group's word over `tf_use_fixed_weaponspreads`: `BUsesFixedWeaponSpread()` wherever
+    /// `IsFixedWeaponSpreadEnabled()` for a demo's shot (`tf_fx_shared.cpp:415-434`), whose weapon attribute branch is dead
+    /// because `FX_FireBullets` runs it with no weapon: the match group's word over `tf_use_fixed_weaponspreads`: `BUsesFixedWeaponSpread()` wherever
     /// `GetMatchGroupDescription` finds a description (`tf_fx_shared.cpp:419-423`). The ladder description sets it
     /// (`tf_match_description_comp.cpp:42`), registered for 6v6 ladder (2, `:224`) and inherited by the event placeholder
     /// (8, `:226-266`); MvM (0, 1) and casual 12v12 (7) keep the base's false (`tf_match_description.h:167`). Any other
