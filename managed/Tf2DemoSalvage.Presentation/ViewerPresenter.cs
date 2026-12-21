@@ -337,7 +337,6 @@ public sealed partial class ViewerPresenter : IDisposable
         {
             // A seek's pre-roll culls its window's ticks by the camera the view would have at each (D271).
             CameraAt = _camera.ViewCameraAt,
-            FollowedAt = _camera.Followed,
         };
 
         // **The one fact that travels from the models back to the demo** (B269). Only a model says
@@ -815,8 +814,7 @@ public sealed partial class ViewerPresenter : IDisposable
     /// <summary>
     /// What the pass's camera culls by that the window can change — its shape, its exclusive full screen (`FovRestricted`) and
     /// `demo_fov_override`, the one setting a camera reads — or null with no pass: **its field of view and aspect cull** (B876
-    /// review 9, Fable L2, GLM 4), so a change restarts the pass, as a `demo_*` change does, rather than leave
-    /// `WatchesWithTheDemosCamera` false for the rest of the demo.
+    /// review 9, Fable L2, GLM 4), so a change restarts the pass, as a `demo_*` change does.
     /// </summary>
     private (int Width, int Height, bool Exclusive, float Fov)? _passCamera;
 

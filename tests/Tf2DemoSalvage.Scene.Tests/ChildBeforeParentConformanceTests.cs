@@ -225,53 +225,6 @@ public sealed class ChildBeforeParentConformanceTests
         return ((models.CycleOf(3)?.Sequence ?? -1, childX), childX is > 3.5f or < 2.5f);
     }
 
-    /// <remarks>
-    /// **And it is advanced once a frame, not again when its own pass reaches it**: a spinning minigun's barrel steps its
-    /// velocity by 0.1 per call (`UpdateBarrelMovement`, B347), so a parent brought up to date for its child and then
-    /// simulated again by its own pass would wind up twice as fast. Eight frames a tenth of a second apart, the minigun in
-    /// the undrawn pass with a child on its muzzle in the world pass before it; the same minigun with no child is the
-    /// control, and the barrel angles must be equal.
-    /// </remarks>
-    [Test]
-    public void Instances_AParentAskedBeforeItsLaterPass_IsAdvancedOnceAFrame()
-    {
-        static float Spun(bool withChild)
-        {
-            PropModels.ModelFrames minigun = MinigunBarrelWiringTests.Frames(barrel: true) with
-            {
-                Attachments = MoveChildPlacementConformanceTests.WithMuzzle().Attachments,
-            };
-            SceneProp parent = MinigunBarrelWiringTests.Minigun(3);
-            SceneProp child = new(
-                2, ChildModel, SceneModelKind.Studio, new ScenePose { X = 2f }, AttachedTo: parent.EntityIndex, AttachmentPoint: 1);
-
-            EntityModelSet models = new() { Geometry = path => path == ChildModel ? MoveChildPlacementConformanceTests.WithMuzzle() : minigun };
-            models.Add([parent, child], path => path == ChildModel ? MoveChildPlacementConformanceTests.WithMuzzle() : minigun);
-
-            for (int frame = 0; frame < 8; frame++)
-            {
-                double seconds = frame * 0.1d;
-
-                models.PlaceFrame(withChild ? [child, parent] : [parent]);
-                models.Instances(withChild ? [child] : [], [], seconds: seconds);
-                models.Instances([parent], [], seconds: seconds, pass: EntityModelSet.UndrawnPass);
-            }
-
-            // The arm that must have asked did ask: the child stands on the minigun's muzzle, 1 + 2 + 1 along x.
-            if (withChild)
-            {
-                models.AttachmentPosition(2, "muzzle").ShouldNotBeNull("the child asked its parent's attachment").X.ShouldBe(4f, 1e-3f);
-            }
-
-            return models.FurthestBarrelAngle;
-        }
-
-        float control = Spun(withChild: false);
-
-        control.ShouldBeGreaterThan(0f, "the control: the barrel turned");
-        Spun(withChild: true).ShouldBe(control, 1e-4f);
-    }
-
     private static (int Simulated, (int, float)? Frame) Walk(bool childFirst)
     {
         PropModels.ModelFrames animated = ModelFramesFixture.OneSecondLoop(ParentModel) with

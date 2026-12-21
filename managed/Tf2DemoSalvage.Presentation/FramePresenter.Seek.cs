@@ -477,11 +477,7 @@ public sealed partial class FramePresenter
             return false;
         }
 
-        // Decided at the checkpoint's one tick (L3), the demo's side from the pass's record and the window's from this frame
-        // (`WatchesWithTheDemosCamera`): the window's camera is never asked about a tick other than its frame's.
-        bool demoCamera = WatchesWithTheDemosCamera(pass.ShotAt(at), at);
-
-        if (!_checkpoints.Adopt(at, _models, _moments.Source, demoCamera))
+        if (!_checkpoints.Adopt(at, _models, _moments.Source))
         {
             return false;
         }
@@ -621,31 +617,6 @@ public sealed partial class FramePresenter
         get => _lightStep.Leaves;
         set => _lightStep.Leaves = value;
     }
-
-    /// <summary>
-    /// Whether this frame is watched with the demo's own camera (D272), against the pass's <paramref name="demo"/> shot at
-    /// <paramref name="tick"/>: the same eyes or the same free camera, so a checkpoint's draw-dependent state is this view's.
-    /// </summary>
-    /// <remarks>
-    /// **The window's camera rig is never asked about another tick** (B876 review 9, Fable H1): it keeps its observer camera
-    /// between frames, and a question two seconds ahead made the next frame a jump back, a reload. So the question is the
-    /// camera's kind, judged at the shot's own tick (review 10, Fable M1: the frame's followed player against a shot two seconds
-    /// away called the demo's camera another whenever the target changed or the recorder died between):
-    /// - **in first person**, whose eyes the window's view would look through at that tick (<see cref="FollowedAt"/>, the
-    ///   spectator view's stateless choice) — the same eyes are the same camera once the field of view and shape match, which
-    ///   the pass is restarted to keep (`ViewerPresenter.RestartCheckpointPassIfTheViewChanged`, L2);
-    /// - **otherwise**, the camera itself: a free camera no tick moves, compared at this frame's tick. Never the followed
-    ///   entity (review 10, Fable H1): a shot names the spectator view's target in every mode, so on SourceTV every free
-    ///   camera named the demo's.
-    /// </remarks>
-    private bool WatchesWithTheDemosCamera(DemoShot? demo, int tick) =>
-        demo is { } shot && _frame.FirstPerson == shot.FirstPerson &&
-        (shot.FirstPerson
-            ? FollowedAt?.Invoke(tick) == shot.Followed
-            : CameraAt?.Invoke(_frame.ShownTick) is { } viewer && shot.Is(viewer));
-
-    /// <summary>Whose eyes the window's first-person view looks through at a tick: the spectator view's choice, which keeps no state.</summary>
-    public Func<int, int?>? FollowedAt { get; set; }
 
     /// <summary>A pre-roll's light tick, shared with the background pass (D271).</summary>
     private readonly LightStep _lightStep;
@@ -904,15 +875,6 @@ public sealed partial class FramePresenter
                     }
 
                     continue;
-                }
-
-                // **Watched with another camera, the window rebuilds what only a bone setup writes with that camera** (D272):
-                // what the checkpoint and the light ticks drew under the demo's camera is not this view's. Decided at one
-                // tick, the last the demo's camera drew before the window (B876 review 9, Fable L1, L3).
-                if (rebuild.Next == rebuild.WindowFirst &&
-                    !WatchesWithTheDemosCamera(_lightStep.Camera?.Invoke(rebuild.Next - 1), rebuild.Next - 1))
-                {
-                    _models.ForgetDrawn();
                 }
 
                 // **The window's ticks are the playthrough's frames, vision flags included** (D270, B876): each renders its

@@ -257,7 +257,7 @@ public sealed class ClientEntity : IWeaponModelState
     public VisionModels? Vision { get; internal set; }
 
     /// <summary>`m_flBarrelRotateBeginTime`, the chamber's clock in seconds (<see cref="ClientStamps.Chamber"/>, B348).</summary>
-    internal double ChamberStartedSeconds { get; set; }
+    public double ChamberStartedSeconds { get; internal set; }
 
     /// <summary>`m_bCurrentAndGoalTubeEqual`, true until the tubes first differ (B348).</summary>
     internal bool ChamberWasSettled { get; set; } = true;
@@ -376,6 +376,7 @@ public sealed class ClientEntity : IWeaponModelState
             X = Origin[0], Y = Origin[1], Z = Origin[2], Pitch = Angles[0], Yaw = Angles[1], Roll = Angles[2],
         };
 
+        float? barrel = IsMinigun ? Barrel.Angle : null;
         // ponytail: two copies a drawn prop a frame; a pooled pose waits until a measurement shows the cost.
         return IsAnimating
             ? placed with
@@ -385,6 +386,7 @@ public sealed class ClientEntity : IWeaponModelState
                 PoseParameters = PoseParameters[..Math.Min(pose.PoseParameters.Count, MaxPoseParameters)],
                 BoneControllers = EncodedControllers[..Math.Min(pose.BoneControllers.Count, MaxBoneControllers)],
                 PlaybackRate = PlaybackRate,
+                BarrelAngle = barrel,
             }
             : placed;
     }
@@ -724,6 +726,21 @@ public sealed class ClientEntity : IWeaponModelState
 
     /// <summary>A `C_TFWeaponBase`: its send table descends from `DT_TFWeaponBase`.</summary>
     public bool IsTfWeapon { get; internal set; }
+
+    /// <summary>A `CTFMinigun`, by its class.</summary>
+    public bool IsMinigun { get; internal set; }
+
+    /// <summary>A minigun's barrel (<see cref="MinigunBarrel"/>); zero for anything else.</summary>
+    public BarrelSpin Barrel { get; internal set; }
+
+    /// <summary>A minigun's `m_iPrevMinigunState`, its state at its last `OnDataChanged` (`tf_weapon_minigun.cpp:1145`).</summary>
+    internal int PrevMinigunState { get; set; }
+
+    /// <summary>A minigun's `m_bResetParity` (`tf_weaponbase.cpp:213`), and the one its last `OnDataChanged` saw.</summary>
+    internal bool ResetParity { get; set; }
+
+    /// <inheritdoc cref="ResetParity"/>
+    internal bool OldResetParity { get; set; }
 
     /// <summary>A TF weapon's `m_hOwner.Get()`'s index (`DT_BaseCombatWeapon`), `GetOwner()`; null for none.</summary>
     public int? WeaponOwner { get; set; }

@@ -92,7 +92,8 @@ readers actually use.
 | `WireEncodingConformanceTests` | the 4 coordinate widths, string and flag widths | `coordsize.h`, `dt_common.h` |
 | `EntityMessageConformanceTests` | two message ids that collide at 1 | `game/shared/base*_shared.h` |
 | `NoInterpolationParityConformanceTests` | `m_ubInterpolationFrame` — a discontinuity counter, whose ZERO is a value and not an absence | `baseentity.cpp:273`, `c_baseentity.h:2164` |
-| `MinigunBarrelConformanceTests` | the barrel spin: `Approach`'s snap, the `> AC_STATE_IDLE` comparison, the per-FRAME acceleration, and the Z axis | `tf_weapon_minigun.cpp:1068`, `mathlib_base.cpp:3433, 2039` |
+| `MinigunBarrelConformanceTests` | the barrel spin: `Approach`'s snap, which events and states move the target, the per-FRAME step (per command for the recorder's own), the resets, and the Z axis | `tf_weapon_minigun.cpp:945, 1068, 1096, 1124, 1196`, `mathlib_base.cpp:3433, 2039` |
+| `StandardBlendingRulesConformanceTests` | a sequence the model lacks becomes 0 on the entity itself | `c_baseanimating.cpp:1967`, `c_baseanimating.cpp:5304` |
 | `ChamberRotationConformanceTests` | the chamber's keyframed spline, its 63.546° OVERSHOOT, the strict `tVal < 1` boundary, and 60° per tube | `tf_weapon_grenadelauncher.cpp:35, 639`, `mathlib_base.cpp:2477` |
 
 **The sweep that closed it.** Every constant in this project whose own doc comment cites an

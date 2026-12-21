@@ -898,7 +898,6 @@ public sealed partial class EntityModelSet
         }
 
         _duckJumps.Remove(entity);
-        _barrelSpin.Remove(entity);
         _cycles.Remove(entity);
         _shadowBias.Remove(entity);
         _faces.Remove(entity);
@@ -917,7 +916,7 @@ public sealed partial class EntityModelSet
 
     /// <summary>Every entity's built-up state forgotten, as a reload makes every entity new (a rewind, B527).</summary>
     /// <remarks>
-    /// The static props keep theirs: they are no entity, and a reload builds them as they were. The barrel's frame clock starts
+    /// The static props keep theirs: they are no entity, and a reload builds them as they were. The frame clock starts
     /// again, so the first pose after has no duration, as a first sighting's has none.
     /// </remarks>
     public void ForgetEntities()
@@ -928,7 +927,6 @@ public sealed partial class EntityModelSet
         }
 
         _barrelSeconds = double.NaN;
-        _barrelFrameTime = 0f;
         _barrelBoneFrame = -1;
     }
 

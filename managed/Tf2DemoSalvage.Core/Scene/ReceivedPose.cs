@@ -48,9 +48,6 @@ internal static class ReceivedPose
             // cut B346 wired (B880 reviews 3 and 4).
             NoInterpolationFrame = state.IsNoInterpolationFrame(),
 
-            // **A minigun's wind-up state, which is what spins its barrel** (B347).
-            MinigunState = state.MinigunWeaponState(),
-
             // **The chamber's two tubes and its clock** (B348), carried together because
             // neither answers anything alone.
             Chamber = state.ChamberTubes() is { } tubes

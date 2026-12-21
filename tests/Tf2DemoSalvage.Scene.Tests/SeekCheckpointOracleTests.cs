@@ -35,44 +35,6 @@ public sealed class SeekCheckpointOracleTests
             (models, prop) => models.ShadowAnimation(prop).Item2.ToString("F4", CultureInfo.InvariantCulture));
 
     /// <summary>
-    /// A minigun spinning from 150 to 300 and idle after, spinning again from 450, **drawn only in each target's window**
-    /// (B876 review 7 A): the barrel turns only where its bones are set up (`CTFMinigun::StandardBlendingRules`,
-    /// `tf_weapon_minigun.cpp:1068-1074`), so its spin is the camera's, kept by no checkpoint and rebuilt over the window —
-    /// the lead's call: a camera's path before the window is not part of the picture at T. No control: the pre-roll alone is
-    /// now the whole answer.
-    /// </summary>
-    [Test]
-    public void Seek_AMinigunDrawnInTheWindow_DrawsThePlaythroughsAngle() =>
-        Oracle(
-            tick => MinigunBarrelWiringTests.Minigun(tick is (>= 150 and < 300) or >= 450 ? 2 : 0),
-            _ => MinigunBarrelWiringTests.Frames(barrel: true),
-            Barrel,
-            controlDiffers: false,
-            drawnAt: static (target, tick) => tick >= target - SceneCheckpoints.PreRollTicks);
-
-    private static string Barrel(EntityModelSet models, SceneProp prop) =>
-        models.BarrelSpinOf(prop.EntityIndex) is { } spin
-            ? string.Create(CultureInfo.InvariantCulture, $"{spin.Velocity:F4}/{spin.Angle:F4}")
-            : "none";
-
-    /// <summary>
-    /// The locker at rate 1, its wire sequence 1 from 200 on, a sequence its one-sequence model lacks: the first frame
-    /// reading it advances at `SequenceDuration`'s 0.1 s (`c_baseanimating.cpp:5604-5608`), its bones reset the client's
-    /// sequence to 0 (`StandardBlendingRules`, `:1967-1970`) and every frame after runs at sequence 0's rate. **The reset is
-    /// a bone setup's** (B876 review 7 A), so it is the camera's: drawn only in each target's window, the playthrough and the
-    /// seek both reset at the window's first drawn frame; the integral before it is the camera-free pass's.
-    /// </summary>
-    /// <param name="inWindow">Whether the window draws the prop; false culls it throughout.</param>
-    [TestCase(true)]
-    [TestCase(false)]
-    public void Seek_AWireSequenceTheModelLacks_DrawsThePlaythroughsCycle(bool inWindow) =>
-        Oracle(
-            tick => Prop(tick) with { Pose = Prop(tick).Pose with { PlaybackRate = 1f, Sequence = tick >= 200 ? 1 : 0 } },
-            path => ModelFramesFixture.OneSecondLoop(path) with { HeaderBounds = new StudioBox(-16f, -16f, 0f, 16f, 16f, 64f) },
-            (models, prop) => models.ShadowAnimation(prop).Item2.ToString("F4", CultureInfo.InvariantCulture),
-            drawnAt: (target, tick) => inWindow && tick >= target - SceneCheckpoints.PreRollTicks);
-
-    /// <summary>
     /// A scout reloading (auto-kill, one cycle a second) from 160, and a voice command arriving at 200 that waits on the
     /// slot: `IsGestureSlotActive` is asked once, on the first frame that sees it (`tf_playeranimstate.cpp:1053-1060`), and
     /// the reload holds the slot then, so the command is dropped for good. **No control**: the pre-roll alone draws the
@@ -135,20 +97,15 @@ public sealed class SeekCheckpointOracleTests
     /// <summary>
     /// **Production against production** (B876 review 7 A): the checkpoints are kept by a camera-free pass of light frames
     /// (only simulating, under the view that sees nothing); for every 13th target, the playthrough is played frames from
-    /// <see cref="First"/> under the target's camera (<paramref name="drawnAt"/>: whether a tick's frame draws the entity), and
-    /// the seek is a dirty set that restores the checkpoint, steps light to the window and poses the window's frames under the
-    /// same camera. Compares what <paramref name="drawn"/> reads at the target. A null <paramref name="drawnAt"/> draws the
-    /// entity on every frame.
+    /// <see cref="First"/>, and the seek is a dirty set that restores the checkpoint, steps light to the window and poses the
+    /// window's frames. Compares what <paramref name="drawn"/> reads at the target.
     /// </summary>
     private static void Oracle(
         Func<int, SceneProp> at,
         Func<string, PropModels.ModelFrames> frames,
         Func<EntityModelSet, SceneProp, string> drawn,
-        bool controlDiffers = true,
-        Func<int, int, bool>? drawnAt = null)
+        bool controlDiffers = true)
     {
-        drawnAt ??= static (_, _) => true;
-
         EntityModelSet pass = new() { Geometry = path => frames(path) };
         SceneCheckpoints checkpoints = new();
 
@@ -177,7 +134,7 @@ public sealed class SeekCheckpointOracleTests
 
             for (int tick = First; tick <= target; tick++)
             {
-                expected = Frame(played, at(tick), tick, frames, drawn, draws: drawnAt(target, tick));
+                expected = Frame(played, at(tick), tick, frames, drawn);
             }
 
             int window = target - SceneCheckpoints.PreRollTicks;
@@ -186,7 +143,7 @@ public sealed class SeekCheckpointOracleTests
 
             for (int tick = from; tick <= target; tick++)
             {
-                sought = Frame(seeker, at(tick), tick, frames, drawn, light: tick < window, draws: drawnAt(target, tick));
+                sought = Frame(seeker, at(tick), tick, frames, drawn, light: tick < window);
             }
 
             if (sought != expected)
@@ -199,7 +156,7 @@ public sealed class SeekCheckpointOracleTests
 
             for (int tick = window; tick <= target; tick++)
             {
-                control = Frame(bare, at(tick), tick, frames, drawn, draws: drawnAt(target, tick));
+                control = Frame(bare, at(tick), tick, frames, drawn);
             }
 
             controlsDiffer += control == expected ? 0 : 1;
@@ -213,15 +170,14 @@ public sealed class SeekCheckpointOracleTests
         mismatches.ShouldBeEmpty();
     }
 
-    /// <summary>One frame: a played one, drawing the entity or culling it; or a light one, simulating only.</summary>
+    /// <summary>One frame: a played one, drawing the entity; or a light one, simulating only.</summary>
     private static string Frame(
         EntityModelSet models,
         SceneProp prop,
         int tick,
         Func<string, PropModels.ModelFrames> frames,
         Func<EntityModelSet, SceneProp, string> drawn,
-        bool light = false,
-        bool draws = true)
+        bool light = false)
     {
         List<SceneProp> props = [prop];
         models.Add(props, path => frames(path));
@@ -229,7 +185,7 @@ public sealed class SeekCheckpointOracleTests
         models.CurrentTick = tick;
         models.RunSeconds = tick * Interval;
         models.UpdateClientSideAnimations(props);
-        models.Instances(props, [], seconds: tick * Interval, frustum: light || !draws ? ViewFrustum.Nothing : default);
+        models.Instances(props, [], seconds: tick * Interval, frustum: light ? ViewFrustum.Nothing : default);
 
         return drawn(models, prop);
     }

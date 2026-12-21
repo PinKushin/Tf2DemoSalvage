@@ -473,15 +473,12 @@ public readonly record struct ScenePose
     /// </summary>
     public PlayerBoneState? HostBones { get; init; }
 
-    /// <summary>A minigun's wind-up state, when this entity is one — <c>m_iWeaponState</c>.</summary>
+    /// <summary>A minigun's `m_flBarrelAngle` as the host turned it (<see cref="MinigunBarrel"/>, B347); null for anything else.</summary>
     /// <remarks>
-    /// **The only networked input to the barrel spin** (B347), which the client computes rather
-    /// than the animation: `CTFMinigun::StandardBlendingRules` overwrites the barrel bone outright
-    /// (<c>tf_weapon_minigun.cpp:1068</c>), discarding whatever `fire_loop` put there.
-    ///
-    /// Null for every entity that is not a minigun, which is nearly all of them.
+    /// `CTFMinigun::StandardBlendingRules` overwrites the barrel bone outright (<c>tf_weapon_minigun.cpp:1068</c>),
+    /// discarding whatever `fire_loop` put there.
     /// </remarks>
-    public int? MinigunState { get; init; }
+    public float? BarrelAngle { get; init; }
 
     /// <summary>The grenade launcher's chamber: where it is, where it is going, and when it set off.</summary>
     /// <remarks>
@@ -6457,11 +6454,10 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts, IWeaponMode
             // And a rope's: `C_RopeKeyframe` interpolates none of its own fields either.
             Rope = from.Rope,
 
-            // Discrete, so it takes the earlier keyframe's value rather than being blended — half
-            // of "spinning" is not a state (B347).
-            MinigunState = from.MinigunState,
+            // The host's own (B347), which no keyframe holds.
+            BarrelAngle = from.BarrelAngle,
 
-            // Held rather than blended, for the reason the minigun's state is: half a tube number
+            // Held rather than blended: half a tube number
             // is not a chamber position (B348).
             Chamber = from.Chamber,
 

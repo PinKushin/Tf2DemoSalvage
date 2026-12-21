@@ -442,6 +442,25 @@ public sealed class ViewmodelSceneTests
 
     private static ViewmodelPlacement At => new(0f, 0f, 0f, 0f, 0f, 0f);
 
+    /// <summary>
+    /// The weapon in the hands is posed with its barrel or chamber (B965): `ViewModelAttachmentBlending` runs on the
+    /// attachment (`econ_entity.cpp:890`, `tf_weapon_minigun.cpp:1343`), never on the arms.
+    /// </summary>
+    [Test]
+    public void Build_AHeldWeaponWithABarrelAndAChamber_PosesTheWeaponWithThemAndNotTheArms()
+    {
+        const string Arms = "models/weapons/c_models/c_heavy_arms.mdl";
+        ViewmodelSceneResult scene = new ViewmodelScene().Build(
+            new FakeViewmodels { MainHand = Weapon(Arms) with { BarrelAngle = 1.5f, Chamber = (2, 3, 4d) } },
+            Tick,
+            Player,
+            At,
+            hands: Arms,
+            heldWeapon: "models/weapons/c_models/c_minigun/c_minigun.mdl");
+
+        scene.Props.Select(static prop => (prop.Pose.BarrelAngle, prop.Pose.Chamber)).ShouldBe([(null, null), (1.5f, (2, 3, 4d))]);
+    }
+
     private static SceneViewmodel Weapon(string path, int sequence = 0) =>
         new(path, sequence, 1f, OwnerEntityIndex: Player, Slot: 0);
 

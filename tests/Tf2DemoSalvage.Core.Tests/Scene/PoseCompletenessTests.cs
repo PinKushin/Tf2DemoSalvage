@@ -223,9 +223,8 @@ public sealed class PoseCompletenessTests
         // True, since false is the default (B880 review 3).
         NoInterpolationFrame = true,
 
-        // `AC_STATE_SPINNING`, chosen because zero is `AC_STATE_IDLE` and would be
-        // indistinguishable from the field never being carried (B347).
-        MinigunState = 3,
+        // Not zero, a stopped barrel's angle (B347).
+        BarrelAngle = 3.5f,
 
         // Three distinct values (B348): a chamber mid-rotation from tube 2 toward tube 4, started
         // at a time that is neither. One repeated number could not tell a carried field from one

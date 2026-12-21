@@ -51,6 +51,58 @@ public sealed class TimelineMomentsPlaybackTests
             corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter)], turnsLater: [(110, 0f)]);
 
     private const int SecondCorpseTick = 105;
+    /// <summary>
+    /// A viewmodel is handed the barrel and the chamber of the weapon it names, the host's (B965). The control: the same
+    /// viewmodel before the weapon has either.
+    /// </summary>
+    [Test]
+    public void HostViewmodel_HoldingAMinigunOrAGrenadeLauncher_CarriesItsBarrelAndChamber()
+    {
+        const int Owner = 3;
+        const int Gun = 70;
+        const int Hands = 71;
+        byte[] demo = SyntheticEffects.Demo(
+            [
+                new SyntheticEffects.Placed(Owner, SyntheticEffects.PlayerClass, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                {
+                    ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(2),
+                }),
+                new SyntheticEffects.Placed(Gun, SyntheticEffects.WeaponClass, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                {
+                    ["m_hOwnerEntity"] = PropertyValue.FromInt(Owner),
+                }),
+                new SyntheticEffects.Placed(Hands, SyntheticEffects.ViewmodelClass, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                {
+                    ["m_hWeapon"] = PropertyValue.FromInt(Gun), ["m_hOwner"] = PropertyValue.FromInt(Owner),
+                }),
+            ],
+            [],
+            [],
+            [new SyntheticEffects.Change(60, Owner, new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(2) })]);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => false), 0.25);
+        TimelineMoments moments = new(DemoTimeline.Build(demo)) { Playback = playback };
+
+        moments.PropsAt(30d, []);
+        DemoHost host = playback.Host.ShouldNotBeNull();
+        ClientEntity gun = host.Entities.ShouldNotBeNull().Get(Gun).ShouldNotBeNull();
+        host.Entities.Get(Hands).ShouldNotBeNull().ModelPath = "models/weapons/c_models/c_heavy_arms.mdl";
+        SceneViewmodel held = new("models/weapons/c_models/c_heavy_arms.mdl", 0, 1f, Owner, 0, EntityIndex: Hands);
+        SceneViewmodel Handed() => moments.HostViewmodel(held, 30);
+
+        Handed().HostCycle.ShouldNotBeNull("the control: the host answered");
+        (Handed().BarrelAngle, Handed().Chamber).ShouldBe((null, null), "a scattergun");
+
+        gun.IsMinigun = true;
+        gun.Barrel = new BarrelSpin(20f, 3f, 1.5f);
+        gun.ChamberStartedSeconds = 4d;
+        host.Table.ShouldNotBeNull().TryGet(Gun, out EntityState? state).ShouldBeTrue();
+        state.Set("DT_WeaponGrenadeLauncher.m_iCurrentTube", PropertyValue.FromInt(2));
+        state.Set("DT_WeaponGrenadeLauncher.m_iGoalTube", PropertyValue.FromInt(3));
+
+        (Handed().BarrelAngle, Handed().Chamber).ShouldBe((1.5f, (2, 3, 4d)));
+    }
+
 
     /// <summary>
     /// The recorder's eyes for the observer views are `EyeAngles()` (`baseplayer_shared.cpp:312-321`, B936), from the host

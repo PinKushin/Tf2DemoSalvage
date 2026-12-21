@@ -541,7 +541,7 @@ public sealed class DemoHost : IDisposable
     private const string ResistTypeKey = "DT_WeaponMedigun.m_nChargeResistType";
 
     /// <summary>`m_bResetParity` (`tf_weaponbase.cpp:213`).</summary>
-    private const string ResetParityKey = "DT_TFWeaponBase.m_bResetParity";
+    internal const string ResetParityKey = "DT_TFWeaponBase.m_bResetParity";
 
     /// <summary>`m_hOwnerEntity`.</summary>
     private const string OwnerKey = "DT_BaseEntity.m_hOwnerEntity";
@@ -821,6 +821,9 @@ public sealed class DemoHost : IDisposable
         // `engine->FireEvents()` (`cdll_client_int.cpp:2215`), on the frame's clock: `GetTime` adds the remainder outside
         // simulation. Only the player animation event has a receiver here yet.
         _events.RunDue(frame.CurTime, _fullyConnected, this, static (host, effect, tick) => host.Fire(effect, tick));
+
+        // The view sets bones up after the events, which is where a minigun's barrel turns and a missing sequence becomes 0.
+        Entities?.StandardBlendingRules(FrameTime);
 
         // What this frame's prediction, animation and `Simulate`s played (`ClientEntityList.FiredEvents`): sounds only, each
         // carrying the phase it falls in, so making them here moves none.

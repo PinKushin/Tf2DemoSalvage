@@ -132,56 +132,26 @@ public sealed class TransitionProbe : IProbe
                 $"timeline: {jumpTicks.Count} rises of a player's no-interpolation flag (every tick walked; two " +
                 $"toggling updates back to back are one rise) across {jumpingPlayers.Count} players{where}"));
 
-        // **Where the miniguns are, before rendering anything** (B347). "Zero barrels spun" has two
-        // causes — the spin never runs, or no minigun is drawn in the window — and only this tells
-        // them apart. It is the same stacking the discontinuity scan above uses, and it is cheap
-        // because it asks the timeline rather than the pose path.
-        Dictionary<int, int> spunAt = [];
+        // **Whether a minigun is drawn at all** (B347), before rendering anything: "zero barrels spun" may only mean that none is.
         List<SceneProp> scannedProps = [];
         int miniguns = 0;
-        List<int> minigunTicks = [];
-        string minigunModel = string.Empty;
+        string seenAs = string.Empty;
 
         for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick += 4)
         {
             timeline.PropsAt(tick, scannedProps);
 
-            foreach (SceneProp one in scannedProps)
+            foreach (SceneProp one in scannedProps.Where(static one => one.ModelPath.Contains("minigun", StringComparison.OrdinalIgnoreCase)))
             {
-                if (one.Pose.MinigunState is { } minigun && !spunAt.ContainsKey(tick))
-                {
-                    spunAt[tick] = minigun;
-                }
-
-                // **The control one level below.** "No tick carries a minigun state" has two causes
-                // — no minigun is drawn, or the state does not reach the pose — and counting the
-                // MODEL separates them without rendering anything.
-                if (one.ModelPath.Contains("minigun", StringComparison.OrdinalIgnoreCase))
-                {
-                    miniguns++;
-
-                    if (minigunTicks.Count < 8 && !minigunTicks.Contains(tick))
-                    {
-                        minigunTicks.Add(tick);
-                        minigunModel = one.ModelPath;
-                    }
-                }
+                seenAs = miniguns++ == 0 ? $", from tick {tick} as '{one.ModelPath}'" : seenAs;
             }
         }
 
-        string spinning = spunAt.Count == 0
-            ? string.Empty
-            : $", first at ticks {string.Join(", ", spunAt.Keys.Take(8))}";
-
-        string seenAs = minigunTicks.Count == 0
-            ? string.Empty
-            : $", from tick {minigunTicks[0]} as '{minigunModel}'";
 
         output.WriteLine(
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"timeline: {spunAt.Count} sampled ticks carry a minigun state{spinning}; " +
-                $"{miniguns} minigun-model props seen across the same samples{seenAs}"));
+                $"timeline: {miniguns} minigun-model props seen in the sampled ticks{seenAs}"));
 
         string mapName = Tf2DemoSalvage.Core.Container.DemoHeader
             .Parse(bytes).MapName;

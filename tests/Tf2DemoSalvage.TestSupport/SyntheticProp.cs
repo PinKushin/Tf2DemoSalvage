@@ -65,10 +65,6 @@ internal static class SyntheticProp
     /// <param name="at">The tick to sample.</param>
     /// <returns>The prop's pose.</returns>
     /// <exception cref="InvalidOperationException">The prop was not drawn at that tick.</exception>
-    /// <remarks>
-    /// **Shared rather than copied**: `MinigunStateWiringTests` carried this as a private helper until
-    /// a second wiring suite needed exactly the same lookup (B391).
-    /// </remarks>
     public static ScenePose PoseAt(DemoTimeline timeline, double at)
     {
         ArgumentNullException.ThrowIfNull(timeline);

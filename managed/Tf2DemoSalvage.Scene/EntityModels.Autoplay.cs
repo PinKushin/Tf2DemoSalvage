@@ -510,36 +510,16 @@ public sealed partial class EntityModelSet
     /// </remarks>
     private readonly Dictionary<(string Model, string Name), int> _barrelBones = [];
 
-    /// <summary>Each spinning barrel's velocity and angle, integrated across frames.</summary>
-    private readonly Dictionary<int, (float Velocity, float Angle)> _barrelSpin = [];
-
-    /// <summary>An entity's barrel velocity and angle as <c>SpinBarrel</c> last stored them, carried (B243), or null.</summary>
-    internal (float Velocity, float Angle)? BarrelSpinOf(int entityIndex) =>
-        _barrelSpin.TryGetValue(entityIndex, out (float Velocity, float Angle) spin) ? spin : null;
-
     /// <summary>Demo time at the previous FRAME, so a frame's duration can be differenced.</summary>
-    /// <remarks>
-    /// **`gpGlobals->frametime`, which the engine has and this layer has to derive.** Clamped at
-    /// zero rather than allowed negative: frametime never is, so scrubbing BACKWARDS holds the
-    /// barrel where it is instead of unwinding it — the engine has no opinion about a case it
-    /// cannot reach, and unwinding would be ours.
-    /// </remarks>
     private double _barrelSeconds = double.NaN;
-
-    /// <summary>
-    /// This frame's `gpGlobals->frametime` for the barrels, differenced once per bone frame (<see cref="BarrelFrame"/>) — one
-    /// value every pass of the frame reads. It was differenced after each PASS, so every pass after the world's read zero
-    /// and a minigun posed only there never turned (found by B729's later-pass test).
-    /// </summary>
-    private float _barrelFrameTime;
 
     /// <summary>The previous frame's demo time, NaN before the second frame: what a client-side prop's creation is placed against.</summary>
     private double _previousFrameSeconds = double.NaN;
 
-    /// <summary>The bone frame <see cref="_barrelFrameTime"/> was taken for.</summary>
+    /// <summary>The bone frame <see cref="_barrelSeconds"/> was taken for.</summary>
     private long _barrelBoneFrame = -1;
 
-    /// <summary>Takes the frame's barrel time at its first pass: the time since the previous frame's, once per bone frame.</summary>
+    /// <summary>Takes the frame's demo time at its first pass, and the previous frame's, once per bone frame.</summary>
     private void BarrelFrame(double seconds)
     {
         if (_boneFrames.Frame == _barrelBoneFrame)
@@ -549,58 +529,30 @@ public sealed partial class EntityModelSet
 
         _barrelBoneFrame = _boneFrames.Frame;
         _previousFrameSeconds = _barrelSeconds;
-        _barrelFrameTime = double.IsNaN(_barrelSeconds) ? 0f : (float)Math.Max(seconds - _barrelSeconds, 0d);
         _barrelSeconds = seconds;
     }
 
-    /// <summary>Spins a minigun's barrel bone, as its own blending rules do.</summary>
+    /// <summary>Puts the barrel's angle on a minigun's `barrel` bone, as its own blending rules do.</summary>
     /// <param name="prop">The entity.</param>
     /// <param name="skinned">Its model, for the bone list.</param>
     /// <param name="posed">The pose being built.</param>
     /// <remarks>
-    /// **Per FRAME, which is TF2's arithmetic rather than a misreading.** `UpdateBarrelMovement`
-    /// steps the velocity by a literal 0.1 once per call and is reached from
-    /// `StandardBlendingRules`, so a minigun genuinely winds up faster at a higher framerate. That
-    /// is reproduced rather than corrected — a per-second rate would be our number, not the game's,
-    /// and `docs/DECISIONS.md` D89 settles which one this project wants.
+    /// `CTFMinigun::StandardBlendingRules` (`tf_weapon_minigun.cpp:1068-1091`) and, in first person,
+    /// `ViewModelAttachmentBlending` (`:1343`): both read `GetBarrelRotation`. **The demo player turns the barrel**
+    /// (<see cref="ClientEntityList.StandardBlendingRules"/>, D283); this only writes the bone.
     /// </remarks>
     private void SpinBarrel(
         SceneProp prop, PropModels.SkinnedModel skinned, SkeletonPose posed)
     {
-        // Stryker disable once : a mutant that empties the guard body leaves 'state'
-        // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
-        if (prop.Pose.MinigunState is not { } state)
+        if (prop.Pose.BarrelAngle is not { } angle || BoneNamed(skinned, prop.ModelPath, "barrel") is not (>= 0 and int bone))
         {
             return;
         }
-
-        int bone = BoneNamed(skinned, prop.ModelPath, "barrel");
-
-        if (bone < 0)
-        {
-            return;
-        }
-
-        float frame = _barrelFrameTime;
-
-        _barrelSpin.TryGetValue(prop.EntityIndex, out (float Velocity, float Angle) spin);
-
-        // **`CanHolsterWhileSpinning` is an econ ATTRIBUTE — the Tomislav's** — and this layer does
-        // not read attributes, so the ordinary 0.1 is used for every minigun. Named rather than
-        // silently assumed: a Tomislav winds up five times faster and will look slow here.
-        spin.Velocity = MinigunBarrel.Approach(
-            MinigunBarrel.TargetVelocity((MinigunState)state),
-            spin.Velocity,
-            MinigunBarrel.Acceleration(canHolsterWhileSpinning: false));
-
-        spin.Angle = MinigunBarrel.Advance(spin.Angle, spin.Velocity, frame);
-
-        _barrelSpin[prop.EntityIndex] = spin;
 
         posed.BarrelBone = bone;
-        posed.BarrelRotation = MinigunBarrel.Rotation(spin.Angle);
+        posed.BarrelRotation = MinigunBarrel.Rotation(angle);
 
-        FurthestBarrelAngle = MathF.Max(FurthestBarrelAngle, MathF.Abs(spin.Angle));
+        FurthestBarrelAngle = MathF.Max(FurthestBarrelAngle, MathF.Abs(angle));
     }
 
     /// <summary>Turns a grenade launcher's chamber, as its own blending rules do.</summary>

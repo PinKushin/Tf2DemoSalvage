@@ -9,8 +9,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// **The hop the decode and completeness tests cannot see.** `RenderStateDecodeTests` proves the three
 /// bytes are read off the field, and `PoseCompletenessTests` that a rebuilt pose keeps them; neither
 /// says whether `DemoTimeline` ever copies them from the entity into the pose. That copy is one line,
-/// and B391 exists because the field it copies had been decoded and read by nothing on the sprite path —
-/// the shape `MinigunStateWiringTests` was written for, and that suite's two paths are this one's.
+/// and B391 exists because the field it copies had been decoded and read by nothing on the sprite path.
 ///
 /// **The fixture's color is `0xFF3366CC`**: alpha 255 so every other test on `SyntheticProp` keeps an
 /// opaque prop, and three different color bytes, none of them 255, so a field dropped anywhere on the way

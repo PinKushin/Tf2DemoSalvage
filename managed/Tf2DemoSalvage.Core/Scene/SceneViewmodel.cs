@@ -99,6 +99,15 @@ public readonly record struct SceneViewmodel(
     /// </summary>
     public float? HostCycle { get; init; }
 
+    /// <summary>
+    /// The held weapon's barrel or chamber, which its own hook puts on the attachment's bone in first person
+    /// (`ViewModelAttachmentBlending`, `tf_weapon_minigun.cpp:1343`, `tf_weapon_grenadelauncher.cpp:683`); null for any other.
+    /// </summary>
+    public float? BarrelAngle { get; init; }
+
+    /// <inheritdoc cref="BarrelAngle"/>
+    public (int Current, int Goal, double StartedSeconds)? Chamber { get; init; }
+
     /// <summary>The slot TF2 puts the weapon in the player's hands in.</summary>
     public const int MainHand = 0;
 

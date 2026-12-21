@@ -360,7 +360,9 @@ public sealed class ViewmodelScene
                 WeaponEntityIndex,
                 held,
                 SceneModelKind.Studio,
-                at.PoseFor(AttachmentSequence, weapon.PlaybackRate, started, skin),
+
+                // The two `ViewModelAttachmentBlending` overrides, a minigun's barrel and a grenade launcher's chamber (B965).
+                at.PoseFor(AttachmentSequence, weapon.PlaybackRate, started, skin) with { BarrelAngle = weapon.BarrelAngle, Chamber = weapon.Chamber },
                 AttachedTo: ArmsEntityIndex,
 
                 // **Bone-merged onto the arms, and saying so is not optional** (B231). The comment

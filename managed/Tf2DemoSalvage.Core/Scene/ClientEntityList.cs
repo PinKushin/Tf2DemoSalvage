@@ -99,6 +99,15 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         Gestures.Record(PlayerGestureFeed.EventClassName, effect, curTime, context, curTime);
         ApplyMainRestarts(target, Gestures, restarts, curTime);
 
+        // The attack, pre-fire and post-fire events send the held weapon their gesture's own activity
+        // (`GetActiveWeapon()->SendWeaponAnim( iGestureActivity )`, `tf_playeranimstate.cpp:1012`, `:1128`, `:1252`).
+        if ((Scene.PlayerAnimEvent)which is Scene.PlayerAnimEvent.AttackPrimary or Scene.PlayerAnimEvent.AttackPre or Scene.PlayerAnimEvent.AttackPost &&
+            target.ActiveWeapon is { } held && Get(held) is { IsMinigun: true } minigun &&
+            MinigunBarrel.TargetVelocity(PlayerGestureEvent.Map((Scene.PlayerAnimEvent)which, posture)?.ActivityName) is { } spun)
+        {
+            minigun.Barrel = minigun.Barrel with { Target = spun };
+        }
+
         if (target.AnimState is { } animState)
         {
             Func<string, bool>? declared = target.Model?.DeclaresActivity;
@@ -539,6 +548,11 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 ShutdownPredictable(entity);
             }
 
+            if (entity.IsMinigun)
+            {
+                MinigunDataChanged(entity, created);
+            }
+
             // `C_TFPlayer::OnDataChanged`, after the base, on an update that is not the creation (`c_tf_player.cpp:4455-4458`).
             if (!created && entity.IsPlayer && entity.PrevTauntItem != (entity.ActiveTauntSlot, entity.TauntItemDefIndex))
             {
@@ -570,6 +584,117 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         }
     }
 
+    /// <summary>
+    /// What `CTFMinigun::OnDataChanged` (`tf_weapon_minigun.cpp:1124-1146`) does to the barrel: its base's `WeaponReset` on
+    /// a moved `m_bResetParity` (`tf_weaponbase.cpp:3520-3523`), then `WeaponSoundUpdate`'s stop of an idle gun still
+    /// turning, which only a gun with spin sounds takes (`:1383-1402`).
+    /// </summary>
+    /// <param name="minigun">The weapon.</param>
+    /// <param name="created">Whether this update created it.</param>
+    /// <remarks>
+    /// **The local player's own winds here with his state.** The server sends him none of his events, and `WindUp` and
+    /// `WindDown` (`:757-795`, `:855-894`), which send the STAND activities whatever his posture, are prediction's, which
+    /// this port refuses: both move `m_iWeaponState` across `AC_STATE_IDLE`, so the received state says the same a ping
+    /// later. Created already firing, his next predicted shot sends `STAND_PRIMARYFIRE`.
+    /// </remarks>
+    private void MinigunDataChanged(ClientEntity minigun, bool created)
+    {
+        if (minigun.ResetParity != minigun.OldResetParity)
+        {
+            minigun.Barrel = default;
+            minigun.OldResetParity = minigun.ResetParity;
+        }
+
+        int state = minigun.Weapon.WeaponState;
+        bool wound = state > MinigunBarrel.Idle;
+        if (minigun.WeaponOwner == LocalPlayer && wound != minigun.PrevMinigunState > MinigunBarrel.Idle && (!created || state == MinigunBarrel.Firing))
+        {
+            minigun.Barrel = minigun.Barrel with { Target = wound ? MinigunBarrel.FullSpinVelocity : 0f };
+        }
+
+        minigun.PrevMinigunState = state;
+        if (!wound && minigun.Barrel is { Velocity: > 0f, Target: > 0f } && WeaponAttribute(minigun, "minigun_no_spin_sounds") != 1)
+        {
+            minigun.Barrel = minigun.Barrel with { Target = 0f };
+        }
+    }
+
+    /// <summary>
+    /// What `StandardBlendingRules` keeps on an entity, once a frame after the events, for everything drawn:
+    /// `SetSequence( 0 )` on a sequence the model lacks (`c_baseanimating.cpp:1967-1970`), and `CTFMinigun`'s own
+    /// `UpdateBarrelMovement` (`tf_weapon_minigun.cpp:1068-1074`). The predicting recorder's own barrel is turned by his
+    /// commands (<see cref="TurnHeldBarrel"/>).
+    /// </summary>
+    /// <param name="frameTime">`gpGlobals->frametime`.</param>
+    /// <remarks>
+    /// *Interpolated:* the engine calls it as it sets the entity's bones up, so one drawn and out of view stands still
+    /// there. Here it runs, because what a view drew is not the demo's (as <see cref="ClientEntity.KeepBoneState"/>).
+    /// </remarks>
+    public void StandardBlendingRules(float frameTime)
+    {
+        foreach (ClientEntity entity in _entities.Values)
+        {
+            if (!(entity.HasRenderHandle || entity.IsViewModel))
+            {
+                continue;
+            }
+
+            if (entity.Model is { SequenceCount: > 0 and int count } && (entity.Sequence == -1 || entity.Sequence >= count))
+            {
+                // `SetSequence` to a different number (`c_baseanimating.cpp:5304-5313`).
+                entity.Sequence = 0;
+                if (entity.ClientSideAnimation)
+                {
+                    ClientSideAnimationChanged(entity);
+                }
+            }
+
+            if (entity.IsMinigun && !(entity.Predictable && entity.WeaponOwner == LocalPlayer))
+            {
+                UpdateBarrelMovement(entity, frameTime);
+            }
+        }
+    }
+
+    /// <summary>
+    /// `CTFMinigun::ItemPreFrame` (`tf_weapon_minigun.cpp:1196-1200`), which `C_BasePlayer::PreThink` reaches for the active
+    /// weapon once a command, from `m_flNextAttack` on (`baseplayer_shared.cpp:161-195`); only a command's first prediction
+    /// turns it (`:1098-1101`).
+    /// </summary>
+    private void TurnHeldBarrel(ClientEntity local, PredictedCommand command)
+    {
+        if (local.ActiveWeapon is { } held && Get(held) is { IsMinigun: true } minigun &&
+            command.ChangeTime(IntervalPerTick) >= local.PlayerNetworked.NextAttack)
+        {
+            UpdateBarrelMovement(minigun, command.Paused ? 0f : IntervalPerTick);
+        }
+    }
+
+    private void UpdateBarrelMovement(ClientEntity minigun, float frameTime)
+    {
+        BarrelSpin spin = minigun.Barrel;
+#pragma warning disable S1244 // Valve's own exact compare: `if ( m_flBarrelCurrentVelocity != m_flBarrelTargetVelocity )` (`:1103`).
+        bool fast = spin.Velocity != spin.Target && WeaponAttribute(minigun, "mod_minigun_can_holster_while_spinning") != 0;
+#pragma warning restore S1244
+        minigun.Barrel = MinigunBarrel.Step(spin, fast, frameTime);
+    }
+
+    /// <summary>`CALL_ATTRIB_HOOK_INT` on a weapon from 0: its item's own, then its owner's list; 0 without an install.</summary>
+    private int WeaponAttribute(ClientEntity weapon, string attributeClass)
+    {
+        if (Install?.Invoke() is not { } install)
+        {
+            return 0;
+        }
+
+        AttributeSource[] sources =
+        [
+            new(weapon.Item?.DefinitionIndex, weapon.Item?.Wire, null),
+            new(null, null, weapon.WeaponOwner is { } owner ? Get(owner)?.OwnAttributes : null),
+        ];
+
+        return (int)MathF.Round(install.AttributeHook(attributeClass, 0f, sources), MidpointRounding.ToEven);
+    }
     /// <summary>
     /// `CTFPlayerShared::OnDataChanged`'s stun half (`tf_player_shared.cpp:1440-1450`): when the parity moved, the fade and
     /// the end are stamped from this curtime, a control stun's end 1.5 s later (`CONTROL_STUN_ANIM_TIME`,
@@ -1014,6 +1139,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     {
         entity.LoadedModelPath = entity.ModelPath;
 
+        // `CTFMinigun::OnNewModel` (`tf_weapon_minigun.cpp:1052-1060`); zero already for anything else.
+        entity.Barrel = default;
+
         // `m_SequenceTransitioner.RemoveAll()` (`c_baseanimating.cpp:1026`), header or not.
         entity.Transitions.Clear();
 
@@ -1382,6 +1510,11 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 // His `PhysicsSimulate` runs the command (`RunCommand`, `prediction.cpp:882-980`) at its curtime, its
                 // effects only the first time it is predicted (`:1208`, `:1632`, `:1675`).
                 bool first = command.Sequence is not { } sequence || !Input.HasBeenPredicted(sequence);
+                if (first)
+                {
+                    TurnHeldBarrel(local, command);
+                }
+
                 CommandSimulation?.Invoke(this, command, first);
 
                 // `PlayStepSound` plays in prediction only `IsFirstTimePredicted` (`baseplayer_shared.cpp:673-676`).

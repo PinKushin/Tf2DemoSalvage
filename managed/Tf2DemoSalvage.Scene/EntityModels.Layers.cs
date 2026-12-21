@@ -113,21 +113,6 @@ public sealed partial class EntityModelSet
         return cycle;
     }
 
-    /// <summary>Each entity whose out-of-range networked sequence a bone setup reset to 0, and the frame it did (B876 session 5g).</summary>
-    private readonly Dictionary<int, (int Networked, double Seconds)> _sequenceResets = [];
-
-    /// <summary>`GetSequence()` as `FrameAdvance` reads it: the networked number, or 0 once a bone setup reset it.</summary>
-    /// <remarks>
-    /// `StandardBlendingRules` does `SetSequence( 0 )` for a sequence the model lacks (`c_baseanimating.cpp:1967-1970`), so
-    /// only the frames up to the first `SetupBones` advance at `SequenceDuration`'s 10 cycles a second (`:5604-5608`); the
-    /// client keeps 0 until the wire sends a different number. A frame at or before the reset (a seek back) reads the wire.
-    /// </remarks>
-    private int NetworkedSequence(SceneProp prop, double seconds) =>
-        _sequenceResets.TryGetValue(prop.EntityIndex, out (int Networked, double Seconds) reset) &&
-        reset.Networked == prop.Pose.Sequence && seconds > reset.Seconds
-            ? 0
-            : prop.Pose.Sequence;
-
     /// <summary>Each client-side prop's `m_flCycle` and `m_flAnimTime` as `FrameAdvance` left them, and its clock's start.</summary>
     private readonly Dictionary<int, (double Seconds, float Cycle, double Start)> _propClocks = [];
 
@@ -316,7 +301,7 @@ public sealed partial class EntityModelSet
     {
         SceneProp prop = props[index];
         IReadOnlyList<float> stated = prop.Pose.PoseParameters;
-        bool latches = LatchesEveryFrame(prop, seconds);
+        bool latches = LatchesEveryFrame(prop);
 
         if (latches)
         {
@@ -637,7 +622,7 @@ public sealed partial class EntityModelSet
     }
 
     /// <summary>Whether `UpdateClientSideAnimation` latches this entity this frame.</summary>
-    private bool LatchesEveryFrame(SceneProp prop, double seconds)
+    private bool LatchesEveryFrame(SceneProp prop)
     {
         if (!prop.ClientSideAnimated || prop.FirstPerson || prop.Pose.Speed is not null || prop.Pose.Sequence == -1)
         {
@@ -650,7 +635,7 @@ public sealed partial class EntityModelSet
             return true;
         }
 
-        int sequence = NetworkedSequence(prop, seconds);
+        int sequence = prop.Pose.Sequence;
 
         // `ClientSideAnimationChanged` (`c_baseanimating.cpp:5110-5127`) recomputes the list flags only at
         // `AddToClientSideAnimationList` (`:6324`), at `PostDataUpdate` when the wire changed the sequence, the pose

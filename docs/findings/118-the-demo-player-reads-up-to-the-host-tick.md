@@ -7133,3 +7133,32 @@ The truce, the two flesh cases and the corpse's inheritance were not in the old 
 **Tested by** nine deliberate breaks, each caught by the test meant for it: the heal check, the corpse's move, fire order,
 the truce, a door's own frame, a body group, a pool shared between copies, the pool handed to the drawn models, and the
 uploader's reasons to upload again. *Not looked at.*
+
+### The minigun's barrel and a missing sequence are kept by the host (2026-12-21)
+
+Two things were written only when the renderer set an entity's bones up, so they depended on what a camera had seen: the
+barrel's speed and angle, and the reset of a sequence the model does not have. The checkpoint pass had to cull with the
+demo's own camera to keep them, and a seek watched with another camera threw them away (D272). Both are on the entity now.
+
+**The barrel does not follow the weapon's state, which ours had assumed.** All *read* from tf_weapon_minigun.cpp:
+
+| what moves it | where |
+|---|---|
+| the target speed is 20 on the STAND fire and pre-fire activities, 0 on the STAND post-fire one; a crouched or swimming heavy's activities set nothing | `SendWeaponAnim`, :945-957 |
+| an idle state stops a barrel still turning, but not on a gun without spin sounds (the Tomislav) | `WeaponSoundUpdate`, :1383-1402 |
+| `m_bResetParity` moving, or a new model, zeroes speed, target and angle | tf_weaponbase.cpp:3520; :1045-1063 |
+| one step a drawn frame: 0.1 toward the target, 0.5 for a gun that can be holstered while spinning | `UpdateBarrelMovement`, :1096-1119 |
+| the recorder's own steps once a command, the first time it is predicted, from `m_flNextAttack` on | `ItemPreFrame`, :1196-1200 |
+
+The recorder is sent none of his own events, and the wind-up and wind-down that would set his target are prediction this
+port does not run. His received state crossing idle stands for them, a ping later: an approximation.
+
+**A sequence the model lacks** becomes 0 on the entity (c_baseanimating.cpp:1967-1970) and stays 0 until the server states
+one again.
+
+*Interpolated:* both run once a frame for everything drawn, in view or not. The engine runs them only as it sets the bones
+up, so a barrel out of view stands still there. What a view drew is not part of the demo, and a seek has no such history.
+
+In first person the barrel and the grenade launcher's chamber had never turned (B965). They are fed now.
+
+**Tested by** nine deliberate breaks, each caught by the test meant for it. *Not looked at.*

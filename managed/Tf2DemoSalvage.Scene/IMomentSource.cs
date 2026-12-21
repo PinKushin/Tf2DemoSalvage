@@ -691,7 +691,18 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         }
 
         entity.ViewModelDrawn();
-        return held with { Sequence = entity.Sequence, PlaybackRate = entity.PlaybackRate, HostCycle = entity.CurrentCycle };
+        ClientEntity? weapon = entity.ViewModelWeapon is { } holds ? list.Get(holds) : null;
+        return held with
+        {
+            Sequence = entity.Sequence,
+            PlaybackRate = entity.PlaybackRate,
+            HostCycle = entity.CurrentCycle,
+            BarrelAngle = weapon is { IsMinigun: true } ? weapon.Barrel.Angle : null,
+            Chamber = weapon is not null && host.Table is { } table && table.TryGet(weapon.Index, out EntityState? state) &&
+                state.ChamberTubes() is { } tubes
+                    ? (tubes.Current, tubes.Goal, weapon.ChamberStartedSeconds)
+                    : null,
+        };
     }
 
     /// <summary>

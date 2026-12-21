@@ -194,6 +194,7 @@ public sealed class ClientEntityPackets(
                     };
                 }
 
+                entity.IsMinigun = string.Equals(state.ClassName, "CTFMinigun", StringComparison.Ordinal);
                 if (string.Equals(state.ClassName, HealBeamFeed.MedigunClassName, StringComparison.Ordinal))
                 {
                     entity.Medigun = new ClientMedigun(index);
@@ -416,6 +417,7 @@ public sealed class ClientEntityPackets(
         {
             entity.WeaponOwner = table.Resolve(state.WeaponOwnerHandle());
             ReceiveWeapon(ref entity.Weapon, state, table);
+            entity.ResetParity = state.Integer(DemoHost.ResetParityKey) is > 0;
             entity.MedigunResistType = state.Integer("DT_WeaponMedigun.m_nChargeResistType") ?? entity.MedigunResistType;
             entity.InspectStage = state.Integer("DT_TFWeaponBase.m_nInspectStage") ?? entity.InspectStage;
             entity.KillComboCount = state.Integer("DT_TFWeaponBase.m_nKillComboCount") ?? entity.KillComboCount;

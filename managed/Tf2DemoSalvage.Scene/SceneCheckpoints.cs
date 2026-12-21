@@ -139,7 +139,7 @@ public sealed class SceneCheckpoints
 
         if (found is { } at && kept is { } restored)
         {
-            models.Restore(restored.Models, drawn: restored.Drawn);
+            models.Restore(restored.Models);
             source?.RestoreFeet(restored.Feet);
 
             return at + 1;
@@ -158,9 +158,8 @@ public sealed class SceneCheckpoints
     /// <param name="tick">The checkpoint's tick.</param>
     /// <param name="models">The live models.</param>
     /// <param name="source">The live source, whose feet are the checkpoint's; null for none.</param>
-    /// <param name="demoCamera">Whether the frame is watched with the demo's own camera (D272): its draw-dependent state too.</param>
     /// <returns>Whether one was kept there.</returns>
-    public bool Adopt(int tick, EntityModelSet models, IMomentSource? source, bool demoCamera)
+    public bool Adopt(int tick, EntityModelSet models, IMomentSource? source)
     {
         System.ArgumentNullException.ThrowIfNull(models);
 
@@ -174,7 +173,7 @@ public sealed class SceneCheckpoints
             }
         }
 
-        models.Adopt(kept.Models, drawn: demoCamera && kept.Drawn);
+        models.Adopt(kept.Models);
         source?.RestoreFeet(kept.Feet);
 
         return true;

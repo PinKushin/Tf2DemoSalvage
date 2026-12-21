@@ -50506,6 +50506,24 @@ an empty `dem_packet` and reported 0. *Not established why*: the likely reading 
 info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
 case.
 
+## B965 — in first person the minigun's barrel and the grenade launcher's chamber never turned (2026-12-21) — FIXED for `c_` models
+
+The weapon in the hands is a client-made attachment, and TF2 turns its bone through `ViewModelAttachmentBlending`
+(econ_entity.cpp:890, *read*): `barrel` for a minigun (tf_weapon_minigun.cpp:1343), `procedural_chamber` for a grenade
+launcher (tf_weapon_grenadelauncher.cpp:683). B349 measured that the quaternion would be the same one the world model gets
+and closed there. Nothing ever handed the first-person weapon an angle or a tube, so both stood still.
+
+The host's weapon now hands both to the viewmodel (`TimelineMoments.HostViewmodel`), and the scene poses the attachment with
+them. *Not looked at.*
+
+**Still open:**
+
+- An old `v_minigun` view model turns `v_minigun_barrel` in `CTFViewModel::StandardBlendingRules` (tf_viewmodel.cpp:313,
+  *read*) about its ROLL, keeping the bone's other angles. Not ported.
+- *Not established:* whether a watched heavy's barrel turns in TF2's own first person. The world weapon's
+  `StandardBlendingRules` is what turns it, and that weapon may not be drawn while its owner is watched in the eye. Ours
+  follows the weapon's render handle.
+
 ## B964 — impacts leave no decal on buildings and other entities, and none ricochet off an übercharge (2026-12-21) — OPEN
 
 Found moving decals onto the demo player (group G, finding 118). None is a regression: the old replay had none of them.

@@ -42,6 +42,12 @@ internal sealed class RecordingWeaponFacts(string? itemModel, IReadOnlyDictionar
     /// <summary>The items whose attributes hook `vision_opt_in_flags` to Pyrovision, 1.</summary>
     public IReadOnlySet<int> Pyrovision { get; init; } = new HashSet<int>();
 
+    /// <summary>The items whose attributes hook `minigun_no_spin_sounds` to 1.</summary>
+    public IReadOnlySet<int> Silent { get; init; } = new HashSet<int>();
+
+    /// <summary>The items whose attributes hook `mod_minigun_can_holster_while_spinning` to 1.</summary>
+    public IReadOnlySet<int> HolstersSpinning { get; init; } = new HashSet<int>();
+
     /// <summary>The items whose attributes OR `vision_opt_in_flags` with 2, the Halloween bit alone.</summary>
     public IReadOnlySet<int> HalloweenBit { get; init; } = new HashSet<int>();
 
@@ -124,6 +130,8 @@ internal sealed class RecordingWeaponFacts(string? itemModel, IReadOnlyDictionar
         {
             "set_weapon_mode" => Rainbow,
             "vision_opt_in_flags" => Pyrovision,
+            "minigun_no_spin_sounds" => Silent,
+            "mod_minigun_can_holster_while_spinning" => HolstersSpinning,
             _ => new HashSet<int>(),
         };
 
