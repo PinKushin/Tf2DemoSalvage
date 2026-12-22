@@ -176,17 +176,7 @@ public sealed class PhysicsModelConformanceTests
         }
     }
 
-    /// <remarks>
-    /// **The case no shipped file supplies, authored because a sabotage found nothing to redden.**
-    /// Removing the reader's final block-close changes no count on any of TF2's `.phy` files, since
-    /// every one ends with a trailing `editparams` block whose opening closes the last constraint.
-    /// That makes the line look dead and it is not: the format does not require the trailing block,
-    /// and a text ending on its last joint would lose it silently.
-    ///
-    /// A sabotage that reddens nothing names a missing INPUT
-    /// (`docs/memory/most-of-a-decoder-is-untested.md#a-sabotage-that-reddens-nothing-names-the-missing-input`), so the input is
-    /// written here — a minimal `.phy`, header and all, ending exactly on its final block.
-    /// </remarks>
+    /// <remarks>`BuildPropList( "spawn", … )` and `( "break", … )` read the one text by block name (`props_shared.cpp:634-660`).</remarks>
     [Test]
     public void Read_SpawnBlocks_AreApartFromTheBreakOnesWithTheirVelocity()
     {
@@ -215,6 +205,17 @@ public sealed class PhysicsModelConformanceTests
         ]);
     }
 
+    /// <remarks>
+    /// **The case no shipped file supplies, authored because a sabotage found nothing to redden.**
+    /// Removing the reader's final block-close changes no count on any of TF2's `.phy` files, since
+    /// every one ends with a trailing `editparams` block whose opening closes the last constraint.
+    /// That makes the line look dead and it is not: the format does not require the trailing block,
+    /// and a text ending on its last joint would lose it silently.
+    ///
+    /// A sabotage that reddens nothing names a missing INPUT
+    /// (`docs/memory/most-of-a-decoder-is-untested.md#a-sabotage-that-reddens-nothing-names-the-missing-input`), so the input is
+    /// written here — a minimal `.phy`, header and all, ending exactly on its final block.
+    /// </remarks>
     [Test]
     public void Read_APhysicsFileEndingOnItsLastJoint_KeepsThatJoint()
     {
