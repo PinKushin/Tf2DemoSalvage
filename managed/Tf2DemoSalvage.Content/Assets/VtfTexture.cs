@@ -390,6 +390,12 @@ public sealed class VtfTexture
                 return new TextureImage(Format, Levels);
             }
 
+            // Still in its file, and widened when it is read (`Frames`).
+            if (Levels is FileLevels)
+            {
+                return new TextureImage(VtfFormat.Rgba8888, Levels);
+            }
+
             if (Pixels.Length > 0)
             {
                 return TextureImage.Rgba(Pixels);
@@ -398,6 +404,73 @@ public sealed class VtfTexture
             return TextureImage.Rgba(Expand(Levels[0].Span, Format, Width, Height));
         }
     }
+
+    /// <summary>Every frame of a file, each with its levels left in the file until something asks for them (B968).</summary>
+    /// <param name="file">The VTF's bytes, which no frame keeps.</param>
+    /// <param name="maximumSize">Largest edge to read, as <see cref="Read"/>.</param>
+    /// <param name="reread">Gives the file's bytes again, when a frame's levels are asked for.</param>
+    /// <returns>
+    /// The frames in order. Fewer than <see cref="FrameCount"/> when the file ends early: a frame past the first that is not
+    /// there ends the list, where the first throws.
+    /// </returns>
+    /// <exception cref="InvalidDataException">The file is not a VTF, or its first frame is not readable.</exception>
+    public static IReadOnlyList<VtfTexture> Frames(ReadOnlyMemory<byte> file, int maximumSize, Func<ReadOnlyMemory<byte>> reread)
+    {
+        ArgumentNullException.ThrowIfNull(reread);
+
+        List<VtfTexture> frames = [Frame(0)];
+
+        for (int frame = 1; frame < frames[0].FrameCount; frame++)
+        {
+            try
+            {
+                frames.Add(Frame(frame));
+            }
+            catch (InvalidDataException)
+            {
+                // The caller has the count the header claims beside the frames there are.
+                break;
+            }
+        }
+
+        return frames;
+
+        VtfTexture Frame(int frame) => DecodeCore(file, maximumSize, face: 0, expand: false, frame, Later(maximumSize, face: 0, frame, reread));
+    }
+
+    /// <summary>The six cube directions of an <c>$envmap</c> file, left in the file as <see cref="Frames"/> leaves a frame.</summary>
+    /// <param name="file">The VTF's bytes, which no face keeps.</param>
+    /// <param name="maximumSize">Largest edge to read; zero for full size.</param>
+    /// <param name="reread">Gives the file's bytes again.</param>
+    /// <returns>Six faces in Valve's order.</returns>
+    /// <exception cref="InvalidDataException">The file is not a VTF, or a face is not readable.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The file is no cubemap.</exception>
+    /// <remarks>
+    /// **Six of the seven, in file order.** Valve's face names read RIGHT/LEFT/BACK/FRONT/UP/DOWN
+    /// and are misleading; <c>LookDir_t</c> declared beside them gives the real order as
+    /// <c>+X, -X, +Y, -Y, +Z, -Z</c>, which is D3D's <c>TextureCube</c> order exactly. The seventh
+    /// is a fallback spheremap — a different projection, not a seventh direction — and is dropped.
+    ///
+    /// One routine for a material's own cubemap and a map's placements: a face order that drifted between them would put a
+    /// reflection on backwards for props alone.
+    /// </remarks>
+    public static IReadOnlyList<VtfTexture> Faces(ReadOnlyMemory<byte> file, int maximumSize, Func<ReadOnlyMemory<byte>> reread)
+    {
+        ArgumentNullException.ThrowIfNull(reread);
+
+        List<VtfTexture> faces = new(6);
+
+        for (int face = 0; face < 6; face++)
+        {
+            faces.Add(DecodeCore(file, maximumSize, face, expand: false, frame: 0, Later(maximumSize, face, frame: 0, reread)));
+        }
+
+        return faces;
+    }
+
+    // Its own method, because a lambda in its callers would share a closure with `file` and so keep it.
+    private static Func<IReadOnlyList<ReadOnlyMemory<byte>>> Later(int maximumSize, int face, int frame, Func<ReadOnlyMemory<byte>> reread) =>
+        () => Read(reread(), maximumSize, face, frame).Image.Levels;
 
     /// <summary>Reads a texture, keeping DXT blocks compressed for the GPU.</summary>
     /// <param name="file">The VTF's bytes.</param>
@@ -580,7 +653,14 @@ public sealed class VtfTexture
     }
 
     private static VtfTexture DecodeCore(
-        ReadOnlyMemory<byte> file, int maximumSize, int face, bool expand, int frame = 0)
+        ReadOnlyMemory<byte> file,
+        int maximumSize,
+        int face,
+        bool expand,
+        int frame = 0,
+
+        // Reads the levels later; given, the texture keeps none of the file.
+        Func<IReadOnlyList<ReadOnlyMemory<byte>>>? later = null)
     {
         ReadOnlySpan<byte> span = file.Span;
 
@@ -750,6 +830,16 @@ public sealed class VtfTexture
         // Half floats pass through as blocks do: the GPU samples both natively.
         bool blocks = !expand && format is
             VtfFormat.Dxt1 or VtfFormat.Dxt1OneBitAlpha or VtfFormat.Dxt3 or VtfFormat.Dxt5 or VtfFormat.Rgba16161616F;
+
+        if (later is not null)
+        {
+            // What is widened has the one level.
+            return new VtfTexture(
+                levelWidth, levelHeight, (width, height), format, mipCount, [], level, flags,
+                new FileLevels(blocks ? smallerLevels.Count + 1 : 1, later),
+                frames, frame,
+                lowResFormat, lowResWidth, lowResHeight, thumbnail);
+        }
 
         if (blocks)
         {

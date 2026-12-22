@@ -1,6 +1,8 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 using Tf2DemoSalvage.Content.Assets;
@@ -267,6 +269,80 @@ public sealed class VtfTextureTests
 
         texture.Flags.ShouldBe(0x04000000u);
         texture.IsSelfShadowBump.ShouldBeFalse();
+    }
+
+    /// <remarks>
+    /// Frames are stored within a mip, so frame 1 of a two-frame file is the second block. Read back against <c>Read</c>,
+    /// which keeps the file: the two must hand the device the same bytes (B968).
+    /// </remarks>
+    [TestCase(VtfFormat.Dxt1, 8)]
+    [TestCase(VtfFormat.Bgr888, 48)]
+    public void Frames_ATwoFrameFile_GiveEachFramesOwnBytesAndReadTheFileOnlyWhenAsked(VtfFormat format, int frameBytes)
+    {
+        byte[] file = Vtf(format, 4, 4, 1, [.. Enumerable.Range(0, frameBytes * 2).Select(at => (byte)at)]);
+        BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(24), 2);
+        int rereads = 0;
+
+        IReadOnlyList<VtfTexture> frames = VtfTexture.Frames(file, 0, () => { rereads++; return file; });
+
+        frames.Count.ShouldBe(2);
+        rereads.ShouldBe(0, "a load decides by the header");
+        frames[1].Image.IsEmpty.ShouldBeFalse();
+        rereads.ShouldBe(0, "nor to say there is something to upload");
+
+        TextureImage image = frames[1].Image.Loaded();
+        TextureImage kept = VtfTexture.Read(file, frame: 1).Image;
+
+        rereads.ShouldBe(1);
+        image.Format.ShouldBe(kept.Format);
+        frames[1].Image.Levels.Count.ShouldBe(kept.Levels.Count);
+        image.Top.ToArray().ShouldBe(kept.Top.ToArray());
+        image.Top.ToArray().ShouldNotBe(VtfTexture.Read(file).Image.Top.ToArray(), "the control: frame 0 is another picture");
+    }
+
+    /// <remarks>The first version kept every file: its reader shared a closure with the file's bytes (B968).</remarks>
+    [Test]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Major Code Smell",
+        "S1215:\"GC.Collect\" should not be called",
+        Justification = "What a collection can free is the question asked.")]
+    public void Frames_OnceRead_KeepNothingOfTheFile()
+    {
+        (IReadOnlyList<VtfTexture> frames, WeakReference file) = ReadAndLetGo();
+
+        GC.Collect();
+
+        file.IsAlive.ShouldBeFalse();
+        frames.Count.ShouldBe(1);
+
+        // Not inlined, so no local of the test's own keeps the file.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static (IReadOnlyList<VtfTexture> Frames, WeakReference File) ReadAndLetGo()
+        {
+            byte[] file = Vtf(VtfFormat.Dxt1, 4, 4, 1, Dxt1Block(0xF800, 0, 0));
+
+            return (VtfTexture.Frames(file, 0, () => default), new WeakReference(file));
+        }
+    }
+
+    [Test]
+    public void Frames_AMipChain_CountsItsLevelsWithoutReadingThem()
+    {
+        byte[] file = Vtf(VtfFormat.Dxt1, 8, 8, 4, Dxt1Blocks(7, 0xF800, 0));
+
+        VtfTexture.Frames(file, 0, () => file)[0].Image.Levels.Count.ShouldBe(4);
+        VtfTexture.Read(file).Levels.Count.ShouldBe(4);
+    }
+
+    [Test]
+    public void Frames_AFileThatEndsEarly_GivesTheFramesItHolds()
+    {
+        byte[] file = Vtf(VtfFormat.Dxt1, 4, 4, 1, Dxt1Blocks(2, 0xF800, 0));
+        BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(24), 3);
+
+        IReadOnlyList<VtfTexture> frames = VtfTexture.Frames(file, 0, () => file);
+
+        (frames.Count, frames[0].FrameCount).ShouldBe((2, 3));
     }
 
     private static byte[] Dxt1Block(ushort first, ushort second, uint indices)

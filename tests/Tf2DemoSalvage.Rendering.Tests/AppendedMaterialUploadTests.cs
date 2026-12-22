@@ -41,6 +41,41 @@ public sealed class AppendedMaterialUploadTests
     }
 
     /// <summary>
+    /// **One file is one texture on the device, whatever number of materials name it** (B968): the engine's `FindTexture`
+    /// answers by name (`imaterialsystem.h:948`). The control: materials of different files have different views.
+    /// </summary>
+    [Test]
+    [Category(TestCategories.MutationHeavy)]
+    public void UploadTextures_TwoMaterialsNamingOneFile_ShareOneView()
+    {
+        using OffscreenTarget? target = OffscreenTarget.TryCreate(8, 8);
+
+        if (target is null)
+        {
+            Assert.Ignore("no Direct3D device");
+            return;
+        }
+
+        MapAssets assets = MapAssets.Load(
+            File.ReadAllBytes(GameInstall.RequireFile("maps/cp_process_final.bsp")), SharedGame.Archives, maximumTextureSize: 64);
+
+        target.UploadMaterials(assets, appended: false);
+
+        (object Levels, nint View)[] slots =
+        [
+            .. assets.Textures.Zip(target.MaterialViews)
+                .Where(pair => pair.First is { IsModulate: false, IsCameraTarget: false, IsErrorTexture: false })
+                .Select(pair => ((object)pair.First!.Value.Image.Levels, pair.Second)),
+        ];
+        IGrouping<object, (object Levels, nint View)>[] files = [.. slots.GroupBy(slot => slot.Levels)];
+
+        files.ShouldSatisfyAllConditions(
+            () => files.Count(file => file.Count() > 1).ShouldBeGreaterThan(10, "the control: files are named by several materials"),
+            () => files.ShouldAllBe(file => file.Select(slot => slot.View).Distinct().Count() == 1),
+            () => slots.Select(slot => slot.View).Distinct().Count().ShouldBe(files.Length, "the control: another file is another view"));
+    }
+
+    /// <summary>
     /// **A late load on another thread waits out the tail upload** (review 3, Sonnet, Gemini, Fable): the checkpoint pass
     /// loads on its own thread (D271), and an append between the upload and its release would be bared before it was up.
     /// The control: once the gate is let go, the load appends.

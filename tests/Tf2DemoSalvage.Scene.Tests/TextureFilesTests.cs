@@ -1,3 +1,8 @@
+using System.Collections.Generic;
+using System.IO;
+
+using Tf2DemoSalvage.Content.Assets;
+
 namespace Tf2DemoSalvage.Scene.Tests;
 
 /// <summary>A load's texture files are one file per name, however the name is spelled (finding 80).</summary>
@@ -8,52 +13,54 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// </remarks>
 public sealed class TextureFilesTests
 {
-    [Test]
-    public void File_TheSameNameInTwoCases_IsReadOnce()
+    [TestCase("materials/water/tfwater001_normal.vtf", TestName = "Frames_TheSameNameInTwoCases_IsReadOnce")]
+    [TestCase("materials\\water\\tfwater001_normal.vtf", TestName = "Frames_TheSameNameWithBackslashes_IsReadOnce")]
+    public void Frames_TheSameNameSpelledAnotherWay_IsReadOnce(string again)
     {
         TextureFiles files = new();
         int reads = 0;
 
-        byte[]? first = files.File("materials/Water/TFWater001_normal.vtf", _ => { reads++; return [1, 2, 3]; });
-        byte[]? second = files.File("materials/water/tfwater001_normal.vtf", _ => { reads++; return [9]; });
+        IReadOnlyList<VtfTexture>? first = files.Frames("materials/Water/TFWater001_normal.vtf", _ => { reads++; return [VtfTexture.Error()]; });
+        IReadOnlyList<VtfTexture>? second = files.Frames(again, _ => { reads++; return [VtfTexture.Standard(9)]; });
 
         reads.ShouldBe(1);
         second.ShouldBeSameAs(first);
     }
 
     [Test]
-    public void File_TheSameNameWithBackslashes_IsReadOnce()
+    public void Frames_TwoDifferentNames_AreTwoReads()
     {
         TextureFiles files = new();
         int reads = 0;
 
-        byte[]? first = files.File("materials/water/tfwater001_normal.vtf", _ => { reads++; return [1]; });
-        byte[]? second = files.File("materials\\water\\tfwater001_normal.vtf", _ => { reads++; return [2]; });
-
-        reads.ShouldBe(1);
-        second.ShouldBeSameAs(first);
-    }
-
-    [Test]
-    public void File_TwoDifferentNames_AreTwoReads()
-    {
-        TextureFiles files = new();
-        int reads = 0;
-
-        files.File("materials/water/a.vtf", _ => { reads++; return [1]; });
-        files.File("materials/water/b.vtf", _ => { reads++; return [2]; });
+        files.Frames("materials/water/a.vtf", _ => { reads++; return null; });
+        files.Frames("materials/water/b.vtf", _ => { reads++; return null; });
 
         reads.ShouldBe(2);
     }
 
     [Test]
-    public void File_TheFirstAskersSpelling_IsWhatTheReaderGets()
+    public void Frames_TheFirstAskersSpelling_IsWhatTheReaderGets()
     {
         TextureFiles files = new();
         string? asked = null;
 
-        files.File("materials\\Water\\A.vtf", path => { asked = path; return [1]; });
+        files.Frames("materials\\Water\\A.vtf", path => { asked = path; return null; });
 
         asked.ShouldBe("materials\\Water\\A.vtf", "the reader is given the path as asked, the table only keys by the normalised one");
+    }
+
+    [Test]
+    public void Frames_AFileThatWillNotDecode_IsReadOnceAndEveryAskerIsTold()
+    {
+        TextureFiles files = new();
+        int reads = 0;
+
+        for (int asker = 0; asker < 2; asker++)
+        {
+            Should.Throw<InvalidDataException>(() => files.Frames("a.vtf", _ => { reads++; throw new InvalidDataException("no"); }));
+        }
+
+        reads.ShouldBe(1);
     }
 }

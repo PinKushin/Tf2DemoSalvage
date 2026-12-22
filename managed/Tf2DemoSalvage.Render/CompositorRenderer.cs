@@ -477,7 +477,7 @@ public sealed unsafe class CompositorRenderer : IDisposable
 
     private static Views? Upload(ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, MapTexture texture)
     {
-        TextureImage image = texture.Image;
+        TextureImage image = texture.Image.Loaded();
 
         if (image.IsBlockCompressed)
         {
@@ -520,7 +520,7 @@ public sealed unsafe class CompositorRenderer : IDisposable
 
     private static ComPtr<ID3D11Texture2D> Blocks(ComPtr<ID3D11Device> device, MapTexture texture, Silk.NET.DXGI.Format format)
     {
-        TextureImage image = texture.Image;
+        TextureImage image = texture.Image.Loaded();
         int levels = image.Levels.Count;
         Texture2DDesc description = new()
         {

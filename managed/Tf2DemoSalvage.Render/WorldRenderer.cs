@@ -2353,14 +2353,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// (B303). Sharing this rather than copying it keeps one answer to what a VTF becomes.
     /// </remarks>
     internal static ComPtr<ID3D11ShaderResourceView> UploadTexture(
-        ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, MapTexture? texture, bool srgb = true) =>
-        Upload(device, context, texture, srgb);
-
-    private static ComPtr<ID3D11ShaderResourceView> Upload(
-        ComPtr<ID3D11Device> device,
-        ComPtr<ID3D11DeviceContext> context,
-        MapTexture? texture,
-        bool srgb = true)
+        ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, MapTexture? texture, bool srgb = true)
     {
         if (texture is not { } present)
         {
@@ -2381,6 +2374,124 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // which is what made the patch under a health pack look like a placeholder marker.
         return CreateTexture(
             device, context, present.Width, present.Height, present.Image, srgb);
+    }
+
+    /// <summary>What one upload of the material table has put on the device, by its levels and what reads them.</summary>
+    /// <remarks>Each holds a reference of its own, so a slot that lets go of a view leaves it good for the next.</remarks>
+    private readonly Dictionary<(object Levels, UploadedAs As), ComPtr<ID3D11ShaderResourceView>> _shared = [];
+
+    private enum UploadedAs
+    {
+        Raw,
+        Srgb,
+
+        /// <summary>The thumbnail of the texture whose levels these are.</summary>
+        Thumbnail,
+
+        /// <summary>The cube whose first face these are.</summary>
+        Cube,
+    }
+
+    /// <summary>
+    /// One texture on the device for every material slot that reads one file the same way (B968): the engine finds a texture
+    /// by name and hands every material the one (<c>IMaterialSystem::FindTexture</c>, `imaterialsystem.h:948`).
+    /// </summary>
+    /// <param name="levels">The image's levels, which a load's materials share (<c>TextureFiles</c>).</param>
+    /// <param name="read">How it is read.</param>
+    /// <param name="create">Uploads it the first time.</param>
+    /// <returns>A view the caller releases.</returns>
+    private ComPtr<ID3D11ShaderResourceView> Shared(
+        object levels, UploadedAs read, Func<ComPtr<ID3D11ShaderResourceView>> create)
+    {
+        if (!_shared.TryGetValue((levels, read), out ComPtr<ID3D11ShaderResourceView> view))
+        {
+            view = create();
+
+            if (view.Handle is null)
+            {
+                return view;
+            }
+
+            _shared.Add((levels, read), view);
+        }
+
+        view.AddRef();
+        return view;
+    }
+
+    private ComPtr<ID3D11ShaderResourceView> Upload(
+        ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, MapTexture? texture, bool srgb = true)
+    {
+        UploadedAs read = srgb ? UploadedAs.Srgb : UploadedAs.Raw;
+
+        return texture is { } present
+            ? Shared(present.Image.Levels, read, () => UploadTexture(device, context, present, srgb))
+            : default;
+    }
+
+    /// <summary>
+    /// Puts the base textures and bump maps on the device from every core, before the table is walked on one (B968): each is
+    /// read from its file here, and the walk then finds them shared.
+    /// </summary>
+    /// <param name="device">The device, which makes a texture on any thread; the context, which does not, is not used.</param>
+    /// <param name="assets">The map's assets.</param>
+    /// <param name="from">The first material to upload.</param>
+    private void ShareAhead(ComPtr<ID3D11Device> device, MapAssets assets, int from)
+    {
+        (MapTexture Texture, bool Srgb)[] wanted =
+        [
+            .. assets.Textures.Skip(from).OfType<MapTexture>().Select(texture => (texture, !Modulates(texture)))
+                .Concat(assets.Bumps.Skip(from).OfType<MapBump>().Select(bump => (bump.Texture, SamplerSrgb.ReadsAsSrgb(MaterialSampler.Bump))))
+
+                // Mips for anything else are made on the context.
+                .Where(asked => asked.Item1.Image.IsNative)
+                .DistinctBy(asked => (asked.Item1.Image.Levels, asked.Item2)),
+        ];
+        ComPtr<ID3D11ShaderResourceView>[] views = new ComPtr<ID3D11ShaderResourceView>[wanted.Length];
+
+        try
+        {
+            System.Threading.Tasks.Parallel.For(0, wanted.Length, index =>
+            {
+                (MapTexture texture, bool srgb) = wanted[index];
+
+                views[index] = CreateBlockTexture(device, texture.Width, texture.Height, texture.Image.Loaded(), srgb);
+            });
+        }
+        catch (AggregateException failure) when (failure.InnerException is { } first)
+        {
+            // As the walk would throw it, which is what its caller answers.
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(first);
+        }
+        finally
+        {
+            for (int index = 0; index < wanted.Length; index++)
+            {
+                if (views[index].Handle is not null)
+                {
+                    _shared[(wanted[index].Texture.Image.Levels, wanted[index].Srgb ? UploadedAs.Srgb : UploadedAs.Raw)] = views[index];
+                }
+            }
+        }
+    }
+
+    /// <summary>Runs one upload of the table, whose slots share, and lets go of what they shared through.</summary>
+    /// <param name="upload">The upload.</param>
+    private void Sharing(Action upload)
+    {
+        try
+        {
+            upload();
+        }
+        finally
+        {
+            foreach (ComPtr<ID3D11ShaderResourceView> view in _shared.Values)
+            {
+                view.Dispose();
+            }
+
+            _shared.Clear();
+        }
     }
 
 
@@ -3669,7 +3780,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         // Under the late load's gate, so a model the corpse record loads on its own thread (D181) appends to no list mid-read
         // (review 4, Fable F3, Gemini).
-        assets.UnderLateGate(() => UploadTextures(device, context, assets, from: 0));
+        assets.UnderLateGate(() => Sharing(() => UploadTextures(device, context, assets, from: 0)));
     }
 
     /// <summary>How many materials the device holds a base texture slot for.</summary>
@@ -3677,6 +3788,22 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
     /// <summary>The first material's base texture view, so a test can tell a tail upload from a full one.</summary>
     internal unsafe nint FirstMaterialView => _textures.Count > 0 ? (nint)_textures[0].Handle : 0;
+
+    /// <summary>Every material's base texture view, so a test can tell which share one.</summary>
+    internal unsafe IReadOnlyList<nint> MaterialViews
+    {
+        get
+        {
+            nint[] views = new nint[_textures.Count];
+
+            for (int index = 0; index < views.Length; index++)
+            {
+                views[index] = (nint)_textures[index].Handle;
+            }
+
+            return views;
+        }
+    }
 
     /// <summary>
     /// Uploads the materials a model loaded after the level appended to the table (D283 group D, the loader port), keeping
@@ -3710,7 +3837,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         assets.UnderLateGate(() =>
         {
-            UploadTextures(device, context, assets, from: _textures.Count);
+            Sharing(() => UploadTextures(device, context, assets, from: _textures.Count));
 
             // **The tail's pixels go as the level's did** (B407): a level already released holds the late model's images only
             // until they are up. One not yet released is released by the level's own upload (`WorldPresenter.Project`), which
@@ -3736,6 +3863,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             ReleaseTextures();
             TextureUploads++;
         }
+
+        ShareAhead(device, assets, from);
 
         if (_addBlend.Handle is null)
         {
@@ -4030,9 +4159,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // but the format allows its absence, and the shader keeps the material's own texture
             // rather than blanking the surface.
             _thumbnails.Add(
-                texture is { Thumbnail: { } thumbnail }
-                    ? CreateTexture(
-                        device, context, thumbnail.Width, thumbnail.Height, thumbnail.Image)
+                texture is { Thumbnail: { } thumbnail } whole
+                    ? Shared(whole.Image.Levels, UploadedAs.Thumbnail, () => CreateTexture(
+                        device, context, thumbnail.Width, thumbnail.Height, thumbnail.Image))
                     : default);
 
             if (texture is { IsNoCull: true })
@@ -4598,7 +4727,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 _normalAlphaMaskedModels.Add(index);
             }
 
-            _cubemaps.Add(reflection is { } cube ? UploadCube(_assets, device, cube.Faces) : default);
+            _cubemaps.Add(reflection is { Faces: [{ } front, ..] faces }
+                ? Shared(front.Image.Levels, UploadedAs.Cube, () => UploadCube(_assets, device, faces))
+                : default);
 
             _detailParameters.Add(detail is { } values
                 ?
@@ -9904,6 +10035,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         TextureImage image,
         bool srgb = true)
     {
+        // Read from its file here, one at a time, if it is still there (B968).
+        image = image.Loaded();
+
         return image.IsNative
             ? CreateBlockTexture(device, width, height, image, srgb)
             : CreatePixelTexture(device, context, width, height, image.Top.Span, srgb);
@@ -10023,7 +10157,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         {
             for (int face = 0; face < 6; face++)
             {
-                IReadOnlyList<ReadOnlyMemory<byte>> levels = cubeFaces[face].Image.Levels;
+                IReadOnlyList<ReadOnlyMemory<byte>> levels = cubeFaces[face].Image.Loaded().Levels;
 
                 for (int mip = 0; mip < mips; mip++)
                 {

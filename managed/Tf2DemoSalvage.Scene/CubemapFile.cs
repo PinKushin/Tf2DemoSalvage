@@ -29,8 +29,10 @@ public static class CubemapFile
     /// <summary>The first candidate that exists.</summary>
     /// <param name="name">The texture name.</param>
     /// <param name="find">Reads a path, or null when it is absent.</param>
-    /// <returns>The file's bytes, or null when neither exists.</returns>
-    public static byte[]? Find(string name, Func<string, byte[]?> find)
+    /// <returns>What was read, or null when neither exists.</returns>
+    /// <typeparam name="T">What reading a path gives: its bytes, or its faces.</typeparam>
+    public static T? Find<T>(string name, Func<string, T?> find)
+        where T : class
     {
         ArgumentNullException.ThrowIfNull(find);
 
