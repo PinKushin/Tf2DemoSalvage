@@ -53,12 +53,18 @@ public readonly record struct AnimationSent(int Controllers, UInt128 Layers)
     /// </summary>
     public bool Sequence { get; init; }
 
+    /// <summary>
+    /// Whether <c>m_bAllowMoveDuringTaunt</c> was carried: <c>AE_TAUNT_ENABLE_MOVE</c> writes it on the client
+    /// (<c>c_tf_player.cpp:9186-9193</c>), which survives an update without it (B963).
+    /// </summary>
+    public bool AllowMoveDuringTaunt { get; init; }
+
     /// <summary>Every field sent: a creation, a re-entry, or a pose that states them all.</summary>
     public static AnimationSent Everything { get; } =
         new(~0, UInt128.MaxValue)
         {
             PoseParameters = ~0, Cycle = true, AnimationTime = true, Effects = true, NewSequenceParity = true, NextMeleeCrit = true,
-            Sequence = true, ResetEventsParity = true,
+            Sequence = true, ResetEventsParity = true, AllowMoveDuringTaunt = true,
         };
 
     /// <summary>Whether controller <paramref name="element"/> was carried.</summary>

@@ -49,6 +49,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "_landings", // the landing sounds this frame's prediction played, read the frame they were made
         "_landingsFrame",
         "_fired", // the frame's animation events, forgotten as the next frame begins
+        "_acted", // how many of those have written what they write, 0 again with them
         "_crossed", // one walk's scratch
 
         // Given by the factory that builds every list.

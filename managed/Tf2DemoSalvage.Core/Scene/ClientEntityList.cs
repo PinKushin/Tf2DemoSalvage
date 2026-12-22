@@ -32,7 +32,7 @@ public readonly record struct ClientFrameClock(float CurTime, float Interpolatio
 /// A model's studio header, which `OnNewModel` reads (`c_baseanimating.cpp:1021-1189`); null for a path with none, and for
 /// every path when no install is given, which is the engine's `GetModelPtr()` null.
 /// </param>
-public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates, Func<string, ModelFacts?>? modelFacts = null)
+public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates, Func<string, ModelFacts?>? modelFacts = null)
 {
     private readonly Dictionary<int, ClientEntity> _entities = [];
 
@@ -119,6 +119,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                     ? translate(holder, activity, declared)
                     : activity,
                 tick);
+            ActOnFired(curTime);
         }
     }
 
@@ -359,7 +360,11 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     private readonly List<StudioEvent> _crossed = [];
 
     /// <summary>A new host frame: the last one's events were its own.</summary>
-    internal void ForgetFiredEvents() => _fired.Clear();
+    internal void ForgetFiredEvents()
+    {
+        _fired.Clear();
+        _acted = 0;
+    }
 
     /// <summary>A new entity at an index, replacing any there (`DATA_UPDATE_CREATED`).</summary>
     /// <param name="index">The entity index.</param>
@@ -568,7 +573,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             if (entity.IsPlayer)
             {
                 StunDataChanged(entity, curtime);
-                ConditionsDataChanged(entity, received);
+                ConditionsDataChanged(entity, received, curtime);
             }
 
             if (created && entity.Projectile is ProjectileKind.Grenade or ProjectileKind.Pipebomb)
@@ -714,7 +719,6 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     internal static void StunDataChanged(ClientEntity player, float curtime)
     {
         const float ControlStunAnimTime = 1.5f;
-        const int StunControls = 1 << 1;
 
         // Unsent is the zeroed entity's 0.
         if ((player.OldMovementStunParity ?? 0) == (player.MovementStunParity ?? 0))
@@ -724,9 +728,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
         // `m_flStunFade`, read only by the stun animation (`tf_playeranimstate.cpp:693`), which is not ported.
         float fade = curtime + (player.MovementStunTime ?? 0f);
-        bool controlStunned = player.StunIndex >= 0 && player.Conditions.Has(PlayerConditions.Stunned) &&
-            (player.StunFlags & StunControls) != 0;
-        float end = fade + (controlStunned ? ControlStunAnimTime : 0f);
+        float end = fade + (IsControlStunned(player, player.Conditions) ? ControlStunAnimTime : 0f);
         player.ActiveStun = (end, player.MovementStunAmount ?? 0, player.StunFlags);
     }
 
@@ -738,12 +740,14 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     /// <param name="player">The player updated.</param>
     /// <param name="received">The player as his fields now stand.</param>
-    private void ConditionsDataChanged(ClientEntity player, Func<ClientEntity, ScenePlayer?>? received)
+    /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
+    private void ConditionsDataChanged(ClientEntity player, Func<ClientEntity, ScenePlayer?>? received, float curtime)
     {
         PlayerConditions was = player.SharedConditions;
         PlayerConditions landed = PlayerConditions.Received(was, player.Conditions, player.SentConditions);
         PlayerConditions now = landed;
         bool local = player.Index == LocalPlayer;
+        WeaponConditions(player, was, landed, curtime);
 
         if (local)
         {
@@ -2029,6 +2033,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                         : null;
                 (float Pitch, float Yaw) eyes = EyeAnglesOf(entity);
                 animState.Update(entity, EstimateAbsVelocity(entity, clock), (frameTime, clock.CurTime), eyes, frame);
+                ActOnFired(clock.CurTime);
             }
 
             if (entity.Sequence != -1)
@@ -2153,6 +2158,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 DoAnimationEvents(entity, model);
                 CheckForLayerChanges(entity, model, clock);
                 DoOverlayEvents(entity, model);
+                ActOnFired(clock.CurTime);
             }
 
             // His bones are set up after this, by the draw or by a bullet's trace (`CL_FireEvents` follows the simulation).

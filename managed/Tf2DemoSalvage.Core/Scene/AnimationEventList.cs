@@ -19,6 +19,18 @@ public static class AnimationEventList
     /// <summary>`AE_CL_PLAYSOUND`.</summary>
     public const int PlaySound = 15;
 
+    /// <summary>`AE_WPN_HIDE`: the player's weapon out of sight, as a taunt puts a prop in his hands.</summary>
+    public const int HideWeapon = 40;
+
+    /// <summary>`AE_WPN_UNHIDE`.</summary>
+    public const int UnhideWeapon = 41;
+
+    /// <summary>`AE_TAUNT_ENABLE_MOVE`.</summary>
+    public const int TauntEnableMove = 44;
+
+    /// <summary>`AE_TAUNT_DISABLE_MOVE`.</summary>
+    public const int TauntDisableMove = 45;
+
     /// <summary>`AE_CL_EXCLUDE_PLAYER_SOUND`: a sound for everyone but the player making the animation.</summary>
     public const int ExcludePlayerSound = 49;
 

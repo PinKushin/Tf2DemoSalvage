@@ -411,6 +411,11 @@ public sealed class ClientEntityPackets(
             entity.ViewingCyoaPda = state.Integer("DT_TFPlayer.m_bViewingCYOAPDA") is { } pda ? pda != 0 : entity.ViewingCyoaPda;
             entity.Decapitations = state.Integer("DT_TFPlayerShared.m_iDecapitations") ?? entity.Decapitations;
             entity.RevengeCrits = state.Integer("DT_TFPlayerShared.m_iRevengeCrits") ?? entity.RevengeCrits;
+            if (sent.AllowMoveDuringTaunt)
+            {
+                entity.AllowMoveDuringTaunt = state.AllowMoveDuringTaunt();
+            }
+
             if (sent.NextMeleeCrit)
             {
                 entity.NextMeleeCrit = state.Integer(EntityState.NextMeleeCritKey) ?? entity.NextMeleeCrit;
@@ -537,7 +542,6 @@ public sealed class ClientEntityPackets(
         entity.CustomModelRotationSet = state.CustomModelRotationSet();
         entity.CustomModelRotation = state.CustomModelRotation() ?? default;
         entity.ClassModelParity = state.ClassModelParity() ?? 0;
-        entity.AllowMoveDuringTaunt = state.AllowMoveDuringTaunt();
         entity.ActiveTauntSlot = state.ActiveTauntSlot() ?? 0;
         entity.TauntItemDefIndex = state.TauntItemDefIndex() ?? 0;
         entity.CurrentTauntMoveSpeed = state.CurrentTauntMoveSpeed();
