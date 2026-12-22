@@ -531,7 +531,7 @@ public sealed partial class EntityModelSet
         return StudioHitboxes.Trace(sets[0], bone => animating.Bones.Bone(bone).ToArray(), start, delta, mask);
     }
 
-    /// <summary>The pass name of entities posed for a trace alone (<see cref="PoseForTrace"/>).</summary>
+    /// <summary>The pass name of entities posed for a trace alone (`PoseForTrace`).</summary>
     private const string TracePass = "trace";
 
     /// <summary>
@@ -552,14 +552,25 @@ public sealed partial class EntityModelSet
     /// <param name="prop">The entity, following no other.</param>
     /// <param name="models">A model's frames by its path, or null for none.</param>
     /// <param name="seconds">`gpGlobals->curtime`.</param>
-    internal void PoseForTrace(SceneProp prop, Func<string, PropModels.ModelFrames?> models, double seconds)
+    internal void PoseForTrace(SceneProp prop, Func<string, PropModels.ModelFrames?> models, double seconds) =>
+        PoseForTrace([prop], models, seconds);
+
+    /// <summary>The same for an entity and what follows it.</summary>
+    /// <param name="props">The entity first, then its followers.</param>
+    /// <param name="models">A model's frames by its path, or null for none.</param>
+    /// <param name="seconds">`gpGlobals->curtime`.</param>
+    /// <returns>Whether every model is held; none is posed otherwise.</returns>
+    internal bool PoseForTrace(IReadOnlyList<SceneProp> props, Func<string, PropModels.ModelFrames?> models, double seconds)
     {
-        if (!HoldForTrace(prop.ModelPath, models))
+        foreach (SceneProp prop in props)
         {
-            return;
+            if (!HoldForTrace(prop.ModelPath, models))
+            {
+                return false;
+            }
         }
 
-        Simulate([prop], seconds);
+        Simulate(props, seconds);
 
         if (!_scenes.TryGetValue(TracePass, out Dictionary<int, SceneProp>? scene))
         {
@@ -567,7 +578,12 @@ public sealed partial class EntityModelSet
             _scenes[TracePass] = scene;
         }
 
-        scene[prop.EntityIndex] = prop;
+        foreach (SceneProp prop in props)
+        {
+            scene[prop.EntityIndex] = prop;
+        }
+
+        return true;
     }
 
     /// <summary>Holds a model for its bones, hitboxes and body parts, with no vertex packed.</summary>

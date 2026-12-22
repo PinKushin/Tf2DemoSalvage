@@ -62,6 +62,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<TempEntities>k__BackingField",
         "<ClientSounds>k__BackingField",
         "<ClientDecals>k__BackingField",
+        "<ClientTempModels>k__BackingField",
         "<LocalPrediction>k__BackingField",
         "<CommandSimulation>k__BackingField",
         "<ScenePlans>k__BackingField",

@@ -2681,6 +2681,14 @@ public sealed class ItemSchema
     /// <returns>The system, such as <c>medicgun_beam_attrib_overheal_red</c>.</returns>
     public string? CustomParticle(int definitionIndex, int team) => Visual(definitionIndex, team, CustomParticleKey);
 
+    private const string BrassModelKey = "brass_eject_model";
+
+    /// <summary>`GetBrassModelOverride()` (`econ_item_schema.cpp:3164`): the shell an item throws instead of its weapon's.</summary>
+    /// <param name="definitionIndex">The item.</param>
+    /// <returns>The model; empty for no shell at all; null when the item says nothing.</returns>
+    public string? BrassModel(int definitionIndex) =>
+        Inherited(definitionIndex, entry => entry.Keys.GetValueOrDefault(BrassModelKey), emptyAnswers: true);
+
     /// <summary>`anim_slot "FORCE_NOT_USED"` (tf_item_schema.cpp:1018): the item never drives the player's animation.</summary>
     public const int AnimSlotNotUsed = -2;
 
@@ -3592,6 +3600,9 @@ public sealed class ItemSchema
 
             // The item a war paint's recipe is looked up for (econ_item_schema.cpp:3273).
             RemappedKey,
+
+            // A weapon's own shell (econ_item_schema.cpp:3164).
+            BrassModelKey,
         ],
         StringComparer.OrdinalIgnoreCase);
 

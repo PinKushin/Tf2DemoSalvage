@@ -50682,7 +50682,13 @@ taunts' own particles are tested and not looked at. A view model's `AE_CL_BODYGR
 shell of a reload), which `CEconEntity::InternalFireEvent` (`econ_entity.cpp:1330-1345`) hands to the weapon model on the
 hands: the flare seen in the hand of z1800's player 7 at tick 3914, in his eyes, and absent before.
 
-**Left:** 6002 and 5001, `AE_WPN_PLAYWPNSOUND`, the thrown cigarette and head, `AE_CL_STOPSOUND`, the snow and
+A first-person gun's shell, 6002 (`ClientShells`, `ClientShellsConformanceTests`): thrown and moved on the host as
+`tempents->Update()` moves it, so a seek finds it where it lay; 34 on z1800, one seen leaving player 14's shotgun at tick
+15818. It differs from the engine in that the hands' bob is not in where it starts, a unit at most (an attachment read off the
+drawn hands and the host's own stood within one unit), and that it lands on the world, its props and its doors only. 5001 is
+in no model TF2 plays: the 19 events there are belong to Half-Life 2's turrets and `_dx7` weapons (`seqevents all 5001`).
+
+**Left:** `AE_WPN_PLAYWPNSOUND`, the thrown cigarette and head, `AE_CL_STOPSOUND`, the snow and
 Halloween footprints; the Frontier Justice's guitar breaking (`tf_weapon_shotgun.cpp:230-258`). And of the body groups: a
 corpse does not take the set ones with it (`c_tf_player.cpp:791`), a body is not built again when a POV recording's own
 observer target changes (`:4755-4784`), and a view model's own event (none seen) is not drawn.

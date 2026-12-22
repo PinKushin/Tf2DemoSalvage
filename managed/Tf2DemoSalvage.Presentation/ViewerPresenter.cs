@@ -1700,6 +1700,13 @@ public sealed partial class ViewerPresenter : IDisposable
                             map.DecalFaces, impacts, assets, _game?.Surfaces, map.Shots?.Bodies, _moment.Appearance,
                             _settings.Decals, _settings.MaxModelDecals)
                         : null),
+
+                    // The shells of the first-person guns (B963). Read per frame, as the decals are.
+                    ClientTempModels = new ClientShells(() => _loaded?.Shots is { Bodies: { } bodies } thrown && _game is { } install
+                        ? new ShellWorld(
+                            thrown.Level, bodies, install.Weapons, install.Brass,
+                            (_settings.DemoFovOverride, _settings.ViewmodelFieldOfView))
+                        : null),
                 },
                 SnapshotSpacing.ForMachine(_demo.LastTick * preRead.IntervalPerTick),
                 () => new DemoPlayer(preRead, schedule) { ConVars = _demoSystems.ViewConVars },

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
@@ -108,6 +109,45 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
 
             return new DecalSkin(
                 vertices, bones, at => EntityModelSet.Shows(skin.Parts, corners[at].BodyPart, corners[at].BodyModel, skin.Body));
+        }
+    }
+
+    /// <summary>
+    /// An attachment of a viewmodel as its event finds it (B963): by name on the weapon attached to the hands when there is
+    /// one, else on the viewmodel itself (`CBaseViewModel::GetAttachment`, `baseviewmodel_shared.cpp:638-677`), else by number.
+    /// </summary>
+    /// <param name="props">The viewmodel's props (<see cref="ViewmodelScene.Build"/>).</param>
+    /// <param name="view">The view they are seen in.</param>
+    /// <param name="name">The attachment.</param>
+    /// <param name="number">The one to take when the model has none of that name; 0 for none.</param>
+    /// <param name="seconds">`gpGlobals->curtime`.</param>
+    /// <returns>The point; null when it cannot be placed.</returns>
+    public ParticleControlPoint? HandsPoint(
+        IReadOnlyList<SceneProp> props, ViewmodelProjection view, string name, int number, double seconds)
+    {
+        ArgumentNullException.ThrowIfNull(props);
+
+        lock (_gate)
+        {
+            _posed = null;
+            _asked.Clear();
+            _bodies.BeginTracePoses();
+            _bodies.ViewmodelProjection = view;
+
+            try
+            {
+                if (props.Count == 0 || !_bodies.PoseForTrace(props, models, seconds))
+                {
+                    return null;
+                }
+
+                int entity = props[^1].EntityIndex;
+                return _bodies.AttachmentPoint(entity, name) ?? _bodies.AttachmentPoint(entity, number);
+            }
+            finally
+            {
+                _bodies.ViewmodelProjection = null;
+            }
         }
     }
 

@@ -279,6 +279,11 @@ public sealed class GameContent
     /// <remarks>A real resolver that answers nothing when there is no install, never null (D83).</remarks>
     public WeaponModels Weapons { get; }
 
+    /// <summary>The shell each weapon throws (B963).</summary>
+    public BrassModels Brass => _brass ??= new BrassModels(Archives.Read, Weapons.Items);
+
+    private BrassModels? _brass;
+
     /// <summary>What each surface is like to touch, parsed by vphysics' own parser from the game's files (B58, B369).</summary>
     /// <remarks>
     /// **The friction and elasticity a corpse collides with**, out of the files `scripts/surfaceproperties_manifest.txt` lists —

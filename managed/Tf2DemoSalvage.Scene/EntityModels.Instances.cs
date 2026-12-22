@@ -890,7 +890,7 @@ public sealed partial class EntityModelSet
             SunLight? rawSun = sun;
             IReadOnlyList<LocalLight> rawLocals = locals;
 
-            if (!isStatic && pass != UndrawnPass && lightAt is not null && !BoltImpacts.IsArrow(prop.EntityIndex) && light is { } sampledCube && (lit.Sampled.State is not null || locals.Count == 0))
+            if (!isStatic && pass != UndrawnPass && lightAt is not null && !BoltImpacts.IsArrow(prop.EntityIndex) && !ClientShells.IsShell(prop.EntityIndex) && light is { } sampledCube && (lit.Sampled.State is not null || locals.Count == 0))
             {
                 long averagedAt = System.Diagnostics.Stopwatch.GetTimestamp();
 

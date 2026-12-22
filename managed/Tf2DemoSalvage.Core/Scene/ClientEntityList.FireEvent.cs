@@ -241,6 +241,18 @@ public sealed partial class ClientEntityList
         }
     }
 
+    /// <summary>
+    /// `ShouldEjectBrass()` (`tf_weaponbase.h:591`): not a sniper rifle whose shots carry Jarate, its `jarate_duration` above
+    /// zero (`tf_weapon_sniperrifle.cpp:1228-1304`).
+    /// </summary>
+    /// <param name="weapon">The weapon.</param>
+    /// <returns>Whether it throws its shell.</returns>
+    public bool EjectsBrass(ClientEntity weapon)
+    {
+        ArgumentNullException.ThrowIfNull(weapon);
+        return weapon.ClassName?.StartsWith("CTFSniperRifle", StringComparison.Ordinal) != true || WeaponAttribute(weapon, "jarate_duration") <= 0;
+    }
+
     /// <summary>`GetActiveWeapon()`.</summary>
     private ClientEntity? ActiveWeaponOf(ClientEntity player) => player.ActiveWeapon is { } held ? Get(held) : null;
 

@@ -402,6 +402,7 @@ public sealed class MomentPresenter
         long playersAt = Stopwatch.GetTimestamp();
 
         source.PropsInto(_props);
+        ClientShells.KeepOnly(_props, view is { FirstPerson: true, DrawViewmodel: true } ? view.Followed : null);
 
         // **What the read through this frame precached, loaded in this frame** (D283 group D, D286): `SetModel` loads a
         // `RES_PRELOAD` entry inside the message read, before the frame draws. From the whole record, so a seek past the
