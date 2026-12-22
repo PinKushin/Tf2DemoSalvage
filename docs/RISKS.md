@@ -50710,7 +50710,14 @@ snow, so those are tested and not looked at. `AE_CL_STOPSOUND` is named by Half-
 **Not here, each stated where it would be:** the white footprints of a map's supporters, which come from Steam's record of
 each player and are in no demo; the body built again as a recorder's own camera leaves his eyes for a taunt and returns
 (`c_tf_player.cpp:9940-9962`); a view model's own body group event, which no shipped view model's was seen to fire;
-`burstScale`, 1 unit a second on a broken piece.
+`burstScale`, 1 unit a second on a broken piece; a broken piece's pitch and roll, which only a recorder looking up or down
+would give one; `start_at_attachment` read from the pose of the first frame drawn, which a seek's own replay of the two
+seconds before it makes the frame it fired.
+
+**By the view as it is now, not as it was.** The engine decides as a thing is made whether the view is in its owner's eyes:
+a shell and a view model's particle only then, his animation's own puffs only when not. A seek has no record of where the
+view was, so each is shown by where it is now, as if it had been there all along: enter his eyes and the shells he threw
+in the last seconds lie there, leave them and they are gone (D270).
 
 ## B962 — an update to a fixed user data table decoded nothing, so every cosmetic precached after signon had no model (2026-12-19) — FIXED
 

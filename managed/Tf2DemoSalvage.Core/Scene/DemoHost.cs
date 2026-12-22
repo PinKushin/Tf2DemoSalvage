@@ -794,7 +794,7 @@ public sealed class DemoHost : IDisposable
                 Corpses.Building ? Child : null,
                 (renderBefore, RenderVision),
                 PlaybackTick,
-                Corpses.Building ? player => Entities?.Get(player)?.PlayerPose() : null);
+                Corpses.Building ? player => Entities?.PoseOfTheDead(player) : null);
         }
 
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`), the local

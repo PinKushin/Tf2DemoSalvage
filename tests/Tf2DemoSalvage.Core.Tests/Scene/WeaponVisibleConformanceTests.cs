@@ -225,6 +225,28 @@ public sealed class WeaponVisibleConformanceTests
         list.BrokenGuitars.ShouldBeEmpty();
     }
 
+    /// <remarks>
+    /// The weapon stands before its owner in the list here, and is walked again in the same pass: one queued by another's
+    /// `OnDataChanged` joins the end of the queue being walked (`cdll_client_int.cpp:2051-2067`).
+    /// </remarks>
+    [Test]
+    public void ProcessOnDataChangedEvents_AWeaponHiddenByItsOwnersUpdate_HasItsOwnUpdateInTheSamePass()
+    {
+        ClientEntityList list = new(_ => true, _ => Firing("AE_WPN_HIDE"));
+        ClientEntity weapon = Placed(list, Weapon);
+        weapon.IsTfWeapon = true;
+        weapon.WeaponOwner = Player;
+        ClientEntity player = Placed(list, Player);
+        player.IsPlayer = true;
+        player.ActiveWeapon = Weapon;
+        list.ProcessOnDataChangedEvents(1f);
+
+        Condition(list, player, In(PlayerConditions.CompetitiveLoser));
+
+        weapon.HasRenderHandle.ShouldBeFalse("the control");
+        weapon.DataChangeEventQueued.ShouldBeFalse();
+    }
+
     [Test]
     public void OnDataChanged_ACompetitiveLoser_HidesHisWeapon()
     {

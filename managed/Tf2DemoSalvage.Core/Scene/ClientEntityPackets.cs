@@ -403,6 +403,7 @@ public sealed class ClientEntityPackets(
             ReceivePlayer(entity, state, table);
             ReceiveOwnAttributes(entity, state);
             entity.OffHandWeapon = table.Resolve(state.OffHandWeaponHandle());
+            entity.DisguiseTarget = table.Resolve(state.Integer("DT_TFPlayerShared.m_hDisguiseTarget"));
             entity.AirDash = state.AirDash();
             entity.TauntIndex = state.Integer("DT_TFPlayerShared.m_iTauntIndex") ?? 0;
             entity.Observing = (state.ObserverMode() ?? 0, table.Resolve(state.ObserverTargetHandle()));
@@ -658,14 +659,14 @@ public sealed class ClientEntityPackets(
             WriteIfSent(live, ClientEntity.LayerOrder, layer.Order, sent.Layer(element, 4));
         }
 
-        // `RecvProxy_Sequence` marks the sequence received (`c_baseanimating.cpp:6540-6543`), and runs only for a carried one,
-        // so a client's own `SetSequence( 0 )` (`tf_weaponbase.cpp:3480`) stays until the server restates it.
         // A player's is his items', never the wire's (`RecalculatePlayerBodygroups` zeroes it).
         if (sent.Body && !entity.IsPlayer)
         {
             entity.BodyWritten();
         }
 
+        // `RecvProxy_Sequence` marks the sequence received (`c_baseanimating.cpp:6540-6543`), and runs only for a carried one,
+        // so a client's own `SetSequence( 0 )` (`tf_weaponbase.cpp:3480`) stays until the server restates it.
         if (sent.Sequence && state.AnimationSequence() is { } sequence)
         {
             entity.Sequence = sequence;

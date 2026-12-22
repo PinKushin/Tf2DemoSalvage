@@ -50,6 +50,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "_landingsFrame",
         "_fired", // the frame's animation events, forgotten as the next frame begins
         "_brokenGuitars", // the same frame's broken guitars
+        "_queuedInUpdate", // false again as each walk of the data change queue ends
         "_acted", // how many of those have written what they write, 0 again with them
         "_crossed", // one walk's scratch
 

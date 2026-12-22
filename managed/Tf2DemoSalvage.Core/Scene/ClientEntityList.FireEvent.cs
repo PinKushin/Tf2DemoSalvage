@@ -101,7 +101,7 @@ public sealed partial class ClientEntityList
 
         if (!creates)
         {
-            Particles.StopParticles(entity.Index, system, attachment, FrameTick);
+            Particles.StopParticles(entity.Index, system, attachment, FrameTick, entity.IsViewModel ? name : null);
             return;
         }
 
@@ -117,7 +117,10 @@ public sealed partial class ClientEntityList
             attach++;
         }
 
-        Particles.Create(entity.Index, system, attach, attachment ?? 0, FrameTick, viewModel);
+        // `iAttachment = -1` until one is named (`c_baseanimating.cpp:3895`).
+        Particles.Create(
+            entity.Index, system, attach, attachment ?? -1, FrameTick, viewModel,
+            attach == AttachAbsOrigin ? (entity.LocalOrigin, entity.LocalAngles) : default);
     }
 
     /// <summary>`C_TFPlayer::ModifyEventParticles` (`c_tf_player.cpp:11231-11245`): a scout's third jump puffs otherwise.</summary>
@@ -184,7 +187,42 @@ public sealed partial class ClientEntityList
                 item.DirtiesOwnerBody = false;
                 BodyOwnerOf(item)?.BodyWritten();
             }
+
+            if (item.BodyDirty)
+            {
+                item.BodyWritten();
+            }
         }
+    }
+
+    /// <summary>`SetBodygroupsDirty()`, for a player there may not be.</summary>
+    private static void DirtyBody(ClientEntity? player)
+    {
+        if (player is not null)
+        {
+            player.BodyDirty = true;
+        }
+    }
+
+    /// <summary>
+    /// A player as his corpse is made from him, his body built again first if anything this frame called for it
+    /// (`CreateTFRagdoll`, `c_tf_player.cpp:790-793`): a weapon put away as he died takes back what his reload had set.
+    /// </summary>
+    /// <param name="index">The player.</param>
+    /// <returns>His pose; null for none.</returns>
+    internal HostPlayerPose? PoseOfTheDead(int index)
+    {
+        if (Get(index) is not { } player)
+        {
+            return null;
+        }
+
+        if (player.BodyDirty || _entities.Values.Any(item => item.DirtiesOwnerBody && ReferenceEquals(BodyOwnerOf(item), player)))
+        {
+            player.BodyWritten();
+        }
+
+        return player.PlayerPose();
     }
 
     /// <summary>The player an item is on: a weapon's owner, or who a wearable is attached to.</summary>
@@ -209,10 +247,10 @@ public sealed partial class ClientEntityList
 
         if (oldTarget != target)
         {
-            PlayerAt(oldTarget)?.BodyWritten();
+            DirtyBody(PlayerAt(oldTarget));
         }
 
-        PlayerAt(target)?.BodyWritten();
+        DirtyBody(PlayerAt(target));
     }
 
     /// <summary>`ToTFPlayer` of a handle resolved.</summary>
@@ -225,16 +263,16 @@ public sealed partial class ClientEntityList
         switch (heard.Name)
         {
             case "post_inventory_application":
-                Get(heard.PlayerForUserId(heard.GetInt("userid")))?.BodyWritten();
+                DirtyBody(PlayerAt(heard.PlayerForUserId(heard.GetInt("userid"))));
                 break;
 
             case "hltv_changed_target":
-                Get(heard.GetInt("obs_target"))?.BodyWritten();
-                Get(heard.GetInt("old_target"))?.BodyWritten();
+                DirtyBody(PlayerAt(heard.GetInt("obs_target")));
+                DirtyBody(PlayerAt(heard.GetInt("old_target")));
                 break;
 
             case "hltv_changed_mode" when heard.GetInt("oldmode") == ObserverModes.InEye || heard.GetInt("newmode") == ObserverModes.InEye:
-                Get(heard.GetInt("obs_target"))?.BodyWritten();
+                DirtyBody(PlayerAt(heard.GetInt("obs_target")));
                 break;
 
             default:
@@ -319,6 +357,7 @@ public sealed partial class ClientEntityList
         SetEffects(weapon, visible ? weapon.Effects & ~ClientEntity.NoDrawEffect : weapon.Effects | ClientEntity.NoDrawEffect);
         UpdateVisibility(weapon);
         PreDataUpdate(weapon, created: false, curtime);
+        _queuedInUpdate = true;
     }
 
     /// <summary>

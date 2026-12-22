@@ -241,36 +241,53 @@ public sealed class EffectDispatchFeed
     /// <param name="attachment">The attachment, one-based; 0 for none.</param>
     /// <param name="tick">The tick of the frame creating it.</param>
     /// <param name="viewModel">What a view model's needs, else null.</param>
-    internal void Create(int entity, string system, int attach, int attachment, int tick, ViewModelEffect? viewModel = null) =>
+    /// <param name="at">`GetAbsOrigin()` and the angles `GetVectors` turns by, where one that does not follow stays.</param>
+    internal void Create(
+        int entity,
+        string system,
+        int attach,
+        int attachment,
+        int tick,
+        ViewModelEffect? viewModel = null,
+        ((float X, float Y, float Z) Origin, (float X, float Y, float Z) Angles) at = default)
+    {
         Create(new SceneEffectDispatch(
-            tick, -1, default, default, default, default, FromEntity, 0f, attachment, -1, 0, attach, -1, entity, 0)
+            tick, -1, at.Origin, default, default, at.Angles, FromEntity, 0f, attachment, -1, 0, attach, -1, entity, 0)
         {
             System = system,
             OnViewModel = viewModel,
         });
+        Run(entity, created: true, _created.Count - 1);
+    }
 
     /// <summary>A step's effect at a player's feet, which stays where it was made (`c_tf_player.cpp:9079`, `:9230-9254`).</summary>
     /// <param name="player">The player's index.</param>
     /// <param name="system">The system.</param>
     /// <param name="tick">The tick of the frame creating it.</param>
+    /// <param name="at">His `GetAbsOrigin()` and angles.</param>
     /// <param name="colour">`SetControlPoint( 1, … )`, or null for none.</param>
-    /// <param name="inHisEyesAt">
-    /// For the one `OnEmitFootstepSound` makes while he is not drawn (`tf_player_shared.cpp:12160-12188`), his `GetAbsOrigin()`;
-    /// null for his animation's own.
+    /// <param name="inHisEyes">
+    /// Whether it is the one `OnEmitFootstepSound` makes while he is not drawn (`tf_player_shared.cpp:12160-12188`), rather
+    /// than his animation's own.
     /// </param>
+    /// <remarks>
+    /// Not among his running effects, which would hold every step he ever took: each is over in a moment, no event names one to
+    /// stop, and what his deletion stops is an emission already done.
+    /// </remarks>
     public void CreateStep(
         int player,
         string system,
         int tick,
+        ((float X, float Y, float Z) Origin, (float X, float Y, float Z) Angles) at,
         (float X, float Y, float Z)? colour = null,
-        (float X, float Y, float Z)? inHisEyesAt = null) =>
+        bool inHisEyes = false) =>
         Create(new SceneEffectDispatch(
-            tick, -1, inHisEyesAt ?? default, default, default, default, FromEntity, 0f, 0, -1, 0,
-            inHisEyesAt is null ? AbsOrigin : CustomOrigin, -1, player, 0,
+            tick, -1, at.Origin, default, default, at.Angles, FromEntity, 0f, -1, -1, 0,
+            inHisEyes ? CustomOrigin : AbsOrigin, -1, player, 0,
             HasControlPoint1: colour is not null, ControlPoint1: colour ?? default)
         {
             System = system,
-            InEyesOf = inHisEyesAt is null ? null : player,
+            InEyesOf = inHisEyes ? player : null,
         });
 
     /// <summary>`PATTACH_ABSORIGIN` and `PATTACH_CUSTOMORIGIN`.</summary>
@@ -280,7 +297,6 @@ public sealed class EffectDispatchFeed
     {
         _created.Add(created);
         _createdStops.Add(null);
-        Run(created.Entity, created: true, _created.Count - 1);
     }
 
     private void Run(int entity, bool created, int index)
@@ -301,7 +317,8 @@ public sealed class EffectDispatchFeed
     /// <param name="system">The system.</param>
     /// <param name="attachment">The attachment, or null for any.</param>
     /// <param name="tick">The tick of the frame stopping them.</param>
-    internal void StopParticles(int entity, string system, int? attachment, int tick)
+    /// <param name="named">For a view model, whose effects hold theirs by name: the attachment's, or null for any.</param>
+    internal void StopParticles(int entity, string system, int? attachment, int tick, string? named = null)
     {
         if (!_running.TryGetValue(entity, out List<(bool Created, int Index)>? running))
         {
@@ -312,7 +329,8 @@ public sealed class EffectDispatchFeed
         {
             SceneEffectDispatch held = effect.Created ? _created[effect.Index] : _effects[effect.Index];
             bool stops = string.Equals(held.System ?? ParticleNames.Name(held.HitBox), system, StringComparison.OrdinalIgnoreCase) &&
-                (attachment is null || held.Attachment == attachment);
+                (attachment is null || held.Attachment == attachment) &&
+                (named is null || string.Equals(held.OnViewModel?.Attachment, named, StringComparison.OrdinalIgnoreCase));
             if (stops)
             {
                 Stop(effect, tick);

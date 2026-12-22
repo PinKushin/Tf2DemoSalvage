@@ -316,7 +316,16 @@ public sealed class ClientEntity
     }
 
     /// <summary>`m_nBody` written whole, which takes every edit with it.</summary>
-    internal void BodyWritten() => BodyEdits = [];
+    internal void BodyWritten() => (BodyEdits, BodyDirty) = ([], false);
+
+    /// <summary>
+    /// `SetBodygroupsDirty()` (`c_tf_player.cpp:6903-6906`): his items build his body again when he is next drawn, or his
+    /// corpse made, whatever is set on it before then (<see cref="ClientEntityList.RecalcBodies"/>).
+    /// </summary>
+    internal bool BodyDirty { get; set; }
+
+    /// <summary>`m_Shared.m_hDisguiseTarget`, whom a spy is disguised as.</summary>
+    internal int? DisguiseTarget { get; set; }
 
     /// <summary>
     /// A weapon's: the groups set on its model on the hands, `m_hViewmodelAttachment`

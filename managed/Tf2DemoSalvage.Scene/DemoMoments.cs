@@ -311,6 +311,7 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
             [
                 .. RagdollProps.Recorded(
                         walked.Corpses, classes, Items?.Invoke(), Gibs, IntervalPerTick, Appearance?.Invoke(), Bodygroups?.Invoke(), walked.Clock)
+                    .Concat((walked.Thrown as ClientShells)?.Recorded(IntervalPerTick) ?? [])
                     .Select(body => body with { LastTick = Math.Max(body.Corpse.FirstTick ?? 0, Math.Min(body.LastTick, StopTick)) }),
             ]
             : [];

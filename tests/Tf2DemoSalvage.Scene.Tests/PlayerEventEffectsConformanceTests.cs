@@ -161,6 +161,16 @@ public sealed class PlayerEventEffectsConformanceTests
         props.Clear();
         shells.Fill(props, first.Born + 20.5f);
         props[0].Pose.RenderAlpha.ShouldBe((byte)128, "half way through the second it fades in");
+
+        // The corpse record holds each as it was drawn, to the end of its fade (21 s), so none sends the corpses to the live world.
+        RecordedCorpse[] recorded = [.. shells.Recorded(Interval)];
+        recorded.Select(static body => (body.Corpse.EntityIndex, body.Corpse.FirstTick)).ShouldBe(
+            props.Select(static prop => (prop.EntityIndex, prop.FirstTick)));
+        recorded[0].LastTick.ShouldBe(first.Tick + 1400);
+
+        props.Clear();
+        shells.Fill(props, first.Born + 21.1f);
+        props.ShouldBeEmpty();
     }
 
     /// <remarks>
@@ -177,16 +187,16 @@ public sealed class PlayerEventEffectsConformanceTests
         shells.Break(
             host,
             maker,
-            [new PhysicsBreakPiece(@"player\gib1", 0f, 10f), new PhysicsBreakPiece("bots/panel.mdl", 10f, 30f) { Velocity = (7f, 90f, 100f) }],
+            [new PhysicsBreakPiece(@"player\gib1", 0f, 10f) { Offset = (0f, 0f, 5f) }, new PhysicsBreakPiece("bots/panel.mdl", 10f, 30f) { Velocity = (7f, 90f, 100f) }],
             skin: 2);
 
         (ThrownProp up, ThrownProp own) = (shells.Props[0], shells.Props[1]);
         (up.Model, own.Model).ShouldBe(("models/player/gib1.mdl", "models/bots/panel.mdl"));
         (up.FadeTime, own.FadeTime, own.Skin).ShouldBe((10f, 30f, 2));
-        up.Origin.ShouldBe(own.Origin);
+        own.Origin.ShouldBe(up.Origin - new Vector3(0f, 0f, 5f), "the piece's own offset");
         (up.Origin.X - maker.LocalOrigin.X).ShouldBe(0f, 0.01f);
         (up.Origin.Y - maker.LocalOrigin.Y).ShouldBe(70f, 0.01f);
-        (up.Origin.Z - maker.LocalOrigin.Z).ShouldBe(10f, 0.01f);
+        (up.Origin.Z - maker.LocalOrigin.Z).ShouldBe(15f, 0.01f);
         up.Velocity.Length().ShouldBeInRange(195f, 205f);
         up.Velocity.Z.ShouldBeGreaterThan(100f, "1 to 2 up against 1 aside at most");
 

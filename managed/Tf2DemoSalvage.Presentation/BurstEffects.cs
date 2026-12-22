@@ -154,8 +154,9 @@ public sealed class BurstEffects
     /// <summary>`PARTICLE_DISPATCH_FROM_ENTITY`.</summary>
     private const int DispatchFromEntity = 1 << 0;
 
-    /// <summary>`ParticleAttachment_t`; `PATTACH_ABSORIGIN`, 0, is what is left.</summary>
-    private const int AttachAbsOriginFollow = 1, AttachCustomOrigin = 2, AttachPoint = 3, AttachPointFollow = 4, AttachRootBoneFollow = 5;
+    /// <summary>`ParticleAttachment_t` (`particle_parse.h:20-34`).</summary>
+    private const int AttachAbsOrigin = 0, AttachAbsOriginFollow = 1, AttachCustomOrigin = 2, AttachPoint = 3, AttachPointFollow = 4,
+        AttachWorldOrigin = 5, AttachRootBoneFollow = 6;
 
     /// <summary>A decapitated corpse's `blood_decap` keys sit above the overheals', one per corpse.</summary>
     private const long DecapitationKeys = 10L << 32;
@@ -2635,21 +2636,20 @@ public sealed class BurstEffects
         {
             int index = walk.Live[live];
 
-            if (_played && _particles.IsGone(walk.Keys + index))
-            {
-                continue;
-            }
-
+            SceneEffectDispatch dispatch = all[index];
             int? stopped = stops[index];
 
-            if (stopped is { } stop && tick >= stop + ParticleDispatchWindowTicks)
+            bool gone = _played
+                ? _particles.IsGone(walk.Keys + index)
+                : dispatch.System is not null && IsOver(dispatch, names, tick, systems);
+
+            if (gone || (stopped is { } stop && tick >= stop + ParticleDispatchWindowTicks))
             {
+                walk.Asked.Remove(index);
                 continue;
             }
 
             walk.Live[kept++] = index;
-
-            SceneEffectDispatch dispatch = all[index];
 
             if (!walk.Asked.TryGetValue(index, out OwnerAsked asked))
             {
@@ -2791,6 +2791,37 @@ public sealed class BurstEffects
             : null;
     }
 
+    /// <summary>A dispatch's own origin, turned by its angles.</summary>
+    private static ParticleControlPoint Turned(SceneEffectDispatch dispatch)
+    {
+        (float fx, float fy, float fz) = AngleVectors.Forward(dispatch.Angles.X, dispatch.Angles.Y);
+        (float rx, float ry, float rz) = AngleVectors.Right(dispatch.Angles.X, dispatch.Angles.Y, dispatch.Angles.Z);
+        (float ux, float uy, float uz) = AngleVectors.Up(dispatch.Angles.X, dispatch.Angles.Y, dispatch.Angles.Z);
+
+        return new ParticleControlPoint(
+            new Vector3(dispatch.Origin.X, dispatch.Origin.Y, dispatch.Origin.Z),
+            new Vector3(fx, fy, fz),
+            new Vector3(rx, ry, rz),
+            new Vector3(ux, uy, uz));
+    }
+
+    /// <summary>
+    /// Whether an effect is over by now, its owner's sleep left out of its age: a landed frame would build it only to run it to
+    /// its end, one for every step anyone ever took in snow.
+    /// </summary>
+    private bool IsOver(SceneEffectDispatch dispatch, NameTable names, int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
+    {
+        string? name = dispatch.System is null ? names.Name(dispatch.HitBox) : CreatedSystem(dispatch);
+        if (name is null || !systems.TryGetValue(name, out ParticleSystem? system) || _frame.Source is not { } source)
+        {
+            return false;
+        }
+
+        double age = _particles.Clock.ClientTickAt(tick) - _particles.Clock.ClientTickAt(dispatch.Tick) -
+            (_frame.Dormancy?.DormantTicks(dispatch.Entity, dispatch.Tick, tick) ?? 0);
+        return _particles.IsOver(system, systems, age * source.IntervalPerTick);
+    }
+
     /// <summary>Control point 0 of a dispatched effect, or null when the callback would create nothing here.</summary>
     private ParticleControlPoint? DispatchedPoint(long index, SceneEffectDispatch dispatch)
     {
@@ -2801,16 +2832,28 @@ public sealed class BurstEffects
             return ViewModelPoint(held);
         }
 
-        if (dispatch.InEyesOf is { } eyes && (!_frame.FirstPerson || _frame.Followed != eyes))
+        // **What a player's animation makes is seen from outside him alone**: the view in his eyes takes his render handle, and
+        // `DoAnimationEvents` returns for one with none (`c_baseanimating.cpp:3567-3572`). The one made for his eyes is the
+        // other way about. By where the view is now, as the shells are, since nothing says where it was before a seek.
+        if (dispatch.System is not null && (_frame.FirstPerson && _frame.Followed == dispatch.Entity) != dispatch.InEyesOf is not null)
         {
             return null;
+        }
+
+        // One made by the client that stays where it was made knows where: no pose is asked, so a seek past it agrees.
+        if (dispatch is { System: not null, DamageType: AttachAbsOrigin or AttachCustomOrigin })
+        {
+            return Turned(dispatch);
         }
 
         switch (fromEntity ? dispatch.DamageType : AttachCustomOrigin)
         {
             case AttachPointFollow:
                 return _models.AttachmentPoint(dispatch.Entity, dispatch.Attachment);
-            case AttachAbsOriginFollow:
+
+            // An event's `follow_rootbone` is this too: `GetAttachTypeFromString`'s list skips `PATTACH_WORLDORIGIN`, so the
+            // name gives its number (`particle_parse.cpp:43-51`), whose point is the switch's `default` and is kept up.
+            case AttachAbsOriginFollow or AttachWorldOrigin:
                 return _models.AbsOrigin(dispatch.Entity);
             case AttachRootBoneFollow:
                 return _models.RootBone(dispatch.Entity);
@@ -2827,20 +2870,12 @@ public sealed class BurstEffects
 
         if (!fromEntity || dispatch.DamageType == AttachCustomOrigin)
         {
-            if (fromEntity && dispatch.InEyesOf is null && !_models.IsPosed(dispatch.Entity))
+            if (fromEntity && !_models.IsPosed(dispatch.Entity))
             {
                 return null;
             }
 
-            (float fx, float fy, float fz) = AngleVectors.Forward(dispatch.Angles.X, dispatch.Angles.Y);
-            (float rx, float ry, float rz) = AngleVectors.Right(dispatch.Angles.X, dispatch.Angles.Y, dispatch.Angles.Z);
-            (float ux, float uy, float uz) = AngleVectors.Up(dispatch.Angles.X, dispatch.Angles.Y, dispatch.Angles.Z);
-
-            point = new ParticleControlPoint(
-                new Vector3(dispatch.Origin.X, dispatch.Origin.Y, dispatch.Origin.Z),
-                new Vector3(fx, fy, fz),
-                new Vector3(rx, ry, rz),
-                new Vector3(ux, uy, uz));
+            point = Turned(dispatch);
         }
         else
         {

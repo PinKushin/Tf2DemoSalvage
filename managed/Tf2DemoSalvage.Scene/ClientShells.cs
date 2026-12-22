@@ -152,7 +152,10 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
     private const int MostShells = 500;
 
     /// <summary>Where the physics props' start, past the shells'.</summary>
-    public const int FirstPropEntityIndex = FirstShellEntityIndex + MostShells;
+    public const int FirstPropEntityIndex = FirstShellEntityIndex + Slots;
+
+    /// <summary>How many of either are told apart at once: every player's shells are here, each with a pool of his own.</summary>
+    private const int Slots = 1 << 14;
 
     /// <summary>`TF_TEAM_RED`.</summary>
     private const int Red = 2;
@@ -172,8 +175,19 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
 
     private int _propsThrown;
 
-    /// <summary>The physics props there now, oldest first.</summary>
+    /// <summary>Every physics prop thrown so far, oldest first, a faded one too: a demo throws a handful, and the corpse record needs each.</summary>
     public IReadOnlyList<ThrownProp> Props => _props;
+
+    /// <summary>
+    /// The props as bodies for the corpse record, since they strike the corpses and share their environment
+    /// (`CollisionEvent::ShouldCollide`, B409): one the record did not know would send every corpse back to the live world.
+    /// </summary>
+    /// <param name="intervalPerTick">Seconds per tick.</param>
+    /// <returns>Each at its throw, with the last tick it is there.</returns>
+    public IEnumerable<RecordedCorpse> Recorded(float intervalPerTick) =>
+        _props.Select(prop => new RecordedCorpse(
+            SceneProp(prop, fading: 1f),
+            prop.FadeTime > 0f && intervalPerTick > 0f ? prop.Tick + (int)MathF.Ceiling((prop.FadeTime + 1f) / intervalPerTick) : int.MaxValue));
 
     /// <summary>`random`, the client's own stream.</summary>
     private readonly UniformRandomStream _random = new();
@@ -191,25 +205,30 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
     /// <summary>Whether an entity index is a shell's, a model with no instance as an arrow's is (<see cref="BoltImpacts.IsArrow"/>).</summary>
     /// <param name="entity">The index.</param>
     /// <returns>True for a shell's.</returns>
-    public static bool IsShell(int entity) => entity is >= FirstShellEntityIndex and < FirstShellEntityIndex + MostShells;
+    public static bool IsShell(int entity) => entity is >= FirstShellEntityIndex and < FirstShellEntityIndex + Slots;
 
     /// <inheritdoc />
     public void Frame(DemoHost host)
     {
         ArgumentNullException.ThrowIfNull(host);
 
-        if (host.Entities is not { } list || world() is not { } at)
+        // The usual frame, with nothing thrown and nothing to throw, asks nothing and allocates nothing.
+        if (host.Entities is { } list && list.FiredEvents.Count + list.BrokenGuitars.Count + _shells.Count > 0 &&
+            world() is { } at)
         {
-            return;
+            Step(host, list, at);
         }
+    }
 
+    private void Step(DemoHost host, ClientEntityList list, ShellWorld at)
+    {
         ShotPoses? poses = null;
 
         foreach ((ClientEntity entity, StudioEvent fired) in list.FiredEvents)
         {
             switch (fired.Id)
             {
-                case EjectBrass when entity.IsViewModel && _shells.Count < MostShells:
+                case EjectBrass when entity.IsViewModel:
                     Throw(host, list, at, entity, fired.Options);
                     break;
 
@@ -236,8 +255,6 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
         {
             Break(host, strummer, at.Pieces(Guitar, false), skin: 0);
         }
-
-        _props.RemoveAll(prop => prop.FadeTime > 0f && RagdollProps.Fading(prop.FadeTime, host.CurTime - prop.Born) <= 0f);
 
         // "Don't simulate while paused" (`CTempEnts::Update`, `:2376-2385`).
         if (_shells.Count == 0 || host.FrameTime == 0f)
@@ -285,12 +302,27 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
             (_random.RandomFloat(-30f, 30f) * port.Right) +
             (_random.RandomFloat(-30f, 30f) * port.Up);
 
+        // "More velocity for Jake" (`tf_fx_ejectbrass.cpp:72-78`), drawn over the first.
+        if (weapon.IsMinigun)
+        {
+            velocity = (_random.RandomFloat(130f, 250f) * port.Forward) +
+                (_random.RandomFloat(-100f, 100f) * port.Right) +
+                (_random.RandomFloat(-30f, 80f) * port.Up);
+        }
+
         Spawn(host, model, port.At, port.Up, velocity, owner.Index, skin: 0);
     }
 
     /// <summary>`SpawnTempModel` as both callbacks have it: end up, `FTENT_FADEOUT | FTENT_GRAVITY | FTENT_COLLIDEALL | FTENT_ROTATE`.</summary>
     private void Spawn(DemoHost host, string model, Vector3 at, Vector3 up, Vector3 velocity, int? owner, int skin)
     {
+        // The pool holds what one watcher sees: his own eyes' shells and everyone's cigarettes.
+        if (_shells.Count(shell => shell.Owner is null || shell.Owner == owner) >= MostShells)
+        {
+            Refuse("the pool is full");
+            return;
+        }
+
         // It draws a spin of its own, which the callback writes over (`c_te_legacytempents.cpp:1740-1742`).
         for (int axis = 0; axis < 3; axis++)
         {
@@ -330,12 +362,8 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
 
         if (fired.Id == AnimationEventList.ThrowCigarette)
         {
-            if (_shells.Count < MostShells)
-            {
-                Vector3 velocity = (180f * forward) + (_random.RandomFloat(-20f, 20f) * right) + (_random.RandomFloat(0f, 20f) * up);
-                Spawn(host, Cigarette, hand.At, up, velocity + new Vector3(0f, 0f, 100f), owner: null, skin: red ? 0 : 1);
-            }
-
+            Vector3 velocity = (180f * forward) + (_random.RandomFloat(-20f, 20f) * right) + (_random.RandomFloat(0f, 20f) * up);
+            Spawn(host, Cigarette, hand.At, up, velocity + new Vector3(0f, 0f, 100f), owner: null, skin: red ? 0 : 1);
             return;
         }
 
@@ -371,7 +399,8 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
 
             // "randomize velocity by 5%" (`BreakModelCreateSingle`, `physpropclientside.cpp:791-793`).
             velocity *= 1f + _random.RandomFloat(-0.025f, 0.025f);
-            Add(host, PhysicsModel.GibPath(piece.Model), piece.FadeTime, origin, yaw, velocity, spin, skin);
+            Vector3 offset = (piece.Offset.X * forward) - (piece.Offset.Y * right) + (piece.Offset.Z * up);
+            Add(host, PhysicsModel.GibPath(piece.Model), piece.FadeTime, origin + offset, yaw, velocity, spin, skin);
         }
     }
 
@@ -421,7 +450,7 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
     }
 
     /// <summary>`VectorAngles( forward )`, with no roll.</summary>
-    private static Vector3 Facing(Vector3 forward)
+    internal static Vector3 Facing(Vector3 forward)
     {
         if (forward.X == 0f && forward.Y == 0f)
         {
@@ -429,9 +458,11 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
         }
 
         float level = MathF.Sqrt((forward.X * forward.X) + (forward.Y * forward.Y));
-        return new Vector3(
-            float.RadiansToDegrees(MathF.Atan2(-forward.Z, level)), float.RadiansToDegrees(MathF.Atan2(forward.Y, forward.X)), 0f);
+        return new Vector3(Around(MathF.Atan2(-forward.Z, level)), Around(MathF.Atan2(forward.Y, forward.X)), 0f);
     }
+
+    /// <summary>Degrees from 0 up, as `VectorAngles` leaves them: each bounce takes a tenth of them away.</summary>
+    private static float Around(float radians) => float.RadiansToDegrees(radians) is < 0f and float below ? below + 360f : float.RadiansToDegrees(radians);
 
     /// <summary>`C_LocalTempEntity::IsActive` with `FTENT_FADEOUT` (`c_te_legacytempents.cpp:254-293`).</summary>
     private static bool Lives(ThrownShell shell, float curTime)
@@ -515,7 +546,7 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
         foreach (ThrownShell shell in _shells)
         {
             into.Add(new SceneProp(
-                FirstShellEntityIndex + (shell.Index % MostShells),
+                FirstShellEntityIndex + (shell.Index % Slots),
                 shell.Model,
                 SceneModelKind.Studio,
                 new ScenePose
@@ -532,34 +563,40 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
                 },
                 OwnedBy: shell.Owner,
                 FirstTick: shell.Tick,
-                SerialNumber: shell.Index / MostShells));
+                SerialNumber: shell.Index / Slots));
         }
 
         // Each a gib to the corpse physics, which flies a corpse's pieces from the same start (<see cref="RagdollProps"/>).
         foreach (ThrownProp prop in _props)
         {
             float fading = prop.FadeTime > 0f ? RagdollProps.Fading(prop.FadeTime, seconds - prop.Born) : 1f;
-            into.Add(new SceneProp(
-                FirstPropEntityIndex + (prop.Index % MostShells),
-                prop.Model,
-                SceneModelKind.Studio,
-                new ScenePose
-                {
-                    X = prop.Origin.X,
-                    Y = prop.Origin.Y,
-                    Z = prop.Origin.Z,
-                    Yaw = prop.Yaw,
-                    Skin = prop.Skin,
-                    RenderMode = fading < 1f ? TransTexture : 0,
-                    RenderAlpha = fading < 1f ? (byte)Math.Clamp(fading * 256f, 0f, 255f) : (byte)255,
-                },
-                ClassName: RagdollProps.GibClassName,
-                FirstTick: prop.Tick,
-                Force: (prop.Velocity.X, prop.Velocity.Y, prop.Velocity.Z),
-                RagdollVelocity: (prop.Spin.X, prop.Spin.Y, prop.Spin.Z),
-                SerialNumber: prop.Index / MostShells));
+            if (fading > 0f)
+            {
+                into.Add(SceneProp(prop, fading));
+            }
         }
     }
+
+    private static SceneProp SceneProp(ThrownProp prop, float fading) =>
+        new(
+            FirstPropEntityIndex + (prop.Index % Slots),
+            prop.Model,
+            SceneModelKind.Studio,
+            new ScenePose
+            {
+                X = prop.Origin.X,
+                Y = prop.Origin.Y,
+                Z = prop.Origin.Z,
+                Yaw = prop.Yaw,
+                Skin = prop.Skin,
+                RenderMode = fading < 1f ? TransTexture : 0,
+                RenderAlpha = fading < 1f ? (byte)Math.Clamp(fading * 256f, 0f, 255f) : (byte)255,
+            },
+            ClassName: RagdollProps.GibClassName,
+            FirstTick: prop.Tick,
+            Force: (prop.Velocity.X, prop.Velocity.Y, prop.Velocity.Z),
+            RagdollVelocity: (prop.Spin.X, prop.Spin.Y, prop.Spin.Z),
+            SerialNumber: prop.Index / Slots);
 
     /// <summary>`kRenderTransTexture`, which a fading one is given (`c_te_legacytempents.cpp:265-268`).</summary>
     private const int TransTexture = 2;

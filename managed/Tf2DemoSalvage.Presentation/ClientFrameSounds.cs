@@ -213,7 +213,9 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         if (!player.Conditions.IsStealthed && !player.Conditions.Has(PlayerConditions.Disguised) &&
             HalloweenFootsteps.Of(host, at.Items, player) is { } print)
         {
-            host.Effects.Dispatches.CreateStep(player.EntityIndex, print.System, host.PlaybackTick, print.Colour, (player.X, player.Y, player.Z));
+            // `PATTACH_CUSTOMORIGIN` and control point 0 at his origin, unturned.
+            host.Effects.Dispatches.CreateStep(
+                player.EntityIndex, print.System, host.PlaybackTick, ((player.X, player.Y, player.Z), default), print.Colour, inHisEyes: true);
         }
     }
 

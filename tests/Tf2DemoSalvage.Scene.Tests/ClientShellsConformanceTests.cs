@@ -85,6 +85,19 @@ public sealed class ClientShellsConformanceTests
         shell.Origin.ShouldBe(lies);
     }
 
+    /// <summary>`VectorAngles` (`mathlib_base.cpp`): both from 0 up, which each bounce's tenth is taken from.</summary>
+    [TestCase(0f, 0f, 1f, 270f, 0f)]
+    [TestCase(0f, 0f, -1f, 90f, 0f)]
+    [TestCase(0f, -1f, 0f, 0f, 270f)]
+    [TestCase(1f, 0f, 1f, 315f, 0f)]
+    public void Facing_ADirection_IsItsAnglesFromZeroUp(float x, float y, float z, float pitch, float yaw)
+    {
+        Vector3 angles = ClientShells.Facing(new Vector3(x, y, z));
+
+        angles.X.ShouldBe(pitch, 0.001f);
+        angles.Y.ShouldBe(yaw, 0.001f);
+    }
+
     [Test]
     public void KeepOnly_TheWatchedPlayersShells_StayAndAreNobodys()
     {

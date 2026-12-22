@@ -150,6 +150,7 @@ public sealed class BodygroupEventConformanceTests
         ClientEntityList.NotifyShouldTransmit(player, transmit: true);
 
         away.ShouldBe(1);
+        list.RecalcBodies();
         player.BodyEdits.ShouldBeEmpty();
     }
 
@@ -176,6 +177,7 @@ public sealed class BodygroupEventConformanceTests
         watcher.Observing = (mode, target);
         list.ProcessOnDataChangedEvents(1f);
 
+        list.RecalcBodies();
         player.BodyEdits.Count.ShouldBe(taken ? 0 : 1);
     }
 
@@ -200,6 +202,7 @@ public sealed class BodygroupEventConformanceTests
             Read = 1,
         });
 
+        list.RecalcBodies();
         player.BodyEdits.Count.ShouldBe(taken ? 0 : 1);
     }
 
@@ -221,6 +224,62 @@ public sealed class BodygroupEventConformanceTests
             Read = 1,
         });
 
+        list.RecalcBodies();
         player.BodyEdits.Count.ShouldBe(left);
+    }
+
+    /// <remarks>
+    /// `SetBodygroupsDirty` is a flag his next drawing reads (`c_tf_player.cpp:6903-6935`), so an event in the same frame's
+    /// `Simulate`, after the packet that dirtied him, is taken back with the rest.
+    /// </remarks>
+    [Test]
+    public void RecalcBodies_DirtiedBeforeTheEventOfTheSameFrame_TakesThatEditToo()
+    {
+        (ClientEntityList list, ClientEntity player, _) = Soldier();
+        ClientEntityList.NotifyShouldTransmit(player, transmit: true);
+        player.EditBody("rocket", 1);
+
+        list.RecalcBodies();
+
+        player.BodyEdits.ShouldBeEmpty();
+    }
+
+    /// <remarks>`CreateTFRagdoll` builds his body again first when it is dirty (`c_tf_player.cpp:790-793`).</remarks>
+    [TestCase(false, 1)]
+    [TestCase(true, 0)]
+    public void PoseOfTheDead_AReloadingSoldier_KeepsTheRocketUnlessHisWeaponWasPutAway(bool putAway, int left)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon) = Soldier();
+        Cross(list, player);
+
+        if (putAway)
+        {
+            ClientEntityList.SetEffects(weapon, ClientEntity.NoDrawEffect);
+        }
+
+        _ = list.PoseOfTheDead(Owner);
+
+        player.BodyEdits.Count.ShouldBe(left);
+    }
+
+    /// <remarks>`OnRemoveDisguised` dirties whom the spy was disguised as (`tf_player_shared.cpp:7217-7263`).</remarks>
+    [Test]
+    public void OnDataChanged_ASpyLosingHisDisguise_BuildsTheBodyOfWhomHeWasDisguisedAsAgain()
+    {
+        (ClientEntityList list, ClientEntity player, _) = Soldier();
+        ClientEntity spy = Placed(list, Watcher);
+        spy.IsPlayer = true;
+        spy.DisguiseTarget = Owner;
+        spy.Conditions = new PlayerConditions(1 << PlayerConditions.Disguised, 0, 0, 0, 0);
+        list.ProcessOnDataChangedEvents(1f);
+        Cross(list, player);
+        player.BodyEdits.Count.ShouldBe(1, "the control");
+
+        ClientEntityList.PreDataUpdate(spy, created: false);
+        spy.Conditions = default;
+        list.ProcessOnDataChangedEvents(1f);
+        list.RecalcBodies();
+
+        player.BodyEdits.ShouldBeEmpty();
     }
 }

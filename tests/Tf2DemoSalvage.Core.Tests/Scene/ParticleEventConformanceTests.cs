@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
 
@@ -62,7 +63,7 @@ public sealed class ParticleEventConformanceTests
     [TestCase("puff follow_attachment hand", PointFollow, 2)]
     [TestCase("puff start_at_attachment HAND", Point, 2)]
     [TestCase("puff follow_attachment 7", PointFollow, 7, TestName = "Simulate_AParticleEventWithANumberedAttachment_TakesTheNumber")]
-    [TestCase("puff start_at_origin", AbsOrigin, 0)]
+    [TestCase("puff start_at_origin", AbsOrigin, -1, TestName = "Simulate_AParticleEventNamingNoAttachment_HasTheEnginesMinusOne")]
     [TestCase("puff   follow_origin hand ", AbsOriginFollow, 2, TestName = "Simulate_AParticleEventWithSpareSpaces_ReadsPastThem")]
     public void Simulate_AParticleEvent_CreatesItsSystemOnTheEntity(string options, int attach, int attachment)
     {
@@ -125,6 +126,38 @@ public sealed class ParticleEventConformanceTests
         SceneEffectDispatch made = list.Particles.Created.ShouldHaveSingleItem();
         (made.Entity, made.DamageType, made.OnViewModel).ShouldBe(
             (60, PointFollow, new ViewModelEffect(1, "CTFJarMilk", null, weapon.Team, "drink_spray")));
+    }
+
+    /// <remarks>`PATTACH_ABSORIGIN` is placed once, where he is as it fires (`particle_property.cpp:544-547`, `:633-640`).</remarks>
+    [TestCase("start_at_origin", 7f)]
+    [TestCase("follow_origin", 0f, TestName = "Simulate_AFollowingParticleEvent_RecordsNoPlace")]
+    public void Simulate_AParticleEventThatStays_RecordsWhereItWasMade(string attach, float x)
+    {
+        ClientEntityList list = new(_ => true, _ => Firing(("AE_CL_CREATE_PARTICLE_EFFECT", "puff " + attach)));
+        ClientEntity thing = Placed(list, Thing);
+        thing.Origin[0] = 7f;
+
+        Cross(list, thing);
+
+        list.Particles.Created.ShouldHaveSingleItem().Origin.X.ShouldBe(x);
+    }
+
+    [TestCase("drink_spray", 1)]
+    [TestCase("elsewhere", 0)]
+    public void Simulate_AViewModelsRemoveEvent_StopsTheSystemOnThatAttachmentAlone(string attachment, int stopped)
+    {
+        ClientEntityList list = new(_ => true, _ => Firing(
+            ("AE_CL_CREATE_PARTICLE_EFFECT", "steam follow_attachment drink_spray"),
+            ("AE_CL_REMOVE_PARTICLE_EFFECT", "steam " + attachment)));
+        Placed(list, 9);
+        ClientEntity viewModel = Placed(list, 60);
+        viewModel.AlwaysInterpolate = true;
+        viewModel.ViewModelOwner = 1;
+        viewModel.ViewModelWeapon = 9;
+
+        Cross(list, viewModel);
+
+        list.Particles.CreatedStops.Count(static stop => stop is not null).ShouldBe(stopped);
     }
 
     [TestCase(1, 1, "doublejump_puff")]

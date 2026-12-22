@@ -706,24 +706,31 @@ public sealed class BurstEffectsStepTests
     /// </remarks>
     [TestCase(0, false, TestName = "StepOver_AnEventsParticleAtTheOrigin_StaysWhereItBegan")]
     [TestCase(1, true, TestName = "StepOver_AnEventsParticleOnTheOrigin_FollowsIt")]
-    [TestCase(5, true, TestName = "StepOver_AnEventsParticleOnTheRootBone_FollowsIt")]
+    [TestCase(5, true, TestName = "StepOver_AnEventsParticleNamedForTheRootBone_FollowsTheOriginAsTheEnginesListHasIt")]
+    [TestCase(6, true, TestName = "StepOver_AParticleOnTheRootBone_FollowsIt")]
     public void StepOver_AnEventsParticle_IsPlacedByItsAttachType(int attach, bool follows)
     {
         EffectFeeds feeds = new();
-        feeds.Dispatches.Create(Sentry, "rocketjump_smoke", attach, 0, 100);
+        feeds.Dispatches.Create(Sentry, "rocketjump_smoke", attach, 0, 100, at: ((70f, 0f, 0f), default));
         BurstFrame frame = Frame(Timeline(), 100) with { Effects = feeds };
         (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
         ParticleControlPoint first = ParticleControlPoint.Unoriented(new Vector3(70f, 0f, 0f));
         ParticleControlPoint moved = ParticleControlPoint.Unoriented(new Vector3(90f, 0f, 0f));
-        Dictionary<int, ParticleControlPoint> places = attach == 5 ? models.Roots : models.Origins;
+        Dictionary<int, ParticleControlPoint> places = attach == 6 ? models.Roots : models.Origins;
 
         places[Sentry] = first;
         bursts.StepOver(frame, World());
-        bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(first);
+        bursts.Bursts.ShouldHaveSingleItem().At.At.ShouldBe(first.At);
 
         places[Sentry] = moved;
         bursts.StepOver(frame with { Tick = 101, ShownTick = 101 }, World());
-        bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(follows ? moved : first);
+        bursts.Bursts.ShouldHaveSingleItem().At.At.ShouldBe(follows ? moved.At : first.At);
+
+        // Landed on for the first time after he moved, it is where it was made all the same (D270).
+        (BurstEffects landed, FakePosedEntities later, _) = Presenter();
+        (attach == 6 ? later.Roots : later.Origins)[Sentry] = moved;
+        landed.StepOver(frame with { Tick = 101, ShownTick = 101 }, World());
+        landed.Bursts.ShouldHaveSingleItem().At.At.ShouldBe(follows ? moved.At : first.At);
 
         // Stopped, it is offered with its stop, and past the window not at all.
         feeds.Dispatches.StopParticles(Sentry, "rocketjump_smoke", null, 110);
@@ -733,26 +740,48 @@ public sealed class BurstEffectsStepTests
 
     /// <remarks>
     /// B963: a step's print stays where it was made, its colour in control point 1 (`c_tf_player.cpp:9230-9254`). The one made
-    /// for a player not drawn (`tf_player_shared.cpp:12157-12190`) is seen in his eyes alone, and asks no pose of him.
+    /// for a player not drawn (`tf_player_shared.cpp:12157-12190`) is seen in his eyes alone, and his animation's from anywhere
+    /// else: undrawn, he walks no event (`c_baseanimating.cpp:3567-3572`). Neither asks a pose of him.
     /// </remarks>
     [TestCase(false, false, true)]
+    [TestCase(false, true, false, TestName = "StepOver_APrintOfHisAnimation_IsNotSeenFromHisEyes")]
     [TestCase(true, true, true, TestName = "StepOver_APrintOfHisOwnEyes_IsSeenFromThem")]
     [TestCase(true, false, false, TestName = "StepOver_APrintOfHisOwnEyes_IsNotSeenFromOutside")]
     public void StepOver_AStepsPrint_IsAtItsPlaceInItsColour(bool ofHisEyes, bool inHisEyes, bool drawn)
     {
         EffectFeeds feeds = new();
-        feeds.Dispatches.CreateStep(Scout, "rocketjump_smoke", 100, (0.5f, 0.25f, 1f), ofHisEyes ? (3f, 4f, 5f) : null);
-        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
-
-        if (!ofHisEyes)
-        {
-            models.Origins[Scout] = ParticleControlPoint.Unoriented(new Vector3(3f, 4f, 5f));
-        }
+        feeds.Dispatches.CreateStep(Scout, "rocketjump_smoke", 100, ((3f, 4f, 5f), default), (0.5f, 0.25f, 1f), ofHisEyes);
+        (BurstEffects bursts, _, _) = Presenter();
 
         bursts.StepOver(Frame(Timeline(), 100, firstPerson: inHisEyes, followed: Scout) with { Effects = feeds }, World());
 
         bursts.Bursts.Where(static burst => !burst.Undrawn).Select(static burst => (burst.At.At, burst.End?.At))
             .ShouldBe(drawn ? [(new Vector3(3f, 4f, 5f), new Vector3(0.5f, 0.25f, 1f))] : []);
+    }
+
+    /// <remarks>
+    /// A landing offers what is still going, not every step ever taken: one past its system's life is over, its owner's sleep
+    /// left out of the count, since a sleeping effect's clock stands.
+    /// </remarks>
+    [Test]
+    public void StepOver_LandingAfterAStepsEffectEnded_OffersOnlyTheOneStillGoing()
+    {
+        EffectFeeds feeds = new();
+        feeds.Dispatches.CreateStep(Scout, "test_finished", 100, ((1f, 0f, 0f), default));
+        feeds.Dispatches.CreateStep(Scout, "test_finished", 60000, ((2f, 0f, 0f), default));
+        BurstWorld world = World() with { Systems = FiniteSystems };
+        BurstFrame frame = Frame(Timeline(), 60001) with { Effects = feeds, Seeked = true };
+        EntityDormancy asleep = new();
+        asleep.Observe(Scout, EntityUpdateType.Leave, 101);
+        asleep.Observe(Scout, EntityUpdateType.Enter, 59999);
+
+        (BurstEffects awake, _, _) = Presenter();
+        awake.StepOver(frame, world);
+        (BurstEffects slept, _, _) = Presenter();
+        slept.StepOver(frame with { Dormancy = asleep }, world);
+
+        awake.Bursts.ShouldHaveSingleItem().At.At.X.ShouldBe(2f);
+        slept.Bursts.Select(static burst => burst.At.At.X).ShouldBe([1f, 2f]);
     }
 
     /// <remarks>

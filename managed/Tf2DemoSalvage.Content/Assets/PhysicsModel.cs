@@ -54,6 +54,9 @@ public readonly record struct PhysicsBreakPiece(string Model, float Health, floa
 {
     /// <summary><c>velocity</c>: the piece's own throw in the model's space, zero where it takes its maker's.</summary>
     public (float X, float Y, float Z) Velocity { get; init; }
+
+    /// <summary><c>offset</c>: where it starts from its maker's place, in the model's space.</summary>
+    public (float X, float Y, float Z) Offset { get; init; }
 }
 
 /// <summary>One ragdoll joint, limiting how two solids may turn relative to each other.</summary>
@@ -711,16 +714,18 @@ public sealed class PhysicsModel
     private static PhysicsBreakPiece BreakFrom(Dictionary<string, string> fields) =>
         new(
             Text(fields, "model"),
-            Number(fields, "health"),
-
-            // The engine's own default when a piece does not say — `breakmodel_t` is memset and
-            // then given the parser's defaults, and a gib with no fade never leaves.
-            Number(fields, "fadetime"))
+            // `CBreakParser::SetDefaults` (`props_shared.cpp:607-626`).
+            Number(fields, "health", 1f),
+            Number(fields, "fadetime", 20f))
         {
-            Velocity = Text(fields, "velocity").Split(' ', StringSplitOptions.RemoveEmptyEntries) is [string x, string y, string z]
-                ? (Parsed(x), Parsed(y), Parsed(z))
-                : default,
+            Velocity = Vector(fields, "velocity"),
+            Offset = Vector(fields, "offset"),
         };
+
+    private static (float X, float Y, float Z) Vector(Dictionary<string, string> fields, string key) =>
+        Text(fields, key).Split(' ', StringSplitOptions.RemoveEmptyEntries) is [string x, string y, string z]
+            ? (Parsed(x), Parsed(y), Parsed(z))
+            : default;
 
     private static float Parsed(string value) =>
         float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float number) ? number : 0f;

@@ -400,7 +400,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             if (entity.Item is not null)
             {
                 // `CTFWearable::UnEquip` (`tf_item_wearable.cpp:758-771`).
-                BodyOwnerOf(entity)?.BodyWritten();
+                DirtyBody(BodyOwnerOf(entity));
             }
 
             UnlinkFromHierarchy(entity);
@@ -517,6 +517,20 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
     /// <param name="received">A player as his fields now stand (`DemoHost`), which a crit boost asks about; null for none.</param>
     public void ProcessOnDataChangedEvents(float curtime, Func<ClientEntity, ScenePlayer?>? received = null)
+    {
+        // One queued by another's `OnDataChanged` joins the end of the list being walked (`cdll_client_int.cpp:2051-2067`).
+        do
+        {
+            _queuedInUpdate = false;
+            ProcessQueued(curtime, received);
+        }
+        while (_queuedInUpdate);
+    }
+
+    /// <summary>Whether <see cref="SetWeaponVisible"/> queued a weapon since the walk of the queue began.</summary>
+    private bool _queuedInUpdate;
+
+    private void ProcessQueued(float curtime, Func<ClientEntity, ScenePlayer?>? received)
     {
         foreach (ClientEntity entity in _entities.Values)
         {
@@ -766,7 +780,14 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         if (was.Has(PlayerConditions.Disguised) != landed.Has(PlayerConditions.Disguised))
         {
             // `SetBodygroupsDirty()` (`c_tf_player.cpp:4591-4597`).
-            player.BodyWritten();
+            player.BodyDirty = true;
+
+            // `OnRemoveDisguised`'s, for whom he was disguised as (`tf_player_shared.cpp:7217-7263`); a predictable spy's
+            // returns first (`:7220`).
+            if (was.Has(PlayerConditions.Disguised) && !player.Predictable)
+            {
+                DirtyBody(PlayerAt(player.DisguiseTarget));
+            }
         }
 
         if (local)
@@ -2456,7 +2477,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             if (entity.IsPlayer)
             {
                 // `C_TFPlayer::NotifyShouldTransmit`'s way in: `SetBodygroupsDirty()` (`c_tf_player.cpp:4338-4340`).
-                entity.BodyWritten();
+                entity.BodyDirty = true;
             }
 
             entity.PrevResetEventsParity = entity.ResetEventsParity;

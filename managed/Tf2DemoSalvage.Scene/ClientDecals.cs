@@ -130,6 +130,11 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
     {
         ClientDecalWorld? asked = null;
 
+        if (list.FiredEvents.Count == 0)
+        {
+            return;
+        }
+
         foreach ((ClientEntity entity, StudioEvent fired) in list.FiredEvents)
         {
             if (fired.Id != StudioEvent.FootstepId || !entity.IsPlayer || (asked ??= world()) is not { Level: { } level } at ||
@@ -151,13 +156,14 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
 
             if (surface.GameMaterial == Snow)
             {
-                host.Effects.Dispatches.CreateStep(entity.Index, "snow_steppuff01", host.PlaybackTick);
+                host.Effects.Dispatches.CreateStep(entity.Index, "snow_steppuff01", host.PlaybackTick, (entity.LocalOrigin, entity.LocalAngles));
                 Print(host, at, level, doors, entity, player);
             }
 
             if (HalloweenFootsteps.Of(host, at.Items, player) is { } print)
             {
-                host.Effects.Dispatches.CreateStep(entity.Index, print.System, host.PlaybackTick, print.Colour);
+                host.Effects.Dispatches.CreateStep(
+                    entity.Index, print.System, host.PlaybackTick, (entity.LocalOrigin, entity.LocalAngles), print.Colour);
             }
         }
     }

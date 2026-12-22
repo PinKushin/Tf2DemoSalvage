@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 using Tf2DemoSalvage.Core.Schema;
@@ -68,6 +69,26 @@ public sealed class EntityDormancy
     /// <param name="tick">The tick.</param>
     /// <returns>True from its leave up to, not including, its next enter or delete.</returns>
     public bool IsDormant(int entityIndex, int tick) => DormantSince(entityIndex, tick) is not null;
+
+    /// <summary>How many of the ticks between two an entity was dormant in.</summary>
+    /// <param name="entityIndex">The entity.</param>
+    /// <param name="from">The first tick.</param>
+    /// <param name="to">The tick past the last.</param>
+    /// <returns>The count.</returns>
+    public int DormantTicks(int entityIndex, int from, int to)
+    {
+        int count = 0;
+
+        if (_spans.TryGetValue(entityIndex, out List<(int From, int To)>? spans))
+        {
+            for (int at = spans.Count - 1; at >= 0 && spans[at].To > from; at--)
+            {
+                count += Math.Max(0, Math.Min(to, spans[at].To) - Math.Max(from, spans[at].From));
+            }
+        }
+
+        return count;
+    }
 
     /// <summary>The tick the entity's dormant spell holding <paramref name="tick"/> began — its leave — or null when awake.</summary>
     /// <param name="entityIndex">The entity.</param>
