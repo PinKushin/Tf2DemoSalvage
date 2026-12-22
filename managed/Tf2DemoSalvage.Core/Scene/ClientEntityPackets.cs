@@ -707,7 +707,13 @@ public sealed class ClientEntityPackets(
         entity.ResetEventsParity = state.ViewmodelResetEventsParity() ?? 0;
         entity.ViewModelSlot = state.ViewmodelSlot() ?? 0;
         entity.ViewModelOwner = state.ViewmodelOwner();
-        entity.ViewModelWeapon = state.ViewmodelWeapon();
+        int? shows = state.ViewmodelWeapon();
+        if (entity.ViewModelWeapon is { } leaving && leaving != shows)
+        {
+            list.Get(leaving)?.HandsReleased();
+        }
+
+        entity.ViewModelWeapon = shows;
     }
 
     /// <summary>One field of a layer, written only when the update carried it (<see cref="AnimationSent"/>'s field order).</summary>

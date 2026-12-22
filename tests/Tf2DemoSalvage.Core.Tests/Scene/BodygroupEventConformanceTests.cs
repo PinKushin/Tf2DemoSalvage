@@ -84,6 +84,33 @@ public sealed class BodygroupEventConformanceTests
         entity.Placed(new ScenePose { Body = sent }).Body.ShouldBe(drawn);
     }
 
+    /// <remarks>
+    /// `CEconEntity::InternalFireEvent` (`econ_entity.cpp:1330-1345`): a viewmodel's goes to its weapon's model on the hands,
+    /// and `C_TFPlayer::FireEvent`'s (`c_tf_player.cpp:9178-9185`) to the weapon he holds. Neither turns its own.
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Simulate_AWeaponBodygroupEvent_SetsTheWeaponsGroup(bool onViewModel)
+    {
+        ClientEntityList list = new(_ => true, _ => Firing("AE_CL_BODYGROUP_SET_VALUE_CMODEL_WPN", "rocket 1"));
+        ClientEntity weapon = Placed(list, Weapon);
+        ClientEntity firing = Placed(list, onViewModel ? 7 : Owner);
+        firing.IsPlayer = !onViewModel;
+        firing.AlwaysInterpolate = onViewModel;
+        firing.ViewModelWeapon = onViewModel ? Weapon : null;
+        firing.ActiveWeapon = onViewModel ? null : Weapon;
+
+        Cross(list, firing);
+
+        firing.BodyEdits.ShouldBeEmpty();
+        (string, int)[] set = [("rocket", 1)];
+        weapon.HandsBodyEdits.ShouldBe(onViewModel ? set : []);
+        weapon.BodyEdits.ShouldBe(onViewModel ? [] : set);
+
+        weapon.HandsReleased();
+        weapon.HandsBodyEdits.ShouldBeEmpty("the model on the hands goes as the weapon is put away");
+    }
+
     [Test]
     public void EditBody_TheSameGroupAgain_ReplacesItAndAnUnchangedOneKeepsTheList()
     {

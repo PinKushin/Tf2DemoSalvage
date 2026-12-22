@@ -114,10 +114,22 @@ public sealed partial class ClientEntityList
         entity is { IsPlayer: true, PlayerClass: Scout, AirDash: > 1 } && system == "doublejump_puff" ? "doublejump_puff_alt" : system;
 
     /// <summary>`C_BaseAnimating::FireEvent`'s body group events (`c_baseanimating.cpp:4144-4196`), which every class here leaves to it.</summary>
-    private static void BodygroupEvent(ClientEntity entity, StudioEvent fired)
+    private void BodygroupEvent(ClientEntity entity, StudioEvent fired)
     {
         switch (fired.Id)
         {
+            case AnimationEventList.WeaponBodygroupSetValue when entity.IsViewModel:
+                // `CEconEntity::InternalFireEvent` (`econ_entity.cpp:1330-1345`), on the weapon the viewmodel shows.
+                (string hands, int shown) = GroupAndValue(fired.Options);
+                Get(entity.ViewModelWeapon ?? ClientEntity.NoParent)?.EditHandsBody(hands, shown);
+                break;
+
+            case AnimationEventList.WeaponBodygroupSetValue when entity.IsPlayer:
+                // `GetAppropriateWorldOrViewModel()` (`c_tf_player.cpp:9178-9185`): what he holds, seen from outside.
+                (string held, int at) = GroupAndValue(fired.Options);
+                ActiveWeaponOf(entity)?.EditBody(held, at);
+                break;
+
             case AnimationEventList.EnableBodygroup:
                 entity.EditBody(fired.Options, 1);
                 break;
@@ -127,14 +139,20 @@ public sealed partial class ClientEntityList
                 break;
 
             case AnimationEventList.BodygroupSetValue:
-                // `nexttoken` by the space, then `atoi`, 0 for none.
-                string[] tokens = fired.Options.Split(' ', 3);
-                entity.EditBody(tokens[0], tokens.Length > 1 && int.TryParse(tokens[1], CultureInfo.InvariantCulture, out int value) ? value : 0);
+                (string group, int value) = GroupAndValue(fired.Options);
+                entity.EditBody(group, value);
                 break;
 
             default:
                 break;
         }
+    }
+
+    /// <summary>`nexttoken` by the space, then `atoi`, 0 for none (`c_baseanimating.cpp:4166-4188`).</summary>
+    private static (string Group, int Value) GroupAndValue(string options)
+    {
+        string[] tokens = options.Split(' ', 3);
+        return (tokens[0], tokens.Length > 1 && int.TryParse(tokens[1], CultureInfo.InvariantCulture, out int value) ? value : 0);
     }
 
     /// <summary>

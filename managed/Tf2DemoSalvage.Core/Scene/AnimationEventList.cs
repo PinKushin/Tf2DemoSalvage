@@ -34,6 +34,9 @@ public static class AnimationEventList
     /// <summary>`AE_CL_BODYGROUP_SET_VALUE`: a group and its value, as a soldier's reload puts a rocket in his hand.</summary>
     public const int BodygroupSetValue = 36;
 
+    /// <summary>`AE_CL_BODYGROUP_SET_VALUE_CMODEL_WPN`: the same on the held weapon's model, as a grenade launcher's reload shows its shell.</summary>
+    public const int WeaponBodygroupSetValue = 37;
+
     /// <summary>`AE_WPN_HIDE`: the player's weapon out of sight, as a taunt puts a prop in his hands.</summary>
     public const int HideWeapon = 40;
 

@@ -108,6 +108,25 @@ public sealed class ParticleEventConformanceTests
         feed.CreatedStops.ShouldBe([150]);
     }
 
+    /// <remarks>`CBaseViewModel::LookupAttachment` asks the weapon (`baseviewmodel_shared.cpp:638-644`), so its own model refuses nothing.</remarks>
+    [Test]
+    public void Simulate_AViewModelsParticleEvent_NamesItsOwnerWeaponAndAttachment()
+    {
+        ClientEntityList list = new(_ => true, _ => Firing(("AE_CL_CREATE_PARTICLE_EFFECT", "energydrink_splash follow_attachment drink_spray")));
+        ClientEntity weapon = Placed(list, 9);
+        weapon.ClassName = "CTFJarMilk";
+        ClientEntity viewModel = Placed(list, 60);
+        viewModel.AlwaysInterpolate = true;
+        viewModel.ViewModelOwner = 1;
+        viewModel.ViewModelWeapon = 9;
+
+        Cross(list, viewModel);
+
+        SceneEffectDispatch made = list.Particles.Created.ShouldHaveSingleItem();
+        (made.Entity, made.DamageType, made.OnViewModel).ShouldBe(
+            (60, PointFollow, new ViewModelEffect(1, "CTFJarMilk", null, weapon.Team, "drink_spray")));
+    }
+
     [TestCase(1, 1, "doublejump_puff")]
     [TestCase(1, 2, "doublejump_puff_alt")]
     [TestCase(3, 2, "doublejump_puff", TestName = "Simulate_AnotherClassAfterTwoAirDashes_PuffsAsNamed")]

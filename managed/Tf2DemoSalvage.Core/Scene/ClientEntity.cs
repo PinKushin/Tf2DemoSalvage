@@ -300,21 +300,35 @@ public sealed class ClientEntity
     /// <summary>`SetBodygroup( FindBodygroupByName( group ), value )`.</summary>
     /// <param name="group">The group's name.</param>
     /// <param name="value">Which of its models.</param>
-    internal void EditBody(string group, int value)
+    internal void EditBody(string group, int value) => BodyEdits = Edited(BodyEdits, group, value);
+
+    private static IReadOnlyList<(string Group, int Value)> Edited(IReadOnlyList<(string Group, int Value)> edits, string group, int value)
     {
-        foreach ((string held, int at) in BodyEdits)
+        foreach ((string held, int at) in edits)
         {
             if (at == value && string.Equals(held, group, System.StringComparison.OrdinalIgnoreCase))
             {
-                return;
+                return edits;
             }
         }
 
-        BodyEdits = [.. BodyEdits.Where(edit => !string.Equals(edit.Group, group, System.StringComparison.OrdinalIgnoreCase)), (group, value)];
+        return [.. edits.Where(edit => !string.Equals(edit.Group, group, System.StringComparison.OrdinalIgnoreCase)), (group, value)];
     }
 
     /// <summary>`m_nBody` written whole, which takes every edit with it.</summary>
     internal void BodyWritten() => BodyEdits = [];
+
+    /// <summary>
+    /// A weapon's: the groups set on its model on the hands, `m_hViewmodelAttachment`
+    /// (`AE_CL_BODYGROUP_SET_VALUE_CMODEL_WPN`, `econ_entity.cpp:1330-1345`), while a viewmodel shows it.
+    /// </summary>
+    internal IReadOnlyList<(string Group, int Value)> HandsBodyEdits { get; private set; } = [];
+
+    /// <inheritdoc cref="EditBody"/>
+    internal void EditHandsBody(string group, int value) => HandsBodyEdits = Edited(HandsBodyEdits, group, value);
+
+    /// <summary>The attachment released, as its weapon leaves the hands (`UpdateAttachmentModels`, `econ_entity.cpp:1203-1208`).</summary>
+    internal void HandsReleased() => HandsBodyEdits = [];
 
     /// <summary>A sent body with the edits in it.</summary>
     private int BodyOver(int body)

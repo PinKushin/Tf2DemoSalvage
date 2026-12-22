@@ -2396,7 +2396,8 @@ public sealed class MomentScene : IGameSystemPerFrame
                 item => Weapons.Items?.FlipsViewmodel(item) ?? false,
 
                 // B771: the wearables that follow a viewmodel, judged in `Build`.
-                _viewmodelWearables);
+                _viewmodelWearables,
+                _models);
 
         long addAt = Stopwatch.GetTimestamp();
 

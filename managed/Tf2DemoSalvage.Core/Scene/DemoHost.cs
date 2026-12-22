@@ -2146,6 +2146,7 @@ public sealed class DemoHost : IDisposable
             NewSequenceParity = entity.NewSequenceParity,
             Cycle = entity.CurrentCycle,
             AgeSeconds = Math.Max(CurTime - entity.AnimTime, 0f),
+            HandsBodyEdits = gun?.HandsBodyEdits ?? [],
             BarrelAngle = gun is { IsMinigun: true } ? gun.Barrel.Angle : null,
             Chamber = gun is not null && carried!.ChamberTubes() is { } tubes
                 ? (tubes.Current, tubes.Goal, gun.ChamberStartedSeconds)
