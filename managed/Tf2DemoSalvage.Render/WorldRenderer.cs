@@ -5060,13 +5060,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // that DrawModel binds its own state: before, a frame with no map left the pipeline
         // entirely unbound, and any model drawn after it went to a context with no vertex shader.
 
-        uint stride = VertexStride;
-        uint offset = 0;
-
         BindPipeline(context);
 
         context.RSSetState(Raster(_bothSides));
-        context.IASetVertexBuffers(0, 1, ref _vertices, in stride, in offset);
+        BindVertices(context, ref _vertices);
 
         // The map's own geometry is already in world space, so it draws with an identity model
         // matrix. Set every frame rather than once: an entity draw leaves its own matrix behind,
@@ -5136,13 +5133,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             return;
         }
 
-        uint stride = VertexStride;
-        uint offset = 0;
-
         // A model draw bound its own buffer, shaders and matrix; take the world's back.
         BindPipeline(context);
         context.RSSetState(Raster(_bothSides));
-        context.IASetVertexBuffers(0, 1, ref _vertices, in stride, in offset);
+        BindVertices(context, ref _vertices);
         SetModel(context, Identity);
 
         DrawTranslucent(context);
@@ -5178,13 +5172,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             return;
         }
 
-        uint skyStride = VertexStride;
-        uint skyOffset = 0;
-
         BindPipeline(context);
 
         context.RSSetState(Raster(_bothSides));
-        context.IASetVertexBuffers(0, 1, ref _vertices, in skyStride, in skyOffset);
+        BindVertices(context, ref _vertices);
 
         // The room's geometry is in world space like the rest of the map, so it draws with an
         // identity model matrix for the same reason the world does.
@@ -5358,7 +5349,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 context.RSSetState(Raster(_bothSides, batch.MaterialIndex));
             }
 
-            SubmitCounters.Draw(); context.Draw((uint)batch.VertexCount, (uint)batch.FirstVertex);
+            DrawCorners(context, batch.VertexCount, batch.FirstVertex);
 
             // A water material's Plain fallback drew under the Water shader's cull (WaterBatch); the rest stay two-sided.
             if (lines || IsWater(batch.MaterialIndex))
@@ -7407,10 +7398,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // the engine's world pass, and which of the two it draws first was not read.
         if (_shotDecals.Count > 0 && _shotDecalBuffer.Handle is not null)
         {
-            uint stride = VertexStride;
-            uint offset = 0;
-
-            context.IASetVertexBuffers(0, 1, ref _shotDecalBuffer, in stride, in offset);
+            BindVertices(context, ref _shotDecalBuffer);
 
             foreach (WorldBatch batch in _shotDecals)
             {
@@ -7418,7 +7406,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             }
 
             EndGammaRun(context);
-            context.IASetVertexBuffers(0, 1, ref _vertices, in stride, in offset);
+            BindVertices(context, ref _vertices);
         }
 
         // Back to the ordinary rasteriser, or everything after this is pulled forward too.
@@ -7732,10 +7720,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         context.RSSetState(Raster(_decalOffset));
         context.OMSetDepthStencilState(_decalDepth, 0);
 
-        uint stride = VertexStride;
-        uint offset = 0;
-
-        context.IASetVertexBuffers(0, 1, ref _shotDecalBuffer, in stride, in offset);
+        BindVertices(context, ref _shotDecalBuffer);
 
         foreach (WorldBatch batch in _shotEntityDecals)
         {
@@ -7743,7 +7728,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         }
 
         EndGammaRun(context);
-        context.IASetVertexBuffers(0, 1, ref _vertices, in stride, in offset);
+        BindVertices(context, ref _vertices);
         context.RSSetState(Raster(_bothSides));
     }
 
@@ -7878,10 +7863,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         PackInto(vertices, new Span<float>(mapped.PData, _modelDecalCapacity * (VertexStride / sizeof(float))));
         context.Unmap(_modelDecalBuffer, 0);
 
-        uint stride = VertexStride;
-        uint offset = 0;
-
-        context.IASetVertexBuffers(0, 1, ref _modelDecalBuffer, in stride, in offset);
+        BindVertices(context, ref _modelDecalBuffer);
         context.RSSetState(Raster(_decalOffset));
         context.OMSetDepthStencilState(_decalDepth, 0);
 
@@ -7939,7 +7921,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         // The caller closes the run (EndGammaRun), so consecutive modulating batches share one bind.
         UseGammaTarget(context, batch.MaterialIndex);
-        SubmitCounters.Draw(); context.Draw((uint)ModelVertexClamp.Apply(batch.VertexCount, cap), (uint)batch.FirstVertex);
+        DrawCorners(context, ModelVertexClamp.Apply(batch.VertexCount, cap), batch.FirstVertex);
     }
 
     /// <summary>Binds one decal-style run's material, textures, blend and rasteriser, for the caller to draw.</summary>
@@ -8108,7 +8090,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             }
             else
             {
-                SubmitCounters.Draw(); context.Draw((uint)ModelVertexClamp.Apply(batch.VertexCount, cap), (uint)batch.FirstVertex);
+                DrawCorners(context, ModelVertexClamp.Apply(batch.VertexCount, cap), batch.FirstVertex);
             }
         }
 
@@ -8296,7 +8278,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         // The caller closes the run (EndGammaRun), so consecutive modulating runs share one bind.
         UseGammaTarget(context, batch.MaterialIndex);
-        SubmitCounters.Draw(); context.Draw((uint)batch.VertexCount, (uint)batch.FirstVertex);
+        DrawCorners(context, batch.VertexCount, batch.FirstVertex);
 
         // Outlined after the pass, as the translucent surfaces are (`FUN_1800e61d0` calls `FUN_1800dc720`, B803).
         QueueSurfaceWireframe(batch);
@@ -8368,14 +8350,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             return false;
         }
 
-        uint stride = VertexStride;
-        uint offset = 0;
         float* factor = stackalloc float[4] { 1f, 1f, 1f, 1f };
 
         // A model draw bound its own buffer, shaders and matrix; take the world's back.
         BindPipeline(context);
         context.RSSetState(Raster(_bothSides));
-        context.IASetVertexBuffers(0, 1, ref _vertices, in stride, in offset);
+        BindVertices(context, ref _vertices);
         SetModel(context, Identity);
 
         if (_depthReadOnly.Handle is not null)
@@ -8722,13 +8702,100 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // brush entity's faces are outlined under `mat_wireframe 3` as the world's are (B803); a studio model swaps to
         // `debugmrmwireframe` instead (B788) and needs none, and its default outline's release is a no-op (Silk's
         // null-handle Dispose, pinned by CreateAndRegisterTests).
-        CreateAndRegisterModel(
-            _modelBuffers,
-            _modelOutlines,
-            path,
-            faces,
-            () => faces is not null ? CreateOutline(device, model.Vertices, path) : default,
-            () => CreateImmutableVertexBuffer(device, description, data));
+        //
+        // The indices go first of all, on their own: a model that fails after them keeps none, and the next upload makes them
+        // again.
+        if (!model.Indices.IsEmpty)
+        {
+            _modelIndices[path] = CreateIndices(device, model.Indices.Span);
+        }
+
+        try
+        {
+            CreateAndRegisterModel(
+                _modelBuffers,
+                _modelOutlines,
+                path,
+                faces,
+                () => faces is not null ? CreateOutline(device, model.Vertices, path) : default,
+                () => CreateImmutableVertexBuffer(device, description, data));
+        }
+        catch
+        {
+            if (_modelIndices.Remove(path, out ComPtr<ID3D11Buffer> made))
+            {
+                made.Dispose();
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>The indices of a model whose corners share vertices, beside its <see cref="_modelBuffers"/> entry (B968).</summary>
+    private readonly Dictionary<string, ComPtr<ID3D11Buffer>> _modelIndices = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether the vertices bound last are drawn through indices.</summary>
+    private bool _indexed;
+
+    private static ComPtr<ID3D11Buffer> CreateIndices(ComPtr<ID3D11Device> device, ReadOnlySpan<int> indices)
+    {
+        BufferDesc description = new()
+        {
+            ByteWidth = (uint)((long)indices.Length * sizeof(int)),
+            Usage = Usage.Immutable,
+            BindFlags = (uint)BindFlag.IndexBuffer,
+        };
+        ComPtr<ID3D11Buffer> buffer = default;
+
+        fixed (int* first = indices)
+        {
+            SubresourceData initial = new() { PSysMem = first };
+
+            SilkMarshal.ThrowHResult(device.CreateBuffer(in description, in initial, ref buffer));
+        }
+
+        return buffer;
+    }
+
+    /// <summary>Binds the vertices the draws after it read, and a model's indices with them.</summary>
+    /// <param name="context">The context.</param>
+    /// <param name="vertices">The vertices.</param>
+    /// <param name="model">The model they are, or null for a list of corners.</param>
+    /// <remarks>
+    /// **The one way this renderer binds slot 0**, so <see cref="DrawCorners"/> always knows whether what is bound is indexed.
+    /// </remarks>
+    private void BindVertices(ComPtr<ID3D11DeviceContext> context, ref ComPtr<ID3D11Buffer> vertices, string? model = null)
+    {
+        uint stride = VertexStride;
+        uint offset = 0;
+
+        context.IASetVertexBuffers(0, 1, ref vertices, in stride, in offset);
+
+        ComPtr<ID3D11Buffer> indices = default;
+        _indexed = model is not null && _modelIndices.TryGetValue(model, out indices);
+
+        if (_indexed)
+        {
+            context.IASetIndexBuffer(indices, Silk.NET.DXGI.Format.FormatR32Uint, 0);
+        }
+    }
+
+    /// <summary>Draws a run of corners of what <see cref="BindVertices"/> bound.</summary>
+    /// <param name="context">The context.</param>
+    /// <param name="count">How many.</param>
+    /// <param name="first">The first.</param>
+    private void DrawCorners(ComPtr<ID3D11DeviceContext> context, int count, int first)
+    {
+        SubmitCounters.Draw();
+
+        if (_indexed)
+        {
+            context.DrawIndexed((uint)count, (uint)first, 0);
+        }
+        else
+        {
+            context.Draw((uint)count, (uint)first);
+        }
     }
 
     /// <summary>
@@ -8891,6 +8958,13 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         }
 
         _modelBuffers.Clear();
+
+        foreach (ComPtr<ID3D11Buffer> indices in _modelIndices.Values)
+        {
+            indices.Dispose();
+        }
+
+        _modelIndices.Clear();
         ReleaseModelOutlines();
 
         // A baked prop's colour stream is per placement of a model, so it goes with the models (B426).
@@ -9100,9 +9174,6 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             return;
         }
 
-        uint stride = VertexStride;
-        uint offset = 0;
-
         // Hoisted out of the batch loop: one blend factor serves every batch, and allocating it
         // per iteration grows the stack frame without bound (CA2014).
         float* blendFactor = stackalloc float[4] { 1f, 1f, 1f, 1f };
@@ -9117,7 +9188,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         // One bind per model instance, which is what per-model meshes cost and what the engine pays
         // too. It buys the buffer never being rebuilt, which was 200 ms a time.
-        context.IASetVertexBuffers(0, 1, ref vertexBuffer, in stride, in offset);
+        BindVertices(context, ref vertexBuffer, modelPath);
 
         // **A baked static prop's colour mesh beside the shared vertices** (B426, `engine.dll` `0x1800f1bd0`),
         // unbound again at the end so no later draw reads it.
@@ -9313,7 +9384,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             if (refracting)
             {
                 CopyFrameForRefract(context);
-                context.IASetVertexBuffers(0, 1, ref vertexBuffer, in stride, in offset);
+                BindVertices(context, ref vertexBuffer, modelPath);
                 BindColours(context, bakedColours);
                 BindFlex(context, modelPath, flex, flexRange);
             }
@@ -9580,7 +9651,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
                 // Closed at once rather than left open: a later batch's refract copy reads the bound target.
                 UseGammaTarget(context, material);
-                SubmitCounters.Draw(); context.Draw((uint)submitted, (uint)batch.FirstVertex);
+                DrawCorners(context, submitted, batch.FirstVertex);
                 EndGammaRun(context);
 
                 if (face)

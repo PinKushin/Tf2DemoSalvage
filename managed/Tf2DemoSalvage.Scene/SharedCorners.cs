@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Tf2DemoSalvage.Scene;
 
@@ -15,7 +16,7 @@ internal sealed class SharedCorners(int corners) : IReadOnlyList<PropVertex>
 {
     private readonly List<PropVertex> _vertices = [];
     private readonly List<int> _indices = new(corners);
-    private readonly Dictionary<int, int> _made = [];
+    private readonly Dictionary<(int Group, int Vertex), int> _made = [];
 
     /// <inheritdoc/>
     public int Count => _indices.Count;
@@ -26,26 +27,39 @@ internal sealed class SharedCorners(int corners) : IReadOnlyList<PropVertex>
     /// <inheritdoc/>
     public PropVertex this[int index] => _vertices[_indices[index]];
 
-    /// <summary>Adds a corner, making its vertex only where this mesh has not made it.</summary>
-    /// <param name="vertex">The vertex, by its number in the mesh.</param>
+    /// <summary>Which vertex a corner is.</summary>
+    /// <param name="corner">The corner.</param>
+    /// <returns>Its number, below <see cref="Kept"/>.</returns>
+    public int VertexOf(int corner) => _indices[corner];
+
+    /// <summary>Whether another list's corners are the same vertices, number for number, as every frame's of a model are.</summary>
+    /// <param name="other">The other.</param>
+    /// <returns>True when they are.</returns>
+    public bool SharesAlike(SharedCorners other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+
+        return ReferenceEquals(this, other) || _indices.SequenceEqual(other._indices);
+    }
+
+    /// <summary>Adds a corner, making its vertex only where its strip group has not made it.</summary>
+    /// <param name="group">The strip group, whose vertices are its own: a baked colour is one of these's (<see cref="Content.Assets.StudioCorner"/>).</param>
+    /// <param name="vertex">The vertex, by its number in the group.</param>
     /// <param name="make">Makes it.</param>
-    public void Add(int vertex, Func<PropVertex> make)
+    public void Add(int group, int vertex, Func<PropVertex> make)
     {
         ArgumentNullException.ThrowIfNull(make);
 
-        if (!_made.TryGetValue(vertex, out int at))
+        if (!_made.TryGetValue((group, vertex), out int at))
         {
-            _made[vertex] = at = _vertices.Count;
+            _made[(group, vertex)] = at = _vertices.Count;
             _vertices.Add(make());
         }
 
         _indices.Add(at);
     }
 
-    /// <summary>Ends a mesh: the next one's vertices are its own, whatever their numbers.</summary>
-    public void NextMesh() => _made.Clear();
-
-    /// <summary>Ends the last mesh and lets go of what only adding needed.</summary>
+    /// <summary>Lets go of what only adding needed.</summary>
     public void Finish()
     {
         _made.Clear();

@@ -1251,12 +1251,11 @@ public static class PropModels
                         continue;
                     }
 
-                    frame.NextMesh();
                     int painted = materialByMesh[index];
 
                     foreach (StudioCorner corner in meshes[index])
                     {
-                        frame.Add(corner.Vertex, () => CornerOf(mesh, vertices[mesh.FirstVertex + corner.Vertex], painted, posed, skin));
+                        frame.Add(corner.LightingGroup, corner.LightingVertex, () => CornerOf(mesh, vertices[mesh.FirstVertex + corner.Vertex], painted, posed, skin));
 
                         // **Position by mesh vertex, colour by strip group vertex.** They are
                         // different orderings of the same surface, and using one for both speckles
@@ -1289,12 +1288,11 @@ public static class PropModels
                             continue;
                         }
 
-                        shadow.NextMesh();
                         int painted = materialByMesh[index];
 
                         foreach (StudioCorner corner in shadowMeshes[index])
                         {
-                            shadow.Add(corner.Vertex, () => CornerOf(mesh, vertices[mesh.FirstVertex + corner.Vertex], painted, posed, skin));
+                            shadow.Add(corner.LightingGroup, corner.LightingVertex, () => CornerOf(mesh, vertices[mesh.FirstVertex + corner.Vertex], painted, posed, skin));
                         }
                     }
 

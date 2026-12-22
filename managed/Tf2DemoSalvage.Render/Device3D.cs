@@ -665,7 +665,11 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             //
             // **A view, not a copy** (finding 80): a fresh array per model was 54 MB of large-object garbage per 20 s of
             // f12, read once by the renderer's packing and then dropped below. The view is dropped with it.
-            Slice own = new(models.Vertices, lowest - models.VertexBase, highest - lowest);
+            //
+            // **A model whose corners share vertices hands over those, and an index a corner** (B968): the runs' offsets are
+            // into the indices then.
+            EntityModelSet.IndexedMesh? mesh = models.MeshOf(path);
+            IReadOnlyList<WorldVertex> own = mesh?.Vertices ?? new Slice(models.Vertices, lowest - models.VertexBase, highest - lowest);
 
             List<IReadOnlyList<WorldBatch>> rebased = [];
 
@@ -682,7 +686,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             }
 
             // A brush entity's faces' stored planes come with its vertices, for the outline's cull (B803 review 6).
-            PackedModel built = new(own, rebased) { FacePlanes = models.PackedFacePlanes(path) };
+            PackedModel built = new(own, rebased) { Indices = mesh?.Indices, FacePlanes = models.PackedFacePlanes(path) };
 
             _packedModels[path] = built;
             packed[path] = built;
@@ -699,7 +703,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         // model's own corners now (`HostBodies.Skin`).
         foreach (string path in fresh)
         {
-            _packedModels[path] = _packedModels[path] with { Vertices = [] };
+            _packedModels[path] = _packedModels[path] with { Vertices = [], Indices = default };
         }
     }
 

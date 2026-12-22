@@ -379,7 +379,17 @@ public sealed class GameArchives
     /// <param name="path">Path such as <c>materials/concrete/x.vmt</c>.</param>
     /// <returns>The bytes, or null.</returns>
     /// <exception cref="ArgumentException"><paramref name="path"/> is empty.</exception>
-    public byte[]? Read(string path)
+    public byte[]? Read(string path) => ReadTimed(path, int.MaxValue, out _);
+
+    /// <summary>Finds a file as <see cref="Read"/> does, and reads its first bytes.</summary>
+    /// <param name="path">Path such as <c>materials/concrete/x.vtf</c>.</param>
+    /// <param name="most">The most bytes to read.</param>
+    /// <returns>The bytes and the whole file's length, or null.</returns>
+    /// <exception cref="ArgumentException"><paramref name="path"/> is empty.</exception>
+    public FileHead? ReadHead(string path, int most) =>
+        ReadTimed(path, most, out long length) is { } bytes ? new FileHead(bytes, length) : null;
+
+    private byte[]? ReadTimed(string path, int most, out long length)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
@@ -387,7 +397,7 @@ public sealed class GameArchives
 
         try
         {
-            return ReadUntimed(path);
+            return ReadUntimed(path, most, out length);
         }
         finally
         {
@@ -463,8 +473,10 @@ public sealed class GameArchives
         }
     }
 
-    private byte[]? ReadUntimed(string path)
+    private byte[]? ReadUntimed(string path, int most, out long length)
     {
+        length = 0;
+
         // `CBaseFileSystem::FixUpPath` runs `V_RemoveDotSlashes` on every open: the stock HUD's `vgui/../hud/health_bg`
         // is found as `hud/health_bg`, and a path climbing above the root is found nowhere.
         if (RemoveDotSlashes(path) is not { } fixedPath)
@@ -480,7 +492,7 @@ public sealed class GameArchives
             {
                 if (archive is not null)
                 {
-                    if (archive.ReadFile(path) is { } packed)
+                    if (archive.ReadHead(path, most, out length) is { } packed)
                     {
                         return packed;
                     }
@@ -504,7 +516,13 @@ public sealed class GameArchives
 
                 if (File.Exists(candidate))
                 {
-                    return File.ReadAllBytes(candidate);
+                    using FileStream loose = File.OpenRead(candidate);
+
+                    byte[] bytes = new byte[Math.Min(loose.Length, most)];
+                    loose.ReadExactly(bytes);
+                    length = loose.Length;
+
+                    return bytes;
                 }
             }
             catch (Exception failure) when (

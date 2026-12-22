@@ -406,7 +406,7 @@ public sealed class VtfTexture
     }
 
     /// <summary>Every frame of a file, each with its levels left in the file until something asks for them (B968).</summary>
-    /// <param name="file">The VTF's bytes, which no frame keeps.</param>
+    /// <param name="file">The VTF, of which <see cref="HeadBytes"/> are enough and none are kept.</param>
     /// <param name="maximumSize">Largest edge to read, as <see cref="Read"/>.</param>
     /// <param name="reread">Gives the file's bytes again, when a frame's levels are asked for.</param>
     /// <returns>
@@ -414,7 +414,7 @@ public sealed class VtfTexture
     /// there ends the list, where the first throws.
     /// </returns>
     /// <exception cref="InvalidDataException">The file is not a VTF, or its first frame is not readable.</exception>
-    public static IReadOnlyList<VtfTexture> Frames(ReadOnlyMemory<byte> file, int maximumSize, Func<ReadOnlyMemory<byte>> reread)
+    public static IReadOnlyList<VtfTexture> Frames(FileHead file, int maximumSize, Func<ReadOnlyMemory<byte>> reread)
     {
         ArgumentNullException.ThrowIfNull(reread);
 
@@ -435,11 +435,17 @@ public sealed class VtfTexture
 
         return frames;
 
-        VtfTexture Frame(int frame) => DecodeCore(file, maximumSize, face: 0, expand: false, frame, Later(maximumSize, face: 0, frame, reread));
+        VtfTexture Frame(int frame) => DecodeCore(file, maximumSize, face: 0, expand: false, frame, reread);
     }
 
+    /// <summary>
+    /// How much of a file's start holds everything but its images: the header, its resource table and the thumbnail that
+    /// follows them. A file laid out otherwise has its thumbnail read from the whole.
+    /// </summary>
+    public const int HeadBytes = 4096;
+
     /// <summary>The six cube directions of an <c>$envmap</c> file, left in the file as <see cref="Frames"/> leaves a frame.</summary>
-    /// <param name="file">The VTF's bytes, which no face keeps.</param>
+    /// <param name="file">The VTF, of which <see cref="HeadBytes"/> are enough and none are kept.</param>
     /// <param name="maximumSize">Largest edge to read; zero for full size.</param>
     /// <param name="reread">Gives the file's bytes again.</param>
     /// <returns>Six faces in Valve's order.</returns>
@@ -454,7 +460,7 @@ public sealed class VtfTexture
     /// One routine for a material's own cubemap and a map's placements: a face order that drifted between them would put a
     /// reflection on backwards for props alone.
     /// </remarks>
-    public static IReadOnlyList<VtfTexture> Faces(ReadOnlyMemory<byte> file, int maximumSize, Func<ReadOnlyMemory<byte>> reread)
+    public static IReadOnlyList<VtfTexture> Faces(FileHead file, int maximumSize, Func<ReadOnlyMemory<byte>> reread)
     {
         ArgumentNullException.ThrowIfNull(reread);
 
@@ -462,13 +468,13 @@ public sealed class VtfTexture
 
         for (int face = 0; face < 6; face++)
         {
-            faces.Add(DecodeCore(file, maximumSize, face, expand: false, frame: 0, Later(maximumSize, face, frame: 0, reread)));
+            faces.Add(DecodeCore(file, maximumSize, face, expand: false, frame: 0, reread));
         }
 
         return faces;
     }
 
-    // Its own method, because a lambda in its callers would share a closure with `file` and so keep it.
+    // Its own method, because a lambda in its caller would share a closure with `file` and so keep it.
     private static Func<IReadOnlyList<ReadOnlyMemory<byte>>> Later(int maximumSize, int face, int frame, Func<ReadOnlyMemory<byte>> reread) =>
         () => Read(reread(), maximumSize, face, frame).Image.Levels;
 
@@ -511,7 +517,7 @@ public sealed class VtfTexture
 
         try
         {
-            return DecodeCore(file, maximumSize, face, expand: false, frame);
+            return DecodeCore(FileHead.Whole(file), maximumSize, face, expand: false, frame);
         }
         finally
         {
@@ -541,7 +547,7 @@ public sealed class VtfTexture
 
         try
         {
-            return DecodeCore(file, maximumSize, face, expand: true, frame);
+            return DecodeCore(FileHead.Whole(file), maximumSize, face, expand: true, frame);
         }
         finally
         {
@@ -596,7 +602,8 @@ public sealed class VtfTexture
     /// that omits the entry is something this reader has never seen and should not invent an answer
     /// for.
     /// </remarks>
-    private static (int Thumbnail, int Image) Images(ReadOnlySpan<byte> span, int headerSize)
+    /// <param name="length">The whole file's length.</param>
+    private static (int Thumbnail, int Image) Images(ReadOnlySpan<byte> span, int headerSize, long length)
     {
         const int CountAt = 0x44;
         const int EntriesAt = 0x50;
@@ -629,7 +636,7 @@ public sealed class VtfTexture
             uint payload = BinaryPrimitives.ReadUInt32LittleEndian(span[(at + 4)..]);
 
             // An entry whose data is inline carries no offset to follow.
-            if (((type >> 24) & 0x02) != 0 || payload > (uint)span.Length)
+            if (((type >> 24) & 0x02) != 0 || payload > length)
             {
                 continue;
             }
@@ -653,15 +660,16 @@ public sealed class VtfTexture
     }
 
     private static VtfTexture DecodeCore(
-        ReadOnlyMemory<byte> file,
+        FileHead head,
         int maximumSize,
         int face,
         bool expand,
         int frame = 0,
 
-        // Reads the levels later; given, the texture keeps none of the file.
-        Func<IReadOnlyList<ReadOnlyMemory<byte>>>? later = null)
+        // Gives the whole file; given, the levels are read through it when asked for and the texture keeps none of the file.
+        Func<ReadOnlyMemory<byte>>? reread = null)
     {
+        ReadOnlyMemory<byte> file = head.Bytes;
         ReadOnlySpan<byte> span = file.Span;
 
         if (span.Length < 64 || !span[..4].SequenceEqual(Magic))
@@ -730,7 +738,7 @@ public sealed class VtfTexture
         // stored smallest first, so the LARGEST one is barely shifted — the smoke puffs kept their
         // silhouettes and filled with rainbow noise, which reads as a texture-format bug rather than
         // an offset one and sent this project looking at the DXT decoder (B373).
-        (int thumbnailAt, int imageAt) = Images(span, headerSize);
+        (int thumbnailAt, int imageAt) = Images(span, headerSize, head.Length);
 
         int at = thumbnailAt;
         byte[] thumbnail = [];
@@ -742,10 +750,12 @@ public sealed class VtfTexture
             // Bounds-checked rather than assumed. A truncated VTF is input here, not a mistake —
             // D32 puts a model inside a downloaded map — and the thumbnail is the first thing after
             // a header whose own size field the file supplied.
-            if (at >= 0 && (long)at + thumbnailBytes <= span.Length)
+            if (at >= 0 && (long)at + thumbnailBytes <= head.Length)
             {
+                ReadOnlySpan<byte> holding = at + thumbnailBytes <= span.Length || reread is null ? span : reread().Span;
+
                 thumbnail = Expand(
-                    span.Slice(at, thumbnailBytes), VtfFormat.Dxt1, lowResWidth, lowResHeight);
+                    holding.Slice(at, thumbnailBytes), VtfFormat.Dxt1, lowResWidth, lowResHeight);
             }
 
             at += thumbnailBytes;
@@ -788,6 +798,7 @@ public sealed class VtfTexture
         // face's smaller mips, and a block-compressed texture needs them: `GenerateMips` cannot
         // build a chain for a BC format, and Valve's chain is already here and already filtered.
         List<ReadOnlyMemory<byte>> smallerLevels = [];
+        int smallerHeld = 0;
 
         for (int smaller = mipCount - 1; smaller > level; smaller--)
         {
@@ -798,9 +809,14 @@ public sealed class VtfTexture
             // uses below.
             int faceAt = at + (face * smallerBytes);
 
-            if (faceAt >= 0 && (long)faceAt + smallerBytes <= span.Length)
+            if (faceAt >= 0 && (long)faceAt + smallerBytes <= head.Length)
             {
-                smallerLevels.Add(file.Slice(faceAt, smallerBytes));
+                smallerHeld++;
+
+                if (reread is null)
+                {
+                    smallerLevels.Add(file.Slice(faceAt, smallerBytes));
+                }
             }
 
             at += smallerBytes * frames * faces;
@@ -815,14 +831,14 @@ public sealed class VtfTexture
         // 7,027 shipped materials running `AnimatedTexture` are why it is now a parameter.
         at += ((frame * faces) + face) * bytes;
 
-        if (at < 0 || (long)at + bytes > span.Length)
+        if (at < 0 || (long)at + bytes > head.Length)
         {
             // Stryker disable all : the String mutator wraps the interpolated literal in a ternary
             // that cannot bind to string.Create's interpolated-string handler (CS1620), and Safe
             // Mode then drops every mutation in this method — B410.
             throw new InvalidDataException(string.Create(
                 CultureInfo.InvariantCulture,
-                $"Mip {level} of a VTF needs {bytes} bytes at {at} in a {span.Length}-byte file."));
+                $"Mip {level} of a VTF needs {bytes} bytes at {at} in a {head.Length}-byte file."));
 
             // Stryker restore all
         }
@@ -831,12 +847,12 @@ public sealed class VtfTexture
         bool blocks = !expand && format is
             VtfFormat.Dxt1 or VtfFormat.Dxt1OneBitAlpha or VtfFormat.Dxt3 or VtfFormat.Dxt5 or VtfFormat.Rgba16161616F;
 
-        if (later is not null)
+        if (reread is not null)
         {
             // What is widened has the one level.
             return new VtfTexture(
                 levelWidth, levelHeight, (width, height), format, mipCount, [], level, flags,
-                new FileLevels(blocks ? smallerLevels.Count + 1 : 1, later),
+                new FileLevels(blocks ? smallerHeld + 1 : 1, Later(maximumSize, face, frame, reread)),
                 frames, frame,
                 lowResFormat, lowResWidth, lowResHeight, thumbnail);
         }

@@ -425,7 +425,7 @@ public sealed partial class ViewerSession
         // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
         _host.Out.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"  {GcMemoryLine.Now()}; entity model vertices on the CPU {_presenter.Models.Vertices.Count:N0} in {_presenter.Models.VertexBytes / 1048576d:F0} MB"));
+            $"  {GcMemoryLine.Now()}"));
 
         if (_allocations is { } allocations)
         {

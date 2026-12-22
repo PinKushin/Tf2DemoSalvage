@@ -2718,7 +2718,7 @@ public sealed class MapAssets
     private static MapTexture? LoadPackedTexture(
         ILogger assets, GameArchives archives, PakFile pak, int maximumTextureSize, string path) =>
         DecodePacked(
-            assets, archives, pak, path, file => MapTexture.Of(VtfTexture.Frames(file, maximumTextureSize, Again(path, pak, archives))[0]));
+            assets, archives, pak, path, file => MapTexture.Of(VtfTexture.Frames(FileHead.Whole(file), maximumTextureSize, Again(path, pak, archives))[0]));
 
     /// <summary>Reads a texture from the map's own archive first, then the game's, and decodes it; null when it will not.</summary>
     private static MapTexture? DecodePacked(
@@ -2864,7 +2864,7 @@ public sealed class MapAssets
             {
                 loaded.Add(new MapPlacedCubemap(
                     placement,
-                    [.. VtfTexture.Faces(file.Bytes, maximumTextureSize, Again(file.Path, pak, archives: null)).Select(MapTexture.Of)]));
+                    [.. VtfTexture.Faces(FileHead.Whole(file.Bytes), maximumTextureSize, Again(file.Path, pak, archives: null)).Select(MapTexture.Of)]));
             }
             catch (Exception failure) when (failure is InvalidDataException or ArgumentOutOfRangeException)
             {
@@ -3484,7 +3484,7 @@ public sealed class MapAssets
         // read inside the same decode.
         _ = DecodePacked(assets, archives, pak, path, file =>
         {
-            frames.AddRange(VtfTexture.Frames(file, maximumTextureSize, Again(path, pak, archives)).Skip(1).Select(MapTexture.Of));
+            frames.AddRange(VtfTexture.Frames(FileHead.Whole(file), maximumTextureSize, Again(path, pak, archives)).Skip(1).Select(MapTexture.Of));
 
             // Frame 0 is the one already read; the result is discarded, so nothing is built for it.
             return first;
@@ -3671,9 +3671,33 @@ public sealed class MapAssets
             return frames is not null && frame < frames.Count ? frames[frame] : null;
         }
 
+        // Its header, which is all a load decides by; a file of the map's own is unpacked whole either way.
+        FileHead? HeadOf(string path)
+        {
+            try
+            {
+                FileHead? found = pak.ReadFile(path) is { } packed
+                    ? FileHead.Whole(packed)
+                    : archives.ReadHead(path, VtfTexture.HeadBytes);
+
+                if (found is { } head && TextureReads is { } tally)
+                {
+                    tally.Record(path, head.Length, laterFrame: false);
+                }
+
+                return found;
+            }
+            catch (Exception failure) when (failure is IOException or InvalidDataException)
+            {
+                assets.LogWarning(failure, "reading {Path}", path);
+
+                return null;
+            }
+        }
+
         IReadOnlyList<VtfTexture>? FramesOf(string path)
         {
-            if (Find(path) is not { } file)
+            if (HeadOf(path) is not { } file)
             {
                 return null;
             }
@@ -3689,7 +3713,7 @@ public sealed class MapAssets
         }
 
         IReadOnlyList<VtfTexture>? CubeOf(string path) =>
-            Find(path) is { } file ? VtfTexture.Faces(file, maximumTextureSize, Again(path, pak, archives)) : null;
+            HeadOf(path) is { } file ? VtfTexture.Faces(file, maximumTextureSize, Again(path, pak, archives)) : null;
 
         byte[]? FindFor(string path, bool laterFrame)
         {

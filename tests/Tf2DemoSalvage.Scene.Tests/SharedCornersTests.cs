@@ -17,7 +17,7 @@ public sealed class SharedCornersTests
 
         foreach (int vertex in new[] { 10, 11, 12, 10, 12, 13 })
         {
-            corners.Add(vertex, () =>
+            corners.Add(0, vertex, () =>
             {
                 made++;
                 return new PropVertex(vertex, 0f, 0f, 0f, 0f, MaterialIndex: 7);
@@ -30,16 +30,15 @@ public sealed class SharedCornersTests
     }
 
     /// <summary>
-    /// The next mesh numbers its vertices from nought again and paints them its own way, so its vertex 10 is another. The
-    /// control: within one mesh it was the same.
+    /// The next strip group numbers its vertices from nought again and paints them its own way, so its vertex 10 is another.
+    /// The control: within one group it was the same.
     /// </summary>
     [Test]
-    public void Add_TheSameNumberInTheNextMesh_IsAnotherVertex()
+    public void Add_TheSameNumberInTheNextGroup_IsAnotherVertex()
     {
         SharedCorners corners = new(2);
-        corners.Add(10, () => new PropVertex(1f, 0f, 0f, 0f, 0f, MaterialIndex: 7));
-        corners.NextMesh();
-        corners.Add(10, () => new PropVertex(1f, 0f, 0f, 0f, 0f, MaterialIndex: 8));
+        corners.Add(0, 10, () => new PropVertex(1f, 0f, 0f, 0f, 0f, MaterialIndex: 7));
+        corners.Add(1, 10, () => new PropVertex(1f, 0f, 0f, 0f, 0f, MaterialIndex: 8));
 
         corners.Select(corner => corner.MaterialIndex).ShouldBe([7, 8]);
     }

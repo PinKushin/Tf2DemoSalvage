@@ -47,41 +47,106 @@ public sealed class PackedVerticesTests
     }
 
     /// <remarks>
-    /// **Reserved once for the whole call, then filled** (finding 80: the list's growth by doubling was about 1.45 GB of
-    /// large-object garbage over f12's precache). Three models of four corners: grown model by model, the list ends at a
-    /// capacity of 16 for 12 vertices. `VertexBytes` is the list's capacity in bytes, filled or not, so it reads the
-    /// reserve: the 12 vertices and the headroom past them (B933), in one reservation.
+    /// **A vertex is made when it is read** (B968), so every model's must be found by its place in the one list, in any order
+    /// asked: the batches' offsets are into it. Three models told apart by X, then the static prop's own, packed after them;
+    /// the static prop naming an earlier model packs nothing.
     /// </remarks>
     [Test]
-    public void Precache_ThreeModels_ReservesTheirVerticesAndTheHeadroom()
-    {
-        EntityModelSet models = new() { Geometry = Skinned };
-
-        models.Precache(["models/a.mdl", "models/b.mdl", "models/c.mdl"]);
-
-        models.Vertices.Count.ShouldBe(12, "the control: all three models packed");
-        models.VertexBytes.ShouldBe((12L + EntityModelSet.PackHeadroom) * System.Runtime.CompilerServices.Unsafe.SizeOf<WorldVertex>());
-    }
-
-    /// <remarks>
-    /// **The level's static props are in the same reservation** (B968): packed in a second pass, they outgrew the first's by
-    /// more than the headroom on cp_process and the whole list, 1.3 GB, was copied into another. A static prop's model that
-    /// the first pass already packs is counted once, so four models of four corners reserve sixteen.
-    /// </remarks>
-    [Test]
-    public void Precache_WithStaticPropsToo_ReservesOnceForBoth()
+    public void Vertices_SeveralModels_AreEachFoundAtTheirPlace()
     {
         static SceneProp Static(string path) => new(-1, path, SceneModelKind.Studio, new ScenePose());
+        static float Mark(string path) => 100f * (path[7] - 'a');
         EntityModelSet models = new()
         {
-            Geometry = Skinned,
+            Geometry = path => Skinned(path) is { } model
+                ? model with { Geometry = [[.. model.Geometry[0].Select(corner => corner with { X = corner.X + Mark(path) })]] }
+                : null,
             StaticProps = [Static("models/a.mdl"), Static("models/d.mdl"), Static("models/d.mdl")],
         };
 
         models.Precache(["models/a.mdl", "models/b.mdl", "models/c.mdl"]);
 
-        models.Vertices.Count.ShouldBe(16, "the control: the static prop's own model packed too, once");
-        models.VertexBytes.ShouldBe((16L + EntityModelSet.PackHeadroom) * System.Runtime.CompilerServices.Unsafe.SizeOf<WorldVertex>());
+        float[] expected = [1f, 7f, 4f, 1.5f, 101f, 107f, 104f, 101.5f, 201f, 207f, 204f, 201.5f, 301f, 307f, 304f, 301.5f];
+
+        models.Vertices.Select(vertex => vertex.X).ShouldBe(expected);
+        Enumerable.Range(0, 16).Reverse().Select(at => models.Vertices[at].X).ShouldBe(expected.Reverse());
+        models.Batches("models/c.mdl").Select(batch => models.Vertices[batch.FirstVertex].X).ShouldBe([201f, 204f]);
+        Should.Throw<ArgumentOutOfRangeException>(() => models.Vertices[16]);
+    }
+
+    /// <remarks>
+    /// **A shared vertex goes to the device once, and each corner names it** (B968). Two triangles of a quad in two materials,
+    /// interleaved so the packing reorders them, in three frames: four vertices a frame, and every corner drawn through its
+    /// index is the corner the set packed. The streams laid beside the vertices — a face's deltas, baked colours — follow
+    /// <c>PackedOrder</c>, so it names each kept vertex's corner.
+    /// </remarks>
+    [Test]
+    public void MeshOf_CornersThatShareVertices_IndexesThemOnceEach()
+    {
+        static SharedCorners Quad(float by)
+        {
+            SharedCorners corners = new(6);
+
+            foreach ((int group, int vertex) in new[] { (0, 0), (0, 1), (1, 0), (0, 0), (1, 0), (1, 1) })
+            {
+                corners.Add(group, vertex, () => new PropVertex((10f * group) + vertex + by, 0f, 0f, 0f, 0f, MaterialIndex: 5 + group));
+            }
+
+            return corners;
+        }
+
+        PropModels.ModelFrames model = Skinned(Path) with
+        {
+            Geometry = [Quad(0f), Quad(100f), Quad(200f)],
+            Layout = new Dictionary<int, (int Start, int Frames, float CyclesPerSecond)> { [0] = (0, 3, 1f) },
+        };
+        EntityModelSet models = new() { Geometry = _ => model };
+
+        models.Precache([Path]);
+
+        EntityModelSet.IndexedMesh mesh = models.MeshOf(Path).ShouldNotBeNull();
+
+        models.Vertices.Count.ShouldBe(18, "the control: six corners a frame");
+        mesh.Vertices.Count.ShouldBe(12);
+        mesh.Indices.Select(index => mesh.Vertices[index]).ShouldBe(models.Vertices);
+        models.PackedOrder(Path).ShouldBe([0, 1, 2, 5, 0, 1, 2, 5, 0, 1, 2, 5]);
+    }
+
+    /// <remarks>
+    /// A brush entity's corners are each a vertex: its outline and its faces' planes count them (B803). The control: it packed.
+    /// </remarks>
+    [Test]
+    public void MeshOf_CornersOfTheirOwn_IsNull()
+    {
+        EntityModelSet models = new() { Geometry = Skinned };
+
+        models.Precache([Path]);
+
+        models.MeshOf(Path).ShouldBeNull();
+        models.Vertices.Count.ShouldBe(4);
+    }
+
+    /// <remarks>Both poses ride in one vertex: the frame it is, and the frame it blends toward (`NextOf`: 1, 0, 1 of three).</remarks>
+    [Test]
+    public void Vertices_AModelOfThreeFrames_CarryTheFrameTheyBlendToward()
+    {
+        PropModels.ModelFrames one = Skinned(Path);
+        IReadOnlyList<PropVertex> Moved(float by) => [.. one.Geometry[0].Select(corner => corner with { X = corner.X + by })];
+        PropModels.ModelFrames three = one with
+        {
+            Geometry = [one.Geometry[0], Moved(50f), Moved(70f)],
+            Layout = new Dictionary<int, (int Start, int Frames, float CyclesPerSecond)> { [0] = (0, 3, 1f) },
+        };
+        EntityModelSet models = new() { Geometry = _ => three };
+
+        models.Precache([Path]);
+
+        models.Vertices.Select(vertex => (vertex.X, vertex.NextX)).ShouldBe(
+        [
+            (1f, 51f), (7f, 57f), (4f, 54f), (1.5f, 51.5f),
+            (51f, 1f), (57f, 7f), (54f, 4f), (51.5f, 1.5f),
+            (71f, 51f), (77f, 57f), (74f, 54f), (71.5f, 51.5f),
+        ]);
     }
 
     /// <remarks>

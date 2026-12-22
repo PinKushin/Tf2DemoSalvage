@@ -40,6 +40,21 @@ public sealed class GameArchivesHoldFoldersTests : IDisposable
         archives.Read("models/c.mdl").ShouldBe([1]);
     }
 
+    /// <summary>A loose file's head is its first bytes and its length; one no source has is null, as a whole read's is (B968).</summary>
+    [Test]
+    public void ReadHead_ALooseFile_IsItsFirstBytesAndItsLength()
+    {
+        Directory.CreateDirectory(Path.Combine(_game, "materials"));
+        File.WriteAllBytes(Path.Combine(_game, "materials", "a.vtf"), [1, 2, 3]);
+        GameArchives archives = GameArchives.Open(_game);
+
+        FileHead head = archives.ReadHead("materials/a.vtf", 2).ShouldNotBeNull();
+
+        head.Bytes.ToArray().ShouldBe([1, 2]);
+        head.Length.ShouldBe(3);
+        archives.ReadHead("materials/b.vtf", 2).ShouldBeNull();
+    }
+
     private void Add(string folder, string file)
     {
         Directory.CreateDirectory(Path.Combine(_game, folder));

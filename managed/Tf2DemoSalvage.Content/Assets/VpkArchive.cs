@@ -180,17 +180,30 @@ public sealed class VpkArchive
     /// <remarks>
     /// Preload first, then the archived part. A file may be entirely one or the other.
     /// </remarks>
-    public byte[]? ReadFile(string path)
+    public byte[]? ReadFile(string path) => ReadHead(path, int.MaxValue, out _);
+
+    /// <summary>Reads a file's first bytes.</summary>
+    /// <param name="path">Path inside the archive.</param>
+    /// <param name="most">The most bytes to read.</param>
+    /// <param name="length">The whole file's length, zero for one not here.</param>
+    /// <returns>The bytes, or null if the archive does not hold it.</returns>
+    /// <exception cref="InvalidDataException">The entry points outside its archive.</exception>
+    public byte[]? ReadHead(string path, int most, out long length)
     {
+        length = 0;
+
         if (!TryFind(path, out VpkEntry entry))
         {
             return null;
         }
 
-        byte[] bytes = new byte[entry.Size];
-        entry.Preload.Span.CopyTo(bytes);
+        length = entry.Size;
 
-        if (entry.Length == 0)
+        byte[] bytes = new byte[Math.Min(entry.Size, most)];
+        int preloaded = Math.Min(entry.Preload.Length, bytes.Length);
+        entry.Preload.Span[..preloaded].CopyTo(bytes);
+
+        if (preloaded == bytes.Length)
         {
             return bytes;
         }
@@ -213,7 +226,7 @@ public sealed class VpkArchive
         }
 
         stream.Seek(start, SeekOrigin.Begin);
-        stream.ReadExactly(bytes, entry.Preload.Length, (int)entry.Length);
+        stream.ReadExactly(bytes, preloaded, bytes.Length - preloaded);
 
         return bytes;
     }

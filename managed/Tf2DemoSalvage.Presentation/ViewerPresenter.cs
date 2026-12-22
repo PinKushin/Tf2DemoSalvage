@@ -1798,8 +1798,7 @@ public sealed partial class ViewerPresenter : IDisposable
             string.Create(
                 CultureInfo.InvariantCulture,
                 $"memory after load (after a {collectMs:F0} ms full collection): working set {Environment.WorkingSet / 1048576d:F0} MB, live managed heap {heap.HeapSizeBytes / 1048576d:F0} MB " +
-                $"(committed {heap.TotalCommittedBytes / 1048576d:F0} MB, fragmented {heap.FragmentedBytes / 1048576d:F0} MB); " +
-                $"entity model vertices {_models.Vertices.Count:N0} in {_models.VertexBytes / 1048576d:F0} MB"));
+                $"(committed {heap.TotalCommittedBytes / 1048576d:F0} MB, fragmented {heap.FragmentedBytes / 1048576d:F0} MB)"));
 
         // **Every reason the map read gave, kept to the end, the map's own first** (B556, D224): the load's last status
         // replaced them with a bare "(map not found)", so a failed download's reason and a missing install were said and then
