@@ -91,8 +91,9 @@ public sealed partial class ViewerSession
             // frame at any reachable limit.
             // On activation, not focus: CEngine::Frame (engine.dll FUN_18020cbd0) sleeps when `!IsActiveApp()`.
             // **Not between a skip's frames** (B968): `SkipToTick` reads to its tick inside one host frame, so the engine
-            // sleeps once for it, and a skip spread over 84 frames here slept 4 s for 1.1 s of work.
-            int idle = _presenter.Skipping ? 0 : FramePacer.NoFocusSleep(_window.IsActiveApp, MeasuredNoFocusSleep());
+            // sleeps once for it, and a skip spread over 84 frames here slept 4 s for 1.1 s of work. A jump waiting on the
+            // walk (D292) has no work of its own and sleeps as any frame does.
+            int idle = _presenter.Effects.Skipping ? 0 : FramePacer.NoFocusSleep(_window.IsActiveApp, MeasuredNoFocusSleep());
 
             if (idle > 0)
             {

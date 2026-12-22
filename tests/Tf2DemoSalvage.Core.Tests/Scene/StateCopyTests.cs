@@ -55,6 +55,31 @@ public sealed class StateCopyTests
     }
 
     /// <remarks>
+    /// **What a copy shares is still compared** (B968 review, Fable): a seek is judged by its host's digest against a
+    /// playthrough's, so an entry read at another tick, other user data or another event field must change it. The control:
+    /// the same three made again agree.
+    /// </remarks>
+    [Test]
+    public void Digest_SharedArrivalsUserDataAndEventSchema_FollowsWhatTheyHold()
+    {
+        static string Of(int tick, byte data, string field)
+        {
+            PrecacheArrivals tables = new();
+            IReadOnlyList<PrecacheArrival> arrived = tables.Read(ModelPrecache.TableName, [new(2, "models/a.mdl", [data])], replace: true, tick);
+            return StateCopy.Digest(
+                new object[] { tables, arrived, new GameEventDefinition(3, "player_death", [new(field, GameEventValueType.Short)]) },
+                new HashSet<object>());
+        }
+
+        string same = Of(5, 1, "userid");
+
+        Of(5, 1, "userid").ShouldBe(same, "the control");
+        Of(6, 1, "userid").ShouldNotBe(same);
+        Of(5, 5, "userid").ShouldNotBe(same, "neither byte sets the preload bit, so the table's data alone tells them apart");
+        Of(5, 1, "attacker").ShouldNotBe(same);
+    }
+
+    /// <remarks>
     /// **An array whose elements hold nothing a copy could write is cloned whole** (B968), and one with a field a copy must
     /// reset is still gone through, text or not.
     /// </remarks>

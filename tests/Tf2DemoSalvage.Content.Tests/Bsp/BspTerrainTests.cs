@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 
@@ -13,10 +12,9 @@ namespace Tf2DemoSalvage.Content.Tests.Bsp;
 /// </summary>
 /// <remarks>
 /// **The reader exists for one reason: the per-face entry point re-reads the lumps every call.**
-/// <see cref="BspDisplacements.ReadTriangles"/> parses the header and decompresses both displacement
-/// lumps for each face it is asked about, so a map with 578 displacements decompresses them 578
-/// times. On cp_process_final that is most of an 830 ms world rebuild, and the world is rebuilt
-/// whenever the viewport changes size — which is what made full screen crawl.
+/// <see cref="BspDisplacements.ReadTriangles"/> parses the header and asks for both displacement
+/// lumps for each face it is asked about. Each ask decompressed them until <see cref="BspLumpData"/>
+/// remembered (B968), and on cp_process_final that was most of an 830 ms world rebuild.
 ///
 /// So the measurement here is differential, not a fixture: the reader must produce **exactly** what
 /// the per-face path produces, corner for corner. A fixture could only test this project's reading

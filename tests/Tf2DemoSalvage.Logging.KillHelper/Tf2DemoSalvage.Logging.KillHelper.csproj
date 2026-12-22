@@ -10,6 +10,8 @@
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <!-- A program, not a test host: started many times over, and one heap a core is slow to start. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>Tf2DemoSalvage.Logging.KillHelper</RootNamespace>
   </PropertyGroup>

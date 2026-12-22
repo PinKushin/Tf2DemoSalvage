@@ -580,7 +580,7 @@ internal static class StateCopy
             // Strings and the shared write-once forms are state a checkpoint keeps, so they count; the other immutable
             // types (delegates, reflection, the demo's own bytes) are inputs.
             bool input = share.Contains(next)
-                || (Immutable(type) && type != typeof(string) && type != typeof(PropertyBag.Frozen) && type != typeof(Schema.DecodedProperties));
+                || (Immutable(type) && type != typeof(string) && !HeldState(type));
 
             if (input || !seen.Add(next))
             {
@@ -695,6 +695,13 @@ internal static class StateCopy
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
+    /// <summary>
+    /// A type copies share that is still what the client read, not an input: a digest follows it and a footprint counts it.
+    /// </summary>
+    private static bool HeldState(Type type) =>
+        type == typeof(PropertyBag.Frozen) || type == typeof(Schema.DecodedProperties)
+        || type == typeof(PrecacheArrival) || type == typeof(Net.GameEventDefinition);
+
     private sealed record Hashing(
         IReadOnlySet<object> Share, Dictionary<object, int> Seen, System.Security.Cryptography.IncrementalHash Sha, bool BagValues);
 
@@ -722,6 +729,10 @@ internal static class StateCopy
                 hash.AppendData(BitConverter.GetBytes(text.Length));
                 hash.AppendData(MemoryMarshal.AsBytes(text.AsSpan()));
                 return;
+            case ReadOnlyMemory<byte> bytes:
+                hash.AppendData(BitConverter.GetBytes(bytes.Length));
+                hash.AppendData(bytes.Span);
+                return;
             default:
                 break;
         }
@@ -733,7 +744,7 @@ internal static class StateCopy
         }
 
         // Shared inputs and the truly immutable are markers; a frozen bag is followed, being the state under test.
-        if ((Immutable(type) && type != typeof(PropertyBag.Frozen) && type != typeof(Schema.DecodedProperties)) || share.Contains(value))
+        if ((Immutable(type) && !HeldState(type)) || share.Contains(value))
         {
             hash.AppendData("s"u8);
             return;
