@@ -16,10 +16,11 @@ public sealed class TickIntervalServerInfoTests
     [TestCase(0.0009f, false)]
     public void Build_AServerInfoInterval_IsTakenOnlyInTheEnginesRange(float interval, bool taken)
     {
-        PlayedDemo played = PlayedDemo.Build(Demo(interval));
+        // The played host's own: `PlayedDemo.IntervalPerTick` is the pre-read's, which has its own test.
+        DemoHost host = PlayedDemo.Build(Demo(interval)).AtTheEnd();
 
-        (BitConverter.SingleToInt32Bits(played.IntervalPerTick) == BitConverter.SingleToInt32Bits(interval)).ShouldBe(taken);
-        played.AtTheEnd().LevelName.ShouldBe("cp_process_final");
+        (BitConverter.SingleToInt32Bits(host.IntervalPerTick) == BitConverter.SingleToInt32Bits(interval)).ShouldBe(taken);
+        host.LevelName.ShouldBe("cp_process_final");
     }
 
     private static byte[] Demo(float interval) => SyntheticPlayer.DemoOfInterpolationFrames(

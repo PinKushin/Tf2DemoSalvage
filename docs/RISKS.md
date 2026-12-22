@@ -50549,8 +50549,15 @@ Measured: private bytes sampled twice a second over one `--shot` at tick 1830, f
 
 The models are the engine's own precache list (the loader port, finding 118), so their number is parity and is not to be
 cut. The peak is ours: it stands during the load, before the walk starts, and the load's collection gives most of it back.
-*Not established:* what holds it; every image decoded before the first is uploaded is the first thing to look at. **No
-release until it is lower** (D285): a machine with 16 GB pages while opening any modern demo.
+*Not established:* what holds it. **No release until it is lower** (D285): a machine with 16 GB pages while opening any
+modern demo.
+
+Leads from Gemini's reading of the code, none checked or measured yet, in the order to try them:
+- `VtfTexture.DecodeCore` keeps slices of the file, so each kept level holds its whole `.vtf`, the levels skipped included.
+- `MaterialTable.ReleaseImages` and `MapAssets.ReleaseUploaded` leave some uploaded textures: light warps, blend
+  modulation, second bumps, self-illumination and exponent maps, water, placed cubemaps and sky faces.
+- `EntityModelSet`'s packed vertices (10.35 million, about 1.3 GB) live through the sounds' precache; they could go up and
+  be dropped before it.
 
 ## B967 — a corpse still there when the demo stops made its record 32 GB (2026-12-21) — FIXED
 
