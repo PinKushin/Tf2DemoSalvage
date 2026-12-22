@@ -98,6 +98,9 @@ public sealed record ModelFacts(IReadOnlyList<bool> PoseParameterLoops, bool Sta
     /// unchanged for a group or a value the model lacks.
     /// </summary>
     public Func<string, int, int, int>? SetBodygroup { get; init; }
+
+    /// <summary>`LookupAttachment( name )` (`c_baseanimating.cpp:5078-5089`), one-based and without case: 0 for none.</summary>
+    public Func<string, int>? LookupAttachment { get; init; }
 }
 
 /// <summary>One merged pose parameter, as `mstudioposeparamdesc_t` declares it.</summary>

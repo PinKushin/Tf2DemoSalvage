@@ -866,6 +866,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <summary>What the crit boosts left outside any player (<see cref="CritBoostGlow"/>), handed by the host.</summary>
     public CritBoostFeed CritBoosts { get; set; } = new();
 
+    /// <summary>Where an entity's `ParticleProp()` keeps what its animation events create (B963), handed by the host.</summary>
+    internal EffectDispatchFeed Particles { get; set; } = new();
+
     /// <summary>What the install answers of a player's active weapon for his crit boost; nothing by default.</summary>
     public CritWeaponRules CritRules { get; init; }
 

@@ -84,6 +84,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<FrameTick>k__BackingField", // the playback tick a frame's medigun sound acts are stamped with
         "<MedigunSounds>k__BackingField", // the host's feed, handed every list
         "<CritBoosts>k__BackingField", // the same
+        "<Particles>k__BackingField", // the same
         "<CritRules>k__BackingField", // the install's answers, given when the list is made
 
         // The local player's `pl.v_angle`, on his entity; and the game rules, from their proxy entity, which the new

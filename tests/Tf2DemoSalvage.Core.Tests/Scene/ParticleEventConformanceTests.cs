@@ -1,0 +1,126 @@
+using System;
+
+using Tf2DemoSalvage.Core.Scene;
+
+namespace Tf2DemoSalvage.Core.Tests.Scene;
+
+/// <summary>
+/// The particles animation events make and stop (B963): `C_BaseAnimating::FireEvent` (`c_baseanimating.cpp:3893-3985`),
+/// `C_TFPlayer::ModifyEventParticles` (`c_tf_player.cpp:11231-11245`) and `CParticleProperty` (`particle_property.cpp`).
+/// </summary>
+public sealed class ParticleEventConformanceTests
+{
+    private const int Thing = 5;
+    private const int AbsOrigin = 0, AbsOriginFollow = 1, Point = 3, PointFollow = 4;
+
+    /// <summary>Sequence 1 fires the events half way, in order; the model's second attachment is `hand`.</summary>
+    private static ModelFacts Firing(params (string Name, string Options)[] events) =>
+        new([], StaticProp: false, SequenceLoops: null)
+        {
+            SequenceCount = 2,
+            SequenceEvents = sequence => sequence == 1
+                ? Array.ConvertAll(events, fired =>
+                {
+                    (int id, int type) = AnimationEventList.Resolve(fired.Name, StudioEvent.NewSystemType);
+                    return new StudioEvent(0.5f, id, type, fired.Options);
+                })
+                : [],
+            LookupAttachment = name => string.Equals(name, "hand", StringComparison.OrdinalIgnoreCase) ? 2 : 0,
+        };
+
+    private static ClientEntity Placed(ClientEntityList list, int index)
+    {
+        ClientEntity entity = list.Create(index, animating: true);
+        ClientEntityList.PreDataUpdate(entity, created: true);
+        entity.ModelPath = "model.mdl";
+        entity.ReceivedSequence = true;
+        list.PostDataUpdate(entity, created: true, new ClientFrameClock(1f, 0.1f, 1f));
+        ClientEntityList.NotifyShouldTransmit(entity, transmit: true);
+        return entity;
+    }
+
+    private static void Cross(ClientEntityList list, ClientEntity entity, int tick = 100)
+    {
+        list.FrameTick = tick;
+        entity.Sequence = 1;
+
+        foreach (float cycle in (float[])[0f, 0.6f])
+        {
+            list.ForgetFiredEvents();
+            entity.Cycle[0] = cycle;
+            list.Simulate(new ClientFrameClock(1f, 0.1f, 1f), 0.01f);
+        }
+    }
+
+    private static EffectDispatchFeed Fired(params (string Name, string Options)[] events)
+    {
+        ClientEntityList list = new(_ => true, _ => Firing(events));
+        Cross(list, Placed(list, Thing));
+        return list.Particles;
+    }
+
+    [TestCase("puff follow_attachment hand", PointFollow, 2)]
+    [TestCase("puff start_at_attachment HAND", Point, 2)]
+    [TestCase("puff follow_attachment 7", PointFollow, 7, TestName = "Simulate_AParticleEventWithANumberedAttachment_TakesTheNumber")]
+    [TestCase("puff start_at_origin", AbsOrigin, 0)]
+    [TestCase("puff   follow_origin hand ", AbsOriginFollow, 2, TestName = "Simulate_AParticleEventWithSpareSpaces_ReadsPastThem")]
+    public void Simulate_AParticleEvent_CreatesItsSystemOnTheEntity(string options, int attach, int attachment)
+    {
+        EffectDispatchFeed feed = Fired(("AE_CL_CREATE_PARTICLE_EFFECT", options));
+
+        SceneEffectDispatch made = feed.Created.ShouldHaveSingleItem();
+        (made.Tick, made.Entity, made.System, made.DamageType, made.Attachment).ShouldBe((100, Thing, "puff", attach, attachment));
+        feed.CreatedStops.ShouldBe([null]);
+        feed.All.ShouldBeEmpty("the demo's own dispatches are kept apart");
+    }
+
+    [TestCase("puff", TestName = "Simulate_AParticleEventWithNoAttachType_CreatesNothing")]
+    [TestCase("puff on_the_floor", TestName = "Simulate_AParticleEventWithAnUnknownAttachType_CreatesNothing")]
+    [TestCase("puff follow_origin tail", TestName = "Simulate_AParticleEventNamingAnAttachmentTheModelLacks_CreatesNothing")]
+    [TestCase("puff follow_attachment", TestName = "Simulate_AParticleEventFollowingNoAttachment_CreatesNothing")]
+    public void Simulate_AParticleEventTheEngineRefuses_CreatesNothing(string options) =>
+        Fired(("AE_CL_CREATE_PARTICLE_EFFECT", options)).Created.ShouldBeEmpty();
+
+    [TestCase("steam hand", 1, 2, TestName = "Simulate_ARemoveEventWithAnAttachment_StopsThatSystemThereAlone")]
+    [TestCase("STEAM", 2, 2, TestName = "Simulate_ARemoveEventWithNoAttachment_StopsThatSystemEverywhere")]
+    [TestCase("steam tail", 0, 2, TestName = "Simulate_ARemoveEventNamingAnAttachmentTheModelLacks_StopsNothing")]
+    public void Simulate_ARemoveEvent_StopsTheSystemNamed(string options, int stopped, int steams)
+    {
+        EffectDispatchFeed feed = Fired(
+            ("AE_CL_CREATE_PARTICLE_EFFECT", "steam follow_attachment hand"),
+            ("AE_CL_CREATE_PARTICLE_EFFECT", "steam follow_attachment 7"),
+            ("AE_CL_CREATE_PARTICLE_EFFECT", "flies follow_attachment hand"),
+            ("AE_CL_REMOVE_PARTICLE_EFFECT", options));
+
+        int?[] stops = [stopped > 0 ? 100 : null, stopped == steams ? 100 : null, null];
+        feed.CreatedStops.ShouldBe(stops);
+    }
+
+    [Test]
+    public void StopEmission_TheEntityDeleted_StopsWhatItsEventsCreated()
+    {
+        EffectDispatchFeed feed = Fired(("AE_CL_CREATE_PARTICLE_EFFECT", "puff start_at_origin"));
+
+        feed.StopEmission(Thing + 1, 120);
+        feed.CreatedStops.ShouldBe([null], "the control: another entity's");
+        feed.StopEmission(Thing, 150);
+
+        feed.CreatedStops.ShouldBe([150]);
+    }
+
+    [TestCase(1, 1, "doublejump_puff")]
+    [TestCase(1, 2, "doublejump_puff_alt")]
+    [TestCase(3, 2, "doublejump_puff", TestName = "Simulate_AnotherClassAfterTwoAirDashes_PuffsAsNamed")]
+    public void Simulate_AScoutsJumpPuff_IsTheOtherOneFromHisThirdJump(int playerClass, int airDash, string system)
+    {
+        ClientEntityList list = new(_ => true, _ => Firing(("AE_CL_CREATE_PARTICLE_EFFECT", "doublejump_puff follow_attachment hand")));
+        ClientEntity player = Placed(list, 1);
+        player.IsPlayer = true;
+        player.PlayerClass = playerClass;
+        player.AirDash = airDash;
+
+        Cross(list, player);
+
+        list.Particles.Created.ShouldHaveSingleItem().System.ShouldBe(system);
+    }
+}

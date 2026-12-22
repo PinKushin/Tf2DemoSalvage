@@ -82,6 +82,9 @@ public sealed class BurstEffectsStepTests
             {
                 "200" { "item_class" "tf_weapon_scattergun" }
                 "513" { "item_class" "tf_weapon_rocketlauncher" }
+                "46" { "item_class" "tf_weapon_lunchbox_drink" }
+                "222" { "item_class" "tf_weapon_jar_milk" "visuals" { "custom_particlesystem" { "system" "test_milk" } } }
+                "812" { "item_class" "tf_weapon_cleaver" }
             }
         }
         """));
@@ -667,7 +670,8 @@ public sealed class BurstEffectsStepTests
 
         // An entity's effect carries its owner's dormancy, asked per tick (owner awake here); the rest is the dispatch's.
         offered.DormantAt.ShouldNotBeNull()(fired).ShouldBeFalse();
-        (offered with { DormantAt = null }).ShouldBe(new ParticleBurst(ParticleDispatchKeys, Systems["rocketjump_smoke"], first, fired));
+        offered.Model.ShouldNotBeNull("its particles on a model are on the entity's (`SetControlPointEntity`)");
+        Comparable(offered).ShouldBe(new ParticleBurst(ParticleDispatchKeys, Systems["rocketjump_smoke"], first, fired));
 
         models.Numbered[(Sentry, 3)] = moved;
         bursts.StepOver(Frame(whole, fired + 1), World());
@@ -694,6 +698,66 @@ public sealed class BurstEffectsStepTests
         bursts.StepOver(Frame(whole, fired + 2), World());
 
         bursts.Bursts.ShouldHaveSingleItem().At.At.ShouldBe(new Vector3(90f, 0f, 0f));
+    }
+
+    /// <remarks>
+    /// B963: what an animation event creates is `ParticleProp()->Create`, the call a dispatch makes, so it is placed the same
+    /// way: where `UpdateControlPoint` puts each attach type (`particle_property.cpp:594-658`), and fixed or followed.
+    /// </remarks>
+    [TestCase(0, false, TestName = "StepOver_AnEventsParticleAtTheOrigin_StaysWhereItBegan")]
+    [TestCase(1, true, TestName = "StepOver_AnEventsParticleOnTheOrigin_FollowsIt")]
+    [TestCase(5, true, TestName = "StepOver_AnEventsParticleOnTheRootBone_FollowsIt")]
+    public void StepOver_AnEventsParticle_IsPlacedByItsAttachType(int attach, bool follows)
+    {
+        EffectFeeds feeds = new();
+        feeds.Dispatches.Create(Sentry, "rocketjump_smoke", attach, 0, 100);
+        BurstFrame frame = Frame(Timeline(), 100) with { Effects = feeds };
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        ParticleControlPoint first = ParticleControlPoint.Unoriented(new Vector3(70f, 0f, 0f));
+        ParticleControlPoint moved = ParticleControlPoint.Unoriented(new Vector3(90f, 0f, 0f));
+        Dictionary<int, ParticleControlPoint> places = attach == 5 ? models.Roots : models.Origins;
+
+        places[Sentry] = first;
+        bursts.StepOver(frame, World());
+        bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(first);
+
+        places[Sentry] = moved;
+        bursts.StepOver(frame with { Tick = 101, ShownTick = 101 }, World());
+        bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(follows ? moved : first);
+
+        // Stopped, it is offered with its stop, and past the window not at all.
+        feeds.Dispatches.StopParticles(Sentry, "rocketjump_smoke", null, 110);
+        bursts.StepOver(frame with { Tick = 111, ShownTick = 111 }, World());
+        bursts.Bursts.ShouldHaveSingleItem().StopTick.ShouldBe(110);
+    }
+
+    /// <remarks>
+    /// `CTFViewModel::ModifyEventParticles` asks the weapon (`tf_viewmodel.cpp:406-414`), and `CBaseViewModel::GetAttachment`
+    /// the model on the hands (`baseviewmodel_shared.cpp:649-677`): seen only in the owner's own eyes.
+    /// </remarks>
+    [TestCase("CTFJarMilk", 222, true, "test_milk", TestName = "StepOver_MadMilksSplash_IsItsItemsCustomSystem")]
+    [TestCase("CTFLunchBox_Drink", 46, true, "energydrink_splash", TestName = "StepOver_BonksSplash_IsAsNamed")]
+    [TestCase("CTFCleaver", 812, true, null, TestName = "StepOver_ACleaversSplash_IsNone")]
+    [TestCase("CTFJarMilk", 222, false, null, TestName = "StepOver_ASplashSeenFromOutside_IsNotDrawn")]
+    public void StepOver_AViewModelsEventParticle_IsItsWeaponsOnTheHands(string weapon, int item, bool inEyes, string? system)
+    {
+        EffectFeeds feeds = new();
+        feeds.Dispatches.Create(60, "energydrink_splash", 4, 0, 100, new ViewModelEffect(Scout, weapon, item, Red, "drink_spray"));
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        ParticleControlPoint spray = ParticleControlPoint.Unoriented(new Vector3(10f, 0f, 60f));
+        models.Named[(ViewmodelScene.WeaponEntityIndex, "drink_spray")] = spray;
+        Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal)
+        {
+            ["energydrink_splash"] = Systems["rocketjump_smoke"] with { Name = "energydrink_splash" },
+            ["test_milk"] = Systems["rocketjump_smoke"] with { Name = "test_milk" },
+        };
+
+        bursts.StepOver(
+            Frame(Timeline(), 100, firstPerson: inEyes, followed: Scout) with { Effects = feeds },
+            World() with { Systems = systems });
+
+        bursts.Bursts.Where(static burst => !burst.Undrawn).Select(static burst => (burst.Definition.Name, burst.At))
+            .ShouldBe(system is null ? [] : [(system, spray)]);
     }
 
     /// <remarks>
@@ -1453,7 +1517,7 @@ public sealed class BurstEffectsStepTests
         return [.. bytes];
     }
 
-    private static ParticleBurst Comparable(ParticleBurst burst) => burst with { DormantAt = null };
+    private static ParticleBurst Comparable(ParticleBurst burst) => burst with { DormantAt = null, Model = null };
 
     /// <summary>One frame of B577's playback: the tick, whether it was sought, and the owner whose point it toggles.</summary>
     private readonly record struct PlaybackFrame(int At, bool Seeked, int? Owner, ParticleControlPoint Point)

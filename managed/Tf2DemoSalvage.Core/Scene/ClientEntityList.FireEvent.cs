@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -28,8 +29,89 @@ public sealed partial class ClientEntityList
             }
 
             BodygroupEvent(entity, fired);
+            ParticleEvent(entity, fired);
         }
     }
+
+    /// <summary>`GetAttachTypeFromString`'s names in `ParticleAttachment_t` order (`particle_parse.cpp:37-61`).</summary>
+    private static readonly string[] AttachTypes =
+        ["start_at_origin", "follow_origin", "start_at_customorigin", "start_at_attachment", "follow_attachment", "follow_rootbone"];
+
+    /// <summary>`PATTACH_ABSORIGIN` and `PATTACH_POINT`, each a place short of the type that follows.</summary>
+    private const int AttachAbsOrigin = 0, AttachPoint = 3, AttachPointFollow = 4;
+
+    /// <summary>`TF_CLASS_SCOUT`.</summary>
+    private const int Scout = 1;
+
+    /// <summary>`C_BaseAnimating::FireEvent`'s two particle events (`c_baseanimating.cpp:3893-3985`), which every class here leaves to it.</summary>
+    private void ParticleEvent(ClientEntity entity, StudioEvent fired)
+    {
+        bool creates = fired.Id == AnimationEventList.CreateParticleEffect;
+        string[] tokens = creates || fired.Id == AnimationEventList.RemoveParticleEffect
+            ? fired.Options.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            : [];
+        if (tokens.Length < (creates ? 2 : 1))
+        {
+            return;
+        }
+
+        string system = ModifyEventParticles(entity, tokens[0]);
+        int attach = creates ? Array.FindIndex(AttachTypes, name => string.Equals(name, tokens[1], StringComparison.OrdinalIgnoreCase)) : 0;
+        string? name = tokens.ElementAtOrDefault(creates ? 2 : 1);
+
+        if (attach < 0)
+        {
+            return;
+        }
+
+        // `atoi`, else `LookupAttachment` by name, which refuses the event when the model has none.
+        int? attachment = null;
+        ViewModelEffect? viewModel = null;
+        if (entity.IsViewModel)
+        {
+            // Asked of the weapon model on the hands, which the client side alone knows: by name, as it is placed.
+            if (Get(entity.ViewModelWeapon ?? ClientEntity.NoParent) is not { } weapon || entity.ViewModelOwner is not { } owner)
+            {
+                return;
+            }
+
+            viewModel = new ViewModelEffect(owner, weapon.ClassName, weapon.Item?.DefinitionIndex, weapon.Team, name);
+        }
+        else if (name is not null)
+        {
+            bool numbered = int.TryParse(name, CultureInfo.InvariantCulture, out int number);
+            attachment = numbered ? number : entity.Model?.LookupAttachment?.Invoke(name) ?? 0;
+            if (!numbered && attachment <= 0)
+            {
+                return;
+            }
+        }
+
+        if (!creates)
+        {
+            Particles.StopParticles(entity.Index, system, attachment, FrameTick);
+            return;
+        }
+
+        // An attachment nobody has cannot be placed, which removes the effect (`particle_property.cpp:608-617`).
+        if (attach is AttachPoint or AttachPointFollow && name is null)
+        {
+            return;
+        }
+
+        // "unless we're parented to something, in which case we should always update" (`:544-547`).
+        if (attach is AttachAbsOrigin or AttachPoint && entity.MoveParent is not null)
+        {
+            attach++;
+        }
+
+        Particles.Create(entity.Index, system, attach, attachment ?? 0, FrameTick, viewModel);
+    }
+
+    /// <summary>`C_TFPlayer::ModifyEventParticles` (`c_tf_player.cpp:11231-11245`): a scout's third jump puffs otherwise.</summary>
+    /// <remarks>A view model's is its weapon's, which reads the item schema, so it is asked where the effect is placed.</remarks>
+    private static string ModifyEventParticles(ClientEntity entity, string system) =>
+        entity is { IsPlayer: true, PlayerClass: Scout, AirDash: > 1 } && system == "doublejump_puff" ? "doublejump_puff_alt" : system;
 
     /// <summary>`C_BaseAnimating::FireEvent`'s body group events (`c_baseanimating.cpp:4144-4196`), which every class here leaves to it.</summary>
     private static void BodygroupEvent(ClientEntity entity, StudioEvent fired)

@@ -627,6 +627,9 @@ public sealed class ClientEntity
     /// <summary>`m_bAllowMoveDuringTaunt`, false when unsent.</summary>
     public bool AllowMoveDuringTaunt { get; set; }
 
+    /// <summary>`m_Shared.GetAirDash()`, 0 when unsent.</summary>
+    public int AirDash { get; internal set; }
+
     /// <summary>`m_nActiveTauntSlot`, 0 when unsent.</summary>
     public int ActiveTauntSlot { get; set; }
 

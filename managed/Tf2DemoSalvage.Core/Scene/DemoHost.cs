@@ -2496,6 +2496,7 @@ public sealed class DemoHost : IDisposable
         Entities.LocalPlayer = _playerSlot + 1;
         Entities.MedigunSounds = MedigunSounds;
         Entities.CritBoosts = CritBoosts;
+        Entities.Particles = Effects.Dispatches;
         Entities.IntervalPerTick = IntervalPerTick;
         Entities.MaxClients = _maxClients;
         Entities.FlagLayout = PlayerFlagLayout.For(schema);

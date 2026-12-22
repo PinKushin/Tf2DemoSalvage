@@ -50675,9 +50675,13 @@ and 74 and 5 body group events (a sentry's rockets, a toolbox); view models 40 o
 
 **Done** (branch `fix/b963-animation-events`): the weapon hidden and shown, by the events and by the conditions that call
 `SetWeaponVisible` (`WeaponVisibleConformanceTests`); taunt movement; every body group event
-(`BodygroupEventConformanceTests`), the rocket seen in the hand of z1800's player 16 at tick 13892 and absent before.
+(`BodygroupEventConformanceTests`), the rocket seen in the hand of z1800's player 16 at tick 13892 and absent before; the
+particles created and stopped (`ParticleEventConformanceTests`), kept by the host beside the demo's own dispatches, so a
+`ParticleEffectStop` or a deletion ends both. The puff seen under z1800's player 18 at tick 1243 and absent before. The
+taunts' own particles are tested and not looked at.
 
-**Left:** the particles, 6002 and 5001, `AE_WPN_PLAYWPNSOUND`, the thrown cigarette and head, `AE_CL_STOPSOUND`, the snow and
+**Left:** a view model's `AE_CL_BODYGROUP_SET_VALUE_CMODEL_WPN` (55 on z1800, the shells of a reload), which
+`CEconEntity::InternalFireEvent` (`econ_entity.cpp:1330-1345`) hands to the weapon model on the hands; 6002 and 5001, `AE_WPN_PLAYWPNSOUND`, the thrown cigarette and head, `AE_CL_STOPSOUND`, the snow and
 Halloween footprints; the Frontier Justice's guitar breaking (`tf_weapon_shotgun.cpp:230-258`). And of the body groups: a
 corpse does not take the set ones with it (`c_tf_player.cpp:791`), a body is not built again when a POV recording's own
 observer target changes (`:4755-4784`), and a view model's own event (none seen) is not drawn.

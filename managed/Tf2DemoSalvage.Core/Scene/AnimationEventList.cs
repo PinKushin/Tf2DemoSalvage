@@ -19,6 +19,12 @@ public static class AnimationEventList
     /// <summary>`AE_CL_PLAYSOUND`.</summary>
     public const int PlaySound = 15;
 
+    /// <summary>`AE_CL_CREATE_PARTICLE_EFFECT`: "effect attachtype [attachment]".</summary>
+    public const int CreateParticleEffect = 32;
+
+    /// <summary>`AE_CL_REMOVE_PARTICLE_EFFECT`: "effect [attachment]".</summary>
+    public const int RemoveParticleEffect = 46;
+
     /// <summary>`AE_CL_ENABLE_BODYGROUP`: the group its options name, to 1.</summary>
     public const int EnableBodygroup = 34;
 
