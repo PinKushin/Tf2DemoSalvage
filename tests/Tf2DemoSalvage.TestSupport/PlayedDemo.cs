@@ -227,8 +227,13 @@ public sealed class PlayedDemo
     /// <returns>The rules, or the unsent ones before an entity table.</returns>
     public SceneGameRules RulesAt(int tick) => FrameAt(tick)?.Rules ?? SceneGameRules.Unsent;
 
-    /// <summary>The seconds in one tick, as the demo's server stated them.</summary>
-    public float IntervalPerTick => AtTheEnd().IntervalPerTick;
+    /// <summary>The seconds in one tick, as the demo's server stated them, or TF2's own.</summary>
+    /// <remarks>
+    /// The pre-read's, never the played host's: asked in a loop over ticks, playing to the end for it replayed the whole
+    /// demo an ask, and `CorpusModelLightAverageTests` ran past two hours.
+    /// </remarks>
+    public float IntervalPerTick =>
+        PreRead.IntervalPerTick > 0f ? PreRead.IntervalPerTick : (float)SceneMath.Tf2TickInterval;
 
     /// <summary>The server's console variables at the demo's end.</summary>
     public ServerConVars ServerConVars => AtTheEnd().ConVars;
