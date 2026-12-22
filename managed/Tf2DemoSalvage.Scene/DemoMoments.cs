@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Container;
@@ -298,11 +299,18 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
     /// Every body the demo's corpses simulate as, from the same suppliers <see cref="PropsInto"/> draws them with (D181, above
     /// Valve): the finished walk's corpses, whose list the host's is a prefix of.
     /// </summary>
-    /// <returns>The corpses and gibs; none before the walk ends or with no class table yet.</returns>
+    /// <returns>
+    /// The corpses and gibs, none lasting past the demo: one still there at its end is <see cref="CorpseFeed.Open"/> to the
+    /// client, and a record keeps a slot for every tick it is told of. None before the walk ends or with no class table yet.
+    /// </returns>
     public IReadOnlyList<RecordedCorpse> RecordedCorpses() =>
         ClassModels?.Invoke() is { } classes && Playback.Walked is { } walked
-            ? RagdollProps.Recorded(
-                walked.Corpses, classes, Items?.Invoke(), Gibs, IntervalPerTick, Appearance?.Invoke(), Bodygroups?.Invoke(), walked.Clock)
+            ?
+            [
+                .. RagdollProps.Recorded(
+                        walked.Corpses, classes, Items?.Invoke(), Gibs, IntervalPerTick, Appearance?.Invoke(), Bodygroups?.Invoke(), walked.Clock)
+                    .Select(body => body with { LastTick = Math.Max(body.Corpse.FirstTick ?? 0, Math.Min(body.LastTick, StopTick)) }),
+            ]
             : [];
 
     /// <inheritdoc />

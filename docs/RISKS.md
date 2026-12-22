@@ -50535,6 +50535,34 @@ them. *Not looked at.*
   `StandardBlendingRules` is what turns it, and that weapon may not be drawn while its owner is watched in the eye. Ours
   follows the weapon's render handle.
 
+## B968 — opening a demo peaks at 13 GB, where beta.71 peaked at 3.7 (2026-12-21) — OPEN
+
+Measured: private bytes sampled twice a second over one `--shot` at tick 1830, first person, of
+`hudref-cp_process_f12-2026-10-17-pov.dem` (1.4 MB), Release builds on one machine.
+
+| | group G | beta.71 |
+|---|---|---|
+| peak private bytes | 13.8 GB | 3.7 GB |
+| working set after the load's collection | 3.9 GB | 1.8 GB |
+| models offered at the load | 1,151 | 206 |
+| vertices | 10.35 million | 1.59 million |
+
+The models are the engine's own precache list (the loader port, finding 118), so their number is parity and is not to be
+cut. The peak is ours: it stands during the load, before the walk starts, and the load's collection gives most of it back.
+*Not established:* what holds it; every image decoded before the first is uploaded is the first thing to look at. **No
+release until it is lower** (D285): a machine with 16 GB pages while opening any modern demo.
+
+## B967 — a corpse still there when the demo stops made its record 32 GB (2026-12-21) — FIXED
+
+Found by the UI gate: a `--shot` died out of memory, and Windows grew the page file from 58 to 77 GB. `CorpseRecord` keeps a
+slot for every tick of a corpse's life. The timeline knew when the demo ended; the client does not, so a corpse nothing
+had ended lasted to `CorpseFeed.Open`, `int.MaxValue`, and the record asked for two thousand million slots at once. It hit
+any demo that stops with a body there, when the walk finished. `DemoMoments.RecordedCorpses` now ends every body with
+the demo.
+
+**Why no suite saw it.** Every record test states its own end tick, and no component test runs the walk's corpses into a
+record. `RecordedCorpses_ACorpseThereWhenTheDemoStops_EndsWithTheDemo` does, and was red at 2,147,483,647.
+
 ## B966 — two HUD pre-roll edges where a seek's HUD is not the playthrough's (2026-12-21) — OPEN
 
 Found by Fable's review of group G. Both are D270 divergences of the HUD only, each for at most a few ticks or one frame.

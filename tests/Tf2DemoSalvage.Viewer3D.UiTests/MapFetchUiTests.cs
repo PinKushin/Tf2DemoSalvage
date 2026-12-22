@@ -39,7 +39,7 @@ public sealed class MapFetchUiTests
     private const string FetchLine = MapName + " is not installed; fetching it";
 
     /// <summary>The decode's own completion line — the fetch must come before it, from the header.</summary>
-    private const string DecodedLine = "building the position timeline took";
+    private const string DecodedLine = "pre-reading the demo took";
 
     /// <summary>The world-build line's tail: <c>world: N vertices in M material batches for a WxH viewport</c>.</summary>
     private const string WorldBuilt = "material batches for a";

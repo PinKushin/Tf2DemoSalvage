@@ -323,6 +323,27 @@ public sealed class DemoMomentsPlaybackTests
     }
 
     /// <summary>
+    /// A corpse still there when the demo stops is recorded to its last tick. The client never learns when it would have
+    /// gone (<see cref="CorpseFeed.Open"/>), and a record sized to that is two thousand million ticks: 32 GB, at once.
+    /// </summary>
+    [Test]
+    public void RecordedCorpses_ACorpseThereWhenTheDemoStops_EndsWithTheDemo()
+    {
+        DemoMoments moments = OpenedDemo.Moments(SyntheticPlayer.DemoOfACorpse(5, string.Empty));
+        using DemoPlayback playback = moments.Playback;
+        moments.ClassModels = () => _ => "models/player/medic.mdl";
+
+        while (playback.Walked is null)
+        {
+            playback.WalkFrame();
+        }
+
+        playback.Walked.Value.Corpses.ShouldHaveSingleItem().LastTick.ShouldBe(CorpseFeed.Open, "the control: nothing ended it");
+        moments.StopTick.ShouldBeGreaterThan(0);
+        moments.RecordedCorpses().ShouldHaveSingleItem().LastTick.ShouldBe(moments.StopTick);
+    }
+
+    /// <summary>
     /// D217, above the engine: a player entering with no team is drawn with the first team the demo states, once the walk
     /// ahead has read it, and never with a later one. The control is the client before the walk: no team, as TF2 has him.
     /// </summary>
