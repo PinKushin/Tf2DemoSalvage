@@ -3833,6 +3833,16 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>The first material's base texture view, so a test can tell a tail upload from a full one.</summary>
     internal unsafe nint FirstMaterialView => _textures.Count > 0 ? (nint)_textures[0].Handle : 0;
 
+    /// <summary>How many references a material's base texture view has: one a slot, so a test can tell a leak.</summary>
+    /// <param name="material">The material.</param>
+    /// <returns>The count.</returns>
+    internal uint ReferencesTo(int material)
+    {
+        _textures[material].AddRef();
+
+        return _textures[material].Release();
+    }
+
     /// <summary>Every material's base texture view, so a test can tell which share one.</summary>
     internal unsafe IReadOnlyList<nint> MaterialViews
     {
@@ -4956,7 +4966,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 assets.Textures.Count(texture => texture is { SelfIllum: not null }));
         }
 
-        Sharing(() => UploadWaters(device, context, assets));
+        UploadWaters(device, context, assets);
     }
 
     /// <summary>Uploads a map's projected triangles, replacing anything already there.</summary>

@@ -872,7 +872,20 @@ public sealed class MapAssets
     }
 
     /// <summary>A texture with its pixels in memory, for one the device first takes in the middle of play: no draw reads a disk.</summary>
-    private static MapTexture Held(MapTexture texture) => texture with { Image = texture.Image.Loaded() };
+    /// <remarks>One whose file has gone since its header was read is left as it is: its draw says what it draws instead.</remarks>
+    private static MapTexture Held(MapTexture texture)
+    {
+        try
+        {
+            return texture with { Image = texture.Image.Loaded() };
+        }
+        catch (Exception failure) when (failure is IOException or InvalidDataException)
+        {
+            Core.Diagnostics.DecodeLog.Lost("assets", "a texture's file could not be read again", failure);
+
+            return texture;
+        }
+    }
 
     /// <summary>Every compositor source, read from the map's pakfile first and then the game's, as any texture is.</summary>
     private static Dictionary<string, MapTexture> LoadCompositorTextures(

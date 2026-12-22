@@ -1120,6 +1120,11 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// <summary>Every uploaded material's base texture view (<see cref="WorldRenderer.MaterialViews"/>).</summary>
     internal IReadOnlyList<nint> MaterialViews => _world?.MaterialViews ?? [];
 
+    /// <summary>What <see cref="WorldRenderer.ReferencesTo"/> says.</summary>
+    /// <param name="material">The material.</param>
+    /// <returns>The count, zero with nothing uploaded.</returns>
+    internal uint ReferencesTo(int material) => _world?.ReferencesTo(material) ?? 0;
+
     /// <summary>What <see cref="WorldRenderer.StillShared"/> says.</summary>
     internal int StillShared => _world?.StillShared ?? 0;
 

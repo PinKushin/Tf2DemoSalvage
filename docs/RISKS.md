@@ -50535,7 +50535,7 @@ them. *Not looked at.*
   `StandardBlendingRules` is what turns it, and that weapon may not be drawn while its owner is watched in the eye. Ours
   follows the weapon's render handle.
 
-## B968 — opening a demo peaks at 13 GB, where beta.71 peaked at 3.7 (2026-12-21) — OPEN
+## B968 — opening a demo peaks at 13 GB, where beta.71 peaked at 3.7 (2026-12-21) — FIXED: the working set peaks where beta.71's does, 1 GB more is reserved
 
 Measured: private bytes sampled twice a second over one `--shot` at tick 1830, first person, of
 `hudref-cp_process_f12-2026-10-17-pov.dem` (1.4 MB), Release builds on one machine.
@@ -50590,8 +50590,8 @@ same hour, lower than the figures above:
 |---|---|---|---|
 | peak working set | 5.6 GB | 2.4 GB | 2.4 GB |
 | working set at its end | 3.6 GB | 2.4 GB | 2.0 GB |
-| peak private bytes | 9.4 GB | 4.4 GB | 3.4 GB |
-| process start to exit | 24-26 s | 24 s | 20-23 s |
+| peak private bytes | 9.4 GB | 4.4-4.8 GB | 3.4 GB |
+| process start to exit | 24-26 s | 23-24 s | 20-23 s |
 
 What is left over beta.71 is taken to be what TF2 precaches and beta.71 did not, on the device and off it: 1,151 models with
 their textures against 206, and 1,238 sounds (*interpolated*: no build of this tree with beta.71's list was measured).
@@ -50599,8 +50599,10 @@ their textures against 206, and 1,238 sounds (*interpolated*: no build of this t
 - A texture stays in its file until the device takes it (`VtfTexture.Frames`, `FileLevels`). The load reads the first 4 KB of
   one in the game's archives, which is all it decides by; the upload reads the levels: base textures and bump maps
   from every core into one array a core, the rest one at a time. A particle's or sprite's still goes up at its first
-  draw, its file read once off the draw thread after the load so that Windows has it; on f12 they are 0.9 GB, in memory
-  before this and on the device in TF2 (`MapAssets.ReadSheetsAhead`, not parity). None was let go of at a map's end; they are.
+  draw, its file read once off the draw thread after the load so that Windows usually has it; on f12 they are 0.9 GB, in memory
+  before this and on the device in TF2 (`MapAssets.ReadSheetsAhead`, not parity). That first draw still reads and copies the
+  file, from the disk if it comes before the reading ahead has. None was ever let go of; the next map's upload does now
+  (`Device3D.ReleaseSheets`, which no test reaches: it needs a window).
 - The level's materials naming one file share one texture on the device, as `FindTexture` answers one by name. Each slot had
   its own. A model loaded later still brings its own copy.
 - The device holds each strip group's vertices once and draws through indices, as the engine's mesh does. The packed list is

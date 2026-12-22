@@ -44,6 +44,7 @@ public sealed class FileTextureUploadTests
         views[2].ShouldBe(views[0]);
         views[1].ShouldNotBe(views[0]);
         target.StillShared.ShouldBe(0);
+        (target.ReferencesTo(0), target.ReferencesTo(1)).ShouldBe((2u, 1u), "one a slot, and none left by the sharing");
         (read, refused).ShouldBe((1, 2), "the control: read ahead once for both, and the gone one asked for ahead and in the walk");
     }
 

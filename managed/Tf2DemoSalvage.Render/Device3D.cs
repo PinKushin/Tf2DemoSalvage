@@ -3367,11 +3367,15 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         Lock();
 
         EnsureWorld();
-        _world.UploadTextures(_device, _context, assets);
         ReleaseSheets();
+        _world.UploadTextures(_device, _context, assets);
 
-        // Each effect's texture goes up at its first draw, from a file Windows has in memory by then (B968).
-        _ = System.Threading.Tasks.Task.Run(assets.ReadSheetsAhead);
+        // Each effect's texture goes up at its first draw, which reads its file: usually from Windows' memory after this (B968).
+        _ = System.Threading.Tasks.Task.Run(assets.ReadSheetsAhead).ContinueWith(
+            read => _render.LogWarning(read.Exception, "reading the effects' textures ahead"),
+            System.Threading.CancellationToken.None,
+            System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted,
+            System.Threading.Tasks.TaskScheduler.Default);
         _worldAssets = assets;
         DropMaterialRuns();
 
