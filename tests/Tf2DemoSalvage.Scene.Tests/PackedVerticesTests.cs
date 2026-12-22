@@ -89,7 +89,10 @@ public sealed class PackedVerticesTests
 
             foreach ((int group, int vertex) in new[] { (0, 0), (0, 1), (1, 0), (0, 0), (1, 0), (1, 1) })
             {
-                corners.Add(group, vertex, () => new PropVertex((10f * group) + vertex + by, 0f, 0f, 0f, 0f, MaterialIndex: 5 + group));
+                if (!corners.TryAdd(group, vertex))
+                {
+                    corners.Add(group, vertex, new PropVertex((10f * group) + vertex + by, 0f, 0f, 0f, 0f, MaterialIndex: 5 + group));
+                }
             }
 
             return corners;

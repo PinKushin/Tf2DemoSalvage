@@ -367,7 +367,8 @@ public sealed class VtfTexture
     /// the cheap answer and the better-looking one.
     ///
     /// Slices of the caller's file rather than copies: nothing here is mutated, and the point of
-    /// the exercise is to stop moving texture bytes around.
+    /// the exercise is to stop moving texture bytes around. From <see cref="Frames"/> they are read from the file each time
+    /// they are asked for (<see cref="FileLevels"/>).
     /// </remarks>
     public IReadOnlyList<ReadOnlyMemory<byte>> Levels { get; }
 

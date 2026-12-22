@@ -50597,8 +50597,12 @@ What is left over beta.71 is taken to be what TF2 precaches and beta.71 did not,
 their textures against 206, and 1,238 sounds (*interpolated*: no build of this tree with beta.71's list was measured).
 
 - A texture stays in its file until the device takes it (`VtfTexture.Frames`, `FileLevels`). The load reads the first 4 KB of
-  one in the game's archives, which is all it decides by; the upload reads the levels from every core, into one array a core.
-- Materials naming one file share one texture on the device, as `FindTexture` answers one by name. Each slot had its own.
+  one in the game's archives, which is all it decides by; the upload reads the levels: base textures and bump maps
+  from every core into one array a core, the rest one at a time. A particle's or sprite's still goes up at its first
+  draw, its file read once off the draw thread after the load so that Windows has it; on f12 they are 0.9 GB, in memory
+  before this and on the device in TF2 (`MapAssets.ReadSheetsAhead`, not parity). None was let go of at a map's end; they are.
+- The level's materials naming one file share one texture on the device, as `FindTexture` answers one by name. Each slot had
+  its own. A model loaded later still brings its own copy.
 - The device holds each strip group's vertices once and draws through indices, as the engine's mesh does. The packed list is
   gone from the CPU: a vertex is made as the upload reads it (`PackedVertices`).
 - An MP3 is kept as 16-bit samples, not floats, as the engine's decoder gives it (`IAudioStream::GetOutputBits`,

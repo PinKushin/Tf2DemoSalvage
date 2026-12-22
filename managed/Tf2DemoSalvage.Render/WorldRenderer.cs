@@ -2380,6 +2380,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <remarks>Each holds a reference of its own, so a slot that lets go of a view leaves it good for the next.</remarks>
     private readonly Dictionary<(object Levels, UploadedAs As), ComPtr<ID3D11ShaderResourceView>> _shared = [];
 
+    /// <summary>Whether an upload of the table is running, the only time <see cref="_shared"/> is used (<see cref="Sharing"/>).</summary>
+    private bool _sharing;
+
+    /// <summary>How many textures the last upload left for it to let go of: none, always. For a test.</summary>
+    internal int StillShared => _shared.Count;
+
     private enum UploadedAs
     {
         Raw,
@@ -2403,6 +2409,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     private ComPtr<ID3D11ShaderResourceView> Shared(
         object levels, UploadedAs read, Func<ComPtr<ID3D11ShaderResourceView>> create)
     {
+        // A first draw's own upload, a screen overlay's: nothing would let go of the table's reference (B968 review, Grok).
+        if (!_sharing)
+        {
+            return create();
+        }
+
         if (!_shared.TryGetValue((levels, read), out ComPtr<ID3D11ShaderResourceView> view))
         {
             view = create();
@@ -2470,7 +2482,15 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                     return buffer;
                 }
 
-                views[index] = CreateBlockTexture(device, texture.Width, texture.Height, texture.Image.Loaded(Into), srgb);
+                try
+                {
+                    views[index] = CreateBlockTexture(device, texture.Width, texture.Height, texture.Image.Loaded(Into), srgb);
+                }
+                catch (Exception failure) when (failure is System.IO.IOException or System.IO.InvalidDataException)
+                {
+                    // Left to the walk, which asks again and says what it draws instead (`CreateTexture`).
+                    _render.LogDebug(failure, "a texture's file did not read ahead");
+                }
 
                 if (buffer is not null)
                 {
@@ -2499,12 +2519,16 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <param name="upload">The upload.</param>
     private void Sharing(Action upload)
     {
+        _sharing = true;
+
         try
         {
             upload();
         }
         finally
         {
+            _sharing = false;
+
             foreach (ComPtr<ID3D11ShaderResourceView> view in _shared.Values)
             {
                 view.Dispose();
@@ -4932,7 +4956,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 assets.Textures.Count(texture => texture is { SelfIllum: not null }));
         }
 
-        UploadWaters(device, context, assets);
+        Sharing(() => UploadWaters(device, context, assets));
     }
 
     /// <summary>Uploads a map's projected triangles, replacing anything already there.</summary>
@@ -10127,7 +10151,17 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         bool srgb = true)
     {
         // Read from its file here, one at a time, if it is still there (B968).
-        image = image.Loaded();
+        try
+        {
+            image = image.Loaded();
+        }
+        catch (Exception failure) when (failure is System.IO.IOException or System.IO.InvalidDataException)
+        {
+            // **One texture's file gone or changed since the load costs that texture**, as it does at the load: the error
+            // texture stands in (B714).
+            DecodeLog.Lost("render", "a texture's file could not be read again; the error texture stands in", failure);
+            (width, height, image) = (ErrorTexture.Size, ErrorTexture.Size, ErrorTexture.Image());
+        }
 
         return image.IsNative
             ? CreateBlockTexture(device, width, height, image, srgb)
@@ -10248,7 +10282,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         {
             for (int face = 0; face < 6; face++)
             {
-                IReadOnlyList<ReadOnlyMemory<byte>> levels = cubeFaces[face].Image.Loaded().Levels;
+                IReadOnlyList<ReadOnlyMemory<byte>> levels = cubeFaces[face].Image.Levels;
 
                 for (int mip = 0; mip < mips; mip++)
                 {
@@ -10464,6 +10498,18 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             assets.LogWarning(
                 "a cubemap carries {Faces} faces rather than six and was not uploaded",
                 cubeFaces.Count);
+
+            return default;
+        }
+
+        try
+        {
+            cubeFaces = [.. cubeFaces.Select(face => face with { Image = face.Image.Loaded() })];
+        }
+        catch (Exception failure) when (failure is System.IO.IOException or System.IO.InvalidDataException)
+        {
+            // It costs its surfaces their shine and nothing else, as a cubemap that will not decode does.
+            assets.LogWarning(failure, "a cubemap's file could not be read again");
 
             return default;
         }

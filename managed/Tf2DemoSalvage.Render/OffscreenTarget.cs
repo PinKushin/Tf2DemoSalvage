@@ -1120,6 +1120,9 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// <summary>Every uploaded material's base texture view (<see cref="WorldRenderer.MaterialViews"/>).</summary>
     internal IReadOnlyList<nint> MaterialViews => _world?.MaterialViews ?? [];
 
+    /// <summary>What <see cref="WorldRenderer.StillShared"/> says.</summary>
+    internal int StillShared => _world?.StillShared ?? 0;
+
     /// <summary>
     /// Draws a model into whatever the renderer has bound right now, under its current camera: a water view's
     /// <c>DrawEntities</c> callback, where <see cref="DrawModelPose"/> would rebind this target's own frame (B663).

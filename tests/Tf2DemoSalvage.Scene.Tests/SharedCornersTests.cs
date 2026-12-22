@@ -7,21 +7,21 @@ public sealed class SharedCornersTests
 {
     /// <summary>
     /// Two triangles of a quad: six corners, four vertices. Read in order, by index and by count they are the six as added,
-    /// and only the four are made.
+    /// and only the four are asked for.
     /// </summary>
     [Test]
-    public void Add_CornersNamingAVertexAlreadyMade_KeepOneAndReadAsAdded()
+    public void TryAdd_CornersNamingAVertexAlreadyMade_KeepOneAndReadAsAdded()
     {
         SharedCorners corners = new(6);
         int made = 0;
 
         foreach (int vertex in new[] { 10, 11, 12, 10, 12, 13 })
         {
-            corners.Add(0, vertex, () =>
+            if (!corners.TryAdd(0, vertex))
             {
                 made++;
-                return new PropVertex(vertex, 0f, 0f, 0f, 0f, MaterialIndex: 7);
-            });
+                corners.Add(0, vertex, new PropVertex(vertex, 0f, 0f, 0f, 0f, MaterialIndex: 7));
+            }
         }
 
         (made, corners.Kept, corners.Count).ShouldBe((4, 4, 6));
@@ -34,12 +34,16 @@ public sealed class SharedCornersTests
     /// The control: within one group it was the same.
     /// </summary>
     [Test]
-    public void Add_TheSameNumberInTheNextGroup_IsAnotherVertex()
+    public void TryAdd_TheSameNumberInTheNextGroup_IsAnotherVertex()
     {
-        SharedCorners corners = new(2);
-        corners.Add(0, 10, () => new PropVertex(1f, 0f, 0f, 0f, 0f, MaterialIndex: 7));
-        corners.Add(1, 10, () => new PropVertex(1f, 0f, 0f, 0f, 0f, MaterialIndex: 8));
+        SharedCorners corners = new(3);
+        corners.Add(0, 10, new PropVertex(1f, 0f, 0f, 0f, 0f, MaterialIndex: 7));
 
-        corners.Select(corner => corner.MaterialIndex).ShouldBe([7, 8]);
+        corners.TryAdd(1, 10).ShouldBeFalse();
+        corners.Count.ShouldBe(1, "refused, so nothing was added");
+        corners.Add(1, 10, new PropVertex(1f, 0f, 0f, 0f, 0f, MaterialIndex: 8));
+        corners.TryAdd(0, 10).ShouldBeTrue("the control");
+
+        corners.Select(corner => corner.MaterialIndex).ShouldBe([7, 8, 7]);
     }
 }

@@ -490,7 +490,7 @@ public sealed unsafe class CompositorRenderer : IDisposable
                 _ => (Silk.NET.DXGI.Format.FormatBC3Typeless, Silk.NET.DXGI.Format.FormatBC3UnormSrgb, Silk.NET.DXGI.Format.FormatBC3Unorm),
             };
 
-            return WithViews(device, Blocks(device, texture, typeless), srgb, linear);
+            return WithViews(device, Blocks(device, texture with { Image = image }, typeless), srgb, linear);
         }
 
         if (image.Format is VtfFormat.Rgba16161616F)
@@ -520,7 +520,7 @@ public sealed unsafe class CompositorRenderer : IDisposable
 
     private static ComPtr<ID3D11Texture2D> Blocks(ComPtr<ID3D11Device> device, MapTexture texture, Silk.NET.DXGI.Format format)
     {
-        TextureImage image = texture.Image.Loaded();
+        TextureImage image = texture.Image;
         int levels = image.Levels.Count;
         Texture2DDesc description = new()
         {

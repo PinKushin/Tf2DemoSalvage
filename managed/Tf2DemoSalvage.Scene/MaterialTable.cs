@@ -74,7 +74,8 @@ public sealed class MaterialTable
     /// </summary>
     /// <remarks>
     /// **The table outlives the level load** (D283 group D: a model loaded later appends its materials here), so without
-    /// this every image the level load decoded stayed reachable through it after its upload, about 1.6 GB on f12.
+    /// this every image the level load decoded stayed reachable through it after its upload, about 1.6 GB on f12. Only a later
+    /// model's are in memory since B968.
     /// </remarks>
     public void ReleaseImages()
     {

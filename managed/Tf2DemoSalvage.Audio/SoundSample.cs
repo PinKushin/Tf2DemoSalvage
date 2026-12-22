@@ -17,7 +17,7 @@ namespace Tf2DemoSalvage.Audio;
 /// its sounds as MP3 and 18% as WAV, and the same weapon can be either across eras — a mixer that
 /// branched on container would carry that distinction into every downstream decision for no reason.
 ///
-/// **Float rather than the 16-bit the WAVs actually hold.** The mixer sums many sounds at once and
+/// **Mixed as float, held as 16-bit** (<see cref="Pcm16"/>). The mixer sums many sounds at once and
 /// applies a gain per sound, so intermediate values leave the source range routinely; doing that in
 /// <c>short</c> means clipping at every step rather than once at the output. This is a representation choice and not a
 /// departure from D51 — reproducing Valve's mixing is about the gains and the attenuation, not about

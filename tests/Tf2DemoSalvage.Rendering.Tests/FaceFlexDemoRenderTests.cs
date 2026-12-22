@@ -82,8 +82,17 @@ public sealed class FaceFlexDemoRenderTests
         int[] corners = Picture(target, assets, models, soldier, face: null, yaw: 180f, byCorner: true);
 
         indexed.Count(sum => sum > 0).ShouldBeGreaterThan(500, "the control: a head is drawn");
-        models.MeshOf(SoldierModel)!.Vertices.Count.ShouldBeLessThan(models.MeshOf(SoldierModel)!.Indices.Length / 2, "the control");
+        EntityModelSet.IndexedMesh mesh = models.MeshOf(SoldierModel)!;
+        mesh.Vertices.Count.ShouldBeLessThan(mesh.Indices.Length / 2, "the control");
         indexed.ShouldBe(corners);
+
+        // A baked colour is a buffer vertex's too: one of its own for each, and the same by corner.
+        float[] perVertex = [.. Enumerable.Range(0, mesh.Vertices.Count * 3).Select(at => at % 7 / 7f)];
+        float[] perCorner = [.. mesh.Indices.SelectMany(vertex => perVertex.Skip(vertex * 3).Take(3))];
+        int[] baked = Picture(target, assets, models, soldier, face: null, yaw: 180f, baked: perVertex);
+
+        baked.ShouldNotBe(indexed, "the control: the colours are drawn");
+        baked.ShouldBe(Picture(target, assets, models, soldier, face: null, yaw: 180f, byCorner: true, baked: perCorner));
     }
 
     /// <remarks>
@@ -237,7 +246,7 @@ public sealed class FaceFlexDemoRenderTests
     /// <summary>The head from one side, close up, every pixel's channel sum.</summary>
     private static int[] Picture(
         OffscreenTarget target, MapAssets assets, EntityModelSet models, ModelInstance soldier, float[]? face, float yaw,
-        FlexSlots? range = null, bool byCorner = false)
+        FlexSlots? range = null, bool byCorner = false, float[]? baked = null)
     {
         (float minX, float minY, float _, float maxX, float maxY, float maxZ) = soldier.WorldBounds;
         (float X, float Y, float Z) head = ((minX + maxX) / 2f, (minY + maxY) / 2f, maxZ - 12f);
@@ -266,6 +275,7 @@ public sealed class FaceFlexDemoRenderTests
             assets,
             light: new AmbientCube((0.3f, 0.3f, 0.3f), (0.3f, 0.3f, 0.3f), (0.3f, 0.3f, 0.3f),
                 (0.3f, 0.3f, 0.3f), (0.6f, 0.6f, 0.6f), (0.1f, 0.1f, 0.1f)),
+            bakedColours: baked,
             bones: soldier.Bones,
             flex: face,
             flexRange: range,

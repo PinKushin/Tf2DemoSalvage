@@ -656,6 +656,7 @@ public sealed class MapAssets
     /// <param name="overrideMaterials">Whole-model override materials among these, by VMT path (B325); none when null.</param>
     /// <param name="animationFrames">Each material's <c>$basetexture</c> frames by the same index, or null for none (B788).</param>
     /// <param name="engineWireframes">The engine's debug wireframe materials among these, by path (B803); none when null.</param>
+    /// <param name="particleMaterials">The particle materials, by name; none when null.</param>
     /// <returns>Assets whose every other per-material slot is empty, with an atlas holding only the reserved white texel.</returns>
     internal static MapAssets ForMaterials(
         IReadOnlyList<MapTexture?> textures,
@@ -673,7 +674,8 @@ public sealed class MapAssets
         WireframeMaterial? wireframe = null,
         IReadOnlyDictionary<string, int>? overrideMaterials = null,
         IReadOnlyList<IReadOnlyList<MapTexture>?>? animationFrames = null,
-        IReadOnlyDictionary<string, WireframeMaterial>? engineWireframes = null)
+        IReadOnlyDictionary<string, WireframeMaterial>? engineWireframes = null,
+        IReadOnlyDictionary<string, ParticleMaterial>? particleMaterials = null)
     {
         ArgumentNullException.ThrowIfNull(textures);
         ArgumentNullException.ThrowIfNull(shaders);
@@ -700,6 +702,7 @@ public sealed class MapAssets
             LocalReflections = localReflections ?? [],
             PlacedCubemaps = placedCubemaps ?? [],
             CompositorTextures = compositorTextures ?? new Dictionary<string, MapTexture>(),
+            ParticleMaterials = particleMaterials ?? EmptyMaterials,
             Wireframe = wireframe,
             EngineWireframes = engineWireframes ?? new Dictionary<string, WireframeMaterial>(StringComparer.OrdinalIgnoreCase),
             OverrideMaterials = overrideMaterials ?? new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase),
@@ -822,6 +825,55 @@ public sealed class MapAssets
     public IReadOnlyDictionary<string, MapTexture> CompositorTextures { get; init; } =
         new Dictionary<string, MapTexture>(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Reads every particle and sprite texture's file once and keeps none, so that the draw that first needs one finds it in
+    /// Windows' own file cache (B968).
+    /// </summary>
+    /// <returns>How many files' textures were read.</returns>
+    /// <remarks>
+    /// Not parity: TF2 has a precached particle system's textures on the device. Ours go up at their first draw, as before
+    /// B968, when the load held them all in memory: on f12 they are 0.9 GB there or on the device, for effects most of which
+    /// no demo shows.
+    /// </remarks>
+    public int ReadSheetsAhead()
+    {
+        byte[] buffer = [];
+        int read = 0;
+
+        byte[] Into(int bytes)
+        {
+            if (buffer.Length < bytes)
+            {
+                buffer = new byte[System.Numerics.BitOperations.RoundUpToPowerOf2((uint)bytes)];
+            }
+
+            return buffer;
+        }
+
+        foreach (TextureImage image in ParticleMaterials.Values.Concat(SpriteMaterials.Values.Select(sprite => sprite.Material))
+            .SelectMany(material => new[] { material.Sheet, material.CableBump, material.Refract?.NormalMap, material.Refract?.RefractTintTexture })
+            .OfType<MapTexture>()
+            .Select(texture => texture.Image)
+            .DistinctBy(image => image.Levels))
+        {
+            try
+            {
+                _ = image.Loaded(Into);
+                read++;
+            }
+            catch (Exception failure) when (failure is IOException or InvalidDataException)
+            {
+                // The draw asks again and says what it draws instead.
+                Core.Diagnostics.DecodeLog.Lost("assets", "an effect's texture did not read ahead", failure);
+            }
+        }
+
+        return read;
+    }
+
+    /// <summary>A texture with its pixels in memory, for one the device first takes in the middle of play: no draw reads a disk.</summary>
+    private static MapTexture Held(MapTexture texture) => texture with { Image = texture.Image.Loaded() };
+
     /// <summary>Every compositor source, read from the map's pakfile first and then the game's, as any texture is.</summary>
     private static Dictionary<string, MapTexture> LoadCompositorTextures(
         ILogger assets, GameArchives archives, PakFile pak, int maximumTextureSize, IReadOnlyCollection<string> names)
@@ -832,7 +884,7 @@ public sealed class MapAssets
         {
             if (LoadPackedTexture(assets, archives, pak, maximumTextureSize, $"materials/{name}.vtf") is { IsErrorTexture: false } texture)
             {
-                loaded[name] = texture;
+                loaded[name] = Held(texture);
             }
         }
 
@@ -1327,7 +1379,8 @@ public sealed class MapAssets
 
     /// <summary>Lets go of what the device now holds — texture pixels — keeping every other field (B407).</summary>
     /// <remarks>
-    /// **1.3 GB of an f12 load was texture mips**, kept for a re-upload only a failed upload asks for. Everything else is still
+    /// **1.3 GB of an f12 load was texture mips** until a load left them in their files (B968); a model loaded later holds its
+    /// own still, which is what goes here. They were kept for a re-upload only a failed upload asks for. Everything else is still
     /// read — the world build asks whether a material is translucent — so only the images go. A caller that needs them again
     /// reads the map again, as the engine rebuilds a texture from its file. (The 416 MB of static props baked into world space
     /// that also went here no longer exists: static props are model draws, B426.)
@@ -2793,8 +2846,9 @@ public sealed class MapAssets
                 return read.Bytes;
             }
 
+            // As a file that will not decode, which every asker of a texture already answers.
             byte[] file = packed ?? (archives is null ? null : ReadGameFile(archives, path)) ??
-                throw new FileNotFoundException("gone since the map was read", path);
+                throw new InvalidDataException($"{path} is gone since the map was read");
 
             last.SetTarget(file);
             return file;
@@ -3412,6 +3466,16 @@ public sealed class MapAssets
 
             RefractMaterial? refract = ReadRefract(assets, named, vmt, pak, archives, maximumTextureSize);
 
+            if (refract is { RefractTintTexture: { } tint })
+            {
+                refract = refract with { RefractTintTexture = Held(tint) };
+            }
+
+            if (refract is not null)
+            {
+                refract = refract with { NormalMap = Held(refract.NormalMap) };
+            }
+
             overlays[named] = new ScreenOverlayMaterial(named, refract, vmt.Proxies, vmt.NumericValues())
             {
                 NormalFrames = refract is null
@@ -3420,8 +3484,9 @@ public sealed class MapAssets
 
                 // ViewDrawFade's branch: no frame copy, translucent, not additive (see ScreenOverlayMaterial.Fade).
                 Fade = refract is null && vmt.Value("$translucent") is { } translucent && translucent.Trim() != "0" &&
-                    !vmt.IsAdditive && vmt.Value("$basetexture") is { } basetexture
-                    ? LoadPackedTexture(assets, archives, pak, maximumTextureSize, "materials/" + basetexture + ".vtf")
+                    !vmt.IsAdditive && vmt.Value("$basetexture") is { } basetexture &&
+                    LoadPackedTexture(assets, archives, pak, maximumTextureSize, "materials/" + basetexture + ".vtf") is { } fade
+                    ? Held(fade)
                     : null,
 
                 // `DrawUnderwaterOverlay`'s plain rectangle (B660), decoded only for the under-water slot that draws it.
@@ -3492,7 +3557,7 @@ public sealed class MapAssets
         // read inside the same decode.
         _ = DecodePacked(assets, archives, pak, path, file =>
         {
-            frames.AddRange(VtfTexture.Frames(FileHead.Whole(file), maximumTextureSize, Again(path, pak, archives)).Skip(1).Select(MapTexture.Of));
+            frames.AddRange(VtfTexture.Frames(FileHead.Whole(file), maximumTextureSize, _ => file).Skip(1).Select(frame => Held(MapTexture.Of(frame))));
 
             // Frame 0 is the one already read; the result is discarded, so nothing is built for it.
             return first;
@@ -3690,7 +3755,8 @@ public sealed class MapAssets
 
                 if (found is { } head && TextureReads is { } tally)
                 {
-                    tally.Record(path, head.Length, laterFrame: false);
+                    // What was read, which is not the file: the upload reads that.
+                    tally.Record(path, head.Bytes.Length, laterFrame: false);
                 }
 
                 return found;

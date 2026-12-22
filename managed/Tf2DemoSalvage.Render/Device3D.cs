@@ -696,8 +696,8 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         _world.UploadModels(_device, packed);
 
         // **The vertices are dropped from the cache once the renderer holds them** (B407): it never reads a model's vertices
-        // again after creating its buffer — its own skip is keyed on the buffer — and keeping the copy held 412 MB on f12, a
-        // second copy of `EntityModelSet`'s list. After the call rather than before, so a failed upload leaves them to retry.
+        // again after creating its buffer — its own skip is keyed on the buffer — and what makes them (`PackedVertices`) is
+        // the set's to let go of. After the call rather than before, so a failed upload leaves them to retry.
         //
         // **Skinned models' too** (finding 80): they were kept for a decal on a player, 623 MB on f12, which reads the
         // model's own corners now (`HostBodies.Skin`).
@@ -3368,6 +3368,10 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         EnsureWorld();
         _world.UploadTextures(_device, _context, assets);
+        ReleaseSheets();
+
+        // Each effect's texture goes up at its first draw, from a file Windows has in memory by then (B968).
+        _ = System.Threading.Tasks.Task.Run(assets.ReadSheetsAhead);
         _worldAssets = assets;
         DropMaterialRuns();
 
@@ -4660,19 +4664,56 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             return;
         }
 
-        // **Uploaded once per material, not per frame**: re-creating a texture sixty times a
-        // second for an effect that keeps the same material all its life is pure cost. The key
-        // is the texture instance, which `MapAssets` resolved once at load.
         bool gamma = batch.Material.GammaSpace;
-        Dictionary<MapTexture, ComPtr<ID3D11ShaderResourceView>> sheets = gamma ? _storedSheets : _particleSheets;
 
-        if (!sheets.TryGetValue(sheet, out ComPtr<ID3D11ShaderResourceView> view))
+        into.Add((Sheet(gamma ? _storedSheets : _particleSheets, sheet, srgb: !gamma), batch.Material.Blend, batch.Material.Depth, batch.Corners, batch.Material.Refract, batch.Material.CableBump, gamma, batch.Material.Overbright, batch.Material.ScalesByToneMap));
+    }
+
+    /// <summary>A particle texture on the device, uploaded the first time it is asked for.</summary>
+    /// <param name="sheets">The textures read the same way.</param>
+    /// <param name="texture">The texture.</param>
+    /// <param name="srgb">Whether it is read through the sRGB curve.</param>
+    /// <returns>The view, which <paramref name="sheets"/> keeps for the map's lifetime.</returns>
+    /// <remarks>
+    /// **Uploaded once, not per frame**: re-creating a texture sixty times a
+    /// second for an effect that keeps the same material all its life is pure cost. The key
+    /// is the image's levels, which every material of a load naming one file shares (B968).
+    /// </remarks>
+    private ComPtr<ID3D11ShaderResourceView> Sheet(
+        Dictionary<IReadOnlyList<ReadOnlyMemory<byte>>, ComPtr<ID3D11ShaderResourceView>> sheets, MapTexture texture, bool srgb)
+    {
+        if (!sheets.TryGetValue(texture.Image.Levels, out ComPtr<ID3D11ShaderResourceView> view))
         {
-            view = WorldRenderer.UploadTexture(_device, _context, sheet, srgb: !gamma);
-            sheets[sheet] = view;
+            view = WorldRenderer.UploadTexture(_device, _context, texture, srgb);
+            sheets[texture.Image.Levels] = view;
         }
 
-        into.Add((view, batch.Material.Blend, batch.Material.Depth, batch.Corners, batch.Material.Refract, batch.Material.CableBump, gamma, batch.Material.Overbright, batch.Material.ScalesByToneMap));
+        return view;
+    }
+
+    /// <summary>Lets go of the last map's particle textures, which nothing did until B968: each map's stayed for the process.</summary>
+    private void ReleaseSheets()
+    {
+        // The last frame's batches name these views, and the next frame hands its own.
+        _particleBatches.Clear();
+        _playerSpriteBatches.Clear();
+        _skyParticleBatches.Clear();
+        _waterParticleBatches.ForEach(static batches => batches.Clear());
+        _monitorParticleBatches.ForEach(static batches => batches.Clear());
+        _mainPlaced.Reset();
+        _skyPlaced.Reset();
+        _waterPlaced.ForEach(static placed => placed.Reset());
+        _monitorPlaced.ForEach(static placed => placed.Reset());
+
+        foreach (Dictionary<IReadOnlyList<ReadOnlyMemory<byte>>, ComPtr<ID3D11ShaderResourceView>> sheets in new[] { _particleSheets, _storedSheets, _refractNormals })
+        {
+            foreach (ComPtr<ID3D11ShaderResourceView> view in sheets.Values)
+            {
+                view.Dispose();
+            }
+
+            sheets.Clear();
+        }
     }
 
     /// <summary>Draws each material's particles, one pass per material.</summary>
@@ -4722,10 +4763,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             // A `Cable` material's normal map, raw like the refract one (B478); none for everything else.
             ComPtr<ID3D11ShaderResourceView> bump = default;
 
-            if (cableBump is { } bumpMap && !_refractNormals.TryGetValue(bumpMap, out bump))
+            if (cableBump is { } bumpMap)
             {
-                bump = WorldRenderer.UploadTexture(_device, _context, bumpMap, srgb: false);
-                _refractNormals[bumpMap] = bump;
+                bump = Sheet(_refractNormals, bumpMap, srgb: false);
             }
 
             _particleSprites.SetCableBump(bump);
@@ -4738,19 +4778,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 }
 
                 // UpdateRefractTexture() before EACH refracting renderable (viewrender.cpp:4609-4635), B476.
-                if (!_refractNormals.TryGetValue(refract.NormalMap, out ComPtr<ID3D11ShaderResourceView> normal))
-                {
-                    normal = WorldRenderer.UploadTexture(_device, _context, refract.NormalMap, srgb: false);
-                    _refractNormals[refract.NormalMap] = normal;
-                }
-
-                ComPtr<ID3D11ShaderResourceView> tint = default;
-
-                if (refract.RefractTintTexture is { } tinted && !_particleSheets.TryGetValue(tinted, out tint))
-                {
-                    tint = WorldRenderer.UploadTexture(_device, _context, tinted);
-                    _particleSheets[tinted] = tint;
-                }
+                ComPtr<ID3D11ShaderResourceView> normal = Sheet(_refractNormals, refract.NormalMap, srgb: false);
+                ComPtr<ID3D11ShaderResourceView> tint =
+                    refract.RefractTintTexture is { } tinted ? Sheet(_particleSheets, tinted, srgb: true) : default;
 
                 (Tf2DemoSalvage.Core.Scene.SceneFog? fog, (float X, float Y, float Z) eye) =
                     refractView ?? (Drawn.Water.WaterMainFog ?? Drawn.Feeds.WorldFog, Drawn.TranslucentEye);
@@ -4845,7 +4875,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     }
 
     /// <summary>One uploaded texture per particle material, kept for the map's lifetime.</summary>
-    private readonly Dictionary<MapTexture, ComPtr<ID3D11ShaderResourceView>> _particleSheets = [];
+    private readonly Dictionary<IReadOnlyList<ReadOnlyMemory<byte>>, ComPtr<ID3D11ShaderResourceView>> _particleSheets = [];
 
     /// <summary>One model panel's batches, reused.</summary>
     private readonly List<(
@@ -4875,13 +4905,13 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// A gamma-space material's texture, uploaded WITHOUT the sRGB curve — <c>EnableSRGBRead( false )</c> (B521) — and
     /// kept for the map's lifetime beside <see cref="_particleSheets"/>.
     /// </summary>
-    private readonly Dictionary<MapTexture, ComPtr<ID3D11ShaderResourceView>> _storedSheets = [];
+    private readonly Dictionary<IReadOnlyList<ReadOnlyMemory<byte>>, ComPtr<ID3D11ShaderResourceView>> _storedSheets = [];
 
     /// <summary>
     /// Each refract material's normal map and each cable's, uploaded raw — a bump map is a direction, not a colour
     /// (B476, B478).
     /// </summary>
-    private readonly Dictionary<MapTexture, ComPtr<ID3D11ShaderResourceView>> _refractNormals = [];
+    private readonly Dictionary<IReadOnlyList<ReadOnlyMemory<byte>>, ComPtr<ID3D11ShaderResourceView>> _refractNormals = [];
 
     private DetailSpriteRenderer? _detailSprites;
 
@@ -7970,6 +8000,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             reflection.Buffer?.Dispose();
         }
         _skyDetail.Buffer?.Dispose();
+        ReleaseSheets();
         _detailSheet.Dispose();
         _freezeTexture.Dispose();
         ReleaseDepth();

@@ -42,21 +42,30 @@ internal sealed class SharedCorners(int corners) : IReadOnlyList<PropVertex>
         return ReferenceEquals(this, other) || _indices.SequenceEqual(other._indices);
     }
 
-    /// <summary>Adds a corner, making its vertex only where its strip group has not made it.</summary>
+    /// <summary>Adds a corner whose vertex its strip group has already; false, and nothing added, where it has not.</summary>
     /// <param name="group">The strip group, whose vertices are its own: a baked colour is one of these's (<see cref="Content.Assets.StudioCorner"/>).</param>
     /// <param name="vertex">The vertex, by its number in the group.</param>
-    /// <param name="make">Makes it.</param>
-    public void Add(int group, int vertex, Func<PropVertex> make)
+    /// <returns>Whether it was added.</returns>
+    public bool TryAdd(int group, int vertex)
     {
-        ArgumentNullException.ThrowIfNull(make);
-
         if (!_made.TryGetValue((group, vertex), out int at))
         {
-            _made[(group, vertex)] = at = _vertices.Count;
-            _vertices.Add(make());
+            return false;
         }
 
         _indices.Add(at);
+        return true;
+    }
+
+    /// <summary>Adds a corner with its vertex, the first of its strip group to name it.</summary>
+    /// <param name="group">The strip group.</param>
+    /// <param name="vertex">The vertex, by its number in the group.</param>
+    /// <param name="made">The vertex itself.</param>
+    public void Add(int group, int vertex, PropVertex made)
+    {
+        _made.Add((group, vertex), _vertices.Count);
+        _indices.Add(_vertices.Count);
+        _vertices.Add(made);
     }
 
     /// <summary>Lets go of what only adding needed.</summary>

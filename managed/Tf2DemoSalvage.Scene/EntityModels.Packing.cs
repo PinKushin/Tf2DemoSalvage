@@ -791,7 +791,8 @@ public sealed partial class EntityModelSet
 
     /// <summary>Lets go of every vertex the device holds, now and after each later upload (B407).</summary>
     /// <remarks>
-    /// **655 MB on f12, read only to slice each model once for its GPU buffer.** Armed by the window once the map's own copies
+    /// **Read only once, for each model's GPU buffer**: the order of its corners and their indices, the vertices themselves being
+    /// made as they are read (B968). Armed by the window once the map's own copies
     /// are released too, because a failed world upload clears the renderer and its model buffers together, and the retry then
     /// reads the map again — whose level shutdown resets this set. Before that nothing is dropped, so a failed first upload can
     /// still retry from here. Offsets stay global, so batches already recorded keep meaning what they meant.
