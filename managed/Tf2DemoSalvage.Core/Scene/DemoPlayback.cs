@@ -984,6 +984,12 @@ public sealed class DemoPlayback : IDisposable
         }
     }
 
+    /// <summary>The walk's own host, for a probe that steps it; null before its first frame.</summary>
+    internal DemoHost? Walker => _walker;
+
+    /// <summary>How far the walk has played, in demo ticks.</summary>
+    internal int WalkedTick => _walked.Tick;
+
     /// <summary>
     /// Runs one frame of the walk, snapshotting it when due: the walk's thread calls it in a loop, and a test steps it.
     /// </summary>

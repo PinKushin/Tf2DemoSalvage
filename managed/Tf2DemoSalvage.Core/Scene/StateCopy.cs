@@ -25,19 +25,40 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// </remarks>
 internal static class StateCopy
 {
+    /// <summary>
+    /// The last copy's map from original to copy, emptied, for this thread's next: grown anew for each, it was half of what a
+    /// full match's snapshot allocated, 27 MB of 51.
+    /// </summary>
+    [ThreadStatic]
+    private static Dictionary<object, object>? _scratch;
+
     /// <summary>Copies a graph.</summary>
     /// <typeparam name="T">The root's type.</typeparam>
     /// <param name="source">The root.</param>
     /// <param name="share">Instances handed over as they are rather than copied.</param>
+    /// <param name="freeze">Whether to freeze every <see cref="PropertyBag"/> in the source first, so its copies share them.</param>
     /// <returns>The copy.</returns>
-    public static T Of<T>(T source, IReadOnlySet<object> share)
+    public static T Of<T>(T source, IReadOnlySet<object> share, bool freeze = false)
         where T : class
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(share);
 
-        return Of(source, share, prior: null, out _);
+        // Taken rather than read, so a copy within a copy would make its own.
+        Dictionary<object, object> copies = _scratch ?? new(ReferenceEqualityComparer.Instance);
+        _scratch = null;
+
+        try
+        {
+            return (T)Copy(source, share, copies, new Reuse(share, prior: null, created: null) { Freeze = freeze })!;
+        }
+        finally
+        {
+            copies.Clear();
+            _scratch = copies;
+        }
     }
+
 
     /// <summary>
     /// Copies a graph, reusing any object of an EARLIER copy whose original has not changed since (D217 step 3).

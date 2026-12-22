@@ -72,18 +72,45 @@ public sealed class ClientEntityPackets(
             _mentioned.Add(decoded.EntityIndex);
         }
 
+        // By index, as the read walks them: laid out by it rather than sorted, which every packet paid (D292).
+        ClientEntity?[] byIndex = _byIndex ??= new ClientEntity?[MaxEntities];
+        int end = 0;
+
         foreach (ClientEntity entity in list.All)
         {
             // A dormant entity left the PVS: the frame the read deltas from does not hold it, so no index preserves it.
-            if (!entity.IsDormant && !_mentioned.Contains(entity.Index) &&
-                table.TryGet(entity.Index, out EntityState? state) && state.IsVisible)
+            if (!entity.IsDormant && !_mentioned.Contains(entity.Index))
+            {
+                end = Math.Max(end, entity.Index + 1);
+
+                if (end > byIndex.Length)
+                {
+                    // No engine sends one, and a damaged demo may.
+                    Array.Resize(ref byIndex, end);
+                    _byIndex = byIndex;
+                }
+
+                byIndex[entity.Index] = entity;
+            }
+        }
+
+        for (int index = 0; index < end; index++)
+        {
+            if (byIndex[index] is { } entity && table.TryGet(index, out EntityState? state) && state.IsVisible)
             {
                 _unchanged.Add((entity, table.Resolve(state.MoveParent())));
             }
         }
 
-        _unchanged.Sort((a, b) => a.Entity.Index.CompareTo(b.Entity.Index));
+        Array.Clear(byIndex, 0, end);
     }
+
+    /// <summary>`MAX_EDICTS` (`const.h:67`), what an index is sent in.</summary>
+    private const int MaxEntities = 2048;
+
+    /// <summary>Scratch of <see cref="CollectUnchanged"/>, empty between calls.</summary>
+    [StateCopy.NotCopied]
+    private ClientEntity?[]? _byIndex;
 
     /// <summary>
     /// `CL_ReadPreserveEnt` (`0x1800a4b90`) → `CL_PreserveExistingEntity` (`0x180089510`) → `OnDataUnchangedInPVS`

@@ -1148,7 +1148,12 @@ public sealed class DemoHost : IDisposable
     /// back reloads the file). It shares the commands, the schema and the caller's callbacks, and copies the rest.
     /// </summary>
     /// <returns>The copy, to resume with <see cref="FromCheckpoint"/>; never played itself.</returns>
-    public DemoHost Checkpoint() => StateCopy.Of(this, Shared());
+    /// <remarks>
+    /// Freezes this host's property bags first, so the copy, the next one and every resume share what no write touches
+    /// between them (D217 step 4). Lost in the move to the host (<c>f48af040d</c>) until D292's: a snapshot of a full match
+    /// copied 689 bags, 9 MB of its 24.
+    /// </remarks>
+    public DemoHost Checkpoint() => StateCopy.Of(this, Shared(), freeze: true);
 
     /// <summary>A host resumed from a checkpoint, which stays untouched for the next resume.</summary>
     /// <param name="checkpoint">The checkpoint.</param>

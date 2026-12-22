@@ -130,6 +130,19 @@ public sealed class PlayerConditionConformanceTests
         Decoded(conditions: 1 << 3, list: 1 << 11).Has(PlayerConditions.Disguised).ShouldBeTrue("the bitfield is still read beside it");
     }
 
+    /// <summary>
+    /// What was last read is kept until a property is written (D292), so each tick's own conditions answer: the list alone,
+    /// then the bitfield alone, then neither.
+    /// </summary>
+    [Test]
+    public void Conditions_ChangedByALaterUpdate_AreTheLaterOnes()
+    {
+        PlayedDemo played = PlayedDemo.Build(
+            SyntheticPlayer.DemoOfConditionListOverTicks(0.015f, (100, 0, 1 << 11), (101, 1 << 3, 0), (102, 0, 0)));
+
+        new[] { 100, 101, 102 }.Select(tick => played.PlayersAt(tick)[0].Conditions.Cond).ShouldBe([1 << 11, 1 << 3, 0]);
+    }
+
     /// <summary>The first player's conditions on an authored demo with one snapshot.</summary>
     private static PlayerConditions Decoded(int conditions, int list) =>
         PlayedDemo.Build(SyntheticPlayer.DemoOfConditionListOverTicks(0.015f, (100, conditions, list)))

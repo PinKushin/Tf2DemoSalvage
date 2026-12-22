@@ -158,8 +158,8 @@ public sealed class FrameLatchedArray
             return false;
         }
 
-        float[] head = _variable.ValuesAt(info.Newer);
-        float[] previous = _variable.ValuesAt(info.Older);
+        Span<float> head = _variable.ValuesAt(info.Newer);
+        Span<float> previous = _variable.ValuesAt(info.Older);
 
         if ((int)head[LayerSequence] == (int)previous[LayerSequence])
         {
@@ -179,7 +179,7 @@ public sealed class FrameLatchedArray
             float t1 = _variable.ChangeTimeAt(info.Older);
             float t2 = _variable.ChangeTimeAt(info.Oldest);
             float num = Math.Abs(t0 - t1) > 0.001f ? (t2 - t1) / (t0 - t1) : 0f;
-            float[] oldest = _variable.ValuesAt(info.Oldest);
+            Span<float> oldest = _variable.ValuesAt(info.Oldest);
 
             oldest[LayerSequence] = head[LayerSequence];
             oldest[LayerCycle] = loops

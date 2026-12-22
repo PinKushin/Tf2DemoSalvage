@@ -2067,12 +2067,26 @@ public sealed partial class EntityState
     /// `TF_COND_CRITBOOSTED` there and never in `m_nPlayerCond` (`:1135-1139`, `tf_condition.cpp:72-78`). Its networked
     /// form is one 32-bit word, `_condition_bits` (`tf_condition.cpp:25-33`), so the OR of the two is `InCond` exactly.
     /// </remarks>
-    public PlayerConditions Conditions() => new(
-        (Integer($"{PlayerSharedTable}.m_nPlayerCond") ?? 0) | (Integer($"{ConditionListTable}._condition_bits") ?? 0),
-        Integer($"{PlayerSharedTable}.m_nPlayerCondEx") ?? 0,
-        Integer($"{PlayerSharedTable}.m_nPlayerCondEx2") ?? 0,
-        Integer($"{PlayerSharedTable}.m_nPlayerCondEx3") ?? 0,
-        Integer($"{PlayerSharedTable}.m_nPlayerCondEx4") ?? 0);
+    public PlayerConditions Conditions()
+    {
+        // Asked of each player a dozen times a frame, and six keys looked up each time: 9% of a full match's walk (D292).
+        // A write moves the sequence, and a clear the count.
+        if (_conditions is not { } held || held.Sequence != _sequence || held.Of != _properties.Count)
+        {
+            _conditions = held = (_sequence, _properties.Count, new PlayerConditions(
+                (Integer($"{PlayerSharedTable}.m_nPlayerCond") ?? 0) | (Integer($"{ConditionListTable}._condition_bits") ?? 0),
+                Integer($"{PlayerSharedTable}.m_nPlayerCondEx") ?? 0,
+                Integer($"{PlayerSharedTable}.m_nPlayerCondEx2") ?? 0,
+                Integer($"{PlayerSharedTable}.m_nPlayerCondEx3") ?? 0,
+                Integer($"{PlayerSharedTable}.m_nPlayerCondEx4") ?? 0));
+        }
+
+        return held.Conditions;
+    }
+
+    /// <summary><see cref="Conditions"/> as last read, and the write and the number of properties it was read at.</summary>
+    [StateCopy.NotCopied]
+    private (long Sequence, int Of, PlayerConditions Conditions)? _conditions;
 
     /// <summary>Which class a disguised spy appears to be — `GetDisguiseClass`, over <c>m_nDisguiseClass</c>.</summary>
     /// <remarks>
