@@ -50549,15 +50549,28 @@ Measured: private bytes sampled twice a second over one `--shot` at tick 1830, f
 
 The models are the engine's own precache list (the loader port, finding 118), so their number is parity and is not to be
 cut. The peak is ours: it stands during the load, before the walk starts, and the load's collection gives most of it back.
-*Not established:* what holds it. **No release until it is lower** (D285): a machine with 16 GB pages while opening any
-modern demo.
+**Two causes fixed (2026-12-21).** The runtime's counters, once a second over the same `--shot`, showed no full collection
+between the texture upload and the load's end:
+- About 4 GB of texture pixels were released after their upload and stood as garbage under the models and sounds. The load
+  collects once more there, on its worker, as it does at its end (D199).
+- The packed vertices were allocated twice, 1.3 GB each: the static props pack second and outgrew the first reservation.
+  Both are reserved at once (`Precache_WithStaticPropsToo_ReservesOnceForBoth`).
 
-Leads from Gemini's reading of the code, none checked or measured yet, in the order to try them:
+| the same `--shot` | before | after | beta.71 |
+|---|---|---|---|
+| peak working set | 8.8 GB | 5.3 GB | 2.8 GB |
+| peak private bytes | 13.9 GB | 10.3 GB | 3.9 GB |
+| process start to exit | not compared | 35 s | 22 s |
+
+The capture is byte-identical before and after. One run each before, two after.
+
+**Still open, and still no release (D285):** twice beta.71's memory and 13 s more to open and capture. About 4.6 GB private
+that is not in the working set is taken to be the driver's copies of the textures and vertices (*interpolated*). Leads, not
+measured:
 - `VtfTexture.DecodeCore` keeps slices of the file, so each kept level holds its whole `.vtf`, the levels skipped included.
 - `MaterialTable.ReleaseImages` and `MapAssets.ReleaseUploaded` leave some uploaded textures: light warps, blend
   modulation, second bumps, self-illumination and exponent maps, water, placed cubemaps and sky faces.
-- `EntityModelSet`'s packed vertices (10.35 million, about 1.3 GB) live through the sounds' precache; they could go up and
-  be dropped before it.
+- `WorldVertex` is 128 bytes a corner on the device, both poses in each, where most models have one pose.
 
 ## B967 — a corpse still there when the demo stops made its record 32 GB (2026-12-21) — FIXED
 

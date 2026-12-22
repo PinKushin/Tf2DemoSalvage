@@ -194,11 +194,10 @@ public sealed partial class EntityModelSet
         ArgumentNullException.ThrowIfNull(props);
         ArgumentNullException.ThrowIfNull(load);
 
-        bool added = PackCounted(props, load);
-
         // **The static props once a level, after the moment's own** — the order they were packed in when they rode the
         // draw list behind the entities every frame (finding 83 item 1).
         bool staticsNow = !_staticsPacked;
+        bool added = PackCounted(props, load, staticsNow ? StaticReserve(props, load) : 0);
 
         if (staticsNow)
         {
@@ -223,11 +222,14 @@ public sealed partial class EntityModelSet
     /// alone: a panel's load (<see cref="LoadMdl"/>) packs only its own model, as the engine's load brings one model in
     /// (B779 review 17 item 3).
     /// </remarks>
-    private bool PackCounted(IReadOnlyList<SceneProp> props, Func<string, PropModels.ModelFrames?> load)
+    /// <param name="props">What to pack.</param>
+    /// <param name="load">Reads a model in its own coordinates, or answers null.</param>
+    /// <param name="still">Vertices the pack after this one will add, reserved with this one's.</param>
+    private bool PackCounted(IReadOnlyList<SceneProp> props, Func<string, PropModels.ModelFrames?> load, int still = 0)
     {
         long packAt = System.Diagnostics.Stopwatch.GetTimestamp();
         int before = Count;
-        bool added = PackModels(props, load);
+        bool added = PackModels(props, load, still);
 
         if (added)
         {
@@ -260,12 +262,32 @@ public sealed partial class EntityModelSet
     /// </summary>
     internal const int PackHeadroom = 65_536;
 
+    /// <summary>
+    /// The vertices the level's static props add past <paramref name="props"/>'s own models. Reserved with those (B968):
+    /// packed second, they outgrew the first reservation, and the whole list, 1.3 GB on cp_process, was copied into another.
+    /// </summary>
+    private int StaticReserve(IReadOnlyList<SceneProp> props, Func<string, PropModels.ModelFrames?> load)
+    {
+        HashSet<string> counted = new(props.Where(CanDraw).Select(prop => prop.ModelPath), _byModel.Comparer);
+        int vertices = 0;
+
+        foreach (SceneProp prop in _staticProps)
+        {
+            if (CanDraw(prop) && !_byModel.ContainsKey(prop.ModelPath) && counted.Add(prop.ModelPath) && load(prop.ModelPath) is { } model)
+            {
+                vertices += model.Geometry.Sum(frame => frame.Count) + (model.ShadowGeometry?.Sum(frame => frame.Count) ?? 0);
+            }
+        }
+
+        return vertices;
+    }
+
     /// <summary><see cref="Add(IReadOnlyList{SceneProp}, Func{string, PropModels.ModelFrames?})"/>'s body, for one list.</summary>
-    private bool PackModels(IReadOnlyList<SceneProp> props, Func<string, PropModels.ModelFrames?> load)
+    private bool PackModels(IReadOnlyList<SceneProp> props, Func<string, PropModels.ModelFrames?> load, int still)
     {
         bool added = false;
         List<(SceneProp Prop, PropModels.ModelFrames Model, List<List<WorldBatch>> Frames)> loaded = [];
-        int reserve = 0;
+        int reserve = still;
 
         foreach (SceneProp prop in props)
         {

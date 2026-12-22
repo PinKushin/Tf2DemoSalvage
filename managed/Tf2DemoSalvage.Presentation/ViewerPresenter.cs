@@ -1237,6 +1237,20 @@ public sealed partial class ViewerPresenter : IDisposable
         return values;
     }
 
+    /// <summary>One full collection that hands a load's dead large objects back to Windows (D199).</summary>
+    /// <returns>The milliseconds it took.</returns>
+    private static double CollectTheLoadsGarbage()
+    {
+        long collectAt = Stopwatch.GetTimestamp();
+        System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+#pragma warning disable S1215 // The owner chose this collection (D199): the load's dead gigabytes stay committed without it.
+        // Aggressive, not Forced: Forced left 8.7 GB committed on z1800 (working set 9.6 GB against a 4.5 GB live heap);
+        // Aggressive also decommits the freed regions, which is what hands them back to Windows.
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+#pragma warning restore S1215
+        return Stopwatch.GetElapsedTime(collectAt).TotalMilliseconds;
+    }
+
     /// <summary>The map read behind the barrier, and the demo shown in the same marshal that lowers it.</summary>
     /// <param name="ticket">The load's ticket.</param>
     /// <param name="path">The demo.</param>
@@ -1302,6 +1316,10 @@ public sealed partial class ViewerPresenter : IDisposable
                 // a crowd of props came into view — measured 2026-08-24. Inside this Task.Run
                 // and before `_readingMap` is cleared, so it runs on the worker behind the
                 // barrier that already holds the render loop off during a map read (B146).
+                // **The level's textures are on the device by now, and their pixels are garbage** (B968): about 4 GB that no
+                // collection visits before the load ends, under everything the models and sounds add. Handed back first, as
+                // the load's end does (D199).
+                CollectTheLoadsGarbage();
                 DemoModels.Precache(_models, decoded.PreRead?.Precached, decoded.Items, game, _renderLog);
 
                 // Same timing, same reason, and the audio path is where the cost actually
@@ -1765,14 +1783,7 @@ public sealed partial class ViewerPresenter : IDisposable
         // **One blocking, compacting collection first** (D199, B433). A load allocates many GB and reaches few gen2
         // collections, so the dead half stayed committed and the line reported it as if live. Collected here, the
         // working set gives it back and the heap figure is the live set. Paid once per load, about a second.
-        long collectAt = Stopwatch.GetTimestamp();
-        System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
-#pragma warning disable S1215 // The owner chose this collection (D199): the load's dead gigabytes stay committed without it.
-        // Aggressive, not Forced: Forced left 8.7 GB committed on z1800 (working set 9.6 GB against a 4.5 GB live heap);
-        // Aggressive also decommits the freed regions, which is what hands them back to Windows.
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-#pragma warning restore S1215
-        double collectMs = Stopwatch.GetElapsedTime(collectAt).TotalMilliseconds;
+        double collectMs = CollectTheLoadsGarbage();
 
         GCMemoryInfo heap = GC.GetGCMemoryInfo(GCKind.FullBlocking);
         // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410

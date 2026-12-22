@@ -64,6 +64,27 @@ public sealed class PackedVerticesTests
     }
 
     /// <remarks>
+    /// **The level's static props are in the same reservation** (B968): packed in a second pass, they outgrew the first's by
+    /// more than the headroom on cp_process and the whole list, 1.3 GB, was copied into another. A static prop's model that
+    /// the first pass already packs is counted once, so four models of four corners reserve sixteen.
+    /// </remarks>
+    [Test]
+    public void Precache_WithStaticPropsToo_ReservesOnceForBoth()
+    {
+        static SceneProp Static(string path) => new(-1, path, SceneModelKind.Studio, new ScenePose());
+        EntityModelSet models = new()
+        {
+            Geometry = Skinned,
+            StaticProps = [Static("models/a.mdl"), Static("models/d.mdl"), Static("models/d.mdl")],
+        };
+
+        models.Precache(["models/a.mdl", "models/b.mdl", "models/c.mdl"]);
+
+        models.Vertices.Count.ShouldBe(16, "the control: the static prop's own model packed too, once");
+        models.VertexBytes.ShouldBe((16L + EntityModelSet.PackHeadroom) * System.Runtime.CompilerServices.Unsafe.SizeOf<WorldVertex>());
+    }
+
+    /// <remarks>
     /// **A model panel's flexed mesh is spread over the order the set packed** (B779): the panels reach the set as their
     /// <see cref="Hud.IMdlCache"/>, and a face in any other order moves the wrong vertices. Packing groups the corners by
     /// material, so buffer vertices 0..3 carry corners 0, 2, 1, 3; a model never packed answers none.
