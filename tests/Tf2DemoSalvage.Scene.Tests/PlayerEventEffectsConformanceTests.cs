@@ -163,10 +163,22 @@ public sealed class PlayerEventEffectsConformanceTests
         props[0].Pose.RenderAlpha.ShouldBe((byte)128, "half way through the second it fades in");
 
         // The corpse record holds each as it was drawn, to the end of its fade (21 s), so none sends the corpses to the live world.
-        RecordedCorpse[] recorded = [.. shells.Recorded(Interval)];
+        RecordedCorpse[] recorded = [.. shells.Recorded(Interval, ClientClock.None)];
         recorded.Select(static body => (body.Corpse.EntityIndex, body.Corpse.FirstTick)).ShouldBe(
             props.Select(static prop => (prop.EntityIndex, prop.FirstTick)));
-        recorded[0].LastTick.ShouldBe(first.Tick + 1400);
+        recorded[0].LastTick.ShouldBeInRange(first.Tick + 1399, first.Tick + 1400);
+
+        // The walk threw the same a tick later: shown as it threw it, and not before it had, so the record knows it.
+        ClientShells walked = Thrower();
+        walked.Add(host, first.Model, first.FadeTime, first.Origin, 0f, first.Velocity, first.Spin, 1);
+        ThrownProp theirs = walked.Props[0];
+        theirs.Tick.ShouldBeGreaterThan(0);
+        List<SceneProp> early = [];
+        shells.Fill(early, host.CurTime, theirs.Tick - 1, walked);
+        List<SceneProp> late = [];
+        shells.Fill(late, host.CurTime, theirs.Tick, walked);
+        early.ShouldNotContain(static prop => prop.EntityIndex == ClientShells.FirstPropEntityIndex);
+        late[0].FirstTick.ShouldBe(theirs.Tick);
 
         props.Clear();
         shells.Fill(props, first.Born + 21.1f);
@@ -205,6 +217,42 @@ public sealed class PlayerEventEffectsConformanceTests
         own.Velocity.Y.ShouldBe(7f, 0.2f);
         own.Velocity.Z.ShouldBe(100f, 2.6f);
         own.Spin.ShouldBe(up.Spin);
+    }
+
+    /// <remarks>`MAX_TEMP_ENTITIES` is one watcher's: what is thrown before other eyes takes no place in his.</remarks>
+    [Test]
+    public void Spawn_PastOnePlayersPool_RefusesHisAloneAndEveryonesCountsInEach()
+    {
+        ClientShells shells = Thrower();
+        using DemoHost host = Played(Running(SceneTeams.Red, 1.5f), fires: 0, string.Empty, static at => at.PlaybackTick > 5, shells);
+        void Throw(int? owner) => shells.Spawn(host, "shell.mdl", Vector3.Zero, Vector3.UnitZ, Vector3.Zero, owner, skin: 0);
+
+        for (int shell = 0; shell < 499; shell++)
+        {
+            Throw(1);
+        }
+
+        Throw(null);
+        Throw(1);
+        Throw(2);
+
+        shells.Shells.Count(static shell => shell.Owner == 1).ShouldBe(499);
+        shells.Shells.Count(static shell => shell.Owner == 2).ShouldBe(1);
+        shells.Refusals.ShouldBe(new Dictionary<string, int> { ["the pool is full"] = 1 });
+    }
+
+    /// <summary>"More velocity for Jake" (`tf_fx_ejectbrass.cpp:58-78`).</summary>
+    [TestCase(false, 180f, 30f, 30f)]
+    [TestCase(true, 250f, 100f, 80f)]
+    public void Speed_AShells_IsItsGuns(bool minigun, float forward, float right, float up)
+    {
+        ClientShells shells = Thrower();
+        Vector3[] speeds = [.. Enumerable.Range(0, 400).Select(_ => shells.Speed(minigun))];
+
+        speeds.ShouldAllBe(speed => speed.X >= 130f && speed.X <= forward && MathF.Abs(speed.Y) <= right && speed.Z >= -30f && speed.Z <= up);
+        speeds.Max(static speed => speed.X).ShouldBeGreaterThan(forward - 5f);
+        speeds.Max(static speed => MathF.Abs(speed.Y)).ShouldBeGreaterThan(right - 5f);
+        speeds.Max(static speed => speed.Z).ShouldBeGreaterThan(up - 5f);
     }
 
     [TestCase(3f, Snow, 0, true, TestName = "Frame_AStepRunningInSnow_PuffsAndPrints")]

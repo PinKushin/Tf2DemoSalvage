@@ -2835,7 +2835,8 @@ public sealed class BurstEffects
         // **What a player's animation makes is seen from outside him alone**: the view in his eyes takes his render handle, and
         // `DoAnimationEvents` returns for one with none (`c_baseanimating.cpp:3567-3572`). The one made for his eyes is the
         // other way about. By where the view is now, as the shells are, since nothing says where it was before a seek.
-        if (dispatch.System is not null && (_frame.FirstPerson && _frame.Followed == dispatch.Entity) != dispatch.InEyesOf is not null)
+        if (dispatch.System is not null &&
+            (_frame.FirstPerson && _frame.Followed == (dispatch.Bearer ?? dispatch.Entity)) != dispatch.InEyesOf is not null)
         {
             return null;
         }

@@ -403,7 +403,7 @@ public sealed class ClientEntityPackets(
             ReceivePlayer(entity, state, table);
             ReceiveOwnAttributes(entity, state);
             entity.OffHandWeapon = table.Resolve(state.OffHandWeaponHandle());
-            entity.DisguiseTarget = table.Resolve(state.Integer("DT_TFPlayerShared.m_hDisguiseTarget"));
+            entity.DisguiseTarget = table.Resolve(state.DisguiseTargetHandle());
             entity.AirDash = state.AirDash();
             entity.TauntIndex = state.Integer("DT_TFPlayerShared.m_iTauntIndex") ?? 0;
             entity.Observing = (state.ObserverMode() ?? 0, table.Resolve(state.ObserverTargetHandle()));

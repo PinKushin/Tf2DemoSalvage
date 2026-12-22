@@ -210,15 +210,21 @@ public static class RagdollProps
         // either way lands where the emission does, through the second of fade as well (B409). Not bounded by the ragdoll
         // entity's end: a piece is its own client entity and outlives it (B746). The walk starts two ticks short of the
         // arithmetic end, so a long fade is a few steps; a fade that is no number lasts the entity, as no clock does.
-        if (!float.IsFinite(fadeTime))
-        {
-            return corpse.LastTick;
-        }
+        return float.IsFinite(fadeTime) ? LastTickOf(corpse.FirstTick, fadeTime, intervalPerTick, clock) : corpse.LastTick;
+    }
 
+    /// <summary>The last tick a client-side prop is there: where its fade runs out on the client's clock.</summary>
+    /// <param name="made">The tick it was made at.</param>
+    /// <param name="fadeTime">Its fade time, a number.</param>
+    /// <param name="intervalPerTick">Seconds per tick, above 0.</param>
+    /// <param name="clock">The client's clock.</param>
+    /// <returns>The tick; the largest for one held by a pause never lifted.</returns>
+    internal static int LastTickOf(int made, float fadeTime, float intervalPerTick, ClientClock clock)
+    {
         // Walked in client ticks since the death, then carried to the last demo tick at that age: a server pause holds the
         // fade's clock (B880 review 14, item 1), so the piece stays as many more demo ticks as the pause held.
         double ends = Math.Floor((fadeTime + FadeOutSeconds) / intervalPerTick) - 2d;
-        int age = (int)Math.Clamp(ends, 0d, int.MaxValue - (double)corpse.FirstTick - 1d);
+        int age = (int)Math.Clamp(ends, 0d, int.MaxValue - (double)made - 1d);
 
         while (Fading(fadeTime, (double)(age + 1) * intervalPerTick) > 0f)
         {
@@ -227,8 +233,8 @@ public static class RagdollProps
 
         // Released the first frame curtime reaches its death time (`physpropclientside.cpp:412-415`) and never back: a slam's
         // back-step after the death holds the piece longer, a fall ends it sooner (B880 review 14, item 5).
-        double born = clock.CurTickAt(corpse.FirstTick);
-        int last = corpse.FirstTick;
+        double born = clock.CurTickAt(made);
+        int last = made;
 
         while (clock.CurTickAt(last + 1) - born < age + 1)
         {

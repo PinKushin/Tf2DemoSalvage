@@ -2959,6 +2959,9 @@ public sealed partial class EntityState
     /// </remarks>
     public int? ObserverTarget() => Slot(Integer($"{BasePlayerTable}.m_hObserverTarget"));
 
+    /// <summary>`m_Shared.m_hDisguiseTarget` raw, serial included; null when unsent.</summary>
+    public int? DisguiseTargetHandle() => Integer($"{PlayerSharedTable}.m_hDisguiseTarget");
+
     /// <summary>`m_hObserverTarget` raw, serial included, for <see cref="EntityStateTable.Resolve"/> (B873 review 2).</summary>
     /// <remarks>`GetObserverTarget()` is an `EHANDLE`, which compares the serial against the slot's occupant.</remarks>
     public int? ObserverTargetHandle() => Integer($"{BasePlayerTable}.m_hObserverTarget");

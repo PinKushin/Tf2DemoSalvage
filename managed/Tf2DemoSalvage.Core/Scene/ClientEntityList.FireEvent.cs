@@ -120,7 +120,8 @@ public sealed partial class ClientEntityList
         // `iAttachment = -1` until one is named (`c_baseanimating.cpp:3895`).
         Particles.Create(
             entity.Index, system, attach, attachment ?? -1, FrameTick, viewModel,
-            attach == AttachAbsOrigin ? (entity.LocalOrigin, entity.LocalAngles) : default);
+            attach == AttachAbsOrigin ? (entity.LocalOrigin, entity.LocalAngles) : default,
+            entity.IsPlayer ? null : BodyOwnerOf(entity)?.Index);
     }
 
     /// <summary>`C_TFPlayer::ModifyEventParticles` (`c_tf_player.cpp:11231-11245`): a scout's third jump puffs otherwise.</summary>

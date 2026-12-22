@@ -75,6 +75,9 @@ public readonly record struct SceneEffectDispatch(
 
     /// <summary>The player whose eyes the view must be in for the client to have made it at all; null for one made whoever watches.</summary>
     public int? InEyesOf { get; init; }
+
+    /// <summary>For one an item's animation event created, the player it is on, whose eyes it is not drawn from either; else null.</summary>
+    public int? Bearer { get; init; }
 }
 
 /// <summary>What a view model's particle event needs that only the install and the view know (B963).</summary>
@@ -242,6 +245,7 @@ public sealed class EffectDispatchFeed
     /// <param name="tick">The tick of the frame creating it.</param>
     /// <param name="viewModel">What a view model's needs, else null.</param>
     /// <param name="at">`GetAbsOrigin()` and the angles `GetVectors` turns by, where one that does not follow stays.</param>
+    /// <param name="bearer">The player an item is on, or null.</param>
     internal void Create(
         int entity,
         string system,
@@ -249,11 +253,13 @@ public sealed class EffectDispatchFeed
         int attachment,
         int tick,
         ViewModelEffect? viewModel = null,
-        ((float X, float Y, float Z) Origin, (float X, float Y, float Z) Angles) at = default)
+        ((float X, float Y, float Z) Origin, (float X, float Y, float Z) Angles) at = default,
+        int? bearer = null)
     {
         Create(new SceneEffectDispatch(
             tick, -1, at.Origin, default, default, at.Angles, FromEntity, 0f, attachment, -1, 0, attach, -1, entity, 0)
         {
+            Bearer = bearer,
             System = system,
             OnViewModel = viewModel,
         });

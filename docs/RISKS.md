@@ -36136,7 +36136,7 @@ to declare either; every reader of a drawn sequence already wraps it into its sh
 **Fix:** both as the engine computes them. `ParticleRandomConformanceTests.Whole_AnUpperBoundBelowTheLower_ComputesTheEnginesDraw`
 (5 and 2 give 5 below a half and 4 above; this test asserted 5 for both before) and
 `ParticleEffectConformanceTests.Step_ABurstMinimumAboveItsCount_EmitsTheEnginesDraw` (3 and 5 give 5). Both reddened
-when sabotaged back.
+when sabotaged back. **The burst half was wrong** (B970): `InitParams` swaps the two first, so 3 and 5 draw from 3 to 5.
 
 ## B466 — the round timer floated two `+m:ss` deltas where the engine floats ten — FIXED 2026-10-04
 

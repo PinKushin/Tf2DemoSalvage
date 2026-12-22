@@ -175,7 +175,7 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
 
     private int _propsThrown;
 
-    /// <summary>Every physics prop thrown so far, oldest first, a faded one too: a demo throws a handful, and the corpse record needs each.</summary>
+    /// <summary>Every physics prop thrown so far, oldest first, a faded one too, which the corpse record needs.</summary>
     public IReadOnlyList<ThrownProp> Props => _props;
 
     /// <summary>
@@ -183,11 +183,14 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
     /// (`CollisionEvent::ShouldCollide`, B409): one the record did not know would send every corpse back to the live world.
     /// </summary>
     /// <param name="intervalPerTick">Seconds per tick.</param>
+    /// <param name="clock">The client's clock, which a pause holds and a fade with it.</param>
     /// <returns>Each at its throw, with the last tick it is there.</returns>
-    public IEnumerable<RecordedCorpse> Recorded(float intervalPerTick) =>
+    public IEnumerable<RecordedCorpse> Recorded(float intervalPerTick, ClientClock clock) =>
         _props.Select(prop => new RecordedCorpse(
             SceneProp(prop, fading: 1f),
-            prop.FadeTime > 0f && intervalPerTick > 0f ? prop.Tick + (int)MathF.Ceiling((prop.FadeTime + 1f) / intervalPerTick) : int.MaxValue));
+            prop.FadeTime > 0f && intervalPerTick > 0f
+                ? RagdollProps.LastTickOf(prop.Tick, prop.FadeTime, intervalPerTick, clock)
+                : int.MaxValue));
 
     /// <summary>`random`, the client's own stream.</summary>
     private readonly UniformRandomStream _random = new();
@@ -298,23 +301,25 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
             return;
         }
 
-        Vector3 velocity = (_random.RandomFloat(130f, 180f) * port.Forward) +
-            (_random.RandomFloat(-30f, 30f) * port.Right) +
-            (_random.RandomFloat(-30f, 30f) * port.Up);
+        Vector3 velocity = Speed(weapon.IsMinigun);
+        Spawn(
+            host, model, port.At, port.Up,
+            (velocity.X * port.Forward) + (velocity.Y * port.Right) + (velocity.Z * port.Up),
+            owner.Index, skin: 0);
+    }
 
-        // "More velocity for Jake" (`tf_fx_ejectbrass.cpp:72-78`), drawn over the first.
-        if (weapon.IsMinigun)
-        {
-            velocity = (_random.RandomFloat(130f, 250f) * port.Forward) +
-                (_random.RandomFloat(-100f, 100f) * port.Right) +
-                (_random.RandomFloat(-30f, 80f) * port.Up);
-        }
-
-        Spawn(host, model, port.At, port.Up, velocity, owner.Index, skin: 0);
+    /// <summary>A shell's speed forward, right and up (`tf_fx_ejectbrass.cpp:58-78`).</summary>
+    /// <param name="minigun">Whether a minigun throws it: "More velocity for Jake", drawn over the first.</param>
+    internal Vector3 Speed(bool minigun)
+    {
+        Vector3 speed = new(_random.RandomFloat(130f, 180f), _random.RandomFloat(-30f, 30f), _random.RandomFloat(-30f, 30f));
+        return minigun
+            ? new Vector3(_random.RandomFloat(130f, 250f), _random.RandomFloat(-100f, 100f), _random.RandomFloat(-30f, 80f))
+            : speed;
     }
 
     /// <summary>`SpawnTempModel` as both callbacks have it: end up, `FTENT_FADEOUT | FTENT_GRAVITY | FTENT_COLLIDEALL | FTENT_ROTATE`.</summary>
-    private void Spawn(DemoHost host, string model, Vector3 at, Vector3 up, Vector3 velocity, int? owner, int skin)
+    internal void Spawn(DemoHost host, string model, Vector3 at, Vector3 up, Vector3 velocity, int? owner, int skin)
     {
         // The pool holds what one watcher sees: his own eyes' shells and everyone's cigarettes.
         if (_shells.Count(shell => shell.Owner is null || shell.Owner == owner) >= MostShells)
@@ -404,7 +409,7 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
         }
     }
 
-    private void Add(DemoHost host, string model, float fadeTime, Vector3 origin, float yaw, Vector3 velocity, Vector3 spin, int skin) =>
+    internal void Add(DemoHost host, string model, float fadeTime, Vector3 origin, float yaw, Vector3 velocity, Vector3 spin, int skin) =>
         _props.Add(new ThrownProp(_propsThrown++, model, host.PlaybackTick, host.CurTime, fadeTime, origin, yaw, velocity, spin, skin));
 
     /// <summary>`AngleVectors`.</summary>
@@ -539,7 +544,12 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
     /// <summary>Adds the shells and the thrown props to a frame's props.</summary>
     /// <param name="into">The props.</param>
     /// <param name="seconds">The frame's `gpGlobals->curtime`, which a thrown prop fades on.</param>
-    public void Fill(ICollection<SceneProp> into, float seconds)
+    /// <param name="tick">The tick shown.</param>
+    /// <param name="walked">
+    /// The finished walk's, whose throws the corpse record holds, or null. The same throw a frame of another length earlier or
+    /// later is another tick, which the record would not know: a prop is shown as the walk threw it, from the walk's tick on.
+    /// </param>
+    public void Fill(ICollection<SceneProp> into, float seconds, double tick = double.MaxValue, ClientShells? walked = null)
     {
         ArgumentNullException.ThrowIfNull(into);
 
@@ -570,9 +580,12 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
         foreach (ThrownProp prop in _props)
         {
             float fading = prop.FadeTime > 0f ? RagdollProps.Fading(prop.FadeTime, seconds - prop.Born) : 1f;
-            if (fading > 0f)
+            ThrownProp thrown = walked is not null && prop.Index < walked._props.Count && walked._props[prop.Index].Model == prop.Model
+                ? walked._props[prop.Index]
+                : prop;
+            if (fading > 0f && thrown.Tick <= tick)
             {
-                into.Add(SceneProp(prop, fading));
+                into.Add(SceneProp(thrown, fading));
             }
         }
     }

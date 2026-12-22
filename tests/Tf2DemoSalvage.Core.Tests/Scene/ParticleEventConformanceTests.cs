@@ -142,6 +142,23 @@ public sealed class ParticleEventConformanceTests
         list.Particles.Created.ShouldHaveSingleItem().Origin.X.ShouldBe(x);
     }
 
+    /// <remarks>His weapon is no more drawn from his eyes than he is, so its event's effect says whose it is.</remarks>
+    [Test]
+    public void Simulate_AHeldWeaponsParticleEvent_NamesWhoHoldsIt()
+    {
+        ClientEntityList list = new(_ => true, _ => Firing(("AE_CL_CREATE_PARTICLE_EFFECT", "puff start_at_origin")));
+        ClientEntity player = Placed(list, 1);
+        player.IsPlayer = true;
+        ClientEntity weapon = Placed(list, 9);
+        weapon.IsTfWeapon = true;
+        weapon.WeaponOwner = 1;
+
+        Cross(list, weapon);
+
+        SceneEffectDispatch made = list.Particles.Created.ShouldHaveSingleItem();
+        (made.Entity, made.Bearer).ShouldBe((9, 1));
+    }
+
     [TestCase("drink_spray", 1)]
     [TestCase("elsewhere", 0)]
     public void Simulate_AViewModelsRemoveEvent_StopsTheSystemOnThatAttachmentAlone(string attachment, int stopped)
