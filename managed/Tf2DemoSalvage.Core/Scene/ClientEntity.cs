@@ -1241,9 +1241,13 @@ public sealed class ClientEntity
     /// predicted from, and holding whatever last filled it. Each keeps the copied fields, both origins and the velocity
     /// (`c_baseentity.cpp:498`, `:519`, `:523`). Null until `InitPredictable` fills
     /// them; an entity made predictable without it restores the original from one. These are the buffers; a slot reaches
-    /// one through <see cref="_slotBuffers"/>.
+    /// one through <see cref="_slotBuffers"/>. **Only a predicted entity has them**, as `InitPredictable` allocates them and
+    /// `ShutdownPredictable` frees them (`c_baseentity.cpp:4569`, `:4553`): made for every entity they were 40 KB each in
+    /// every snapshot, 351 MB on f12 (B968).
     /// </summary>
-    private readonly PredictedSlot?[] _predictedFrames = new PredictedSlot?[CommandBuffer.MultiplayerBackup];
+    private PredictedSlot?[]? _predictedFrames;
+
+    private PredictedSlot?[] AllocatedFrames => _predictedFrames ??= new PredictedSlot?[CommandBuffer.MultiplayerBackup];
 
     /// <summary>
     /// Which buffer each slot points at: `m_pIntermediateData` is an array of pointers that the shift moves
@@ -1347,10 +1351,10 @@ public sealed class ClientEntity
     }
 
     /// <summary>`SaveData( i, PC_EVERYTHING )` (`StorePredictionResults`, `prediction.cpp:1646`): slot <paramref name="slot"/> now.</summary>
-    internal void StorePredicted(int slot) => _predictedFrames[_slotBuffers[slot % CommandBuffer.MultiplayerBackup]] = SavePredictedSlot();
+    internal void StorePredicted(int slot) => AllocatedFrames[_slotBuffers[slot % CommandBuffer.MultiplayerBackup]] = SavePredictedSlot();
 
     /// <summary>`GetPredictedFrame` (`c_baseentity.cpp:5262-5272`): the slot at <paramref name="slot"/> modulo the backup.</summary>
-    internal PredictedSlot? PredictedFrame(int slot) => _predictedFrames[_slotBuffers[slot % CommandBuffer.MultiplayerBackup]];
+    internal PredictedSlot? PredictedFrame(int slot) => _predictedFrames?[_slotBuffers[slot % CommandBuffer.MultiplayerBackup]];
 
     /// <summary>
     /// `InitPredictable`'s copy (`c_baseentity.cpp:4561-4585`): the original saved, then copied into every slot, "so we
@@ -1361,7 +1365,7 @@ public sealed class ClientEntity
         PredictedSlot initial = SavePredictedSlot();
         OriginalPredicted = initial;
         ResetSlotBuffers();
-        System.Array.Fill(_predictedFrames, initial);
+        System.Array.Fill(AllocatedFrames, initial);
     }
 
     /// <summary>
@@ -1397,7 +1401,7 @@ public sealed class ClientEntity
     internal void DestroyPredicted()
     {
         ResetSlotBuffers();
-        System.Array.Clear(_predictedFrames);
+        _predictedFrames = null;
         OriginalPredicted = null;
     }
 

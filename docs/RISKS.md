@@ -50576,7 +50576,15 @@ the picture still byte-identical. From a sampled trace of it:
 - A snapshot copied 35,000 objects, 23,000 of them the precache entries, their tables' bytes and the event schema, which
   nothing writes once read: 70 to 30 ms each, 32 to 19-25 MB.
 
-**Still open, and still no release (D285):** twice beta.71's memory. About 4.6 GB private
+**What stays is 0.8 GB less (2026-12-22)**, same `--shot`, picture still byte-identical: working set at its end 4.4 to 3.6 GB
+(beta.71 2.1), live heap after the load 3.5 to 2.6 GB, peak working set 5.2 to 5.6 GB, now in the texture reads.
+- A model's corners are its vertices and an index a corner, as the `.vvd` and `.vtx` have them (`SharedCorners`): 10.35
+  million corners of 128 bytes were 1.3 GB.
+- Only a predicted entity has the 90 slots `InitPredictable` allocates (`c_baseentity.cpp:4569`). Every entity of every
+  snapshot had them, 40 KB each: a snapshot is 13 MB and 20 ms, from 32 and 70.
+
+**Still open, and still no release (D285):** twice beta.71's memory. Next, by size: every texture is decoded before the first
+is uploaded (the peak), and the device's vertices are a corner each as the CPU's were (1.3 GB). About 4.6 GB private
 that is not in the working set is taken to be the driver's copies of the textures and vertices (*interpolated*). Leads, not
 measured:
 - `VtfTexture.DecodeCore` keeps slices of the file, so each kept level holds its whole `.vtf`, the levels skipped included.

@@ -1205,7 +1205,7 @@ public static class PropModels
             for (int slot = 0; slot < slots; slot++)
             {
                 StudioSkeleton posed = skeletons[slot];
-                List<PropVertex> frame = new(cornersPerFrame);
+                SharedCorners frame = new(cornersPerFrame);
 
                 // **The two files paired mesh by mesh, said once per model.** `meshes` comes from
                 // the .vtx and `model.Meshes` from the .mdl, and they are matched by POSITION — so
@@ -1251,9 +1251,12 @@ public static class PropModels
                         continue;
                     }
 
+                    frame.NextMesh();
+                    int painted = materialByMesh[index];
+
                     foreach (StudioCorner corner in meshes[index])
                     {
-                        frame.Add(CornerOf(mesh, vertices[mesh.FirstVertex + corner.Vertex], materialByMesh[index], posed, skin));
+                        frame.Add(corner.Vertex, () => CornerOf(mesh, vertices[mesh.FirstVertex + corner.Vertex], painted, posed, skin));
 
                         // **Position by mesh vertex, colour by strip group vertex.** They are
                         // different orderings of the same surface, and using one for both speckles
@@ -1270,11 +1273,12 @@ public static class PropModels
                     }
                 }
 
+                frame.Finish();
                 baked.Add(frame);
 
                 if (shadowMeshes is not null)
                 {
-                    List<PropVertex> shadow = new(shadowCorners);
+                    SharedCorners shadow = new(shadowCorners);
 
                     for (int index = 0; index < materialByMesh.Length && index < shadowMeshes.Count; index++)
                     {
@@ -1285,11 +1289,16 @@ public static class PropModels
                             continue;
                         }
 
+                        shadow.NextMesh();
+                        int painted = materialByMesh[index];
+
                         foreach (StudioCorner corner in shadowMeshes[index])
                         {
-                            shadow.Add(CornerOf(mesh, vertices[mesh.FirstVertex + corner.Vertex], materialByMesh[index], posed, skin));
+                            shadow.Add(corner.Vertex, () => CornerOf(mesh, vertices[mesh.FirstVertex + corner.Vertex], painted, posed, skin));
                         }
                     }
+
+                    shadow.Finish();
 
                     shadowBaked!.Add(shadow);
                 }
