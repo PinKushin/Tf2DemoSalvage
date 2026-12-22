@@ -12,7 +12,8 @@ namespace Tf2DemoSalvage.Content.Assets;
 /// </remarks>
 /// <param name="count">How many levels there are, known from the header.</param>
 /// <param name="read">Reads the file again and gives its levels.</param>
-internal sealed class FileLevels(int count, Func<IReadOnlyList<ReadOnlyMemory<byte>>> read) : IReadOnlyList<ReadOnlyMemory<byte>>
+internal sealed class FileLevels(int count, Func<Func<int, byte[]>?, IReadOnlyList<ReadOnlyMemory<byte>>> read)
+    : IReadOnlyList<ReadOnlyMemory<byte>>
 {
     private readonly WeakReference<IReadOnlyList<ReadOnlyMemory<byte>>?> _last = new(null);
 
@@ -20,25 +21,32 @@ internal sealed class FileLevels(int count, Func<IReadOnlyList<ReadOnlyMemory<by
     public int Count => count;
 
     /// <inheritdoc/>
-    public ReadOnlyMemory<byte> this[int index] => Read()[index];
+    public ReadOnlyMemory<byte> this[int index] => Read(null)[index];
 
     /// <summary>The levels, held by whoever holds the answer.</summary>
+    /// <param name="into">Gives the array the file is read into, as <see cref="FileReader"/>; null for a new one.</param>
     /// <returns>Them, largest first.</returns>
-    public IReadOnlyList<ReadOnlyMemory<byte>> Read()
+    public IReadOnlyList<ReadOnlyMemory<byte>> Read(Func<int, byte[]>? into)
     {
+        // Into the caller's own array, so never remembered: the caller writes over it.
+        if (into is not null)
+        {
+            return read(into);
+        }
+
         if (_last.TryGetTarget(out IReadOnlyList<ReadOnlyMemory<byte>>? held))
         {
             return held;
         }
 
-        IReadOnlyList<ReadOnlyMemory<byte>> levels = read();
+        IReadOnlyList<ReadOnlyMemory<byte>> levels = read(null);
         _last.SetTarget(levels);
 
         return levels;
     }
 
     /// <inheritdoc/>
-    public IEnumerator<ReadOnlyMemory<byte>> GetEnumerator() => Read().GetEnumerator();
+    public IEnumerator<ReadOnlyMemory<byte>> GetEnumerator() => Read(null).GetEnumerator();
 
     /// <inheritdoc/>
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();

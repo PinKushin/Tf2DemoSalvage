@@ -384,12 +384,15 @@ public sealed class GameArchives
     /// <summary>Finds a file as <see cref="Read"/> does, and reads its first bytes.</summary>
     /// <param name="path">Path such as <c>materials/concrete/x.vtf</c>.</param>
     /// <param name="most">The most bytes to read.</param>
+    /// <param name="into">Gives the array to read into, as <see cref="FileReader"/>; null for a new one.</param>
     /// <returns>The bytes and the whole file's length, or null.</returns>
     /// <exception cref="ArgumentException"><paramref name="path"/> is empty.</exception>
-    public FileHead? ReadHead(string path, int most) =>
-        ReadTimed(path, most, out long length) is { } bytes ? new FileHead(bytes, length) : null;
+    public FileHead? ReadHead(string path, int most, Func<int, byte[]>? into = null) =>
+        ReadTimed(path, most, out long length, into) is { } bytes
+            ? new FileHead(bytes.AsMemory(0, (int)Math.Min(length, most)), length)
+            : null;
 
-    private byte[]? ReadTimed(string path, int most, out long length)
+    private byte[]? ReadTimed(string path, int most, out long length, Func<int, byte[]>? into = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
@@ -397,7 +400,7 @@ public sealed class GameArchives
 
         try
         {
-            return ReadUntimed(path, most, out length);
+            return ReadUntimed(path, most, out length, into);
         }
         finally
         {
@@ -473,7 +476,7 @@ public sealed class GameArchives
         }
     }
 
-    private byte[]? ReadUntimed(string path, int most, out long length)
+    private byte[]? ReadUntimed(string path, int most, out long length, Func<int, byte[]>? into)
     {
         length = 0;
 
@@ -492,7 +495,7 @@ public sealed class GameArchives
             {
                 if (archive is not null)
                 {
-                    if (archive.ReadHead(path, most, out length) is { } packed)
+                    if (archive.ReadHead(path, most, out length, into) is { } packed)
                     {
                         return packed;
                     }
@@ -518,8 +521,9 @@ public sealed class GameArchives
                 {
                     using FileStream loose = File.OpenRead(candidate);
 
-                    byte[] bytes = new byte[Math.Min(loose.Length, most)];
-                    loose.ReadExactly(bytes);
+                    int wanted = (int)Math.Min(loose.Length, most);
+                    byte[] bytes = into?.Invoke(wanted) ?? new byte[wanted];
+                    loose.ReadExactly(bytes, 0, wanted);
                     length = loose.Length;
 
                     return bytes;

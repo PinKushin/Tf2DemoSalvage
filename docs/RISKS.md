@@ -50583,15 +50583,26 @@ the picture still byte-identical. From a sampled trace of it:
 - Only a predicted entity has the 90 slots `InitPredictable` allocates (`c_baseentity.cpp:4569`). Every entity of every
   snapshot had them, 40 KB each: a snapshot is 13 MB and 20 ms, from 32 and 70.
 
-**Still open, and still no release (D285):** twice beta.71's memory. Next, by size: every texture is decoded before the first
-is uploaded (the peak), and the device's vertices are a corner each as the CPU's were (1.3 GB). About 4.6 GB private
-that is not in the working set is taken to be the driver's copies of the textures and vertices (*interpolated*). Leads, not
-measured:
-- `VtfTexture.DecodeCore` keeps slices of the file, so each kept level holds its whole `.vtf`, the levels skipped included.
-- `MaterialTable.ReleaseImages` and `MapAssets.ReleaseUploaded` leave some uploaded textures: light warps, blend
-  modulation, second bumps, self-illumination and exponent maps, water, placed cubemaps and sky faces.
-- The packed vertices, 1.3 GB, live through the sounds' precache until the first frame uploads them.
-- `WorldVertex` is 128 bytes a corner on the device, both poses in each, where most models have one pose.
+**The opening's peak is beta.71's (2026-12-22)**, same `--shot`, picture still byte-identical. beta.71 is three runs taken the
+same hour, lower than the figures above:
+
+| | before | now | beta.71 |
+|---|---|---|---|
+| peak working set | 5.6 GB | 2.4 GB | 2.4 GB |
+| working set at its end | 3.6 GB | 2.4 GB | 2.0 GB |
+| peak private bytes | 9.4 GB | 4.4 GB | 3.4 GB |
+| process start to exit | 24-26 s | 24 s | 20-23 s |
+
+What is left over beta.71 is taken to be what TF2 precaches and beta.71 did not, on the device and off it: 1,151 models with
+their textures against 206, and 1,238 sounds (*interpolated*: no build of this tree with beta.71's list was measured).
+
+- A texture stays in its file until the device takes it (`VtfTexture.Frames`, `FileLevels`). The load reads the first 4 KB of
+  one in the game's archives, which is all it decides by; the upload reads the levels from every core, into one array a core.
+- Materials naming one file share one texture on the device, as `FindTexture` answers one by name. Each slot had its own.
+- The device holds each strip group's vertices once and draws through indices, as the engine's mesh does. The packed list is
+  gone from the CPU: a vertex is made as the upload reads it (`PackedVertices`).
+- An MP3 is kept as 16-bit samples, not floats, as the engine's decoder gives it (`IAudioStream::GetOutputBits`,
+  `public/vaudio/ivaudio.h:35`): live heap after the load 1.8 to 1.5 GB.
 
 ## B967 — a corpse still there when the demo stops made its record 32 GB (2026-12-21) — FIXED
 

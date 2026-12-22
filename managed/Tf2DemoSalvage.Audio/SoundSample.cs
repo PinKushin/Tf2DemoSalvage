@@ -19,8 +19,7 @@ namespace Tf2DemoSalvage.Audio;
 ///
 /// **Float rather than the 16-bit the WAVs actually hold.** The mixer sums many sounds at once and
 /// applies a gain per sound, so intermediate values leave the source range routinely; doing that in
-/// <c>short</c> means clipping at every step rather than once at the output. It is also what NLayer
-/// produces, so the MP3 path costs no conversion. This is a representation choice and not a
+/// <c>short</c> means clipping at every step rather than once at the output. This is a representation choice and not a
 /// departure from D51 — reproducing Valve's mixing is about the gains and the attenuation, not about
 /// the width of the accumulator.
 /// </remarks>
@@ -48,12 +47,12 @@ public readonly record struct SoundSample(
     public int FrameCount => Channels > 0 ? SampleCount / Channels : 0;
 
     /// <summary>
-    /// The samples as the WAV holds them, 16-bit, when that is all the source ever had; then <see cref="Samples"/> is empty.
+    /// The samples as a file gives them, 16-bit; then <see cref="Samples"/> is empty.
     /// </summary>
     /// <remarks>
     /// **Half the memory, and exactly the same sound** (finding 80: the cache held 387 MB of WAV samples as float on f12). A
     /// 16-bit or 8-bit PCM sample divided by 32,768 is exactly representable as a float, so <see cref="SampleAt"/> gives back
-    /// the very value the float path stored. MP3 stays float: NLayer decodes to float, which has more precision than 16 bits.
+    /// the very value the float path stored. An MP3 is 16-bit too, as the engine's decoder gives it (B968).
     /// </remarks>
     public ReadOnlyMemory<short> Pcm16 { get; init; }
 
@@ -234,6 +233,22 @@ public static class SoundSampleReader
         return samples;
     }
 
+    /// <summary>Decoded MP3 as the engine's decoder hands it on: 16-bit, saturated (B968).</summary>
+    /// <remarks><c>IAudioStream::GetOutputBits</c>, *"output sampling bits (8/16)"* (`public/vaudio/ivaudio.h:35`).</remarks>
+    /// <param name="decoded">The decoder's samples, −1…1 and past it where the encoding overshoots.</param>
+    /// <returns>The samples.</returns>
+    internal static short[] Quantized(ReadOnlySpan<float> decoded)
+    {
+        short[] samples = new short[decoded.Length];
+
+        for (int index = 0; index < decoded.Length; index++)
+        {
+            samples[index] = (short)Math.Clamp(MathF.Round(decoded[index] * 32768f), short.MinValue, short.MaxValue);
+        }
+
+        return samples;
+    }
+
     /// <summary>Decodes an MP3 through NLayer.</summary>
     /// <remarks>
     /// NLayer reads from a <see cref="Stream"/>, so the bytes are wrapped rather than copied.
@@ -295,7 +310,10 @@ public static class SoundSampleReader
             return filled == 0
                 ? SoundSampleResult.Refused("mp3 decoded to no samples")
                 : SoundSampleResult.Decoded(
-                    new SoundSample(mpeg.SampleRate, mpeg.Channels, buffer.AsMemory(0, filled)));
+                    new SoundSample(mpeg.SampleRate, mpeg.Channels, ReadOnlyMemory<float>.Empty)
+                    {
+                        Pcm16 = Quantized(buffer.AsSpan(0, filled)),
+                    });
         }
         catch (Exception failure) when (
             failure is IOException or InvalidDataException or FormatException

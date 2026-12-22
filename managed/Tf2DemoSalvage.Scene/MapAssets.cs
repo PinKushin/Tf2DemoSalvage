@@ -2774,18 +2774,26 @@ public sealed class MapAssets
     /// <param name="pak">The map's own files, searched first.</param>
     /// <param name="archives">The game's, or null for a file only the map has.</param>
     /// <returns>The reader, which holds neither the material nor the load, and the file only weakly: an animated texture's frames go up together.</returns>
-    private static Func<ReadOnlyMemory<byte>> Again(string path, PakFile pak, GameArchives? archives)
+    private static FileReader Again(string path, PakFile pak, GameArchives? archives)
     {
         WeakReference<byte[]?> last = new(null);
 
-        return () =>
+        return into =>
         {
             if (last.TryGetTarget(out byte[]? held))
             {
                 return held;
             }
 
-            byte[] file = pak.ReadFile(path) ?? (archives is null ? null : ReadGameFile(archives, path)) ??
+            byte[]? packed = pak.ReadFile(path);
+
+            // Not remembered: the array is the caller's to write over.
+            if (into is not null && packed is null && archives?.ReadHead(path, int.MaxValue, into) is { } read)
+            {
+                return read.Bytes;
+            }
+
+            byte[] file = packed ?? (archives is null ? null : ReadGameFile(archives, path)) ??
                 throw new FileNotFoundException("gone since the map was read", path);
 
             last.SetTarget(file);

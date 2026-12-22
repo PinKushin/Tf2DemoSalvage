@@ -187,8 +187,9 @@ public sealed class VpkArchive
     /// <param name="most">The most bytes to read.</param>
     /// <param name="length">The whole file's length, zero for one not here.</param>
     /// <returns>The bytes, or null if the archive does not hold it.</returns>
+    /// <param name="into">Gives the array to read into, as <see cref="FileReader"/>: the bytes are then its first.</param>
     /// <exception cref="InvalidDataException">The entry points outside its archive.</exception>
-    public byte[]? ReadHead(string path, int most, out long length)
+    public byte[]? ReadHead(string path, int most, out long length, Func<int, byte[]>? into = null)
     {
         length = 0;
 
@@ -199,11 +200,12 @@ public sealed class VpkArchive
 
         length = entry.Size;
 
-        byte[] bytes = new byte[Math.Min(entry.Size, most)];
-        int preloaded = Math.Min(entry.Preload.Length, bytes.Length);
+        int wanted = (int)Math.Min(entry.Size, most);
+        byte[] bytes = into?.Invoke(wanted) ?? new byte[wanted];
+        int preloaded = Math.Min(entry.Preload.Length, wanted);
         entry.Preload.Span[..preloaded].CopyTo(bytes);
 
-        if (preloaded == bytes.Length)
+        if (preloaded == wanted)
         {
             return bytes;
         }
@@ -226,7 +228,7 @@ public sealed class VpkArchive
         }
 
         stream.Seek(start, SeekOrigin.Begin);
-        stream.ReadExactly(bytes, preloaded, bytes.Length - preloaded);
+        stream.ReadExactly(bytes, preloaded, wanted - preloaded);
 
         return bytes;
     }

@@ -2449,13 +2449,33 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         ];
         ComPtr<ID3D11ShaderResourceView>[] views = new ComPtr<ID3D11ShaderResourceView>[wanted.Length];
 
+        // One array a core rather than one a file, which was 1.2 GB of garbage on f12: creation copies what it is given.
+        System.Collections.Concurrent.ConcurrentBag<byte[]> buffers = [];
+
         try
         {
             System.Threading.Tasks.Parallel.For(0, wanted.Length, index =>
             {
                 (MapTexture texture, bool srgb) = wanted[index];
 
-                views[index] = CreateBlockTexture(device, texture.Width, texture.Height, texture.Image.Loaded(), srgb);
+                byte[]? buffer = null;
+
+                byte[] Into(int bytes)
+                {
+                    if (!buffers.TryTake(out buffer) || buffer.Length < bytes)
+                    {
+                        buffer = new byte[System.Numerics.BitOperations.RoundUpToPowerOf2((uint)bytes)];
+                    }
+
+                    return buffer;
+                }
+
+                views[index] = CreateBlockTexture(device, texture.Width, texture.Height, texture.Image.Loaded(Into), srgb);
+
+                if (buffer is not null)
+                {
+                    buffers.Add(buffer);
+                }
             });
         }
         catch (AggregateException failure) when (failure.InnerException is { } first)

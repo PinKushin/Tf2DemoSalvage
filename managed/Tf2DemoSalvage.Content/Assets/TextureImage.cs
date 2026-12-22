@@ -49,7 +49,8 @@ public readonly record struct TextureImage(
 
     /// <summary>This image with its levels in memory, for an upload that reads each of them.</summary>
     /// <returns>Itself, unless its levels are still in their file (<see cref="FileLevels"/>).</returns>
-    public TextureImage Loaded() => Levels is FileLevels file ? this with { Levels = file.Read() } : this;
+    /// <param name="into">Gives the array a file is read into, as <see cref="FileReader"/>; null for a new one.</param>
+    public TextureImage Loaded(Func<int, byte[]>? into = null) => Levels is FileLevels file ? this with { Levels = file.Read(into) } : this;
 
     /// <summary>The largest level, which is what a caller wanting one image means.</summary>
     public ReadOnlyMemory<byte> Top => Levels.Count > 0 ? Levels[0] : default;

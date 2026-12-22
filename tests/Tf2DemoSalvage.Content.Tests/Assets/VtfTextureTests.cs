@@ -283,7 +283,7 @@ public sealed class VtfTextureTests
         BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(24), 2);
         int rereads = 0;
 
-        IReadOnlyList<VtfTexture> frames = VtfTexture.Frames(FileHead.Whole(file),0, () => { rereads++; return file; });
+        IReadOnlyList<VtfTexture> frames = VtfTexture.Frames(FileHead.Whole(file), 0, _ => { rereads++; return file; });
 
         frames.Count.ShouldBe(2);
         rereads.ShouldBe(0, "a load decides by the header");
@@ -321,7 +321,7 @@ public sealed class VtfTextureTests
         {
             byte[] file = Vtf(VtfFormat.Dxt1, 4, 4, 1, Dxt1Block(0xF800, 0, 0));
 
-            return (VtfTexture.Frames(FileHead.Whole(file),0, () => default), new WeakReference(file));
+            return (VtfTexture.Frames(FileHead.Whole(file), 0, _ => default), new WeakReference(file));
         }
     }
 
@@ -339,14 +339,14 @@ public sealed class VtfTextureTests
         int read = 0;
 
         VtfTexture whole = VtfTexture.Read(file);
-        VtfTexture head = VtfTexture.Frames(new FileHead(file.AsMemory(0, held), file.Length), 0, () => { read++; return file; })[0];
+        VtfTexture head = VtfTexture.Frames(new FileHead(file.AsMemory(0, held), file.Length), 0, _ => { read++; return file; })[0];
 
         read.ShouldBe(rereads);
         head.LowResolutionPixels.ShouldBe(whole.LowResolutionPixels);
         head.LowResolutionPixels[1].ShouldBe((byte)255, "the control: a green thumbnail");
         head.Image.Levels.Count.ShouldBe(4);
         head.Image.Loaded().Levels.Select(level => level.ToArray()).ShouldBe(whole.Levels.Select(level => level.ToArray()));
-        Should.Throw<InvalidDataException>(() => VtfTexture.Frames(new FileHead(file.AsMemory(0, 88), file.Length - 1), 0, () => file));
+        Should.Throw<InvalidDataException>(() => VtfTexture.Frames(new FileHead(file.AsMemory(0, 88), file.Length - 1), 0, _ => file));
     }
 
     [Test]
@@ -354,7 +354,7 @@ public sealed class VtfTextureTests
     {
         byte[] file = Vtf(VtfFormat.Dxt1, 8, 8, 4, Dxt1Blocks(7, 0xF800, 0));
 
-        VtfTexture.Frames(FileHead.Whole(file),0, () => file)[0].Image.Levels.Count.ShouldBe(4);
+        VtfTexture.Frames(FileHead.Whole(file), 0, _ => file)[0].Image.Levels.Count.ShouldBe(4);
         VtfTexture.Read(file).Levels.Count.ShouldBe(4);
     }
 
@@ -364,7 +364,7 @@ public sealed class VtfTextureTests
         byte[] file = Vtf(VtfFormat.Dxt1, 4, 4, 1, Dxt1Blocks(2, 0xF800, 0));
         BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(24), 3);
 
-        IReadOnlyList<VtfTexture> frames = VtfTexture.Frames(FileHead.Whole(file),0, () => file);
+        IReadOnlyList<VtfTexture> frames = VtfTexture.Frames(FileHead.Whole(file), 0, _ => file);
 
         (frames.Count, frames[0].FrameCount).ShouldBe((2, 3));
     }

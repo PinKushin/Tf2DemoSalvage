@@ -414,7 +414,7 @@ public sealed class VtfTexture
     /// there ends the list, where the first throws.
     /// </returns>
     /// <exception cref="InvalidDataException">The file is not a VTF, or its first frame is not readable.</exception>
-    public static IReadOnlyList<VtfTexture> Frames(FileHead file, int maximumSize, Func<ReadOnlyMemory<byte>> reread)
+    public static IReadOnlyList<VtfTexture> Frames(FileHead file, int maximumSize, FileReader reread)
     {
         ArgumentNullException.ThrowIfNull(reread);
 
@@ -460,7 +460,7 @@ public sealed class VtfTexture
     /// One routine for a material's own cubemap and a map's placements: a face order that drifted between them would put a
     /// reflection on backwards for props alone.
     /// </remarks>
-    public static IReadOnlyList<VtfTexture> Faces(FileHead file, int maximumSize, Func<ReadOnlyMemory<byte>> reread)
+    public static IReadOnlyList<VtfTexture> Faces(FileHead file, int maximumSize, FileReader reread)
     {
         ArgumentNullException.ThrowIfNull(reread);
 
@@ -475,8 +475,8 @@ public sealed class VtfTexture
     }
 
     // Its own method, because a lambda in its caller would share a closure with `file` and so keep it.
-    private static Func<IReadOnlyList<ReadOnlyMemory<byte>>> Later(int maximumSize, int face, int frame, Func<ReadOnlyMemory<byte>> reread) =>
-        () => Read(reread(), maximumSize, face, frame).Image.Levels;
+    private static Func<Func<int, byte[]>?, IReadOnlyList<ReadOnlyMemory<byte>>> Later(int maximumSize, int face, int frame, FileReader reread) =>
+        into => Read(reread(into), maximumSize, face, frame).Image.Levels;
 
     /// <summary>Reads a texture, keeping DXT blocks compressed for the GPU.</summary>
     /// <param name="file">The VTF's bytes.</param>
@@ -667,7 +667,7 @@ public sealed class VtfTexture
         int frame = 0,
 
         // Gives the whole file; given, the levels are read through it when asked for and the texture keeps none of the file.
-        Func<ReadOnlyMemory<byte>>? reread = null)
+        FileReader? reread = null)
     {
         ReadOnlyMemory<byte> file = head.Bytes;
         ReadOnlySpan<byte> span = file.Span;
@@ -752,7 +752,7 @@ public sealed class VtfTexture
             // a header whose own size field the file supplied.
             if (at >= 0 && (long)at + thumbnailBytes <= head.Length)
             {
-                ReadOnlySpan<byte> holding = at + thumbnailBytes <= span.Length || reread is null ? span : reread().Span;
+                ReadOnlySpan<byte> holding = at + thumbnailBytes <= span.Length || reread is null ? span : reread(null).Span;
 
                 thumbnail = Expand(
                     holding.Slice(at, thumbnailBytes), VtfFormat.Dxt1, lowResWidth, lowResHeight);
