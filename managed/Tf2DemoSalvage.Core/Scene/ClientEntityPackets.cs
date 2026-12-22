@@ -657,6 +657,12 @@ public sealed class ClientEntityPackets(
 
         // `RecvProxy_Sequence` marks the sequence received (`c_baseanimating.cpp:6540-6543`), and runs only for a carried one,
         // so a client's own `SetSequence( 0 )` (`tf_weaponbase.cpp:3480`) stays until the server restates it.
+        // A player's is his items', never the wire's (`RecalculatePlayerBodygroups` zeroes it).
+        if (sent.Body && !entity.IsPlayer)
+        {
+            entity.BodyWritten();
+        }
+
         if (sent.Sequence && state.AnimationSequence() is { } sequence)
         {
             entity.Sequence = sequence;

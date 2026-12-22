@@ -50669,8 +50669,18 @@ fires events it has no handler for. **Read**, `C_TFPlayer::FireEvent` (`c_tf_pla
 
 And of the footstep's branch (7001) only the sound is made: the snow puffs and the Halloween footprints are not.
 `AE_CL_STOPSOUND` is not handled either; no model names it. The timeline had none of these, so none is a regression.
-*Not measured*: which of them a demo shows today without a handler; a hidden taunt weapon is the likely visible one,
-since `m_fEffects` may never be sent again to undo or repeat it.
+**Measured** on z1800 (57,551 ticks, `animevents`): players fire 1,229 body group events, all a soldier's reload putting a
+rocket in his hand and taking it away, and 191 `AE_CL_CREATE_PARTICLE_EFFECT`, a scout's `doublejump_puff`; other entities 236
+and 74 and 5 body group events (a sentry's rockets, a toolbox); view models 40 of 6002. No player there hides a weapon.
+
+**Done** (branch `fix/b963-animation-events`): the weapon hidden and shown, by the events and by the conditions that call
+`SetWeaponVisible` (`WeaponVisibleConformanceTests`); taunt movement; every body group event
+(`BodygroupEventConformanceTests`), the rocket seen in the hand of z1800's player 16 at tick 13892 and absent before.
+
+**Left:** the particles, 6002 and 5001, `AE_WPN_PLAYWPNSOUND`, the thrown cigarette and head, `AE_CL_STOPSOUND`, the snow and
+Halloween footprints; the Frontier Justice's guitar breaking (`tf_weapon_shotgun.cpp:230-258`). And of the body groups: a
+corpse does not take the set ones with it (`c_tf_player.cpp:791`), a body is not built again when a POV recording's own
+observer target changes (`:4755-4784`), and a view model's own event (none seen) is not drawn.
 
 ## B962 — an update to a fixed user data table decoded nothing, so every cosmetic precached after signon had no model (2026-12-19) — FIXED
 

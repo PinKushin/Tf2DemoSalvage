@@ -142,6 +142,7 @@ public sealed class StudioModelFacts(
             SequenceDuration = rates.SequenceDuration,
             SequenceEvents = EventsOf(table, groups),
             SequenceFade = FadesOf(files, table, groups),
+            SetBodygroup = (group, value, body) => model.WithBodygroup(body, model.FindBodygroup(group), value),
             FindTransitionSequence = StudioTransitions.Read(files, table, StudioModelGroups.Read(root).Count > 0).FindTransitionSequence,
         };
     }

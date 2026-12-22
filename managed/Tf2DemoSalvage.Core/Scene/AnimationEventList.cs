@@ -19,6 +19,15 @@ public static class AnimationEventList
     /// <summary>`AE_CL_PLAYSOUND`.</summary>
     public const int PlaySound = 15;
 
+    /// <summary>`AE_CL_ENABLE_BODYGROUP`: the group its options name, to 1.</summary>
+    public const int EnableBodygroup = 34;
+
+    /// <summary>`AE_CL_DISABLE_BODYGROUP`: to 0.</summary>
+    public const int DisableBodygroup = 35;
+
+    /// <summary>`AE_CL_BODYGROUP_SET_VALUE`: a group and its value, as a soldier's reload puts a rocket in his hand.</summary>
+    public const int BodygroupSetValue = 36;
+
     /// <summary>`AE_WPN_HIDE`: the player's weapon out of sight, as a taunt puts a prop in his hands.</summary>
     public const int HideWeapon = 40;
 

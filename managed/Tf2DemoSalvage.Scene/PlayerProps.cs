@@ -414,6 +414,12 @@ public static class PlayerProps
             // pose him on numbers its sequences differently, so its zero pose stands.
             HostPlayerPose? host = player.HostPose?.On(model);
 
+            // Over his items' body, which was built before any of them was set (B963).
+            foreach ((string group, int value) in host?.BodyEdits ?? [])
+            {
+                equipped = bodygroups.SetBodygroup(model, bodygroups.FindBodygroup(model, group), value, equipped);
+            }
+
             into.Add(new SceneProp(
                 player.EntityIndex,
                 model,

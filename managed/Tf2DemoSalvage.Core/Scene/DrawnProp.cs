@@ -5,7 +5,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>Where an entity stands and, for an animating one, how it is posed: what a frame can change with no packet read.</summary>
 internal readonly record struct PlacedAt(
-    float X, float Y, float Z, float Pitch, float Yaw, float Roll, (int Sequence, float Cycle, float Rate, float? Barrel)? Animating);
+    float X, float Y, float Z, float Pitch, float Yaw, float Roll, (int Sequence, float Cycle, float Rate, float? Barrel)? Animating,
+    IReadOnlyList<(string Group, int Value)> BodyEdits);
 
 /// <summary>An entity's last prop with all it was made from, kept to hand it back while none of that has moved.</summary>
 /// <param name="Received">What the wire said.</param>

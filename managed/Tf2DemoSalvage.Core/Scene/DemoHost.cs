@@ -811,6 +811,9 @@ public sealed class DemoHost : IDisposable
         // simulation. Only the player animation event has a receiver here yet.
         _events.RunDue(frame.CurTime, _fullyConnected, this, static (host, effect, tick) => host.Fire(effect, tick));
 
+        // `RecalcBodygroupsIfDirty`, which `C_TFPlayer::DrawModel` starts with (`c_tf_player.cpp:6935`): after the events.
+        Entities?.RecalcBodies();
+
         // The view sets bones up after the events, which is where a minigun's barrel turns and a missing sequence becomes 0.
         Entities?.StandardBlendingRules(FrameTime);
 
@@ -2262,12 +2265,14 @@ public sealed class DemoHost : IDisposable
 
             case GameEventMessage { Name: { } eventName } fired:
                 _rosterAtEvent ??= new Dictionary<int, PlayerInfo>(_roster);
-                HudHeard.Add(new SceneGameEvent(tick, eventName, fired.Values, _rosterAtEvent)
+                SceneGameEvent heard = new(tick, eventName, fired.Values, _rosterAtEvent)
                 {
                     Read = _reads,
                     Vision = RenderVision.Vision,
                     World = _worldAtEvent ??= WorldNow(),
-                });
+                };
+                HudHeard.Add(heard);
+                Entities?.BodiesHear(heard);
                 break;
 
             case ChatMessage or UserMessage when ClientReads.HudMessageOf(message, tick) is { } kept:

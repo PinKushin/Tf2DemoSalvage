@@ -59,12 +59,15 @@ public readonly record struct AnimationSent(int Controllers, UInt128 Layers)
     /// </summary>
     public bool AllowMoveDuringTaunt { get; init; }
 
+    /// <summary>Whether <c>m_nBody</c> was carried: only then is a body group an animation event set written over (B963).</summary>
+    public bool Body { get; init; }
+
     /// <summary>Every field sent: a creation, a re-entry, or a pose that states them all.</summary>
     public static AnimationSent Everything { get; } =
         new(~0, UInt128.MaxValue)
         {
             PoseParameters = ~0, Cycle = true, AnimationTime = true, Effects = true, NewSequenceParity = true, NextMeleeCrit = true,
-            Sequence = true, ResetEventsParity = true, AllowMoveDuringTaunt = true,
+            Sequence = true, ResetEventsParity = true, AllowMoveDuringTaunt = true, Body = true,
         };
 
     /// <summary>Whether controller <paramref name="element"/> was carried.</summary>

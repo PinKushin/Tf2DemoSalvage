@@ -92,6 +92,12 @@ public sealed record ModelFacts(IReadOnlyList<bool> PoseParameterLoops, bool Sta
 
     /// <summary>A merged sequence's `fadeintime`, `fadeouttime` and `STUDIO_SNAP`; none of them for one the model lacks.</summary>
     public Func<int, SequenceFade>? SequenceFade { get; init; }
+
+    /// <summary>
+    /// `SetBodygroup( FindBodygroupByName( group ), value )` over a body (`shared/animation.cpp:863`, `:927`): the body
+    /// unchanged for a group or a value the model lacks.
+    /// </summary>
+    public Func<string, int, int, int>? SetBodygroup { get; init; }
 }
 
 /// <summary>One merged pose parameter, as `mstudioposeparamdesc_t` declares it.</summary>

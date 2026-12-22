@@ -26,7 +26,7 @@ public sealed class AnimationEventProbe : IProbe
     public string Name => "animevents";
 
     /// <inheritdoc/>
-    public string Summary => "animation events a demo's host fires and the sounds they make: animevents <demo> [toTick]";
+    public string Summary => "animation events a demo's host fires and the sounds they make, and each time a player fired one id: animevents <demo> [toTick] [id]";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -36,7 +36,7 @@ public sealed class AnimationEventProbe : IProbe
 
         if (arguments.Count == 0 || DemoCorpus.Find(arguments[0], output) is not { } path)
         {
-            output.WriteLine("animevents <demo> [toTick]");
+            output.WriteLine("animevents <demo> [toTick] [id]");
             return;
         }
 
@@ -82,6 +82,14 @@ public sealed class AnimationEventProbe : IProbe
             {
                 Count(fired, string.Create(CultureInfo.InvariantCulture, $"{one.Id} '{one.Options}'"));
                 Count(by, string.Create(CultureInfo.InvariantCulture, $"{one.Id} on {Kind(entity)}"));
+
+                // Where to look for one of them: each time a player fired it, and where he stood.
+                if (entity.IsPlayer && arguments.Count > 2 && one.Id == int.Parse(arguments[2], CultureInfo.InvariantCulture))
+                {
+                    output.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"tick {host.PlaybackTick} player {entity.Index} class {entity.PlayerClass} at {entity.Origin[0]:F0} {entity.Origin[1]:F0} {entity.Origin[2]:F0} yaw {entity.EyeAngles[1]:F0}: '{one.Options}'"));
+                }
             }
         }
 

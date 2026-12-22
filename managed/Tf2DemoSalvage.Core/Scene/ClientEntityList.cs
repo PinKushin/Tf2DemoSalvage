@@ -393,6 +393,12 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // `CWeaponMedigun::UpdateOnRemove` and its destructor (`tf_weapon_medigun.cpp:459-483`, `:232-256`).
             entity.Medigun?.Removed(this);
             CritBoostRemoved(entity);
+            if (entity.Item is not null)
+            {
+                // `CTFWearable::UnEquip` (`tf_item_wearable.cpp:758-771`).
+                BodyOwnerOf(entity)?.BodyWritten();
+            }
+
             UnlinkFromHierarchy(entity);
             RemoveFromInterpolationList(entity);
             RemoveFromTeleportList(entity);
@@ -534,6 +540,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             if (created)
             {
                 UpdateVisibility(entity);
+
+                // An econ item has its owner's body built again as its item arrives (`econ_entity.cpp:1057-1064`).
+                entity.DirtiesOwnerBody |= entity.Item is not null;
             }
 
             if (entity.IsAnimating)
@@ -748,6 +757,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         PlayerConditions now = landed;
         bool local = player.Index == LocalPlayer;
         WeaponConditions(player, was, landed, curtime);
+        if (was.Has(PlayerConditions.Disguised) != landed.Has(PlayerConditions.Disguised))
+        {
+            // `SetBodygroupsDirty()` (`c_tf_player.cpp:4591-4597`).
+            player.BodyWritten();
+        }
 
         if (local)
         {
@@ -2391,7 +2405,12 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     }
 
     /// <summary>`UpdateVisibility` (`c_baseentity.cpp:1422-1431`): a render handle exactly while drawn and awake.</summary>
-    private static void UpdateVisibility(ClientEntity entity) => entity.HasRenderHandle = entity.ShouldDraw && !entity.IsDormant;
+    /// <remarks>A TF weapon's own then has its owner's body built again (`tf_weaponbase.cpp:3267-3278`), its flag read by <see cref="RecalcBodies"/>.</remarks>
+    private static void UpdateVisibility(ClientEntity entity)
+    {
+        entity.HasRenderHandle = entity.ShouldDraw && !entity.IsDormant;
+        entity.DirtiesOwnerBody |= entity.IsTfWeapon;
+    }
 
     /// <summary>`SetEffects` (`baseentity_shared.cpp:198-227`), which `RecvProxy_EffectFlags` calls (`c_baseentity.cpp:417-420`).</summary>
     /// <param name="entity">The entity being written.</param>
@@ -2425,6 +2444,12 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         UpdateVisibility(entity);
         if (transmit)
         {
+            if (entity.IsPlayer)
+            {
+                // `C_TFPlayer::NotifyShouldTransmit`'s way in: `SetBodygroupsDirty()` (`c_tf_player.cpp:4338-4340`).
+                entity.BodyWritten();
+            }
+
             entity.PrevResetEventsParity = entity.ResetEventsParity;
             entity.EventState = entity.EventState with { Sequence = entity.Sequence };
         }

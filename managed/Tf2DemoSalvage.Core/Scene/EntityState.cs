@@ -1050,6 +1050,11 @@ public sealed partial class EntityState
             return sent with { AllowMoveDuringTaunt = true };
         }
 
+        if (key.Equals($"{AnimatingTable}.{BodyProperty}", StringComparison.Ordinal))
+        {
+            return sent with { Body = true };
+        }
+
         if (key.Equals($"{AnimatingTable}.{SequenceProperty}", StringComparison.Ordinal))
         {
             return sent with { Sequence = true };

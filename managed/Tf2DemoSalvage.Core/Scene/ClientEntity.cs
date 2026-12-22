@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Tf2DemoSalvage.Core.Primitives;
 
 namespace Tf2DemoSalvage.Core.Scene;
@@ -284,9 +285,53 @@ public sealed class ClientEntity
             float? barrel = IsMinigun ? Barrel.Angle : null;
             return new PlacedAt(
                 Origin[0], Origin[1], Origin[2], Angles[0], Angles[1], Angles[2],
-                IsAnimating ? (Sequence, Cycle[0], PlaybackRate, barrel) : null);
+                IsAnimating ? (Sequence, Cycle[0], PlaybackRate, barrel) : null,
+                BodyEdits);
         }
     }
+
+    /// <summary>
+    /// The body groups its animation events set in `m_nBody` (`c_baseanimating.cpp:4144-4196`) since it was last written whole:
+    /// by the server's own, or on a player by his items (`RecalculatePlayerBodygroups`, `tf_player_shared.cpp:13693`). Each
+    /// group once; a list replaced, never written.
+    /// </summary>
+    internal IReadOnlyList<(string Group, int Value)> BodyEdits { get; private set; } = [];
+
+    /// <summary>`SetBodygroup( FindBodygroupByName( group ), value )`.</summary>
+    /// <param name="group">The group's name.</param>
+    /// <param name="value">Which of its models.</param>
+    internal void EditBody(string group, int value)
+    {
+        foreach ((string held, int at) in BodyEdits)
+        {
+            if (at == value && string.Equals(held, group, System.StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+        }
+
+        BodyEdits = [.. BodyEdits.Where(edit => !string.Equals(edit.Group, group, System.StringComparison.OrdinalIgnoreCase)), (group, value)];
+    }
+
+    /// <summary>`m_nBody` written whole, which takes every edit with it.</summary>
+    internal void BodyWritten() => BodyEdits = [];
+
+    /// <summary>A sent body with the edits in it.</summary>
+    private int BodyOver(int body)
+    {
+        if (Model?.SetBodygroup is { } set)
+        {
+            foreach ((string group, int value) in BodyEdits)
+            {
+                body = set(group, value, body);
+            }
+        }
+
+        return body;
+    }
+
+    /// <summary>Whether its visibility was worked out since its owner's body was last asked about (<see cref="ClientEntityList"/>).</summary>
+    internal bool DirtiesOwnerBody { get; set; }
 
     /// <summary>An econ item's last update tick, so each update of one is a stamp (B69); null for anything else.</summary>
     internal int? ItemReceived { get; set; }
@@ -399,6 +444,7 @@ public sealed class ClientEntity
                 BoneControllers = EncodedControllers[..Math.Min(pose.BoneControllers.Count, MaxBoneControllers)],
                 PlaybackRate = PlaybackRate,
                 BarrelAngle = barrel,
+                Body = BodyOver(pose.Body),
             }
             : placed;
     }
@@ -429,6 +475,7 @@ public sealed class ClientEntity
             Bones = Transitions.Fading.Count == 0 && _duckJumpInterp is 0f
                 ? PlayerBoneState.None
                 : new PlayerBoneState([.. Transitions.Fading], _duckJumpInterp),
+            BodyEdits = BodyEdits,
         };
     }
 

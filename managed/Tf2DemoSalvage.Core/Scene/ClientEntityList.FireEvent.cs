@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -25,6 +26,83 @@ public sealed partial class ClientEntityList
             {
                 PlayerFireEvent(entity, fired.Id, curtime);
             }
+
+            BodygroupEvent(entity, fired);
+        }
+    }
+
+    /// <summary>`C_BaseAnimating::FireEvent`'s body group events (`c_baseanimating.cpp:4144-4196`), which every class here leaves to it.</summary>
+    private static void BodygroupEvent(ClientEntity entity, StudioEvent fired)
+    {
+        switch (fired.Id)
+        {
+            case AnimationEventList.EnableBodygroup:
+                entity.EditBody(fired.Options, 1);
+                break;
+
+            case AnimationEventList.DisableBodygroup:
+                entity.EditBody(fired.Options, 0);
+                break;
+
+            case AnimationEventList.BodygroupSetValue:
+                // `nexttoken` by the space, then `atoi`, 0 for none.
+                string[] tokens = fired.Options.Split(' ', 3);
+                entity.EditBody(tokens[0], tokens.Length > 1 && int.TryParse(tokens[1], CultureInfo.InvariantCulture, out int value) ? value : 0);
+                break;
+
+            default:
+                break;
+        }
+    }
+
+    /// <summary>
+    /// `RecalcBodygroupsIfDirty` (`c_tf_player.cpp:6917-6924`) for the owners of what changed: a player's items build his body
+    /// from 0 again, so what his events set is gone. Called once a frame, before it is drawn.
+    /// </summary>
+    /// <remarks>
+    /// Not here: the dirt of the local player's own observer target changing (`:4755-4784`, `:9940-9962`) and of a change of
+    /// the Halloween vision (`:8126`).
+    /// </remarks>
+    internal void RecalcBodies()
+    {
+        foreach (ClientEntity item in _entities.Values)
+        {
+            if (item.DirtiesOwnerBody)
+            {
+                item.DirtiesOwnerBody = false;
+                BodyOwnerOf(item)?.BodyWritten();
+            }
+        }
+    }
+
+    /// <summary>The player an item is on: a weapon's owner, or who a wearable is attached to.</summary>
+    private ClientEntity? BodyOwnerOf(ClientEntity item)
+    {
+        ClientEntity? owner = Get((item.IsTfWeapon ? item.WeaponOwner : item.NetworkMoveParent) ?? ClientEntity.NoParent);
+        return owner is { IsPlayer: true } ? owner : null;
+    }
+
+    /// <summary>The game events a player's body is built again on (`C_TFPlayer::FireGameEvent`, `c_tf_player.cpp:10975-11025`).</summary>
+    /// <param name="heard">The event, as its packet is read.</param>
+    internal void BodiesHear(SceneGameEvent heard)
+    {
+        switch (heard.Name)
+        {
+            case "post_inventory_application":
+                Get(heard.PlayerForUserId(heard.GetInt("userid")))?.BodyWritten();
+                break;
+
+            case "hltv_changed_target":
+                Get(heard.GetInt("obs_target"))?.BodyWritten();
+                Get(heard.GetInt("old_target"))?.BodyWritten();
+                break;
+
+            case "hltv_changed_mode" when heard.GetInt("oldmode") == ObserverModes.InEye || heard.GetInt("newmode") == ObserverModes.InEye:
+                Get(heard.GetInt("obs_target"))?.BodyWritten();
+                break;
+
+            default:
+                break;
         }
     }
 
