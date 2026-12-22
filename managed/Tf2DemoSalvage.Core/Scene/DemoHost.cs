@@ -1150,8 +1150,8 @@ public sealed class DemoHost : IDisposable
     /// <returns>The copy, to resume with <see cref="FromCheckpoint"/>; never played itself.</returns>
     /// <remarks>
     /// Freezes this host's property bags first, so the copy, the next one and every resume share what no write touches
-    /// between them (D217 step 4). Lost in the move to the host (<c>f48af040d</c>) until D292's: a snapshot of a full match
-    /// copied 689 bags, 9 MB of its 24.
+    /// between them (D217 step 4). Lost in the move to the host (<c>f48af040d</c>) until D292: every snapshot of a full
+    /// match copied all 689 bags.
     /// </remarks>
     public DemoHost Checkpoint() => StateCopy.Of(this, Shared(), freeze: true);
 

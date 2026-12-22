@@ -31,9 +31,11 @@ public sealed class WalkTimeProbe : IProbe
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(arguments);
 
-        if (arguments.Count == 0 || DemoCorpus.Find(arguments[0], output) is not { } path)
+        int? from = arguments.Count > 1 && int.TryParse(arguments[1], CultureInfo.InvariantCulture, out int tick) ? tick : null;
+
+        if (arguments.Count == 0 || (arguments.Count > 1 && from is null) || DemoCorpus.Find(arguments[0], output) is not { } path)
         {
-            output.WriteLine("walk-time <demo>");
+            output.WriteLine("walk-time <demo> [tick]");
             return;
         }
 
@@ -57,12 +59,13 @@ public sealed class WalkTimeProbe : IProbe
                 frames++;
             }));
 
-        if (arguments.Count > 1 && int.TryParse(arguments[1], CultureInfo.InvariantCulture, out int tick))
+        if (from is { } start)
         {
-            CopyCost(output, playback, tick);
+            CopyCost(output, playback, start);
             return;
         }
 
+        (TimeSpan pausedBefore, long allocatedBefore) = (GC.GetTotalPauseDuration(), GC.GetTotalAllocatedBytes());
         Stopwatch walked = Stopwatch.StartNew();
         playback.WalkAhead().Wait();
         walked.Stop();
@@ -72,7 +75,7 @@ public sealed class WalkTimeProbe : IProbe
             $"walk: {walked.Elapsed.TotalSeconds:F1} s for a demo of {header.PlaybackTicks} ticks; of it the HUD's carry {heard.TotalSeconds:F2} s over {frames} frames, {heard.TotalMicroseconds / Math.Max(frames, 1):F1} microseconds each"));
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"  collections paused {GC.GetTotalPauseDuration().TotalSeconds:F1} s ({GC.CollectionCount(0)}, {GC.CollectionCount(1)}, {GC.CollectionCount(2)}); {GC.GetTotalAllocatedBytes() / 1073741824d:F1} GB allocated, {GC.GetTotalMemory(false) / 1048576d:F0} MB held; snapshots {playback.SnapshotSeconds:F1} s apart at the end"));
+            $"  collections paused {(GC.GetTotalPauseDuration() - pausedBefore).TotalSeconds:F1} s; {(GC.GetTotalAllocatedBytes() - allocatedBefore) / 1073741824d:F1} GB allocated, {GC.GetTotalMemory(false) / 1048576d:F0} MB held; snapshots {playback.SnapshotSeconds:F1} s apart at the end"));
     }
 
     /// <summary>What one snapshot at a tick costs: its time over forty, its bytes, and the types that hold them.</summary>
@@ -93,23 +96,33 @@ public sealed class WalkTimeProbe : IProbe
         }
 
         shares.Stop();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Stopwatch copies = Stopwatch.StartNew();
+        long allocated = 0;
+        int taken = playback.WalkedTick;
+        Stopwatch copies = new();
 
         for (int run = 0; run < 40; run++)
         {
+            // Five seconds of play between them, as a walk's have: a second copy at once finds every bag frozen already.
+            for (int frame = 0; frame < 333; frame++)
+            {
+                host.RunFrame(host.IntervalPerTick);
+            }
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            copies.Start();
             host.Checkpoint();
+            copies.Stop();
+            allocated += GC.GetAllocatedBytesForCurrentThread() - before;
         }
 
-        copies.Stop();
-        long allocated = (GC.GetAllocatedBytesForCurrentThread() - before) / 40;
+        allocated /= 40;
         Dictionary<Type, long> byType = [];
         HashSet<object> seen = new(ReferenceEqualityComparer.Instance);
         long bytes = StateCopy.Footprint(host.Checkpoint(), host.Shared(), seen, byType);
 
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"snapshot at tick {playback.WalkedTick}: {copies.Elapsed.TotalMilliseconds / 40:F1} ms, of it the set of what it shares ({shared} objects) {shares.Elapsed.TotalMilliseconds / 40:F1} ms; {allocated / 1048576d:F1} MB allocated, holding {bytes / 1048576d:F1} MB in {seen.Count} objects"));
+            $"snapshot, forty from tick {taken} five seconds apart: {copies.Elapsed.TotalMilliseconds / 40:F1} ms, of it the set of what it shares ({shared} objects) {shares.Elapsed.TotalMilliseconds / 40:F1} ms; {allocated / 1048576d:F1} MB allocated, holding {bytes / 1048576d:F1} MB in {seen.Count} objects"));
 
         Dictionary<Type, int> counts = seen.GroupBy(static held => held.GetType()).ToDictionary(static of => of.Key, static of => of.Count());
 

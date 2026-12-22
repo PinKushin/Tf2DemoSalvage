@@ -73,7 +73,8 @@ public sealed class ClientEntityPackets(
         }
 
         // By index, as the read walks them: laid out by it rather than sorted, which every packet paid (D292).
-        ClientEntity?[] byIndex = _byIndex ??= new ClientEntity?[MaxEntities];
+        ClientEntity?[] byIndex = _byIndex ??= new ClientEntity?[Schema.EntityDecoder.MaxEntities];
+        Array.Clear(byIndex);
         int end = 0;
 
         foreach (ClientEntity entity in list.All)
@@ -82,14 +83,6 @@ public sealed class ClientEntityPackets(
             if (!entity.IsDormant && !_mentioned.Contains(entity.Index))
             {
                 end = Math.Max(end, entity.Index + 1);
-
-                if (end > byIndex.Length)
-                {
-                    // No engine sends one, and a damaged demo may.
-                    Array.Resize(ref byIndex, end);
-                    _byIndex = byIndex;
-                }
-
                 byIndex[entity.Index] = entity;
             }
         }
@@ -101,14 +94,9 @@ public sealed class ClientEntityPackets(
                 _unchanged.Add((entity, table.Resolve(state.MoveParent())));
             }
         }
-
-        Array.Clear(byIndex, 0, end);
     }
 
-    /// <summary>`MAX_EDICTS` (`const.h:67`), what an index is sent in.</summary>
-    private const int MaxEntities = 2048;
-
-    /// <summary>Scratch of <see cref="CollectUnchanged"/>, empty between calls.</summary>
+    /// <summary>Scratch of <see cref="CollectUnchanged"/>, emptied as it starts.</summary>
     [StateCopy.NotCopied]
     private ClientEntity?[]? _byIndex;
 

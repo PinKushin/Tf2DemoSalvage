@@ -542,12 +542,15 @@ public sealed class DemoPlayback : IDisposable
     private bool Due(Snapshot last, DemoHost host) =>
         !last.Synced || host.PlaybackTick >= last.Tick + (_spacing.Seconds / host.IntervalPerTick);
 
-    /// <summary>A host's checkpoint, its size measured for the spacing (B940): what the copy allocated on this thread.</summary>
+    /// <summary>
+    /// A host's checkpoint, its size measured for the spacing (B940): what the copy allocated on this thread, less the
+    /// copier's own map. What snapshots share is not in it: the property bags no packet wrote since, and the events heard.
+    /// </summary>
     private DemoHost Copy(DemoHost host)
     {
         long before = GC.GetAllocatedBytesForCurrentThread();
         DemoHost copy = host.Checkpoint();
-        _spacing.Copied(GC.GetAllocatedBytesForCurrentThread() - before);
+        _spacing.Copied(GC.GetAllocatedBytesForCurrentThread() - before - StateCopy.MapGrowth);
         return copy;
     }
 

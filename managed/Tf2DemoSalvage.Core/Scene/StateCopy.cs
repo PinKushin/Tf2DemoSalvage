@@ -32,6 +32,10 @@ internal static class StateCopy
     [ThreadStatic]
     private static Dictionary<object, object>? _scratch;
 
+    /// <summary>About what this thread's last copy allocated for its map, which the copy does not hold.</summary>
+    [field: ThreadStatic]
+    internal static long MapGrowth { get; private set; }
+
     /// <summary>Copies a graph.</summary>
     /// <typeparam name="T">The root's type.</typeparam>
     /// <param name="source">The root.</param>
@@ -47,6 +51,7 @@ internal static class StateCopy
         // Taken rather than read, so a copy within a copy would make its own.
         Dictionary<object, object> copies = _scratch ?? new(ReferenceEqualityComparer.Instance);
         _scratch = null;
+        int capacity = copies.Capacity;
 
         try
         {
@@ -54,11 +59,12 @@ internal static class StateCopy
         }
         finally
         {
+            // Each growth doubles it, so all of them made twice the difference; an entry is 24 bytes and a bucket 4.
+            MapGrowth = 2L * (copies.Capacity - capacity) * 28;
             copies.Clear();
             _scratch = copies;
         }
     }
-
 
     /// <summary>
     /// Copies a graph, reusing any object of an EARLIER copy whose original has not changed since (D217 step 3).
@@ -788,6 +794,13 @@ internal static class StateCopy
             }
 
             seen[value] = seen.Count;
+
+            // What it holds is hashed by itself: a copy shares it but copies the host's own references to the same lists, so
+            // a back-reference across the two would tell a resumed host from the one that played on.
+            if (type.IsDefined(typeof(SharedByCopiesAttribute), inherit: false))
+            {
+                hashing = hashing with { Seen = new Dictionary<object, int>(ReferenceEqualityComparer.Instance) };
+            }
         }
 
         if (hashing.BagValues && value is PropertyBag bag)

@@ -695,14 +695,17 @@ public sealed class DemoHostConformanceTests
         HashSet<object> seen = new(ReferenceEqualityComparer.Instance);
         Dictionary<Type, long> first = [];
         Dictionary<Type, long> second = [];
-        StateCopy.Footprint(host.Checkpoint(), host.Shared(), seen, first);
+        DemoHost checkpoint = host.Checkpoint();
+        StateCopy.Footprint(checkpoint, host.Shared(), seen, first);
         StateCopy.Footprint(host.Checkpoint(), host.Shared(), seen, second);
 
         first.ShouldContainKey(typeof(PropertyBag.Frozen), "the control");
         second.ShouldNotContainKey(typeof(PropertyBag.Frozen));
 
+        string held = checkpoint.Digest();
         host.RunFrame(host.IntervalPerTick);
         host.Entities.Get(1).ShouldNotBeNull().Conditions.Cond.ShouldBe(1 << 3);
+        checkpoint.Digest().ShouldBe(held, "the host's write is its own, not the checkpoint's");
     }
 
     /// <summary>

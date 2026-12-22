@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
@@ -83,10 +84,10 @@ public sealed class StateCopyTests
     [Test]
     public void Of_AHeardGameEvent_IsSharedAndTheDigestStillFollowsWhatItHolds()
     {
-        static SceneGameEvent Heard(int ammo) => new(5, "player_death", new Dictionary<string, object?> { ["userid"] = 3 }, new Dictionary<int, PlayerInfo>())
+        static SceneGameEvent Heard(int ammo, int item = 1) => new(5, "player_death", new Dictionary<string, object?> { ["userid"] = 3 }, new Dictionary<int, PlayerInfo>())
         {
             Read = 1,
-            World = new EventWorld(1f, [new ScenePlayer { Ammo = [ammo] }], SceneGameRules.Unsent, 1),
+            World = new EventWorld(1f, [new ScenePlayer { Ammo = [ammo], Items = [new SceneItem(7, "CTFKnife", item, new EconAttributeWire([], [], false), true)] }], SceneGameRules.Unsent, 1),
         };
 
         HashSet<object> none = [];
@@ -98,6 +99,33 @@ public sealed class StateCopyTests
         copy[0].ShouldBeSameAs(heard[0]);
         StateCopy.Digest(copy, none).ShouldBe(StateCopy.Digest(heard, none));
         StateCopy.Digest(new List<SceneGameEvent> { Heard(8) }, none).ShouldNotBe(StateCopy.Digest(heard, none));
+        StateCopy.Digest(new List<SceneGameEvent> { Heard(7, item: 2) }, none).ShouldNotBe(StateCopy.Digest(heard, none));
+    }
+
+    /// <remarks>The host keeps the roster an event was heard with, and a player's items, beside the event and the detail.</remarks>
+    [Test]
+    public void Digest_AListHeldByASharedEventAndByTheHost_IsTheSameForACopy()
+    {
+        HashSet<object> none = [];
+        Dictionary<int, PlayerInfo> roster = [];
+        object[] played = [roster, new SceneGameEvent(5, "player_death", new Dictionary<string, object?>(), roster) { Read = 1 }];
+
+        object[] resumed = StateCopy.Of(played, none);
+
+        resumed[0].ShouldNotBeSameAs(roster, "the control: the copy holds two rosters where the original held one");
+        StateCopy.Digest(resumed, none).ShouldBe(StateCopy.Digest(played, none));
+    }
+
+    [Test]
+    public void MapGrowth_ASecondCopyOfTheSameGraph_IsNothing()
+    {
+        HashSet<object> none = [];
+        List<object> held = [.. Enumerable.Range(0, 20_000).Select(static _ => (object)new List<int>())];
+
+        StateCopy.Of(held, none);
+        StateCopy.Of(held, none);
+
+        StateCopy.MapGrowth.ShouldBe(0);
     }
 
     /// <remarks>

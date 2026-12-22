@@ -235,7 +235,7 @@ public sealed class InterpolatedVarConformanceTests
     }
 
     /// <remarks>
-    /// `CSimpleRingBuffer` (`interpolatedvar.h:297-425`) wraps, grows and is inserted into; whatever its rows do, the entries
+    /// `CSimpleRingBuffer` (`interpolatedvar.h:304-429`) wraps, grows and is inserted into; whatever its rows do, the entries
     /// are those of a list with the same adds and drops. 2,000 seeded steps: adds at the head and in changetime order, clocks
     /// moved back, prunes and clears. The controls: it grew past its four starting rows, and was emptied and refilled.
     /// </remarks>
@@ -246,6 +246,8 @@ public sealed class InterpolatedVarConformanceTests
         Random random = new(20261222);
         InterpolatedVar variable = new(2);
         List<(float Time, float A, float B)> list = [];
+        InterpolatedVar copy = variable.Copy();
+        List<(float Time, float A, float B)> copied = [];
         float now = 1f;
         int most = 0;
         int clears = 0;
@@ -280,10 +282,15 @@ public sealed class InterpolatedVarConformanceTests
 #pragma warning restore CA5394
 
             most = Math.Max(most, variable.Count);
-            Enumerable.Range(0, variable.Count)
-                .Select(index => (variable.ChangeTimeAt(index), variable.ValuesAt(index)[0], variable.ValuesAt(index)[1]))
-                .ShouldBe(list, $"step {step}");
+            Entries(variable).ShouldBe(list, $"step {step}");
+
+            // A copy, wherever the newest row stands, keeps what it was made with while the original goes on.
+            Entries(copy).ShouldBe(copied, $"the copy at step {step}");
+            (copy, copied) = (variable.Copy(), [.. list]);
         }
+
+        static IEnumerable<(float Time, float A, float B)> Entries(InterpolatedVar of) =>
+            Enumerable.Range(0, of.Count).Select(index => (of.ChangeTimeAt(index), of.ValuesAt(index)[0], of.ValuesAt(index)[1]));
 
         most.ShouldBeGreaterThan(8, "the control: grown twice");
         clears.ShouldBeGreaterThan(10, "the control");

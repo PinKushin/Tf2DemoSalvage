@@ -129,7 +129,7 @@ public sealed record DecodedTempEntity(
 public sealed class EntityDecoder : IEntityBaselines
 {
     /// <summary><c>MAX_EDICTS</c>: the engine's hard ceiling on entity slots.</summary>
-    private const int MaxEntities = 2048;
+    internal const int MaxEntities = 2048;
 
     /// <summary>Width of the serial number that distinguishes a reused entity slot.</summary>
     private const int SerialNumberBits = 10;

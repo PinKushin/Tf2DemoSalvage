@@ -34,7 +34,7 @@ public sealed class InterpolatedVar(int width)
     private const float ChangeEpsilon = 0.0001f;
 
     /// <summary>
-    /// `m_VarHistory`, a `CSimpleRingBuffer` as the engine's (`interpolatedvar.h:297-425`): rows of an entry's changetime and
+    /// `m_VarHistory`, a `CSimpleRingBuffer` as the engine's (`interpolatedvar.h:304-429`): rows of an entry's changetime and
     /// its values, the newest at <see cref="_first"/> and each older one after it, wrapping.
     /// </summary>
     /// <remarks>
@@ -46,7 +46,7 @@ public sealed class InterpolatedVar(int width)
     /// <summary>The row of the newest entry (`m_firstElement`).</summary>
     private int _first;
 
-    /// <summary>`CSimpleRingBuffer( int startSize = 4 )` (`interpolatedvar.h:301`).</summary>
+    /// <summary>`CSimpleRingBuffer( int startSize = 4 )` (`interpolatedvar.h:308`).</summary>
     private const int StartEntries = 4;
 
     /// <summary>The floats in a row.</summary>
@@ -63,7 +63,10 @@ public sealed class InterpolatedVar(int width)
         return (row >= rows ? row - rows : row) * Stride;
     }
 
-    /// <summary>`EnsureCapacity` (`interpolatedvar.h:349-373`): twice the rows when full, the newest first again.</summary>
+    /// <summary>
+    /// `EnsureCapacity` (`interpolatedvar.h:347-368`): more rows when full, the newest first again. Doubled, where the engine
+    /// adds a fixed number; nothing reads how many there are.
+    /// </summary>
     private void Grow()
     {
         float[] grown = new float[_ring.Length * 2];
@@ -481,7 +484,7 @@ public sealed class InterpolatedVar(int width)
             // The server may have moved the clock back: drop every entry stamped after this one.
             while (Count > 0 && ChangeTimeAt(0) + ChangeEpsilon > changeTime)
             {
-                // RemoveAtHead (`:399-406`).
+                // RemoveAtHead (`:400-407`).
                 _first = _first + 1 == _ring.Length / Stride ? 0 : _first + 1;
                 Count--;
             }
