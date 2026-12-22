@@ -1594,8 +1594,12 @@ public sealed class ParticleEffects
     /// <param name="others">Its possible children.</param>
     /// <param name="seconds">Its age, less what its owner slept, when its clock stands.</param>
     /// <returns>True when building it would only run it to its end; false for one no operator ever kills a particle of.</returns>
-    public bool IsOver(ParticleSystem system, IReadOnlyDictionary<string, ParticleSystem>? others, double seconds) =>
-        seconds > LifeOf(system, others) && Kills(system, others, depth: 0);
+    /// <exception cref="ArgumentNullException"><paramref name="system"/> is null.</exception>
+    public bool IsOver(ParticleSystem system, IReadOnlyDictionary<string, ParticleSystem>? others, double seconds)
+    {
+        ArgumentNullException.ThrowIfNull(system);
+        return seconds > LifeOf(system, others) && Kills(system, others, depth: 0);
+    }
 
     /// <summary>Whether every collection of a system can end: past its lifetime a particle lives until an operator kills it.</summary>
     private static bool Kills(ParticleSystem system, IReadOnlyDictionary<string, ParticleSystem>? others, int depth) =>
