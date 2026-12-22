@@ -367,13 +367,14 @@ public sealed class ParticleEffect
         // **`InitializeContextData`, at `Init`, before any particle** (B472, B495): a burst's count is drawn from the
         // collection's query stream when the collection is made. A minimum of −1 means the count is exact, and it is what
         // every emitter in the explosion path declares; any minimum of 0 or more draws `RandomInt` in
-        // `[minimum, num_to_emit]`, with no special case for a minimum at or above the count.
+        // `[minimum, num_to_emit]`. `InitParams` has swapped the two by then where the minimum is the greater (B970).
         foreach (ParticleFunction emitter in system.Emitters)
         {
             if (string.Equals(emitter.Function, BurstEmitter, StringComparison.Ordinal))
             {
                 int count = (int)emitter.Number("num_to_emit", 0d);
                 int least = (int)emitter.Number("num_to_emit_minimum", -1d);
+                (least, count) = least > count && least >= 0 ? (count, least) : (least, count);
 
                 _bursts[emitter] = least < 0 ? count : ParticleRandom.Whole(seed, Particles.Query(), 0, least, count);
                 _burstCounts[emitter] = _bursts[emitter];
@@ -1399,7 +1400,9 @@ public sealed class ParticleEffect
 
         // `C_OP_InstantaneousEmitter::Emit` (B493): the step's share is taken off what is owed whether or not it fits;
         // only the part of it the cap refuses is lost, and the rest stays owed.
-        int share = Math.Min(owed, (int)emitter.Number("maximum emission per frame", int.MaxValue));
+        // A negative cap is none: `C_OP_InstantaneousEmitter::InitParams` makes it `INT_MAX` (B970).
+        int cap = (int)emitter.Number("maximum emission per frame", -1d);
+        int share = Math.Min(owed, cap < 0 ? int.MaxValue : cap);
         int fits = Math.Min(share, ParticleSystems.MaxParticles(System) - Particles.Count);
         int first = Particles.Count;
 

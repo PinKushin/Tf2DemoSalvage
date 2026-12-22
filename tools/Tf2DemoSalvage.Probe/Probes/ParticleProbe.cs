@@ -233,6 +233,31 @@ public sealed class ParticleProbe : IProbe
             return;
         }
 
+        // **Which bursts state no per-frame cap, by its −1** (B970): each made nothing while −1 was read as a cap.
+        if (filter.Equals("uncapped", StringComparison.OrdinalIgnoreCase))
+        {
+            GameArchives store = GameArchives.Open(game);
+            HashSet<string> all = new(StringComparer.OrdinalIgnoreCase);
+            SortedSet<string> uncapped = new(StringComparer.OrdinalIgnoreCase);
+
+            foreach (string path in ParticleManifest.Files(store.Read))
+            {
+                foreach ((string one, ParticleSystem declared) in
+                    store.Read(path) is { Length: > 0 } raw ? ParticleSystems.Read(raw) : new Dictionary<string, ParticleSystem>())
+                {
+                    ParticleFunction[] bursts = [.. declared.Emitters.Where(static emitter => emitter.Function == "emit_instantaneously")];
+                    if (all.Add(one) && bursts.Any(static emitter => emitter.Number("maximum emission per frame", 0d) < 0d))
+                    {
+                        uncapped.Add(one);
+                    }
+                }
+            }
+
+            output.WriteLine($"  {uncapped.Count} of {all.Count} systems have a burst with a negative cap");
+            output.WriteLine("  " + string.Join(", ", uncapped));
+            return;
+        }
+
         // **Which systems can kill a particle at all** (B557 row 3). `CParticleCollection::Simulate` has no age kill: a
         // particle dies only through an operator that writes the kill list (+0x276c), and in `particles.lib` six do —
         // `C_OP_Decay`, `C_OP_VelocityDecay`, `C_OP_Cull`, `C_OP_PlaneCull`, `C_OP_ModelCull`, `C_OP_FadeAndKill`.

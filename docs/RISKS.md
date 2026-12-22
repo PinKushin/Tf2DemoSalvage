@@ -50651,6 +50651,17 @@ All *read* from the SDK.
   c_tf_player.cpp:7883-7927). Ours refuses the decal and draws nothing.
 - **A corpse fading under `cl_ragdoll_forcefade` drops its decals** (c_tf_player.cpp:1540). Not ported; the default is off.
 
+## B970 — 1,323 of TF2's particle systems never made a particle (2026-12-22) — FIXED (branch `fix/b963-animation-events`)
+
+Found looking for B963's snow puff: placed, running, and holding no particle. `emit_instantaneously` reads `maximum emission
+per frame`, whose −1 means no cap, and ours took it as one, so the burst owed was never paid. **Read** in the disassembly of
+`particles.lib` (`builtin_particle_emitters.obj`): `C_OP_InstantaneousEmitter::InitParams` turns a negative cap into
+`INT_MAX`, and swaps `num_to_emit_minimum` with `num_to_emit` where the minimum is the greater. B493 read `Emit` and not
+`InitParams`, and its test held the unswapped rule. **Counted** (`particles uncapped`): 1,323 of 9,743 systems have such a
+burst, among them `healthgained_red`, `speech_mediccall`, `impact_concrete`, `muzzle_dragons_fury` and `Explosion_ShockWave_01`.
+Held by `Step_ABurstWithAPerFrameCap_EmitsUpToItAndANegativeOneIsNone` and `Step_ABurstMinimumAboveItsCount_EmitsTheEnginesDraw`.
+The snow puff seen at tick 13899 of `tf2-2011-build4604-stv-koth_viaduct`, absent before; the rest not looked at one by one.
+
 ## B969 — no bullet hole or scorch on terrain was ever drawn (2026-12-22) — FIXED (branch `fix/b963-animation-events`)
 
 Found looking for B963's footprints: the prints were placed on a displacement and the picture did not change by one pixel,
