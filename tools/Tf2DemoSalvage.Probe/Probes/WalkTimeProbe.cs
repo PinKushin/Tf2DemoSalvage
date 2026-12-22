@@ -50,7 +50,7 @@ public sealed class WalkTimeProbe : IProbe
             (ushort)header.NetworkProtocol,
             ProbeInstall.Interp(),
             _ => new ClientEntityList(_ => false, facts.FactsOf),
-            5d,
+            SnapshotSpacing.ForMachine(header.PlaybackTimeSeconds),
             hud: () => new TimedHud(new HudCarry(() => game.Weapons.Items), took =>
             {
                 heard += took;
@@ -70,6 +70,9 @@ public sealed class WalkTimeProbe : IProbe
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"walk: {walked.Elapsed.TotalSeconds:F1} s for a demo of {header.PlaybackTicks} ticks; of it the HUD's carry {heard.TotalSeconds:F2} s over {frames} frames, {heard.TotalMicroseconds / Math.Max(frames, 1):F1} microseconds each"));
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"  collections paused {GC.GetTotalPauseDuration().TotalSeconds:F1} s ({GC.CollectionCount(0)}, {GC.CollectionCount(1)}, {GC.CollectionCount(2)}); {GC.GetTotalAllocatedBytes() / 1073741824d:F1} GB allocated, {GC.GetTotalMemory(false) / 1048576d:F0} MB held; snapshots {playback.SnapshotSeconds:F1} s apart at the end"));
     }
 
     /// <summary>What one snapshot at a tick costs: its time over forty, its bytes, and the types that hold them.</summary>

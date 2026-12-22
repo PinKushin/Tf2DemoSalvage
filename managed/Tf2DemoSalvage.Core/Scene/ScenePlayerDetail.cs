@@ -17,6 +17,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// **Record equality is unchanged**: lists still compare by reference, as they did on the struct. Only the sharing
 /// test, <see cref="SameValues"/>, compares them element by element.
 /// </remarks>
+[SharedByCopies]
 internal sealed record ScenePlayerDetail
 {
     /// <summary>Every member at its default — what a <see cref="ScenePlayer"/> with none set reads.</summary>

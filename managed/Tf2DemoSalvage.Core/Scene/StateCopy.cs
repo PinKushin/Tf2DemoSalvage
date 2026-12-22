@@ -721,7 +721,8 @@ internal static class StateCopy
     /// </summary>
     private static bool HeldState(Type type) =>
         type == typeof(PropertyBag.Frozen) || type == typeof(Schema.DecodedProperties)
-        || type == typeof(PrecacheArrival) || type == typeof(Net.GameEventDefinition);
+        || type == typeof(PrecacheArrival) || type == typeof(Net.GameEventDefinition)
+        || type == typeof(SceneGameEvent) || type == typeof(ScenePlayerDetail) || type == typeof(SceneItem);
 
     private sealed record Hashing(
         IReadOnlySet<object> Share, Dictionary<object, int> Seen, System.Security.Cryptography.IncrementalHash Sha, bool BagValues);

@@ -391,15 +391,35 @@ public sealed class CorpseFeed
         int? frameTick = null,
         Func<int, HostPlayerPose?>? posed = null)
     {
+        // The caller names no child when there is nothing to build: most frames, which skip the build's closures.
+        if (child is not null)
+        {
+            Build(table, recorderSlot, child, renders, frameTick, posed);
+        }
+
+        _created.Clear();
+        _unbuilt.Clear();
+        _madeAs.Clear();
+
+        // The players as this frame's draws validate their packs, for the next frame's corpses (D283 group F).
+        _gear.EndFrame(table);
+    }
+
+    private void Build(
+        EntityStateTable table,
+        int? recorderSlot,
+        Func<EntityState, PlayerChild> child,
+        ((int Vision, int WeaponVision) Before, (int Vision, int WeaponVision) Now)? renders,
+        int? frameTick,
+        Func<int, HostPlayerPose?>? posed)
+    {
         // Built in creation order, so each is appended in place (a frame's ticks follow the frames before); a slot's released
         // corpse before the one made in it after, the order being stable.
-        IEnumerable<(int Key, int Serial, int FirstTick, int LastTick, bool Unbuilt)> made = child is null
-            ? []
-            : _unbuilt
-                .Concat(_created.Select(created =>
-                    (created.Key, created.Value.Serial, created.Value.FirstTick, created.Value.LastTick, Unbuilt: false)))
-                .OrderBy(created => created.FirstTick)
-                .ThenBy(created => created.Key);
+        IEnumerable<(int Key, int Serial, int FirstTick, int LastTick, bool Unbuilt)> made = _unbuilt
+            .Concat(_created.Select(created =>
+                (created.Key, created.Value.Serial, created.Value.FirstTick, created.Value.LastTick, Unbuilt: false)))
+            .OrderBy(created => created.FirstTick)
+            .ThenBy(created => created.Key);
         foreach ((int index, int serial, int first, int last, bool unbuilt) in made)
         {
             if (unbuilt || !table.TryGet(index, out EntityState? state) || state.SerialNumber != serial)
@@ -422,7 +442,7 @@ public sealed class CorpseFeed
             int? dead = ClientReads.CorpseOwner(state, table);
             IEnumerable<PlayerChild> children = table.All
                 .Where(entity => dead is not null && table.Resolve(entity.AttachmentHandle()) == dead)
-                .Select(child!);
+                .Select(child);
             _held[index] = _all.Count;
             SceneRagdoll built = ClientReads.DescribeCorpse(state, table, first, recorderSlot, _lastHeld, children, _gear, posed);
             (int Vision, int WeaponVision)? gearVision = null;
@@ -434,13 +454,6 @@ public sealed class CorpseFeed
 
             _all.Add(built with { LastTick = last, GearVision = gearVision, BuiltTick = frameTick });
         }
-
-        _created.Clear();
-        _unbuilt.Clear();
-        _madeAs.Clear();
-
-        // The players as this frame's draws validate their packs, for the next frame's corpses (D283 group F).
-        _gear.EndFrame(table);
     }
 
     /// <summary>What each dead player's gear was last validated with, by this host's frames.</summary>

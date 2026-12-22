@@ -79,6 +79,27 @@ public sealed class StateCopyTests
         Of(5, 1, "attacker").ShouldNotBe(same);
     }
 
+    /// <remarks>Nothing writes a heard event, its world or its players once made, so every snapshot holds the one (D292).</remarks>
+    [Test]
+    public void Of_AHeardGameEvent_IsSharedAndTheDigestStillFollowsWhatItHolds()
+    {
+        static SceneGameEvent Heard(int ammo) => new(5, "player_death", new Dictionary<string, object?> { ["userid"] = 3 }, new Dictionary<int, PlayerInfo>())
+        {
+            Read = 1,
+            World = new EventWorld(1f, [new ScenePlayer { Ammo = [ammo] }], SceneGameRules.Unsent, 1),
+        };
+
+        HashSet<object> none = [];
+        List<SceneGameEvent> heard = [Heard(7)];
+
+        List<SceneGameEvent> copy = StateCopy.Of(heard, none);
+
+        copy.ShouldNotBeSameAs(heard);
+        copy[0].ShouldBeSameAs(heard[0]);
+        StateCopy.Digest(copy, none).ShouldBe(StateCopy.Digest(heard, none));
+        StateCopy.Digest(new List<SceneGameEvent> { Heard(8) }, none).ShouldNotBe(StateCopy.Digest(heard, none));
+    }
+
     /// <remarks>
     /// **An array whose elements hold nothing a copy could write is cloned whole** (B968), and one with a field a copy must
     /// reset is still gone through, text or not.
