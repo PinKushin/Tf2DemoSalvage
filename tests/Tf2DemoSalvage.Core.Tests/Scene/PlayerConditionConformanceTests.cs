@@ -1,6 +1,7 @@
 using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
@@ -128,6 +129,32 @@ public sealed class PlayerConditionConformanceTests
         Decoded(conditions: 0, list: 1 << 11).Has(43).ShouldBeFalse();
         Decoded(conditions: 0, list: 0).Has(11).ShouldBeFalse();
         Decoded(conditions: 1 << 3, list: 1 << 11).Has(PlayerConditions.Disguised).ShouldBeTrue("the bitfield is still read beside it");
+    }
+
+    /// <summary>
+    /// What was last read is kept until a property is written (D292), so each tick's own conditions answer: the list alone,
+    /// then the bitfield alone, then neither.
+    /// </summary>
+    [Test]
+    public void Conditions_ChangedByALaterUpdate_AreTheLaterOnes()
+    {
+        PlayedDemo played = PlayedDemo.Build(
+            SyntheticPlayer.DemoOfConditionListOverTicks(0.015f, (100, 0, 1 << 11), (101, 1 << 3, 0), (102, 0, 0)));
+
+        new[] { 100, 101, 102 }.Select(tick => played.PlayersAt(tick)[0].Conditions.Cond).ShouldBe([1 << 11, 1 << 3, 0]);
+    }
+
+    /// <summary>A forgotten player is in no condition: forgetting writes nothing, so only the count of properties tells it.</summary>
+    [Test]
+    public void Conditions_AfterForget_AreNone()
+    {
+        EntityState player = new(1, 0, 0, "CTFPlayer");
+        player.Set("DT_TFPlayerShared.m_nPlayerCond", PropertyValue.FromInt(1 << 3));
+        player.Conditions().Has(PlayerConditions.Disguised).ShouldBeTrue("the control");
+
+        player.Forget();
+
+        player.Conditions().Has(PlayerConditions.Disguised).ShouldBeFalse();
     }
 
     /// <summary>The first player's conditions on an authored demo with one snapshot.</summary>

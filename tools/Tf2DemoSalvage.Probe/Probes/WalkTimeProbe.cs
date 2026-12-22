@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Container;
@@ -22,7 +23,7 @@ public sealed class WalkTimeProbe : IProbe
     public string Name => "walk-time";
 
     /// <inheritdoc/>
-    public string Summary => "seconds D284's walk ahead takes to play a whole demo, its ticks, and the HUD carry's share: walk-time <demo>";
+    public string Summary => "seconds D284's walk ahead takes to play a whole demo, its ticks, and the HUD carry's share, or what one snapshot at a tick costs: walk-time <demo> [tick]";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -30,9 +31,11 @@ public sealed class WalkTimeProbe : IProbe
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(arguments);
 
-        if (arguments.Count == 0 || DemoCorpus.Find(arguments[0], output) is not { } path)
+        int? from = arguments.Count > 1 && int.TryParse(arguments[1], CultureInfo.InvariantCulture, out int tick) ? tick : null;
+
+        if (arguments.Count == 0 || (arguments.Count > 1 && from is null) || DemoCorpus.Find(arguments[0], output) is not { } path)
         {
-            output.WriteLine("walk-time <demo>");
+            output.WriteLine("walk-time <demo> [tick]");
             return;
         }
 
@@ -49,13 +52,20 @@ public sealed class WalkTimeProbe : IProbe
             (ushort)header.NetworkProtocol,
             ProbeInstall.Interp(),
             _ => new ClientEntityList(_ => false, facts.FactsOf),
-            5d,
+            SnapshotSpacing.ForMachine(header.PlaybackTimeSeconds),
             hud: () => new TimedHud(new HudCarry(() => game.Weapons.Items), took =>
             {
                 heard += took;
                 frames++;
             }));
 
+        if (from is { } start)
+        {
+            CopyCost(output, playback, start);
+            return;
+        }
+
+        (TimeSpan pausedBefore, long allocatedBefore) = (GC.GetTotalPauseDuration(), GC.GetTotalAllocatedBytes());
         Stopwatch walked = Stopwatch.StartNew();
         playback.WalkAhead().Wait();
         walked.Stop();
@@ -63,6 +73,102 @@ public sealed class WalkTimeProbe : IProbe
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"walk: {walked.Elapsed.TotalSeconds:F1} s for a demo of {header.PlaybackTicks} ticks; of it the HUD's carry {heard.TotalSeconds:F2} s over {frames} frames, {heard.TotalMicroseconds / Math.Max(frames, 1):F1} microseconds each"));
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"  collections paused {(GC.GetTotalPauseDuration() - pausedBefore).TotalSeconds:F1} s; {(GC.GetTotalAllocatedBytes() - allocatedBefore) / 1073741824d:F1} GB allocated, {GC.GetTotalMemory(false) / 1048576d:F0} MB held; snapshots {playback.SnapshotSeconds:F1} s apart at the end"));
+    }
+
+    /// <summary>What one snapshot at a tick costs: its time over forty, its bytes, and the types that hold them.</summary>
+    private static void CopyCost(TextWriter output, DemoPlayback playback, int tick)
+    {
+        while (playback.WalkFrame() && playback.WalkedTick < tick)
+        {
+            // Each call runs one frame of the walk.
+        }
+
+        DemoHost host = playback.Walker!;
+        Stopwatch shares = Stopwatch.StartNew();
+        int shared = 0;
+
+        for (int run = 0; run < 40; run++)
+        {
+            shared = host.Shared().Count;
+        }
+
+        shares.Stop();
+        long allocated = 0;
+        int taken = playback.WalkedTick;
+        Stopwatch copies = new();
+
+        for (int run = 0; run < 40; run++)
+        {
+            // Five seconds of play between them, as a walk's have: a second copy at once finds every bag frozen already.
+            for (double played = 0; played < 5; played += host.IntervalPerTick)
+            {
+                host.RunFrame(host.IntervalPerTick);
+            }
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            copies.Start();
+            host.Checkpoint();
+            copies.Stop();
+            allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+
+        allocated /= 40;
+        Dictionary<Type, long> byType = [];
+        HashSet<object> seen = new(ReferenceEqualityComparer.Instance);
+        long bytes = StateCopy.Footprint(host.Checkpoint(), host.Shared(), seen, byType);
+
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"snapshot, forty from tick {taken} five seconds apart: {copies.Elapsed.TotalMilliseconds / 40:F1} ms, of it the set of what it shares ({shared} objects) {shares.Elapsed.TotalMilliseconds / 40:F1} ms; {allocated / 1048576d:F1} MB allocated; one at tick {host.PlaybackTick} holds {bytes / 1048576d:F1} MB in {seen.Count} objects"));
+
+        Dictionary<Type, int> counts = seen.GroupBy(static held => held.GetType()).ToDictionary(static of => of.Key, static of => of.Count());
+
+        foreach ((Type type, long held) in byType.OrderByDescending(pair => pair.Value).Take(20))
+        {
+            output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  {held / 1024d,8:F0} KB {counts[type],7}  {type}"));
+        }
+
+        Dictionary<Type, (long Objects, long Elements)> created = [];
+        StateCopy.Of(host, host.Shared(), prior: null, out _, created, freeze: true);
+        output.WriteLine($"  copied, {created.Values.Sum(static made => made.Objects)} objects:");
+
+        foreach ((Type type, (long objects, long elements)) in created.OrderByDescending(pair => pair.Value.Objects).Take(30))
+        {
+            output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  {objects,7} of {elements,8} elements  {type}"));
+        }
+
+        output.WriteLine("  most of:");
+
+        foreach ((Type type, int count) in counts.OrderByDescending(pair => pair.Value).Take(20))
+        {
+            output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  {byType[type] / 1024d,8:F0} KB {count,7}  {type}"));
+        }
+
+        // What each of the host's own fields reaches first, so what grows with the demo is named.
+        seen.Clear();
+        List<(string Field, long Bytes, int Objects)> owners = [];
+
+#pragma warning disable S3011 // A probe over the host's own fields, as the copy itself reads them.
+        foreach (System.Reflection.FieldInfo field in typeof(DemoHost).GetFields(
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public))
+#pragma warning restore S3011
+        {
+            if (field.GetValue(host) is { } value and not ValueType)
+            {
+                int already = seen.Count;
+                owners.Add((field.Name, StateCopy.Footprint(value, host.Shared(), seen), seen.Count - already));
+            }
+        }
+
+        output.WriteLine("  by field, first owner wins:");
+
+        foreach ((string field, long held, int objects) in owners.OrderByDescending(owner => owner.Objects).Take(20))
+        {
+            output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  {held / 1024d,8:F0} KB {objects,7}  {field}"));
+        }
     }
 
     /// <summary>The HUD's carry with the time it takes, as the walk calls it.</summary>

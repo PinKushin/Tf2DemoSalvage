@@ -10,6 +10,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="Values">Its fields.</param>
 /// <param name="Roster">The `userinfo` table by slot at that moment — what `engine->GetPlayerForUserID` and
 /// `GetPlayerInfo` answer while the event is being handled, since a slot can be reused later.</param>
+[SharedByCopies]
 public sealed record SceneGameEvent(int Tick, string Name, IReadOnlyDictionary<string, object?> Values, IReadOnlyDictionary<int, PlayerInfo> Roster)
 {
     /// <summary>

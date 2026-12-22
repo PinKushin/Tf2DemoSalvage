@@ -2237,8 +2237,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 continue;
             }
 
-            float[] head = watcher.ValuesAt(info.Newer);
-            float[] previous = watcher.ValuesAt(info.Older);
+            Span<float> head = watcher.ValuesAt(info.Newer);
+            Span<float> previous = watcher.ValuesAt(info.Older);
             if ((int)head[ClientEntity.LayerSequence] == (int)previous[ClientEntity.LayerSequence])
             {
                 continue;
@@ -2260,7 +2260,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 float from = head[ClientEntity.LayerPrevCycle];
                 float to = head[ClientEntity.LayerCycle];
 
-                float[] oldest = watcher.ValuesAt(info.Oldest);
+                Span<float> oldest = watcher.ValuesAt(info.Oldest);
                 oldest[ClientEntity.LayerSequence] = head[ClientEntity.LayerSequence];
                 oldest[ClientEntity.LayerCycle] = loops ? SceneMath.LoopingLerp(from, to, num) : from + ((to - from) * num);
                 oldest[ClientEntity.LayerWeight] = head[ClientEntity.LayerWeight];

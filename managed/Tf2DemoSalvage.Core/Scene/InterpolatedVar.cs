@@ -33,12 +33,52 @@ public sealed class InterpolatedVar(int width)
     /// <summary>The engine's changetime epsilon (`interpolatedvar.h:711`, `:844`, `:856`).</summary>
     private const float ChangeEpsilon = 0.0001f;
 
-    /// <summary>The entries, newest first (`m_VarHistory`).</summary>
-    private readonly List<(float ChangeTime, float[] Values)> _history = [];
+    /// <summary>
+    /// `m_VarHistory`, a `CSimpleRingBuffer` as the engine's (`interpolatedvar.h:304-429`): rows of an entry's changetime and
+    /// its values, the newest at <see cref="_first"/> and each older one after it, wrapping.
+    /// </summary>
+    /// <remarks>
+    /// One array, where a list of arrays shifted every entry at each latch and was ten objects to copy at each of a demo's
+    /// snapshots (D292): 24,000 of the 47,000 a full match's copied.
+    /// </remarks>
+    private float[] _ring = new float[StartEntries * (Math.Max(1, width) + 1)];
 
-    /// <summary>The array of an entry pruned since, for the next one: a latch adds one and prunes one.</summary>
-    [StateCopy.NotCopied]
-    private float[]? _spare;
+    /// <summary>The row of the newest entry (`m_firstElement`).</summary>
+    private int _first;
+
+    /// <summary>`CSimpleRingBuffer( int startSize = 4 )` (`interpolatedvar.h:308`), which it rounds up to 16; nothing reads it.</summary>
+    private const int StartEntries = 4;
+
+    /// <summary>The floats in a row.</summary>
+    private int Stride => Width + 1;
+
+    /// <summary>Where an entry's row starts; 0 is the newest.</summary>
+    private int RowOf(int index)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)index, (uint)Count);
+
+        int row = _first + index;
+        int rows = _ring.Length / Stride;
+
+        return (row >= rows ? row - rows : row) * Stride;
+    }
+
+    /// <summary>
+    /// `EnsureCapacity` (`interpolatedvar.h:347-368`): more rows when full, the newest first again. Doubled, where the engine
+    /// adds a fixed number; nothing reads how many there are.
+    /// </summary>
+    private void Grow()
+    {
+        float[] grown = new float[_ring.Length * 2];
+
+        for (int index = 0; index < Count; index++)
+        {
+            _ring.AsSpan(RowOf(index), Stride).CopyTo(grown.AsSpan(index * Stride));
+        }
+
+        _ring = grown;
+        _first = 0;
+    }
 
     /// <summary>The floats the live array holds: the template's `COUNT`, which the constructor sets `m_nMaxCount` to.</summary>
     public int Width { get; } = Math.Max(1, width);
@@ -95,24 +135,24 @@ public sealed class InterpolatedVar(int width)
     public void RestoreToLastNetworked(Span<float> live) => _lastNetworked.AsSpan(0, Math.Min(live.Length, MaxCount)).CopyTo(live);
 
     /// <summary>The entries held.</summary>
-    public int Count => _history.Count;
+    public int Count { get; private set; }
 
     /// <summary>An entry's `changetime`.</summary>
     /// <param name="index">0 is the newest.</param>
     /// <returns>The changetime.</returns>
-    public float ChangeTimeAt(int index) => _history[index].ChangeTime;
+    public float ChangeTimeAt(int index) => _ring[RowOf(index)];
 
     /// <summary>An entry's values, writable as the engine's are (`CheckForLayerChanges` rewrites history in place).</summary>
     /// <param name="index">0 is the newest.</param>
-    /// <returns>The entry's own array.</returns>
-    public float[] ValuesAt(int index) => _history[index].Values;
+    /// <returns>The entry's own values, good until the history next changes.</returns>
+    public Span<float> ValuesAt(int index) => _ring.AsSpan(RowOf(index) + 1, MaxCount);
 
     /// <summary>`Reset()` (`interpolatedvar.h:740-751`): the history cleared, then three entries of the value at curtime.</summary>
     /// <param name="curtime">`gpGlobals->curtime`.</param>
     /// <param name="value">`m_pValue`.</param>
     public void Reset(float curtime, ReadOnlySpan<float> value)
     {
-        _history.Clear();
+        ClearHistory();
 
         for (int copy = 0; copy < 3; copy++)
         {
@@ -135,7 +175,7 @@ public sealed class InterpolatedVar(int width)
     public bool NoteChanged(float curtime, float changeTime, float interpolation, ReadOnlySpan<float> value, float? lastPacketTimestamp)
     {
         value = value[..Math.Min(value.Length, MaxCount)];
-        bool differs = _history.Count == 0 || !SameBits(value, _history[0].Values);
+        bool differs = Count == 0 || !SameBits(value, ValuesAt(0));
 
         AddToHead(changeTime, value, flushNewer: true);
 
@@ -175,18 +215,17 @@ public sealed class InterpolatedVar(int width)
             return info.NoMoreChanges;
         }
 
-        List<(float ChangeTime, float[] Values)> history = _history;
         (int older, int newer, int oldest, bool hermite, float frac, bool noMoreChanges) = info;
-        float[] start = history[older].Values;
-        float[] end = history[newer].Values;
+        ReadOnlySpan<float> start = ValuesAt(older);
+        ReadOnlySpan<float> end = ValuesAt(newer);
         int count = Math.Min(live.Length, MaxCount);
 
         if (hermite && !Angles)
         {
             // _Interpolate_Hermite with TimeFixup2_Hermite (interpolatedvar.h:1371-1458).
-            float[] previous = history[oldest].Values;
-            double dt1 = history[newer].ChangeTime - history[older].ChangeTime;
-            double dt2 = history[older].ChangeTime - history[oldest].ChangeTime;
+            ReadOnlySpan<float> previous = ValuesAt(oldest);
+            double dt1 = ChangeTimeAt(newer) - ChangeTimeAt(older);
+            double dt2 = ChangeTimeAt(older) - ChangeTimeAt(oldest);
 
             for (int i = 0; i < count; i++)
             {
@@ -206,18 +245,19 @@ public sealed class InterpolatedVar(int width)
         }
         else if (older == newer &&
             extrapolation is { } lastTimeStamp &&
-            newer + 1 < history.Count &&
-            history[newer + 1].ChangeTime != 0f &&
+            newer + 1 < Count &&
+            ChangeTimeAt(newer + 1) != 0f &&
             interpolation > 0.000001f &&
             lastTimeStamp <= LastNetworkedTime)
         {
             // _Extrapolate (interpolatedvar.h:1345-1368): "the server is choking", so out to cl_extrapolate_amount.
-            (float oldTime, float[] oldValues) = history[newer + 1];
-            float newTime = history[newer].ChangeTime;
+            float oldTime = ChangeTimeAt(newer + 1);
+            ReadOnlySpan<float> oldValues = ValuesAt(newer + 1);
+            float newTime = ChangeTimeAt(newer);
 
             if (Math.Abs(oldTime - newTime) < 0.001f || target <= newTime)
             {
-                end.AsSpan(0, count).CopyTo(live);
+                end[..count].CopyTo(live);
             }
             else
             {
@@ -291,12 +331,12 @@ public sealed class InterpolatedVar(int width)
             return;
         }
 
-        List<(float ChangeTime, float[] Values)> history = _history;
         if (info.Hermite)
         {
-            (float oldestTime, float[] b) = history[info.Oldest];
-            (float olderTime, float[] c) = history[info.Older];
-            (float newerTime, float[] d) = history[info.Newer];
+            (float oldestTime, float olderTime, float newerTime) = (ChangeTimeAt(info.Oldest), ChangeTimeAt(info.Older), ChangeTimeAt(info.Newer));
+            ReadOnlySpan<float> b = ValuesAt(info.Oldest);
+            ReadOnlySpan<float> c = ValuesAt(info.Older);
+            ReadOnlySpan<float> d = ValuesAt(info.Newer);
             for (int i = 0; i < count; i++)
             {
                 float previous = (c[i] - b[i]) / (olderTime - oldestTime);
@@ -310,19 +350,19 @@ public sealed class InterpolatedVar(int width)
         int realOlder = info.Newer + 1;
         bool extrapolate = info.Newer == info.Older &&
             extrapolation is { } lastTimeStamp &&
-            realOlder < history.Count &&
-            history[realOlder].ChangeTime != 0f &&
+            realOlder < Count &&
+            ChangeTimeAt(realOlder) != 0f &&
             interpolation > 0.000001f &&
             lastTimeStamp <= target;
 
         if (!extrapolate)
         {
-            DerivativeLinear(history[info.Older], history[info.Newer], into[..count]);
+            DerivativeLinear(info.Older, info.Newer, into[..count]);
             return;
         }
 
-        DerivativeLinear(history[realOlder], history[info.Newer], into[..count]);
-        float diff = Math.Clamp(target - history[info.Newer].ChangeTime, 0f, ExtrapolateAmount * 2);
+        DerivativeLinear(realOlder, info.Newer, into[..count]);
+        float diff = Math.Clamp(target - ChangeTimeAt(info.Newer), 0f, ExtrapolateAmount * 2);
         if (diff > ExtrapolateAmount)
         {
             float scale = 1 - ((diff - ExtrapolateAmount) / ExtrapolateAmount);
@@ -334,42 +374,36 @@ public sealed class InterpolatedVar(int width)
     }
 
     /// <summary>`_Derivative_Linear` (`interpolatedvar.h:1509-1530`).</summary>
-    private static void DerivativeLinear((float ChangeTime, float[] Values) start, (float ChangeTime, float[] Values) end, Span<float> into)
+    private void DerivativeLinear(int older, int newer, Span<float> into)
     {
-        if (Math.Abs(start.ChangeTime - end.ChangeTime) < ChangeEpsilon)
+        (float startTime, float endTime) = (ChangeTimeAt(older), ChangeTimeAt(newer));
+        ReadOnlySpan<float> start = ValuesAt(older);
+        ReadOnlySpan<float> end = ValuesAt(newer);
+
+        if (Math.Abs(startTime - endTime) < ChangeEpsilon)
         {
             for (int i = 0; i < into.Length; i++)
             {
-                into[i] = start.Values[i] * 0;
+                into[i] = start[i] * 0;
             }
 
             return;
         }
 
-        float divisor = 1f / (end.ChangeTime - start.ChangeTime);
+        float divisor = 1f / (endTime - startTime);
         for (int i = 0; i < into.Length; i++)
         {
-            into[i] = (end.Values[i] - start.Values[i]) * divisor;
+            into[i] = (end[i] - start[i]) * divisor;
         }
     }
 
     /// <summary>`Copy` (`interpolatedvar.h:1157-1197`): the entries and the last networked time, for a snapshot.</summary>
     /// <returns>An independent copy.</returns>
-    public InterpolatedVar Copy()
+    public InterpolatedVar Copy() => new(Width)
     {
-        InterpolatedVar copy = new(Width)
-        {
-            LinearOnly = LinearOnly, Angles = Angles, LastNetworkedTime = LastNetworkedTime, _lastNetworked = [.. _lastNetworked],
-            MaxCount = MaxCount, _looping = [.. _looping],
-        };
-
-        foreach ((float changeTime, float[] values) in _history)
-        {
-            copy._history.Add((changeTime, [.. values]));
-        }
-
-        return copy;
-    }
+        LinearOnly = LinearOnly, Angles = Angles, LastNetworkedTime = LastNetworkedTime, _lastNetworked = [.. _lastNetworked],
+        MaxCount = MaxCount, _looping = [.. _looping], _ring = [.. _ring], _first = _first, Count = Count,
+    };
 
     /// <summary>`GetInterpolationInfo` (`interpolatedvar.h:799-888`).</summary>
     /// <param name="target">`currentTime - interpolation_amount`.</param>
@@ -377,13 +411,12 @@ public sealed class InterpolatedVar(int width)
     /// <returns>False for an empty history.</returns>
     public bool Info(float target, out InterpolationInfo info)
     {
-        List<(float ChangeTime, float[] Values)> history = _history;
         int older = -1, newer = -1;
 
-        for (int index = 0; index < history.Count; index++)
+        for (int index = 0; index < Count; index++)
         {
             older = index;
-            float olderTime = history[index].ChangeTime;
+            float olderTime = ChangeTimeAt(index);
 
             if (olderTime == 0f)
             {
@@ -402,7 +435,7 @@ public sealed class InterpolatedVar(int width)
                 return true;
             }
 
-            float newerTime = history[newer].ChangeTime;
+            float newerTime = ChangeTimeAt(newer);
             int oldest = -1;
             bool hermite = false, noMoreChanges = false;
             float frac = 0f;
@@ -411,14 +444,14 @@ public sealed class InterpolatedVar(int width)
             {
                 frac = Math.Min((target - olderTime) / (newerTime - olderTime), 2f);
 
-                if (!LinearOnly && older + 1 < history.Count)
+                if (!LinearOnly && older + 1 < Count)
                 {
                     oldest = older + 1;
-                    hermite = olderTime - history[oldest].ChangeTime > ChangeEpsilon;
+                    hermite = olderTime - ChangeTimeAt(oldest) > ChangeEpsilon;
                 }
 
-                noMoreChanges = newer == 0 && SameBits(history[newer].Values, history[older].Values) &&
-                    (!hermite || SameBits(history[newer].Values, history[oldest].Values));
+                noMoreChanges = newer == 0 && SameBits(ValuesAt(newer), ValuesAt(older)) &&
+                    (!hermite || SameBits(ValuesAt(newer), ValuesAt(oldest)));
             }
 
             info = new InterpolationInfo(older, newer, oldest, hermite, frac, noMoreChanges);
@@ -436,7 +469,7 @@ public sealed class InterpolatedVar(int width)
     }
 
     /// <summary>`ClearHistory` (`interpolatedvar.h:688-696`).</summary>
-    internal void ClearHistory() => _history.Clear();
+    internal void ClearHistory() => (Count, _first) = (0, 0);
 
     /// <summary>`AddToHead` (`interpolatedvar.h:699-737`).</summary>
     /// <param name="changeTime">The entry's changetime.</param>
@@ -449,40 +482,49 @@ public sealed class InterpolatedVar(int width)
         if (flushNewer)
         {
             // The server may have moved the clock back: drop every entry stamped after this one.
-            while (_history.Count > 0 && _history[0].ChangeTime + ChangeEpsilon > changeTime)
+            while (Count > 0 && ChangeTimeAt(0) + ChangeEpsilon > changeTime)
             {
-                _history.RemoveAt(0);
+                // RemoveAtHead (`:400-407`).
+                _first = _first + 1 == _ring.Length / Stride ? 0 : _first + 1;
+                Count--;
             }
         }
         else
         {
-            while (slot < _history.Count && _history[slot].ChangeTime > changeTime)
+            while (slot < Count && ChangeTimeAt(slot) > changeTime)
             {
                 slot++;
             }
         }
 
-        float[] entry = _spare is { } spare && spare.Length == MaxCount ? spare : new float[MaxCount];
-        _spare = null;
+        if (Count == _ring.Length / Stride)
+        {
+            Grow();
+        }
+
+        _first = (_first == 0 ? _ring.Length / Stride : _first) - 1;
+        Count++;
+
+        for (int index = 0; index < slot; index++)
+        {
+            _ring.AsSpan(RowOf(index + 1), Stride).CopyTo(_ring.AsSpan(RowOf(index)));
+        }
+
+        Span<float> row = _ring.AsSpan(RowOf(slot), Stride);
         int given = Math.Min(values.Length, MaxCount);
-        values[..given].CopyTo(entry);
-        entry.AsSpan(given).Clear();
-        _history.Insert(slot, (changeTime, entry));
+        row[0] = changeTime;
+        values[..given].CopyTo(row[1..]);
+        row[(given + 1)..].Clear();
     }
 
     /// <summary>`RemoveEntriesPreviousTo` (`interpolatedvar.h:782-795`): keep the first older entry and two more.</summary>
     private void RemoveEntriesPreviousTo(float time)
     {
-        for (int index = 0; index < _history.Count; index++)
+        for (int index = 0; index < Count; index++)
         {
-            if (_history[index].ChangeTime < time)
+            if (ChangeTimeAt(index) < time)
             {
-                if (index + 3 < _history.Count)
-                {
-                    _spare = _history[^1].Values;
-                    _history.RemoveRange(index + 3, _history.Count - (index + 3));
-                }
-
+                Count = Math.Min(Count, index + 3);
                 return;
             }
         }
@@ -492,14 +534,14 @@ public sealed class InterpolatedVar(int width)
     /// `Lerp&lt;QAngle&gt;` (`mathlib.h:663-672`): the start when the two are equal ("Avoid precision errors", a float compare),
     /// else both to quaternions, `QuaternionSlerp`, back to angles.
     /// </summary>
-    private static void AngleLerp(float t, float[] from, float[] to, Span<float> into)
+    private static void AngleLerp(float t, ReadOnlySpan<float> from, ReadOnlySpan<float> to, Span<float> into)
     {
 #pragma warning disable S1244 // Valve's own exact compare: `if ( q1 == q2 ) return q1;` (`mathlib.h:666`).
         bool same = from[0] == to[0] && from[1] == to[1] && from[2] == to[2];
 #pragma warning restore S1244
         if (same)
         {
-            from.AsSpan(0, 3).CopyTo(into);
+            from[..3].CopyTo(into);
             return;
         }
 

@@ -25,18 +25,45 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// </remarks>
 internal static class StateCopy
 {
+    /// <summary>
+    /// The last copy's map from original to copy, emptied, for this thread's next: grown anew for each, it was half of what a
+    /// full match's snapshot allocated, 27 MB of 51.
+    /// </summary>
+    [ThreadStatic]
+    private static Dictionary<object, object>? _scratch;
+
+    /// <summary>About what this thread's last copy allocated for its map, which the copy does not hold.</summary>
+    [field: ThreadStatic]
+    internal static long MapGrowth { get; private set; }
+
     /// <summary>Copies a graph.</summary>
     /// <typeparam name="T">The root's type.</typeparam>
     /// <param name="source">The root.</param>
     /// <param name="share">Instances handed over as they are rather than copied.</param>
+    /// <param name="freeze">Whether to freeze every <see cref="PropertyBag"/> in the source first, so its copies share them.</param>
     /// <returns>The copy.</returns>
-    public static T Of<T>(T source, IReadOnlySet<object> share)
+    public static T Of<T>(T source, IReadOnlySet<object> share, bool freeze = false)
         where T : class
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(share);
 
-        return Of(source, share, prior: null, out _);
+        // Taken rather than read, so a copy within a copy would make its own.
+        Dictionary<object, object> copies = _scratch ?? new(ReferenceEqualityComparer.Instance);
+        _scratch = null;
+        int capacity = copies.Capacity;
+
+        try
+        {
+            return (T)Copy(source, share, copies, new Reuse(share, prior: null, created: null) { Freeze = freeze })!;
+        }
+        finally
+        {
+            // Each growth doubles it, so all of them made twice the difference; an entry is 24 bytes and a bucket 4.
+            MapGrowth = 2L * (copies.Capacity - capacity) * 28;
+            copies.Clear();
+            _scratch = copies;
+        }
     }
 
     /// <summary>
@@ -700,10 +727,15 @@ internal static class StateCopy
     /// </summary>
     private static bool HeldState(Type type) =>
         type == typeof(PropertyBag.Frozen) || type == typeof(Schema.DecodedProperties)
-        || type == typeof(PrecacheArrival) || type == typeof(Net.GameEventDefinition);
+        || type == typeof(PrecacheArrival) || type == typeof(Net.GameEventDefinition)
+        || type == typeof(SceneGameEvent) || type == typeof(ScenePlayerDetail) || type == typeof(SceneItem);
 
     private sealed record Hashing(
-        IReadOnlySet<object> Share, Dictionary<object, int> Seen, System.Security.Cryptography.IncrementalHash Sha, bool BagValues);
+        IReadOnlySet<object> Share, Dictionary<object, int> Seen, System.Security.Cryptography.IncrementalHash Sha, bool BagValues)
+    {
+        /// <summary>The hash of each object copies share, taken by itself.</summary>
+        public Dictionary<object, byte[]> Held { get; } = new(ReferenceEqualityComparer.Instance);
+    }
 
     private static void Hash(object? value, Hashing hashing)
     {
@@ -757,6 +789,25 @@ internal static class StateCopy
             return;
         }
 
+        // Hashed by itself, once: a copy shares it but copies the host's own references to the same lists, so a back-reference
+        // across the two would tell a resumed host from the one that played on.
+        if (!type.IsValueType && type.IsDefined(typeof(SharedByCopiesAttribute), inherit: false))
+        {
+            if (!hashing.Held.TryGetValue(value, out byte[]? alone))
+            {
+                // Named before it is gone into, so one that held itself would end.
+                hashing.Held[value] = [];
+                using System.Security.Cryptography.IncrementalHash own =
+                    System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+                HashContents(value, type, hashing with { Seen = new Dictionary<object, int>(ReferenceEqualityComparer.Instance), Sha = own });
+                alone = own.GetHashAndReset();
+                hashing.Held[value] = alone;
+            }
+
+            hash.AppendData(alone);
+            return;
+        }
+
         if (!type.IsValueType)
         {
             if (seen.TryGetValue(value, out int at))
@@ -767,6 +818,13 @@ internal static class StateCopy
 
             seen[value] = seen.Count;
         }
+
+        HashContents(value, type, hashing);
+    }
+
+    private static void HashContents(object value, Type type, Hashing hashing)
+    {
+        System.Security.Cryptography.IncrementalHash hash = hashing.Sha;
 
         if (hashing.BagValues && value is PropertyBag bag)
         {

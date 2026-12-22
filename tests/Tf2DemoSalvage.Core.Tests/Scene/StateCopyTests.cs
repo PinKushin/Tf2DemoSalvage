@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
 
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
@@ -77,6 +79,66 @@ public sealed class StateCopyTests
         Of(6, 1, "userid").ShouldNotBe(same);
         Of(5, 5, "userid").ShouldNotBe(same, "neither byte sets the preload bit, so the table's data alone tells them apart");
         Of(5, 1, "attacker").ShouldNotBe(same);
+    }
+
+    /// <remarks>Nothing writes a heard event, its world or its players once made, so every snapshot holds the one (D292).</remarks>
+    [Test]
+    public void Of_AHeardGameEvent_IsSharedAndTheDigestStillFollowsWhatItHolds()
+    {
+        static SceneGameEvent Heard(int ammo, int item = 1) => new(5, "player_death", new Dictionary<string, object?> { ["userid"] = 3 }, new Dictionary<int, PlayerInfo>())
+        {
+            Read = 1,
+            World = new EventWorld(1f, [new ScenePlayer { Ammo = [ammo], Items = [new SceneItem(7, "CTFKnife", item, new EconAttributeWire([], [], false), true)] }], SceneGameRules.Unsent, 1),
+        };
+
+        HashSet<object> none = [];
+        List<SceneGameEvent> heard = [Heard(7)];
+
+        List<SceneGameEvent> copy = StateCopy.Of(heard, none);
+
+        copy.ShouldNotBeSameAs(heard);
+        copy[0].ShouldBeSameAs(heard[0]);
+        StateCopy.Digest(copy, none).ShouldBe(StateCopy.Digest(heard, none));
+        StateCopy.Digest(new List<SceneGameEvent> { Heard(8) }, none).ShouldNotBe(StateCopy.Digest(heard, none));
+        StateCopy.Digest(new List<SceneGameEvent> { Heard(7, item: 2) }, none).ShouldNotBe(StateCopy.Digest(heard, none));
+    }
+
+    /// <remarks>The host keeps the roster an event was heard with, and a player's items, beside the event and the detail.</remarks>
+    [Test]
+    public void Digest_AListHeldByASharedEventAndByTheHost_IsTheSameForACopy()
+    {
+        HashSet<object> none = [];
+        Dictionary<int, PlayerInfo> roster = [];
+        object[] played = [roster, new SceneGameEvent(5, "player_death", new Dictionary<string, object?>(), roster) { Read = 1 }];
+
+        object[] resumed = StateCopy.Of(played, none);
+
+        resumed[0].ShouldNotBeSameAs(roster, "the control: the copy holds two rosters where the original held one");
+        StateCopy.Digest(resumed, none).ShouldBe(StateCopy.Digest(played, none));
+    }
+
+    [Test]
+    public void MapGrowth_ASecondCopyOfTheSameGraph_IsNothing()
+    {
+        HashSet<object> none = [];
+        List<object> held = [.. Enumerable.Range(0, 20_000).Select(static _ => (object)new List<int>())];
+
+        long first = 0;
+        long second = -1;
+
+        // A thread of its own: the map is the thread's, and an earlier test may have grown this one's.
+        Thread copier = new(() =>
+        {
+            StateCopy.Of(held, none);
+            first = StateCopy.MapGrowth;
+            StateCopy.Of(held, none);
+            second = StateCopy.MapGrowth;
+        });
+        copier.Start();
+        copier.Join();
+
+        first.ShouldBeGreaterThan(20_000 * 28, "the control: an entry an object");
+        second.ShouldBe(0);
     }
 
     /// <remarks>

@@ -110,6 +110,7 @@ public sealed record EconAttributeWire(
 /// <param name="DefinitionIndex">`m_iItemDefinitionIndex`, or null when unsent.</param>
 /// <param name="Wire">Its networked attribute inputs.</param>
 /// <param name="IsWeapon">Whether it came from `m_hMyWeapons` — `PROVIDER_WEAPON`, which never provides to another weapon.</param>
+[SharedByCopies]
 public sealed record SceneItem(int EntityIndex, string? ClassName, int? DefinitionIndex, EconAttributeWire Wire, bool IsWeapon)
 {
     /// <summary>`m_iEntityQuality` (econ_item_view.cpp:188), or null when unsent.</summary>

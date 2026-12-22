@@ -50,8 +50,8 @@ public sealed class ClientEntityProjectileConformanceTests
         InterpolatedVar origin = entity.WatcherOf(entity.Origin)!;
 
         (origin.Count, origin.ChangeTimeAt(0), origin.ChangeTimeAt(1)).ShouldBe((2, SimulationTime, SimulationTime - 1f));
-        origin.ValuesAt(0).ShouldBe(Position);
-        origin.ValuesAt(1).ShouldBe(Behind());
+        origin.ValuesAt(0).ToArray().ShouldBe(Position);
+        origin.ValuesAt(1).ToArray().ShouldBe(Behind());
     }
 
     /// <summary>Both rotation samples are stamped a second back, the second by `flChangeTime - 1.0` (`:269`), as Valve wrote it.</summary>
@@ -64,8 +64,8 @@ public sealed class ClientEntityProjectileConformanceTests
         InterpolatedVar angles = entity.WatcherOf(entity.Angles)!;
 
         (angles.Count, angles.ChangeTimeAt(0), angles.ChangeTimeAt(1)).ShouldBe((2, SimulationTime - 1f, SimulationTime - 1f));
-        angles.ValuesAt(0).ShouldBe(Facing);
-        angles.ValuesAt(1).ShouldBe(Facing);
+        angles.ValuesAt(0).ToArray().ShouldBe(Facing);
+        angles.ValuesAt(1).ToArray().ShouldBe(Facing);
     }
 
     /// <summary>A grenade's `PostDataUpdate` is the base's: `ResetLatched` leaves three entries of the received origin.</summary>
@@ -87,8 +87,8 @@ public sealed class ClientEntityProjectileConformanceTests
 
         InterpolatedVar origin = entity.WatcherOf(entity.Origin)!;
         (origin.Count, origin.ChangeTimeAt(0), origin.ChangeTimeAt(1)).ShouldBe((2, SimulationTime, SimulationTime - 1f));
-        origin.ValuesAt(0).ShouldBe(Position);
-        origin.ValuesAt(1).ShouldBe(Behind());
+        origin.ValuesAt(0).ToArray().ShouldBe(Position);
+        origin.ValuesAt(1).ToArray().ShouldBe(Behind());
         entity.WatcherOf(entity.Angles)!.Count.ShouldBe(3);
     }
 
@@ -107,7 +107,7 @@ public sealed class ClientEntityProjectileConformanceTests
 
         InterpolatedVar origin = entity.WatcherOf(entity.Origin)!;
         (origin.Count, origin.ChangeTimeAt(0), origin.ChangeTimeAt(2)).ShouldBe((3, 11f, 11f));
-        origin.ValuesAt(2).ShouldBe(entity.Origin);
+        origin.ValuesAt(2).ToArray().ShouldBe(entity.Origin);
         entity.WatcherOf(entity.Angles)!.ChangeTimeAt(0).ShouldBe(11f);
     }
 

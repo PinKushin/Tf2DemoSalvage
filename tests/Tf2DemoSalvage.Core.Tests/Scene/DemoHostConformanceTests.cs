@@ -677,6 +677,38 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
+    /// Two checkpoints with nothing written between hold the same properties, not a copy each (D217 step 4, lost in the move
+    /// to the host until D292): the second brings no frozen bag the first had not. The control: the first has them, and the
+    /// host plays on and reads what it would have.
+    /// </summary>
+    [Test]
+    public void Checkpoint_TwiceWithNothingWritten_SharesEveryEntitysProperties()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfConditionListOverTicks(0.015f, (100, 0, 1 << 11), (101, 1 << 3, 0));
+        using DemoHost host = Host(demo, TwoTicks);
+
+        while (host.Entities is null || host.PlaybackTick < 100)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        HashSet<object> seen = new(ReferenceEqualityComparer.Instance);
+        Dictionary<Type, long> first = [];
+        Dictionary<Type, long> second = [];
+        DemoHost checkpoint = host.Checkpoint();
+        StateCopy.Footprint(checkpoint, host.Shared(), seen, first);
+        StateCopy.Footprint(host.Checkpoint(), host.Shared(), seen, second);
+
+        first.ShouldContainKey(typeof(PropertyBag.Frozen), "the control");
+        second.ShouldNotContainKey(typeof(PropertyBag.Frozen));
+
+        string held = checkpoint.Digest();
+        host.RunFrame(host.IntervalPerTick);
+        host.Entities.Get(1).ShouldNotBeNull().Conditions.Cond.ShouldBe(1 << 3);
+        checkpoint.Digest().ShouldBe(held, "the host's write is its own, not the checkpoint's");
+    }
+
+    /// <summary>
     /// A host resumed from a checkpoint keeps the precache tables as read, so the late update's unchanged entries fire
     /// nothing and only the new one arrives, as when playing straight through (D270).
     /// </summary>
