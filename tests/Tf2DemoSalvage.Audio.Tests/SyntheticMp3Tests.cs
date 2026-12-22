@@ -44,5 +44,14 @@ public sealed class SyntheticMp3Tests
         sample.SampleRate.ShouldBe(SyntheticMp3.SampleRate);
         sample.Channels.ShouldBe(2);
         sample.FrameCount.ShouldBe(4 * SyntheticMp3.SamplesPerFrame);
+        (sample.Pcm16.Length, sample.Samples.Length).ShouldBe((8 * SyntheticMp3.SamplesPerFrame, 0), "held as the engine's decoder gives it, 16-bit");
     }
+
+    /// <summary>
+    /// Sixteen bits as a WAV holds them, a half to 16,384, and past full scale it saturates rather than wrapping (`ivaudio.h:35`).
+    /// </summary>
+    [Test]
+    public void Quantized_SamplesInAndPastFullScale_RoundAndSaturate() =>
+        SoundSampleReader.Quantized([0f, 0.5f, -0.5f, 1.6f / 32768f, 1f, 1.5f, -1f, -1.5f])
+            .ShouldBe([(short)0, (short)16384, (short)-16384, (short)2, short.MaxValue, short.MaxValue, short.MinValue, short.MinValue]);
 }

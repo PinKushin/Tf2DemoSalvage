@@ -1511,7 +1511,7 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
             return 0;
         }
 
-        // A WAV held as 16-bit is read back as the float the float path stored: exactly s / 32768 (SoundSample.Pcm16).
+        // A file's sample is held as 16-bit and mixed as float: exactly s / 32768 (SoundSample.Pcm16).
         float At(ReadOnlySpan<float> asFloat, ReadOnlySpan<short> asShort, int index) => held16 ? asShort[index] / 32768f : asFloat[index];
 
         for (int frame = 0; frame < frames; frame++)

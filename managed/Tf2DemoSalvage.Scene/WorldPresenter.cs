@@ -224,8 +224,8 @@ public sealed class WorldPresenter(ILogger render)
 
             // Stryker restore all
 
-            // **Both are on the device now, so their CPU copies have no reader** (B407): 1.3 GB of texture pixels and 416 MB of
-            // baked static props on f12. Last, so a failure anywhere above leaves them for the retry. **A late model's tail
+            // **Both are on the device now, so their CPU copies have no reader** (B407): a late model's texture pixels, the
+            // level's own never having been held (B968). Last, so a failure anywhere above leaves them for the retry. **A late model's tail
             // goes up first, in the same hold of the late load's gate** (review 5, Sonnet, Fable): the corpse record loads on its
             // own thread (D181), so a tail appended since the textures went up is not on the device, and released bare it would
             // never go up; and with the release made here, at once, the entity models' copies follow it this frame.

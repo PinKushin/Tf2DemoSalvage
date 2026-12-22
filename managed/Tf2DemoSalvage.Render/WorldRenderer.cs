@@ -2353,14 +2353,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// (B303). Sharing this rather than copying it keeps one answer to what a VTF becomes.
     /// </remarks>
     internal static ComPtr<ID3D11ShaderResourceView> UploadTexture(
-        ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, MapTexture? texture, bool srgb = true) =>
-        Upload(device, context, texture, srgb);
-
-    private static ComPtr<ID3D11ShaderResourceView> Upload(
-        ComPtr<ID3D11Device> device,
-        ComPtr<ID3D11DeviceContext> context,
-        MapTexture? texture,
-        bool srgb = true)
+        ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, MapTexture? texture, bool srgb = true)
     {
         if (texture is not { } present)
         {
@@ -2381,6 +2374,168 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // which is what made the patch under a health pack look like a placeholder marker.
         return CreateTexture(
             device, context, present.Width, present.Height, present.Image, srgb);
+    }
+
+    /// <summary>What one upload of the material table has put on the device, by its levels and what reads them.</summary>
+    /// <remarks>Each holds a reference of its own, so a slot that lets go of a view leaves it good for the next.</remarks>
+    private readonly Dictionary<(object Levels, UploadedAs As), ComPtr<ID3D11ShaderResourceView>> _shared = [];
+
+    /// <summary>Whether an upload of the table is running, the only time <see cref="_shared"/> is used (<see cref="Sharing"/>).</summary>
+    private bool _sharing;
+
+    /// <summary>How many textures the last upload left for it to let go of: none, always. For a test.</summary>
+    internal int StillShared => _shared.Count;
+
+    private enum UploadedAs
+    {
+        Raw,
+        Srgb,
+
+        /// <summary>The thumbnail of the texture whose levels these are.</summary>
+        Thumbnail,
+
+        /// <summary>The cube whose first face these are.</summary>
+        Cube,
+    }
+
+    /// <summary>
+    /// One texture on the device for every material slot that reads one file the same way (B968): the engine finds a texture
+    /// by name and hands every material the one (<c>IMaterialSystem::FindTexture</c>, `imaterialsystem.h:948`).
+    /// </summary>
+    /// <param name="levels">The image's levels, which a load's materials share (<c>TextureFiles</c>).</param>
+    /// <param name="read">How it is read.</param>
+    /// <param name="create">Uploads it the first time.</param>
+    /// <returns>A view the caller releases.</returns>
+    private ComPtr<ID3D11ShaderResourceView> Shared(
+        object levels, UploadedAs read, Func<ComPtr<ID3D11ShaderResourceView>> create)
+    {
+        // A first draw's own upload, a screen overlay's: nothing would let go of the table's reference (B968 review, Grok).
+        if (!_sharing)
+        {
+            return create();
+        }
+
+        if (!_shared.TryGetValue((levels, read), out ComPtr<ID3D11ShaderResourceView> view))
+        {
+            view = create();
+
+            if (view.Handle is null)
+            {
+                return view;
+            }
+
+            _shared.Add((levels, read), view);
+        }
+
+        view.AddRef();
+        return view;
+    }
+
+    private ComPtr<ID3D11ShaderResourceView> Upload(
+        ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, MapTexture? texture, bool srgb = true)
+    {
+        UploadedAs read = srgb ? UploadedAs.Srgb : UploadedAs.Raw;
+
+        return texture is { } present
+            ? Shared(present.Image.Levels, read, () => UploadTexture(device, context, present, srgb))
+            : default;
+    }
+
+    /// <summary>
+    /// Puts the base textures and bump maps on the device from every core, before the table is walked on one (B968): each is
+    /// read from its file here, and the walk then finds them shared.
+    /// </summary>
+    /// <param name="device">The device, which makes a texture on any thread; the context, which does not, is not used.</param>
+    /// <param name="assets">The map's assets.</param>
+    /// <param name="from">The first material to upload.</param>
+    private void ShareAhead(ComPtr<ID3D11Device> device, MapAssets assets, int from)
+    {
+        (MapTexture Texture, bool Srgb)[] wanted =
+        [
+            .. assets.Textures.Skip(from).OfType<MapTexture>().Select(texture => (texture, !Modulates(texture)))
+                .Concat(assets.Bumps.Skip(from).OfType<MapBump>().Select(bump => (bump.Texture, SamplerSrgb.ReadsAsSrgb(MaterialSampler.Bump))))
+
+                // Mips for anything else are made on the context.
+                .Where(asked => asked.Item1.Image.IsNative)
+                .DistinctBy(asked => (asked.Item1.Image.Levels, asked.Item2)),
+        ];
+        ComPtr<ID3D11ShaderResourceView>[] views = new ComPtr<ID3D11ShaderResourceView>[wanted.Length];
+
+        // One array a core rather than one a file, which was 1.2 GB of garbage on f12: creation copies what it is given.
+        System.Collections.Concurrent.ConcurrentBag<byte[]> buffers = [];
+
+        try
+        {
+            System.Threading.Tasks.Parallel.For(0, wanted.Length, index =>
+            {
+                (MapTexture texture, bool srgb) = wanted[index];
+
+                byte[]? buffer = null;
+
+                byte[] Into(int bytes)
+                {
+                    if (!buffers.TryTake(out buffer) || buffer.Length < bytes)
+                    {
+                        buffer = new byte[System.Numerics.BitOperations.RoundUpToPowerOf2((uint)bytes)];
+                    }
+
+                    return buffer;
+                }
+
+                try
+                {
+                    views[index] = CreateBlockTexture(device, texture.Width, texture.Height, texture.Image.Loaded(Into), srgb);
+                }
+                catch (Exception failure) when (failure is System.IO.IOException or System.IO.InvalidDataException)
+                {
+                    // Left to the walk, which asks again and says what it draws instead (`CreateTexture`).
+                    _render.LogDebug(failure, "a texture's file did not read ahead");
+                }
+
+                if (buffer is not null)
+                {
+                    buffers.Add(buffer);
+                }
+            });
+        }
+        catch (AggregateException failure) when (failure.InnerException is { } first)
+        {
+            // As the walk would throw it, which is what its caller answers.
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(first);
+        }
+        finally
+        {
+            for (int index = 0; index < wanted.Length; index++)
+            {
+                if (views[index].Handle is not null)
+                {
+                    _shared[(wanted[index].Texture.Image.Levels, wanted[index].Srgb ? UploadedAs.Srgb : UploadedAs.Raw)] = views[index];
+                }
+            }
+        }
+    }
+
+    /// <summary>Runs one upload of the table, whose slots share, and lets go of what they shared through.</summary>
+    /// <param name="upload">The upload.</param>
+    private void Sharing(Action upload)
+    {
+        _sharing = true;
+
+        try
+        {
+            upload();
+        }
+        finally
+        {
+            _sharing = false;
+
+            foreach (ComPtr<ID3D11ShaderResourceView> view in _shared.Values)
+            {
+                view.Dispose();
+            }
+
+            _shared.Clear();
+        }
     }
 
 
@@ -3669,7 +3824,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         // Under the late load's gate, so a model the corpse record loads on its own thread (D181) appends to no list mid-read
         // (review 4, Fable F3, Gemini).
-        assets.UnderLateGate(() => UploadTextures(device, context, assets, from: 0));
+        assets.UnderLateGate(() => Sharing(() => UploadTextures(device, context, assets, from: 0)));
     }
 
     /// <summary>How many materials the device holds a base texture slot for.</summary>
@@ -3677,6 +3832,32 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
     /// <summary>The first material's base texture view, so a test can tell a tail upload from a full one.</summary>
     internal unsafe nint FirstMaterialView => _textures.Count > 0 ? (nint)_textures[0].Handle : 0;
+
+    /// <summary>How many references a material's base texture view has: one a slot, so a test can tell a leak.</summary>
+    /// <param name="material">The material.</param>
+    /// <returns>The count.</returns>
+    internal uint ReferencesTo(int material)
+    {
+        _textures[material].AddRef();
+
+        return _textures[material].Release();
+    }
+
+    /// <summary>Every material's base texture view, so a test can tell which share one.</summary>
+    internal unsafe IReadOnlyList<nint> MaterialViews
+    {
+        get
+        {
+            nint[] views = new nint[_textures.Count];
+
+            for (int index = 0; index < views.Length; index++)
+            {
+                views[index] = (nint)_textures[index].Handle;
+            }
+
+            return views;
+        }
+    }
 
     /// <summary>
     /// Uploads the materials a model loaded after the level appended to the table (D283 group D, the loader port), keeping
@@ -3710,7 +3891,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         assets.UnderLateGate(() =>
         {
-            UploadTextures(device, context, assets, from: _textures.Count);
+            Sharing(() => UploadTextures(device, context, assets, from: _textures.Count));
 
             // **The tail's pixels go as the level's did** (B407): a level already released holds the late model's images only
             // until they are up. One not yet released is released by the level's own upload (`WorldPresenter.Project`), which
@@ -3736,6 +3917,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             ReleaseTextures();
             TextureUploads++;
         }
+
+        ShareAhead(device, assets, from);
 
         if (_addBlend.Handle is null)
         {
@@ -4030,9 +4213,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // but the format allows its absence, and the shader keeps the material's own texture
             // rather than blanking the surface.
             _thumbnails.Add(
-                texture is { Thumbnail: { } thumbnail }
-                    ? CreateTexture(
-                        device, context, thumbnail.Width, thumbnail.Height, thumbnail.Image)
+                texture is { Thumbnail: { } thumbnail } whole
+                    ? Shared(whole.Image.Levels, UploadedAs.Thumbnail, () => CreateTexture(
+                        device, context, thumbnail.Width, thumbnail.Height, thumbnail.Image))
                     : default);
 
             if (texture is { IsNoCull: true })
@@ -4598,7 +4781,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 _normalAlphaMaskedModels.Add(index);
             }
 
-            _cubemaps.Add(reflection is { } cube ? UploadCube(_assets, device, cube.Faces) : default);
+            _cubemaps.Add(reflection is { Faces: [{ } front, ..] faces }
+                ? Shared(front.Image.Levels, UploadedAs.Cube, () => UploadCube(_assets, device, faces))
+                : default);
 
             _detailParameters.Add(detail is { } values
                 ?
@@ -4929,13 +5114,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // that DrawModel binds its own state: before, a frame with no map left the pipeline
         // entirely unbound, and any model drawn after it went to a context with no vertex shader.
 
-        uint stride = VertexStride;
-        uint offset = 0;
-
         BindPipeline(context);
 
         context.RSSetState(Raster(_bothSides));
-        context.IASetVertexBuffers(0, 1, ref _vertices, in stride, in offset);
+        BindVertices(context, ref _vertices);
 
         // The map's own geometry is already in world space, so it draws with an identity model
         // matrix. Set every frame rather than once: an entity draw leaves its own matrix behind,
@@ -5005,13 +5187,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             return;
         }
 
-        uint stride = VertexStride;
-        uint offset = 0;
-
         // A model draw bound its own buffer, shaders and matrix; take the world's back.
         BindPipeline(context);
         context.RSSetState(Raster(_bothSides));
-        context.IASetVertexBuffers(0, 1, ref _vertices, in stride, in offset);
+        BindVertices(context, ref _vertices);
         SetModel(context, Identity);
 
         DrawTranslucent(context);
@@ -5047,13 +5226,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             return;
         }
 
-        uint skyStride = VertexStride;
-        uint skyOffset = 0;
-
         BindPipeline(context);
 
         context.RSSetState(Raster(_bothSides));
-        context.IASetVertexBuffers(0, 1, ref _vertices, in skyStride, in skyOffset);
+        BindVertices(context, ref _vertices);
 
         // The room's geometry is in world space like the rest of the map, so it draws with an
         // identity model matrix for the same reason the world does.
@@ -5227,7 +5403,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 context.RSSetState(Raster(_bothSides, batch.MaterialIndex));
             }
 
-            SubmitCounters.Draw(); context.Draw((uint)batch.VertexCount, (uint)batch.FirstVertex);
+            DrawCorners(context, batch.VertexCount, batch.FirstVertex);
 
             // A water material's Plain fallback drew under the Water shader's cull (WaterBatch); the rest stay two-sided.
             if (lines || IsWater(batch.MaterialIndex))
@@ -7276,10 +7452,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // the engine's world pass, and which of the two it draws first was not read.
         if (_shotDecals.Count > 0 && _shotDecalBuffer.Handle is not null)
         {
-            uint stride = VertexStride;
-            uint offset = 0;
-
-            context.IASetVertexBuffers(0, 1, ref _shotDecalBuffer, in stride, in offset);
+            BindVertices(context, ref _shotDecalBuffer);
 
             foreach (WorldBatch batch in _shotDecals)
             {
@@ -7287,7 +7460,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             }
 
             EndGammaRun(context);
-            context.IASetVertexBuffers(0, 1, ref _vertices, in stride, in offset);
+            BindVertices(context, ref _vertices);
         }
 
         // Back to the ordinary rasteriser, or everything after this is pulled forward too.
@@ -7601,10 +7774,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         context.RSSetState(Raster(_decalOffset));
         context.OMSetDepthStencilState(_decalDepth, 0);
 
-        uint stride = VertexStride;
-        uint offset = 0;
-
-        context.IASetVertexBuffers(0, 1, ref _shotDecalBuffer, in stride, in offset);
+        BindVertices(context, ref _shotDecalBuffer);
 
         foreach (WorldBatch batch in _shotEntityDecals)
         {
@@ -7612,7 +7782,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         }
 
         EndGammaRun(context);
-        context.IASetVertexBuffers(0, 1, ref _vertices, in stride, in offset);
+        BindVertices(context, ref _vertices);
         context.RSSetState(Raster(_bothSides));
     }
 
@@ -7747,10 +7917,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         PackInto(vertices, new Span<float>(mapped.PData, _modelDecalCapacity * (VertexStride / sizeof(float))));
         context.Unmap(_modelDecalBuffer, 0);
 
-        uint stride = VertexStride;
-        uint offset = 0;
-
-        context.IASetVertexBuffers(0, 1, ref _modelDecalBuffer, in stride, in offset);
+        BindVertices(context, ref _modelDecalBuffer);
         context.RSSetState(Raster(_decalOffset));
         context.OMSetDepthStencilState(_decalDepth, 0);
 
@@ -7808,7 +7975,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         // The caller closes the run (EndGammaRun), so consecutive modulating batches share one bind.
         UseGammaTarget(context, batch.MaterialIndex);
-        SubmitCounters.Draw(); context.Draw((uint)ModelVertexClamp.Apply(batch.VertexCount, cap), (uint)batch.FirstVertex);
+        DrawCorners(context, ModelVertexClamp.Apply(batch.VertexCount, cap), batch.FirstVertex);
     }
 
     /// <summary>Binds one decal-style run's material, textures, blend and rasteriser, for the caller to draw.</summary>
@@ -7977,7 +8144,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             }
             else
             {
-                SubmitCounters.Draw(); context.Draw((uint)ModelVertexClamp.Apply(batch.VertexCount, cap), (uint)batch.FirstVertex);
+                DrawCorners(context, ModelVertexClamp.Apply(batch.VertexCount, cap), batch.FirstVertex);
             }
         }
 
@@ -8165,7 +8332,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         // The caller closes the run (EndGammaRun), so consecutive modulating runs share one bind.
         UseGammaTarget(context, batch.MaterialIndex);
-        SubmitCounters.Draw(); context.Draw((uint)batch.VertexCount, (uint)batch.FirstVertex);
+        DrawCorners(context, batch.VertexCount, batch.FirstVertex);
 
         // Outlined after the pass, as the translucent surfaces are (`FUN_1800e61d0` calls `FUN_1800dc720`, B803).
         QueueSurfaceWireframe(batch);
@@ -8237,14 +8404,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             return false;
         }
 
-        uint stride = VertexStride;
-        uint offset = 0;
         float* factor = stackalloc float[4] { 1f, 1f, 1f, 1f };
 
         // A model draw bound its own buffer, shaders and matrix; take the world's back.
         BindPipeline(context);
         context.RSSetState(Raster(_bothSides));
-        context.IASetVertexBuffers(0, 1, ref _vertices, in stride, in offset);
+        BindVertices(context, ref _vertices);
         SetModel(context, Identity);
 
         if (_depthReadOnly.Handle is not null)
@@ -8591,13 +8756,100 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // brush entity's faces are outlined under `mat_wireframe 3` as the world's are (B803); a studio model swaps to
         // `debugmrmwireframe` instead (B788) and needs none, and its default outline's release is a no-op (Silk's
         // null-handle Dispose, pinned by CreateAndRegisterTests).
-        CreateAndRegisterModel(
-            _modelBuffers,
-            _modelOutlines,
-            path,
-            faces,
-            () => faces is not null ? CreateOutline(device, model.Vertices, path) : default,
-            () => CreateImmutableVertexBuffer(device, description, data));
+        //
+        // The indices go first of all, on their own: a model that fails after them keeps none, and the next upload makes them
+        // again.
+        if (!model.Indices.IsEmpty)
+        {
+            _modelIndices[path] = CreateIndices(device, model.Indices.Span);
+        }
+
+        try
+        {
+            CreateAndRegisterModel(
+                _modelBuffers,
+                _modelOutlines,
+                path,
+                faces,
+                () => faces is not null ? CreateOutline(device, model.Vertices, path) : default,
+                () => CreateImmutableVertexBuffer(device, description, data));
+        }
+        catch
+        {
+            if (_modelIndices.Remove(path, out ComPtr<ID3D11Buffer> made))
+            {
+                made.Dispose();
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>The indices of a model whose corners share vertices, beside its <see cref="_modelBuffers"/> entry (B968).</summary>
+    private readonly Dictionary<string, ComPtr<ID3D11Buffer>> _modelIndices = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether the vertices bound last are drawn through indices.</summary>
+    private bool _indexed;
+
+    private static ComPtr<ID3D11Buffer> CreateIndices(ComPtr<ID3D11Device> device, ReadOnlySpan<int> indices)
+    {
+        BufferDesc description = new()
+        {
+            ByteWidth = (uint)((long)indices.Length * sizeof(int)),
+            Usage = Usage.Immutable,
+            BindFlags = (uint)BindFlag.IndexBuffer,
+        };
+        ComPtr<ID3D11Buffer> buffer = default;
+
+        fixed (int* first = indices)
+        {
+            SubresourceData initial = new() { PSysMem = first };
+
+            SilkMarshal.ThrowHResult(device.CreateBuffer(in description, in initial, ref buffer));
+        }
+
+        return buffer;
+    }
+
+    /// <summary>Binds the vertices the draws after it read, and a model's indices with them.</summary>
+    /// <param name="context">The context.</param>
+    /// <param name="vertices">The vertices.</param>
+    /// <param name="model">The model they are, or null for a list of corners.</param>
+    /// <remarks>
+    /// **The one way this renderer binds slot 0**, so <see cref="DrawCorners"/> always knows whether what is bound is indexed.
+    /// </remarks>
+    private void BindVertices(ComPtr<ID3D11DeviceContext> context, ref ComPtr<ID3D11Buffer> vertices, string? model = null)
+    {
+        uint stride = VertexStride;
+        uint offset = 0;
+
+        context.IASetVertexBuffers(0, 1, ref vertices, in stride, in offset);
+
+        ComPtr<ID3D11Buffer> indices = default;
+        _indexed = model is not null && _modelIndices.TryGetValue(model, out indices);
+
+        if (_indexed)
+        {
+            context.IASetIndexBuffer(indices, Silk.NET.DXGI.Format.FormatR32Uint, 0);
+        }
+    }
+
+    /// <summary>Draws a run of corners of what <see cref="BindVertices"/> bound.</summary>
+    /// <param name="context">The context.</param>
+    /// <param name="count">How many.</param>
+    /// <param name="first">The first.</param>
+    private void DrawCorners(ComPtr<ID3D11DeviceContext> context, int count, int first)
+    {
+        SubmitCounters.Draw();
+
+        if (_indexed)
+        {
+            context.DrawIndexed((uint)count, (uint)first, 0);
+        }
+        else
+        {
+            context.Draw((uint)count, (uint)first);
+        }
     }
 
     /// <summary>
@@ -8760,6 +9012,13 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         }
 
         _modelBuffers.Clear();
+
+        foreach (ComPtr<ID3D11Buffer> indices in _modelIndices.Values)
+        {
+            indices.Dispose();
+        }
+
+        _modelIndices.Clear();
         ReleaseModelOutlines();
 
         // A baked prop's colour stream is per placement of a model, so it goes with the models (B426).
@@ -8969,9 +9228,6 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             return;
         }
 
-        uint stride = VertexStride;
-        uint offset = 0;
-
         // Hoisted out of the batch loop: one blend factor serves every batch, and allocating it
         // per iteration grows the stack frame without bound (CA2014).
         float* blendFactor = stackalloc float[4] { 1f, 1f, 1f, 1f };
@@ -8986,7 +9242,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         // One bind per model instance, which is what per-model meshes cost and what the engine pays
         // too. It buys the buffer never being rebuilt, which was 200 ms a time.
-        context.IASetVertexBuffers(0, 1, ref vertexBuffer, in stride, in offset);
+        BindVertices(context, ref vertexBuffer, modelPath);
 
         // **A baked static prop's colour mesh beside the shared vertices** (B426, `engine.dll` `0x1800f1bd0`),
         // unbound again at the end so no later draw reads it.
@@ -9182,7 +9438,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             if (refracting)
             {
                 CopyFrameForRefract(context);
-                context.IASetVertexBuffers(0, 1, ref vertexBuffer, in stride, in offset);
+                BindVertices(context, ref vertexBuffer, modelPath);
                 BindColours(context, bakedColours);
                 BindFlex(context, modelPath, flex, flexRange);
             }
@@ -9449,7 +9705,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
                 // Closed at once rather than left open: a later batch's refract copy reads the bound target.
                 UseGammaTarget(context, material);
-                SubmitCounters.Draw(); context.Draw((uint)submitted, (uint)batch.FirstVertex);
+                DrawCorners(context, submitted, batch.FirstVertex);
                 EndGammaRun(context);
 
                 if (face)
@@ -9904,6 +10160,19 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         TextureImage image,
         bool srgb = true)
     {
+        // Read from its file here, one at a time, if it is still there (B968).
+        try
+        {
+            image = image.Loaded();
+        }
+        catch (Exception failure) when (failure is System.IO.IOException or System.IO.InvalidDataException)
+        {
+            // **One texture's file gone or changed since the load costs that texture**, as it does at the load: the error
+            // texture stands in (B714).
+            DecodeLog.Lost("render", "a texture's file could not be read again; the error texture stands in", failure);
+            (width, height, image) = (ErrorTexture.Size, ErrorTexture.Size, ErrorTexture.Image());
+        }
+
         return image.IsNative
             ? CreateBlockTexture(device, width, height, image, srgb)
             : CreatePixelTexture(device, context, width, height, image.Top.Span, srgb);
@@ -10239,6 +10508,18 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             assets.LogWarning(
                 "a cubemap carries {Faces} faces rather than six and was not uploaded",
                 cubeFaces.Count);
+
+            return default;
+        }
+
+        try
+        {
+            cubeFaces = [.. cubeFaces.Select(face => face with { Image = face.Image.Loaded() })];
+        }
+        catch (Exception failure) when (failure is System.IO.IOException or System.IO.InvalidDataException)
+        {
+            // It costs its surfaces their shine and nothing else, as a cubemap that will not decode does.
+            assets.LogWarning(failure, "a cubemap's file could not be read again");
 
             return default;
         }

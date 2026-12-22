@@ -10,6 +10,8 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <OutputType>Exe</OutputType>
+    <!-- A program, not a test host: started many times over, and one heap a core is slow to start. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
     <RootNamespace>Tf2DemoSalvage.Fuzz</RootNamespace>
     <!-- CA1515 ("an app's types can be internal") and S3871 ("make this exception public")
          contradict each other in an executable that is also driven from a test project.

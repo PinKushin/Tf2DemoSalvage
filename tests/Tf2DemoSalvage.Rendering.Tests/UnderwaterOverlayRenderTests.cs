@@ -24,6 +24,7 @@ public sealed class UnderwaterOverlayRenderTests
         target.DrawScreenOverlay(ScreenOverlayMaterial.Error, 0.0).ShouldBeFalse("the player's slot has no fade for it");
 
         target.DrawScreenOverlay(ScreenOverlayMaterial.Error, 0.0, underwater: true).ShouldBeTrue();
+        target.StillShared.ShouldBe(0, "a draw's own upload is the overlay's alone (B968 review)");
 
         (target.PixelAt(4, 4), target.PixelAt(12, 12), target.PixelAt(12, 4), target.PixelAt(4, 12)).ShouldBe(
             ((255, 0, 255), (255, 0, 255), (0, 0, 0), (0, 0, 0)));

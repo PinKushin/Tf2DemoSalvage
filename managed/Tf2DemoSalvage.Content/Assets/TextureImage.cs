@@ -44,7 +44,13 @@ public readonly record struct TextureImage(
     public static TextureImage None => new(VtfFormat.None, []);
 
     /// <summary>Whether there is anything to upload.</summary>
-    public bool IsEmpty => Levels.Count == 0 || Levels[0].Length == 0;
+    /// <remarks>A file's levels are never empty: its header was read and its bytes were there (<see cref="VtfTexture.Frames"/>).</remarks>
+    public bool IsEmpty => Levels.Count == 0 || (Levels is not FileLevels && Levels[0].Length == 0);
+
+    /// <summary>This image with its levels in memory, for an upload that reads each of them.</summary>
+    /// <returns>Itself, unless its levels are still in their file (<see cref="FileLevels"/>).</returns>
+    /// <param name="into">Gives the array a file is read into, as <see cref="FileReader"/>; null for a new one.</param>
+    public TextureImage Loaded(Func<int, byte[]>? into = null) => Levels is FileLevels file ? this with { Levels = file.Read(into) } : this;
 
     /// <summary>The largest level, which is what a caller wanting one image means.</summary>
     public ReadOnlyMemory<byte> Top => Levels.Count > 0 ? Levels[0] : default;

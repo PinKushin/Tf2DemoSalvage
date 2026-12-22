@@ -929,6 +929,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// <param name="weaponSkin">The war paint a <c>WeaponSkin</c> material binds as its base, or null (B754).</param>
     /// <param name="heightFog">A water volume's height fog, as a refraction view sets it before its models draw, or null; cleared after.</param>
     /// <param name="modelPath">The model's name: a studio model's path, or a brush entity's <c>*N</c>.</param>
+    /// <param name="indices">The vertex each corner of the runs draws (<see cref="PackedModel.Indices"/>), or none.</param>
     /// <param name="facePlanes">A brush entity's stored face planes, as the upload hands them (B803 review 6), or null.</param>
     /// <param name="glow">The entity's <c>ModelGlowColor</c> multiplier (B903), or null for white.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
@@ -971,6 +972,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         WeaponSkin? weaponSkin = null,
         VolumeFog? heightFog = null,
         string modelPath = "offscreen/posed.mdl",
+        ReadOnlyMemory<int> indices = default,
         IReadOnlyList<StoredPlane>? facePlanes = null,
         (float Red, float Green, float Blue)? glow = null)
     {
@@ -1023,7 +1025,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
                 _device,
                 new Dictionary<string, PackedModel>(StringComparer.Ordinal)
                 {
-                    [Posed] = new PackedModel(vertices, new[] { batches }) { FacePlanes = facePlanes },
+                    [Posed] = new PackedModel(vertices, new[] { batches }) { Indices = indices, FacePlanes = facePlanes },
                 });
         }
 
@@ -1114,6 +1116,17 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         _uploaded = assets;
         return (_world.UploadedMaterials, _world.FirstMaterialView, _world.TextureUploads);
     }
+
+    /// <summary>Every uploaded material's base texture view (<see cref="WorldRenderer.MaterialViews"/>).</summary>
+    internal IReadOnlyList<nint> MaterialViews => _world?.MaterialViews ?? [];
+
+    /// <summary>What <see cref="WorldRenderer.ReferencesTo"/> says.</summary>
+    /// <param name="material">The material.</param>
+    /// <returns>The count, zero with nothing uploaded.</returns>
+    internal uint ReferencesTo(int material) => _world?.ReferencesTo(material) ?? 0;
+
+    /// <summary>What <see cref="WorldRenderer.StillShared"/> says.</summary>
+    internal int StillShared => _world?.StillShared ?? 0;
 
     /// <summary>
     /// Draws a model into whatever the renderer has bound right now, under its current camera: a water view's

@@ -1,7 +1,10 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 
 using Tf2DemoSalvage.Core.Primitives;
@@ -129,11 +132,35 @@ public static class BspLumpData
             // Stryker restore all
         }
 
-        return ValveLzma.Decode(
+        // The lump's place in the map's own array names it; a memory over anything else is decoded each time.
+        ConcurrentDictionary<(int At, int Length), WeakReference<byte[]>>? held =
+            MemoryMarshal.TryGetArray(raw, out ArraySegment<byte> at) && at.Array is { } map ? Decoded.GetOrCreateValue(map) : null;
+
+        if (held is not null && held.TryGetValue((at.Offset, at.Count), out WeakReference<byte[]>? weak) && weak.TryGetTarget(out byte[]? once))
+        {
+            return once;
+        }
+
+        byte[] decoded = ValveLzma.Decode(
             header.Slice(12, ValveLzma.PropertiesBytes),
             raw.Span.Slice(CompressionHeaderBytes, (int)packedSize),
             (int)actualSize);
+
+        if (held is not null)
+        {
+            held[(at.Offset, at.Count)] = new WeakReference<byte[]>(decoded);
+        }
+
+        return decoded;
     }
+
+    /// <summary>Each map's lumps already decompressed, by where they lie in it (B968).</summary>
+    /// <remarks>
+    /// **A map's readers each ask for the lump they need**, and four of them need the lighting: 0.8 s of LZMA each on f12, of
+    /// a map read of 11.7. Held weakly on both sides, so a lump lives as long as a reader's own use of it, or until the next
+    /// full collection, and never as long as the map. The map's bytes must not be written once read, and nothing does.
+    /// </remarks>
+    private static readonly ConditionalWeakTable<byte[], ConcurrentDictionary<(int At, int Length), WeakReference<byte[]>>> Decoded = new();
 
     /// <summary>Reads a lump and checks it holds whole structures of a given size.</summary>
     /// <param name="file">The whole map file.</param>

@@ -50535,7 +50535,7 @@ them. *Not looked at.*
   `StandardBlendingRules` is what turns it, and that weapon may not be drawn while its owner is watched in the eye. Ours
   follows the weapon's render handle.
 
-## B968 — opening a demo peaks at 13 GB, where beta.71 peaked at 3.7 (2026-12-21) — OPEN
+## B968 — opening a demo peaks at 13 GB, where beta.71 peaked at 3.7 (2026-12-21) — FIXED: the working set peaks where beta.71's does, 1 GB more is reserved
 
 Measured: private bytes sampled twice a second over one `--shot` at tick 1830, first person, of
 `hudref-cp_process_f12-2026-10-17-pov.dem` (1.4 MB), Release builds on one machine.
@@ -50549,15 +50549,66 @@ Measured: private bytes sampled twice a second over one `--shot` at tick 1830, f
 
 The models are the engine's own precache list (the loader port, finding 118), so their number is parity and is not to be
 cut. The peak is ours: it stands during the load, before the walk starts, and the load's collection gives most of it back.
-*Not established:* what holds it. **No release until it is lower** (D285): a machine with 16 GB pages while opening any
-modern demo.
+**Two causes fixed (2026-12-21).** The runtime's counters, once a second over the same `--shot`, showed no full collection
+between the texture upload and the load's end:
+- About 4 GB of texture pixels were released after their upload and stood as garbage under the models and sounds. The load
+  collects once more at the end of the map's read, as it does at its own end (D199).
+- The packed vertices were allocated twice, 1.3 GB each: the static props pack second and outgrew the first reservation.
+  Both are reserved at once (`Precache_WithStaticPropsToo_ReservesOnceForBoth`). A map with detail models packs its
+  statics with those, first, and copies that smaller list once when the demo's models follow.
 
-Leads from Gemini's reading of the code, none checked or measured yet, in the order to try them:
-- `VtfTexture.DecodeCore` keeps slices of the file, so each kept level holds its whole `.vtf`, the levels skipped included.
-- `MaterialTable.ReleaseImages` and `MapAssets.ReleaseUploaded` leave some uploaded textures: light warps, blend
-  modulation, second bumps, self-illumination and exponent maps, water, placed cubemaps and sky faces.
-- `EntityModelSet`'s packed vertices (10.35 million, about 1.3 GB) live through the sounds' precache; they could go up and
-  be dropped before it.
+| the same `--shot` | before | after | beta.71 |
+|---|---|---|---|
+| peak working set | 8.8 GB | 5.3 GB | 2.8 GB |
+| peak private bytes | 13.9 GB | 10.3 GB | 3.9 GB |
+| process start to exit | not compared | 35 s | 22 s |
+
+The capture is byte-identical before and after. One run each before, two after.
+
+**The opening is 10 s shorter (2026-12-21).** The same `--shot`, process start to exit: 35 s to 24 and 26 s, beta.71 22 s,
+the picture still byte-identical. From a sampled trace of it:
+- A skip spread over frames slept 50 ms at each while the window was in the background (`engine_no_focus_sleep`): 4 s for
+  1.1 s of work. The engine skips inside one host frame, so a skip's frames no longer sleep; a jump waiting on the walk (D292) still does.
+- The map's lighting lump was decompressed four times, 0.8 s each. `BspLumpData` hands out what is still held.
+- 2.4 s went on asking whether loose files exist in folders no source has: a load asks once a folder
+  (`GameArchives.HoldFolders`).
+- Models' and particles' files are read ahead on every core; the table is still filled in order on one.
+- A snapshot copied 35,000 objects, 23,000 of them the precache entries, their tables' bytes and the event schema, which
+  nothing writes once read: 70 to 30 ms each, 32 to 19-25 MB.
+
+**What stays is 0.8 GB less (2026-12-22)**, same `--shot`, picture still byte-identical: working set at its end 4.4 to 3.6 GB
+(beta.71 2.1), live heap after the load 3.5 to 2.6 GB, peak working set 5.2 to 5.6 GB, now in the texture reads.
+- A model's corners are its vertices and an index a corner, as the `.vvd` and `.vtx` have them (`SharedCorners`): 10.35
+  million corners of 128 bytes were 1.3 GB.
+- Only a predicted entity has the 90 slots `InitPredictable` allocates (`c_baseentity.cpp:4569`). Every entity of every
+  snapshot had them, 40 KB each: a snapshot is 13 MB and 20 ms, from 32 and 70.
+
+**The opening's peak is beta.71's (2026-12-22)**, same `--shot`, picture still byte-identical. beta.71 is three runs taken the
+same hour, lower than the figures above:
+
+| | before | now | beta.71 |
+|---|---|---|---|
+| peak working set | 5.6 GB | 2.4 GB | 2.4 GB |
+| working set at its end | 3.6 GB | 2.4 GB | 2.0 GB |
+| peak private bytes | 9.4 GB | 4.4-4.8 GB | 3.4 GB |
+| process start to exit | 24-26 s | 23-24 s | 20-23 s |
+
+What is left over beta.71 is taken to be what TF2 precaches and beta.71 did not, on the device and off it: 1,151 models with
+their textures against 206, and 1,238 sounds (*interpolated*: no build of this tree with beta.71's list was measured).
+
+- A texture stays in its file until the device takes it (`VtfTexture.Frames`, `FileLevels`). The load reads the first 4 KB of
+  one in the game's archives, which is all it decides by; the upload reads the levels: base textures and bump maps
+  from every core into one array a core, the rest one at a time. A particle's or sprite's still goes up at its first
+  draw, its file read once off the draw thread after the load so that Windows usually has it; on f12 they are 0.9 GB, in memory
+  before this and on the device in TF2 (`MapAssets.ReadSheetsAhead`, not parity). That first draw still reads and copies the
+  file, from the disk if it comes before the reading ahead has. None was ever let go of; the next map's upload does now
+  (`Device3D.ReleaseSheets`, which no test reaches: it needs a window).
+- The level's materials naming one file share one texture on the device, as `FindTexture` answers one by name. Each slot had
+  its own. A model loaded later still brings its own copy.
+- The device holds each strip group's vertices once and draws through indices, as the engine's mesh does. The packed list is
+  gone from the CPU: a vertex is made as the upload reads it (`PackedVertices`).
+- An MP3 is kept as 16-bit samples, not floats, as the engine's decoder gives it (`IAudioStream::GetOutputBits`,
+  `public/vaudio/ivaudio.h:35`): live heap after the load 1.8 to 1.5 GB.
 
 ## B967 — a corpse still there when the demo stops made its record 32 GB (2026-12-21) — FIXED
 

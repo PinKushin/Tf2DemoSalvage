@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 
 namespace Tf2DemoSalvage.Content.Assets;
 
@@ -377,7 +379,20 @@ public sealed class GameArchives
     /// <param name="path">Path such as <c>materials/concrete/x.vmt</c>.</param>
     /// <returns>The bytes, or null.</returns>
     /// <exception cref="ArgumentException"><paramref name="path"/> is empty.</exception>
-    public byte[]? Read(string path)
+    public byte[]? Read(string path) => ReadTimed(path, int.MaxValue, out _);
+
+    /// <summary>Finds a file as <see cref="Read"/> does, and reads its first bytes.</summary>
+    /// <param name="path">Path such as <c>materials/concrete/x.vtf</c>.</param>
+    /// <param name="most">The most bytes to read.</param>
+    /// <param name="into">Gives the array to read into, as <see cref="FileReader"/>; null for a new one.</param>
+    /// <returns>The bytes and the whole file's length, or null.</returns>
+    /// <exception cref="ArgumentException"><paramref name="path"/> is empty.</exception>
+    public FileHead? ReadHead(string path, int most, Func<int, byte[]>? into = null) =>
+        ReadTimed(path, most, out long length, into) is { } bytes
+            ? new FileHead(bytes.AsMemory(0, (int)Math.Min(length, most)), length)
+            : null;
+
+    private byte[]? ReadTimed(string path, int most, out long length, Func<int, byte[]>? into = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
@@ -385,7 +400,7 @@ public sealed class GameArchives
 
         try
         {
-            return ReadUntimed(path);
+            return ReadUntimed(path, most, out length, into);
         }
         finally
         {
@@ -417,8 +432,54 @@ public sealed class GameArchives
     [ThreadStatic]
     private static ArchiveReadTiming _threadReads;
 
-    private byte[]? ReadUntimed(string path)
+    /// <summary>
+    /// Until disposed, which loose folders exist is asked once each (B968): a level load asks for thousands of files whose
+    /// folder no loose source has, and asking Windows for each was 2.4 s of f12's 11.7. A folder made meanwhile is seen after.
+    /// </summary>
+    /// <returns>What ends it. Holds nest, and overlap between threads; the last to end forgets.</returns>
+    public IDisposable HoldFolders()
     {
+        lock (_holding)
+        {
+            _folderHolds++;
+            _folders ??= new ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        return new FolderHold(this);
+    }
+
+    /// <summary>Guards <see cref="_folderHolds"/> and the making and forgetting of <see cref="_folders"/>.</summary>
+    private readonly Lock _holding = new();
+
+    private ConcurrentDictionary<string, bool>? _folders;
+
+    private int _folderHolds;
+
+    private sealed class FolderHold(GameArchives archives) : IDisposable
+    {
+        private int _ended;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _ended, 1) == 1)
+            {
+                return;
+            }
+
+            lock (archives._holding)
+            {
+                if (--archives._folderHolds == 0)
+                {
+                    archives._folders = null;
+                }
+            }
+        }
+    }
+
+    private byte[]? ReadUntimed(string path, int most, out long length, Func<int, byte[]>? into)
+    {
+        length = 0;
+
         // `CBaseFileSystem::FixUpPath` runs `V_RemoveDotSlashes` on every open: the stock HUD's `vgui/../hud/health_bg`
         // is found as `hud/health_bg`, and a path climbing above the root is found nowhere.
         if (RemoveDotSlashes(path) is not { } fixedPath)
@@ -434,7 +495,7 @@ public sealed class GameArchives
             {
                 if (archive is not null)
                 {
-                    if (archive.ReadFile(path) is { } packed)
+                    if (archive.ReadHead(path, most, out length, into) is { } packed)
                     {
                         return packed;
                     }
@@ -450,9 +511,22 @@ public sealed class GameArchives
                     continue;
                 }
 
+                if (Volatile.Read(ref _folders) is { } known &&
+                    !known.GetOrAdd(Path.GetDirectoryName(candidate) ?? folder, static directory => Directory.Exists(directory)))
+                {
+                    continue;
+                }
+
                 if (File.Exists(candidate))
                 {
-                    return File.ReadAllBytes(candidate);
+                    using FileStream loose = File.OpenRead(candidate);
+
+                    int wanted = (int)Math.Min(loose.Length, most);
+                    byte[] bytes = into?.Invoke(wanted) ?? new byte[wanted];
+                    loose.ReadExactly(bytes, 0, wanted);
+                    length = loose.Length;
+
+                    return bytes;
                 }
             }
             catch (Exception failure) when (

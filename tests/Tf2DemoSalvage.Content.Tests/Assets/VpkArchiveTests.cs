@@ -114,5 +114,39 @@ public sealed class VpkArchiveTests
         Should.Throw<InvalidDataException>(() => VpkArchive.Read(vpk));
     }
 
+    /// <summary>
+    /// A file kept half in the directory and half in its archive, from the fifth byte: its head is its first bytes wherever
+    /// the cut falls, with the whole length beside it (B968). The control: the whole read is all six.
+    /// </summary>
+    [TestCase(1, 1)]
+    [TestCase(2, 2)]
+    [TestCase(4, 4)]
+    [TestCase(100, 6)]
+    public void ReadHead_AFileInTwoPieces_IsItsFirstBytesAndItsLength(int most, int held)
+    {
+        byte[] expected = [.. Enumerable.Range(1, held).Select(at => (byte)at)];
+        string folder = Directory.CreateTempSubdirectory("tf2ds-vpk-").FullName;
+
+        try
+        {
+            string directory = Path.Combine(folder, "pak_dir.vpk");
+            File.WriteAllBytes(directory, Vpk(new VpkFile("vtf", "materials", "one", 1, 4u, 4u, [1, 2])));
+            File.WriteAllBytes(Path.Combine(folder, "pak_001.vpk"), [9, 9, 9, 9, 3, 4, 5, 6, 9]);
+            VpkArchive archive = VpkArchive.Open(directory);
+
+            archive.ReadHead("materials/one.vtf", most, out long length).ShouldBe(expected);
+            length.ShouldBe(6);
+
+            byte[] mine = [8, 8, 8, 8, 8, 8, 8];
+            archive.ReadHead("materials/one.vtf", most, out _, _ => mine).ShouldBeSameAs(mine);
+            mine.ShouldBe([.. expected, .. Enumerable.Repeat((byte)8, 7 - expected.Length)], "read into the caller's, and no further");
+            archive.ReadFile("materials/one.vtf").ShouldBe([1, 2, 3, 4, 5, 6]);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     private static byte[] Vpk(params VpkFile[] files) => VpkFixture.Build(files);
 }

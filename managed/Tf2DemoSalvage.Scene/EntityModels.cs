@@ -1022,7 +1022,7 @@ public sealed partial class EntityModelSet : Hud.IMdlCache, IPosedEntities
     /// <summary>How many props were asked for, drew, or were rejected and why.</summary>
     private readonly DrawTally _tally;
 
-    private readonly List<WorldVertex> _vertices = [];
+    private readonly PackedVertices _vertices = new();
 
     /// <summary>The flex deltas' accumulation arrays, reused by every face that changes (finding 80); grown to the model drawn.</summary>
     private (float[] Positions, float[] Normals) _flexScratch = ([], []);

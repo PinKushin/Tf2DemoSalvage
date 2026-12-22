@@ -378,7 +378,7 @@ internal static class StateCopy
         {
             // A struct is copied by value already; only references inside it need following, and one whose references
             // all stay the same is its own copy.
-            if (!HasReferences(type))
+            if (!Follows(type))
             {
                 return value;
             }
@@ -429,6 +429,11 @@ internal static class StateCopy
             reuse.Created(type, array.Length);
             copies[value] = copy;
 
+            if (!Follows(element))
+            {
+                return copy;
+            }
+
             if (!element.IsValueType)
             {
                 // A reference type's one-dimensional array is an object[] (array covariance), read and written without
@@ -444,7 +449,7 @@ internal static class StateCopy
                     }
                 }
             }
-            else if (HasReferences(element))
+            else
             {
                 for (int index = 0; index < array.Length; index++)
                 {
@@ -515,7 +520,7 @@ internal static class StateCopy
 
 #pragma warning disable S3011 // A deep copy reaches private fields and the protected MemberwiseClone by design.
     private static FieldPlan PlanOf(Type type) => Plans.GetOrAdd(type, static type => new FieldPlan(
-        [.. Fields(type).Where(field => HasReferences(field.FieldType))],
+        [.. Fields(type).Where(field => Follows(field.FieldType))],
         [.. type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
             .Where(field => field.IsDefined(typeof(NotCopiedAttribute), inherit: false))
             .Select(field => (field, ResetValue(field.FieldType)))]));
@@ -575,7 +580,7 @@ internal static class StateCopy
             // Strings and the shared write-once forms are state a checkpoint keeps, so they count; the other immutable
             // types (delegates, reflection, the demo's own bytes) are inputs.
             bool input = share.Contains(next)
-                || (Immutable(type) && type != typeof(string) && type != typeof(PropertyBag.Frozen) && type != typeof(Schema.DecodedProperties));
+                || (Immutable(type) && type != typeof(string) && !HeldState(type));
 
             if (input || !seen.Add(next))
             {
@@ -690,6 +695,13 @@ internal static class StateCopy
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
+    /// <summary>
+    /// A type copies share that is still what the client read, not an input: a digest follows it and a footprint counts it.
+    /// </summary>
+    private static bool HeldState(Type type) =>
+        type == typeof(PropertyBag.Frozen) || type == typeof(Schema.DecodedProperties)
+        || type == typeof(PrecacheArrival) || type == typeof(Net.GameEventDefinition);
+
     private sealed record Hashing(
         IReadOnlySet<object> Share, Dictionary<object, int> Seen, System.Security.Cryptography.IncrementalHash Sha, bool BagValues);
 
@@ -717,6 +729,10 @@ internal static class StateCopy
                 hash.AppendData(BitConverter.GetBytes(text.Length));
                 hash.AppendData(MemoryMarshal.AsBytes(text.AsSpan()));
                 return;
+            case ReadOnlyMemory<byte> bytes:
+                hash.AppendData(BitConverter.GetBytes(bytes.Length));
+                hash.AppendData(bytes.Span);
+                return;
             default:
                 break;
         }
@@ -728,7 +744,7 @@ internal static class StateCopy
         }
 
         // Shared inputs and the truly immutable are markers; a frozen bag is followed, being the state under test.
-        if ((Immutable(type) && type != typeof(PropertyBag.Frozen) && type != typeof(Schema.DecodedProperties)) || share.Contains(value))
+        if ((Immutable(type) && !HeldState(type)) || share.Contains(value))
         {
             hash.AppendData("s"u8);
             return;
@@ -799,6 +815,18 @@ internal static class StateCopy
     // `IsEnum` were 41% of a playback checkpoint's own time.
     private static bool HasReferences(Type type) => ContainsReferences.GetOrAdd(type, static type =>
         !type.IsPrimitive && !type.IsEnum && (!type.IsValueType || Ask(type)));
+
+    /// <summary>Whether a copy must go into a value declared as this type, or has it whole from the clone it sits in.</summary>
+    /// <remarks>
+    /// **Text and the other immutable forms are references a copy shares** (B968): a table of names was unboxed entry by
+    /// entry, 100,000 a snapshot on f12, to find nothing to copy. The declared type decides, so it must admit no other: an
+    /// immutable class anyone may derive from is gone into still.
+    /// </remarks>
+    private static bool Follows(Type type) => Followed.GetOrAdd(type, static type =>
+        HasReferences(type) && !(Immutable(type) && type.IsSealed)
+        && (!type.IsValueType || PlanOf(type) is { } plan && (plan.References.Length > 0 || plan.NotCopied.Length > 0)));
+
+    private static readonly ConcurrentDictionary<Type, bool> Followed = new();
 
     private static readonly ConcurrentDictionary<Type, bool> ContainsReferences = new();
 

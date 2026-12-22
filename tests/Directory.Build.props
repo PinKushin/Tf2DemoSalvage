@@ -1,0 +1,11 @@
+<Project>
+
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <PropertyGroup>
+    <!-- One heap a core, collected together. The workstation collector stops every test for one test's garbage: twelve
+         workers over HostSeek and FramePresenter took 68 s beside 89 s for one worker, and 26 s with this (2026-12-21). -->
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+  </PropertyGroup>
+
+</Project>

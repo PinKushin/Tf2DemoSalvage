@@ -656,6 +656,7 @@ public sealed class MapAssets
     /// <param name="overrideMaterials">Whole-model override materials among these, by VMT path (B325); none when null.</param>
     /// <param name="animationFrames">Each material's <c>$basetexture</c> frames by the same index, or null for none (B788).</param>
     /// <param name="engineWireframes">The engine's debug wireframe materials among these, by path (B803); none when null.</param>
+    /// <param name="particleMaterials">The particle materials, by name; none when null.</param>
     /// <returns>Assets whose every other per-material slot is empty, with an atlas holding only the reserved white texel.</returns>
     internal static MapAssets ForMaterials(
         IReadOnlyList<MapTexture?> textures,
@@ -673,7 +674,8 @@ public sealed class MapAssets
         WireframeMaterial? wireframe = null,
         IReadOnlyDictionary<string, int>? overrideMaterials = null,
         IReadOnlyList<IReadOnlyList<MapTexture>?>? animationFrames = null,
-        IReadOnlyDictionary<string, WireframeMaterial>? engineWireframes = null)
+        IReadOnlyDictionary<string, WireframeMaterial>? engineWireframes = null,
+        IReadOnlyDictionary<string, ParticleMaterial>? particleMaterials = null)
     {
         ArgumentNullException.ThrowIfNull(textures);
         ArgumentNullException.ThrowIfNull(shaders);
@@ -700,6 +702,7 @@ public sealed class MapAssets
             LocalReflections = localReflections ?? [],
             PlacedCubemaps = placedCubemaps ?? [],
             CompositorTextures = compositorTextures ?? new Dictionary<string, MapTexture>(),
+            ParticleMaterials = particleMaterials ?? EmptyMaterials,
             Wireframe = wireframe,
             EngineWireframes = engineWireframes ?? new Dictionary<string, WireframeMaterial>(StringComparer.OrdinalIgnoreCase),
             OverrideMaterials = overrideMaterials ?? new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase),
@@ -822,6 +825,68 @@ public sealed class MapAssets
     public IReadOnlyDictionary<string, MapTexture> CompositorTextures { get; init; } =
         new Dictionary<string, MapTexture>(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Reads every particle and sprite texture's file once and keeps none, so that the draw that first needs one finds it in
+    /// Windows' own file cache (B968).
+    /// </summary>
+    /// <returns>How many files' textures were read.</returns>
+    /// <remarks>
+    /// Not parity: TF2 has a precached particle system's textures on the device. Ours go up at their first draw, as before
+    /// B968, when the load held them all in memory: on f12 they are 0.9 GB there or on the device, for effects most of which
+    /// no demo shows.
+    /// </remarks>
+    public int ReadSheetsAhead()
+    {
+        byte[] buffer = [];
+        int read = 0;
+
+        byte[] Into(int bytes)
+        {
+            if (buffer.Length < bytes)
+            {
+                buffer = new byte[System.Numerics.BitOperations.RoundUpToPowerOf2((uint)bytes)];
+            }
+
+            return buffer;
+        }
+
+        foreach (TextureImage image in ParticleMaterials.Values.Concat(SpriteMaterials.Values.Select(sprite => sprite.Material))
+            .SelectMany(material => new[] { material.Sheet, material.CableBump, material.Refract?.NormalMap, material.Refract?.RefractTintTexture })
+            .OfType<MapTexture>()
+            .Select(texture => texture.Image)
+            .DistinctBy(image => image.Levels))
+        {
+            try
+            {
+                _ = image.Loaded(Into);
+                read++;
+            }
+            catch (Exception failure) when (failure is IOException or InvalidDataException)
+            {
+                // The draw asks again and says what it draws instead.
+                Core.Diagnostics.DecodeLog.Lost("assets", "an effect's texture did not read ahead", failure);
+            }
+        }
+
+        return read;
+    }
+
+    /// <summary>A texture with its pixels in memory, for one the device first takes in the middle of play: no draw reads a disk.</summary>
+    /// <remarks>One whose file has gone since its header was read is left as it is: its draw says what it draws instead.</remarks>
+    private static MapTexture Held(MapTexture texture)
+    {
+        try
+        {
+            return texture with { Image = texture.Image.Loaded() };
+        }
+        catch (Exception failure) when (failure is IOException or InvalidDataException)
+        {
+            Core.Diagnostics.DecodeLog.Lost("assets", "a texture's file could not be read again", failure);
+
+            return texture;
+        }
+    }
+
     /// <summary>Every compositor source, read from the map's pakfile first and then the game's, as any texture is.</summary>
     private static Dictionary<string, MapTexture> LoadCompositorTextures(
         ILogger assets, GameArchives archives, PakFile pak, int maximumTextureSize, IReadOnlyCollection<string> names)
@@ -832,7 +897,7 @@ public sealed class MapAssets
         {
             if (LoadPackedTexture(assets, archives, pak, maximumTextureSize, $"materials/{name}.vtf") is { IsErrorTexture: false } texture)
             {
-                loaded[name] = texture;
+                loaded[name] = Held(texture);
             }
         }
 
@@ -1327,7 +1392,8 @@ public sealed class MapAssets
 
     /// <summary>Lets go of what the device now holds — texture pixels — keeping every other field (B407).</summary>
     /// <remarks>
-    /// **1.3 GB of an f12 load was texture mips**, kept for a re-upload only a failed upload asks for. Everything else is still
+    /// **1.3 GB of an f12 load was texture mips** until a load left them in their files (B968); a model loaded later holds its
+    /// own still, which is what goes here. They were kept for a re-upload only a failed upload asks for. Everything else is still
     /// read — the world build asks whether a material is translucent — so only the images go. A caller that needs them again
     /// reads the map again, as the engine rebuilds a texture from its file. (The 416 MB of static props baked into world space
     /// that also went here no longer exists: static props are model draws, B426.)
@@ -1789,6 +1855,7 @@ public sealed class MapAssets
     {
         ArgumentNullException.ThrowIfNull(archives);
 
+        using IDisposable folders = archives.HoldFolders();
         TextureFiles? textures = shareTextures ? new TextureFiles() : null;
 
         // **A factory rather than a logger, because this reaches into PropModels and EntityModels**
@@ -2143,7 +2210,29 @@ public sealed class MapAssets
             PropModels.ModelFrames? error = null;
             bool triedError = false;
 
-            foreach (string path in toLoad)
+            // **A batch's files are read ahead on every core, then its models are made one at a time** (B968): nine tenths of
+            // this loop was waiting on the disk, and the table's order is the order the models are made in. A batch, so the
+            // raw files held at once are a few dozen models' and not all of them.
+            ConcurrentDictionary<string, byte[]?> ahead = new(StringComparer.OrdinalIgnoreCase);
+            ConcurrentDictionary<string, bool> resolvedAhead = new(StringComparer.OrdinalIgnoreCase);
+
+            foreach (string[] batch in toLoad.Chunk(ModelsReadAhead))
+            {
+                if (textures is not null)
+                {
+                    Parallel.ForEach(batch, path => ReadModelAhead(
+                        path, pak, archives, maximumTextureSize, animatedDetails, textures, ahead, resolvedAhead));
+                }
+
+                foreach (string path in batch)
+                {
+                    LoadEntityModel(path);
+                }
+
+                ahead.Clear();
+            }
+
+            void LoadEntityModel(string path)
             {
                 PropModels.ModelFrames? frames = PropModels.LoadFrames(
                     factory.CreateLogger("props"),
@@ -2156,7 +2245,8 @@ public sealed class MapAssets
                     // **Worn models are skinned regardless of how cheap they are.** A bone-merged
                     // item has no transform of its own; it is placed entirely by its wearer's
                     // skeleton, so baking away its bones leaves nothing to hang it from.
-                    mustSkin: wornModels?.Contains(path) == true);
+                    mustSkin: wornModels?.Contains(path) == true,
+                    ahead);
 
                 // **A meshless model that loaded is kept, drawing nothing** (B158): the substitution below is for a
                 // model that could not be read, and a rig with no meshes was read fine.
@@ -2164,7 +2254,7 @@ public sealed class MapAssets
                 {
                     models[path] = frames;
                     loaded++;
-                    continue;
+                    return;
                 }
 
                 // **Valve substitutes a model rather than drawing nothing, and so does this now.**
@@ -2693,7 +2783,8 @@ public sealed class MapAssets
     /// </remarks>
     private static MapTexture? LoadPackedTexture(
         ILogger assets, GameArchives archives, PakFile pak, int maximumTextureSize, string path) =>
-        DecodePacked(assets, archives, pak, path, file => MapTexture.Of(VtfTexture.Read(file, maximumTextureSize)));
+        DecodePacked(
+            assets, archives, pak, path, file => MapTexture.Of(VtfTexture.Frames(FileHead.Whole(file), maximumTextureSize, Again(path, pak, archives))[0]));
 
     /// <summary>Reads a texture from the map's own archive first, then the game's, and decodes it; null when it will not.</summary>
     private static MapTexture? DecodePacked(
@@ -2741,32 +2832,40 @@ public sealed class MapAssets
     /// The chain is VMT, then a patch's included VMT if there is one, then the VTF. Any step
     /// failing yields null, because a half-resolved material has nothing to draw.
     /// </remarks>
-    /// <summary>The six cube directions of an <c>$envmap</c> VTF, decoded.</summary>
-    /// <param name="file">The VTF's bytes.</param>
-    /// <param name="maximumTextureSize">Largest edge to decode; zero for full size.</param>
-    /// <returns>Six faces in Valve's order.</returns>
-    /// <remarks>
-    /// **Six of the seven, in file order.** Valve's face names read RIGHT/LEFT/BACK/FRONT/UP/DOWN
-    /// and are misleading; <c>LookDir_t</c> declared beside them gives the real order as
-    /// <c>+X, -X, +Y, -Y, +Z, -Z</c>, which is D3D's <c>TextureCube</c> order exactly. The seventh
-    /// is a fallback spheremap — a different projection, not a seventh direction — and is dropped.
-    ///
-    /// One routine rather than two, because a material's own cubemap and one of the map's
-    /// placements are the same file format read for different reasons, and a face order that
-    /// drifted between them would put a reflection on backwards for props alone.
-    /// </remarks>
-    private static List<MapTexture> CubeFaces(byte[] file, int maximumTextureSize)
+    /// <summary>One of a map's own cubemaps as found: which candidate, and its bytes.</summary>
+    private sealed record CubeFile(string Path, byte[] Bytes);
+
+    /// <summary>What reads a texture's file again when the device takes it (B968).</summary>
+    /// <param name="path">The file.</param>
+    /// <param name="pak">The map's own files, searched first.</param>
+    /// <param name="archives">The game's, or null for a file only the map has.</param>
+    /// <returns>The reader, which holds neither the material nor the load, and the file only weakly: an animated texture's frames go up together.</returns>
+    private static FileReader Again(string path, PakFile pak, GameArchives? archives)
     {
-        List<MapTexture> faces = new(6);
+        WeakReference<byte[]?> last = new(null);
 
-        for (int face = 0; face < 6; face++)
+        return into =>
         {
-            VtfTexture decoded = VtfTexture.Read(file, maximumTextureSize, face);
+            if (last.TryGetTarget(out byte[]? held))
+            {
+                return held;
+            }
 
-            faces.Add(MapTexture.Of(decoded));
-        }
+            byte[]? packed = pak.ReadFile(path);
 
-        return faces;
+            // Not remembered: the array is the caller's to write over.
+            if (into is not null && packed is null && archives?.ReadHead(path, int.MaxValue, into) is { } read)
+            {
+                return read.Bytes;
+            }
+
+            // As a file that will not decode, which every asker of a texture already answers.
+            byte[] file = packed ?? (archives is null ? null : ReadGameFile(archives, path)) ??
+                throw new InvalidDataException($"{path} is gone since the map was read");
+
+            last.SetTarget(file);
+            return file;
+        };
     }
 
     /// <summary>Every cubemap the map baked, decoded and placed.</summary>
@@ -2827,7 +2926,7 @@ public sealed class MapAssets
             // this method — B410. The range form rather than 'disable once', which reaches only
             // the 'if' and left this one still triggering — the use is several statements later.
             // The HDR bake first, as TF2 loads it at its default HDR level (CubemapFile).
-            if (CubemapFile.Find(BspCubemaps.TextureName(mapName, placement), pak.ReadFile) is not { } file)
+            if (CubemapFile.Find(BspCubemaps.TextureName(mapName, placement), path => pak.ReadFile(path) is { } bytes ? new CubeFile(path, bytes) : null) is not { } file)
             {
                 // **Expected on some maps rather than a defect.** `Cubemap_AddUnreferencedCubemaps`
                 // keeps an env_cubemap entity in the lump even when nothing reflects it, and a map
@@ -2838,7 +2937,9 @@ public sealed class MapAssets
 
             try
             {
-                loaded.Add(new MapPlacedCubemap(placement, CubeFaces(file, maximumTextureSize)));
+                loaded.Add(new MapPlacedCubemap(
+                    placement,
+                    [.. VtfTexture.Faces(FileHead.Whole(file.Bytes), maximumTextureSize, Again(file.Path, pak, archives: null)).Select(MapTexture.Of)]));
             }
             catch (Exception failure) when (failure is InvalidDataException or ArgumentOutOfRangeException)
             {
@@ -3017,6 +3118,8 @@ public sealed class MapAssets
             new(StringComparer.OrdinalIgnoreCase);
 
         HashSet<string> wanted = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> asked = new(StringComparer.OrdinalIgnoreCase);
+        List<string> inOrder = [];
         Queue<string> pending = new();
 
         foreach (string one in used)
@@ -3049,11 +3152,21 @@ public sealed class MapAssets
 
             string named = ParticleEffects.MaterialOf(one);
 
-            if (named.Length == 0 || materials.ContainsKey(named))
+            if (named.Length > 0 && asked.Add(named))
             {
-                continue;
+                inOrder.Add(named);
             }
+        }
 
+        // Their textures read ahead on every core, then the materials made in the order asked (B968).
+        if (textures is not null)
+        {
+            Parallel.ForEach(inOrder, name => Resolve(
+                NullLogger.Instance, name, pak, archives, maximumTextureSize, report: false, textures: textures));
+        }
+
+        foreach (string named in inOrder)
+        {
             (IReadOnlyList<SheetSequence> frames, SpriteBlend how) =
                 Sequences(named, pak, archives);
 
@@ -3093,6 +3206,60 @@ public sealed class MapAssets
         // Stryker restore all
 
         return (trail, systems, materials);
+    }
+
+    /// <summary>How many models' files are read ahead at once (<see cref="ReadModelAhead"/>).</summary>
+    private const int ModelsReadAhead = 64;
+
+    /// <summary>
+    /// Reads a model's files into <paramref name="ahead"/> and its materials' textures into <paramref name="textures"/>, for
+    /// the load that follows on the one thread which hands out the table's places (B968). It makes nothing itself.
+    /// </summary>
+    /// <param name="path">The <c>.mdl</c>.</param>
+    /// <param name="pak">The map's own files.</param>
+    /// <param name="archives">The game's.</param>
+    /// <param name="maximumTextureSize">The load's size cap.</param>
+    /// <param name="animatedDetails">The load's animated detail frames.</param>
+    /// <param name="textures">The load's texture files and decodes.</param>
+    /// <param name="ahead">The files read, by name.</param>
+    /// <param name="resolved">Each material name already asked for, and whether it has a shader.</param>
+    private static void ReadModelAhead(
+        string path,
+        PakFile pak,
+        GameArchives archives,
+        int maximumTextureSize,
+        ConcurrentDictionary<string, IReadOnlyList<MapTexture>> animatedDetails,
+        TextureFiles textures,
+        ConcurrentDictionary<string, byte[]?> ahead,
+        ConcurrentDictionary<string, bool> resolved)
+    {
+        foreach (string file in PropModels.FilesOf(path))
+        {
+            ahead[file] = PropModels.FindFile(file, pak, archives);
+        }
+
+        if (!ahead.TryGetValue(path, out byte[]? model) || model is null)
+        {
+            return;
+        }
+
+        try
+        {
+            StudioModelInfo read = StudioModel.Read(model);
+
+            for (int material = 0; material < read.Materials.Count; material++)
+            {
+                // The first name with a VMT is the material, and the load looks no further (`PropModels.Register`).
+                _ = read.MaterialPaths(material).Any(name => resolved.GetOrAdd(name, one => Resolve(
+                    NullLogger.Instance, one, pak, archives, maximumTextureSize, report: false, animatedDetails, model: true,
+                    textures: textures).Shader is not null));
+            }
+        }
+        catch (Exception failure) when (failure is InvalidDataException or IOException or ArgumentException)
+        {
+            // The load meets the same fault on its own read of the model, and says so there.
+            return;
+        }
     }
 
     /// <summary>A particle material's <c>$overbrightfactor</c> as its shader takes it — the <c>srgb?</c> form first, as TF2 on the PC does.</summary>
@@ -3312,6 +3479,16 @@ public sealed class MapAssets
 
             RefractMaterial? refract = ReadRefract(assets, named, vmt, pak, archives, maximumTextureSize);
 
+            if (refract is { RefractTintTexture: { } tint })
+            {
+                refract = refract with { RefractTintTexture = Held(tint) };
+            }
+
+            if (refract is not null)
+            {
+                refract = refract with { NormalMap = Held(refract.NormalMap) };
+            }
+
             overlays[named] = new ScreenOverlayMaterial(named, refract, vmt.Proxies, vmt.NumericValues())
             {
                 NormalFrames = refract is null
@@ -3320,8 +3497,9 @@ public sealed class MapAssets
 
                 // ViewDrawFade's branch: no frame copy, translucent, not additive (see ScreenOverlayMaterial.Fade).
                 Fade = refract is null && vmt.Value("$translucent") is { } translucent && translucent.Trim() != "0" &&
-                    !vmt.IsAdditive && vmt.Value("$basetexture") is { } basetexture
-                    ? LoadPackedTexture(assets, archives, pak, maximumTextureSize, "materials/" + basetexture + ".vtf")
+                    !vmt.IsAdditive && vmt.Value("$basetexture") is { } basetexture &&
+                    LoadPackedTexture(assets, archives, pak, maximumTextureSize, "materials/" + basetexture + ".vtf") is { } fade
+                    ? Held(fade)
                     : null,
 
                 // `DrawUnderwaterOverlay`'s plain rectangle (B660), decoded only for the under-water slot that draws it.
@@ -3392,12 +3570,7 @@ public sealed class MapAssets
         // read inside the same decode.
         _ = DecodePacked(assets, archives, pak, path, file =>
         {
-            VtfTexture texture = VtfTexture.Read(file, maximumTextureSize);
-
-            for (int frame = 1; frame < texture.FrameCount; frame++)
-            {
-                frames.Add(MapTexture.Of(VtfTexture.Read(file, maximumTextureSize, frame: frame)));
-            }
+            frames.AddRange(VtfTexture.Frames(FileHead.Whole(file), maximumTextureSize, _ => file).Skip(1).Select(frame => Held(MapTexture.Of(frame))));
 
             // Frame 0 is the one already read; the result is discarded, so nothing is built for it.
             return first;
@@ -3570,19 +3743,70 @@ public sealed class MapAssets
             return found;
         }
 
-        // A texture's decode, shared through the load's table when there is one; the same call as before when not.
-        VtfTexture Decoded(string path, byte[] file, int frame) =>
-            textures is null
-                ? VtfTexture.Read(file, maximumTextureSize, face: 0, frame)
-                : textures.Decode(path, frame, () => VtfTexture.Read(file, maximumTextureSize, face: 0, frame));
+        // One frame of a texture's file, null where there is no such file or frame. Through the load's table when there is
+        // one, which leaves the pixels in the file until the device takes them (B968); a lone resolve holds its own.
+        VtfTexture? Decoded(string path, int frame)
+        {
+            if (textures is null)
+            {
+                return FindFor(path, laterFrame: frame > 0) is { } own ? VtfTexture.Read(own, maximumTextureSize, face: 0, frame) : null;
+            }
+
+            IReadOnlyList<VtfTexture>? frames = textures.Frames(path, FramesOf);
+
+            return frames is not null && frame < frames.Count ? frames[frame] : null;
+        }
+
+        // Its header, which is all a load decides by; a file of the map's own is unpacked whole either way.
+        FileHead? HeadOf(string path)
+        {
+            try
+            {
+                FileHead? found = pak.ReadFile(path) is { } packed
+                    ? FileHead.Whole(packed)
+                    : archives.ReadHead(path, VtfTexture.HeadBytes);
+
+                if (found is { } head && TextureReads is { } tally)
+                {
+                    // What was read, which is not the file: the upload reads that.
+                    tally.Record(path, head.Bytes.Length, laterFrame: false);
+                }
+
+                return found;
+            }
+            catch (Exception failure) when (failure is IOException or InvalidDataException)
+            {
+                assets.LogWarning(failure, "reading {Path}", path);
+
+                return null;
+            }
+        }
+
+        IReadOnlyList<VtfTexture>? FramesOf(string path)
+        {
+            if (HeadOf(path) is not { } file)
+            {
+                return null;
+            }
+
+            IReadOnlyList<VtfTexture> frames = VtfTexture.Frames(file, maximumTextureSize, Again(path, pak, archives));
+
+            if (frames.Count < frames[0].FrameCount)
+            {
+                assets.LogWarning("{Path} holds {Count} of the {Claimed} frames its header claims", path, frames.Count, frames[0].FrameCount);
+            }
+
+            return frames;
+        }
+
+        IReadOnlyList<VtfTexture>? CubeOf(string path) =>
+            HeadOf(path) is { } file ? VtfTexture.Faces(file, maximumTextureSize, Again(path, pak, archives)) : null;
 
         byte[]? FindFor(string path, bool laterFrame)
         {
             try
             {
-                return textures is not null && path.EndsWith(".vtf", StringComparison.OrdinalIgnoreCase)
-                    ? textures.File(path, file => ReadNow(file, laterFrame))
-                    : ReadNow(path, laterFrame);
+                return ReadNow(path, laterFrame);
             }
             catch (Exception failure) when (failure is IOException or InvalidDataException)
             {
@@ -4291,18 +4515,18 @@ public sealed class MapAssets
             // Stryker disable once : a mutant that empties the guard body leaves 'file'
             // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
             // The HDR bake first, as TF2 loads it at its default HDR level (CubemapFile).
-            if (CubemapFile.Find(bare, Find) is not { } file)
-            {
-                assets.LogWarning(
-                    "{Message}",
-                    $"cubemap materials/{bare}.vtf, named by materials/{materialName}.vmt, was not found, nor its .hdr bake");
-
-                return null;
-            }
-
             try
             {
-                return new MapCubemap(CubeFaces(file, maximumTextureSize), Shading());
+                if (CubemapFile.Find(bare, path => textures is null ? CubeOf(path) : textures.Cube(path, CubeOf)) is not { } faces)
+                {
+                    assets.LogWarning(
+                        "{Message}",
+                        $"cubemap materials/{bare}.vtf, named by materials/{materialName}.vmt, was not found, nor its .hdr bake");
+
+                    return null;
+                }
+
+                return new MapCubemap([.. faces.Select(MapTexture.Of)], Shading());
             }
             catch (InvalidDataException failure)
             {
@@ -4378,16 +4602,9 @@ public sealed class MapAssets
                 ? name[..^4]
                 : name;
 
-            // Stryker disable once : a mutant that empties the guard body leaves 'file'
-            // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
-            if (FindFor("materials/" + bare + ".vtf", laterFrame: frame > 0) is not { } file)
-            {
-                return null;
-            }
-
             try
             {
-                return Decoded("materials/" + bare + ".vtf", file, frame);
+                return Decoded("materials/" + bare + ".vtf", frame);
             }
             catch (InvalidDataException failure)
             {
@@ -4566,22 +4783,20 @@ public sealed class MapAssets
 
             VtfTexture? decoded = null;
 
-            if (Find("materials/" + bare + ".vtf") is not { } vtf)
+            try
             {
-                assets.LogWarning("texture materials/{Texture}.vtf was not found", bare);
+                decoded = Decoded("materials/" + bare + ".vtf", frame: 0);
+
+                if (decoded is null)
+                {
+                    assets.LogWarning("texture materials/{Texture}.vtf was not found", bare);
+                }
             }
-            else
+            catch (InvalidDataException failure)
             {
-                try
-                {
-                    decoded = Decoded("materials/" + bare + ".vtf", vtf, frame: 0);
-                }
-                catch (InvalidDataException failure)
-                {
-                    // **Reported, never silent.** A texture that cannot be decoded is a defect in this
-                    // reader until shown otherwise - the engine reads every one of these.
-                    assets.LogWarning(failure, "decoding materials/{Texture}.vtf", bare);
-                }
+                // **Reported, never silent.** A texture that cannot be decoded is a defect in this
+                // reader until shown otherwise - the engine reads every one of these.
+                assets.LogWarning(failure, "decoding materials/{Texture}.vtf", bare);
             }
 
             // **A texture that does not load is the texture manager's `error` texture, and the material keeps its own

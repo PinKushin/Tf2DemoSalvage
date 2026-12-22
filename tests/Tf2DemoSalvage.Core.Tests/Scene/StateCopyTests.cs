@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -19,6 +20,81 @@ public sealed class StateCopyTests
         public (int Count, List<int>? Tail) Pair { get; set; }
 
         public string Name { get; set; } = "a";
+    }
+
+    private struct Claimed
+    {
+        public string Name;
+
+        [StateCopy.NotCopied]
+        public bool Mine;
+    }
+
+    /// <remarks>
+    /// **What a demo states once is not copied for every snapshot** (B968): the precache entries, their tables' user data
+    /// and the event schema were 23,000 of the 35,000 objects each of f12's copied. The control: the tables' own dictionary
+    /// is a copy, so an entry read later does not reach it.
+    /// </remarks>
+    [Test]
+    public void Of_PrecacheTablesArrivalsAndEventSchema_CopiesTheirContainersAlone()
+    {
+        PrecacheArrivals tables = new();
+        List<PrecacheArrival> arrived = [.. tables.Read(ModelPrecache.TableName, [new(2, "models/a.mdl", [2, 3])], replace: true, 5)];
+        List<GameEventDefinition> events = [new(3, "player_death", [new("userid", GameEventValueType.Short)])];
+        Dictionary<Type, (long Objects, long Elements)> created = [];
+
+        (PrecacheArrivals tables, List<PrecacheArrival> arrived, List<GameEventDefinition> events)[] copy = StateCopy.Of(
+            new[] { (tables, arrived, events) }, new HashSet<object>(), prior: null, out _, created);
+
+        arrived.Count.ShouldBe(1, "the control: an entry arrived");
+        created.Keys.ShouldNotContain(typeof(byte[]));
+        created.Keys.ShouldNotContain(typeof(PrecacheArrival));
+        created.Keys.ShouldNotContain(typeof(GameEventDefinition));
+        tables.Read(ModelPrecache.TableName, [new(3, "models/b.mdl", [])], replace: false, 6).Count.ShouldBe(1);
+        copy[0].tables.Read(ModelPrecache.TableName, [new(3, "models/b.mdl", [])], replace: false, 6).Count.ShouldBe(1, "new to the copy too");
+    }
+
+    /// <remarks>
+    /// **What a copy shares is still compared** (B968 review, Fable): a seek is judged by its host's digest against a
+    /// playthrough's, so an entry read at another tick, other user data or another event field must change it. The control:
+    /// the same three made again agree.
+    /// </remarks>
+    [Test]
+    public void Digest_SharedArrivalsUserDataAndEventSchema_FollowsWhatTheyHold()
+    {
+        static string Of(int tick, byte data, string field)
+        {
+            PrecacheArrivals tables = new();
+            IReadOnlyList<PrecacheArrival> arrived = tables.Read(ModelPrecache.TableName, [new(2, "models/a.mdl", [data])], replace: true, tick);
+            return StateCopy.Digest(
+                new object[] { tables, arrived, new GameEventDefinition(3, "player_death", [new(field, GameEventValueType.Short)]) },
+                new HashSet<object>());
+        }
+
+        string same = Of(5, 1, "userid");
+
+        Of(5, 1, "userid").ShouldBe(same, "the control");
+        Of(6, 1, "userid").ShouldNotBe(same);
+        Of(5, 5, "userid").ShouldNotBe(same, "neither byte sets the preload bit, so the table's data alone tells them apart");
+        Of(5, 1, "attacker").ShouldNotBe(same);
+    }
+
+    /// <remarks>
+    /// **An array whose elements hold nothing a copy could write is cloned whole** (B968), and one with a field a copy must
+    /// reset is still gone through, text or not.
+    /// </remarks>
+    [Test]
+    public void Of_ArraysOfText_KeepTheTextAndResetWhatIsNotCopied()
+    {
+        KeyValuePair<int, string>[] text = [new(1, "a"), new(2, "b")];
+        Claimed[] claimed = [new() { Name = "a", Mine = true }];
+
+        KeyValuePair<int, string>[] textCopy = StateCopy.Of(text, new HashSet<object>());
+        Claimed[] claimedCopy = StateCopy.Of(claimed, new HashSet<object>());
+
+        textCopy.ShouldNotBeSameAs(text);
+        textCopy.ShouldBe(text);
+        (claimedCopy[0].Name, claimedCopy[0].Mine).ShouldBe(("a", false));
     }
 
     /// <remarks>**Independence**: a change to the original after the copy does not reach the copy, through a list in a struct either.</remarks>

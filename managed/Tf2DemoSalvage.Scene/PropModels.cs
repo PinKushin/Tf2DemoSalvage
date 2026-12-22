@@ -733,6 +733,7 @@ public static class PropModels
     /// differ by two orders of magnitude, not because one is a stopgap.
     /// </remarks>
     /// <param name="mustSkin">Whether the model is bone-merged and so cannot be baked.</param>
+    /// <param name="ahead">Files already read, by name, each taken out as it is used; null to read them all here.</param>
     /// <param name="props">Where a refusal is reported; a parameter because this is static (D83).</param>
     internal static ModelFrames? LoadFrames(
         ILogger props,
@@ -741,8 +742,29 @@ public static class PropModels
         GameArchives archives,
         MaterialTable materialTable,
         Func<string, ResolvedMaterial?> load,
-        bool mustSkin = false) =>
-        Read(props, path, pak, archives, materialTable, [], load, mustSkin)?.Frames;
+        bool mustSkin = false,
+        ConcurrentDictionary<string, byte[]?>? ahead = null) =>
+        Read(props, path, pak, archives, materialTable, [], load, mustSkin, ahead)?.Frames;
+
+    /// <summary>The files a model's read opens by its path: itself, its vertices, its triangles and its physics.</summary>
+    /// <param name="path">The <c>.mdl</c>.</param>
+    /// <returns>The four, whether or not each exists.</returns>
+    internal static IEnumerable<string> FilesOf(string path) => [path, Stem(path) + ".vvd", Stem(path) + ".dx90.vtx", Stem(path) + ".phy"];
+
+    private static string Stem(string path) => path.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase) ? path[..^4] : path;
+
+    /// <summary>A model file, the map's pakfile first; null for one neither holds or that cannot be read.</summary>
+    internal static byte[]? FindFile(string file, PakFile pak, GameArchives archives)
+    {
+        try
+        {
+            return pak.ReadFile(file) ?? archives.Read(file);
+        }
+        catch (Exception failure) when (failure is IOException or InvalidDataException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>Reads one model's geometry, in the model's own coordinates.</summary>
     /// <remarks>
@@ -800,25 +822,16 @@ public static class PropModels
         MaterialTable materialTable,
         Dictionary<string, int> materialIndices,
         Func<string, ResolvedMaterial?> load,
-        bool mustSkin = false)
+        bool mustSkin = false,
+        ConcurrentDictionary<string, byte[]?>? ahead = null)
     {
-        byte[]? Find(string file)
-        {
-            try
-            {
-                return pak.ReadFile(file) ?? archives.Read(file);
-            }
-            catch (Exception failure) when (failure is IOException or InvalidDataException)
-            {
-                return null;
-            }
-        }
+        // Taken, not kept: a file read ahead is let go with this model (B968).
+        byte[]? Find(string file) =>
+            ahead is not null && ahead.TryRemove(file, out byte[]? held) ? held : FindFile(file, pak, archives);
 
         // The index file is named by replacing the extension, and the game writes several - dx80,
         // dx90, sw. dx90 is the one every machine that can run this viewer has.
-        string stem = path.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase)
-            ? path[..^4]
-            : path;
+        string stem = Stem(path);
 
         if (Find(path) is not { } modelFile ||
             Find(stem + ".vvd") is not { } vertexFile ||
@@ -1192,7 +1205,7 @@ public static class PropModels
             for (int slot = 0; slot < slots; slot++)
             {
                 StudioSkeleton posed = skeletons[slot];
-                List<PropVertex> frame = new(cornersPerFrame);
+                SharedCorners frame = new(cornersPerFrame);
 
                 // **The two files paired mesh by mesh, said once per model.** `meshes` comes from
                 // the .vtx and `model.Meshes` from the .mdl, and they are matched by POSITION — so
@@ -1238,9 +1251,15 @@ public static class PropModels
                         continue;
                     }
 
+                    int painted = materialByMesh[index];
+
                     foreach (StudioCorner corner in meshes[index])
                     {
-                        frame.Add(CornerOf(mesh, vertices[mesh.FirstVertex + corner.Vertex], materialByMesh[index], posed, skin));
+                        if (!frame.TryAdd(corner.LightingGroup, corner.LightingVertex))
+                        {
+                            frame.Add(
+                                corner.LightingGroup, corner.LightingVertex, CornerOf(mesh, vertices[mesh.FirstVertex + corner.Vertex], painted, posed, skin));
+                        }
 
                         // **Position by mesh vertex, colour by strip group vertex.** They are
                         // different orderings of the same surface, and using one for both speckles
@@ -1257,11 +1276,12 @@ public static class PropModels
                     }
                 }
 
+                frame.Finish();
                 baked.Add(frame);
 
                 if (shadowMeshes is not null)
                 {
-                    List<PropVertex> shadow = new(shadowCorners);
+                    SharedCorners shadow = new(shadowCorners);
 
                     for (int index = 0; index < materialByMesh.Length && index < shadowMeshes.Count; index++)
                     {
@@ -1272,11 +1292,19 @@ public static class PropModels
                             continue;
                         }
 
+                        int painted = materialByMesh[index];
+
                         foreach (StudioCorner corner in shadowMeshes[index])
                         {
-                            shadow.Add(CornerOf(mesh, vertices[mesh.FirstVertex + corner.Vertex], materialByMesh[index], posed, skin));
+                            if (!shadow.TryAdd(corner.LightingGroup, corner.LightingVertex))
+                            {
+                                shadow.Add(
+                                    corner.LightingGroup, corner.LightingVertex, CornerOf(mesh, vertices[mesh.FirstVertex + corner.Vertex], painted, posed, skin));
+                            }
                         }
                     }
+
+                    shadow.Finish();
 
                     shadowBaked!.Add(shadow);
                 }

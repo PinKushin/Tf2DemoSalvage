@@ -477,7 +477,7 @@ public sealed unsafe class CompositorRenderer : IDisposable
 
     private static Views? Upload(ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, MapTexture texture)
     {
-        TextureImage image = texture.Image;
+        TextureImage image = texture.Image.Loaded();
 
         if (image.IsBlockCompressed)
         {
@@ -490,7 +490,7 @@ public sealed unsafe class CompositorRenderer : IDisposable
                 _ => (Silk.NET.DXGI.Format.FormatBC3Typeless, Silk.NET.DXGI.Format.FormatBC3UnormSrgb, Silk.NET.DXGI.Format.FormatBC3Unorm),
             };
 
-            return WithViews(device, Blocks(device, texture, typeless), srgb, linear);
+            return WithViews(device, Blocks(device, texture with { Image = image }, typeless), srgb, linear);
         }
 
         if (image.Format is VtfFormat.Rgba16161616F)

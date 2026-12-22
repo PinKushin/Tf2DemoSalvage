@@ -836,7 +836,17 @@ public sealed partial class ViewerPresenter : IDisposable
 
         _mapLog.LogInformation("{Message}", $"found {path}");
 
-        return (ReadMap(mapName, path, precached, items, said), _game, said);
+        bool drawn = ReadMap(mapName, path, precached, items, said);
+
+        // **Once the level's textures are on the device their pixels are garbage** (B968): about 4 GB that no collection
+        // visits before the load ends, under everything the models and sounds add next. Handed back here, as the load's
+        // end does (D199), for every caller; nothing was released with no device, and nothing is paid.
+        if (_loaded?.Assets is { Released: true })
+        {
+            CollectTheLoadsGarbage();
+        }
+
+        return (drawn, _game, said);
     }
 
     // `DownloadMapAsync` was here until B507: a fetch started after the decode, fire-and-forget, whose map read ran
@@ -1235,6 +1245,20 @@ public sealed partial class ViewerPresenter : IDisposable
         }
 
         return values;
+    }
+
+    /// <summary>One full collection that hands a load's dead large objects back to Windows (D199).</summary>
+    /// <returns>The milliseconds it took.</returns>
+    private static double CollectTheLoadsGarbage()
+    {
+        long collectAt = Stopwatch.GetTimestamp();
+        System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+#pragma warning disable S1215 // The owner chose this collection (D199): the load's dead gigabytes stay committed without it.
+        // Aggressive, not Forced: Forced left 8.7 GB committed on z1800 (working set 9.6 GB against a 4.5 GB live heap);
+        // Aggressive also decommits the freed regions, which is what hands them back to Windows.
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+#pragma warning restore S1215
+        return Stopwatch.GetElapsedTime(collectAt).TotalMilliseconds;
     }
 
     /// <summary>The map read behind the barrier, and the demo shown in the same marshal that lowers it.</summary>
@@ -1765,14 +1789,7 @@ public sealed partial class ViewerPresenter : IDisposable
         // **One blocking, compacting collection first** (D199, B433). A load allocates many GB and reaches few gen2
         // collections, so the dead half stayed committed and the line reported it as if live. Collected here, the
         // working set gives it back and the heap figure is the live set. Paid once per load, about a second.
-        long collectAt = Stopwatch.GetTimestamp();
-        System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
-#pragma warning disable S1215 // The owner chose this collection (D199): the load's dead gigabytes stay committed without it.
-        // Aggressive, not Forced: Forced left 8.7 GB committed on z1800 (working set 9.6 GB against a 4.5 GB live heap);
-        // Aggressive also decommits the freed regions, which is what hands them back to Windows.
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-#pragma warning restore S1215
-        double collectMs = Stopwatch.GetElapsedTime(collectAt).TotalMilliseconds;
+        double collectMs = CollectTheLoadsGarbage();
 
         GCMemoryInfo heap = GC.GetGCMemoryInfo(GCKind.FullBlocking);
         // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
@@ -1781,8 +1798,7 @@ public sealed partial class ViewerPresenter : IDisposable
             string.Create(
                 CultureInfo.InvariantCulture,
                 $"memory after load (after a {collectMs:F0} ms full collection): working set {Environment.WorkingSet / 1048576d:F0} MB, live managed heap {heap.HeapSizeBytes / 1048576d:F0} MB " +
-                $"(committed {heap.TotalCommittedBytes / 1048576d:F0} MB, fragmented {heap.FragmentedBytes / 1048576d:F0} MB); " +
-                $"entity model vertices {_models.Vertices.Count:N0} in {_models.VertexBytes / 1048576d:F0} MB"));
+                $"(committed {heap.TotalCommittedBytes / 1048576d:F0} MB, fragmented {heap.FragmentedBytes / 1048576d:F0} MB)"));
 
         // **Every reason the map read gave, kept to the end, the map's own first** (B556, D224): the load's last status
         // replaced them with a bare "(map not found)", so a failed download's reason and a missing install were said and then

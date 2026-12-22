@@ -21,15 +21,12 @@
 // **A cap on workers, for the reason Viewer3D.Tests has one** (B185): these tests load whole maps,
 // and one worker per processor would start more loads at once than the machine has memory for.
 //
-// Three, measured 2026-10-11 with the loads shared (`MapCache`, `SharedGame`), the test host's
-// working set sampled every five seconds:
+// Ten, measured 2026-12-21 on twelve cores and 32 GB, the test host's working set sampled twice a second, one run each:
 //
-//     3 workers   336 s wall   16.1 GB peak
-//     6 workers   274 s, 272 s   16.8 GB, 18.0 GB peak
+//      3 workers   519 s   4.4 GB peak
+//      6 workers   381 s   7.6 GB
+//     10 workers   336 s   8.5 GB
 //
-// Every run passed, so this is not a correctness choice. Six buys a minute and spends up to two
-// gigabytes of the margin under the 21 GB B185 found to be the ceiling, on a machine that is often
-// also running the game. The peak is mostly what the caches RETAIN — one whole map per distinct
-// request, for the life of the run — so bounding what `MapCache` keeps is what would lower it, and
-// a new distinct request adds its whole map to that figure: prefer an existing one.
-[assembly: LevelOfParallelism(3)]
+// Every run passed. It was three from 2026-10-11, when the same suite peaked at 16.1 GB: `MapCache` has held its maps
+// weakly since, and the server collector (`tests/Directory.Build.props`) hands them back.
+[assembly: LevelOfParallelism(10)]

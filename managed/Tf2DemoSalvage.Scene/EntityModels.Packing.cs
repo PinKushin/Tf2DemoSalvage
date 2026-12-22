@@ -86,6 +86,7 @@ public sealed partial class EntityModelSet
     public void LevelShutdown()
     {
         _vertices.Clear();
+        _meshes.Clear();
         VertexBase = 0;
         _releaseOnUpload = false;
         _byModel.Clear();
@@ -194,11 +195,10 @@ public sealed partial class EntityModelSet
         ArgumentNullException.ThrowIfNull(props);
         ArgumentNullException.ThrowIfNull(load);
 
-        bool added = PackCounted(props, load);
-
         // **The static props once a level, after the moment's own** — the order they were packed in when they rode the
         // draw list behind the entities every frame (finding 83 item 1).
         bool staticsNow = !_staticsPacked;
+        bool added = PackCounted(props, load);
 
         if (staticsNow)
         {
@@ -223,6 +223,8 @@ public sealed partial class EntityModelSet
     /// alone: a panel's load (<see cref="LoadMdl"/>) packs only its own model, as the engine's load brings one model in
     /// (B779 review 17 item 3).
     /// </remarks>
+    /// <param name="props">What to pack.</param>
+    /// <param name="load">Reads a model in its own coordinates, or answers null.</param>
     private bool PackCounted(IReadOnlyList<SceneProp> props, Func<string, PropModels.ModelFrames?> load)
     {
         long packAt = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -254,18 +256,11 @@ public sealed partial class EntityModelSet
     /// <summary>Told the ticks each level's static-prop lighting took to build, as it loads, for the load log (B642).</summary>
     public Action<long>? StaticLightingPrecached { get; set; }
 
-    /// <summary>
-    /// Vertices reserved past what a pack adds, so a few late models do not reallocate the whole list (B933); late packs
-    /// past this many together still do, once each time they outgrow it.
-    /// </summary>
-    internal const int PackHeadroom = 65_536;
-
     /// <summary><see cref="Add(IReadOnlyList{SceneProp}, Func{string, PropModels.ModelFrames?})"/>'s body, for one list.</summary>
     private bool PackModels(IReadOnlyList<SceneProp> props, Func<string, PropModels.ModelFrames?> load)
     {
         bool added = false;
         List<(SceneProp Prop, PropModels.ModelFrames Model, List<List<WorldBatch>> Frames)> loaded = [];
-        int reserve = 0;
 
         foreach (SceneProp prop in props)
         {
@@ -304,7 +299,6 @@ public sealed partial class EntityModelSet
                 }
 
             loaded.Add((prop, model, frames));
-            reserve += model.Geometry.Sum(frame => frame.Count);
 
             // **The shadow LOD packs beside its model, under its own path** (`DrawModelShadowSetup`): the same frames and
             // runs, so the device uploads it like any model and the shadow pass asks for it by name. It never draws.
@@ -318,25 +312,20 @@ public sealed partial class EntityModelSet
                     prop with { ModelPath = prop.ModelPath + PropModels.ShadowLodSuffix },
                     model with { Geometry = shadow, ShadowGeometry = null, Flex = StudioFlexData.None, CornerVertex = [] },
                     shadowFrames));
-                reserve += shadow.Sum(frame => frame.Count);
             }
-        }
-
-        // **Reserved once for every model this call packs, then filled** (finding 80). Grown model by model, the list
-        // doubled its way up, and the arrays it outgrew were 1.45 GB of large-object garbage over f12's precache.
-        // Exact, not `EnsureCapacity`: doubling measured worse on f12 (150 against 104 MB per 20 s), because several
-        // precache calls each grow a list that is already large.
-        // **With a fixed headroom** (B933 round 8): reserved to the vertex, the moment's first pack after z1800's precache
-        // added 480 vertices to an 11-million-vertex list and reallocated all of it, 1.35 GB in the opening rewind's frame,
-        // whose collections paused it. A fixed margin, not a doubling, keeps the memory bound the measurement above chose.
-        if (_vertices.Capacity < _vertices.Count + reserve)
-        {
-            _vertices.Capacity = _vertices.Count + reserve + PackHeadroom;
         }
 
         foreach ((SceneProp prop, PropModels.ModelFrames model, List<List<WorldBatch>> frames) in loaded)
         {
-            List<int> order = [];
+            int[] order = new int[model.Geometry.Sum(frame => frame.Count)];
+            int packed = 0;
+
+            // **Shared vertices go to the device once and are indexed, as the engine's mesh is** (B968): `kept` is which
+            // corner each buffer vertex carries, and `indices` which buffer vertex each packed corner draws.
+            bool shares = model.Geometry.All(static frame => frame is SharedCorners { Count: > 0 });
+            int[] indices = shares ? new int[order.Length] : [];
+            List<int> kept = [];
+            PackedVertices mesh = new();
 
             // A shadow LOD's own report lines would only say its model's again.
             bool shadowLod = prop.ModelPath.EndsWith(PropModels.ShadowLodSuffix, StringComparison.Ordinal);
@@ -393,35 +382,40 @@ public sealed partial class EntityModelSet
                     into.Add(index);
                 }
 
+                int from = packed;
+
                 foreach (KeyValuePair<(int Material, int Slot, int Part, int Model, int Eyeball), List<int>> group in byMaterial)
                 {
                     batches.Add(new WorldBatch(
                         group.Key.Material,
-                        VertexBase + _vertices.Count,
+                        VertexBase + _vertices.Count + packed - from,
                         group.Value.Count,
                         group.Key.Part,
                         group.Key.Model,
                         MaterialSlot: group.Key.Slot,
                         Eyeball: group.Key.Eyeball));
 
-                    foreach (int index in group.Value)
-                    {
-                        PropVertex corner = corners[index];
-                        PropVertex ahead = index < onward.Count ? onward[index] : corner;
+                    group.Value.CopyTo(order, packed);
+                    packed += group.Value.Count;
+                }
 
-                        // **Model space, untouched.** The shader's model matrix places it.
-                        //
-                        // **The lightmap coordinates are zero for a studio model and real for a brush
-                        // entity (B131).** A `.mdl` is lit by its own vertex colours in the engine too,
-                        // and (0, 0) is the atlas's reserved white texel, so the lightmap term is an
-                        // identity rather than darkness. A door is the opposite case: vrad lights every
-                        // model's faces (vrad.cpp:703) and its samples are already in the same atlas as
-                        // the wall's, so passing them is all that separates a lightmapped door from a
-                        // flat one. BrushModels fills them; PropModels leaves them at zero.
-                        _vertices.Add(Packed(corner, ahead));
-                    }
+                // **Model space, untouched.** The shader's model matrix places it.
+                //
+                // **The lightmap coordinates are zero for a studio model and real for a brush
+                // entity (B131).** A `.mdl` is lit by its own vertex colours in the engine too,
+                // and (0, 0) is the atlas's reserved white texel, so the lightmap term is an
+                // identity rather than darkness. A door is the opposite case: vrad lights every
+                // model's faces (vrad.cpp:703) and its samples are already in the same atlas as
+                // the wall's, so passing them is all that separates a lightmapped door from a
+                // flat one. BrushModels fills them; PropModels leaves them at zero.
+                _vertices.Add(corners, onward, order, from, packed - from);
 
-                    order.AddRange(group.Value);
+                if (shares)
+                {
+                    int first = kept.Count;
+
+                    Index((SharedCorners)corners, onward, order.AsSpan(from, packed - from), indices.AsSpan(from), kept);
+                    mesh.Add(corners, onward, kept, first, kept.Count - first);
                 }
 
                 // **Whether the alternatives survived packing, said once per model.** A model whose
@@ -449,7 +443,12 @@ public sealed partial class EntityModelSet
 
             }
 
-            _packedOrder[prop.ModelPath] = [.. order];
+            _packedOrder[prop.ModelPath] = shares ? [.. kept] : order;
+
+            if (shares)
+            {
+                _meshes[prop.ModelPath] = new IndexedMesh(mesh, indices);
+            }
 
             // A meshless rig (B158) has no extent to report, and the fold below would print infinities for it.
             if (shadowLod || model.Geometry[0].Count == 0)
@@ -516,6 +515,46 @@ public sealed partial class EntityModelSet
 
         return added;
     }
+
+    /// <summary>Gives each of one frame's packed corners its buffer vertex, adding a vertex the first time it is met.</summary>
+    /// <param name="corners">The frame.</param>
+    /// <param name="onward">The frame it blends toward. One whose vertices are shared another way shares none here: both poses are in a vertex.</param>
+    /// <param name="order">The frame's corners in packed order.</param>
+    /// <param name="indices">Where each one's buffer vertex goes.</param>
+    /// <param name="kept">The corner each buffer vertex carries, over every frame of the model.</param>
+    private static void Index(
+        SharedCorners corners, IReadOnlyList<PropVertex> onward, ReadOnlySpan<int> order, Span<int> indices, List<int> kept)
+    {
+        bool alike = onward is SharedCorners next && corners.SharesAlike(next);
+        int[] made = new int[alike ? corners.Kept : corners.Count];
+        Array.Fill(made, -1);
+
+        for (int at = 0; at < order.Length; at++)
+        {
+            int vertex = alike ? corners.VertexOf(order[at]) : order[at];
+
+            if (made[vertex] < 0)
+            {
+                made[vertex] = kept.Count;
+                kept.Add(order[at]);
+            }
+
+            indices[at] = made[vertex];
+        }
+    }
+
+    /// <summary>A model's vertices once each, and the one each packed corner draws.</summary>
+    /// <param name="Vertices">The vertices, in the order <see cref="PackedOrder"/> names their corners.</param>
+    /// <param name="Indices">One a corner, in the order of the model's run of <see cref="EntityModelSet.Vertices"/>.</param>
+    public sealed record IndexedMesh(IReadOnlyList<WorldVertex> Vertices, int[] Indices);
+
+    /// <summary>What a model not yet uploaded shares, by path; let go of with <see cref="Vertices"/>.</summary>
+    private readonly Dictionary<string, IndexedMesh> _meshes = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A packed model's vertices and indices, for the upload.</summary>
+    /// <param name="modelPath">The model's path.</param>
+    /// <returns>Them, or null for one whose corners are each a vertex: a brush entity.</returns>
+    public IndexedMesh? MeshOf(string modelPath) => _meshes.GetValueOrDefault(modelPath);
 
     /// <summary>Packs a whole set of model paths ahead of playback.</summary>
     /// <param name="paths">Every model the demo will ever show.</param>
@@ -752,7 +791,8 @@ public sealed partial class EntityModelSet
 
     /// <summary>Lets go of every vertex the device holds, now and after each later upload (B407).</summary>
     /// <remarks>
-    /// **655 MB on f12, read only to slice each model once for its GPU buffer.** Armed by the window once the map's own copies
+    /// **Read only once, for each model's GPU buffer**: the order of its corners and their indices, the vertices themselves being
+    /// made as they are read (B968). Armed by the window once the map's own copies
     /// are released too, because a failed world upload clears the renderer and its model buffers together, and the retry then
     /// reads the map again — whose level shutdown resets this set. Before that nothing is dropped, so a failed first upload can
     /// still retry from here. Offsets stay global, so batches already recorded keep meaning what they meant.
@@ -771,11 +811,8 @@ public sealed partial class EntityModelSet
     {
         VertexBase += _vertices.Count;
         _vertices.Clear();
-        _vertices.TrimExcess();
+        _meshes.Clear();
     }
-
-    /// <summary>Bytes the vertex list's backing array holds, filled or not — for the memory report (B407).</summary>
-    public long VertexBytes => (long)_vertices.Capacity * System.Runtime.CompilerServices.Unsafe.SizeOf<WorldVertex>();
 
     /// <summary>How many distinct models have been packed — not counting the shadow LODs packed beside them.</summary>
     public int Count => _byModel.Count - _shadowLods;

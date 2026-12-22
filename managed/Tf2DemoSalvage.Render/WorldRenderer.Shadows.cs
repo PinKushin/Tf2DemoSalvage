@@ -368,10 +368,7 @@ internal sealed unsafe partial class WorldRenderer
             return;
         }
 
-        uint stride = VertexStride;
-        uint offset = 0;
-
-        context.IASetVertexBuffers(0, 1, ref vertexBuffer, in stride, in offset);
+        BindVertices(context, ref vertexBuffer, path);
         BindColours(context, null);
 
         // The zero stream: the shader reads no flex here, and the slot must hold something the layout can read.
@@ -405,8 +402,7 @@ internal sealed unsafe partial class WorldRenderer
             }
 
             context.PSSetShaderResources(0, 1, ref texture);
-            SubmitCounters.Draw();
-            context.Draw((uint)batch.VertexCount, (uint)batch.FirstVertex);
+            DrawCorners(context, batch.VertexCount, batch.FirstVertex);
         }
     }
 
@@ -624,9 +620,7 @@ internal sealed unsafe partial class WorldRenderer
         ResetBlend(context);
         BindPipeline(context);
 
-        uint worldStride = VertexStride;
-
-        context.IASetVertexBuffers(0, 1, ref _vertices, in worldStride, in offset);
+        BindVertices(context, ref _vertices);
         context.RSSetState(Raster(_bothSides));
     }
 

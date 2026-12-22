@@ -4100,6 +4100,32 @@ public sealed class ViewerSessionTests
         posedBetween.ShouldBe(0);
     }
 
+    /// <summary>
+    /// **A skip's frames do not sleep for a window in the background** (B968): the engine skips inside one host frame. The
+    /// control: the same demo, playing nothing, sleeps before its frame.
+    /// </summary>
+    [TestCase(true, new int[0])]
+    [TestCase(false, new[] { 50 })]
+    public async Task Idle_WithoutFocusDuringASkip_SleepsOnlyOutsideIt(bool skipping, int[] slept)
+    {
+        using Rig rig = Build(new ViewerSettings { FrameRateLimit = 0, NoFocusSleep = 50 });
+        (await rig.Session.Presenter.LoadDemoAsync(WriteDemo("open")).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Window.IsActiveApp = false;
+
+        if (skipping)
+        {
+            rig.Transport.Scrub(700);
+        }
+
+        rig.Session.Presenter.Skipping.ShouldBe(skipping, "the control");
+        FakeIdleHost host = new();
+        host.Queue.Enqueue(0x0200);
+
+        rig.Session.Idle(host);
+
+        host.Sleeps.ShouldBe(slept);
+    }
+
     /// <summary>The close path: a load that fails during a walk leaves nothing skipping, or every frame after it would wait for the landing.</summary>
     [Test]
     public async Task LoadDemo_AFailureDuringASkip_LeavesNothingSkipping()

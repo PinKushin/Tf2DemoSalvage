@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 
@@ -13,10 +12,9 @@ namespace Tf2DemoSalvage.Content.Tests.Bsp;
 /// </summary>
 /// <remarks>
 /// **The reader exists for one reason: the per-face entry point re-reads the lumps every call.**
-/// <see cref="BspDisplacements.ReadTriangles"/> parses the header and decompresses both displacement
-/// lumps for each face it is asked about, so a map with 578 displacements decompresses them 578
-/// times. On cp_process_final that is most of an 830 ms world rebuild, and the world is rebuilt
-/// whenever the viewport changes size — which is what made full screen crawl.
+/// <see cref="BspDisplacements.ReadTriangles"/> parses the header and asks for both displacement
+/// lumps for each face it is asked about. Each ask decompressed them until <see cref="BspLumpData"/>
+/// remembered (B968), and on cp_process_final that was most of an 830 ms world rebuild.
 ///
 /// So the measurement here is differential, not a fixture: the reader must produce **exactly** what
 /// the per-face path produces, corner for corner. A fixture could only test this project's reading
@@ -88,39 +86,6 @@ public sealed class BspTerrainTests
                     .ShouldBeLessThan(0.05f, $"face {surface.FaceIndex}");
             }
         }
-    }
-
-    [Test]
-    [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
-    public void ReadTriangles_AWholeMap_IsFasterThanThePerFacePath()
-    {
-        // **A timing assertion, deliberately, because speed is the whole reason this type exists.**
-        // The margin is enormous on purpose: the measured difference is around fiftyfold, so a
-        // factor of five fails only if the lump caching has actually been lost. A tighter bound
-        // would measure the machine's mood instead of the code.
-        BspTerrain terrain = BspTerrain.Create(_map);
-
-        Stopwatch clock = Stopwatch.StartNew();
-
-        foreach (BspSurface surface in _displacements)
-        {
-            terrain.ReadTriangles(surface);
-        }
-
-        TimeSpan fast = clock.Elapsed;
-
-        clock.Restart();
-
-        foreach (BspSurface surface in _displacements)
-        {
-            BspDisplacements.ReadTriangles(_map, surface);
-        }
-
-        TimeSpan slow = clock.Elapsed;
-
-        fast.ShouldBeLessThan(
-            slow / 5,
-            $"the cached reader took {fast.TotalMilliseconds:F0} ms against {slow.TotalMilliseconds:F0} ms");
     }
 
     /// <remarks>

@@ -1092,7 +1092,7 @@ internal sealed unsafe partial class WorldRenderer
         if ((passes & WaterPass.ReflectionRefraction) != 0)
         {
             context.PSSetShader(_waterShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
-            SubmitCounters.Draw(); context.Draw((uint)vertexCount, (uint)firstVertex);
+            DrawCorners(context, vertexCount, firstVertex);
             expensive++;
         }
 
@@ -1107,7 +1107,7 @@ internal sealed unsafe partial class WorldRenderer
             }
 
             context.PSSetShader(_cheapWaterShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
-            SubmitCounters.Draw(); context.Draw((uint)vertexCount, (uint)firstVertex);
+            DrawCorners(context, vertexCount, firstVertex);
             ResetBlend(context);
             cheap++;
         }
@@ -1601,7 +1601,7 @@ internal sealed unsafe partial class WorldRenderer
         // The B597 cap, as the standard pass takes it: inside the model pass, so a cloaked model is capped too.
         if (!ModelVertexClamp.Suppresses(ModelVertexCap))
         {
-            SubmitCounters.Draw(); context.Draw((uint)ModelVertexClamp.Apply(batch.VertexCount, ModelVertexCap), (uint)batch.FirstVertex);
+            DrawCorners(context, ModelVertexClamp.Apply(batch.VertexCount, ModelVertexCap), batch.FirstVertex);
         }
 
         // A bound input cannot be an output, and the next batch draws with the material's own state and shader.

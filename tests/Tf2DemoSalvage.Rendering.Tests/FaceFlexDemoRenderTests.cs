@@ -43,9 +43,8 @@ public sealed class FaceFlexDemoRenderTests
         (_, EntityModelSet models, ModelInstance laughing) = Posed(TauntStart + 130);
 
         float[] face = laughing.Flex.ShouldNotBeNull("two seconds into the laugh");
-        IReadOnlyList<WorldBatch> batches = models.AllFrames(SoldierModel)[laughing.Frame];
         face.Length.ShouldBe(
-            (batches.Max(batch => batch.FirstVertex + batch.VertexCount) - batches.Min(batch => batch.FirstVertex)) * 6,
+            models.MeshOf(SoldierModel).ShouldNotBeNull().Vertices.Count * 6,
             "one position and one normal delta per vertex of the model's buffer");
 
         // The control: the same soldier before the scene wears the resting face — every controller at zero in its own
@@ -59,6 +58,41 @@ public sealed class FaceFlexDemoRenderTests
 
         largest.ShouldBeGreaterThan(restLargest + 0.25f, "a laugh opens the mouth by a visible amount");
         moved.ShouldBeGreaterThan(restMoved + 100);
+    }
+
+    /// <remarks>
+    /// **Drawn through its indices the model is the one its corners draw** (B968), pixel for pixel, unflexed since a face is in
+    /// one buffer's order alone. The controls: it is drawn at all, and its vertices are well under its corners.
+    /// </remarks>
+    [Test]
+    [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
+    public void DrawModelPose_ThroughIndices_DrawsWhatTheCornersDraw()
+    {
+        using OffscreenTarget? target = OffscreenTarget.TryCreate(Size, Size);
+
+        if (target is null)
+        {
+            Assert.Ignore("no Direct3D device");
+            return;
+        }
+
+        (MapAssets assets, EntityModelSet models, ModelInstance soldier) = Posed(TauntStart + 130);
+
+        int[] indexed = Picture(target, assets, models, soldier, face: null, yaw: 180f);
+        int[] corners = Picture(target, assets, models, soldier, face: null, yaw: 180f, byCorner: true);
+
+        indexed.Count(sum => sum > 0).ShouldBeGreaterThan(500, "the control: a head is drawn");
+        EntityModelSet.IndexedMesh mesh = models.MeshOf(SoldierModel)!;
+        mesh.Vertices.Count.ShouldBeLessThan(mesh.Indices.Length / 2, "the control");
+        indexed.ShouldBe(corners);
+
+        // A baked colour is a buffer vertex's too: one of its own for each, and the same by corner.
+        float[] perVertex = [.. Enumerable.Range(0, mesh.Vertices.Count * 3).Select(at => at % 7 / 7f)];
+        float[] perCorner = [.. mesh.Indices.SelectMany(vertex => perVertex.Skip(vertex * 3).Take(3))];
+        int[] baked = Picture(target, assets, models, soldier, face: null, yaw: 180f, baked: perVertex);
+
+        baked.ShouldNotBe(indexed, "the control: the colours are drawn");
+        baked.ShouldBe(Picture(target, assets, models, soldier, face: null, yaw: 180f, byCorner: true, baked: perCorner));
     }
 
     /// <remarks>
@@ -212,7 +246,7 @@ public sealed class FaceFlexDemoRenderTests
     /// <summary>The head from one side, close up, every pixel's channel sum.</summary>
     private static int[] Picture(
         OffscreenTarget target, MapAssets assets, EntityModelSet models, ModelInstance soldier, float[]? face, float yaw,
-        FlexSlots? range = null)
+        FlexSlots? range = null, bool byCorner = false, float[]? baked = null)
     {
         (float minX, float minY, float _, float maxX, float maxY, float maxZ) = soldier.WorldBounds;
         (float X, float Y, float Z) head = ((minX + maxX) / 2f, (minY + maxY) / 2f, maxZ - 12f);
@@ -225,25 +259,27 @@ public sealed class FaceFlexDemoRenderTests
             Aspect = 1f,
         }.ToMatrix();
 
-        // The model's own slice, rebased to zero, exactly as Device3D hands it to the renderer — the stream is in
-        // that buffer's order.
+        // The model's own vertices and indices, its runs rebased to zero, exactly as Device3D hands them to the renderer —
+        // the stream is in that buffer's order. Or a vertex a corner, which draws the same picture without a face.
         IReadOnlyList<WorldBatch> batches = models.AllFrames(SoldierModel)[soldier.Frame];
         int lowest = batches.Min(batch => batch.FirstVertex);
         int highest = batches.Max(batch => batch.FirstVertex + batch.VertexCount);
-        List<WorldVertex> own = [.. Enumerable.Range(lowest - models.VertexBase, highest - lowest).Select(at => models.Vertices[at])];
+        EntityModelSet.IndexedMesh mesh = models.MeshOf(SoldierModel).ShouldNotBeNull();
 
         target.Clear(0f, 0f, 0f);
         target.DrawModelPose(
-            own,
+            byCorner ? [.. Enumerable.Range(lowest - models.VertexBase, highest - lowest).Select(at => models.Vertices[at])] : mesh.Vertices,
             [.. batches.Select(batch => batch with { FirstVertex = batch.FirstVertex - lowest })],
             camera,
             soldier.Matrix,
             assets,
             light: new AmbientCube((0.3f, 0.3f, 0.3f), (0.3f, 0.3f, 0.3f), (0.3f, 0.3f, 0.3f),
                 (0.3f, 0.3f, 0.3f), (0.6f, 0.6f, 0.6f), (0.1f, 0.1f, 0.1f)),
+            bakedColours: baked,
             bones: soldier.Bones,
             flex: face,
-            flexRange: range);
+            flexRange: range,
+            indices: byCorner ? default : mesh.Indices);
 
         int[] sums = new int[Size * Size];
 
