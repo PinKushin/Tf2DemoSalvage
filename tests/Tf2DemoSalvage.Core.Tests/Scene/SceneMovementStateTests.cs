@@ -8,7 +8,7 @@ public sealed class SceneMovementStateTests
     [Test]
     public void PlayersAt_TheDtLocalMovementFields_ReachTheScenePlayer()
     {
-        ScenePlayer player = DemoTimeline.Build(SyntheticPlayer.DemoWithLocalMovementFields()).PlayersAt(100).ShouldHaveSingleItem();
+        ScenePlayer player = PlayedDemo.Build(SyntheticPlayer.DemoWithLocalMovementFields()).PlayersAt(100).ShouldHaveSingleItem();
 
         SceneLocalMovement movement = player.Movement.ShouldNotBeNull();
 
@@ -31,19 +31,17 @@ public sealed class SceneMovementStateTests
     public void PlayersAt_APlayerWithoutDtLocal_HasNoMovementState()
     {
         // The control: only the recorder receives DT_Local, so anyone else answers null rather than zeros.
-        ScenePlayer player = DemoTimeline.Build(SyntheticPlayer.DemoWithItemEffectMeterFields()).PlayersAt(100).ShouldHaveSingleItem();
+        ScenePlayer player = PlayedDemo.Build(SyntheticPlayer.DemoWithItemEffectMeterFields()).PlayersAt(100).ShouldHaveSingleItem();
 
         player.Movement.ShouldBeNull();
     }
 
     [Test]
-    public void CollisionAt_ADoorThatTurnsNonSolid_AnswersEachTicksSolidity()
+    public void PropsAt_ADoorThatTurnsNonSolid_CarriesEachTicksSolidity()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfBrushCollision((100, 1, 0, 0), (200, 1, 4, 15)));
-        ScenePropTrack door = timeline.Props.ShouldHaveSingleItem();
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoOfBrushCollision((100, 1, 0, 0), (200, 1, 4, 15)));
 
-        door.CollisionAt(150).ShouldBe(new SceneCollision(1, 0, 0));
-        door.CollisionAt(200).ShouldBe(new SceneCollision(1, 4, 15));
-        door.CollisionAt(99).ShouldBeNull();
+        played.PropsAt(150).ShouldHaveSingleItem().Collision.ShouldBe(new SceneCollision(1, 0, 0));
+        played.PropsAt(200).ShouldHaveSingleItem().Collision.ShouldBe(new SceneCollision(1, 4, 15));
     }
 }

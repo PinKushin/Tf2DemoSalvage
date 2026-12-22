@@ -40,7 +40,7 @@ namespace Tf2DemoSalvage.Scene;
 public static class WeaponVisibility
 {
     /// <summary>Drops the weapons a player is carrying but not holding.</summary>
-    /// <param name="scene">Everything the timeline says exists at this tick.</param>
+    /// <param name="scene">Everything the host says exists at this tick.</param>
     /// <returns>What to draw.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="scene"/> is null.</exception>
     /// <remarks>

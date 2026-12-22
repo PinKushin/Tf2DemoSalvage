@@ -1119,7 +1119,7 @@ public sealed class IvpRagdoll
     /// snapshots `boneDt` apart — `GetRagdollInitBoneArrays` with `boneDt = 0.05f` (`c_tf_player.cpp:890`) — so each limb inherits
     /// its own motion. A demo carries `m_vecRagdollVelocity` and not those snapshots, and a corpse is seeded from one pose, so every
     /// body gets the entity's single velocity: the corpse travels correctly and its limbs do not lead or trail. A second seed pose one
-    /// `boneDt` earlier, which the timeline can produce, would close it.
+    /// `boneDt` earlier, which the host can produce, would close it.
     /// </remarks>
     public void Inherit(Vector3 velocity)
     {

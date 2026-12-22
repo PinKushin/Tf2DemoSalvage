@@ -1,0 +1,22 @@
+using System;
+
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
+
+namespace Tf2DemoSalvage.Probe;
+
+/// <summary>What a host playing a whole demo from its start has heard of its voice, for a probe or a corpus test.</summary>
+/// <remarks>
+/// Never pruned, so it is the set a host that covered the whole file would hold: every frame covered.
+/// </remarks>
+public static class VoiceHeard
+{
+    /// <summary>Every voice init and packet of a demo, in stream order.</summary>
+    /// <param name="played">The demo.</param>
+    /// <returns>The heard set.</returns>
+    public static HudHeard From(PlayedDemo played)
+    {
+        ArgumentNullException.ThrowIfNull(played);
+        return HudHeard.OfVoice(played.VoiceInits, played.Voice);
+    }
+}

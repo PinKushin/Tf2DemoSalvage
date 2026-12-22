@@ -221,7 +221,7 @@ public sealed class TfGameMovementItemsConformanceTests
     {
         // OwnerCanJump: GetInternalChargeBeginTime() == 0, the bow's networked m_flChargeBeginTime.
         SceneItem bow = new(30, "CTFCompoundBow", 56, new EconAttributeWire([], [], false), IsWeapon: true) { ChargeBeginTime = 12.5f };
-        ScenePlayer recorder = new(1, 0f, 0f, 0f, 2, 125, 2, ActiveWeapon: 30) { Items = [bow] };
+        RecorderInputs recorder = new() { EntityIndex = 1, Team = 2, PlayerClass = 2, ActiveWeapon = 30, Items = [bow] };
 
         RecorderPrediction.ItemsOf(recorder, hooks: null).OwnerCanJump.ShouldBeFalse();
         RecorderPrediction.ItemsOf(recorder with { Items = [bow with { ChargeBeginTime = 0f }] }, hooks: null).OwnerCanJump.ShouldBeTrue();

@@ -8,10 +8,10 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// consecutive frames can share one copy (D217). Each member is documented where it is read, on <see cref="ScenePlayer"/>.
 /// </summary>
 /// <remarks>
-/// **Measured before the split**: `ScenePlayer` was an 800-byte struct, f12's timeline held 1,255,344 of them — one per
-/// player per frame, 1,498 MB of a 2,948 MB timeline — and most of those bytes were these fields, identical to the tick
+/// **Measured before the split**: `ScenePlayer` was an 800-byte struct, f12 then held 1,255,344 of them — one per
+/// player per frame, 1,498 MB of 2,948 MB — and most of those bytes were these fields, identical to the tick
 /// before. The positional half (origin, angles, conditions) changes every tick and stays inline; this half is a
-/// reference, and `DemoTimeline` hands a frame the previous frame's instance whenever every value is equal, the way
+/// reference, and the read hands a frame the previous frame's instance whenever every value is equal, the way
 /// B433's `SameAsBefore` already shares item lists.
 ///
 /// **Record equality is unchanged**: lists still compare by reference, as they did on the struct. Only the sharing
@@ -22,7 +22,7 @@ internal sealed record ScenePlayerDetail
     /// <summary>Every member at its default — what a <see cref="ScenePlayer"/> with none set reads.</summary>
     public static readonly ScenePlayerDetail Empty = new();
 
-    public TfPosture Posture { get; init; }
+    public HostPlayerPose? HostPose { get; init; }
     public int? MaxHealth { get; init; }
     public int? MaxHealthForBuffing { get; init; }
     public int? EntityHealth { get; init; }
@@ -50,13 +50,11 @@ internal sealed record ScenePlayerDetail
     public int? DisguiseWeapon { get; init; }
     public SceneItem? DisguiseWeaponItem { get; init; }
     public int? PlayerSkinOverride { get; init; }
+    public bool UsingVRHeadset { get; init; }
     public string? CustomModel { get; init; }
     public (float X, float Y, float Z)? CustomModelOffset { get; init; }
     public bool CustomModelHiddenFromSelf { get; init; }
-    public CustomRenderAngles CustomAngles { get; init; }
     public IReadOnlyList<OverheadIcon>? OverheadEffects { get; init; }
-    public float RenderPitch { get; init; }
-    public float RenderRoll { get; init; }
     public int? DisguiseSkinOverride { get; init; }
     public int? Decapitations { get; init; }
     public float? RageMeter { get; init; }
@@ -101,7 +99,6 @@ internal sealed record ScenePlayerDetail
     public int? DesiredPlayerClass { get; init; }
     public bool IsCoaching { get; init; }
     public int? Student { get; init; }
-    public int MainRestarts { get; init; }
 
     /// <summary>Null for a detail equal to <see cref="Empty"/>, so a player with nothing set equals one built with defaults.</summary>
     /// <param name="detail">The detail.</param>

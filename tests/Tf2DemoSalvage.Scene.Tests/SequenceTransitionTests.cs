@@ -139,7 +139,7 @@ public sealed class SequenceTransitionTests
     /// cabinet opened twice restarts twice and only the counter says the second one began.
     ///
     /// **Comparing sequence numbers alone makes a replay SNAP.** The parity itself is compared, as the engine compares it
-    /// (B880), not the timeline's `AnimationStartSeconds`, which is the same event one hop later but counts a wrap.
+    /// (B880).
     /// </remarks>
     [Test]
     public void Instances_WhenTheSameSequenceRestarts_KeepsTheOutgoingInstanceFading()
@@ -151,7 +151,7 @@ public sealed class SequenceTransitionTests
         models.Add(drawn, _ => Frames());
         models.Instances(drawn, [], seconds: 0d);
 
-        drawn[0] = Playing(sequence: 0, startedAt: 0.05d, parity: 1);
+        drawn[0] = Playing(sequence: 0, parity: 1);
 
         models.Instances(drawn, [], seconds: 0.05d);
 
@@ -326,70 +326,6 @@ public sealed class SequenceTransitionTests
     }
 
     /// <summary>
-    /// **The skip variant: a jump and a change in one update inside a skip, drawn before another update, CUTS** — as
-    /// <see cref="Instances_AJumpAndAChangeCulledThenDrawnBeforeAnotherUpdate_Cuts"/>, with the update's frames a skip's.
-    /// </summary>
-    [Test]
-    public void Instances_AJumpAndAChangeInsideASkipThenDrawnBeforeAnotherUpdate_Cuts()
-    {
-        EntityModelSet models = new() { Geometry = _ => Frames() };
-        List<SceneProp> drawn = [Playing(sequence: 0)];
-
-        models.Add(drawn, _ => Frames());
-        models.Instances(drawn, [], seconds: 0d);
-
-        drawn[0] = Playing(sequence: 1, noInterp: true);
-        Skip(models, drawn, 0.03d, 0.06d);
-
-        models.Instances(drawn, [], seconds: 0.1d);
-
-        models.LayersOf(4).ShouldNotBeNull().ShouldBeEmpty("still a no-interpolation frame, so the setup cuts");
-        models.QueuesClearedByADiscontinuity.ShouldBe(1);
-    }
-
-    /// <summary>
-    /// **The skip variant's control: a later non-toggling update before the draw FADES.**
-    /// </summary>
-    [Test]
-    public void Instances_AJumpAndAChangeInsideASkipThenALaterUpdateDrawn_Fades()
-    {
-        EntityModelSet models = new() { Geometry = _ => Frames() };
-        List<SceneProp> drawn = [Playing(sequence: 0)];
-
-        models.Add(drawn, _ => Frames());
-        models.Instances(drawn, [], seconds: 0d);
-
-        drawn[0] = Playing(sequence: 1, noInterp: true);
-        Skip(models, drawn, 0.03d, 0.06d);
-
-        drawn[0] = Playing(sequence: 1);
-        models.Instances(drawn, [], seconds: 0.1d);
-
-        models.LayersOf(4).ShouldNotBeNull().Count.ShouldBe(1);
-        models.QueuesClearedByADiscontinuity.ShouldBe(0);
-    }
-
-    /// <summary>
-    /// A skip's frames (<see cref="EntityModelSet.SimulatesOnly"/>), with the control that each simulated the entity and ran
-    /// no transitioner: <see cref="EntityModelSet.SequenceChangesSeen"/> does not move, where a change inside the skip would
-    /// move it if the skip compared sequences.
-    /// </summary>
-    private static void Skip(EntityModelSet models, List<SceneProp> drawn, params double[] seconds)
-    {
-        int seen = models.SequenceChangesSeen;
-        models.SimulatesOnly = true;
-
-        foreach (double at in seconds)
-        {
-            models.Instances(drawn, [], seconds: at);
-            models.Simulated.ShouldBe(1, "the control on the skip: the entity was simulated");
-            models.SequenceChangesSeen.ShouldBe(seen, "the control on the skip: no transitioner ran");
-        }
-
-        models.SimulatesOnly = false;
-    }
-
-    /// <summary>
     /// **The transitioner is updated only where the bones are set up** (B880): `MaintainSequenceTransitions` runs inside
     /// `StandardBlendingRules` (`c_baseanimating.cpp:1990`), which `SetupBones` alone calls, and `UpdateCurrent` stamps
     /// the current blend's `m_flLayerAnimtime` there (`sequence_Transitioner.cpp:94-97`). Set up at 0, culled to 4.9,
@@ -448,13 +384,12 @@ public sealed class SequenceTransitionTests
     /// m_nPrevNewSequenceParity` (`c_baseanimating.cpp:1831`), the parity at the last setup (`:1835`). Set up at 0 with
     /// parity 0; culled while the server starts the sequence eight times (parity 1 to 7, then 0 — the 3-bit counter,
     /// `:5574`); set up at 0.1: the parity equals the setup's and the sequence number is the same, so nothing is pushed.
-    /// The timeline's start time moved — reading it instead faded a restart the engine does not see.
     /// </summary>
     [Test]
     public void Instances_EightRestartsWhileCulled_QueueNothing()
     {
         EntityModelSet models = new() { Geometry = _ => Frames() };
-        List<SceneProp> drawn = [Playing(sequence: 0, clientSide: false)];
+        List<SceneProp> drawn = [Playing(sequence: 0)];
 
         models.Add(drawn, _ => Frames());
         models.Instances(drawn, [], seconds: 0d);
@@ -463,7 +398,7 @@ public sealed class SequenceTransitionTests
         // (`ClientSideAnimationChanged`, `c_baseanimating.cpp:4729-4734`, `:5110-5127`), which this test is not about (B883).
         for (int start = 1; start <= 8; start++)
         {
-            drawn[0] = Playing(sequence: 0, startedAt: start / 100d, parity: start & 7, clientSide: false);
+            drawn[0] = Playing(sequence: 0, parity: start & 7);
             models.Instances(drawn, [], seconds: start / 100d, frustum: LookingAwayFromTheOrigin());
             models.Posed.ShouldBe(0, "the control on the cull: nothing reached SetupBones");
         }
@@ -528,37 +463,32 @@ public sealed class SequenceTransitionTests
             fovX: 90f,
             aspect: 1f);
 
-    /// <summary>A prop playing one sequence, client-side animated so its cycle advances.</summary>
+    /// <summary>A prop holding cycle zero of one sequence.</summary>
     /// <param name="sequence">Which sequence it plays.</param>
-    /// <param name="startedAt">
-    /// When that run of the animation began — the timeline's record of the restart signal.
-    /// </param>
     /// <param name="noInterp">
     /// Whether the newest update toggled the no-interp parity — `IsNoInterpolationFrame()` (B880 review 3).
     /// </param>
     /// <param name="parity">`m_nNewSequenceParity` as the update states it, which the server bumps on every start.</param>
     /// <returns>The prop.</returns>
     /// <param name="rate">`m_flPlaybackRate`.</param>
-    /// <param name="clientSide">Whether the prop animates itself (`m_bClientSideAnimation`).</param>
     /// <param name="path">Its model.</param>
+    /// <param name="cycle">`m_flCycle` as the client's entity holds it this frame.</param>
     internal static SceneProp Playing(
-        int sequence, double startedAt = 0d, int parity = 0, float rate = 1f, bool clientSide = true,
-        string path = "models/props_gameplay/resupply_locker.mdl", bool noInterp = false) =>
+        int sequence, int parity = 0, float rate = 1f,
+        string path = "models/props_gameplay/resupply_locker.mdl", bool noInterp = false, float cycle = 0f) =>
         new(
             4,
             path,
-            ScenePropTrack.Classify(path),
+            SceneMath.Classify(path),
             new ScenePose
             {
                 Sequence = sequence,
-                Cycle = 0f,
-                AnimationStartSeconds = startedAt,
+                Cycle = cycle,
                 NoInterpolationFrame = noInterp,
                 NewSequenceParity = parity,
                 PlaybackRate = rate,
             },
-            null,
-            ClientSideAnimated: clientSide);
+            null);
 
     /// <summary>A model with three sequences and real animation bytes behind them.</summary>
     /// <remarks>

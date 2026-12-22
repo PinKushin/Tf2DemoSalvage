@@ -18,7 +18,7 @@ public sealed class WorldViewWiringTests
     public void Instances_TheWorldPass_PublishesItsCollationView()
     {
         EntityModelSet models = new() { ViewOrigin = (0f, 0f, 0f) };
-        SceneProp[] props = [new(2, "models/props/crate.mdl", ScenePropTrack.Classify("models/props/crate.mdl"), new ScenePose { X = 300f }, null)];
+        SceneProp[] props = [new(2, "models/props/crate.mdl", SceneMath.Classify("models/props/crate.mdl"), new ScenePose { X = 300f }, null)];
 
         models.Add(props, ModelFramesFixture.OneTriangle);
         ((IPosedEntities)models).WorldView.ShouldBeNull("the control: no pass has collated yet");

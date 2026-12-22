@@ -28,7 +28,7 @@ public sealed class ModelDecalsConformanceTests
         }
 
         decals.Count.ShouldBe(ModelDecals.MaximumPerModel);
-        decals.For(1)!.Value.Batches[0].MaterialIndex.ShouldBe(1, "material 0 was the oldest");
+        decals.For(1)!.Batches[0].MaterialIndex.ShouldBe(1, "material 0 was the oldest");
     }
 
     [Test]
@@ -45,7 +45,7 @@ public sealed class ModelDecalsConformanceTests
         Shoot(decals, entity: 9, material: 99);
 
         decals.Count.ShouldBe(75);
-        decals.For(1)!.Value.Batches[0].MaterialIndex.ShouldBe(1);
+        decals.For(1)!.Batches[0].MaterialIndex.ShouldBe(1);
     }
 
     [Test]
@@ -56,7 +56,7 @@ public sealed class ModelDecalsConformanceTests
         Shoot(decals, entity: 1, material: 7);
 
         (System.Collections.Generic.IReadOnlyList<WorldVertex> vertices, System.Collections.Generic.IReadOnlyList<WorldBatch> batches) =
-            decals.For(1)!.Value;
+            decals.For(1)!;
 
         batches.ShouldHaveSingleItem().ShouldBe(new WorldBatch(7, 0, 3, Category: SurfaceCategory.Overlay));
         vertices[0].X.ShouldBe(0f);
@@ -78,7 +78,7 @@ public sealed class ModelDecalsConformanceTests
 
         decals.Add(1, tinted, [Identity], new Vector3(100f, 0f, 0f), new Vector3(-110f, 0f, 0f), 4f, material: 7).ShouldBeTrue();
 
-        foreach (WorldVertex corner in decals.For(1)!.Value.Vertices)
+        foreach (WorldVertex corner in decals.For(1)!.Vertices)
         {
             (corner.Red, corner.Green, corner.Blue).ShouldBe((1f, 1f, 1f), "a studio decal's corner is white");
             (corner.LightU, corner.LightV).ShouldBe((0f, 0f), "on the atlas's reserved white texel");
@@ -98,6 +98,47 @@ public sealed class ModelDecalsConformanceTests
         decals.For(1).ShouldBeNull();
         decals.For(2).ShouldNotBeNull();
         decals.Count.ShouldBe(1);
+    }
+
+    /// <remarks>
+    /// `SnatchModelInstance`: the marks move and what the taker held goes, and each keeps its age, so the next past the
+    /// pool's limit is still the oldest shot. 75 over three models, the oldest model's moved, then one more.
+    /// </remarks>
+    [Test]
+    public void Move_TheOldestModelsDecals_AreTheOthersAndStillTheOldest()
+    {
+        ModelDecals decals = new();
+        Shoot(decals, entity: 7, material: 70);
+
+        for (int shot = 0; shot < 74; shot++)
+        {
+            Shoot(decals, entity: 1 + (shot / 25), material: shot);
+        }
+
+        decals.Move(1, 7);
+
+        decals.For(1).ShouldBeNull();
+        decals.Count.ShouldBe(74, "what the taker held is gone");
+        decals.For(7)!.Batches[0].MaterialIndex.ShouldBe(0);
+
+        Shoot(decals, entity: 9, material: 98);
+        decals.For(7)!.Batches[0].MaterialIndex.ShouldBe(0, "the control: 75 are held and none retired");
+        Shoot(decals, entity: 9, material: 99);
+
+        decals.Count.ShouldBe(75);
+        decals.For(7)!.Batches[0].MaterialIndex.ShouldBe(1, "material 0 was the oldest");
+    }
+
+    [Test]
+    public void ClearAll_TwoModels_HoldsNothing()
+    {
+        ModelDecals decals = new();
+        Shoot(decals, entity: 1, material: 0);
+        Shoot(decals, entity: 2, material: 0);
+
+        decals.ClearAll();
+
+        (decals.Count, decals.For(1), decals.For(2)).ShouldBe((0, null, null));
     }
 
     private static bool Shoot(ModelDecals decals, int entity, int material) =>

@@ -202,10 +202,10 @@ public sealed class ImpactDecals
     /// <summary>The decal a bullet leaves where the world stopped it, or null for none.</summary>
     /// <param name="impact">The bullet.</param>
     /// <param name="random">`random->RandomFloat( min, max )` for the weighted pick.</param>
+    /// <param name="bloodless">Whether `Impact` skips a flesh decal (<see cref="Bleeds"/>).</param>
     /// <returns>The material, or null.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="random"/> is null.</exception>
-    /// <remarks>*Not built:* terrain (texinfo −1), whose decals take the displacement path.</remarks>
-    public DecalMaterial? For(ShotImpact impact, Func<float, float, float> random)
+    public DecalMaterial? For(ShotImpact impact, Func<float, float, float> random, bool bloodless = false)
     {
         ArgumentNullException.ThrowIfNull(random);
 
@@ -217,21 +217,34 @@ public sealed class ImpactDecals
 
         // `CBaseEntity::DamageDecal` for the world: "ManhackCut" for exactly `DMG_SLASH`, else "Impact.Concrete".
         string decal = impact.DamageType == SlashDamage ? "ManhackCut" : DecalEmitters.ImpactConcrete;
-        string group = _emitters.Translate(decal, surface.GameMaterial);
-
-        return group.Length > 0 && _emitters.Pick(group, random) is { } file ? _materials.Resolve(file) : null;
+        return Picked(_emitters.Translate(decal, surface.GameMaterial), random, bloodless);
     }
 
-    /// <summary><see cref="For(ShotImpact, Func{float, float, float})"/> with a draw seeded by the bullet — <see cref="SeededDraw"/>.</summary>
+    /// <summary><see cref="For(ShotImpact, Func{float, float, float}, bool)"/> with a draw seeded by the bullet — <see cref="SeededDraw"/>.</summary>
     /// <param name="impact">The bullet.</param>
+    /// <param name="bloodless">Whether `Impact` skips a flesh decal (<see cref="Bleeds"/>).</param>
     /// <returns>The material, or null.</returns>
-    public DecalMaterial? For(ShotImpact impact) => For(impact, SeededDraw.For(SeededDraw.Of(impact.Shot, impact.Bullet)));
+    public DecalMaterial? For(ShotImpact impact, bool bloodless = false) =>
+        For(impact, SeededDraw.For(SeededDraw.Of(impact.Shot, impact.Bullet)), bloodless);
+
+    /// <summary>One of a decal group's materials, or null for none.</summary>
+    private DecalMaterial? Picked(string group, Func<float, float, float> random, bool bloodless) =>
+        group.Length > 0 && !(bloodless && Bleeds(group)) && _emitters.Pick(group, random) is { } file
+            ? _materials.Resolve(file)
+            : null;
+
+    /// <summary>
+    /// `V_strstr( pchDecalName, "Flesh" )`: a decal `Impact` skips for a watcher in Pyrovision and during a truce
+    /// (`fx_impact.cpp:137-146`).
+    /// </summary>
+    private static bool Bleeds(string group) => group.Contains("Flesh", StringComparison.Ordinal);
 
     /// <summary>The decal a bullet leaves on an entity, from the surfaceprop the server named, or null for none.</summary>
     /// <param name="surfaceProp">The dispatch's `m_nSurfaceProp`.</param>
     /// <param name="damageType">The dispatch's `m_nDamageType`.</param>
     /// <param name="renderMode">The struck entity's `m_nRenderMode`.</param>
     /// <param name="random">`random->RandomFloat( min, max )` for the weighted pick.</param>
+    /// <param name="bloodless">Whether `Impact` skips a flesh decal (<see cref="Bleeds"/>).</param>
     /// <returns>The material, or null.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="random"/> is null.</exception>
     /// <remarks>
@@ -239,7 +252,8 @@ public sealed class ImpactDecals
     /// other non-normal render mode on glass, `"ManhackCut"` for exactly `DMG_SLASH`, else `"Impact.Concrete"` — then
     /// `TranslateDecalForGameMaterial` by the surfaceprop's game material, as for the world.
     /// </remarks>
-    public DecalMaterial? ForEntity(int surfaceProp, int damageType, int renderMode, Func<float, float, float> random)
+    public DecalMaterial? ForEntity(
+        int surfaceProp, int damageType, int renderMode, Func<float, float, float> random, bool bloodless = false)
     {
         ArgumentNullException.ThrowIfNull(random);
 
@@ -263,9 +277,7 @@ public sealed class ImpactDecals
             decal = damageType == SlashDamage ? "ManhackCut" : DecalEmitters.ImpactConcrete;
         }
 
-        string group = _emitters.Translate(decal, material);
-
-        return group.Length > 0 && _emitters.Pick(group, random) is { } file ? _materials.Resolve(file) : null;
+        return Picked(_emitters.Translate(decal, material), random, bloodless);
     }
 
     /// <summary>What `PerformCustomEffects` reads of the struck surface: its game material and its flags.</summary>

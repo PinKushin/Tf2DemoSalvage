@@ -9,10 +9,10 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <c>CDemoPlayer</c>'s view half: the packets read so far, <c>InterpolateViewpoint</c>, and the state it keeps (B56).
 /// </summary>
 /// <remarks>
-/// **One per playing viewer, never on the timeline.** A timeline is shared and locked
-/// (<c>docs/memory/a-cached-timeline-samples-for-everyone.md</c>); this is the engine's per-client state — the last
+/// **One per playing viewer.** This is
+/// the engine's per-client state — the last
 /// packet read, the parse-ahead list (+0x5d0), <c>m_bInterpolateView</c> (+0x63c), <c>m_bResetInterpolation</c>
-/// (+0x63d) and the last interpolated tick (+0x554) — and it reads the timeline's stream the way <c>ReadPacket</c>
+/// (+0x63d) and the last interpolated tick (+0x554) — and it reads the recorded packets the way <c>ReadPacket</c>
 /// (<c>0x180072ee0</c>; this file's addresses are an earlier engine.dll's — in PE stamp <c>0x6AC41507</c>
 /// <c>ReadPacket</c> is <c>0x1800741e0</c>, B873 review 12) reads the file. The playback clock is <see cref="PlaybackClock"/>, whose fractional position is
 /// what this is handed.
@@ -121,15 +121,24 @@ public sealed class DemoPlayer
     /// </remarks>
     private readonly bool _hltv;
 
-    /// <summary>A demo player over a decoded demo.</summary>
-    /// <param name="timeline">The demo.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="timeline"/> is null.</exception>
-    public DemoPlayer(DemoTimeline timeline)
+    /// <param name="read">The demo's pre-read.</param>
+    /// <param name="interpolation">The watcher's schedule, <see cref="DemoPreRead.Interpolation"/>.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public DemoPlayer(DemoPreRead read, InterpolationSchedule interpolation)
+        : this(
+            (read ?? throw new ArgumentNullException(nameof(read))).ViewCommands,
+            read.IsSourceTv,
+            read.IntervalPerTick,
+            read.MaxClients,
+            interpolation ?? throw new ArgumentNullException(nameof(interpolation)))
     {
-        ArgumentNullException.ThrowIfNull(timeline);
+    }
 
-        _commands = timeline.ViewCommands;
-        _hltv = timeline.IsSourceTv;
+    private DemoPlayer(
+        IReadOnlyList<DemoViewCommand> commands, bool sourceTv, float intervalPerTick, int maxClients, InterpolationSchedule interpolation)
+    {
+        _commands = commands;
+        _hltv = sourceTv;
         _latestPacketTick = new int[_commands.Count];
 
         int latest = int.MinValue;
@@ -142,9 +151,9 @@ public sealed class DemoPlayer
         }
 
         NotSimpleBecause = Simple(_commands, out _bodyStart);
-        _interval = timeline.IntervalPerTick > 0f ? timeline.IntervalPerTick : PlaybackClock.DefaultIntervalPerTick;
-        _maxClients = timeline.MaxClients;
-        _interpolation = timeline.Interpolation;
+        _interval = intervalPerTick > 0f ? intervalPerTick : PlaybackClock.DefaultIntervalPerTick;
+        _maxClients = maxClients;
+        _interpolation = interpolation;
 
         _stamped = new int[_commands.Count];
 
@@ -155,6 +164,9 @@ public sealed class DemoPlayer
 
         _serverTimed = ServerTimed(_commands, ServerTimedWindowPackets, PlacementChanges);
     }
+
+    /// <summary>What construction fixed and nothing writes after: a checkpoint of a host holding this player shares them.</summary>
+    internal IEnumerable<object> Inputs => [_commands, _stamped, _serverTimed, _latestPacketTick, PlacementChanges];
 
     /// <summary>Where the placement this player reads changed its delay, recorded as it was built: an instrument for the probe.</summary>
     /// <remarks>Two small lists per player, filled once at construction (16 and 252 entries on rgl).</remarks>
@@ -694,8 +706,8 @@ public sealed class DemoPlayer
 
         return Viewpoint(
             (((to.X - from.X) * originFraction) + from.X, ((to.Y - from.Y) * originFraction) + from.Y, ((to.Z - from.Z) * originFraction) + from.Z),
-            ScenePropTrack.SlerpAngles(angles.Prev.View.Angles, angles.Next.View.Angles, angleFraction),
-            ScenePropTrack.SlerpAngles(angles.Prev.View.LocalAngles, angles.Next.View.LocalAngles, angleFraction));
+            ValveQuaternion.InterpolateAngles(angles.Prev.View.Angles, angles.Next.View.Angles, angleFraction),
+            ValveQuaternion.InterpolateAngles(angles.Prev.View.LocalAngles, angles.Next.View.LocalAngles, angleFraction));
     }
 
     /// <summary>The pair's interval in seconds and the clamped fraction of it the target has run (<c>0x180072440..0x18007248a</c>).</summary>

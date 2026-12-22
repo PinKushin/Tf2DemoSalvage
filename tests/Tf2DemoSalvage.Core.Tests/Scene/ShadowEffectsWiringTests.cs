@@ -50,11 +50,11 @@ public sealed class ShadowEffectsWiringTests
     [Test]
     public void PropsAt_AtTheLaterKeyframe_CarriesBothShadowEffectsThroughTheRebuild()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.Demo(
+        PlayedDemo played = PlayedDemo.Build(SyntheticProp.Demo(
             (Tick: 0, Sequence: 0, Parity: 0),
             (Tick: 660, Sequence: 0, Parity: 0)));
 
-        ScenePose pose = SyntheticProp.PoseAt(timeline, 660);
+        ScenePose pose = SyntheticProp.PoseAt(played, 660);
 
         (pose.NoShadow, pose.NoReceiveShadow).ShouldBe((true, true), "the fixture sends EF_NOSHADOW | EF_NORECEIVESHADOW");
     }
@@ -62,11 +62,11 @@ public sealed class ShadowEffectsWiringTests
     [Test]
     public void PropsAt_BeforeTheLaterKeyframeArrives_CarriesBothShadowEffectsFromTheEarlierPose()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.Demo(
+        PlayedDemo played = PlayedDemo.Build(SyntheticProp.Demo(
             (Tick: 0, Sequence: 0, Parity: 0),
             (Tick: 660, Sequence: 1, Parity: 1)));
 
-        ScenePose pose = SyntheticProp.PoseAt(timeline, 330);
+        ScenePose pose = SyntheticProp.PoseAt(played, 330);
 
         (pose.NoShadow, pose.NoReceiveShadow).ShouldBe((true, true));
     }

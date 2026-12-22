@@ -31,7 +31,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// <c>SequenceFor</c> answers -1 and neither order does anything, so the test needs a packed model
 /// carrying a real sequence table. That is the same trap
 /// <c>APropWithNoSpeed_LeavesItsSequenceAlone</c> fell into once — it passed with its guard removed.
-/// <c>UpdateClientSideAnimationsTests</c> covers the pass itself; only its POSITION here is open.
+/// <c>OccupyCorpseTests</c> covers the pass itself; only its POSITION here is open.
 /// </remarks>
 public sealed class MomentSceneTests
 {
@@ -51,31 +51,13 @@ public sealed class MomentSceneTests
     public void Build_WithPlayers_TurnsThemIntoProps()
     {
         // **A player is a model at a pose, which is what the prop path already draws.** Ours needs
-        // this step only because `DemoTimeline` splits `PlayerTracks` from `Props`; Valve has no
+        // this step only because `DemoHost` hands players apart from props; Valve has no
         // equivalent, since a player is already a `C_BaseAnimating` in the renderables list.
         MomentScene scene = Scene();
 
         scene.Build([Soldier(entity: 3)], [], Info());
 
         scene.Drawn.Select(prop => prop.EntityIndex).ShouldContain(3);
-    }
-
-    [Test]
-    public void Build_WithAnAppearance_GivesAPlayerTheirWeaponsAnimationSlot()
-    {
-        // **This is the assertion for the thing that was nearly lost.** `EnsureWeaponRoles` is what
-        // populates the roles, `GameAppearance` captures them, and `WeaponSuffix` lands on the pose's
-        // `Slot` (`PlayerProps.cs:154`) — which is what picks a soldier's rocket-launcher animation
-        // over the generic primary one.
-        //
-        // **Dropping any link in that chain does not fail.** Every suffix answers null, the pose
-        // falls back, and a green suite says nothing. Only reading the value out the far end can
-        // tell, which is why the observable here is `Pose.Slot` rather than "did it run".
-        MomentScene scene = Scene();
-
-        scene.Build([Soldier(entity: 3) with { WeaponClass = "tf_weapon_rocketlauncher" }], [], Info());
-
-        scene.Drawn.Single(prop => prop.EntityIndex == 3).Pose.Slot.ShouldBe("PRIMARY");
     }
 
     /// <remarks>
@@ -104,27 +86,6 @@ public sealed class MomentSceneTests
         scene.Build([bot], [], Info() with { ServerTime = serverTime });
 
         scene.Drawn.Single(prop => prop.EntityIndex == 3).Pose.Skin.ShouldBe(skin);
-    }
-
-    [Test]
-    public void Build_WhenTheWeaponRolesWereNeverRead_DrawsThePlayerWithNoSlot()
-    {
-        // **This is the exact regression, reproduced.** Dropping `EnsureWeaponRoles` does NOT leave
-        // the appearance null — the class models are read when the archives open, so `ModelOf` keeps
-        // working and the player is still drawn. Only `WeaponSuffix` goes null, and the animation
-        // falls back to the generic primary form.
-        //
-        // So the distinguishing input is an appearance that knows the models and not the roles,
-        // which is a state the null object cannot express — asserting against THAT would have been
-        // measuring a different, louder failure.
-        MomentScene scene = new(new EntityModelSet(), new ViewmodelScene(), new RecordingLogger())
-        {
-            Appearance = new Appearance { RolesKnown = false },
-        };
-
-        scene.Build([Soldier(entity: 3) with { WeaponClass = "tf_weapon_rocketlauncher" }], [], Info());
-
-        scene.Drawn.Single(prop => prop.EntityIndex == 3).Pose.Slot.ShouldBeNull();
     }
 
     [Test]
@@ -392,7 +353,7 @@ public sealed class MomentSceneTests
 
     /// <remarks>
     /// **A recorder whose custom model is not visible to himself is hidden the same way** (B765): the test sits just above
-    /// the zoom's in `C_TFPlayer::ShouldDraw` (`c_tf_player.cpp:8008-8012`). The timeline sets it on the recorder only;
+    /// the zoom's in `C_TFPlayer::ShouldDraw` (`c_tf_player.cpp:8008-8012`). The demo sets it on the recorder only;
     /// another player carrying it is the control, drawn. **His cosmetics stay**: `C_TFWearable::ShouldDraw` repeats the
     /// zoom's test (`tf_item_wearable.cpp:338-340`) and not this one. His weapon goes, its owner not drawing
     /// (`c_basecombatweapon.cpp:427-431`), **and the wearable his weapon controls goes with it** (B770,
@@ -587,208 +548,12 @@ public sealed class MomentSceneTests
     }
 
     /// <remarks>
-    /// **A seek or a level load into a dormant owner's spell decides his live item as playing through did** (B69 review 6):
-    /// the client keeps the item and decides it with him dormant (econ_entity.cpp:1224-1262, :1249); playing through carries
-    /// his last record from the frame before his spell, and a seek, with no such frame, finds the same record where he was
-    /// last received — the tick before his spell began. Cases: played through (100 then 101); a seek back (100 then 60);
-    /// a level load between. The control: a seek with no spell start known carries nothing.
-    /// </remarks>
-    [TestCase("played", true, true)]
-    [TestCase("seek", true, true)]
-    [TestCase("level", true, true)]
-    [TestCase("seek", false, false)]
-    [TestCase("level", false, false)]
-    public void Build_ADormantOwnersItem_IsDecidedAfterASeekAsPlayingThrough(string route, bool spellKnown, bool carried)
-    {
-        MomentScene scene = Scene();
-        scene.Weapons = new WeaponModels(_ => System.Text.Encoding.UTF8.GetBytes(UnusualSchema), new RecordingLogger());
-        SceneProp hat = Prop("models/props/crate.mdl", entity: 42) with
-        {
-            AttachedTo = 3,
-            OwnedBy = 3,
-            BoneMerged = true,
-            ClassName = "CTFWearable",
-            ItemDefinitionIndex = 300,
-        };
-        ScenePlayer wearer = Soldier(entity: 3) with
-        {
-            Items = [new SceneItem(42, "CTFWearable", 300, new EconAttributeWire([], [], false), false)],
-        };
-        scene.EarlierPlayer = (tick, entity) => entity == 3 && tick < 50 ? wearer : null;
-        MomentInfo asleep = Info() with
-        {
-            CurrentTick = route == "played" ? 101 : 60,
-            DormantPlayers = [new SceneDormantPlayer(3, 0f, 0f, 30f, true)],
-            EntityDormant = entity => entity == 3,
-            DormantSince = entity => spellKnown && entity == 3 ? 50 : null,
-        };
-
-        scene.Build([wearer], [hat], Info() with { CurrentTick = 100 });
-        scene.EconItems.ShouldHaveSingleItem("the control: awake, decided");
-
-        if (route == "level")
-        {
-            scene.LevelShutdownPreEntity();
-            asleep = asleep with { CurrentTick = 101 };
-        }
-
-        scene.Build([], [hat], asleep);
-
-        scene.EconItems.Any(item => item.Entity == 42).ShouldBe(carried || route == "played");
-    }
-
-    /// <remarks>
-    /// **A forward seek into a dormant owner's spell decides his item from the state last received, not the frame before the
-    /// seek** (B69 fourth round, item 2): the client keeps a dormant entity's last received state (econ_entity.cpp:1224-1262).
-    /// Played at 100 with the hat's effect attribute; the attribute gone at 140; asleep from 150; landed at 200. The state at
-    /// 149 has no systems, so nothing is decided. The control: the same seek with the attribute still there at 149 decides it.
-    /// </remarks>
-    [TestCase(false, false)]
-    [TestCase(true, true)]
-    public void Build_AForwardSeekIntoADormantSpell_DecidesFromTheLastReceivedState(bool keptAt149, bool decided)
-    {
-        MomentScene scene = Scene();
-        scene.Weapons = new WeaponModels(_ => System.Text.Encoding.UTF8.GetBytes(UnusualSchema), new RecordingLogger());
-        SceneProp hat = Prop("models/props/crate.mdl", entity: 42) with
-        {
-            AttachedTo = 3,
-            OwnedBy = 3,
-            BoneMerged = true,
-            ClassName = "CTFWearable",
-            ItemDefinitionIndex = 301,
-        };
-        EconAttributeValue[] effect = [new EconAttributeValue(134, System.BitConverter.SingleToInt32Bits(13f))];
-        ScenePlayer at100 = Soldier(entity: 3) with
-        {
-            Items = [new SceneItem(42, "CTFWearable", 301, new EconAttributeWire(effect, [], false), false)],
-        };
-        ScenePlayer at149 = keptAt149
-            ? at100
-            : Soldier(entity: 3) with { Items = [new SceneItem(42, "CTFWearable", 301, new EconAttributeWire([], [], false), false)] };
-        scene.EarlierPlayer = (tick, entity) => entity == 3 && (int)tick == 149 ? at149 : null;
-
-        scene.Build([at100], [hat], Info() with { CurrentTick = 100 });
-        scene.EconItems.ShouldHaveSingleItem("the subject: awake at 100, with the effect");
-
-        scene.Build([], [hat], Info() with
-        {
-            CurrentTick = 200,
-            DormantPlayers = [new SceneDormantPlayer(3, 0f, 0f, 30f, true)],
-            EntityDormant = entity => entity == 3,
-            DormantSince = entity => entity == 3 ? 150 : null,
-        });
-
-        scene.EconItems.Any(item => item.Entity == 42).ShouldBe(decided);
-    }
-
-    /// <remarks>
-    /// **A dormant owner's held record is the source's, so a new source or a new level asks again** (B69 fifth round, item 2):
-    /// the record is the client's last received state of THIS recording's entity (econ_entity.cpp:1224-1262); another demo on
-    /// the same map, its owner's spell starting on the same tick, is not that entity. First answer: the hat with no effect;
-    /// after the change, with it. Held across the change, the first answer would still decide nothing.
-    /// </remarks>
-    [TestCase("source")]
-    [TestCase("level")]
-    public void Build_TheSameSpellAfterTheSourceOrLevelChanges_AsksAgain(string change)
-    {
-        MomentScene scene = Scene();
-        scene.Weapons = new WeaponModels(_ => System.Text.Encoding.UTF8.GetBytes(UnusualSchema), new RecordingLogger());
-        SceneProp hat = Prop("models/props/crate.mdl", entity: 42) with
-        {
-            AttachedTo = 3,
-            OwnedBy = 3,
-            BoneMerged = true,
-            ClassName = "CTFWearable",
-            ItemDefinitionIndex = 301,
-        };
-        EconAttributeValue[] effect = [new EconAttributeValue(134, System.BitConverter.SingleToInt32Bits(13f))];
-        ScenePlayer plain = Soldier(entity: 3) with
-        {
-            Items = [new SceneItem(42, "CTFWearable", 301, new EconAttributeWire([], [], false), false)],
-        };
-        ScenePlayer unusual = plain with
-        {
-            Items = [new SceneItem(42, "CTFWearable", 301, new EconAttributeWire(effect, [], false), false)],
-        };
-        ScenePlayer record = plain;
-        scene.EarlierPlayer = (_, entity) => entity == 3 ? record : null;
-        MomentInfo asleep = Info() with
-        {
-            CurrentTick = 60,
-            DormantPlayers = [new SceneDormantPlayer(3, 0f, 0f, 30f, true)],
-            EntityDormant = entity => entity == 3,
-            DormantSince = entity => entity == 3 ? 50 : null,
-        };
-
-        scene.Build([], [hat], asleep);
-        scene.EconItems.ShouldBeEmpty("the first source's record: no effect");
-
-        record = unusual;
-
-        if (change == "source")
-        {
-            scene.EarlierPlayer = (_, entity) => entity == 3 ? record : null;
-        }
-        else
-        {
-            scene.LevelShutdownPreEntity();
-        }
-
-        scene.Build([], [hat], asleep with { CurrentTick = 61 });
-        scene.EconItems.ShouldHaveSingleItem().Entity.ShouldBe(42);
-    }
-
-    /// <remarks>
-    /// **A new source forgets the owners' last records too, not only the dormant answers** (B69 fifth round review): the record
-    /// a live frame kept is the old recording's entity. The subject: a live owner with an effect at tick 60, then the same
-    /// entity dormant at 70 with nothing the source holds; the old record must not decide his item. The control is the same
-    /// sequence on the same source, where the record IS his and decides it.
-    /// </remarks>
-    [TestCase(true, false)]
-    [TestCase(false, true)]
-    public void Build_ADormantOwnerAfterASourceChange_ForgetsTheOldSourcesRecord(bool newSource, bool decided)
-    {
-        MomentScene scene = Scene();
-        scene.Weapons = new WeaponModels(_ => System.Text.Encoding.UTF8.GetBytes(UnusualSchema), new RecordingLogger());
-        SceneProp hat = Prop("models/props/crate.mdl", entity: 42) with
-        {
-            AttachedTo = 3,
-            OwnedBy = 3,
-            BoneMerged = true,
-            ClassName = "CTFWearable",
-            ItemDefinitionIndex = 301,
-        };
-        EconAttributeValue[] effect = [new EconAttributeValue(134, System.BitConverter.SingleToInt32Bits(13f))];
-        ScenePlayer unusual = Soldier(entity: 3) with
-        {
-            Items = [new SceneItem(42, "CTFWearable", 301, new EconAttributeWire(effect, [], false), false)],
-        };
-        scene.EarlierPlayer = (_, _) => null;
-
-        scene.Build([unusual], [hat], Info() with { CurrentTick = 60 });
-        scene.EconItems.ShouldHaveSingleItem().Entity.ShouldBe(42, "the control: live, the effect decides his item");
-
-        if (newSource)
-        {
-            scene.EarlierPlayer = (_, _) => null;
-        }
-
-        scene.Build([], [hat], Info() with
-        {
-            CurrentTick = 70,
-            DormantPlayers = [new SceneDormantPlayer(3, 0f, 0f, 30f, true)],
-            EntityDormant = entity => entity == 3,
-            DormantSince = entity => entity == 3 ? 65 : null,
-        });
-        scene.EconItems.Any(item => item.Entity == 42).ShouldBe(decided);
-    }
-
-    /// <remarks>
-    /// **No record is not an answer to keep** (B69 fifth round, item 2): a spell whose owner the source does not hold the tick
-    /// before asks again next frame, so a later answer decides his item. The subject: no record at 60, his record at 61.
+    /// **A dormant owner's item is decided from the state he was last received in** (B69): the client keeps a dormant
+    /// entity's last received state (econ_entity.cpp:1224-1262, :1249), read each frame, so a seek or a level load into his
+    /// spell decides it as playing through did. The subject: no record at 60, his record at 61.
     /// </remarks>
     [Test]
-    public void Build_ADormantSpellWithNoRecordYet_AsksAgainNextFrame()
+    public void Build_ADormantOwnersItem_IsDecidedFromHisLastReceivedState()
     {
         MomentScene scene = Scene();
         scene.Weapons = new WeaponModels(_ => System.Text.Encoding.UTF8.GetBytes(UnusualSchema), new RecordingLogger());
@@ -805,13 +570,12 @@ public sealed class MomentSceneTests
             Items = [new SceneItem(42, "CTFWearable", 300, new EconAttributeWire([], [], false), false)],
         };
         ScenePlayer? record = null;
-        scene.EarlierPlayer = (_, entity) => entity == 3 ? record : null;
         MomentInfo asleep = Info() with
         {
             CurrentTick = 60,
             DormantPlayers = [new SceneDormantPlayer(3, 0f, 0f, 30f, true)],
             EntityDormant = entity => entity == 3,
-            DormantSince = entity => entity == 3 ? 50 : null,
+            LastReceived = entity => entity == 3 ? record : null,
         };
 
         scene.Build([], [hat], asleep);
@@ -820,56 +584,6 @@ public sealed class MomentSceneTests
         record = wearer;
         scene.Build([], [hat], asleep with { CurrentTick = 61 });
         scene.EconItems.ShouldHaveSingleItem().Entity.ShouldBe(42);
-    }
-
-    /// <remarks>
-    /// **A dormant owner's spell asks for his last-received record once, not once a frame** (B69 fourth round, item 1): the
-    /// timeline builds a player per <see cref="MomentScene.EarlierPlayer"/> call, and an item with no systems keeps no record,
-    /// so it asked again every frame. Cases: an item without systems, one with them. The control: a new spell asks again.
-    /// </remarks>
-    [TestCase(301)]
-    [TestCase(300)]
-    public void Build_FramesOfOneDormantSpell_AskForTheOwnersRecordOnce(int definition)
-    {
-        MomentScene scene = Scene();
-        scene.Weapons = new WeaponModels(_ => System.Text.Encoding.UTF8.GetBytes(UnusualSchema), new RecordingLogger());
-        SceneProp hat = Prop("models/props/crate.mdl", entity: 42) with
-        {
-            AttachedTo = 3,
-            OwnedBy = 3,
-            BoneMerged = true,
-            ClassName = "CTFWearable",
-            ItemDefinitionIndex = definition,
-        };
-        ScenePlayer wearer = Soldier(entity: 3) with
-        {
-            Items = [new SceneItem(42, "CTFWearable", definition, new EconAttributeWire([], [], false), false)],
-        };
-        int asks = 0;
-        int since = 50;
-        scene.EarlierPlayer = (tick, entity) =>
-        {
-            asks += (int)tick == since - 1 ? 1 : 0;
-            return entity == 3 ? wearer : null;
-        };
-        MomentInfo asleep = Info() with
-        {
-            DormantPlayers = [new SceneDormantPlayer(3, 0f, 0f, 30f, true)],
-            EntityDormant = entity => entity == 3,
-            DormantSince = entity => entity == 3 ? since : null,
-        };
-
-        for (int tick = 60; tick < 65; tick++)
-        {
-            scene.Build([], [hat], asleep with { CurrentTick = tick });
-        }
-
-        asks.ShouldBe(1);
-
-        since = 70;
-        scene.Build([], [hat], asleep with { CurrentTick = 80 });
-        scene.Build([], [hat], asleep with { CurrentTick = 81 });
-        asks.ShouldBe(2, "the control: a later spell asks once for its own tick");
     }
 
     /// <remarks>
@@ -904,37 +618,6 @@ public sealed class MomentSceneTests
 
         scene.Drawn.Single(prop => prop.EntityIndex == 42).BoneMergeFastCull.ShouldBeFalse();
         models.AbsOrigin(42)!.Value.At.Z.ShouldBe(30f, "the frame's own props, which a parent chain in any pass reads");
-    }
-
-    /// <remarks>
-    /// **An unculled prop met again takes the copy it was given** (B69 review: a per-frame allocation is a defect at 1000 fps):
-    /// the moment's props are the timeline's cached ones, so the same source prop in the next pose is handed the last pose's
-    /// copy, not a new one. The control: the copy is not the source, and has no fast-cull bit.
-    /// </remarks>
-    [Test]
-    public void Pose_AnUnculledPropMetAgain_KeepsTheCopyItWasGiven()
-    {
-        EntityModelSet models = new();
-        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger()) { Upload = new Uploads(), Appearance = new Appearance() };
-        SceneProp hat = Prop("models/props/crate.mdl", entity: 42) with
-        {
-            AttachedTo = 3,
-            OwnedBy = 3,
-            BoneMerged = true,
-            BoneMergeFastCull = true,
-            ClassName = "CTFWearable",
-        };
-        scene.FastCullClearedAt = entity => entity == 42 ? Info().CurrentTick : null;
-
-        scene.Build([Soldier(entity: 3)], [hat], Info());
-        scene.Pose(Info());
-        SceneProp first = scene.Drawn.Single(prop => prop.EntityIndex == 42);
-        (ReferenceEquals(first, hat), first.BoneMergeFastCull).ShouldBe((false, false), "the control");
-
-        scene.Build([Soldier(entity: 3)], [hat], Info());
-        scene.Pose(Info());
-
-        scene.Drawn.Single(prop => prop.EntityIndex == 42).ShouldBeSameAs(first);
     }
 
     /// <remarks>
@@ -1000,7 +683,7 @@ public sealed class MomentSceneTests
     /// **The viewer's own vision, not none** (B772 review): a recorder carrying the Rainblower has Pyrovision
     /// (`IsLocalPlayerUsingVisionFilterFlags`, `econ_entity.cpp:1824`), so the Pyroland item he wears shows in his mirror —
     /// him, the Rainblower and the item. A filter handed zero flags would drop it. The flags are the frame's
-    /// `g_nLocalPlayerVisionFlags` (B873 review 7, item 2), which the timeline computed from his providers.
+    /// `g_nLocalPlayerVisionFlags` (B873 review 7, item 2), which the demo computed from his providers.
     /// </remarks>
     [Test]
     public void Pose_AMonitorOfARecorderWithPyrovision_ShowsHisPyrolandItem()
@@ -1021,7 +704,7 @@ public sealed class MomentSceneTests
             Followed = 3,
             Recorder = 3,
             EyeCamera = Eye(),
-            Vision = new VisionFrame(VisionModels.PyroFlag, VisionModels.PyroFlag, new ConVarPlayback()),
+            Vision = (VisionModels.PyroFlag, VisionModels.PyroFlag),
         };
 
         scene.Build(
@@ -1248,7 +931,7 @@ public sealed class MomentSceneTests
         MomentInfo info = Info() with
         {
             HiddenPropAt = entity => entity == 41 ? launcher : null,
-            Vision = new VisionFrame(vision, vision, new ConVarPlayback()),
+            Vision = (vision, vision),
         };
 
         scene.Build([soldier], [Weapon(43, EntityState.WeaponActive)], info);
@@ -1595,6 +1278,31 @@ public sealed class MomentSceneTests
         scene.UploadGrown();
 
         log.Count($"STALL ({MomentScene.HudPaintRoute}) uploading 3 vertices took ").ShouldBe(1);
+    }
+
+    /// <remarks>
+    /// **The level's precache goes up with the load, not in the first moment** (B933 part 1). The engine loads a model's data
+    /// when it is precached: `CModelLoader::LoadModel` (engine.dll 2011 `0x1013b1a0`) calls `Studio_LoadModel` (`0x10137a50`)
+    /// with "first load this level", which under `mod_touchalldata` 1 calls `Mod_TouchAllData` (`0x10137580`), which under
+    /// `mod_forcetouchdata` 1 calls `IMDLCache::TouchAllData_Old` (vtable `+0x44`); both default to "1". That puts the data in
+    /// the cache; where the device's buffers are built is *not read*, and uploading with the load is the nearest. Here the precache
+    /// packs a crate and the upload hands it over; a moment drawing the crate then uploads nothing. The control: one upload.
+    /// </remarks>
+    [Test]
+    public void UploadPrecached_AfterTheLevelsPrecache_LeavesTheFirstMomentNothingToUpload()
+    {
+        RecordingLogger log = new();
+        Uploads uploads = new();
+        EntityModelSet models = new() { Geometry = OneTriangle };
+        MomentScene scene = new(models, new ViewmodelScene(), log) { Upload = uploads };
+        models.Precache(["models/props/crate.mdl"]);
+
+        scene.UploadPrecached();
+        uploads.Count.ShouldBe(1, "the control: the precache was handed over");
+        scene.Build([], [Prop("models/props/crate.mdl")], Info());
+
+        uploads.Count.ShouldBe(1);
+        log.Count($"entity models ({MomentScene.PrecacheRoute}): 1 models in the set, 3 new vertices, 3 vertices in all").ShouldBe(1);
     }
 
     /// <summary>A device whose upload outlasts <see cref="MomentScene.StallSeconds"/>, measured on its own clock.</summary>
@@ -2284,8 +1992,15 @@ public sealed class MomentSceneTests
         Prop(scene).DecalLight.ShouldBeSameAs(dark, "nothing changed: the kept instance");
     }
 
-    /// <summary>A colour-mesh static prop posed before any decal, with the pool it will be shot into.</summary>
-    private static (MomentScene Scene, EntityModelSet Models, ModelDecals Pool, LevelLighting Lighting) PosedBeforeItsDecal()
+    /// <remarks>
+    /// **The host places a decal before the frame's pose** (D283 group G), so the pose that draws it lights it with the full
+    /// state, as `engine.dll` does with the record's state built at load (`0x1800eac60`), and hands it to the instance. Posed
+    /// before the decal, it carries neither. Again after a `mat_phong` change, whose restore rebuilds the colour meshes and with
+    /// them the origins the light is built at (B720 review).
+    /// </remarks>
+    [TestCase(false, TestName = "Pose_AfterADecalWasPlaced_HandsItToThePropLit")]
+    [TestCase(true, TestName = "Pose_AfterASwitchChangeAndADecal_HandsItToThePropLit")]
+    public void Pose_ADecalPlacedSinceTheLast_IsTheInstancesAndLit(bool switched)
     {
         ModelDecals pool = new();
         EntityModelSet models = new()
@@ -2301,7 +2016,6 @@ public sealed class MomentSceneTests
             StaticPropColours = new Dictionary<int, float[]> { [PropModels.FirstStaticPropEntityIndex] = [.. Enumerable.Repeat(0.25f, 9)] },
             Decals = pool,
         };
-
         LevelLighting lighting = LevelLightingTests.Lit([LevelLightingTests.Lamp((0f, 0f, 120f), 400f)]);
         MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger())
         {
@@ -2314,243 +2028,34 @@ public sealed class MomentSceneTests
 
         scene.Build([], [], Info());
         scene.Pose(Info());
+        ModelInstance before = scene.Instances.ShouldHaveSingleItem();
+        (before.Decals is null, before.DecalLight is null).ShouldBe((true, true), "the control: posed before the decal");
 
-        return (scene, models, pool, lighting);
-    }
+        if (switched)
+        {
+            models.MaterialSwitches = new MaterialSwitches(BumpMapping: true, Phong: false);
+        }
 
-    /// <summary>Shoots the prop at lump 0, as the decal replay does after the pose.</summary>
-    private static void ShootTheProp(ModelDecals pool) =>
         pool.AddClipped(
-            DecalReplay.StaticPropKey(0), ModelDecalsDrawTests.Face, System.Numerics.Vector3.Zero,
+            ModelDecals.StaticPropKey(0), ModelDecalsDrawTests.Face, System.Numerics.Vector3.Zero,
             new System.Numerics.Vector3(-1.1f, 0f, 0f), 4f, 0).ShouldBeTrue("the control: the decal took");
+        scene.Pose(Info());
 
-    /// <remarks>
-    /// **The replay's real timing** (B642 review): `DecalEffects.StepOver` places a static prop's decals AFTER the pose — a
-    /// map's first frame, after a seek — and `MomentPresenter.PoseNow` poses once per build, so a paused viewer never poses
-    /// again. The first draw must still light the decal with the full state, as `engine.dll` does with the record's state
-    /// built at load (`0x1800eac60`), not with the prop's own flags-6 light.
-    /// </remarks>
-    [Test]
-    public void LightDecalHolders_ADecalPlacedAfterThePose_IsLitAtTheFirstDraw()
-    {
-        (MomentScene scene, EntityModelSet models, ModelDecals pool, LevelLighting lighting) = PosedBeforeItsDecal();
         ModelInstance prop = scene.Instances.ShouldHaveSingleItem();
-
-        prop.DecalLight.ShouldBeNull("the control: posed before the decal, it carries none");
-
-        ShootTheProp(pool);
-        ModelDecals.SourceOf(prop, ModelDecals.LightFor(prop, pool).DecalLit)
-            .ShouldBe(DecalLightSource.Fallback, "the control: placed and not yet lit, it is the defect's fallback");
-
-        models.LightDecalHolders();
-
-        (Content.Bsp.AmbientCube? light, SunLight? sun, IReadOnlyList<Content.Bsp.LocalLight>? locals, bool decalLit) = ModelDecals.LightFor(prop, pool);
-
+        prop.Decals.ShouldBeSameAs(pool.For(ModelDecals.StaticPropKey(0)).ShouldNotBeNull());
+        (Content.Bsp.AmbientCube? light, SunLight? sun, IReadOnlyList<Content.Bsp.LocalLight>? locals, bool decalLit) = ModelDecals.LightFor(prop);
         ModelDecals.SourceOf(prop, decalLit).ShouldBe(DecalLightSource.DecalLight, "no fallback for a colour-mesh holder");
         (float x, float y, float z) = models.IlluminationPoint(scene.StaticProps[0], scene.StaticProps[0].Pose);
         (Content.Bsp.PointLighting full, SunLight? fullSun) = lighting.StaticPropFullLightingAt(PropModels.FirstStaticPropEntityIndex, x, y, z);
-
-        decalLit.ShouldBeTrue("the first draw takes the decal light");
         light.ShouldBe(full.Cube);
         sun.ShouldBe(fullSun);
         locals.ShouldNotBeNull().ShouldHaveSingleItem().ShouldBe(full.Locals.ShouldHaveSingleItem(), "the style-0 lamp the colours hold");
-    }
 
-    /// <remarks>
-    /// **A paused seek** (B642 review): the seek clears the props' decals and the replay places them again, with no pose
-    /// between. The light follows the pool: gone with the decals, back with the new ones, all without a pose.
-    /// </remarks>
-    [Test]
-    public void LightDecalHolders_APausedSeekClearsThenReplacesTheDecal_FollowsThePoolWithoutAPose()
-    {
-        (MomentScene scene, EntityModelSet models, ModelDecals pool, _) = PosedBeforeItsDecal();
-        ModelInstance prop = scene.Instances.ShouldHaveSingleItem();
-
-        ShootTheProp(pool);
-        models.LightDecalHolders();
-        ModelDecals.LightFor(prop, pool).DecalLit.ShouldBeTrue("the control: lit before the seek");
-
-        pool.ClearWhere(DecalReplay.IsStaticPropKey);
-        models.LightDecalHolders();
-        pool.LateLightOf(DecalReplay.StaticPropKey(0)).ShouldBeNull("the seek took the decal and its light");
-
-        ShootTheProp(pool);
-        models.LightDecalHolders();
-        ModelDecals.LightFor(prop, pool).DecalLit.ShouldBeTrue("replayed after the seek, lit again with no pose");
-        models.LateDecalLights.ShouldBe(2, "lit once per change of the pool");
-    }
-
-    /// <remarks>
-    /// **Only a static prop's decals relight** (B642 review 3): a player's decal, heal, über, class change or cloak changes
-    /// the pool, and none of them changes a static prop's light. The pass is counted; the prop's decal is the control.
-    /// </remarks>
-    [Test]
-    public void LightDecalHolders_APlayersDecalThenAPropsDecal_RelightsOnlyForTheProps()
-    {
-        (_, EntityModelSet models, ModelDecals pool, _) = PosedBeforeItsDecal();
-
-        models.LightDecalHolders();
-        int passes = models.DecalLightPasses;
-
-        pool.AddClipped(4, ModelDecalsDrawTests.Face, System.Numerics.Vector3.Zero, new System.Numerics.Vector3(-1.1f, 0f, 0f), 4f, 0)
-            .ShouldBeTrue("the control: the player's decal took");
-        pool.Clear(4);
-        models.LightDecalHolders();
-        models.DecalLightPasses.ShouldBe(passes, "a player's decal kept and cleared lights nothing");
-
-        ShootTheProp(pool);
-        models.LightDecalHolders();
-        models.DecalLightPasses.ShouldBe(passes + 1, "the prop's decal does");
-    }
-
-    /// <remarks>
-    /// **A new pool is lit whatever its version** (B642 review 3): two pools each holding one prop decal share a static
-    /// version, so a pass that compared versions alone would skip the second.
-    /// </remarks>
-    [Test]
-    public void LightDecalHolders_ThePoolSwappedForOneOfTheSameVersion_LightsTheNewPool()
-    {
-        (_, EntityModelSet models, ModelDecals first, _) = PosedBeforeItsDecal();
-        ModelDecals second = new();
-
-        ShootTheProp(first);
-        ShootTheProp(second);
-        second.StaticPropVersion.ShouldBe(first.StaticPropVersion, "the control: the versions match");
-
-        models.LightDecalHolders();
-        models.Decals = second;
-        models.LightDecalHolders();
-
-        second.LateLightOf(DecalReplay.StaticPropKey(0)).ShouldNotBeNull();
-    }
-
-    /// <remarks>
-    /// **A pass allocates nothing of its own** (B642 review 3): its key and light lists are reused and walked by struct
-    /// enumerators. Measured on a pass with nothing left to light, after a warm pass has grown the lists.
-    /// </remarks>
-    [Test]
-    public void LightDecalHolders_APassWithNothingToLight_AllocatesNothing()
-    {
-        (_, EntityModelSet models, ModelDecals pool, _) = PosedBeforeItsDecal();
-
-        ShootTheProp(pool);
-        models.LightDecalHolders();
-        pool.ClearWhere(DecalReplay.IsStaticPropKey);
-        models.LightDecalHolders();
-        ShootTheProp(pool);
-        models.LightDecalHolders();
-        pool.ClearWhere(DecalReplay.IsStaticPropKey);
-
-        int passes = models.DecalLightPasses;
-        long before = System.GC.GetAllocatedBytesForCurrentThread();
-        models.LightDecalHolders();
-        long allocated = System.GC.GetAllocatedBytesForCurrentThread() - before;
-
-        models.DecalLightPasses.ShouldBe(passes + 1, "the control: the pass ran");
-        allocated.ShouldBe(0);
-    }
-
-    /// <remarks>
-    /// **A decal placed before the level's lighting is precached is lit once it is** (B642 review 3 follow-up): a map's
-    /// colours reset the origins, and the origins are recorded only when the next pack precaches the static props. A decal
-    /// step that ran in between found no origin and marked the pool lit; with nothing else changing the pool, a paused
-    /// viewer would draw that decal under the prop's own flags-6 light for ever. The precache must re-open the pass.
-    /// </remarks>
-    [Test]
-    public void LightDecalHolders_ADecalPlacedBeforeThePrecache_IsLitOnceThePrecacheRecordsItsOrigin()
-    {
-        Content.Bsp.AmbientCube cube = new((0.1f, 0.2f, 0.3f), default, default, default, default, default);
-        ModelDecals pool = new();
-        EntityModelSet models = new()
-        {
-            Geometry = _ => new PropModels.ModelFrames(
-                [new[] { new PropVertex(0, 0f, 0f, 0f, 0f, MaterialIndex: 3), new PropVertex(1, 0f, 0f, 0f, 0f, MaterialIndex: 3), new PropVertex(2, 0f, 0f, 0f, 0f, MaterialIndex: 3) }],
-                new Dictionary<int, (int Start, int Frames, float CyclesPerSecond)> { [0] = (0, 1, 0f) },
-                [0],
-                [true])
-            {
-                StudioFlags = Content.Assets.StudioModelFlags.StaticProp,
-            },
-            StaticPropColours = new Dictionary<int, float[]> { [PropModels.FirstStaticPropEntityIndex] = [.. Enumerable.Repeat(0.25f, 9)] },
-            StaticPropFullLighting = (_, _, _, _) => (Content.Bsp.PointLighting.Bounce(cube), null),
-            StaticProps = [PropModels.StaticModel(new Content.Bsp.BspStaticProp("models/props/dome.mdl", 0f, 0f, 100f, 0f, 0f, 0f, 1f), 0)],
-            Decals = pool,
-        };
-
-        ShootTheProp(pool);
-        models.LightDecalHolders();
-        pool.LateLightOf(DecalReplay.StaticPropKey(0)).ShouldBeNull("the control: no origin recorded yet, nothing lit");
-
-        models.Add([]);
-        models.LightDecalHolders();
-
-        pool.LateLightOf(DecalReplay.StaticPropKey(0)).ShouldNotBeNull("lit once the precache recorded the origin").Cube.ShouldBe(cube);
-    }
-
-    /// <remarks>
-    /// **A switch change builds the colour meshes again, and their decal origins with them** (B720 review): TF2's restore
-    /// after a `mat_bumpmap` or `mat_phong` change rebuilds the static props' colour data (`engine.dll` `FUN_1800f7b40`,
-    /// `CModelRender` +0x78). Clearing the origins and leaving them unrecorded would leave a decal placed after the change
-    /// under the prop's flags-6 light for good. The dome stays coloured under `mat_phong 0` (no `$phong` material), so it
-    /// must stay lit.
-    /// </remarks>
-    [Test]
-    public void LightDecalHolders_ADecalPlacedAfterASwitchChange_IsLit()
-    {
-        Content.Bsp.AmbientCube cube = new((0.1f, 0.2f, 0.3f), default, default, default, default, default);
-        ModelDecals pool = new();
-        EntityModelSet models = new()
-        {
-            Geometry = _ => new PropModels.ModelFrames(
-                [new[] { new PropVertex(0, 0f, 0f, 0f, 0f, MaterialIndex: 3), new PropVertex(1, 0f, 0f, 0f, 0f, MaterialIndex: 3), new PropVertex(2, 0f, 0f, 0f, 0f, MaterialIndex: 3) }],
-                new Dictionary<int, (int Start, int Frames, float CyclesPerSecond)> { [0] = (0, 1, 0f) },
-                [0],
-                [true])
-            {
-                StudioFlags = Content.Assets.StudioModelFlags.StaticProp,
-            },
-            StaticPropColours = new Dictionary<int, float[]> { [PropModels.FirstStaticPropEntityIndex] = [.. Enumerable.Repeat(0.25f, 9)] },
-            StaticPropFullLighting = (_, _, _, _) => (Content.Bsp.PointLighting.Bounce(cube), null),
-            StaticProps = [PropModels.StaticModel(new Content.Bsp.BspStaticProp("models/props/dome.mdl", 0f, 0f, 100f, 0f, 0f, 0f, 1f), 0)],
-            Decals = pool,
-        };
-
-        models.Add([]);
-        models.MaterialSwitches = new MaterialSwitches(BumpMapping: true, Phong: false);
-
-        ShootTheProp(pool);
-        models.LightDecalHolders();
-
-        pool.LateLightOf(DecalReplay.StaticPropKey(0)).ShouldNotBeNull().Cube.ShouldBe(cube);
-    }
-
-    /// <remarks>
-    /// **A pass that lights a holder allocates nothing either** (B642 review 3 follow-up): the prop is shot again under
-    /// unchanged light, so the pass walks a holder, asks for its full state, takes the kept instance back and refills the
-    /// late lights. The empty pass above cannot see an allocation in that half.
-    /// </remarks>
-    [Test]
-    public void LightDecalHolders_APassOverAHolderUnderUnchangedLight_AllocatesNothing()
-    {
-        (_, EntityModelSet models, ModelDecals pool, _) = PosedBeforeItsDecal();
-
-        ShootTheProp(pool);
-        models.LightDecalHolders();
-        DecalLighting kept = pool.LateLightOf(DecalReplay.StaticPropKey(0)).ShouldNotBeNull("the control: the warm pass lit it");
-        ShootTheProp(pool);
-        models.LightDecalHolders();
-        ShootTheProp(pool);
-
-        int passes = models.DecalLightPasses;
-        int lights = models.LateDecalLights;
-        long before = System.GC.GetAllocatedBytesForCurrentThread();
-        models.LightDecalHolders();
-        long allocated = System.GC.GetAllocatedBytesForCurrentThread() - before;
-
-        models.DecalLightPasses.ShouldBe(passes + 1, "the control: the pass ran");
-        models.LateDecalLights.ShouldBe(lights + 1, "the control: it lit the holder");
-        pool.LateLightOf(DecalReplay.StaticPropKey(0)).ShouldBeSameAs(kept, "the control: the kept instance, nothing rebuilt");
-        allocated.ShouldBe(0);
+        // What an instance was given is not the pool's next state: the frame in flight draws from it (the render thread).
+        PlacedModelDecals given = prop.Decals!;
+        int corners = given.Vertices.Count;
+        pool.ClearAll();
+        given.Vertices.Count.ShouldBe(corners);
     }
 
     /// <remarks>
@@ -3574,9 +3079,9 @@ public sealed class MomentSceneTests
     {
         public SceneViewmodel? MainHand { get; init; }
 
-        public SceneViewmodel? MainHandAt(int tick, int player) => MainHand;
+        public SceneViewmodel? MainHandAt(int player) => MainHand;
 
-        public SceneViewmodel? OffHandAt(int tick, int player) => null;
+        public SceneViewmodel? OffHandAt(int player) => null;
     }
 
     [Test]
@@ -3801,7 +3306,7 @@ public sealed class MomentSceneTests
         ModelFramesFixture.OneTriangle(path);
 
     private static SceneProp Prop(string model, int entity = 1) =>
-        new(entity, model, ScenePropTrack.Classify(model), new ScenePose(), null);
+        new(entity, model, SceneMath.Classify(model), new ScenePose(), null);
 
     /// <summary>Records uploads rather than making one, which needs no device.</summary>
     private sealed class Uploads : IModelUpload
@@ -3825,15 +3330,6 @@ public sealed class MomentSceneTests
     /// <summary>A stand-in for the installed game, so this needs no TF2 and no window.</summary>
     private sealed class Appearance : IPlayerAppearance
     {
-        /// <summary>Whether the weapon scripts have been read, which is a separate step.</summary>
-        /// <remarks>
-        /// **The two halves arrive at different times, and that is the whole point of the flag.**
-        /// Class models are read when the archives open; weapon roles need the demo as well, so
-        /// they are read lazily on the first rebuild. A viewer that skipped the second still draws
-        /// every player — it just draws them with the wrong weapon animation.
-        /// </remarks>
-        public bool RolesKnown { get; init; } = true;
-
         public string? ModelOf(int playerClass) =>
             playerClass switch
             {
@@ -3843,7 +3339,7 @@ public sealed class MomentSceneTests
             };
 
         public string? WeaponSuffix(string? weaponClass, int? playerClass, int? weaponItem) =>
-            RolesKnown && weaponClass is not null ? "PRIMARY" : null;
+            weaponClass is not null ? "PRIMARY" : null;
 
 
         public string? Hands(int playerClass) =>

@@ -18,7 +18,7 @@ namespace Tf2DemoSalvage.Core.Tests;
 /// real tables quantise; what a feed does with the number afterwards is what these demos are for, and the wire widths
 /// have their own conformance tests.
 ///
-/// **An effect FIRES an interpolation window after it arrives** (`DemoTimeline.FireTick`), six ticks at the default
+/// **An effect FIRES an interpolation window after it arrives** (`DemoHost.FireTick`), six ticks at the default
 /// 0.1 s and this demo's 0.015 s a tick. A test reads the tick off the feed rather than adding six.
 /// </remarks>
 internal static class SyntheticEffects
@@ -37,6 +37,12 @@ internal static class SyntheticEffects
 
     /// <summary>The class a viewmodel entity is created with.</summary>
     public const string ViewmodelClass = "CTFViewModel";
+
+    /// <summary>The game rules' class, holding `m_bPlayingMannVsMachine`.</summary>
+    public const string RulesClass = "CTFGameRulesProxy";
+
+    /// <summary>The player resource's class, holding `m_iPlayerClass` by slot (`000` to `003`).</summary>
+    public const string ResourceClass = "CTFPlayerResource";
 
     private const int NoScale = 1 << 2;
 
@@ -83,19 +89,37 @@ internal static class SyntheticEffects
             Vector("m_vecOrigin"), Float("m_vecAngles[0]"), Float("m_vecAngles[1]"), Int("m_iWeaponID"),
             Int("m_iMode"), Int("m_iSeed"), Int("m_iPlayer"), Float("m_flSpread"), Int("m_bCritical"),
         ])),
+        (DecalFeed.WorldClassName, new SendTable("DT_TEWorldDecal", NeedsDecoder: true, [Vector("m_vecOrigin"), Int("m_nIndex")])),
+        (DecalFeed.EntityClassName, new SendTable("DT_TEDecal", NeedsDecoder: true,
+        [
+            Vector("m_vecOrigin"), Vector("m_vecStart"), Int("m_nEntity"), Int("m_nHitbox"), Int("m_nIndex"),
+        ])),
     ];
+
+    /// <summary>A brush door, drawn with the map's model <c>*1</c>: the `modelprecache` a demo with one of these carries, at index 1.</summary>
+    public const string DoorClass = "CBaseDoor";
+
+    /// <summary>The corpses' class (<see cref="SyntheticPlayer.DemoOfACorpse"/> has every field of it).</summary>
+    public const string RagdollClass = "CTFRagdoll";
+
+    /// <summary>The decal at index 1 of every demo's `decalprecache` table; index 0 is empty.</summary>
+    public const string DecalName = "decals/concrete/shot1";
 
     /// <summary>One entity, entering on <see cref="PlayersTick"/>.</summary>
     /// <param name="EntityIndex">Its slot.</param>
     /// <param name="ClassName">Its class: <see cref="PlayerClass"/> or <see cref="WeaponClass"/>.</param>
     /// <param name="Values">Its properties.</param>
-    internal sealed record Placed(int EntityIndex, string ClassName, IReadOnlyDictionary<string, PropertyValue> Values);
+    /// <param name="EntersAt">The tick it enters on, alone in a delta when later than <see cref="PlayersTick"/>.</param>
+    internal sealed record Placed(
+        int EntityIndex, string ClassName, IReadOnlyDictionary<string, PropertyValue> Values, int EntersAt = PlayersTick);
 
     /// <summary>A later change to one entity's properties, alone in its snapshot.</summary>
     /// <param name="Tick">The tick the snapshot arrives on.</param>
     /// <param name="EntityIndex">The entity.</param>
     /// <param name="Values">The properties that changed.</param>
-    internal sealed record Change(int Tick, int EntityIndex, IReadOnlyDictionary<string, PropertyValue> Values);
+    /// <param name="Update">How it arrives: a delta, or <see cref="EntityUpdateType.Delete"/>, which sends no properties.</param>
+    internal sealed record Change(
+        int Tick, int EntityIndex, IReadOnlyDictionary<string, PropertyValue> Values, EntityUpdateType Update = EntityUpdateType.Delta);
 
     /// <summary>One temp entity: the tick its message arrives on, its class, and its fields by name.</summary>
     /// <param name="Tick">The tick the message arrives on.</param>
@@ -106,7 +130,7 @@ internal static class SyntheticEffects
     /// <summary>The players' schema, a weapon class, and a table and class for each effect.</summary>
     /// <remarks>
     /// The players' `DT_BaseEntity` gains `m_hOwnerEntity` and their `DT_BaseAnimating` `m_nMuzzleFlashParity`, appended,
-    /// because the timeline reads both by their declaring table's name and a second table of that name cannot be
+    /// because the demo reads both by their declaring table's name and a second table of that name cannot be
     /// declared. Only this fixture's demos carry them.
     /// </remarks>
     public static DemoSchema Schema()
@@ -128,6 +152,20 @@ internal static class SyntheticEffects
 
             // A monitor's camera: what `PointCamera` needs to call it one, its FOV and whether it is active (B736).
             new(PointCameraFeed.Table, NeedsDecoder: true, [Table("baseclass", "DT_BaseEntity"), Float("m_FOV"), Int("m_bActive")]),
+
+            // A rope, which takes `SetForce`'s entity message as its impulse (B478).
+            new("DT_RopeKeyframe", NeedsDecoder: true, [Table("baseclass", "DT_BaseEntity")]),
+
+            // The first players' classes, which name their models, and the rules a bullet's trace filter asks.
+            new("m_iPlayerClass", NeedsDecoder: true, [Int("000"), Int("001"), Int("002"), Int("003")]),
+            new("m_iMaxHealth", NeedsDecoder: true, [Int("000"), Int("001"), Int("002"), Int("003")]),
+            new("DT_TFPlayerResource", NeedsDecoder: true,
+                [Table("m_iPlayerClass", "m_iPlayerClass"), Table("m_iMaxHealth", "m_iMaxHealth")]),
+            new("DT_TFGameRules", NeedsDecoder: true, [Int("m_bPlayingMannVsMachine"), Int("m_bTruceActive")]),
+            new("DT_TFPlayerShared", NeedsDecoder: true, [Int("m_nPlayerCond"), Int("m_nDisguiseClass"), Int("m_nDisguiseTeam")]),
+            new("DT_TFRagdoll", NeedsDecoder: true, [Int("m_iClass"), Int("m_iTeam"), Int("m_iPlayerIndex")]),
+            new("DT_TFGameRulesProxy", NeedsDecoder: true, [Table("tf_gamerules_data", "DT_TFGameRules")]),
+            new("DT_BaseDoor", NeedsDecoder: true, [Table("baseclass", "DT_BaseEntity"), Vector("m_vecOrigin")]),
         ];
 
         return new DemoSchema(
@@ -138,6 +176,12 @@ internal static class SyntheticEffects
                         new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_hOwnerEntity")]),
                     "DT_BaseAnimating" =>
                         new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_nMuzzleFlashParity")]),
+                    "DT_BasePlayer" =>
+                        new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_iHealth")]),
+                    "DT_TFPlayer" =>
+                        new SendTable(
+                            table.Name, table.NeedsDecoder,
+                            [.. table.Properties, Int("m_bIsMiniBoss"), Table("playershared", "DT_TFPlayerShared")]),
                     _ => table,
                 }),
                 .. weapon,
@@ -150,6 +194,11 @@ internal static class SyntheticEffects
                 .. EffectTables.Select((effect, index) =>
                     new ServerClass(players.ServerClasses.Count + 2 + index, effect.Class, effect.Table.Name)),
                 new ServerClass(players.ServerClasses.Count + 2 + EffectTables.Length, PointCameraFeed.ClassName, PointCameraFeed.Table),
+                new ServerClass(players.ServerClasses.Count + 3 + EffectTables.Length, RopeImpulseFeed.RopeClassName, "DT_RopeKeyframe"),
+                new ServerClass(players.ServerClasses.Count + 4 + EffectTables.Length, RulesClass, "DT_TFGameRulesProxy"),
+                new ServerClass(players.ServerClasses.Count + 5 + EffectTables.Length, ResourceClass, "DT_TFPlayerResource"),
+                new ServerClass(players.ServerClasses.Count + 6 + EffectTables.Length, RagdollClass, "DT_TFRagdoll"),
+                new ServerClass(players.ServerClasses.Count + 7 + EffectTables.Length, DoorClass, "DT_BaseDoor"),
             ]);
     }
 
@@ -168,6 +217,41 @@ internal static class SyntheticEffects
         IReadOnlyList<Change> changes,
         params Effect[] effects) =>
         DemoWithLightStyles(entities, effectNames, particleNames, [], changes, effects);
+
+    /// <summary>
+    /// A host played through <paramref name="demo"/> to its end (D283 group G), at the default interp: its feeds are what
+    /// the viewer's presenters read in place of the demo's lists.
+    /// </summary>
+    /// <param name="demo">The demo's bytes.</param>
+    /// <param name="eachFrame">Called after every frame, or null.</param>
+    /// <param name="list">Makes the host's entity list, or null for a bare one.</param>
+    /// <returns>The host, stopped at the demo's end; the caller owns it.</returns>
+    /// <remarks>
+    /// **An empty packet is added an interp window and more past the last**, so an effect in the demo's last packets
+    /// fires: the host stops at the demo's end with any event still queued unfired, as the client does.
+    /// </remarks>
+    public static DemoHost Played(
+        ReadOnlyMemory<byte> demo, Action<DemoHost>? eachFrame = null, Func<ClientEntityList>? list = null)
+    {
+        List<DemoCommand> read = [.. DemoCommandReader.Read(demo[DemoHeader.SizeBytes..]).Where(command => command.Type != DemoCommandType.Stop)];
+        int last = read.Where(command => command.Type == DemoCommandType.Packet).Max(command => command.Tick);
+        read.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, last + 20));
+        byte[] tailed = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. read]);
+
+        DemoHost host = new(
+            [.. DemoCommandReader.Read(tailed.AsMemory(DemoHeader.SizeBytes))],
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(),
+            _ => list?.Invoke() ?? new ClientEntityList(_ => false));
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+            eachFrame?.Invoke(host);
+        }
+
+        return host;
+    }
 
     /// <summary>A demo with an empty packet at every tick its own packets leave out, up to its last.</summary>
     /// <param name="demo">The demo's bytes.</param>
@@ -232,9 +316,10 @@ internal static class SyntheticEffects
     /// <summary>The same as <see cref="Demo"/>, recorded by a player rather than SourceTV: its ServerInfo says so.</summary>
     /// <param name="entities">Each entity's slot, class and properties.</param>
     /// <param name="changes">Later changes, in tick order, each after <see cref="PlayersTick"/>.</param>
+    /// <param name="effects">The temp entities, each at its tick.</param>
     /// <returns>The demo's bytes.</returns>
-    public static byte[] PointOfViewDemo(IReadOnlyList<Placed> entities, IReadOnlyList<Change> changes) =>
-        Built(entities, [], [], [], changes, sourceTv: false, []);
+    public static byte[] PointOfViewDemo(IReadOnlyList<Placed> entities, IReadOnlyList<Change> changes, params Effect[] effects) =>
+        Built(entities, [], [], [], changes, sourceTv: false, effects);
 
     private static byte[] Built(
         IReadOnlyList<Placed> entities,
@@ -266,7 +351,13 @@ internal static class SyntheticEffects
             serverInfo,
             SyntheticDemo.StringTable(EffectDispatchFeed.TableName, [.. effectNames], maxEntries: 64),
             SyntheticDemo.StringTable(EffectDispatchFeed.ParticleTableName, [.. particleNames], maxEntries: 64),
+            SyntheticDemo.StringTable(DecalFeed.TableName, [string.Empty, DecalName], maxEntries: 64),
         ];
+
+        if (entities.Any(static entity => string.Equals(entity.ClassName, DoorClass, StringComparison.Ordinal)))
+        {
+            signon.Add(SyntheticDemo.StringTable("modelprecache", [string.Empty, "*1"], maxEntries: 64));
+        }
 
         if (lightStyles.Count > 0)
         {
@@ -291,7 +382,7 @@ internal static class SyntheticEffects
             // Ascending by slot: a snapshot's entity indices are delta-coded.
             List<DecodedEntity> entering =
             [
-                .. entities.OrderBy(entity => entity.EntityIndex).Select(entity => new DecodedEntity(
+                .. entities.Where(entity => entity.EntersAt == PlayersTick).OrderBy(entity => entity.EntityIndex).Select(entity => new DecodedEntity(
                     entity.EntityIndex,
                     ClassId(schema, entity.ClassName),
                     SerialNumber: entity.EntityIndex,
@@ -319,15 +410,18 @@ internal static class SyntheticEffects
         List<(int Tick, int Order, DemoCommand Command)> later = [];
         int from = PlayersTick;
 
-        foreach (Change change in changes)
+        IEnumerable<Change> entered = entities.Where(entity => entity.EntersAt != PlayersTick)
+            .Select(entity => new Change(entity.EntersAt, entity.EntityIndex, entity.Values, EntityUpdateType.Enter));
+
+        foreach (Change change in changes.Concat(entered).OrderBy(change => change.Tick))
         {
             int classId = ClassId(schema, entities.First(entity => entity.EntityIndex == change.EntityIndex).ClassName);
             DecodedEntity changed = new(
                 change.EntityIndex,
                 classId,
                 SerialNumber: change.EntityIndex,
-                EntityUpdateType.Delta,
-                Properties(decoder, classId, change.Values));
+                change.Update,
+                change.Update == EntityUpdateType.Delete ? [] : Properties(decoder, classId, change.Values));
 
             byte[] body = decoder.EncodeEntities([changed], [], isDelta: true, 0, out int bits);
 
@@ -383,16 +477,14 @@ internal static class SyntheticEffects
             ["m_lifeState"] = PropertyValue.FromInt(0),
         };
 
-    /// <summary>A timeline with nothing in it but the flag list its demo was written with, at 66 ticks a second.</summary>
-    /// <param name="layout">Which bits of `m_fFlags` mean what: a nine-bit (2007-2009) list or the current one.</param>
-    /// <returns>The timeline.</returns>
-    public static DemoTimeline TimelineWrittenWith(PlayerFlagLayout layout) =>
-        DemoTimeline.ForRecorder([], layout, [], [], 0.015f);
-
     private static int ClassId(DemoSchema schema, string className) =>
         schema.ServerClasses.First(entry => string.Equals(entry.ClassName, className, StringComparison.Ordinal)).Id;
 
-    private static List<DecodedProperty> Properties(
+    /// <summary>`DT_TETFExplosion`, every float unscaled: the table another fixture's demo declares for its blasts.</summary>
+    internal static SendTable ExplosionTable => EffectTables[0].Table;
+
+    /// <summary>The <paramref name="values"/> of a <paramref name="classId"/>, by name, in the decoder's flattened order.</summary>
+    internal static List<DecodedProperty> Properties(
         EntityDecoder decoder, int classId, IReadOnlyDictionary<string, PropertyValue> values)
     {
         IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(classId);

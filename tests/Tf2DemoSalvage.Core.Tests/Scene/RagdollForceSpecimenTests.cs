@@ -30,7 +30,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// **Authored rather than measured, and stronger for it** (D38): the test puts the values on the
 /// wire itself, so it has ground truth where a corpus test could only compare two readings of the
 /// same file. It exercises the whole path — schema into a `dem_datatables`, entity into a real
-/// `svc_PacketEntities` body, `DemoTimeline.Build` reading it back — so a decode that read the
+/// `svc_PacketEntities` body, `PlayedDemo.Build` reading it back — so a decode that read the
 /// property and dropped it between `Ragdoll()` and `SceneRagdoll` fails here and would pass a
 /// property-level test.
 /// </remarks>
@@ -112,11 +112,11 @@ public sealed class RagdollForceSpecimenTests
     /// <returns>Its corpse.</returns>
     private static SceneRagdoll Only(byte[] demo)
     {
-        DemoTimeline timeline = DemoTimeline.Build(demo);
+        PlayedDemo played = PlayedDemo.Build(demo);
 
-        timeline.Corpses.Count.ShouldBe(1, "the specimen carries exactly one CTFRagdoll");
+        played.Corpses.Count.ShouldBe(1, "the specimen carries exactly one CTFRagdoll");
 
-        return timeline.Corpses[0];
+        return played.Corpses[0];
     }
 
     /// <summary>A demo whose single entity is a corpse with the initial conditions on it.</summary>

@@ -11,7 +11,7 @@ namespace Tf2DemoSalvage.Core.Tests;
 /// `GetLastChangeTime` stamps it with the kept `m_flSimulationTime` (`c_baseentity.cpp:2570-2590`, `:5964-5991`).
 /// </summary>
 /// <remarks>
-/// Measured with the `latch-drawn` probe on `z1800`, `PropsAt` stepped every 11 ticks: of 1,512,067 drawn places, 16
+/// Measured with the `latch-drawn` probe (deleted in D283 group H; finding 118 "Group H, probes" says how to restore it) on `z1800`, `PropsAt` stepped every 11 ticks: of 1,512,067 drawn places, 16
 /// differ between the re-decoded times (before B880 review 8, `1a074aa16`) and the kept ones (review 8 and 9, identical
 /// there — a SourceTV recording's demo and server clocks do not drift). All 16 sit where a still prop starts to move; none
 /// of the 87,233 keyframes whose stamp moved is itself a moving one. Entity 739 at 11204 was the largest in the plane:
@@ -37,10 +37,10 @@ public sealed class KeptSimulationTimeCorpusTests
             return;
         }
 
-        DemoTimeline timeline = TimelineCache.For(path);
+        PlayedDemo played = CorpusPlay.Of(path);
         List<SceneProp> drawn = [];
 
-        timeline.PropsAt(Tick, drawn);
+        played.PropsAt(Tick, drawn);
 
         ScenePose pose = drawn.SingleOrDefault(prop => prop.EntityIndex == Entity).ShouldNotBeNull($"entity {Entity} drawn at {Tick}").Pose;
 
@@ -56,5 +56,5 @@ public sealed class KeptSimulationTimeCorpusTests
     }
 
     // The POV case (entity 534 at 13,596 on `tf2-2026-pub-pov-clean`, review 10 item 2) is now synthetic, D38:
-    // `ClientClockTimelineTests.PropsAt_ADriftInsideTheLimit_DrawsAtTheFirstOffsetsTarget` (B880 review 12d, item 3).
+    // `ClientClockPlaybackTests.PropsAt_ADriftInsideTheLimit_DrawsAtTheFirstOffsetsTarget` (B880 review 12d, item 3).
 }

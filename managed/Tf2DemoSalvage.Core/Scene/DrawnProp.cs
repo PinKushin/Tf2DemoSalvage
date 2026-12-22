@@ -1,0 +1,38 @@
+using System;
+using System.Collections.Generic;
+
+namespace Tf2DemoSalvage.Core.Scene;
+
+/// <summary>Where an entity stands and, for an animating one, how it is posed: what a frame can change with no packet read.</summary>
+internal readonly record struct PlacedAt(
+    float X, float Y, float Z, float Pitch, float Yaw, float Roll, (int Sequence, float Cycle, float Rate, float? Barrel)? Animating);
+
+/// <summary>An entity's last prop with all it was made from, kept to hand it back while none of that has moved.</summary>
+/// <param name="Received">What the wire said.</param>
+/// <param name="Facts">Its identity.</param>
+/// <param name="At">Where it stood.</param>
+/// <param name="RecorderTeam">The recorder's team.</param>
+/// <param name="Prop">The prop.</param>
+internal sealed record DrawnProp(ReceivedProp Received, ScenePropFacts Facts, PlacedAt At, int? RecorderTeam, SceneProp Prop)
+{
+    private readonly IReadOnlyList<float> _parameters = Prop.Pose.PoseParameters;
+    private readonly IReadOnlyList<float> _controllers = Prop.Pose.BoneControllers;
+
+    /// <summary>Whether the prop is still what these make.</summary>
+    internal bool Holds(ClientEntity entity, ReceivedProp received, in ScenePropFacts facts, in PlacedAt at, int? recorderTeam) =>
+        ReferenceEquals(Received, received) && At == at && RecorderTeam == recorderTeam && Facts == facts &&
+        (at.Animating is null || (Same(_parameters, entity.PoseParameters) && Same(_controllers, entity.EncodedControllers)));
+
+    private static bool Same(IReadOnlyList<float> held, float[] now)
+    {
+        for (int at = 0; at < held.Count; at++)
+        {
+            if (BitConverter.SingleToInt32Bits(held[at]) != BitConverter.SingleToInt32Bits(now[at]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}

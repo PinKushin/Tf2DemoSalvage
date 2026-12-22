@@ -11,12 +11,12 @@ using Tf2DemoSalvage.Core.Scene;
 namespace Tf2DemoSalvage.Benchmarks;
 
 /// <summary>
-/// The parse, staged — container walk, net message decode, full timeline.
+/// The parse, staged — container walk, net message decode, the viewer's pre-read.
 /// </summary>
 /// <remarks>
 /// **Staged rather than one number, because one number cannot attribute a regression.** The same
 /// argument as the rendering ladder: "the parse got slower" tells you nothing, while "the container
-/// walk is unchanged and the timeline build doubled" names the layer. Each stage here includes the
+/// walk is unchanged and the pre-read doubled" names the layer. Each stage here includes the
 /// ones below it, so the differences between them are the costs.
 ///
 /// **The file is read once, in setup, and the bytes are reused.** Timing `File.ReadAllBytes`
@@ -81,7 +81,7 @@ public class ParseBenchmarks
     /// <remarks>
     /// **This is the stage comparable to the Rust parser's own benchmark.** Its `AllMessages`
     /// handler visits every message and black-boxes it, which is "parse everything, build nothing" —
-    /// so a comparison against `Timeline` below would be measuring different work and flattering
+    /// so a comparison against `PreRead` below would be measuring different work and flattering
     /// whichever side did less.
     /// </remarks>
     [Benchmark]
@@ -106,9 +106,9 @@ public class ParseBenchmarks
         return messages;
     }
 
-    /// <summary>The whole thing: entity state, poses, everything a viewer needs.</summary>
+    /// <summary>What the viewer reads of a whole recording before its first frame.</summary>
     [Benchmark]
-    public int Timeline() => DemoTimeline.Build(_demo).FogSamples.Count;
+    public int PreRead() => DemoPreRead.Read(_demo).FirstTick;
 
     /// <summary>Walks up from the binary to the repository root.</summary>
     private static string Repository()

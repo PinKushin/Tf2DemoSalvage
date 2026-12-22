@@ -353,8 +353,9 @@ public sealed class SpectatorViewTests
     /// <remarks>
     /// **`m_flLastDistance` is history** (`hltvcamera.cpp:224-237`): a wall pulls the camera in at once and it comes back
     /// out at 32 units a second of game time, so half a second after a doorway it is still most of the way in. TF2
-    /// reaches a tick by playing to it and has that history; a paused frame after a seek has none unless it is rebuilt,
-    /// and took the full 96 — 36 units further back than the reference it was compared with (B528).
+    /// reaches a tick by playing to it and has that history, and so does a seek here (D270): it draws every frame on the
+    /// way, and the paused frame it lands on adds nothing. Before that a paused frame after a seek took the full 96, 36
+    /// units further back than the reference (B528), and was patched by replaying three seconds of ticks (deleted, D295).
     /// </remarks>
     [Test]
     public void Chase_PausedHalfASecondAfterAWallLetGo_IsStillEasingOut()
@@ -369,6 +370,11 @@ public sealed class SpectatorViewTests
         };
 
         FreeCamera clear = view.Chase(tick: 400, aspect: 1f)!;
+        for (int tick = 0; tick <= 133; tick++)
+        {
+            view.Chase(tick, aspect: 1f, seconds: 0.015d);
+        }
+
         FreeCamera easing = view.Chase(tick: 133, aspect: 1f)!;
 
         (400f - clear.Origin.X).ShouldBe(96f, 0.01f, "the control: three seconds clear of any wall is the full distance");
@@ -513,7 +519,7 @@ public sealed class SpectatorViewTests
         view.Eye(tick: 100.5, aspect: 1f)!.Origin.X.ShouldBe(7f, 0.001f);
     }
 
-    /// <summary>Players as a function of the moment, the whole tick and the drawn fraction alike, as the timeline answers.</summary>
+    /// <summary>Players as a function of the moment, the whole tick and the drawn fraction alike, as the demo answers.</summary>
     /// <param name="at">The players playing, interpolated.</param>
     /// <param name="held">The players paused; the same as playing when not given.</param>
     private sealed class Moving(Func<double, ScenePlayer[]> at, Func<double, ScenePlayer[]>? held = null) : IEyeSource

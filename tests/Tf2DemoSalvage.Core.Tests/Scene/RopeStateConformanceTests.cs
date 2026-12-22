@@ -67,7 +67,7 @@ public sealed class RopeStateConformanceTests
 
     /// <remarks>
     /// **A rope has no model index**, which is why it never reached a track: <c>ModelIndex</c> stays null for it, and
-    /// the timeline admits it by its material instead. Anything else is not a rope.
+    /// the demo admits it by its material instead. Anything else is not a rope.
     /// </remarks>
     [Test]
     public void Rope_ForAnEntityThatIsNotARope_IsNullAndARopeHasNoModelIndex()

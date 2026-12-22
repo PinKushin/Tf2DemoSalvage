@@ -14,12 +14,12 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 /// <remarks>
 /// **The output-level half of the beam suites.** `BeamStateConformanceTests` prove the decode, `EntityBeamsConformanceTests`
 /// the strip; neither can see whether the pieces are wired — whether a beam reaches a batch with a sheet the renderer
-/// can draw. This runs the chain the viewer runs after the timeline: the sprite materials the map load reads from the
+/// can draw. This runs the chain the viewer runs after the demo: the sprite materials the map load reads from the
 /// install, <see cref="EntityBeams.Build"/>, and <see cref="OffscreenTarget.DrawSprites"/>.
 ///
 /// **The beams are written down, not read from a recording** (D213). The first is entity 233 of the committed 2011
 /// <c>koth_viaduct</c> SourceTV demo at tick 7879 — one of its 68 <c>point_spotlight</c> shafts, a 100-unit vertical
-/// strip of <c>sprites/glow_test02</c> — as `moment-dump` printed it on 2026-10-11. That the timeline produces such a
+/// strip of <c>sprites/glow_test02</c> — as `moment-dump` printed it on 2026-10-11. That the demo produces such a
 /// prop from the wire is `BeamStateConformanceTests`' and the corpus suite's to say.
 /// </remarks>
 public sealed class EntityBeamRenderTests

@@ -33,13 +33,13 @@ public sealed class StaticSoundsProbe : IProbe
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(arguments);
 
-        if (arguments.Count == 0 || ProbeInstall.Game(output).Archives is not { IsEmpty: false } archives)
+        if (arguments.Count == 0 || ProbeInstall.Game(output) is not { Archives: { IsEmpty: false } archives } game)
         {
             output.WriteLine("usage: static-sounds <demo>, with TF2 installed");
             return;
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(arguments[0]), output);
+        List<SceneSound> sounds = Heard(arguments[0], game, output, out int ticks);
         Dictionary<string, SoundSample?> read = new(StringComparer.OrdinalIgnoreCase);
         HashSet<(int Entity, string Name)> live = [];
         int oneShots = 0;
@@ -48,7 +48,7 @@ public sealed class StaticSoundsProbe : IProbe
         int unread = 0;
         double oneShotSeconds = 0d;
 
-        foreach (SceneSound sound in timeline.Sounds.Where(static sound => sound.Channel == SoundScript.StaticChannel))
+        foreach (SceneSound sound in sounds.Where(static sound => sound.Channel == SoundScript.StaticChannel))
         {
             if (sound.IsStop)
             {
@@ -86,7 +86,52 @@ public sealed class StaticSoundsProbe : IProbe
 
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"{Path.GetFileName(arguments[0])}: {timeline.Sounds.Count} sounds; static: {oneShots} one-shots ({oneShotSeconds:0.0} s of sound), " +
+            $"{Path.GetFileName(arguments[0])}: {sounds.Count} sounds heard over {ticks} frames; static: {oneShots} one-shots ({oneShotSeconds:0.0} s of sound), " +
             $"{loops} loop starts, {stops} stops, {unread} unread; {live.Count} loops live at the end; waves read {read.Values.Count(static s => s is not null)} of {read.Count}"));
+    }
+
+    /// <summary>
+    /// Every sound the demo player's host heard (D283 groups C and G, <see cref="DemoHost.Sounds"/>), played one tick a frame,
+    /// taken as the sound presenter takes a played frame's: the span (last tick taken, tick now played], <see cref="SceneSound.Span"/>.
+    /// Every frame is taken, the last one included, where the demo stops without the tick moving.
+    /// </summary>
+    /// <remarks>
+    /// **The control is the host's own count of sounds read** (its whole list, which forgets nothing), carried rather than
+    /// recounted: a take that misses any — a late signon sound placed at a tick already taken, a sound appended out of tick
+    /// order below the span, one read on the stopping frame at a tick already taken — leaves the total short, and the probe
+    /// exits 1. So does a demo whose host read no sound at all, where an equal count proves nothing.
+    /// </remarks>
+    private static List<SceneSound> Heard(string path, GameContent game, TextWriter output, out int ticks)
+    {
+        List<SceneSound> heard = [];
+        ticks = 0;
+        int after = int.MinValue;
+        long added = 0;
+
+        foreach ((DemoHost host, HostFrame _) in HostTicks.Frames(path, game))
+        {
+            ticks++;
+            IReadOnlyList<SceneSound> held = host.Sounds;
+            int tick = host.PlaybackTick;
+            (int start, int end) = SceneSound.Span(held, after, tick);
+            for (int index = start; index < end; index++)
+            {
+                heard.Add(held[index]);
+            }
+
+            after = tick;
+            added = held.Count;
+        }
+
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"control: {heard.Count} sounds taken of {added} the host read"));
+        if (added == 0 || heard.Count != added)
+        {
+            output.WriteLine("error: control failed: the host added no sound, or the frame-by-frame take missed sounds it read.");
+            Environment.ExitCode = 1;
+        }
+
+        return heard;
     }
 }

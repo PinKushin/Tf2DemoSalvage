@@ -216,7 +216,7 @@ public sealed class CorpusMessageRoundTripTests
                 else if (message is CreateStringTableMessage table)
                 {
                     // The model precache's capacity sizes svc_BspDecal's model index (B489).
-                    writeState.AddStringTable(table.Name, table.MaxEntries);
+                    writeState.AddStringTable(table);
                 }
             }
 
@@ -236,7 +236,8 @@ public sealed class CorpusMessageRoundTripTests
         copy.AddEventDefinitions(state.EventDefinitions.Values);
         for (int table = 0; state.StringTableName(table) is { } name; table++)
         {
-            copy.AddStringTable(name, state.StringTableCapacity(table));
+            copy.AddStringTable(
+                name, state.StringTableCapacity(table), state.StringTableUserDataBits(table));
         }
 
         return copy;

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Scene.Hud;
@@ -149,100 +150,13 @@ public sealed class VguiHud
     public TfHudPlayerStatus PlayerStatus { get; }
 
     /// <summary>
-    /// The states of the ticks before a reset frame over which its spectator item walk is replayed, the first the seed, and
-    /// whom the span was taken for with how many items he carried; null or empty replays none (D270, above Valve; B876 fix 10).
+    /// What a reset frame puts back of the HUD's unbounded state (D270, above Valve; D283 group G): the carry of the host
+    /// standing on the frame, which has heard the frame's own tick. Null, or a null carry, restores none.
     /// </summary>
-    public Func<(IReadOnlyList<HudState> States, int Target, int Items)>? ItemWalkBefore { get; set; }
+    public Func<HudCarry?>? CarryBefore { get; set; }
 
-    /// <summary>
-    /// The spectator tip's inputs from the demo's first tick and how many precede a reset frame, over which its tip walk is
-    /// replayed (<see cref="TfSpectatorGui.ReplayTips"/>; D270, above Valve; B876 fix 10 (d)); null replays none.
-    /// </summary>
-    public Func<HudState, (IReadOnlyList<HudStep> Steps, int Count)>? HudStepsBefore { get; set; }
-
-    /// <summary>
-    /// Who speaks at each tick before a reset frame, the demo's first tick, the frame's and the tick's length, over which its
-    /// voice speaker list is replayed (<see cref="TfHudVoiceStatus.Replay"/>; D270, above Valve; B876 review 10); null replays none.
-    /// </summary>
-    public Func<(Func<int, IReadOnlySet<int>> SpeakingAt, int First, int Tick, float Interval)?>? VoiceBefore { get; set; }
-
-    /// <summary>
-    /// The demo's `duck_xp_level_up` events at or before a reset frame's tick, over which the streak banner's stream is replayed
-    /// (<see cref="TfStreakNotice.ReplayDuckLevelUps"/>; D270, above Valve; B876 review 10); null replays none.
-    /// </summary>
-    public Func<IReadOnlyList<Core.Scene.SceneGameEvent>>? DuckLevelUpsBefore { get; set; }
-
-    /// <summary>
-    /// How many duck level-up banners the playthrough made before a reset frame's replayed window: each event of
-    /// <paramref name="ducks"/> not in <paramref name="replayed"/> that `AddStreakMsg` passes — a level of at least one
-    /// (`MinStreakForType`) and `cl_hud_killstreak_display_time` above zero at its tick — since `StreakUpdated` never refuses one.
-    /// </summary>
-    /// <param name="ducks">The demo's duck level-ups at or before the frame.</param>
-    /// <param name="replayed">The window the frame replays, whose events draw for themselves.</param>
-    /// <param name="state">The frame's state, whose ConVars each tick's are read from.</param>
-    /// <returns>The banners.</returns>
-    internal static int DuckBannersBefore(IReadOnlyList<Core.Scene.SceneGameEvent> ducks, IReadOnlyList<HudGameEvent>? replayed, in HudState state)
-    {
-        ArgumentNullException.ThrowIfNull(ducks);
-
-        HashSet<Core.Scene.SceneGameEvent> window = new(ReferenceEqualityComparer.Instance);
-
-        foreach (HudGameEvent fired in replayed ?? [])
-        {
-            window.Add(fired.Event);
-        }
-
-        int banners = 0;
-
-        foreach (Core.Scene.SceneGameEvent duck in ducks)
-        {
-            if (!window.Contains(duck)
-                && duck.GetInt("level") >= TfStreakNotice.MinStreakForType(TfStreakType.DuckLevelUp, mannVsMachine: false)
-                && state.ConVars.At(duck.Tick).GetInt("cl_hud_killstreak_display_time") > 0)
-            {
-                banners++;
-            }
-        }
-
-        return banners;
-    }
-
-    /// <summary>
-    /// `CTFSpectatorGUI`'s item walk at a reset frame as the playthrough left it (D270; B876 fix 10): forgotten, then each tick
-    /// of the states <paramref name="states"/> gives replayed, with the viewport's state at that tick — `ShowPanel` reads it —
-    /// so the eight-second steps, the observer target changes and the show transitions land where playing to the frame put them.
-    /// </summary>
-    private void ReplayItemWalk(Func<(IReadOnlyList<HudState> States, int Target, int Items)>? states)
-    {
-        long began = System.Diagnostics.Stopwatch.GetTimestamp();
-        (IReadOnlyList<HudState> walk, int target, int items) = states?.Invoke() ?? ([], 0, 0);
-
-        SpectatorGui.ResetItemPanel();
-
-        for (int at = 0; at < walk.Count; at++)
-        {
-            Viewport.SetState(walk[at]);
-
-            if (at == 0)
-            {
-                SpectatorGui.SeedItemPanel(walk[at]);
-            }
-            else
-            {
-                SpectatorGui.ReplayItemPanel(walk[at]);
-            }
-        }
-
-        // Carried from the replay itself (B243): its ticks, the stopwatch over building their states and walking them, and the
-        // span's two inputs.
-        LastItemWalk = (walk.Count, System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds, target, items);
-    }
-
-    /// <summary>
-    /// The last reset frame's item-walk replay: how many ticks, the milliseconds it took, states built included, and whom the
-    /// span was taken for with how many items.
-    /// </summary>
-    public (int Ticks, double Milliseconds, int Target, int Items) LastItemWalk { get; private set; }
+    /// <summary>Whom the watcher asked a SourceTV camera to follow, which picks the carry's item walk (<see cref="HudCarry.ItemWalk"/>).</summary>
+    public Func<int?>? Spectating { get; set; }
 
     /// <summary>Lays out and paints this frame into the host's list, begun already.</summary>
     /// <param name="state">What `CHud::IsHidden` reads.</param>
@@ -312,6 +226,73 @@ public sealed class VguiHud
     /// <summary>The frame's own ConVars again, after an item heard with its tick's (<see cref="HeardAt"/>).</summary>
     private void HeardNow(in HudState state) => Viewport.SetConVars(state.ConVars);
 
+    /// <summary>
+    /// Loads the scheme and lays the HUD out before any frame. `CHud::Init` (hud.cpp:395-475) builds the elements and loads
+    /// the icons' textures (`SetupNewHudTexture`, hud.cpp:723) at the client DLL's load; the elements' scheme settings apply
+    /// in VGUI's first solve after it, also before any level (*interpolated*: that solve's time was not read). A level's
+    /// first frame draws with them (B941). A later frame on the same surface and `cl_hud_minmode` reads the scheme no more.
+    /// </summary>
+    /// <param name="conVars">The ConVars in force, which the `.res` conditions read.</param>
+    /// <returns>Whether there was a `ClientScheme.res` to load; with none there is no HUD (<see cref="Think"/>).</returns>
+    public bool LoadScheme(HudConVars conVars)
+    {
+        // Read for its presence only before a scheme is loaded, as `Think` reads it (B941 review 2).
+        if (_context is null && _host.Read(SchemePath) is null)
+        {
+            return false;
+        }
+
+        Viewport.SetConVars(conVars);
+        bool minMode = conVars.GetBool(MinModeConVar);
+
+        if (Stale(minMode))
+        {
+            Reload(minMode);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Whether the scheme must load again: none loaded, a new surface (a new screen size, `ClientModeShared::Layout`), or
+    /// `cl_hud_minmode` changed (`hud_reloadscheme`, clientmode_tf.cpp:284-287). A level's load on the same screen is none of
+    /// these, as `CHud::Init` runs once.
+    /// </summary>
+    private bool Stale(bool minMode) => _context is null || !ReferenceEquals(_context.Surface, _host.List) || minMode != _minMode;
+
+    /// <summary>`CBaseViewport::ReloadScheme` (baseviewport.cpp:717) on the host's surface, with `cl_hud_minmode` as given.</summary>
+    private void Reload(bool minMode)
+    {
+        _minMode = minMode;
+        VguiContext context = _host.LoadScheme(SchemePath);
+        _context = context;
+        (Viewport.Wide, Viewport.Tall) = (_host.Wide, _host.Tall);
+        Viewport.Context = context;
+
+        // The chat's own scheme, which `CBaseHudChat` loads and sets on itself and its history (hud_basechat.cpp:611).
+        Chat.SchemeContext = _host.LoadScheme(ChatSchemePath);
+
+        // `CHud::Init` loads the icons once, so a font icon keeps the size it measured at the first screen.
+        Viewport.Icons ??= HudTextures.Load(context);
+
+        // `CBaseViewport::ReloadScheme`: the animation scripts, then the layout.
+        Viewport.LoadHudAnimations(context);
+        Viewport.LoadControlSettings(LayoutPath, context);
+        // `InvalidateLayout( true, true )` (baseviewport.cpp:750): the scheme and the layout at once.
+        Viewport.InvalidateLayout(layoutNow: true, reloadScheme: true, context);
+
+        // The scheme applied now, as the game applies it at `CHud::Init` long before any packet: an element caches
+        // icons and fonts there, and the events below may be the first thing it handles.
+        //
+        // **Forced, so a hidden panel and its children both apply, children first (0x1800109e0).** The scoreboard and the
+        // spectator GUI start hidden. Calling their `ApplySchemeSettings` directly left their children's first pass
+        // pending, and the bar's own pass then ran after the panel had painted it, leaving it transparent (B709).
+        VguiLayout.SolveTraverse(Viewport, context, forceApplySchemeSettings: true);
+    }
+
+    /// <summary>`cl_hud_minmode`, whose change reloads the scheme (clientmode_tf.cpp:284-287).</summary>
+    private const string MinModeConVar = "cl_hud_minmode";
+
     /// <summary>The serial half of <see cref="Frame"/>: scheme, think, events, lifecycle, updates — every side effect (finding 105 B4).</summary>
     /// <returns>Whether <see cref="Paint"/> should follow: false with no scheme, or for a frame that is not painted.</returns>
     /// <remarks>Parameters as <see cref="Frame"/>'s.</remarks>
@@ -359,34 +340,11 @@ public sealed class VguiHud
         // `cl_hud_minmode`'s change callback runs `hud_reloadscheme` (clientmode_tf.cpp:284-287), which this reload is; the
         // ConVars are in place first, as the engine's are before any `.res` loads.
         Viewport.SetConVars(state.ConVars);
-        bool minMode = state.ConVars.GetBool("cl_hud_minmode");
+        bool minMode = state.ConVars.GetBool(MinModeConVar);
 
-        if (_context is null || !ReferenceEquals(_context.Surface, _host.List) || minMode != _minMode)
+        if (Stale(minMode))
         {
-            _minMode = minMode;
-            _context = _host.LoadScheme(SchemePath);
-            (Viewport.Wide, Viewport.Tall) = (_host.Wide, _host.Tall);
-            Viewport.Context = _context;
-
-            // The chat's own scheme, which `CBaseHudChat` loads and sets on itself and its history (hud_basechat.cpp:611).
-            Chat.SchemeContext = _host.LoadScheme(ChatSchemePath);
-
-            // `CHud::Init` loads the icons once, so a font icon keeps the size it measured at the first screen.
-            Viewport.Icons ??= HudTextures.Load(_context);
-
-            // `CBaseViewport::ReloadScheme`: the animation scripts, then the layout.
-            Viewport.LoadHudAnimations(_context);
-            Viewport.LoadControlSettings(LayoutPath, _context);
-            // `InvalidateLayout( true, true )` (baseviewport.cpp:750): the scheme and the layout at once.
-            Viewport.InvalidateLayout(layoutNow: true, reloadScheme: true, _context);
-
-            // The scheme applied now, as the game applies it at `CHud::Init` long before any packet: an element caches
-            // icons and fonts there, and the events below may be the first thing it handles.
-            //
-            // **Forced, so a hidden panel and its children both apply, children first (0x1800109e0).** The scoreboard and the
-            // spectator GUI start hidden. Calling their `ApplySchemeSettings` directly left their children's first pass
-            // pending, and the bar's own pass then ran after the panel had painted it, leaving it transparent (B709).
-            VguiLayout.SolveTraverse(Viewport, _context, forceApplySchemeSettings: true);
+            Reload(minMode);
         }
 
         if (reset)
@@ -395,9 +353,16 @@ public sealed class VguiHud
             DeathNotice.Clear();
             DeathNotice.Streak?.Forget();
 
-            if (DeathNotice.Streak is { } streak && DuckLevelUpsBefore?.Invoke() is { } ducks)
+            HudCarry? carry = CarryBefore?.Invoke();
+
+            // The duck level-up stream as the playthrough left it, one draw per banner: the frame's own events draw theirs
+            // below. `AddStreakMsg` makes none with `cl_hud_killstreak_display_time` 0 (tf_hud_deathnotice.cpp:1187-1195).
+            if (carry is not null && DeathNotice.Streak is { } streak)
             {
-                streak.ReplayDuckLevelUps(DuckBannersBefore(ducks, events, state));
+                streak.ReplayDuckLevelUps(
+                    state.ConVars.GetInt("cl_hud_killstreak_display_time") > 0
+                        ? carry.DuckBanners - (events ?? []).Count(static fired => HudCarry.MakesABanner(fired.Event))
+                        : 0);
             }
 
             // A chat line from before the seek is not ended here: the HUD's clock lands a whole reach on (D275,
@@ -405,9 +370,15 @@ public sealed class VguiHud
             Crosshair.LevelShutdown();
             VoiceStatus.LevelShutdown();
 
-            if (VoiceBefore?.Invoke() is ({ } speakingAt, int first, int at, float interval))
+            // The speaker list stepped again over the spurts the host carries: this frame's own think steps the last tick.
+            if (carry?.Voices is { Tick: { } at } voices)
             {
-                VoiceStatus.Replay(speakingAt, VoiceStatus.ReplayFrom(speakingAt, first, at, interval), at, interval, state.CurTime);
+                HudConVars conVars = state.ConVars;
+                int first = voices.Speech.Count > 0 ? voices.Speech[0].StartTick : at;
+
+                IReadOnlySet<int> SpeakingAt(int tick) => carry.SpeakingAt(tick, conVars);
+
+                VoiceStatus.Replay(SpeakingAt, VoiceStatus.ReplayFrom(SpeakingAt, first, at, voices.Interval), at, voices.Interval, state.CurTime);
             }
 
             // `CTFHudObjectiveStatus::Reset` (tf_hud_objectivestatus.cpp:114-144), in its order: the flag panel, robot
@@ -426,12 +397,15 @@ public sealed class VguiHud
             ObjectiveStatus.Passtime.BallStatus.SeekReset(state);
             ObjectiveStatus.Training.Reset();
             FreezePanel.Reset();
-            ReplayItemWalk(ItemWalkBefore);
+
+            // `ShowPanel` reads the viewport's state.
+            Viewport.SetState(state);
+            SpectatorGui.RestoreItems(carry?.ItemWalk(state, Spectating?.Invoke()) ?? default, state);
 
             // SourceTV's tip is the one string `#Tip_HLTV`: nothing to replay.
-            if (!state.IsHltv && HudStepsBefore?.Invoke(state) is ({ } steps, int count))
+            if (!state.IsHltv && carry is not null)
             {
-                SpectatorGui.ReplayTips(steps, count, state);
+                SpectatorGui.RestoreTips(carry.TipChanges(state.ConVars.GetBool("cl_use_tournament_specgui")), state);
             }
         }
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
 using Tf2DemoSalvage.Core.Container;
@@ -54,6 +55,19 @@ public sealed class DemoHost : IDisposable
     private readonly Func<DemoSchema, ClientEntityList> _entities;
     private readonly List<INetMessage> _earlyBaselines = [];
     private readonly ModelPrecache _precache = new();
+    private readonly ScenePrecache _scenes = new();
+    private readonly ClientEvents _events = new();
+    private readonly Dictionary<int, string> _classNames = [];
+    private readonly DemoPlayer? _view;
+    private readonly NameTable _materials = new();
+    private readonly EscortPanels _escort = new();
+    private PlayerFog _fog = new();
+    /// <summary>`DT_Local`'s `m_skybox3d.fog.dirPrimary`, a `SENDINFO_STRUCTELEM` named with its dots.</summary>
+    private const string SkyDirectionProperty = "m_skybox3d.fog.dirPrimary";
+
+    /// <summary>The cameras the client holds; a new schema is a new client entity list, so it starts empty again.</summary>
+    private PointCameraFeed _cameras = new();
+    private ScenePointCamera[] _monitorsDrawn = [];
 
     private HashSet<object> _shared = new(ReferenceEqualityComparer.Instance);
     private EntityDecoder? _decoder;
@@ -62,8 +76,82 @@ public sealed class DemoHost : IDisposable
     private double _remainder;
     private bool _fullyConnected;
     private int _playerSlot;
+
+    /// <summary>Whether the connection is a SourceTV relay, from `svc_ServerInfo`.</summary>
+    private bool _isSourceTv;
+    private int _maxClients;
     private int _viewEntity;
+
+    /// <summary>
+    /// `cl.viewangles` before any entity list exists; once one does, the list holds it
+    /// (<see cref="ClientEntityList.SetEngineViewAngles"/>). A viewpoint before `dem_datatables` is not copied here: a signon's
+    /// `democmdinfo` is taken to be zero, which answers nothing (interpolated, not measured).
+    /// </summary>
+    private (float Pitch, float Yaw, float Roll) _viewAngles;
+
+    /// <summary>`gpGlobals->framecount`: the host frames run so far.</summary>
+    private int _frameCount;
+
+    /// <summary>
+    /// `cl.m_bPaused` (`+0x1bc`), which a recorded `svc_SetPause` sets and `cl.IsPaused()` (engine.dll `0x1800a47c0`) answers
+    /// (B949). The viewer's own pause (`demo_pause`) is not this: it holds the viewer's frame (D279).
+    /// </summary>
+    private bool _paused;
+
+    /// <summary>`cl.m_bPaused`: whether a recorded server pause holds this frame (B949).</summary>
+    public bool Paused => _paused;
+
+    /// <summary>The `Signon` and `Packet` commands read so far (<see cref="SceneGameEvent.Read"/>).</summary>
+    private int _reads;
+
+    /// <summary>The `userinfo` table by slot, as read.</summary>
+    private readonly Dictionary<int, PlayerInfo> _roster = [];
+
+    /// <summary>
+    /// The `userinfo` table by slot as read so far: who holds each slot now, which `GetPlayerName` and `GetSteamID` answer
+    /// from (`engine->GetPlayerInfo`, D283).
+    /// </summary>
+    public IReadOnlyDictionary<int, PlayerInfo> Roster => _roster;
+
+    /// <summary>`engine->GetLocalPlayer()`: `svc_ServerInfo`'s player slot plus one, or null before one is read.</summary>
+    public int? LocalPlayer { get; private set; }
+
+    /// <summary>`engine->IsHLTV()`: `svc_ServerInfo`'s `is_hltv`, false before one is read.</summary>
+    public bool IsHltv => _isSourceTv;
+
+    /// <summary>`svc_ServerInfo`'s map name as written, which `engine->GetLevelName()` answers as `maps/NAME.bsp`; null before one.</summary>
+    public string? LevelName { get; private set; }
+
+    /// <summary>The roster events read since its last change carry, shared between them.</summary>
+    private Dictionary<int, PlayerInfo>? _rosterAtEvent;
+
+    /// <summary>
+    /// The world events read since it last changed carry (<see cref="SceneGameEvent.World"/>): forgotten by a frame, a
+    /// `net_Tick`, a snapshot and `svc_ServerInfo`, each of which moves something in it.
+    /// </summary>
+    private EventWorld? _worldAtEvent;
+
+    /// <summary>The `soundprecache` table as read, which names each sound's number.</summary>
+    private readonly SoundNames _soundNames = new();
+
+    /// <summary>The precache tables as the callbacks see them (D283 group D).</summary>
+    private readonly PrecacheArrivals _precacheArrivals = new();
+
+    /// <summary>The signon's sounds, held until the first packet sound places them (<see cref="HearSounds"/>).</summary>
+    private readonly List<SceneSound> _signonSounds = [];
+
+    /// <summary>The first packet sound's tick, or null before one is read.</summary>
+    private int? _firstPacketSoundTick;
     private float _interpolation;
+
+    /// <summary>
+    /// `command_ack` (`CClientState`, offset `0x8c80`): the last packet's acknowledgement, 0 after `svc_ServerInfo`'s clear;
+    /// null only before both, so a packet that names none ends without one (B862).
+    /// </summary>
+    private int? _commandAck;
+
+    /// <summary>Entity updates applied, so a packet's end can tell whether it carried one: `m_nServerTick == m_nDeltaTick`.</summary>
+    private int _entityUpdates;
 
     /// <summary>Starts playback of a demo's commands.</summary>
     /// <param name="commands">The commands, in file order.</param>
@@ -73,23 +161,38 @@ public sealed class DemoHost : IDisposable
     /// Makes the client entity list once `dem_datatables` is read: its `ShouldInterpolate` reads the renderer's visibility,
     /// which only the caller knows.
     /// </param>
+    /// <param name="view">
+    /// `CDemoPlayer`'s view half over the same demo, this host's own: what `SCR_UpdateScreen` interpolates each frame
+    /// (finding 68). Null hands the local player no view angles.
+    /// </param>
+    /// <param name="hud">What the client's HUD carries from frame to frame (<see cref="IHostHud"/>), this host's own; null for none.</param>
     public DemoHost(
         IEnumerable<DemoCommand> commands,
         ushort protocol,
         ClientInterp client,
-        Func<DemoSchema, ClientEntityList> entities)
+        Func<DemoSchema, ClientEntityList> entities,
+        DemoPlayer? view = null,
+        IHostHud? hud = null)
     {
+        Hud = hud;
         _reader = new DemoPacketReader(commands);
         _state = new NetDecodeState { NetworkProtocol = protocol };
         _client = client;
         _entities = entities;
+        _view = view;
     }
 
-    /// <summary>The interpolation amount this frame runs under, in seconds (<see cref="RunFrame"/>).</summary>
-    public float InterpolationAmount => _interpolation;
+    /// <summary>What the client's HUD has carried to this frame, or null for a host given none.</summary>
+    public IHostHud? Hud { get; }
+
+    /// <summary>
+    /// `C_TFPlayer::GetLocalTFPlayer()->m_Shared.GetDesiredPlayerClassIndex()`: the class the local player asked for, 0 with
+    /// no local player or none sent.
+    /// </summary>
+    public int LocalDesiredClass => TryLocal(out EntityState? local) ? local!.Integer(ClientReads.DesiredClassProperty) ?? 0 : 0;
 
     /// <summary>`host_state.interval_per_tick`, from `svc_ServerInfo`.</summary>
-    public float IntervalPerTick { get; private set; } = (float)ScenePropTrack.Tf2TickInterval;
+    public float IntervalPerTick { get; private set; } = (float)SceneMath.Tf2TickInterval;
 
     /// <summary>`host_tickcount` (`0x1807571c8`).</summary>
     public int HostTickCount { get; private set; }
@@ -97,8 +200,24 @@ public sealed class DemoHost : IDisposable
     /// <summary>The client tick (`cl+0x1b4`, `0x180538a14`).</summary>
     public int ClientTick { get; private set; }
 
+    /// <summary>The last frame's `gpGlobals->curtime`, which its render draws at (`OnRenderStart`).</summary>
+    public float CurTime { get; private set; }
+
+    /// <summary>
+    /// The last frame's `gpGlobals->frametime`, which its client-side animation, thinks and simulation advance by: 0 while
+    /// a recorded `svc_SetPause` holds (`GetFrameTime`, engine.dll `0x1800a4040`; B949).
+    /// </summary>
+    public float FrameTime { get; private set; }
+
     /// <summary>The last `net_Tick`'s tick.</summary>
     public int ServerTick { get; private set; }
+
+    /// <summary>
+    /// `g_ClientGlobalVariables.tickcount` (`0x180470a68` in the imported build, finding 118), the last value written: the
+    /// client tick at each host tick and by `CL_ReadPackets` unless paused, a packet's `net_Tick` by `ProcessTick`. What the
+    /// local player's simulation guard compares (B958).
+    /// </summary>
+    public int TickCount { get; private set; }
 
     /// <summary>The demo tick being played (`GetPlaybackTick`, `0x180073230`).</summary>
     public int PlaybackTick => _reader.PlaybackTick(HostTickCount);
@@ -118,11 +237,377 @@ public sealed class DemoHost : IDisposable
     /// <summary>The client entities, once `dem_datatables` is read.</summary>
     public ClientEntityList? Entities { get; private set; }
 
+    /// <summary>The decoder, once `dem_datatables` is read.</summary>
+    internal EntityDecoder? Decoder => _decoder;
+
+    /// <summary>
+    /// Reads every command to `dem_stop` (or the commands' end) as a skip from the start reads them, a frame at a time:
+    /// nothing waits for its tick and prediction does not run (`IsSkipping`).
+    /// </summary>
+    internal void ReadToEnd()
+    {
+        _reader.SkipToTick(int.MaxValue);
+        while (!Stopped)
+        {
+            RunFrame(IntervalPerTick);
+        }
+    }
+
+    /// <summary>
+    /// What this frame's `InterpolateViewpoint` set (finding 68): the view `SCR_UpdateScreen` hands the camera and the local
+    /// player's `pl.v_angle`, one call a rendered frame on the client's one `demoplayer`; null while it sets nothing.
+    /// </summary>
+    public RecordedView? Viewpoint { get; private set; }
+
+    /// <summary>
+    /// What the HUD, camera and effects read this frame off the entities received (D283 group B): `TFGameRules()`, the
+    /// player and objective resources, the teams, the timers, the buildings and the rest are client entities, read where
+    /// they stand when drawn. Read again after each packet's entities, the cap pulse stamped at the packet's tick
+    /// (the receive stamps it); null before the first. Its players are empty: they are the entity list's (group A).
+    /// </summary>
+    public HostFrame? Frame { get; private set; }
+
+    /// <summary>The server's replicated convars as read: every `net_SetConVar` so far, Valve's defaults before any.</summary>
+    public ServerConVars ConVars { get; private set; } = new();
+
+    /// <summary>Whether the server has the spectator GUI open: the last `specgui` `VGUIMenu` read (B516).</summary>
+    public bool SpectatorGuiShown { get; private set; }
+
+    /// <summary>The game events, HUD user messages and the demo's own sounds read, kept for the HUD's reach (D283 group C).</summary>
+    public HudHeard HudHeard { get; } = new();
+
+    /// <summary>
+    /// Every one of the demo's own sounds (`svc_Sounds`) read since the file's start, in tick order,
+    /// never forgotten (D283 group G): a played frame takes its span (<see cref="SceneSound.Span"/>), and what a
+    /// skip still dispatches and a seek's deck deals reach back further. `CClientState::ProcessSounds` (engine.dll x64
+    /// `0x1801f98b0`) queues each and `CL_DispatchSounds` (`0x18008bb10`) hands the queue on once a frame and empties it, so
+    /// this is above Valve only in what it retains.
+    /// </summary>
+    public IReadOnlyList<SceneSound> Sounds => _sounds;
+
+    private readonly ChunkedList<SceneSound> _sounds = [];
+
+    /// <summary>The corpses the received entities have created, in creation order (D283 group F).</summary>
+    public CorpseFeed Corpses { get; private set; } = new();
+
+    /// <summary>
+    /// The prop tracks' client state (<see cref="PropFeed"/>): its per-class facts so far, the `CTFWearable` classes, whose
+    /// model is their creation model validated (`tf_item_wearable.cpp:452-516`), and those that bone-merge themselves.
+    /// </summary>
+    internal PropFeed? Props { get; private set; }
+
+
+    /// <summary>
+    /// A packet's inputs to the attribute provision and vision step, as it is applied (D283 group G): a received `m_iState`
+    /// first, then each entity's facts (<see cref="TfWeaponModels.Packet"/>). Nothing runs before the install's facts exist.
+    /// </summary>
+    private void ProvisionReceived(List<DecodedEntity> applied)
+    {
+        if (Entities?.Install?.Invoke() is not { } install || _table is null)
+        {
+            return;
+        }
+
+        TfWeaponModels weapons = Props!.Weapons;
+        if (weapons.Step is null)
+        {
+            // A cache every copy reads and none owns (B870), as every checkpoint shares it.
+            _shared.Add(install);
+        }
+
+        weapons.UseFacts(install);
+        weapons.StatesReceived(applied, _table, Props.CombatWeapons);
+
+        weapons.Packet(applied, WeaponContextFor(install), Props.PredictsForOwner, Props.CombatWeapons);
+    }
+
+    /// <summary>The recording as a weapon update on the host finds it: its model state is the host entity's (D295).</summary>
+    private WeaponContext WeaponContextFor(IModelFacts install) => new(
+        _table!, _precache, _state.NetworkProtocol, _playerSlot, _isSourceTv, _conVars.Lookup(), install, Props!.Weapons, Entities);
+
+    /// <summary>
+    /// `CTFWeaponBase::UpdateModelIndex` for one TF weapon in the packet's `PostDataUpdate`s (`tf_weaponbase.cpp:3455-3484`),
+    /// with the flags the last render computed; its update is kept for the frame's `OnDataChanged` (<see cref="ProvisionDataChanged"/>).
+    /// </summary>
+    /// <returns>The model wanted, null when nothing can name one; and whether it is the world model's branch.</returns>
+    private (string? Model, bool World) WeaponModel(ClientEntity entity, EntityState state, IReadOnlyList<DecodedProperty> received)
+    {
+        int? owner = _table!.Resolve(state.WeaponOwnerHandle());
+        bool firstPerson = TfWeaponModels.OwnerInFirstPerson(owner, _table, _playerSlot, _isSourceTv);
+        if (Entities?.Install?.Invoke() is not { } install || Props is not { Weapons.Step: not null })
+        {
+            return (null, !firstPerson);
+        }
+
+        if (state.JustCreated)
+        {
+            // A new object's `m_nModelIndex` and `m_iCachedModelIndex` are the constructor's (`tf_weaponbase.cpp:335`).
+            entity.ModelPath = null;
+            entity.ClientModelIndex = null;
+            entity.CachedWorldModel = null;
+        }
+
+        WeaponCall call = new(state, entity, owner, firstPerson, WeaponContextFor(install));
+        TfWeaponModels.NoteViewModel(ref call, received);
+        string? desired = Props.Weapons.BeforeLatch(ref call);
+        Props.WeaponCalls[entity.Index] = call;
+        return (desired, !firstPerson);
+    }
+
+    /// <summary>
+    /// Each updated entity's `ValidateModelIndex` in its `PostDataUpdate` (`c_baseentity.cpp:2609`), with the flags the last
+    /// render computed, and what every later draw chooses among (<see cref="ClientEntity.Vision"/>).
+    /// </summary>
+    /// <remarks>
+    /// A wearable or ammo pack first sets `m_nModelIndex = GetWorldModelIndex()` (`tf_item_wearable.cpp:510-516`,
+    /// `c_tf_ammo_pack.cpp:112-118`), whose `m_nWorldModelIndex` is the creating update's model, kept by its creating
+    /// `OnDataChanged` (`tf_item_wearable.cpp:796-806`) and untranslated in the creating update's own validation
+    /// (<see cref="VisionModels.AtCreation"/>). Every entity but a player then takes an `m_nModelIndexOverrides` entry the
+    /// flags select (`c_baseentity.cpp:2494-2532`). A TF weapon's `m_nModelIndex` is its own `UpdateModelIndex`'s
+    /// (<see cref="WeaponModel"/>); the pointer is set to the override, or back to `m_nModelIndex`, alone.
+    /// </remarks>
+    private void ValidateModels(List<DecodedEntity> applied)
+    {
+        if (Entities is null || _table is null || Props is null)
+        {
+            return;
+        }
+
+        TfWeaponModels weapons = Props.Weapons;
+        int protocol = _state.NetworkProtocol;
+        foreach (DecodedEntity decoded in applied)
+        {
+            if (decoded.UpdateType is not (EntityUpdateType.Enter or EntityUpdateType.Delta)
+                || !_table.TryGet(decoded.EntityIndex, out EntityState? state)
+                || Entities.Get(decoded.EntityIndex) is not { IsPlayer: false } entity)
+            {
+                continue;
+            }
+
+            if (entity.IsTfWeapon)
+            {
+                entity.Vision = TfWeaponModels.VisionOf(state, null, false, false, null, _precache, protocol, _table);
+                if (entity.ClientModelIndex is { } index)
+                {
+                    entity.ModelPath = TfWeaponModels.ModelIndexOverride(state, _precache, protocol, weapons.VisionFlags) ?? index;
+                }
+
+                continue;
+            }
+
+            bool translates = weapons.TranslatesEachDraw.Contains(state.ClassId);
+            string? creationModel = translates ? weapons.CreationModel(state, entity.ModelPath) : null;
+            entity.Vision = TfWeaponModels.VisionOf(
+                state,
+                creationModel,
+                translates,
+                weapons.Wearables.Contains(state.ClassId),
+                // "" for a wire index no table holds: `SetModelByIndex` of it is the NULL model (B873 review 8, item 3).
+                entity.ModelPath ?? string.Empty,
+                _precache,
+                protocol,
+                _table);
+            entity.ModelPath = TfWeaponModels.Validated(
+                state, entity.ModelPath, entity.Vision, _table, weapons.VisionFlags, weapons.WeaponVisionFlags);
+        }
+    }
+
+    /// <summary>
+    /// An entity's `ValidateModelIndex` at its draw (`c_baseanimating.cpp:3194-3196`): its choices
+    /// (<see cref="ClientEntity.Vision"/>) by this render's flags (<see cref="RenderVision"/>).
+    /// </summary>
+    /// <param name="entity">The entity drawn.</param>
+    /// <returns>The model drawn; "" for the NULL pointer, null for none.</returns>
+    public string? DrawnModel(ClientEntity entity)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        if (entity.Vision is not { } choices || _table is null)
+        {
+            return entity.ModelPath;
+        }
+
+        (int vision, int weaponVision) = RenderVision;
+        return choices.Resolve(
+            entity.ModelPath ?? string.Empty, vision, weaponVision, TfWeaponModels.ParachuteActive(choices, _table));
+    }
+
+    /// <summary>
+    /// `g_nLocalPlayerVisionFlags` and its weapons check as this render computed them, without the watcher's
+    /// `tf_spectate_pyrovision` (<see cref="LocalVisionFlags.With"/>); null before the install's facts.
+    /// </summary>
+    public LocalVisionFlags? VisionFlags => Props?.Weapons.Step?.Flags;
+
+    /// <summary>
+    /// `g_nLocalPlayerVisionFlags` and `g_nLocalPlayerVisionFlagsWeaponsCheck` as this render's `UpdateLocalPlayerVisionFlags`
+    /// computed them, with the watcher's `tf_spectate_pyrovision` as it read it (<see cref="ClientEntityList.ClientConVars"/>);
+    /// 0 before the install's facts.
+    /// </summary>
+    public (int Vision, int WeaponVision) RenderVision => (Props?.Weapons.VisionFlags ?? 0, Props?.Weapons.WeaponVisionFlags ?? 0);
+
+    /// <summary>
+    /// The frame's `OnDataChanged`s as far as provision goes (`attribute_manager.cpp:146-160`, `econ_entity.cpp:285-307`),
+    /// each queued entity once in the queue's order, after this render's vision flags (<see cref="RunFrame"/>).
+    /// </summary>
+    private void ProvisionDataChanged()
+    {
+        if (Props?.Weapons is not { Step: not null } weapons || Entities is null || _table is null)
+        {
+            return;
+        }
+
+        foreach (ClientEntity queued in Entities.QueuedDataChanges())
+        {
+            if (queued.IsPlayer && _table.TryGet(queued.Index, out EntityState? player))
+            {
+                weapons.PlayerChanged(player);
+            }
+
+            weapons.DataChanged(queued.Index);
+
+            // `C_BaseCombatWeapon::OnDataChanged` after the whole of `PostDataUpdate` (`c_basecombatweapon.cpp:134-164`).
+            if (Props.WeaponCalls.Remove(queued.Index, out WeaponCall call) && weapons.AfterUpdate(ref call) is { } world)
+            {
+                queued.ModelPath = world;
+                Entities.SetModelPointer(queued, CurTime);
+            }
+        }
+
+        // A weapon's update not queued this frame — released before it — asks nothing more.
+        Props.WeaponCalls.Clear();
+        weapons.DataChangedDone();
+
+        // Each player's `m_Providers` is his own: an item's `OnDataChanged` changes its owner's list, queued or not.
+        foreach (ClientEntity player in Entities.All)
+        {
+            if (player.IsPlayer)
+            {
+                player.Providers = weapons.Providers(player.Index);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Each queued medigun's `CWeaponMedigun::OnDataChanged` (<see cref="ClientMedigun"/>), in the data-change queue, with its
+    /// fields as the packets left them; the frame's sound acts are stamped with its playback tick.
+    /// </summary>
+    private void MedigunsDataChanged()
+    {
+        if (Entities is not { } list || _table is null)
+        {
+            return;
+        }
+
+        list.FrameTick = PlaybackTick;
+        foreach (ClientEntity queued in list.QueuedDataChanges())
+        {
+            if (queued.Medigun is { } medigun && _table.TryGet(queued.Index, out EntityState? state))
+            {
+                medigun.DataChanged(list, new MedigunSent(
+                    state.Integer(HealBeamFeed.HealingKey) is > 0,
+                    _table.Resolve(state.Integer(HealBeamFeed.TargetKey)),
+                    _table.Resolve(state.Integer(LastTargetKey)),
+                    _table.Resolve(state.Integer(OwnerKey)),
+                    state.ItemDefinitionIndex(),
+                    state.Integer(ResetParityKey) is > 0,
+                    state.Integer(ResistTypeKey) ?? 0));
+            }
+        }
+    }
+
+    /// <summary>`m_hLastHealingTarget` (`tf_weapon_medigun.cpp:155`).</summary>
+    private const string LastTargetKey = "DT_WeaponMedigun.m_hLastHealingTarget";
+
+    /// <summary>`m_nChargeResistType` (`tf_weapon_medigun.cpp:154`).</summary>
+    private const string ResistTypeKey = "DT_WeaponMedigun.m_nChargeResistType";
+
+    /// <summary>`m_bResetParity` (`tf_weaponbase.cpp:213`).</summary>
+    internal const string ResetParityKey = "DT_TFWeaponBase.m_bResetParity";
+
+    /// <summary>`m_hOwnerEntity`.</summary>
+    private const string OwnerKey = "DT_BaseEntity.m_hOwnerEntity";
+
+    /// <summary>What the client's mediguns did to their sound patches (D283), frame by frame.</summary>
+    public MedigunSoundFeed MedigunSounds { get; } = new();
+
+    /// <summary>What the crit boosts left outside any player: every demo charge's crit, and the effects fading (D283).</summary>
+    public CritBoostFeed CritBoosts { get; } = new();
+
+    /// <summary>An entity as a corpse's gear is walked (<see cref="PlayerChild.Describe"/>).</summary>
+    private PlayerChild Child(EntityState state) => PlayerChild.Describe(
+        _table!,
+        state,
+        Props!.Weapons.CreatedModel(state),
+        Props.Weapons.Wearables.Contains(state.ClassId),
+        Props.MergesItself.Contains(state.ClassId),
+        _precache,
+        _state.NetworkProtocol);
+
+    /// <summary>
+    /// The watcher's settings, whose HUD reach <see cref="HudHeard"/> keeps (D220): the feed that hears this host hands its
+    /// own each frame, so a longer `hud_deathnotice_time` keeps what its longer window asks for.
+    /// </summary>
+    public WindowSettings HudReach { get; set; } = new();
+
+    /// <summary>`m_iCurrentCP`: the point the local player last started touching, or -1.</summary>
+    public int TouchedPoint { get; private set; } = -1;
+
+    /// <summary>
+    /// The local player's `m_audio` as its last data change handed it to the soundscape system (`Soundscape_Update`), or
+    /// null before one carrying an index. The system's own early return on an unchanged index and entity is the mixer's.
+    /// </summary>
+    public SceneSoundscape? Soundscape { get; private set; }
+
+    /// <summary>
+    /// The fog the last <see cref="RenderView"/>'s last `EnableWorldFog` drew through, the main world pass's, or null for none
+    /// or not drawn. Under water refracting it is `CRefractionView`'s; the main underwater pass draws with the volume's fog
+    /// (<see cref="ViewGates.WorldFogCalls"/>).
+    /// </summary>
+    public SceneFog? WorldFog { get; private set; }
+
+    /// <summary>The fog the last <see cref="RenderView"/>'s `Enable3dSkyboxFog` drew the 3D sky through, or null for none or not drawn.</summary>
+    public SceneFog? SkyFog { get; private set; }
+
+    /// <summary>
+    /// The monitors the last <see cref="RenderView"/>'s `DrawMonitors` drew (`viewrender.cpp:3240-3293`), in its order, the last the one left in the
+    /// target: every active, non-dormant camera newest-constructed first (<see cref="PointCameraFeed.Walk"/>), less a fogged
+    /// one with no local player, which `DrawOneMonitor` returns from before drawing (`:3183-3186`). Each carries the world
+    /// fog it drew through in <see cref="ScenePointCamera.DrawnFog"/>: a
+    /// fogged camera's through the local player's fog state (<see cref="PlayerFog.Monitor"/>), an unfogged one's the
+    /// player's own, null for none.
+    /// </summary>
+    public IReadOnlyList<ScenePointCamera> MonitorsDrawn => _monitorsDrawn;
+
+    /// <summary>`CTFHudEscort`'s state for a team, as the train watchers received have left it.</summary>
+    /// <param name="team">`m_nTeam`.</param>
+    /// <returns>The panel's state.</returns>
+    public SceneEscort EscortFor(int team) => _escort.For(team);
+
+    /// <summary>`env_tonemap_controller`'s overrides as each received packet left them.</summary>
+    public TonemapFeed Tonemap { get; } = new();
+
+    /// <summary>`shadow_control`'s globals as each received packet left them.</summary>
+    public ShadowControlFeed ShadowControl { get; } = new();
+
+    /// <summary>The `env_sun` overlays as each received packet left them.</summary>
+    public SunFeed Suns { get; } = new();
+
+    /// <summary>The cameras `DrawMonitors` walks, as each received packet left them (B511).</summary>
+    public PointCameraFeed PointCameras => _cameras;
+
     /// <summary>The received entity state, once `dem_datatables` is read.</summary>
     public EntityStateTable? Table => _table;
 
+    /// <summary>
+    /// Prediction's inputs as read (D283 group E): each `dem_usercmd` and each packet's acknowledgement, at the tick the
+    /// read places it (`EntityStateTable.ReadAt`).
+    /// </summary>
+    public CommandBuffer Input { get; } = new();
+
     /// <summary>`MINIMUM_TICK_INTERVAL` (`const.h:32`), a double.</summary>
     private const double MinimumTickInterval = 0.001;
+
+    /// <summary>`sv_client_predict`, which `cl_predict` is bounded by (`cdll_bounded_cvars.cpp:36-48`).</summary>
+    private const string ClientPredictConVar = "sv_client_predict";
 
     /// <summary>`MAXIMUM_TICK_INTERVAL` (`const.h:33`), a double.</summary>
     private const double MaximumTickInterval = 0.1;
@@ -176,6 +661,28 @@ public sealed class DemoHost : IDisposable
     {
         RequireFrameTime(frameTime, nameof(frameTime));
 
+        // The HUD streams are kept for the watcher's HUD reach: above Valve only in what is retained (`HudHeard`).
+        HudHeard.Forget(PlaybackTick - WindowReach.HudTicks(HudReach, IntervalPerTick));
+
+        _frameRan = false;
+        _playersBuilt = null;
+
+        // A new frame, not rendered yet (RenderView, RenderHeld).
+        _rendered = null;
+        _preRender = null;
+
+        // `gpGlobals->framecount`, `host_framecount`, once a host frame: `CalcIsAttackCritical` rolls once per value
+        // (`tf_weaponbase.cpp`), comparing it with the weapon's last check frame, 0 on a new weapon. So the first frame's
+        // count is 1, not 0, and every list takes the host's count, including one built later in the frame (an engine
+        // global). Where in the frame it moves is not read (interpolated).
+        _frameCount++;
+        if (Entities is { } counted)
+        {
+            counted.FrameCount = _frameCount;
+            counted.ConVars = ConVars;
+            counted.ForgetFiredEvents();
+        }
+
         // `FRAME_START` runs before the frame's ticks (`CEngine::Frame` before `HostState_Frame`), and there
         // `CheckCLInterpChanged` hands every variable the amount (`cdll_client_int.cpp:2344`, `c_baseentity.cpp:6443-6465`):
         // a bound read by this frame's packets applies from the next frame.
@@ -194,6 +701,10 @@ public sealed class DemoHost : IDisposable
         for (int tick = 0; tick < ticks; tick++)
         {
             HostTickCount++;
+
+            // `_Host_RunFrame` (`0x1801a4570` in the imported build, single-threaded host) writes
+            // `g_ClientGlobalVariables.tickcount` from the client tick before each tick's `_Host_RunFrame_Client`, paused or not.
+            TickCount = ClientTick;
             RunFrameClient();
         }
 
@@ -204,13 +715,433 @@ public sealed class DemoHost : IDisposable
             RunFrameClient();
         }
 
-        // `OnRenderStart`: the interpolation, the data-change events, then `SimulateEntities` (`cdll_client_int.cpp:2156`,
-        // `:2194`, `:2207`).
-        ClientFrameClock frame = new((ClientTick * IntervalPerTick) + (float)_remainder, _interpolation, LastTimeStamp);
-        Entities?.InterpolateServerEntities(frame, interpolate: true, extrapolate: true);
-        Entities?.ProcessOnDataChangedEvents();
-        Entities?.Simulate(frame, (float)frameTime);
+        // `CL_RunPrediction` after the frame's ticks, skipped only while the demo skips (D205, engine `0x180092710`), then
+        // `interpolation_amount`, the remainder over the interval (finding 118, item 5). `cl_predict` is the server's
+        // `sv_client_predict` unless that is -1, when TF2's client holds 1: on wherever it is not 0.
+        if (Entities is { } predicted)
+        {
+            predicted.ClientPredicts = _conVars.GetBool(ClientPredictConVar);
+            predicted.IntervalPerTick = IntervalPerTick;
+            predicted.InterpolationFraction = (float)(_remainder / IntervalPerTick);
+            if (!_reader.IsSkipping)
+            {
+                // Nothing writes `tickcount` between the ticks and this call (`_Host_RunFrame`, `0x1801a4570` in the imported
+                // build), so it is the last value written (finding 118).
+                predicted.RunPrediction(PlaybackTick, TickCount);
+            }
+        }
+
+        // Paused (B949): `_Host_RunFrame` sets `insimulation = IsPaused()` (`0x1801a6662`-`0x1801a6670`), so `GetTime`
+        // (`0x1800a4320`) leaves the remainder out, and `GetFrameTime` (`0x1800a4040`) answers 0.
+        FrameTime = _paused ? 0f : (float)frameTime;
+        ClientFrameClock frame = new((ClientTick * IntervalPerTick) + (_paused ? 0f : (float)_remainder), _interpolation, LastTimeStamp);
+        CurTime = frame.CurTime;
+        _frameClock = frame;
+        _worldAtEvent = null;
+
+        // `SCR_UpdateScreen` runs `InterpolateViewpoint` before `FRAME_RENDER_START` (finding 68): `SetViewOrigin`,
+        // `SetViewAngles`, then `SetLocalViewAngles`, the local player's `pl.v_angle` (engine.dll `0x180072180`, vtable
+        // `+0x48`, `+0x58`, `+0x68`). While it answers nothing the engine sets nothing.
+        Viewpoint = _view?.InterpolateViewpoint(DrawnTick);
+        if (Viewpoint is { } viewpoint && Entities is { } list)
+        {
+            list.SetView(viewpoint.Origin, viewpoint.Angles, frame.CurTime);
+            list.LocalViewAngles = (viewpoint.LocalAngles.Pitch, viewpoint.LocalAngles.Yaw, viewpoint.LocalAngles.Roll);
+        }
+
+        // `OnRenderStart`: `UpdateLocalPlayerVisionFlags` once per render (`cdll_client_int.cpp:2151`, its only caller), then
+        // the interpolation, the client-side animation, the data-change events and `SimulateEntities` (`:2156`, `:2189`,
+        // `:2194`, `:2207`). An `OnDataChanged` that registers a provider is seen by the next render's flags, not this one's.
+        // `GetVisionFilterFlags` reads the watcher's `tf_spectate_pyrovision` there (`c_tf_player.cpp:8080-8087`). The render
+        // before's flags are what a wearable not validated since chose, which a corpse made this frame copies.
+        (int Vision, int WeaponVision) renderBefore = RenderVision;
+        Props?.Weapons.UpdateVisionFlags(
+            LocalVisionFlags.IsTrue(Entities?.ClientConVars?.Invoke(LocalVisionFlags.SpectatePyrovision)));
+        // `engine->IsPaused()` clears `s_bInterpolate` and extrapolation (`c_baseentity.cpp:3226-3229`, `:3257`; B949).
+        Entities?.InterpolateServerEntities(frame, interpolate: !_paused, extrapolate: !_paused);
+
+        // `view->OnRenderStart()` (`cdll_client_int.cpp:2184`) runs `SetUpViews` (`view.cpp:503`), whose `GetZFar`
+        // (`:598-622`, `:633`) reads `GetFogParams()->farz`, `&m_CurrentFog`: before this frame's data changes and
+        // `UpdateFogController` (`:2194`, `:2207`). A player created this frame is a new, zeroed entity whose
+        // `DataChanged(created)` has not run yet: its farz is 0, which `GetZFar` does not take (`view.cpp:609-615`).
+        float farZ = TryLocal(out _) && Entities!.Get(_playerSlot + 1) is { DataChangeEventCreated: false } ? _fog.Current.FarZ : 0;
+        FogFarZ = farZ > 0 ? farZ : null;
+        Entities?.UpdateClientSideAnimations(frame, FrameTime, ClientTick, _table, _conVars.GetBool(LoserState.AlwaysLoserConVar));
+
+        // `C_BasePlayer::OnDataChanged`, local player only: `Soundscape_Update( m_Local.m_audio )`, then
+        // `FogControllerChanged` on a new handle (`c_baseplayer.cpp:1025-1056`).
+        bool hasLocal = TryLocal(out EntityState? local);
+        if (hasLocal && Entities!.Get(_playerSlot + 1) is { DataChangeEventQueued: true } changed)
+        {
+            Soundscape = SceneSoundscape.Of(local!) ?? Soundscape;
+            (int? handle, FogParams? controller) = FogController(local!);
+            _fog.DataChanged(handle, controller, changed.DataChangeEventCreated, frame.CurTime);
+        }
+
+        ProvisionDataChanged();
+        MedigunsDataChanged();
+        Entities?.ProcessOnDataChangedEvents(frame.CurTime, _received ??= ReceivedOf);
+
+        // `C_TFRagdoll::OnDataChanged( DATA_UPDATE_CREATED )` in the same queue (`cdll_client_int.cpp:2194`): each corpse this
+        // frame's packets created, from the player as they all left him (`c_tf_player.cpp:1157-1266`). TF2 builds none created
+        // while a demo skips (`:1190-1193`); this builds every one, above Valve (D250), and the host never skips.
+        if (_table is { } described)
+        {
+            // No delegate made in a frame that builds none; none is cached either, as a checkpoint shares delegates (`StateCopy`).
+            Corpses.DataChanged(
+                described,
+                _playerSlot,
+                Corpses.Building ? Child : null,
+                (renderBefore, RenderVision),
+                PlaybackTick,
+                Corpses.Building ? player => Entities?.Get(player)?.PlayerPose() : null);
+        }
+
+        // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`), the local
+        // player's running `UpdateFogController` (`c_baseplayer.cpp:2174-2180`). The render's fog is RenderView's.
+        Entities?.PerformThinkFunctions(frame.CurTime, FrameTime, PlaybackTick);
+        Entities?.Simulate(frame, FrameTime);
+        if (hasLocal)
+        {
+            (int? handle, FogParams? controller) = FogController(local!);
+            _fog.Update(handle, controller, frame.CurTime);
+        }
+
+        // `engine->FireEvents()` (`cdll_client_int.cpp:2215`), on the frame's clock: `GetTime` adds the remainder outside
+        // simulation. Only the player animation event has a receiver here yet.
+        _events.RunDue(frame.CurTime, _fullyConnected, this, static (host, effect, tick) => host.Fire(effect, tick));
+
+        // The view sets bones up after the events, which is where a minigun's barrel turns and a missing sequence becomes 0.
+        Entities?.StandardBlendingRules(FrameTime);
+
+        // `CProxyModelGlowColor::OnBind` as his weapon is drawn, which keeps `m_bChargeGlowing` (`c_tf_player.cpp:2061-2109`).
+        if (LocalDemoman is { ChargeGlow: { } glow } demoman && ReceivedOf(demoman) is { } bound)
+        {
+            glow.Bind(bound, frame.CurTime, Entities!.CritRules.WeaponCrits);
+        }
+
+        // What this frame's prediction, animation and `Simulate`s played (`ClientEntityList.FiredEvents`): sounds only, each
+        // carrying the phase it falls in, so making them here moves none.
+        Entities?.ClientSounds?.Frame(this);
+
+        // What this frame's data changes wiped and its events shot, in the order the events fired.
+        Entities?.ClientDecals?.Frame(this);
+
+        // The HUD paints after the frame; only a frame that ran a tick read anything new for it.
+        if (ticks > 0)
+        {
+            Hud?.HearFrame(this);
+        }
+
+        _frameRan = true;
     }
+
+    /// <summary>The local player while he is a demoman, the one class the charge glow is stepped for.</summary>
+    private ClientEntity? LocalDemoman => Entities?.Get(_playerSlot + 1) is { PlayerClass: LocalChargeGlow.Demoman } local ? local : null;
+
+    /// <summary>The local player's charge-glow cool-down as this frame bound it (<see cref="LocalChargeGlow.Glow"/>); null for none.</summary>
+    public float? ChargeGlow => LocalDemoman?.ChargeGlow?.Glow;
+
+    /// <summary>
+    /// The fog `CViewRender::RenderView` draws after the last <see cref="RunFrame"/>, on its `curtime` and the local player's
+    /// `EyeAngles()` (<see cref="ClientEntityList.LocalEyeAngles"/>), in the engine's order: `DrawMonitors` (`viewrender.cpp:2074-2081`), then the 3D sky's view, which
+    /// `AddViewToScene` draws at once (`:2101-2104`, `CSimpleRenderExecutor::AddView` `:924-929`) and whose `DrawInternal`
+    /// runs `Enable3dSkyboxFog` (`:4894`), then `ViewDrawScene`'s `EnableWorldFog` (`:2119`, `:4708-4735`). Sets
+    /// <see cref="MonitorsDrawn"/>, <see cref="SkyFog"/> and <see cref="WorldFog"/>; each `EnableWorldFog` writes the
+    /// blend's normalisation back, so a frame not drawn writes nothing.
+    /// </summary>
+    /// <param name="gates">
+    /// The freeze frame, which draws none of the three (`:2059-2067`); the monitors' test; the 3D sky's visibility, to which
+    /// the host adds a local player and `m_skybox3d.area != 255` (`PreRender3dSkyboxWorld`, `:4843-4863`); and how many times
+    /// the main view calls `EnableWorldFog` (<see cref="ViewGates.WorldFogCalls"/>), the last of which is published.
+    /// A monitor's own view decides its own eye in a fog volume (`DrawOneMonitor`'s `ViewDrawScene`, `:3224`, through
+    /// `DrawWorldAndEntities`' `GetVisibleFogVolume`, `:2668`), which the host does not model: every monitor draws through
+    /// `EnableWorldFog` (finding 118).
+    /// </param>
+    public void RenderView(ViewGates gates)
+    {
+        _preRender = _fog.Drawable;
+        Draw(gates);
+    }
+
+    /// <summary>
+    /// A frame the viewer holds still, D279 (`docs/memory/a-paused-frame-is-frozen.md`, above Valve, which renders every frame):
+    /// with the gates last rendered, nothing; with others, what this frame's <see cref="RenderView"/> would have drawn with
+    /// them, from the fog state before that render and on a copy of it, so no blend normalisation, sky direction or fog
+    /// colour is written back.
+    /// </summary>
+    public void RenderHeld(ViewGates gates)
+    {
+        if (gates == _rendered)
+        {
+            return;
+        }
+
+        // A frame run without a render has nothing written back yet: its state now is its state before a render.
+        _preRender ??= _fog.Drawable;
+        PlayerFog held = _fog;
+        _fog = held.Copy();
+        _fog.Drawable = _preRender.Value;
+        Draw(gates);
+        _fog = held;
+    }
+
+    /// <summary>
+    /// The gates <see cref="RenderView"/> or <see cref="RenderHeld"/> last drew this frame with; null before the frame's first.
+    /// </summary>
+    private ViewGates? _rendered;
+
+    /// <summary>The fog state before this frame's <see cref="RenderView"/>; null before it, as <see cref="RunFrame"/> leaves it.</summary>
+    private (FogParams, (float, float, float), (float, float, float)?)? _preRender;
+
+    /// <summary>The render <see cref="RenderView"/> and <see cref="RenderHeld"/> share.</summary>
+    private void Draw(ViewGates gates)
+    {
+        _rendered = gates;
+        if (gates.Frozen)
+        {
+            _monitorsDrawn = [];
+            SkyFog = null;
+            WorldFog = null;
+            ClearFogColor = null;
+            return;
+        }
+
+        bool hasLocal = TryLocal(out EntityState? local);
+        // `GetFogColor`'s `pbp->EyeVectors` (`viewrender.cpp:1560`, `:1764`): `EyeAngles()`, in the world (B936).
+        // `hasLocal` holds the entity at `_playerSlot + 1`, which is `LocalPlayer` wherever either is set.
+        (float Pitch, float Yaw) eye = hasLocal && Entities!.Get(Entities.LocalPlayer) is { } player
+            ? Entities.LocalEyeAngles(player)
+            : default;
+        _monitorsDrawn = gates.DrawMonitors ? DrawMonitors(hasLocal, CurTime, eye) : [];
+        SkyFog = hasLocal && gates.Skybox3dVisible && local!.Skybox3dArea() != NoSkyArea
+            ? _fog.Sky(local.SkyboxFogParams(), eye)
+            : null;
+
+        // `ViewDrawScene`'s clear to the fog colour (`:1417-1424`, `SetClearColorToFogColor` `:754-768`) reads the render
+        // context's last fog colour before `DrawWorldAndEntities` (`:1434`) adds any view, so before every world fog call.
+        ClearFogColor = _fog.FogColor;
+
+        // Each call normalises the blend's direction again; the last is the main world pass's (ViewGates.WorldFogCallsFor).
+        WorldFog = null;
+        for (int call = 0; hasLocal && call < gates.WorldFogCalls; call++)
+        {
+            WorldFog = _fog.World(CurTime, eye);
+        }
+    }
+
+    /// <summary>
+    /// `GetZFar`'s fog half (`view.cpp:598-622`): the local player's `m_CurrentFog.farz` as `SetUpViews` read it at this frame's
+    /// render start, when the engine takes it: `farz` above 0 (`:609-615`), and `r_farz` below 1, which is the presentation's.
+    /// Null with no local player, with a player created this frame (zeroed) or with `farz` at or below 0: the engine then
+    /// falls back to `r_mapextents · 1.73205080757f` or `r_farz`, both the presentation's (`TickFeeds.MainViewFarZ`).
+    /// </summary>
+    public float? FogFarZ { get; private set; }
+
+    /// <summary>
+    /// The colour `SetClearColorToFogColor` (`viewrender.cpp:754-768`) would clear the main view to this frame: the render
+    /// context's fog colour after the monitors and the 3D sky, which is the previous frame's last when neither set one;
+    /// null before any fog was drawn. Used only when `ViewDrawScene` clears to fog (no 3D sky drawn, the sky not visible,
+    /// radial vis, `:1417-1424`), which the renderer decides; its HDR scale is the renderer's too. Null on a frozen frame,
+    /// which draws no main view. The engine reads it back as <c>unsigned char ucFogColor[3]</c> (`:756-758`); the float to
+    /// byte conversion `FogColor3fv` makes is not in the SDK, so it is left to the renderer (`WorldRenderer.RadialVisFogClear`,
+    /// through its `FogConstants.StoredByte`), which decides the clear too (`WorldRenderer.ClearsMainViewToFog`).
+    /// </summary>
+    public (float Red, float Green, float Blue)? ClearFogColor { get; private set; }
+
+    /// <summary>`m_skybox3d.area`'s "no 3D sky" (`viewrender.cpp:4859`, `playerlocaldata.cpp:243`).</summary>
+    private const int NoSkyArea = 255;
+
+    /// <summary>The local player, when the client has him and the table holds his state.</summary>
+    private bool TryLocal(out EntityState? local)
+    {
+        local = null;
+        return Entities?.Get(_playerSlot + 1) is not null && _table is not null && _table.TryGet(_playerSlot + 1, out local);
+    }
+
+    /// <summary>
+    /// `DrawMonitors` before the main view (`viewrender.cpp:2074-2081`, `:3240-3293`): every active, non-dormant camera,
+    /// newest-constructed first. A fogged camera draws through a restored copy of the player's fog (`:3183-3235`), and with
+    /// no local player is not drawn at all; an unfogged one through `EnableWorldFog` on the player's own, whose blend
+    /// normalisation stays, as the engine saves nothing then, or with no player through no fog (`:4713-4734`).
+    /// </summary>
+    private ScenePointCamera[] DrawMonitors(bool hasLocal, float curtime, (float Pitch, float Yaw) eye)
+    {
+        // "Early out if no cameras" (`:3248-3251`).
+        if (_cameras.Constructed.Count == 0 || _table is not { } table || Entities is not { } list)
+        {
+            return [];
+        }
+
+        ScenePointCamera[] walked = PointCameraFeed.Walk(
+            _cameras.Constructed,
+            index => table.TryGet(index, out EntityState? camera) ? camera : null,
+            index => list.Get(index) is { IsDormant: true });
+
+        List<ScenePointCamera> drawn = new(walked.Length);
+        foreach (ScenePointCamera camera in walked)
+        {
+            if (camera.Fog is null)
+            {
+                drawn.Add(camera with { DrawnFog = hasLocal ? _fog.World(curtime, eye) : null });
+            }
+            // The camera's own fields again, not `camera.Fog`: that carries the colour scaled to 0..1, and `GetFogColor`
+            // blends the `color32` bytes `DrawOneMonitor` copied (`:3194-3205`, `:1548-1581`).
+            else if (hasLocal && table.TryGet(camera.EntityIndex, out EntityState? state) && state.PointCameraFog() is { } own)
+            {
+                drawn.Add(camera with { DrawnFog = _fog.Monitor(own, curtime, eye) });
+            }
+        }
+
+        return [.. drawn];
+    }
+
+    /// <summary>
+    /// The local player's `m_hCtrl`, null for the invalid handle, and the `m_fog` of the controller it resolves to, null for
+    /// none (`if ( m_Local.m_PlayerFog.m_hCtrl )`).
+    /// </summary>
+    private (int? Handle, FogParams? Controller) FogController(EntityState local)
+    {
+        int? handle = local.FogControllerHandle() is { } raw && raw != EntityState.NoHandle ? raw : null;
+        FogParams? controller = _table!.Resolve(handle) is { } slot && _table.TryGet(slot, out EntityState? found)
+            ? found.ControllerFog()
+            : null;
+        return (handle, controller);
+    }
+
+    /// <summary>
+    /// A due event's `PostDataUpdate( DATA_UPDATE_CREATED )`, which `CL_FireEvents` runs as it fires: the player animation
+    /// event here, everything else in the client's receiver (<see cref="ClientEntityList.TempEntities"/>).
+    /// </summary>
+    private void Fire(DecodedTempEntity effect, int tick)
+    {
+        if (Entities is null || _table is null || !_classNames.TryGetValue(effect.ClassId, out string? name))
+        {
+            return;
+        }
+
+        if (name == PlayerGestureFeed.EventClassName)
+        {
+            Entities.PlayerAnimEvent(effect, _table, CurTime, _conVars.GetBool(LoserState.AlwaysLoserConVar), ClientTick);
+        }
+
+        FiredTick = tick;
+        EntityStateTable table = _table;
+        ClientEntityList entities = Entities;
+        Effects.Record(
+            name,
+            effect,
+            tick,
+            index => ClientReads.IsPlayer(table, index),
+            index => ShotShooter.Of(table, index),
+            Frame?.RecorderTeam,
+            PlaybackTick,
+            entities.Get);
+        Entities.TempEntities?.Receive(this, name, effect);
+    }
+
+    /// <summary>How many temp entities this host has fired: the place of the one firing among them (B505).</summary>
+    public int Fired => Effects.Offered;
+
+    /// <summary>
+    /// The playback tick the firing temp entity's fire time falls in (`ClientReads.FireTick` at its arrival), the stamp its
+    /// record carries. Not <see cref="PlaybackTick"/>: a frame on a whole tick fires an event due inside the tick before it,
+    /// so the frame would stamp it a tick late, and only on some frames.
+    /// </summary>
+    public int FiredTick { get; private set; }
+
+    /// <summary>
+    /// Every one-shot temp entity this host fired, by kind, each at the tick its fire time falls in and in fire order, with
+    /// the decal, `EffectDispatch` and `ParticleEffectNames` tables as received (D283 group G): what each class's
+    /// `PostDataUpdate` reads as it fires, kept whole so a seek back finds it.
+    /// </summary>
+    public EffectFeeds Effects { get; } = new();
+
+    /// <summary>Every light style's pattern, from the `lightstyles` table as received, kept whole so a seek back finds it.</summary>
+    public LightStyleFeed LightStyles { get; } = new();
+
+    /// <summary>Every rope's `SetForce` impulse, as `C_RopeKeyframe::ReceiveMessage` takes it (B478).</summary>
+    public RopeImpulseFeed RopeImpulses { get; } = new();
+
+    /// <summary>Every weapon and viewmodel muzzle flash, from the parity counters as received (B415).</summary>
+    public MuzzleFlashFeed MuzzleFlashes { get; } = new();
+
+    /// <summary>Every medigun beam, from the medigun's state as received (B396).</summary>
+    public HealBeamFeed HealBeams { get; } = new();
+
+    /// <summary>When each entity was dormant or deleted, as the packets said (B478), kept whole so a seek back finds it.</summary>
+    public EntityDormancy Dormancy { get; } = new();
+
+    /// <summary>
+    /// A received entity's medigun beam and muzzle flash counters, read from the table as the packet left it.
+    /// </summary>
+    internal static void ObserveWeaponFeeds(
+        DecodedEntity entity,
+        EntityStateTable entities,
+        HashSet<int> combatWeapons,
+        int tick,
+        HealBeamFeed healBeams,
+        MuzzleFlashFeed muzzleFlashes)
+    {
+        if (entity.UpdateType is EntityUpdateType.Leave or EntityUpdateType.Delete)
+        {
+            healBeams.Leave(entity.EntityIndex, tick);
+        }
+
+        if (combatWeapons.Contains(entity.ClassId) &&
+            entities.TryGet(entity.EntityIndex, out EntityState? weaponState))
+        {
+            // Every medigun item is the one server class, the Kritzkrieg and Quick-Fix included.
+            if (entity.UpdateType is not (EntityUpdateType.Leave or EntityUpdateType.Delete) &&
+                string.Equals(weaponState.ClassName, HealBeamFeed.MedigunClassName, StringComparison.Ordinal))
+            {
+                healBeams.Observe(
+                    entity.EntityIndex,
+                    entity.UpdateType == EntityUpdateType.Enter,
+                    EntityState.Slot(weaponState.Integer(HealBeamFeed.TargetKey)),
+                    weaponState.Integer(HealBeamFeed.ChargeReleaseKey) is 1,
+                    weaponState.Integer("DT_BaseEntity.m_iTeamNum") ?? 0,
+                    tick,
+                    weaponState.ItemDefinitionIndex(),
+                    weaponState.Owner(),
+                    weaponState.Integer(HealBeamFeed.HealingKey) is { } healingBit ? healingBit != 0 : null);
+            }
+
+            muzzleFlashes.Observe(
+                entity.EntityIndex,
+                entity.UpdateType == EntityUpdateType.Enter,
+                isWeapon: true,
+                weaponState.Integer(MuzzleFlashFeed.ParityKey),
+                weaponState.ItemDefinitionIndex(),
+                weaponState.Integer("DT_BaseEntity.m_iTeamNum") ?? 0,
+                tick,
+                weaponState.Owner());
+        }
+
+        // **The first-person flash travels in the VIEWMODEL's own counter** (B415), which the server bumps beside the
+        // weapon's and sends only to the owner.
+        if (entities.TryGet(entity.EntityIndex, out EntityState? viewmodelState) &&
+            viewmodelState.ViewmodelMuzzleFlashParity() is { } viewmodelParity)
+        {
+            int? flashing = viewmodelState.ViewmodelWeapon();
+            EntityState? held = flashing is { } w && entities.TryGet(w, out EntityState? found) ? found : null;
+
+            muzzleFlashes.ObserveViewmodel(
+                entity.EntityIndex,
+                entity.UpdateType == EntityUpdateType.Enter,
+                viewmodelParity,
+                flashing,
+                viewmodelState.ViewmodelOwner(),
+                held?.ItemDefinitionIndex(),
+                held?.Integer("DT_BaseEntity.m_iTeamNum") ?? 0,
+                tick);
+        }
+    }
+
+    /// <summary>The `EffectDispatch` string table's name at an index, as `CEffectData::m_iEffectName` is looked up; null for none.</summary>
+    /// <param name="index">The index.</param>
+    /// <returns>The effect's name.</returns>
+    public string? EffectName(int index) => Effects.Dispatches.Names.Name(index);
 
     /// <summary>
     /// A copy of the host at the end of a frame, which playing on leaves untouched (D283 step 4; above Valve, whose seek
@@ -235,8 +1166,21 @@ public sealed class DemoHost : IDisposable
     /// <inheritdoc/>
     public void Dispose() => _reader.Dispose();
 
-    /// <summary>What a copy shares: the schema's graph once read, the commands, and the callbacks' owners.</summary>
-    private HashSet<object> Shared() => new(_shared, ReferenceEqualityComparer.Instance) { _shared, _reader.Source, _entities };
+    /// <summary>What a copy shares: the schema's graph once read, the commands, the callbacks' owners, and the view's inputs.</summary>
+    /// <remarks>
+    /// Shared across threads too: a walk's snapshot restored by the playback shares these with the walk's own host, so
+    /// nothing a frame runs may write them (held by <c>Shared_AfterPlayingAPovDemo_IsUnchanged</c>).
+    /// </remarks>
+    internal HashSet<object> Shared()
+    {
+        HashSet<object> shared = new(_shared, ReferenceEqualityComparer.Instance) { _shared, _reader.Source, _entities };
+        if (_view is not null)
+        {
+            shared.UnionWith(_view.Inputs);
+        }
+
+        return shared;
+    }
 
     /// <summary>
     /// `GetInterpolationAmount`'s branch for a demo not recorded locally (`c_baseentity.cpp:5916-5938`):
@@ -253,10 +1197,34 @@ public sealed class DemoHost : IDisposable
     /// <summary>`engine->GetLastTimeStamp()` (interpolated; see the remarks).</summary>
     private float LastTimeStamp => ServerTick * IntervalPerTick;
 
+    /// <summary>`cl.m_bPaused` as a message sets it, on the host and the list that reads `engine->IsPaused()` (B949).</summary>
+    /// <param name="paused">The new value.</param>
+    private void SetPaused(bool paused)
+    {
+        _paused = paused;
+        if (Entities is { } list)
+        {
+            list.EnginePaused = paused;
+        }
+    }
+
     /// <summary>`_Host_RunFrame_Client` as far as `CL_ReadPackets` and `ProcessPlayback`.</summary>
     private void RunFrameClient()
     {
-        ClientTick++;
+        // `CL_ReadPackets` (`0x18008e4f0`) advances the client tick only `if ( !cl.IsPaused() )`, before it reads (B949).
+        if (!_paused)
+        {
+            ClientTick++;
+
+            // Then publishes it as `tickcount` (`0x180470a68` in the imported build), still inside the unpaused branch.
+            TickCount = ClientTick;
+        }
+
+        // A removal in a packet stamps its medigun's sound acts with the tick being read.
+        if (Entities is { } stamped)
+        {
+            stamped.FrameTick = PlaybackTick;
+        }
 
         while (_reader.ReadPacket(HostTickCount, _fullyConnected, Process) is { } packet)
         {
@@ -264,23 +1232,80 @@ public sealed class DemoHost : IDisposable
         }
     }
 
+    /// <summary>`svc_FixAngle`'s handler: a component above 180 comes down by 360 (engine.dll `0x1801f9360`).</summary>
+    private static float Wrap180(float angle) => angle > 180f ? angle - 360f : angle;
+
+    /// <summary>Writes `cl.viewangles` where it lives: the entity list once there is one, the host before.</summary>
+    private void SetViewAngles((float Pitch, float Yaw, float Roll) angles)
+    {
+        if (Entities is { } list)
+        {
+            list.SetEngineViewAngles(angles);
+        }
+        else
+        {
+            _viewAngles = angles;
+        }
+    }
+
     /// <summary>One command: `dem_datatables` builds the schema; any other is its messages, in order.</summary>
     private void Process(DemoCommand command)
     {
+        if (command.Type == DemoCommandType.Packet)
+        {
+            _table?.NotePacket(command.Tick);
+        }
+
         if (command.Type == DemoCommandType.DataTables)
         {
             ReadDataTables(command);
             return;
         }
 
-        if (command.Type == DemoCommandType.Packet)
+        // Every `ReadPacket` that returns a command (`LocalVisionHistory.NoteRead`): its ordinal is each event's `Read`.
+        if (command.Type is DemoCommandType.Signon or DemoCommandType.Packet)
         {
-            _table?.NotePacket(command.Tick);
+            _reads++;
+        }
+
+        // Prediction's inputs (`CDemoPlayer::ReadPacket`, `0x180072ee0`): the usercmd into the client's ring, the packet's
+        // acknowledgement before its messages. With no table nothing is FULL yet.
+        int readAt = ReadAt(command);
+        if (command.Type == DemoCommandType.UserCmd && command.Prologue.Length >= sizeof(int))
+        {
+            Input.ReadUserCmd(RecordedUserCommand.From(command with { Tick = readAt }));
+            return;
+        }
+
+        // `CClientState::PacketStart` (engine.dll `0x1801f9070`): `command_ack` is the packet's acknowledgement.
+        int updatesBefore = _entityUpdates;
+        if (command.Type == DemoCommandType.Packet && RecordedUserCommand.Acknowledged(command.Prologue.Span) is { } acknowledged)
+        {
+            _commandAck = acknowledged;
         }
 
         foreach (INetMessage message in DemoStringTables.MessagesOf(command, _state) ?? [])
         {
             Process(message, command);
+        }
+
+        // `CClientState::PacketEnd` (`0x1801f9010`): only a packet that carried the entity update moves `last_command_ack`
+        // to it, which prediction reads, and hands prediction the acknowledgement with the local player's state as the
+        // packet left it (B862). So a delta's own `CL_PreprocessEntities` pass still reads the previous one.
+        if (_entityUpdates == updatesBefore || _commandAck is not { } commandAck)
+        {
+            return;
+        }
+
+        Input.ReadPacket(readAt, commandAck);
+        if (Entities is { } list && list.Get(list.LocalPlayer) is { } local && _table!.TryGet(list.LocalPlayer, out EntityState? state))
+        {
+            list.PostNetworkDataReceived(
+                commandAck,
+                (local.NetworkOrigin[0], local.NetworkOrigin[1], local.NetworkOrigin[2]),
+                state.LocalVelocity() ?? default,
+                local.TickBase,
+                state.ObserverTarget() is not null);
         }
     }
 
@@ -300,16 +1325,34 @@ public sealed class DemoHost : IDisposable
             return;
         }
 
+        Hear(message, command);
+
         switch (message)
         {
             case ServerInfoMessage info:
-                // `CClientState::ProcessServerInfo`: the player slot, and the view entity from it until `svc_SetView`.
+                // `CClientState::ProcessServerInfo` (`0x1801f9720`) clears the client state first (`0x1800a1be0`,
+                // *decompiled*): `cl.viewangles`, `command_ack` and `last_command_ack` with it, so this packet's own
+                // `PacketEnd` reads 0 rather than what its `PacketStart` set. Its first call, `0x180067060`, also writes 0 to
+                // `m_bPaused` (+0x1bc; B949). Then the player slot, and the view entity from it until `svc_SetView`.
+                SetViewAngles(default);
+                _commandAck = 0;
+                SetPaused(false);
+                if (Entities is { } cleared)
+                {
+                    cleared.LastCommandAck = 0;
+                }
+
                 _playerSlot = info.PlayerSlot;
+                _isSourceTv = info.IsSourceTv;
+                LocalPlayer = info.PlayerSlot + 1;
+                LevelName = info.Map;
                 _viewEntity = info.PlayerSlot + 1;
+                _maxClients = info.MaxPlayers;
                 if (Entities is not null)
                 {
                     Entities.LocalPlayer = _playerSlot + 1;
                     Entities.ViewEntity = _viewEntity;
+                    Entities.MaxClients = _maxClients;
                 }
 
                 if (!AcceptsTickInterval(info.IntervalPerTick))
@@ -323,7 +1366,19 @@ public sealed class DemoHost : IDisposable
                     _table.Clock.IntervalPerTick = IntervalPerTick;
                 }
 
+                // Prediction reads `gpGlobals->interval_per_tick`, so the pass before the next delta must see it too.
+                if (Entities is not null)
+                {
+                    Entities.IntervalPerTick = IntervalPerTick;
+                }
+
                 return;
+
+            case FixAngleMessage { IsRelative: false } fix:
+                // The handler (engine.dll `0x1801f9360`) brings each component above 180 down by 360 before it writes
+                // `cl.viewangles`; the wire's are 0 to 360.
+                SetViewAngles((Wrap180(fix.Pitch), Wrap180(fix.Yaw), Wrap180(fix.Roll)));
+                break;
 
             case SetViewMessage view:
                 _viewEntity = view.EntityIndex;
@@ -336,10 +1391,51 @@ public sealed class DemoHost : IDisposable
 
             case NetTickMessage netTick:
                 SetServerTick(netTick.Tick);
+
+                // `CClientState::ProcessTick` writes `tickcount = net_Tick` before the packet's entities (finding 54).
+                TickCount = netTick.Tick;
+                break;
+
+            case SetPauseMessage pause:
+                // `ProcessSetPause` sets `m_bPaused` as the message is read, so a player updated later in the same packet
+                // reads it in `PostDataUpdate` (B949).
+                SetPaused(pause.Paused);
                 break;
 
             case SetConVarMessage conVars:
+                // `CBaseClientState::ProcessSetConVar` sets each value as the message is read. One instance between two
+                // messages, which a reader asking every frame relies on (B848).
                 _conVars.Apply(conVars);
+                ConVars = _conVars.Snapshot();
+                HudHeard.Add(ReadAt(command), ConVars);
+
+                // The list reads the same instance (prediction keys its movement convars on it), handed over as read.
+                if (Entities is { } reading)
+                {
+                    reading.ConVars = ConVars;
+                }
+
+                break;
+
+            // `CHudControlPointIcons::FireGameEvent` as the event is read: the local player's touches only (:874-891).
+            case GameEventMessage { Name: { } eventName } heard
+                when ClientReads.TouchOf(eventName, heard.Values) is { } touch && touch.Player == _playerSlot + 1:
+                TouchedPoint = touch.Area;
+                break;
+
+            // `CHudControlPointIcons::Reset` (:753) at `CHud::ResetHUD`.
+            case UserMessage { Name: ClientReads.ResetHudMessage }:
+                TouchedPoint = -1;
+                break;
+
+            // `__MsgFunc_VGUIMenu` for `specgui` (B516).
+            case UserMessage menu when ClientReads.SpectatorGuiShow(menu) is { } show:
+                SpectatorGuiShown = show;
+                break;
+
+            // `CL_QueueEvent` for each, on the whole tick: the client is in simulation while it reads packets.
+            case TempEntitiesMessage effects when effects.BodyBits > 0 && _decoder is not null:
+                QueueEvents(effects);
                 break;
 
             // The model each `m_nModelIndex` names, in both tables (`ModelPrecache.Path`).
@@ -359,6 +1455,67 @@ public sealed class DemoHost : IDisposable
                 _precache.ApplyDynamic(update.Entries);
                 break;
 
+            // The scene each `m_nSceneStringIndex` names (`C_SceneEntity::GetSceneFileName`, `c_sceneentity.cpp:78-81`).
+            case CreateStringTableMessage { Name: ScenePrecache.TableName } scenes:
+                _scenes.Replace(scenes.Entries);
+                break;
+
+            case UpdateStringTableMessage update when _state.StringTableName(update.TableId) == ScenePrecache.TableName:
+                _scenes.Apply(update.Entries);
+                break;
+
+            // The names `m_iTeamIcons` and `m_iTeamOverlays` index (B709): `GetMaterialNameFromIndex`, `g_pStringTableMaterials`.
+            case CreateStringTableMessage { Name: SceneObjectives.MaterialsTable } materials:
+                _materials.Replace(materials.Entries);
+                break;
+
+            case UpdateStringTableMessage update when _state.StringTableName(update.TableId) == SceneObjectives.MaterialsTable:
+                _materials.Apply(update.Entries);
+                break;
+
+            // The names `CTEEffectDispatch`'s `m_iEffectName` indexes (`GetEffectNameFromIndex`).
+            case CreateStringTableMessage { Name: EffectDispatchFeed.TableName } effectNames:
+                Effects.Dispatches.Names.Replace(effectNames.Entries);
+                break;
+
+            case UpdateStringTableMessage update when _state.StringTableName(update.TableId) == EffectDispatchFeed.TableName:
+                Effects.Dispatches.Names.Apply(update.Entries);
+                break;
+
+            // The particle systems a `"ParticleEffect"` dispatch's `m_nHitBox` names (`GetParticleSystemNameFromIndex`).
+            case CreateStringTableMessage { Name: EffectDispatchFeed.ParticleTableName } particleNames:
+                Effects.Dispatches.ParticleNames.Replace(particleNames.Entries);
+                break;
+
+            case UpdateStringTableMessage update when _state.StringTableName(update.TableId) == EffectDispatchFeed.ParticleTableName:
+                Effects.Dispatches.ParticleNames.Apply(update.Entries);
+                break;
+
+            // The decal names a decal temp entity's `m_nIndex` points into.
+            case CreateStringTableMessage { Name: DecalFeed.TableName } decalNames:
+                Effects.Decals.Names.Replace(decalNames.Entries);
+                break;
+
+            case UpdateStringTableMessage update when _state.StringTableName(update.TableId) == DecalFeed.TableName:
+                Effects.Decals.Names.Apply(update.Entries);
+                break;
+
+            // The light style patterns, which animate the world's switchable and flickering lights.
+            case CreateStringTableMessage { Name: LightStyleFeed.TableName } styles:
+                LightStyles.Replace(styles.Entries);
+                break;
+
+            case UpdateStringTableMessage update when _state.StringTableName(update.TableId) == LightStyleFeed.TableName:
+                // A signon packet's tick is not a playback tick, so what arrives there holds from the start.
+                LightStyles.Apply(update.Entries, command.Type == DemoCommandType.Signon ? null : command.Tick);
+                break;
+
+            // **A rope's impulse** (`C_RopeKeyframe::ReceiveMessage`, `c_rope.cpp:2082-2095`, B478): dispatched to the entity
+            // at that index, and taken only when the class id is the rope's own.
+            case EntityMessage entityMessage when _table is not null && _table.TryGet(entityMessage.EntityIndex, out EntityState? addressed):
+                RopeImpulses.Record(entityMessage, addressed.ClassName, addressed.ClassId, command.Tick);
+                break;
+
             default:
                 break;
         }
@@ -370,21 +1527,854 @@ public sealed class DemoHost : IDisposable
 
         _table.NoteClock(message, command.Type, command.Tick);
 
+        // `CClientState::ProcessPacketEntities` (engine.dll x64 `0x18006ac80`) sets sign-on state 6 on the first full
+        // update, whatever it lists.
+        _fullyConnected |= message is PacketEntitiesMessage { IsDelta: false };
+
         if (message is not PacketEntitiesMessage { LengthBits: > 0 } snapshot || _table.Drops(snapshot))
         {
             return;
         }
 
         IReadOnlyList<DecodedEntity> wire = _decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
+
+        // A full packet destroys every client object first, and with each its provision (`CEconEntity::UpdateOnRemove`,
+        // `econ_entity.cpp:274-280`).
+        if (!snapshot.IsDelta)
+        {
+            Props!.Weapons.ReleasedAll();
+        }
+
         List<DecodedEntity> applied = _table.ApplySnapshot(wire, snapshot.IsDelta).ToList();
+        foreach (DecodedEntity released in applied)
+        {
+            if (released.UpdateType == EntityUpdateType.Delete
+                || (_table.TryGet(released.EntityIndex, out EntityState? remade) && remade.JustCreated))
+            {
+                Props!.Weapons.Released(released.EntityIndex);
+            }
+        }
+
+        // `cl_predict` as this packet reads it, and before a delta's entities `CL_PreprocessEntities` (engine.dll
+        // `0x1800881c0`, from `ProcessPacketEntities`, `0x1801f9620`), which shuts prediction down where it is off (B862).
+        if (Entities is { } predicting)
+        {
+            predicting.ClientPredicts = _conVars.GetBool(ClientPredictConVar);
+            predicting.ConVars = ConVars;
+            if (snapshot.IsDelta)
+            {
+                // First `CL_RunPrediction` where `NET_IsMultiplayer() || lastoutgoingcommand == command_ack`: the flag holds
+                // while a client plays a demo (read live during `playdemo`, 2026-12-15), so every delta not read by a skip.
+                // Then `PreEntityPacketReceived` (`0x1800881dd`, `0x1800881ff`).
+                if (!_reader.IsSkipping)
+                {
+                    predicting.RunPrediction(PlaybackTick, TickCount);
+                }
+
+                predicting.PreEntityPacketReceived(_commandAck);
+            }
+            else
+            {
+                predicting.OnReceivedUncompressedPacket();
+            }
+        }
 
         // A packet is read on the server's clock: `CClientState::ProcessTick` (engine.dll x64 `0x1801fb8c0`) sets
         // `gpGlobals->curtime` to `net_Tick · interval` before the packet's entities are read, so a latch's fallback
         // changetime and its prune are the server tick's, not the client tick's.
-        _packets.Apply(applied, _table, new ClientFrameClock(LastTimeStamp, _interpolation, LastTimeStamp));
+        // The packet's vision inputs first, as the decode leaves them, then each weapon's `PostDataUpdate` reads them.
+        ProvisionReceived(applied);
+        _packets.Apply(applied, _table, new ClientFrameClock(LastTimeStamp, _interpolation, LastTimeStamp), WeaponModel);
+        _entityUpdates++;
+        ValidateModels(applied);
+        // On the client's stamp axis (`StampAt`).
+        NoteReceived(applied, StampAt(command));
 
-        // `CL_ProcessPacketEntities` sets sign-on state 6 on the first full update.
-        _fullyConnected |= !snapshot.IsDelta;
+        // Each corpse its packet creates, built at the frame's data-change events (`RunFrame`, D283 group F), at the tick of
+        // the frame that reads it, `ReadAt`: a signon command is read before any frame.
+        Corpses.Observe(applied, _table, ReadAt(command));
+
+        // The HUD's entities change as they are received: `RecvProxy_CappingTeam` calls `SetCappingTeam`, which stamps
+        // `gpGlobals->curtime` and fires `controlpoint_updatecapping` to the icons (`c_team_objectiveresource.cpp:36-40`,
+        // `:324-343`; `hud_controlpointicons.cpp:845-865`). So the frame state is read per packet. The stamp is
+        // `gpGlobals->curtime` during the entity read, which `CClientState::ProcessTick` (`0x1801fb8c0`) has set to the
+        // packet's `net_Tick`: `LastTimeStamp`, on the server's clock `HudState.CurTime` carries (`DemoHost.CurTime`).
+        // The frame's own tick stays the tick the packet is read at (group G step 3, `ReadAt`).
+        int read = StampAt(command);
+        float stamp = LastTimeStamp;
+        EntityStateTable table = _table;
+        ClientEntityList? received = Entities;
+        Frame = ClientReads.ReadFrame(
+            read, table, Frame, ClientReads.LocalTeam(table, _playerSlot),
+            index => received?.Get(index) is { IsDormant: true }, index => _precache.Path(ModelPrecache.Unpack(index, _state.NetworkProtocol)),
+            _materials, stamp);
+
+        // `C_TeamTrainWatcher::OnDataChanged`'s client-side events, as received, on the same clock as the cap pulse.
+        _escort.Note(table, stamp);
+
+        // The four entity feeds, observed per received entity and sampled per packet.
+        foreach (DecodedEntity entity in applied)
+        {
+            EntityState? state = table.TryGet(entity.EntityIndex, out EntityState? found) ? found : null;
+            Tonemap.Observe(entity.EntityIndex, state, entity.UpdateType);
+            ShadowControl.Observe(state, entity.UpdateType);
+            Suns.Observe(entity.EntityIndex, state, entity.UpdateType);
+
+            // A deletion, or a slot entered under a new serial, ends the old entity and the effects it owns.
+            if (Dormancy.Observe(entity.EntityIndex, entity.UpdateType, command.Tick, entity.SerialNumber))
+            {
+                Effects.Dispatches.StopEmission(entity.EntityIndex, command.Tick);
+            }
+
+            ObserveWeaponFeeds(entity, table, Props!.CombatWeapons, command.Tick, HealBeams, MuzzleFlashes);
+        }
+
+        Tonemap.Sample(read);
+        ShadowControl.Sample(read);
+        Suns.Sample(read, index => _precache.Path(ModelPrecache.Unpack(index, _state.NetworkProtocol)));
+        PointCameras.Sample(
+            read,
+            index => table.TryGet(index, out EntityState? camera) ? camera : null,
+            index => received?.Get(index) is { IsDormant: true });
+    }
+
+    /// <summary>
+    /// What a packet's entities leave for the frame: each camera's construction or deletion (<see cref="PointCameraFeed"/>),
+    /// and the local player's `m_skybox3d.fog.dirPrimary` where the packet wrote it, by the property on the wire or by an
+    /// enter's baseline (<see cref="PlayerFog.SkyReceived"/>; `viewrender.cpp:1766-1768`'s write-back lasts only until then),
+    /// whether or not the frame draws the sky.
+    /// </summary>
+    private void NoteReceived(List<DecodedEntity> applied, int tick)
+    {
+        // `gpGlobals->curtime` for the client's stamps: the client's clock (B880 review 14).
+        double seconds = _table!.Clock.CurTickAt(tick) * (double)IntervalPerTick;
+
+        foreach (DecodedEntity entity in applied)
+        {
+            bool held = _table.TryGet(entity.EntityIndex, out EntityState? observed);
+            _cameras.Observe(entity.EntityIndex, held ? observed?.ClassName ?? string.Empty : string.Empty, entity.UpdateType);
+
+            if (held && entity.UpdateType != EntityUpdateType.Delete && Entities?.Get(entity.EntityIndex) is { } stamped)
+            {
+                Stamp(stamped, observed!, entity, tick, seconds);
+                if (stamped.IsPlayer)
+                {
+                    StampPlayer(stamped, observed!, entity.UpdateType == EntityUpdateType.Leave, tick, seconds);
+                }
+            }
+
+            if (!held || entity.EntityIndex != _playerSlot + 1 || entity.UpdateType == EntityUpdateType.Delete)
+            {
+                continue;
+            }
+
+            bool written = entity.UpdateType == EntityUpdateType.Enter;
+            foreach (DecodedProperty property in entity.Properties)
+            {
+                written |= property.Definition.Property.Name == SkyDirectionProperty && property.Definition.OwnerTable == "DT_Local";
+            }
+
+            if (written)
+            {
+                _fog.SkyReceived(observed!.SkyboxFogParams().DirPrimary);
+            }
+        }
+    }
+
+    /// <summary>An entity's client stamps at a data update (<see cref="ClientStamps"/>).</summary>
+    private static void Stamp(ClientEntity entity, EntityState state, DecodedEntity update, int tick, double seconds)
+    {
+        (entity.ChamberStartedSeconds, entity.ChamberWasSettled) =
+            ClientStamps.Chamber(state, entity.ChamberStartedSeconds, entity.ChamberWasSettled, seconds);
+        entity.SpriteScaleRamp = ClientStamps.Ramp(entity.SpriteScaleRamp, state.SpriteScale(), seconds);
+        entity.SpriteBrightnessRamp = ClientStamps.Ramp(entity.SpriteBrightnessRamp, state.SpriteBrightness(), seconds);
+
+        if (state.ItemDefinitionIndex() is not null)
+        {
+            entity.ItemReceived = tick;
+        }
+
+        // A PVS re-entry decodes the baseline and then the delta, so it receives `m_fEffects` whether or not the delta names it.
+        if (state.JustCreated || update.UpdateType == EntityUpdateType.Enter || ClientStamps.CarriesEffects(update))
+        {
+            entity.EffectsReceived = tick;
+        }
+    }
+
+    /// <summary>
+    /// What a player's client keeps from an update he received (D283 group G): `SyncConditions`' burn clock and, for the local
+    /// player, the screen overlay (`tf_player_shared.cpp:7295-7306`, `:6884`; <see cref="ScreenOverlay"/>), and
+    /// `OnDataChanged`'s overhead icons, or `SetDormant`'s on a PVS exit (B765).
+    /// </summary>
+    private void StampPlayer(ClientEntity player, EntityState state, bool left, int tick, double seconds)
+    {
+        PlayerConditions conditions = state.Conditions();
+        player.BurnStartSeconds = conditions.Has(PlayerConditions.Burning) ? player.BurnStartSeconds ?? seconds : null;
+
+        player.OverheadInputs = ClientReads.HostOverheadInputs(state, _table!, _playerSlot, ConVars);
+        player.Overhead ??= new OverheadEffects();
+        if (left)
+        {
+            player.Overhead.Dormant(player.OverheadInputs, tick);
+        }
+        else
+        {
+            player.Overhead.DataChanged(player.OverheadInputs, tick);
+        }
+
+        if (state.EntityIndex == _playerSlot + 1)
+        {
+            _screenOverlay = ScreenOverlay.Step(_screenOverlay, _overlayConditions, conditions, ClientReads.TeamOf(state));
+            _overlayConditions = conditions;
+        }
+    }
+
+    /// <summary>
+    /// Every player the client holds in the PVS this frame, as a scene player (D283 group G): the wire's fields by the one
+    /// builder (<see cref="ClientReads.ReceivedPlayers"/>, D293), placed and posed as the host's frame left him
+    /// (<see cref="ClientEntityList.Placed"/>, `UpdateClientSideAnimation`), with what his client keeps: the overhead icons,
+    /// the burn clock, the local player's overlay, `EstimateAbsVelocity`, and the local player's predicted motion.
+    /// </summary>
+    /// <param name="into">The players, cleared first, in entity order.</param>
+    public void PlayersInto(IList<ScenePlayer> into)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        into.Clear();
+        foreach (ScenePlayer player in PlayersNow())
+        {
+            into.Add(player);
+        }
+    }
+
+    /// <summary>
+    /// <see cref="PlayersInto"/>'s players without a copy: built once for a frame that has run, however many read them (again
+    /// when a pause moves them), and anew for each reader inside one, whose packets and events still move them.
+    /// </summary>
+    /// <returns>The players in entity order, refilled by the next frame.</returns>
+    public IReadOnlyList<ScenePlayer> PlayersNow()
+    {
+        List<ScenePlayer> players = _drawnPlayers ??= [];
+        bool paused = Entities?.HoldsPaused == true;
+        if (_playersBuilt != paused)
+        {
+            players.Clear();
+            BuildPlayers(players);
+            _playersBuilt = _frameRan ? paused : null;
+        }
+
+        return players;
+    }
+
+    private void BuildPlayers(List<ScenePlayer> players)
+    {
+        if (Entities is not { } list || _table is not { } table)
+        {
+            return;
+        }
+
+        _players.Begin(table, _playerSlot);
+        PredictedMotion? predicted = list.LocalMotion;
+
+        foreach (ClientEntity entity in list.All)
+        {
+            if (!TryPlayer(entity, table, out EntityState? state))
+            {
+                continue;
+            }
+
+            HostPlayerPose? pose = entity.PlayerPose();
+            ScenePlayer received = Received(_players, entity, state);
+            bool local = entity.Index == list.LocalPlayer;
+            (float X, float Y, float Z) velocity = list.EstimateAbsVelocity(entity, _frameClock);
+
+            players.Add(list.Placed(received) with
+            {
+                HostPose = pose,
+                Yaw = pose?.RenderAngles.Yaw ?? received.Yaw,
+                BurningFor = entity.BurnStartSeconds is { } since ? (float)(CurTime - since) : null,
+                Speed = MathF.Sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y)),
+                Velocity = local ? predicted?.Velocity ?? received.Velocity : received.Velocity,
+                GroundEntity = local && predicted is { } motion
+                    ? ClientReads.PredictedGround(received.GroundEntity, motion.OnGround)
+                    : received.GroundEntity,
+                ViewAngles = local && Viewpoint is { } view ? (view.Angles.Pitch, view.Angles.Yaw) : received.ViewAngles,
+            });
+        }
+
+        players.Sort(static (left, right) => left.EntityIndex.CompareTo(right.EntityIndex));
+    }
+
+    /// <summary>A player's received half with what his client keeps, from a builder that began this frame.</summary>
+    private ScenePlayer Received(ClientReads.ReceivedPlayers players, ClientEntity entity, EntityState state) =>
+        players.Of(
+            state,
+            (entity.Origin[0], entity.Origin[1], entity.Origin[2]),
+            new ClientReads.PlayerClientDetail(
+                _screenOverlay, entity.Overhead is { Carried.Count: > 0 } icons ? icons.Carried : null));
+
+    /// <summary>
+    /// A player as the frame's packets left him, for a data change that reads more of him than his entity holds
+    /// (<see cref="CritBoostGlow"/>): his weapon, its item and his health. Null for no player's entity.
+    /// </summary>
+    private ScenePlayer? ReceivedOf(ClientEntity entity)
+    {
+        if (_table is not { } table || !table.TryGet(entity.Index, out EntityState? state))
+        {
+            return null;
+        }
+
+        _asked.Begin(table, _playerSlot);
+
+        return Received(_asked, entity, state);
+    }
+
+    /// <summary>
+    /// The player an animation event fired on, as `C_TFPlayer::FireEvent` reads him (`c_tf_player.cpp:9064-9073`): his
+    /// received fields, at `GetAbsOrigin()`, moving at `EstimateAbsVelocity`'s horizontal speed. Null for no player's entity.
+    /// </summary>
+    /// <param name="entity">The entity.</param>
+    /// <returns>The player, or null.</returns>
+    public ScenePlayer? PlayerOf(ClientEntity entity)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        if (Entities is not { } list || !entity.IsPlayer || ReceivedOf(entity) is not { } received)
+        {
+            return null;
+        }
+
+        (float X, float Y, float Z) velocity = list.EstimateAbsVelocity(entity, _frameClock);
+        return list.Placed(received) with { Speed = MathF.Sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y)) };
+    }
+
+    /// <summary>
+    /// <see cref="ReceivedOf"/>'s own builder: its players carry no pose, and a detail shared with <see cref="_players"/> would
+    /// differ from the drawn one's and be made anew by both every frame.
+    /// </summary>
+    private readonly ClientReads.ReceivedPlayers _asked = new();
+
+    /// <summary><see cref="ReceivedOf"/>, made once rather than each frame; a copy of the host makes its own.</summary>
+    [StateCopy.NotCopied]
+    private Func<ClientEntity, ScenePlayer?>? _received;
+
+    /// <summary>Whether an entity is one of <see cref="PlayersInto"/>'s players, with his received state.</summary>
+    private static bool TryPlayer(ClientEntity entity, EntityStateTable table, [NotNullWhen(true)] out EntityState? state)
+    {
+        state = null;
+
+        return entity.IsPlayer && !entity.IsDormant && table.TryGet(entity.Index, out state)
+            && string.Equals(state.ClassName, ClientReads.PlayerClass, StringComparison.Ordinal) && state.Origin() is not null;
+    }
+
+    /// <summary>Records each held player's team and class, for those not yet recorded (D217).</summary>
+    /// <param name="roster">Where to.</param>
+    internal void StatedInto(FirstStatedRoster roster)
+    {
+        if (Entities is not { } list || _table is not { } table)
+        {
+            return;
+        }
+
+        foreach (ClientEntity entity in list.All)
+        {
+            if (TryPlayer(entity, table, out EntityState? state) && !roster.Knows(entity.Index, state.SerialNumber))
+            {
+                roster.Observe(entity.Index, state.SerialNumber, ClientReads.Stated(state, table));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Each of <see cref="PlayersInto"/>'s players with whom he observes (<see cref="ScenePlayer.ObserverTarget"/>, 0 for
+    /// nobody) and nothing else built: what the HUD's carry asks every tick (*measured*: the whole players are 0.2 ms).
+    /// </summary>
+    /// <param name="into">The pairs, cleared first, in no order.</param>
+    public void ObserverTargetsInto(IList<(int Player, int Target)> into)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        into.Clear();
+
+        if (Entities is not { } list || _table is not { } table)
+        {
+            return;
+        }
+
+        foreach (ClientEntity entity in list.All)
+        {
+            if (TryPlayer(entity, table, out EntityState? state))
+            {
+                into.Add((entity.Index, state.ObserverTarget() ?? 0));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Every player's overheal pluses that still have particles (<see cref="OverhealEffects"/>), a dormant player's included:
+    /// his effect is kept with him, only its emission stopped (`OwnerSetDormantTo`, particle_property.cpp:465-475).
+    /// </summary>
+    /// <param name="into">The effects, cleared first.</param>
+    public void OverhealsInto(IList<OverhealRun> into)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        into.Clear();
+
+        if (Entities is not { } list)
+        {
+            return;
+        }
+
+        foreach (ClientEntity entity in list.All)
+        {
+            entity.Overheal?.Into(entity.Index, PlaybackTick, into);
+        }
+    }
+
+    /// <summary>Every crit-boost glow that still has particles, and every `Weapon_General.CritPower` loop (<see cref="CritBoostGlow"/>).</summary>
+    /// <param name="glows">The glows, cleared first, a dormant player's included.</param>
+    /// <param name="loops">The loops, cleared first.</param>
+    public void CritBoostsInto(IList<CritBoostRun> glows, IList<CritPowerLoop> loops)
+    {
+        ArgumentNullException.ThrowIfNull(glows);
+        ArgumentNullException.ThrowIfNull(loops);
+        glows.Clear();
+        loops.Clear();
+        CritBoosts.Into(PlaybackTick, glows);
+
+        if (Entities is not { } list)
+        {
+            return;
+        }
+
+        foreach (ClientEntity entity in list.All)
+        {
+            entity.CritGlow?.Into(PlaybackTick, glows);
+            entity.CritGlow?.LoopInto(entity.Index, loops);
+        }
+    }
+
+    /// <summary>
+    /// Every player the client holds out of the PVS (B725): `UTIL_PlayerByIndex` still returns him, at his last place, with the
+    /// overhead icons his think keeps bringing back (B765).
+    /// </summary>
+    /// <param name="into">The players, cleared first, in entity order.</param>
+    public void DormantPlayersInto(IList<SceneDormantPlayer> into)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        into.Clear();
+
+        if (Entities is not { } list || _table is not { } table)
+        {
+            return;
+        }
+
+        foreach (ClientEntity entity in list.All)
+        {
+            if (entity.IsPlayer && entity.IsDormant && table.TryGet(entity.Index, out EntityState? state) &&
+                string.Equals(state.ClassName, ClientReads.PlayerClass, StringComparison.Ordinal))
+            {
+                // An origin never received is the zeroed one the entity was allocated with.
+                (float X, float Y, float Z) last = state.Origin() ?? default;
+                into.Add(new SceneDormantPlayer(entity.Index, last.X, last.Y, last.Z, state.LifeState() is null or 0)
+                {
+                    OverheadEffects = entity.Overhead is { Carried.Count: > 0 } icons ? icons.Carried : null,
+                    PlayerClass = state.PlayerClass(),
+                    ModelScale = state.ModelScale(),
+                });
+            }
+        }
+    }
+
+    /// <summary><see cref="PlayersNow"/>'s list; null until the first, and in a copied host.</summary>
+    [StateCopy.NotCopied]
+    private List<ScenePlayer>? _drawnPlayers;
+
+    /// <summary>
+    /// Whether <see cref="_drawnPlayers"/> holds the frame that ran last as a paused view draws it, whose entities stand where
+    /// they were last received (<see cref="ClientEntityList.HoldPaused"/>), or as it played; null when it holds neither.
+    /// </summary>
+    [StateCopy.NotCopied]
+    private bool? _playersBuilt;
+
+    /// <summary>
+    /// Whether a frame has run and the next has not begun, so nothing moves the entities between two readers. Copied: a
+    /// checkpoint of a host that has run no frame yet (the playback's first) resumes as one that has not.
+    /// </summary>
+    private bool _frameRan;
+
+    /// <summary>The players' received half and the copies it shares across frames (D293).</summary>
+    private readonly ClientReads.ReceivedPlayers _players = new();
+
+    /// <summary>The frame's clocks, which `EstimateAbsVelocity` reads.</summary>
+    private ClientFrameClock _frameClock;
+
+    /// <summary>The local player's screen overlay material, as his condition hooks left it (<see cref="ScreenOverlay"/>).</summary>
+    private string? _screenOverlay;
+
+    /// <summary>The local player's conditions at his last update, which the overlay's hooks step from.</summary>
+    private PlayerConditions _overlayConditions;
+
+    /// <summary>
+    /// Every entity the client's leaf system draws this frame, as a scene prop (D283 group G): in the render list
+    /// (`UpdateVisibility`, `c_baseentity.cpp:1370`), not a player, a viewmodel or a projectile whose `DrawModel` draws nothing
+    /// yet, placed where the host's interpolation put it and posed as its `FrameAdvance` left it. The identity and the received
+    /// pose are the one builders' (<see cref="ReceivedPose.Of"/>, <see cref="ClientReads.PropOf"/>, D293).
+    /// </summary>
+    /// <param name="into">The props, cleared first, in entity order.</param>
+    public void PropsInto(IList<SceneProp> into)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        into.Clear();
+
+        if (Entities is not { } list || _table is not { } table || Props is not { } feed)
+        {
+            return;
+        }
+
+        int? recorderTeam = Frame?.RecorderTeam;
+        int protocol = _state.NetworkProtocol;
+        _drawn.Clear();
+
+        foreach (ClientEntity entity in list.All)
+        {
+            if (entity.HasRenderHandle && !entity.IsPlayer && !entity.HidesItsModel(CurTime) &&
+                table.TryGet(entity.Index, out EntityState? state) && state.ViewmodelModelIndex() is null &&
+                Prop(entity, state, table, feed, _precache, protocol, recorderTeam) is { } prop)
+            {
+                _drawn.Add(prop);
+            }
+        }
+
+        _drawn.Sort(static (left, right) => left.EntityIndex.CompareTo(right.EntityIndex));
+        foreach (SceneProp prop in _drawn)
+        {
+            into.Add(prop);
+        }
+    }
+
+    /// <summary>The entity a networked handle names, `CBaseHandle::Get`: null when the slot's occupant has another serial.</summary>
+    /// <param name="handle">The handle, or null.</param>
+    /// <returns>The entity, dormant or not, or null.</returns>
+    public ClientEntity? Named(int? handle) => _table?.Resolve(handle) is { } slot ? Entities?.Get(slot) : null;
+
+    /// <summary>
+    /// An entity the leaf system does not draw, as a prop: a holstered weapon `EF_NODRAW` keeps out of the render list, whose
+    /// bones a crit glow's hitbox query sets up anyway (`particlesystemquery.cpp:392-417`, B903). Null when it is drawn —
+    /// <see cref="PropsInto"/> holds it — or is a player, a viewmodel, or has no place.
+    /// </summary>
+    /// <param name="index">The entity's slot.</param>
+    /// <returns>The prop, or null.</returns>
+    public SceneProp? HiddenProp(int index)
+    {
+        if (Entities?.Get(index) is not { HasRenderHandle: false, IsPlayer: false } entity || _table is not { } table ||
+            Props is not { } feed || !table.TryGet(index, out EntityState? state) || state.ViewmodelModelIndex() is not null)
+        {
+            return null;
+        }
+
+        return Prop(entity, state, table, feed, _precache, _state.NetworkProtocol, Frame?.RecorderTeam);
+    }
+
+    /// <summary>`DT_TFPlayer.m_bFlipViewModels`, the player's `cl_flipviewmodels` as the server copied it (B515).</summary>
+    private const string FlipViewModelsProperty = "DT_TFPlayer.m_bFlipViewModels";
+
+    /// <summary>
+    /// A player's viewmodel as this frame left it: the one whose `m_hOwner` he is, or, where the client is a player and not
+    /// a SourceTV relay, one that names nobody. `C_BaseViewModel::ShouldDraw` (`c_baseviewmodel.cpp:277-291`) matches the owner
+    /// under HLTV only: a player's client holds no viewmodel but the one before his eyes. Its cycle is what
+    /// `C_BaseViewModel::Interpolate` left (`:166-221`); handing it over is its draw, whose `STUDIO_RENDER` tail catches its
+    /// parity up (`:364-369`).
+    /// </summary>
+    /// <param name="player">The player whose view is shown.</param>
+    /// <param name="mainHand">Slot 0, the weapon's hand; false for the off hand, the spy's watch.</param>
+    /// <returns>The viewmodel, or null with none on screen.</returns>
+    public SceneViewmodel? Viewmodel(int player, bool mainHand)
+    {
+        if (Entities is not { } list || _table is not { } table)
+        {
+            return null;
+        }
+
+        foreach (ClientEntity entity in list.All)
+        {
+            if (!entity.IsViewModel || entity.IsDormant || (entity.ViewModelSlot == SceneViewmodel.MainHand) != mainHand ||
+                !(entity.ViewModelOwner == player || (entity.ViewModelOwner is null && !IsHltv)) ||
+                !table.TryGet(entity.Index, out EntityState? state))
+            {
+                continue;
+            }
+
+            SceneViewmodel held = ViewmodelOf(entity, state, table);
+            if (held.IsOnScreen)
+            {
+                entity.ViewModelDrawn();
+                return held;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// A viewmodel with the weapon its `m_hWeapon` names (`baseviewmodel_shared.cpp:567`): the item whose model is hung on the
+    /// hands (`econ_entity.cpp:1167`), its attributes and team, and a minigun's barrel or a grenade launcher's chamber (B965).
+    /// </summary>
+    private SceneViewmodel ViewmodelOf(ClientEntity entity, EntityState state, EntityStateTable table)
+    {
+        EntityState? carried = entity.ViewModelWeapon is { } weapon && table.TryGet(weapon, out EntityState? named) ? named : null;
+
+        ClientEntity? gun = carried is null ? null : Entities!.Get(carried.EntityIndex);
+        bool? ownerFlips = entity.ViewModelOwner is { } owner && table.TryGet(owner, out EntityState? holder)
+            ? (holder.Integer(FlipViewModelsProperty) ?? 0) != 0
+            : null;
+
+        return new SceneViewmodel(entity.ModelPath ?? string.Empty, entity.Sequence, entity.PlaybackRate, entity.ViewModelOwner, entity.ViewModelSlot)
+        {
+            Drawn = state.IsDrawn,
+            WeaponItem = carried?.ItemDefinitionIndex(),
+            WeaponClassName = carried?.ClassName,
+            WeaponEcon = carried is null ? null : TfWeaponModels.EconWireOf(carried),
+            WeaponItemTeam = carried is null ? null : ItemFields.ItemTeamOf(carried),
+            OwnerFlipsViewModels = ownerFlips,
+            EntityIndex = entity.Index,
+            NewSequenceParity = entity.NewSequenceParity,
+            Cycle = entity.CurrentCycle,
+            AgeSeconds = Math.Max(CurTime - entity.AnimTime, 0f),
+            BarrelAngle = gun is { IsMinigun: true } ? gun.Barrel.Angle : null,
+            Chamber = gun is not null && carried!.ChamberTubes() is { } tubes
+                ? (tubes.Current, tubes.Goal, gun.ChamberStartedSeconds)
+                : null,
+        };
+    }
+
+    /// <summary>The frame's props, sorted before they are handed on.</summary>
+    private readonly List<SceneProp> _drawn = [];
+
+    /// <summary>One entity's prop, or null for one with no place: neither an origin nor a parent (`RecordProp`'s rule).</summary>
+    private static SceneProp? Prop(
+        ClientEntity entity,
+        EntityState state,
+        EntityStateTable table,
+        PropFeed feed,
+        ModelPrecache precache,
+        int protocol,
+        int? recorderTeam)
+    {
+        ReceivedProp received = ReceivedProp.Of(entity, state, feed, precache, protocol);
+        int? attachedTo = table.Resolve(received.ParentHandle);
+        if (attachedTo is null && !received.HasOrigin)
+        {
+            return null;
+        }
+
+        int classId = state.ClassId;
+        ScenePropFacts facts = received.Facts with
+        {
+            ModelPath = entity.ModelPath ?? string.Empty,
+            AttachedTo = attachedTo,
+            // `CBaseHandle::Get`: a handle whose slot holds another serial names nothing (B770).
+            WeaponAssociatedWith = received.Associated is { } handle && table.TryGet(handle.Entity, out EntityState? weapon) &&
+                weapon.SerialNumber == handle.Serial
+                ? handle
+                : null,
+            Collision = entity.Collision,
+            Received = received.Facts.ItemDefinitionIndex is null ? null : entity.ItemReceived,
+            EffectsReceived = entity.EffectsReceived,
+            Vision = entity.Vision,
+        };
+
+        // An entity that stands as it stood is the same prop, the object included: what a scene remembers of a prop is keyed by it.
+        PlacedAt at = entity.Placement;
+        if (entity.Drawn is { } drawn && drawn.Holds(entity, received, facts, at, recorderTeam))
+        {
+            return drawn.Prop;
+        }
+
+        SceneProp prop = ClientReads.PropOf(
+            entity.Index, state.SerialNumber, feed.NoIk.Contains(classId), feed.Weapons.Wearables.Contains(classId), facts,
+            entity.Placed(received.Pose), recorderTeam);
+        entity.Drawn = new DrawnProp(received, facts, at, recorderTeam, prop);
+        return prop;
+    }
+
+    /// <summary>
+    /// The tick a command is placed at as it is read (`EntityStateTable.ReadAt`). Before
+    /// `dem_datatables` there is no table, so a fresh one's answer.
+    /// </summary>
+    internal int ReadAt(DemoCommand command) =>
+        _table?.ReadAt(command.Type, command.Tick) ?? BeforeAnyTable.ReadAt(command.Type, command.Tick);
+
+    /// <summary>A command's stamp (<see cref="ReadTicks.StampAt"/>); before `dem_datatables`, as a fresh table answers.</summary>
+    internal int StampAt(DemoCommand command) =>
+        _table?.StampAt(command.Type, command.Tick) ?? BeforeAnyTable.StampAt(command.Type, command.Tick);
+
+    /// <summary>The read ticks before any packet: never written.</summary>
+    private static readonly ReadTicks BeforeAnyTable = new();
+
+    /// <summary>The world a game event's listeners read now, inside a packet's read (<see cref="EventWorld"/>).</summary>
+    private EventWorld WorldNow()
+    {
+        List<ScenePlayer> players = [];
+        PlayersInto(players);
+
+        return new EventWorld(LastTimeStamp, players, Frame?.Rules ?? SceneGameRules.Unsent, LocalPlayer ?? 0);
+    }
+
+    /// <summary>
+    /// What the HUD hears of a message as it is read (D283 group C): the roster the listeners resolve names with
+    /// (`userinfo`), each game event with that roster, and each user message the HUD keeps.
+    /// </summary>
+    private void Hear(INetMessage message, DemoCommand command)
+    {
+        if (message is NetTickMessage or PacketEntitiesMessage or ServerInfoMessage)
+        {
+            _worldAtEvent = null;
+        }
+
+        // A signon's messages carry the command's own tick; a packet's, the tick it is read at.
+        int tick = StampAt(command);
+
+        // The precache callbacks fire inside the read (D283 group D, `DataChanged`, `0x1801e6810`).
+        bool signon = PrecacheArrivals.AtLevelLoad(command.Type);
+        if (message is CreateStringTableMessage created)
+        {
+            HudHeard.Add(_precacheArrivals.Read(created.Name, created.Entries, replace: true, tick, signon));
+        }
+        else if (message is UpdateStringTableMessage updated && _state.StringTableName(updated.TableId) is { } updatedName)
+        {
+            HudHeard.Add(_precacheArrivals.Read(updatedName, updated.Entries, replace: false, tick, signon));
+        }
+
+        switch (message)
+        {
+            case CreateStringTableMessage { Name: RosterBuilder.TableName } roster:
+                RosterBuilder.Replace(roster.Entries, _roster);
+                _rosterAtEvent = null;
+                break;
+
+            case UpdateStringTableMessage update when _state.StringTableName(update.TableId) == RosterBuilder.TableName:
+                RosterBuilder.Apply(update.Entries, _roster);
+                _rosterAtEvent = null;
+                break;
+
+            case GameEventMessage { Name: { } eventName } fired:
+                _rosterAtEvent ??= new Dictionary<int, PlayerInfo>(_roster);
+                HudHeard.Add(new SceneGameEvent(tick, eventName, fired.Values, _rosterAtEvent)
+                {
+                    Read = _reads,
+                    Vision = RenderVision.Vision,
+                    World = _worldAtEvent ??= WorldNow(),
+                });
+                break;
+
+            case ChatMessage or UserMessage when ClientReads.HudMessageOf(message, tick) is { } kept:
+                HudHeard.Add(kept);
+                break;
+
+            case CreateStringTableMessage { Name: SoundNames.TableName } soundTable:
+                _soundNames.Add(soundTable);
+                break;
+
+            // Any other table's update falls through: `SoundNames` takes only its own table's, by the name the id resolves to.
+            case UpdateStringTableMessage soundUpdate:
+                _soundNames.Add(soundUpdate, _state.StringTableName(soundUpdate.TableId));
+                break;
+
+            case SoundsMessage { Count: > 0 } played:
+                HearSounds(ServerSounds.Of(played, _soundNames, _state.NetworkProtocol, tick, command.Type == DemoCommandType.Signon));
+                break;
+
+            // `CClientState::ProcessVoiceData` (engine.dll x64 `0x1801fa0d0`) and `ProcessVoiceInit` (`0x1801fa2b0`), as read:
+            // no skip gate. Kept compressed; the channels and the decode are the presenter's.
+            case VoiceDataMessage { BodyBits: > 0 } spoken:
+                HudHeard.Add(ClientReads.VoiceOf(spoken, tick, HudHeard.VoiceInits.Count - 1, _roster));
+                break;
+
+            case VoiceInitMessage init:
+                HudHeard.Add(ClientReads.VoiceInitOf(init, tick, _state.NetworkProtocol));
+                break;
+
+            default:
+                break;
+        }
+    }
+
+    /// <summary>
+    /// `CClientState::ProcessSounds` (engine.dll x64 `0x1801f98b0`): each sound as it is read, for `CL_DispatchSounds`
+    /// (`0x18008bb10`) to hand on in order. No skip gate: our seek plays every frame (D270), so `CL_DispatchSound`'s
+    /// (`0x18008b7f0`) is never taken here.
+    /// </summary>
+    /// <remarks>
+    /// A signon's sounds are placed at the first packet sound's tick: its tick is the server's
+    /// at the moment recording began, not the demo's.
+    /// </remarks>
+    private void HearSounds(IEnumerable<SceneSound> read)
+    {
+        foreach (SceneSound sound in read)
+        {
+            if (!sound.FromSignon && _firstPacketSoundTick is null)
+            {
+                _firstPacketSoundTick = sound.Tick;
+
+                foreach (SceneSound waiting in _signonSounds)
+                {
+                    _sounds.Add(waiting with { Tick = sound.Tick });
+                }
+
+                _signonSounds.Clear();
+            }
+
+            if (!sound.FromSignon)
+            {
+                _sounds.Add(sound);
+            }
+            else if (_firstPacketSoundTick is { } first)
+            {
+                // A signon read after the first packet sound goes where a stable sort by tick puts it: after every
+                // held sound at or before that tick. No demo has been seen to carry one.
+                SceneSound placed = sound with { Tick = first };
+                List<SceneSound> later = [];
+                while (_sounds.Count > 0 && _sounds[_sounds.Count - 1].Tick > placed.Tick)
+                {
+                    later.Add(_sounds[_sounds.Count - 1]);
+                    _sounds.RemoveLast();
+                }
+
+                _sounds.Add(placed);
+                for (int index = later.Count - 1; index >= 0; index--)
+                {
+                    _sounds.Add(later[index]);
+                }
+            }
+            else
+            {
+                _signonSounds.Add(sound);
+            }
+        }
+    }
+
+    /// <summary>`CClientState::ProcessTempEntities` to `CL_QueueEvent`: each event, an interpolation window late.</summary>
+    /// <remarks>
+    /// A body that fails to decode is skipped whole: the rest of the packet does not depend on it.
+    /// </remarks>
+    private void QueueEvents(TempEntitiesMessage message)
+    {
+        IReadOnlyList<DecodedTempEntity> decoded;
+        try
+        {
+            decoded = _decoder!.DecodeTempEntities(message.Body.Span, message.Count, message.BodyBits);
+        }
+        catch (Exception error) when (error is System.IO.InvalidDataException or System.IO.EndOfStreamException)
+        {
+            // Skipped, not thrown: a malformed effects body costs only its effects.
+            return;
+        }
+
+        float now = ClientTick * IntervalPerTick;
+        float interpolation = (float)_client.Amount(_conVars);
+        foreach (DecodedTempEntity effect in decoded)
+        {
+            _events.Queue(
+                effect, now, interpolation, ClientReads.FireTick(PlaybackTick, effect.DelaySeconds, IntervalPerTick, interpolation));
+        }
     }
 
     /// <summary>`CClockDriftMgr::SetServerTick` (`0x180165fa0`) with clock correction on.</summary>
@@ -407,20 +2397,25 @@ public sealed class DemoHost : IDisposable
         DemoSchema schema = SendTableParser.Parse(command.Payload.Span, _state.NetworkProtocol);
         _decoder = new EntityDecoder(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
         _table = new EntityStateTable(_decoder);
+        _cameras = new PointCameraFeed();
         _table.Clock.IntervalPerTick = IntervalPerTick;
 
-        HashSet<int> mergesItself = [];
+        // The weapons' client state and the per-class facts the schema decides (D283 group G, step 2b).
+        Props = new PropFeed(schema);
+
+        // A new schema makes a new entity list (`Entities`, below): every corpse and wearable goes with the old one.
+        Corpses = new CorpseFeed();
         HashSet<int> animating = [];
         HashSet<int> players = [];
         HashSet<int> viewModels = [];
+        HashSet<int> tfWeapons = [];
+        HashSet<int> reloadsSingly = [];
+        Dictionary<int, ProjectileKind> projectiles = [];
+        Dictionary<int, ArrowFamily> arrows = [];
         foreach (ServerClass serverClass in schema.ServerClasses)
         {
             _table.SetClassName(serverClass.Id, serverClass.ClassName);
-            if (SchemaClasses.BoneMergesItself(schema, serverClass.TableName))
-            {
-                mergesItself.Add(serverClass.Id);
-            }
-
+            _classNames[serverClass.Id] = serverClass.ClassName;
             if (SchemaClasses.Inherits(schema, serverClass.TableName, EntityState.AnimatingTable))
             {
                 animating.Add(serverClass.Id);
@@ -431,24 +2426,74 @@ public sealed class DemoHost : IDisposable
                 players.Add(serverClass.Id);
             }
 
+            // `C_BaseViewModel` is a `C_BaseAnimating` on the client whatever its `NOBASE` table sends.
             if (SchemaClasses.Inherits(schema, serverClass.TableName, EntityState.ViewModelTable))
             {
                 viewModels.Add(serverClass.Id);
+                animating.Add(serverClass.Id);
+            }
+
+            if (SchemaClasses.Inherits(schema, serverClass.TableName, EntityState.TfWeaponTable))
+            {
+                tfWeapons.Add(serverClass.Id);
+                if (SchemaClasses.ReloadsSingly(schema, serverClass.TableName))
+                {
+                    reloadsSingly.Add(serverClass.Id);
+                }
+            }
+
+            // The pipebomb's table descends from the grenade's, so the more derived is asked first.
+            foreach ((string table, ProjectileKind kind) in ProjectileKinds.Tables)
+            {
+                if (SchemaClasses.Inherits(schema, serverClass.TableName, table))
+                {
+                    projectiles[serverClass.Id] = kind;
+                    break;
+                }
+            }
+
+            foreach ((string table, ArrowFamily family) in ProjectileKinds.ArrowTables)
+            {
+                if (SchemaClasses.Inherits(schema, serverClass.TableName, table))
+                {
+                    arrows[serverClass.Id] = family;
+                    break;
+                }
             }
         }
 
-        // Every copy shares the schema and the decoder's caches of it, filled now so no copy writes them (as the timeline
-        // builder's checkpoints do, `DemoTimeline.Builder.SharedInputs`).
+        // Every copy shares the schema and the decoder's caches of it, filled now so no copy writes them.
         _decoder.FlattenEveryClass();
         _shared = StateCopy.Reachable(schema);
         _shared.UnionWith(_decoder.SchemaDerived());
         _shared.Add(_shared);
 
-        // The callbacks hold nothing of the host's, which a copy would share and so read the original's.
+        // The callbacks hold nothing of the host's, which a copy would share and so read the original's. What the client
+        // keeps across a schema, a new list takes over from the old one; before any, `cl.viewangles` is the host's, and the
+        // usercmd ring always is.
+        ClientEntityList? previous = Entities;
         Entities = _entities(schema);
+        if (previous is not null)
+        {
+            Entities.TakeClientState(previous);
+        }
+        else
+        {
+            Entities.SetEngineViewAngles(_viewAngles);
+            Entities.Input = Input;
+        }
+
         Entities.LocalPlayer = _playerSlot + 1;
+        Entities.MedigunSounds = MedigunSounds;
+        Entities.CritBoosts = CritBoosts;
+        Entities.IntervalPerTick = IntervalPerTick;
+        Entities.MaxClients = _maxClients;
+        Entities.FlagLayout = PlayerFlagLayout.For(schema);
+        Entities.FrameCount = _frameCount;
+        Entities.EnginePaused = _paused;
         Entities.ViewEntity = _viewEntity;
         Entities.InterpolateAll = _client.All;
+        HashSet<int> mergesItself = Props.MergesItself;
         _packets = new ClientEntityPackets(
             Entities,
             state => state.IsBoneMerged || mergesItself.Contains(state.ClassId),
@@ -456,7 +2501,12 @@ public sealed class DemoHost : IDisposable
             _precache,
             _state.NetworkProtocol,
             state => players.Contains(state.ClassId),
-            state => viewModels.Contains(state.ClassId));
+            state => viewModels.Contains(state.ClassId),
+            state => projectiles.GetValueOrDefault(state.ClassId),
+            state => arrows.GetValueOrDefault(state.ClassId),
+            _scenes,
+            state => tfWeapons.Contains(state.ClassId),
+            state => reloadsSingly.Contains(state.ClassId));
 
         foreach (INetMessage early in _earlyBaselines)
         {

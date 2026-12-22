@@ -7,14 +7,15 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Presentation;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>A demo's voice through the production mixer with the speech ducker on, and the gain it applied (B719).</summary>
 /// <remarks>
-/// **The production path end to end:** the demo's <see cref="VoicePlan"/>, <see cref="VoicePresenter"/> starting each
-/// spurt as the viewer does, into a real <see cref="AudioOutput"/> on an OpenAL Soft loopback device rendered tick by
+/// **The production path end to end:** the demo's heard voice (<see cref="VoiceHeard"/>), <see cref="VoicePresenter"/>
+/// driving the channels and streaming each as the viewer does, into a real <see cref="AudioOutput"/> on an OpenAL Soft loopback device rendered tick by
 /// tick, stepped by <see cref="AudioOutput.Update"/> as <c>PlaySoundsOver</c> steps it. A looping non-speech tone plays
 /// throughout as the subject; its gain is READ BACK FROM THE DEVICE each tick, the value the mixer used.
 ///
@@ -45,17 +46,16 @@ public sealed class SpeechDuckProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
-        VoicePlanResult plan = VoicePlan.From(timeline.VoiceInits, timeline.Voice, timeline.IntervalPerTick);
-        output.WriteLine($"{Path.GetFileName(path)}: {plan.Spurts.Count} spurts{(plan.Refusal is { } r ? "; " + r : string.Empty)}");
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
+        output.WriteLine($"{Path.GetFileName(path)}: {played.Voice.Count} voice packets");
 
         foreach (bool off in new[] { true, false })
         {
-            Play(output, timeline, plan, SpeechDucking.Engine with { Off = off });
+            Play(output, played, SpeechDucking.Engine with { Off = off });
         }
     }
 
-    private static void Play(TextWriter output, DemoTimeline timeline, VoicePlanResult plan, SpeechDucking ducking)
+    private static void Play(TextWriter output, PlayedDemo played, SpeechDucking ducking)
     {
         using AudioOutput? device = AudioOutput.TryCreateLoopback(Rate, NullLogger.Instance);
 
@@ -65,13 +65,9 @@ public sealed class SpeechDuckProbe : IProbe
             return;
         }
 
-        int view = timeline.RecorderEntityIndex ?? 0;
-        using VoicePresenter voice = new()
-        {
-            Plan = plan.Spurts,
-            Interval = timeline.IntervalPerTick,
-            Renderer = render => System.Threading.Tasks.Task.FromResult(render()),
-        };
+        int view = played.RecorderEntityIndex ?? 0;
+        HudHeard heard = VoiceHeard.From(played);
+        using VoicePresenter voice = new() { Interval = played.IntervalPerTick, FirstTick = played.FirstTick, OldClient = VoicePresenter.IsOldClientsDemo(played.Protocol, played.VoiceInits) };
 
         // The subject: a second of tone, looping, on an entity no voice uses.
         float[] tone = new float[Rate];
@@ -82,9 +78,9 @@ public sealed class SpeechDuckProbe : IProbe
         }
 
         int subject = device.Play(new SoundSample(Rate, 1, tone, Loops: true), 1f, 1f, gain: 1f, entity: -1, channel: 1);
-        int frames = (int)Math.Round(Rate * (double)timeline.IntervalPerTick);
-        int first = timeline.Frames[0].Tick;
-        int last = timeline.Frames[^1].Tick;
+        int frames = (int)Math.Round(Rate * (double)played.IntervalPerTick);
+        int first = played.FirstTick;
+        int last = played.Frames[^1].Tick;
         int ducked = 0;
         int firstDucked = -1;
         float lowest = 1f;
@@ -92,8 +88,8 @@ public sealed class SpeechDuckProbe : IProbe
 
         for (int tick = first; tick <= last; tick++)
         {
-            voice.Update(device, tick, jumped: false, (0f, 0f, 0f), (0f, -1f, 0f), (tick - first) * (double)timeline.IntervalPerTick, view, _ => null);
-            device.Update(ducking, timeline.IntervalPerTick);
+            voice.Update(device, tick, jumped: false, (0f, 0f, 0f), (0f, -1f, 0f), (tick - first) * (double)played.IntervalPerTick, view, _ => null, heard);
+            device.Update(ducking, played.IntervalPerTick);
             _ = device.Render(frames);
 
             float used = device.GainOf(subject);

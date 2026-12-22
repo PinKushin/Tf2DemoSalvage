@@ -16,7 +16,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 ///
 /// **So the specimen is authored rather than waited for** (`docs/memory/author-the-specimen-the-corpus-lacks.md`).
 /// The writer is a test instrument: a demo carrying `m_flHeadScale` at 2 goes through the real
-/// container, the real schema, the real entity decode and the real timeline, and comes out the far
+/// container, the real schema, the real entity decode and the real demo, and comes out the far
 /// end as a `ScenePlayer`. That is the difference between "correct by construction and citation"
 /// and "observed on a demo".
 ///
@@ -33,7 +33,7 @@ public sealed class SyntheticBoneScaleTests
     {
         // Three DIFFERENT values, none of them 1: equal ones would let a carry into the wrong field
         // pass, and 1 is what every hop defaults to when the value is lost.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.Demo(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.Demo(
             new Dictionary<string, PropertyValue>
             {
                 ["m_vecOrigin"] = PropertyValue.FromVectorXY(0f, 0f),
@@ -45,7 +45,7 @@ public sealed class SyntheticBoneScaleTests
                 ["m_flHandScale"] = PropertyValue.FromFloat(1.5f),
             }));
 
-        ScenePlayer player = timeline.PlayersAt(66).ShouldHaveSingleItem();
+        ScenePlayer player = played.PlayersAt(66).ShouldHaveSingleItem();
 
         player.HeadScale.ShouldBe(2f, 0.01f, "m_flHeadScale off the wire");
         player.TorsoScale.ShouldBe(0.5f, 0.01f, "m_flTorsoScale, and not the head's value");
@@ -61,7 +61,7 @@ public sealed class SyntheticBoneScaleTests
     [Test]
     public void Build_ADemoSendingNoBoneScales_LeavesThemAtOne()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.Demo(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.Demo(
             new Dictionary<string, PropertyValue>
             {
                 ["m_vecOrigin"] = PropertyValue.FromVectorXY(0f, 0f),
@@ -70,7 +70,7 @@ public sealed class SyntheticBoneScaleTests
                 ["m_lifeState"] = PropertyValue.FromInt(0),
             }));
 
-        ScenePlayer player = timeline.PlayersAt(66).ShouldHaveSingleItem();
+        ScenePlayer player = played.PlayersAt(66).ShouldHaveSingleItem();
 
         player.HeadScale.ShouldBe(1f);
         player.TorsoScale.ShouldBe(1f);

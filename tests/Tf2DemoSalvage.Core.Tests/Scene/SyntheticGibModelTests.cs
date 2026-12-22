@@ -22,10 +22,10 @@ public sealed class SyntheticGibModelTests
     public void Build_ACorpse_CapturesTheModelItsPlayerWasDrawnAs(
         bool disguised, bool ghost, int? breaksAsClass, bool breaksAsGhost)
     {
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticPlayer.DemoOfACorpse(Spy, string.Empty, disguised, disguiseClass: disguised ? Soldier : null, ghost: ghost));
 
-        SceneRagdoll corpse = timeline.Corpses.ShouldHaveSingleItem();
+        SceneRagdoll corpse = played.Corpses.ShouldHaveSingleItem();
         (corpse.GibDisguiseClass, corpse.GibGhost).ShouldBe((breaksAsClass, breaksAsGhost));
     }
 
@@ -39,10 +39,10 @@ public sealed class SyntheticGibModelTests
     [TestCase(SceneTeams.Blu, 9, null, TestName = "Build_ADisguisedSpyWithNoRecorder_BreaksAsHimself")]
     public void Build_ADisguisedCorpse_BreaksAsHisDisguiseOnlyToAnEnemy(int deadTeam, int recorderSlot, int? breaksAsClass)
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfACorpse(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoOfACorpse(
             Spy, string.Empty, disguised: true, disguiseClass: Soldier, deadTeam: deadTeam, recorderSlot: (byte)recorderSlot));
 
-        timeline.Corpses.ShouldHaveSingleItem().GibDisguiseClass.ShouldBe(breaksAsClass);
+        played.Corpses.ShouldHaveSingleItem().GibDisguiseClass.ShouldBe(breaksAsClass);
     }
 
     /// <remarks>
@@ -60,11 +60,11 @@ public sealed class SyntheticGibModelTests
     public void Build_ADispenserDisguisedCorpse_GibsAsTheDispenserOnlyAsTheEngineDrawsIt(
         bool dispenser, bool crouched, bool onGround, int groundSerial, int deadTeam, bool gibsAsDispenser)
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfACorpse(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoOfACorpse(
             Spy, string.Empty, deadTeam: deadTeam, dispenser: dispenser, crouched: crouched, onGround: onGround,
             groundSerial: groundSerial));
 
-        timeline.Corpses.ShouldHaveSingleItem().GibDispenser.ShouldBe(gibsAsDispenser);
+        played.Corpses.ShouldHaveSingleItem().GibDispenser.ShouldBe(gibsAsDispenser);
     }
 
     /// <remarks>
@@ -77,10 +77,10 @@ public sealed class SyntheticGibModelTests
     [TestCase(SceneTeams.Blu, SceneTeams.Red, true, TestName = "Build_ADispenserWhoseEntityIsAnEnemyThoughTheResourceSaysTeammate_GibsAsTheDispenser")]
     public void Build_ADispenserCorpse_JudgesTheEnemyAsTheLivingPlayerIsJudged(int deadTeam, int resourceTeam, bool gibsAsDispenser)
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfACorpse(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoOfACorpse(
             Spy, string.Empty, deadTeam: deadTeam, dispenser: true, crouched: true, resourceTeam: resourceTeam));
 
-        timeline.Corpses.ShouldHaveSingleItem().GibDispenser.ShouldBe(gibsAsDispenser);
+        played.Corpses.ShouldHaveSingleItem().GibDispenser.ShouldBe(gibsAsDispenser);
     }
 
     /// <remarks>
@@ -91,9 +91,9 @@ public sealed class SyntheticGibModelTests
     [Test]
     public void Build_ADispenserCorpseWhosePlayerStandsAfter_StillGibsAsTheDispenser()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfACorpse(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoOfACorpse(
             Spy, string.Empty, dispenser: true, crouched: true, standsAfter: true));
 
-        timeline.Corpses.ShouldHaveSingleItem().GibDispenser.ShouldBeTrue();
+        played.Corpses.ShouldHaveSingleItem().GibDispenser.ShouldBeTrue();
     }
 }

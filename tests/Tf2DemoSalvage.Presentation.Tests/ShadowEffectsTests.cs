@@ -24,7 +24,7 @@ public sealed class ShadowEffectsTests
     {
         FakeFrameDevice device = new();
 
-        new ShadowEffects(new EntityModelSet()).Step(new ShadowStep(enabled, null, null, null, 0, [], null, Camera, 720), device);
+        new ShadowEffects(new EntityModelSet()).Step(new ShadowStep(enabled, null, null, 0, [], null, Camera, 720), device);
 
         device.Shadows.ShouldBe([ShadowFrame.None]);
     }
@@ -56,7 +56,7 @@ public sealed class ShadowEffectsTests
         map.Level.Leaves.ShouldNotBeNull("the control: the map has a tree, so the step does not return early");
 
         new ShadowEffects(new EntityModelSet()).Step(
-            new ShadowStep(enabled, null, map, new DecalWorld([], [[], []], []), 0, [prop], null, Camera, 720, Shadows: shadows), device);
+            new ShadowStep(enabled, map, new DecalWorld([], [[], []], []), 0, [prop], null, Camera, 720, Shadows: shadows), device);
 
         if (!shadows)
         {
@@ -91,7 +91,7 @@ public sealed class ShadowEffectsTests
         Core.Scene.SceneProp prop = new(
             7, "models/props/crate.mdl", Core.Scene.SceneModelKind.Studio, new Core.Scene.ScenePose { X = 100f }, null);
         ShadowEffects effects = new(new EntityModelSet());
-        ShadowStep step = new(true, null, map, new DecalWorld([], [[], []], []), 0, [prop], null, Camera, 720);
+        ShadowStep step = new(true, map, new DecalWorld([], [[], []], []), 0, [prop], null, Camera, 720);
 
         effects.Step(step, device);
         device.Shadows[0].Casters.Single().Redraw.ShouldBeTrue("the control: a new cell is redrawn");
@@ -103,18 +103,15 @@ public sealed class ShadowEffectsTests
     }
 
     /// <remarks>
-    /// **B723: a client-side-animated prop's cell is dirty when the cycle it is POSED at changes**, not its wire cycle.
-    /// `CTFPowerup` animates client-side (`UseClientSideAnimation`, `tf_powerup.cpp:64`), so its cycle is advanced by
+    /// **B723: a client-side-animated prop's cell is dirty when the cycle it is POSED at changes.** `CTFPowerup` animates client-side (`UseClientSideAnimation`, `tf_powerup.cpp:64`), so its cycle is advanced by
     /// `FrameAdvance`'s `SetCycle` (`c_baseanimating.cpp:5546`), whose <c>ANIMATION_CHANGED</c> marks the render-to-texture
     /// shadow dirty (`InvalidatePhysicsRecursive` → `MarkRenderToTextureShadowDirty`, `baseentity_shared.cpp:1471-1474`).
-    /// The wire cycle here stays 0 while demo time moves from 0.5 s to 0.75 s: the posed cycle moves 0.5 → 0.75 and the
-    /// cell is redrawn. The control, the second frame at the same 0.5 s: the posed cycle holds and the clean cell is kept.
+    /// The cycle moves 0.5 → 0.75 and the cell is redrawn. The control, a second frame at the same 0.5: the clean cell is kept.
     /// The prop is not a dynamic caster, whose dirty flag never clears, so only the change can redraw it.
     /// </remarks>
-    [TestCase(0.75d, true)]
-    [TestCase(0.5d, false)]
-    public void Step_AClientAnimatedPropWhosePosedCycleDoesOrDoesNotAdvance_RedrawsItsCellOnlyWhenItAdvances(
-        double secondFrame, bool redrawn)
+    [TestCase(0.75f, true)]
+    [TestCase(0.5f, false)]
+    public void Step_APropWhoseCycleDoesOrDoesNotAdvance_RedrawsItsCellOnlyWhenItAdvances(float secondCycle, bool redrawn)
     {
         FakeFrameDevice device = new();
         LoadedMap map = SyntheticMap.Read(lumps: new Dictionary<int, byte[]>
@@ -123,11 +120,11 @@ public sealed class ShadowEffectsTests
         });
         Core.Scene.SceneProp prop = new(
             7, "models/items/medkit_medium.mdl", Core.Scene.SceneModelKind.Studio,
-            new Core.Scene.ScenePose { X = 100f, Speed = 1f, PlaybackRate = 1f }, null, ClientSideAnimated: true);
+            new Core.Scene.ScenePose { X = 100f, Cycle = 0.5f }, null);
         Core.Scene.SceneProp[] props = [prop];
         EntityModelSet models = new();
         ShadowEffects effects = new(models);
-        ShadowStep step = new(true, null, map, new DecalWorld([], [[], []], []), 0, props, null, Camera, 720);
+        ShadowStep step = new(true, map, new DecalWorld([], [[], []], []), 0, props, null, Camera, 720);
 
         models.Add(props, Tf2DemoSalvage.Scene.Tests.ModelFramesFixture.OneSecondLoop);
         models.Instances(props, [], seconds: 0.5d);
@@ -135,23 +132,22 @@ public sealed class ShadowEffectsTests
         effects.Step(step, device);
         device.Shadows[0].Casters.Single().Redraw.ShouldBeTrue("the control: a new cell is redrawn");
 
-        models.Instances(props, [], seconds: secondFrame);
+        props[0] = prop with { Pose = prop.Pose with { Cycle = secondCycle } };
+        models.Instances(props, [], seconds: 0.75d);
         effects.Step(step, device);
 
         device.Shadows[1].Casters.Single().Redraw.ShouldBe(redrawn);
     }
 
     /// <remarks>
-    /// **B723 remainder 1: a server-animated prop on a `STUDIO_REALTIME` sequence keeps its cell while its pose turns.** The
-    /// realtime clock reaches only the bones (`CalcPoseSingle`, `bone_setup.cpp:1955-1960`); its `m_flCycle` is the wire's,
-    /// interpolated, and only that changing marks the shadow dirty (`Interpolate`, `c_baseanimating.cpp:4484-4486`;
-    /// `PostDataUpdate`, `:4720-4727`). The wire cycle holds 0.25 from 0.5 s to 0.75 s, so the second frame keeps the cell.
-    /// The control, the same prop animated client-side: `FrameAdvance` moves its `m_flCycle` (`:5546`), so it is redrawn.
+    /// **B723 remainder 1: a prop on a `STUDIO_REALTIME` sequence keeps its cell while its pose turns.** The realtime clock
+    /// reaches only the bones (`CalcPoseSingle`, `bone_setup.cpp:1955-1960`), and only `m_flCycle` changing marks the shadow
+    /// dirty (`Interpolate`, `c_baseanimating.cpp:4484-4486`; `PostDataUpdate`, `:4720-4727`). At cycle 0.25 from 0.5 s to
+    /// 0.75 s the second frame keeps the cell. The control, a cycle that moved to 0.5: redrawn.
     /// </remarks>
-    [TestCase(false, false)]
-    [TestCase(true, true)]
-    public void Step_APropOnARealtimeSequenceAsTheClockMoves_RedrawsItsCellOnlyWhenClientAnimated(
-        bool clientSideAnimated, bool redrawn)
+    [TestCase(0.25f, false)]
+    [TestCase(0.5f, true)]
+    public void Step_APropOnARealtimeSequenceAsTheClockMoves_RedrawsItsCellOnlyWhenItsCycleMoved(float secondCycle, bool redrawn)
     {
         FakeFrameDevice device = new();
         LoadedMap map = SyntheticMap.Read(lumps: new Dictionary<int, byte[]>
@@ -160,12 +156,11 @@ public sealed class ShadowEffectsTests
         });
         Core.Scene.SceneProp prop = new(
             7, "models/items/medkit_medium.mdl", Core.Scene.SceneModelKind.Studio,
-            new Core.Scene.ScenePose { X = 100f, Speed = 1f, PlaybackRate = 1f, Cycle = 0.25f }, null,
-            ClientSideAnimated: clientSideAnimated);
+            new Core.Scene.ScenePose { X = 100f, Cycle = 0.25f }, null);
         Core.Scene.SceneProp[] props = [prop];
         EntityModelSet models = new();
         ShadowEffects effects = new(models);
-        ShadowStep step = new(true, null, map, new DecalWorld([], [[], []], []), 0, props, null, Camera, 720);
+        ShadowStep step = new(true, map, new DecalWorld([], [[], []], []), 0, props, null, Camera, 720);
 
         models.Add(props, Tf2DemoSalvage.Scene.Tests.ModelFramesFixture.RealtimeLoop);
         models.Instances(props, [], seconds: 0.5d);
@@ -173,6 +168,7 @@ public sealed class ShadowEffectsTests
         effects.Step(step, device);
         device.Shadows[0].Casters.Single().Redraw.ShouldBeTrue("the control: a new cell is redrawn");
 
+        props[0] = prop with { Pose = prop.Pose with { Cycle = secondCycle } };
         models.Instances(props, [], seconds: 0.75d);
         effects.Step(step, device);
 
@@ -199,10 +195,10 @@ public sealed class ShadowEffectsTests
         Core.Scene.SceneProp scaled = prop with { Pose = prop.Pose with { Scale = secondScale } };
         ShadowEffects effects = new(new EntityModelSet());
 
-        effects.Step(new ShadowStep(true, null, map, new DecalWorld([], [[], []], []), 0, [prop], null, Camera, 720), device);
+        effects.Step(new ShadowStep(true, map, new DecalWorld([], [[], []], []), 0, [prop], null, Camera, 720), device);
         device.Shadows[0].Casters.Single().Redraw.ShouldBeTrue("the control: a new cell is redrawn");
 
-        effects.Step(new ShadowStep(true, null, map, new DecalWorld([], [[], []], []), 0, [scaled], null, Camera, 720), device);
+        effects.Step(new ShadowStep(true, map, new DecalWorld([], [[], []], []), 0, [scaled], null, Camera, 720), device);
 
         device.Shadows[1].Casters.Single().Redraw.ShouldBe(redrawn);
     }
@@ -226,11 +222,11 @@ public sealed class ShadowEffectsTests
         });
         Core.Scene.SceneProp prop = new(
             7, "models/items/medkit_medium.mdl", Core.Scene.SceneModelKind.Studio,
-            new Core.Scene.ScenePose { X = 100f, Speed = 1f, PlaybackRate = 1f }, null, ClientSideAnimated: true);
+            new Core.Scene.ScenePose { X = 100f, Cycle = 0.5f }, null);
         Core.Scene.SceneProp[] props = [prop];
         EntityModelSet models = new();
         ShadowEffects effects = new(models);
-        ShadowStep step = new(true, null, map, new DecalWorld([], [[], []], []), 0, props, null, Camera, 720);
+        ShadowStep step = new(true, map, new DecalWorld([], [[], []], []), 0, props, null, Camera, 720);
         ViewFrustum frustum = culled
             ? ViewFrustum.Perspective((0f, 0f, 0f), (-1f, 0f, 0f), (0f, 1f, 0f), (0f, 0f, 1f), 1f, 10000f, 90f, 60f)
             : default;
@@ -244,6 +240,7 @@ public sealed class ShadowEffectsTests
         drawn.Count.ShouldBe(culled ? 0 : 1, "the control: the posing camera culls the prop only when asked");
         effects.Step(step, device);
 
+        props[0] = prop with { Pose = prop.Pose with { Cycle = 0.75f } };
         models.Instances(props, drawn, seconds: 0.75d, frustum: frustum);
         effects.Step(step, device);
 

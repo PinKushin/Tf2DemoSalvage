@@ -39,4 +39,13 @@ public readonly record struct SceneEvent(byte Type, float Start, float End, stri
 
     /// <summary>The event's own name — <c>C_SceneEntity::StartEvent</c> ignores one named <c>NULL</c> (B513).</summary>
     public string Name { get; init; } = string.Empty;
+
+    /// <summary>The actor's place in the scene's actor list, or −1 for a top-level event (no actor).</summary>
+    public int Actor { get; init; } = -1;
+
+    /// <summary>The channel's place among every actor's channels, or −1 for a top-level event.</summary>
+    public int Channel { get; init; } = -1;
+
+    /// <summary>A <c>LOOP</c>'s count, <c>GetLoopCount</c>: −1 loops for ever.</summary>
+    public int LoopCount { get; init; } = -1;
 }

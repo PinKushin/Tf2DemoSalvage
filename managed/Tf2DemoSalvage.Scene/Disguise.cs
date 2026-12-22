@@ -257,7 +257,7 @@ public static class Disguise
         player.Conditions.Has(PlayerConditions.Disguised) && player.IsEnemy;
 
     /// <summary>The model a dispenser-disguised enemy is drawn as (`c_tf_player.cpp:8992`, `DISPENSER_MODEL`).</summary>
-    public const string DispenserModel = "models/buildables/dispenser_light.mdl";
+    public const string DispenserModel = ScenePlayer.DispenserModel;
 
     /// <summary>Whether this player is drawn as a dispenser: the first branch of both engine functions.</summary>
     /// <param name="player">The player, with his conditions, flags and held ground entity decoded.</param>

@@ -365,7 +365,7 @@ public sealed class ParticleEffects
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="projectiles"/> is null.</exception>
     /// <remarks>
-    /// **Stepped on the timeline's own interval**, which is the same clock `RagdollProps` receives —
+    /// **Stepped on the demo's own interval**, which is the same clock `RagdollProps` receives —
     /// a trail that advanced on wall-clock time would stretch when the viewer stutters and compress
     /// when it scrubs.
     /// </remarks>

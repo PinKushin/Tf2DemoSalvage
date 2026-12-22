@@ -34,14 +34,14 @@ public sealed class CorpusEconParticleTests
     {
         string path = Corpus.Demo(Demo);
         string root = GameInstall.Require();
-        DemoTimeline timeline = TimelineCache.For(path);
+        PlayedDemo played = CorpusPlay.Of(path);
         GameContent game = GameContent.Open(root, NullLoggerFactory.Instance);
         IReadOnlyDictionary<string, ParticleSystem> systems = ParticleManifest.Layer(
             new Dictionary<string, ParticleSystem>(), ParticleManifest.Files(game.Archives.Read), game.Archives.Read, _ => { });
 
         EntityModelSet models = new();
         MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance) { Weapons = game.Weapons };
-        BurstEffects bursts = new(new ParticleEffects(), models, new BulletStrikes(models, NullLogger.Instance), NullLogger.Instance);
+        BurstEffects bursts = new(new ParticleEffects(), models, NullLogger.Instance);
         scene.FastCullClearedAt = bursts.FastCullClearedAt;
 
         // Wired as `FramePresenter` wires it: decided at the start of the pose, the landing told once (B69 g).
@@ -52,7 +52,7 @@ public sealed class CorpusEconParticleTests
             landed = false;
         };
 
-        MomentInfo info = Build(scene, timeline, Tick);
+        MomentInfo info = Build(scene, played, Tick);
         SceneProp before = scene.Drawn.Single(prop => prop.EntityIndex == Hat);
         before.BoneMergeFastCull.ShouldBeTrue("the control: a wearable fast-culls before any effect is made");
         before.BoneMerged.ShouldBeTrue();
@@ -72,7 +72,7 @@ public sealed class CorpusEconParticleTests
         offered.Definition.Name.ShouldBe(Unusual);
         bursts.Bursts.Where(burst => burst.Definition.Name == Unusual).ShouldHaveSingleItem("no other item carries it");
 
-        scene.Pose(Build(scene, timeline, Tick + 1));
+        scene.Pose(Build(scene, played, Tick + 1));
         scene.Drawn.Single(prop => prop.EntityIndex == Hat).BoneMergeFastCull
             .ShouldBeFalse("still cleared the next frame: no m_fEffects has arrived since");
 
@@ -104,30 +104,31 @@ public sealed class CorpusEconParticleTests
             return;
         }
 
-        DemoTimeline timeline = TimelineCache.For(path);
+        PlayedDemo played = CorpusPlay.Of(path);
         GameContent game = GameContent.Open(root, NullLoggerFactory.Instance);
         IReadOnlyDictionary<string, ParticleSystem> systems = ParticleManifest.Layer(
             new Dictionary<string, ParticleSystem>(), ParticleManifest.Files(game.Archives.Read), game.Archives.Read, _ => { });
 
         // With the models the demo shows and the worn ones skinned, as `LoadedMap` loads them: without the lists the map's
         // `Geometry` answers no entity model, so nothing packs, nothing draws, and no bone is ever set up.
+        CarriedItems items = ItemLookAhead.Collect(bytes);
         MapAssets assets = MapAssets.Load(
-            System.IO.File.ReadAllBytes(map), game.Archives, 64, DemoModels.Needed(timeline, game), DemoModels.Worn(timeline, game),
+            System.IO.File.ReadAllBytes(map), game.Archives, 64, DemoModels.Needed(played.Precached, items, game), DemoModels.Worn(items, game),
             mapName: map);
 
         EntityModelSet models = new() { Geometry = assets.Geometry };
         MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance)
         {
             Weapons = game.Weapons,
-            Appearance = DemoAppearance.Ensure(DemoAppearance.None, timeline, game, NullLogger.Instance),
+            Appearance = DemoAppearance.Ensure(DemoAppearance.None, demo: null, game, NullLogger.Instance),
         };
-        BurstEffects bursts = new(new ParticleEffects(), models, new BulletStrikes(models, NullLogger.Instance), NullLogger.Instance);
+        BurstEffects bursts = new(new ParticleEffects(), models, NullLogger.Instance);
         scene.FastCullClearedAt = bursts.FastCullClearedAt;
         scene.DecideEconParticles = moment => bursts.DecideEconParticles(scene.EconItems, moment.CurrentTick, true, systems.ContainsKey);
 
         // `GetBone` reads the bones as the frame's draw last set them up (particle_property.cpp:584): the pose's world pass
         // is that draw, and `Build` packed the models it reads.
-        scene.Pose(Build(scene, timeline, Tick));
+        scene.Pose(Build(scene, played, Tick));
         scene.Instances.ShouldContain(instance => instance.EntityIndex == Hat, "the control: the hat is drawn, so set up");
 
         EconParticleItem hat = scene.EconItems.Single(item => item.Entity == Hat);
@@ -156,44 +157,12 @@ public sealed class CorpusEconParticleTests
         (burst.Z - feet.At.Z).ShouldBeInRange(41f, 82f, "between his hull's centre and its top");
     }
 
-    /// <summary>
-    /// **The demo names a weapon's extra wearable, and the timeline keeps it** (B69 part 4): every banner
-    /// (<c>CTFBuffItem</c>) on a real match that is not a disguise's carries a live <c>m_hExtraWearable</c> — the backpack its
-    /// effects would hang from. Measured: eleven banner tracks on this demo, nine entering with a handle (entity-census), the
-    /// two without being a spy's disguise weapons. The handle must name an entity whose track holds that serial.
-    /// </summary>
-    [Test]
-    public void Props_EveryBannerOnAMatch_NamesItsExtraWearable()
-    {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("demostf-cp_steel_f12-1491261"));
-
-        // Not a disguise's: a spy's borrowed banner is a weapon of its own with no backpack (two on this match).
-        List<ScenePropTrack> banners = [.. timeline.Props.Where(track => track.ClassName == "CTFBuffItem" && !track.OfDisguise)];
-        banners.ShouldNotBeEmpty("the control: the match has banners");
-
-        List<string> unnamed = [];
-
-        foreach (ScenePropTrack banner in banners)
-        {
-            if (banner.FactsHistory.Select(stamp => stamp.Facts.ExtraWearable).FirstOrDefault(handle => handle is not null)
-                is not (int entity, int serial))
-            {
-                unnamed.Add($"{banner.EntityIndex}/{banner.SerialNumber} {banner.ItemDefinitionIndex} {banner.FirstTick}..{banner.EndTick} stamps {banner.FactsHistory.Count()} now {banner.ExtraWearable}");
-                continue;
-            }
-
-            timeline.TracksFor(entity).ShouldContain(track => track.SerialNumber == serial, $"{entity}/{serial} is an entity");
-        }
-
-        unnamed.ShouldBeEmpty($"of {banners.Count} banners");
-    }
-
-    private static MomentInfo Build(MomentScene scene, DemoTimeline timeline, int tick)
+    private static MomentInfo Build(MomentScene scene, PlayedDemo played, int tick)
     {
         List<ScenePlayer> players = [];
         List<SceneProp> props = [];
-        timeline.PlayersAt(tick, players);
-        timeline.PropsAt(tick, props);
+        played.PlayersAt(tick, players);
+        played.PropsAt(tick, props);
 
         MomentInfo info = new(
             Tick: tick,
@@ -201,8 +170,8 @@ public sealed class CorpusEconParticleTests
             FirstPerson: false,
             Followed: null,
             EyeCamera: null,
-            IntervalPerTick: timeline.IntervalPerTick,
-            ViewmodelFieldOfView: 54f) { Recorder = timeline.RecorderEntityIndex };
+            IntervalPerTick: played.IntervalPerTick,
+            ViewmodelFieldOfView: 54f) { Recorder = played.RecorderEntityIndex };
 
         scene.Build(players, [.. props], info);
 

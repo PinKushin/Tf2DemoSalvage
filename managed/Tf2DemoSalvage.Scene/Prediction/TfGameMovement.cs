@@ -28,7 +28,7 @@ namespace Tf2DemoSalvage.Scene.Prediction;
 /// **The modes besides walking** (B450): <c>StunMove</c>, <c>TauntMove</c> with <c>VehicleMove</c>,
 /// <c>GrapplingHookMove</c>, <c>CheckWater</c>, <c>FullWalkMoveUnderwater</c>, <c>WaterMove</c>, <c>CheckWaterJump</c>,
 /// <c>WaterJump</c>, <c>CheckWaterJumpButton</c>, the ghost and parachute branches, <c>CheckKartWallBumping</c>'s clamp and
-/// <c>PlayerSolidMask</c>. **Declined, so the networked velocity stands** (<see cref="ProcessMovement"/> returns false):
+/// <c>PlayerSolidMask</c>. **Declined, so the networked velocity stands** (<see cref="ProcessMovement(ref PredictedPlayer, UserCommand, float, float, bool, int)"/> returns false):
 /// a water jump already running, whose clock the demo does not carry, and a moving taunt whose item attributes are not
 /// known. What else is taken as a default is filed under B450.
 ///
@@ -149,6 +149,9 @@ public sealed class TfGameMovement
 
     private PredictedPlayer _player;
     private float _frametime;
+
+    /// <summary>`TICK_INTERVAL`, which `CheckInterval` counts in whatever the frame time (B949).</summary>
+    private float _intervalPerTick;
     private bool _noWorld;
     private bool _declined;
 
@@ -198,7 +201,10 @@ public sealed class TfGameMovement
     public Func<BspTrace, VphysicsSurface?>? GroundSurface { get; init; }
 
     /// <summary><c>CPrediction::RunCommand</c>'s movement half: <c>SetupMove</c>, <c>ProcessMovement</c>, <c>FinishMove</c>.</summary>
-    /// <param name="player">The player, advanced in place.</param>
+    /// <param name="player">
+    /// The player, advanced in place. His curtime is read, never advanced: the caller sets it from his tick base before each
+    /// command, as <c>RunCommand</c> does (<c>prediction.cpp:894</c>; B949).
+    /// </param>
     /// <param name="command">The usercmd.</param>
     /// <param name="frametime">The tick interval.</param>
     /// <param name="first">
@@ -207,11 +213,28 @@ public sealed class TfGameMovement
     /// </param>
     /// <param name="commandNumber"><c>CurrentCommandNumber()</c>, which <c>CheckInterval</c> staggers <c>CheckStuck</c> by.</param>
     /// <returns>False when the move is one this port declines, or there is no world; the player is then untouched.</returns>
-    public bool ProcessMovement(ref PredictedPlayer player, UserCommand command, float frametime, bool first, int commandNumber)
+    public bool ProcessMovement(ref PredictedPlayer player, UserCommand command, float frametime, bool first, int commandNumber) =>
+        ProcessMovement(ref player, command, frametime, frametime, first, commandNumber);
+
+    /// <summary>
+    /// <see cref="ProcessMovement(ref PredictedPlayer, UserCommand, float, bool, int)"/> with `gpGlobals->frametime` apart
+    /// from the tick interval: `CPrediction::RunCommand` sets the frame time to 0 while `m_bEnginePaused`
+    /// (`prediction.cpp:895`), and `CheckInterval` still counts in `TICK_INTERVAL` (`gamemovement.cpp:71-74`; B949).
+    /// </summary>
+    /// <param name="player">The player, advanced in place; his curtime as the other overload's.</param>
+    /// <param name="command">The usercmd.</param>
+    /// <param name="intervalPerTick">`TICK_INTERVAL`.</param>
+    /// <param name="frametime">`gpGlobals->frametime`: the tick interval, or 0 while the engine is paused.</param>
+    /// <param name="first">As the other overload's.</param>
+    /// <param name="commandNumber">As the other overload's.</param>
+    /// <returns>As the other overload's.</returns>
+    public bool ProcessMovement(
+        ref PredictedPlayer player, UserCommand command, float intervalPerTick, float frametime, bool first, int commandNumber)
     {
         ArgumentNullException.ThrowIfNull(command);
 
         _commandNumber = commandNumber;
+        _intervalPerTick = intervalPerTick;
 
         if (player.WaterJumpUnknown)
         {
@@ -253,7 +276,6 @@ public sealed class TfGameMovement
         // FullWalkMove — is overwritten here with nothing reading it between, so none of them is ported (D180).
         _player.OldButtons = _buttons;
         _player.OldForwardMove = _forwardMove;
-        _player.CurTime += frametime;
 
         if (_noWorld)
         {
@@ -461,7 +483,7 @@ public sealed class TfGameMovement
     private bool CheckInterval()
     {
         float seconds = _maxClients == 1 ? 0.2f : 1f;
-        int interval = _player.StuckLast != 0 ? 1 : (int)(seconds / _frametime);
+        int interval = _player.StuckLast != 0 ? 1 : (int)(seconds / _intervalPerTick);
 
         return interval <= 0 || (_commandNumber + _player.EntityIndex) % interval == 0;
     }
@@ -1072,9 +1094,10 @@ public sealed class TfGameMovement
     }
 
     /// <summary>
-    /// <c>CGameMovement::CheckFalling</c> (<c>gamemovement.cpp:3919-3985</c>) and TF2's
-    /// <c>PlayerRoughLandingEffects</c> (<c>tf_gamemovement.cpp:2975-3005</c>): the landing sound's volume, cleared fall
-    /// speed. No velocity changes.
+    /// <c>CTFGameMovement::CheckFalling</c> (<c>tf_gamemovement.cpp:2556-2577</c>), which clears <c>m_bJumping</c> on the
+    /// ground (its client <c>landed</c> event has no listener here), then <c>CGameMovement::CheckFalling</c>
+    /// (<c>gamemovement.cpp:3919-3985</c>) and TF2's <c>PlayerRoughLandingEffects</c> (<c>tf_gamemovement.cpp:2975-3005</c>):
+    /// the landing sound's volume, cleared fall speed. No velocity changes.
     /// </summary>
     /// <remarks>
     /// *Interpolated:* the ground is never <c>IsFloating()</c> and never descends — the client's ground velocity is zero
@@ -1084,6 +1107,11 @@ public sealed class TfGameMovement
     /// </remarks>
     private void CheckFalling()
     {
+        if (_player.OnGround && !_player.IsDead)
+        {
+            _player.Jumping = false;
+        }
+
         if (!_player.OnGround || _player.FallVelocity <= 0f)
         {
             return;
@@ -1182,6 +1210,9 @@ public sealed class TfGameMovement
         }
 
         PreventBunnyJumping();
+
+        // tf_gamemovement.cpp:1267, after the animation event and the step sound.
+        _player.Jumping = true;
         SetGroundEntity(null);
 
         // :1277-1315: m_pSurfaceData survives SetGroundEntity( NULL ), so this is the ground just left.
@@ -1906,7 +1937,7 @@ public sealed class TfGameMovement
 
     /// <summary><c>GetAmountStunned( TF_STUN_MOVEMENT )</c> (<c>tf_player_shared.cpp:9938</c>).</summary>
     private float AmountStunned() =>
-        _player.StunActive && _player.Conditions.Has(CondStunned) && (_player.StunFlags & StunMovement) != 0 &&
+        _player.StunActive && _player.Conditions.Has(CondStunned) && (_player.ActiveStunFlags & StunMovement) != 0 &&
         _player.StunExpireTime > _player.CurTime
             ? Math.Clamp(_player.StunAmount, 0, 255) * (1f / 255f)
             : 0f;
@@ -1975,7 +2006,7 @@ public sealed class TfGameMovement
         _forwardMove *= 1f - amount;
         _sideMove *= 1f - amount;
 
-        if ((_player.StunFlags & StunForwardOnly) != 0)
+        if ((_player.ActiveStunFlags & StunForwardOnly) != 0)
         {
             _forwardMove = 0f;
         }
@@ -2274,6 +2305,8 @@ public sealed class TfGameMovement
 
         if ((found & MaskWater) != 0)
         {
+            // "Clear our jump flag, because we have landed in water." (:1470-1471)
+            _player.Jumping = false;
             type = found;
             level = WaterLevelFeet;
 
@@ -2561,7 +2594,7 @@ public sealed class TfGameMovement
     }
 
     /// <summary><c>RemapValClamped</c> (<c>mathlib.h:619</c>); every caller here passes A ≠ B, so its A == B branch is not ported.</summary>
-    private static float RemapValClamped(float value, float a, float b, float c, float d)
+    internal static float RemapValClamped(float value, float a, float b, float c, float d)
     {
         float t = Math.Clamp((value - a) / (b - a), 0f, 1f);
 

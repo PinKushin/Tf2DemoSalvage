@@ -14,7 +14,7 @@ ignorance rather than proof of use — a name can be mentioned and still not hon
 which is its own recurring bug here. A property this report calls read may still be
 decoded and dropped.
 
-**376 of 1122** declared table/property pairs are mentioned at all, across 173 tables.
+**389 of 1122** declared table/property pairs are mentioned at all, across 173 tables.
 
 ## Tables an entity this viewer draws composes
 
@@ -80,22 +80,22 @@ m_hUseEntity, m_hVehicle, m_hViewModel, m_hZoomOwner, m_iBonusChallenge, m_iBonu
 
 ### DT_TFPlayer
 
-**20 of 44** mentioned.
+**24 of 44** mentioned.
 
 Not mentioned anywhere in a shipped assembly:
 
 ```
-m_AttributeManager, m_PlayerClass, m_Shared, m_bArenaSpectator, m_bGlowEnabled, m_bIsABot, m_bIsReadyToHighFive, m_bRegenerating, m_bSaveMeParity, m_bUseBossHealthBar, m_bUsingActionSlot, m_bUsingVRHeadset, m_bViewingCYOAPDA, m_flHelpmeButtonPressTime, m_flInspectTime, m_flTauntYaw, m_hHighFivePartner, m_hOffHandWeapon, m_hRagdoll, m_hSecondaryLastWeapon, m_iCampaignMedals, m_iKartState, m_nBotSkill, m_nForceTauntCam
+m_AttributeManager, m_PlayerClass, m_Shared, m_bArenaSpectator, m_bGlowEnabled, m_bIsABot, m_bIsReadyToHighFive, m_bRegenerating, m_bSaveMeParity, m_bUseBossHealthBar, m_bUsingActionSlot, m_flHelpmeButtonPressTime, m_flInspectTime, m_hHighFivePartner, m_hRagdoll, m_hSecondaryLastWeapon, m_iCampaignMedals, m_iKartState, m_nBotSkill, m_nForceTauntCam
 ```
 
 ### DT_TFPlayerShared
 
-**38 of 66** mentioned.
+**42 of 66** mentioned.
 
 Not mentioned anywhere in a shipped assembly:
 
 ```
-m_ConditionList, m_bArenaFirstBloodBoost, m_bFeignDeathReady, m_bJumping, m_bKingRuneBuffActive, m_bLoadoutUnavailable, m_bParachuteEquipped, m_bShieldEquipped, m_flEnergyDrinkMeter, m_flFirstPrimaryAttack, m_flNextNoiseMakerTime, m_flSpyTranqBuffDuration, m_hCarriedObject, m_hPasstimePassTarget, m_hStunner, m_iCritMult, m_iDisguiseBody, m_iItemFindBonus, m_iKillCountSinceLastDeploy, m_iSpawnRoomTouchCount, m_iTauntConcept, m_iWeaponKnockbackID, m_nArenaNumChanges, m_nHalloweenBombHeadStage, m_nNumHealers, m_nTeamTeleporterUsed, m_unTauntSourceItemID_High, m_unTauntSourceItemID_Low
+m_ConditionList, m_bArenaFirstBloodBoost, m_bKingRuneBuffActive, m_bLoadoutUnavailable, m_bParachuteEquipped, m_bShieldEquipped, m_flEnergyDrinkMeter, m_flFirstPrimaryAttack, m_flNextNoiseMakerTime, m_flSpyTranqBuffDuration, m_hCarriedObject, m_hPasstimePassTarget, m_hStunner, m_iDisguiseBody, m_iItemFindBonus, m_iKillCountSinceLastDeploy, m_iSpawnRoomTouchCount, m_iTauntConcept, m_iWeaponKnockbackID, m_nArenaNumChanges, m_nHalloweenBombHeadStage, m_nTeamTeleporterUsed, m_unTauntSourceItemID_High, m_unTauntSourceItemID_Low
 ```
 
 ### DT_TFLocalPlayerExclusive
@@ -146,7 +146,7 @@ Not declared in this SDK.
 
 | table | unread | declared |
 |---|---|---|
-| `DT_Local` | 22 | 37 |
+| `DT_Local` | 20 | 37 |
 | `DT_TFObjectiveResource` | 20 | 20 |
 | `DT_HL2Local` | 19 | 19 |
 | `DT_SmokeStack` | 18 | 18 |
@@ -167,11 +167,11 @@ Not declared in this SDK.
 | `DT_FuncSmokeVolume` | 10 | 11 |
 | `DT_LocalPlayerExclusive` | 10 | 19 |
 | `DT_SteamJet` | 10 | 11 |
-| `DT_TFPlayerSharedLocal` | 10 | 14 |
 | `DT_World` | 10 | 10 |
 | `DT_EntityDissolve` | 9 | 10 |
 | `DT_PropCoreBall` | 9 | 9 |
 | `DT_PropScalable` | 9 | 9 |
+| `DT_TFPlayerSharedLocal` | 9 | 14 |
 | `DT_BaseObject` | 8 | 26 |
 | `DT_BreakableSurface` | 8 | 9 |
 | `DT_PointWorldText` | 8 | 8 |

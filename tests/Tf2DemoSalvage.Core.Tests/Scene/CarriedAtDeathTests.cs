@@ -16,8 +16,9 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// direction or the other.
 ///
 /// **Stated as inputs rather than measured on a demo.** The surrounding `Build` needs a whole
-/// recording, and every case here — a weapon beside a wearable, a disguise mismatch, a track with
-/// no item index — is exact when the test puts the value there (D38).
+/// recording, and every case here — a weapon beside a wearable, a disguise mismatch, a child with
+/// no item index — is exact when the test puts the value there (D38). Each child is as
+/// <see cref="PlayerChild.Describe"/> gives it to both paths.
 /// </remarks>
 public sealed class CarriedAtDeathTests
 {
@@ -28,10 +29,11 @@ public sealed class CarriedAtDeathTests
     [Test]
     public void CarriedAtDeath_ForAWearableAndAWeapon_KeepsBothAndTellsThemApart()
     {
-        List<SceneCarriedItem> carried = DemoTimeline.CarriedAtDeath(
-            Tracks(
+        List<SceneCarriedItem> carried = ClientReads.CarriedAtDeath(
+            [
                 Worn(10, Hat, "CTFWearable"),
-                Worn(11, Launcher, "CTFRocketLauncher")),
+                Worn(11, Launcher, "CTFRocketLauncher"),
+            ],
             Player,
             disguised: false,
             activeWeapon: null)!;
@@ -48,8 +50,8 @@ public sealed class CarriedAtDeathTests
     [Test]
     public void CarriedAtDeath_ForAPowerupBottle_CountsItAsAWearable()
     {
-        List<SceneCarriedItem> carried = DemoTimeline.CarriedAtDeath(
-            Tracks(Worn(10, Hat, "CTFPowerupBottle")), Player, false, null)!;
+        List<SceneCarriedItem> carried = ClientReads.CarriedAtDeath(
+            [Worn(10, Hat, "CTFPowerupBottle")], Player, false, null)!;
 
         carried.ShouldHaveSingleItem().Weapon.ShouldBeFalse();
     }
@@ -57,8 +59,8 @@ public sealed class CarriedAtDeathTests
     [Test]
     public void CarriedAtDeath_ForTheWeaponBeingHeld_MarksItDeployed()
     {
-        List<SceneCarriedItem> carried = DemoTimeline.CarriedAtDeath(
-            Tracks(Worn(11, Launcher, "CTFRocketLauncher")), Player, false, activeWeapon: 11)!;
+        List<SceneCarriedItem> carried = ClientReads.CarriedAtDeath(
+            [Worn(11, Launcher, "CTFRocketLauncher")], Player, false, activeWeapon: 11)!;
 
         carried.ShouldHaveSingleItem().Deployed.ShouldBeTrue();
     }
@@ -71,27 +73,26 @@ public sealed class CarriedAtDeathTests
     [Test]
     public void CarriedAtDeath_WhenAnotherWeaponIsHeld_LeavesThisOneHolstered()
     {
-        List<SceneCarriedItem> carried = DemoTimeline.CarriedAtDeath(
-            Tracks(Worn(11, Launcher, "CTFRocketLauncher")), Player, false, activeWeapon: 99)!;
+        List<SceneCarriedItem> carried = ClientReads.CarriedAtDeath(
+            [Worn(11, Launcher, "CTFRocketLauncher")], Player, false, activeWeapon: 99)!;
 
         carried.ShouldHaveSingleItem().Deployed.ShouldBeFalse();
     }
 
     [Test]
-    public void CarriedAtDeath_ForATrackWithNoItemIndex_SkipsIt()
+    public void CarriedAtDeath_ForAChildWithNoItemIndex_SkipsIt()
     {
-        DemoTimeline.CarriedAtDeath(
-            Tracks(Worn(10, item: null, "CTFWearable")), Player, false, null)
-            .ShouldBeNull("the schema is asked by index, so a track without one says nothing");
+        ClientReads.CarriedAtDeath(
+            [Worn(10, item: null, "CTFWearable")], Player, false, null)
+            .ShouldBeNull("the schema is asked by index, so a child without one says nothing");
     }
 
     [Test]
     public void CarriedAtDeath_ForSomebodyElsesEquipment_SkipsIt()
     {
-        ScenePropTrack other = Worn(10, Hat, "CTFWearable");
-        other.AttachedTo = Player + 1;
+        PlayerChild other = Worn(10, Hat, "CTFWearable") with { AttachedTo = Player + 1 };
 
-        DemoTimeline.CarriedAtDeath(Tracks(other), Player, false, null).ShouldBeNull();
+        ClientReads.CarriedAtDeath([other], Player, false, null).ShouldBeNull();
     }
 
     /// <remarks>
@@ -102,21 +103,19 @@ public sealed class CarriedAtDeathTests
     [Test]
     public void CarriedAtDeath_ForTheWrongSideOfTheDisguisePairing_SkipsIt()
     {
-        ScenePropTrack pretend = Worn(10, Hat, "CTFWearable");
-        pretend.OfDisguise = true;
+        PlayerChild pretend = Worn(10, Hat, "CTFWearable") with { OfDisguise = true };
 
-        DemoTimeline.CarriedAtDeath(Tracks(pretend), Player, disguised: false, null).ShouldBeNull();
-        DemoTimeline.CarriedAtDeath(Tracks(pretend), Player, disguised: true, null)
+        ClientReads.CarriedAtDeath([pretend], Player, disguised: false, null).ShouldBeNull();
+        ClientReads.CarriedAtDeath([pretend], Player, disguised: true, null)
             .ShouldNotBeNull();
     }
 
     [Test]
     public void CarriedAtDeath_ForAnItemThatIsNotBoneMerged_SkipsIt()
     {
-        ScenePropTrack loose = Worn(10, Hat, "CTFWearable");
-        loose.BoneMerged = false;
+        PlayerChild loose = Worn(10, Hat, "CTFWearable") with { BoneMerged = false };
 
-        DemoTimeline.CarriedAtDeath(Tracks(loose), Player, false, null).ShouldBeNull();
+        ClientReads.CarriedAtDeath([loose], Player, false, null).ShouldBeNull();
     }
 
     /// <remarks>
@@ -126,33 +125,10 @@ public sealed class CarriedAtDeathTests
     [Test]
     public void CarriedAtDeath_WithNoPlayer_IsNull()
     {
-        DemoTimeline.CarriedAtDeath(
-            Tracks(Worn(10, Hat, "CTFWearable")), player: null, false, null).ShouldBeNull();
+        ClientReads.CarriedAtDeath(
+            [Worn(10, Hat, "CTFWearable")], player: null, false, null).ShouldBeNull();
     }
 
-    private static Dictionary<int, ScenePropTrack> Tracks(params ScenePropTrack[] tracks)
-    {
-        Dictionary<int, ScenePropTrack> by = [];
-
-        foreach (ScenePropTrack track in tracks)
-        {
-            by[track.EntityIndex] = track;
-        }
-
-        return by;
-    }
-
-    private static ScenePropTrack Worn(int entity, int? item, string className)
-    {
-        ScenePropTrack track = new(entity, "models/anything.mdl")
-        {
-            AttachedTo = Player,
-            BoneMerged = true,
-            OfDisguise = false,
-            ItemDefinitionIndex = item,
-            ClassName = className,
-        };
-
-        return track;
-    }
+    private static PlayerChild Worn(int entity, int? item, string className) =>
+        new(entity, Player, BoneMerged: true, OfDisguise: false, "models/anything.mdl", className, item);
 }

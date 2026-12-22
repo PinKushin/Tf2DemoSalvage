@@ -285,7 +285,6 @@ public sealed class LaunchOptionsTests
     /// </remarks>
     [TestCase("--autoplay")]
     [TestCase("--colours")]
-    [TestCase("--windows")]
     [TestCase("--first-person")]
     [TestCase("--third-person")]
     public void Read_AViewerSwitchBeforeAWord_KeepsTheWordAsADemo(string option)
@@ -756,13 +755,6 @@ public sealed class LaunchOptionsTests
     public void Read_WithThenSeekAndNoTick_LeavesItOff()
     {
         Read("a.dem", "--then-seek", "soon").ThenSeek.ShouldBeNull();
-    }
-
-    /// <remarks>**`--windows` turns the window cache on, and it is off without it** (D217 step 4).</remarks>
-    [Test]
-    public void Read_WithAndWithoutWindows_TurnsTheWindowCacheOnOnlyWhenAsked()
-    {
-        (Read("a.dem", "--windows").Windows, Read("a.dem").Windows, Read("a.dem", "--windows").Paths.Single()).ShouldBe((true, false, "a.dem"));
     }
 
     [Test]

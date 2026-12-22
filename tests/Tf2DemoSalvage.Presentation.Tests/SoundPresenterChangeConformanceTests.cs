@@ -17,6 +17,7 @@ public sealed class SoundPresenterChangeConformanceTests
 {
     private const string Loop = "physics/metal/metal_box_scrape_rough_loop1.wav";
     private const string Other = "doors/door_metal_rusty_move1.wav";
+    private const string Third = "weapons/explode3.wav";
     private const int Entity = 12;
     private const int Channel = 4;
 
@@ -87,38 +88,135 @@ public sealed class SoundPresenterChangeConformanceTests
         sink.Played.ShouldBe([Loop, Loop]);
     }
 
-    private static Recording Run(params SceneSound[] sounds) => Run(static _ => { }, sounds);
+    /// <summary>
+    /// The demo's own sounds come from what the landed host read (D283 group C): `CL_DispatchSounds` (engine.dll x64
+    /// `0x18008bb10`) hands each queued sound on once, in order, the frame after it is read; a paused frame starts nothing
+    /// again. The control: with no host the client has read nothing, so nothing plays.
+    /// </summary>
+    [Test]
+    public void Update_SoundsTheHostHeard_StartsEachOnceInOrder()
+    {
+        SceneSound[] heard =
+        [
+            Sound(50, Other, volume: 1f) with { FromServer = true },
+            Sound(55, Loop, volume: 1f) with { FromServer = true },
+            Sound(60, Other, volume: 1f) with { FromServer = true },
+        ];
 
-    private static Recording Run(Action<Recording> between, params SceneSound[] sounds)
+        PlayedWith(heard: null).ShouldBeEmpty("the control: with no host, nothing read");
+        PlayedWith(heard).ShouldBe([Other, Loop, Other]);
+    }
+
+    /// <summary>
+    /// What the host made is played with what it read in the frame's order (D283 group C, B505): the frame from 50 to 60
+    /// parses both ticks before it fires the temp entities, so a blast on tick 55 sounds after the host's 55 and its 60 —
+    /// once, though the frame is paused on.
+    /// </summary>
+    [Test]
+    public void Update_ABlastBesideTheHostsReads_SoundsOnceAfterTheFramesParse()
+    {
+        SceneSound[] heard =
+        [
+            Sound(50, Other, volume: 1f) with { FromServer = true },
+            Sound(55, Loop, volume: 1f) with { FromServer = true },
+            Sound(60, Other, volume: 1f) with { FromServer = true },
+        ];
+        SceneSound blast = Sound(55, Third, volume: 1f) with { Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 0, 0) };
+
+        PlayedWith(heard, made: [blast]).ShouldBe([Other, Loop, Other, Third]);
+    }
+
+    /// <summary>
+    /// **A landing starts the loops the landed host holds and stops those it lacks** (D270): a seek draws the playthrough and
+    /// a loop is state, though a skip drops every dynamic sound of its ticks (B550). Playing at 40 are one heal loop and a
+    /// second; the host landed on at 400 holds the second and one begun in the skipped ticks, so the first stops, the second
+    /// plays on and the third starts, once.
+    /// </summary>
+    [Test]
+    public void Update_ASeekToAHostWithOtherLoops_StopsAndStartsTheDifference()
+    {
+        static SceneSound Held(int entity, string name) =>
+            Sound(10, name, volume: 1f) with { EntityIndex = entity, WaveDraw = new ScriptWaveDraw("WeaponMedigun.HealingWorld", Emitted: false, default) { Kept = true } };
+
+        SceneSound ended = Held(30, Loop);
+        SceneSound kept = Held(31, Loop);
+        SceneSound begun = Held(32, Other);
+        Recording sink = new(NameOf);
+        SoundPresenter presenter = Presenter();
+
+        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0d, host: new HostReads([], Loops: [ended, kept]));
+        sink.Played.ShouldBe([Loop, Loop], "the control: the opening lands on both");
+
+        HostReads landed = new([], Loops: [kept, begun]);
+        presenter.Update(sink, 400, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.15d, host: landed);
+        presenter.Update(sink, 401, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.3d, host: landed);
+
+        sink.Played.ShouldBe([Loop, Loop, Other]);
+        sink.Stopped.ShouldBe([(30, Channel, Loop)]);
+    }
+
+    /// <summary>Frames at 40, 50, 60 and 60 again (a pause), with what the host heard and made handed to each.</summary>
+    private static List<string> PlayedWith(IReadOnlyList<SceneSound>? heard, IReadOnlyList<SceneSound>? made = null)
+    {
+        Recording sink = new(NameOf);
+        SoundPresenter presenter = Presenter();
+        HostReads? host = heard is null ? null : new HostReads(heard, made);
+
+        foreach ((int tick, double now) in new[] { (40, 0d), (50, 0.15d), (60, 0.3d), (60, 0.45d) })
+        {
+            presenter.Update(sink, tick, (0f, 0f, 0f), (0f, -1f, 0f), now, host: host);
+        }
+
+        return sink.Played;
+    }
+
+    private static SoundPresenter Presenter()
     {
         Dictionary<string, SoundSample> samples = new(StringComparer.Ordinal)
         {
             [Loop] = new(SampleRate: 22050, Channels: 1, Samples: new float[] { 0.5f, -0.5f }, Loops: true),
             [Other] = new(SampleRate: 22050, Channels: 1, Samples: new float[] { 0.25f, -0.25f }, Loops: true),
+            [Third] = new(SampleRate: 22050, Channels: 1, Samples: new float[] { 0.1f, -0.1f }, Loops: true),
         };
 
-        SoundPresenter presenter = new(
+        return new(
             new SoundscapeSystem(new ActiveLoops(), _ => null, NullLogger.Instance),
             new ActiveLoops(),
             name => samples.TryGetValue(name, out SoundSample sample) ? sample : null,
             NullLogger.Instance)
         {
-            Schedule = new SoundSchedule(sounds),
+            DemoOpen = true,
 
             // Everything these tests open stays held; a stop asks what is held and loads nothing.
             Held = name => samples.TryGetValue(name, out SoundSample sample) ? sample : null,
         };
+    }
 
-        Recording sink = new(sample => sample.Samples.Span[0] > 0.3f ? Loop : Other);
+    private static Recording Run(params SceneSound[] sounds) => Run(static _ => { }, sounds);
 
-        // The first call only positions the schedule; the second crosses the first start, the third the rest.
-        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0d);
-        presenter.Update(sink, 50, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.15d);
+    private static Recording Run(Action<Recording> between, params SceneSound[] sounds)
+    {
+        SoundPresenter presenter = Presenter();
+        HostReads host = new(sounds);
+
+        Recording sink = new(NameOf);
+
+        // The first call is the opening's skip; the second crosses the first start, the third the rest.
+        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0d, host: host);
+        presenter.Update(sink, 50, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.15d, host: host);
         between(sink);
-        presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.3d);
+        presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.3d, host: host);
 
         return sink;
     }
+
+    /// <summary>Which sample played, by its first value.</summary>
+    private static string NameOf(SoundSample sample) => sample.Samples.Span[0] switch
+    {
+        > 0.3f => Loop,
+        > 0.2f => Other,
+        _ => Third,
+    };
 
     private static SceneSound Sound(int tick, string name, float volume, int pitch = 100) =>
         new(tick, name, 1, Entity, Channel, volume, 75, pitch, 0f, 0f, 0f, 0f);

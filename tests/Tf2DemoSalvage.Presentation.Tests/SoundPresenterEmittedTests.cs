@@ -39,13 +39,14 @@ public sealed class SoundPresenterEmittedTests
                     "Test.Explode", Channel: 1, new SoundRange(1f, 1f), new SoundRange(100f, 100f), SoundLevel: new SoundRange(95f, 95f), [Wave]),
             });
 
-        presenter.Schedule = new SoundSchedule(ExplosionSounds.Merged([], emitted));
+        presenter.DemoOpen = true;
+        HostReads host = new([], Made: emitted);
 
         Recording sink = new();
 
-        // The first call only positions the schedule; the second crosses tick 50.
-        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0d);
-        presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.3d);
+        // The first call only positions the presenter; the second crosses tick 50.
+        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0d, host: host);
+        presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.3d, host: host);
 
         (SoundSample sample, float gain, int entity, int channel) = sink.Played.ShouldHaveSingleItem();
 
@@ -79,8 +80,7 @@ public sealed class SoundPresenterEmittedTests
     /// **The open's own frame plays what the client emitted in it** (B903 re-review, Fable): `StartPlayback` runs
     /// `S_StopAllSounds( true )` BEFORE the first frame, so that frame's client sounds — a HUD sound, an impact, a whiz —
     /// start after it. Here the frame's emitters run before the sound pass that takes the open's reload, and it keeps them;
-    /// dropping them, as a seek back's are (`Jumped`), silenced them and dealt the deck one way while the checkpoint pass dealt
-    /// it the other.
+    /// dropping them, as a seek back's are (`Jumped`), silenced them.
     /// </summary>
     [Test]
     public void Update_AnEmitOnTheOpensFrame_PlaysAfterItsReload()
@@ -96,22 +96,21 @@ public sealed class SoundPresenterEmittedTests
     }
 
     /// <summary>
-    /// **A pass with no demo open forgets what was emitted** (B907). The schedule is null while no demo with a timeline is open
+    /// **A pass with no demo open forgets what was emitted** (B907). `DemoOpen` is false while no playable demo is open
     /// (`DemoSystems.Open`), and `StartPlayback`'s `S_StopAllSounds( true )` ends anything started before the open, so an emit
-    /// from then never plays into the demo opened later. `DealOnly` already dropped them; `Update` kept them and the open's
-    /// first pass started them all. The open's own frame keeps its emits (<see cref="Update_AnEmitOnTheOpensFrame_PlaysAfterItsReload"/>).
+    /// from then never plays into the demo opened later. `Update` kept them and the open's first pass started them all. The open's own frame keeps its emits (<see cref="Update_AnEmitOnTheOpensFrame_PlaysAfterItsReload"/>).
     /// </summary>
     [Test]
     public void Update_AnEmitBeforeADemoOpens_NeverPlays()
     {
         SoundPresenter presenter = Presenter(new SoundSample(SampleRate: 22050, Channels: 1, Samples: new float[] { 0.5f, -0.5f }));
-        SoundSchedule opened = presenter.Schedule.ShouldNotBeNull();
+        presenter.DemoOpen.ShouldBeTrue();
         Recording sink = new();
-        presenter.Schedule = null;
+        presenter.DemoOpen = false;
 
         presenter.Emit(Impact(at: 100f));
         presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0d);
-        presenter.Schedule = opened;
+        presenter.DemoOpen = true;
         presenter.Update(sink, 41, (0f, 0f, 0f), (0f, -1f, 0f), now: 0d);
 
         (presenter.Reloads, sink.Played.Count).ShouldBe((1, 0), "the open's reload ran, and nothing from before it played");
@@ -135,7 +134,7 @@ public sealed class SoundPresenterEmittedTests
             NullLogger.Instance)
         {
             Loading = name => !arrived && string.Equals(name, Wave, StringComparison.Ordinal),
-            Schedule = new SoundSchedule([]),
+            DemoOpen = true,
         };
         Recording sink = new();
 
@@ -175,7 +174,7 @@ public sealed class SoundPresenterEmittedTests
             NullLogger.Instance)
         {
             Loading = name => !arrived && string.Equals(name, Wave, StringComparison.Ordinal),
-            Schedule = new SoundSchedule([]),
+            DemoOpen = true,
         };
         Recording sink = new();
         SceneSound started = Impact(at: 100f);
@@ -209,7 +208,7 @@ public sealed class SoundPresenterEmittedTests
             NullLogger.Instance)
         {
             Held = _ => null,
-            Schedule = new SoundSchedule([]),
+            DemoOpen = true,
         };
         Recording sink = new();
 
@@ -247,7 +246,7 @@ public sealed class SoundPresenterEmittedTests
         {
             Held = cache.HeldSample,
             Loading = cache.Loading,
-            Schedule = new SoundSchedule([]),
+            DemoOpen = true,
         };
         Recording sink = new();
         SceneSound started = Impact(at: 100f);
@@ -292,7 +291,7 @@ public sealed class SoundPresenterEmittedTests
         {
             Held = cache.HeldSample,
             Loading = cache.Loading,
-            Schedule = new SoundSchedule([]),
+            DemoOpen = true,
         };
         Voiced sink = new();
         SceneSound started = Impact(at: 100f);
@@ -379,7 +378,7 @@ public sealed class SoundPresenterEmittedTests
             NullLogger.Instance)
         {
             Loading = _ => false,
-            Schedule = new SoundSchedule([]),
+            DemoOpen = true,
         };
         Recording sink = new();
 
@@ -433,7 +432,7 @@ public sealed class SoundPresenterEmittedTests
             name => string.Equals(name, Wave, StringComparison.Ordinal) ? sample : null,
             NullLogger.Instance);
 
-        presenter.Schedule = new SoundSchedule([]);
+        presenter.DemoOpen = true;
 
         return presenter;
     }

@@ -29,14 +29,14 @@ public sealed class SoundPopulationProbe
     {
         string path = Corpus.Demo(name);
 
-        DemoTimeline timeline = TimelineCache.For(path);
+        PlayedDemo played = CorpusPlay.Of(path);
 
         TestContext.Out.WriteLine(
-            $"{Path.GetFileName(path)}: {timeline.Sounds.Count} sounds");
+            $"{Path.GetFileName(path)}: {played.Sounds.Count} sounds");
 
         // **Grouped by stem rather than by full name**, because a footstep is eight files with a
         // digit on the end and counting them separately buries the population that matters.
-        IEnumerable<IGrouping<string, SceneSound>> byStem = timeline.Sounds
+        IEnumerable<IGrouping<string, SceneSound>> byStem = played.Sounds
             .GroupBy(sound => Stem(sound.Name))
             .OrderByDescending(group => group.Count());
 
@@ -50,7 +50,7 @@ public sealed class SoundPopulationProbe
         }
 
         // The specific question, asked directly so the answer is not buried in the list above.
-        int footsteps = timeline.Sounds.Count(sound =>
+        int footsteps = played.Sounds.Count(sound =>
             sound.Name.Contains("footstep", StringComparison.OrdinalIgnoreCase) ||
             sound.Name.Contains("step", StringComparison.OrdinalIgnoreCase));
 
@@ -58,9 +58,9 @@ public sealed class SoundPopulationProbe
             $"  footstep-like names: {footsteps.ToString(CultureInfo.InvariantCulture)}");
 
         // And the two ways a sound that IS present can still never be heard.
-        int stops = timeline.Sounds.Count(sound => sound.IsStop);
-        int unnamed = timeline.Sounds.Count(sound => sound.Name.Length == 0);
-        int silent = timeline.Sounds.Count(sound => sound.Volume <= 0f);
+        int stops = played.Sounds.Count(sound => sound.IsStop);
+        int unnamed = played.Sounds.Count(sound => sound.Name.Length == 0);
+        int silent = played.Sounds.Count(sound => sound.Volume <= 0f);
 
         TestContext.Out.WriteLine(
             $"  stops {stops.ToString(CultureInfo.InvariantCulture)}, " +
@@ -70,7 +70,7 @@ public sealed class SoundPopulationProbe
         // **Pitch, because "too slow" is a rate and the viewer divides this by 100.** If the wire
         // carries something other than a percentage centred on 100, every sound in the game plays
         // at the wrong speed and the ones with long tails are where it is audible.
-        IEnumerable<IGrouping<int, SceneSound>> byPitch = timeline.Sounds
+        IEnumerable<IGrouping<int, SceneSound>> byPitch = played.Sounds
             .GroupBy(sound => sound.Pitch)
             .OrderByDescending(group => group.Count());
 
@@ -85,7 +85,7 @@ public sealed class SoundPopulationProbe
         // **What the STOPS refer to**, since a gate that plays too long is what an unhonoured stop
         // sounds like. Reported by name so it is clear whether the stops are for the sounds that
         // misbehave or for something else entirely.
-        IEnumerable<IGrouping<string, SceneSound>> stopped = timeline.Sounds
+        IEnumerable<IGrouping<string, SceneSound>> stopped = played.Sounds
             .Where(sound => sound.IsStop)
             .GroupBy(sound => Stem(sound.Name))
             .OrderByDescending(group => group.Count());
@@ -102,14 +102,14 @@ public sealed class SoundPopulationProbe
         // thousands of units from it — so an unsent origin and a genuinely central sound produce
         // the same silence through any distance curve. Asked here because removing an ambient
         // special case made ambience inaudible, and that is the first thing that could explain it.
-        int atOrigin = timeline.Sounds.Count(sound =>
+        int atOrigin = played.Sounds.Count(sound =>
             sound.OriginX == 0f && sound.OriginY == 0f && sound.OriginZ == 0f);
 
         TestContext.Out.WriteLine(
             $"  at (0,0,0): {atOrigin.ToString(CultureInfo.InvariantCulture)} of " +
-            $"{timeline.Sounds.Count.ToString(CultureInfo.InvariantCulture)}");
+            $"{played.Sounds.Count.ToString(CultureInfo.InvariantCulture)}");
 
-        foreach (SceneSound sound in timeline.Sounds
+        foreach (SceneSound sound in played.Sounds
             .Where(sound => sound.IsAmbient || sound.Name.Contains("ambient", StringComparison.OrdinalIgnoreCase))
             .Take(4))
         {
@@ -127,7 +127,7 @@ public sealed class SoundPopulationProbe
         // server emits those at spawn with `SND_SPAWNING` — which puts them in the SIGNON buffer.
         // So the question is precisely whether the starts are present and merely early, or whether
         // the demo carries only the stops. Those two need opposite fixes and sound identical.
-        foreach (SceneSound sound in timeline.Sounds
+        foreach (SceneSound sound in played.Sounds
             .Where(sound => sound.Name.Contains("machine_hum", StringComparison.OrdinalIgnoreCase)))
         {
             TestContext.Out.WriteLine(

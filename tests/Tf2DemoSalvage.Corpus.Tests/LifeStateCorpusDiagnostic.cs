@@ -45,15 +45,15 @@ public sealed class LifeStateCorpusDiagnostic
     [TestCase("tf2-2013-build1729296-spec-pov-cp_granary")]
     public void Report_EveryHundredTicks_ListsCandidateTicks(string demo)
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo(demo));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo(demo));
 
-        TestContext.Out.WriteLine($"{demo}: ticks {timeline.FirstTick}..{timeline.LastTick}");
+        TestContext.Out.WriteLine($"{demo}: ticks {played.FirstTick}..{played.LastTick}");
 
         // Every hundred ticks across the whole demo, so the choice is made from the field rather
         // than from the first candidate that happens to be alive.
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick += 100)
+        for (int tick = played.FirstTick; tick <= played.LastTick; tick += 100)
         {
-            ScenePlayer? recorder = timeline.PlayersAt(tick)
+            ScenePlayer? recorder = played.PlayersAt(tick)
                 .Select(each => (ScenePlayer?)each)
                 .FirstOrDefault(each => each!.Value.EntityIndex == 1);
 
@@ -62,7 +62,7 @@ public sealed class LifeStateCorpusDiagnostic
                 continue;
             }
 
-            SceneViewmodel? held = timeline.ViewmodelAt(tick, who.EntityIndex);
+            SceneViewmodel? held = played.ViewmodelAt(tick, who.EntityIndex);
 
             TestContext.Out.WriteLine(
                 $"  tick {tick,5}: life {who.LifeState?.ToString(CultureInfo.InvariantCulture) ?? "unsent",6} " +
@@ -81,7 +81,7 @@ public sealed class LifeStateCorpusDiagnostic
     [TestCase("cp_process_f12")]
     public void Report_LifeState_ListsEachPlayersTransitions(string demo)
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo(demo));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo(demo));
 
         Dictionary<int, List<(int Tick, int? Life)>> transitions = [];
 
@@ -93,9 +93,9 @@ public sealed class LifeStateCorpusDiagnostic
 
         int sampled = 0;
 
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick += 4)
+        for (int tick = played.FirstTick; tick <= played.LastTick; tick += 4)
         {
-            foreach (ScenePlayer player in timeline.PlayersAt(tick))
+            foreach (ScenePlayer player in played.PlayersAt(tick))
             {
                 sampled++;
 
@@ -122,7 +122,7 @@ public sealed class LifeStateCorpusDiagnostic
         }
 
         TestContext.Out.WriteLine(
-            $"{demo}: ticks {timeline.FirstTick}..{timeline.LastTick}, {sampled} player samples");
+            $"{demo}: ticks {played.FirstTick}..{played.LastTick}, {sampled} player samples");
 
         foreach (int entity in seen.Keys.OrderBy(each => each))
         {

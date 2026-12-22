@@ -13,15 +13,15 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// named one object name one copy (D217).
 /// </summary>
 /// <remarks>
-/// **Why one generic copier rather than a <c>Clone</c> on every type.** The timeline builder's in-place state is some
-/// twenty types — the entity table and every <c>EntityState</c>, the decoder's baselines, the feeds, every
-/// <c>ScenePropTrack</c> and its histories — and they reference each other: a track sits in a dictionary by slot AND in
-/// the list of every track. Hand-written clones would each have to agree on that sharing, and a field added later would
+/// **Why one generic copier rather than a <c>Clone</c> on every type.** The host's in-place state is dozens of
+/// types — the entity table and every <c>EntityState</c>, the decoder's baselines, the feeds, every client entity
+/// and its histories — and they reference each other: an entity sits in a dictionary by slot AND in
+/// several lists. Hand-written clones would each have to agree on that sharing, and a field added later would
 /// be silently left out of one. Copying by reflection copies every field there is, and the identity map keeps the
 /// sharing. What it must NOT copy is said by the caller (the <c>share</c> set) and by <see cref="Immutable"/>.
 ///
-/// **Held by a test of the whole thing, not by inspection:** a builder snapshotted mid-demo and resumed must produce
-/// the timeline a straight build produces (<c>TimelineBuilderSnapshotTests</c>).
+/// **Held by a test of the whole thing, not by inspection:** a host snapshotted mid-demo and resumed must reach
+/// what a straight play reaches (<c>DemoPlaybackConformanceTests</c>).
 /// </remarks>
 internal static class StateCopy
 {
@@ -376,8 +376,23 @@ internal static class StateCopy
 
         if (type.IsValueType)
         {
-            // A struct is copied by value already; only references inside it need following.
-            return HasReferences(type) ? CopyFields(value, RuntimeHelpers.GetUninitializedObject(type), share, copies, reuse) : value;
+            // A struct is copied by value already; only references inside it need following, and one whose references
+            // all stay the same is its own copy.
+            if (!HasReferences(type))
+            {
+                return value;
+            }
+
+            object box = Shallow(value);
+            return CopyFields(value, box, share, copies, reuse) ? box : value;
+        }
+
+        // Nothing can be written into an empty array, and an empty List holds the runtime's one: a copy of it would make
+        // two lists that share it look different from two that do not.
+        if (value is Array { Length: 0 })
+        {
+            copies[value] = value;
+            return value;
         }
 
         if (copies.TryGetValue(value, out object? done))
@@ -402,51 +417,118 @@ internal static class StateCopy
 
         if (value is Array array)
         {
-            Array copy = Array.CreateInstance(type.GetElementType()!, LengthsOf(array));
-            reuse.Created(type, array.Length);
-            copies[value] = copy;
-
-            if (HasReferences(type.GetElementType()!) && array.Rank > 1)
+            Type element = type.GetElementType()!;
+            if (HasReferences(element) && array.Rank > 1)
             {
                 // Copied element by element only in one dimension; a shallow copy here would share what looks copied.
                 throw new NotSupportedException($"{type} has more than one dimension and holds references; StateCopy cannot copy it.");
             }
 
-            if (HasReferences(type.GetElementType()!))
+            // A clone holds every element already; only an element whose copy is another object is written (B933).
+            Array copy = (Array)Shallow(array);
+            reuse.Created(type, array.Length);
+            copies[value] = copy;
+
+            if (!element.IsValueType)
+            {
+                // A reference type's one-dimensional array is an object[] (array covariance), read and written without
+                // Array.SetValue, which was 30% of a playback checkpoint's own time (B933).
+                object?[] into = (object?[])copy;
+                for (int index = 0; index < into.Length; index++)
+                {
+                    object? item = into[index];
+                    object? copied = Copy(item, share, copies, reuse);
+                    if (!ReferenceEquals(copied, item))
+                    {
+                        into[index] = copied;
+                    }
+                }
+            }
+            else if (HasReferences(element))
             {
                 for (int index = 0; index < array.Length; index++)
                 {
-                    copy.SetValue(Copy(array.GetValue(index), share, copies, reuse), index);
+                    object? item = array.GetValue(index);
+                    object? copied = Copy(item, share, copies, reuse);
+                    if (!ReferenceEquals(copied, item))
+                    {
+                        copy.SetValue(copied, index);
+                    }
                 }
-            }
-            else
-            {
-                Array.Copy(array, copy, array.Length);
             }
 
             return copy;
         }
 
-        object instance = RuntimeHelpers.GetUninitializedObject(type);
+        object instance = Shallow(value);
         reuse.Created(type, 1);
         copies[value] = instance;
 
-        return CopyFields(value, instance, share, copies, reuse);
+        CopyFields(value, instance, share, copies, reuse);
+        return instance;
     }
 
-    private static object CopyFields(object from, object into, IReadOnlySet<object> share, Dictionary<object, object> copies, Reuse reuse)
+    /// <summary>
+    /// Fills a shallow clone of <paramref name="from"/>: each field holding a reference is copied in turn, and each
+    /// <see cref="NotCopiedAttribute"/> field goes back to its default.
+    /// </summary>
+    /// <remarks>
+    /// **Why a clone first (B933).** Read and written one field at a time through reflection, every primitive field was
+    /// boxed to be read: a playback snapshot took 258 to 334 ms and 23 to 28 generation 0 collections. A clone carries
+    /// every field without references over in one copy, so reflection is left only the fields that need following, and
+    /// writes only those whose copy is another object: a shared or immutable reference is in the clone already.
+    /// </remarks>
+    /// <returns>Whether any field of the clone was written.</returns>
+    private static bool CopyFields(object from, object into, IReadOnlySet<object> share, Dictionary<object, object> copies, Reuse reuse)
     {
+        bool written = false;
         for (Type? type = from.GetType(); type is not null; type = type.BaseType)
         {
-            foreach (FieldInfo field in Fields(type))
+            FieldPlan plan = PlanOf(type);
+            foreach (FieldInfo field in plan.References)
             {
-                object? value = field.GetValue(from);
-                field.SetValue(into, field.FieldType.IsValueType && !HasReferences(field.FieldType) ? value : Copy(value, share, copies, reuse));
+                object? original = field.GetValue(from);
+                object? copied = Copy(original, share, copies, reuse);
+                if (!ReferenceEquals(copied, original))
+                {
+                    field.SetValue(into, copied);
+                    written = true;
+                }
+            }
+
+            foreach ((FieldInfo field, object? empty) in plan.NotCopied)
+            {
+                field.SetValue(into, empty);
+                written = true;
             }
         }
 
-        return into;
+        return written;
     }
+
+    /// <summary>One type's own fields that a copy must follow, and those it must reset.</summary>
+    /// <param name="References">The copied fields that hold references (every reference type does).</param>
+    /// <param name="NotCopied">The <see cref="NotCopiedAttribute"/> fields, each with its default.</param>
+    private sealed record FieldPlan(FieldInfo[] References, (FieldInfo Field, object? Empty)[] NotCopied);
+
+    private static readonly ConcurrentDictionary<Type, FieldPlan> Plans = new();
+
+#pragma warning disable S3011 // A deep copy reaches private fields and the protected MemberwiseClone by design.
+    private static FieldPlan PlanOf(Type type) => Plans.GetOrAdd(type, static type => new FieldPlan(
+        [.. Fields(type).Where(field => HasReferences(field.FieldType))],
+        [.. type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+            .Where(field => field.IsDefined(typeof(NotCopiedAttribute), inherit: false))
+            .Select(field => (field, ResetValue(field.FieldType)))]));
+
+    // A field's default, boxed: null for a reference or a `Nullable<T>`, whose uninitialized box is a `T` and would set it.
+    private static object? ResetValue(Type type) =>
+        type.IsValueType && Nullable.GetUnderlyingType(type) is null ? RuntimeHelpers.GetUninitializedObject(type) : null;
+
+    // `object.MemberwiseClone`, which is protected: the runtime's own shallow copy, a boxed struct included.
+    private static readonly Func<object, object> Shallow = typeof(object)
+        .GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .CreateDelegate<Func<object, object>>();
+#pragma warning restore S3011
 
     /// <summary>
     /// A field a copy leaves at its default and a comparison ignores: an instance's claim on what it alone may write,
@@ -652,6 +734,13 @@ internal static class StateCopy
             return;
         }
 
+        // Which empty array it is says nothing (<see cref="Copy"/>).
+        if (value is Array { Length: 0 })
+        {
+            hash.AppendData("e"u8);
+            return;
+        }
+
         if (!type.IsValueType)
         {
             if (seen.TryGetValue(value, out int at))
@@ -697,27 +786,19 @@ internal static class StateCopy
 
         for (Type? level = type; level is not null; level = level.BaseType)
         {
-            foreach (FieldInfo field in Fields(level))
+            // A runtime collection's `_version` counts writes since it was made: how it got here, not what it holds.
+            foreach (FieldInfo field in Fields(level).Where(static field =>
+                field.Name != "_version" || field.DeclaringType?.Namespace != "System.Collections.Generic"))
             {
                 Hash(field.GetValue(value), hashing);
             }
         }
     }
 
-    private static int[] LengthsOf(Array array)
-    {
-        int[] lengths = new int[array.Rank];
-
-        for (int dimension = 0; dimension < lengths.Length; dimension++)
-        {
-            lengths[dimension] = array.GetLength(dimension);
-        }
-
-        return lengths;
-    }
-
-    private static bool HasReferences(Type type) =>
-        !type.IsPrimitive && !type.IsEnum && (!type.IsValueType || ContainsReferences.GetOrAdd(type, Ask));
+    // Memoised per type, as Immutable is (B933): asked for every field of every object copied, `IsPrimitive` and
+    // `IsEnum` were 41% of a playback checkpoint's own time.
+    private static bool HasReferences(Type type) => ContainsReferences.GetOrAdd(type, static type =>
+        !type.IsPrimitive && !type.IsEnum && (!type.IsValueType || Ask(type)));
 
     private static readonly ConcurrentDictionary<Type, bool> ContainsReferences = new();
 
@@ -735,14 +816,19 @@ internal static class StateCopy
     /// **A <see cref="ReadOnlyMemory{T}"/> is here, and that is a decision about the input, not about the type.**
     /// `DemoCommandReader` slices the demo's own bytes, and nothing writes through a read-only view; following one would
     /// copy the backing array — the whole FILE if it is a slice of it — and would clone a `MemoryManager`'s handle (a
-    /// mapped view). So the view and what it views are shared. *Measured* (`timeline-resume … cost`, 2026-10-15): the
+    /// mapped view). So the view and what it views are shared. *Measured* (2026-10-15, on the old timeline builder): the
     /// builder's state reaches no slice of the file at the half-way snapshot — following or sharing gave the same bytes
     /// on movement-test (103.6 vs 103.7 MB) and f12 (780.4 both) — so this guards a later field, not a present cost.
     /// </remarks>
-    internal static bool Immutable(Type type) =>
+    internal static bool Immutable(Type type) => ImmutableTypes.GetOrAdd(type, IsImmutable);
+
+    private static readonly ConcurrentDictionary<Type, bool> ImmutableTypes = new();
+
+    private static bool IsImmutable(Type type) =>
         type.IsPrimitive || type.IsEnum || type == typeof(string) || type == typeof(decimal)
         || typeof(Delegate).IsAssignableFrom(type) || typeof(MemberInfo).IsAssignableFrom(type)
         || type.IsPointer
+        || type.IsDefined(typeof(SharedByCopiesAttribute), inherit: false)
         || type == typeof(PropertyBag.Frozen)
         || type == typeof(Schema.DecodedProperties)
         // Its arrays are private and written only by its constructor (B849): every track shares one.

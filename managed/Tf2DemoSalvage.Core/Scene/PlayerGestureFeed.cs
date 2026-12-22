@@ -5,72 +5,6 @@ using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
-/// <summary>One gesture a player is playing, as the demo's own events describe it.</summary>
-/// <param name="Slot">Which gesture slot it occupies. The slot is also the layer's order.</param>
-/// <param name="ActivityName">
-/// The activity to look up on the player's model, or null when the event named a number instead.
-/// </param>
-/// <param name="ActivityNumber">
-/// The activity index carried on the wire, for the two events that send one, or null.
-/// </param>
-/// <param name="AutoKill">
-/// Whether the gesture disappears when its cycle passes one, rather than holding its last frame.
-/// </param>
-/// <param name="StartedSeconds">
-/// Demo time when the event arrived, in seconds. Seconds rather than ticks because the layer's
-/// cycle is elapsed time times the sequence's rate, and only the timeline knows the tick interval.
-/// </param>
-/// <remarks>
-/// **What CORE can say, and no more.** The engine resolves a gesture to a sequence immediately —
-/// <c>AddToGestureSlot</c> calls <c>SelectWeightedSequence( iGestureActivity )</c>
-/// (<c>multiplayer_animstate.cpp:633</c>) and abandons the gesture when that returns nothing — and
-/// the sequence is what gives the layer its length. Core has no models, so it carries the activity
-/// and the start, and the scene resolves both.
-///
-/// **The slot is the order**, which is Valve's own assignment:
-/// <c>m_pAnimLayer-&gt;m_nOrder = iGestureSlot</c> (<c>multiplayer_animstate.cpp:645</c>), alongside
-/// <c>m_flWeight = 1.0f</c> and <c>m_flCycle = 0.0f</c>. So a gesture needs no weight of its own
-/// here: every one of them starts at full weight and at cycle zero.
-/// </remarks>
-/// <param name="SceneName">
-/// The compiled scene this gesture came out of, for a taunt, or null for an ordinary gesture (B351).
-/// </param>
-/// <param name="Taunt">
-/// What that scene stages, once something with the game's own files has resolved
-/// <paramref name="SceneName"/>. Null until then, and null for ever on a machine with no TF2.
-/// </param>
-/// <param name="StoppedSeconds">
-/// Demo time when the scene stopped playing back, or null while it still is. **Whether that ends the
-/// gesture depends on the scene**: `C_TFPlayer::StopGestureSceneEvent` resets the VCD slot only for a
-/// scene containing a `LOOP` (<c>c_tf_player.cpp:9505</c>), deliberately, so that a running taunt
-/// plays out — so the decision needs the resolved plan and cannot be made here.
-/// </param>
-/// <param name="OnlyIfSlotIdle">
-/// A voice command queued behind the gesture holding its slot: it plays only if that gesture is no longer active when
-/// it arrives — `if ( !IsGestureSlotActive( GESTURE_SLOT_ATTACK_AND_RELOAD ) )` (`tf_playeranimstate.cpp:1053-1058`).
-/// Whether it is depends on that gesture's cycle, which needs the model, so the scene decides (B437).
-/// </param>
-/// <param name="Holder">
-/// What the player held and was when the gesture started, stamped by <see cref="PlayerGestureFeed.For"/> the first
-/// time the gesture is sampled (B619); null until then.
-/// </param>
-/// <param name="Translation">
-/// <see cref="Holder"/> resolved against the installed game, by the layer that has its scripts and item schema; null
-/// until then. `RestartGesture` translates once, with the state of that moment (B619).
-/// </param>
-public readonly record struct SceneGesture(
-    GestureSlot Slot,
-    string? ActivityName,
-    int? ActivityNumber,
-    bool AutoKill,
-    double StartedSeconds,
-    string? SceneName = null,
-    SceneTaunt? Taunt = null,
-    double? StoppedSeconds = null,
-    bool OnlyIfSlotIdle = false,
-    GestureHolder? Holder = null,
-    GestureTranslation? Translation = null);
-
 /// <summary>What `TranslateActivity` reads off the player, at the moment a gesture starts (B619).</summary>
 /// <param name="WeaponClass">The active weapon's class, which picks its activity table.</param>
 /// <param name="WeaponItem">The active weapon's item definition, whose `anim_slot` and replacements outrank the class.</param>
@@ -81,7 +15,7 @@ public readonly record struct SceneGesture(
 /// <remarks>
 /// **`RestartGesture` calls `TranslateActivity( iGestureActivity )` once** (<c>multiplayer_animstate.cpp:603</c>), and
 /// `AddToGestureSlot` keeps the sequence it picked (<c>:633</c>), so a weapon switch while a gesture plays does not
-/// change it. Core has no game scripts, so it carries the inputs and the scene resolves them.
+/// change it. Core has no game scripts, so it carries the inputs and the install resolves them.
 /// </remarks>
 public readonly record struct GestureHolder(
     string? WeaponClass,
@@ -90,17 +24,6 @@ public readonly record struct GestureHolder(
     bool CompetitiveWinner,
     int? PlayerClass,
     int? Team);
-
-/// <summary><see cref="GestureHolder"/> resolved as a <see cref="ScenePose"/> resolves the same fields (B619).</summary>
-/// <param name="Slot">The weapon's activity table name, as <see cref="ScenePose.Slot"/>.</param>
-/// <param name="ActivityOverride">As <see cref="ScenePose.ActivityOverride"/>.</param>
-/// <param name="CompetitiveWinnerClass">As <see cref="ScenePose.CompetitiveWinnerClass"/>.</param>
-/// <param name="ItemActivities">As <see cref="ScenePose.ItemActivities"/>.</param>
-public readonly record struct GestureTranslation(
-    string? Slot,
-    PlayerActivityOverride ActivityOverride,
-    int? CompetitiveWinnerClass,
-    IReadOnlyDictionary<string, string>? ItemActivities);
 
 /// <summary>One animation layer an entity sends on the wire.</summary>
 /// <param name="Order">
@@ -136,7 +59,8 @@ public readonly record struct SceneAnimationLayer(
     float PrevCycle = 0f);
 
 /// <summary>
-/// Turns the <c>CTEPlayerAnimEvent</c> temp entities a demo carries into per-player gesture slots.
+/// Reads the <c>CTEPlayerAnimEvent</c> temp entities a demo carries, and keeps each player's jump, air-walk, swim and
+/// deployed-hold memory of his <c>CTFPlayerAnimState</c>. His gesture slots are <see cref="PlayerAnimState.Slots"/>.
 /// </summary>
 /// <remarks>
 /// **This exists because TF2 puts a player's animation layers nowhere else.**
@@ -156,11 +80,6 @@ public readonly record struct SceneAnimationLayer(
 /// the player, a <c>PlayerAnimEvent_t</c> and a data word, and <c>TE_PlayerAnimEvent</c> broadcasts
 /// it to everyone who can see that player. Measured in <c>z1800.dem</c>: 40,288 of them, the most
 /// common temp entity in the file by an order of magnitude, of which 762 are plain reloads.
-///
-/// **One gesture per slot, replaced rather than queued**, which is why this keeps a slot map and
-/// not a list. <c>AddToGestureSlot</c> overwrites every field of the slot it is given
-/// (<c>multiplayer_animstate.cpp:640-651</c>), so a second reload before the first finished
-/// restarts it rather than stacking.
 ///
 /// **A POV demo cannot show the recorder's own gestures.** <c>TE_PlayerAnimEvent</c> calls
 /// <c>filter.RemoveRecipient( pPlayer )</c> for every event except the custom gestures and
@@ -195,37 +114,17 @@ public sealed class PlayerGestureFeed
     /// <summary>Entity index bits in a networked handle, <c>const.h</c>.</summary>
     private const int EntityIndexBits = 11;
 
-    /// <summary>The number of gesture slots, <c>GESTURE_SLOT_COUNT</c>.</summary>
-    private const int SlotCount = 7;
-
-    private readonly Dictionary<int, SceneGesture?[]> _byPlayer = [];
-
-    /// <summary>Whether any gesture has ever been recorded.</summary>
-    /// <remarks>
-    /// **For telling "this demo has none" from "we read none".** A POV recording of a quiet moment
-    /// and a decoder that never matched the class look identical from any one player's slots, and
-    /// the difference is the whole question when a gesture fails to appear.
-    /// </remarks>
-    public bool AnyRecorded { get; private set; }
-
     /// <summary>Records one decoded temp entity, ignoring every class but the gesture one.</summary>
     /// <param name="className">The temp entity's class name, from the schema.</param>
     /// <param name="effect">The decoded effect.</param>
-    /// <param name="seconds">Demo time when it arrived, in seconds.</param>
-    /// <param name="context">
-    /// What the player was doing, which decides which activity is chosen. Its <c>InAirWalk</c> and <c>NData</c> are
-    /// not read: the first is this feed's own <see cref="InAirWalk"/>, which is anim-state memory rather than
-    /// anything on the player, and the second is the event's own <c>m_nData</c>.
+    /// <param name="seconds">
+    /// `gpGlobals->curtime` when it fires, which the jump timer and the deployed-pose hold are stamped on
+    /// (multiplayer_animstate.cpp:288, tf_playeranimstate.cpp:1028).
     /// </param>
-    /// <param name="curSeconds">
-    /// `gpGlobals->curtime` when it arrived, which the jump timer and the deployed-pose hold are stamped on
-    /// (multiplayer_animstate.cpp:288, tf_playeranimstate.cpp:1028); <paramref name="seconds"/>, the run clock a gesture's
-    /// `frametime` cycle starts on, when omitted. The two part at a slam (B880 review 14, item 5).
-    /// </param>
+    /// <param name="context">What the player was doing, which says whether a shot is a zoomed sniper's.</param>
     /// <returns>Whether this effect was a gesture event.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="effect"/> is null.</exception>
-    public bool Record(
-        string className, DecodedTempEntity effect, double seconds, GestureContext context, double? curSeconds = null)
+    public bool Record(string className, DecodedTempEntity effect, double seconds, GestureContext context)
     {
         ArgumentNullException.ThrowIfNull(effect);
 
@@ -234,6 +133,23 @@ public sealed class PlayerGestureFeed
             return false;
         }
 
+        (int? player, int? anEvent, _) = Fields(effect);
+
+        if (player is not { } who || anEvent is not { } which || who <= 0)
+        {
+            return false;
+        }
+
+        DoAnimationEvent(who, (PlayerAnimEvent)which, seconds, context);
+        return true;
+    }
+
+    /// <summary>A `CTEPlayerAnimEvent`'s player, event and data word, either spelling of the player.</summary>
+    /// <param name="effect">The decoded event.</param>
+    /// <returns>The player and the event, each null when absent, and the data, 0 when absent.</returns>
+    internal static (int? Player, int? Event, int Data) Fields(DecodedTempEntity effect)
+    {
+        ArgumentNullException.ThrowIfNull(effect);
         int? player = null;
         int? anEvent = null;
         int data = 0;
@@ -261,24 +177,18 @@ public sealed class PlayerGestureFeed
             }
         }
 
-        if (player is not { } who || anEvent is not { } which || who <= 0)
-        {
-            return false;
-        }
+        return (player, anEvent, data);
+    }
 
-        AnyRecorded = true;
-
-        // **The latch is read before the event writes anything**, as the reload cases read it
-        // (`tf_playeranimstate.cpp:1141`, `:1154`, `:1167`) — and it is the value the last step left, because
-        // `DoAnimationEvent` runs before that frame's `HandleJumping` (B112).
-        GestureContext posture = context with { NData = data, InAirWalk = InAirWalk(who) };
-
-        switch ((PlayerAnimEvent)which)
+    /// <summary>`DoAnimationEvent( event )` for one player, less its gesture (<see cref="PlayerAnimState.DoAnimationEvent"/>).</summary>
+    private void DoAnimationEvent(int who, PlayerAnimEvent which, double seconds, GestureContext posture)
+    {
+        switch (which)
         {
             // **The jump drives the main sequence, not a layer**: `DoAnimationEvent( PLAYERANIMEVENT_JUMP )` sets
             // `m_bJumping` and `m_flJumpStartTime` (`multiplayer_animstate.cpp:288`), which HandleJumping then reads.
             case PlayerAnimEvent.Jump:
-                _jumpStarted[who] = curSeconds ?? seconds;
+                _jumpStarted[who] = seconds;
                 _firstJumpFrame.Add(who);
                 RestartMainSequence(who);
                 break;
@@ -288,7 +198,7 @@ public sealed class PlayerGestureFeed
             // `m_bInAirWalk = false` unconditionally — so a scout who walks off a ledge and dashes plays the jump
             // phases, and a reload after the dash stands even while he is still in the air.
             case PlayerAnimEvent.DoubleJump:
-                if (_jumpStarted.TryAdd(who, curSeconds ?? seconds))
+                if (_jumpStarted.TryAdd(who, seconds))
                 {
                     _firstJumpFrame.Add(who);
                     RestartMainSequence(who);
@@ -300,7 +210,7 @@ public sealed class PlayerGestureFeed
             // **A zoomed sniper's shot holds the deployed pose two seconds** (`tf_playeranimstate.cpp:1013-1028`), the
             // `else if` after the minigun — the same test the gesture's own DEPLOYED activity is chosen by.
             case PlayerAnimEvent.AttackPrimary when posture.IsSniperZoomed && !posture.IsMinigun:
-                _holdDeployedUntil[who] = (curSeconds ?? seconds) + HoldDeployedSeconds;
+                _holdDeployedUntil[who] = seconds + HoldDeployedSeconds;
                 break;
 
             // **A respawn clears the animation state** (`multiplayer_animstate.cpp:310-313`).
@@ -311,62 +221,6 @@ public sealed class PlayerGestureFeed
             default:
                 break;
         }
-
-        // **The mapping is asked here, at the moment the event arrives, because it depends on what
-        // the player was doing THEN.** A reload started while crouched is a different activity from
-        // one started standing, and the engine picks at `DoAnimationEvent` time
-        // (`tf_playeranimstate.cpp:969`) rather than at draw time. Deferring it would resolve a
-        // crouching reload against whatever posture the player is in when the frame is drawn.
-        if (PlayerGestureEvent.Map((PlayerAnimEvent)which, posture) is not { } trigger)
-        {
-            return true;
-        }
-
-        if (!_byPlayer.TryGetValue(who, out SceneGesture?[]? slots))
-        {
-            slots = new SceneGesture?[SlotCount];
-            _byPlayer[who] = slots;
-        }
-
-        int slot = (int)trigger.Slot;
-
-        if (slot < 0 || slot >= SlotCount)
-        {
-            return true;
-        }
-
-        // **Stamped with the holder as the event fires** (B619): `RestartGesture` translates once, here, with this state.
-        SceneGesture started = new(
-            trigger.Slot, trigger.ActivityName, trigger.ActivityNumber, trigger.AutoKill, seconds, Holder: context.Holder);
-
-        // **A voice command over an occupied slot waits behind it** (B437) — see SceneGesture.OnlyIfSlotIdle. Every
-        // other event in the slot is a RestartGesture, which replaces whatever held it and whatever waited.
-        if ((PlayerAnimEvent)which == PlayerAnimEvent.VoiceCommandGesture && slots[slot] is not null)
-        {
-            if (!_waiting.TryGetValue(who, out List<SceneGesture>? queue))
-            {
-                queue = [];
-                _waiting[who] = queue;
-            }
-
-            // ponytail: a bounded queue; a player who spams voice commands over one held gesture keeps the latest 8.
-            if (queue.Count == MaxWaiting)
-            {
-                queue.RemoveAt(0);
-            }
-
-            queue.Add(started with { OnlyIfSlotIdle = true });
-            return true;
-        }
-
-        if (slot == (int)GestureSlot.AttackAndReload)
-        {
-            _waiting.Remove(who);
-        }
-
-        slots[slot] = started;
-
-        return true;
     }
 
     /// <summary>Each player's `m_flHoldDeployedPoseUntilTime`, in demo seconds (B437).</summary>
@@ -394,12 +248,6 @@ public sealed class PlayerGestureFeed
         }
     }
 
-    /// <summary>Voice commands waiting behind each player's attack-and-reload gesture, oldest first.</summary>
-    private readonly Dictionary<int, List<SceneGesture>> _waiting = [];
-
-    /// <summary>How many voice commands one slot keeps waiting.</summary>
-    private const int MaxWaiting = 8;
-
     /// <summary>Each player's `m_bInAirWalk` (`tf_playeranimstate.h`), the latch `HandleJumping` keeps (B112).</summary>
     private readonly HashSet<int> _inAirWalk = [];
 
@@ -426,7 +274,6 @@ public sealed class PlayerGestureFeed
     /// <param name="seconds">`gpGlobals->curtime` now, which the jump is timed on.</param>
     /// <param name="script">The player's class script: `bValidAirWalkClass` and `bNewJump`.</param>
     /// <param name="modelCrouchWalks">`SelectWeightedSequence( TranslateActivity( ACT_MP_CROUCHWALK ) ) &gt;= 0`.</param>
-    /// <param name="gestureSeconds">The run clock a landing gesture starts on; <paramref name="seconds"/> when omitted.</param>
     /// <returns>
     /// The activity it leaves in `idealActivity` when it returns true, or null when it returns false and
     /// `CalcMainActivity` goes on to the duck, the swim and the run.
@@ -459,17 +306,12 @@ public sealed class PlayerGestureFeed
         bool firingHeavy,
         double seconds,
         ClassAnimationScript script,
-        bool modelCrouchWalks = true,
-        double? gestureSeconds = null)
+        bool modelCrouchWalks = true)
     {
         if (firingHeavy)
         {
             return null;
         }
-
-        // The jump timer reads curtime (`seconds`); a landing gesture's cycle steps `frametime` from its start
-        // (multiplayer_animstate.cpp:1289), so it starts on the run clock — the two part at a slam (B880 review 14, item 5).
-        double landedAt = gestureSeconds ?? seconds;
 
         bool onGround = (flags & PlayerActivityState.OnGround) != 0;
         bool inDuck = (flags & PlayerActivityState.Ducking) != 0 && modelCrouchWalks;
@@ -484,7 +326,7 @@ public sealed class PlayerGestureFeed
             if (onGround && _inAirWalk.Remove(entityIndex))
             {
                 RestartMainSequence(entityIndex);
-                Land(entityIndex, landedAt);
+                _landed.Add(entityIndex);
             }
             else if (waistDeep)
             {
@@ -497,7 +339,7 @@ public sealed class PlayerGestureFeed
                 _inAirWalk.Add(entityIndex);
             }
         }
-        else if (Jumping(entityIndex, seconds, onGround, waistDeep, script, landedAt) is { } jumping)
+        else if (Jumping(entityIndex, seconds, onGround, waistDeep, script) is { } jumping)
         {
             ideal = PhaseOf(jumping, script);
         }
@@ -516,23 +358,22 @@ public sealed class PlayerGestureFeed
         return jumping > PlayerActivityState.JumpStartSeconds ? PlayerActivity.Jump : PlayerActivity.JumpStart;
     }
 
-    /// <summary>`RestartGesture( GESTURE_SLOT_JUMP, ACT_MP_JUMP_LAND )`, whatever the slot held.</summary>
-    private void Land(int entityIndex, double seconds)
-    {
-        if (!_byPlayer.TryGetValue(entityIndex, out SceneGesture?[]? slots))
-        {
-            slots = new SceneGesture?[SlotCount];
-            _byPlayer[entityIndex] = slots;
-        }
+    /// <summary>Players whose last <see cref="HandleJumping"/> asked for the landing.</summary>
+    private readonly HashSet<int> _landed = [];
 
-        slots[(int)GestureSlot.Jump] = new SceneGesture(GestureSlot.Jump, LandActivity, null, AutoKill: true, seconds);
-    }
+    /// <summary>
+    /// Whether the player's <see cref="HandleJumping"/> reached `RestartGesture( GESTURE_SLOT_JUMP, ACT_MP_JUMP_LAND )`
+    /// (`tf_playeranimstate.cpp:1453`, `:1507`), which his anim state then does; asked once.
+    /// </summary>
+    /// <param name="entityIndex">The player.</param>
+    /// <returns>Whether he landed.</returns>
+    public bool TakeLanding(int entityIndex) => _landed.Remove(entityIndex);
 
     /// <summary>`ClearAnimationState`, for everything this feed holds of one player.</summary>
     /// <param name="entityIndex">The player.</param>
     /// <remarks>
     /// **The TF override clears `m_bInAirWalk` and chains to the base** (`tf_playeranimstate.cpp:112-117`), which
-    /// clears `m_bJumping` and resets every gesture slot (`multiplayer_animstate.cpp:136-146`). It runs on a respawn
+    /// clears `m_bJumping` and resets every gesture slot (`multiplayer_animstate.cpp:136-146`; <see cref="PlayerAnimState"/>'s). It runs on a respawn
     /// (`:310-313`) and on every frame `Update` does not animate the player: a custom model without the class's
     /// animations (`tf_playeranimstate.cpp:340-366`), `EF_NODRAW`, a dormant player and a dead one
     /// (`multiplayer_animstate.cpp:1381-1395`).
@@ -544,8 +385,7 @@ public sealed class PlayerGestureFeed
     {
         _inAirWalk.Remove(entityIndex);
         _jumpStarted.Remove(entityIndex);
-        _byPlayer.Remove(entityIndex);
-        _waiting.Remove(entityIndex);
+        _landed.Remove(entityIndex);
     }
 
     /// <summary>Everything this feed holds of one slot's player, dropped because a new player has taken the slot (B727).</summary>
@@ -553,7 +393,7 @@ public sealed class PlayerGestureFeed
     /// <remarks>
     /// **A new serial is a new <c>C_TFPlayer</c>, with an animation state of its own** (`c_baseentity.cpp:1088-1125`;
     /// <c>C_TFPlayer</c>'s constructor makes its <c>CTFPlayerAnimState</c>), so nothing the last occupant's state held
-    /// carries over: the gesture slots, the jump and the air walk that <see cref="ClearAnimationState"/> clears, and the
+    /// carries over: the jump and the air walk that <see cref="ClearAnimationState"/> clears, and the
     /// deployed-pose hold that it does not.
     ///
     /// **Assumed, not ported:** an event still queued for the last occupant fires onto the newcomer, because the feed is
@@ -617,15 +457,13 @@ public sealed class PlayerGestureFeed
     /// <param name="onGround">`FL_ONGROUND`.</param>
     /// <param name="waistDeep">`GetWaterLevel() >= WL_Waist`.</param>
     /// <param name="script">The class script, whose `bNewJump` gates the landing gesture; the engine's default when omitted.</param>
-    /// <param name="gestureSeconds">The run clock a landing gesture starts on; <paramref name="seconds"/> when omitted.</param>
     /// <returns>Seconds since the jump event, or null.</returns>
     public double? Jumping(
         int entityIndex,
         double seconds,
         bool onGround,
         bool waistDeep,
-        ClassAnimationScript script = default,
-        double? gestureSeconds = null)
+        ClassAnimationScript script = default)
     {
         if (!_jumpStarted.TryGetValue(entityIndex, out double started))
         {
@@ -656,7 +494,7 @@ public sealed class PlayerGestureFeed
 
             if (!script.DontDoNewJump)
             {
-                Land(entityIndex, gestureSeconds ?? seconds);
+                _landed.Add(entityIndex);
             }
 
             return null;
@@ -678,132 +516,4 @@ public sealed class PlayerGestureFeed
     /// ground flag of the tick it started on.
     /// </remarks>
     private const double GroundBelievedAfterSeconds = 0.2d;
-
-    /// <summary>Records a choreographed scene as a VCD gesture on the player it animates (B351).</summary>
-    /// <param name="entityIndex">The actor, out of the scene entity's <c>m_hActorList</c>.</param>
-    /// <param name="scene">The compiled scene's filename, out of the <c>Scenes</c> string table.</param>
-    /// <param name="seconds">Demo time when playback began.</param>
-    /// <remarks>
-    /// **Writing over the slot IS what the engine does.** `C_TFPlayer::StartGestureSceneEvent` calls
-    /// `ResetGestureSlot( GESTURE_SLOT_VCD )` and then `AddVCDSequenceToGestureSlot` on the very next
-    /// line (<c>c_tf_player.cpp:9477</c>), so a second taunt replaces the first rather than layering
-    /// over it.
-    ///
-    /// **Auto-kill is true, unconditionally**, because that is the argument the engine passes at both
-    /// of its call sites (<c>c_tf_player.cpp:4357</c> and <c>:9478</c>). A taunt therefore ends when
-    /// its sequence's cycle passes one, without needing the scene to be stopped — which is how a
-    /// viewer that never sees `m_bIsPlayingBack` go false still stops drawing it.
-    ///
-    /// **The SEQUENCE is not resolved here** and cannot be: it is a string inside the compiled scene,
-    /// which lives in the installed game's own archive. Core carries the scene's name and the layer
-    /// with the game's files fills in <see cref="SceneGesture.Taunt"/>.
-    /// </remarks>
-    public void RecordScene(int entityIndex, string scene, double seconds)
-    {
-        if (string.IsNullOrEmpty(scene))
-        {
-            return;
-        }
-
-        if (!_byPlayer.TryGetValue(entityIndex, out SceneGesture?[]? slots))
-        {
-            slots = new SceneGesture?[SlotCount];
-            _byPlayer[entityIndex] = slots;
-        }
-
-        slots[(int)GestureSlot.Vcd] = new SceneGesture(
-            GestureSlot.Vcd, null, null, AutoKill: true, seconds, SceneName: scene);
-
-        AnyRecorded = true;
-    }
-
-    /// <summary>Notes that a scene has stopped playing back (B351).</summary>
-    /// <param name="entityIndex">The actor.</param>
-    /// <param name="scene">Which scene stopped.</param>
-    /// <param name="seconds">Demo time when <c>m_bIsPlayingBack</c> went false.</param>
-    /// <remarks>
-    /// **Recorded rather than acted on, because the rule needs the scene's own contents.**
-    /// `C_TFPlayer::StopGestureSceneEvent` resets the VCD slot only when the scene contains a `LOOP`
-    /// (<c>c_tf_player.cpp:9505</c>) — the comment there is explicit that this is to let a running
-    /// taunt play out — and whether it does is inside the compiled scene, which Core cannot read.
-    ///
-    /// **Only the gesture naming THIS scene is marked.** A player who began a second taunt already
-    /// holds a different scene in the slot, and the first one's stop must not end it.
-    /// </remarks>
-    public void StopScene(int entityIndex, string scene, double seconds)
-    {
-        // Stryker disable all : the guard condition spans three lines, so a mutant that empties the
-        // guard body leaves 'playing' unassigned at its use below (CS0165), and Safe Mode then
-        // drops every mutation in this method — B410.
-        if (!_byPlayer.TryGetValue(entityIndex, out SceneGesture?[]? slots) ||
-            slots[(int)GestureSlot.Vcd] is not { } playing ||
-            !string.Equals(playing.SceneName, scene, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        // Stryker restore all
-
-        slots[(int)GestureSlot.Vcd] = playing with { StoppedSeconds = seconds };
-    }
-
-    /// <summary>The gestures a player has going, newest per slot, in slot order.</summary>
-    /// <param name="entityIndex">The player.</param>
-    /// <param name="into">Cleared and filled.</param>
-    /// <param name="now">
-    /// What the player holds and is at this sample, stamped onto every gesture not yet stamped and kept there (B619);
-    /// null stamps nothing.
-    /// </param>
-    /// <exception cref="ArgumentNullException"><paramref name="into"/> is null.</exception>
-    /// <remarks>
-    /// **Slot order, because the slot IS the layer order** — <c>m_nOrder = iGestureSlot</c>. Nothing
-    /// here decides when a gesture ends: its length comes from the sequence its activity resolves
-    /// to, and only the scene has the model.
-    ///
-    /// **Only a gesture still unstamped takes <paramref name="now"/>**: an event's gesture is stamped in
-    /// <see cref="Record"/> from the entities it fires against, which between packets are the previous packet's. What
-    /// is left is the landing, which `HandleJumping` raises inside the sample itself, so this sample IS its moment
-    /// (`RestartGesture`'s one `TranslateActivity`, <c>multiplayer_animstate.cpp:603</c>).
-    /// </remarks>
-    public void For(int entityIndex, ICollection<SceneGesture> into, GestureHolder? now = null)
-    {
-        ArgumentNullException.ThrowIfNull(into);
-
-        into.Clear();
-
-        if (!_byPlayer.TryGetValue(entityIndex, out SceneGesture?[]? slots))
-        {
-            return;
-        }
-
-        _waiting.TryGetValue(entityIndex, out List<SceneGesture>? queue);
-
-        for (int slot = 0; slot < slots.Length; slot++)
-        {
-            if (slots[slot] is { } gesture)
-            {
-                if (now is not null && gesture.Holder is null)
-                {
-                    gesture = gesture with { Holder = now };
-                    slots[slot] = gesture;
-                }
-
-                into.Add(gesture);
-            }
-
-            // The waiting voice commands follow the gesture they wait behind, in arrival order.
-            if (slot == (int)GestureSlot.AttackAndReload && queue is not null)
-            {
-                for (int at = 0; at < queue.Count; at++)
-                {
-                    if (now is not null && queue[at].Holder is null)
-                    {
-                        queue[at] = queue[at] with { Holder = now };
-                    }
-
-                    into.Add(queue[at]);
-                }
-            }
-        }
-    }
 }

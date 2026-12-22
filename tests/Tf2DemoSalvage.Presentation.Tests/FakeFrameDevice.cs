@@ -23,14 +23,6 @@ internal sealed class FakeFrameDevice : IFrameDevice
     /// <summary>Told each call's name as it is made, for a test that orders these calls among another fake's.</summary>
     public System.Action<string>? Told { get; set; }
 
-    public ModelDecals? ModelDecals
-    {
-        get => Decals.ModelDecals;
-        set => Decals.ModelDecals = value;
-    }
-
-    public IReadOnlyList<WorldBatch> ModelBatches(string modelPath) => Decals.ModelBatches(modelPath);
-
     public void UploadShotDecals(
         IReadOnlyList<WorldVertex> vertices, IReadOnlyList<WorldBatch> batches, IReadOnlyList<WorldBatch> entityBatches)
     {

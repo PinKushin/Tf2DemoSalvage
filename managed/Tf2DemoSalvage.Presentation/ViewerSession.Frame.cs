@@ -46,7 +46,7 @@ public sealed partial class ViewerSession
     /// </remarks>
     public void ShowMoment(double tick)
     {
-        // Whether there is a timeline, and what a seek rebuilds on the way, are the presenter's (D214); it comes back
+        // Whether there is a playback, and what a seek rebuilds on the way, are the presenter's (D214); it comes back
         // here through `ShowOnly` to show each tick it needs.
         _presenter.ShowMoment(tick);
     }
@@ -54,6 +54,9 @@ public sealed partial class ViewerSession
     /// <summary>Builds the scene at a moment, with no replay before it.</summary>
     private void ShowOnly(double tick)
     {
+        // The client runs first, on the transport's own state: its frame reads the pause a server sent (`_Host_RunFrame`).
+        _presenter.RunClient(tick, _transport.Playing && !_presenter.Holding);
+
         // The client's time, a server pause included (B880 review 13b, item 2): whole ticks, and no interpolation.
         ClientFrameTime client = ClientTimeAt(tick);
 
@@ -63,8 +66,9 @@ public sealed partial class ViewerSession
     }
 
     /// <summary>The client's time for this frame at a moment of the transport (<see cref="ClientFrameTime.Of"/>).</summary>
+    /// <remarks>A frame held while a seek's jump waits on the walk is paused: TF2's skip freezes the screen (D292).</remarks>
     private ClientFrameTime ClientTimeAt(double tick, double seconds = 0d) =>
-        ClientFrameTime.Of(_presenter.Timeline, _transport.Playing, tick, seconds);
+        ClientFrameTime.Of(_presenter.ServerPaused, _transport.Playing && !_presenter.Holding, tick, seconds);
 
     /// <summary>The tick this frame draws: the transport's, or on a skip's frame the one it has read to, where the HUD and the camera are.</summary>
     private int TickOfThisFrame => _presenter.Skipping ? (int)_shownTick : _transport.CurrentTick;
@@ -81,8 +85,13 @@ public sealed partial class ViewerSession
             _client.DemoSeconds,
 
             // The viewer's own pause, never a pause recorded in the demo (D279); a paused seek's frames are paused ones too, so
-            // each lands where a playthrough would be (D270).
-            !_transport.Playing);
+            // each lands where a playthrough would be (D270). So is a frame held while a seek's jump waits (D292): TF2's skip
+            // freezes the screen (Fable, Sonnet, Gemini, step 2a review 2).
+            !_transport.Playing || _presenter.Holding)
+        {
+            // The transport alone: what a seek plays and lands as (step 2a review 7).
+            TransportPaused = !_transport.Playing,
+        };
 
     /// <summary>What this window knows that a camera needs: the transport's tick, the tick last shown, its shape.</summary>
     private CameraWindow CameraWindowNow =>
@@ -524,7 +533,7 @@ public sealed partial class ViewerSession
         // build 1007 FUN_1801a5eb0) calls `Cbuf_Execute` before its tick loop, whatever else the frame does. Every tick
         // this frame reads comes after it, so its sets are in force for all of them (B839).
         _conVarsByTick.BeginFrame();
-        ExecuteConsole(_transport.CurrentTick);
+        ExecuteConsole();
 
         // **Nothing is drawn while a map is being read on another thread (B146).** That read
         // replaces a dozen fields one at a time — the outline, the surfaces, the assets, the
@@ -589,8 +598,8 @@ public sealed partial class ViewerSession
         bool onScreen = _presenter.HasDemo && _presenter.LoadsInFlight == 0 && openedBefore && !_presenter.Skipping && !_openingLanding;
 
         // Nothing is opening once a frame has drawn with nothing to show and no load: a window with nothing to watch needs no beat.
-        // The timeline and not the demo: one whose schema failed has a header and no timeline, and its opening state never applies.
-        if (onScreen || (!_presenter.HasTimeline && _presenter.LoadsInFlight == 0))
+        // The playback and not the demo: one whose schema failed has a header and no playback, and its opening state never applies.
+        if (onScreen || (!_presenter.HasClient && _presenter.LoadsInFlight == 0))
         {
             _windowThread.Stop();
         }
@@ -826,7 +835,7 @@ public sealed partial class ViewerSession
     {
         // **The demo's clock waits while a skip reads ahead** (B708): the frame's work is the skip's batch, and the frame it lands on
         // shows the tick asked for, with playback going on from there by the next frame's time and not the walk's.
-        if (_presenter.StepSkip(_transport.Playing))
+        if (_presenter.StepSkip())
         {
             _playback.HoldClock();
         }
@@ -842,17 +851,18 @@ public sealed partial class ViewerSession
     /// <summary>One `Cbuf_Execute`, with `wait` taken as the demo's <c>sv_allow_wait_command</c> says (B832).</summary>
     /// <remarks>
     /// A replicated ConVar whose default is 1 (`engine.dll` build 1007 FUN_18000b680), read as its integer at each
-    /// `Cbuf_Execute` (FUN_180166a10); a demo sets it as a server's <c>net_SetConVar</c> does.
+    /// `Cbuf_Execute` (FUN_180166a10); a demo sets it as a server's <c>net_SetConVar</c> does. **The value is the demo player's
+    /// as the last frame left it**: the viewer runs a frame's console before the host reads any of its ticks, so in a frame of
+    /// several ticks a set one of them carries is seen by the next frame's runs, not by the ticks after it (finding 118).
     /// </remarks>
-    /// <param name="tick">The demo tick it runs at: the clock's, inside a frame's advance (B832 review 1, Fable).</param>
-    private void ExecuteConsole(int tick) =>
-        _console.Execute(ConfigConsole.WaitAllowed(_presenter.Timeline?.ServerConVarsAt(tick).Value(ConfigConsole.AllowWaitConVar)));
+    private void ExecuteConsole() =>
+        _console.Execute(ConfigConsole.WaitAllowed(_presenter.ServerConVars?.Value(ConfigConsole.AllowWaitConVar)));
 
     /// <summary>What runs before each tick a frame plays, made once so a played tick allocates nothing (B839 review 1, Gemini).</summary>
     private Action<int>? _beforeEachTick;
 
     /// <summary><see cref="ExecuteConsole"/> as a delegate, made once.</summary>
-    private Action<int>? _executeConsole;
+    private Action? _executeConsole;
 
     /// <summary>The client ConVars each demo tick of this frame reads, for the game events the HUD hears at its end (B839).</summary>
     private readonly ConVarsByTick _conVarsByTick = new();
@@ -1000,13 +1010,7 @@ public sealed partial class ViewerSession
     /// </remarks>
     private void ReprojectScene()
     {
-        // **The `_timeline is null` guard here was redundant and is gone** (2026-08-26).
-        // `ShowMoment` opens with the same test, so this one could not change what happened — and a
-        // condition nothing can distinguish from its absence is dead code that also survives every
-        // mutation of itself. The same argument retired a `ticket != 0` guard in `LoadTickets` an
-        // hour earlier.
-        //
-        // The guard at `MomentChanged` is NOT redundant and stays: it also skips a
+        // `ShowMoment` tests for an open demo itself, so this does not. The guard at `MomentChanged` also skips a
         // `_viewport.Invalidate()`, so removing it would repaint for a demo that is not there.
         ShowMoment(_playback.Position ?? _transport.CurrentTick);
     }

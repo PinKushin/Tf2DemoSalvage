@@ -240,7 +240,7 @@ public sealed class AreaPortalWindowWiringTests
         new(
             2,
             "models/props/crate.mdl",
-            ScenePropTrack.Classify("models/props/crate.mdl"),
+            SceneMath.Classify("models/props/crate.mdl"),
             new ScenePose { X = x },
             null);
 

@@ -145,8 +145,8 @@ public sealed class EntityDecoder : IEntityBaselines
     /// <summary>What this decoder derives from the schema alone: caches that are a pure function of it (D217).</summary>
     /// <returns>The class map, the flattened-property cache and each flattened list.</returns>
     /// <remarks>
-    /// **For the timeline builder's snapshot, which shares these instead of copying them.** A cache entry is computed
-    /// the same way whichever builder adds it, so a live builder and a resumed one can share the dictionaries.
+    /// **For a host's snapshot, which shares these instead of copying them.** A cache entry is computed
+    /// the same way whichever host adds it, so a live host and a resumed one can share the dictionaries.
     /// </remarks>
     internal IEnumerable<object> SchemaDerived() => [_flattened, _classesById, _keys, .. _flattened.Values, .. _keys.Values];
     private readonly Dictionary<int, ServerClass> _classesById = [];
@@ -802,7 +802,7 @@ public sealed class EntityDecoder : IEntityBaselines
             // **A baseline past its class's properties ends the list, decoding what it held** (B880 review 10, Gemini):
             // `RecvTable_Decode` (`FUN_18018b740`) ends only past index 0xfff and indexes its tables unchecked below it, so the
             // engine has no defined answer for such an index and `CL_CopyNewEntity` ignores the result; the viewer stops
-            // there, as it does at the end of a cut entry, rather than throw out of `DemoTimeline.Build`.
+            // there, as it does at the end of a cut entry, rather than throw out of the packet.
             if (index < 0 || index >= flat.Count)
             {
                 if (reader.ZeroPastEnd)
@@ -1065,7 +1065,7 @@ public sealed class EntityDecoder : IEntityBaselines
         // x64 PE stamp `0x6AC41507`, `FUN_180088f40`) decodes the baseline with `RecvTable_Decode` (`FUN_18018b740`) and
         // ignores its result, then decodes the wire: every property read before the end stands, a read past the end is
         // `bf_read`'s 0 (`bitbuf.h:766-773`), and the list ends there. No error, no abandoned entity — so not a throw that
-        // ends `DemoTimeline.Build` either (decode-must-be-total).
+        // ends playback either (decode-must-be-total).
         BitReader reader = new(raw, zeroPastEnd: true);
         IReadOnlyList<DecodedProperty> decoded = ReadProperties(ref reader, classId);
         _decodedBaselines[classId] = decoded;
@@ -1150,8 +1150,8 @@ public sealed class EntityDecoder : IEntityBaselines
 
     /// <summary>Flattens every class now, so <see cref="FlattenedFor"/> only reads its cache from then on.</summary>
     /// <remarks>
-    /// **For a decoder whose cache is shared** — every checkpoint of a timeline walk and every window resumed from one
-    /// share it (D217 step 3), and two windows decoding at once would otherwise both write one dictionary.
+    /// **For a decoder whose cache is shared** — every checkpoint of a play and every host resumed from one
+    /// share it (D217 step 3), and two hosts decoding at once would otherwise both write one dictionary.
     /// </remarks>
     internal void FlattenEveryClass()
     {

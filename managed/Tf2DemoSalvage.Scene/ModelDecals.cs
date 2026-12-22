@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
 
@@ -21,6 +22,16 @@ public enum DecalLightSource
     /// <summary>A colour-mesh static prop drawn with its own flags-6 light: the defect.</summary>
     Fallback,
 }
+
+/// <summary>One model's decals as a draw takes them (<see cref="ModelInstance.Decals"/>).</summary>
+/// <remarks>
+/// **Never written after it is made**: a change to the model's decals makes another, so a frame in flight (B581) draws
+/// the ones it was posed with while the host places the next frame's.
+/// </remarks>
+/// <param name="Vertices">Their corners.</param>
+/// <param name="Batches">One run per material.</param>
+[SharedByCopies]
+public sealed record PlacedModelDecals(IReadOnlyList<WorldVertex> Vertices, IReadOnlyList<WorldBatch> Batches);
 
 /// <summary>Every model decal the client holds, per entity — `CStudioRender`'s decal lists (B415).</summary>
 /// <remarks>
@@ -52,8 +63,8 @@ public sealed class ModelDecals
     public const int MaximumCornersPerMaterial = 2048;
 
     private readonly Dictionary<int, List<Decal>> _byEntity = [];
-    private readonly LinkedList<(int Entity, Decal Decal)> _age = [];
-    private readonly Dictionary<int, (IReadOnlyList<WorldVertex> Vertices, IReadOnlyList<WorldBatch> Batches)> _built = [];
+    private readonly List<(int Entity, Decal Decal)> _age = [];
+    private readonly Dictionary<int, PlacedModelDecals> _built = [];
 
     /// <summary>`r_maxmodeldecal`, read from the viewer's config: each model's cap, and 1.5 times it the pool's.</summary>
     public int PerModel { get; set; } = MaximumPerModel;
@@ -61,33 +72,24 @@ public sealed class ModelDecals
     /// <summary>How many decals are held across every model.</summary>
     public int Count => _age.Count;
 
-    /// <summary>
-    /// Changes only when a static prop's decals are kept, retired or cleared (B642 review 3), so a player's decal, heal or
-    /// cloak does not make <see cref="EntityModelSet.LightDecalHolders"/> re-light every static prop.
-    /// </summary>
-    public int StaticPropVersion { get; private set; }
-
     /// <summary>The keys of every model holding decals.</summary>
     public IEnumerable<int> Models => _byEntity.Keys;
 
-    /// <summary>The static props' keys whose models hold a decal, into a list the caller reuses (B642 review 3).</summary>
-    /// <param name="into">Cleared, then filled.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="into"/> is null.</exception>
-    /// <remarks>Over the dictionary's own key collection, whose enumerator is a struct: no allocation per call.</remarks>
-    internal void StaticPropHolders(List<int> into)
-    {
-        ArgumentNullException.ThrowIfNull(into);
+    /// <summary>A static prop's key in the pool: negative, so it never meets an entity index.</summary>
+    /// <param name="prop">The prop's index in the map's lump.</param>
+    /// <returns>The key.</returns>
+    public static int StaticPropKey(int prop) => -2 - prop;
 
-        into.Clear();
+    /// <summary>Whether a pool key is a static prop's.</summary>
+    /// <param name="key">The key.</param>
+    /// <returns>True for a <see cref="StaticPropKey"/>.</returns>
+    public static bool IsStaticPropKey(int key) => key <= -2;
 
-        foreach (int key in _byEntity.Keys)
-        {
-            if (DecalReplay.IsStaticPropKey(key) && Holds(key))
-            {
-                into.Add(key);
-            }
-        }
-    }
+    /// <summary>The pool key a drawn model's decals are held under: its entity index, or a static prop's lump key (B642).</summary>
+    /// <param name="entity">The instance's entity index; a static prop's is <see cref="PropModels.FirstStaticPropEntityIndex"/> plus its lump index.</param>
+    /// <returns>The key.</returns>
+    public static int KeyOf(int entity) =>
+        entity >= PropModels.FirstStaticPropEntityIndex ? StaticPropKey(entity - PropModels.FirstStaticPropEntityIndex) : entity;
 
     /// <summary>Projects one decal onto a model and keeps it — `CModelRender::AddDecal` → `CStudioRender::AddDecal`.</summary>
     /// <param name="entity">The entity whose model takes it.</param>
@@ -184,7 +186,7 @@ public sealed class ModelDecals
     {
         if (_age.Count >= PerModel * 1.5)
         {
-            Retire(_age.First!.Value);
+            Retire(_age[0]);
         }
 
         if (_byEntity.TryGetValue(entity, out List<Decal>? held) && held.Count >= PerModel)
@@ -212,9 +214,8 @@ public sealed class ModelDecals
         Decal decal = new(material, vertices);
 
         held.Add(decal);
-        _age.AddLast((entity, decal));
+        _age.Add((entity, decal));
         _built.Remove(entity);
-        StaticPropChanged(entity);
     }
 
     /// <summary>Whether a model holds any decal, without building its draw list — the engine's `record + 0x10 != 0` (B642).</summary>
@@ -223,47 +224,14 @@ public sealed class ModelDecals
     public bool Holds(int key) => _byEntity.TryGetValue(key, out List<Decal>? held) && held.Count > 0;
 
     /// <summary>
-    /// Decal lights for static props whose decals were placed after this frame's model pass, by pool key (B642).
-    /// </summary>
-    /// <remarks>
-    /// The decal replay places a static prop's decals after the pose: on a map's first frame, after a seek, and on any frame
-    /// a bullet lands. That pose saw no holder, so the instance carries no <see cref="ModelInstance.DecalLight"/>, and a
-    /// paused viewer poses once per build. Written by <see cref="EntityModelSet.LightDecalHolders"/> after the decal step,
-    /// read by the draw.
-    /// </remarks>
-    private readonly Dictionary<int, DecalLighting> _lateLights = [];
-
-    /// <summary>The decal light placed for a key after the pose, or null (B642).</summary>
-    /// <param name="key">The model's key in this pool.</param>
-    /// <returns>The light, or null.</returns>
-    public DecalLighting? LateLightOf(int key) => _lateLights.GetValueOrDefault(key);
-
-    /// <summary>Replaces every late decal light with <paramref name="lights"/> (B642).</summary>
-    /// <param name="lights">The lights by key; a list, so the copy enumerates without allocating.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="lights"/> is null.</exception>
-    internal void SetLateLights(List<KeyValuePair<int, DecalLighting>> lights)
-    {
-        ArgumentNullException.ThrowIfNull(lights);
-
-        _lateLights.Clear();
-
-        foreach ((int key, DecalLighting light) in lights)
-        {
-            _lateLights[key] = light;
-        }
-    }
-
-    /// <summary>
-    /// The light a drawn model's decals take (B642): a colour-mesh static prop's decal light, from its pose or, where the
-    /// decal was placed after the pose, from <paramref name="pool"/>; else the model's own cube, sun and lamps — the lighting
-    /// state studiorender leaves standing.
+    /// The light a drawn model's decals take (B642): a colour-mesh static prop's decal light, from its pose; else the model's
+    /// own cube, sun and lamps — the lighting state studiorender leaves standing.
     /// </summary>
     /// <param name="instance">The model just drawn.</param>
-    /// <param name="pool">The pool its decals come from, for a light placed after the pose; null for none.</param>
     /// <returns>The cube, sun and lamps to draw its decals with, and whether that is a decal light.</returns>
     public static (AmbientCube? Light, SunLight? Sun, IReadOnlyList<LocalLight>? Locals, bool DecalLit) LightFor(
-        in ModelInstance instance, ModelDecals? pool) =>
-        (instance.DecalLight ?? pool?.LateLightOf(DecalReplay.KeyOf(instance.EntityIndex))) is { } decal
+        in ModelInstance instance) =>
+        instance.DecalLight is { } decal
             ? (decal.Cube, decal.Sun, decal.Locals, true)
             : (instance.Light, instance.Sun, instance.Locals, false);
 
@@ -310,59 +278,55 @@ public sealed class ModelDecals
         }
 
         _built.Remove(entity);
-
-        for (LinkedListNode<(int Entity, Decal Decal)>? node = _age.First; node is not null;)
-        {
-            LinkedListNode<(int Entity, Decal Decal)>? next = node.Next;
-
-            if (node.Value.Entity == entity)
-            {
-                _age.Remove(node);
-            }
-
-            node = next;
-        }
-
-        StaticPropChanged(entity);
+        _age.RemoveAll(aged => aged.Entity == entity);
     }
 
-    /// <summary>Every decal of the models whose keys match gone — one caller's share of a shared pool, on a seek.</summary>
-    /// <param name="key">Which keys to clear.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="key"/> is null.</exception>
-    public void ClearWhere(Func<int, bool> key)
+    /// <summary>
+    /// `C_BaseEntity::SnatchModelInstance` (`c_baseentity.cpp`): one entity's model instance, decals and all, becomes
+    /// another's — a dead player's his corpse's (`c_tf_player.cpp:750`). What the other held goes with its old instance.
+    /// </summary>
+    /// <param name="from">The key that gives its decals up.</param>
+    /// <param name="to">The key that takes them.</param>
+    public void Move(int from, int to)
     {
-        ArgumentNullException.ThrowIfNull(key);
+        Clear(to);
 
-        foreach (int entity in new List<int>(_byEntity.Keys))
+        if (!_byEntity.Remove(from, out List<Decal>? held))
         {
-            if (key(entity))
+            return;
+        }
+
+        _byEntity[to] = held;
+        _built.Remove(from);
+
+        for (int at = 0; at < _age.Count; at++)
+        {
+            if (_age[at].Entity == from)
             {
-                Clear(entity);
+                _age[at] = (to, _age[at].Decal);
             }
         }
     }
 
-    /// <summary>Every model's decals gone — a seek backwards, or a new map.</summary>
+    /// <summary>`RemoveAllDecalsFromAllModels`: every model's decals gone.</summary>
     public void ClearAll()
     {
         _byEntity.Clear();
         _age.Clear();
         _built.Clear();
-        _lateLights.Clear();
-        StaticPropVersion++;
     }
 
     /// <summary>One entity's decals as corners and one run per decal material, or null for none.</summary>
     /// <param name="entity">The entity.</param>
     /// <returns>What the renderer draws after the model.</returns>
-    public (IReadOnlyList<WorldVertex> Vertices, IReadOnlyList<WorldBatch> Batches)? For(int entity)
+    public PlacedModelDecals? For(int entity)
     {
         if (!_byEntity.TryGetValue(entity, out List<Decal>? held) || held.Count == 0)
         {
             return null;
         }
 
-        if (_built.TryGetValue(entity, out (IReadOnlyList<WorldVertex> Vertices, IReadOnlyList<WorldBatch> Batches) built))
+        if (_built.TryGetValue(entity, out PlacedModelDecals? built))
         {
             return built;
         }
@@ -386,10 +350,10 @@ public sealed class ModelDecals
             batches.Add(new WorldBatch(material, first, vertices.Count - first, Category: SurfaceCategory.Overlay));
         }
 
-        built = (vertices, batches);
-        _built[entity] = built;
+        PlacedModelDecals made = new(vertices, batches);
+        _built[entity] = made;
 
-        return built;
+        return made;
     }
 
     private static List<int> Materials(List<Decal> held)
@@ -428,27 +392,14 @@ public sealed class ModelDecals
         {
             held.Remove(oldest.Decal);
             _built.Remove(oldest.Entity);
-            StaticPropChanged(oldest.Entity);
         }
 
-        for (LinkedListNode<(int Entity, Decal Decal)>? node = _age.First; node is not null; node = node.Next)
-        {
-            if (ReferenceEquals(node.Value.Decal, oldest.Decal))
-            {
-                _age.Remove(node);
-                break;
-            }
-        }
+        _age.RemoveAt(_age.FindIndex(aged => ReferenceEquals(aged.Decal, oldest.Decal)));
     }
 
-    /// <summary>Advances <see cref="StaticPropVersion"/> when the key changed is a static prop's.</summary>
-    private void StaticPropChanged(int key)
-    {
-        if (DecalReplay.IsStaticPropKey(key))
-        {
-            StaticPropVersion++;
-        }
-    }
-
-    private sealed record Decal(int Material, WorldVertex[] Vertices);
+    /// <summary>One placed decal: its material and its corners, never written after it is kept.</summary>
+    /// <param name="Material">The drawn material's table index.</param>
+    /// <param name="Vertices">Its corners.</param>
+    [SharedByCopies]
+    internal sealed record Decal(int Material, WorldVertex[] Vertices);
 }

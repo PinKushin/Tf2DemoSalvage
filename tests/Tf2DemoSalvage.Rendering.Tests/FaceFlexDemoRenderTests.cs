@@ -71,16 +71,16 @@ public sealed class FaceFlexDemoRenderTests
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
     public void Pose_AfterAHandOffMidLaugh_LeavesTheHandedFaceStreamStanding()
     {
-        (MomentScene scene, ScenePlayer soldier9, DemoTimeline timeline) = Laughing();
+        (MomentScene scene, ScenePlayer soldier9, StagedMatch match) = Laughing();
         long handOffs = 0;
         scene.HandOffs = () => handOffs;
 
-        ModelInstance first = PoseAt(scene, soldier9, timeline, TauntStart + 130);
+        ModelInstance first = PoseAt(scene, soldier9, match, TauntStart + 130);
         float[] handed = first.Flex.ShouldNotBeNull("the control: the laugh moves the face");
         float[] held = [.. handed];
 
         handOffs = 1;
-        ModelInstance second = PoseAt(scene, soldier9, timeline, TauntStart + 140);
+        ModelInstance second = PoseAt(scene, soldier9, match, TauntStart + 140);
         float[] next = second.Flex.ShouldNotBeNull();
 
         next.ShouldNotBeSameAs(handed, "the next pose wrote the handed stream");
@@ -88,19 +88,19 @@ public sealed class FaceFlexDemoRenderTests
         next.ShouldNotBe(held, "the control: ten ticks on, the face has moved, so a shared stream would have shown it");
     }
 
-    private static (MomentScene Scene, ScenePlayer Soldier, DemoTimeline Timeline) Laughing()
+    private static (MomentScene Scene, ScenePlayer Soldier, StagedMatch Match) Laughing()
     {
         ScenePlayer soldier9 = Soldier9(TauntStart + 130);
-        DemoTimeline timeline = Timeline(soldier9);
+        StagedMatch match = Match();
         MapAssets assets = MapCache.Load(entityModels: [SoldierModel]);
-        EntityModelSet models = new() { Geometry = assets.Geometry, IntervalPerTick = timeline.IntervalPerTick };
+        EntityModelSet models = new() { Geometry = assets.Geometry, IntervalPerTick = SyntheticMatch.IntervalPerTick };
 
-        return (SyntheticMatch.Scene(models, SyntheticMatch.Appearance(timeline)), soldier9, timeline);
+        return (SyntheticMatch.Scene(models, SyntheticMatch.Appearance(match)), soldier9, match);
     }
 
-    private static ModelInstance PoseAt(MomentScene scene, ScenePlayer soldier9, DemoTimeline timeline, int tick)
+    private static ModelInstance PoseAt(MomentScene scene, ScenePlayer soldier9, StagedMatch match, int tick)
     {
-        MomentInfo info = SyntheticMatch.Info(timeline, tick, recorder: Soldier);
+        MomentInfo info = SyntheticMatch.Info(match, tick, recorder: Soldier);
 
         scene.Build([soldier9], [], info);
         scene.Pose(info);
@@ -167,14 +167,14 @@ public sealed class FaceFlexDemoRenderTests
     private static (MapAssets Assets, EntityModelSet Models, ModelInstance Soldier) Posed(int tick)
     {
         ScenePlayer soldier9 = Soldier9(tick);
-        DemoTimeline timeline = Timeline(soldier9);
+        StagedMatch match = Match();
 
         MapAssets assets = MapCache.Load(entityModels: [SoldierModel]);
-        EntityModelSet models = new() { Geometry = assets.Geometry, IntervalPerTick = timeline.IntervalPerTick };
-        MomentScene scene = SyntheticMatch.Scene(models, SyntheticMatch.Appearance(timeline));
+        EntityModelSet models = new() { Geometry = assets.Geometry, IntervalPerTick = SyntheticMatch.IntervalPerTick };
+        MomentScene scene = SyntheticMatch.Scene(models, SyntheticMatch.Appearance(match));
 
         // The soldier is the recording's own player; the moment is drawn in third person.
-        ModelInstance soldier = PoseAt(scene, soldier9, timeline, tick);
+        ModelInstance soldier = PoseAt(scene, soldier9, match, tick);
 
         return (assets, models, soldier);
     }
@@ -192,17 +192,15 @@ public sealed class FaceFlexDemoRenderTests
             Yaw: 263.92963f,
             LifeState: 0,
             Flags: 131329,
-            Conditions: new PlayerConditions(tick >= TauntStart ? LaughingConditions : 0, 0, 0, 0, 0),
-            ClientSideAnimated: true);
+            Conditions: new PlayerConditions(tick >= TauntStart ? LaughingConditions : 0, 0, 0, 0, 0));
 
-    /// <summary>The written-down moment's timeline: the idle scene, the laugh over it, and its voice line.</summary>
-    private static DemoTimeline Timeline(ScenePlayer soldier9) =>
-        SyntheticMatch.Timeline(
-            [soldier9],
+    /// <summary>The written-down moment's scenes and sound: the idle scene, the laugh over it, and its voice line.</summary>
+    private static StagedMatch Match() =>
+        new(
             scenes:
             [
-                new SceneChoreography(455, 1061, "scenes/player/soldier/low/idleloop01.vcd", [Soldier]) { StoppedTick = 1457 },
-                new SceneChoreography(TauntStart, 1073, "scenes/player/Soldier/low/taunt_laugh.vcd", [Soldier]) { StoppedTick = 1398 },
+                new StagedScene(455, "scenes/player/soldier/low/idleloop01.vcd", Soldier, 1457),
+                new StagedScene(TauntStart, "scenes/player/Soldier/low/taunt_laugh.vcd", Soldier, 1398),
             ],
             sounds:
             [

@@ -96,7 +96,7 @@ public sealed class DemoConformanceTests
         // moment being drawn, using _Interpolate_Hermite whenever a third sample exists and
         // TimeFixup_Hermite to renormalise unevenly spaced ones. Both are implemented and tested
         // against predicted values.
-        typeof(Tf2DemoSalvage.Core.Scene.ScenePropTrack).ShouldNotBeNull();
+        typeof(Tf2DemoSalvage.Core.Scene.SceneMath).ShouldNotBeNull();
     }
 
     [Test]

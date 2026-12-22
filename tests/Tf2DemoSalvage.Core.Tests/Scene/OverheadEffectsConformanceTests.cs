@@ -10,7 +10,8 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// </summary>
 /// <remarks>
 /// The engine, quoted where each test reads it:
-/// - `OnDataChanged`, inside `if ( !IsHLTV() )` (`c_tf_player.cpp:4557`, `:4564-4587`): the IT icon when
+/// - `OnDataChanged` (`c_tf_player.cpp:4564-4587`), inside an `if ( !IsHLTV() )` that is false only for SourceTV's own
+///   player (`IsLocalPlayer() &amp;&amp; engine->IsHLTV()`, c_baseplayer.cpp:527-530): the IT icon when
 ///   `TFGameRules()->IsIT( this ) &amp;&amp; !IsLocalPlayer()`, the dueling icon, then the nemesis icon when neither of those
 ///   shows and `ShouldShowNemesisIcon()`.
 /// - `ShouldShowNemesisIcon` (`:9376-9395`): not in a tournament that hides them, not over a custom model, and only for the
@@ -45,7 +46,6 @@ public sealed class OverheadEffectsConformanceTests
     [TestCase("disconnected", TestName = "Step_ADisconnectedNemesis_CarriesNoIcon")]
     [TestCase("cloaked", TestName = "Step_ACloakedNemesis_CarriesNoIcon")]
     [TestCase("disguised", TestName = "Step_ADisguisedNemesis_CarriesNoIcon")]
-    [TestCase("sourcetv", TestName = "Step_ANemesisInASourceTvDemo_CarriesNoIcon")]
     [TestCase("no team", TestName = "Step_ANemesisOnNoTeam_CarriesNoIcon")]
     [TestCase("it", TestName = "Step_ANemesisWhoIsIt_CarriesOnlyTheItIcon")]
     public void Step_ANemesisRefused_CarriesNoNemesisIcon(string refusal)
@@ -61,7 +61,6 @@ public sealed class OverheadEffectsConformanceTests
             "disconnected" => nemesis with { Connected = false },
             "cloaked" => nemesis with { Conditions = Conditions(PlayerConditions.Stealthed) },
             "disguised" => nemesis with { Conditions = Conditions(PlayerConditions.Disguised) },
-            "sourcetv" => nemesis with { SourceTv = true },
             "no team" => nemesis with { Team = null },
             _ => nemesis with { IsIt = true },
         });

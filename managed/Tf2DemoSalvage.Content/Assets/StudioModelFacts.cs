@@ -68,10 +68,40 @@ public sealed class StudioModelFacts(
             // Not a studio model this reader can load, or a file the archives could not read (`PropModels.Find` catches the
             // same pair): no facts, which the build treats as unknown for a `.mdl` (B873). One bad file must not stop the
             // demo opening; the viewer reports it when it loads it to draw. **Cached either way** (B870 review 4): an
-            // uncached read failure let the whole timeline and a window walk of the same bytes disagree, and re-read a bad
+            // uncached read failure let two reads of the same bytes disagree, and re-read a bad
             // archive entry on every update that set the model.
             return Cache.GetOrAdd(modelPath, value: null);
         }
+    }
+
+    /// <summary>
+    /// Each merged sequence's events, read once: a player's animations and their events live in the model his includes, so
+    /// his own file declares none.
+    /// </summary>
+    private static Func<int, IReadOnlyList<StudioEvent>> EventsOf(
+        StudioSequenceTable table, List<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups)
+    {
+        IReadOnlyList<StudioEvent>[] events = new IReadOnlyList<StudioEvent>[table.Count];
+        for (int sequence = 0; sequence < events.Length; sequence++)
+        {
+            events[sequence] = table.At(sequence) is { } where &&
+                where.Group < groups.Count &&
+                where.Local < groups[where.Group].Sequences.Count
+                    ? groups[where.Group].Sequences[where.Local].FiredEvents
+                    : [];
+        }
+
+        return sequence => (uint)sequence < (uint)events.Length ? events[sequence] : [];
+    }
+
+    /// <summary>Each merged sequence's fade, read once so the cache holds no model file.</summary>
+    private static Func<int, SequenceFade> FadesOf(
+        List<byte[]> files, StudioSequenceTable table, List<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups)
+    {
+        SequenceFade[] fades =
+            [.. Enumerable.Range(0, table.Count).Select(sequence => StudioSequenceFade.Of(files, table, groups, sequence))];
+
+        return sequence => (uint)sequence < (uint)fades.Length ? fades[sequence] : default;
     }
 
     private ModelFacts Read(byte[] root)
@@ -101,6 +131,18 @@ public sealed class StudioModelFacts(
             ],
             SequenceLooping = AsWritten(looping),
             SequenceCycleRate = rates.SequenceCycleRate,
+            PoseParameters = [.. pose.Select(parameter => new ModelPoseParameter(parameter.Name, parameter.Start, parameter.End, parameter.Loop))],
+            SequenceCount = table.Count,
+            SequenceActivity = rates.ActivityOf,
+            SelectWeightedSequence = rates.SelectWeightedSequence,
+            ActivityTotalWeight = rates.ActivityTotalWeight,
+            DeclaresActivity = activity => rates.ForActivity(activity) >= 0,
+            SequenceGroundSpeed = rates.GroundSpeed,
+            LookupSequence = rates.Find,
+            SequenceDuration = rates.SequenceDuration,
+            SequenceEvents = EventsOf(table, groups),
+            SequenceFade = FadesOf(files, table, groups),
+            FindTransitionSequence = StudioTransitions.Read(files, table, StudioModelGroups.Read(root).Count > 0).FindTransitionSequence,
         };
     }
 
@@ -114,22 +156,40 @@ public sealed class StudioModelFacts(
     {
         private readonly float[][] _rates;
 
+        /// <summary>Each animation's travel over one whole cycle, read once, for <see cref="BlendGroundSpeed"/>.</summary>
+        private readonly (float X, float Y, float Z, float Yaw)?[][] _travel;
+
         public StudioRates(
             List<byte[]> files,
             StudioSequenceTable table,
             List<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups,
             IReadOnlyList<StudioPoseParameter> pose,
             IReadOnlyList<IReadOnlyList<int>> masterPose)
-            : base([.. files.Select(_ => Array.Empty<byte>())], table, groups, pose, masterPose) =>
+            : base([.. files.Select(_ => Array.Empty<byte>())], table, groups, pose, masterPose)
+        {
             _rates =
             [
                 .. files.Select(file => Enumerable.Range(0, StudioAnimation.Count(file))
                     .Select(animation => StudioAnimation.CyclesPerSecond(file, animation))
                     .ToArray()),
             ];
+            _travel =
+            [
+                .. files.Select(file => Enumerable.Range(0, StudioAnimation.Count(file))
+                    .Select(animation => StudioMotion.Position(file, animation, 1f))
+                    .ToArray()),
+            ];
+        }
 
         protected override float AnimationCyclesPerSecond(int group, int animation) =>
             animation >= 0 && animation < _rates[group].Length ? _rates[group][animation] : 0f;
+
+        protected override float BlendGroundSpeed(int group, IReadOnlyList<(int Animation, float Weight)> blend) =>
+            StudioMotion.GroundSpeed(
+                blend,
+                (Rates: _rates[group], Travel: _travel[group]),
+                static (held, animation) => animation >= 0 && animation < held.Rates.Length ? held.Rates[animation] : 0f,
+                static (held, animation) => animation >= 0 && animation < held.Travel.Length ? held.Travel[animation] : null);
     }
 
     /// <summary>`IsSequenceLooping( hdr, sequence )` as written: false out of range (`game/shared/animation.cpp:572-580`, B876).</summary>

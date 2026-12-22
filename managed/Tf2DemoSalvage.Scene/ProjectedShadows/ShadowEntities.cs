@@ -286,20 +286,17 @@ public sealed class ShadowEntities
     }
 
     /// <summary>
-    /// A player's collision box — <c>CollisionProp()-&gt;OBBMins/OBBMaxs</c>: TF2's hull, (−24, −24, 0)–(24, 24, 82), 62 high
-    /// while ducked (<c>g_TFViewVectors</c>, `tf_gamerules.cpp:1310-1324`), scaled by the model scale.
+    /// A player's collision box — <c>CollisionProp()-&gt;OBBMins/OBBMaxs</c>, his hull (<see cref="PlayerHull.Collision"/>), scaled
+    /// by the model scale.
     /// </summary>
-    /// <remarks>*Interpolated:* the box is chosen by the pose's <c>FL_DUCKING</c> rather than read from <c>m_Collision</c>.</remarks>
     private static (Vector3 Min, Vector3 Max) CollisionBox(SceneProp prop)
     {
-        float top = prop.Pose.Flags is { } flags && (flags & Ducking) != 0 ? 62f : 82f;
-        float scale = prop.Pose.Scale;
+        SceneCollision box = prop.Collision ?? PlayerHull.Collision(null);
 
-        return (new Vector3(-24f, -24f, 0f) * scale, new Vector3(24f, 24f, top) * scale);
+        return (
+            new Vector3(box.Mins.X, box.Mins.Y, box.Mins.Z) * prop.Pose.Scale,
+            new Vector3(box.Maxs.X, box.Maxs.Y, box.Maxs.Z) * prop.Pose.Scale);
     }
-
-    /// <summary><c>FL_DUCKING</c> (`const.h`): the player is crouched.</summary>
-    private const int Ducking = 1 << 1;
 
     /// <summary>
     /// <c>C_NextBotCombatCharacter::ShadowCastType</c> and <c>UpdateShadowLOD</c> (`C_NextBot.cpp:66-124`): decided again

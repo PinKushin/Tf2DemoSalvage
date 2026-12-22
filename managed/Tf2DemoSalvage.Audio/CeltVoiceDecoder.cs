@@ -38,12 +38,32 @@ public sealed class CeltVoiceDecoder : IDisposable
     /// <summary>Compressed bytes in one frame, from the same table entry.</summary>
     public const int CompressedFrameBytes = NativeCelt.CompressedFrameBytes;
 
+    /// <summary>
+    /// `vaudio_celt_high`'s rate: `Voice_Init` (engine.dll x64 `0x180058700`) passes quality 4 for it, and the mode table's
+    /// entry 4 is <c>{ 44100, 1024, 128 }</c> (<see cref="NativeCelt.FrameSize"/>).
+    /// </summary>
+    public const int HighSampleRate = 44100;
+
+    /// <summary>`vaudio_celt_high`'s compressed bytes in one frame, entry 4.</summary>
+    public const int HighCompressedFrameBytes = 128;
+
+    /// <summary>`vaudio_celt_high`'s samples in one frame, entry 4.</summary>
+    public const int HighFrameSize = 1024;
+
     private const int Channels = 1;
 
     private static readonly nint SharedMode;
 
+    private static readonly Lazy<nint> HighMode = new(() => CreateMode(HighSampleRate, HighFrameSize));
+
     private readonly nint _decoder;
     private bool _disposed;
+
+    /// <summary>Compressed bytes in one of this decoder's frames.</summary>
+    public int FrameBytes { get; } = CompressedFrameBytes;
+
+    /// <summary>Samples in one of this decoder's frames.</summary>
+    public int FrameSize { get; } = NativeCelt.FrameSize;
 
     // The resolver must be registered before SharedMode's initializer runs, and field
     // initializers run BEFORE an explicit static constructor's body - so both live here, in this
@@ -75,7 +95,7 @@ public sealed class CeltVoiceDecoder : IDisposable
         // the library exists is not that operation.
         try
         {
-            SharedMode = CreateMode();
+            SharedMode = CreateMode(NativeCelt.SampleRate, NativeCelt.FrameSize);
         }
         catch (InvalidOperationException failure)
         {
@@ -87,8 +107,6 @@ public sealed class CeltVoiceDecoder : IDisposable
     /// <summary>Why the shared mode could not be built, or <c>null</c> if it was.</summary>
     private static readonly InvalidOperationException? ModeFailure;
 
-    /// <summary>Creates a decoder for one speaker's stream.</summary>
-    /// <exception cref="InvalidOperationException">libcelt failed to create a decoder.</exception>
     /// <summary>Whether the native celt library is present and usable on this machine.</summary>
     /// <remarks>
     /// **This must be answerable without throwing.** celt is built by
@@ -99,10 +117,23 @@ public sealed class CeltVoiceDecoder : IDisposable
     /// mutation of the entire corpus project with "Initial testrun has more than 50% failing
     /// tests", because it bails its initial run early and a handful of executed tests then
     /// contains a majority of failures.
+    ///
+    /// It answers for `vaudio_celt`'s shared mode alone. Whether `vaudio_celt_high`'s mode can be made is asked per kind,
+    /// through <c>VoiceDecoding.Unavailable(VoiceKind.CeltHigh)</c>, which builds that decoder.
     /// </remarks>
     public static bool IsAvailable => ModeFailure is null && SharedMode != 0;
 
+    /// <summary>Creates a decoder for one speaker's stream.</summary>
+    /// <exception cref="InvalidOperationException">libcelt failed to create a decoder.</exception>
     public CeltVoiceDecoder()
+        : this(high: false)
+    {
+    }
+
+    /// <summary>Creates a decoder for one speaker's stream at `vaudio_celt`'s quality 3, or `vaudio_celt_high`'s 4.</summary>
+    /// <param name="high">Whether the init named `vaudio_celt_high`.</param>
+    /// <exception cref="InvalidOperationException">libcelt failed to create the mode or a decoder.</exception>
+    public CeltVoiceDecoder(bool high)
     {
         // Re-raised here rather than from the type initializer. Constructing a decoder is the
         // operation that genuinely cannot proceed without a mode, so this is where the informative
@@ -112,7 +143,16 @@ public sealed class CeltVoiceDecoder : IDisposable
             throw new InvalidOperationException(ModeFailure.Message, ModeFailure);
         }
 
-        _decoder = NativeCelt.DecoderCreateCustom(SharedMode, Channels, out int error);
+        nint mode = SharedMode;
+
+        if (high)
+        {
+            mode = HighMode.Value;
+            FrameBytes = HighCompressedFrameBytes;
+            FrameSize = HighFrameSize;
+        }
+
+        _decoder = NativeCelt.DecoderCreateCustom(mode, Channels, out int error);
 
         if (error != NativeCelt.Ok || _decoder == 0)
         {
@@ -124,10 +164,10 @@ public sealed class CeltVoiceDecoder : IDisposable
 
     /// <summary>Decodes one CELT frame.</summary>
     /// <param name="frame">
-    /// One frame's bytes — <see cref="CompressedFrameBytes"/> of them. Frames arrive bare and
+    /// One frame's bytes — <see cref="FrameBytes"/> of them. Frames arrive bare and
     /// concatenated with no framing of their own; see <c>findings/02-net-messages.md</c>.
     /// </param>
-    /// <returns>16-bit PCM, one channel, exactly <see cref="NativeCelt.FrameSize"/> samples.</returns>
+    /// <returns>16-bit PCM, one channel, exactly <see cref="FrameSize"/> samples: 512 for `vaudio_celt`, 1024 for `_high`.</returns>
     /// <exception cref="ObjectDisposedException">The decoder has been disposed.</exception>
     /// <exception cref="ArgumentException"><paramref name="frame"/> is empty.</exception>
     /// <exception cref="InvalidOperationException">libcelt rejected the frame.</exception>
@@ -140,14 +180,14 @@ public sealed class CeltVoiceDecoder : IDisposable
             throw new ArgumentException("A CELT frame cannot be empty.", nameof(frame));
         }
 
-        short[] pcm = new short[NativeCelt.FrameSize];
+        short[] pcm = new short[FrameSize];
 
         int result;
         fixed (byte* dataPointer = frame)
         fixed (short* pcmPointer = pcm)
         {
             result = NativeCelt.Decode(
-                _decoder, dataPointer, frame.Length, pcmPointer, NativeCelt.FrameSize);
+                _decoder, dataPointer, frame.Length, pcmPointer, FrameSize);
         }
 
         // celt_decode's header comment says "@return Error code", which holds only for failure:
@@ -175,7 +215,7 @@ public sealed class CeltVoiceDecoder : IDisposable
         _disposed = true;
     }
 
-    private static nint CreateMode()
+    private static nint CreateMode(int sampleRate, int frameSize)
     {
         nint mode;
         int error;
@@ -187,7 +227,7 @@ public sealed class CeltVoiceDecoder : IDisposable
         // Safe Mode, which drops every mutation in it — B410.
         try
         {
-            mode = NativeCelt.ModeCreate(NativeCelt.SampleRate, NativeCelt.FrameSize, out error);
+            mode = NativeCelt.ModeCreate(sampleRate, frameSize, out error);
         }
         catch (DllNotFoundException missing)
         {
@@ -202,7 +242,7 @@ public sealed class CeltVoiceDecoder : IDisposable
         {
             throw new InvalidOperationException(string.Create(
                 CultureInfo.InvariantCulture,
-                $"celt_mode_create({NativeCelt.SampleRate}, {NativeCelt.FrameSize}) failed with " +
+                $"celt_mode_create({sampleRate}, {frameSize}) failed with " +
                 $"error {error}. That mode is not one of the compiled-in static modes, so this " +
                 $"needs a CUSTOM_MODES build - see tools/native-audio/build.ps1."));
         }

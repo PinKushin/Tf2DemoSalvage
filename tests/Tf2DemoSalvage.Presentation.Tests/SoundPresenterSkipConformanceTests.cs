@@ -101,7 +101,7 @@ public sealed class SoundPresenterSkipConformanceTests
     }
 
     private static void Update(SoundPresenter presenter, Recording sink, int tick) =>
-        presenter.Update(sink, tick, (0f, 0f, 0f), (0f, -1f, 0f), tick * 0.015d);
+        presenter.Update(sink, tick, (0f, 0f, 0f), (0f, -1f, 0f), tick * 0.015d, host: sink.Heard);
 
     private static Recording Run(SceneSound[] sounds, params int[] ticks)
     {
@@ -131,11 +131,11 @@ public sealed class SoundPresenterSkipConformanceTests
             name => samples.TryGetValue(name, out SoundSample sample) ? sample : null,
             NullLogger.Instance)
         {
-            Schedule = new SoundSchedule(sounds),
+            DemoOpen = true,
             Held = name => samples.TryGetValue(name, out SoundSample sample) ? sample : null,
         };
 
-        return (presenter, new Recording());
+        return (presenter, new Recording { Heard = new HostReads(sounds) });
     }
 
     private static SceneSound Sound(int tick, string name, int entity, int channel) =>
@@ -144,6 +144,9 @@ public sealed class SoundPresenterSkipConformanceTests
     private sealed class Recording : IAudioSink
     {
         private readonly Dictionary<(int, int), List<string>> _playing = [];
+
+        /// <summary>What the host read, handed to each pass.</summary>
+        public HostReads Heard { get; init; } = new([]);
 
         public float MasterGain { get; set; } = 1f;
 

@@ -59,21 +59,30 @@ public record struct FeetYaw
     /// <summary>Where the feet actually point, which is the yaw the body is drawn at.</summary>
     public float Current { get; private set; }
 
-    /// <summary>Feet already started, standing at <paramref name="yaw"/> with nowhere to turn.</summary>
-    /// <param name="yaw">Where they point.</param>
-    /// <returns>Feet whose goal and current yaw are both <paramref name="yaw"/>.</returns>
-    public static FeetYaw Planted(float yaw) => new() { _started = true, Goal = yaw, Current = yaw };
+    /// <summary>These feet with `m_flLastAimTurnTime = 0` (`MultiPlayerPoseData_t::Init`), so the next update plants them.</summary>
+    /// <returns>The same yaws, unstarted.</returns>
+    public readonly FeetYaw Unstarted() => this with { _started = false };
 
     /// <summary>Advances the feet one step.</summary>
     /// <param name="eyeYaw">Where the player is looking, in degrees.</param>
     /// <param name="speed">How fast they are moving, in units a second, in three dimensions.</param>
     /// <param name="deltaSeconds">How long since the last step.</param>
+    /// <param name="force">`m_bForceAimYaw`: the goal is the eyes and the feet jump to it (`multiplayer_animstate.cpp:1716-1720`, `:1751-1754`).</param>
     /// <remarks>
     /// The order is the engine's: choose a goal, normalise it, converge toward it, and only then
     /// read the aim yaw off the difference.
     /// </remarks>
-    public void Advance(float eyeYaw, float speed, float deltaSeconds)
+    public void Advance(float eyeYaw, float speed, float deltaSeconds, bool force = false)
     {
+        // The forced branch leaves `m_flLastAimTurnTime` alone, so unstarted feet still plant at the next standing update.
+        if (force)
+        {
+            Goal = Normalize(eyeYaw);
+            Current = Goal;
+
+            return;
+        }
+
         if (!_started)
         {
             // `if ( m_PoseParameterData.m_flLastAimTurnTime <= 0.0f )` — the feet start under the

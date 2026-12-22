@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Presentation;
 using Tf2DemoSalvage.Scene;
 
@@ -16,7 +17,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>One beam entity as the viewer's beam pass builds it from one camera: every corner it hands the renderer.</summary>
 /// <remarks>
-/// **Nothing is recomputed.** The wire values are the timeline's, the materials are the map load's, and the corners are
+/// **Nothing is recomputed.** The wire values are the demo's, the materials are the map load's, and the corners are
 /// <see cref="EntityBeams.Build"/>'s own output — the colour printed is the colour the batch carries, after the
 /// material's shader rule (<see cref="EntitySprites.ShaderInput"/>). The halo gate is the map's trace, both ways.
 ///
@@ -56,11 +57,11 @@ public sealed class BeamViewProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
-        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline, 256, NullLoggerFactory.Instance, mapPath);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
+        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, played.Precached, ItemLookAhead.Collect(File.ReadAllBytes(path)), 256, NullLoggerFactory.Instance, mapPath);
 
         List<SceneProp> props = [];
-        timeline.PropsAt(Number(arguments[2]), props);
+        played.PropsAt(Number(arguments[2]), props);
 
         int entity = int.Parse(arguments[3], CultureInfo.InvariantCulture);
 

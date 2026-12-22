@@ -24,7 +24,7 @@ namespace Tf2DemoSalvage.Core.Container;
 /// percent - are truncated, and every one of them claims zero ticks.
 ///
 /// Believing the header there is what disabled the viewer's transport: a 110,238-frame demo of
-/// <c>cp_process_final</c> opened with no timeline and a dead play button, because it said zero
+/// <c>cp_process_final</c> opened with no length and a dead play button, because it said zero
 /// and zero is a length the transport is right to refuse.
 ///
 /// **The measurement is the same "two recordings of one value" trick used elsewhere in this

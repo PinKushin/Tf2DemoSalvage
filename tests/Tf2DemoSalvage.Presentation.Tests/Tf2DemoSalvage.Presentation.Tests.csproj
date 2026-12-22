@@ -56,6 +56,9 @@
     <Compile Include="..\Tf2DemoSalvage.Scene.Tests\SettingsFileRedirect.cs" Link="SettingsFileRedirect.cs" />
     <!-- The two-leaf one-way-PVS map, for the pre-roll's cull over a camera's world list (B876). -->
     <Compile Include="..\Tf2DemoSalvage.Scene.Tests\OneWayLeaves.cs" Link="OneWayLeaves.cs" />
+    <!-- The one wall decals are placed on, and an appearance to give the client that places them (D283 group G). -->
+    <Compile Include="..\Tf2DemoSalvage.Scene.Tests\DecalWall.cs" Link="DecalWall.cs" />
+    <Compile Include="..\Tf2DemoSalvage.Scene.Tests\StubAppearance.cs" Link="StubAppearance.cs" />
   </ItemGroup>
 
 </Project>

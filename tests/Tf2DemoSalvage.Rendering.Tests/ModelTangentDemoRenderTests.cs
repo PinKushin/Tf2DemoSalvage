@@ -95,15 +95,12 @@ public sealed class ModelTangentDemoRenderTests
         Yaw: 166.4516f,
         Speed: 319.35098f,
         LifeState: 0,
-        MoveX: 1f,
-        MoveY: -0.6860097f,
         Flags: 131329,
         EyePitch: 5.294121f,
         EyeYaw: -174.54546f,
         ActiveWeapon: 625,
         WeaponClass: "CTFRevolver",
-        WeaponItem: 24,
-        ClientSideAnimated: true)
+        WeaponItem: 24)
     {
         InvisChangeCompleteTime = 1324.46f,
         CloakMeter = 100f,
@@ -118,7 +115,6 @@ public sealed class ModelTangentDemoRenderTests
         Health = 106,
         Yaw = 114.0176f,
         Speed = 320.66516f,
-        MoveY = 0.7151197f,
         Flags = 131328,
         Conditions = new PlayerConditions(16, 0, 0, 0, 0),
         EyePitch = -1.0588226f,
@@ -133,13 +129,12 @@ public sealed class ModelTangentDemoRenderTests
         // The server had been up 426 seconds when the recording began: its clock at each tick, as `moment-dump` printed it.
         (ScenePlayer player, float serverTime) = tick == 63600 ? (Uncloaked, 1382.145f) : (Cloaking, 1384.095f);
 
-        DemoTimeline timeline = SyntheticMatch.Timeline([player]);
         MapAssets assets = MapCache.Load(entityModels: [SpyModel]);
-        EntityModelSet models = new() { Geometry = assets.Geometry, IntervalPerTick = timeline.IntervalPerTick };
+        EntityModelSet models = new() { Geometry = assets.Geometry, IntervalPerTick = SyntheticMatch.IntervalPerTick };
 
         // The class models and the weapon schema, as the presenter wires them (PlayerAppearances, LevelSystems).
-        MomentScene scene = SyntheticMatch.Scene(models, SyntheticMatch.Appearance(timeline));
-        MomentInfo info = SyntheticMatch.Info(timeline, tick, serverTime: serverTime);
+        MomentScene scene = SyntheticMatch.Scene(models, SyntheticMatch.Appearance());
+        MomentInfo info = SyntheticMatch.Info(null, tick, serverTime: serverTime);
 
         scene.Build([player], [], info);
         scene.Pose(info);

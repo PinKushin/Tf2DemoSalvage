@@ -68,15 +68,15 @@ public static class DemoStringTables
         [.. Read(payload).Select(table =>
             new CreateStringTableMessage(table.Name, 0, table.Entries, IsCompressed: false, UndecodedReason: null))];
 
-    /// <summary>The messages the timeline walks for one command, or null for a command it does not walk.</summary>
+    /// <summary>The messages one command holds, or null for a command with none.</summary>
     /// <param name="command">A demo command.</param>
     /// <param name="state">The decode state, carried across the recording.</param>
     /// <returns>The block as creates, a packet's or signon's messages, or null.</returns>
     /// <remarks>
-    /// **One route for the timeline and every instrument that restates it** (B880 review 8): a reader that walks packets
+    /// **One route for every reader and instrument** (B880 review 8): a reader that walks packets
     /// and signons alone misses the block, and with it every <c>instancebaseline</c> entry a recording begun mid-match
     /// carries only there (B452). The `reentry-fields` probe did, and reported 295 of 363 classes on
-    /// <c>tf2-2026-pub-pov-clean</c> without a baseline the timeline held all along.
+    /// <c>tf2-2026-pub-pov-clean</c> without a baseline the full route held all along.
     /// </remarks>
     public static IReadOnlyList<INetMessage>? MessagesOf(DemoCommand command, NetDecodeState state)
         => command.Type switch

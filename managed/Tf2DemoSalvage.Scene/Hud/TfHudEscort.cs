@@ -296,9 +296,9 @@ public sealed class TfEscortStatusTeardrop : VguiEditablePanel
 /// <summary>`CTFHudEscort` (game/client/tf/tf_hud_escort.cpp:395): a payload track, its points, its hills and the cart along it.</summary>
 /// <remarks>
 /// **From state each think, where the engine waits for its events**: the watcher's changes come through
-/// <see cref="DemoTimeline.EscortAt"/>, so a seek lands on what playing accumulated. **Not ported:** `cl_hud_minmode`'s swoop size, the freeze-cam
+/// the host's client entities, so a seek lands on what playing accumulated. **Not ported:** `cl_hud_minmode`'s swoop size, the freeze-cam
 /// screenshot check, and Helltower's hell, which hides both payload panels (tf_hud_objectivestatus.cpp:280-284). The
-/// objective resource's track is read afresh each timeline frame and shared only when unchanged.
+/// objective resource's track is read afresh each host frame and shared only when unchanged.
 /// </remarks>
 public sealed class TfHudEscort : VguiEditablePanel, IVguiTickSignal
 {

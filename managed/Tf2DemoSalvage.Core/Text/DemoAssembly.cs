@@ -568,7 +568,7 @@ public static class DemoAssembly
                 break;
 
             case CreateStringTableMessage table:
-                state.AddStringTable(table.Name, table.MaxEntries);
+                state.AddStringTable(table);
                 break;
 
             default:

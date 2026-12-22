@@ -8,6 +8,7 @@ using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
@@ -16,8 +17,8 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// on the WIRE, before any admission gate.
 /// </summary>
 /// <remarks>
-/// **Below the timeline on purpose.** `projectiles` and `props` count tracks, and a track is what
-/// survives `DemoTimeline`'s admission gate — so a class the gate drops (a NOBASE table such as
+/// **Below the demo on purpose.** `projectiles` and `props` count tracks, and a track is what
+/// survives `DemoHost`'s admission gate — so a class the gate drops (a NOBASE table such as
 /// `DT_Beam` or `DT_RopeKeyframe`, whose model index is not `DT_BaseEntity`'s) is invisible to them,
 /// which is the question restated rather than evidence. This counts each (index, serial) that ENTERS
 /// and each temp entity that arrives, then prints the first instance of every matching class in full.
@@ -134,7 +135,7 @@ public sealed class EntityCensusProbe : IProbe
                 : $"{suffix}={value}";
         }));
 
-        // The timeline's route, the `dem_stringtables` block included (B452, B880 review 9).
+        // The demo's route, the `dem_stringtables` block included (B452, B880 review 9).
         foreach (DemoCommand command in commands)
         {
             foreach (INetMessage message in DemoStringTables.MessagesOf(command, state) ?? [])

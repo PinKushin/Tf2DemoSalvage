@@ -136,9 +136,11 @@ internal static class StringTableCodec
         try
         {
             BitReader bodyReader = new(body);
+            int? userDataBits = state.StringTableUserDataBits(tableId);
             return new UpdateStringTableMessage(
                 tableId,
-                ReadEntries(ref bodyReader, entryCount, maxEntries, false, 0),
+                ReadEntries(
+                    ref bodyReader, entryCount, maxEntries, userDataBits is not null, userDataBits ?? 0),
                 null,
                 wire);
         }

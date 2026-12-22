@@ -10,7 +10,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// </summary>
 /// <remarks>
 /// **The output-level assertion** (<c>docs/memory/output-level-assertion-or-it-is-not-done.md</c>): the skin
-/// <see cref="Disguise.VisibleSkin"/> hands the renderer, from the timeline's players. `GetSkin` switches on
+/// <see cref="Disguise.VisibleSkin"/> hands the renderer, from the demo's players. `GetSkin` switches on
 /// `GetTeamNumber()` (c_tf_player.cpp:7795), the entity's own `m_iTeamNum`. On `demostf-pl_upward_f12-1491354` the
 /// halves swap at tick 45768: every player's entity says so then, and the resource's `m_iTeam` copy follows six ticks
 /// later at 45774 (one `ResourceThink`, player_resource.cpp:100). Reading the resource first drew all eighteen in the
@@ -29,18 +29,18 @@ public sealed class CorpusTeamSkinTests
     [Test]
     public void VisibleSkin_OnTheTickATeamSwapArrives_IsTheNewTeams()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo(StopwatchDemo));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo(StopwatchDemo));
 
-        ScenePlayer[] swapped = [.. timeline.PlayersAt(SwapTick)
+        ScenePlayer[] swapped = [.. played.PlayersAt(SwapTick)
             .Where(player => player.Team is SceneTeams.Red or SceneTeams.Blu)
             .OrderBy(player => player.EntityIndex)];
 
-        ScenePlayer[] settled = [.. timeline.PlayersAt(SettledTick)
+        ScenePlayer[] settled = [.. played.PlayersAt(SettledTick)
             .Where(player => player.Team is SceneTeams.Red or SceneTeams.Blu)
             .OrderBy(player => player.EntityIndex)];
 
         // The control: the swap is real, so the tick before it shows each player on the OTHER team.
-        ScenePlayer[] before = [.. timeline.PlayersAt(SwapTick - 1)
+        ScenePlayer[] before = [.. played.PlayersAt(SwapTick - 1)
             .Where(player => player.Team is SceneTeams.Red or SceneTeams.Blu)
             .OrderBy(player => player.EntityIndex)];
 
@@ -49,7 +49,7 @@ public sealed class CorpusTeamSkinTests
 
         // The condition: at the swap tick the resource still holds every player's OLD team, so a reader that took it
         // first would draw all eighteen in the wrong colour. Without this the test passes for either order.
-        System.Collections.Generic.Dictionary<int, int?> resourceTeams = timeline.ScoreboardPlayersAt(SwapTick)
+        System.Collections.Generic.Dictionary<int, int?> resourceTeams = played.ScoreboardPlayersAt(SwapTick)
             .ToDictionary(row => row.EntityIndex, row => row.Team);
         swapped.Select(player => resourceTeams.TryGetValue(player.EntityIndex, out int? team) ? team : null)
             .ShouldBe(swapped.Select(player => (int?)SceneTeams.Opposite(player.Team)), "the resource lags the entities by a ResourceThink");

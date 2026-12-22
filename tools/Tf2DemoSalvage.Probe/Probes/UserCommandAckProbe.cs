@@ -7,6 +7,7 @@ using System.Linq;
 
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
@@ -41,7 +42,7 @@ public sealed class UserCommandAckProbe : IProbe
         byte[] bytes = File.ReadAllBytes(path);
         int from = int.Parse(arguments[1], CultureInfo.InvariantCulture);
         int to = int.Parse(arguments[2], CultureInfo.InvariantCulture);
-        DemoTimeline timeline = ProbeInstall.Timeline(bytes, output);
+        PlayedDemo played = ProbeInstall.Play(bytes, output);
 
         foreach (DemoCommand command in DemoCommandReader.Read(bytes.AsMemory(DemoHeaderBytes)))
         {
@@ -56,8 +57,8 @@ public sealed class UserCommandAckProbe : IProbe
             {
                 int seqIn = BinaryPrimitives.ReadInt32LittleEndian(prologue[RecordedView.SizeBytes..]);
                 int seqOut = BinaryPrimitives.ReadInt32LittleEndian(prologue[(RecordedView.SizeBytes + 4)..]);
-                ScenePlayer? recorder = timeline.PlayersAt(command.Tick)
-                    .Where(each => each.EntityIndex == timeline.RecorderEntityIndex)
+                ScenePlayer? recorder = played.PlayersAt(command.Tick)
+                    .Where(each => each.EntityIndex == played.RecorderEntityIndex)
                     .Select(each => (ScenePlayer?)each)
                     .FirstOrDefault();
 

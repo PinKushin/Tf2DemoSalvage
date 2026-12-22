@@ -1092,8 +1092,183 @@ public sealed class MapAssets
     /// Their materials continue the map's own table, so a model's material index indexes
     /// <see cref="Textures"/> exactly like a brush face's.
     /// </remarks>
-    public IReadOnlyDictionary<string, PropModels.ModelFrames> EntityModels { get; private init; } =
-        new Dictionary<string, PropModels.ModelFrames>(StringComparer.OrdinalIgnoreCase);
+    public IReadOnlyDictionary<string, PropModels.ModelFrames> EntityModels
+    {
+        get => _entityModels;
+        private init => _entityModels = new ConcurrentDictionary<string, PropModels.ModelFrames>(value, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Concurrent because the corpse record (D181) reads and loads models over these assets on its own thread while the
+    /// window's frame does (D283 group D); its lookups read here unlocked.
+    /// </summary>
+    private readonly ConcurrentDictionary<string, PropModels.ModelFrames> _entityModels = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Serialises <see cref="LoadModel"/>, whose reads append to one material table, and <see cref="ReleaseUploaded"/>, which releases it.</summary>
+    private readonly System.Threading.Lock _lateGate = new();
+
+    /// <summary>The demo's <c>DynamicModels</c> entries: what an entity names through the dynamic loader (finding 118).</summary>
+    private HashSet<string> DynamicModelNames { get; init; } = [];
+
+    /// <summary>The models bone-merged onto another entity, which load skinned.</summary>
+    private HashSet<string> WornModelNames { get; init; } = [];
+
+    /// <summary>Whether a model is one of the demo's <c>DynamicModels</c> entries, which the engine loads through its queue.</summary>
+    /// <param name="path">The model path.</param>
+    /// <returns>True for a dynamic model.</returns>
+    public bool IsDynamic(string path) => DynamicModelNames.Contains(path);
+
+    /// <summary>Whether a model is worn, and so loads with its bones (<see cref="LoadModel"/>'s <c>mustSkin</c>).</summary>
+    /// <param name="path">The model path.</param>
+    /// <returns>True for a worn model.</returns>
+    public bool IsWorn(string path) => WornModelNames.Contains(path);
+
+    /// <summary>The models the level load read, before any later load (<see cref="LoadModel"/>) joined them.</summary>
+    private HashSet<string> LevelModelNames { get; init; } = [];
+
+    /// <summary>Whether the level load read a model: resident for the level, as D287 holds its look-ahead's.</summary>
+    /// <param name="path">The model path.</param>
+    /// <returns>True for a model the level load read.</returns>
+    public bool HeldFromLevelLoad(string path) => LevelModelNames.Contains(path);
+
+    /// <summary>Reads one studio model into the level's table after the level loaded, or null when this load cannot.</summary>
+    private Func<string, bool, PropModels.ModelFrames?>? LateModel { get; init; }
+
+    /// <summary>The table every per-material list grows from, held for a late model's materials.</summary>
+    private MaterialTable? Table { get; init; }
+
+    /// <summary>The animated detail frames by file, which a late model's materials add to.</summary>
+    private ConcurrentDictionary<string, IReadOnlyList<MapTexture>>? LiveAnimatedDetails { get; init; }
+
+    private PropModels.ModelFrames? _lateError;
+    private bool _triedLateError;
+
+    /// <summary>
+    /// Loads a studio model after the level loaded, appending its materials to the table, as the engine's
+    /// <c>GetModelForName</c> does on a precache entry's first ask or a dynamic model's load (D283 group D, finding 118).
+    /// </summary>
+    /// <param name="path">The model path, as the demo names it.</param>
+    /// <param name="mustSkin">Whether it is bone-merged onto a wearer, which keeps its bones (as at level load).</param>
+    /// <returns>Its frames, already held or just read; <see cref="ErrorModel"/>'s when it would not read; null when
+    /// neither is available or these assets were not made by <see cref="Load"/>.</returns>
+    /// <remarks>
+    /// The appended materials reach the device in the next model upload (<c>Device3D.UploadModels</c>, which uploads the
+    /// table's tail first), and a prop drawing the model finds it through <see cref="Geometry"/>. After
+    /// <see cref="ReleaseUploaded"/>, the released lists are extended with the new materials' images, and the tail upload
+    /// releases them again once the device holds them (B407).
+    ///
+    /// The error model stands in at the load, as the engine's does: datacache.dll x64's studio header load
+    /// (<c>0x18000b750</c>) sets the handle's error flag on a failed read and loads <c>models/error.mdl</c> in the same call.
+    /// </remarks>
+    public PropModels.ModelFrames? LoadModel(string path, bool mustSkin)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+
+        if (_entityModels.TryGetValue(path, out PropModels.ModelFrames? held))
+        {
+            return held;
+        }
+
+        lock (_lateGate)
+        {
+            return LoadUnderGate(path, mustSkin);
+        }
+    }
+
+    /// <summary>The late model read: the level's own table and readers, and nothing else of the level load.</summary>
+    /// <remarks>
+    /// **A static method, so its closure holds only these.** A lambda written inside <see cref="Load"/> shares that method's
+    /// closure class with every other lambda there, the material resolve's <c>found</c> array included, so it kept every
+    /// image the level load decoded reachable after the upload released it: about 1.6 GB of peak working set on f12 (B407).
+    /// A late material decodes its own textures rather than through the level load's shared cache, which went with it.
+    /// </remarks>
+    private static Func<string, bool, PropModels.ModelFrames?> LateLoader(
+        ILoggerFactory factory,
+        ILogger assets,
+        PakFile pak,
+        GameArchives archives,
+        MaterialTable table,
+        int maximumTextureSize,
+        ConcurrentDictionary<string, IReadOnlyList<MapTexture>> animatedDetails)
+    {
+        ResolvedMaterial? ResolveLate(string path) =>
+            Resolve(assets, path, pak, archives, maximumTextureSize, report: false, animatedDetails, model: true);
+
+        return (path, mustSkin) => PropModels.LoadFrames(
+            factory.CreateLogger("props"), path, pak, archives, table, ResolveLate, mustSkin);
+    }
+
+    /// <summary><see cref="LoadModel"/>'s read, one thread at a time.</summary>
+    private PropModels.ModelFrames? LoadUnderGate(string path, bool mustSkin)
+    {
+        // Another thread may have read it while this one waited.
+        if (_entityModels.TryGetValue(path, out PropModels.ModelFrames? held))
+        {
+            return held;
+        }
+
+        if (LateModel is not { } load || Table is not { } table)
+        {
+            return null;
+        }
+
+        PropModels.ModelFrames? frames = load(path, mustSkin);
+
+        // The same substitution as the level's own load: Valve's error model, read once (props.cpp:245).
+        if (!PropModels.ModelFrames.Loaded(frames))
+        {
+            if (!_triedLateError)
+            {
+                _triedLateError = true;
+                _lateError = StandIn(load(ErrorModel, false));
+            }
+
+            frames = _lateError;
+        }
+
+        if (frames is null)
+        {
+            return null;
+        }
+
+        _entityModels[path] = frames;
+
+        if (Released)
+        {
+            // **Appended, not copied** (B933 round 8): copying all five whole on every late model was 2.8 GB of the
+            // opening's allocation per 20 s over 1,390 models, and its collections paused the frame. A reader holds a view
+            // of a fixed count, so the entries written past it never race it.
+            Textures = Appended<MapTexture?>.Grow(ref _appendedTextures, Textures, table.Textures);
+            BlendTextures = Appended<MapTexture?>.Grow(ref _appendedBlendTextures, BlendTextures, table.BlendTextures);
+            Bumps = Appended<MapBump?>.Grow(ref _appendedBumps, Bumps, table.Bumps);
+            Details = Appended<MapDetail?>.Grow(ref _appendedDetails, Details, table.Details);
+            Cubemaps = Appended<MapCubemap?>.Grow(ref _appendedCubemaps, Cubemaps, table.Cubemaps);
+
+            if (LiveAnimatedDetails is { } live && live.Keys.Any(key => !AnimatedDetails.ContainsKey(key)))
+            {
+                Dictionary<string, IReadOnlyList<MapTexture>> grown = new(AnimatedDetails, StringComparer.OrdinalIgnoreCase);
+
+                foreach ((string key, IReadOnlyList<MapTexture> frames2) in live)
+                {
+                    grown.TryAdd(key, frames2);
+                }
+
+                AnimatedDetails = grown;
+            }
+        }
+
+        return frames;
+    }
+
+    private Appended<MapTexture?>? _appendedTextures;
+
+    private Appended<MapTexture?>? _appendedBlendTextures;
+
+    private Appended<MapBump?>? _appendedBumps;
+
+    private Appended<MapDetail?>? _appendedDetails;
+
+    private Appended<MapCubemap?>? _appendedCubemaps;
 
     /// <summary>One model's triangles, or null for anything this load did not find.</summary>
     /// <param name="path">The model path, as the demo names it.</param>
@@ -1159,6 +1334,28 @@ public sealed class MapAssets
     /// </remarks>
     public void ReleaseUploaded()
     {
+        // With the late load's gate, which appends to the same lists.
+        lock (_lateGate)
+        {
+            ReleaseUnderGate();
+        }
+    }
+
+    /// <summary>Runs <paramref name="action"/> holding the late load's gate, so no late load appends to the lists meanwhile.</summary>
+    /// <param name="action">What reads and releases the lists, as the tail upload does.</param>
+    public void UnderLateGate(Action action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+
+        lock (_lateGate)
+        {
+            action();
+        }
+    }
+
+    /// <summary><see cref="ReleaseUploaded"/>, under the late load's gate.</summary>
+    private void ReleaseUnderGate()
+    {
         static MapTexture? Bare(MapTexture? texture) =>
             texture is { } present ? present with { Image = TextureImage.None } : null;
 
@@ -1175,6 +1372,18 @@ public sealed class MapAssets
         Cubemaps = [.. Cubemaps.Select(cubemap => cubemap is { } present
             ? present with { Faces = [.. present.Faces.Select(face => Bare(face)!.Value)] }
             : (MapCubemap?)null)];
+
+        // The table and the animated frames a later model appends to hold the same images (D283 group D); the device has
+        // them too, and a later load uploads only a file not already in AnimatedDetails.
+        Table?.ReleaseImages();
+
+        if (LiveAnimatedDetails is { } live)
+        {
+            foreach (string key in live.Keys)
+            {
+                live[key] = [.. live[key].Select(frame => Bare(frame)!.Value)];
+            }
+        }
         Released = true;
     }
 
@@ -1534,6 +1743,7 @@ public sealed class MapAssets
     /// <param name="shareTextures">Whether materials naming one texture file share its read and decode; false only for a test.</param>
     /// <param name="mapName">The level's name, the engine's <c>MapName()</c>, for its own particle manifest (B554); null reads none.</param>
     /// <param name="painted">The demo's war painted items' forced materials and composite textures (B754); null for none.</param>
+    /// <param name="dynamicModels">The demo's <c>DynamicModels</c> entries (<see cref="IsDynamic"/>); null for none.</param>
     /// <returns>The assets.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="InvalidDataException">The map's lumps are malformed.</exception>
@@ -1571,7 +1781,11 @@ public sealed class MapAssets
         // **What the demo's war painted items need** (B754, `WeaponModels.PaintedIn`): the materials an item is forced to,
         // and the textures its composites read. Named by the game's own schema and `proto_defs.vpd`, never by the demo, which
         // sends only an index — so a load still cannot be made to read a path a demo chose.
-        (IReadOnlyCollection<string> Materials, IReadOnlyCollection<string> Textures)? painted = null)
+        (IReadOnlyCollection<string> Materials, IReadOnlyCollection<string> Textures)? painted = null,
+
+        // **The demo's `DynamicModels` entries** (D283 group D): what an entity names through the engine's dynamic loader,
+        // which `ModelLoader` queues rather than reads in the asking frame. Null for none.
+        IReadOnlyCollection<string>? dynamicModels = null)
     {
         ArgumentNullException.ThrowIfNull(archives);
 
@@ -1868,7 +2082,7 @@ public sealed class MapAssets
         // mid-match and re-uploading it, which is a hitch exactly where the viewer is trying to
         // look smooth.
         //
-        // Every model the demo uses is already known: the timeline is built before anything is
+        // Every model the demo uses is already known: the demo is pre-read before anything is
         // drawn, which is the same trade this project makes everywhere - know it all up front,
         // and playback costs nothing. TF2 launches a listen server to play a demo, so the budget
         // here is generous.
@@ -2224,6 +2438,15 @@ public sealed class MapAssets
             DecalMaterials = decals,
             DetailModelNames = detailModelNames,
             EntityModels = models,
+
+            // **A model asked for after the level loaded reads through the level's own table and readers** (D283 group
+            // D): the engine's `GetModelForName` runs whenever a precache slot or a dynamic model first needs one.
+            LateModel = LateLoader(factory, assets, pak, archives, table, maximumTextureSize, animatedDetails),
+            Table = table,
+            LiveAnimatedDetails = animatedDetails,
+            DynamicModelNames = new HashSet<string>(dynamicModels ?? [], StringComparer.OrdinalIgnoreCase),
+            WornModelNames = new HashSet<string>(wornModels ?? [], StringComparer.OrdinalIgnoreCase),
+            LevelModelNames = new HashSet<string>(models.Keys, StringComparer.OrdinalIgnoreCase),
             UnimplementedParameters = census,
             UnimplementedShaders = shaderCensus,
             BrushMaterialCount = brushMaterials,

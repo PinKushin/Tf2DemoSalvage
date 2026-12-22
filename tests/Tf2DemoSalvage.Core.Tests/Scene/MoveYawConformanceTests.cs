@@ -54,8 +54,11 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// </remarks>
 public sealed class MoveYawConformanceTests
 {
-    /// <summary>How far a keyframe pair moves, over enough ticks to count as running.</summary>
-    private const float Distance = 200f;
+    /// <summary>Units a tick, 240 a second: running.</summary>
+    private const float Step = 3.6f;
+
+    /// <summary>One step of the wire's 12-bit eye yaw, 360 / 4096 degrees, in radians: what an off-axis ratio can be out by.</summary>
+    private const float EyeStep = 0.0016f;
 
     [Test]
     public void MoveParameters_RunningStraightForward_IsFullyForward()
@@ -123,7 +126,7 @@ public sealed class MoveYawConformanceTests
         (float x, float y) = Parameters(headingDegrees: 45f, bodyYaw: 0f);
 
         x.ShouldBe(1f, 1e-3f);
-        y.ShouldBe(-1f, 1e-3f);
+        y.ShouldBe(-1f, EyeStep);
     }
 
     [Test]
@@ -138,7 +141,7 @@ public sealed class MoveYawConformanceTests
         (float x, float y) = Parameters(headingDegrees: 30f, bodyYaw: 0f);
 
         x.ShouldBe(1f, 1e-3f);
-        y.ShouldBe(-0.5774f, 1e-3f);
+        y.ShouldBe(-0.5774f, EyeStep * 1.5f);
     }
 
     [Test]
@@ -146,15 +149,7 @@ public sealed class MoveYawConformanceTests
     {
         // bIsMoving is false, and the engine sets both parameters to zero outright rather than
         // computing a direction from a velocity that has none.
-        ScenePropTrack track = new(entityIndex: 3, "models/player/scout.mdl");
-
-        track.Add(0, new ScenePose { X = 0f, Y = 0f, Z = 0f, Yaw = 0f });
-        track.Add(7, new ScenePose { X = 0f, Y = 0f, Z = 0f, Yaw = 0f });
-
-        ScenePose pose = Sampled(track);
-
-        pose.MoveX.ShouldBe(0f);
-        pose.MoveY.ShouldBe(0f);
+        Moving(perTick: (0f, 0f), bodyYaw: 0f).ShouldBe((0f, 0f));
     }
 
     /// <summary>The parameters for a player travelling one way while facing another.</summary>
@@ -164,48 +159,12 @@ public sealed class MoveYawConformanceTests
     {
         double radians = headingDegrees * (Math.PI / 180d);
 
-        float toX = (float)(Distance * Math.Cos(radians));
-        float toY = (float)(Distance * Math.Sin(radians));
-
-        ScenePropTrack track = new(entityIndex: 3, "models/player/scout.mdl");
-
-        track.Add(0, new ScenePose { X = 0f, Y = 0f, Z = 0f, Yaw = bodyYaw });
-        track.Add(7, new ScenePose { X = toX, Y = toY, Z = 0f, Yaw = bodyYaw });
-
-        ScenePose pose = Sampled(track);
-
-        return (pose.MoveX, pose.MoveY);
+        return Moving(((float)(Step * Math.Cos(radians)), (float)(Step * Math.Sin(radians))), bodyYaw);
     }
 
-    /// <summary>The pose one interpolation delay after the second keyframe.</summary>
-    /// <remarks>
-    /// **Sampled through the PLAYER path, which is the only one that computes these** (B258). It
-    /// used to go through `PropsAt`, because `DemoTimeline.ForTracks` puts its tracks in the prop
-    /// list and that was the only way to reach them — but `move_x`, `move_y` and `Speed` come from
-    /// `CBasePlayerAnimState::ComputePoseParam_MoveYaw`, which the engine runs for players and for
-    /// nothing else. `PropsAt` computed them for every crate on the map and never for a player,
-    /// since player tracks are not in `_props` at all.
-    ///
-    /// So the vehicle changed and the assertions did not: the formula under test is the same
-    /// `MoveParameters`, reached the way production reaches it.
-    /// </remarks>
-    private static ScenePose Sampled(ScenePropTrack track)
-    {
-        DemoTimeline timeline = DemoTimeline.ForPlayerTracks(
-            [track],
-            [new ScenePlayer(
-                EntityIndex: 3, X: 0f, Y: 0f, Z: 0f, Team: 2, Health: 100, PlayerClass: 1)]);
-
-        List<ScenePlayer> players = [];
-        timeline.PlayersAt(13d, players);
-
-        ScenePlayer sampled = players.Single();
-
-        return new ScenePose
-        {
-            MoveX = sampled.MoveX,
-            MoveY = sampled.MoveY,
-            Speed = sampled.Speed,
-        };
-    }
+    /// <summary>A hundred ticks of one travel, played on the host, and what its last frame draws.</summary>
+    private static (float X, float Y) Moving((float X, float Y) perTick, float bodyYaw) =>
+        PlayedDemo.Build(SyntheticPlayer.DemoOfARecorder(
+            intervalPerTick: 0.015f, ticks: (0, 100), enter: (0f, 0f, bodyYaw), perTick, eyeYaw: bodyYaw))
+            .MoveAt(100);
 }

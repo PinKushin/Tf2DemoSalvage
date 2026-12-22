@@ -25,7 +25,7 @@ public sealed class FaceSourcesLengthPrecacheTests
         });
 
         sources.PrecacheLengths();
-        reads.Count.ShouldBe(2, "the control: a.mp3 and b.mp3, each once; the stop starts nothing");
+        reads.Count.ShouldBe(2, "the control: a.mp3 and b.mp3, each once");
         reads.Clear();
 
         _ = sources.Voices(3, 0.2);
@@ -52,11 +52,10 @@ public sealed class FaceSourcesLengthPrecacheTests
     {
         Sentence line = new([], [], SampleCount: 44100, SampleRate: 44100);
 
+        SceneSound[] sounds = [Voice(tick: 0, "vo/a.mp3"), Voice(tick: 60, "vo/b.mp3"), Voice(tick: 80, "vo/b.mp3") with { IsStop = true }];
+
         return new FaceSources(
-            [],
-            _ => null,
-            [Voice(tick: 0, "vo/a.mp3"), Voice(tick: 60, "vo/b.mp3"), Voice(tick: 80, "vo/b.mp3") with { IsStop = true }],
-            Interval,
+            new FaceFeed(_ => [], () => (sounds, ClientClock.None), Interval) { PlayedSounds = ["vo/a.mp3", "vo/b.mp3"] },
             new Dictionary<string, Sentence>(StringComparer.OrdinalIgnoreCase)
             {
                 [SoundCacheFile.Normalise("sound/vo/a.mp3")] = line,

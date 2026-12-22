@@ -38,7 +38,68 @@ public sealed record ModelFacts(IReadOnlyList<bool> PoseParameterLoops, bool Sta
     /// normalised pose parameters. Null when the model cannot say.
     /// </summary>
     public Func<int, IReadOnlyList<float>, float>? SequenceCycleRate { get; init; }
+
+    /// <summary>
+    /// The merged pose parameters in `GetNumPoseParameters` order, as `LookupPoseParameter` (`c_baseanimating.cpp:5825-5840`)
+    /// and `Studio_SetPoseParameter` (`bone_setup.cpp:5099-5126`) read them; empty when the model declares none.
+    /// </summary>
+    public IReadOnlyList<ModelPoseParameter> PoseParameters { get; init; } = [];
+
+    /// <summary>`CStudioHdr::GetNumSeq()`: the merged sequence count.</summary>
+    public int SequenceCount { get; init; }
+
+    /// <summary>`GetSequenceActivity`'s name for a merged sequence, or empty for none or out of range.</summary>
+    public Func<int, string>? SequenceActivity { get; init; }
+
+    /// <summary>
+    /// `SelectWeightedSequence( activity )` (`animation.cpp:277-335`): the activity's name, the sequence playing now (−1 for
+    /// none), and the roll, reduced modulo the activity's total weight; −1 when no sequence answers to it.
+    /// </summary>
+    public Func<string, int, ulong, int>? SelectWeightedSequence { get; init; }
+
+    /// <summary>
+    /// An activity's total weight (`animation.cpp:312`), the range prediction's `SharedRandomInt` draws the roll from; 0
+    /// when no sequence answers to it (B862).
+    /// </summary>
+    public Func<string, long>? ActivityTotalWeight { get; init; }
+
+    /// <summary>
+    /// Whether the merged model declares an activity name, which registers it when the model loads: what
+    /// `TranslateActivity` asks of an item's `animation_replacement` outside the shared list (`econ_item_schema.cpp:3582-3590`).
+    /// </summary>
+    public Func<string, bool>? DeclaresActivity { get; init; }
+
+    /// <summary>
+    /// `GetSequenceGroundSpeed( sequence )` with the pose parameters given (`Studio_SeqMovement`, `bone_setup.cpp:5738`), in
+    /// units a second; zero when nothing in the blend travels.
+    /// </summary>
+    public Func<int, IReadOnlyList<float>, float>? SequenceGroundSpeed { get; init; }
+
+    /// <summary>`LookupSequence( label )` (`Studio_LookupSequence`, labels compared without case): −1 for none.</summary>
+    public Func<string, int>? LookupSequence { get; init; }
+
+    /// <summary>`SequenceDuration( sequence )` with the pose parameters given, normalised: 0.1 for none, 0 for a cps of 0.</summary>
+    public Func<int, IReadOnlyList<float>, float>? SequenceDuration { get; init; }
+
+    /// <summary>`pSeqdesc( sequence ).pEvent`: a merged sequence's animation events in file order, empty for none.</summary>
+    public Func<int, IReadOnlyList<StudioEvent>>? SequenceEvents { get; init; }
+
+    /// <summary>
+    /// `FindTransitionSequence( current, goal, NULL )` (`c_baseanimating.cpp:5614-5634`): the next sequence through the node
+    /// graph, the goal where none lies between, −1 for a backward step (B862).
+    /// </summary>
+    public Func<int, int, int>? FindTransitionSequence { get; init; }
+
+    /// <summary>A merged sequence's `fadeintime`, `fadeouttime` and `STUDIO_SNAP`; none of them for one the model lacks.</summary>
+    public Func<int, SequenceFade>? SequenceFade { get; init; }
 }
+
+/// <summary>One merged pose parameter, as `mstudioposeparamdesc_t` declares it.</summary>
+/// <param name="Name">`pszName()`, matched without case.</param>
+/// <param name="Start">The value a normalised 0 means.</param>
+/// <param name="End">The value a normalised 1 means.</param>
+/// <param name="Loop">The wrap span; 0 for none.</param>
+public readonly record struct ModelPoseParameter(string Name, float Start, float End, float Loop);
 
 /// <summary>One bone controller of a model, as `OnNewModel` and `Studio_SetController` read it (B876).</summary>
 /// <param name="Type">`mstudiobonecontroller_t::type`: the axis, and whether it is a rotation.</param>
@@ -151,8 +212,8 @@ public interface IWeaponModelFacts
     /// <returns>The answer; null when the install cannot say, which leaves the decision to the wire.</returns>
     /// <remarks>
     /// **Beside <see cref="IModelFacts.FactsOf"/> because the two travel together**: a walk handed one and not the other draws a weapon's
-    /// histories unlike the whole timeline does (B872's lesson). **Abstract, with no default** (B873 review 1): a default
-    /// let a wrapper — the `pose-reset` probe's counting facts — drop it silently, so every implementer must answer.
+    /// history wrong (B872's lesson). **Abstract, with no default** (B873 review 1): a default
+    /// let a wrapper drop it silently, so every implementer must answer.
     /// </remarks>
     public WeaponModelAnswer? WeaponWorldModel(WeaponModelQuestion question);
 

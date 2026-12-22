@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
@@ -25,17 +26,17 @@ public sealed class BoneMergeFastCullStateTests
     }
 
     /// <summary>
-    /// **Through the timeline to the prop the scene draws**: the wire's bit reaches <c>SceneProp.BoneMergeFastCull</c>
+    /// **Through the demo to the prop the scene draws**: the wire's bit reaches <c>SceneProp.BoneMergeFastCull</c>
     /// at the tick it was stated, and a later update without it takes it away.
     /// </summary>
     [Test]
     public void PropsAt_AnEntityStatingFastCull_CarriesItOntoTheProp()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfEffects(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoOfEffects(
             1f / 66.67f, (100, 0x001 | 0x080), (200, 0x001)));
 
-        Prop(timeline, tick: 150).BoneMergeFastCull.ShouldBeTrue();
-        Prop(timeline, tick: 250).BoneMergeFastCull.ShouldBeFalse("the control: the bit was taken away");
+        Prop(played, tick: 150).BoneMergeFastCull.ShouldBeTrue();
+        Prop(played, tick: 250).BoneMergeFastCull.ShouldBeFalse("the control: the bit was taken away");
     }
 
     /// <summary>
@@ -49,7 +50,7 @@ public sealed class BoneMergeFastCullStateTests
         const int Weapon = 50;
 
         // `EF_BONEMERGE` alone on the wire, so it hangs off its owner and only the class can say fast-cull.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticEffects.Demo(
+        PlayedDemo played = PlayedDemo.Build(SyntheticEffects.Demo(
             [
                 new SyntheticEffects.Placed(Owner, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, team: 2)),
                 new SyntheticEffects.Placed(Weapon, SyntheticEffects.WeaponClass, new Dictionary<string, PropertyValue>(System.StringComparer.Ordinal)
@@ -64,10 +65,8 @@ public sealed class BoneMergeFastCullStateTests
             [],
             []));
 
-        ScenePropTrack weapon = timeline.Props.ShouldHaveSingleItem();
-        weapon.EntityIndex.ShouldBe(Weapon, "the control: the weapon is the track");
+        SceneProp weapon = played.PropAt(SyntheticEffects.PlayersTick, Weapon).ShouldNotBeNull();
         weapon.BoneMergeFastCull.ShouldBeTrue();
-        weapon.FactsAt(SyntheticEffects.PlayersTick).BoneMergeFastCull.ShouldBeTrue();
     }
 
     /// <summary>
@@ -78,12 +77,12 @@ public sealed class BoneMergeFastCullStateTests
     [Test]
     public void EffectsReceived_AnUpdateResendingTheSameEffects_IsDatedAndOneWithoutThemIsNot()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfEffects(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoOfEffects(
             1f / 66.67f, (100, 0x081), (200, null), (300, 0x081)));
 
-        Prop(timeline, tick: 150).EffectsReceived.ShouldBe(100);
-        Prop(timeline, tick: 250).EffectsReceived.ShouldBe(100, "the control: an update without m_fEffects");
-        Prop(timeline, tick: 350).EffectsReceived.ShouldBe(300);
+        Prop(played, tick: 150).EffectsReceived.ShouldBe(100);
+        Prop(played, tick: 250).EffectsReceived.ShouldBe(100, "the control: an update without m_fEffects");
+        Prop(played, tick: 350).EffectsReceived.ShouldBe(300);
     }
 
     /// <summary>
@@ -97,13 +96,13 @@ public sealed class BoneMergeFastCullStateTests
     [TestCase(EntityUpdateType.Delta, 100)]
     public void EffectsReceived_APvsReEntryWithoutEffectsInItsDelta_IsDated(EntityUpdateType third, int dated)
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfEffectUpdates(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoOfEffectUpdates(
             1f / 66.67f,
             (100, 0x081, EntityUpdateType.Enter),
             (200, null, third == EntityUpdateType.Enter ? EntityUpdateType.Leave : EntityUpdateType.Delta),
             (300, null, third)));
 
-        Prop(timeline, tick: 350).EffectsReceived.ShouldBe(dated);
+        Prop(played, tick: 350).EffectsReceived.ShouldBe(dated);
     }
 
     /// <summary>
@@ -113,14 +112,14 @@ public sealed class BoneMergeFastCullStateTests
     [Test]
     public void Received_AnItemAndAPlainProp_DatesOnlyTheItem()
     {
-        DemoTimeline plain = DemoTimeline.Build(SyntheticPlayer.DemoOfEffects(1f / 66.67f, (100, 0x081), (200, null)));
+        PlayedDemo plain = PlayedDemo.Build(SyntheticPlayer.DemoOfEffects(1f / 66.67f, (100, 0x081), (200, null)));
 
         Prop(plain, tick: 250).Received.ShouldBeNull("the control: not an item");
 
         const int Owner = 2;
         const int Weapon = 50;
 
-        DemoTimeline item = DemoTimeline.Build(SyntheticEffects.Demo(
+        PlayedDemo item = PlayedDemo.Build(SyntheticEffects.Demo(
             [
                 new SyntheticEffects.Placed(Owner, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, team: 2)),
                 new SyntheticEffects.Placed(Weapon, SyntheticEffects.WeaponClass, new Dictionary<string, PropertyValue>(System.StringComparer.Ordinal)
@@ -134,13 +133,13 @@ public sealed class BoneMergeFastCullStateTests
             [],
             []));
 
-        item.Props.ShouldHaveSingleItem().FactsAt(SyntheticEffects.PlayersTick).Received.ShouldBe(SyntheticEffects.PlayersTick);
+        item.PropAt(SyntheticEffects.PlayersTick, Weapon).ShouldNotBeNull().Received.ShouldBe(SyntheticEffects.PlayersTick);
     }
 
-    private static SceneProp Prop(DemoTimeline timeline, int tick)
+    private static SceneProp Prop(PlayedDemo played, int tick)
     {
         List<SceneProp> props = [];
-        timeline.PropsAt(tick, props);
+        played.PropsAt(tick, props);
 
         return props.ShouldHaveSingleItem();
     }

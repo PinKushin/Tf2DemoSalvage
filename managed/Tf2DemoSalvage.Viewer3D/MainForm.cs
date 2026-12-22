@@ -15,18 +15,6 @@ using System.Windows.Forms;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
-// **`Content.Bsp` and `System.Net.Http` were imported here until 2026-08-26** (B208). Neither
-// contributed a type any more — HTTP survived only inside a COMMENT — and a stale using is a false
-// statement about what this file depends on, which is exactly what `ImplicitUsings` is disabled to
-// prevent.
-//
-// **`Content.Assets` stays, and checking it was the point.** A grep for likely type names said it
-// was dead too; the compiler said `GlyphAtlas` and `SchemeFont`. Guessing which types a namespace
-// contributes is not a test of whether it is used — removing it and building is.
-//
-// `Core.Scene` is the honest remaining coupling: the window holds a `DemoTimeline`, a
-// `PlaybackClock`, and lists of `ScenePlayer` and `ScenePoint` to hand to the presenters that act
-// on them. It reasons about none of them.
 using Tf2DemoSalvage.Logging;
 
 namespace Tf2DemoSalvage.Viewer3D;
@@ -345,7 +333,7 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
     // drawn with a pass-through depth.
 
     // **`_players` and `_props` were here until 2026-08-26** (B188, D90). They existed only because
-    // `ShowMoment` sampled the timeline in the window; `MomentPresenter` owns them now, and reuses
+    // `ShowMoment` sampled the demo in the window; `MomentPresenter` owns them now, and reuses
     // them for the same reason — a moment is rebuilt every frame while playing, so fresh lists would
     // be two allocations a frame.
 
@@ -951,7 +939,7 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
     // `DemoSystems.Open` supplies the demo and `LevelSystems.Install` the install.
     //
     // Its own documentation explains why it has to be lazy, and the reason is worth keeping where
-    // the code went: the first version built this beside the timeline, which is where the weapon
+    // the code went: the first version built this beside the demo, which is where the weapon
     // classes become known — and the archives open AFTER that, so the roles were never read.
     // Nothing failed. Every suffix came back null, the lookup fell back to the primary forms, and
     // the viewer drew exactly what it had drawn before. The unit tests passed throughout, because
@@ -1700,7 +1688,7 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
 
     // **`PrecacheModels` was here until 2026-08-26** (B208). It is `DemoModels.Precache` now, and
     // its notes went with it: the D86 timing argument, the 385 ms measurement, and the finding that
-    // a demo's TIMELINE is a better precache list than the engine's own `modelprecache` table —
+    // a demo's own contents are a better precache list than the engine's own `modelprecache` table —
     // which names what the server precached, including models this recording never shows.
     //
     // **What stayed here is the one thing that is about this window**: the call runs inside

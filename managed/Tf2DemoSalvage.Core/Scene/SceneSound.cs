@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+
 namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>One sound the recording plays, and when.</summary>
@@ -43,7 +46,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <remarks>
 /// **A flat record per sound rather than a track per entity**, which is the opposite of how props
 /// are carried and deliberately so. A prop persists and is interpolated between keyframes; a sound
-/// is an instant — it happens at a tick and is then the player's business, not the timeline's.
+/// is an instant — it happens at a tick and is then the player's business, not the demo's.
 /// Modelling it as state to be sampled would mean asking "what sound is entity 12 at tick 4000",
 /// which is not a question the format can answer.
 ///
@@ -68,6 +71,34 @@ public readonly record struct SceneSound(
     bool FromSignon = false)
 {
     /// <summary>
+    /// The sounds of a tick-ordered list in the half-open span (<paramref name="after"/>, <paramref name="through"/>], as
+    /// the index range [Start, End): found from the end, since a played frame's span is at the tail of what the host has
+    /// read (`SoundPresenter.Heard`, <see cref="DemoHost.Sounds"/>).
+    /// </summary>
+    /// <param name="sounds">The sounds, in tick order.</param>
+    /// <param name="after">The last tick already taken.</param>
+    /// <param name="through">The tick now played.</param>
+    /// <returns>The range; Start equals End when the span holds nothing.</returns>
+    public static (int Start, int End) Span(IReadOnlyList<SceneSound> sounds, int after, int through)
+    {
+        ArgumentNullException.ThrowIfNull(sounds);
+
+        int start = sounds.Count;
+        while (start > 0 && sounds[start - 1].Tick > after)
+        {
+            start--;
+        }
+
+        int end = start;
+        while (end < sounds.Count && sounds[end].Tick <= through)
+        {
+            end++;
+        }
+
+        return (start, end);
+    }
+
+    /// <summary>
     /// How near the camera it must start to be played at all, or 0 for anywhere — a gate the CLIENT puts on a sound it
     /// emits, such as `ImpactCallback`'s `( MainViewOrigin() − vecOrigin ).LengthSqr() &lt; 1024²` (B415).
     /// </summary>
@@ -90,6 +121,9 @@ public readonly record struct SceneSound(
     /// (engine.dll FUN_18008caf0) and the channel keeps as flag 0x40 at +0x13c (B732).
     /// </summary>
     public bool FromServer { get; init; }
+
+    /// <summary>The script a client-made sound was emitted as, where its maker names it; null otherwise.</summary>
+    public string? Script { get; init; }
 
     /// <summary>`SND_IGNORE_PHONEMES`: a voice source the mouth must not lip-sync to (B513).</summary>
     public bool IgnoresPhonemes { get; init; }
@@ -115,12 +149,13 @@ public readonly record struct SceneSound(
     /// </summary>
     public ScriptWaveDraw? WaveDraw { get; init; }
 
+    /// <summary>
+    /// Whether it plays from attachment 1 of its entity's model where the model has any (`AE_CL_PLAYSOUND`,
+    /// `c_baseanimating.cpp:3988-4005`): a place only a posed model knows, so the listener's side puts it there, and the
+    /// origin here is the entity's, which a model with none uses.
+    /// </summary>
+    public bool FromAttachment { get; init; }
+
     /// <summary>For a sound the client emits itself, where on its tick's frame it is made (B505); default for the demo's own.</summary>
     public ClientSoundOrder Order { get; init; }
-
-    /// <summary>
-    /// Whether a demo skip over its tick still makes it: a reliable temp entity's sound. An unreliable one is never queued
-    /// while the demo player skips (engine.dll FUN_1801f9bc0), so it never deals (B504).
-    /// </summary>
-    public bool DealtBySkip { get; init; }
 }

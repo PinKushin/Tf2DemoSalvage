@@ -11,7 +11,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// </summary>
 internal sealed class PausedBloom
 {
-    private DemoTimeline? _timeline;
+    private DemoMoments? _demo;
     private int? _tick;
     private bool _wasPaused;
     private int _jumps;
@@ -21,7 +21,7 @@ internal sealed class PausedBloom
     /// <summary>This frame's hold.</summary>
     /// <param name="viewerPaused">Whether the viewer is paused.</param>
     /// <param name="tick">The tick drawn.</param>
-    /// <param name="timeline">The demo, or null.</param>
+    /// <param name="demo">The demo, or null.</param>
     /// <param name="jumps">The transport's count of jumps (<c>PlaybackPresenter.Jumps</c>): a seek, a scrub or a load.</param>
     /// <returns>The hold.</returns>
     /// <remarks>
@@ -30,20 +30,20 @@ internal sealed class PausedBloom
     /// while the frame before was paused too. A pause that stops on a new tick the frame before played to — one set inside
     /// the advance, or the demo's end — holds the amount playing left (review, Fable): the walk would replace it.
     /// </remarks>
-    public BloomHold Next(bool viewerPaused, int tick, DemoTimeline? timeline, int jumps)
+    public BloomHold Next(bool viewerPaused, int tick, DemoMoments? demo, int jumps)
     {
-        bool newDemo = !ReferenceEquals(timeline, _timeline);
+        bool newDemo = !ReferenceEquals(demo, _demo);
         bool jumped = jumps != _jumps;
 
         _jumps = jumps;
 
-        if (viewerPaused && timeline is { } demo && (newDemo || jumped || (_wasPaused && _tick != tick)))
+        if (viewerPaused && demo?.Host is { } host && (newDemo || jumped || (_wasPaused && _tick != tick)))
         {
             _landings++;
-            _amount = BloomAmount.Walked(demo.Tonemap.At, demo.FirstTick, tick);
+            _amount = BloomAmount.Walked(host.Tonemap.At, demo.FirstTick, tick);
         }
 
-        _timeline = timeline;
+        _demo = demo;
         _tick = tick;
         _wasPaused = viewerPaused;
 

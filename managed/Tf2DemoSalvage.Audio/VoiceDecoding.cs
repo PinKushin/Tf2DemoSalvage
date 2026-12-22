@@ -22,6 +22,9 @@ public enum VoiceKind
 
     /// <summary><c>vaudio_celt</c>: bare 64-byte CELT frames.</summary>
     Celt,
+
+    /// <summary><c>vaudio_celt_high</c>: <c>vaudio_celt</c> at quality 4, bare 128-byte CELT frames of 1024 samples at 44100 Hz.</summary>
+    CeltHigh,
 }
 
 /// <summary>How a voice packet is framed: its decoder, its rate, and how many samples it holds — read without decoding.</summary>
@@ -43,8 +46,18 @@ public readonly record struct VoiceFraming(VoiceKind Kind, int SampleRate, int S
 /// </remarks>
 public static class VoiceDecoding
 {
-    private const int SpeexFrameBytes = 28;
+    internal const int SpeexFrameBytes = 28;
     private const int SpeexFrameSamples = 160;
+
+    /// <summary>
+    /// The most frames of <paramref name="frameSamples"/> a packet decodes to: `Voice_AddIncomingData` (2011 `0x101ac100`,
+    /// x64 `0x180056eb0`) hands the codec 0x5800 bytes, and each plugin's `VoiceCodec_Frame::Decompress` (Speex
+    /// `0x10011c80`, x64 CELT `0x180001b10`) stops before a decoded frame would not fit: Speex 70, CELT 22, CELT high 11.
+    /// </summary>
+    internal static int MostFrames(int frameSamples) => 0x5800 / (frameSamples * 2);
+
+    /// <summary><see cref="MostFrames"/> for Speex.</summary>
+    internal static readonly int SpeexMostFrames = MostFrames(SpeexFrameSamples);
     private const int SilkFrameSamples = SilkVoiceDecoder.SampleRate / 50;
 
     private static readonly Dictionary<VoiceKind, string?> Availability = [];
@@ -56,9 +69,12 @@ public static class VoiceDecoding
     /// <returns>Its framing; <see cref="VoiceKind.None"/> for a codec or a body this cannot frame.</returns>
     public static VoiceFraming Frame(string? codec, ReadOnlySpan<byte> body)
     {
+        // `Voice_Init` (`0x180058700`) matches the codec name case-insensitively, as `VoiceChannels.Init` does.
+        bool speex = Is(codec, "vaudio_speex");
+
         // **Steam Voice picks its decoder by the payload's own audio record**, not by the init's name: the engine hands the
         // whole payload to Steam (B441), and an init naming `vaudio_speex` has been measured carrying SILK.
-        if (codec is "steam" or "vaudio_speex" && SteamVoicePayload.TryDecode(body, out VoicePacket? steam))
+        if ((speex || Is(codec, "steam")) && SteamVoicePayload.TryDecode(body, out VoicePacket? steam))
         {
             return steam.Codec switch
             {
@@ -70,21 +86,34 @@ public static class VoiceDecoding
             };
         }
 
-        switch (codec)
+        if (speex)
         {
-            case "steam":
-                return default;
-
-            case "vaudio_speex":
-                return new VoiceFraming(VoiceKind.Speex, SpeexVoiceDecoder.SampleRate, body.Length / SpeexFrameBytes * SpeexFrameSamples);
-
-            case "vaudio_celt":
-                return new VoiceFraming(VoiceKind.Celt, CeltVoiceDecoder.SampleRate, body.Length / CeltVoiceDecoder.CompressedFrameBytes * NativeCelt.FrameSize);
-
-            default:
-                return default;
+            return new VoiceFraming(VoiceKind.Speex, SpeexVoiceDecoder.SampleRate, Math.Min(body.Length / SpeexFrameBytes, SpeexMostFrames) * SpeexFrameSamples);
         }
+
+        if (Is(codec, "vaudio_celt"))
+        {
+            return new VoiceFraming(
+                VoiceKind.Celt,
+                CeltVoiceDecoder.SampleRate,
+                Math.Min(body.Length / CeltVoiceDecoder.CompressedFrameBytes, MostFrames(NativeCelt.FrameSize)) * NativeCelt.FrameSize);
+        }
+
+        // `Voice_Init` (engine.dll x64 `0x180058700`) loads `vaudio_celt` for this name and hands every decoder quality 4, the
+        // mode table's entry 4 (findings/02).
+        if (Is(codec, "vaudio_celt_high"))
+        {
+            return new VoiceFraming(
+                VoiceKind.CeltHigh,
+                CeltVoiceDecoder.HighSampleRate,
+                Math.Min(body.Length / CeltVoiceDecoder.HighCompressedFrameBytes, MostFrames(CeltVoiceDecoder.HighFrameSize)) * CeltVoiceDecoder.HighFrameSize);
+        }
+
+        // `steam` with no Steam payload, or a codec this cannot frame.
+        return default;
     }
+
+    private static bool Is(string? codec, string name) => string.Equals(codec, name, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Samples in one Opus packet at 24 kHz, from its TOC byte (RFC 6716 §3.1).</summary>
     /// <param name="packet">The Opus packet.</param>
@@ -161,7 +190,7 @@ public static class VoiceDecoding
     }
 }
 
-/// <summary>A channel's decoder, as <c>VoicePlan.Render</c> uses it.</summary>
+/// <summary>A voice channel's decoder, as <see cref="VoiceChannels.Add"/> uses it.</summary>
 public interface IVoiceStreamDecoder : IDisposable
 {
     /// <summary>Decodes one packet into exactly its framed sample count.</summary>
@@ -171,7 +200,7 @@ public interface IVoiceStreamDecoder : IDisposable
     public int Decode(ReadOnlySpan<byte> body, Span<short> into);
 }
 
-/// <summary>One channel's decoder: made fresh for each start, as <c>Voice_AssignChannel</c> resets the channel's codec.</summary>
+/// <summary>One channel's decoder: made fresh for each assignment, as <c>Voice_AssignChannel</c> resets the channel's codec.</summary>
 /// <param name="kind">The decoder to make.</param>
 public sealed class VoiceStreamDecoder(VoiceKind kind) : IVoiceStreamDecoder
 {
@@ -184,10 +213,11 @@ public sealed class VoiceStreamDecoder(VoiceKind kind) : IVoiceStreamDecoder
         VoiceKind.Silk => new SilkVoiceDecoder(),
         VoiceKind.Speex => new SpeexVoiceDecoder(),
         VoiceKind.Celt => new CeltVoiceDecoder(),
+        VoiceKind.CeltHigh => new CeltVoiceDecoder(high: true),
         _ => throw new InvalidOperationException("no decoder for " + kind),
     };
 
-    /// <summary>Decodes one packet into a buffer, padding or trimming to its framed length so offsets stay where the plan put them.</summary>
+    /// <summary>Decodes one packet into a buffer, padding or trimming to its framed length, which is what the ring is written.</summary>
     /// <param name="body">The packet.</param>
     /// <param name="into">Exactly the packet's framed sample count.</param>
     /// <returns>How many frames the decoder rejected; their samples are left silent.</returns>
@@ -216,11 +246,17 @@ public sealed class VoiceStreamDecoder(VoiceKind kind) : IVoiceStreamDecoder
                 break;
 
             case SpeexVoiceDecoder speex:
-                rejected += Frames(body.ToArray(), 28, frame => pcm.AddRange(speex.Decode(frame)));
+                rejected += Frames(
+                    body[..Math.Min(body.Length, VoiceDecoding.SpeexMostFrames * VoiceDecoding.SpeexFrameBytes)].ToArray(),
+                    VoiceDecoding.SpeexFrameBytes,
+                    frame => pcm.AddRange(speex.Decode(frame)));
                 break;
 
             case CeltVoiceDecoder celt:
-                rejected += Frames(body.ToArray(), CeltVoiceDecoder.CompressedFrameBytes, frame => pcm.AddRange(celt.Decode(frame)));
+                rejected += Frames(
+                    body[..Math.Min(body.Length, VoiceDecoding.MostFrames(celt.FrameSize) * celt.FrameBytes)].ToArray(),
+                    celt.FrameBytes,
+                    frame => pcm.AddRange(celt.Decode(frame)));
                 break;
         }
 

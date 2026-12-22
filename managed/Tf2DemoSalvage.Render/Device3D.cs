@@ -598,6 +598,13 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         // empty buffer, with every count in the log looking correct.
         EnsureWorld();
 
+        // **A model read after the level brings its materials, which go up first** (D283 group D): its batches index the
+        // table past what the level uploaded. Nothing appended, nothing done.
+        if (_worldAssets is { } assets)
+        {
+            _world.UploadAppendedTextures(_device, _context, assets);
+        }
+
         // **The seam where a shared pack becomes per-model meshes** (D86). `EntityModelSet` keeps
         // every model's vertices in one list and records batch offsets into it; a static mesh per
         // model wants its own vertices with its offsets rebased to zero. Doing that here means the
@@ -688,8 +695,8 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         // again after creating its buffer — its own skip is keyed on the buffer — and keeping the copy held 412 MB on f12, a
         // second copy of `EntityModelSet`'s list. After the call rather than before, so a failed upload leaves them to retry.
         //
-        // **Skinned models' too** (finding 80): they were kept for a decal on a player, 623 MB on f12, and the model set now
-        // rebuilds a model's packed vertices from the corners it keeps (`IPosedEntities.PackedVertices`).
+        // **Skinned models' too** (finding 80): they were kept for a decal on a player, 623 MB on f12, which reads the
+        // model's own corners now (`HostBodies.Skin`).
         foreach (string path in fresh)
         {
             _packedModels[path] = _packedModels[path] with { Vertices = [] };
@@ -931,7 +938,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         DrawFeeds feeds = new(
             _specular, _fullbright, _debug, _phong, _worldFog, _skyFog, Tonemap, ExposureSeconds,
-            ResetToneMapping: false, _freezeFrameDraw, BloomHold);
+            ResetToneMapping: false, _freezeFrameDraw, BloomHold, ClearFogColor);
 
         // The take is sent with this draw; what follows it is the hold.
         if (_freezeFrameDraw == FreezeFrameDraw.Take)
@@ -1622,7 +1629,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         // Its own water views under its own fog, the under-water refraction through its own target (B711). From inside a
         // volume its world view draws under the volume's fog instead, as the main view's does (`SetFogVolumeState`).
-        Core.Scene.SceneFog? monitorFog = pointCamera.Fog ?? Drawn.Feeds.WorldFog;
+        Core.Scene.SceneFog? monitorFog = pointCamera.DrawnFog;
         WaterDraw? monitorWater = monitor.Water.WaterDraw is { } planned
             ? planned with { Frame = world.CameraFrame, Fog = monitorFog, MonitorAt = at }
             : null;
@@ -1801,7 +1808,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         if (_world is not null && camera is { } c)
         {
-            _world.SetCamera(_device, _context, c.Matrix, c.Colours, c.Specular, c.Fullbright, c.Debug, c.Phong, c.Fog);
+            _world.SetCamera(
+                _device, _context, c.Matrix, c.Colours, c.Specular, c.Fullbright, c.Debug, c.Phong,
+                half.Water.WaterMainFog ?? half.Feeds.WorldFog);
         }
 
         // **The device has one detail buffer and each half its own quads**: sent in DRAW order, when it holds another key's.
@@ -1835,7 +1844,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         }
 
         half.RecordCamera(new CameraUpload(
-            camera.Matrix, camera.Colours, _specular, _fullbright, _debug, _phong, half.Water.WaterMainFog ?? WorldFog));
+            camera.Matrix, camera.Colours, _specular, _fullbright, _debug, _phong));
     }
 
     /// <param name="half">The half being drawn, whose camera and feeds are put back: draw-time only (step 3).</param>
@@ -2728,7 +2737,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
                     _world.DrawWaterViews(
                         _context,
-                        water with { Frame = new WaterFrameTarget(_backBufferView, _depthView, _width, _height) },
+                        water with { Frame = new WaterFrameTarget(_backBufferView, _depthView, _width, _height), Fog = view.Feeds.WorldFog },
                         () =>
                         {
                             _context.RSSetViewports(1, in viewport);
@@ -2740,8 +2749,11 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 else
                 {
                     // A simple view still draws only its sides of the water (CSimpleWorldView::Setup, viewrender.cpp:5710),
-                    // and from inside a volume clears to its fog after the 3D sky (:5772-5780).
-                    _world.BeginSimpleView(_context, _backBufferView, view.Water.SimpleViewDraws, view.Water.WaterMainClear);
+                    // and from inside a volume clears to its fog after the 3D sky (:5772-5780), which overrides the colour
+                    // `ViewDrawScene` set when it cleared to fog for radial vis (:1417-1424).
+                    _world.BeginSimpleView(
+                        _context, _backBufferView, view.Water.SimpleViewDraws,
+                        view.Water.WaterMainClear ?? (view.ClearsToFog ? _world.MainViewRadialFogClear(view.Feeds.ClearFogColor) : null));
                 }
 
                 Passed(profile, RenderPass.WaterViews);
@@ -3325,16 +3337,34 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         }
     }
 
+    /// <summary>The level whose textures are up, whose table a late model grows (<see cref="UploadModels"/>).</summary>
+    private MapAssets? _worldAssets;
+
+    /// <summary>Uploads the textures a late model appended since the level's went up (<see cref="UploadWorldTextures"/>).</summary>
+    /// <param name="assets">The map's textures, with whatever a late load appended.</param>
+    /// <exception cref="ObjectDisposedException">The device has been disposed.</exception>
+    public void UploadAppendedWorldTextures(MapAssets assets)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(assets);
+        Lock();
+
+        EnsureWorld();
+        _world.UploadAppendedTextures(_device, _context, assets);
+    }
+
     /// <summary>Uploads a map's textures, without touching its geometry.</summary>
     /// <param name="assets">The map's textures and lightmap atlas.</param>
     /// <exception cref="ObjectDisposedException">The device has been disposed.</exception>
     public void UploadWorldTextures(MapAssets assets)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(assets);
         Lock();
 
         EnsureWorld();
         _world.UploadTextures(_device, _context, assets);
+        _worldAssets = assets;
         DropMaterialRuns();
 
         _water = assets.Water;
@@ -3461,9 +3491,12 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <param name="culling">The camera's own culling, walked from it.</param>
     /// <param name="camera">The camera, which the water views' eye, frustum and 2D sky follow.</param>
     /// <param name="walked">Whether its world list was walked, so its prunes keep leaves and not every face.</param>
-    /// <param name="worldFog">The fog its water views draw under where they take the view's; the monitor's is handed over at its draw.</param>
-    /// <remarks>The monitor's plan says so in its log line, and its water views draw no renderables yet (B711).</remarks>
-    private void PlanWater(WaterPlan plan, WorldCulling? culling, FreeCamera camera, bool walked, Core.Scene.SceneFog? worldFog)
+    /// <remarks>
+    /// The monitor's plan says so in its log line, and its water views draw no renderables yet (B711). The fog its water
+    /// views draw under where they take the view's is handed over at its draw, the main view's from the half's feeds, as
+    /// the host renders it after this cull (<see cref="ViewGates"/>).
+    /// </remarks>
+    private void PlanWater(WaterPlan plan, WorldCulling? culling, FreeCamera camera, bool walked)
     {
         plan.Clear();
 
@@ -3568,7 +3601,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         (float X, float Y, float Z) eye = camera.Origin;
 
         plan.WaterDraw = new WaterDraw(
-            views, material, fog.WaterHeight, camera.ToMatrix(), reflected.ToMatrix(), worldFog,
+            views, material, fog.WaterHeight, camera.ToMatrix(), reflected.ToMatrix(), Fog: null,
             through =>
             {
                 if (DrawSkybox && _skybox is { HasSky: true } sky)
@@ -3651,7 +3684,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         }
 
         monitor.WaterFor = key;
-        PlanWater(monitor.Water, monitor.Cull.Culling, monitorView, walked: true, worldFog: null);
+        PlanWater(monitor.Water, monitor.Cull.Culling, monitorView, walked: true);
 
         // Its reflection walked again: its sprites are built again though their key is the same.
         monitor.Water.ReflectionDetailBuiltFor = null;
@@ -3806,10 +3839,10 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <remarks>
     /// `CRendering3dView::EnableWorldFog` (viewrender.cpp:4708): the local player's fog.
     ///
-    /// **The game thread's, with no lock** (finding 98 §9 step 4): the draw reads its half's <see cref="DrawFeeds"/>. It
-    /// no longer records the camera itself: it is set only beside <see cref="SetCamera(FreeCamera, bool)"/>, which records
-    /// the camera with this fog for the half it culls, every frame, paused or not. The record it made here went into the
-    /// PREVIOUS frame's half (the flip comes later), where the next cull of that half overwrote it unread.
+    /// **The game thread's, with no lock** (finding 98 §9 step 4): the draw reads its half's <see cref="DrawFeeds"/>, taken
+    /// at the hand-off, and nothing before it reads this. So it is set AFTER <see cref="SetCamera(FreeCamera, bool)"/>: the
+    /// host renders the fog through the gates that cull decided (<see cref="ViewGates"/>, D283 group B), as
+    /// `CViewRender::RenderView` follows `SetUpViews`.
     /// </remarks>
     public Tf2DemoSalvage.Core.Scene.SceneFog? WorldFog
     {
@@ -3829,6 +3862,13 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     }
 
     private Tf2DemoSalvage.Core.Scene.SceneFog? _worldFog;
+
+    /// <summary>
+    /// The render context's fog colour `SetClearColorToFogColor` reads (`viewrender.cpp:754-768`), or null: the main view
+    /// clears to it where `ViewDrawScene` says (<see cref="WorldRenderer.ClearsMainViewToFog"/>). The game thread's, with no
+    /// lock, like <see cref="WorldFog"/>, and set after <see cref="SetCamera(FreeCamera, bool)"/> for the same reason.
+    /// </summary>
+    public (float Red, float Green, float Blue)? ClearFogColor { get; set; }
 
     /// <summary>The 3D skybox's own fog, <c>m_skybox3d.fog</c>, or null for none (B139).</summary>
     /// <remarks>
@@ -3890,14 +3930,6 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <c>viewrender.cpp:1426</c>, <c>:2849</c> and <c>:4982</c>, unlike `r_3dsky`'s `GetInt()`.
     /// </remarks>
     public bool DrawSkybox { get; set { Lock(); field = value; } } = true;
-
-    /// <summary>The decals on entities' models, drawn after each model with its bones (B415); null for none.</summary>
-    public ModelDecals? ModelDecals { get; set { Lock(); field = value; } }
-
-    /// <summary>A model's batches at its first frame, which index its vertices.</summary>
-    /// <param name="modelPath">The model.</param>
-    /// <returns>Its runs, or empty.</returns>
-    public IReadOnlyList<WorldBatch> ModelBatches(string modelPath) => LockThen(() => _world?.ModelBatches(modelPath) ?? []);
 
     /// <summary>Gives the 2D skybox its six faces, replacing whichever it had.</summary>
     /// <param name="faces">
@@ -5710,25 +5742,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         half.TranslucentEye = camera.Origin;
         half.TranslucentForward = camera.Basis().Forward;
 
-        // **Every monitor view, in `DrawMonitors`' order** (B715): each active, non-dormant camera renders a whole view.
-        half.MonitorCount = MonitorCameras.Count;
-
-        for (int at = 0; at < MonitorCameras.Count; at++)
-        {
-            SetMonitorCamera(MonitorAt(half, at), MonitorCameras[at], camera);
-        }
-
-        // A place no camera reaches this frame forgets what it built, as the one monitor's did with no camera.
-        for (int at = MonitorCameras.Count; at < half.Monitors.Count; at++)
-        {
-            MonitorHalf idle = half.Monitors[at];
-
-            idle.View = null;
-            idle.Batches = null;
-            idle.Detail.Clear();
-            idle.Water.Clear();
-            idle.WaterFor = null;
-        }
+        // No monitor view until `CullMonitors`, which the host's render decides (`DrawMonitors` inside `RenderView`).
+        half.MonitorCount = 0;
+        _culledCamera = camera;
 
         long viewAt = Stopwatch.GetTimestamp();
 
@@ -5854,12 +5870,18 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 half.SkyLists = null;
             }
 
+            // `ViewDrawScene`'s fog clear (`viewrender.cpp:1417-1424`): `bDrew3dSkybox` is the branch above, `SkyboxView.Draws`.
+            half.ClearsToFog = WorldRenderer.ClearsMainViewToFog(
+                _skyRoom is not null && culling is { } skyCull && SkyboxView.Draws(Draw3dSky, half.SkyVisible, skyCull.SkyArea),
+                half.SkyVisible,
+                culling?.UsesRadialVisFrom(camera.Origin.X, camera.Origin.Y, camera.Origin.Z) ?? false);
+
             ReportWorldCull(half);
 
             skyAt = Stopwatch.GetTimestamp();
 
             // The water views, from the same cull (B62); the main view's fog may be the volume's.
-            PlanWater(half.Water, culling, camera, half.VisibleBatches is not null, WorldFog);
+            PlanWater(half.Water, culling, camera, half.VisibleBatches is not null);
 
             // The main view's shadow leaves, its world list as its `PruneWorldListInfo` keeps them by the water sides it
             // draws (`DrawSetup`, `viewrender.cpp:5429`; `:3539-3582`, B711).
@@ -5881,36 +5903,13 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             batchesAt = overlaysAt = skyAt = culledAt = uploadAt;
         }
 
-        // The water views the scene collates, the monitor's own first as they draw (B711): here, after both plans, so the
-        // scene's read of `Views` writes nothing the draw reads.
-        _collateMonitors.Clear();
-
-        for (int at = 0; at < half.MonitorCount; at++)
-        {
-            _collateMonitors.Add((half.Monitors[at].Water, half.Monitors[at].Collated));
-        }
-
-        WaterPlan.Collate(half.CollatedWater, _collateMonitors, half.Water, _collateCounts);
-
-        for (int at = 0; at < half.MonitorCount; at++)
-        {
-            half.Monitors[at].WaterViews = _collateCounts[at];
-        }
-
         // **Outside the cull gate, because it turns on a different thing**: the eye and the view direction (the fast
         // lane's behind-the-eye cull, B435), not the lens.
         RebuildDetailSprites(half, (camera.Origin.X, camera.Origin.Y, camera.Origin.Z), half.TranslucentForward);
         RebuildReflectionDetailSprites(half.Water);
 
-        // **The monitor's and the 3D sky's own** (B711): every view builds its detail lists around its own origin
-        // (`BuildDetailObjectRenderLists( origin )`, `viewrender.cpp:3488-3491`, the sky view's at `:4920`).
-        for (int at = 0; at < half.MonitorCount; at++)
-        {
-            MonitorHalf monitor = half.Monitors[at];
-
-            RebuildViewDetail(monitor.Detail, monitor.Collated ? monitor.View : null, monitor.Cull.Drawn.LeafDrawn);
-            RebuildReflectionDetailSprites(monitor.Water);
-        }
+        // **The 3D sky's own** (B711): every view builds its detail lists around its own origin (`BuildDetailObjectRenderLists(
+        // origin )`, `viewrender.cpp:3488-3491`, the sky view's at `:4920`); the monitors' in `CullMonitors`.
         RebuildViewDetail(half.SkyDetail, half.SkyView, half.Culling?.SkyLeafTest);
 
         long detailAt = Stopwatch.GetTimestamp();
@@ -5925,8 +5924,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         // Nested in `batches`, so it is named under it and not added to the seven parts' sum.
         _setCameraParts[7] = ("batches/marks", marks);
-    }
 
+        ViewGates = GatesOf(half);
+    }
 
     /// <summary>Sets the view the world is drawn through, without a cull volume.</summary>
     /// <param name="matrix">Sixteen floats, row major.</param>
@@ -5950,6 +5950,92 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         // path) there is no flip, so `Half` is the half last handed, which may be the one in flight.
         Lock();
         RecordWorldCamera(matrix, surfaceColours);
+    }
+
+    /// <summary>The main view <see cref="SetCamera(FreeCamera, bool)"/> last culled, which the monitor views ride on.</summary>
+    private FreeCamera? _culledCamera;
+
+    /// <inheritdoc/>
+    public void CullMonitors()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        long startAt = Stopwatch.GetTimestamp();
+        ViewHalf half = Half;
+
+        // **Every monitor view, in `DrawMonitors`' order** (B715): each active, non-dormant camera renders a whole view.
+        FreeCamera? main = _culledCamera;
+        half.MonitorCount = main is null ? 0 : MonitorCameras.Count;
+
+        for (int at = 0; main is not null && at < half.MonitorCount; at++)
+        {
+            SetMonitorCamera(MonitorAt(half, at), MonitorCameras[at], main);
+        }
+
+        // A place no camera reaches this frame forgets what it built, as the one monitor's did with no camera.
+        for (int at = half.MonitorCount; at < half.Monitors.Count; at++)
+        {
+            MonitorHalf idle = half.Monitors[at];
+
+            idle.View = null;
+            idle.Batches = null;
+            idle.Detail.Clear();
+            idle.Water.Clear();
+            idle.WaterFor = null;
+        }
+
+        // The water views the scene collates, the monitor's own first as they draw (B711): here, after both plans, so the
+        // scene's read of `Views` writes nothing the draw reads.
+        _collateMonitors.Clear();
+
+        for (int at = 0; at < half.MonitorCount; at++)
+        {
+            _collateMonitors.Add((half.Monitors[at].Water, half.Monitors[at].Collated));
+        }
+
+        WaterPlan.Collate(half.CollatedWater, _collateMonitors, half.Water, _collateCounts);
+
+        for (int at = 0; at < half.MonitorCount; at++)
+        {
+            half.Monitors[at].WaterViews = _collateCounts[at];
+        }
+
+        // **The monitor's own detail** (B711): built around its own origin, as every view's is.
+        for (int at = 0; at < half.MonitorCount; at++)
+        {
+            MonitorHalf monitor = half.Monitors[at];
+
+            RebuildViewDetail(monitor.Detail, monitor.Collated ? monitor.View : null, monitor.Cull.Drawn.LeafDrawn);
+            RebuildReflectionDetailSprites(monitor.Water);
+        }
+
+        _setCameraParts[8] = ("monitors", Stopwatch.GetTimestamp() - startAt);
+    }
+
+    /// <summary>
+    /// What this frame's view decided its render draws (<see cref="Core.Scene.ViewGates"/>), from the half
+    /// <see cref="SetCamera(FreeCamera, bool)"/> last culled: the host renders through it before the fog is handed over.
+    /// </summary>
+    public Core.Scene.ViewGates ViewGates { get; private set; } = Core.Scene.ViewGates.Drawn;
+
+    /// <summary>
+    /// The gates of a culled half, from the values its cull and water plan USED (B243). Reflective glass is not drawn
+    /// (`IsReflectiveGlassInView`, `c_func_reflective_glass.cpp:68`), so it is never in view: exact on a demo with no
+    /// non-dormant `CFuncReflectiveGlass`.
+    /// </summary>
+    private Core.Scene.ViewGates GatesOf(ViewHalf half)
+    {
+        // Not planned: no water volume in the map, or nothing to cull, so `DetermineWaterRenderInfo`'s defaults.
+        (bool eyeIn, bool cheap, bool reflect, bool refract) water = half.Water.LastWaterPlan is { } plan
+            ? (plan.EyeIn, plan.Info.CheapWater, plan.Info.Reflect, plan.Info.Refract)
+            : (false, true, false, false);
+
+        return new(
+            Frozen: _freezeFrameDraw == FreezeFrameDraw.Hold,
+            DrawMonitors: DrawMonitors,
+            Skybox3dVisible: SkyboxView.Visible(Draw3dSky, half.SkyVisible),
+            WorldFogCalls: Core.Scene.ViewGates.WorldFogCallsFor(
+                water.eyeIn, water.cheap, water.reflect, water.refract, reflectiveGlassInView: false));
     }
 
     /// <summary>The matrix overload's work, for <see cref="SetCamera(FreeCamera, bool)"/> after its flip: no lock, because
@@ -6006,7 +6092,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <summary>The parts of the last <see cref="SetCamera(FreeCamera, bool)"/>, refilled in place, so a frame allocates nothing.</summary>
     private readonly (string Part, long Ticks)[] _setCameraParts =
         [("view", 0), ("upload", 0), ("batches", 0), ("overlays", 0), ("sky", 0), ("water", 0), ("detail", 0),
-         ("batches/marks", 0)];
+         ("batches/marks", 0), ("monitors", 0)];
 
     /// <inheritdoc/>
     public IReadOnlyList<(string Part, long Ticks)> SetCameraParts => _setCameraParts;
@@ -7285,15 +7371,13 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// </remarks>
     private void DrawDecalsOf(ModelInstance instance, ComPtr<ID3D11DepthStencilState> depth)
     {
-        if (_world is null ||
-            instance.EntityIndex <= 0 ||
-            ModelDecals?.For(DecalReplay.KeyOf(instance.EntityIndex)) is not { } decals)
+        if (_world is null || instance.Decals is not { } decals)
         {
             return;
         }
 
         (AmbientCube? light, SunLight? sun, IReadOnlyList<LocalLight>? locals, bool decalLit) =
-            ModelDecals.LightFor(instance, ModelDecals);
+            ModelDecals.LightFor(instance);
 
         _world.DrawModelDecals(
             _device, _context, decals.Vertices, decals.Batches, instance.Bones?.Count ?? 0, light, sun, locals);

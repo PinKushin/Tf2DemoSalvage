@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using Microsoft.Extensions.Logging;
 
 using Tf2DemoSalvage.Render;
 using Tf2DemoSalvage.Scene;
@@ -132,7 +133,11 @@ public sealed partial class ViewerPresenter
         // has a camera of its own and no business culling against the world's.
         // **The one per-frame view setup, so this is what advances the chase camera's recovery** —
         // `CViewRender::SetUpView` computes the view once and everything downstream reads it.
-        FreeCamera viewing = _camera.ViewCameraNow(Window.Frame().DemoFrameSeconds);
+        // **Its far plane is `GetZFar`** (`view.cpp:598-622`, `:633-638`): `SetUpViews` reads the local player's fog `farz` at
+        // render start, before this frame's `RenderView`, which the host captured when it ran the frame.
+        WindowFrame frame = Window.Frame();
+        FreeCamera viewing = _camera.ViewCameraNow(frame.DemoFrameSeconds)
+            .WithFarZ(TickFeeds.MainViewFarZ(_client?.Host));
 
         _lastViewing = viewing;
 
@@ -142,24 +147,32 @@ public sealed partial class ViewerPresenter
 
         long deviceAt = Stopwatch.GetTimestamp();
 
-        // **The fog in force at this tick, from the demo** (B139) — `EnableWorldFog` runs in every
-        // view setup, so this is set beside the camera rather than once per map.
-        TickFeeds feeds = _camera.FeedsNow();
-
-        device.WorldFog = feeds.WorldFog;
-        device.SkyFog = feeds.SkyFog;
-        device.MonitorCameras = feeds.MonitorCameras;
-        device.Tonemap = feeds.Tonemap;
-
         // Above Valve, D279 (B915): the bloom amount holds while the viewer is paused, and a paused seek lands on the playthrough's.
-        WindowFrame frame = Window.Frame();
-        device.BloomHold = _pausedBloom.Next(frame.ViewerPaused, frame.Tick, _timeline, _jumps.Jumps);
+        // A frame held while its seek's jump waits (D292) keeps the bloom it had: the jump is the landing's (Fable, review 2).
+        device.BloomHold = Holding ? device.BloomHold with { Held = true } : _pausedBloom.Next(frame.ViewerPaused, frame.Tick, _client, _jumps.Jumps);
 
         // The exposure walks by game frame time and resets when the followed player changes (B514).
         device.ExposureSeconds = exposureSeconds;
         device.ObserverTarget = _camera.FollowedEntity();
 
         device.SetCamera(viewing, surfaceColours);
+
+        // **The host renders through what that view decided** (D283 group B): `CViewRender::RenderView` follows `SetUpViews`,
+        // and its freeze frame, `DrawMonitors`, 3D sky and world fog calls are this frame's view's.
+        _playback?.Render(device.ViewGates);
+        LogSnapshot(_playback);
+
+        // **The fog in force at this tick, from the demo** (B139): the host's render.
+        TickFeeds feeds = _camera.FeedsNow();
+
+        device.WorldFog = feeds.WorldFog;
+        device.ClearFogColor = feeds.ClearFogColor;
+        device.SkyFog = feeds.SkyFog;
+        device.MonitorCameras = feeds.MonitorCameras;
+        device.Tonemap = feeds.Tonemap;
+
+        // The monitors `DrawMonitors` drew, culled on the view just set, before the pose collates over them.
+        device.CullMonitors();
 
         // **Posed before the particles read a single attachment** (D221, B539): `view->OnRenderStart()` places the
         // player and the view models (cdll_client_int.cpp:2184) before `ParticleMgr()->Simulate` (`:2234`) reads
@@ -352,4 +365,34 @@ public sealed partial class ViewerPresenter
 
     /// <summary>Where a second of frames went, counted and reported once a second; the window tells it of each frame.</summary>
     public FrameReporter Frames { get; }
+
+    /// <summary>The playback snapshots already logged; <see cref="ClosePlayback"/> starts it again for the next playback.</summary>
+    private int _snapshotsLogged;
+
+    /// <summary>The line a playback snapshot's cost is logged with (B933).</summary>
+    internal const string SnapshotLine = "playback snapshot at tick";
+
+    /// <summary>
+    /// Logs the latest playback snapshot's cost once, as the copy timed it (B933): when the recorder took several between
+    /// two frames (B940), the last of them.
+    /// </summary>
+    private void LogSnapshot(Core.Scene.DemoPlayback? playback)
+    {
+        if (playback is null)
+        {
+            return;
+        }
+
+        Core.Scene.SnapshotTiming cost = playback.SnapshotCost;
+        if (cost.Taken == _snapshotsLogged)
+        {
+            return;
+        }
+
+        _snapshotsLogged = cost.Taken;
+        (double spacing, long free, long largest, double rate) = cost.Spacing;
+        _renderLog.LogInformation(
+            "{Line} {Tick} took {Milliseconds:0.0} ms, {Collections} generation 0 collections paused {Paused:0.0} ms; spacing {Spacing:0.0} s from {Free} bytes free, largest copy {Largest} bytes, replay {Rate:0.0} demo seconds a second",
+            SnapshotLine, cost.Tick, cost.Milliseconds, cost.Collections, cost.PausedMilliseconds, spacing, free, largest, rate);
+    }
 }

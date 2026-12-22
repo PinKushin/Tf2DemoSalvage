@@ -7,12 +7,12 @@ using Tf2DemoSalvage.Core.Scene;
 namespace Tf2DemoSalvage.Scene.Tests;
 
 /// <summary>
-/// Turning the timeline's players into props the draw loop can pose.
+/// Turning the demo's players into props the draw loop can pose.
 /// </summary>
 /// <remarks>
-/// **This adapter exists because OUR timeline splits players from props, not because the engine
+/// **This adapter exists because OUR host splits players from props, not because the engine
 /// does.** In Valve a player is already a `C_BaseAnimating` in the renderables list
-/// (`clientleafsystem.h:48`) and needs no conversion; `DemoTimeline.PlayerTracks` is separate from
+/// (`clientleafsystem.h:48`) and needs no conversion; `DemoHost.PlayersInto` is separate from
 /// `Props` because a player's model is never networked — it is resolved from the installed game by
 /// `CTFPlayerClassShared::GetModelName`.
 ///
@@ -35,6 +35,30 @@ public sealed class PlayerPropsTests
         drawn[0].ModelPath.ShouldBe("models/player/soldier.mdl");
         drawn[0].EntityIndex.ShouldBe(3);
         drawn[0].Kind.ShouldBe(SceneModelKind.Studio);
+    }
+
+    /// <summary>
+    /// A player is drawn as `C_TFPlayer` left him after `UpdateClientSideAnimation` (`c_tf_player.cpp:4275-4303`): his
+    /// sequence, cycle, pose parameters, the anim state's overlays, `m_angRender` and his bone state. A host pose of another
+    /// model is not his and is not taken: its sequences number another file.
+    /// </summary>
+    [TestCase("models/player/soldier.mdl", true)]
+    [TestCase("models/player/medic.mdl", false)]
+    public void Add_APlayerTheHostPosed_IsDrawnAsTheHostPosedHimOnHisOwnModel(string hostModel, bool taken)
+    {
+        List<SceneProp> drawn = [];
+        SceneAnimationLayer layer = new(1, 9, 0.5f, 1f, PrevCycle: 0.25f);
+        PlayerBoneState bones = new([], 0.5f);
+        HostPlayerPose host = new(hostModel, 7, 0.25f, [0.5f, 0.75f], [layer], (10f, 123f, 30f)) { Bones = bones };
+
+        PlayerProps.Add([Soldier() with { Yaw = 45f, HostPose = host }], drawn, new Appearance(), NoParts);
+
+        ScenePose pose = drawn.ShouldHaveSingleItem().Pose;
+        (pose.Sequence, pose.Cycle, string.Join(' ', pose.PoseParameters), string.Join(' ', pose.Layers), (pose.Pitch, pose.Yaw, pose.Roll), pose.HostBones)
+            .ShouldBe(
+                taken
+                    ? (7, 0.25f, "0.5 0.75", layer.ToString(), (10f, 123f, 30f), bones)
+                    : (0, 0f, string.Empty, string.Empty, (0f, 45f, 0f), null));
     }
 
     /// <remarks>
@@ -166,157 +190,6 @@ public sealed class PlayerPropsTests
     }
 
     [Test]
-    public void Add_ATauntGesture_CarriesTheSequenceTheSceneNames()
-    {
-        // **The wire names a compiled scene, and only the installed game holds the sequence inside
-        // it** (B351). The timeline can go no further than the filename, so this adapter is where a
-        // taunt becomes something a model can look up.
-        List<SceneProp> drawn = [];
-
-        PlayerProps.Add(
-            [Taunting("scenes/player/soldier/low/taunt_laugh.vcd")],
-            drawn,
-            new Appearance { Taunt = OneShot },
-            NoParts);
-
-        SceneGesture taunt = drawn.ShouldHaveSingleItem().Pose.Gestures.ShouldHaveSingleItem();
-
-        taunt.Slot.ShouldBe(GestureSlot.Vcd);
-        taunt.Taunt.ShouldNotBeNull().Gestures.ShouldHaveSingleItem().Sequence.ShouldBe("taunt_laugh");
-
-        // The scene's name survives, because it is what the recording said and the resolution is a
-        // reading of it rather than a replacement.
-        taunt.SceneName.ShouldBe("scenes/player/soldier/low/taunt_laugh.vcd");
-    }
-
-    [Test]
-    public void Add_AStoppedLoopingTaunt_DropsIt()
-    {
-        // **A high-five pose ends the moment it is released**, because
-        // `C_TFPlayer::StopGestureSceneEvent` resets the VCD slot for a scene containing a `LOOP`
-        // (`c_tf_player.cpp:9505`).
-        List<SceneProp> drawn = [];
-
-        PlayerProps.Add(
-            [Taunting("scenes/player/scout/low/taunt_hi5_start.vcd", stoppedSeconds: 4d)],
-            drawn,
-            new Appearance { Taunt = Looping },
-            NoParts);
-
-        drawn.ShouldHaveSingleItem().Pose.Gestures.ShouldBeNull();
-    }
-
-    [Test]
-    public void Add_AStoppedOneShotTaunt_KeepsIt()
-    {
-        // **The other half of the same rule, and the reason it exists at all.** The engine's own
-        // comment: *"The ResetGestureSlot call will prevent people from doing running taunts (which
-        // they like to do), so let's only reset the gesture slot if the scene contains a loop."* Same
-        // input, no loop in the scene, opposite answer — which is what makes the test above a
-        // statement about the loop rather than about the stop.
-        List<SceneProp> drawn = [];
-
-        PlayerProps.Add(
-            [Taunting("scenes/player/soldier/low/taunt_laugh.vcd", stoppedSeconds: 4d)],
-            drawn,
-            new Appearance { Taunt = OneShot },
-            NoParts);
-
-        drawn.ShouldHaveSingleItem().Pose.Gestures.ShouldNotBeNull().ShouldHaveSingleItem();
-    }
-
-    /// <summary>A scene staging one gesture and never folding its clock back.</summary>
-    private static SceneTaunt OneShot =>
-        new([new SceneTauntGesture(0f, "taunt_laugh")], LoopsFrom: -1f, LoopsAt: -1f);
-
-    /// <summary>A scene that stages a gesture and then loops over it, as a held pose does.</summary>
-    private static SceneTaunt Looping =>
-        new([new SceneTauntGesture(0f, "taunt_highFiveStart")], LoopsFrom: 0.5f, LoopsAt: 2.5f);
-
-    [Test]
-    public void Add_ATauntWhoseSceneNamesNoSequence_DropsIt()
-    {
-        // **The engine abandons it rather than substituting** — `if ( info->m_nSequence < 0 ) return
-        // false;` (`c_tf_player.cpp:9457`). Keeping it would leave a gesture nothing can resolve
-        // sitting in the VCD slot, holding it against the next taunt.
-        //
-        // This is also every taunt on a machine with no TF2: the sequence genuinely cannot be named.
-        List<SceneProp> drawn = [];
-
-        PlayerProps.Add(
-            [Taunting("scenes/Player/Heavy/low/SandwichTaunt01.vcd")],
-            drawn,
-            new Appearance(),
-            NoParts);
-
-        drawn.ShouldHaveSingleItem().Pose.Gestures.ShouldBeNull();
-    }
-
-    [Test]
-    public void Add_ASceneStagingNoGesture_DropsIt()
-    {
-        // **An EMPTY plan is not the same as no plan**, and both drop the gesture. A voice line is
-        // all `SPEAK` and flex — measured, the Heavy's `SandwichTaunt01.vcd` has event types
-        // `[5, 2]` — so the archive answers, and what it answers is "this scene animates nothing".
-        List<SceneProp> drawn = [];
-
-        PlayerProps.Add(
-            [Taunting("scenes/Player/Heavy/low/SandwichTaunt01.vcd")],
-            drawn,
-            new Appearance { Taunt = new SceneTaunt([], LoopsFrom: -1f, LoopsAt: -1f) },
-            NoParts);
-
-        drawn.ShouldHaveSingleItem().Pose.Gestures.ShouldBeNull();
-    }
-
-    [Test]
-    public void Add_AnOrdinaryGestureBesideATaunt_KeepsBoth()
-    {
-        // **The copy this makes must not lose what came before the taunt.** A reload and a taunt can
-        // hold different slots at once, and a rewrite that starts its list at the scene-carrying
-        // gesture would silently drop every gesture ahead of it.
-        List<SceneProp> drawn = [];
-
-        SceneGesture reload = new(
-            GestureSlot.AttackAndReload, "ACT_MP_RELOAD_STAND", null, AutoKill: true, 0d);
-
-        SceneGesture taunt = new(
-            GestureSlot.Vcd, null, null, AutoKill: true, 0d,
-            SceneName: "scenes/player/soldier/low/taunt_laugh.vcd");
-
-        PlayerProps.Add(
-            [Soldier() with { Gestures = [reload, taunt] }],
-            drawn,
-            new Appearance { Taunt = OneShot },
-            NoParts);
-
-        IReadOnlyList<SceneGesture> kept =
-            drawn.ShouldHaveSingleItem().Pose.Gestures.ShouldNotBeNull();
-
-        kept.Count.ShouldBe(2);
-        kept[0].ActivityName.ShouldBe("ACT_MP_RELOAD_STAND");
-        kept[1].Taunt.ShouldNotBeNull().Gestures.ShouldHaveSingleItem().Sequence
-            .ShouldBe("taunt_laugh");
-    }
-
-    /// <summary>A soldier playing one taunt scene and nothing else.</summary>
-    private static ScenePlayer Taunting(string scene, double? stoppedSeconds = null) =>
-        Soldier() with
-        {
-            Gestures =
-            [
-                new SceneGesture(
-                    GestureSlot.Vcd,
-                    null,
-                    null,
-                    AutoKill: true,
-                    0d,
-                    SceneName: scene,
-                    StoppedSeconds: stoppedSeconds),
-            ],
-        };
-
-    [Test]
     public void Add_APlayerOnNoTeam_AddsNothing()
     {
         // **The control that keeps the spectators out.** A SourceTV camera and every spectator is a
@@ -375,7 +248,7 @@ public sealed class PlayerPropsTests
     {
         // **Yaw only.** The server feeds pitch to the animation state to aim the torso, not to tip
         // the body (`tf_player.cpp:2689`). Rolling a player by their view lays them on their side
-        // every time they look up, and the eye pitch still has to arrive for `body_pitch`.
+        // every time they look up.
         List<SceneProp> drawn = [];
 
         PlayerProps.Add([Soldier() with { Yaw = 90f, EyePitch = -45f }], drawn, new Appearance(), NoParts);
@@ -383,7 +256,6 @@ public sealed class PlayerPropsTests
         drawn[0].Pose.Pitch.ShouldBe(0f);
         drawn[0].Pose.Roll.ShouldBe(0f);
         drawn[0].Pose.Yaw.ShouldBe(90f);
-        drawn[0].Pose.EyePitch.ShouldBe(-45f);
     }
 
     /// <remarks>
@@ -401,7 +273,7 @@ public sealed class PlayerPropsTests
             [Soldier() with
             {
                 X = 10f, Y = 20f, Z = 30f, CustomModel = custom, CustomModelOffset = (1f, -2f, 30f),
-                RenderPitch = 7f, RenderRoll = -9f,
+                HostPose = new HostPlayerPose(custom ?? "models/player/soldier.mdl", 0, 0f, [], [], (7f, 0f, -9f)),
             }],
             drawn, new Appearance(), NoParts);
 
@@ -409,54 +281,19 @@ public sealed class PlayerPropsTests
         (pose.X, pose.Y, pose.Z, pose.Pitch, pose.Roll).ShouldBe((x, y, z, 7f, -9f));
     }
 
-    [Test]
-    public void Add_APlayerHoldingAWeapon_CarriesItsSuffix()
-    {
-        // Resolved where the player is known and used a pass later where the model is, so it has to
-        // survive the conversion rather than being looked up again.
-        List<SceneProp> drawn = [];
-
-        PlayerProps.Add([Soldier() with { WeaponClass = "tf_weapon_rocketlauncher" }], drawn, new Appearance(), NoParts);
-
-        drawn[0].Pose.Slot.ShouldBe("PRIMARY");
-    }
-
-    [Test]
-    public void Add_APlayerHoldingAnItem_AsksForTheRoleWithThatItem()
-    {
-        // **The hop B105's residual was missing**: `GetActivityWeaponRole` lets the item's `anim_slot` replace the
-        // script (tf_weaponbase.cpp:4189-4197), and the item is `m_iItemDefinitionIndex` on the weapon the timeline
-        // already carries — so the pose's role is only right if the player's item reaches the question. The test above,
-        // a weapon with no item, is the control: it keeps the script's answer.
-        List<SceneProp> drawn = [];
-
-        PlayerProps.Add([Soldier() with { WeaponClass = "CTFShovel", WeaponItem = FryingPan }], drawn, new Appearance(), NoParts);
-
-        drawn[0].Pose.Slot.ShouldBe("MELEEALLCLASS");
-    }
-
     /// <remarks>
-    /// **A gesture is translated with the holder it started under, not the pose's** (B619): here the pose holds the
-    /// rocket launcher and the gesture began under the Frying Pan, whose `anim_slot` the pose test above resolves.
+    /// **The item decides the role the weapon's script would have** (B105, B619): `GetActivityWeaponRole` lets the item's
+    /// `anim_slot` replace the script (`tf_weaponbase.cpp:4189-4197`). The rocket launcher keeps the script's PRIMARY, the
+    /// control; the Frying Pan's is MELEE_ALLCLASS. No weapon known to a role translates with PRIMARY.
     /// </remarks>
-    [Test]
-    public void Add_AGestureStartedUnderAnotherWeapon_CarriesThatWeaponsTranslation()
+    [TestCase("tf_weapon_rocketlauncher", null, "ACT_MP_RUN_PRIMARY")]
+    [TestCase("CTFShovel", FryingPan, "ACT_MP_RUN_MELEE_ALLCLASS")]
+    [TestCase(null, null, "ACT_MP_RUN_PRIMARY")]
+    public void TranslateActivity_TheHoldersWeaponAndItem_PickTheTable(string? weapon, int? item, string expected)
     {
-        List<SceneProp> drawn = [];
-        SceneGesture reload = new(
-            GestureSlot.AttackAndReload,
-            "ACT_MP_RELOAD_STAND",
-            null,
-            AutoKill: true,
-            1d,
-            Holder: new GestureHolder("CTFShovel", FryingPan, PlayerActivityOverride.None, false, SoldierClass, SceneTeams.Red));
+        GestureHolder holder = new(weapon, item, PlayerActivityOverride.None, false, SoldierClass, SceneTeams.Red);
 
-        PlayerProps.Add(
-            [Soldier() with { WeaponClass = "tf_weapon_rocketlauncher", Gestures = [reload] }], drawn, new Appearance(), NoParts);
-
-        drawn[0].Pose.Slot.ShouldBe("PRIMARY", "the control: the pose translates with the weapon held now");
-        drawn[0].Pose.Gestures.ShouldNotBeNull().ShouldHaveSingleItem().Translation.ShouldNotBeNull().Slot
-            .ShouldBe("MELEEALLCLASS");
+        PlayerProps.TranslateActivity(holder, "ACT_MP_RUN", new Appearance(), null).ShouldBe(expected);
     }
 
     /// <summary>
@@ -550,11 +387,8 @@ public sealed class PlayerPropsTests
         public string? Hands(int playerClass) =>
             playerClass == SoldierClass ? "models/weapons/c_models/c_soldier_arms.mdl" : null;
 
-        /// <summary>What every scene resolves to, so a taunt needs no installed archive (B351).</summary>
-        public SceneTaunt? Taunt { get; init; }
-
         /// <inheritdoc/>
-        public SceneTaunt? TauntForScene(string scene) => Taunt;
+        public SceneTaunt? TauntForScene(string scene) => null;
 
         // Nothing, so these tests keep measuring what they were written to measure — the wardrobe
         // half is `PlayerBodygroupWiringTests`, with a stub of its own.

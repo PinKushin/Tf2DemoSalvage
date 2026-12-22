@@ -15,64 +15,27 @@ namespace Tf2DemoSalvage.Core.Scene;
 public sealed class EntityDormancy
 {
     private readonly Dictionary<int, List<(int From, int To)>> _spans = [];
-    private readonly Dictionary<int, List<int>> _deletes = [];
     private readonly Dictionary<int, int> _serials = [];
-
-    /// <summary>How many ends the entity index has had, for a test or a diagnostic.</summary>
-    /// <param name="entityIndex">The entity index.</param>
-    /// <returns>The count of recorded deletes.</returns>
-    public int DeleteCount(int entityIndex) => _deletes.TryGetValue(entityIndex, out List<int>? deletes) ? deletes.Count : 0;
-
-    /// <summary>The first tick after <paramref name="tick"/> the entity at this index was deleted, or null — the end of its life.</summary>
-    /// <param name="entityIndex">The entity index.</param>
-    /// <param name="tick">The tick to look after; a delete AT it is not after it (see the conformance test).</param>
-    /// <returns>The delete's tick; an index used again after it is another entity.</returns>
-    public int? DeletedAfter(int entityIndex, int tick)
-    {
-        if (_deletes.TryGetValue(entityIndex, out List<int>? deletes))
-        {
-            foreach (int at in deletes)
-            {
-                if (at > tick)
-                {
-                    return at;
-                }
-            }
-        }
-
-        return null;
-    }
 
     /// <summary>Notes what one snapshot said of one entity.</summary>
     /// <param name="entityIndex">The entity.</param>
     /// <param name="update">What the snapshot said.</param>
     /// <param name="tick">The tick it arrived on.</param>
     /// <param name="serial">Its serial number when the snapshot sent one; an enter with a new serial is a new entity in an old slot.</param>
-    public void Observe(int entityIndex, EntityUpdateType update, int tick, int serial = -1)
+    /// <returns>Whether the snapshot ended the entity the slot held: a delete, or an enter under a new serial.</returns>
+    public bool Observe(int entityIndex, EntityUpdateType update, int tick, int serial = -1)
     {
         // **A slot reused without a delete between is still the old entity's end** — the serial says which entity it is.
+        bool ended = update == EntityUpdateType.Delete;
+
         if (update == EntityUpdateType.Enter && serial >= 0)
         {
             if (_serials.TryGetValue(entityIndex, out int was) && was != serial)
             {
-                Observe(entityIndex, EntityUpdateType.Delete, tick);
+                ended = Observe(entityIndex, EntityUpdateType.Delete, tick);
             }
 
             _serials[entityIndex] = serial;
-        }
-
-        if (update == EntityUpdateType.Delete)
-        {
-            if (!_deletes.TryGetValue(entityIndex, out List<int>? deletes))
-            {
-                _deletes[entityIndex] = deletes = [];
-            }
-
-            // Once a tick: a snapshot's delete and the same slot entered under a new serial are one end.
-            if (deletes.Count == 0 || deletes[^1] != tick)
-            {
-                deletes.Add(tick);
-            }
         }
 
         if (update == EntityUpdateType.Leave)
@@ -87,7 +50,7 @@ public sealed class EntityDormancy
                 spans.Add((tick, int.MaxValue));
             }
 
-            return;
+            return ended;
         }
 
         if (update is EntityUpdateType.Enter or EntityUpdateType.Delete &&
@@ -96,6 +59,8 @@ public sealed class EntityDormancy
         {
             open[^1] = (open[^1].From, tick);
         }
+
+        return ended;
     }
 
     /// <summary>Whether an entity was dormant at a tick.</summary>

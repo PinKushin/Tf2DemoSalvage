@@ -60,23 +60,16 @@ internal static class SyntheticProp
     /// </remarks>
     public const int Effects = 0x050;
 
-    /// <summary>The prop's pose at a tick, read the way the renderer reads it.</summary>
-    /// <param name="timeline">A timeline built from one of this fixture's demos.</param>
-    /// <param name="at">The tick to sample.</param>
+    /// <summary>The prop's pose in the frame at a tick, read the way the renderer reads it.</summary>
+    /// <param name="played">One of this fixture's demos.</param>
+    /// <param name="at">The playback tick.</param>
     /// <returns>The prop's pose.</returns>
     /// <exception cref="InvalidOperationException">The prop was not drawn at that tick.</exception>
-    /// <remarks>
-    /// **Shared rather than copied**: `MinigunStateWiringTests` carried this as a private helper until
-    /// a second wiring suite needed exactly the same lookup (B391).
-    /// </remarks>
-    public static ScenePose PoseAt(DemoTimeline timeline, double at)
+    public static ScenePose PoseAt(PlayedDemo played, int at)
     {
-        ArgumentNullException.ThrowIfNull(timeline);
+        ArgumentNullException.ThrowIfNull(played);
 
-        List<SceneProp> drawn = [];
-        timeline.PropsAt(at, drawn);
-
-        foreach (SceneProp prop in drawn)
+        foreach (SceneProp prop in played.PropsAt(at))
         {
             if (prop.EntityIndex == PropEntityIndex)
             {
@@ -202,7 +195,7 @@ internal static class SyntheticProp
     /// **The engine keeps the object and the restatement names no model** (B880 review 8): `CL_CopyNewEntity` keeps a
     /// same-serial object and decodes only what its buffers name (installed engine.dll, PE stamp `0x6AC41507`,
     /// `FUN_180088f40`, `RecvTable_Decode` `FUN_18018b740`), so the prop keeps its origin, and model index 0 is no model
-    /// (`ModelPrecache.Path(0)` is null). `DemoTimeline.RecordProp` returns before recording a pose — an update the engine
+    /// (`ModelPrecache.Path(0)` is null). `DemoHost.RecordProp` returns before recording a pose — an update the engine
     /// still runs `PreDataUpdate` for (`c_baseentity.cpp:2198`). Review 7's version restated the model and relied on this
     /// reader forgetting the origin from a baseline it did not hold (B896), a forget the engine never makes; until review 7
     /// it was a FULL packet, whose `Enter` is a new object and compares no parity (B877, B346). The parameter keeps its

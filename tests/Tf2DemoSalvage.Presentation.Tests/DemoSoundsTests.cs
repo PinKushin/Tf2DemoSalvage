@@ -50,6 +50,24 @@ public sealed class DemoSoundsTests
         DemoSounds.ToPrecache(["a.wav", "b.wav"], Soundscape()).First().ShouldBe("a.wav");
     }
 
+    /// <remarks>
+    /// `CSoundEmitterSystem::PrecacheScriptSound` (SoundEmitterSystem.cpp:397-432): a script precaches every wave
+    /// (`InternalPrecacheWaves`), a name no script declares is precached as a wave only when it names a `.wav` or `.mp3`,
+    /// and anything else precaches nothing.
+    /// </remarks>
+    [Test]
+    public void Waves_AScriptAWaveAndAnUnknownName_AreTheScriptsWavesThenTheWave()
+    {
+        System.Collections.Generic.Dictionary<string, SoundScriptEntry> scripts = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Test.Boom"] = new SoundScriptEntry(
+                "Test.Boom", 1, new SoundRange(1f, 1f), new SoundRange(100f, 100f), new SoundRange(75f, 75f), ["a.wav", "b.wav"]),
+        };
+
+        DemoSounds.Waves(["test.boom", "raw/c.WAV", "d.mp3", "Nobody.Declares"], scripts)
+            .ShouldBe(["a.wav", "b.wav", "raw/c.WAV", "d.mp3"]);
+    }
+
     private static SoundscapeSystem Soundscape() =>
         new(new ActiveLoops(), _ => null, NullLogger.Instance);
 }

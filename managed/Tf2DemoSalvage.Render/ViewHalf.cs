@@ -54,6 +54,9 @@ internal sealed class ViewHalf
     /// <summary>What the eye's leaf could see of the sky.</summary>
     public SkyboxVisibility SkyVisible { get; set; }
 
+    /// <summary>Whether <c>ViewDrawScene</c> clears this view to the fog colour (<see cref="WorldRenderer.ClearsMainViewToFog"/>).</summary>
+    public bool ClearsToFog { get; set; }
+
     /// <summary>Where the cull's camera stood: the 2D sky's centre.</summary>
     public (float X, float Y, float Z) Eye { get; set; }
 
@@ -179,10 +182,9 @@ internal sealed class ViewHalf
 /// <param name="Fullbright"><c>mat_fullbright</c>.</param>
 /// <param name="Debug">The debug views.</param>
 /// <param name="Phong"><c>mat_phong</c>.</param>
-/// <param name="Fog">The main view's fog.</param>
+/// <remarks>Without the fog, which the draw takes from the half's feeds: the host renders it after the cull (D283 group B).</remarks>
 internal readonly record struct CameraUpload(
-    float[] Matrix, bool Colours, bool Specular, Fullbright Fullbright, DebugModes Debug, bool Phong,
-    Tf2DemoSalvage.Core.Scene.SceneFog? Fog);
+    float[] Matrix, bool Colours, bool Specular, Fullbright Fullbright, DebugModes Debug, bool Phong);
 
 /// <summary>What the game thread fed the device for one frame, as the draw of that frame reads it (finding 98 §9 step 4).</summary>
 /// <remarks>Taken whole at the hand-off (<see cref="ViewHalves.Hand"/>), so a setter for the next frame never reaches a draw
@@ -199,10 +201,12 @@ internal readonly record struct CameraUpload(
 /// first, as <c>SetObserverTarget</c>'s <c>ResetToneMapping( 1.0 )</c> did on the game thread.</param>
 /// <param name="FreezeFrame">Whether the frame is drawn, taken or held (B738).</param>
 /// <param name="Bloom">Whether the bloom amount holds, the viewer being paused (D279, B915).</param>
+/// <param name="ClearFogColor">The render context's fog colour <c>SetClearColorToFogColor</c> reads, or null.</param>
 internal readonly record struct DrawFeeds(
     bool Specular, Fullbright Fullbright, DebugModes Debug, bool Phong,
     Tf2DemoSalvage.Core.Scene.SceneFog? WorldFog, Tf2DemoSalvage.Core.Scene.SceneFog? SkyFog,
     Tf2DemoSalvage.Core.Scene.SceneTonemap Tonemap,
     float ExposureSeconds, bool ResetToneMapping,
     Tf2DemoSalvage.Scene.FreezeFrameDraw FreezeFrame = Tf2DemoSalvage.Scene.FreezeFrameDraw.Normal,
-    Tf2DemoSalvage.Scene.BloomHold Bloom = default);
+    Tf2DemoSalvage.Scene.BloomHold Bloom = default,
+    (float Red, float Green, float Blue)? ClearFogColor = null);

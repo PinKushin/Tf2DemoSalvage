@@ -112,7 +112,7 @@ public readonly record struct RagdollAppearance(string? Model, int? Skin, string
     /// - **The live-player branch is done through the corpse** (B763). The engine prefers
     ///   `pPlayer->GetPlayerClass()->GetModelName()` over `m_iClass` when the player is still around and is not a spy
     ///   being drawn disguised. Both routes end at the same class table except for a custom player model
-    ///   (`m_iszCustomModel`, `tf_playerclass_shared.cpp:136`), which the timeline captures at death as
+    ///   (`m_iszCustomModel`, `tf_playerclass_shared.cpp:136`), which the host captures at death as
     ///   <see cref="SceneRagdoll.CustomModel"/>.
     /// - **`m_nBody`**, which the engine copies WHOLE from the player: `m_nBody = pPlayer->GetBody()`
     ///   under `if ( !m_bFeignDeath || m_bWasDisguised )` (`c_tf_player.cpp:790-793`). It needs the

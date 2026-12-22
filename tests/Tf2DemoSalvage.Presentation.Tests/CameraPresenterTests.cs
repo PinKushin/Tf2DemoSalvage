@@ -29,25 +29,30 @@ public sealed class CameraPresenterTests
     private const int BothAlive = 20;
     private const int FirstDead = 60;
 
-    private static DemoTimeline SourceTv() => DemoTimeline.Build(SyntheticPlayer.DemoOfPlayersOverTicks(
+    private static DemoMoments SourceTv() => Hosted.Build(SyntheticPlayer.DemoOfPlayersOverTicks(
         0.015f,
         (10, [(First, 100f, Alive), (Second, 400f, Alive)]),
         (40, [(First, 110f, Dead), (Second, 400f, Alive)]),
         (80, [(First, 110f, Dead), (Second, 410f, Alive)])));
 
-    private static DemoTimeline Pov() => DemoTimeline.Build(SyntheticPlayer.DemoWithRecordedViews(
+    private static DemoMoments Pov() => Hosted.Build(SyntheticPlayer.DemoWithRecordedViews(
         (0, (0f, 0f, 64f)), (200, (0f, 0f, 64f))));
 
-    private static (CameraPresenter Camera, FakeLoadView Window, SpectatorView Spectator) Camera(DemoTimeline? timeline, int tick = BothAlive)
+    private static (CameraPresenter Camera, FakeLoadView Window, SpectatorView Spectator) Camera(
+        DemoMoments? played, int tick = BothAlive, System.Func<Core.Net.ServerConVars?>? server = null)
     {
+        // The camera reads the client where the frame drawn left it.
+        played?.Run(tick, playing: true);
+
         FakeLoadView window = new() { Window = new CameraWindow(tick, tick, 1280, 720, false) };
         SpectatorView spectator = new(NullLogger.Instance)
         {
-            Eyes = timeline is null ? null : new TimelineEyes(timeline, new DemoPlayer(timeline)),
+            Eyes = played is null ? null : new DemoEyes(played),
         };
 
         CameraPresenter camera = new(
-            window, spectator, NullLoggerFactory.Instance, () => window.Window, () => timeline, static () => null, static () => new ViewerSettings());
+            window, spectator, NullLoggerFactory.Instance, () => window.Window, () => played, server ?? (static () => null), static () => null,
+            static () => new ViewerSettings());
 
         return (camera, window, spectator);
     }
@@ -67,7 +72,7 @@ public sealed class CameraPresenterTests
     [Test]
     public void EnterCamera_WithNobodyToFollow_SaysWhyAndLeavesTheModeAlone()
     {
-        (CameraPresenter camera, FakeLoadView window, _) = Camera(timeline: null);
+        (CameraPresenter camera, FakeLoadView window, _) = Camera(played: null);
 
         camera.EnterCamera(CameraMode.ThirdPerson).ShouldBeTrue("the key was the camera's whether or not it could be entered");
 
@@ -123,12 +128,14 @@ public sealed class CameraPresenterTests
     [Test]
     public void EffectiveMode_InTheEyesOfADeadTarget_IsTheChaseWhileTheModeAskedForStays()
     {
-        (CameraPresenter camera, FakeLoadView window, SpectatorView spectator) = Camera(SourceTv());
+        DemoMoments played = SourceTv();
+        (CameraPresenter camera, FakeLoadView window, SpectatorView spectator) = Camera(played);
         spectator.Spectating = First;
         camera.ToggleFirstPerson();
 
         camera.EffectiveMode.ShouldBe(CameraMode.FirstPerson, "the control: alive at this tick");
 
+        played.Run(FirstDead, playing: true);
         window.Window = new CameraWindow(FirstDead, FirstDead, 1280, 720, false);
 
         camera.Mode.ShouldBe(CameraMode.FirstPerson);
@@ -194,6 +201,7 @@ public sealed class CameraPresenterTests
         (CameraPresenter camera, FakeLoadView window, SpectatorView spectator) = Camera(SourceTv());
 
         camera.DemoOpening(spectateWho: "2");
+        camera.FindSpectated();
 
         spectator.Spectating.ShouldBe(Second);
         camera.Mode.ShouldBe(CameraMode.FirstPerson, "naming somebody is asking to watch them");
@@ -206,6 +214,7 @@ public sealed class CameraPresenterTests
         (CameraPresenter camera, FakeLoadView window, SpectatorView spectator) = Camera(SourceTv());
 
         camera.DemoOpening(spectateWho: "nobody by this name");
+        camera.FindSpectated();
 
         spectator.Spectating.ShouldBeNull();
         camera.Mode.ShouldBe(CameraMode.Free);
@@ -230,7 +239,7 @@ public sealed class CameraPresenterTests
     [Test]
     public void DemoOpened_OfAPointOfViewDemoNotYetInItsEyes_EntersThem()
     {
-        (CameraPresenter camera, FakeLoadView window, _) = Camera(Pov());
+        (CameraPresenter camera, FakeLoadView window, _) = Camera(Hosted.Build(SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true)), tick: 105);
 
         camera.Mode.ShouldBe(CameraMode.Free, "the control: nothing told the camera a demo was opening");
 
@@ -306,23 +315,24 @@ public sealed class CameraPresenterTests
     }
 
     /// <remarks>
-    /// **The free camera flies at the server's speeds as of the shown tick** (B848): `FullNoClipMove` reads `sv_maxspeed`
-    /// and `sv_specspeed` on every move (`gamemovement.cpp:2260`), and the client applies each `net_SetConVar` as its
-    /// packet is read. The server quadrupled the ceiling at tick 30: a frame at tick 20 moves Valve's 96 units in a
-    /// tenth of a second, one at tick 40 moves 384, and back at tick 20 it is 96 again.
+    /// **The free camera flies at the server's speeds as they stand at each move** (B848): `FullNoClipMove` reads
+    /// `sv_maxspeed` and `sv_specspeed` on every move (`gamemovement.cpp:2260`), and the client applies each `net_SetConVar`
+    /// as its packet is read. Before the demo player has read anything a move is Valve's 96 units in a tenth of a second;
+    /// once the server quadrupled the ceiling it is 384; and with no demo it is 96 again.
     /// </remarks>
     [Test]
-    public void Fly_BeforeAndAfterTheServerRaisedItsSpeeds_MovesAtEachTicksSpeed()
+    public void Fly_BeforeAndAfterTheServerRaisedItsSpeeds_MovesAtTheSpeedInForce()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithMessagesAt(
-            (30, [new Core.Net.SetConVarMessage([new("sv_maxspeed", "640"), new("sv_specspeed", "6")])])));
-        (CameraPresenter camera, FakeLoadView window, _) = Camera(timeline, tick: 20);
+        Core.Net.ServerConVars raised = new();
+        raised.Apply(new Core.Net.SetConVarMessage([new("sv_maxspeed", "640"), new("sv_specspeed", "6")]));
+        Core.Net.ServerConVars? server = null;
+        (CameraPresenter camera, _, _) = Camera(SourceTv(), server: () => server);
         camera.Free.Angles = (0f, 0f);
         System.Collections.Generic.List<float> moved = [];
 
-        foreach (int tick in (int[])[20, 40, 20])
+        foreach (Core.Net.ServerConVars? read in (Core.Net.ServerConVars?[])[null, raised, null])
         {
-            window.Window = new CameraWindow(tick, tick, 1280, 720, false);
+            server = read;
             float before = camera.Free.Origin?.X ?? 0f;
             camera.Fly(static () => new FlightInput(Forward: 1f, Right: 0f, Up: 0f, Walk: false), FreeCameraController.MaximumFrameSeconds);
             moved.Add(camera.Free.Origin!.Value.X - before);

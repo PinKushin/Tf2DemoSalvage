@@ -18,6 +18,29 @@ alongside the decoded text is what makes a byte-identical round trip possible. T
 pattern that recurs for sounds, coordinates and entity indices; see
 [07-writing-demos.md](07-writing-demos.md).
 
+## An update reads its payloads at the width the table was created with
+
+`svc_CreateStringTable` says whether a table's user data is a fixed width and how many bits it is.
+`svc_UpdateStringTable` does not say it again: an update names its table by creation order, and the
+engine reads each payload at the width it stored at create. This parser read every update as
+variable-size user data, a 14-bit byte count then the bytes, for every table (B962).
+
+**Arithmetic settles it on a real demo.** On `demostf-cp_process_f12-2026-08-08-2207`, `DynamicModels`
+is created with `max=2048` and `userbits=1`, and a one-entry update to it is 15 bits: 1 (index does
+not follow) + 11 (explicit index, `log2 2048`) + 1 (no new text) + 1 (has data) + 1 (the fixed bit).
+The variable-size reading needs 14 bits for the length alone, so it ran out and reported "entry
+decode failed" on all 75 updates (115 entries) of that table. **Evidence class: arithmetic, then
+measured** (no undecoded update on that demo after the fix). The engine's `CNetworkStringTable` is
+not in the published SDK.
+
+**Why nobody saw it.** `DynamicModels` names the models of items precached after signon: a cosmetic
+whose model index is negative names its slot there (`docs/memory/negative-model-indices-are-dynamic.md`).
+Every cosmetic whose model was precached after signon resolved to no model, on the host and on the
+timeline alike. The viewer drew it anyway, through its item-schema fallback, which takes the item's
+own model when the entity names none. So the picture looked right and the decode was wrong. Two
+readers that fail the same way agree, so a differential between them could not find it either; what
+found it was asking why an entity the host should draw had no model at all.
+
 ## The 64 KiB cap is the writer's, not the parser's
 
 **Established by a control, not by reasoning.** A large schema appeared to be truncated at 64 KiB,

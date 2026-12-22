@@ -41,7 +41,24 @@ public sealed class LoadedMap
         Lighting = lighting;
         Problem = problem;
         _game = game;
+        _decalFaces = new Lazy<DecalWorld>(() => level.Leaves is { } tree && level.LeafFaces is { } leafFaces
+            ? DecalWorld.From(tree, leafFaces, level.Surfaces, level.Terrain)
+            : DecalWorld.Empty);
+        DecalAssets = assets is null
+            ? null
+            : new DecalAssets(assets.DecalMaterials, assets.Shaders, assets.Lightmaps.Rectangles, assets.PlacedProps);
     }
+
+    private readonly Lazy<DecalWorld> _decalFaces;
+
+    /// <summary>
+    /// The map as `R_DecalShoot` and `R_LightVec` walk it, built once on first use: the drawn host, the walk ahead's and the
+    /// frame's light all read it, on two threads.
+    /// </summary>
+    public DecalWorld DecalFaces => _decalFaces.Value;
+
+    /// <summary>What a decal is placed with of the map's assets; null when they would not load.</summary>
+    public DecalAssets? DecalAssets { get; }
 
     private readonly GameContent _game;
 
@@ -65,23 +82,14 @@ public sealed class LoadedMap
     /// <summary>What light this map casts, which the models and the asset loader both ask.</summary>
     public LevelLighting Lighting { get; }
 
-    /// <summary>Every tracer the demo's shots draw on this map, in fire order (B415).</summary>
-    public IReadOnlyList<ShotTracer> Tracers { get; private init; } = [];
-
-    /// <summary>Every bullet the world stopped, in fire order — each a candidate for a decal (B415).</summary>
-    public IReadOnlyList<ShotImpact> Impacts { get; private init; } = [];
-
-    /// <summary>Every arrow a bolt left standing on this map, in tick order (B415).</summary>
-    public IReadOnlyList<StuckArrow> Arrows { get; private init; } = [];
+    /// <summary>What the client's shots trace against as they fire (<see cref="ClientShots"/>); null for a map read without one.</summary>
+    public ShotWorld? Shots { get; private init; }
 
     /// <summary>What decal each impact leaves, or null for a map read without a demo.</summary>
     public ImpactDecals? ImpactDecals { get; private init; }
 
     /// <summary>The map's raw lightmap data, which impact debris is tinted by; null for a map read without a demo.</summary>
     public BspLightSamples? LightSamples { get; private init; }
-
-    /// <summary>The demo's solid brush entities, for traces that meet them where they stand; none without a demo.</summary>
-    public SolidBrushEntities Doors { get; private init; } = SolidBrushEntities.None;
 
     /// <summary>What went wrong loading the content, or null when nothing did.</summary>
     public string? Problem { get; }
@@ -94,17 +102,18 @@ public sealed class LoadedMap
     public (float Lowest, float Highest)? HeightRange { get; private set; }
 
     /// <summary>
-    /// Every medigun beam system the demo's beams can ask for — all six variants, and each item's custom one — and both
-    /// teams' overheal pluses, which any overhealed player shows (B538).
+    /// Every medigun beam variant for both teams, each carried medigun's custom system, and both teams' overheal pluses,
+    /// which any overhealed player shows (B538).
     /// </summary>
-    private static HashSet<string> HealBeamSystems(GameContent game, DemoTimeline? timeline)
+    /// <remarks>
+    /// **The variants are <c>CWeaponMedigun::Precache</c>'s** (tf_weapon_medigun.cpp:349-363), the targeted pair
+    /// included: a 2008 server precached no targeted beam, which this client draws, so the table alone would leave it
+    /// without textures. The custom system is the item's <c>custom_particlesystem</c> (econ_item_schema.cpp:2533), for each
+    /// medigun item the look-ahead saw (D287): no SDK code precaches it, and the client makes it beside the beam.
+    /// </remarks>
+    private static HashSet<string> HealBeamSystems(GameContent game, CarriedItems items)
     {
         HashSet<string> used = new(StringComparer.OrdinalIgnoreCase);
-
-        if (timeline is null)
-        {
-            return used;
-        }
 
         foreach (int team in (ReadOnlySpan<int>)[2, 3])
         {
@@ -112,46 +121,19 @@ public sealed class LoadedMap
             {
                 used.Add(pluses);
             }
-        }
 
-        foreach (SceneHealBeam beam in timeline.HealBeams.All)
-        {
-            used.Add(HealBeamFeed.EffectName(beam.Team, beam.ChargeRelease, targeted: false));
-            used.Add(HealBeamFeed.EffectName(beam.Team, beam.ChargeRelease, targeted: true));
-
-            if (beam.Item is { } item && game.Weapons.Items?.CustomParticle(item, beam.Team) is { } custom)
+            foreach (bool chargeRelease in (ReadOnlySpan<bool>)[false, true])
             {
-                used.Add(custom);
-            }
-        }
-
-        return used;
-    }
-
-    /// <summary>Every particle system a weapon muzzle flash in the demo starts, and the rocket launchers' backblast.</summary>
-    private static HashSet<string> WeaponMuzzleSystems(GameContent game, DemoTimeline? timeline)
-    {
-        HashSet<string> used = new(StringComparer.OrdinalIgnoreCase);
-
-        if (timeline is null)
-        {
-            return used;
-        }
-
-        WeaponMuzzleFlashes muzzles = new(game.Archives.Read, game.Weapons.Items);
-
-        foreach (SceneMuzzleFlash flash in timeline.MuzzleFlashes.All)
-        {
-            WeaponMuzzleFlash what = muzzles.For(flash.Item, flash.Team);
-
-            if (what.Particle is { } particle)
-            {
-                used.Add(particle);
+                used.Add(HealBeamFeed.EffectName(team, chargeRelease, targeted: false));
+                used.Add(HealBeamFeed.EffectName(team, chargeRelease, targeted: true));
             }
 
-            if (what.Backblast)
+            foreach ((string className, int item) in items)
             {
-                used.Add(WeaponMuzzleFlashes.BackblastSystem);
+                if (className == HealBeamFeed.MedigunClassName && game.Weapons.Items?.CustomParticle(item, team) is { } custom)
+                {
+                    used.Add(custom);
+                }
             }
         }
 
@@ -167,24 +149,31 @@ public sealed class LoadedMap
     /// systems our own effects name outside that table. A map read with no demo — the map viewer — wants none.
     /// </summary>
     /// <param name="game">What the install provides.</param>
-    /// <param name="timeline">The open demo, or null.</param>
-    /// <param name="tracers">Every tracer the demo's shots draw.</param>
+    /// <param name="precached">The open demo's precache table arrivals (<see cref="DemoPreRead.Precached"/>), or null.</param>
+    /// <param name="items">D287's look-ahead over the open demo's entities.</param>
+    /// <param name="tracers">Every tracer system a weapon can draw (<see cref="HitscanTracers.Systems"/>).</param>
     /// <returns>The systems, children not expanded.</returns>
-    internal static List<string> ParticleSystemsUsed(GameContent game, DemoTimeline? timeline, IReadOnlyList<ShotTracer> tracers) =>
-        timeline is null
+    /// <remarks>
+    /// **No walk of the recorded explosions or muzzle flashes** (D283 group G 3c): their systems are the weapon scripts'
+    /// (`CTFWeaponBase::Precache`, tf_weaponbase.cpp:475-493), which the server precaches into the table for every weapon
+    /// it registers. *Measured* (`particle-walks-vs-table`): the walks named nothing beyond the table on a 2017 match
+    /// (2,610 names) and only the two targeted beams on a 2008 SourceTV demo (296 names).
+    /// </remarks>
+    internal static List<string> ParticleSystemsUsed(
+        GameContent game, IReadOnlyList<PrecacheArrival>? precached, CarriedItems items, IReadOnlyList<string> tracers) =>
+        precached is null
             ? []
             : [
-                .. new ExplosionEffects(game.Archives.Read).Used(timeline.Explosions.All),
-                .. tracers.Select(static tracer => tracer.Effect).Distinct(StringComparer.OrdinalIgnoreCase),
+                ExplosionEffects.DefaultEffect,
+                .. tracers,
                 .. BloodEffects.Systems,
                 .. SentryMuzzleFlash.Systems,
-                .. HealBeamSystems(game, timeline),
-                .. WeaponMuzzleSystems(game, timeline),
+                .. HealBeamSystems(game, items),
                 // Every name in `ParticleEffectNames`, which the client precaches as each arrives (`OnParticleSystemStringTable
                 // Changed`, cdll_client_int.cpp:1854-1858) — every dispatch and `TFParticleEffect` names its system by an
                 // index into it, and the server's precaches (`CTFPlayer::Precache`, tf_player.cpp:3003-3065) put there the
                 // systems the client makes with no message naming them (B905).
-                .. timeline.Dispatches.ParticleNames.Names.Distinct(StringComparer.OrdinalIgnoreCase),
+                .. TableNames(precached, PrecacheArrivals.ParticleTableName),
                 .. BulletWater.Systems,
 
                 // Both teams' crit-boost glows (B903 part 5), which the server precaches (tf_player.cpp:3034-3035) and so are in
@@ -194,10 +183,20 @@ public sealed class LoadedMap
                 CritBoostEffects.EffectName(3),
             ];
 
+    /// <summary>Every distinct name one precache table's callback fired on.</summary>
+    private static IEnumerable<string> TableNames(IReadOnlyList<PrecacheArrival> precached, string table) =>
+        precached.Where(arrival => arrival.Table == table && arrival.Name.Length > 0)
+            .Select(static arrival => arrival.Name)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Reads a map and everything drawing it needs.</summary>
     /// <param name="bytes">The whole BSP.</param>
     /// <param name="game">What the install provides.</param>
-    /// <param name="timeline">The open demo, whose models are loaded with the map.</param>
+    /// <param name="precached">
+    /// The open demo's precache table arrivals (<see cref="DemoPreRead.Precached"/>), whose models, sprites, particle
+    /// systems and decals load with the map; null for a map read with no demo.
+    /// </param>
+    /// <param name="items">D287's look-ahead over the open demo's entities (<see cref="DecodedDemo.Items"/>); empty with none.</param>
     /// <param name="textureQuality">The largest texture edge to decode to.</param>
     /// <param name="loggers">Where each stage reports itself, by category (D83).</param>
     /// <param name="mapName">
@@ -211,12 +210,14 @@ public sealed class LoadedMap
     public static LoadedMap Read(
         ReadOnlyMemory<byte> bytes,
         GameContent game,
-        DemoTimeline? timeline,
+        IReadOnlyList<PrecacheArrival>? precached,
+        CarriedItems items,
         int textureQuality,
         ILoggerFactory loggers,
         string mapName)
     {
         ArgumentNullException.ThrowIfNull(game);
+        ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(loggers);
 
         ILogger assetLog = loggers.CreateLogger("assets");
@@ -254,107 +255,28 @@ public sealed class LoadedMap
         // The pakfile ahead of the archives, as the material system finds a material (B683: each one's reflectivity).
         LevelLighting lighting = LevelLighting.From(level, renderLog, PakFile.ReadFrom(bytes).AheadOf(game.Archives.Read));
 
-        // **Every tracer the demo's shots draw, traced once against this map** (B415). The client-wide tracer counter
-        // makes each shot depend on every one before it, so they are answered together, in fire order, here where
-        // both the level and the timeline are to hand — and before the textures, which need the effects' names.
-        IReadOnlyList<ShotTracer> tracers = [];
-        List<ShotImpact> impacts = [];
-        IReadOnlyList<StuckArrow> arrows = [];
+        // **What the client's shots trace against as they fire** (D283 group G, `ClientShots`): the game's weapon scripts,
+        // read once for every host, and the texinfo a bolt's sky test reads. Nothing is traced here any more.
+        ShotWorld shots = new(level, new HitscanTracers(game.Archives.Read), BspMaterials.ReadTexinfo(bytes));
         ImpactDecals? impactDecals = null;
         BspLightSamples? lightSamples = null;
         HashSet<string> decalMaterials = new(StringComparer.OrdinalIgnoreCase);
 
-        // The doors a trace meets, where each stood at its tick — a bullet, and the ground under a footstep.
-        SolidBrushEntities doors = timeline is not null && level.BrushModels is { } models
-            ? SolidBrushEntities.From(timeline.Props, models)
-            : SolidBrushEntities.None;
-
-        if (timeline is not null)
+        if (precached is not null)
         {
-            using (renderLog.Time("tracing every shot"))
-            {
-                tracers = new HitscanTracers(game.Archives.Read).Trace(
-                    timeline.Shots.All,
-                    (tick, from, to) => level.Trace(from, to, 0f, doors.At(tick)),
-                    tick => TimelineMoments.FixedWeaponSpreadAt(timeline, tick),
-                    impacts);
-            }
-
-            // **A bullet into water splashes and does nothing else** (`FireBullet`, `tf_player_shared.cpp:10513`).
-            IReadOnlyList<SceneShot> shots = timeline.Shots.All;
-            IReadOnlyList<ShotImpact> wetted = BulletWater.Mark(
-                impacts,
-                impact => impact.Shot < shots.Count ? shots[impact.Shot].WeaponId : 0,
-                (x, y, z) => level.Leaves?.ContentsAt(x, y, z) ?? 0);
-
-            impacts = [.. wetted];
-
-            renderLog.LogInformation(
-                "{Message}",
-                $"{impacts.Count(static impact => impact.WaterEntry is not null).ToString(CultureInfo.InvariantCulture)} client bullets entered water; {WaterLeaves(level).ToString(CultureInfo.InvariantCulture)} of {(level.Leaves?.LeafCount ?? 0).ToString(CultureInfo.InvariantCulture)} leaves are water or slime");
-
-            renderLog.LogInformation(
-                "{Message}",
-                $"{impacts.Count(static impact => impact.StaticProp >= 0).ToString(CultureInfo.InvariantCulture)} of {impacts.Count.ToString(CultureInfo.InvariantCulture)} client bullets stopped on a static prop, {impacts.Count(static impact => impact.BrushEntity >= 0).ToString(CultureInfo.InvariantCulture)} on a door; {doors.Count.ToString(CultureInfo.InvariantCulture)} door tracks traced");
-
-            if (impacts.FirstOrDefault(static impact => impact.DisplacementTexdata >= 0) is { Shot: >= 0 } onTerrain)
-            {
-                renderLog.LogInformation(
-                    "{Message}",
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"{impacts.Count(static impact => impact.DisplacementTexdata >= 0)} client bullets stopped on terrain; the first at tick {onTerrain.Tick}: ({onTerrain.End.X:0} {onTerrain.End.Y:0} {onTerrain.End.Z:0})"));
-            }
-
-            foreach (ShotImpact onDoor in impacts.Where(static impact => impact.BrushEntity >= 0).Take(3))
-            {
-                renderLog.LogDebug(
-                    "{Message}",
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"bullet on door {onDoor.BrushEntity} at tick {onDoor.Tick}: ({onDoor.End.X:0} {onDoor.End.Y:0} {onDoor.End.Z:0}) from ({onDoor.Start.X:0} {onDoor.Start.Y:0} {onDoor.Start.Z:0})"));
-            }
-
             // **Every decal the demo can place, resolved now so their materials load with the map's** (B415): the
             // impact groups a bullet can draw from, and the names the decalprecache table carries for decal events.
             using (renderLog.Time("reading the decal system"))
             {
                 impactDecals = ImpactDecals.Load(bytes, game.Archives, game.Surfaces);
                 lightSamples = BspLightmaps.ReadSamples(bytes);
-
-                // **The server's own impacts join the client's**, in tick order, because the decal pool is one ring
-                // whichever side traced the bullet (a sentry's are the server's).
-                ServerImpacts.From(
-                    timeline.Dispatches.All,
-                    timeline.Dispatches.Names.Name,
-                    (from, to) => level.Trace(from, to, 0f),
-                    impacts);
-
-                // A crossbow bolt's `UTIL_ImpactTrace`, which the client traces itself.
-                BoltImpacts.From(
-                    timeline.Dispatches.All,
-                    timeline.Dispatches.Names.Name,
-                    (from, to) => level.Trace(from, to, 0f),
-                    impacts);
-
-                // The arrow each bolt leaves standing, unless its trace met sky.
-                IReadOnlyList<BspTexinfo> texinfo = BspMaterials.ReadTexinfo(bytes);
-
-                arrows = BoltImpacts.Stuck(
-                    timeline.Dispatches.All,
-                    timeline.Dispatches.Names.Name,
-                    (from, to) => level.Trace(from, to, 0f) is { Fraction: < 1f, Texinfo: >= 0 } hit &&
-                                  hit.Texinfo < texinfo.Count &&
-                                  (texinfo[hit.Texinfo].Flags & SurfaceProperties.Sky) != 0);
-
-                // Stable, so bullets of one tick keep their fire order.
-                impacts = [.. impacts.OrderBy(static impact => impact.Tick)];
                 decalMaterials.UnionWith(impactDecals.Drawn());
 
-                foreach (SceneDecal decal in timeline.Decals.All)
+                // Every `decalprecache` entry, as `SetDecal` (`0x1800a3bf0`) takes each on arrival (finding 118, "Group D,
+                // precache"), from the pre-read's arrivals: not only the decals a recorded event placed.
+                foreach (string name in TableNames(precached, PrecacheArrivals.DecalTableName))
                 {
-                    if (timeline.Decals.Names.Name(decal.Index) is { } name &&
-                        impactDecals.Materials.Resolve(name)?.Draws is { } drawn)
+                    if (impactDecals.Materials.Resolve(name)?.Draws is { } drawn)
                     {
                         decalMaterials.Add(drawn);
                     }
@@ -363,9 +285,6 @@ public sealed class LoadedMap
 
             renderLog.LogInformation(
                 "{Message}",
-                $"{tracers.Count.ToString(CultureInfo.InvariantCulture)} tracers and " +
-                $"{impacts.Count.ToString(CultureInfo.InvariantCulture)} impacts from " +
-                $"{timeline.Shots.All.Count.ToString(CultureInfo.InvariantCulture)} shots; " +
                 $"{decalMaterials.Count.ToString(CultureInfo.InvariantCulture)} decal materials to load");
         }
 
@@ -383,34 +302,35 @@ public sealed class LoadedMap
         try
         {
             MapAssets assets;
-            List<string> precached;
+            List<string> systems;
 
             // Timed on its own, as it was inside "reading textures" before the warm-up needed the list too.
             using (assetLog.Time("listing the particle systems used"))
             {
-                precached = ParticleSystemsUsed(game, timeline, tracers);
+                systems = ParticleSystemsUsed(game, precached, items, shots.Tracing.Systems());
             }
 
             using (assetLog.Time("reading textures"))
             {
-                // **Every model the demo will ever show, loaded WITH the map.** The timeline is
-                // already built, so the whole set is known before anything is drawn — and loading
+                // **Every model the demo will ever show, loaded WITH the map.** The pre-read has
+                // already walked the demo, so the whole set is known before anything is drawn — and loading
                 // them here means their materials join the map's table and the textures upload once.
                 // Loading during playback would grow that table and force a re-upload mid-match.
                 assets = MapAssets.Load(
                     bytes,
                     game.Archives,
                     textureQuality,
-                    DemoModels.Needed(timeline, game),
-                    DemoModels.Worn(timeline, game),
+                    // The tables are the pre-read's (D283 group G 3c).
+                    DemoModels.Needed(precached, items, game),
+                    DemoModels.Worn(items, game),
 
                     // **Named, because everything after it is positional and a sprite list is not a
                     // model list.** Adding a parameter in the middle of a positional call is how the
                     // brush-model factory and the logger factory silently became each other's
                     // argument for one build.
-                    spriteMaterials: DemoModels.Sprites(timeline),
+                    spriteMaterials: DemoModels.Sprites(precached, items),
 
-                    particleSystemsUsed: precached,
+                    particleSystemsUsed: systems,
 
                     // **A factory rather than finished geometry, because the atlas is packed inside
                     // Load.** A door's faces carry baked lightmap samples in the same atlas as the
@@ -445,11 +365,12 @@ public sealed class LoadedMap
 
                     // The level's name, for its own particle manifest (B554).
                     mapName: mapName,
+                    dynamicModels: DemoModels.Dynamic(precached),
                     decalMaterials: decalMaterials,
-                    effectMaterials: timeline is null ? [] : ImpactEffects.Materials,
+                    effectMaterials: precached is null ? [] : ImpactEffects.Materials,
 
                     // The demo's war painted items' forced materials and composite textures (B754).
-                    painted: timeline is null ? null : game.Weapons.PaintedIn(timeline));
+                    painted: precached is null ? null : game.Weapons.PaintedIn(items.ItemWires));
             }
 
             Report(level, assets, textureQuality, assetLog);
@@ -459,7 +380,7 @@ public sealed class LoadedMap
             // precache (`PrecacheParticleSystem`, cdll_client_int.cpp:806-810). A system that throws is logged and skipped.
             using (assetLog.Time("warming the particle systems"))
             {
-                _ = ParticleEffects.WarmUp(precached, assets.ParticleSystemsByName, assets.ParticleMaterials, assetLog);
+                _ = ParticleEffects.WarmUp(systems, assets.ParticleSystemsByName, assets.ParticleMaterials, assetLog);
             }
 
             // What a static prop's decal keeps alive (B421): each placed model's own corners, once per model.
@@ -478,12 +399,9 @@ public sealed class LoadedMap
 
             return new LoadedMap(outline, level, assets, lighting, game, null)
             {
-                Tracers = tracers,
-                Impacts = impacts,
-                Arrows = arrows,
+                Shots = shots with { Bodies = new HostBodies(assets.Geometry) },
                 ImpactDecals = impactDecals,
                 LightSamples = lightSamples,
-                Doors = doors,
             };
         }
         catch (Exception failure) when (failure is IOException or InvalidDataException)
@@ -498,32 +416,11 @@ public sealed class LoadedMap
                 game,
                 "Map content unavailable: " + failure.Message)
             {
-                Tracers = tracers,
-                Impacts = impacts,
-                Arrows = arrows,
+                Shots = shots,
                 ImpactDecals = impactDecals,
                 LightSamples = lightSamples,
-                Doors = doors,
             };
         }
-    }
-
-    /// <summary>How many of the map's leaves hold water or slime — the control that a water count of zero is an answer.</summary>
-    private static int WaterLeaves(MapLevel level)
-    {
-        if (level.Leaves is not { } tree)
-        {
-            return 0;
-        }
-
-        int wet = 0;
-
-        for (int leaf = 0; leaf < tree.LeafCount; leaf++)
-        {
-            wet += (tree.Contents(leaf) & (BspLeafTree.ContentsWater | BspLeafTree.ContentsSlime)) != 0 ? 1 : 0;
-        }
-
-        return wet;
     }
 
     /// <summary>Builds the drawable world, in world space.</summary>

@@ -13,17 +13,19 @@ using Tf2DemoSalvage.Scene;
 namespace Tf2DemoSalvage.Presentation;
 
 /// <summary>What one frame's impact effects, sparks and tracer lines are stepped and drawn against.</summary>
-/// <param name="Timeline">The loaded demo, or null.</param>
+/// <param name="Demo">The open demo, or null.</param>
 /// <param name="Loaded">The loaded map, or null.</param>
 /// <param name="Tick">The whole tick being shown.</param>
-/// <param name="Bullets">What a bullet is traced against this frame.</param>
+/// <param name="Bullets">The shots the host fired.</param>
 /// <param name="Viewing">The frame's camera.</param>
 /// <param name="ViewportWidth">The viewport's width in pixels, which a tracer line's width is measured against.</param>
 /// <param name="StyleScale">A light style's value now, for a surface's colour.</param>
 /// <param name="Walk">The map as the engine's light walk sees it, built once per map by whoever owns it.</param>
 /// <param name="DrawMonitors">`cl_drawmonitors`: whether the monitors' views run, and so their <c>DrawEffects</c> (B736).</param>
+/// <param name="Host">The client as this frame left it, for the monitors' cameras; null for none.</param>
+/// <param name="Effects">The temp entities the drawn host fired (D283 group G): its sparks and its tracer dispatches; null draws none.</param>
 public readonly record struct ImpactFrame(
-    DemoTimeline? Timeline,
+    DemoMoments? Demo,
     LoadedMap? Loaded,
     int Tick,
     BulletScene Bullets,
@@ -31,7 +33,9 @@ public readonly record struct ImpactFrame(
     int ViewportWidth,
     Func<int, float> StyleScale,
     Func<LoadedMap, DecalWorld> Walk,
-    bool DrawMonitors);
+    bool DrawMonitors,
+    DemoHost? Host = null,
+    EffectFeeds? Effects = null);
 
 /// <summary>What a loaded map holds that the impact effects read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="Level">The map's geometry.</param>
@@ -81,8 +85,6 @@ public sealed class ImpactParticles
     private const int SparkWindowTicks = 660;
 
     private readonly IPosedEntities _models;
-
-    private readonly BulletStrikes _strikes;
 
     private readonly ILogger _renderLog;
 
@@ -172,25 +174,22 @@ public sealed class ImpactParticles
     /// player, as a demo always has one; and the monitor's own draw at the earlier step, as the effects step by ticks.
     /// </remarks>
     private int DrawEffectsAt(int tick) =>
-        1 + (_frame.DrawMonitors && _frame.Timeline is { } timeline ? timeline.PointCameras.At(tick).Count : 0);
+        1 + (_frame.DrawMonitors && _frame.Host?.PointCameras is { } cameras ? cameras.At(tick).Count : 0);
 
     /// <summary>The view's own: the model set it draws with.</summary>
     /// <param name="models">The posed entities, for a tracer's barrel.</param>
-    /// <param name="strikes">Which bullets a player stopped.</param>
     /// <param name="render">The render log.</param>
-    public ImpactParticles(EntityModelSet models, BulletStrikes strikes, ILogger render)
-        : this((IPosedEntities)models, strikes, render)
+    public ImpactParticles(EntityModelSet models, ILogger render)
+        : this((IPosedEntities)models, render)
     {
     }
 
     /// <summary>Over any posed entities.</summary>
     /// <param name="models">The posed entities, for a tracer's barrel.</param>
-    /// <param name="strikes">Which bullets a player stopped.</param>
     /// <param name="render">The render log.</param>
-    public ImpactParticles(IPosedEntities models, BulletStrikes strikes, ILogger render)
+    public ImpactParticles(IPosedEntities models, ILogger render)
     {
         _models = models;
-        _strikes = strikes;
         _renderLog = render;
         _alphaOf = AlphaOf;
         _drawEffectsAt = DrawEffectsAt;
@@ -267,7 +266,8 @@ public sealed class ImpactParticles
             _map = frame.Loaded is { } loaded ? Unpack(loaded, frame.Walk) : null;
         }
 
-        return _map;
+        // The bullets are the drawn host's, made as each fired (D283 group G): the map holds none.
+        return _map is null ? null : _map with { Impacts = frame.Bullets.Shots?.Impacts ?? [] };
     }
 
     private static ImpactMap Unpack(LoadedMap loaded, Func<LoadedMap, DecalWorld> walk)
@@ -276,7 +276,7 @@ public sealed class ImpactParticles
 
         return new ImpactMap(
             loaded.Level,
-            loaded.Impacts,
+            [],
             loaded.ImpactDecals,
             loaded.LightSamples,
             loaded.Lighting,
@@ -302,7 +302,7 @@ public sealed class ImpactParticles
     private void StepImpactEffects(int tick)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Timeline is not { } timeline ||
+        if (_frame.Demo is not { } demo ||
             _map is not { ImpactDecals: { } impacts, LightSamples: { } samples, Thumbnail: { } thumbnail } loaded)
         {
             return;
@@ -315,12 +315,12 @@ public sealed class ImpactParticles
         _impactEffects.Advance(
             _impactsNow,
             tick,
-            timeline.IntervalPerTick,
+            demo.IntervalPerTick,
             (_, impact, random) =>
             {
                 // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
                 if (impact.WaterEntry is not null ||
-                    _strikes.StruckPlayer(impact, tick, _frame.Bullets) ||
+                    impact.Struck is not null ||
                     impacts.For(impact) is null ||
                     impacts.Surface(impact) is not { } surface)
                 {
@@ -554,7 +554,7 @@ public sealed class ImpactParticles
     private void AddTracerLines(ImpactRenderables into, Vector3 eye, Vector3 forward, float halfWidth)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Timeline is not { } timeline)
+        if (_frame.Demo is not { } demo || _frame.Effects?.Dispatches is not { } dispatches)
         {
             return;
         }
@@ -562,7 +562,7 @@ public sealed class ImpactParticles
         int tick = _frame.Tick;
 
         TickWindow.Between(
-            timeline.Dispatches.All, static dispatch => dispatch.Tick, tick - TracerLineWindowTicks, tick, _tracerDispatchesNow);
+            dispatches.All, static dispatch => dispatch.Tick, tick - TracerLineWindowTicks, tick, _tracerDispatchesNow);
 
         // A `CFXDiscreetLine` is a client-side effect, drawn after the view (B734).
         List<DetailSpriteVertex> corners = _tracerCorners;
@@ -571,7 +571,7 @@ public sealed class ImpactParticles
 
         foreach ((int index, SceneEffectDispatch dispatch) in _tracerDispatchesNow)
         {
-            if (!string.Equals(timeline.Dispatches.Names.Name(dispatch.Name), "Tracer", StringComparison.Ordinal))
+            if (!string.Equals(dispatches.Names.Name(dispatch.Name), "Tracer", StringComparison.Ordinal))
             {
                 continue;
             }
@@ -602,7 +602,7 @@ public sealed class ImpactParticles
             {
                 // One `Update` for each view's `DrawEffects` on every tick it has flown, its own included (B736).
                 DiscreetLines.Draw(
-                    flying, StepsSince(dispatch.Tick, timeline, tick) * timeline.IntervalPerTick, eye, forward, halfWidth, corners);
+                    flying, StepsSince(dispatch.Tick, demo, tick) * demo.IntervalPerTick, eye, forward, halfWidth, corners);
             }
         }
 
@@ -618,15 +618,15 @@ public sealed class ImpactParticles
     /// </summary>
     private readonly int[] _stepsThrough = new int[TracerLineWindowTicks + 1];
     private int _stepsTick = int.MinValue;
-    private DemoTimeline? _stepsOf;
+    private DemoMoments? _stepsOf;
     private bool _stepsMonitors;
 
     /// <summary>How many `Update`s a client-side effect born at a tick has had by this one, both ends included (B736).</summary>
-    private int StepsSince(int born, DemoTimeline timeline, int tick)
+    private int StepsSince(int born, DemoMoments demo, int tick)
     {
         int first = tick - TracerLineWindowTicks;
 
-        if (tick != _stepsTick || !ReferenceEquals(timeline, _stepsOf) || _frame.DrawMonitors != _stepsMonitors)
+        if (tick != _stepsTick || !ReferenceEquals(demo, _stepsOf) || _frame.DrawMonitors != _stepsMonitors)
         {
             int sum = 0;
 
@@ -637,7 +637,7 @@ public sealed class ImpactParticles
             }
 
             _stepsTick = tick;
-            _stepsOf = timeline;
+            _stepsOf = demo;
             _stepsMonitors = _frame.DrawMonitors;
         }
 
@@ -651,12 +651,12 @@ public sealed class ImpactParticles
     private void StepSparks(int tick)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Timeline is not { } timeline || _map?.Level is not { } level)
+        if (_frame.Demo is not { } demo || _frame.Effects is not { } effects || _map?.Level is not { } level)
         {
             return;
         }
 
-        IReadOnlyList<SceneSpark> sparks = timeline.Sparks.All;
+        IReadOnlyList<SceneSpark> sparks = effects.Sparks.All;
 
         TickWindow.Between(sparks, static spark => spark.Tick, tick - SparkWindowTicks, tick, _sparksNow);
 
@@ -672,7 +672,7 @@ public sealed class ImpactParticles
         _sparkEffects.Advance(
             _sparkEvents,
             tick,
-            timeline.IntervalPerTick,
+            demo.IntervalPerTick,
             (index, random) =>
             {
                 SceneSpark spark = sparks[index];

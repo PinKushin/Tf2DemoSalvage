@@ -8,13 +8,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Presentation;
 using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>
-/// What the timeline holds at a tick, filtered by model path.
+/// What the demo holds at a tick, filtered by model path.
 /// </summary>
 /// <remarks>
 /// **The counterpart to `map-near`.** That one says what the MAP places; this says what the DEMO
@@ -37,7 +38,7 @@ public sealed class DrawnPropProbe : IProbe
     public string Name => "props";
 
     /// <inheritdoc/>
-    public string Summary => "props the timeline holds: props <demo> [tick] [model substring]";
+    public string Summary => "props the demo holds: props <demo> [tick] [model substring]";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -58,26 +59,26 @@ public sealed class DrawnPropProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
 
         // **The demo's own ticks, not zero.** A recording starts wherever the server was, so a
         // hardcoded tick reports a plausible count of nothing at all.
         int tick = arguments.Count > 1
             ? int.Parse(arguments[1], CultureInfo.InvariantCulture)
-            : timeline.FirstTick + ((timeline.LastTick - timeline.FirstTick) / 2);
+            : played.FirstTick + ((played.LastTick - played.FirstTick) / 2);
 
         string filter = arguments.Count > 2 ? arguments[2] : string.Empty;
 
         List<SceneProp> props = [];
-        timeline.PropsAt(tick, props);
+        played.PropsAt(tick, props);
 
         List<ScenePlayer> players = [];
-        timeline.PlayersAt(tick, players);
+        played.PlayersAt(tick, players);
 
         // **The item schema resolves the models the WIRE never carries, and this probe skipped it**
         // (B263). A cosmetic's model comes from `model_player` in `items_game.txt` — Valve's
         // `CEconEntity::SetModel` asking `pItem->GetPlayerDisplayModel` — so its `SceneProp` leaves
-        // the timeline with an empty path and `MomentScene.Build` fills it in through
+        // the demo with an empty path and `MomentScene.Build` fills it in through
         // `WeaponPropModels.Resolve`. Reporting before that step made 24 cosmetics on `z1800` read
         // as naming no model at all, while the viewer's own log showed them drawing: the probe was
         // describing an intermediate state and calling it the answer.
@@ -93,7 +94,7 @@ public sealed class DrawnPropProbe : IProbe
         new WeaponPropModels().Resolve(props, players, game.Weapons.For, game.Weapons.WorldDisplayModel);
 
         // **Through the scene's own visibility rules, so this reports what a screen shows.** The
-        // timeline holds everything the demo mentions; `MomentScene` then applies the engine's
+        // demo holds everything the demo mentions; `MomentScene` then applies the engine's
         // ShouldDraw rules, and a probe that stopped short of them would say a spawn wall is
         // "drawn" when the viewer removes it two lines later.
         HashSet<int> kept =
@@ -101,14 +102,14 @@ public sealed class DrawnPropProbe : IProbe
             .. RespawnRoomVisibility
                 .Visible(
                     [.. DisguiseVisibility.Visible(props, players)],
-                    timeline.RoundStateAt(tick))
+                    played.FrameAt(tick)?.RoundState)
                 .Select(prop => prop.EntityIndex),
         ];
 
         output.WriteLine(
             $"{Path.GetFileName(path)} tick {tick.ToString(CultureInfo.InvariantCulture)} "
-            + $"of {timeline.FirstTick.ToString(CultureInfo.InvariantCulture)}"
-            + $"-{timeline.LastTick.ToString(CultureInfo.InvariantCulture)}, "
+            + $"of {played.FirstTick.ToString(CultureInfo.InvariantCulture)}"
+            + $"-{played.LastTick.ToString(CultureInfo.InvariantCulture)}, "
             + $"{props.Count.ToString(CultureInfo.InvariantCulture)} props, filter '{filter}'");
 
         // **Grouped by model AND CLASS, and the pair is the whole point.** Grouping by model alone

@@ -30,7 +30,7 @@ public static class BaselineBuilder
     /// <param name="decoder">Decoder whose class baselines it feeds.</param>
     /// <returns>Whether the message was this table's.</returns>
     /// <remarks>
-    /// The timeline's route, shared with every instrument that restates it (B880 review 8), so the two cannot hold
+    /// The host's route, shared with every instrument that restates it (B880 review 8), so the two cannot hold
     /// different baselines: a create replaces (B452), an update merges.
     /// </remarks>
     public static bool Route(INetMessage message, NetDecodeState state, EntityDecoder decoder)

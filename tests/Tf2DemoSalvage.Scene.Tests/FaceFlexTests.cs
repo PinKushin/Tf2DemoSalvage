@@ -24,29 +24,6 @@ public sealed class FaceFlexTests
         [new StudioFlexRule(0, [new StudioFlexOp(2, 0, 0f)])],
         [new StudioMeshFlex(0, 0, 0f, 1f, 10f, 11f, [new StudioVertAnim(1, 255, 0, (2f, 0f, 0f), (0f, 0f, 1f))])]);
 
-    /// <remarks>
-    /// **A scene's start and stop are on the client's clock**, which the faces are read at (B880 review 14, item 1):
-    /// `C_SceneEntity` runs `m_flCurrentTime += gpGlobals->frametime` (c_sceneentity.cpp:992), 0 through a server pause.
-    /// Started at 200 and stopped at 300 with a pause from 100 to 150, the run is 150 to 250 on the client's clock; the
-    /// control with no pause stays 200 to 300.
-    /// </remarks>
-    [TestCase(true, 150d, 250d)]
-    [TestCase(false, 200d, 300d)]
-    public void FaceSources_AScenePastAServerPause_IsStampedOnTheClientsClock(bool paused, double started, double stopped)
-    {
-        SceneTaunt plan = new([], LoopsFrom: -1f, LoopsAt: -1f);
-        FaceSources sources = new(
-            [new SceneChoreography(200, 9, "scene.vcd", [3]) { StoppedTick = 300 }],
-            _ => plan,
-            [],
-            1d,
-            new Dictionary<string, Sentence>(),
-            _ => null,
-            clock: paused ? PausedClock.From(100, 150) : null);
-
-        sources.Scenes(3, started).ShouldHaveSingleItem().ShouldBe(new FaceScene(plan, started, stopped));
-    }
-
     [Test]
     public void ActorFace_New_RestsEachControllerAtZeroInItsOwnRange()
     {
@@ -64,13 +41,13 @@ public sealed class FaceFlexTests
     {
         // EventThink tests the PREVIOUS frame's scene time: at 1.0 the last frame was 0.98, so it starts at 1.02.
         ActorFace face = new(Model, "m.mdl", null);
-        List<FaceScene> scenes = [new(Scene(Animation(1f, 4f, "smile")), 0d, null)];
+        SceneTaunt scene = Scene(Animation(1f, 4f, "smile"));
 
-        face.Step(0.98d, 1, scenes, []);
-        face.Step(1.0d, 1, scenes, []);
+        face.Step(0.98d, 1, Playing(scene, 0.98d), []);
+        face.Step(1.0d, 1, Playing(scene, 1.0d, thoughtFrom: 0.98d), []);
         face.Global["smile"].ShouldBe(0f);
 
-        face.Step(1.02d, 1, scenes, []);
+        face.Step(1.02d, 1, Playing(scene, 1.02d, thoughtFrom: 1.0d), []);
         face.Global["smile"].ShouldBe(1f);
     }
 
@@ -80,12 +57,12 @@ public sealed class FaceFlexTests
         // Weight 0.5 toward 1: frame one 0 → 0.5; frame two decays first, 0.475, then 0.475 × 0.5 + 0.5 = 0.7375
         // (0.75 without the decay, c_baseflex.cpp:1703).
         ActorFace face = new(Model, "m.mdl", null);
-        List<FaceScene> scenes = [new(Scene(Animation(0f, 4f, "smile", 0.5f)), 0d, null)];
+        SceneTaunt scene = Scene(Animation(0f, 4f, "smile", 0.5f));
 
-        face.Step(1d, 1, scenes, []);
+        face.Step(1d, 1, Playing(scene, 1d), []);
         face.Global["smile"].ShouldBe(0.5f, 1e-6f);
 
-        face.Step(2d, 1, scenes, []);
+        face.Step(2d, 1, Playing(scene, 2d), []);
         face.Global["smile"].ShouldBe(0.7375f, 1e-6f);
     }
 
@@ -95,13 +72,13 @@ public sealed class FaceFlexTests
         // A worn item calls the wearer's SetupGlobalWeights too (econ_entity.cpp:1377), and each call decays; the
         // same drawer twice in a frame is one call.
         ActorFace face = new(Model, "m.mdl", null);
-        List<FaceScene> scenes = [new(Scene(Animation(0f, 4f, "smile", 0.5f)), 0d, null)];
+        SceneTaunt scene = Scene(Animation(0f, 4f, "smile", 0.5f));
 
-        face.Step(1d, 1, scenes, []);
-        face.Step(1d, 1, scenes, []);
+        face.Step(1d, 1, Playing(scene, 1d), []);
+        face.Step(1d, 1, Playing(scene, 1d), []);
         face.Global["smile"].ShouldBe(0.5f, 1e-6f);
 
-        face.Step(1d, 2, scenes, []);
+        face.Step(1d, 2, Playing(scene, 1d), []);
         face.Global["smile"].ShouldBe(0.7375f, 1e-6f);
     }
 
@@ -110,9 +87,9 @@ public sealed class FaceFlexTests
     {
         // MAX( FindFlexController( name ), 0 ), c_baseflex.cpp:1987.
         ActorFace face = new(Model, "m.mdl", null);
-        List<FaceScene> scenes = [new(Scene(Animation(0f, 4f, "jaw_drop")), 0d, null)];
+        SceneTaunt scene = Scene(Animation(0f, 4f, "jaw_drop"));
 
-        face.Step(0.5d, 1, scenes, []);
+        face.Step(0.5d, 1, Playing(scene, 0.5d), []);
 
         face.Global["smile"].ShouldBe(1f);
     }
@@ -123,8 +100,8 @@ public sealed class FaceFlexTests
         ActorFace face = new(Model, "m.mdl", null);
         List<FaceScene> scenes =
         [
-            new(Scene(Expression(0f, 4f, ("smile", 0.8f, 1f))), 0d, null),
-            new(Scene(Expression(0f, 4f, ("lid", 0.25f, 1f))), 1d, null),
+            .. Playing(Scene(Expression(0f, 4f, ("smile", 0.8f, 1f))), 2d),
+            .. Playing(Scene(Expression(0f, 4f, ("lid", 0.25f, 1f))), 1d),
         ];
 
         face.Step(2d, 1, scenes, []);
@@ -138,7 +115,7 @@ public sealed class FaceFlexTests
     {
         // Phoneme 0 over the whole second, neutral emphasis: the normal class at amount 2 × 0.5 = 1, fully covering
         // the 0.08 s filter window, so the viseme's smile 0.6 is added once.
-        FaceSources sources = new([], _ => null, [], 0.015, new Dictionary<string, Sentence>(), name => name == "phonemes" ? Phonemes() : null);
+        FaceSources sources = new(Hearing([]), new Dictionary<string, Sentence>(), name => name == "phonemes" ? Phonemes() : null);
         ActorFace face = new(Model, "models/player/x.mdl", sources);
         Sentence sentence = new([new SentencePhoneme(0, 0f, 1f)], [], 22050, 22050);
 
@@ -150,7 +127,7 @@ public sealed class FaceFlexTests
     [Test]
     public void Step_ASoundFlaggedIgnorePhonemes_MovesNoMouth()
     {
-        FaceSources sources = new([], _ => null, [], 0.015, new Dictionary<string, Sentence>(), name => name == "phonemes" ? Phonemes() : null);
+        FaceSources sources = new(Hearing([]), new Dictionary<string, Sentence>(), name => name == "phonemes" ? Phonemes() : null);
         ActorFace face = new(Model, "models/player/x.mdl", sources);
         Sentence sentence = new([new SentencePhoneme(0, 0f, 1f)], [], 22050, 22050);
 
@@ -184,12 +161,12 @@ public sealed class FaceFlexTests
     [Test]
     public void Step_AfterTheDelayFell_UsesTheDelayAtItsTime()
     {
-        List<FaceScene> scenes = [new(Scene(Animation(0f, 4f, "smile", 0.5f)), 0d, null)];
+        SceneTaunt scene = Scene(Animation(0f, 4f, "smile", 0.5f));
         ActorFace face = new(Model, "m.mdl", null, interpolation: FallingAtOneSecond(), created: 1d);
 
         foreach (double t in (double[])[1.1d, 1.2d, 1.3d])
         {
-            face.Step(t, 1, scenes, []);
+            face.Step(t, 1, Playing(scene, t), []);
         }
 
         face.Global["smile"].ShouldBe(0.975f, 1e-5f);
@@ -209,14 +186,14 @@ public sealed class FaceFlexTests
         Core.Scene.InterpolationSchedule fallsAtTick26 = Core.Scene.InterpolationSchedule.From(
             new Core.Net.ClientInterp(0.05f, 1f, 20f), raised, [(26, new Core.Net.ServerConVars())], 0.05d);
 
-        List<FaceScene> scenes = [new(Scene(Animation(0f, 4f, "smile", 0.5f)), 0d, null)];
+        SceneTaunt scene = Scene(Animation(0f, 4f, "smile", 0.5f));
         ActorFace falling = new(Model, "m.mdl", null, interpolation: fallsAtTick26, created: 1d);
         ActorFace neverFell = new(Model, "m.mdl", null, interpolation: Core.Scene.InterpolationSchedule.Constant(0.05d, 0.2d), created: 1d);
 
         foreach (double t in (double[])[1.1d, 1.2d, 1.3d])
         {
-            falling.Step(t, 1, scenes, []);
-            neverFell.Step(t, 1, scenes, []);
+            falling.Step(t, 1, Playing(scene, t), []);
+            neverFell.Step(t, 1, Playing(scene, t), []);
         }
 
         falling.Global["smile"].ShouldBe(neverFell.Global["smile"], 1e-6f);
@@ -230,15 +207,15 @@ public sealed class FaceFlexTests
         // the plain face (0.5, 0.7375): nothing has needed interpolating. Frame 2's latch stores 0.5 at 1.03 and arms it,
         // so frame 3 interpolates at 0.99 — before every latch but the reset's 0 at 1.0 — and the draw blends from 0:
         // 0.5, where the plain face gives 0.7375 × 0.95 × 0.5 + 0.5. The scene's own write never reached the history.
-        List<FaceScene> scenes = [new(Scene(Animation(0f, 4f, "smile", 0.5f)), 0d, null)];
+        SceneTaunt scene = Scene(Animation(0f, 4f, "smile", 0.5f));
         ActorFace latched = new(Model, "m.mdl", null, interpolation: TenthOfASecond, created: 1d);
         ActorFace plain = new(Model, "m.mdl", null);
 
         // Inside the ramp's interior samples, where it is exactly 0.5.
         foreach (double t in (double[])[1.03d, 1.06d, 1.09d])
         {
-            latched.Step(t, 1, scenes, []);
-            plain.Step(t, 1, scenes, []);
+            latched.Step(t, 1, Playing(scene, t), []);
+            plain.Step(t, 1, Playing(scene, t), []);
         }
 
         latched.Global["smile"].ShouldBe(0.5f, 1e-5f);
@@ -250,12 +227,12 @@ public sealed class FaceFlexTests
     {
         // At 0.1 s a frame, frame 3 asks for 1.2 while the newest latch is 1.1 (0.5) after 1.0 (0): _Extrapolate takes
         // Lerp( 1 + 0.1 / 0.1, 0, 0.5 ) = 1, and the draw blends from there: 1 × 0.95 × 0.5 + 0.5.
-        List<FaceScene> scenes = [new(Scene(Animation(0f, 4f, "smile", 0.5f)), 0d, null)];
+        SceneTaunt scene = Scene(Animation(0f, 4f, "smile", 0.5f));
         ActorFace face = new(Model, "m.mdl", null, interpolation: TenthOfASecond, created: 1d);
 
         foreach (double t in (double[])[1.1d, 1.2d, 1.3d])
         {
-            face.Step(t, 1, scenes, []);
+            face.Step(t, 1, Playing(scene, t), []);
         }
 
         face.Global["smile"].ShouldBe(0.975f, 1e-5f);
@@ -326,10 +303,7 @@ public sealed class FaceFlexTests
     {
         // vo/uncounted.wav is in no cache; its file says 0.1 s, so on CHAN_VOICE it ends at 0.25 and empties the mouth.
         FaceSources sources = new(
-            [],
-            _ => null,
-            [Sound(0, "player/taunt_burp.wav", channel: 6), Sound(10, "vo/uncounted.wav", channel: 2)],
-            0.015,
+            Hearing([Sound(0, "player/taunt_burp.wav", channel: 6), Sound(10, "vo/uncounted.wav", channel: 2)]),
             new Dictionary<string, Sentence>(StringComparer.OrdinalIgnoreCase)
             {
                 ["sound\\player\\taunt_burp.wav"] = new([new SentencePhoneme(0, 0f, 1f)], [], 22050, 22050),
@@ -342,26 +316,18 @@ public sealed class FaceFlexTests
         sources.Voices(1, 0.3d).ShouldBeEmpty();
     }
 
-    [Test]
-    public void BeginFrame_OnFramesNotDrawn_KeepsTheScenesClockMoving()
-    {
-        // An event from 1.01. The frame at 1.0 passes undrawn; at 1.02 the previous frame's clock is 1.0, before the event,
-        // so EventThink has not started it yet. A face that only counted drawn frames would take 1.02 for the previous
-        // time and start it a frame early.
-        List<FaceScene> scenes = [new(Scene(Animation(1.01f, 2f, "smile")), 0d, null)];
-        ActorFace stepped = new(Model, "m.mdl", null);
-        ActorFace drawnOnly = new(Model, "m.mdl", null);
+    /// <summary>A demo that plays no scene and has read <paramref name="sounds"/>.</summary>
+    private static FaceFeed Hearing(List<SceneSound> sounds) => new(_ => [], () => (sounds, ClientClock.None), 0.015);
 
-        stepped.BeginFrame(1.0d, scenes);
-        stepped.Step(1.02d, 1, scenes, []);
-        drawnOnly.Step(1.02d, 1, scenes, []);
-
-        stepped.FlexWeight(0).ShouldBe(0f);
-        drawnOnly.FlexWeight(0).ShouldBeGreaterThan(0f);
-    }
+    /// <summary>One scene playing, its clock at <paramref name="now"/>.</summary>
+    /// <param name="plan">The scene.</param>
+    /// <param name="now">Its time.</param>
+    /// <param name="thoughtFrom">The time this frame's think tested its events at; <paramref name="now"/> by default.</param>
+    private static List<FaceScene> Playing(SceneTaunt plan, double now, double? thoughtFrom = null) =>
+        [new(plan, (float)now, (float)(thoughtFrom ?? now))];
 
     private static FaceSources Sources(List<SceneSound> sounds) =>
-        new([], _ => null, sounds, 0.015, new Dictionary<string, Sentence>(StringComparer.OrdinalIgnoreCase)
+        new(Hearing(sounds), new Dictionary<string, Sentence>(StringComparer.OrdinalIgnoreCase)
         {
             ["sound\\player\\taunt_burp.wav"] = new([new SentencePhoneme(0, 0f, 1f)], [], 22050, 22050),
         },
@@ -487,10 +453,10 @@ public sealed class FaceFlexTests
     }
 
     private static SceneTaunt Scene(SceneExpression expression) =>
-        new([], -1f, -1f) { Expressions = [expression], Duration = 5f };
+        new() { Expressions = [expression], Duration = 5f };
 
     private static SceneTaunt Scene(SceneFlexAnimation animation) =>
-        new([], -1f, -1f) { FlexAnimations = [animation], Duration = 5f };
+        new() { FlexAnimations = [animation], Duration = 5f };
 
     /// <summary>A flex animation holding one controller at 1 throughout.</summary>
     private static SceneFlexAnimation Animation(float start, float end, string controller, float? ramp = null) =>

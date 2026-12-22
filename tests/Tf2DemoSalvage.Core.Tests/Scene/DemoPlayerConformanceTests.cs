@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -59,18 +60,18 @@ public sealed class DemoPlayerConformanceTests
     }
 
     [Test]
-    public void Build_TheServerInfoMaxPlayers_IsTheTimelinesMaxClients()
+    public void MaxClients_TheServerInfoMaxPlayers_IsThePreReads()
     {
         // `cl.m_nMaxClients` (DAT_180536be4) decides the rollback, and svc_ServerInfo is where it comes from.
-        DemoTimeline.Build(SyntheticViews.Demo(1, [SyntheticViews.Packet(100, (1f, 0f, 0f))])).MaxClients.ShouldBe(1);
+        DemoPreRead.Read(SyntheticViews.Demo(1, [SyntheticViews.Packet(100, (1f, 0f, 0f))])).MaxClients.ShouldBe(1);
     }
 
     [Test]
     public void Build_WithTheDefaultInterp_ReportsGetClientInterpAmountAsATenth()
     {
         // max( cl_interp 0.1, cl_interp_ratio 2 / cl_updaterate 20 ), the rollback's other input.
-        DemoTimeline.Build(SyntheticViews.Demo(SyntheticViews.Packet(100, (1f, 0f, 0f))))
-            .Interpolation.AmountAt(0).ShouldBe(0.1d, 1e-6d);
+        DemoPreRead.Read(SyntheticViews.Demo(SyntheticViews.Packet(100, (1f, 0f, 0f))))
+            .Interpolation(new ClientInterp()).AmountAt(0).ShouldBe(0.1d, 1e-6d);
     }
 
     [Test]
@@ -202,7 +203,7 @@ public sealed class DemoPlayerConformanceTests
     public void InterpolateViewpoint_DemoInterpolateViewChangedWhilePlaying_AppliesOnTheNextCall()
     {
         DemoViewConVars vars = Engine with { InterpolateView = false };
-        DemoPlayer player = new(DemoTimeline.Build(Line())) { ConVars = () => vars };
+        DemoPlayer player = Fresh(Line(), () => vars);
 
         player.InterpolateViewpoint(105.5).ShouldNotBeNull().Origin.X.ShouldBe(420f, Tolerance);
 
@@ -578,6 +579,12 @@ public sealed class DemoPlayerConformanceTests
         .. SyntheticViews.Run(121, 130, tick => SyntheticViews.Packet(tick, ((tick * 4f) + 320f, 0f, 0f), (0f, 10f, 0f))),
     ]);
 
-    internal static DemoPlayer Player(byte[] demo, DemoViewConVars? conVars = null) =>
-        new(DemoTimeline.Build(demo)) { ConVars = () => conVars ?? Engine };
+    internal static DemoPlayer Player(byte[] demo, DemoViewConVars? conVars = null) => Fresh(demo, () => conVars ?? Engine);
+
+    /// <summary>A demo player of the demo at Valve's default interpolation, asking these ConVars.</summary>
+    internal static DemoPlayer Fresh(byte[] demo, Func<DemoViewConVars> conVars)
+    {
+        DemoPreRead read = DemoPreRead.Read(demo);
+        return new(read, read.Interpolation(new ClientInterp())) { ConVars = conVars };
+    }
 }

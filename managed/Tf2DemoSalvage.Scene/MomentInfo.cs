@@ -76,6 +76,7 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="UseMinViewmodels">The watcher's own <c>tf_use_min_viewmodels</c> (B525).</param>
 /// <param name="Playing">Whether playback is running, which the viewmodel's bob steps on (B525).</param>
 /// <param name="EntityDormant">Whether an entity is dormant at this moment, its own <c>IsDormant()</c> (B69); null for none kept.</param>
+/// <param name="EntityModel">The model an entity's occupant names at this moment, or null for an empty slot (D283 group D); null for none kept.</param>
 public readonly record struct MomentInfo(
     double Tick,
     int CurrentTick,
@@ -145,33 +146,29 @@ public readonly record struct MomentInfo(
 
     // Whether any entity is dormant at this moment — its own `IsDormant()` (B69: an econ item's effects). Null is a caller
     // that keeps none, which then answers from `DormantPlayers` alone.
-    Func<int, bool>? EntityDormant = null)
+    Func<int, bool>? EntityDormant = null,
+
+    // The model an entity's occupant names at this moment, or null when nothing occupies the slot (D283 group D): an entity
+    // the frame does not draw keeps its model's reference while it lives. Null is a caller that knows of none.
+    Func<int, string?>? EntityModel = null)
 {
     /// <summary>
-    /// The tick an entity's dormant spell holding this moment began — he was last received awake before it — or null when
-    /// awake or for a caller that keeps none (B69 review 6: a seek finds a dormant owner's record there, as play-through
-    /// carried it).
+    /// A player as his last packet left him, or null for a slot that holds none or a caller that keeps none: how a dormant
+    /// owner is read (B69 review 6).
     /// </summary>
-    public Func<int, int?>? DormantSince { get; init; }
+    public Func<int, ScenePlayer?>? LastReceived { get; init; }
 
     /// <summary>
-    /// A no-draw entity's prop this moment — a holstered weapon (<see cref="IMomentSource.HiddenPropAt"/>) — or null for a
+    /// A no-draw entity's prop this moment — a holstered weapon (<see cref="IMomentSource.HiddenProp"/>) — or null for a
     /// caller that keeps none: a crit-boosted player's holstered weapons are posed, never drawn (B903).
     /// </summary>
     public Func<int, SceneProp?>? HiddenPropAt { get; init; }
 
     /// <summary>
-    /// The tick this frame's reading began at (`MomentPresenter`'s frame start): negative infinity for a jump — a seek's
-    /// first frame, or a demo opened part-way — else the position it read on from, a forward skip's batches included (B876
-    /// session 5m, item 3); null for a caller that does not say.
-    /// </summary>
-    public double? ReadFrom { get; init; }
-
-    /// <summary>
     /// The frame's local vision flags as the engine computes them, for `ValidateModelIndex` at the draw (B873 review 6,
     /// item 2); null for a caller with no recording, which validates nothing.
     /// </summary>
-    public VisionFrame? Vision { get; init; }
+    public (int Vision, int WeaponVision)? Vision { get; init; }
 
     /// <summary>The local player's charge-glow cool-down, `flGlow` of `ModelGlowColor`'s two fade branches (B903); null for none.</summary>
     public float? LocalChargeGlow { get; init; }
@@ -187,30 +184,12 @@ public readonly record struct MomentInfo(
     /// <remarks>
     /// **From the demo's own tick interval rather than an assumed 66.67.** **On the client's clock** (B880 reviews 13c, 14):
     /// a server pause holds it, and a slam moves it — curtime is the client tick, which `SetServerTick` sets (item 5,
-    /// <c>ClientClock.CurTickAt</c>). A client-animated cycle runs on <see cref="CycleSeconds"/>, `FrameAdvance`'s
-    /// restamped clock; the stamps it is measured from (<c>m_flAnimTime = curtime</c>, `DemoTimeline`'s `RecordProp`) on the same.
+    /// <c>ClientClock.CurTickAt</c>).
     /// </remarks>
     public double Seconds => Clock.CurTickAt(Tick) * SecondsPerTick;
 
     /// <summary>The time the client has run, in seconds: the sum of `gpGlobals->frametime`, which no slam moves (<c>ClientClock.ClientTickAt</c>).</summary>
     public double RunSeconds => Clock.ClientTickAt(Tick) * SecondsPerTick;
-
-    /// <summary>
-    /// `FrameAdvance`'s restamped clock for an entity, in seconds: the highest curtime drawn since it joined the client-side
-    /// animation list (<c>ClientClock.HighestCurTickBetween</c>, B880 review 15, item 4) — the rule `MomentScene` hands the
-    /// models as a delegate (B880 review 16, item 8; review 17, item 9 cut the instance form only tests read).
-    /// </summary>
-    /// <param name="clock">The client's clocks.</param>
-    /// <param name="joined">The demo tick the entity joined the client-side animation list.</param>
-    /// <param name="tick">The moment drawn.</param>
-    /// <param name="secondsPerTick">Seconds per tick.</param>
-    /// <returns>The seconds.</returns>
-    public static double CycleSeconds(ClientClock clock, int joined, double tick, double secondsPerTick)
-    {
-        ArgumentNullException.ThrowIfNull(clock);
-
-        return clock.HighestCurTickBetween(joined, tick) * secondsPerTick;
-    }
 
     /// <summary>
     /// The client's clocks (run time, curtime, the highest curtime): one object, so no consumer can take a stamp on one and

@@ -32,7 +32,7 @@ public sealed class AttributeHooks(ItemSchema schema)
     /// <param name="value">The value hooked.</param>
     /// <returns>The hooked value.</returns>
     public float OnPlayer(ScenePlayer player, string attributeClass, float value) =>
-        Owner(player, attributeClass, value, itemInitiated: false);
+        OnOwner(player.OwnAttributes, player.Items ?? [], attributeClass, value);
 
     /// <summary>`CALL_ATTRIB_HOOK_FLOAT` on one of the player's items, weapon or wearable.</summary>
     /// <param name="player">The item's owner.</param>
@@ -40,11 +40,24 @@ public sealed class AttributeHooks(ItemSchema schema)
     /// <param name="attributeClass">The hook, such as `mult_clipsize`.</param>
     /// <param name="value">The value hooked.</param>
     /// <returns>The hooked value.</returns>
-    public float OnItem(ScenePlayer player, SceneItem item, string attributeClass, float value)
+    public float OnItem(ScenePlayer player, SceneItem item, string attributeClass, float value) =>
+        OnOwnedItem(player.OwnAttributes, item, attributeClass, value);
+
+    /// <summary>
+    /// `CALL_ATTRIB_HOOK_FLOAT` on an item, from its owner's own list alone, which is all an item's hook reads past its own
+    /// attributes (see <see cref="OnItemWithoutAttributes"/>): the host's form, which holds no <see cref="ScenePlayer"/> (B862).
+    /// </summary>
+    /// <param name="ownerAttributes">The owner's own `m_AttributeList`; null for none.</param>
+    /// <param name="item">The item.</param>
+    /// <param name="attributeClass">The hook, such as `mult_clipsize`.</param>
+    /// <param name="value">The value hooked.</param>
+    /// <returns>The hooked value.</returns>
+    public float OnOwnedItem(IReadOnlyList<EconAttributeValue>? ownerAttributes, SceneItem item, string attributeClass, float value)
     {
         ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(attributeClass);
 
-        return Owner(player, attributeClass, schema.Apply(Attributes(item), attributeClass, value), itemInitiated: true);
+        return schema.Apply(ownerAttributes ?? [], attributeClass, schema.Apply(Attributes(item), attributeClass, value));
     }
 
     /// <summary>
@@ -52,12 +65,19 @@ public sealed class AttributeHooks(ItemSchema schema)
     /// `CTFWeaponBase` makes with a model and no `SetItem` (tf_weaponbase.cpp:972-1026): its own (empty) item, then its
     /// owner's own list, as on any item (B69 review 3).
     /// </summary>
+    /// <remarks>
+    /// None of his providers: "Don't allow weapons to provide to other weapons" skips a provider when both it and the
+    /// initiator are `PROVIDER_WEAPON` (attribute_manager.cpp:467-473), and every econ entity is one:
+    /// `CEconEntity::InitializeAttributes` sets it (econ_entity.cpp:240), run by `OnDataChanged` on creation (:1025) for
+    /// wearables as for weapons. Every provider is an econ item (`ProvideTo` from `ReapplyProvision`), so an item's hook
+    /// reaches no other item (B69 f).
+    /// </remarks>
     /// <param name="player">The entity's owner, <c>GetAttributeOwner()</c> (econ_entity.h:144).</param>
     /// <param name="attributeClass">The hook.</param>
     /// <param name="value">The value hooked.</param>
     /// <returns>The hooked value.</returns>
     public float OnItemWithoutAttributes(ScenePlayer player, string attributeClass, float value) =>
-        Owner(player, attributeClass, value, itemInitiated: true);
+        OnOwner(player.OwnAttributes, [], attributeClass, value);
 
     /// <summary>
     /// `CEconItemView::FindAttribute` on a view `Init` from a definition alone (`AE_UNIQUE`, no item id), which holds only
@@ -89,27 +109,23 @@ public sealed class AttributeHooks(ItemSchema schema)
     /// <returns>The integer.</returns>
     public static int RoundFloatToInt(float value) => (int)MathF.Round(value, MidpointRounding.ToEven);
 
-    /// <summary>The player's own list, then its providers — none of them when an item initiated the hook.</summary>
-    /// <remarks>
-    /// "Don't allow weapons to provide to other weapons" skips a provider when both it and the initiator are
-    /// `PROVIDER_WEAPON` (attribute_manager.cpp:467-473), and every econ entity is one: `CEconEntity::InitializeAttributes`
-    /// sets it (econ_entity.cpp:240), run by `OnDataChanged` on creation (:1025) for wearables as for weapons. Every
-    /// provider is an econ item (`ProvideTo` from `ReapplyProvision`), so an item's hook reaches no other item (B69 f).
-    /// </remarks>
-    private float Owner(ScenePlayer player, string attributeClass, float value, bool itemInitiated)
+    /// <summary>
+    /// `CALL_ATTRIB_HOOK_FLOAT` on a player from his own list and the providers given: the host's form, which holds no
+    /// <see cref="ScenePlayer"/> (B862).
+    /// </summary>
+    /// <param name="ownAttributes">His own `m_AttributeList`; null for none.</param>
+    /// <param name="providers">The items that provide to him, in the order visited.</param>
+    /// <param name="attributeClass">The hook, such as `hwn_mult_reload_time`.</param>
+    /// <param name="value">The value hooked.</param>
+    /// <returns>The hooked value.</returns>
+    public float OnOwner(IReadOnlyList<EconAttributeValue>? ownAttributes, IEnumerable<SceneItem> providers, string attributeClass, float value)
     {
+        ArgumentNullException.ThrowIfNull(providers);
         ArgumentNullException.ThrowIfNull(attributeClass);
 
-        value = schema.Apply(player.OwnAttributes ?? [], attributeClass, value);
-
-        if (itemInitiated)
+        value = schema.Apply(ownAttributes ?? [], attributeClass, value);
+        foreach (SceneItem provider in providers)
         {
-            return value;
-        }
-
-        foreach (SceneItem provider in player.Items ?? [])
-        {
-
             value = schema.Apply(Attributes(provider), attributeClass, value);
         }
 

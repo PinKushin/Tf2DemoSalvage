@@ -11,7 +11,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// **This is the assertion B336 shipped without, and the corpus cannot supply it.**
 /// `m_flBurnEffectStartTime` is set CLIENT-SIDE by `CTFPlayerShared::OnAddBurning` to
 /// `gpGlobals->curtime` when the bit is ADDED (`tf_player_shared.cpp:7306`) and cleared by
-/// `OnRemoveBurning` (`:6884`); nothing networks it. So the timeline watches the transition, and
+/// `OnRemoveBurning` (`:6884`); nothing networks it. So the demo watches the transition, and
 /// testing that needs a recording where the transition tick is KNOWN.
 ///
 /// **Every demo that contains burning is on a map this machine does not have** — `pl_upward_f12`
@@ -124,16 +124,14 @@ public sealed class BurnClockTests
     {
         clocks[at].ShouldNotBeNull($"the clock at snapshot {at} should be running");
 
-        return clocks[at]!.Value;
+        // The clock starts at the packet's own tick, and the frame that read it draws one tick later.
+        return clocks[at]!.Value - Interval;
     }
 
     /// <summary>The burn clock at each snapshot of an authored demo.</summary>
-    private static float?[] Clocks(params (int Tick, int Conditions)[] states) =>
-        [
-            .. DemoTimeline
-                .Build(SyntheticPlayer.DemoOfConditionsOverTicks(Interval, states))
-                .Frames
-                .Where(frame => frame.Players.Count > 0)
-                .Select(frame => frame.Players[0].BurningFor),
-        ];
+    private static float?[] Clocks(params (int Tick, int Conditions)[] states)
+    {
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoOfConditionsOverTicks(Interval, states));
+        return [.. states.Select(state => played.PlayersAt(state.Tick).ShouldHaveSingleItem().BurningFor)];
+    }
 }

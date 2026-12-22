@@ -73,6 +73,29 @@ public sealed class WeaponSkinRenderTests
         Draw(target, Assets(proxy: true), Skin("patterns/missing")).ShouldBe(own);
     }
 
+    /// <remarks>
+    /// **A weapon's model loaded after the level is painted too**: the proxy is the material's own, bound by its `Init`
+    /// whenever the material is made (c_tf_player.cpp:3460), so when that is changes nothing.
+    /// </remarks>
+    [Test]
+    public void DrawModelPose_AWeaponSkinMaterialAppendedAfterTheLevel_DrawsTheComposite()
+    {
+        using OffscreenTarget? target = OffscreenTarget.TryCreate(64, 64);
+
+        if (target is null)
+        {
+            Assert.Ignore("no Direct3D on this machine");
+            return;
+        }
+
+        (int level, nint _, int uploads) = target.UploadMaterials(Assets(proxy: false), appended: false);
+        MapAssets grown = Assets(proxy: true, late: true);
+        (int after, nint _, int uploadsAfter) = target.UploadMaterials(grown, appended: true);
+
+        (level, after, uploadsAfter - uploads).ShouldBe((1, 2, 0), "the control: only the tail went up");
+        Draw(target, grown, Skin("patterns/red")).ShouldBe((255, 0, 0));
+    }
+
     private static WeaponSkin Skin(string texture)
     {
         PaintKitNode recipe = new("wear_level_1");
@@ -85,14 +108,17 @@ public sealed class WeaponSkinRenderTests
         return new WeaponSkin("1_2_wear_01", recipe, 2, 0ul, FullSize: true);
     }
 
-    private static MapAssets Assets(bool proxy)
+    private static MapAssets Assets(bool proxy, bool late = false)
     {
         byte[] grey = [.. Enumerable.Range(0, 16).SelectMany(static _ => new byte[] { 128, 128, 128, 255 })];
 
+        // Two alike before the one drawn when it is a late model's: the level's own, uploaded first.
+        int count = late ? 2 : 1;
+
         return MapAssets.ForMaterials(
-            [new MapTexture(4, 4, 4, 4, TextureImage.Rgba(grey), IsTransparent: false)],
-            ["VertexLitGeneric"],
-            proxies: [proxy ? [new MaterialProxy("WeaponSkin")] : []],
+            [.. Enumerable.Range(0, count).Select(_ => (MapTexture?)new MapTexture(4, 4, 4, 4, TextureImage.Rgba(grey), IsTransparent: false))],
+            [.. Enumerable.Repeat("VertexLitGeneric", count)],
+            proxies: [.. Enumerable.Range(0, count).Select(at => proxy && at == count - 1 ? new MaterialProxy[] { new("WeaponSkin") } : [])],
             compositorTextures: new Dictionary<string, MapTexture>
             {
                 ["patterns/red"] = new(1, 1, 1, 1, TextureImage.Rgba(new byte[] { 255, 0, 0, 255 }), IsTransparent: false),
@@ -121,7 +147,7 @@ public sealed class WeaponSkinRenderTests
         target.Clear(0f, 0f, 0f);
         target.DrawModelPose(
             vertices,
-            [new WorldBatch(0, 0, vertices.Count)],
+            [new WorldBatch(assets.Textures.Count - 1, 0, vertices.Count)],
             camera,
             identity,
             assets,

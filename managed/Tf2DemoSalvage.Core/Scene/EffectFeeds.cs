@@ -7,7 +7,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <summary>Every feed a demo's one-shot temp entities are offered to, in the order they are asked (B415).</summary>
 /// <remarks>
 /// **One place to add a feed.** Each says for itself whether an effect is its business; the first that takes it ends
-/// the offer. A new temp entity class is a new feed here, not a new parameter threaded through the timeline's walk.
+/// the offer. A new temp entity class is a new feed here, not a new parameter threaded through the packet read.
 /// </remarks>
 public sealed class EffectFeeds
 {
@@ -38,7 +38,9 @@ public sealed class EffectFeeds
     /// <param name="tick">The tick it fires on (`FireTick`): its packet's plus the interpolation window.</param>
     /// <param name="isPlayer">Whether an entity index names a player right now.</param>
     /// <param name="shooter">A shot's shooter as the client sees them right now.</param>
-    /// <param name="reliable">Whether its message came reliably — a zero count (B504).</param>
+    /// <param name="localTeam">The local player's team as it fires, or null (<see cref="SceneExplosion.LocalTeam"/>).</param>
+    /// <param name="frameTick">The firing frame's playback tick (<see cref="SceneExplosion.FrameTick"/>), or null for the stamp's.</param>
+    /// <param name="entity">The host's client entity at an index (<see cref="SceneEffectDispatch.Struck"/>), or null off the host.</param>
     /// <returns>Whether a feed took it.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
@@ -52,19 +54,23 @@ public sealed class EffectFeeds
         int tick,
         Func<int, bool> isPlayer,
         Func<int, ShotShooter?> shooter,
-        bool reliable = false)
+        int? localTeam = null,
+        int? frameTick = null,
+        Func<int, ClientEntity?>? entity = null)
     {
         int place = ++_offered;
 
-        return Explosions.Record(className, effect, tick, isPlayer, place, reliable) ||
-            Shots.Record(className, effect, tick, shooter, place, reliable) ||
-            Decals.Record(className, effect, tick) ||
+        return Explosions.Record(className, effect, tick, isPlayer, place, localTeam, frameTick) ||
+            Shots.Record(className, effect, tick, shooter, place) ||
+            Decals.Record(className, effect, tick, place) ||
             Blood.Record(className, effect, tick, isPlayer) ||
-            Dispatches.Record(className, effect, tick, place, reliable) ||
+            Dispatches.Record(className, effect, tick, place, frameTick, entity) ||
             TfParticleEffects.Record(className, effect, tick) ||
             Sparks.Record(className, effect, tick);
     }
 
-    /// <summary>How many temp entities have been offered.</summary>
+    /// <summary>How many temp entities have been offered: the place of the last among them (B505).</summary>
+    public int Offered => _offered;
+
     private int _offered;
 }

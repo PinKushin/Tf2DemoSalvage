@@ -11,8 +11,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// </summary>
 /// <remarks>
 /// <para>
-/// **The engine's list, not <see cref="InterpolatedHistory"/>.** That one keeps a whole recording and bounds its search by
-/// arrival tick; this one holds what the engine holds at this frame, so a seek restores a copy (`Copy`,
+/// **The engine's list.** It holds what the engine holds at this frame, so a seek restores a copy (`Copy`,
 /// `interpolatedvar.h:1157-1197`) rather than searching a longer list.
 /// </para>
 /// <para>
@@ -36,6 +35,10 @@ public sealed class InterpolatedVar(int width)
 
     /// <summary>The entries, newest first (`m_VarHistory`).</summary>
     private readonly List<(float ChangeTime, float[] Values)> _history = [];
+
+    /// <summary>The array of an entry pruned since, for the next one: a latch adds one and prunes one.</summary>
+    [StateCopy.NotCopied]
+    private float[]? _spare;
 
     /// <summary>The floats the live array holds: the template's `COUNT`, which the constructor sets `m_nMaxCount` to.</summary>
     public int Width { get; } = Math.Max(1, width);
@@ -193,9 +196,9 @@ public sealed class InterpolatedVar(int width)
                 {
                     LatchedComponent.Newer => end[i],
                     LatchedComponent.Linear => start[i] + ((end[i] - start[i]) * frac),
-                    _ when loops => ScenePropTrack.LoopingCurve(
-                        InterpolatedHistory.Respace(previous[i], start[i], dt1, dt2, loops), start[i], end[i], frac),
-                    _ => ScenePropTrack.Curve(InterpolatedHistory.Respace(previous[i], start[i], dt1, dt2, loops), start[i], end[i], frac),
+                    _ when loops => SceneMath.LoopingCurve(
+                        SceneMath.Respace(previous[i], start[i], dt1, dt2, loops), start[i], end[i], frac),
+                    _ => SceneMath.Curve(SceneMath.Respace(previous[i], start[i], dt1, dt2, loops), start[i], end[i], frac),
                 };
             }
 
@@ -251,7 +254,7 @@ public sealed class InterpolatedVar(int width)
                     : KindOf(kinds, i) switch
                     {
                         LatchedComponent.Newer => end[i],
-                        LatchedComponent.Curve when i < looping.Length && looping[i] => ScenePropTrack.LoopingLerp(start[i], end[i], frac),
+                        LatchedComponent.Curve when i < looping.Length && looping[i] => SceneMath.LoopingLerp(start[i], end[i], frac),
                         _ => start[i] + ((end[i] - start[i]) * frac),
                     };
             }
@@ -261,6 +264,93 @@ public sealed class InterpolatedVar(int width)
 
         RemoveEntriesPreviousTo(target - ExtraHistory);
         return noMoreChanges;
+    }
+
+    /// <summary>
+    /// `GetDerivative_SmoothVelocity` (`interpolatedvar.h:1081-1147`): the rate of change at the frame's interpolation time.
+    /// Between three entries, `_Derivative_Hermite_SmoothVelocity` (`:1491-1506`) lerps the two segments' slopes; it builds
+    /// a `TimeFixup_Hermite` entry and never reads it, so the raw oldest entry is used. Out of data with extrapolation
+    /// allowed and no packet for a whole interpolation amount, the last segment's slope, ramped to zero between one and two
+    /// `cl_extrapolate_amount`s; otherwise `_Derivative_Linear` (`:1509-1530`), zero across under 0.0001 seconds.
+    /// </summary>
+    /// <param name="currentTime">The frame's time, `gpGlobals->curtime`.</param>
+    /// <param name="interpolation">`m_InterpolationAmount`.</param>
+    /// <param name="into">The velocity, one float per element.</param>
+    /// <param name="extrapolation">`GetLastTimeStamp()` when the context allows extrapolation; null when it does not.</param>
+    /// <remarks>
+    /// An empty history leaves the engine's output unwritten, which its callers' uninitialized `Vector` then holds; here it
+    /// is zero. A var with a reset history is never empty.
+    /// </remarks>
+    public void SmoothVelocity(float currentTime, float interpolation, Span<float> into, float? extrapolation)
+    {
+        int count = Math.Min(into.Length, MaxCount);
+        into[..count].Clear();
+        float target = currentTime - interpolation;
+        if (!Info(target, out InterpolationInfo info))
+        {
+            return;
+        }
+
+        List<(float ChangeTime, float[] Values)> history = _history;
+        if (info.Hermite)
+        {
+            (float oldestTime, float[] b) = history[info.Oldest];
+            (float olderTime, float[] c) = history[info.Older];
+            (float newerTime, float[] d) = history[info.Newer];
+            for (int i = 0; i < count; i++)
+            {
+                float previous = (c[i] - b[i]) / (olderTime - oldestTime);
+                float current = (d[i] - c[i]) / (newerTime - olderTime);
+                into[i] = previous + ((current - previous) * info.Frac);
+            }
+
+            return;
+        }
+
+        int realOlder = info.Newer + 1;
+        bool extrapolate = info.Newer == info.Older &&
+            extrapolation is { } lastTimeStamp &&
+            realOlder < history.Count &&
+            history[realOlder].ChangeTime != 0f &&
+            interpolation > 0.000001f &&
+            lastTimeStamp <= target;
+
+        if (!extrapolate)
+        {
+            DerivativeLinear(history[info.Older], history[info.Newer], into[..count]);
+            return;
+        }
+
+        DerivativeLinear(history[realOlder], history[info.Newer], into[..count]);
+        float diff = Math.Clamp(target - history[info.Newer].ChangeTime, 0f, ExtrapolateAmount * 2);
+        if (diff > ExtrapolateAmount)
+        {
+            float scale = 1 - ((diff - ExtrapolateAmount) / ExtrapolateAmount);
+            for (int i = 0; i < count; i++)
+            {
+                into[i] *= scale;
+            }
+        }
+    }
+
+    /// <summary>`_Derivative_Linear` (`interpolatedvar.h:1509-1530`).</summary>
+    private static void DerivativeLinear((float ChangeTime, float[] Values) start, (float ChangeTime, float[] Values) end, Span<float> into)
+    {
+        if (Math.Abs(start.ChangeTime - end.ChangeTime) < ChangeEpsilon)
+        {
+            for (int i = 0; i < into.Length; i++)
+            {
+                into[i] = start.Values[i] * 0;
+            }
+
+            return;
+        }
+
+        float divisor = 1f / (end.ChangeTime - start.ChangeTime);
+        for (int i = 0; i < into.Length; i++)
+        {
+            into[i] = (end.Values[i] - start.Values[i]) * divisor;
+        }
     }
 
     /// <summary>`Copy` (`interpolatedvar.h:1157-1197`): the entries and the last networked time, for a snapshot.</summary>
@@ -345,8 +435,14 @@ public sealed class InterpolatedVar(int width)
         return older >= 0;
     }
 
+    /// <summary>`ClearHistory` (`interpolatedvar.h:688-696`).</summary>
+    internal void ClearHistory() => _history.Clear();
+
     /// <summary>`AddToHead` (`interpolatedvar.h:699-737`).</summary>
-    private void AddToHead(float changeTime, ReadOnlySpan<float> values, bool flushNewer)
+    /// <param name="changeTime">The entry's changetime.</param>
+    /// <param name="values">The entry's values.</param>
+    /// <param name="flushNewer">Drop every entry stamped after this one first; else insert in changetime order.</param>
+    internal void AddToHead(float changeTime, ReadOnlySpan<float> values, bool flushNewer)
     {
         int slot = 0;
 
@@ -366,8 +462,11 @@ public sealed class InterpolatedVar(int width)
             }
         }
 
-        float[] entry = new float[MaxCount];
-        values[..Math.Min(values.Length, MaxCount)].CopyTo(entry);
+        float[] entry = _spare is { } spare && spare.Length == MaxCount ? spare : new float[MaxCount];
+        _spare = null;
+        int given = Math.Min(values.Length, MaxCount);
+        values[..given].CopyTo(entry);
+        entry.AsSpan(given).Clear();
         _history.Insert(slot, (changeTime, entry));
     }
 
@@ -380,6 +479,7 @@ public sealed class InterpolatedVar(int width)
             {
                 if (index + 3 < _history.Count)
                 {
+                    _spare = _history[^1].Values;
                     _history.RemoveRange(index + 3, _history.Count - (index + 3));
                 }
 

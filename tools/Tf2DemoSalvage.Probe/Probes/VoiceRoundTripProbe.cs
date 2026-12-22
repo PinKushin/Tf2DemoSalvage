@@ -5,6 +5,7 @@ using System.IO;
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
@@ -35,13 +36,13 @@ public sealed class VoiceRoundTripProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(arguments[0]), output);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(arguments[0]), output);
         List<short> decoded = [];
         using OpusVoiceDecoder decoder = new();
         int packets = 0;
         int rejected = 0;
 
-        foreach (SceneVoice voice in timeline.Voice)
+        foreach (SceneVoice voice in played.Voice)
         {
             if (!SteamVoicePayload.TryDecode(voice.Body.Span, out VoicePacket? packet))
             {
@@ -60,7 +61,7 @@ public sealed class VoiceRoundTripProbe : IProbe
         float[] source = ReadWav(arguments[1], output);
         float[] heard = [.. decoded.ConvertAll(sample => sample / 32768f)];
 
-        output.WriteLine($"  packets decoded  {packets} of {timeline.Voice.Count} ({rejected} rejected by TryDecode)");
+        output.WriteLine($"  packets decoded  {packets} of {played.Voice.Count} ({rejected} rejected by TryDecode)");
         output.WriteLine($"  samples          decoded {heard.Length}, source {source.Length}");
         Report(output, "control: source vs itself", source, source);
         uint state = 2463534242;

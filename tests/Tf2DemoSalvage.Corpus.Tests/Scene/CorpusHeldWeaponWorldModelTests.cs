@@ -17,7 +17,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// </summary>
 /// <remarks>
 /// **The assertion on the output**: `MomentScene.Build` — the call the viewer makes each frame — over the props and players
-/// the timeline holds at the tick, with the installed game's resolver, read back out of its draw list. The rule and its
+/// the demo holds at the tick, with the installed game's resolver, read back out of its draw list. The rule and its
 /// citations are `WeaponWorldModelConformanceTests`; `MomentSceneTests` pins the wiring on a synthetic Hot Hand.
 ///
 /// **The specimens are the census's** (`item-props 933,1080,1102,1181,735,736,810,831` over gcor and lcor, 2026-09-30).
@@ -33,7 +33,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// agrees at every sapper moment, so those cannot tell the item from the wire; what they guard is the draw list — a
 /// weapon draws its item's world model, not "" and not nothing. Each moment is the first the census found in hand.
 ///
-/// **`TimelineCache`'s timeline, shared with every other test on the demo.** This file first built its own and walked its
+/// **`CorpusPlay`'s demo, shared with every other test on the demo.** This file first built its own and walked its
 /// ticks in order, because four parallel cases on the cached z1800 once found no sapper where each alone did — `PropsAt`'s
 /// kept sample was neither locked nor exact. B438 made it both, so the workaround is gone.
 /// </remarks>
@@ -92,7 +92,7 @@ public sealed class CorpusHeldWeaponWorldModelTests
     {
         string path = Corpus.Demo(demo);
         string root = GameInstall.Require();
-        DemoTimeline timeline = TimelineCache.For(path);
+        PlayedDemo played = CorpusPlay.Of(path);
 
         MomentScene scene = new(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance)
         {
@@ -104,8 +104,8 @@ public sealed class CorpusHeldWeaponWorldModelTests
 
         foreach ((int entity, int tick, int item, string className, string model) in moments)
         {
-            timeline.PropsAt(tick, props);
-            timeline.PlayersAt(tick, players);
+            played.PropsAt(tick, props);
+            played.PlayersAt(tick, players);
 
             // The controls: the census's weapon, in its holder's hand, at this tick. Without them a model read off some
             // other prop — or off none — would pass for the one this is about.
@@ -125,7 +125,7 @@ public sealed class CorpusHeldWeaponWorldModelTests
                     FirstPerson: false,
                     Followed: null,
                     EyeCamera: null,
-                    IntervalPerTick: timeline.IntervalPerTick,
+                    IntervalPerTick: played.IntervalPerTick,
                     ViewmodelFieldOfView: 54f));
 
             scene.Drawn.Single(prop => prop.EntityIndex == entity).ModelPath

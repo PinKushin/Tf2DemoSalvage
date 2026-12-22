@@ -77,15 +77,16 @@ public static class SkyboxView
     /// **`area == 255` is Valve's "no 3D sky"**, a byte sentinel; ours is −1 for the same reason
     /// the rest of this reader uses −1, and it is checked LAST here as it is there.
     /// </remarks>
-    public static bool Draws(int setting, SkyboxVisibility visible, int skyArea)
-    {
-        if (visible != SkyboxVisibility.ThreeDimensional && setting != 2)
-        {
-            return false;
-        }
+    public static bool Draws(int setting, SkyboxVisibility visible, int skyArea) => Visible(setting, visible) && skyArea >= 0;
 
-        return setting != 0 && skyArea >= 0;
-    }
+    /// <summary>
+    /// <see cref="Draws"/>' first two tests, which the view's eye and `r_3dsky` answer: the host answers the area from its
+    /// local player's <c>m_skybox3d</c> (<c>ViewGates.Skybox3dVisible</c>).
+    /// </summary>
+    /// <param name="setting"><c>r_3dsky</c>.</param>
+    /// <param name="visible">What <c>IsSkyboxVisibleFromPoint</c> says of the view origin.</param>
+    public static bool Visible(int setting, SkyboxVisibility visible) =>
+        (visible == SkyboxVisibility.ThreeDimensional || setting == 2) && setting != 0;
 
     /// <summary><c>r_3dsky</c>'s default — <c>"1"</c>, and NOT cheat-gated.</summary>
     /// <remarks>

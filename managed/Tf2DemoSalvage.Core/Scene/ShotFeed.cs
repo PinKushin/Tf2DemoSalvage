@@ -30,11 +30,10 @@ public sealed class ShotFeed
     /// <param name="tick">The demo tick it fires on (`FireTick`).</param>
     /// <param name="shooter">The player at an entity index as the client's list has them now, or null.</param>
     /// <param name="tempEntity">Its place among all the demo's temp entities, or 0.</param>
-    /// <param name="reliable">Whether it came reliably.</param>
     /// <returns><c>true</c> when it was a shot and was recorded.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>An unsent field is the client's default: mode 0, not critical, player 0.</remarks>
-    public bool Record(string className, DecodedTempEntity effect, int tick, Func<int, ShotShooter?> shooter, int tempEntity = 0, bool reliable = false)
+    public bool Record(string className, DecodedTempEntity effect, int tick, Func<int, ShotShooter?> shooter, int tempEntity = 0)
     {
         ArgumentNullException.ThrowIfNull(className);
         ArgumentNullException.ThrowIfNull(effect);
@@ -44,6 +43,22 @@ public sealed class ShotFeed
         {
             return false;
         }
+
+        _shots.Add(Decode(effect, tick, shooter) with { TempEntity = tempEntity });
+
+        return true;
+    }
+
+    /// <summary>One `CTEFireBullets` as a shot.</summary>
+    /// <param name="effect">The decoded effect.</param>
+    /// <param name="tick">The tick it fires on.</param>
+    /// <param name="shooter">The player at an entity index as the client's list has them now, or null.</param>
+    /// <returns>The shot.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static SceneShot Decode(DecodedTempEntity effect, int tick, Func<int, ShotShooter?> shooter)
+    {
+        ArgumentNullException.ThrowIfNull(effect);
+        ArgumentNullException.ThrowIfNull(shooter);
 
         (float X, float Y, float Z) origin = default;
         float pitch = 0f;
@@ -75,9 +90,7 @@ public sealed class ShotFeed
         // `FX_FireBullets( NULL, m_iPlayer + 1, … )` — the wire carries the player one below the entity.
         int entity = player + 1;
 
-        _shots.Add(new SceneShot(tick, entity, origin, pitch, yaw, weapon, mode, seed, spread, critical, shooter(entity)) { TempEntity = tempEntity, Reliable = reliable });
-
-        return true;
+        return new SceneShot(tick, entity, origin, pitch, yaw, weapon, mode, seed, spread, critical, shooter(entity));
     }
 
     /// <summary>Every shot that fired in a window of ticks, both ends included, with its index in <see cref="All"/>.</summary>

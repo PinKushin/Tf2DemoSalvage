@@ -254,7 +254,7 @@ public sealed partial class EntityModelSet
     /// divided by that part's base, modulo how many alternatives it has. Same arithmetic the
     /// renderer applies to batches; applied here so a diagnostic measures what is DRAWN.
     /// </remarks>
-    private static bool Shows(
+    internal static bool Shows(
         IReadOnlyList<(int Base, int Count)>? parts, int bodyPart, int bodyModel, int body)
     {
         if (parts is not { Count: > 0 } || bodyPart < 0 || bodyPart >= parts.Count)

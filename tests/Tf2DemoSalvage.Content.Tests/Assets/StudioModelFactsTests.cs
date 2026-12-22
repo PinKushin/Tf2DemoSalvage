@@ -129,7 +129,7 @@ public sealed class StudioModelFactsTests
 
     /// <summary>
     /// **A failed read is remembered too** (B870 review 4): an unreadable or invalid model is read once, so every build
-    /// of the session — the whole timeline and a window walk — gets the same answer.
+    /// of the session — the whole demo and a window walk — gets the same answer.
     /// </summary>
     /// <param name="locked">Whether the read fails with `IOException` rather than returning bytes that are no model.</param>
     [TestCase(true)]
@@ -182,6 +182,97 @@ public sealed class StudioModelFactsTests
 
         facts.FactsOf(Sentry).ShouldBeSameAs(facts.FactsOf(Sentry));
         reads.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// **The merged facts the build asks of a model, from one hand-built file**: two pose parameters, two sequences — a run
+    /// that travels 200 units a second and a stand that does not — each claiming an activity. Every value was put there by
+    /// <see cref="ModelWithSequences"/>, and the ground speed must equal what the bytes-reading
+    /// <see cref="StudioMergedModel"/> (the scene's `SkinnedModel` base) answers.
+    /// </summary>
+    [Test]
+    public void FactsOf_AModelWithSequences_AnswersPoseSequenceActivityAndGroundSpeed()
+    {
+        byte[] file = ModelWithSequences();
+        StudioModelFacts facts = new(_ => file);
+
+        ModelFacts read = facts.FactsOf(Sentry).ShouldNotBeNull();
+
+        read.PoseParameters.ShouldBe([new ModelPoseParameter("move_x", -1f, 1f, 0f), new ModelPoseParameter("aim_yaw", -1f, 1f, 360f)]);
+        read.SequenceCount.ShouldBe(2);
+        read.SequenceActivity.ShouldNotBeNull()(0).ShouldBe("ACT_MP_RUN");
+        read.SequenceActivity(1).ShouldBe("ACT_MP_STAND_PRIMARY");
+        read.SequenceActivity(2).ShouldBe(string.Empty);
+        read.SelectWeightedSequence.ShouldNotBeNull()("ACT_MP_STAND_PRIMARY", -1, 7UL).ShouldBe(1);
+        read.SelectWeightedSequence("ACT_MP_RUN", -1, 0UL).ShouldBe(0);
+        read.SelectWeightedSequence("ACT_NOPE", -1, 0UL).ShouldBe(-1);
+        read.ActivityTotalWeight.ShouldNotBeNull()("ACT_MP_RUN").ShouldBe(1L);
+        read.ActivityTotalWeight("ACT_NOPE").ShouldBe(0L);
+
+        List<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups = [(0, StudioSequences.Read(file))];
+        StudioMergedModel bytes = new(
+            [file], StudioSequenceTable.Merge(groups), groups, StudioSequences.PoseParameters(file), [[0, 1]]);
+
+        read.SequenceGroundSpeed.ShouldNotBeNull()(0, [0f, 0f]).ShouldBe(200f);
+        read.SequenceGroundSpeed(0, [0f, 0f]).ShouldBe(bytes.GroundSpeed(0, [0f, 0f]));
+        read.SequenceGroundSpeed(1, [0f, 0f]).ShouldBe(0f, "the control: a standing sequence travels nowhere");
+        read.SequenceGroundSpeed(5, [0f, 0f]).ShouldBe(0f);
+    }
+
+    /// <summary>
+    /// <see cref="Header"/> extended: sequence 0 at 512 plays animation 0 (30 fps, 31 frames, one movement block of 200 units
+    /// a second along +X for the whole cycle) as `ACT_MP_RUN`; sequence 1 plays animation 1 (no movement) as
+    /// `ACT_MP_STAND_PRIMARY`. Offsets inside a sequence are relative to it, inside an animation likewise.
+    /// </summary>
+    private static byte[] ModelWithSequences()
+    {
+        const int sequences = 512;
+        const int animations = sequences + (2 * StudioLayout.SequenceStride);
+        const int movement = animations + (2 * 100);
+        const int tables = movement + StudioLayout.MovementStride;
+        const int strings = tables + 4;
+
+        byte[] file = new byte[strings + 64];
+        Header(0, ("move_x", 0f), ("aim_yaw", 360f)).CopyTo(file, 0);
+
+        void Int(int at, int value) => BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(at), value);
+        void Real(int at, float value) => BinaryPrimitives.WriteSingleLittleEndian(file.AsSpan(at), value);
+
+        Int(StudioLayout.HeaderSequenceCountOffset, 2);
+        Int(StudioLayout.HeaderSequenceIndexOffset, sequences);
+        Int(180, 2);
+        Int(184, animations);
+
+        string[] labels = ["run", "stand"];
+        string[] activities = ["ACT_MP_RUN", "ACT_MP_STAND_PRIMARY"];
+        int text = strings;
+
+        for (int index = 0; index < 2; index++)
+        {
+            int at = sequences + (index * StudioLayout.SequenceStride);
+
+            Int(at + StudioLayout.SequenceLabelOffset, text - at);
+            text += System.Text.Encoding.ASCII.GetBytes(labels[index], file.AsSpan(text)) + 1;
+            Int(at + StudioLayout.SequenceActivityNameOffset, text - at);
+            text += System.Text.Encoding.ASCII.GetBytes(activities[index], file.AsSpan(text)) + 1;
+            Int(at + StudioLayout.SequenceActivityWeightOffset, 1);
+            Int(at + StudioLayout.SequenceAnimationIndexOffset, tables + (index * 2) - at);
+            Int(at + StudioLayout.SequenceGroupSizeOffset, 1);
+            Int(at + StudioLayout.SequenceGroupSizeOffset + 4, 1);
+            BinaryPrimitives.WriteInt16LittleEndian(file.AsSpan(tables + (index * 2)), (short)index);
+
+            Real(animations + (index * 100) + 8, 30f);
+            Int(animations + (index * 100) + 16, 31);
+        }
+
+        Int(animations + 20, 1);
+        Int(animations + 24, movement - animations);
+        Int(movement + StudioLayout.MovementEndFrameOffset, 30);
+        Real(movement + StudioLayout.MovementStartVelocityOffset, 200f);
+        Real(movement + StudioLayout.MovementEndVelocityOffset, 200f);
+        Real(movement + StudioLayout.MovementVectorOffset, 1f);
+
+        return file;
     }
 
     /// <summary>

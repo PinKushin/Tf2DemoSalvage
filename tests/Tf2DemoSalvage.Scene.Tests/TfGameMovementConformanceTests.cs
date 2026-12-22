@@ -1,10 +1,12 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Scene.Prediction;
 
 namespace Tf2DemoSalvage.Scene.Tests;
@@ -435,20 +437,119 @@ public sealed class TfGameMovementConformanceTests
 public sealed class RecorderPredictionPendingTests
 {
     [Test]
-    public void Pending_AfterAPacket_IsEveryCommandPastItsAcknowledgementReadByNow()
+    public void Pending_AfterAPacket_IsEveryCommandPastItsAcknowledgement()
     {
         // prediction.cpp:1611-1679: from incoming_acknowledged + 1 to the last command made, in order.
-        List<RecordedUserCommand> commands =
-        [
-            Recorded(100, 10), Recorded(101, 11), Recorded(102, 12), Recorded(103, 13),
-        ];
+        CommandBuffer ring = Ring(Recorded(100, 10), Recorded(101, 11), Recorded(102, 12));
 
-        RecorderPrediction.Pending(commands, acknowledged: 10, tick: 102).ShouldBe([commands[1], commands[2]]);
+        RecorderPrediction.Pending(ring, acknowledged: 10).Select(command => command.Sequence).ShouldBe([11, 12]);
     }
 
     [Test]
     public void Pending_WhenThePacketAcknowledgesEverything_IsEmpty() =>
-        RecorderPrediction.Pending([Recorded(100, 10)], acknowledged: 10, tick: 100).ShouldBeEmpty();
+        RecorderPrediction.Pending(Ring(Recorded(100, 10)), acknowledged: 10).ShouldBeEmpty();
+
+    /// <summary>`GetUserCmd` answers NULL for a sequence the client does not hold, and the loop breaks (`prediction.cpp:1623-1628`).</summary>
+    [Test]
+    public void Pending_AMissingSequence_StopsBeforeIt()
+    {
+        CommandBuffer ring = Ring(Recorded(100, 11), Recorded(101, 12), Recorded(102, 14));
+
+        RecorderPrediction.Pending(ring, acknowledged: 10).Select(command => command.Sequence).ShouldBe([11, 12]);
+    }
+
+    /// <summary>
+    /// `GetUserCmd` answers NULL for a command whose decoded number is not its sequence (`in_main.cpp:1405`): one the
+    /// writer left unnumbered decodes as 1 (`usercmd.cpp:211`), and the loop breaks before it.
+    /// </summary>
+    [Test]
+    public void Pending_AnUnnumberedCommand_StopsBeforeIt()
+    {
+        RecordedUserCommand unnumbered = Recorded(101, 12);
+        CommandBuffer ring = Ring(Recorded(100, 11), unnumbered with { Command = unnumbered.Command with { RawCommandNumber = null } }, Recorded(102, 13));
+
+        RecorderPrediction.Pending(ring, acknowledged: 10).Select(command => command.Sequence).ShouldBe([11]);
+    }
+
+    private static CommandBuffer Ring(params RecordedUserCommand[] commands)
+    {
+        CommandBuffer ring = new();
+        foreach (RecordedUserCommand command in commands)
+        {
+            ring.ReadUserCmd(command);
+        }
+
+        return ring;
+    }
+
+    /// <summary>
+    /// `if ( current_command > outgoing_command ) break;` (`prediction.cpp:1617`): the ring holds 11 to 13, but the last
+    /// command sent was 12, read last, so 13 is past it. The control: read in order, 13 is the last sent and all three run.
+    /// </summary>
+    /// <param name="last">The sequence read last, `lastoutgoingcommand`.</param>
+    /// <param name="expected">The sequences run.</param>
+    [TestCase(12, new[] { 11, 12 })]
+    [TestCase(13, new[] { 11, 12, 13 })]
+    public void Pending_PastTheOutgoingCommand_StopsThere(int last, int[] expected)
+    {
+        CommandBuffer ring = new();
+        foreach (int sequence in new[] { 11, 12, 13 }.Where(sequence => sequence != last).Append(last))
+        {
+            ring.ReadUserCmd(Recorded(100, sequence));
+        }
+
+        RecorderPrediction.Pending(ring, acknowledged: 10).Select(command => command.Sequence).ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// `GetUserCmd` answers by slot and decoded number (`in_main.cpp:1401-1405`): a command read as 101 sits in 11's slot,
+    /// and numbered 11 it is run as 11, `current_command` (`prediction.cpp:1614`), whatever sequence it was read as. The
+    /// control: numbered 101, the loop stops before it.
+    /// </summary>
+    /// <param name="number">Its decoded number.</param>
+    /// <param name="expected">The sequences run.</param>
+    [TestCase(11, new[] { 11 })]
+    [TestCase(101, new int[0])]
+    public void Pending_TheRingsSlotNumberedAsAsked_IsRunAsTheCommandAsked(int number, int[] expected)
+    {
+        CommandBuffer ring = new();
+        RecordedUserCommand read = Recorded(100, 11 + CommandBuffer.MultiplayerBackup);
+        ring.ReadUserCmd(read with { Command = read.Command with { RawCommandNumber = number } });
+
+        RecorderPrediction.Pending(ring, acknowledged: 10).Select(command => command.Sequence).ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// An acknowledgement of -1 asks for command 0 first, which the engine's never-written slot answers with its zeroed
+    /// command (`in_main.cpp:1652`, `prediction.cpp:1623`), so it runs before 1. The control: acknowledged 0, only 1.
+    /// </summary>
+    /// <param name="acknowledged">The packet's acknowledgement.</param>
+    /// <param name="expected">The sequences run.</param>
+    [TestCase(-1, new[] { 0, 1 })]
+    [TestCase(0, new[] { 1 })]
+    public void Pending_AnAcknowledgementBeforeEveryCommand_RunsTheUnwrittenSlotsCommandZero(int acknowledged, int[] expected)
+    {
+        CommandBuffer ring = new();
+        ring.ReadUserCmd(Recorded(100, 1));
+
+        RecorderPrediction.Pending(ring, acknowledged).Select(command => command.Sequence).ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// `if ( i >= MULTIPLAYER_BACKUP ) break;` with `i` from 1 (`prediction.cpp:1620-1621`): the ring holds 11 to 100, a
+    /// full ring, and 100 is the last sent, so only the backup stops the walk, at 99.
+    /// </summary>
+    [Test]
+    public void Pending_AFullRingPastTheAcknowledgement_Is89Commands()
+    {
+        CommandBuffer ring = new();
+        foreach (int sequence in Enumerable.Range(11, CommandBuffer.MultiplayerBackup))
+        {
+            ring.ReadUserCmd(Recorded(sequence, sequence));
+        }
+
+        RecorderPrediction.Pending(ring, acknowledged: 10).Select(command => command.Sequence).ShouldBe(Enumerable.Range(11, 89));
+    }
 
     private static RecordedUserCommand Recorded(int tick, int sequence) =>
         new(tick, sequence, new UserCommand(sequence, tick, 0f, 0f, 0f, 0f, 0f, 0f, 0, 0, 0, 0, 0, 0, 0));

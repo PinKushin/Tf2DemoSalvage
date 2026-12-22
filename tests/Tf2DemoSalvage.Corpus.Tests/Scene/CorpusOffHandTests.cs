@@ -49,22 +49,22 @@ public sealed class CorpusOffHandTests
     [Test]
     public void OffHandViewmodelAt_AcrossARealMatch_OffersOnlyModelsThatAreOnScreen()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("z1800"));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo("z1800"));
 
         HashSet<string> paths = [];
         int offered = 0;
         int asked = 0;
 
-        int first = timeline.FirstTick;
-        int step = ((timeline.LastTick - first) / Samples) + 1;
+        int first = played.FirstTick;
+        int step = ((played.LastTick - first) / Samples) + 1;
 
-        for (int tick = first; tick <= timeline.LastTick; tick += step)
+        for (int tick = first; tick <= played.LastTick; tick += step)
         {
-            foreach (ScenePlayer player in timeline.PlayersAt(tick))
+            foreach (ScenePlayer player in played.PlayersAt(tick))
             {
                 asked++;
 
-                if (timeline.OffHandViewmodelAt(tick, player.EntityIndex) is not { } offHand)
+                if (played.OffHandViewmodelAt(tick, player.EntityIndex) is not { } offHand)
                 {
                     continue;
                 }

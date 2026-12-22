@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
@@ -12,7 +13,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// <remarks>
 /// **Written for the owner's report**: *"living people, its offset i guess, its down near the feet"*. A worn item that is not
 /// bone-merged is drawn at its own pose, and a wearable's own origin is its wearer's — the feet. So the first question is which
-/// items the timeline says are NOT merged, and what they are attached to. **A control is printed first**: the count of merged
+/// items the demo says are NOT merged, and what they are attached to. **A control is printed first**: the count of merged
 /// items, which must be most of them, or the flag itself is not being read.
 /// <code>
 ///   worn &lt;demo&gt; &lt;tick&gt;
@@ -39,11 +40,11 @@ public sealed class WornProbe : IProbe
         }
 
         int tick = int.Parse(arguments[1], CultureInfo.InvariantCulture);
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
         List<ScenePlayer> players = [];
         List<SceneProp> props = [];
-        timeline.PlayersAt(tick, players);
-        timeline.PropsAt(tick, props);
+        played.PlayersAt(tick, players);
+        played.PropsAt(tick, props);
 
         HashSet<int> living = [.. players.Where(player => player.Drawn).Select(player => player.EntityIndex)];
         List<SceneProp> worn = [.. props.Where(prop => prop.AttachedTo is { } wearer && living.Contains(wearer))];

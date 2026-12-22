@@ -18,8 +18,11 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// </remarks>
 internal sealed class StubAppearance : IPlayerAppearance
 {
+    /// <summary>The model of each class that is not the scout's, or null for one model for all.</summary>
+    public IReadOnlyDictionary<int, string>? Models { get; init; }
+
     /// <inheritdoc/>
-    public string? ModelOf(int playerClass) => "models/player/scout.mdl";
+    public string? ModelOf(int playerClass) => Models?.GetValueOrDefault(playerClass) ?? "models/player/scout.mdl";
 
     /// <inheritdoc/>
     public string? WeaponSuffix(string? weaponClass, int? playerClass, int? weaponItem) => "PRIMARY";

@@ -5,7 +5,6 @@ using Tf2DemoSalvage.Content.Assets;
 
 // Named one by one, not by namespace: Scene.Tests compiles this file too (D214) and already has the namespace as a
 // global using, which a second `using` of it would collide with (CS8933).
-using FiredAnimationEvent = Tf2DemoSalvage.Scene.FiredAnimationEvent;
 using IPosedEntities = Tf2DemoSalvage.Scene.IPosedEntities;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
@@ -27,9 +26,6 @@ internal sealed class FakePosedEntities : IPosedEntities
 
     /// <summary>Posed hitboxes by entity.</summary>
     public Dictionary<int, (IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt)> Hitboxes { get; } = [];
-
-    /// <summary>What a decal is skinned against, by entity.</summary>
-    public Dictionary<int, (string Model, IReadOnlyList<float[]> Bones, int Body, IReadOnlyList<(int Base, int Count)>? Parts)> Skinning { get; } = [];
 
     /// <summary>The mask the last hitbox trace was asked with.</summary>
     public int? LastMask { get; private set; }
@@ -118,39 +114,11 @@ internal sealed class FakePosedEntities : IPosedEntities
 
     public bool IsPosed(int entity) => Posed.Contains(entity);
 
-    public (string Model, IReadOnlyList<float[]> Bones, int Body, IReadOnlyList<(int Base, int Count)>? Parts)? SkinningOf(int entity) =>
-        Skinning.TryGetValue(entity, out (string, IReadOnlyList<float[]>, int, IReadOnlyList<(int Base, int Count)>?) pose) ? pose : null;
-
-    /// <summary>Packed model vertices by path, for a decal on a model.</summary>
-    public Dictionary<string, IReadOnlyList<Tf2DemoSalvage.Scene.WorldVertex>> Vertices { get; } = [];
-
-    public IReadOnlyList<Tf2DemoSalvage.Scene.WorldVertex>? PackedVertices(string modelPath) => Vertices.GetValueOrDefault(modelPath);
-
-    public (float Outside, Vector3 FromCentre)? HitboxGap(int entity, int box, Vector3 point) =>
-        Posed.Contains(entity) ? (7.5f, new Vector3(1f, 2f, 3f)) : null;
-
-    public (int Sequence, float Cycle)? CycleOf(int entityIndex) => null;
-
-    public float? DuckJumpOffsetOf(int entityIndex) => null;
-
     /// <summary>The hitbox point nearest a viewer, by entity and attachment number.</summary>
     public Dictionary<(int Entity, int Number), Vector3> Nearest { get; } = [];
 
     /// <summary>The viewer the last nearest-point question was asked from.</summary>
     public Vector3? LastViewer { get; private set; }
-
-    /// <summary>The animation events the next take hands over.</summary>
-    public List<FiredAnimationEvent> Fired { get; } = [];
-
-    public void TakeFiredEvents(ICollection<FiredAnimationEvent> into)
-    {
-        foreach (FiredAnimationEvent fired in Fired)
-        {
-            into.Add(fired);
-        }
-
-        Fired.Clear();
-    }
 
     public Tf2DemoSalvage.Scene.CollationView? WorldView { get; set; }
 

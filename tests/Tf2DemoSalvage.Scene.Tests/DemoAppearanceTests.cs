@@ -8,7 +8,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// Building what the players in a demo look like, once the install is open.
 /// </summary>
 /// <remarks>
-/// **This was <c>MainForm.EnsureWeaponRoles</c>** (B188, D90) — walking a timeline, reading an
+/// **This was <c>MainForm.EnsureWeaponRoles</c>** (B188, D90) — walking a demo, reading an
 /// archive and building an appearance, none of which is window work and none of which had a test.
 ///
 /// **It is the member that already caused a shipped regression.** When `AddViewmodel` moved out, the
@@ -21,7 +21,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// `_moment.Appearance` as a side effect, and a side effect is exactly what goes missing.
 ///
 /// **Laziness is a real constraint, not an optimisation.** The archives open AFTER the demo is
-/// applied, so building at load time silently produced nothing — the first attempt did precisely
+/// applied, so building as the demo opens silently produced nothing — the first attempt did precisely
 /// that. These tests pin that a call with no install changes nothing and does not poison the cache.
 /// </remarks>
 public sealed class DemoAppearanceTests
@@ -33,7 +33,7 @@ public sealed class DemoAppearanceTests
         // later, so a build attempted too early reads nothing and would cache that nothing for the
         // life of the demo.
         IPlayerAppearance kept = DemoAppearance.Ensure(
-            DemoAppearance.None, timeline: null, game: null, NullLogger.Instance);
+            DemoAppearance.None, demo: null, game: null, NullLogger.Instance);
 
         kept.ShouldBeSameAs(DemoAppearance.None);
     }
@@ -46,7 +46,7 @@ public sealed class DemoAppearanceTests
         // would pass a value comparison while still costing the read.
         GameAppearance already = new(Classes: null, Roles: null);
 
-        DemoAppearance.Ensure(already, timeline: null, game: null, NullLogger.Instance)
+        DemoAppearance.Ensure(already, demo: null, game: null, NullLogger.Instance)
             .ShouldBeSameAs(already);
     }
 

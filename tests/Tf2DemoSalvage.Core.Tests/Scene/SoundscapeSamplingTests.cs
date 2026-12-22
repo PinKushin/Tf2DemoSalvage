@@ -4,7 +4,7 @@ using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
-/// <summary>Whose soundscape the timeline samples, and how it stores it (D217, B544).</summary>
+/// <summary>Whose soundscape the demo samples, and how it stores it (D217, B544).</summary>
 /// <remarks>
 /// **The local player's, and nobody else's** (B544): `C_BasePlayer::OnDataChanged` calls `Soundscape_Update(
 /// m_Local.m_audio )` only `if ( IsLocalPlayer() )` (`c_baseplayer.cpp:1025-1051`). A SourceTV demo carries `m_audio` on
@@ -21,9 +21,9 @@ public sealed class SoundscapeSamplingTests
     [Test]
     public void SoundscapeAt_TwoPlayersHoldingDifferentSoundscapes_AnswersTheLocalPlayersAtEveryTick()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfSoundscapes([10, 11, 12], (1, 5), (2, 7)));
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoOfSoundscapes([10, 11, 12], (1, 5), (2, 7)));
 
-        new[] { 10, 11, 12 }.Select(tick => timeline.SoundscapeAt(tick)?.Index).ShouldBe([5, 5, 5]);
+        new[] { 10, 11, 12 }.Select(tick => played.SoundscapeAt(tick)?.Index).ShouldBe([5, 5, 5]);
     }
 
     /// <remarks>
@@ -33,10 +33,10 @@ public sealed class SoundscapeSamplingTests
     [Test]
     public void SoundscapeAt_TheLocalPlayerWalkedLast_AnswersHis()
     {
-        DemoTimeline timeline = DemoTimeline.Build(
+        PlayedDemo played = PlayedDemo.Build(
             SyntheticPlayer.DemoOfSoundscapes([10, 11, 12], recorderSlot: 1, (1, 5), (2, 7)));
 
-        timeline.SoundscapeAt(11).ShouldNotBeNull().Index.ShouldBe(7);
+        played.SoundscapeAt(11).ShouldNotBeNull().Index.ShouldBe(7);
     }
 
     /// <remarks>
@@ -46,29 +46,17 @@ public sealed class SoundscapeSamplingTests
     [Test]
     public void SoundscapeAt_OnlyAnotherPlayerCarryingOne_IsNull()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfSoundscapes([10, 11, 12], (2, 7)));
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoOfSoundscapes([10, 11, 12], (2, 7)));
 
-        timeline.SoundscapeAt(11).ShouldBeNull();
-    }
-
-    /// <remarks>
-    /// **The storage itself**: one sample, not one per player per tick. Before D217 this was six — (5, 7) at each of
-    /// three ticks, since each differed from the one stored before it.
-    /// </remarks>
-    [Test]
-    public void Soundscapes_TwoPlayersHoldingDifferentSoundscapes_StoreOneSample()
-    {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfSoundscapes([10, 11, 12], (1, 5), (2, 7)));
-
-        timeline.Soundscapes.Select(sample => (sample.Tick, sample.Soundscape.Index)).ShouldBe([(10, 5)]);
+        played.SoundscapeAt(11).ShouldBeNull();
     }
 
     /// <remarks>The control: before the first sample's tick there is none, so the lookup is not answering a constant.</remarks>
     [Test]
     public void SoundscapeAt_BeforeTheFirstSample_IsNull()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfSoundscapes([10, 11, 12], (1, 5), (2, 7)));
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoOfSoundscapes([10, 11, 12], (1, 5), (2, 7)));
 
-        timeline.SoundscapeAt(9).ShouldBeNull();
+        played.SoundscapeAt(9).ShouldBeNull();
     }
 }

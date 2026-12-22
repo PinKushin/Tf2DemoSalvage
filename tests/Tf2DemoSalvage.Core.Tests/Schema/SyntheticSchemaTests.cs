@@ -12,7 +12,7 @@ namespace Tf2DemoSalvage.Core.Tests.Schema;
 /// </summary>
 /// <remarks>
 /// **These come first, before anything uses a synthetic schema to test something else.** The
-/// encoder is about to become the foundation for every entity and timeline test that does not
+/// encoder is about to become the foundation for every entity and demo test that does not
 /// need a real demo, and a fixture builder that is quietly wrong produces tests that agree with
 /// each other and with nothing real. That failure has cost this repository three bugs.
 ///

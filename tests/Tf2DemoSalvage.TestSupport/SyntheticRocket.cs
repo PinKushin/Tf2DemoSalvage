@@ -20,13 +20,13 @@ namespace Tf2DemoSalvage.Core.Tests;
 /// `tf_weaponbase_rocket.cpp:43` — as a single three-component <see cref="SendPropType.Vector"/>,
 /// not the split XY-plus-Z shape a modern player's exclusive table uses. `EntityStateTableTests`
 /// already established this is where <c>Origin()</c> has to look (B372); this is the same shape, run
-/// through the full <c>DemoTimeline.Build</c> pipeline instead of the table in isolation, so a
+/// through the full <c>PlayedDemo.Build</c> pipeline instead of the table in isolation, so a
 /// position bug anywhere between the wire and the drawn pose has somewhere to show up.
 ///
 /// **An owner, so `OwnedBy` resolves to a real entity** — B397 asked whether a rocket's OWNER is
 /// placed correctly, and that question needs a second entity in the demo to own it.
 ///
-/// This is a MINIMAL rocket: only what the timeline reads for position and ownership. Existing
+/// This is a MINIMAL rocket: only what the demo reads for position and ownership. Existing
 /// coverage for the model/angle resolution stays in <c>EntityStateTableTests</c>.
 /// </remarks>
 internal static class SyntheticRocket
@@ -150,6 +150,7 @@ internal static class SyntheticRocket
             commands.Add(SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,
                 tick,
+                new NetTickMessage(tick, 0, 0),
                 new PacketEntitiesMessage(
                     MaxEntries: 96,
                     IsDelta: index > 0,

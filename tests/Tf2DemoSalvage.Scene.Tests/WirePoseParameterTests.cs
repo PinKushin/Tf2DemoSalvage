@@ -119,73 +119,12 @@ public sealed class WirePoseParameterTests
         values[1].ShouldBe(0f);
     }
 
-    /// <remarks>
-    /// **`OnNewModel`'s pose-parameter half, asserted end to end.** The model says `aim_yaw` loops
-    /// and `aim_pitch` does not, and this is the one place that fact leaves the model — a callback
-    /// the window wires to the demo's interpolator, since interpolation runs a layer below models.
-    /// Without it a sentry crossing due south sweeps the long way round for a whole interpolation
-    /// window.
-    /// </remarks>
-    [Test]
-    public void ModelResolved_ForAModelWithALoopingParameter_ReportsWhichOneLoops()
-    {
-        EntityModelSet models = new();
-        List<ModelInstance> instances = [];
-        List<(int Entity, IReadOnlyList<bool> Looping)> told = [];
-
-        models.ModelResolved = (entity, looping, _, _) => told.Add((entity, looping));
-
-        SceneProp[] props = [Building(sent: [0.5f, 0.5f])];
-
-        models.Add(props, Sentry);
-        models.Instances(props, instances);
-
-        told.Count.ShouldBe(1, "the model became known for exactly one entity");
-        told[0].Entity.ShouldBe(1);
-        told[0].Looping.Count.ShouldBe(2);
-        told[0].Looping[0].ShouldBeFalse("aim_pitch does not wrap — it stops at ±50");
-        told[0].Looping[1].ShouldBeTrue("aim_yaw wraps, which is what loop 360 says");
-    }
-
-    /// <remarks>
-    /// **The control for the one above**, and a fixture that only ever asked a looping model could not
-    /// tell a correct answer from one that says everything loops.
-    ///
-    /// **It used to assert an EMPTY list and that was the defect** (B383). The report is one entry per
-    /// parameter the model declares, all false here — because its LENGTH is a second fact, and it is what
-    /// sizes the interpolation history: `m_iv_flPoseParameter.SetMaxCount( hdr->GetNumPoseParameters() )`
-    /// comes before the per-parameter `SetLooping` (<c>c_baseanimating.cpp:1124</c>), two calls in the
-    /// engine because they answer two questions. Eliding the all-false case saved an allocation and
-    /// reported every ordinary model as having no pose parameters at all, which left its history one
-    /// component wide.
-    /// </remarks>
-    [Test]
-    public void ModelResolved_ForAModelWithNoLoopingParameter_StillReportsItsCount()
-    {
-        EntityModelSet models = new();
-        List<ModelInstance> instances = [];
-        List<(int Entity, IReadOnlyList<bool> Looping)> told = [];
-
-        models.ModelResolved = (entity, looping, _, _) => told.Add((entity, looping));
-
-        SceneProp[] props = [Building(sent: [0.5f])];
-
-        models.Add(props, _ => Frames(SyntheticSkinnedModel.WithPoseParameters(
-            new StudioPoseParameter("aim_pitch", -50f, 50f, 0f))));
-
-        models.Instances(props, instances);
-
-        told.Count.ShouldBe(1);
-        told[0].Looping.Count.ShouldBe(1, "the model declares one parameter, and the count is a fact");
-        told[0].Looping[0].ShouldBeFalse("aim_pitch stops at ±50, so it does not wrap");
-    }
-
     /// <summary>A building-like prop carrying the pose parameters given.</summary>
     private static SceneProp Building(float[] sent) =>
         new(
             1,
             "models/buildables/sentry3.mdl",
-            ScenePropTrack.Classify("models/buildables/sentry3.mdl"),
+            SceneMath.Classify("models/buildables/sentry3.mdl"),
             new ScenePose { PoseParameters = sent },
             null);
 

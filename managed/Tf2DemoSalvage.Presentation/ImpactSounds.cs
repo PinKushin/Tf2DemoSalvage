@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
 
+using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Audio;
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation;
 
@@ -18,9 +21,6 @@ public readonly record struct BulletLanding(int Tick, (float X, float Y, float Z
 {
     /// <summary>Where on its tick's frame its temp entity fires (B505); its sounds carry it.</summary>
     public ClientSoundOrder Order { get; init; }
-
-    /// <summary>Whether its temp entity came reliably, so a demo skip still fires it (B504).</summary>
-    public bool Reliable { get; init; }
 }
 
 /// <summary>The sounds a bullet makes where it lands — `ImpactCallback`'s (`tf_fx_impacts.cpp:51-134`), which no demo carries (B415).</summary>
@@ -47,26 +47,6 @@ public static class ImpactSounds
 
     /// <summary>Where each landing's draws start, clear of the explosions' seeds.</summary>
     private const int FirstSeed = 1 << 20;
-
-    /// <summary>The sounds for every landing, in their order.</summary>
-    /// <param name="landings">The bullets, in tick order.</param>
-    /// <param name="scripts">Every soundscript entry the game loaded, by name.</param>
-    /// <returns>Their sounds, each gated to the camera.</returns>
-    /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public static IReadOnlyList<SceneSound> For(IReadOnlyList<BulletLanding> landings, IReadOnlyDictionary<string, SoundScriptEntry> scripts)
-    {
-        ArgumentNullException.ThrowIfNull(landings);
-        ArgumentNullException.ThrowIfNull(scripts);
-
-        List<SceneSound> sounds = [];
-
-        for (int index = 0; index < landings.Count; index++)
-        {
-            sounds.AddRange(For(landings[index], SeedFor(index), scripts));
-        }
-
-        return sounds;
-    }
 
     /// <summary>One landing's sounds, drawn from its own seed — for a bullet the client decides at play time.</summary>
     /// <param name="landing">The bullet.</param>
@@ -98,7 +78,6 @@ public static class ImpactSounds
             {
                 AudibleWithin = AudibleWithin,
                 Order = landing.Order,
-                DealtBySkip = landing.Reliable,
             });
         }
 
@@ -111,15 +90,40 @@ public static class ImpactSounds
             {
                 AudibleWithin = AudibleWithin,
                 Order = landing.Order,
-                DealtBySkip = landing.Reliable,
             });
         }
 
         return sounds;
     }
 
-    /// <summary>The seed the list form gives its landing at <paramref name="index"/>.</summary>
-    /// <param name="index">The landing's place in its list, or any number unique to a landing emitted alone.</param>
+    /// <summary>A bullet's landing on the world, or null where `UTIL_ImpactTrace` refuses it (sky, nodraw).</summary>
+    /// <param name="impact">The bullet.</param>
+    /// <param name="decals">The map's surfaces.</param>
+    /// <param name="surfaces">The game's surface properties.</param>
+    /// <returns>The landing, or null.</returns>
+    internal static BulletLanding? OnWorld(ShotImpact impact, ImpactDecals decals, VphysicsSurfaceProps surfaces)
+    {
+        // Terrain's `surface.flags` is 0 (engine.dll `FUN_18016f290`): never sky, never nodraw.
+        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
+        if (impact.DisplacementTexdata < 0 &&
+            (decals.Surface(impact) is not { } surface ||
+             (surface.Flags & (Content.Bsp.SurfaceProperties.Sky | Content.Bsp.SurfaceProperties.NoDraw)) != 0))
+        {
+            return null;
+        }
+
+        return new BulletLanding(
+            impact.Tick,
+            impact.End,
+            surfaces.GetSurfaceData(decals.SoundSurfacePropOf(impact))?.BulletImpactSound,
+            impact.DamageType == DamageBullet);
+    }
+
+    /// <summary>`DMG_BULLET` — the only damage type `ImpactCallback` offers the ricochet, which no TF gun has.</summary>
+    internal const int DamageBullet = 1 << 1;
+
+    /// <summary>The seed of the landing numbered <paramref name="index"/>.</summary>
+    /// <param name="index">Any number unique to the landing.</param>
     /// <returns>The generator's seed.</returns>
     public static int SeedFor(int index) => FirstSeed + index;
 }

@@ -82,7 +82,7 @@ public sealed class PropAnimationProbe
         HashSet<string> everything = new(StringComparer.Ordinal);
         Dictionary<string, int> sent = new(StringComparer.Ordinal);
 
-        // The timeline's route, the `dem_stringtables` block included (B452, B880 review 9).
+        // The demo's route, the `dem_stringtables` block included (B452, B880 review 9).
         foreach (DemoCommand command in commands)
         {
             foreach (INetMessage message in DemoStringTables.MessagesOf(command, state) ?? [])
@@ -98,7 +98,7 @@ public sealed class PropAnimationProbe
                         table.NoteClock(message, command.Type, command.Tick);
                         continue;
 
-                    // The timeline's snapshot route (B880 review 10): server and demo ticks, a full packet's releases.
+                    // The demo's snapshot route (B880 review 10): server and demo ticks, a full packet's releases.
                     case PacketEntitiesMessage { LengthBits: > 0 } snapshot:
                         foreach (DecodedEntity entity in EntityWalk.ApplySnapshot(snapshot, decoder, table))
                         {
@@ -204,17 +204,17 @@ public sealed class PropAnimationProbe
         // **Does the disguise reach a PLAYER, on the real recording?** The unit tests prove the
         // rules; only this proves the wiring — the failure this project ships most often is a
         // correct mechanism nothing calls (docs/memory/output-level-assertion-or-it-is-not-done.md).
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo(Recording));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo(Recording));
 
         List<ScenePlayer> seen = [];
         HashSet<string> disguises = new(StringComparer.Ordinal);
 
-        for (int tick = timeline.FirstTick;
-            tick <= timeline.LastTick;
-            tick += Math.Max(1, (timeline.LastTick - timeline.FirstTick) / 400))
+        for (int tick = played.FirstTick;
+            tick <= played.LastTick;
+            tick += Math.Max(1, (played.LastTick - played.FirstTick) / 400))
         {
             seen.Clear();
-            timeline.PlayersAt(tick, seen);
+            played.PlayersAt(tick, seen);
 
             foreach (ScenePlayer player in seen
                 .Where(player => player.Conditions.Has(PlayerConditions.Disguised)))
@@ -243,12 +243,12 @@ public sealed class PropAnimationProbe
         // A null or unexpected team would produce exactly that, silently.
         Dictionary<string, int> teams = new(StringComparer.Ordinal);
 
-        for (int tick = timeline.FirstTick;
-            tick <= timeline.LastTick;
-            tick += Math.Max(1, (timeline.LastTick - timeline.FirstTick) / 400))
+        for (int tick = played.FirstTick;
+            tick <= played.LastTick;
+            tick += Math.Max(1, (played.LastTick - played.FirstTick) / 400))
         {
             seen.Clear();
-            timeline.PlayersAt(tick, seen);
+            played.PlayersAt(tick, seen);
 
             foreach (ScenePlayer player in seen)
             {

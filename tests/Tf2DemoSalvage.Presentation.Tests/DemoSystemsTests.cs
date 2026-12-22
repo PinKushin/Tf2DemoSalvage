@@ -27,7 +27,7 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 public sealed class DemoSystemsTests
 {
     [Test]
-    public void Open_WithNoTimeline_ClearsEverySourceRatherThanLeavingThem()
+    public void Open_WithNoMoments_ClearsEverySourceRatherThanLeavingThem()
     {
         // **The null path is the one that matters, and it is easy to write as an `if` that only
         // assigns when there is something to assign.** A demo whose schema failed to decode still
@@ -46,29 +46,19 @@ public sealed class DemoSystemsTests
         moment.Viewmodels = new StubViewmodels();
         moments.Source = new StubMoments();
 
-        // **`appearances.Timeline` is deliberately NOT asserted here, and that is a gap worth
-        // naming rather than papering over.** It is a `DemoTimeline?`, whose constructor is private,
-        // so a test cannot put a non-null value there — and asserting it is null after `Open` when
-        // it was already null before is the precondition-equals-assertion shape that made the rest
-        // of this test worthless until it was fixed (`docs/memory/instrument-bugs-outnumber-decoder-bugs.md#set-the-opposite-state-first`).
-        //
-        // The third level covers it: an unset timeline gives `DemoAppearance.None` for ever, which
-        // `MomentScene` reports as "no player appearance" and `WiringUiTests` asserts against a
-        // running viewer.
-
         // **Asserted through the presenter rather than a returned clock** (2026-08-26). `Open`
         // used to hand one back, and once `MainForm` stopped keeping a copy the return value's
         // only reader was this line — so it asks the thing that owns the clock instead.
         PlaybackPresenter playback = new(new FakePlaybackView(), new StopwatchTime());
 
         Systems(spectator, moment, moments, appearances, sound, playback)
-            .Open(timeline: null, lastTick: 100, audio: null, autoPlay: false, autoPlayReason: "X");
+            .Open(demo: null, protocol: 24, lastTick: 100, audio: null, autoPlay: false, autoPlayReason: "X");
 
-        playback.HasDemo.ShouldBeFalse("there is no timeline to run a clock over");
+        playback.HasDemo.ShouldBeFalse("there is no demo to run a clock over");
         spectator.Eyes.ShouldBeNull();
         moment.Viewmodels.ShouldBeNull();
         moments.Source.ShouldBeNull("a closed demo goes on being SAMPLED, which draws its players");
-        sound.Schedule.ShouldBeNull();
+        sound.DemoOpen.ShouldBeFalse();
     }
 
     /// <remarks>The tick interval has one owner, the spectator's; the sound reads it there, whenever it was set (B732).</remarks>
@@ -85,7 +75,7 @@ public sealed class DemoSystemsTests
     }
 
     [Test]
-    public void Open_WithNoTimeline_StillForgetsTheAppearance()
+    public void Open_WithNoMoments_StillForgetsTheAppearance()
     {
         // The appearance is FORGOTTEN rather than rebuilt, on both paths: the archives open later
         // than this, so building now caches nothing for the life of the demo.
@@ -94,13 +84,13 @@ public sealed class DemoSystemsTests
         moment.Appearance = new GameAppearance(Classes: null, Roles: null);
 
         Systems(moment: moment)
-            .Open(timeline: null, lastTick: 0, audio: null, autoPlay: false, autoPlayReason: "X");
+            .Open(demo: null, protocol: 24, lastTick: 0, audio: null, autoPlay: false, autoPlayReason: "X");
 
         moment.Appearance.ShouldBeSameAs(DemoAppearance.None);
     }
 
     [Test]
-    public void Open_WithNoTimeline_ForgetsThePreviousDemosClock()
+    public void Open_WithNoMoments_ForgetsThePreviousDemosClock()
     {
         // **The clock was the one source `Open` did NOT clear**, and the test above could not see
         // it: it asserts `HasDemo` is false on a presenter that was never loaded, so the
@@ -120,28 +110,24 @@ public sealed class DemoSystemsTests
         playback.HasDemo.ShouldBeTrue("the precondition: there is a demo to forget");
 
         Systems(playback: playback)
-            .Open(timeline: null, lastTick: 500, audio: null, autoPlay: false, autoPlayReason: "X");
+            .Open(demo: null, protocol: 24, lastTick: 500, audio: null, autoPlay: false, autoPlayReason: "X");
 
         playback.HasDemo.ShouldBeFalse(
             "a demo that carried no schema must not leave the previous one's clock loaded");
     }
 
     [Test]
-    public void Open_WithNoTimeline_StillSizesTheTransport()
+    public void Open_WithNoMoments_StillSizesTheTransport()
     {
         // **A demo has a LENGTH even when it has no clock, and this is the case that proves the
         // length was not folded into `Load`.** A recording whose schema failed to decode returns
         // from `Open` before any clock is built — but its header still says how many ticks it has,
         // and its scrub bar has to come alive. Folding the two together would leave exactly those
         // demos unscrubbable, which is the ordinary case while decoding is still being finished.
-        //
-        // This is also the only level that can reach `Open`'s length at all: `DemoTimeline`'s
-        // constructor is private, so every test in this class passes `timeline: null`. The autoplay
-        // half needs a real demo and lives in `LaunchOptionWiringTests` (B223, D118).
         FakePlaybackView view = new();
 
         Systems(playback: new PlaybackPresenter(view, new StopwatchTime()))
-            .Open(timeline: null, lastTick: 4242, audio: null, autoPlay: false, autoPlayReason: "X");
+            .Open(demo: null, protocol: 24, lastTick: 4242, audio: null, autoPlay: false, autoPlayReason: "X");
 
         view.DemoLength.ShouldBe(4242);
     }
@@ -160,9 +146,9 @@ public sealed class DemoSystemsTests
             new SpectatorView(NullLogger.Instance), scene, Moments(scene), Appearances(), Sound(),
             new PlaybackPresenter(new FakePlaybackView(), new StopwatchTime()), new ActiveLoops(),
             new StubLoggerFactory(log))
-            .Open(timeline: null, lastTick: 0, audio: null, autoPlay: false, autoPlayReason: "X");
+            .Open(demo: null, protocol: 24, lastTick: 0, audio: null, autoPlay: false, autoPlayReason: "X");
 
-        log.Count("no audio device, so none will play").ShouldBe(1);
+        log.Count("no audio device, so no sound will play").ShouldBe(1);
     }
 
     [Test]
@@ -207,11 +193,11 @@ public sealed class DemoSystemsTests
             SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => false), 0.25);
 
         Systems(moment: scene, moments: moments, playback: transport)
-            .Bind(scene, moments, Appearances(), DemoTimeline.Build(demo), player: null, playback);
+            .Bind(scene, moments, Appearances(), Hosted.On(demo, playback), SyntheticDemo.DefaultProtocol);
         transport.Seek(2);
         transport.Seek(3);
 
-        ((TimelineMoments)moments.Source!).Jumps!().ShouldBe(2);
+        ((DemoMoments)moments.Source!).Jumps!().ShouldBe(2);
     }
 
     private static DemoSystems Systems(
@@ -263,38 +249,18 @@ public sealed class DemoSystemsTests
 
     private sealed class StubViewmodels : IViewmodelSource
     {
-        public SceneViewmodel? MainHandAt(int tick, int player) => null;
+        public SceneViewmodel? MainHandAt(int player) => null;
 
-        public SceneViewmodel? OffHandAt(int tick, int player) => null;
+        public SceneViewmodel? OffHandAt(int player) => null;
     }
 
     private sealed class StubMoments : IMomentSource
     {
         public float IntervalPerTick => 0.015f;
 
-        public void PlayersAt(
-            double tick, ICollection<ScenePlayer> into, bool interpolating = true) => into.Clear();
+        public void PlayersInto(IList<ScenePlayer> into) => into.Clear();
 
-        public void PropsAt(
-            double tick,
-            ICollection<SceneProp> into,
-            int? viewEntity = null,
-            bool interpolating = true) =>
-            into.Clear();
-
-        // Null rather than a state: this stub carries no recording, and "the demo did not say" is
-        // the honest answer for one.
-        public int? RoundStateAt(double tick) => null;
-
-        // No recorder, which is a SourceTV recording — the case these tests are about.
-        public int? Recorder => null;
-
-        // Nothing to tell: this stub has no tracks to teach, and dropping the fact is what a source
-        // with no interpolator does.
-        public void OnNewModel(
-            int entityIndex, IReadOnlyList<bool> looping, bool staticProp, Func<int, bool>? sequenceLoops = null)
-        {
-        }
+        public void PropsInto(IList<SceneProp> into) => into.Clear();
     }
 
     private static SoundPresenter Sound() =>

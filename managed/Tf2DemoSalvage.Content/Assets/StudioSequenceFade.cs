@@ -1,5 +1,8 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
+
+using Tf2DemoSalvage.Core.Scene;
 
 using static Tf2DemoSalvage.Content.Assets.StudioLayout;
 
@@ -41,43 +44,31 @@ public static class StudioSequenceFade
     public static float Out(ReadOnlyMemory<byte> file, int sequence) =>
         Read(file, sequence, SequenceFadeOutOffset);
 
-    /// <summary>The weight an outgoing sequence still has — <c>C_AnimationLayer::GetFadeout</c>.</summary>
-    /// <param name="elapsed">Seconds since the sequence stopped being current.</param>
-    /// <param name="fadeOut">How long it was given to fade, from <see cref="Out"/>.</param>
-    /// <returns>Its weight, zero to one, and zero once it is finished.</returns>
-    /// <remarks>
-    /// **<c>animationlayer.h:84</c>**, splined rather than linear:
-    ///
-    /// <code>
-    ///   s = 1.0 - (flCurTime - m_flLayerAnimtime) / m_flLayerFadeOuttime;
-    ///   if (s &gt; 0 &amp;&amp; s &lt;= 1.0) s = 3 * s * s - 2 * s * s * s;
-    ///   else if ( s &gt; 1.0f ) s = 1.0f;
-    /// </code>
-    ///
-    /// **The <c>s &gt; 1</c> clamp is Valve guarding against its own clock**, with the comment
-    /// *"Shouldn't happen, but maybe curtime is behind animtime?"* — and a demo viewer that can
-    /// scrub backwards makes it happen routinely, so it is reproduced rather than trimmed.
-    ///
-    /// **A zero or negative fade is zero weight**, not an instant one: the engine's first branch
-    /// sets `s = 0` outright, so a sequence authored with no fade-out disappears at once.
-    /// </remarks>
-    public static float Fadeout(double elapsed, float fadeOut)
+    /// <summary>A merged sequence's fade times, and whether entering it cuts (`STUDIO_SNAP`).</summary>
+    /// <param name="files">The merged model's files, root first.</param>
+    /// <param name="table">Its merged sequences.</param>
+    /// <param name="groups">Each file's sequences.</param>
+    /// <param name="sequence">The merged sequence number.</param>
+    /// <returns>Its fade; no times and no cut for a sequence the model lacks.</returns>
+    public static SequenceFade Of(
+        IReadOnlyList<byte[]> files,
+        StudioSequenceTable table,
+        IReadOnlyList<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups,
+        int sequence)
     {
-        if (fadeOut <= 0f)
-        {
-            return 0f;
-        }
+        ArgumentNullException.ThrowIfNull(files);
+        ArgumentNullException.ThrowIfNull(table);
+        ArgumentNullException.ThrowIfNull(groups);
 
-        double remaining = 1d - (elapsed / fadeOut);
-
-        if (remaining > 1d)
-        {
-            return 1f;
-        }
-
-        return remaining > 0d
-            ? (float)((3d * remaining * remaining) - (2d * remaining * remaining * remaining))
-            : 0f;
+        return table.At(sequence) is { } where &&
+            where.Group < files.Count &&
+            where.Group < groups.Count &&
+            where.Local < groups[where.Group].Sequences.Count
+                ? new SequenceFade(
+                    In(files[where.Group], where.Local),
+                    Out(files[where.Group], where.Local),
+                    groups[where.Group].Sequences[where.Local].Snaps)
+                : default;
     }
 
     /// <summary>Reads one float out of a sequence descriptor.</summary>

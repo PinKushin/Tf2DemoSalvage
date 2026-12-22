@@ -62,7 +62,7 @@ public sealed class AttachmentQueryTests
         EntityModelSet models = new();
         SceneProp wearer = Subject() with { Pose = Subject().Pose with { RenderMode = RenderModes.None } };
         SceneProp hat = new(
-            Entity + 1, "models/player/items/hat.mdl", ScenePropTrack.Classify("models/player/items/hat.mdl"), new ScenePose(), Entity)
+            Entity + 1, "models/player/items/hat.mdl", SceneMath.Classify("models/player/items/hat.mdl"), new ScenePose(), Entity)
         {
             BoneMerged = true,
         };
@@ -120,7 +120,7 @@ public sealed class AttachmentQueryTests
     {
         EntityModelSet models = new();
         SceneProp hat = new(
-            Entity + 1, "models/player/items/hat.mdl", ScenePropTrack.Classify("models/player/items/hat.mdl"), new ScenePose(), Entity)
+            Entity + 1, "models/player/items/hat.mdl", SceneMath.Classify("models/player/items/hat.mdl"), new ScenePose(), Entity)
         {
             BoneMerged = true,
         };
@@ -150,7 +150,7 @@ public sealed class AttachmentQueryTests
     {
         EntityModelSet models = new();
         SceneProp hat = new(
-            Entity + 1, "models/player/items/hat.mdl", ScenePropTrack.Classify("models/player/items/hat.mdl"), new ScenePose(), Entity)
+            Entity + 1, "models/player/items/hat.mdl", SceneMath.Classify("models/player/items/hat.mdl"), new ScenePose(), Entity)
         {
             BoneMerged = true,
         };
@@ -289,27 +289,6 @@ public sealed class AttachmentQueryTests
     }
 
     /// <summary>
-    /// A point five units along the bone's forward lies at local (5, 0, 0): the transpose of the rotation, not the
-    /// rotation. The box reaches 1 along X, so it is 4 outside, and 5 from the centre.
-    /// </summary>
-    [Test]
-    public void HitboxGap_APointAlongTheBonesForward_IsMeasuredInTheBonesFrame()
-    {
-        (float Outside, Vector3 FromCentre) gap =
-            Posed().HitboxGap(Entity, 0, new Vector3(100f, 205f, 300f)).ShouldNotBeNull();
-
-        gap.Outside.ShouldBe(4f, 1e-3f);
-        Near(gap.FromCentre, new Vector3(5f, 0f, 0f));
-    }
-
-    [TestCase(-1)]
-    [TestCase(1)]
-    public void HitboxGap_ForABoxTheSetLacks_IsNull(int box)
-    {
-        Posed().HitboxGap(Entity, box, Vector3.Zero).ShouldBeNull();
-    }
-
-    /// <summary>
     /// An item sharing no bone with its wearer hangs from the wearer's attachment — `m_iParentAttachment`, one-based — so
     /// its root bone is the attachment's world matrix: at (100, 201, 300), turned as the wearer is (B82).
     /// </summary>
@@ -354,13 +333,13 @@ public sealed class AttachmentQueryTests
             new(
                 Entity,
                 "models/props_gameplay/resupply_locker.mdl",
-                ScenePropTrack.Classify("models/props_gameplay/resupply_locker.mdl"),
+                SceneMath.Classify("models/props_gameplay/resupply_locker.mdl"),
                 new ScenePose { X = 100f, Y = 200f, Z = 300f, Yaw = 90f },
                 null),
             new(
                 Entity + 2,
                 Item,
-                ScenePropTrack.Classify(Item),
+                SceneMath.Classify(Item),
                 new ScenePose(),
                 AttachedTo: Entity,
                 AttachmentPoint: point),
@@ -570,12 +549,12 @@ public sealed class AttachmentQueryTests
         models.Add(props, _ => Model() with { Skinned = placed });
         models.Instances(props, [], seconds: 0d);
 
-        // Production's order: `MomentScene.Build` places the frame, then `Pack`'s `UpdateClientSideAnimations` settles each
+        // Production's order: `MomentScene.Build` places the frame, then `Pack`'s `Occupy` settles each
         // slot's occupant, and only after the build does anything ask for a head bone.
         SceneProp[] next = [Subject() with { SerialNumber = serialAfter, Pose = new ScenePose { X = 100f, Y = 200f, Z = 500f, Yaw = 90f } }];
         models.BeginScenes();
         models.PlaceFrame(next);
-        models.UpdateClientSideAnimations(next);
+        models.Occupy(next);
 
         models.HeadBone(Entity).ShouldNotBeNull().At.Z.ShouldBe(height, 1e-3f);
     }
@@ -596,7 +575,7 @@ public sealed class AttachmentQueryTests
         new(
             Entity,
             "models/props_gameplay/resupply_locker.mdl",
-            ScenePropTrack.Classify("models/props_gameplay/resupply_locker.mdl"),
+            SceneMath.Classify("models/props_gameplay/resupply_locker.mdl"),
             new ScenePose { X = 100f, Y = 200f, Z = 300f, Yaw = 90f },
             null);
 

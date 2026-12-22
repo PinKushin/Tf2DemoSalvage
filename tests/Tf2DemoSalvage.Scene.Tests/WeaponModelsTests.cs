@@ -163,7 +163,7 @@ public sealed class WeaponModelsTests
     [TestCase(null, WireStyleZeroModel)]
     public void Build_AStyleTheWireChooses_IsTheModelTheWeaponHolds(float? wireStyle, string expected)
     {
-        DemoTimeline timeline = DemoTimeline.Build(
+        Tf2DemoSalvage.Core.Tests.PlayedDemo played = Tf2DemoSalvage.Core.Tests.PlayedDemo.Build(
             Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.Weapon(
                 [string.Empty, WireStyleZeroModel, WireStyleOneModel],
                 new Tf2DemoSalvage.Core.Tests.TfWeaponSpec
@@ -176,8 +176,8 @@ public sealed class WeaponModelsTests
                 (10, 0, [0.5f, 0.5f], null, null)),
             models: new Tf2DemoSalvage.Content.Assets.StudioModelFacts(_ => null, Weapons()));
 
-        System.Linq.Enumerable.Single(timeline.Props, track => track.EntityIndex == Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.EntityIndex)
-            .HeldModel.ShouldBe(expected);
+        played.AtTheEnd().Entities.ShouldNotBeNull().Get(Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.EntityIndex).ShouldNotBeNull()
+            .ModelPath.ShouldBe(expected);
     }
 
     /// <remarks>
@@ -358,7 +358,7 @@ public sealed class WeaponModelsTests
     [TestCase(RocketLauncherItem, PlainFlamethrowerModel)]
     public void Build_TheRecordersGoggles_HookPyrovisionThroughTheSchema(int carried, string expected)
     {
-        DemoTimeline timeline = DemoTimeline.Build(
+        Tf2DemoSalvage.Core.Tests.PlayedDemo played = Tf2DemoSalvage.Core.Tests.PlayedDemo.Build(
             Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.Weapon(
                 [string.Empty, RainblowerModel, PlainFlamethrowerModel],
                 new Tf2DemoSalvage.Core.Tests.TfWeaponSpec
@@ -376,8 +376,8 @@ public sealed class WeaponModelsTests
                 (20, 0, [0.5f, 0.5f], null, null)),
             models: new Tf2DemoSalvage.Content.Assets.StudioModelFacts(_ => null, Weapons()));
 
-        System.Linq.Enumerable.Single(timeline.Props, track => track.EntityIndex == Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.EntityIndex)
-            .HeldModel.ShouldBe(expected);
+        played.AtTheEnd().Entities.ShouldNotBeNull().Get(Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.EntityIndex).ShouldNotBeNull()
+            .ModelPath.ShouldBe(expected);
     }
 
     /// <remarks>
@@ -405,7 +405,7 @@ public sealed class WeaponModelsTests
             },
             weapons);
 
-        DemoTimeline timeline = DemoTimeline.Build(
+        Tf2DemoSalvage.Core.Tests.PlayedDemo played = Tf2DemoSalvage.Core.Tests.PlayedDemo.Build(
             Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.Weapon(
                 [string.Empty, GunslingerArms, "hands/9.mdl"],
                 new Tf2DemoSalvage.Core.Tests.TfWeaponSpec
@@ -423,8 +423,8 @@ public sealed class WeaponModelsTests
                 (20, 0, [0.5f, 0.5f], null, null)),
             models: facts);
 
-        System.Linq.Enumerable.Single(timeline.Props, track => track.EntityIndex == Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.EntityIndex)
-            .HeldModel.ShouldBe(expected);
+        played.AtTheEnd().Entities.ShouldNotBeNull().Get(Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.EntityIndex).ShouldNotBeNull()
+            .ModelPath.ShouldBe(expected);
         read.ShouldContain(expected, "the reader was asked the model set");
     }
 
@@ -490,8 +490,8 @@ public sealed class WeaponModelsTests
     /// replaces a prop's model with `GetPlayerDisplayModel` at draw time for every prop carrying an
     /// item index — `CEconEntity::UpdateModelToClass` lets the item win over the networked one
     /// (`econ_entity.cpp:411`) — so the model that reaches the renderer is named by the ITEM and not
-    /// by the track. `DemoModels.Needed` builds the asset load list by walking tracks, so without
-    /// this walk the loader is never asked, `MapAssets.Geometry` answers null from a dictionary that
+    /// by the track. `DemoModels.Needed` builds the asset load list from the precache tables, which
+    /// need not name an item's model, so without this walk the loader is never asked, `MapAssets.Geometry` answers null from a dictionary that
     /// has no such key, and the prop packs no batches.
     ///
     /// **Measured before it was written**: on `20130518_0313_cp_granary_blu_blu`, 34 of the 66 models
@@ -500,39 +500,11 @@ public sealed class WeaponModelsTests
     /// reported `ASKED FOR 166; HAVE 166; MISSING 0` and was telling the truth about its own list.
     /// </remarks>
     [Test]
-    public void AllWornIn_ForATrackCarryingAnItemAndNoModelPath_NamesTheItemsOwnModel()
+    public void AllWornIn_ForAnItemCarried_NamesTheItemsOwnModel()
     {
-        ScenePropTrack wearable = new(entityIndex: 7, string.Empty)
-        {
-            ItemDefinitionIndex = RocketLauncherItem,
-            ClassName = RocketLauncherServerClass,
-        };
-
-        wearable.Add(0, new ScenePose());
-
         Weapons()
-            .AllWornIn(DemoTimeline.ForEverything(props: [wearable]))
+            .AllWornIn([(RocketLauncherServerClass, RocketLauncherItem)])
             .ShouldContain(RocketLauncherModel);
-    }
-
-    /// <remarks>
-    /// **A track carrying no item contributes nothing**, which is what keeps the walk from being
-    /// "yield everything": an ordinary prop's model is named by the wire and already covered by the
-    /// track walk in `DemoModels.Needed`.
-    ///
-    /// **This does NOT test the `ItemDefinitionIndex` guard, and saying so is the point.** Removing
-    /// that guard reddens nothing, because `For(null, …)` returns null and the walk yields nothing
-    /// either way — the guard saves a call and decides no behaviour. A test claiming to pin it would
-    /// be one that cannot fail, which is worse than not having one.
-    /// </remarks>
-    [Test]
-    public void AllWornIn_ForATrackCarryingNoItem_NamesNothing()
-    {
-        ScenePropTrack crate = new(entityIndex: 7, "models/props/crate.mdl");
-
-        crate.Add(0, new ScenePose());
-
-        Weapons().AllWornIn(DemoTimeline.ForEverything(props: [crate])).ShouldBeEmpty();
     }
 
     /// <remarks>
@@ -549,11 +521,7 @@ public sealed class WeaponModelsTests
     [Test]
     public void AllWornIn_ForAnItemWhoseModelDiffersPerClass_NamesEveryClasssVariant()
     {
-        ScenePropTrack hat = new(entityIndex: 7, string.Empty) { ItemDefinitionIndex = HatItem };
-
-        hat.Add(0, new ScenePose());
-
-        List<string> worn = [.. Weapons().AllWornIn(DemoTimeline.ForEverything(props: [hat]))];
+        List<string> worn = [.. Weapons().AllWornIn([("CTFWearable", HatItem)])];
 
         worn.ShouldContain(ScoutHatModel);
         worn.ShouldContain(SoldierHatModel);
@@ -569,37 +537,25 @@ public sealed class WeaponModelsTests
     [Test]
     public void Worn_ForAPathlessHatCarryingAnItem_IncludesEveryClasssModel()
     {
-        ScenePropTrack hat = new(entityIndex: 7, string.Empty) { ItemDefinitionIndex = HatItem, AttachedTo = 3 };
-
-        hat.Add(0, new ScenePose());
-
-        HashSet<string> worn = DemoModels.Worn(DemoTimeline.ForEverything(props: [hat]), Weapons());
+        HashSet<string> worn = DemoModels.Worn([("CTFWearable", HatItem)], Weapons());
 
         worn.ShouldContain(ScoutHatModel);
         worn.ShouldContain(SoldierHatModel);
     }
 
     /// <remarks>
-    /// **The class route, which the walk reaches only by passing the track's own class name.** An
+    /// **The class route, which the walk reaches only by passing the pair's own class name.** An
     /// item index the schema has never heard of is the ordinary case for a demo recorded on a later
     /// build than the installed game — measured on z1800, 22 of 56 held weapons send no item at all —
     /// and `For` then translates the SERVER class through `WeaponScriptName.Candidates` to find the
-    /// stock item. Dropping `track.ClassName` here loses every one of those models silently, and no
+    /// stock item. Dropping the class here loses every one of those models silently, and no
     /// test saw it until this one.
     /// </remarks>
     [Test]
     public void AllWornIn_ForAnItemTheSchemaDoesNotKnow_FallsBackToTheStockModelForItsClass()
     {
-        ScenePropTrack weapon = new(entityIndex: 7, string.Empty)
-        {
-            ItemDefinitionIndex = UnknownItem,
-            ClassName = RocketLauncherServerClass,
-        };
-
-        weapon.Add(0, new ScenePose());
-
         Weapons()
-            .AllWornIn(DemoTimeline.ForEverything(props: [weapon]))
+            .AllWornIn([(RocketLauncherServerClass, UnknownItem)])
             .ShouldContain(StockRocketLauncherModel);
     }
 
@@ -613,17 +569,51 @@ public sealed class WeaponModelsTests
     [Test]
     public void AllWornIn_ForAWeaponWhoseItemNamesAModelWorld_NamesTheModelWorld()
     {
-        ScenePropTrack glove = new(entityIndex: 7, "models/weapons/c_models/c_pyro_arms.mdl")
-        {
-            ItemDefinitionIndex = GloveItem,
-            ClassName = GloveServerClass,
-        };
-
-        glove.Add(0, new ScenePose());
-
         Weapons()
-            .AllWornIn(DemoTimeline.ForEverything(props: [glove]))
+            .AllWornIn([(GloveServerClass, GloveItem)])
             .ShouldContain(GloveWorldModel);
+    }
+
+    /// <remarks>
+    /// **One item on two classes is asked twice, because `For` falls back to each class's stock route.** The look-ahead's set
+    /// has no order, so a walk keyed on the item alone would ask whichever class came first — here one with no stock route —
+    /// and lose the rocket launcher's stock model.
+    /// </remarks>
+    [Test]
+    public void AllWornIn_ForAnUnknownItemOnTwoClasses_AsksEachClasssStockRoute()
+    {
+        Weapons()
+            .AllWornIn([("CTFNoSuchWeapon", UnknownItem), (RocketLauncherServerClass, UnknownItem)])
+            .ShouldContain(StockRocketLauncherModel);
+    }
+
+    /// <summary>
+    /// **Only the item named "The TF2VRH" has an alternate drawn** (`CSchemaItemDefHandle pItemDef_OculusRiftHeadset(
+    /// "The TF2VRH" )`, `tf_item_wearable.cpp:458-460`): another item's `model_player_per_class_alt` is never asked.
+    /// </summary>
+    [Test]
+    public void VrHeadsetModel_TheHeadsetAndAnotherItemWithAnAlternate_AnswersOnlyTheHeadset()
+    {
+        WeaponModels weapons = Weapons();
+
+        (weapons.VrHeadsetModel(1033, 3), weapons.VrHeadsetModel(1034, 3))
+            .ShouldBe(("models/oculus_soldier_on.mdl", (string?)null));
+    }
+
+    /// <summary>
+    /// **The headset's alternate models are preloaded with it, every class** (the server registers the alternate beside
+    /// the worn model, `econ_entity.cpp:422-426`). The decoy's alternate, which no draw can ask, is not.
+    /// </summary>
+    [Test]
+    public void AllWornIn_TheVrHeadset_NamesItsAlternateModels()
+    {
+        List<string> worn = [.. Weapons().AllWornIn([("CTFWearable", 1033), ("CTFWearable", 1034)])];
+
+        worn.ShouldSatisfyAllConditions(
+            () => worn.ShouldContain("models/oculus_soldier_on.mdl"),
+            () => worn.ShouldContain("models/oculus_demo_on.mdl"),
+            () => worn.ShouldContain("models/oculus_soldier.mdl", "the control: the plain model is listed too"),
+            () => worn.ShouldNotContain("models/decoy_soldier_on.mdl"));
     }
 
     /// <summary>A resolver over a hand-authored schema, a rocket launcher's script, a shovel's and the objects file.</summary>
@@ -708,6 +698,20 @@ public sealed class WeaponModelsTests
                 }
                 "items"
                 {
+                    "1033"
+                    {
+                        "name" "The TF2VRH"
+                        "item_class" "tf_wearable"
+                        "model_player_per_class" { "basename" "models/oculus_%s.mdl" }
+                        "model_player_per_class_alt" { "basename" "models/oculus_%s_on.mdl" }
+                    }
+                    "1034"
+                    {
+                        "name" "Not The Headset"
+                        "item_class" "tf_wearable"
+                        "model_player" "models/decoy.mdl"
+                        "model_player_per_class_alt" { "basename" "models/decoy_%s_on.mdl" }
+                    }
                     "{{BothStyleItem}}"
                     {
                         "name"              "A Launcher Styled Both Ways"

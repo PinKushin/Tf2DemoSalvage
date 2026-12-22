@@ -12,7 +12,7 @@ namespace Tf2DemoSalvage.Core.Tests;
 /// <remarks>
 /// **Only real bytes say whether the viewmodel's entity is the wearable's move parent**: on the f12 match the demoman (4)
 /// holds sticky launcher 360 at tick 60000, and its Botkiller's viewmodel twin 362 hangs from his viewmodel. Built as the
-/// viewer builds it — `MomentScene.Build` in his eyes, then `ViewmodelScene.Build` from the timeline's viewmodels — 362 is
+/// viewer builds it — `MomentScene.Build` in his eyes, then `ViewmodelScene.Build` from the host's viewmodels — 362 is
 /// out of the draw list and merged onto the arms. At 20000 he holds his grenade launcher: the twin's weapon is holstered
 /// and it is in neither, the control.
 /// </remarks>
@@ -26,9 +26,9 @@ public sealed class ViewmodelWearableCorpusTests
     [TestCase(20000, false, TestName = "Build_OnF12WithTheLauncherHolstered_DrawsItsViewmodelWearableNowhere")]
     public void Build_OnF12_PlacesTheBotkillersViewmodelTwinOnlyOnTheArms(int tick, bool onArms)
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo(Match));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo(Match));
         List<SceneProp> props = [];
-        timeline.PropsAt(tick, props);
+        played.PropsAt(tick, props);
         MomentScene scene = new(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance);
         MomentInfo info = new(
             Tick: tick,
@@ -36,13 +36,12 @@ public sealed class ViewmodelWearableCorpusTests
             FirstPerson: true,
             Followed: Demoman,
             EyeCamera: null,
-            IntervalPerTick: timeline.IntervalPerTick,
-            ViewmodelFieldOfView: 54f) { Recorder = timeline.RecorderEntityIndex };
+            IntervalPerTick: played.IntervalPerTick,
+            ViewmodelFieldOfView: 54f) { Recorder = played.RecorderEntityIndex };
 
-        scene.Build(timeline.PlayersAt(tick), props, info);
+        scene.Build(played.PlayersAt(tick), props, info);
         ViewmodelSceneResult firstPerson = new ViewmodelScene().Build(
-            new TimelineViewmodels(timeline),
-            tick,
+            new HostHands(played.At(tick)),
             Demoman,
             new ViewmodelPlacement(0f, 0f, 0f, 0f, 0f, 0f),
             hands: null,

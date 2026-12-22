@@ -154,7 +154,7 @@ public sealed class CorpusSchemaTests
         foreach (string path in Corpus.FilesWithSchema())
         {
             DemoSchema schema = ParseSchema(path).ShouldNotBeNull();
-            ServerInfoMessage info = FindServerInfo(path).ShouldNotBeNull();
+            ServerInfoMessage info = Corpus.ServerInfo(path).ShouldNotBeNull();
 
             schema.ServerClasses.Count.ShouldBe(
                 info.MaxClasses,
@@ -187,29 +187,4 @@ public sealed class CorpusSchemaTests
     /// the same saving multiplies across every mutant in a Stryker run.
     /// </remarks>
     private static DemoSchema? ParseSchema(string path) => Corpus.Schema(path);
-
-    private static ServerInfoMessage? FindServerInfo(string path)
-    {
-        byte[] bytes = File.ReadAllBytes(path);
-        // Seeded from the header: the protocol sizes the message type field, so a
-        // protocol-15 demo yields no messages at all without it (RISKS B17).
-        NetDecodeState state = new()
-        {
-            NetworkProtocol = (ushort)DemoHeader.Parse(bytes).NetworkProtocol,
-        };
-
-        foreach (DemoCommand command in DemoCommandReader.Read(bytes.AsMemory(DemoHeader.SizeBytes))
-            .Where(c => c.Type is DemoCommandType.Signon or DemoCommandType.Packet)
-            .Take(50))
-        {
-            ServerInfoMessage? info = NetMessageReader.Read(command.Payload.Span, state)
-                .Messages.OfType<ServerInfoMessage>().FirstOrDefault();
-            if (info is not null)
-            {
-                return info;
-            }
-        }
-
-        return null;
-    }
 }

@@ -146,6 +146,14 @@ public static class EngineConVars
         // engine.dll 0x18000a290: "-1", FCVAR_REPLICATED — what `cl_predict` reads unless it is -1 (B860).
         new("sv_client_predict", "-1", Replicated: true, Cheat: false),
 
+        // The predicted crit roll's (B862): `tf_weaponbase.cpp:84`, `:277`; `basecombatweapon_shared.cpp:60-62`.
+        new("tf_weapon_criticals", "1", Replicated: true, Cheat: false),
+        new("tf_weapon_criticals_melee", "1", Replicated: true, Cheat: false),
+        new("tf_weapon_criticals_nopred", "1.0", Replicated: true, Cheat: true),
+        new("tf_weapon_criticals_bucket_cap", "1000.0", Replicated: true, Cheat: true),
+        new("tf_weapon_criticals_bucket_bottom", "-250.0", Replicated: true, Cheat: true),
+        new("tf_weapon_criticals_bucket_default", "300.0", Replicated: true, Cheat: true),
+
         // **The sound curve's parameters** (`SoundGain`). All four read out of `engine.dll`'s own
         // ConVar registrations, which is the only source that has them: the engine-side sound
         // cvars are absent from the whole SDK checkout.
@@ -184,7 +192,10 @@ public static class EngineConVars
         // (FUN_18002b110; ServerSoundClock, B732).
         new("snd_delay_sound_shift", "0.01", Replicated: false, Cheat: false),
 
-        // **The client voice path's own** (`VoicePlan`), read from engine.dll's registrations (VoiceConVarConformanceTests).
+        // engine.dll FUN_180001bf0: "0.1", flags 0x80. How far `S_Update` paints ahead of the device (SoundPaint).
+        new("snd_mixahead", "0.1", Replicated: false, Cheat: false),
+
+        // **The client voice path's own** (`VoiceChannels` and `VoicePresenter`), read from engine.dll's registrations (VoiceConVarConformanceTests).
         new("voice_enable", "1", Replicated: false, Cheat: false),
         new("voice_maxgain", "10", Replicated: false, Cheat: false),
         new("voice_avggain", "0.5", Replicated: false, Cheat: false),

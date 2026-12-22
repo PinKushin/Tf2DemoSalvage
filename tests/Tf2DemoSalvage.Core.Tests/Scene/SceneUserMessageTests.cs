@@ -15,13 +15,13 @@ public sealed class SceneUserMessageTests
         byte[] textMsg = [3, .. "#game_msg\0"u8, 0, 0, 0, 0];
         byte[] sayText = [0, .. "server\0"u8, 1];
 
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithMessages(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithMessages(
             new UserMessage(ChatMessage.SayText2Type, "SayText2", sayText2.Length * 8, Body: sayText2),
             new UserMessage(SceneUserMessage.TextMsg, "TextMsg", textMsg.Length * 8, Body: textMsg),
             new UserMessage(SceneUserMessage.SayText, "SayText", sayText.Length * 8, Body: sayText),
             new UserMessage(6, "ResetHUD", 8, Body: new byte[] { 0 })));
 
-        timeline.UserMessages.Select(message => (message.Tick, message.Type, System.Convert.ToHexString(message.Body.Span)))
+        played.UserMessages.Select(message => (message.Tick, message.Type, System.Convert.ToHexString(message.Body.Span)))
             .ShouldBe(
             [
                 (10, SceneUserMessage.SayText2, System.Convert.ToHexString(sayText2)),
@@ -35,10 +35,10 @@ public sealed class SceneUserMessageTests
     {
         // `USER_MESSAGE( PlayerPickupWeapon )` (clientmode_tf.cpp:2469) fires `localplayer_pickup_weapon`; id 75 in today's
         // table, so it is matched by the name the reader gives the id, not by a number that moves between eras.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithMessages(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithMessages(
             new UserMessage(75, "PlayerPickupWeapon", 0, Body: System.Array.Empty<byte>())));
 
-        SceneUserMessage kept = timeline.UserMessages.ShouldHaveSingleItem();
+        SceneUserMessage kept = played.UserMessages.ShouldHaveSingleItem();
         (kept.Tick, kept.Type, kept.Name).ShouldBe((10, 75, SceneUserMessage.PlayerPickupWeapon));
     }
 }

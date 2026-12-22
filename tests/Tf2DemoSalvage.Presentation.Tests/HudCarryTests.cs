@@ -1,0 +1,254 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
+using Tf2DemoSalvage.Scene;
+using Tf2DemoSalvage.Scene.Hud;
+
+namespace Tf2DemoSalvage.Presentation.Tests;
+
+/// <summary>The HUD state no reach bounds, carried on the host (<see cref="HudCarry"/>; D270, above Valve; D283 group G).</summary>
+public sealed class HudCarryTests
+{
+    /// <summary>
+    /// **A host landed by a seek carries the spectator tip's changes that one played there carries**: a point-of-view recorder
+    /// who asked for class 4 has the spectator GUI opened at tick 110, so the tip changes there and each ten seconds on
+    /// (`UpdateKeyLabels`, tf_spectatorgui.cpp:466-490), three times by 1500. The server turns `mp_tournament` on at 900, and
+    /// a watcher with `cl_use_tournament_specgui` 1 then has the tournament layout, whose tip never updates: two changes.
+    /// </summary>
+    [Test]
+    public void TipChanges_AHostLandedByASeek_AreTheOnesPlayingThereMade()
+    {
+        using DemoPlayback played = Playback();
+        using DemoPlayback sought = Playback();
+
+        for (int tick = 1; tick <= 1500; tick++)
+        {
+            played.AdvanceTo(tick, jumped: false).ShouldBeTrue();
+        }
+
+        // Somewhere else first, so the landing replaces a host that heard more.
+        sought.AdvanceTo(1690, jumped: true).ShouldBeTrue();
+        sought.AdvanceTo(1500, jumped: true).ShouldBeTrue();
+
+        (HudCarry playthrough, HudCarry landed) = (Carry(played), Carry(sought));
+        IReadOnlyList<HudStep> changes = playthrough.TipChanges(tournamentGui: false);
+
+        changes.Select(static step => step.DesiredClass).ShouldBe([4, 4, 4]);
+        (changes[1].CurTime - changes[0].CurTime).ShouldBe(10f, 0.016f);
+        (changes[2].CurTime - changes[1].CurTime).ShouldBe(10f, 0.016f);
+        playthrough.TipChanges(tournamentGui: true).ShouldBe(changes.Take(2));
+
+        landed.TipChanges(tournamentGui: false).ShouldBe(changes);
+        landed.TipChanges(tournamentGui: true).ShouldBe(changes.Take(2));
+    }
+
+    /// <summary>
+    /// **A host landed by a seek carries every watcher's item walk** (`UpdateItemPanel`, tf_spectatorgui.cpp:928; D270, above
+    /// Valve): whom a SourceTV camera follows is asked only at the reset frame, so each player's walk is carried from the tick
+    /// they are first seen, the host's first — an item every eight seconds (534 ticks) and none once round. Player 1 has a
+    /// knife, a hidden item, a revolver and a hat; 2 a flamethrower, a knife and a revolver. A camera asked for nobody follows
+    /// 1; a roaming one, and a watcher with `cl_spec_carrieditems 0`, walk nobody. Red with the setting or the roaming camera
+    /// not asked.
+    /// </summary>
+    /// <param name="tick">The tick.</param>
+    /// <param name="first">Player 1's item there, or null for none.</param>
+    /// <param name="second">Player 2's.</param>
+    [TestCase(300, 200, 400)]
+    [TestCase(700, 202, 200)]
+    [TestCase(1300, 300, 202)]
+    [TestCase(1800, null, null)]
+    public void ItemWalk_AHostLandedByASeek_IsTheWatchersOfEachPlayer(int tick, int? first, int? second)
+    {
+        using DemoPlayback played = Playback(ItemDemo());
+        using DemoPlayback sought = Playback(ItemDemo());
+
+        for (int at = 1; at <= tick; at++)
+        {
+            played.AdvanceTo(at, jumped: false).ShouldBeTrue();
+        }
+
+        // Somewhere else first, so the landing replaces a host that walked further.
+        sought.AdvanceTo(1890, jumped: true).ShouldBeTrue();
+        sought.AdvanceTo(tick, jumped: true).ShouldBeTrue();
+
+        foreach (DemoPlayback playback in new[] { played, sought })
+        {
+            HudState state = HudStates.For(playback.Host) with { ObserverMode = 4 };
+            HudCarry carry = Carry(playback);
+
+            state.IsHltv.ShouldBeTrue("the control");
+            Item(carry, state, 1).ShouldBe(first);
+            Item(carry, state, 2).ShouldBe(second);
+            Item(carry, state, null).ShouldBe(first, "unasked, the camera follows the lowest player");
+            Item(carry, state with { ObserverMode = ObserverModes.Roaming }, 2).ShouldBeNull("a free camera watches nobody");
+            Item(carry, state with { ConVars = state.ConVars with { Client = static name => name == TfItemWalk.CarriedItemsConVar ? "0" : null } }, 2)
+                .ShouldBeNull("the watcher turned the panel off");
+        }
+
+        static int? Item(HudCarry carry, HudState state, int? spectating) => carry.ItemWalk(state, spectating).Item?.Item.DefinitionIndex;
+    }
+
+    /// <summary>
+    /// **An event replayed after a seek hears the server's ConVars of its own tick** (B843): `net_SetConVar` is applied as its
+    /// packet is read, so with `mp_tournament 1` set at 900 the state of a frame at 1500 answers 0 for tick 899, 1 from 900
+    /// and 1 for the frame itself, on a host that played there and on one that sought there.
+    /// </summary>
+    [Test]
+    public void For_AHostPastASet_AnswersTheServersConVarsOfEachTick([Values] bool jumped)
+    {
+        using DemoPlayback playback = Playback();
+
+        for (int at = jumped ? 1500 : 1; at <= 1500; at++)
+        {
+            playback.AdvanceTo(at, jumped).ShouldBeTrue();
+        }
+
+        HudConVars conVars = HudStates.For(playback.Host).ConVars;
+
+        (conVars.ServerAt(899).GetString("mp_tournament"), conVars.ServerAt(900).GetString("mp_tournament"), conVars.GetString("mp_tournament"))
+            .ShouldBe(("0", "1", "1"));
+    }
+
+    /// <summary>
+    /// **A host landed by a seek carries who speaks, and since when** (`IsPlayerSpeaking`; D270, above Valve): the player in
+    /// slot 2 has talked without a pause since tick 120 and the one in slot 1 since 400, so at 1500 both speak, 3 the first to
+    /// join — starts far before anything the host still holds. A watcher with `voice_enable 0`, or whose `cl_voice_filter`
+    /// names neither, hears nobody.
+    /// </summary>
+    [Test]
+    public void SpeakingAt_AHostLandedByASeek_IsWhomPlayingThereHeard()
+    {
+        const int tick = 1500;
+        using DemoPlayback played = Playback(VoiceDemo());
+        using DemoPlayback sought = Playback(VoiceDemo());
+
+        for (int at = 1; at <= tick; at++)
+        {
+            played.AdvanceTo(at, jumped: false).ShouldBeTrue();
+        }
+
+        // Somewhere else first, so the landing replaces a host that heard more.
+        sought.AdvanceTo(1690, jumped: true).ShouldBeTrue();
+        sought.AdvanceTo(tick, jumped: true).ShouldBeTrue();
+
+        foreach (DemoPlayback playback in new[] { played, sought })
+        {
+            HudCarry carry = Carry(playback);
+
+            carry.Voices.Tick.ShouldBe(tick);
+            carry.Voices.Refusal.ShouldBeNull();
+            playback.Host.HudHeard.CoveredAfter.ShouldBeGreaterThan(400, "the control: both began before what the host holds");
+            carry.Voices.Speech.ShouldBe(Carry(played).Voices.Speech);
+            carry.Voices.Speech.Select(static speech => (speech.Entity, speech.EndTick)).ShouldBe([(3, VoiceSpeech.Open), (2, VoiceSpeech.Open)]);
+            carry.Voices.Speech[0].StartTick.ShouldBeInRange(120, 135, "the pad: a tenth of a second");
+            carry.SpeakingAt(tick, new HudConVars(null)).ShouldBe([2, 3], ignoreOrder: true);
+            carry.SpeakingAt(200, new HudConVars(null)).ShouldBe([3]);
+            carry.SpeakingAt(tick, new HudConVars(null, static name => name == ViewerSettings.VoiceEnableCommand ? "0" : null)).ShouldBeEmpty();
+            carry.SpeakingAt(tick, new HudConVars(null, static name => name == "cl_voice_filter" ? "nobody" : null)).ShouldBeEmpty();
+        }
+    }
+
+    /// <summary>
+    /// **The state the carry steps on, its players unbuilt, reads what the HUD's whole state reads** (D293): the tip's inputs,
+    /// equal at a tick with the GUI up and at one before it opened, and the players the host lists for their observer targets.
+    /// </summary>
+    /// <param name="tick">The tick.</param>
+    /// <param name="shown">Whether the GUI is up there.</param>
+    [TestCase(105, false)]
+    [TestCase(500, true)]
+    public void WithoutPlayers_OfAHost_ReadsWhatTheWholeStateReads(int tick, bool shown)
+    {
+        using DemoPlayback playback = Playback();
+        List<(int Player, int Target)> targets = [];
+
+        playback.AdvanceTo(tick, jumped: true).ShouldBeTrue();
+
+        HudState whole = HudStates.For(playback.Host);
+
+        playback.Host.ObserverTargetsInto(targets);
+
+        (whole.SpectatorGuiShown, whole.DesiredPlayerClass, whole.Players?.Count).ShouldBe((shown, 4, 1), "the control");
+        HudStep.Of(HudStates.WithoutPlayers(playback.Host)).ShouldBe(HudStep.Of(whole));
+        targets.ShouldBe(whole.Players!.Select(static player => (player.EntityIndex, player.ObserverTarget ?? 0)));
+    }
+
+    private static HudCarry Carry(DemoPlayback playback) => playback.Host.Hud.ShouldBeOfType<HudCarry>();
+
+    /// <summary>
+    /// A point-of-view demo whose recorder, who asked for class 4, enters at tick 100 — a host reads a whole file at once until
+    /// a snapshot connects it — with a packet every tick, these among them.
+    /// </summary>
+    /// <param name="packets">The packets.</param>
+    /// <returns>The demo's bytes.</returns>
+    internal static byte[] PovDemo(params DemoCommand[] packets) =>
+        SyntheticEffects.WithAPacketEveryTick(SyntheticDemo.From(
+            SyntheticDemo.DefaultProtocol,
+            [
+                .. DemoCommandReader.Read(SyntheticPlayer.DemoWithItemEffectMeterFields(sourceTv: false).AsMemory(DemoHeader.SizeBytes))
+                    .Where(static command => command.Type != DemoCommandType.Stop).Concat(packets).OrderBy(static command => command.Tick),
+            ]));
+
+    /// <summary>
+    /// A SourceTV demo whose two players enter at tick 100 with the items of <see cref="VguiHudSpectatorGuiTests.Schema"/>, a
+    /// packet every tick to 1900: 1 the knife 200, the hidden 201, the revolver 202 and the hat 300; 2 the flamethrower 400, the
+    /// knife and the revolver.
+    /// </summary>
+    /// <returns>The demo's bytes.</returns>
+    internal static byte[] ItemDemo() => SyntheticEffects.WithAPacketEveryTick(SyntheticDemo.From(
+        SyntheticDemo.DefaultProtocol,
+        [
+            .. DemoCommandReader.Read(SyntheticPlayer.DemoWithLoadout(
+                    [(30, 200), (31, 201), (32, 202)], [(40, 300)], second: [(50, 400), (51, 200), (52, 202)]).AsMemory(DemoHeader.SizeBytes))
+                .Where(static command => command.Type != DemoCommandType.Stop),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 1900),
+        ]));
+
+    /// <summary>
+    /// The recorder's demo above with two players talking to its end, slot 2 from tick 120 and slot 1 from 400: a packet of
+    /// 1536 samples at 22050 every four ticks, more than the four play.
+    /// </summary>
+    /// <returns>The demo's bytes.</returns>
+    internal static byte[] VoiceDemo() => PovDemo(
+        [
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 110, new VoiceInitMessage("vaudio_celt", 255, 22050)),
+            .. Enumerable.Range(0, 395).Select(static packet => 120 + (packet * 4)).Select(static tick => SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol,
+                tick,
+                [.. (tick >= 400 ? new[] { 2, 1 } : [2]).Select(static slot => new VoiceDataMessage(slot, 0, 3 * 64 * 8, new byte[3 * 64]))])),
+        ]);
+
+    /// <summary>The recorder's demo above, the spectator GUI opened and the tournament turned on in it.</summary>
+    private static DemoPlayback Playback()
+    {
+        byte[] menu = [.. "specgui\0"u8, 1, 0];
+
+        return Playback(PovDemo(
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 110, new UserMessage(12, "VGUIMenu", menu.Length * 8, Body: menu)),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 900, new SetConVarMessage([new KeyValuePair<string, string>("mp_tournament", "1")])),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 1700)));
+    }
+
+    /// <summary>A demo on a playback made as the viewer makes it, its walk run to the end so no jump waits on it.</summary>
+    private static DemoPlayback Playback(byte[] demo)
+    {
+        DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo),
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(),
+            static _ => new ClientEntityList(static _ => false),
+            0.5d,
+            hud: static () => new HudCarry(static () => VguiHudSpectatorGuiTests.Schema));
+
+        while (playback.WalkFrame())
+        {
+            // One frame of the walk a call.
+        }
+
+        return playback;
+    }
+}

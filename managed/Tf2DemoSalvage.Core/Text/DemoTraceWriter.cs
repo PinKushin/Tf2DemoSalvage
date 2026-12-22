@@ -172,7 +172,7 @@ public static class DemoTraceWriter
         //
         // Applied inside the message loop rather than in a pre-pass, because the table
         // must be recorded before the snapshot that relies on it and both can share a
-        // packet. The timeline's own route (B880 review 9), so the two cannot hold different baselines.
+        // packet. The host's own route (B880 review 9), so the two cannot hold different baselines.
         if (entities is not null)
         {
             BaselineBuilder.Route(message, state, entities);

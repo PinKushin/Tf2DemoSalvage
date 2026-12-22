@@ -6,25 +6,24 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Presentation;
 using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Probe;
 
-/// <summary>The install as the viewer finds and opens it, and a demo's timeline built with it and the watcher's interp (B874).</summary>
+/// <summary>The install as the viewer finds and opens it, and a demo played with it and the watcher's interp (B874).</summary>
 /// <remarks>
 /// **Probes run the production path** (D126): `ViewerPresenter.LoadDemoAsync` hands `DecodedDemo.Read` the install's class
 /// scripts (B437) and model facts (B870) and the watcher's `cl_interp` settings, so a probe that built with none of them
-/// answered a pose, cycle or activity question about a timeline the viewer never builds.
+/// answered a pose, cycle or activity question about a play the viewer never makes.
 ///
 /// **Found as the viewer finds it**: <see cref="MapProvider.Installed()"/>'s <see cref="MapProvider.GameFolder"/> —
 /// `TF2_FOLDER`, then the saved `cl_game_folder` (the picker's choice), then Steam's library — with its catch of a disk that
 /// fails underneath the search. Maps are found by <see cref="Map"/>, the viewer's <see cref="MapProvider.Locate"/>, which
 /// searches that folder's <c>maps</c> first. **Opened as the viewer opens it**: `LevelSystems.Opened.Of` precaches the weapon
 /// scripts and builds the class scripts before the install is used, and the model facts object is made here too, so no lazy
-/// is counted by a probe that measures the build. What the facts read per model during a build is cached by the install;
-/// a heap probe warms it first (<see cref="Warm(GameContent, Func{long}, Action)"/>) and prints what a first build left
-/// apart from the timeline.
+/// is counted by a probe that measures a play.
 ///
 /// **Found means a <c>tf</c> folder was found**, for <see cref="Folder"/> and <see cref="Game"/> alike: either says
 /// <see cref="NoInstall"/> only when there is none. A folder whose archives open empty is still the viewer's folder.
@@ -104,63 +103,8 @@ public static class ProbeInstall
         return maps.Locate(name);
     }
 
-    /// <summary>Builds one timeline twice and drops both, reading the heap a first build leaves and, as its control, a second.</summary>
-    /// <param name="file">The whole demo file.</param>
-    /// <param name="game">The install.</param>
-    /// <param name="live">The probe's reading of the live heap.</param>
-    /// <returns>What each build left on the heap, or null when the install's archives are empty and nothing is built.</returns>
-    public static (long First, long Second)? Warm(ReadOnlyMemory<byte> file, GameContent game, Func<long> live) =>
-        Warm(game, live, () => _ = Timeline(file, game));
-
-    /// <summary>Runs <paramref name="build"/> twice, reading the heap before, between and after.</summary>
-    /// <param name="game">The install.</param>
-    /// <param name="live">The probe's reading of the live heap.</param>
-    /// <param name="build">The throwaway work: a build, or whatever the probe measures next.</param>
-    /// <returns>What each run left on the heap, or null when the install's archives are empty and nothing is run.</returns>
-    /// <remarks>
-    /// **For a heap reading**: the model facts cache what each model tells `OnNewModel` (B870) the first time a build asks,
-    /// and that cache is the install's, kept after the timeline is gone, so a reading across one cold build counts it as
-    /// "held by the timeline". A reading taken after this counts the build alone. **What the first figure is: everything a
-    /// first build left on the heap**, the install's caches and any other state the process keeps, which this cannot tell
-    /// apart — so it is named for what it is (<see cref="Said"/>), not called the install's cache. **The second is its
-    /// control**: a cache is filled once, so a second build must leave about nothing; a figure that does not fall is not a
-    /// cache. **Incremental**: a model an earlier build in this process read is not counted again. **Skipped when the
-    /// install's archives are empty**, where the facts read nothing and there is no install cache to separate: no folder
-    /// found, or a folder found whose archives open empty (review 4: "found" is the folder, this is the archives).
-    /// </remarks>
-    public static (long First, long Second)? Warm(GameContent game, Func<long> live, Action build)
-    {
-        ArgumentNullException.ThrowIfNull(game);
-        ArgumentNullException.ThrowIfNull(live);
-        ArgumentNullException.ThrowIfNull(build);
-
-        if (game.Archives.IsEmpty)
-        {
-            return null;
-        }
-
-        long cold = live();
-        build();
-        long once = live();
-        build();
-        long twice = live();
-
-        return (once - cold, twice - once);
-    }
-
-    /// <summary>The line a probe prints for <see cref="Warm(GameContent, Func{long}, Action)"/>'s figures.</summary>
-    /// <param name="heap">The figures, or null when nothing was warmed (the install's archives are empty).</param>
-    /// <param name="measured">What the probe's own figure is of, which these are not part of.</param>
-    /// <returns>The line.</returns>
-    public static string Said((long First, long Second)? heap, string measured) =>
-        heap is not { } left
-            ? $"no archives, nothing warmed: {measured} below includes whatever a first build leaves on the heap"
-            : string.Create(
-                System.Globalization.CultureInfo.InvariantCulture,
-                $"heap a first build leaves {left.First / 1048576d:0.0} MB, not in {measured}: the install's per-model caches and anything else the process keeps; control, a second build leaves {left.Second / 1048576d:0.0} MB (about 0 when the first left a cache); incremental, a model an earlier build read is not counted");
-
     /// <summary>The watcher's interp: the saved settings with the TF2 configs of <see cref="Folder"/> run over them.</summary>
-    /// <returns>The interp every timeline here is built with; finding it opens no install.</returns>
+    /// <returns>The interp every demo here is played with; finding it opens no install.</returns>
     /// <remarks>Run on the first ask and kept; a config the console cannot read throws here, and again on the next ask.</remarks>
     public static ClientInterp Interp()
     {
@@ -205,7 +149,7 @@ public static class ProbeInstall
 
         // `LevelSystems.Opened.Of`'s order: the weapon scripts read before play (B595 part 6), then the class scripts built
         // before the install escapes. The model facts object is the viewer's first decode's, made here so a probe that
-        // measures a build does not count it; what it reads per model stays in the build (see `Warm`).
+        // measures a build does not count it; what it reads per model stays in the play.
         game.MuzzleFlashes.Precache();
         _ = game.ClassAnimation;
         _ = game.ModelFacts;
@@ -237,28 +181,37 @@ public static class ProbeInstall
         return settings.Current.Interp;
     }
 
-    /// <summary>A demo's timeline, built with the install found by <see cref="Game"/> and the watcher's interp.</summary>
+    /// <summary>A demo to play, with the install found by <see cref="Game"/> and the watcher's interp.</summary>
     /// <param name="file">The whole demo file.</param>
     /// <param name="output">Where an absent install is said, once.</param>
-    /// <returns>The timeline.</returns>
-    public static DemoTimeline Timeline(ReadOnlyMemory<byte> file, TextWriter? output) => Timeline(file, Game(output));
+    /// <returns>The demo, asked by tick.</returns>
+    public static PlayedDemo Play(ReadOnlyMemory<byte> file, TextWriter? output) => Play(file, Game(output));
 
-    /// <summary>A demo's timeline, built with <paramref name="game"/> and the watcher's interp.</summary>
+    /// <summary>A demo to play, with <paramref name="game"/> and the watcher's interp.</summary>
     /// <param name="file">The whole demo file.</param>
     /// <param name="game">The install.</param>
-    /// <returns>The timeline.</returns>
-    public static DemoTimeline Timeline(ReadOnlyMemory<byte> file, GameContent game) => Timeline(file, game, Interp());
+    /// <returns>The demo, asked by tick.</returns>
+    public static PlayedDemo Play(ReadOnlyMemory<byte> file, GameContent game) => Play(file, game, Interp());
 
-    /// <summary>A demo's timeline, built with <paramref name="game"/> and <paramref name="interp"/>, as `DecodedDemo.Read` builds it.</summary>
+    /// <summary>A demo to play, with <paramref name="game"/> and <paramref name="interp"/>, its entity list made as the viewer makes it.</summary>
     /// <param name="file">The whole demo file.</param>
     /// <param name="game">The install.</param>
     /// <param name="interp">The watcher's `cl_interp` settings.</param>
-    /// <returns>The timeline.</returns>
-    public static DemoTimeline Timeline(ReadOnlyMemory<byte> file, GameContent game, ClientInterp interp)
+    /// <returns>The demo, asked by tick.</returns>
+    public static PlayedDemo Play(ReadOnlyMemory<byte> file, GameContent game, ClientInterp interp)
     {
         ArgumentNullException.ThrowIfNull(game);
 
-        return DemoTimeline.Build(file, client: interp, classes: game.ClassAnimation, models: LevelFacts(file, game));
+        StudioModelFacts facts = LevelFacts(file, game);
+        IPlayerAppearance appearance = DemoAppearance.Ensure(NoAppearance.Instance, demo: null, game, NullLogger.Instance);
+
+        return PlayedDemo.Recorded(file.ToArray(), interp, () => new ClientEntityList(_ => false, facts.FactsOf)
+        {
+            Install = () => facts,
+            ClassModel = playerClass => game.Classes?.Model(playerClass),
+            ClassScripts = () => game.ClassAnimation,
+            TranslateActivity = (holder, activity, declared) => PlayerProps.TranslateActivity(holder, activity, appearance, declared),
+        });
     }
 
     /// <summary>The model facts the viewer decodes a demo with: its level's, the map's pakfile first (B873 part 2).</summary>

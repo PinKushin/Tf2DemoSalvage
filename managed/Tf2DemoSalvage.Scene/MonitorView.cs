@@ -28,5 +28,4 @@ public static class MonitorView
             FarZ = camera.Fog is { } fog ? fog.End : main.FarZ,
             Aspect = camera.UseScreenAspectRatio ? main.Aspect : 1f,
         };
-    }
-}
+    }}

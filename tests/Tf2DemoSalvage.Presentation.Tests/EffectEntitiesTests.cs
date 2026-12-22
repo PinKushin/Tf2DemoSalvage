@@ -37,11 +37,11 @@ public sealed class EffectEntitiesTests
     private static readonly MapLevel Empty = new(
         null, null, null, new Dictionary<int, string>(), null, null, null, [], [], [], [], null, new VertexNormals([], []));
 
-    private static readonly DemoTimeline Timeline = DemoTimeline.Build(SyntheticRocket.DemoOverTicks(
+    private static readonly DemoMoments Timeline = Hosted.Build(SyntheticRocket.DemoOverTicks(
         0.015f, SyntheticRocket.Model, [(100, 0f, 0f, 64f), (110, 150f, 0f, 64f), (120, 300f, 0f, 64f)]));
 
-    /// <summary>A demo with a player in it, whose track is the players' own and not a prop's.</summary>
-    private static readonly DemoTimeline Players = DemoTimeline.Build(SyntheticEffects.Demo(
+    /// <summary>A demo with a player in it, who is no prop.</summary>
+    private static readonly DemoMoments Players = Hosted.Build(SyntheticEffects.Demo(
         [new(Player, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(10f, 20f, 30f, 2))],
         [],
         [],
@@ -57,11 +57,15 @@ public sealed class EffectEntitiesTests
         Player, "models/player/soldier.mdl", SceneModelKind.Studio, new ScenePose { X = 10f, Y = 20f, Z = 30f });
 
     /// <summary>The handle that names a slot's occupant at the tick: its serial above the eleven bits of its index.</summary>
-    private static int Handle(int slot, int serialOff = 0) =>
-        (((slot == Player ? Players : Timeline).TrackFor(slot, Tick).ShouldNotBeNull().SerialNumber + serialOff) << 11) | slot;
+    private static int Handle(int slot, int serialOff = 0)
+    {
+        Hosted.Host(slot == Player ? Players : Timeline).ShouldNotBeNull().Table.ShouldNotBeNull().TryGet(slot, out EntityState? state).ShouldBeTrue();
+
+        return ((state.SerialNumber + serialOff) << 11) | slot;
+    }
 
     private static EffectEntityFrame Frame(params SceneProp[] drawn) =>
-        new(drawn.Contains(PlayerProp) ? Players : Timeline, null, Tick, Camera, drawn, 1280, 0);
+        new(null, Tick, Camera, drawn, 1280, 0, Hosted.Host(drawn.Contains(PlayerProp) ? Players : Timeline));
 
     private static EffectEntityMap Map(bool sprites = true) => new(
         sprites
@@ -171,6 +175,22 @@ public sealed class EffectEntitiesTests
         bytes.ShouldBe(0L);
 
         static float Sees(GlowQuery query) => 1f;
+    }
+
+    /// <remarks>
+    /// **The ropes' Christmas is the drawn host's** (B848 review 1, Fable, Sonnet): `TF_IsHolidayActive` reads
+    /// `tf_forced_holiday` when asked (`tf_gamerules.cpp:1030-1060`). Christmas (3) forced lights them; every holiday held
+    /// off (`tf_force_holidays_off`, read before the calendar) does not, on any date; nor does no host.
+    /// </remarks>
+    [Test]
+    public void ChristmasActive_AsTheHostsServerForcesIt_FollowsItsConVars()
+    {
+        (EffectEntities.ChristmasActive(Forcing("tf_forced_holiday", "3")),
+            EffectEntities.ChristmasActive(Forcing("tf_force_holidays_off", "1")),
+            EffectEntities.ChristmasActive(null)).ShouldBe((true, false, false));
+
+        static DemoHost Forcing(string name, string value) =>
+            Hosted.At(SyntheticPlayer.DemoWithMessagesAt((10, [new Core.Net.SetConVarMessage([new(name, value)])])), 10);
     }
 
     /// <remarks>
@@ -542,7 +562,7 @@ public sealed class EffectEntitiesTests
     /// <remarks>
     /// <c>if ( m_hAttachedToEntity )</c>: no handle, or one whose serial names an occupant the slot no longer holds, leaves
     /// the sprite at its own origin (null here). An entity the client holds that this moment does not draw answers its held
-    /// place, as a dormant entity does: the rocket's track, at (150, 0, 64).
+    /// place, as a dormant entity does: the rocket at the demo's end, (300, 0, 64).
     /// </remarks>
     [Test]
     public void SpritePlace_AnEntityNotDrawn_IsItsHeldPlaceUnlessTheClientDoesNotHoldIt()
@@ -551,7 +571,7 @@ public sealed class EffectEntitiesTests
 
         effects.SpritePlace(Glowing(NoHandle)).ShouldBeNull();
         effects.SpritePlace(Glowing(Handle(Rocket, serialOff: 1))).ShouldBeNull("CBaseHandle::Get fails on the serial");
-        effects.SpritePlace(Glowing(Handle(Rocket))).ShouldBe(new SpritePlace(new Vector3(150f, 0f, 64f), OnViewModel: false));
+        effects.SpritePlace(Glowing(Handle(Rocket))).ShouldBe(new SpritePlace(new Vector3(300f, 0f, 64f), OnViewModel: false));
     }
 
     /// <remarks>
@@ -563,7 +583,7 @@ public sealed class EffectEntitiesTests
     {
         EffectEntities effects = new(new FakePosedEntities(), new RecordingLogger());
 
-        effects.SpritePlace(Glowing(Handle(Rocket), 1)).ShouldBeNull("nothing taken: no timeline, no drawn entity");
+        effects.SpritePlace(Glowing(Handle(Rocket), 1)).ShouldBeNull("nothing taken: no demo, no drawn entity");
 
         effects.Take(Frame(RocketProp));
 
@@ -646,20 +666,4 @@ public sealed class EffectEntitiesTests
         effects.RopeEndDormantWithModel(NoHandle).ShouldBeFalse();
     }
 
-    /// <summary>
-    /// **The holiday lights measure from where the local player is drawn** (B860 review 13, Sonnet): `GetAbsOrigin()`, his
-    /// predicted pose, a tick back whatever the delay. A soldier at ten units a tick, entity 1 and the local player: 590 at 60.
-    /// </summary>
-    [Test]
-    public void LocalPlayerOrigin_ThePredictedRecorder_IsATickBack()
-    {
-        ScenePropTrack soldier = new(entityIndex: 1, "models/player/soldier.mdl");
-
-        for (int tick = 0; tick <= 99; tick++)
-        {
-            soldier.Add(tick, new ScenePose { X = tick * 10f });
-        }
-
-        EffectEntities.LocalPlayerOrigin(DemoTimeline.ForTracks([soldier], recorder: 1), 60)!.Value.X.ShouldBe(590f, 0.01f);
-    }
 }

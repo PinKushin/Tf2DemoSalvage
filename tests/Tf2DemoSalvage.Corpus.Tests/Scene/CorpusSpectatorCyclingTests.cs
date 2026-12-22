@@ -14,7 +14,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// **The conformance suite proves the rules; only this proves they meet real data.** Those tests
 /// feed `SpectatorTarget.Next` a five-entry list written by hand from the measured shape of z1800 —
 /// by the same person who wrote the search, from the same reading of `CTFPlayer::FindNextObserverTarget`.
-/// It cannot say whether a real timeline produces a list that cycles sensibly.
+/// It cannot say whether a real demo produces a list that cycles sensibly.
 ///
 /// **And the feature this belongs to is exactly the one that shipped as nothing.** `CycleTargetForward`
 /// and `CycleTargetReverse` were declared, bound to the mouse, given Source command names, and
@@ -35,10 +35,10 @@ public sealed class CorpusSpectatorCyclingTests
         // nothing: an implementation that always returned the first playing player would pass it.
         // Walking the full loop and requiring it to return to the start is what distinguishes a
         // cycle from a lookup.
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("z1800"));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo("z1800"));
 
-        int tick = timeline.FirstTick + ((timeline.LastTick - timeline.FirstTick) / 2);
-        IReadOnlyList<ScenePlayer> players = timeline.PlayersAt(tick);
+        int tick = played.FirstTick + ((played.LastTick - played.FirstTick) / 2);
+        IReadOnlyList<ScenePlayer> players = played.PlayersAt(tick);
 
         // **The denominator asks production for the rule rather than restating it.** This counted
         // `Team is 2 or 3`, which was the whole filter until the engine's other clauses were
@@ -90,10 +90,10 @@ public sealed class CorpusSpectatorCyclingTests
         // so a one-armed implementation cycles forward correctly for ever and is only caught by
         // going back. Forward-then-back must be a no-op from anywhere in the list, including the
         // two ends where the wrap actually happens.
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("z1800"));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo("z1800"));
 
-        int tick = timeline.FirstTick + ((timeline.LastTick - timeline.FirstTick) / 2);
-        IReadOnlyList<ScenePlayer> players = timeline.PlayersAt(tick);
+        int tick = played.FirstTick + ((played.LastTick - played.FirstTick) / 2);
+        IReadOnlyList<ScenePlayer> players = played.PlayersAt(tick);
 
         // Observable rather than merely on a team, for the reason the forward test records: a dead
         // player is on RED or BLU and is not a valid observer target, so stepping FROM one asks the
@@ -130,15 +130,15 @@ public sealed class CorpusSpectatorCyclingTests
         //
         // Asserted across the match rather than at one tick, because who is on which team changes
         // and a single sample could miss.
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("z1800"));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo("z1800"));
 
-        int first = timeline.FirstTick;
-        int step = ((timeline.LastTick - first) / 40) + 1;
+        int first = played.FirstTick;
+        int step = ((played.LastTick - first) / 40) + 1;
         int cycles = 0;
 
-        for (int tick = first; tick <= timeline.LastTick; tick += step)
+        for (int tick = first; tick <= played.LastTick; tick += step)
         {
-            IReadOnlyList<ScenePlayer> players = timeline.PlayersAt(tick);
+            IReadOnlyList<ScenePlayer> players = played.PlayersAt(tick);
 
             int? at = SpectatorTarget.Choose(players)?.EntityIndex;
 

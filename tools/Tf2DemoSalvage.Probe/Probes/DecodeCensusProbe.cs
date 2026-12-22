@@ -34,10 +34,9 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// A file of any extension but Source's own content formats is opened, and is a candidate if it starts with the
 /// `HL2DEMO` stamp.
 ///
-/// **One demo at a time, and its memory is released before the next**: its commands and timeline never outlive
-/// its row, and a full compacting collection runs between demos. Every stage but the timeline streams the file
-/// (B449); a timeline whose predicted peak passes `--budget-mb` is skipped as `budget`, never attempted
-/// (`DemoCensus` has the multiple).
+/// **One demo at a time, and its memory is released before the next**: its commands and its player never outlive
+/// its row, and a full compacting collection runs between demos. Every stage but the playback streams the file
+/// (B449); a demo larger than `--budget-mb` is not played, and says `budget`.
 ///
 /// **It resumes.** Rows are appended as each demo finishes; a rerun with the same `--csv` skips paths already
 /// there. Each stage is logged to `&lt;csv&gt;.log` before it starts, so a process that dies — a native voice decoder
@@ -251,7 +250,7 @@ public sealed class DecodeCensusProbe : IProbe
         row.Set("header_frames", header.PlaybackFrames);
         row.Set("header_seconds", header.PlaybackTimeSeconds);
 
-        // Streamed, as every stage but the timeline now reads the demo (B449): no demo is too large to hold.
+        // Streamed, as every stage but the playback now reads the demo (B449): no demo is too large to hold.
         string sha;
 
         using (FileStream stream = File.OpenRead(candidate.Path))

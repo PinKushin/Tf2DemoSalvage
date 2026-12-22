@@ -89,10 +89,8 @@ public static class TracerWhiz
 }
 
 /// <summary>
-/// **The whiz decision and `g_BulletWhiz`'s 0.1 s wait, one per deck that hears** (B876 fix 11, D270): a played frame, a seek's
-/// pre-roll (its light ticks under the demo's camera, its window under the viewer's) and the checkpoint pass all ask through
-/// one of these, so the wait a seek lands with is the playthrough's; the landing hands the pre-roll's to the played frames
-/// (`SoundPresenter.AdoptDeck`), and a checkpoint keeps the demo camera's (`SavedDeals.Whiz`).
+/// **The whiz decision and `g_BulletWhiz`'s 0.1 s wait** (B876 fix 11, D270): the sound presenter's, asked by a played frame
+/// and by each of a seek's window under the viewer's camera, so the wait a seek lands with is the playthrough's.
 /// </summary>
 public sealed class TracerWhizGate
 {
@@ -103,7 +101,8 @@ public sealed class TracerWhizGate
     private double _lastAsked;
 
     /// <summary>A tracer's near-miss whiz, when it passes the listener and none has played in the last 0.1 s.</summary>
-    /// <param name="timeline">The demo, whose client clocks the wait runs on; null runs on the tick.</param>
+    /// <param name="clock">The client's clocks, which the wait runs on.</param>
+    /// <param name="interval">The demo's seconds per tick.</param>
     /// <param name="tick">When the tracer is made.</param>
     /// <param name="from">Its start.</param>
     /// <param name="to">Its end.</param>
@@ -112,7 +111,8 @@ public sealed class TracerWhizGate
     /// <param name="order">Its shot's temp entity and bullet.</param>
     /// <returns>The whiz, or null.</returns>
     public SceneSound? Ask(
-        DemoTimeline? timeline,
+        ClientClock clock,
+        double interval,
         int tick,
         (float X, float Y, float Z) from,
         (float X, float Y, float Z) to,
@@ -122,12 +122,12 @@ public sealed class TracerWhizGate
     {
         // `gpGlobals->curtime` for the check and the set (`FX_TracerSound`, clientsideeffects_test.cpp:262,288): the
         // client's curtime, which a server pause holds and a slam moves (B880 review 14, items 1 and 5).
-        double interval = timeline?.IntervalPerTick ?? (1f / 66f);
-        double now = (timeline?.CurTickAt(tick) ?? tick) * interval;
+        ArgumentNullException.ThrowIfNull(clock);
+        double now = clock.CurTickAt(tick) * interval;
 
         // A seek back is the client's RUN time going back, not curtime: a slam's back-step leaves the timer set, as the
         // engine's static does, so no whiz plays until curtime passes it again.
-        double ran = timeline?.ClientTickAt(tick) ?? tick;
+        double ran = clock.ClientTickAt(tick);
 
         if (ran < _lastAsked)
         {
@@ -151,16 +151,6 @@ public sealed class TracerWhizGate
         return whiz;
     }
 
-    /// <summary>The wait and the last time asked, copied.</summary>
-    /// <returns>The copy.</returns>
-    public SavedWhiz Save() => new(_nextSeconds, _lastAsked);
-
-    /// <summary>Puts a copy back; null is a client that has heard no whiz.</summary>
-    /// <param name="saved">The copy, or null.</param>
-    public void Restore(SavedWhiz? saved) => (_nextSeconds, _lastAsked) = saved is { } kept ? (kept.NextSeconds, kept.LastAsked) : (0d, 0d);
+    /// <summary>A client that has heard no whiz: a level's start, or a seek's window, whose two seconds outlast the wait.</summary>
+    public void Forget() => (_nextSeconds, _lastAsked) = (0d, 0d);
 }
-
-/// <summary>A <see cref="TracerWhizGate"/>'s state (B876 fix 11).</summary>
-/// <param name="NextSeconds">`m_nextWhizTime`, demo seconds.</param>
-/// <param name="LastAsked">The client run time last asked about, in ticks.</param>
-public readonly record struct SavedWhiz(double NextSeconds, double LastAsked);

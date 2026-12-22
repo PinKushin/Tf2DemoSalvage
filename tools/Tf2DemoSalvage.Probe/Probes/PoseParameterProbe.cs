@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Presentation;
 using Tf2DemoSalvage.Scene;
 
@@ -64,7 +65,7 @@ public sealed class PoseParameterProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
 
 
         // The map is named in the demo's HEADER, and it is needed because the geometry loader —
@@ -82,15 +83,15 @@ public sealed class PoseParameterProbe : IProbe
 
         int tick = arguments.Count > 1
             ? int.Parse(arguments[1], CultureInfo.InvariantCulture)
-            : timeline.FirstTick + ((timeline.LastTick - timeline.FirstTick) / 2);
+            : played.FirstTick + ((played.LastTick - played.FirstTick) / 2);
 
         string filter = arguments.Count > 2 ? arguments[2] : string.Empty;
 
         List<SceneProp> props = [];
-        timeline.PropsAt(tick, props);
+        played.PropsAt(tick, props);
 
         List<ScenePlayer> players = [];
-        timeline.PlayersAt(tick, players);
+        played.PlayersAt(tick, players);
 
 
         // The production resolution step, for the same reason `props` runs it: a model named only
@@ -98,7 +99,7 @@ public sealed class PoseParameterProbe : IProbe
         new WeaponPropModels().Resolve(props, players, game.Weapons.For, game.Weapons.WorldDisplayModel);
 
         LoadedMap map = LoadedMap.Read(
-            File.ReadAllBytes(mapPath), game, timeline, 0, NullLoggerFactory.Instance, mapPath);
+            File.ReadAllBytes(mapPath), game, played.Precached, ItemLookAhead.Collect(File.ReadAllBytes(path)), 0, NullLoggerFactory.Instance, mapPath);
 
         if (map.Assets is not { } assets)
         {

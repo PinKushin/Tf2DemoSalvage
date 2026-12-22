@@ -15,14 +15,14 @@ namespace Tf2DemoSalvage.Presentation;
 ///                            SoundCreate( CLocalPlayerFilter, entindex(), "Weapon_General.CritPower" )
 ///                            Play( loop, 1.0, 100 )                                                    (:7603-7611)
 /// </code>
-/// (`tf_player_shared.cpp`). Which loops live at a tick is <see cref="CritBoostEffects.Loops"/>'s; this turns their changes
+/// (`tf_player_shared.cpp`). Which loops live is the host's players' (<see cref="CritBoostGlow"/>); this turns their changes
 /// into starts and stops. **A loop is state, not an event**, so after a seek the playthrough's loops play (D270): a seek
 /// back reloads, which silences everything (`SoundPresenter.StopForReload`), and every loop alive is started again; a seek
 /// ahead stops nothing, so what plays on is kept and only the skipped ticks' changes are made. **Which it was is the sound
 /// side's decision, carried here as its reload count** (`SoundPresenter.Reloads`), never worked out a second time from the
 /// ticks this class happened to see — the second route kept going stale on frames it did not step (B903 reviews 16-21,
 /// merge review). **Not on the landing frame
-/// itself**, whose emitted sounds the sound presenter deals and does not start after a pre-roll (`DealRebuiltLanding`) or
+/// itself**, whose emitted sounds the sound presenter deals and does not start after a pre-roll (`SoundPresenter.LandSeek`) or
 /// drops after a jump, but on the frame after — on every landing alike, though one with neither would have started them. *Interpolated:* one frame late, in a seek that is ours (D221); the wave is drawn from the loop's
 /// own start either way. `SoundCreate`'s vision-filter translation (`soundenvelope.cpp:1050-1053`) changes
 /// nothing: `CTFGameRules`'s table names no `Weapon_General.CritPower` (`tf_gamerules.cpp:17124-17410`).
@@ -49,7 +49,7 @@ public sealed class CritPowerSounds
 
     /// <summary>
     /// A rebuild lands on the next frame, whose emitted sounds the sound presenter deals without starting
-    /// (`DealRebuiltLanding`): a paused snap, which takes no skip (B903 review 14, Fable), lands as a seek does.
+    /// (`SoundPresenter.LandSeek`): a paused snap, which takes no skip (B903 review 14, Fable), lands as a seek does.
     /// </summary>
     public void Land() => _seeking = true;
 
@@ -71,17 +71,16 @@ public sealed class CritPowerSounds
 
     /// <summary>One frame: the demo charges' crit sounds reached, the loops that ended stopped, then the loops that began started.</summary>
     /// <param name="tick">The frame's tick.</param>
-    /// <param name="loops">The loops alive at it (<see cref="CritBoostEffects.Loops"/>).</param>
+    /// <param name="loops">The loops alive at it (<see cref="DemoHost.CritBoostsInto"/>).</param>
     /// <param name="at">Where a player is drawn.</param>
     /// <param name="scripts">The sound scripts.</param>
-    /// <param name="silent">Whether this is a seek's replay, which nobody hears and which changes nothing.</param>
     /// <param name="seeked">Whether the frame landed by a seek, whose emitted sounds are not started.</param>
     /// <param name="reloads">
     /// The sound side's reload count (<see cref="SoundPresenter.Reloads"/>): a change since the last heard frame silenced
     /// every loop playing — carried from where the reload was decided, never worked out again here (B903 merge review).
     /// </param>
     /// <param name="charges">
-    /// Every demo charge's crit added or removed so far, in tick order (<see cref="CritBoostEffects.ChargeCrits"/>), or null
+    /// Every demo charge's crit added or removed so far, in tick order (<see cref="CritBoostFeed.ChargeCrits"/>), or null
     /// for none: those after the last heard frame, up to this one, go out first (B906).
     /// </param>
     /// <returns>The stops and starts, valid until the next call.</returns>
@@ -91,7 +90,6 @@ public sealed class CritPowerSounds
         IReadOnlyList<CritPowerLoop> loops,
         Func<int, (float X, float Y, float Z)> at,
         IReadOnlyDictionary<string, SoundScriptEntry> scripts,
-        bool silent,
         bool seeked,
         int reloads = 0,
         IReadOnlyList<ChargeCritEdge>? charges = null)
@@ -102,11 +100,6 @@ public sealed class CritPowerSounds
 
         _changed.Clear();
         _seeking |= seeked;
-
-        if (silent)
-        {
-            return _changed;
-        }
 
         // A reload since the last heard frame stopped every loop (`S_StopAllSounds`); a seek ahead left them playing.
         if (reloads != _reloadsHeard)
@@ -171,17 +164,10 @@ public sealed class CritPowerSounds
 
     /// <summary>
     /// A frame whose effects do not run and so hands no charges: the changes up to it are passed, never heard on a later
-    /// frame in one burst (review). A seek's replay hears nothing and passes nothing.
+    /// frame in one burst (review).
     /// </summary>
     /// <param name="tick">The frame's tick.</param>
-    /// <param name="silent">Whether the frame is a seek's replay.</param>
-    public void PassCharges(int tick, bool silent)
-    {
-        if (!silent)
-        {
-            _chargesHeardTo = tick;
-        }
-    }
+    public void PassCharges(int tick) => _chargesHeardTo = tick;
 
     /// <summary>`m_pOuter->StopSound( "DemoCharge.ChargeCritOn" )` then `EmitSound` of `…On` or `…Off` for each charge reached.</summary>
     private void EmitCharges(

@@ -10,12 +10,12 @@ using Tf2DemoSalvage.Core.Schema;
 namespace Tf2DemoSalvage.Probe;
 
 /// <summary>
-/// Applies a recording's snapshots to an <see cref="EntityStateTable"/> by the timeline's own route, for a harness that
-/// wants the entity state and not a timeline (B880 review 9).
+/// Applies a recording's snapshots to an <see cref="EntityStateTable"/> by the demo's own route, for a harness that
+/// wants the entity state and not a demo (B880 review 9).
 /// </summary>
 /// <remarks>
 /// **The production route, every step of it** (CLAUDE.md, "probes run the production path"): the messages
-/// `DemoStringTables.MessagesOf` hands the timeline for each command — the `dem_stringtables` block included (B452) — the
+/// `DemoStringTables.MessagesOf` hands the demo for each command — the `dem_stringtables` block included (B452) — the
 /// `instancebaseline` create/update through `BaselineBuilder.Route`, the server tick through `net_Tick`, the demo tick
 /// beside it, and a full packet's releases (<see cref="EntityStateTable.WithFullPacketReleases"/>). Three corpus harnesses
 /// had their own copies, none of which loaded a baseline at all.
@@ -74,7 +74,7 @@ public static class EntityWalk
     }
 
     /// <summary>
-    /// One snapshot as the timeline applies it — a full packet's releases, a refused <c>Enter</c>'s release (B880 review
+    /// One snapshot as the demo applies it — a full packet's releases, a refused <c>Enter</c>'s release (B880 review
     /// 10) — for a harness that reads the other messages itself.
     /// </summary>
     /// <param name="snapshot">The snapshot, its <c>net_Tick</c> already noted on <paramref name="table"/>
@@ -89,7 +89,7 @@ public static class EntityWalk
         ArgumentNullException.ThrowIfNull(decoder);
         ArgumentNullException.ThrowIfNull(table);
 
-        // A delta before any full snapshot is dropped unread, as the timeline drops it (B880 review 14, item 7).
+        // A delta before any full snapshot is dropped unread, as the demo drops it (B880 review 14, item 7).
         if (table.Drops(snapshot))
         {
             return [];

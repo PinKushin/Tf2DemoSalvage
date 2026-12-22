@@ -36,22 +36,34 @@ public static class ServerImpacts
     public static IReadOnlyList<(int Index, SceneEffectDispatch Dispatch)> OnEntities(
         IReadOnlyList<SceneEffectDispatch> dispatches, Func<int, string?> name)
     {
+        List<(int Index, SceneEffectDispatch Dispatch)> found = [];
+        CollectOnEntities(dispatches, name, 0, found);
+
+        return found;
+    }
+
+    /// <summary>The same, from one index of a feed still growing, added to a list: a frame reads only what fired since the last.</summary>
+    /// <param name="dispatches">The dispatch feed, in tick order.</param>
+    /// <param name="name">A dispatch's name by its index in the <c>EffectDispatch</c> table.</param>
+    /// <param name="from">The first index not yet read.</param>
+    /// <param name="into">The list the impacts are added to.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static void CollectOnEntities(
+        IReadOnlyList<SceneEffectDispatch> dispatches, Func<int, string?> name, int from, ICollection<(int Index, SceneEffectDispatch Dispatch)> into)
+    {
         ArgumentNullException.ThrowIfNull(dispatches);
         ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(into);
 
-        List<(int, SceneEffectDispatch)> found = [];
-
-        for (int index = 0; index < dispatches.Count; index++)
+        for (int index = from; index < dispatches.Count; index++)
         {
             SceneEffectDispatch dispatch = dispatches[index];
 
             if (dispatch.Entity > 0 && string.Equals(name(dispatch.Name), ImpactEffect, StringComparison.Ordinal))
             {
-                found.Add((index, dispatch));
+                into.Add((index, dispatch));
             }
         }
-
-        return found;
     }
 
     /// <summary>`Impact`'s ray against an entity: from `vecStart` to 8 units past `vecOrigin`, bloated by 1.1 — `AddDecal`.</summary>
@@ -93,37 +105,17 @@ public static class ServerImpacts
     public static bool Impacts(int damageType, ScenePlayer struck) =>
         Impacts(damageType, struck.Team, struck.Conditions.Has(PlayerConditions.Disguised) ? struck.DisguiseTeam : null);
 
-    /// <summary>The same for a server impact on an entity, its team and disguise read at the impact's tick.</summary>
+    /// <summary>The same for a server impact on an entity the host fired, over the struck entity it read as it fired.</summary>
     /// <param name="impact">The dispatch.</param>
-    /// <param name="timeline">The loaded demo.</param>
-    /// <returns>Whether the impact does anything.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="timeline"/> is null.</exception>
-    /// <remarks>
-    /// A player from the frame at the tick; anything else from its track alive then, whose team is the last it stated —
-    /// *interpolated*: a non-player entity is taken never to change team mid-life.
-    /// </remarks>
-    public static bool Impacts(SceneEffectDispatch impact, DemoTimeline timeline)
-    {
-        ArgumentNullException.ThrowIfNull(timeline);
-
-        IReadOnlyList<ScenePlayer> players = timeline.PlayersAt(impact.Tick);
-
-        for (int at = 0; at < players.Count; at++)
-        {
-            if (players[at].EntityIndex == impact.Entity)
-            {
-                return Impacts(impact.DamageType, players[at]);
-            }
-        }
-
-        return Impacts(impact.DamageType, timeline.TrackFor(impact.Entity, impact.Tick)?.TeamNumber, null);
-    }
+    /// <returns>Whether the impact does anything; false with no struck entity, where `ImpactCallback` returns (`tf_fx_impacts.cpp:32`).</returns>
+    public static bool Impacts(SceneEffectDispatch impact) =>
+        impact.Struck is { } struck && Impacts(impact.DamageType, struck.Team, struck.DisguiseTeam);
 
     /// <summary>`FIRST_GAME_TEAM`: unassigned and spectator are below it.</summary>
     private const int FirstGameTeam = 2;
 
     /// <summary>The effect name `CBaseEntity::ImpactTrace` dispatches.</summary>
-    public const string ImpactEffect = "Impact";
+    public const string ImpactEffect = EffectDispatchFeed.ImpactName;
 
     /// <summary>Every server impact on the world's brushes.</summary>
     /// <param name="dispatches">The dispatch feed, in tick order.</param>
@@ -144,42 +136,62 @@ public static class ServerImpacts
 
         for (int index = 0; index < dispatches.Count; index++)
         {
-            SceneEffectDispatch dispatch = dispatches[index];
-
-            // The world with a hitbox is a static prop, the hitbox its index plus one (B797).
-            if (dispatch.Entity != 0 || !string.Equals(name(dispatch.Name), ImpactEffect, StringComparison.Ordinal))
+            if (Impact(index, dispatches[index], name(dispatches[index].Name), trace) is { } impact)
             {
-                continue;
+                into.Add(impact);
             }
-
-            Vector3 start = new(dispatch.Start.X, dispatch.Start.Y, dispatch.Start.Z);
-            Vector3 origin = new(dispatch.Origin.X, dispatch.Origin.Y, dispatch.Origin.Z);
-            Vector3 shot = origin - start;
-            float length = shot.Length();
-
-            if (length <= 0f)
-            {
-                continue;
-            }
-
-            Vector3 extended = start + (shot / length * (length + 8f));
-            Vector3 end = start + ((extended - start) * 1.1f);
-            BspTrace hit = trace(dispatch.Start, (end.X, end.Y, end.Z));
-
-            if (hit.Fraction >= 1f)
-            {
-                continue;
-            }
-
-            into.Add(new ShotImpact(
-                -1 - index, 0, dispatch.Tick, -1, 0, dispatch.Start, dispatch.Origin, (end.X, end.Y, end.Z), hit.Texinfo,
-                hit.Normal, dispatch.SurfaceProp, dispatch.DamageType)
-            {
-                StaticProp = dispatch.HitBox - 1,
-
-                // The trace's own surface, which `PlayImpactSound` takes when the server named none (B797 review 1).
-                StudioSurfaceProp = hit.StudioSurfaceProp,
-            });
         }
+    }
+
+    /// <summary>One dispatch's impact on the world's brushes, or null for any other dispatch or a trace that met nothing.</summary>
+    /// <param name="index">The dispatch's number among every dispatch fired: its impact's <see cref="ShotImpact.Shot"/> is −1 − it.</param>
+    /// <param name="dispatch">The dispatch.</param>
+    /// <param name="name">Its effect's name.</param>
+    /// <param name="trace">The world trace.</param>
+    /// <returns>The impact, or null.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="trace"/> is null.</exception>
+    public static ShotImpact? Impact(
+        int index,
+        SceneEffectDispatch dispatch,
+        string? name,
+        Func<(float X, float Y, float Z), (float X, float Y, float Z), BspTrace> trace)
+    {
+        ArgumentNullException.ThrowIfNull(trace);
+
+        // The world with a hitbox is a static prop, the hitbox its index plus one (B797).
+        if (dispatch.Entity != 0 || !string.Equals(name, ImpactEffect, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        Vector3 start = new(dispatch.Start.X, dispatch.Start.Y, dispatch.Start.Z);
+        Vector3 origin = new(dispatch.Origin.X, dispatch.Origin.Y, dispatch.Origin.Z);
+        Vector3 shot = origin - start;
+        float length = shot.Length();
+
+        if (length <= 0f)
+        {
+            return null;
+        }
+
+        Vector3 extended = start + (shot / length * (length + 8f));
+        Vector3 end = start + ((extended - start) * 1.1f);
+        BspTrace hit = trace(dispatch.Start, (end.X, end.Y, end.Z));
+
+        if (hit.Fraction >= 1f)
+        {
+            return null;
+        }
+
+        return new ShotImpact(
+            -1 - index, 0, dispatch.Tick, -1, 0, dispatch.Start, dispatch.Origin, (end.X, end.Y, end.Z), hit.Texinfo,
+            hit.Normal, dispatch.SurfaceProp, dispatch.DamageType)
+        {
+            StaticProp = dispatch.HitBox - 1,
+
+            // The trace's own surface, which `PlayImpactSound` takes when the server named none (B797 review 1).
+            StudioSurfaceProp = hit.StudioSurfaceProp,
+            Place = dispatch.TempEntity,
+        };
     }
 }

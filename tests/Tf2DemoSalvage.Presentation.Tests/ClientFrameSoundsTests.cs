@@ -1,0 +1,276 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+
+using Tf2DemoSalvage.Animation.Animating;
+using Tf2DemoSalvage.Audio;
+using Tf2DemoSalvage.Core.Net;
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
+
+namespace Tf2DemoSalvage.Presentation.Tests;
+
+/// <summary>
+/// The sounds a host's entities make as its frame runs (<see cref="ClientFrameSounds"/>, D283 group G), over a demo player
+/// playing an authored demo whose one model fires one animation event a cycle.
+/// </summary>
+/// <remarks>
+/// What each sound is has its own suite (`FootstepsConformanceTests`), and when an event fires has
+/// `ClientEntityAnimationEventsConformanceTests` (Core); here is which entity sounds which event. What a frame's temp entities
+/// and corpses sound is <see cref="ClientFrameSoundsEffectTests"/>. **Not here:** a footstep on ground a trace found, which
+/// needs a map with a floor and its surface properties.
+/// </remarks>
+public sealed class ClientFrameSoundsTests
+{
+    private const int Player = 1;
+
+    /// <summary>
+    /// The first snapshot's tick: at once, because the host reads up to it in its first frame, and one that stated a later
+    /// tick would have its clock step back when playback got there, holding his cycle still until it caught up.
+    /// </summary>
+    private const int First = 1;
+    private const int Last = 300;
+
+    /// <summary>A tick past the interpolation of his first step, so his estimated velocity is his walk's.</summary>
+    private const int Moving = First + 15;
+
+    private const float UnitsPerTick = 1.5f;
+
+    /// <summary>`FL_CLIENT` in a nine-bit (2007-2009) demo's `m_fFlags`, `FL_ATCONTROLS` in the current one (B501).</summary>
+    private const int Bit7 = 1 << 7;
+
+    private static readonly ClientSoundWorld World = new(Scripts(), null, null, Surfaces());
+
+    private static VphysicsSurfaceProps Surfaces()
+    {
+        VphysicsSurfaceProps props = new([]);
+        props.ParseSurfaceData(Encoding.Latin1.GetBytes(
+            "\"water\" { \"stepleft\" \"Water.StepLeft\" \"stepright\" \"Water.StepRight\" } " +
+            "\"wade\" { \"stepleft\" \"Wade.StepLeft\" \"stepright\" \"Wade.StepRight\" }"));
+        return props;
+    }
+
+    private static Dictionary<string, SoundScriptEntry> Scripts() =>
+        new[] { "Water.StepLeft", "Water.StepRight", "Wade.StepLeft", "Wade.StepRight", "Test.Reload" }.ToDictionary(
+            static name => name,
+            static name => new SoundScriptEntry(name, 4, new SoundRange(0.9f, 0.9f), new SoundRange(100f, 100f), new SoundRange(75f, 75f), [$"{name}.wav"]),
+            StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A player walking 100 units a second from <see cref="First"/> to <see cref="Last"/>, in water to a level.</summary>
+    /// <param name="waterLevel">`m_nWaterLevel`: 1 his feet, 2 his waist.</param>
+    /// <param name="recorder">Whether he is the recording's own player.</param>
+    /// <param name="flags">`m_fFlags` beside `FL_ONGROUND`.</param>
+    /// <param name="classAnimations">`m_bUseClassAnimations`.</param>
+    private static byte[] Walking(int waterLevel, bool recorder = false, int flags = 0, bool classAnimations = true) => SyntheticPlayer.DemoOfGestures(
+        0.015f,
+        SceneTeams.Red,
+        SyntheticPlayer.ScoutClass,
+        rules: null,
+        alwaysLoser: false,
+        [
+            .. Enumerable.Range(First, Last - First + 1).Select(tick => new SyntheticPlayer.GestureSnapshot(tick, 0f, PlayerActivityState.OnGround | flags)
+            {
+                X = tick * UnitsPerTick,
+                WaterLevel = waterLevel,
+                CustomModel = "models/walker.mdl",
+                UsesClassAnimations = classAnimations,
+                RecorderSlot = recorder ? (byte)0 : (byte)5,
+            }),
+        ]);
+
+    /// <summary>
+    /// A host over a demo, every activity of its models one looping sequence, five cycles a second, firing one event half way.
+    /// Sequence 0, which an unused gesture slot holds, fires nothing but where asked.
+    /// </summary>
+    private static DemoHost Host(byte[] demo, int fires, string options = "", bool predictsLandings = false, bool onSequenceZero = false)
+    {
+        ModelFacts facts = new([], StaticProp: false, SequenceLoops: static _ => true)
+        {
+            SequenceCount = 2,
+            SequenceLooping = static _ => true,
+            SequenceCycleRate = static (_, _) => 5f,
+            SelectWeightedSequence = static (_, _, _) => 1,
+            SequenceActivity = static sequence => sequence == 1 ? "ACT_MP_RUN" : string.Empty,
+            SequenceEvents = sequence => sequence == 1 || onSequenceZero
+                ? [new StudioEvent(0.5f, fires, StudioEvent.NewSystemType | StudioEvent.ClientType, options)]
+                : [],
+        };
+        int sequence = 0;
+
+        return new DemoHost(
+            SyntheticDemo.Synced(demo),
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(),
+            _ => new ClientEntityList(static entity => entity.IsViewModel, _ => facts)
+            {
+                ClientSounds = new ClientFrameSounds(static () => World),
+                LocalPrediction = predictsLandings
+                    ? (_, _, _) => new PredictedFrame([new PredictedCommand(0, (1f, 2f, 3f), ++sequence) { Landing = (0.85f, "water") }])
+                    : null,
+            });
+    }
+
+    /// <summary>Plays on to a tick, one a frame: how many events the frames fired.</summary>
+    private static int Play(DemoHost host, int to = Last)
+    {
+        int fired = 0;
+
+        while (!host.Stopped && host.PlaybackTick < to)
+        {
+            host.RunFrame(host.IntervalPerTick);
+            host.RenderView(ViewGates.Drawn);
+            fired += host.Entities?.FiredEvents.Count ?? 0;
+        }
+
+        return fired;
+    }
+
+    /// <summary>Plays the walk from where he is seen moving: how many events it fired, and the sounds it made.</summary>
+    private static (int Fired, IReadOnlyList<SceneSound> Made) Walk(DemoHost host)
+    {
+        Play(host, Moving);
+        int before = Made(host).Count;
+        int fired = Play(host);
+
+        fired.ShouldBeGreaterThan(15, "the control: the walk fired its events");
+        return (fired, [.. Made(host).Skip(before)]);
+    }
+
+    /// <summary>Whether a sound is where the player was drawn on its tick: his interpolation, 0.1 s, behind.</summary>
+    private static bool WhereHeStood(SceneSound sound) => sound.OriginX - (sound.Tick * UnitsPerTick) is < 0f and > -8f * UnitsPerTick;
+
+    private static IReadOnlyList<SceneSound> Made(DemoHost host) => host.Entities.ShouldNotBeNull().ClientSounds.ShouldNotBeNull().Made;
+
+    [Test]
+    public void Frame_AFootstepWithFeetInWater_IsTheWatersStepAtThePlayerFootAfterFoot()
+    {
+        using DemoHost host = Host(Walking(waterLevel: 1), StudioEvent.FootstepId);
+
+        (int fired, IReadOnlyList<SceneSound> made) = Walk(host);
+
+        made.Count.ShouldBe(fired);
+        made.ShouldAllBe(static sound => sound.EntityIndex == Player && !sound.FromAttachment);
+        made.Select(static sound => sound.Name).ShouldBe(
+            Enumerable.Range(0, fired).Select(static step => step % 2 == 0 ? "Water.StepRight.wav" : "Water.StepLeft.wav"));
+        made.ShouldAllBe(static sound => WhereHeStood(sound));
+    }
+
+    [Test]
+    public void Frame_AFootstepOverNoGround_IsSilent()
+    {
+        using DemoHost host = Host(Walking(waterLevel: 0), StudioEvent.FootstepId);
+
+        Walk(host).Made.ShouldBeEmpty("GetGroundSurface found nothing within 64 units");
+    }
+
+    /// <summary>
+    /// `GetFlags() &amp; (FL_FROZEN|FL_ATCONTROLS)` in the flag list the DEMO was written with (B501): the bit is `FL_CLIENT`
+    /// in a 2007-2009 demo, set on every player, so the current list silenced every step of them.
+    /// </summary>
+    [TestCase(true, TestName = "Frame_AClientInANineBitDemo_Steps")]
+    [TestCase(false, TestName = "Frame_AtControlsInAnElevenBitDemo_IsSilent")]
+    public void Frame_AFootstepWithBitSevenSet_AsksTheDemosOwnFlagList(bool nineBit)
+    {
+        using DemoHost host = Host(Walking(waterLevel: 1, flags: Bit7), StudioEvent.FootstepId);
+        Play(host, First + 1);
+        host.Entities.ShouldNotBeNull().FlagLayout = nineBit ? PlayerFlagLayout.OrangeBox : PlayerFlagLayout.Current;
+
+        (int fired, IReadOnlyList<SceneSound> made) = Walk(host);
+
+        made.Count.ShouldBe(nineBit ? fired : 0);
+    }
+
+    [TestCase(StudioEvent.ObsoleteSoundId)]
+    [TestCase(AnimationEventList.PlaySound)]
+    public void Frame_APlaySoundEvent_IsItsScriptFromTheEntitysAttachment(int id)
+    {
+        using DemoHost host = Host(Walking(waterLevel: 0), id, "Test.Reload");
+
+        (int fired, IReadOnlyList<SceneSound> made) = Walk(host);
+
+        made.Count.ShouldBe(fired);
+        made.ShouldAllBe(static sound => sound.Name == "Test.Reload.wav" && sound.EntityIndex == Player && sound.FromAttachment);
+        made.ShouldAllBe(static sound => WhereHeStood(sound));
+    }
+
+    /// <summary>`if ( !IsLocalPlayer() ) EmitSound( options )` (`c_tf_player.cpp:9194-9200`).</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Frame_AnExcludePlayerSound_IsHeardFromEveryPlayerButTheLocalOne(bool recorder)
+    {
+        // From his gesture slots: in his own eyes he is not drawn, so his main sequence's events are not walked
+        // (`c_baseanimating.cpp:3568-3572`). A custom model without the class's animations clears the slots each frame, and a
+        // reset slot runs its sequence, 0, to completion.
+        using DemoHost host = Host(Walking(waterLevel: 0, recorder, classAnimations: false), AnimationEventList.ExcludePlayerSound, "Test.Reload", onSequenceZero: true);
+
+        (int fired, IReadOnlyList<SceneSound> made) = Walk(host);
+
+        (host.Entities?.LocalPlayer == Player).ShouldBe(recorder, "the control: who records");
+        made.Count.ShouldBe(recorder ? 0 : fired);
+        made.ShouldAllBe(static sound => !sound.FromAttachment);
+    }
+
+    /// <summary>"We override sound requests so that we can play them locally on the owning player" (`c_baseviewmodel.cpp:138-147`).</summary>
+    [Test]
+    public void Frame_AViewmodelsPlaySound_IsItsOwners()
+    {
+        // Restated later only so the demo runs on past its one snapshot; recorded by another, as this fixture sends no
+        // command to predict and a predicted view model's cycle is the prediction's.
+        using DemoHost host = Host(SyntheticPlayer.DemoWithViewmodel(owner: Player, parityOmittedLater: true, playerSlot: 5), AnimationEventList.PlaySound, "Test.Reload", onSequenceZero: true);
+        List<int> fired = [];
+
+        for (int frame = 0; frame < 200; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+            host.RenderView(ViewGates.Drawn);
+            fired.AddRange(host.Entities?.FiredEvents.Where(static one => one.Entity.IsViewModel).Select(static one => one.Entity.Index) ?? []);
+        }
+
+        fired.ShouldNotBeEmpty("the control: the viewmodel fired");
+        fired.ShouldNotContain(Player, "the control: it is another entity");
+        Made(host).ShouldNotBeEmpty();
+        Made(host).ShouldAllBe(static sound => sound.EntityIndex == Player && !sound.FromAttachment);
+    }
+
+    /// <summary>
+    /// The recorder's landing: what his prediction ran for the first time this frame (`PlayStepSound`,
+    /// `baseplayer_shared.cpp:673-676`). Each frame here predicts one new landing command.
+    /// </summary>
+    [Test]
+    public void Frame_APredictedLanding_IsTheRecordersStepWhereHeLanded()
+    {
+        using DemoHost host = Host(Walking(waterLevel: 0, recorder: true), StudioEvent.FootstepId, predictsLandings: true);
+
+        Play(host, First + 1);
+        int before = Made(host).Count;
+        Play(host, First + 4);
+
+        IReadOnlyList<SceneSound> made = Made(host);
+        (made.Count - before).ShouldBe(3, "one a frame");
+        made.ShouldAllBe(static sound => sound.Name.StartsWith("Water.Step") && sound.EntityIndex == Player);
+        (made[0].OriginX, made[0].OriginY, made[0].OriginZ).ShouldBe((1f, 2f, 3f));
+    }
+
+    /// <summary>
+    /// **A host resumed from a checkpoint steps the playthrough's feet** (D270): waist-deep, whose wade skips every fourth step
+    /// and whose feet alternate, played on from a checkpoint after the original already ran to the end. The controls: the
+    /// wade skipped, and a walk begun at the checkpoint's tick steps other feet.
+    /// </summary>
+    [Test]
+    public void Checkpoint_OfAWader_StepsThePlaythroughsFeet()
+    {
+        using DemoHost played = Host(Walking(waterLevel: 2), StudioEvent.FootstepId);
+        Play(played, First + 60);
+        using DemoHost kept = played.Checkpoint();
+        int before = Made(kept).Count;
+
+        int fired = Play(played);
+        int again = Play(kept);
+
+        string[] expected = [.. Made(played).Skip(before).Select(static sound => $"{sound.Tick} {sound.Name}")];
+        again.ShouldBe(fired);
+        expected.Length.ShouldBeInRange(2, fired - 1, "the control: the wade skips");
+        Made(kept).Skip(before).Select(static sound => $"{sound.Tick} {sound.Name}").ShouldBe(expected);
+    }
+}

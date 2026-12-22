@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Tests;
@@ -22,7 +23,7 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// particles (`ParticleEffectCallback`, c_particle_system.cpp:181).
 /// </summary>
 /// <remarks>
-/// **Every timeline here is one this file wrote** (D38, D213): a temp entity with chosen fields, through the decoder
+/// **Every demo here is one this file wrote** (D38, D213): a temp entity with chosen fields, through the decoder
 /// and the feeds production uses, then the burst the presenter offers for it — its key, its system, its control points
 /// and its tick. Slice 1 of D214 moved this code with only four screenshots holding it; these are what it lacked.
 /// </remarks>
@@ -99,8 +100,8 @@ public sealed class BurstEffectsStepTests
 
     private static readonly FreeCamera FarAway = new() { Origin = (5000f, 5000f, 5000f) };
 
-    private static DemoTimeline Timeline(params SyntheticEffects.Effect[] effects) =>
-        DemoTimeline.Build(SyntheticEffects.Demo(Players, EffectNames, ParticleNames, [], effects));
+    private static DemoMoments Timeline(params SyntheticEffects.Effect[] effects) =>
+        Hosted.Drawn(SyntheticEffects.Demo(Players, EffectNames, ParticleNames, [], effects));
 
     private static SyntheticEffects.Effect Effect(int tick, string className, params (string Name, PropertyValue Value)[] values) =>
         new(tick, className, values.ToDictionary(static value => value.Name, static value => value.Value, StringComparer.Ordinal));
@@ -117,11 +118,12 @@ public sealed class BurstEffectsStepTests
         FakePosedEntities models = new();
         ParticleEffects particles = new();
 
-        return (new BurstEffects(particles, models, new BulletStrikes(models, new RecordingLogger()), new RecordingLogger()), models, particles);
+        return (new BurstEffects(particles, models, new RecordingLogger()), models, particles);
     }
 
-    private static BurstFrame Frame(DemoTimeline timeline, int tick, FreeCamera? viewing = null, bool silent = false, bool firstPerson = false, int? followed = null, bool drawViewmodel = true) =>
-        new(timeline, null, null, tick, viewing ?? FarAway, [], null, tick, true, firstPerson, followed, drawViewmodel, false, null, silent);
+    private static BurstFrame Frame(DemoMoments whole, int tick, FreeCamera? viewing = null, bool firstPerson = false, int? followed = null, bool drawViewmodel = true) =>
+        new(null, null, tick, viewing ?? FarAway, [], whole, tick, true, firstPerson, followed, drawViewmodel, false, null,
+            Effects: Hosted.Fired(whole), HealBeams: Hosted.Host(whole)?.HealBeams, MuzzleFlashes: Hosted.Host(whole)?.MuzzleFlashes, Dormancy: Hosted.Host(whole)?.Dormancy);
 
     private static BurstWorld World(IReadOnlyList<ShotTracer>? tracers = null, IReadOnlyList<ShotImpact>? impacts = null) =>
         new(Systems, tracers, impacts, null, static path => Files.GetValueOrDefault(path), Items, Scripts);
@@ -135,21 +137,21 @@ public sealed class BurstEffectsStepTests
 
     /// <remarks>
     /// **The bursts step on the frame's clock** (B876 session 5m): after a seek, `gpGlobals->curtime` runs on the clock the
-    /// skip left, which the moment source hands; with no source, the timeline's own stands.
+    /// skip left, which the moment source hands; with no source, the demo's own stands.
     /// </remarks>
     [TestCase(true)]
     [TestCase(false)]
     public void StepOver_AFrameWhoseSourceHoldsASeeksClock_StepsTheEffectsOnIt(bool fromSource)
     {
-        DemoTimeline timeline = Timeline(Explosion(100));
-        int fired = timeline.Explosions.All.ShouldHaveSingleItem().Tick;
+        DemoMoments whole = Timeline(Explosion(100));
+        int fired = Hosted.Fired(whole).ShouldNotBeNull().Explosions.All.ShouldHaveSingleItem().Tick;
         (BurstEffects bursts, _, ParticleEffects particles) = Presenter();
         ClientClock seek = new();
-        BurstFrame frame = Frame(timeline, fired);
+        BurstFrame frame = Frame(whole, fired);
 
         bursts.StepOver(fromSource ? frame with { Source = new MomentPresenterTests.StubSource { Clock = seek } } : frame, World());
 
-        particles.Clock.ShouldBeSameAs(fromSource ? seek : timeline.Clock);
+        particles.Clock.ShouldBeSameAs(fromSource ? seek : whole.Clock);
     }
 
     /// <remarks>
@@ -176,11 +178,11 @@ public sealed class BurstEffectsStepTests
     [Test]
     public void StepOver_AnExplosionOnAFloor_IsTheDefaultEffectAtItsOriginFacingAlongTheNormal()
     {
-        DemoTimeline timeline = Timeline(Explosion(100));
-        int fired = timeline.Explosions.All.ShouldHaveSingleItem().Tick;
+        DemoMoments whole = Timeline(Explosion(100));
+        int fired = Hosted.Fired(whole).ShouldNotBeNull().Explosions.All.ShouldHaveSingleItem().Tick;
         (BurstEffects bursts, _, ParticleEffects particles) = Presenter();
 
-        bursts.StepOver(Frame(timeline, fired), World()).ShouldBeEmpty("an explosion makes no whiz");
+        bursts.StepOver(Frame(whole, fired), World()).ShouldBeEmpty("an explosion makes no whiz");
 
         ParticleBurst burst = bursts.Bursts.ShouldHaveSingleItem();
 
@@ -197,8 +199,8 @@ public sealed class BurstEffectsStepTests
     [Test]
     public void StepOver_AFrameHalfATickLater_StepsTheBurstByHalfATick()
     {
-        DemoTimeline timeline = Timeline(Explosion(100));
-        int fired = timeline.Explosions.All.ShouldHaveSingleItem().Tick;
+        DemoMoments whole = Timeline(Explosion(100));
+        int fired = Hosted.Fired(whole).ShouldNotBeNull().Explosions.All.ShouldHaveSingleItem().Tick;
         (BurstEffects bursts, _, ParticleEffects particles) = Presenter();
 
         // An explosion still running: one with nothing in it is finished after its first step and, rightly, not stepped again.
@@ -217,12 +219,12 @@ public sealed class BurstEffectsStepTests
                 [], [], [], [], new Dictionary<string, DmxValue>(StringComparer.Ordinal)),
         };
 
-        bursts.StepOver(Frame(timeline, fired + 1), World() with { Systems = running });
+        bursts.StepOver(Frame(whole, fired + 1), World() with { Systems = running });
         float before = particles.BurstParticles(0)!.Age;
 
-        bursts.StepOver(Frame(timeline, fired + 1) with { ShownTick = fired + 1.5d }, World() with { Systems = running });
+        bursts.StepOver(Frame(whole, fired + 1) with { ShownTick = fired + 1.5d }, World() with { Systems = running });
 
-        (particles.BurstParticles(0)!.Age - before).ShouldBe(0.5f * timeline.IntervalPerTick, 1e-6f);
+        (particles.BurstParticles(0)!.Age - before).ShouldBe(0.5f * whole.IntervalPerTick, 1e-6f);
         particles.BurstSteps(0).ShouldBe(2, "one tick on landing, then one step for the half");
     }
 
@@ -231,10 +233,10 @@ public sealed class BurstEffectsStepTests
     [TestCase(201, 0, TestName = "StepOver_PastAnExplosionsWindow_OffersNone")]
     public void StepOver_AroundAnExplosionsWindow_OffersItForTwoHundredTicks(int after, int expected)
     {
-        DemoTimeline timeline = Timeline(Explosion(100));
+        DemoMoments whole = Timeline(Explosion(100));
         (BurstEffects bursts, _, _) = Presenter();
 
-        bursts.StepOver(Frame(timeline, timeline.Explosions.All[0].Tick + after), World());
+        bursts.StepOver(Frame(whole, Hosted.Fired(whole).ShouldNotBeNull().Explosions.All[0].Tick + after), World());
 
         bursts.Bursts.Count.ShouldBe(expected);
     }
@@ -242,10 +244,10 @@ public sealed class BurstEffectsStepTests
     [Test]
     public void StepOver_WithNoGameToReadFrom_OffersNothing()
     {
-        DemoTimeline timeline = Timeline(Explosion(100));
+        DemoMoments whole = Timeline(Explosion(100));
         (BurstEffects bursts, _, _) = Presenter();
 
-        bursts.StepOver(Frame(timeline, timeline.Explosions.All[0].Tick), World() with { Read = null });
+        bursts.StepOver(Frame(whole, Hosted.Fired(whole).ShouldNotBeNull().Explosions.All[0].Tick), World() with { Read = null });
 
         bursts.Bursts.ShouldBeEmpty();
     }
@@ -253,12 +255,12 @@ public sealed class BurstEffectsStepTests
     [Test]
     public void StepOver_AnEffectWhoseSystemTheMapDidNotLoad_DrawsNothing()
     {
-        DemoTimeline timeline = Timeline(Explosion(100));
+        DemoMoments whole = Timeline(Explosion(100));
         (BurstEffects bursts, _, _) = Presenter();
         Dictionary<string, ParticleSystem> without = new(Systems, StringComparer.Ordinal);
 
         without.Remove(ExplosionEffects.DefaultEffect);
-        bursts.StepOver(Frame(timeline, timeline.Explosions.All[0].Tick), World() with { Systems = without });
+        bursts.StepOver(Frame(whole, Hosted.Fired(whole).ShouldNotBeNull().Explosions.All[0].Tick), World() with { Systems = without });
 
         bursts.Bursts.ShouldBeEmpty("a missing effect is a missing effect, not a chequer");
     }
@@ -269,11 +271,11 @@ public sealed class BurstEffectsStepTests
     [Test]
     public void StepOver_ATracerOnItsOwnTick_RunsFromTheWeaponsMuzzleToWhereTheBulletStopped()
     {
-        DemoTimeline timeline = Timeline();
+        DemoMoments whole = Timeline();
         (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
 
         models.Named[(Weapon, "muzzle")] = ParticleControlPoint.Unoriented(new Vector3(20f, 0f, 60f));
-        bursts.StepOver(Frame(timeline, 100), World([Tracer(100)]));
+        bursts.StepOver(Frame(whole, 100), World([Tracer(100)]));
 
         ParticleBurst tracer = bursts.Bursts.ShouldHaveSingleItem();
 
@@ -288,14 +290,14 @@ public sealed class BurstEffectsStepTests
     [Test]
     public void StepOver_ATracerWhoseGunMovesAfterwards_KeepsThePathItWasFirstDrawnOn()
     {
-        DemoTimeline timeline = Timeline();
+        DemoMoments whole = Timeline();
         (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
         ShotTracer[] tracers = [Tracer(100)];
 
         models.Named[(Weapon, "muzzle")] = ParticleControlPoint.Unoriented(new Vector3(20f, 0f, 60f));
-        bursts.StepOver(Frame(timeline, 100), World(tracers));
+        bursts.StepOver(Frame(whole, 100), World(tracers));
         models.Named[(Weapon, "muzzle")] = ParticleControlPoint.Unoriented(new Vector3(-90f, 50f, 60f));
-        bursts.StepOver(Frame(timeline, 101), World(tracers));
+        bursts.StepOver(Frame(whole, 101), World(tracers));
 
         bursts.Bursts.ShouldHaveSingleItem().At.At.ShouldBe(new Vector3(20f, 0f, 60f), "read once, as the engine reads it when the shot arrives");
     }
@@ -327,20 +329,12 @@ public sealed class BurstEffectsStepTests
     [Test]
     public void StepOver_ATracerPassingTheListenerOnItsOwnTick_WhizzesFromItsStartInItsShotsOrder()
     {
-        DemoTimeline timeline = Timeline();
+        DemoMoments whole = Timeline();
         (BurstEffects bursts, _, _) = Presenter();
 
-        SceneSound whiz = bursts.StepOver(Frame(timeline, 100, BesideThePath), World([Tracer(100, bullet: 4)])).ShouldHaveSingleItem();
+        SceneSound whiz = bursts.StepOver(Frame(whole, 100, BesideThePath), World([Tracer(100, bullet: 4)])).ShouldHaveSingleItem();
 
         whiz.ShouldBe(TracerWhiz.SoundAt(100, (0f, 0f, 64f), Scripts, new ClientSoundOrder(ClientSoundPhase.TempEntities, 0, 4)).ShouldNotBeNull());
-    }
-
-    [Test]
-    public void StepOver_ATracerPassingTheListenerInASeeksReplay_IsSilent()
-    {
-        (BurstEffects bursts, _, _) = Presenter();
-
-        bursts.StepOver(Frame(Timeline(), 100, BesideThePath, silent: true), World([Tracer(100)])).ShouldBeEmpty();
     }
 
     [Test]
@@ -371,19 +365,19 @@ public sealed class BurstEffectsStepTests
     [TestCase(true, 1, TestName = "StepOver_TwoTracersEightTicksApartAcrossAServerPause_WhizOnce")]
     public void StepOver_TwoTracersAroundAServerPause_CoolDownOnTheClientsClock(bool paused, int expected)
     {
-        DemoTimeline timeline = Timeline();
+        DemoMoments whole = Timeline();
 
         if (paused)
         {
-            timeline.Clock.Pause(101, true);
-            timeline.Clock.Pause(106, false);
+            whole.Clock.Pause(101, true);
+            whole.Clock.Pause(106, false);
         }
 
         (BurstEffects bursts, _, _) = Presenter();
         ShotTracer[] tracers = [Tracer(100), Tracer(108, bullet: 1)];
 
-        int whizzes = bursts.StepOver(Frame(timeline, 100, BesideThePath), World(tracers)).Count +
-                      bursts.StepOver(Frame(timeline, 108, BesideThePath), World(tracers)).Count;
+        int whizzes = bursts.StepOver(Frame(whole, 100, BesideThePath), World(tracers)).Count +
+                      bursts.StepOver(Frame(whole, 108, BesideThePath), World(tracers)).Count;
 
         whizzes.ShouldBe(expected);
     }
@@ -391,16 +385,16 @@ public sealed class BurstEffectsStepTests
     [Test]
     public void StepOver_Blood_IsItsImpactAndItsSprayTurnedAgainstTheViewItArrivedUnder()
     {
-        DemoTimeline timeline = Timeline(Effect(
+        DemoMoments whole = Timeline(Effect(
             100,
             "CTETFBlood",
             Real("m_vecOrigin[0]", 0f), Real("m_vecOrigin[1]", 0f), Real("m_vecOrigin[2]", 50f),
             Triple("m_vecNormal", 1f, 0f, 0f), Number("entindex", Scout)));
-        SceneBlood blood = timeline.Blood.All.ShouldHaveSingleItem();
+        SceneBlood blood = Hosted.Fired(whole).ShouldNotBeNull().Blood.All.ShouldHaveSingleItem();
         FreeCamera viewing = new() { Origin = (-300f, 0f, 50f), Angles = (0f, 0f, 0f) };
         (BurstEffects bursts, _, _) = Presenter();
 
-        bursts.StepOver(Frame(timeline, blood.Tick, viewing), World());
+        bursts.StepOver(Frame(whole, blood.Tick, viewing), World());
 
         (BloodBurst impact, BloodBurst spray) = BloodEffects.For(
             blood, new Vector3(-300f, 0f, 50f), (0f, 0f, 0f), SeededDraw.For(SeededDraw.Of(0, 0, salt: 2)));
@@ -413,7 +407,7 @@ public sealed class BurstEffectsStepTests
         spray.Point.ShouldNotBe(impact.Point, "the control: the normal faces the view, so the spray is pushed aside");
 
         // The camera turns away; the spray does not swing with it.
-        bursts.StepOver(Frame(timeline, blood.Tick + 1, new FreeCamera { Origin = (0f, 900f, 50f), Angles = (0f, -90f, 0f) }), World());
+        bursts.StepOver(Frame(whole, blood.Tick + 1, new FreeCamera { Origin = (0f, 900f, 50f), Angles = (0f, -90f, 0f) }), World());
 
         bursts.Bursts[1].At.ShouldBe(spray.Point, "MainViewOrigin and MainViewAngles are read inside the callback, once");
     }
@@ -451,13 +445,13 @@ public sealed class BurstEffectsStepTests
     [TestCase(2, SentryMuzzleFlash.Level2, TestName = "StepOver_ALevelTwoSentrysFlash_IsMuzzleSentry2OnItsBarrel")]
     public void StepOver_ASentrysMuzzleFlash_FollowsTheBarrelItNames(int level, string system)
     {
-        DemoTimeline timeline = Timeline(SentryFlash(100, level));
-        int fired = timeline.Dispatches.All.ShouldHaveSingleItem().Tick;
+        DemoMoments whole = Timeline(SentryFlash(100, level));
+        int fired = Hosted.Fired(whole).ShouldNotBeNull().Dispatches.All.ShouldHaveSingleItem().Tick;
         (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
         ParticleControlPoint barrel = ParticleControlPoint.Facing(new Vector3(700f, 0f, 40f), 30f);
 
         models.Numbered[(Sentry, 3)] = barrel;
-        bursts.StepOver(Frame(timeline, fired), World());
+        bursts.StepOver(Frame(whole, fired), World());
 
         bursts.Bursts.ShouldHaveSingleItem().ShouldBe(new ParticleBurst(MuzzleFlashKeys, Systems[system], barrel, fired));
 
@@ -465,7 +459,7 @@ public sealed class BurstEffectsStepTests
         ParticleControlPoint turned = ParticleControlPoint.Facing(new Vector3(700f, 0f, 40f), 90f);
 
         models.Numbered[(Sentry, 3)] = turned;
-        bursts.StepOver(Frame(timeline, fired + 1), World());
+        bursts.StepOver(Frame(whole, fired + 1), World());
 
         bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(turned);
     }
@@ -475,46 +469,51 @@ public sealed class BurstEffectsStepTests
     /// "blood_decap", PATTACH_POINT_FOLLOW, "head" )` when the ragdoll is made and is a decapitation
     /// (`c_tf_player.cpp:1247-1257`). The head is the BODY's, drawn as `RagdollProps.FirstCorpseEntityIndex` plus the
     /// corpse's place in the list, not the server's ragdoll slot, which nothing poses. It is read every frame. Two
-    /// decapitations keep two keys. An ordinary corpse and a gibbed one spurt nothing: the controls.
+    /// decapitations keep two keys.
     /// </remarks>
     [Test]
-    public void StepOver_ADecapitatedCorpse_SpurtsFromItsBodysHeadAndFollowsIt()
+    public void StepOver_TwoDecapitatedCorpses_SpurtFromTheirBodysHeadsAndFollowThem()
     {
-        DemoTimeline timeline = DemoTimeline.ForTracks([], corpses:
-        [
-            Corpse(90, Decapitation),
-            Corpse(91, null),
-            Corpse(92, Decapitation) with { Gib = true },
-            Corpse(93, Decapitation) with { FirstTick = 99 },
-        ]);
+        DemoMoments moments = Corpses(Decapitation, (104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter));
         (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
         ParticleControlPoint head = ParticleControlPoint.Facing(new Vector3(10f, 20f, 30f), 0f);
         ParticleControlPoint other = ParticleControlPoint.Facing(new Vector3(-10f, 20f, 30f), 0f);
+        IReadOnlyList<SceneRagdoll> made = Through(moments, 104, 105);
 
-        foreach (int place in (int[])[0, 1, 2])
-        {
-            models.Named[(RagdollProps.FirstCorpseEntityIndex + place, "head")] = head;
-        }
+        models.Named[(RagdollProps.FirstCorpseEntityIndex, "head")] = head;
+        models.Named[(RagdollProps.FirstCorpseEntityIndex + 1, "head")] = other;
 
-        models.Named[(RagdollProps.FirstCorpseEntityIndex + 3, "head")] = other;
+        // The server's slot answers a head too, which only a lookup by the wrong index would find.
+        models.Named[(made[0].EntityIndex, "head")] = ParticleControlPoint.Facing(Vector3.One, 0f);
 
-        // The server's slots answer a head too, which only a lookup by the wrong index would find.
-        models.Named[(90, "head")] = other;
-
-        bursts.StepOver(Frame(timeline, 100), World());
+        bursts.StepOver(Bleeding(moments, 105), World());
 
         bursts.Bursts.ShouldBe(
         [
-            new ParticleBurst(DecapitationKeys, Systems["blood_decap"], head, 100),
-            new ParticleBurst(DecapitationKeys + 3, Systems["blood_decap"], other, 99),
+            new ParticleBurst(DecapitationKeys, Systems["blood_decap"], head, made[0].FirstTick),
+            new ParticleBurst(DecapitationKeys + 1, Systems["blood_decap"], other, 105),
         ]);
 
         ParticleControlPoint fallen = ParticleControlPoint.Facing(new Vector3(10f, 20f, 5f), 0f);
 
         models.Named[(RagdollProps.FirstCorpseEntityIndex, "head")] = fallen;
-        bursts.StepOver(Frame(timeline, 101), World());
+        bursts.StepOver(Bleeding(moments, 106) with { Seeked = true }, World());
 
         bursts.Bursts[0].At.ShouldBe(fallen);
+    }
+
+    /// <remarks>**An ordinary corpse spurts nothing** (`c_tf_player.cpp:1239`), its body answering a head as the bleeding one's does.</remarks>
+    [Test]
+    public void StepOver_AnOrdinaryCorpse_DoesNotBleed()
+    {
+        DemoMoments moments = Corpses(0);
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+
+        Through(moments, 104).Count.ShouldBe(1, "the control: the corpse is made");
+        models.Named[(RagdollProps.FirstCorpseEntityIndex, "head")] = ParticleControlPoint.Facing(Vector3.Zero, 0f);
+        bursts.StepOver(Bleeding(moments, 104), World());
+
+        bursts.Bursts.ShouldBeEmpty();
     }
 
     /// <remarks>
@@ -522,23 +521,68 @@ public sealed class BurstEffectsStepTests
     /// combination, and only with the player found, since the engine asks `pPlayer`. A defender in MvM still bleeds, as does
     /// a Blu player outside it.
     /// </remarks>
-    [TestCase(true, Blue, 3, 0, TestName = "StepOver_AnInvadingRobotDecapitatedInMvm_DoesNotBleed")]
-    [TestCase(true, Red, 3, 1, TestName = "StepOver_ADefenderDecapitatedInMvm_Bleeds")]
-    [TestCase(false, Blue, 3, 1, TestName = "StepOver_ABluPlayerDecapitatedOutsideMvm_Bleeds")]
-    [TestCase(true, Blue, null, 1, TestName = "StepOver_AnInvaderWhosePlayerIsNotFound_Bleeds")]
-    public void StepOver_ADecapitation_BleedsUnlessItIsAnInvaderInMvm(bool mannVsMachine, int team, int? player, int expected)
+    [TestCase(true, Blue, 3, false, TestName = "Bleeds_AnInvadingRobotDecapitatedInMvm_IsFalse")]
+    [TestCase(true, Red, 3, true, TestName = "Bleeds_ADefenderDecapitatedInMvm_IsTrue")]
+    [TestCase(false, Blue, 3, true, TestName = "Bleeds_ABluPlayerDecapitatedOutsideMvm_IsTrue")]
+    [TestCase(true, Blue, null, true, TestName = "Bleeds_AnInvaderWhosePlayerIsNotFound_IsTrue")]
+    public void Bleeds_ADecapitation_IsTrueUnlessItIsAnInvaderInMvm(bool mannVsMachine, int team, int? player, bool expected) =>
+        BurstEffects.Bleeds(mannVsMachine, Corpse(90, Decapitation) with { Team = team, PlayerIndex = player }).ShouldBe(expected);
+
+    /// <remarks>**A gibbed corpse has no body to spurt from**: made as pieces, not as a ragdoll. The control: the same corpse whole.</remarks>
+    [Test]
+    public void Bleeds_AGibbedDecapitation_IsFalse() =>
+        (BurstEffects.Bleeds(false, Corpse(90, Decapitation) with { Gib = true }), BurstEffects.Bleeds(false, Corpse(90, Decapitation)))
+            .ShouldBe((false, true));
+
+    /// <summary>
+    /// **The blood is decided from the client's corpses** (D283 group F, round 7): two decapitated corpses, the second made
+    /// at 105 and deleted at 106, both ticks read by one frame, which never makes it (`OnDataChanged` once a frame,
+    /// `cdll_client_int.cpp:2020-2041`) and lists a placeholder in its place. Both places answer a `head`: the first
+    /// spurts, the second does not. The control: with no client, nothing spurts.
+    /// </summary>
+    [Test]
+    public void StepOver_ADecapitationTheHostNeverMade_DoesNotSpurt()
     {
-        DemoTimeline timeline = DemoTimeline.ForTracks(
-            [],
-            frames: [new TimelineFrame(50, [], Rules: new SceneGameRules(mannVsMachine, 0, false))],
-            corpses: [Corpse(90, Decapitation) with { Team = team, PlayerIndex = player }]);
-        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        DemoMoments moments = Corpses(
+            Decapitation, (104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter), (106, EntityUpdateType.Delete));
+        Through(moments, 104, 106).Count.ShouldBe(2, "the control: the second has its place in the list");
 
-        models.Named[(RagdollProps.FirstCorpseEntityIndex, "head")] = ParticleControlPoint.Facing(Vector3.Zero, 0f);
-        bursts.StepOver(Frame(timeline, 100), World());
+        string Spurting(IMomentSource? source)
+        {
+            (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+            models.Named[(RagdollProps.FirstCorpseEntityIndex, "head")] = ParticleControlPoint.Facing(Vector3.Zero, 0f);
+            models.Named[(RagdollProps.FirstCorpseEntityIndex + 1, "head")] = ParticleControlPoint.Facing(Vector3.One, 0f);
+            bursts.StepOver(Bleeding(source, 106), World());
+            return string.Join(',', bursts.Bursts.Select(static burst => burst.Key - DecapitationKeys));
+        }
 
-        bursts.Bursts.Count.ShouldBe(expected);
+        (Spurting(null), Spurting(moments)).ShouldBe((string.Empty, "0"));
     }
+
+    /// <summary>A demo of one corpse at 100, and what the ragdoll slot does later, not yet run.</summary>
+    private static DemoMoments Corpses(int damageCustom, params (int Tick, EntityUpdateType Update)[] later)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(3, string.Empty, damageCustom: damageCustom, corpseLater: later);
+
+        return Hosted.On(demo, new DemoPlayback(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false), 0.25));
+    }
+
+    /// <summary>Runs the frames given, in order, and answers the corpses the client has made by the last.</summary>
+    private static IReadOnlyList<SceneRagdoll> Through(DemoMoments moments, params double[] ticks)
+    {
+        foreach (double tick in ticks)
+        {
+            moments.Run(tick, playing: true);
+            moments.Playback.Render(ViewGates.Drawn);
+        }
+
+        return moments.Corpses;
+    }
+
+    private static BurstFrame Bleeding(IMomentSource? source, int tick) =>
+        new(null, null, tick, FarAway, [], source, tick, true, false, null, true, false, null);
 
     private const long DecapitationKeys = 10L << 32;
 
@@ -552,10 +596,10 @@ public sealed class BurstEffectsStepTests
     [Test]
     public void StepOver_AFlashOnASentryNotPosedHere_IsNotStarted()
     {
-        DemoTimeline timeline = Timeline(SentryFlash(100, 1));
+        DemoMoments whole = Timeline(SentryFlash(100, 1));
         (BurstEffects bursts, _, _) = Presenter();
 
-        bursts.StepOver(Frame(timeline, timeline.Dispatches.All[0].Tick), World());
+        bursts.StepOver(Frame(whole, Hosted.Fired(whole).ShouldNotBeNull().Dispatches.All[0].Tick), World());
 
         bursts.Bursts.ShouldBeEmpty("which stands in for the callback's IsDormant refusal");
     }
@@ -575,11 +619,11 @@ public sealed class BurstEffectsStepTests
     [Test]
     public void StepOver_AParticleDispatchedAtAPoint_IsAtItsOriginFacingItsAnglesWithItsStartAsPointOne()
     {
-        DemoTimeline timeline = Timeline(Particle(100, flags: 0, attach: 0));
-        int fired = timeline.Dispatches.All.ShouldHaveSingleItem().Tick;
+        DemoMoments whole = Timeline(Particle(100, flags: 0, attach: 0));
+        int fired = Hosted.Fired(whole).ShouldNotBeNull().Dispatches.All.ShouldHaveSingleItem().Tick;
         (BurstEffects bursts, _, _) = Presenter();
 
-        bursts.StepOver(Frame(timeline, fired), World());
+        bursts.StepOver(Frame(whole, fired), World());
 
         ParticleBurst burst = bursts.Bursts.ShouldHaveSingleItem();
 
@@ -594,12 +638,12 @@ public sealed class BurstEffectsStepTests
     [Test]
     public void StepOver_AParticleDispatchThatSendsControlPointOne_UsesItOverTheStart()
     {
-        DemoTimeline timeline = Timeline(Particle(
+        DemoMoments whole = Timeline(Particle(
             100, flags: 0, attach: 0, Number("m_bControlPoint1", 1), Real("m_ControlPoint1.m_vecOffset[0]", 40f),
             Real("m_ControlPoint1.m_vecOffset[1]", 50f), Real("m_ControlPoint1.m_vecOffset[2]", 60f)));
         (BurstEffects bursts, _, _) = Presenter();
 
-        bursts.StepOver(Frame(timeline, timeline.Dispatches.All[0].Tick), World());
+        bursts.StepOver(Frame(whole, Hosted.Fired(whole).ShouldNotBeNull().Dispatches.All[0].Tick), World());
 
         bursts.Bursts.ShouldHaveSingleItem().End.ShouldBe(ParticleControlPoint.Unoriented(new Vector3(40f, 50f, 60f)));
     }
@@ -607,18 +651,18 @@ public sealed class BurstEffectsStepTests
     [Test]
     public void StepOver_AParticleFollowingAnAttachment_IsOnItEveryFrameWithNoPointOne()
     {
-        DemoTimeline timeline = Timeline(Particle(100, flags: 1, attach: 4));
-        int fired = timeline.Dispatches.All[0].Tick;
+        DemoMoments whole = Timeline(Particle(100, flags: 1, attach: 4));
+        int fired = Hosted.Fired(whole).ShouldNotBeNull().Dispatches.All[0].Tick;
         (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
         ParticleControlPoint first = ParticleControlPoint.Unoriented(new Vector3(70f, 0f, 0f));
         ParticleControlPoint moved = ParticleControlPoint.Unoriented(new Vector3(90f, 0f, 0f));
 
-        bursts.StepOver(Frame(timeline, fired), World());
+        bursts.StepOver(Frame(whole, fired), World());
         bursts.Bursts.ShouldHaveSingleItem().Undrawn.ShouldBeTrue(
             "an entity not posed here offers its effect undrawn: unoffered, it would be retired and replayed from its dispatch tick");
 
         models.Numbered[(Sentry, 3)] = first;
-        bursts.StepOver(Frame(timeline, fired), World());
+        bursts.StepOver(Frame(whole, fired), World());
         ParticleBurst offered = bursts.Bursts.ShouldHaveSingleItem();
 
         // An entity's effect carries its owner's dormancy, asked per tick (owner awake here); the rest is the dispatch's.
@@ -626,28 +670,28 @@ public sealed class BurstEffectsStepTests
         (offered with { DormantAt = null }).ShouldBe(new ParticleBurst(ParticleDispatchKeys, Systems["rocketjump_smoke"], first, fired));
 
         models.Numbered[(Sentry, 3)] = moved;
-        bursts.StepOver(Frame(timeline, fired + 1), World());
+        bursts.StepOver(Frame(whole, fired + 1), World());
         bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(moved, "PATTACH_POINT_FOLLOW");
     }
 
     [Test]
     public void StepOver_AParticleCreatedAtAnAttachment_StaysWhereItWasCreated()
     {
-        DemoTimeline timeline = Timeline(Particle(100, flags: 1, attach: 3));
-        int fired = timeline.Dispatches.All[0].Tick;
+        DemoMoments whole = Timeline(Particle(100, flags: 1, attach: 3));
+        int fired = Hosted.Fired(whole).ShouldNotBeNull().Dispatches.All[0].Tick;
         (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
         ParticleControlPoint first = ParticleControlPoint.Unoriented(new Vector3(70f, 0f, 0f));
 
         models.Numbered[(Sentry, 3)] = first;
-        bursts.StepOver(Frame(timeline, fired), World());
+        bursts.StepOver(Frame(whole, fired), World());
         models.Numbered[(Sentry, 3)] = ParticleControlPoint.Unoriented(new Vector3(90f, 0f, 0f));
-        bursts.StepOver(Frame(timeline, fired + 1), World());
+        bursts.StepOver(Frame(whole, fired + 1), World());
 
         bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(first, "PATTACH_POINT, not the following kind");
 
         // A new map forgets where it was fixed.
         bursts.ClearMap();
-        bursts.StepOver(Frame(timeline, fired + 2), World());
+        bursts.StepOver(Frame(whole, fired + 2), World());
 
         bursts.Bursts.ShouldHaveSingleItem().At.At.ShouldBe(new Vector3(90f, 0f, 0f));
     }
@@ -661,7 +705,7 @@ public sealed class BurstEffectsStepTests
     [Test]
     public void StepOver_AnEntityParticleFinishedWhilePlaying_IsNoLongerOfferedUntilASeek()
     {
-        DemoTimeline timeline = Timeline(Effect(
+        DemoMoments whole = Timeline(Effect(
             100,
             "CTEEffectDispatch",
             Number("m_iEffectName", 1),
@@ -670,40 +714,40 @@ public sealed class BurstEffectsStepTests
             Number("m_nDamageType", 4),
             Number("entindex", Sentry),
             Number("m_nAttachmentIndex", 3)));
-        int fired = timeline.Dispatches.All[0].Tick;
+        int fired = Hosted.Fired(whole).ShouldNotBeNull().Dispatches.All[0].Tick;
         (BurstEffects bursts, FakePosedEntities models, ParticleEffects particles) = Presenter();
         models.Numbered[(Sentry, 3)] = ParticleControlPoint.Unoriented(new Vector3(70f, 0f, 0f));
 
-        bursts.StepOver(Frame(timeline, fired), World());
+        bursts.StepOver(Frame(whole, fired), World());
         bursts.Bursts.ShouldHaveSingleItem("the control: offered when it fires");
-        bursts.StepOver(Frame(timeline, fired + 1), World());
+        bursts.StepOver(Frame(whole, fired + 1), World());
         particles.IsGone(ParticleDispatchKeys).ShouldBeTrue("the precondition: a system with no emitter finishes at once");
 
-        bursts.StepOver(Frame(timeline, fired + 2), World());
+        bursts.StepOver(Frame(whole, fired + 2), World());
         bursts.Bursts.ShouldBeEmpty();
 
-        bursts.StepOver(Frame(timeline, fired + 2) with { Seeked = true }, World());
+        bursts.StepOver(Frame(whole, fired + 2) with { Seeked = true }, World());
         bursts.Bursts.ShouldHaveSingleItem("a seek rebuilds from the offer");
 
-        bursts.StepOver(Frame(timeline, fired + 4), World());
-        bursts.StepOver(Frame(timeline, fired + 5), World());
+        bursts.StepOver(Frame(whole, fired + 4), World());
+        bursts.StepOver(Frame(whole, fired + 5), World());
         bursts.Bursts.ShouldBeEmpty("finished again while playing");
-        bursts.StepOver(Frame(timeline, fired + 3), World());
+        bursts.StepOver(Frame(whole, fired + 3), World());
         bursts.Bursts.ShouldHaveSingleItem("a clock gone back lands as surely as a seek");
     }
 
     [Test]
     public void StepOver_AParticleAtACustomOriginOnAnEntity_WaitsForTheEntityAndThenTakesTheSentOrigin()
     {
-        DemoTimeline timeline = Timeline(Particle(100, flags: 1, attach: 2));
-        int fired = timeline.Dispatches.All[0].Tick;
+        DemoMoments whole = Timeline(Particle(100, flags: 1, attach: 2));
+        int fired = Hosted.Fired(whole).ShouldNotBeNull().Dispatches.All[0].Tick;
         (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
 
-        bursts.StepOver(Frame(timeline, fired), World());
+        bursts.StepOver(Frame(whole, fired), World());
         bursts.Bursts.ShouldHaveSingleItem().Undrawn.ShouldBeTrue("an owner not posed here offers its effect undrawn");
 
         models.Posed.Add(Sentry);
-        bursts.StepOver(Frame(timeline, fired), World());
+        bursts.StepOver(Frame(whole, fired), World());
 
         ParticleBurst burst = bursts.Bursts.ShouldHaveSingleItem();
 
@@ -714,10 +758,10 @@ public sealed class BurstEffectsStepTests
     [Test]
     public void StepOver_ADispatchThatIsNotAParticleEffect_StartsNoParticle()
     {
-        DemoTimeline timeline = Timeline(Effect(100, "CTEEffectDispatch", Number("m_iEffectName", 3), Number("m_nHitBox", 1)));
+        DemoMoments whole = Timeline(Effect(100, "CTEEffectDispatch", Number("m_iEffectName", 3), Number("m_nHitBox", 1)));
         (BurstEffects bursts, _, _) = Presenter();
 
-        bursts.StepOver(Frame(timeline, timeline.Dispatches.All.ShouldHaveSingleItem().Tick), World());
+        bursts.StepOver(Frame(whole, Hosted.Fired(whole).ShouldNotBeNull().Dispatches.All.ShouldHaveSingleItem().Tick), World());
 
         bursts.Bursts.ShouldBeEmpty("m_nHitBox is a hitbox to any other effect");
     }
@@ -726,10 +770,10 @@ public sealed class BurstEffectsStepTests
     [TestCase(661, 0, TestName = "StepOver_ADispatchedParticlePastItsWindow_IsNotOffered")]
     public void StepOver_AroundADispatchedParticlesWindow_OffersItForTenSeconds(int after, int expected)
     {
-        DemoTimeline timeline = Timeline(Particle(100, flags: 0, attach: 0));
+        DemoMoments whole = Timeline(Particle(100, flags: 0, attach: 0));
         (BurstEffects bursts, _, _) = Presenter();
 
-        bursts.StepOver(Frame(timeline, timeline.Dispatches.All[0].Tick + after), World());
+        bursts.StepOver(Frame(whole, Hosted.Fired(whole).ShouldNotBeNull().Dispatches.All[0].Tick + after), World());
 
         bursts.Bursts.Count.ShouldBe(expected);
     }
@@ -737,16 +781,16 @@ public sealed class BurstEffectsStepTests
     [Test]
     public void StepOver_ATfParticleEffect_IsTheSameDispatchUnderItsOwnKeys()
     {
-        DemoTimeline timeline = Timeline(Effect(
+        DemoMoments whole = Timeline(Effect(
             100,
             "CTETFParticleEffect",
             Real("m_vecOrigin[0]", 5f), Real("m_vecOrigin[1]", 6f), Real("m_vecOrigin[2]", 7f),
             Real("m_vecStart[0]", 1f), Real("m_vecStart[1]", 2f), Real("m_vecStart[2]", 3f),
             Number("m_iParticleSystemIndex", 1), Number("entindex", 2047)));
-        int fired = timeline.TfParticleEffects.All.ShouldHaveSingleItem().Tick;
+        int fired = Hosted.Fired(whole).ShouldNotBeNull().TfParticleEffects.All.ShouldHaveSingleItem().Tick;
         (BurstEffects bursts, _, _) = Presenter();
 
-        bursts.StepOver(Frame(timeline, fired), World());
+        bursts.StepOver(Frame(whole, fired), World());
 
         ParticleBurst burst = bursts.Bursts.ShouldHaveSingleItem();
 
@@ -756,10 +800,10 @@ public sealed class BurstEffectsStepTests
         burst.End.ShouldBe(ParticleControlPoint.Unoriented(new Vector3(1f, 2f, 3f)));
     }
 
-    /// <summary>A timeline whose weapon, of an item and owned by a player, raises its muzzle flash parity at tick 100.</summary>
+    /// <summary>A demo whose weapon, of an item and owned by a player, raises its muzzle flash parity at tick 100.</summary>
     /// <remarks>The soldier, in slot 1, is this SourceTV recording's local player (`docs/findings/58`); the scout is not.</remarks>
-    private static DemoTimeline Firing(int item, int owner = Scout) =>
-        DemoTimeline.Build(SyntheticEffects.Demo(
+    private static DemoMoments Firing(int item, int owner = Scout) =>
+        Hosted.Drawn(SyntheticEffects.Demo(
             [
                 .. Players,
                 new SyntheticEffects.Placed(Weapon, SyntheticEffects.WeaponClass, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
@@ -782,14 +826,14 @@ public sealed class BurstEffectsStepTests
     [Test]
     public void StepOver_AWeaponThatFired_FlashesItsScriptsParticleOnItsMuzzle()
     {
-        DemoTimeline timeline = Firing(item: 200);
-        SceneMuzzleFlash flash = timeline.MuzzleFlashes.All.ShouldHaveSingleItem();
+        DemoMoments whole = Firing(item: 200);
+        SceneMuzzleFlash flash = Hosted.Host(whole).ShouldNotBeNull().MuzzleFlashes.All.ShouldHaveSingleItem();
         (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
         ParticleControlPoint muzzle = ParticleControlPoint.Unoriented(new Vector3(20f, 0f, 60f));
 
         flash.Tick.ShouldBe(100, "an entity's counter is read on the tick it arrives, with no event delay");
         models.Named[(Weapon, "muzzle")] = muzzle;
-        bursts.StepOver(Frame(timeline, 100), World());
+        bursts.StepOver(Frame(whole, 100), World());
 
         bursts.Bursts.ShouldHaveSingleItem().ShouldBe(new ParticleBurst(WeaponFlashKeys, Systems["muzzle_scattergun"], muzzle, 100));
     }
@@ -822,13 +866,13 @@ public sealed class BurstEffectsStepTests
     [Test]
     public void StepOver_TheLocalPlayersOwnRocketLauncher_NeverBlastsBack()
     {
-        DemoTimeline timeline = Firing(item: 513, owner: Soldier);
+        DemoMoments whole = Firing(item: 513, owner: Soldier);
         (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
 
-        timeline.RecorderEntityIndex.ShouldBe(Soldier, "the control: slot 0 is entity 1");
+        Hosted.Host(whole).ShouldNotBeNull().LocalPlayer.ShouldBe(Soldier, "the control: slot 0 is entity 1");
         models.Named[(Weapon, "muzzle")] = ParticleControlPoint.Unoriented(new Vector3(20f, 0f, 60f));
         models.Named[(Weapon, WeaponMuzzleFlashes.BackblastAttachment)] = ParticleControlPoint.Unoriented(new Vector3(-30f, 0f, 60f));
-        bursts.StepOver(Frame(timeline, 100), World());
+        bursts.StepOver(Frame(whole, 100), World());
 
         bursts.Bursts.ShouldBeEmpty("pOwner->IsLocalPlayer(): tf_weapon_rocketlauncher.cpp:383");
     }
@@ -860,27 +904,27 @@ public sealed class BurstEffectsStepTests
         }
     }
 
-    private static (DemoTimeline Timeline, int Fired) OneShotTimeline(OneShot kind, FakePosedEntities models)
+    private static (DemoMoments Timeline, int Fired) OneShotDemo(OneShot kind, FakePosedEntities models)
     {
         PlaceOneShot(kind, models, 20f);
 
         switch (kind)
         {
             case OneShot.WeaponFlash:
-                DemoTimeline firing = Firing(item: 200);
-                return (firing, firing.MuzzleFlashes.All.ShouldHaveSingleItem().Tick);
+                DemoMoments firing = Firing(item: 200);
+                return (firing, Hosted.Host(firing).ShouldNotBeNull().MuzzleFlashes.All.ShouldHaveSingleItem().Tick);
             case OneShot.SentryFlash:
-                DemoTimeline sentry = Timeline(SentryFlash(100, 1));
-                return (sentry, sentry.Dispatches.All.ShouldHaveSingleItem().Tick);
+                DemoMoments sentry = Timeline(SentryFlash(100, 1));
+                return (sentry, Hosted.Fired(sentry).ShouldNotBeNull().Dispatches.All.ShouldHaveSingleItem().Tick);
             case OneShot.EntitylessDispatch:
-                DemoTimeline dispatched = Timeline(Effect(
+                DemoMoments dispatched = Timeline(Effect(
                     100, "CTEEffectDispatch", Number("m_iEffectName", 1), Number("m_nHitBox", 3), Number("m_fFlags", 0),
                     Number("m_nDamageType", 0), Number("entindex", 2047)));
-                return (dispatched, dispatched.Dispatches.All.ShouldHaveSingleItem().Tick);
+                return (dispatched, Hosted.Fired(dispatched).ShouldNotBeNull().Dispatches.All.ShouldHaveSingleItem().Tick);
             default:
-                DemoTimeline tf = Timeline(Effect(
+                DemoMoments tf = Timeline(Effect(
                     100, "CTETFParticleEffect", Number("m_iParticleSystemIndex", 3), Number("entindex", 2047)));
-                return (tf, tf.TfParticleEffects.All.ShouldHaveSingleItem().Tick);
+                return (tf, Hosted.Fired(tf).ShouldNotBeNull().TfParticleEffects.All.ShouldHaveSingleItem().Tick);
         }
     }
 
@@ -897,17 +941,19 @@ public sealed class BurstEffectsStepTests
         [Values] OneShot kind, [Values] bool seeked)
     {
         (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
-        (DemoTimeline timeline, int fired) = OneShotTimeline(kind, models);
+        (DemoMoments whole, int fired) = OneShotDemo(kind, models);
 
-        bursts.StepOver(Frame(timeline, fired), World());
+        BurstWorld world = World();
+
+        bursts.StepOver(Frame(whole, fired), world);
         ParticleBurst first = bursts.Bursts.ShouldHaveSingleItem("the control: offered when it fires");
 
         // The creation frame simulates nothing (particlemgr.cpp:1572-1575), so it finishes on the next.
-        bursts.StepOver(Frame(timeline, fired + 1), World());
+        bursts.StepOver(Frame(whole, fired + 1), world);
         bursts.Bursts.Count.ShouldBe(1, "the control: offered while it runs");
 
         PlaceOneShot(kind, models, 500f);
-        bursts.StepOver(Frame(timeline, fired + 2) with { Seeked = seeked }, World());
+        bursts.StepOver(Frame(whole, fired + 2) with { Seeked = seeked }, world);
 
         ParticleBurst again = bursts.Bursts.ShouldHaveSingleItem();
         bool attached = kind is OneShot.WeaponFlash or OneShot.SentryFlash;
@@ -929,7 +975,7 @@ public sealed class BurstEffectsStepTests
     [Test]
     public void StepOver_OneShotsLetGoOverAPlayback_DrawAndCountWhatOfferingThemAllDid()
     {
-        (DemoTimeline timeline, List<PlaybackFrame> frames) = OneShotPlayback();
+        (DemoMoments whole, List<PlaybackFrame> frames) = OneShotPlayback();
         (BurstEffects reference, FakePosedEntities referenceModels, ParticleEffects referenceParticles) = Presenter();
         (BurstEffects live, FakePosedEntities liveModels, ParticleEffects liveParticles) = Presenter();
         reference.OfferGoneBursts = true;
@@ -968,7 +1014,7 @@ public sealed class BurstEffectsStepTests
             lastShown = shown;
             lastTick = played.At;
 
-            BurstFrame step = Frame(timeline, played.At) with { Seeked = played.Seeked, ShownTick = shown };
+            BurstFrame step = Frame(whole, played.At) with { Seeked = played.Seeked, ShownTick = shown };
             BurstWorld world = World() with { Systems = FiniteSystems };
             string at = $"frame {frame} at tick {played.At}";
 
@@ -990,25 +1036,6 @@ public sealed class BurstEffectsStepTests
         reference.Reoffers.ShouldBe(0, "the control: the reference builds every offer");
         swapped.ShouldBeGreaterThan(100, "the control: the sentry's model swaps under it");
         shownBack.ShouldBeGreaterThan(100, "the control: the shown time moves back within a tick on played frames");
-    }
-
-    /// <remarks>
-    /// **`BurstEffects` keeps per-timeline caches keyed on the timeline object alone** — `_stops` (from
-    /// `Dispatches.All` and `Dormancy.DeletedAfter`) and the owned dispatches' dormancy questions, which capture
-    /// `timeline.Dormancy`. They are right only if neither member can be replaced on a timeline that already exists. Both
-    /// are `private init`, so nothing after construction can, and a dormancy replaced on the same timeline is not a
-    /// reachable case. This holds the setters to init-only: one made settable would make that case reachable, and the
-    /// caches would need keying on the member too.
-    /// </remarks>
-    [TestCase(nameof(DemoTimeline.Dormancy))]
-    [TestCase(nameof(DemoTimeline.Dispatches))]
-    public void Timeline_TheMembersBurstEffectsCachesPerTimeline_AreInitOnly(string member)
-    {
-        System.Reflection.MethodInfo? setter = typeof(DemoTimeline).GetProperty(member)!.SetMethod;
-
-        setter.ShouldNotBeNull();
-        setter.ReturnParameter.GetRequiredCustomModifiers()
-            .ShouldContain(typeof(System.Runtime.CompilerServices.IsExternalInit), $"{member}'s setter is init-only");
     }
 
     /// <summary>Poses or unposes the weapon and the sentry, their attachments at a place that moves with <paramref name="shift"/>.</summary>
@@ -1057,7 +1084,7 @@ public sealed class BurstEffectsStepTests
         StringComparer.Ordinal);
 
     /// <summary>A fixed pseudo-random playback over every one-shot kind; see its use.</summary>
-    private static (DemoTimeline Timeline, List<PlaybackFrame> Frames) OneShotPlayback()
+    private static (DemoMoments Timeline, List<PlaybackFrame> Frames) OneShotPlayback()
     {
         uint state = 5770;
         int Next(int below)
@@ -1115,7 +1142,7 @@ public sealed class BurstEffectsStepTests
             frames.Add(new PlaybackFrame(at, roll < 2, null, default));
         }
 
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticEffects.Demo(
+        DemoMoments whole = Hosted.Build(SyntheticEffects.Demo(
             [
                 .. Players,
                 new SyntheticEffects.Placed(Weapon, SyntheticEffects.WeaponClass, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
@@ -1131,7 +1158,7 @@ public sealed class BurstEffectsStepTests
             changes,
             [.. effects]));
 
-        return (timeline, frames);
+        return (whole, frames);
     }
 
     private const int Viewmodel = 60;
@@ -1140,10 +1167,10 @@ public sealed class BurstEffectsStepTests
     private const ulong PlaybackFingerprint = 3714805257722811873ul;
 
     /// <summary>
-    /// A timeline whose viewmodel, the scout's and holding his scattergun, raises its own muzzle flash parity at tick
+    /// A demo whose viewmodel, the scout's and holding his scattergun, raises its own muzzle flash parity at tick
     /// 100 — the first-person flash, which the server sends in the viewmodel's counter and to its owner alone (B415).
     /// </summary>
-    private static readonly DemoTimeline FiringInFirstPerson = DemoTimeline.Build(SyntheticEffects.Demo(
+    private static readonly DemoMoments FiringInFirstPerson = Hosted.Build(SyntheticEffects.Demo(
         [
             .. Players,
             new SyntheticEffects.Placed(Weapon, SyntheticEffects.WeaponClass, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
@@ -1174,7 +1201,7 @@ public sealed class BurstEffectsStepTests
     [Test]
     public void StepOver_AViewmodelFlashInItsOwnersEyes_StartsOnTheWeaponAttachedToTheHands()
     {
-        SceneMuzzleFlash flash = FiringInFirstPerson.MuzzleFlashes.All.ShouldHaveSingleItem();
+        SceneMuzzleFlash flash = Hosted.Host(FiringInFirstPerson).ShouldNotBeNull().MuzzleFlashes.All.ShouldHaveSingleItem();
         (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
 
         flash.ShouldBe(new SceneMuzzleFlash(100, Weapon, 200, Blue) { Viewmodel = Viewmodel, Owner = Scout }, "the control: the feed's own reading");
@@ -1197,7 +1224,7 @@ public sealed class BurstEffectsStepTests
     {
         RecordingLogger log = new();
         FakePosedEntities models = new();
-        BurstEffects bursts = new(new ParticleEffects(), models, new BulletStrikes(models, new RecordingLogger()), log);
+        BurstEffects bursts = new(new ParticleEffects(), models, log);
 
         models.Named[(ViewmodelScene.WeaponEntityIndex, "muzzle")] = OnTheHands;
         bursts.StepOver(Frame(FiringInFirstPerson, 100, firstPerson: true, followed: Scout), World());
@@ -1212,7 +1239,7 @@ public sealed class BurstEffectsStepTests
     {
         InformationOnly log = new();
         FakePosedEntities models = new();
-        BurstEffects bursts = new(new ParticleEffects(), models, new BulletStrikes(models, new RecordingLogger()), log);
+        BurstEffects bursts = new(new ParticleEffects(), models, log);
 
         models.Named[(ViewmodelScene.WeaponEntityIndex, "muzzle")] = OnTheHands;
         bursts.StepOver(Frame(FiringInFirstPerson, 100, firstPerson: true, followed: Scout), World());
@@ -1285,7 +1312,7 @@ public sealed class BurstEffectsStepTests
     [Test]
     public void StepOver_LiveOwnedDispatchesOverAPlayback_OfferWhatTheWalkFromTheFirstOffered()
     {
-        (DemoTimeline timeline, List<PlaybackFrame> frames) = Playback();
+        (DemoMoments whole, List<PlaybackFrame> frames) = Playback();
         (BurstEffects reference, FakePosedEntities referenceModels, ParticleEffects referenceParticles) = Presenter();
         (BurstEffects live, FakePosedEntities liveModels, ParticleEffects liveParticles) = Presenter();
         reference.WalkEveryOwnedDispatch = true;
@@ -1300,7 +1327,7 @@ public sealed class BurstEffectsStepTests
             played.Toggle(referenceModels);
             played.Toggle(liveModels);
 
-            BurstFrame step = Frame(timeline, played.At) with { Seeked = played.Seeked };
+            BurstFrame step = Frame(whole, played.At) with { Seeked = played.Seeked };
 
             reference.StepOver(step, World());
             live.StepOver(step, World());
@@ -1333,7 +1360,7 @@ public sealed class BurstEffectsStepTests
     [TestCase(true, true, TestName = "StepOver_ARenderedPlaybackStepsOnThreads_IsTheSerialPlaybackByteForByte")]
     public void StepOver_APlaybackOnWorkers_IsTheSerialPlayback(bool rendered, bool parallel)
     {
-        (DemoTimeline timeline, List<PlaybackFrame> frames) = Playback();
+        (DemoMoments whole, List<PlaybackFrame> frames) = Playback();
         WorkerLane workers = parallel
             ? new WorkerLane(new GameWorkers { Degree = 8 }) { Threshold = 0 }
             : new WorkerLane(new GameWorkers(static (count, body) =>
@@ -1362,7 +1389,7 @@ public sealed class BurstEffectsStepTests
             played.Toggle(serialModels);
             played.Toggle(threadedModels);
 
-            BurstFrame step = Frame(timeline, played.At, camera) with { Seeked = played.Seeked };
+            BurstFrame step = Frame(whole, played.At, camera) with { Seeked = played.Seeked };
             BurstWorld world = World(tracers) with { Systems = systems };
             string at = $"frame {frame} at tick {played.At}";
 
@@ -1446,7 +1473,7 @@ public sealed class BurstEffectsStepTests
     /// unposed, seeks back and forward, and a clock gone back without a seek flag.
     /// </summary>
     /// <remarks>A fixed linear congruential sequence, so a failure names a reproducible case; drawn in one order, once.</remarks>
-    private static (DemoTimeline Timeline, List<PlaybackFrame> Frames) Playback()
+    private static (DemoMoments Timeline, List<PlaybackFrame> Frames) Playback()
     {
         uint state = 577;
         int Next(int below)

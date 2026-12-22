@@ -112,7 +112,6 @@ public sealed partial class EntityModelSet
         }
         _swaps.Clear();
         _raw.Clear();
-        _packedRebuilt.Clear();
         _packedOrder.Clear();
         _bakedByEntity.Clear();
         _refusedLoads.Clear();
@@ -122,7 +121,6 @@ public sealed partial class EntityModelSet
         _entityModels.Clear();
         // The level's end destroys every entity: none of its props is the next level's frame (B69 review 7).
         _frameProps.Clear();
-        _resolvedModels.Clear();
         _scenes.Clear();
         _filedBoxes.Clear();
         _placements.Clear();
@@ -136,20 +134,9 @@ public sealed partial class EntityModelSet
         }
         _queriedSkinning.Clear();
         _inView.Clear();
-        _eventStates.Clear();
-        _clientCycles.Clear();
-        _propClocks.Clear();
-        _mainSequences.Clear();
-        _restartCycles.Clear();
-        _gestureClocks.Clear();
-        _slotChecks.Clear();
-        _fired.Clear();
 
         // Every entity is destroyed with the level, so the rest of what `Forget` drops for one goes for all (B727).
         _transitions.Clear();
-        _currentSequence.Clear();
-        _duckJumps.Clear();
-        _barrelSpin.Clear();
         _cycles.Clear();
         _shadowBias.Clear();
         foreach (Dictionary<int, StudioFace> half in _faceShading)
@@ -176,7 +163,7 @@ public sealed partial class EntityModelSet
     public AmbientBoost AmbientBoost { get; } = new();
 
     /// <summary>Packs whatever a moment needs that is not packed already.</summary>
-    /// <param name="props">What exists at this tick, from the timeline.</param>
+    /// <param name="props">What exists at this tick, from the host.</param>
     /// <returns>Whether anything was added, so the caller knows to re-upload.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="props"/> is null.</exception>
     /// <remarks>
@@ -187,7 +174,7 @@ public sealed partial class EntityModelSet
     public bool Add(IReadOnlyList<SceneProp> props) => Add(props, Geometry);
 
     /// <summary>Packs a moment's models, reading through a source given here.</summary>
-    /// <param name="props">What exists at this tick, from the timeline.</param>
+    /// <param name="props">What exists at this tick, from the host.</param>
     /// <param name="load">Reads a model in its own coordinates, or answers null.</param>
     /// <returns>Whether anything was added, so the caller knows to re-upload.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
@@ -267,6 +254,12 @@ public sealed partial class EntityModelSet
     /// <summary>Told the ticks each level's static-prop lighting took to build, as it loads, for the load log (B642).</summary>
     public Action<long>? StaticLightingPrecached { get; set; }
 
+    /// <summary>
+    /// Vertices reserved past what a pack adds, so a few late models do not reallocate the whole list (B933); late packs
+    /// past this many together still do, once each time they outgrow it.
+    /// </summary>
+    internal const int PackHeadroom = 65_536;
+
     /// <summary><see cref="Add(IReadOnlyList{SceneProp}, Func{string, PropModels.ModelFrames?})"/>'s body, for one list.</summary>
     private bool PackModels(IReadOnlyList<SceneProp> props, Func<string, PropModels.ModelFrames?> load)
     {
@@ -333,9 +326,12 @@ public sealed partial class EntityModelSet
         // doubled its way up, and the arrays it outgrew were 1.45 GB of large-object garbage over f12's precache.
         // Exact, not `EnsureCapacity`: doubling measured worse on f12 (150 against 104 MB per 20 s), because several
         // precache calls each grow a list that is already large.
+        // **With a fixed headroom** (B933 round 8): reserved to the vertex, the moment's first pack after z1800's precache
+        // added 480 vertices to an 11-million-vertex list and reallocated all of it, 1.35 GB in the opening rewind's frame,
+        // whose collections paused it. A fixed margin, not a doubling, keeps the memory bound the measurement above chose.
         if (_vertices.Capacity < _vertices.Count + reserve)
         {
-            _vertices.Capacity = _vertices.Count + reserve;
+            _vertices.Capacity = _vertices.Count + reserve + PackHeadroom;
         }
 
         foreach ((SceneProp prop, PropModels.ModelFrames model, List<List<WorldBatch>> frames) in loaded)
@@ -562,10 +558,28 @@ public sealed partial class EntityModelSet
                 _byModel.Remove(path);
             }
 
-            synthetic.Add(new SceneProp(0, path, ScenePropTrack.Classify(path), default));
+            synthetic.Add(new SceneProp(0, path, SceneMath.Classify(path), default));
         }
 
         return Add(synthetic);
+    }
+
+    /// <summary>Lets go of models the dynamic loader unloaded, so an entity naming one again waits for its load (D283 group D).</summary>
+    /// <param name="paths">The unloaded models.</param>
+    /// <remarks>
+    /// `UpdateDynamicModels`' unload pass (engine.dll x64 <c>0x1800ff260</c>) frees the model, so the next reference queues it
+    /// again. Only the entry goes: its vertices stay in the packed list, and a reload packs a second copy.
+    /// ponytail: the old copy is never reclaimed; compact the pack if reloads after 150 s idle ever grow it measurably.
+    /// </remarks>
+    public void Unpack(IEnumerable<string> paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+
+        foreach (string path in paths)
+        {
+            _byModel.Remove(path);
+            _byModel.Remove(path + PropModels.ShadowLodSuffix);
+        }
     }
 
     /// <summary>Every animation event of every sequence of every model packed, for the precache of what they name.</summary>
@@ -616,48 +630,6 @@ public sealed partial class EntityModelSet
             TangentZ: corner.TangentZ,
             TangentW: corner.TangentW,
             FaceEdge: corner.FaceEdge);
-
-    /// <summary>A model's first frame as it was packed, rebuilt from its corners and packing order (finding 80).</summary>
-    /// <param name="modelPath">The model.</param>
-    /// <returns>The vertices, in buffer order, or null for a model not packed.</returns>
-    /// <remarks>
-    /// **For a decal on a skinned model, which projects onto the model's own mesh** (`CStudioRender::AddDecal`, B415). The
-    /// renderer kept a copy of every skinned model's packed vertices for that one reader: 623 MB on f12. The set already
-    /// keeps the corners (<see cref="_raw"/>) and the order they were packed in, so the rare decal rebuilds the list.
-    /// </remarks>
-    public IReadOnlyList<WorldVertex>? PackedVertices(string modelPath)
-    {
-        ArgumentNullException.ThrowIfNull(modelPath);
-
-        // Once per model struck, kept until the level lets its models go: a rebuild per decal was ~40 MB of large-object
-        // garbage per 20 s of f12 (finding 80).
-        if (_packedRebuilt.TryGetValue(modelPath, out WorldVertex[]? rebuilt))
-        {
-            return rebuilt;
-        }
-
-        if (!_raw.TryGetValue(modelPath, out IReadOnlyList<PropVertex>? corners) ||
-            !_packedOrder.TryGetValue(modelPath, out int[]? order) ||
-            !_frames.TryGetValue(modelPath, out PropModels.ModelFrames? model))
-        {
-            return null;
-        }
-
-        IReadOnlyList<PropVertex> onward = model.NextOf(0);
-        WorldVertex[] packed = new WorldVertex[Math.Min(corners.Count, order.Length)];
-
-        for (int at = 0; at < packed.Length; at++)
-        {
-            int corner = order[at];
-            packed[at] = Packed(corners[corner], corner < onward.Count ? onward[corner] : corners[corner]);
-        }
-
-        _packedRebuilt[modelPath] = packed;
-        return packed;
-    }
-
-    /// <summary>The packed vertices rebuilt for models a decal has struck, by path (finding 80).</summary>
-    private readonly Dictionary<string, WorldVertex[]> _packedRebuilt = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>A brush entity's stored face planes in the order its packed vertices hold its faces (B803 review 6).</summary>
     /// <param name="modelPath">The model.</param>

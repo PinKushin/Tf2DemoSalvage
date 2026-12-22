@@ -12,8 +12,8 @@ namespace Tf2DemoSalvage.Scene;
 
 /// <summary>What a demo can say about whose eyes the view is using.</summary>
 /// <remarks>
-/// **An abstraction rather than the timeline itself, for the reason D54 gives**: a test that had to
-/// supply a <see cref="DemoTimeline"/> would have to build one, and building one means a demo file.
+/// **An abstraction rather than the host itself, for the reason D54 gives**: a test that had to
+/// supply a <see cref="DemoHost"/> would have to play one.
 /// Three members is everything the eye view asks, so a stand-in is a dozen lines.
 ///
 /// The same shape as <see cref="IViewmodelSource"/>, deliberately — that seam already exists for the
@@ -40,8 +40,9 @@ public interface IEyeSource
     /// <c>CDemoPlayer::InterpolateViewpoint</c>'s view at the moment being drawn, or null when it sets none (B56).
     /// </summary>
     /// <param name="tick">The drawn frame's playback position, the fraction included.</param>
+    /// <param name="interpolating">False while paused, which a host source draws as TF2 draws a paused frame (B399).</param>
     /// <returns>The viewpoint; a stand-in without a demo player answers the stepped view.</returns>
-    public RecordedView? ViewpointAt(double tick) => RecordedViewAt((int)Math.Floor(tick));
+    public RecordedView? ViewpointAt(double tick, bool interpolating = true) => RecordedViewAt((int)Math.Floor(tick));
 
     /// <summary>Which entity did the recording, when the demo says.</summary>
     public int? RecorderEntityIndex { get; }
@@ -55,7 +56,7 @@ public interface IEyeSource
     /// <param name="tick">The drawn frame's playback position, the fraction included.</param>
     /// <param name="into">Where the players go; cleared first.</param>
     /// <param name="interpolating">False while paused, as the moment's own sample is (B399).</param>
-    /// <remarks>A stand-in without a timeline answers the whole tick.</remarks>
+    /// <remarks>A stand-in without a host answers the whole tick.</remarks>
     public void PlayersAt(double tick, ICollection<ScenePlayer> into, bool interpolating = true)
     {
         ArgumentNullException.ThrowIfNull(into);
@@ -67,32 +68,65 @@ public interface IEyeSource
             into.Add(player);
         }
     }
+
+    /// <summary>
+    /// The recorder's `EyeAngles()` (`baseplayer_shared.cpp:303-321`) on his `pl.v_angle`: turned by his move parent where
+    /// the source knows one (B936).
+    /// </summary>
+    /// <param name="tick">The drawn frame's playback position, the fraction included.</param>
+    /// <param name="viewAngles">His `pl.v_angle` this frame.</param>
+    /// <param name="interpolating">False while paused.</param>
+    /// <returns>His eyes in the world; a stand-in without a host answers the angles themselves.</returns>
+    public (float Pitch, float Yaw, float Roll) RecorderEyeAngles(
+        double tick, (float Pitch, float Yaw, float Roll) viewAngles, bool interpolating = true) => viewAngles;
+
+    /// <summary>`gpGlobals->curtime`, the clock `m_flDeathTime` is stamped on; null keeps the drawn tick's own seconds.</summary>
+    public double? CurTime => null;
+
+    /// <summary>`m_flFreezeFrameStartTime` while the recorder is in his freeze cam (<see cref="ClientEntity.FreezeFrameStart"/>); null outside one.</summary>
+    public double? FreezeFrameStart => null;
 }
 
-/// <summary>A demo timeline, as a source of eyes.</summary>
-/// <param name="timeline">The timeline.</param>
-/// <param name="player">The viewer's demo player, shared with the moment source so both read one viewpoint.</param>
-/// <remarks>The whole adapter, mirroring <see cref="TimelineViewmodels"/>.</remarks>
-public sealed class TimelineEyes(DemoTimeline timeline, DemoPlayer player) : IEyeSource
+/// <summary>An open demo's client as a source of eyes: every answer is where the frame drawn left it, whatever tick is named.</summary>
+/// <param name="moments">The demo.</param>
+public sealed class DemoEyes(DemoMoments moments) : IEyeSource
 {
     /// <inheritdoc />
-    public bool HasRecordedView => timeline.HasRecordedView;
+    public bool HasRecordedView => moments.HasRecordedView;
 
     /// <inheritdoc/>
-    public RecordedView? RecordedViewAt(int tick) => timeline.RecordedViewAt(tick);
+    public RecordedView? RecordedViewAt(int tick) => moments.HasRecordedView ? moments.Viewpoint : null;
 
     /// <inheritdoc/>
-    public RecordedView? ViewpointAt(double tick) => player.InterpolateViewpoint(tick);
+    public RecordedView? ViewpointAt(double tick, bool interpolating = true) => RecordedViewAt(0);
 
     /// <inheritdoc/>
-    public int? RecorderEntityIndex => timeline.RecorderEntityIndex;
+    public int? RecorderEntityIndex => moments.Recorder;
 
     /// <inheritdoc/>
-    public IReadOnlyList<ScenePlayer> PlayersAt(int tick) => timeline.PlayersAt(tick);
+    public IReadOnlyList<ScenePlayer> PlayersAt(int tick) => moments.Players();
 
     /// <inheritdoc/>
-    public void PlayersAt(double tick, ICollection<ScenePlayer> into, bool interpolating = true) =>
-        timeline.PlayersAt(tick, into, interpolating);
+    public void PlayersAt(double tick, ICollection<ScenePlayer> into, bool interpolating = true)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        into.Clear();
+        foreach (ScenePlayer player in PlayersAt(0))
+        {
+            into.Add(player);
+        }
+    }
+
+    /// <inheritdoc/>
+    public (float Pitch, float Yaw, float Roll) RecorderEyeAngles(
+        double tick, (float Pitch, float Yaw, float Roll) viewAngles, bool interpolating = true) => moments.RecorderEyeAngles(viewAngles);
+
+    /// <inheritdoc/>
+    public double? CurTime => moments.ServerTime;
+
+    /// <inheritdoc/>
+    public double? FreezeFrameStart =>
+        moments.Host is { Entities: { } list } && list.Get(list.LocalPlayer) is { FreezeFrameStart: { } since } ? since : null;
 }
 
 /// <summary>Whose eyes the first-person view is using, and where they are.</summary>
@@ -204,7 +238,6 @@ public sealed class SpectatorView
         {
             _eyes = value;
             _frame = null;
-            _freeze = null;
             LastObserved = null;
             Observer = new ObserverCamera(new UniformRandomStream());
 
@@ -345,7 +378,7 @@ public sealed class SpectatorView
     /// recording's, and the log is where that gets settled after the fact.
     ///
     /// **Which case applies is asked PER TICK, and the form asked it per DEMO.** `MainForm` read
-    /// `DemoTimeline.HasRecordedView`, which is true when the demo carries any recorded view at all
+    /// `DemoPreRead.HasRecordedView`, which is true when the demo carries any recorded view at all
     /// — so on a demo whose recorded views stop partway it announced "following the recording's own
     /// camera" while <see cref="Eye"/> was in fact spectating a player, because `Eye` has always
     /// decided per tick. A deliberate correction rather than a move, and small: it changes a
@@ -628,27 +661,19 @@ public sealed class SpectatorView
             return Placed(AsDrawn(drawn, chosen, interpolating), aspect, ChaseCamera.Distance);
         }
 
-        // **A frame that did not follow the last one has no `m_flLastDistance` to grow from, so it is rebuilt** (B528):
-        // a paused frame, which has no clock, and the first frame after a seek. TF2 gets to any tick by playing to it.
-        // **Running `Approach` with zero elapsed time instead would RATCHET** — a plain minimum, the camera moving in at
-        // the first wall and never coming back out — and taking the clip alone, which this did, snaps to the full
-        // distance the engine is still easing out to.
-        bool follows = seconds > 0d && tick >= _chaseTick && tick - _chaseTick <= 4 && chosen.EntityIndex == _chaseTarget;
-
-        if (!follows && (tick != _chaseTick || chosen.EntityIndex != _chaseTarget))
-        {
-            _chaseDistance = Rebuilt(tick, aspect);
-        }
-
         // **Who is chosen at the tick; where he is, as drawn** (B747): `target1->GetRenderOrigin()` (hltvcamera.cpp:125)
-        // and the hulls the trace meets are the interpolated ones, so the camera moves at the frame rate. After the
-        // rebuild, which fills the same list with each earlier tick's players.
+        // and the hulls the trace meets are the interpolated ones, so the camera moves at the frame rate.
         ScenePlayer target = AsDrawn(drawn, chosen, interpolating);
 
-        if (follows)
+        // `SetPrimaryTarget` puts `m_flLastDistance` back to `m_flDistance` (hltvcamera.cpp:593), and so does a clock that
+        // went back or jumped more than a second, which is a seek. After it every frame steps the distance by its own
+        // frame time, zero included (:227-236).
+        if (chosen.EntityIndex != _chaseTarget || tick < _chaseTick || (tick - (long)_chaseTick) * SecondsPerTick > 1f)
         {
-            _chaseDistance = ChaseCamera.Approach(BlockedAt(target, aspect), _chaseDistance, (float)seconds);
+            _chaseDistance = ChaseCamera.Distance;
         }
+
+        _chaseDistance = ChaseCamera.Approach(BlockedAt(target, aspect), _chaseDistance, (float)Math.Max(0d, seconds));
 
         _chaseTick = tick;
         _chaseTarget = chosen.EntityIndex;
@@ -705,32 +730,7 @@ public sealed class SpectatorView
     internal const float PlayerHullHeight = 82f;
     private const float PlayerDuckHullHeight = 62f;
 
-    /// <summary>`m_flLastDistance` as playing to this tick would have left it.</summary>
-    /// <remarks>
-    /// **Three seconds is the whole of its memory**: it never exceeds 96 and grows 32 a second, so nothing a wall did
-    /// earlier than `96 / 32` seconds ago can still hold it. One trace a tick over that window, at each tick's own
-    /// recorded target, as it was drawn at that tick (B747 review): playing there, so interpolated whatever the frame
-    /// now is, on the same delayed time base the following frames trace on. *Interpolated:* the engine steps it per
-    /// FRAME, a tick is the resolution a recording has.
-    /// </remarks>
-    private float Rebuilt(int tick, float aspect)
-    {
-        float distance = ChaseCamera.Distance;
-        int span = (int)MathF.Ceiling(ChaseCamera.Distance / (ChaseCamera.RecoveryPerSecond * SecondsPerTick));
-
-        for (int then = tick - span; then <= tick; then++)
-        {
-            if (Viewed(then) is { } chosen)
-            {
-                ScenePlayer target = AsDrawn(then, chosen, interpolating: true);
-                distance = ChaseCamera.Approach(BlockedAt(target, aspect), distance, SecondsPerTick);
-            }
-        }
-
-        return distance;
-    }
-
-    /// <summary>Seconds a tick lasts, for <see cref="Rebuilt"/>; the demo's own once one is loaded.</summary>
+    /// <summary>Seconds a tick lasts; the demo's own once one is loaded.</summary>
     public float SecondsPerTick { get; set; } = PlaybackClock.DefaultIntervalPerTick;
 
     /// <summary>Valve's <c>m_flLastDistance</c>: how far out the camera was allowed last frame.</summary>
@@ -769,15 +769,22 @@ public sealed class SpectatorView
         int whole = (int)Math.Floor(tick);
 
         // Every view computed moves the clock, a tick with no recorded viewpoint too, so a hold cannot outlast it (B738).
-        CurTime = ServerSeconds(whole) + ((tick - whole) * SecondsPerTick);
+        CurTime = eyes.CurTime ?? tick * SecondsPerTick;
 
-        if (eyes.ViewpointAt(tick) is not { } recorded)
+        bool interpolating = Interpolating?.Invoke() ?? true;
+
+        if (eyes.ViewpointAt(tick, interpolating) is not { } recorded)
         {
             return SpectatingEye(tick, aspect);
         }
 
-        // The same drawn moment, bit for bit: an identity, not a range.
-        if (_frame is { } frame && BitConverter.DoubleToInt64Bits(frame.Tick) == BitConverter.DoubleToInt64Bits(tick))
+        // The same drawn moment, bit for bit: an identity, not a range. The viewpoint is part of the moment, because a
+        // jump the walk has yet to reach draws another source's view of the target tick until the walk lands on that same
+        // tick (D284; Fable, B936 review 6). *Not exact*: two sources that hand back equal viewpoints still share the cache.
+        // So is paused or playing: a seek's window asks its last tick playing and the paused landing then asks it paused,
+        // whose eyes turn with the held parent, not the interpolated one (the lead, B944 review 5).
+        if (_frame is { } frame && frame.Interpolating == interpolating && frame.Recorded == recorded
+            && BitConverter.DoubleToInt64Bits(frame.Tick) == BitConverter.DoubleToInt64Bits(tick))
         {
             return ViewAt(frame.Origin, frame.Angles, aspect);
         }
@@ -800,7 +807,6 @@ public sealed class SpectatorView
 
             Observer = new ObserverCamera(new UniformRandomStream());
             Observer.Remember(lastOrigin, lastAngles);
-            _freeze = null;
             _freezeEnded = true;
             _freezeEndedLast = true;
         }
@@ -841,7 +847,7 @@ public sealed class SpectatorView
             _freezeStarted = true;
             _freezeEndedLast = false;
         }
-        _frame = (tick, origin, angles);
+        _frame = (tick, interpolating, recorded, origin, angles);
 
         return ViewAt(origin, angles, aspect);
     }
@@ -882,13 +888,6 @@ public sealed class SpectatorView
     /// <remarks>Supplied from outside, as <see cref="World"/> is: the simulated corpses live in the model set.</remarks>
     public Func<int, int, ObserverRagdoll?>? RagdollOf { get; set; }
 
-    /// <summary>The server tick a demo tick carries, for `gpGlobals->curtime`; null keeps the demo tick.</summary>
-    /// <remarks>
-    /// **`curtime` is the server's**: `m_flDeathTime` is stamped on its clock (`player.cpp:1746`), and a demo's ticks do not
-    /// start at zero — the bots specimen's recorder died at demo tick 1376 with a death time of server tick 1758.
-    /// </remarks>
-    public Func<int, int?>? ServerTickAt { get; set; }
-
     /// <summary>The client's clock at a demo moment (`ClientClock.ClientTickAt`), for the chase's frame time; null keeps the demo's.</summary>
     /// <remarks>
     /// `CalcChaseCamView` eases the distance by `gpGlobals->frametime` (c_baseplayer.cpp:1556), 0 on a frame a server pause
@@ -904,18 +903,15 @@ public sealed class SpectatorView
     /// </remarks>
     public Func<bool>? Interpolating { get; set; }
 
-    /// <summary>A demo tick's server time.</summary>
-    private double ServerSeconds(int tick) => (ServerTickAt?.Invoke(tick) ?? tick) * (double)SecondsPerTick;
-
     /// <summary>A non-player observer target — a building that killed the recorder — by entity index and tick.</summary>
     /// <remarks>Its scale is its own <c>m_flModelScale</c>, which a mini building carries below one.</remarks>
     public Func<int, int, (Vector3 Origin, ObserverSubjectKind Kind, float Scale)?>? EntityOf { get; set; }
 
-    /// <summary>The view the last frame computed: its tick, and what <see cref="ObserverCamera.Remember"/> was given.</summary>
-    private (double Tick, Vector3 Origin, (float Pitch, float Yaw, float Roll) Angles)? _frame;
-
-    /// <summary>The recorder's freeze cam this frame belongs to, by his death time, and when it began.</summary>
-    private (float DeathTime, double Since)? _freeze;
+    /// <summary>
+    /// The view the last frame computed: its tick, whether it was asked playing, its recorded viewpoint, and what
+    /// <see cref="ObserverCamera.Remember"/> was given.
+    /// </summary>
+    private (double Tick, bool Interpolating, RecordedView Recorded, Vector3 Origin, (float Pitch, float Yaw, float Roll) Angles)? _frame;
 
     private static FreeCamera ViewAt(Vector3 origin, (float Pitch, float Yaw, float Roll) angles, float aspect) => new()
     {
@@ -935,7 +931,7 @@ public sealed class SpectatorView
             recorder.IsAlive,
             Ducking(recorder),
             recorder.ModelScale ?? 1f,
-            recorded.LocalAngles,
+            eyes.RecorderEyeAngles(tick, recorded.LocalAngles, Interpolating?.Invoke() ?? true),
             recorder.ViewOffsetZ ?? PlayerEye.Standing(recorder.PlayerClass ?? 0),
             RagdollOf?.Invoke(recorder.EntityIndex, whole));
 
@@ -951,7 +947,7 @@ public sealed class SpectatorView
             Subject(self, recorder, whole),
             recorded.Angles,
             recorder.DeathTime,
-            recorder.ObserverMode == ObserverModes.FreezeCam ? FreezeSince(eyes, recorder, whole) : null,
+            recorder.ObserverMode == ObserverModes.FreezeCam ? eyes.FreezeFrameStart : null,
             World is null ? null : _sweep ??= Sweep);
     }
 
@@ -994,34 +990,9 @@ public sealed class SpectatorView
             : null;
     }
 
-    /// <summary>
-    /// When the data update that put the recorder in this freeze cam arrived: the first tick of the run of freeze-cam
-    /// ticks that reaches this one, which is the curtime <c>PostDataUpdate</c> stamps (<c>c_baseplayer.cpp:885-891</c>).
-    /// </summary>
-    /// <remarks>Found once per death, keyed on <c>m_flDeathTime</c>, which every death changes.</remarks>
-    private double FreezeSince(IEyeSource eyes, ScenePlayer recorder, int whole)
-    {
-        if (_freeze is { } known && BitConverter.SingleToInt32Bits(known.DeathTime) == BitConverter.SingleToInt32Bits(recorder.DeathTime))
-        {
-            return known.Since;
-        }
-
-        int first = whole;
-
-        while (first > 0 && PlayerAt(eyes, first - 1, recorder.EntityIndex) is { ObserverMode: ObserverModes.FreezeCam })
-        {
-            first--;
-        }
-
-        double since = ServerSeconds(first);
-        _freeze = (recorder.DeathTime, since);
-
-        return since;
-    }
-
     /// <summary>Everyone as drawn at <paramref name="drawn"/> into <see cref="_drawnPlayers"/>, and one of them by index.</summary>
     /// <returns>
-    /// The chosen player as drawn; the tick's own when the drawn moment lists no such player, which the timeline cannot
+    /// The chosen player as drawn; the tick's own when the drawn moment lists no such player, which the host cannot
     /// do — its drawn players are the same tick's roster — and only a stand-in can.
     /// </returns>
     private ScenePlayer AsDrawn(double drawn, ScenePlayer chosen, bool interpolating)

@@ -81,7 +81,7 @@ public sealed partial class ViewerPresenter
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
         if (_audio is not { } output)
         {
-            if (!_effects.Skipping)
+            if (!Skipping)
             {
                 // A landing sat out leaves nothing for a later pass (B550), nor do the frame's emits (B918).
                 _sound.SitOut(_effects.Skip);
@@ -119,14 +119,14 @@ public sealed partial class ViewerPresenter
         // audible moved to SoundPresenter; a window's remaining business is that the ears are
         // wherever the camera is, which is view state and cannot come from anywhere else.
         // The local player before any start, a skip's frames included: the steal spares its channels (B730).
-        _sound.LocalPlayer = _timeline?.RecorderEntityIndex;
+        _sound.LocalPlayer = _client?.Recorder;
 
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
         if (SoundListener.From(listener())
             is not { } ears)
         {
             // A seek's move is its landing's to take (B550); a seek's emits are its landing's to drop.
-            if (!_effects.Skipping)
+            if (!Skipping)
             {
                 _sound.SitOut(_effects.Skip);
             }
@@ -134,8 +134,9 @@ public sealed partial class ViewerPresenter
             return;
         }
 
-        // A seek's pre-roll starts nothing: what is playing follows the ears until the landing (B708).
-        if (_effects.Skipping)
+        // A seek's pre-roll starts nothing: what is playing follows the ears until the landing (B708). Nor does a seek held
+        // before it begins (D292), whose transport tick is already the target (Fable, Sonnet, Gemini, step 2a review 2).
+        if (Skipping)
         {
             _sound.FollowListener(output, ears.Origin, ears.Right);
 
@@ -146,14 +147,15 @@ public sealed partial class ViewerPresenter
 
         // In the recorder's eyes, its networked soundscape rather than a simulation (B483).
         int? eyes = listenerEyes();
-        SceneSoundscape? recorded = _timeline is { } timeline
-            ? SoundPresenter.RecordedSoundscape(timeline, tick, eyes)
-            : null;
+        DemoHost? host = _client?.Host;
+        SceneSoundscape? recorded = SoundPresenter.RecordedSoundscape(host, eyes);
 
         // The view entity's own sounds play ahead and in both ears (B724) while the ears are its own, which is where TF2
         // hears a POV demo from. Outside its eyes they come from where it stands, as any other entity's do.
-        _sound.ViewEntity = eyes is { } viewer && viewer == _timeline?.RecorderEntityIndex ? viewer : null;
+        _sound.ViewEntity = eyes is { } viewer && viewer == _client?.Recorder ? viewer : null;
 
+        // What was heard is what the host read, through the tick it stands at: what it has yet to read is the next frame's.
+        HostReads? read = HostReads.Of(host);
         SoundPhases phases = _sound.Update(
             output,
             tick,
@@ -161,10 +163,13 @@ public sealed partial class ViewerPresenter
             ears.Right,
             _audioClock.Elapsed.TotalSeconds,
             recorded,
-            _effects.Skip);
+            _effects.Skip,
+            read);
 
+        // Voice steps by what the host read, too: a frame standing a tick short reads the rest of its span next frame, where
+        // stepping by the frame's tick would pass it unread, and the frame after would land again (`VoicePresenter.Update`).
         long voiceAt = Stopwatch.GetTimestamp();
-        PlayVoice(output, tick, ears.Origin, ears.Right);
+        PlayVoice(output, HostReads.HeardThrough(read, tick), ears.Origin, ears.Right, host?.HudHeard);
         long voiced = Stopwatch.GetTimestamp();
 
         StallReport.Sounds(phases with { Voice = voiced - voiceAt }, voiced - soundAt, _audioLog);
@@ -173,123 +178,84 @@ public sealed partial class ViewerPresenter
     /// <summary>The demo's voice, through the engine's voice channels (<see cref="VoicePresenter"/>).</summary>
     private readonly VoicePresenter _voice = new();
 
-    /// <summary>Nobody speaking: the answer for a demo whose voice plan is not laid out yet.</summary>
-    private static readonly System.Collections.Generic.IReadOnlySet<int> NoSpeakers = new System.Collections.Generic.HashSet<int>();
+    /// <summary>The voice presenter, for a test of what each pass hands it.</summary>
+    internal VoicePresenter Voice => _voice;
 
-    /// <summary>The timeline <see cref="_voice"/>'s plan was laid out from.</summary>
-    private DemoTimeline? _voiceTimeline;
+    /// <summary>The demo <see cref="_voice"/>'s channels play.</summary>
+    private DemoMoments? _voiceClient;
 
-    /// <summary>The `cl_voice_filter` that plan was laid out under.</summary>
-    private string _voiceFilter = string.Empty;
-
-    /// <summary>The plan being laid out off the frame, or null once it has landed.</summary>
-    private System.Threading.Tasks.Task<VoicePlanResult>? _voicePlan;
-
-    /// <summary>Cancels <see cref="_voicePlan"/> when its demo is replaced or the window closes.</summary>
-    private System.Threading.CancellationTokenSource? _voicePlanCancel;
-
-    /// <summary>Abandons the plan in flight, for a demo replaced or a window closing.</summary>
-    private void CancelVoicePlan()
-    {
-        _voicePlanCancel?.Cancel();
-        _voicePlanCancel?.Dispose();
-        _voicePlanCancel = null;
-    }
-
-    /// <summary>Stops voice work for a closing window: the plan in flight and every decode.</summary>
-    private void ReleaseVoice()
-    {
-        CancelVoicePlan();
-        _voice.Dispose();
-    }
-
-    private void PlayVoice(IAudioSink output, int tick, (float X, float Y, float Z) listener, (float X, float Y, float Z) right)
+    private void PlayVoice(IAudioSink output, int tick, (float X, float Y, float Z) listener, (float X, float Y, float Z) right, HudHeard? heard)
     {
         // `cl_voice_filter` as the client has it now (B549 item 4): `ProcessVoiceData` asks it of each packet as it arrives,
-        // so a change lays the plan out again, as every packet would have been judged under the new filter.
+        // which the channels do, so a change cuts nothing: what is buffered drains, as the engine's does.
         // No window attached (a sound-only caller) is the default "", which keeps everyone.
         string filter = _viewerWindow?.ClientConVars("cl_voice_filter") ?? string.Empty;
 
-        if (!ReferenceEquals(_timeline, _voiceTimeline) || !string.Equals(filter, _voiceFilter, StringComparison.Ordinal))
+        if (!ReferenceEquals(_client, _voiceClient))
         {
-            _voiceFilter = filter;
-            // Laid out once per demo from the framing alone, off the frame: 46 ms on the heaviest lcor voice demo
-            // (voice-memory probe, 6,861 packets). Until it lands no voice plays; decoding happens per start.
-            //
-            // `Voice` and `VoiceInits` are the builder's lists handed out whole (`TailList.HandOut`), not streamed
-            // (B449), and nothing writes them after the build, so a pool thread may read them.
-            _voiceTimeline = _timeline;
-            // What the old plan started is silenced, or a filter change would leave it on the device while the new
-            // plan's resume starts its speaker again. The engine instead lets each channel drain its buffered ~100 ms
-            // and judges only packets yet to arrive; a re-plan cannot tell those apart, so it cuts at once.
+            // A new demo: what the old one's channels play is silenced.
             _voice.Withdraw(output);
-            CancelVoicePlan();
-
-            if (_timeline is { } demo)
-            {
-                _voicePlanCancel = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(_shutdown);
-                System.Threading.CancellationToken token = _voicePlanCancel.Token;
-                _voicePlan = System.Threading.Tasks.Task.Run(
-                    () => VoicePlan.From(demo.VoiceInits, demo.Voice, demo.IntervalPerTick, filter: filter, cancel: token), token);
-            }
+            _voiceRejected = 0;
+            _voiceClient = _client;
         }
 
-        if (_voicePlan is { IsCompleted: true } laid)
-        {
-            _voicePlan = null;
-
-            // A cancelled plan is a demo that closed or was replaced: nothing to report.
-            if (laid.IsCompletedSuccessfully)
-            {
-                VoicePlanResult plan = laid.Result;
-                _voice.Plan = plan.Spurts;
-                _voice.Interval = _timeline?.IntervalPerTick ?? _voice.Interval;
-                _audioLog.LogInformation(
-                    "{Message}",
-                    $"voice: {plan.Spurts.Count} spurts from {_timeline?.Voice.Count ?? 0} packets" +
-                    (plan.Refusal is { } refusal ? "; " + refusal : string.Empty));
-            }
-            else if (laid.IsFaulted)
-            {
-                _audioLog.LogWarning("{Message}", "voice: the plan could not be laid out: " + laid.Exception?.GetBaseException().Message);
-            }
-        }
-
-        if (_timeline is not { } timeline)
+        // Before its first packet's entities the client has heard nothing.
+        if (_client is not { } client || heard is null)
         {
             return;
         }
 
+        // The paint is the client build's, which its `svc_VoiceInit` names: read in the signon, before any voice.
+        _voice.OldClient = VoicePresenter.IsOldClientsDemo(_demo?.NetworkProtocol ?? 0, heard.VoiceInits);
+
+        // The demo's own tick, on the played path: the pads and a landing's replay step by it.
+        _voice.Interval = client.IntervalPerTick;
+        _voice.FirstTick = client.FirstTick;
+
+        // A paused frame is frozen (D279): who is drawn speaking holds, though the voice plays on.
+        // A sound-only caller has no window, and so no pause.
+        _voice.Frozen = _viewerWindow is { } window && window.Frame().ViewerPaused;
         _voice.Scale = _settingsOwner.VoiceScale;
         _voice.Headphones = _settingsOwner.Headphones;
-        _voice.LocalPlayer = _timeline?.RecorderEntityIndex;
+        _voice.LocalPlayer = client.Recorder;
         _voice.VoiceSteal = _settingsOwner.VoiceSteal;
         _voice.Enabled = _settingsOwner.VoiceEnable;
+        _voice.Filter = filter;
         _voiceTick = tick;
         _voice.Update(
             output,
             tick,
-            _sound.Schedule?.Jumped ?? false,
+            _sound.Jumped,
             listener,
             right,
             _audioClock.Elapsed.TotalSeconds,
 
             // The view entity is the recorder's: `svc_ServerInfo`'s player slot + 1, which a demo views from.
-            timeline.RecorderEntityIndex ?? 0,
+            client.Recorder ?? 0,
             _speakerAt ??= SpeakerAt,
 
-            // Only a reload stopped the voices (B550); a skip ahead leaves them playing, still followed.
-            stopped: _sound.Reloaded);
+            // What the landed host heard drives the channels as it arrives (D283 group C, voice step 3).
+            heard: heard);
 
         if (_voice.Failure is { } failure && !string.Equals(failure, _voiceFailure, StringComparison.Ordinal))
         {
             _voiceFailure = failure;
-            _audioLog.LogWarning("{Message}", "voice: a start could not be decoded: " + failure);
+            _audioLog.LogWarning("{Message}", "voice: a packet could not be decoded: " + failure);
+        }
+
+        // Once a demo: the first rejection says the stream has them; the count is the presenter's to read.
+        if (_voiceRejected == 0 && _voice.RejectedFrames > 0)
+        {
+            _voiceRejected = _voice.RejectedFrames;
+            _audioLog.LogWarning("{Message}", $"voice: a decoder rejected {_voiceRejected} frames, each played as silence; later rejections are not logged");
         }
     }
 
     /// <summary>The last decode failure logged, so each is logged once.</summary>
     private string? _voiceFailure;
+
+    /// <summary>The rejected-frame count logged for this demo, 0 until its first rejection.</summary>
+    private int _voiceRejected;
 
     /// <summary>The tick <see cref="SpeakerAt"/> answers for.</summary>
     private int _voiceTick;

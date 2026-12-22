@@ -230,7 +230,7 @@ internal sealed class TfWeaponModels
 
     /// <summary>
     /// Whether an unchanged player's active weapon handle may resolve differently from his last queued `OnDataChanged`:
-    /// its slot's object was released since — a delete, or a new object, which `ApplyPacket` releases before this packet's
+    /// its slot's object was released since — a delete, or a new object, which the packet's apply releases before this packet's
     /// facts are read.
     /// </summary>
     private bool ActiveWeaponMayHaveChanged(in VisionEntity player) =>
@@ -238,28 +238,20 @@ internal sealed class TfWeaponModels
         && _arrivals.TryGetValue(weapon, out int at)
         && at > _playerQueued.GetValueOrDefault(player.Slot, -1);
 
-    /// <summary>One input: kept for the playback side, and applied to the build's own step.</summary>
-    private void Record(in VisionInput input)
-    {
-        if (Step is null)
-        {
-            return;
-        }
+    /// <summary>One input, applied to the step.</summary>
+    private void Record(in VisionInput input) => Step?.Apply(input);
 
-        Vision.Record(input);
-        Step.Apply(input);
-    }
+    /// <summary>
+    /// A player's `m_Providers` as his attribute manager holds them, in the list's own order: what his hooks visit after
+    /// his own list (`CAttributeContainerPlayer`, `attribute_manager.cpp`).
+    /// </summary>
+    /// <param name="player">The player's entity index.</param>
+    /// <returns>The providers' entity indices; empty before any joined.</returns>
+    public IReadOnlyList<int> Providers(int player) => Step?.Providers(player) ?? [];
 
-    /// <summary>Starts the build's step and the record once the install's facts are known.</summary>
+    /// <summary>Starts the step once the install's facts are known.</summary>
     /// <param name="facts">The install's facts.</param>
-    public void UseFacts(IModelFacts facts)
-    {
-        if (Step is null)
-        {
-            Step = new VisionStep(facts);
-            Vision.Facts = facts;
-        }
-    }
+    public void UseFacts(IModelFacts facts) => Step ??= new VisionStep(facts);
 
     /// <summary>One entity's `OnDataChanged`, as far as attribute provision goes (<see cref="VisionStep.DataChanged"/>).</summary>
     /// <param name="slot">The entity.</param>
@@ -267,6 +259,58 @@ internal sealed class TfWeaponModels
 
     /// <summary>The frame's `OnDataChanged`s are done.</summary>
     public void DataChangedDone() => Step?.ClearChanged();
+
+    /// <summary>
+    /// A received `m_iState` is written at the receive, before any `OnDataChanged` (B873 review 6, item 9). **Received,
+    /// not entered** (review 7, S1; B895): a PVS re-entry keeps what its buffer omits, so only a new object — a creation,
+    /// which a full packet's every `Enter` is — or an update carrying the field replaces the client's own state. Only a
+    /// class that declares `m_iState` (`DT_BaseCombatWeapon`) can receive it (review 8, item 1c).
+    /// </summary>
+    /// <param name="decoded">The packet's entities.</param>
+    /// <param name="entities">The table as the packet left it.</param>
+    /// <param name="combatWeapons">The classes that declare `m_iState`.</param>
+    public void StatesReceived(IReadOnlyList<DecodedEntity> decoded, EntityStateTable entities, HashSet<int> combatWeapons)
+    {
+        foreach (DecodedEntity entity in decoded)
+        {
+            if (!combatWeapons.Contains(entity.ClassId))
+            {
+                continue;
+            }
+
+            bool created = entity.UpdateType is EntityUpdateType.Enter
+                && entities.TryGet(entity.EntityIndex, out EntityState? entered) && entered.JustCreated;
+
+            // A re-entry receives its baseline overlaid by its wire (`RecordProp`'s rule, B880).
+            IReadOnlyList<DecodedProperty> received = entity.UpdateType is EntityUpdateType.Enter && !created
+                ? entities.Received(entity)
+                : entity.Properties;
+
+            if (created || Carries(received, ClientReads.CombatWeaponTable, "m_iState"))
+            {
+                WeaponStateReceived(entity.EntityIndex);
+            }
+        }
+    }
+
+    /// <summary>Whether an update received a property — a receive, whatever its value.</summary>
+    /// <param name="received">The properties received.</param>
+    /// <param name="table">The declaring table.</param>
+    /// <param name="property">The property.</param>
+    /// <returns>Whether it was received.</returns>
+    internal static bool Carries(IReadOnlyList<DecodedProperty> received, string table, string property)
+    {
+        foreach (DecodedProperty carried in received)
+        {
+            if (string.Equals(carried.Definition.Property.Name, property, StringComparison.Ordinal) &&
+                string.Equals(carried.Definition.OwnerTable, table, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>A weapon's received `m_iState` replaces the client's own (review 6, item 9).</summary>
     /// <param name="weapon">The weapon's slot.</param>
@@ -303,15 +347,21 @@ internal sealed class TfWeaponModels
             return wireModel;
         }
 
-        return _creationModels.TryGetValue(state.EntityIndex, out (int Serial, string? Model) created) && created.Serial == state.SerialNumber
+        return CreatedModel(state);
+    }
+
+    /// <summary>The creation model <see cref="CreationModel"/> kept for this client object, without noting one.</summary>
+    /// <param name="state">The entity.</param>
+    /// <returns>The model; null for none kept.</returns>
+    public string? CreatedModel(EntityState state) =>
+        _creationModels.TryGetValue(state.EntityIndex, out (int Serial, string? Model) created) && created.Serial == state.SerialNumber
             ? created.Model
             : null;
-    }
 
     /// <summary>`g_nLocalPlayerVisionFlagsWeaponsCheck` as the last frame computed it.</summary>
     public int WeaponVisionFlags => Step?.WeaponVision ?? 0;
 
-    /// <summary>How many times `AddProvider` ran: the build's own count, for <see cref="DemoTimeline.ProvisionsRegistered"/>.</summary>
+    /// <summary>How many times `AddProvider` ran.</summary>
     public int ProvisionsAdded => Step?.ProvisionsAdded ?? 0;
 
     /// <summary>How many times an item's parity changed and `ReapplyProvision` ran for it (`attribute_manager.cpp:146-160`).</summary>
@@ -378,21 +428,16 @@ internal sealed class TfWeaponModels
     /// viewer's target; a slower frame, a timescale above 1 or a skip folds several into one — the watcher's frame timing,
     /// which the build cannot know (B882).
     /// </remarks>
-    public void UpdateVisionFlags()
+    /// <param name="spectatePyrovision">The watcher's `tf_spectate_pyrovision` as the render reads it (`:8080-8087`); the build's own reads none.</param>
+    public void UpdateVisionFlags(bool spectatePyrovision = false)
     {
         // `g_nLocalPlayerVisionFlags = GetVisionFilterFlags( false )`; the weapons' check returns the forced flags first
         // (`if ( bWeaponsCheck && m_nForceVisionFilterFlags != 0 )`, `c_tf_player.cpp:8048-8051`), else the same flags. The
         // local player's hook result comes from his manager's cache while it stands (`attribute_manager.cpp:358-385`), so the
         // frame that reads a parity change still sees the old value; its `OnDataChanged` clears it (review 9, item 6).
-        Step?.Render();
+        Step?.Render(spectatePyrovision);
         Step?.CommitRender();
     }
-
-    /// <summary>
-    /// The local player's vision flags as each frame computed them, without the watcher's `tf_spectate_pyrovision`, which
-    /// the view adds (B873 review 6, items 2-3).
-    /// </summary>
-    public LocalVisionHistory Vision { get; } = new();
 
     /// <summary>`g_nLocalPlayerVisionFlags` as the last frame computed it: what `ValidateModelIndex` reads (review 5, item 5).</summary>
     public int VisionFlags => Step?.Vision ?? 0;
@@ -454,7 +499,7 @@ internal sealed class TfWeaponModels
 
         call.Track.ClientModelIndex = world;
 
-        return string.Equals(world, call.Track.HeldModel, StringComparison.Ordinal) ? null : world;
+        return string.Equals(world, call.Track.ModelPath, StringComparison.Ordinal) ? null : world;
     }
 
     /// <summary>
@@ -480,6 +525,92 @@ internal sealed class TfWeaponModels
         ?? ((vision & PyroVision) != 0 ? OverridePath(state, VisionModePyro, precache, protocol) : null)
         ?? ((vision & VisionModels.RomeFlag) != 0 ? OverridePath(state, VisionModeRome, precache, protocol) : null)
         ?? OverridePath(state, VisionModeNone, precache, protocol);
+
+    /// <summary>`TF_COND_PARACHUTE_ACTIVE` (`tf_shareddefs.h:770`).</summary>
+    private const int ParachuteActiveCondition = 80;
+
+    /// <summary>
+    /// The model an update's `ValidateModelIndex` leaves a non-weapon entity drawn with (`c_baseentity.cpp:2494-2532`, B873
+    /// review 5 item 5): the choices <see cref="VisionOf"/> found, by the flags given; the creating update's untranslated
+    /// (<see cref="VisionModels.AtCreation"/>). The one route for a prop track's model and a corpse's worn gear (D283 group F).
+    /// </summary>
+    /// <param name="state">The entity as the update left it.</param>
+    /// <param name="model">The wire's model, or null for none.</param>
+    /// <param name="vision">The choices, or null for none.</param>
+    /// <param name="entities">The entities, for a parachute's wearer.</param>
+    /// <param name="visionFlags">`g_nLocalPlayerVisionFlags`.</param>
+    /// <param name="weaponVisionFlags">`g_nLocalPlayerVisionFlagsWeaponsCheck`.</param>
+    /// <returns>The model, or null for none.</returns>
+    internal static string? Validated(
+        EntityState state, string? model, VisionModels? vision, EntityStateTable entities, int visionFlags, int weaponVisionFlags)
+    {
+        if ((state.JustCreated ? vision?.AtCreation() : vision) is not { } update)
+        {
+            return model;
+        }
+
+        string validated = update.Resolve(model ?? string.Empty, visionFlags, weaponVisionFlags, ParachuteActive(update, entities));
+
+        return model is null && validated.Length == 0 ? null : validated;
+    }
+
+    /// <summary>
+    /// A wearable's model as its prop track is given it (`RecordProp`), for a corpse's gear (D283 group F): the wire's
+    /// `m_nModelIndex`, its creation model, then <see cref="Validated"/>.
+    /// </summary>
+    /// <param name="state">The wearable.</param>
+    /// <param name="wireModel">The wire's model, or null for none.</param>
+    /// <param name="creationModel">`m_nWorldModelIndex`, the model its creating update left.</param>
+    /// <param name="precache">The model precache.</param>
+    /// <param name="protocol">The demo's protocol.</param>
+    /// <param name="entities">The entities.</param>
+    /// <returns>
+    /// The model with no vision flag, or null for none, and the choices a corpse's gear is resolved among (as the track's
+    /// <c>Vision</c>), or null.
+    /// </returns>
+    internal static (string? Model, VisionModels? Vision) WornModel(
+        EntityState state, string? wireModel, string? creationModel, ModelPrecache precache, int protocol, EntityStateTable entities)
+    {
+        VisionModels? vision = VisionOf(
+            state, creationModel, translatesEachDraw: true, wearable: true, wireModel ?? string.Empty, precache, protocol, entities);
+        return (Validated(state, wireModel, vision, entities, 0, 0), vision);
+    }
+
+    /// <summary>Whether a B.A.S.E. Jumper's owner holds `TF_COND_PARACHUTE_ACTIVE` now; false for any other choices.</summary>
+    /// <param name="vision">The choices.</param>
+    /// <param name="entities">The entities.</param>
+    /// <returns>Whether the open pack is chosen.</returns>
+    internal static bool ParachuteActive(VisionModels vision, EntityStateTable entities) =>
+        vision.ParachuteOwner is { } wearer
+        && entities.TryGet(wearer, out EntityState? parachutist) && parachutist.Conditions().Has(ParachuteActiveCondition);
+
+    /// <summary>Whether an entity's owner holds `TF_COND_PARACHUTE_ACTIVE` now; null when its owner is not a player.</summary>
+    /// <param name="state">The entity, as a packet left it.</param>
+    /// <param name="entities">The entities, as the same packet left them.</param>
+    /// <returns>The owner's condition, or null.</returns>
+    internal static bool? OwnerParachuting(EntityState state, EntityStateTable entities) =>
+        !IsPlayer(state) && entities.Resolve(state.Integer(OwnerEntityProperty)) is { } owner
+            && entities.TryGet(owner, out EntityState? holder) && IsPlayer(holder)
+            ? holder.Conditions().Has(ParachuteActiveCondition)
+            : null;
+
+    /// <summary>
+    /// Notes whether a player holds `TF_COND_PARACHUTE_ACTIVE` as a frame's draws leave him: what his pack's next corpse
+    /// copies when no update in the corpse's frame validates it again (D283 group F, round 3 item 4).
+    /// </summary>
+    /// <param name="parachuting">The players who held it.</param>
+    /// <param name="player">The player.</param>
+    internal static void NoteParachute(HashSet<int> parachuting, EntityState player)
+    {
+        if (player.Conditions().Has(ParachuteActiveCondition))
+        {
+            parachuting.Add(player.EntityIndex);
+        }
+        else
+        {
+            parachuting.Remove(player.EntityIndex);
+        }
+    }
 
     /// <summary>
     /// What `ValidateModelIndex` will choose among at each draw of an entity, as this update left it (B873 review 6,
@@ -510,8 +641,9 @@ internal sealed class TfWeaponModels
     /// review 7, item 9d): a wire that later changes `m_nModelIndex` is overwritten at the next validate, so it is never
     /// drawn. **The fallback is the wire's `m_nModelIndex`** (review 7, item 9b): the base `ValidateModelIndex` ends in
     /// `SetModelByIndex( m_nModelIndex )` (`c_baseentity.cpp:2494-2532`), and an override sets the pointer only — so a
-    /// pickup validated under Pyro at an update draws its wire model again once the flag goes. **Not modelled**: the VR
-    /// headset's alternate model (`:457-471`, `m_bUsingVRHeadset` and the item's `GetPlayerDisplayModelAlt`), filed (B882).
+    /// pickup validated under Pyro at an update draws its wire model again once the flag goes. The VR headset's alternate
+    /// model (`:457-471`, `m_bUsingVRHeadset` and the item's `GetPlayerDisplayModelAlt`) is decided per frame in
+    /// `MomentScene.ValidateModels`, before the parachute and the translation, as the engine's branch order has it.
     /// </remarks>
     internal static VisionModels? VisionOf(
         EntityState state,
@@ -564,7 +696,7 @@ internal sealed class TfWeaponModels
 
         return halloween is null && pyro is null && rome is null && none is null && world is null && parachuteOwner is null
             ? null
-            : new VisionModels(halloween, pyro, rome, none, world, worldPyro, null, parachuteOwner, open, closed, wireModel);
+            : new VisionModels(halloween, pyro, rome, none, world, worldPyro, parachuteOwner, open, closed, wireModel);
     }
 
     /// <summary>
@@ -610,16 +742,64 @@ internal sealed class TfWeaponModels
     /// <summary>`VISION_MODE_ROME` (`shareddefs.h:987`), slot 3 (B873 review 6, item 5).</summary>
     private const int VisionModeRome = 3;
 
+    private const string ViewModelIndexProperty = "m_iViewModelIndex";
+
+    /// <summary>`C_TFWeaponBuilder` or `C_TFWeaponSapper` beneath it, whose `PostDataUpdate` sets the viewmodel at creation.</summary>
+    private static bool BuildsObjects(EntityState state) =>
+        string.Equals(state.ClassName, "CTFWeaponBuilder", StringComparison.Ordinal)
+        || string.Equals(state.ClassName, "CTFWeaponSapper", StringComparison.Ordinal);
+
+    /// <summary>`!pOwner->ShouldDrawThisPlayer()` for a weapon's owner, as far as the demo can say (B873).</summary>
+    /// <param name="owner">The owner's slot, resolved with its serial; null for none.</param>
+    /// <param name="entities">The entities as of this update.</param>
+    /// <param name="recorderSlot">The recorder's player slot, the POV demo's local player.</param>
+    /// <param name="isSourceTv">Whether the demo is a SourceTV recording.</param>
+    /// <returns>Whether the owner is seen in first person, so its weapon takes its viewmodel.</returns>
+    /// <remarks>
+    /// `ShouldDrawThisPlayer` is `!InFirstPersonView()` while `cl_first_person_uses_world_model` is 0, its default
+    /// (`c_baseplayer.cpp:1992-2011`). `InFirstPersonView`: the local player, or the one the local player watches
+    /// `OBS_MODE_IN_EYE`, when `LocalPlayerInFirstPersonView` — the local player's mode is `OBS_MODE_NONE` or
+    /// `OBS_MODE_IN_EYE` and the camera is not third person (`:1919-1986`). A null owner is no local player and no in-eye
+    /// target, so false. **What the demo cannot say, taken at its default and filed (B882)**: `input->CAM_IsThirdPerson()`
+    /// (the watcher's camera — a taunt's included), `m_Local.m_bForceLocalPlayerDraw`, the competitive match-summary
+    /// stage, the cvar; and a SourceTV demo, whose `GetObserverMode()` is the watcher's `HLTVCamera()->GetMode()`
+    /// (`:642-682`), takes every weapon's world model here.
+    ///
+    /// **The watched target is `m_hObserverTarget` resolved with its serial** (review 2, item 7), as `GetObserverTarget()`'s
+    /// `EHANDLE` is: a stale handle watches nobody.
+    ///
+    /// **A weapon with no owner** — *interpolated, not read*: `UpdateModelIndex` calls `pOwner->ShouldDrawThisPlayer()` on
+    /// `ToBasePlayer( GetOwner() )` with no null test (`tf_weaponbase.cpp:3467-3468`), undefined behaviour on a null owner.
+    /// Taken as the world-model branch, the answer `InFirstPersonView` gives anything that is neither the local player nor
+    /// the one it watches.
+    /// </remarks>
+    public static bool OwnerInFirstPerson(int? owner, EntityStateTable entities, int? recorderSlot, bool isSourceTv)
+    {
+        ArgumentNullException.ThrowIfNull(entities);
+        if (isSourceTv || owner is not { } holder || recorderSlot is not { } slot
+            || !entities.TryGet(slot + 1, out EntityState? local))
+        {
+            return false;
+        }
+
+        int mode = local.ObserverMode() ?? ObserverModes.None;
+
+        return holder == slot + 1
+            ? mode is ObserverModes.None or ObserverModes.InEye
+            : mode == ObserverModes.InEye && entities.Resolve(local.ObserverTargetHandle()) == holder;
+    }
+
     /// <summary>The B.A.S.E. Jumper's two packs, as `CTFWearable::GetWorldModelIndex` names them (`tf_item_wearable.cpp:475-476`).</summary>
     private const string ParachuteOpenModel = "models/workshop/weapons/c_models/c_paratooper_pack/c_paratrooper_pack_open.mdl";
 
     private const string ParachuteClosedModel = "models/workshop/weapons/c_models/c_paratooper_pack/c_paratrooper_pack.mdl";
 
     /// <summary>
-    /// `C_TFWeaponBuilder::PostDataUpdate` at creation, and what later updates do to it (B873 reviews 2-3).
+    /// `C_TFWeaponBuilder::PostDataUpdate` at creation, before its base (`c_tf_weapon_builder.cpp:175-190`), and what later
+    /// updates do to it (B873 reviews 2-3); nothing for any other weapon.
     /// </summary>
     /// <param name="call">The weapon's update.</param>
-    /// <param name="restatesViewModel">Whether this update carried `m_iViewModelIndex`.</param>
+    /// <param name="received">What this update received: a delta's wire, or a re-entry's baseline overlaid by its wire.</param>
     /// <remarks>
     /// **At `DATA_UPDATE_CREATED`**: `m_iViewModelIndex = CBaseEntity::PrecacheModel( GetViewModel( 0 ) )` for a non-empty
     /// name (`c_tf_weapon_builder.cpp:175-190`) — on the client `PrecacheModel` is `modelinfo->GetModelIndex( name )`
@@ -628,8 +808,14 @@ internal sealed class TfWeaponModels
     /// re-entry, which decodes the baseline and its delta whether or not the delta names the field (review 4, item 2; the
     /// review-3 wording, a re-entry "restating" the value, read the delta alone and was wrong).
     /// </remarks>
-    public static void NoteViewModel(ref WeaponCall call, bool restatesViewModel)
+    public static void NoteViewModel(ref WeaponCall call, IReadOnlyList<DecodedProperty> received)
     {
+        if (!BuildsObjects(call.State))
+        {
+            return;
+        }
+
+        bool restatesViewModel = Carries(received, ClientReads.CombatWeaponTable, ViewModelIndexProperty);
         if (call.State.JustCreated)
         {
             call.Track.CreatedViewModel = call.Context.Facts.CreatedViewModel(call.Question) is { Length: > 0 } name
@@ -668,7 +854,7 @@ internal sealed class TfWeaponModels
     /// </list>
     /// **Lookups are `modelinfo->GetModelIndex`** (<see cref="Index"/>); none of the hard-coded models is translated.
     /// </remarks>
-    private bool WorldModelIndex(ref WeaponCall call, EntityState weapon, ScenePropTrack? track, out string? model)
+    private bool WorldModelIndex(ref WeaponCall call, EntityState weapon, ClientEntity? track, out string? model)
     {
         ModelPrecache precache = call.Context.Precache;
 
@@ -735,7 +921,7 @@ internal sealed class TfWeaponModels
             {
                 // `pDisguiseWeapon->GetWorldModelIndex()`, virtual: its own class's overrides, its own cache.
                 return WorldModelIndex(
-                    ref call, disguiseWeapon, call.Context.Tracks.GetValueOrDefault(disguise), out model);
+                    ref call, disguiseWeapon, call.Context.StateOf(disguise), out model);
             }
         }
 
@@ -746,7 +932,7 @@ internal sealed class TfWeaponModels
 
     /// <summary>`m_iCachedModelIndex` of a weapon (`tf_weaponbase.cpp:3597-3607`): computed while it is 0, then kept.</summary>
     /// <remarks>
-    /// **Three states on the track** (<see cref="ScenePropTrack.CachedWorldModel"/>): null while it is 0 — the constructor's
+    /// **Three states on the entity** (<see cref="ClientEntity.CachedWorldModel"/>): null while it is 0 — the constructor's
     /// (`:335`), or an empty name's when the precache's entry 0 is "" — so it is asked again; "" for -1, kept for good; a
     /// path. `GetModelIndex` returns -1 for a name neither the precache, `DynamicModels` nor the client's own dynamic models
     /// hold (`engine.dll`, read 2026-11-27: `CModelInfoClient::GetModelIndex` is a lookup in each, no registration), so a
@@ -754,7 +940,7 @@ internal sealed class TfWeaponModels
     /// no answer at all, which leaves the cache at 0 to be asked next time — the build's own state, not the engine's.
     /// Asked once per update for <paramref name="call"/>'s own weapon, whichever of the two calls comes first.
     /// </remarks>
-    private static bool CachedWorldModel(ref WeaponCall call, EntityState weapon, ScenePropTrack? track, out string? cached)
+    private static bool CachedWorldModel(ref WeaponCall call, EntityState weapon, ClientEntity? track, out string? cached)
     {
         if (track?.CachedWorldModel is { } held)
         {
@@ -794,7 +980,7 @@ internal sealed class TfWeaponModels
     }
 
     /// <summary>Keeps a computed index unless it is 0 (an empty name's), and answers it.</summary>
-    private static bool Cache(ScenePropTrack? track, string? index, out string? cached)
+    private static bool Cache(ClientEntity? track, string? index, out string? cached)
     {
         if (index is not { Length: 0 } && track is not null)
         {
@@ -906,7 +1092,7 @@ internal sealed class TfWeaponModels
         IReadOnlyList<EconAttributeValue> forDemos = item.EconAttributes(EconAttributeList.NetworkedForDemos);
 
         return local.Count > 0 || forDemos.Count > 0
-            ? new EconAttributeWire(local, forDemos, DemoTimeline.ItemIdOf(item) != SceneItem.InvalidItemId)
+            ? new EconAttributeWire(local, forDemos, ItemFields.ItemIdOf(item) != SceneItem.InvalidItemId)
             : null;
     }
 
@@ -1025,7 +1211,7 @@ internal sealed class TfWeaponModels
 
     private const string ProvideOnActive = "provide_on_active";
 
-    private const string ContainerParityProperty = "DT_AttributeContainer.m_iReapplyProvisionParity";
+    internal const string ContainerParityProperty = "DT_AttributeContainer.m_iReapplyProvisionParity";
 
     /// <summary>A player's own manager's parity: keyed `DT_AttributeManager` on the wire (z1800's trace, review 6).</summary>
     private const string PlayerParityProperty = "DT_AttributeManager.m_iReapplyProvisionParity";
@@ -1081,22 +1267,28 @@ internal sealed class TfWeaponModels
 internal readonly record struct WeaponContext(
     EntityStateTable Entities,
     ModelPrecache Precache,
-    Dictionary<int, ScenePropTrack> Tracks,
     int Protocol,
     int? RecorderSlot,
     bool IsSourceTv,
     Func<string, string?> ServerConVar,
     IModelFacts Facts,
-    TfWeaponModels Weapons);
+    TfWeaponModels Weapons,
+    ClientEntityList? Host = null)
+{
+    /// <summary>Another weapon as the client holds it.</summary>
+    /// <param name="index">The weapon's entity index.</param>
+    /// <returns>Its entity; null for none.</returns>
+    public ClientEntity? StateOf(int index) => Host?.Get(index);
+}
 
 /// <summary>One TF weapon update: its inputs, and what it asked the install, so neither is asked twice (review 3, item 11).</summary>
-internal struct WeaponCall(EntityState state, ScenePropTrack track, int? owner, bool firstPerson, WeaponContext context)
+internal struct WeaponCall(EntityState state, ClientEntity track, int? owner, bool firstPerson, WeaponContext context)
 {
     /// <summary>The weapon.</summary>
     public EntityState State { get; } = state;
 
-    /// <summary>Its track.</summary>
-    public ScenePropTrack Track { get; } = track;
+    /// <summary>The weapon's client entity, which holds its model state.</summary>
+    public ClientEntity Track { get; } = track;
 
     /// <summary>`GetOwner()`'s slot, resolved with its serial.</summary>
     public int? Owner { get; } = owner;
@@ -1106,9 +1298,6 @@ internal struct WeaponCall(EntityState state, ScenePropTrack track, int? owner, 
 
     /// <summary>The recording.</summary>
     public WeaponContext Context { get; } = context;
-
-    /// <summary>The commands read through the packet that carried it (B873 review 13, item 1).</summary>
-    public int Read { get; init; }
 
     private WeaponModelQuestion? _question;
 

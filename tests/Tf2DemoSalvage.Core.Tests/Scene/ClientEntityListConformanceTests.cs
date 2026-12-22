@@ -42,14 +42,14 @@ public sealed class ClientEntityListConformanceTests
     public void PreDataUpdate_ASecondPacketInAFrame_KeepsTheFramesOldParent(bool frameBetween, int expected, bool teleported)
     {
         (ClientEntityList list, ClientEntity entity) = Created();
-        list.ProcessOnDataChangedEvents();
+        list.ProcessOnDataChangedEvents(Start.CurTime);
         ClientEntityList.PreDataUpdate(entity, created: false);
         entity.NetworkMoveParent = 7;
         list.PostDataUpdate(entity, created: false, Start);
 
         if (frameBetween)
         {
-            list.ProcessOnDataChangedEvents();
+            list.ProcessOnDataChangedEvents(Start.CurTime);
         }
 
         ClientEntityList.PreDataUpdate(entity, created: false);
@@ -77,6 +77,33 @@ public sealed class ClientEntityListConformanceTests
         list.Remove(3);
 
         (before, child.IsFollowingEntity).ShouldBe((true, false));
+    }
+
+    /// <summary>
+    /// `BaseInterpolatePart1` returns `INTERPOLATE_STOP` after `MoveToLastReceivedPosition()` for `IsFollowingEntity()`
+    /// (`c_baseentity.cpp:2845-2850`), before `Interp_Interpolate`: a bone-merged child of a held parent draws its last
+    /// received origin and leaves the list. The control, the same child with no move parent, blends and stays listed.
+    /// </summary>
+    [TestCase(true, 10f, false)]
+    [TestCase(false, 6f, true)]
+    public void InterpolateServerEntities_ABoneMergedFollower_DrawsItsLastReceivedOrigin(bool parented, float x, bool listed)
+    {
+        ClientEntityList list = new(_ => true);
+        ClientEntity parent = list.Create(3);
+        ClientEntityList.PreDataUpdate(parent, created: true);
+        list.PostDataUpdate(parent, created: true, Start);
+        ClientEntity child = list.Create(5);
+        ClientEntityList.PreDataUpdate(child, created: true);
+        child.BoneMergedWithoutMoveType = true;
+        child.NetworkMoveParent = parented ? 3 : ClientEntity.NoParent;
+        child.ResolvedMoveParent = parented ? 3 : ClientEntity.NoParent;
+        child.SimulationTime = 1f;
+        list.PostDataUpdate(child, created: true, Start);
+        Packet(list, child, 10f, 2f);
+
+        list.InterpolateServerEntities(new ClientFrameClock(1.7f, 0.1f, 2f), interpolate: true, extrapolate: false);
+
+        (child.Origin[0], list.InterpolationList.Count).ShouldBe((x, listed ? 1 : 0));
     }
 
     [Test]
@@ -146,6 +173,42 @@ public sealed class ClientEntityListConformanceTests
 
         entity.Origin[0].ShouldBe(10f);
         list.InterpolationList.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// A paused frame (B399, B944): `InterpolateServerEntities` with `s_bInterpolate` false (`c_baseentity.cpp:3226-3229`)
+    /// moves each entity on the interpolation list to its last received origin and angles (`:2843-2849`), a ragdoll render
+    /// effect excepted (`:3020-3027`), and leaves the rest. Held for the viewer's pause and given back before the next frame
+    /// (D279): the list and the interpolated values are as they were. The control: an entity off the list keeps its own.
+    /// </summary>
+    /// <param name="listed">Whether the entity is on the interpolation list.</param>
+    /// <param name="ragdoll">Whether it has the ragdoll render effect.</param>
+    /// <param name="heldX">Its drawn x while paused.</param>
+    /// <param name="heldYaw">Its drawn yaw while paused.</param>
+    [TestCase(true, false, 10f, 90f)]
+    [TestCase(true, true, 3f, 7f)]
+    [TestCase(false, false, 3f, 7f)]
+    public void HoldPaused_AnEntity_DrawsItsLastReceivedOnlyIfListedAndGivesItBack(bool listed, bool ragdoll, float heldX, float heldYaw)
+    {
+        (ClientEntityList list, ClientEntity entity) = Created();
+        Packet(list, entity, 10f, 2f);
+        if (!listed)
+        {
+            list.InterpolateServerEntities(new ClientFrameClock(2.5f, 0.1f, 2f), interpolate: true, extrapolate: false);
+        }
+
+        entity.IsRagdollRenderFx = ragdoll;
+        entity.Origin[0] = 3f;
+        entity.Angles[1] = 7f;
+        entity.NetworkAngles[1] = 90f;
+
+        list.HoldPaused();
+        list.HoldPaused();
+        (float X, float Yaw) paused = (entity.Origin[0], entity.Angles[1]);
+        list.ReleasePaused();
+
+        (paused, entity.Origin[0], entity.Angles[1], list.InterpolationList.Count)
+            .ShouldBe(((heldX, heldYaw), 3f, 7f, listed ? 1 : 0));
     }
 
     /// <summary>
@@ -229,6 +292,34 @@ public sealed class ClientEntityListConformanceTests
         list.InterpolateServerEntities(new ClientFrameClock(2.3f, 0.1f, 2.3f), interpolate: true, extrapolate: false);
 
         list.TeleportList.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// **A player's no-interpolation update resets at once** (B949): `C_BasePlayer::PostDataUpdate` ends `if (
+    /// engine->IsPaused() || bForceEFNoInterp ) ResetLatched();` (`c_baseplayer.cpp:957-961`). A second packet in the same
+    /// frame copies `m_ubInterpolationFrame` forward, so `ProcessTeleportList` drops him unreset (`c_baseentity.cpp:3067-3079`):
+    /// only the player's own reset leaves three copies of 50 under the 60. The control, any other entity, keeps the 10.
+    /// </summary>
+    /// <param name="player">Whether the entity is a player.</param>
+    /// <param name="third">The third newest X in the origin history.</param>
+    [TestCase(true, 50f)]
+    [TestCase(false, 10f)]
+    public void InterpolateServerEntities_ANoInterpolationUpdateThenAnotherInOneFrame_ResetsOnlyAPlayer(bool player, float third)
+    {
+        (ClientEntityList list, ClientEntity entity) = Created();
+        entity.IsPlayer = player;
+        Packet(list, entity, 10f, 2f);
+        ClientEntityList.PreDataUpdate(entity, created: false);
+        entity.NetworkOrigin[0] = 50f;
+        entity.SimulationTime = 3f;
+        entity.InterpolationFrame++;
+        list.PostDataUpdate(entity, created: false, new ClientFrameClock(3f, 0.1f, 3f));
+        Packet(list, entity, 60f, 4f);
+
+        list.InterpolateServerEntities(new ClientFrameClock(4.1f, 0.1f, 4f), interpolate: true, extrapolate: false);
+
+        InterpolatedVar origin = entity.WatcherOf(entity.Origin)!;
+        new[] { origin.ValuesAt(0)[0], origin.ValuesAt(1)[0], origin.ValuesAt(2)[0] }.ShouldBe([60f, 50f, third]);
     }
 
     [Test]

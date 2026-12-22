@@ -22,13 +22,13 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 ///
 /// **It exercises the whole decode**, not `EntityState` in isolation: the schema is written into a
 /// `dem_datatables`, the entity is encoded into a real `svc_PacketEntities` body, and
-/// `DemoTimeline.Build` reads the file back. A reader that decoded the bit but dropped it between
+/// `PlayedDemo.Build` reads the file back. A reader that decoded the bit but dropped it between
 /// `Ragdoll()` and `SceneRagdoll` would pass a property-level test and fail here.
 /// </remarks>
 public sealed class GoldRagdollSpecimenTests
 {
     [Test]
-    public void Build_ForACorpseThatTurnedToGold_CarriesTheFlagToTheTimeline()
+    public void Build_ForACorpseThatTurnedToGold_CarriesTheFlagToTheCorpse()
     {
         SceneRagdoll corpse = Only(Demo(gold: true, ice: false));
 
@@ -37,7 +37,7 @@ public sealed class GoldRagdollSpecimenTests
     }
 
     [Test]
-    public void Build_ForACorpseThatFroze_CarriesTheFlagToTheTimeline()
+    public void Build_ForACorpseThatFroze_CarriesTheFlagToTheCorpse()
     {
         SceneRagdoll corpse = Only(Demo(gold: false, ice: true));
 
@@ -62,11 +62,11 @@ public sealed class GoldRagdollSpecimenTests
     /// <summary>The one corpse the specimen contains.</summary>
     private static SceneRagdoll Only(byte[] demo)
     {
-        DemoTimeline timeline = DemoTimeline.Build(demo);
+        PlayedDemo played = PlayedDemo.Build(demo);
 
-        timeline.Corpses.Count.ShouldBe(1, "the specimen carries exactly one CTFRagdoll");
+        played.Corpses.Count.ShouldBe(1, "the specimen carries exactly one CTFRagdoll");
 
-        return timeline.Corpses[0];
+        return played.Corpses[0];
     }
 
     /// <summary>A demo whose single entity is a corpse with the given flags.</summary>

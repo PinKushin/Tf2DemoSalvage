@@ -9,7 +9,7 @@ public sealed class SceneTeamTests
     public void TeamsAt_RedAndBlue_ReadsScoreAndRoundsWon()
     {
         System.Collections.Generic.IReadOnlyList<SceneTeam> teams =
-            DemoTimeline.Build(SyntheticPlayer.DemoWithTeams(redScore: 3, blueScore: 5, redRoundsWon: 1, blueRoundsWon: 2))
+            PlayedDemo.Build(SyntheticPlayer.DemoWithTeams(redScore: 3, blueScore: 5, redRoundsWon: 1, blueRoundsWon: 2))
                 .TeamsAt(100);
 
         teams.ShouldContain(new SceneTeam(2) { Score = 3, RoundsWon = 1, Name = "Red" });
@@ -20,7 +20,7 @@ public sealed class SceneTeamTests
     public void TeamsAt_PlayerArraySent_ReadsEntityIndices()
     {
         System.Collections.Generic.IReadOnlyList<SceneTeam> teams =
-            DemoTimeline.Build(SyntheticPlayer.DemoWithTeams(
+            PlayedDemo.Build(SyntheticPlayer.DemoWithTeams(
                 redScore: 0,
                 blueScore: 0,
                 redPlayers: [4, 7],
@@ -33,6 +33,6 @@ public sealed class SceneTeamTests
 
     [Test]
     public void TeamsAt_NoTeamEntity_IsEmpty() =>
-        DemoTimeline.Build(SyntheticPlayer.Demo(new System.Collections.Generic.Dictionary<string, Tf2DemoSalvage.Core.Schema.PropertyValue>()))
+        PlayedDemo.Build(SyntheticPlayer.Demo(new System.Collections.Generic.Dictionary<string, Tf2DemoSalvage.Core.Schema.PropertyValue>()))
             .TeamsAt(66).ShouldBeEmpty();
 }

@@ -47,3 +47,92 @@ public readonly record struct SceneTrainWatcher(int Team, float Progress, int Sp
         return escort;
     }
 }
+
+/// <summary>
+/// `CTFHudEscort`'s two panels as the train watchers' client-side events leave them: each `CTeamTrainWatcher` against its
+/// own last state, as `OnDataChanged` compares (c_team_train_watcher.cpp), its events applied to the panels they reach: a
+/// team's, or both for team 0 (tf_hud_escort.cpp:879-881). A watcher no longer held is forgotten, so one made again starts
+/// from the constructor's values.
+/// </summary>
+public sealed class EscortPanels
+{
+    private const string TrainWatcherClass = "CTeamTrainWatcher";
+
+    /// <summary>`TF_TEAM_BLUE`.</summary>
+    public const int TeamBlue = 3;
+
+    private readonly Dictionary<int, SceneTrainWatcher> _last = [];
+    private readonly HashSet<int> _seen = [];
+
+    /// <summary>The red team's panel.</summary>
+    public SceneEscort Red { get; private set; }
+
+    /// <summary>The blue team's panel.</summary>
+    public SceneEscort Blue { get; private set; }
+
+    /// <summary>A team's panel, the default for any other team.</summary>
+    /// <param name="team">`m_nTeam`.</param>
+    /// <returns>The panel's state.</returns>
+    public SceneEscort For(int team) => team switch
+    {
+        SceneTeams.Red => Red,
+        TeamBlue => Blue,
+        _ => default,
+    };
+
+    /// <summary>Compares every watcher received with its last state and applies the events that follow.</summary>
+    /// <param name="entities">The entities as received.</param>
+    /// <param name="now">`gpGlobals->curtime` the events are stamped at.</param>
+    /// <returns>Which panels changed.</returns>
+    internal (bool Red, bool Blue) Note(EntityStateTable entities, float now)
+    {
+        bool red = false;
+        bool blue = false;
+
+        _seen.Clear();
+
+        foreach (EntityState watcher in entities.OfClass(TrainWatcherClass))
+        {
+            int team = watcher.Integer("DT_BaseEntity.m_iTeamNum") ?? 0;
+            SceneTrainWatcher received = new(
+                team,
+                watcher.Number("DT_TeamTrainWatcher.m_flTotalProgress") ?? -1f,
+                watcher.Integer("DT_TeamTrainWatcher.m_iTrainSpeedLevel") ?? -2,
+                watcher.Number("DT_TeamTrainWatcher.m_flRecedeTime") ?? -1f,
+                watcher.Integer("DT_TeamTrainWatcher.m_nNumCappers") ?? 0);
+
+            _seen.Add(watcher.EntityIndex);
+
+            SceneTrainWatcher old = _last.TryGetValue(watcher.EntityIndex, out SceneTrainWatcher was) ? was : SceneTrainWatcher.Created(team);
+
+            if (old == received)
+            {
+                continue;
+            }
+
+            _last[watcher.EntityIndex] = received;
+
+            if (team is 0 or SceneTeams.Red)
+            {
+                Red = received.Apply(old, Red, now);
+                red = true;
+            }
+
+            if (team is 0 or TeamBlue)
+            {
+                Blue = received.Apply(old, Blue, now);
+                blue = true;
+            }
+        }
+
+        foreach (int index in _last.Keys)
+        {
+            if (!_seen.Contains(index))
+            {
+                _last.Remove(index);
+            }
+        }
+
+        return (red, blue);
+    }
+}

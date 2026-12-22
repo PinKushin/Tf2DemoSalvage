@@ -19,22 +19,22 @@ public sealed class CorpusDecapitationTests
     [Test]
     public void Fill_DecapitationsOnBadlands_DrawAHeadlessBodyWhereTheBloodLooks()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("20171113_2240_cp_badlands_red_blu"));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo("20171113_2240_cp_badlands_red_blu"));
 
         List<int> decapitated =
         [
-            .. Enumerable.Range(0, timeline.Corpses.Count)
-                .Where(index => !timeline.Corpses[index].Gib && RagdollProps.IsDecapitation(timeline.Corpses[index])),
+            .. Enumerable.Range(0, played.Corpses.Count)
+                .Where(index => !played.Corpses[index].Gib && RagdollProps.IsDecapitation(played.Corpses[index])),
         ];
 
         decapitated.Count.ShouldBe(7);
 
         foreach (int index in decapitated)
         {
-            SceneRagdoll corpse = timeline.Corpses[index];
+            SceneRagdoll corpse = played.Corpses[index];
             List<SceneProp> scene = [];
 
-            RagdollProps.Fill(timeline.Corpses, corpse.FirstTick + 13, playerClass => $"models/b762/{playerClass}.mdl", scene);
+            RagdollProps.Fill(played.Corpses, corpse.FirstTick + 13, playerClass => $"models/b762/{playerClass}.mdl", scene);
 
             SceneProp body = scene.Single(prop =>
                 prop.ClassName == RagdollProps.RagdollClassName && prop.EntityIndex == RagdollProps.FirstCorpseEntityIndex + index);

@@ -1,797 +1,95 @@
 using System;
 using System.Collections.Generic;
 
-using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
 
-/// <summary>Where the players and props at a moment come from.</summary>
+/// <summary>The scene the client holds now: its players, its props and what the draw asks of them.</summary>
 /// <remarks>
-/// **The third of these, and deliberately the same shape as the other two.** `IEyeSource` supplies
-/// the first-person camera and `IViewmodelSource` the held weapon; both are implemented over a
-/// `DemoTimeline` and set when a demo opens. This one supplies the scene's contents.
+/// **Nothing here takes a tick, because the engine's client has only now** (D283): <see cref="Run"/> plays to a moment and
+/// every other member reads what stands there. An interface so a test can hand the draw a scene without a demo; the
+/// production source is <see cref="DemoMoments"/>.
 ///
-/// **It exists because a `DemoTimeline` cannot be constructed in a test.** Its constructor is
-/// private and `Build` takes the bytes of a real file, so anything that samples one directly can
-/// only be exercised by shipping a demo into the test project — which is why the sampling sat
-/// untested inside `MainForm.ShowMoment` for as long as it did.
-///
-/// **Buffers are passed in rather than returned**, matching `DemoTimeline`'s own signatures: a
-/// moment is rebuilt every frame while playing, and returning fresh lists would allocate two per
-/// frame for the garbage collector to find again.
+/// **Buffers are passed in rather than returned**: a moment is rebuilt every frame.
 /// </remarks>
 public interface IMomentSource
 {
-    /// <summary>Seconds per tick, as the recording server ran.</summary>
-    /// <remarks>
-    /// **A server setting rather than a constant.** A box left at its default runs 33 where a
-    /// configured one runs 66, and interpolating at the wrong rate reads as a slow or fast server
-    /// rather than as a defect.
-    /// </remarks>
+    /// <summary>Seconds per tick, as the recording server ran: a server setting, not a constant.</summary>
     public float IntervalPerTick { get; }
 
-    /// <summary>Fills a buffer with the players at a moment, fraction included.</summary>
+    /// <summary>Plays to the moment a frame shows. A source with one fixed scene has nothing to do.</summary>
     /// <param name="tick">The moment, which may fall between ticks.</param>
+    /// <param name="playing">False while the viewer pauses, which holds the frame drawn (B399, D279).</param>
+    public void Run(double tick, bool playing)
+    {
+    }
+
+    /// <summary>Fills a buffer with the players the client holds.</summary>
     /// <param name="into">The buffer to fill; cleared first.</param>
-    /// <param name="interpolating">
-    /// <c>C_BaseEntity::IsInterpolationEnabled()</c>, which a paused client clears
-    /// (`c_baseentity.cpp:3226`) so every entity draws its last received position (B399).
-    /// </param>
-    public void PlayersAt(
-        double tick, ICollection<ScenePlayer> into, bool interpolating = true);
+    public void PlayersInto(IList<ScenePlayer> into);
 
-    /// <summary>One player at an earlier moment, for the seek scan that recovers when his activity began (D233).</summary>
-    /// <param name="tick">The moment.</param>
-    /// <param name="entityIndex">The player.</param>
-    /// <returns>The player as playback samples him, or null when the moment lists no such player.</returns>
-    /// <remarks>
-    /// **Must not disturb <see cref="PlayersAt"/>**, which the scan runs between two calls of: the production source keeps
-    /// per-frame caches keyed on the last tick asked. The default samples through it for a source that keeps none.
-    /// </remarks>
-    public ScenePlayer? ActivityPlayerAt(double tick, int entityIndex)
-    {
-        List<ScenePlayer> players = [];
-        PlayersAt(tick, players);
-        return players.Find(player => player.EntityIndex == entityIndex);
-    }
-
-    /// <summary><c>FRAME_START</c>: the frame about to be sampled had read the recording through this tick (B860).</summary>
-    /// <param name="lastRead">The tick the previous frame was drawn at, or negative infinity after a jump.</param>
-    /// <param name="frameTick">The tick this frame draws; a sample at any other tick is not this frame's.</param>
-    /// <remarks>A source with no interpolation delay that changes has nothing to do.</remarks>
-    public void FrameStart(double lastRead, double frameTick)
-    {
-    }
-
-    /// <summary>The players' feet as the frames so far turned them, copied for a seek's checkpoint (D270); null for none carried.</summary>
-    /// <returns>The copy, or null.</returns>
-    public SavedFeet? SaveFeet() => null;
-
-    /// <summary>The feet put back as a checkpoint kept them, or forgotten for null (D270).</summary>
-    /// <param name="saved">The checkpoint's feet, or null.</param>
-    public void RestoreFeet(SavedFeet? saved)
-    {
-    }
-
-    /// <summary>Fills a buffer with the props at a moment, fraction included.</summary>
-    /// <param name="tick">The moment, which may fall between ticks.</param>
+    /// <summary>Fills a buffer with the props the client draws.</summary>
     /// <param name="into">The buffer to fill; cleared first.</param>
-    /// <param name="viewEntity">
-    /// <c>render-&gt;GetViewEntity()</c> — the one clause of <c>ShouldInterpolate</c> a recording cannot
-    /// answer for itself (B385). The other three are the source's, because <c>IsVisible()</c> is
-    /// leaf-system membership rather than anything the renderer decides.
-    /// </param>
-    /// <param name="interpolating">
-    /// False while paused, per <see cref="PlayersAt"/> — the engine's flag is one global, so props
-    /// and players hold together (B399).
-    /// </param>
-    public void PropsAt(
-        double tick,
-        ICollection<SceneProp> into,
-        int? viewEntity = null,
-        bool interpolating = true);
+    public void PropsInto(IList<SceneProp> into);
 
-    /// <summary>Which entities a drawn frame set bones up for (B878), told after that frame was posed.</summary>
-    /// <param name="entities">Their indices.</param>
-    /// <param name="tick">The frame's tick.</param>
+    /// <summary>The round the game rules are in, or null when the demo does not say.</summary>
     /// <remarks>
-    /// **The engine sets bones up on demand, so which updates reset a cycle history depends on what was drawn**
-    /// (`docs/RISKS.md` B878). A source with no cycle histories has nothing to do.
+    /// A spawn's team wall is drawn to nobody once the round is won (<c>c_func_respawnroom.cpp:47</c>). Every pre-2009
+    /// specimen carries no game rules entity at all.
     /// </remarks>
-    public void BonesSetUp(IReadOnlySet<int> entities, double tick)
-    {
-    }
-
-    /// <summary>The round the game rules were in, or null when the demo does not say.</summary>
-    /// <param name="tick">The moment being shown.</param>
-    /// <returns><c>m_iRoundState</c>; <c>GR_STATE_TEAM_WIN</c> is 5.</returns>
-    /// <remarks>
-    /// **Asked because two drawing rules need it and neither can derive it.** A spawn's team wall
-    /// is drawn to nobody once the round is won (<c>c_func_respawnroom.cpp:47</c>). Null is "the
-    /// demo did not say" rather than a state — every pre-2009 era specimen carries no game rules
-    /// entity at all.
-    /// </remarks>
-    public int? RoundStateAt(double tick);
-
-    /// <summary>The holiday half of the local player's `GetVisionFilterFlags` (c_tf_player.cpp:8090-8095) at a tick.</summary>
-    /// <param name="tick">The moment being shown.</param>
-    /// <returns>`TF_VISION_FILTER_HALLOWEEN` (2) during Halloween or a full moon, else 0.</returns>
-    public int HolidayVisionFlagsAt(double tick) => 0;
+    public int? RoundState => null;
 
     /// <summary>
-    /// The local player's vision flags for the frame drawing a tick, the watcher's `tf_spectate_pyrovision` read now (B873
-    /// review 6, items 2-3); null for a source with no recording.
+    /// The holiday half of the local player's `GetVisionFilterFlags` (c_tf_player.cpp:8090-8095):
+    /// `TF_VISION_FILTER_HALLOWEEN` (2) during Halloween or a full moon, else 0.
     /// </summary>
-    /// <param name="frameRead">
-    /// The tick the frame had read through before its own packets (`FRAME_START`, B860): a packet above it is this frame's,
-    /// which draws with that packet's receiving flags (B873 review 7, item 9c).
-    /// </param>
-    /// <param name="tick">The moment being drawn; asked once per drawn frame, in playback order.</param>
-    /// <param name="hostFrame">The host frame showing it (B873 review 14, item 1); null outside one.</param>
-    /// <returns>The frame's flags, or null.</returns>
-    public VisionFrame? VisionFrameAt(double frameRead, double tick, long? hostFrame = null) => null;
+    public int HolidayVisionFlags => 0;
 
     /// <summary>
-    /// The local player's vision flags a game event found on the playthrough one frame a tick — for the events a seek's HUD
-    /// hears from a window it did not play: a rewind's, a forward skip's, a cold seek's (D270, above Valve; B876).
+    /// The render's <c>g_nLocalPlayerVisionFlags</c> and <c>g_nLocalPlayerVisionFlagsWeaponsCheck</c>; null before the
+    /// install's facts are known.
     /// </summary>
-    /// <param name="fired">The event.</param>
-    /// <returns>`g_nLocalPlayerVisionFlags` as the frame drawing the tick before it left them; null for a source with no recording.</returns>
-    public int? VisionPlayedBefore(SceneGameEvent fired) => null;
+    public (int Vision, int WeaponVision)? Vision => null;
 
-    /// <summary>`m_halloweenScenario` at a tick (<see cref="SceneGameRules.HalloweenScenario"/>); 0 with no game rules.</summary>
-    /// <param name="tick">The moment being shown.</param>
-    /// <returns>The scenario; 4 is Hightower.</returns>
-    public int HalloweenScenarioAt(double tick) => 0;
+    /// <summary>`m_halloweenScenario` (<see cref="SceneGameRules.HalloweenScenario"/>); 0 with no game rules, 4 is Hightower.</summary>
+    public int HalloweenScenario => 0;
 
-    /// <summary>The player the demo was recorded from, or null for a SourceTV recording.</summary>
-    /// <remarks>
-    /// **Asked because the viewer of a demo IS its recorder, and one drawing rule turns on that**
-    /// (B354). `CEconEntity::ShouldHideForVisionFilterFlags` (<c>econ_entity.cpp:1812</c>) hides a
-    /// Pyroland item from anyone without Pyrovision, and the vision it asks about is the local
-    /// player's — which during playback is whoever recorded the demo.
-    ///
-    /// **Not a tick function, unlike the round.** The recorder is a property of the file.
-    /// </remarks>
-    public int? Recorder { get; }
+    /// <summary>The local player: whoever recorded the demo, SourceTV's own client included; null before a map is up (B354).</summary>
+    public int? Recorder => null;
 
-    /// <summary>The server's clock at a moment, in seconds — `gpGlobals->curtime` for a networked server time.</summary>
-    /// <param name="tick">The demo tick, fractional while playing.</param>
-    /// <returns>The demo's own clock where it carries no server tick.</returns>
-    public float ServerTimeAt(double tick) => (float)(tick * IntervalPerTick);
+    /// <summary>`gpGlobals->curtime`.</summary>
+    public float ServerTime => 0f;
 
-    /// <summary>The client's clocks the recording's packets ran (<see cref="MomentInfo.Clock"/>); one that never lags for a source with none.</summary>
+    /// <summary>The client's clocks as its packets ran them (<see cref="MomentInfo.Clock"/>).</summary>
     public ClientClock Clock => ClientClock.None;
 
-    /// <summary>The local player's charge-glow cool-down at a moment (<see cref="LocalChargeGlow"/>); none for a source with no recording.</summary>
-    /// <param name="tick">The demo tick, fractional while playing.</param>
-    /// <param name="weaponCrits">`IsCritBoosted`'s active-weapon branches, or null.</param>
-    /// <returns>The cool-down's `flGlow`, or null.</returns>
-    public float? LocalChargeGlowAt(double tick, Func<ScenePlayer, bool>? weaponCrits) => null;
+    /// <summary>The local player's charge-glow cool-down (<see cref="Core.Scene.LocalChargeGlow"/>), or null.</summary>
+    public float? LocalChargeGlow => null;
 
-    /// <summary>A no-draw entity's prop at a moment, such as a holstered weapon, which the props leave out; none for a source with no recording.</summary>
+    /// <summary>A no-draw entity's prop, such as a holstered weapon, which the props leave out.</summary>
     /// <param name="entity">The entity's slot.</param>
-    /// <param name="tick">The demo tick, fractional while playing.</param>
     /// <returns>Its prop, hidden, or null when nothing occupies the slot.</returns>
-    public SceneProp? HiddenPropAt(int entity, double tick) => null;
+    public SceneProp? HiddenProp(int entity) => null;
 
-    /// <summary>
-    /// The viewer's own pause as the next samples read it (<c>DemoTimeline.ViewerResumedAt</c>; B880 review 15, item 7);
-    /// nothing for a source that does not interpolate.
-    /// </summary>
-    /// <param name="resumedAt">
-    /// The tick after the viewer's last paused frame, or null (review 16, item 3b): that frame is <c>resumedAt − 1</c>.
-    /// </param>
-    public void ViewerPause(int? resumedAt)
-    {
-    }
+    /// <summary>The model an entity names, drawn or not (D283 group D).</summary>
+    /// <param name="entity">The entity's slot.</param>
+    /// <returns>The model path, or null when nothing occupies the slot.</returns>
+    public string? ModelOf(int entity) => null;
 
-    /// <summary>The players out of the PVS at a moment, which no one draws and `UpdateLookAt` still finds (B725).</summary>
-    /// <param name="tick">The moment being shown.</param>
-    /// <returns>Each one's index, last origin and life; empty for a source that keeps none.</returns>
-    public IReadOnlyList<SceneDormantPlayer> DormantPlayersAt(double tick) => [];
+    /// <summary>A player as his last packet left him, in the PVS or out of it (B69).</summary>
+    /// <param name="entity">The player's slot.</param>
+    /// <returns>The player, or null when the slot holds none.</returns>
+    public ScenePlayer? LastReceived(int entity) => null;
 
-    /// <summary>Whether an entity is dormant at a moment — out of the snapshot, still on the client (<c>IsDormant()</c>).</summary>
+    /// <summary>Every precache arrival the recording carries, in read order (D283 group D).</summary>
+    public IReadOnlyList<PrecacheArrival> Precached => [];
+
+    /// <summary>The players out of the PVS, which no one draws and `UpdateLookAt` still finds (B725).</summary>
+    public IReadOnlyList<SceneDormantPlayer> DormantPlayers => [];
+
+    /// <summary>Whether an entity is dormant: out of the snapshot, still on the client (<c>IsDormant()</c>).</summary>
     /// <param name="entity">The entity.</param>
-    /// <param name="tick">The moment being shown.</param>
-    /// <returns>False for a source that keeps no dormancy.</returns>
-    public bool IsDormantAt(int entity, double tick) => false;
-
-    /// <summary>The tick an entity's dormant spell holding a moment began, or null when awake (B69 review 6).</summary>
-    /// <param name="entity">The entity.</param>
-    /// <param name="tick">The moment being shown.</param>
-    /// <returns>Null for a source that keeps no dormancy.</returns>
-    public int? DormantSinceAt(int entity, double tick) => null;
-
-    /// <summary>Tells the source what an entity's model says about its pose parameters.</summary>
-    /// <param name="entityIndex">The entity whose model has been resolved.</param>
-    /// <param name="looping">Which of its pose parameters wrap, by index.</param>
-    /// <remarks>
-    /// **This is <c>C_BaseAnimating::OnNewModel</c>'s pose-parameter half** — the engine walks the
-    /// studio header there and calls <c>m_iv_flPoseParameter.SetLooping( Pose.loop != 0.0f, i )</c>
-    /// (<c>c_baseanimating.cpp:1130</c>), teaching the interpolator which elements may not be
-    /// blended the short way. It has to be told rather than to look, because only the model knows
-    /// and the interpolation happens where models cannot be opened.
-    ///
-    /// **The direction of the call is what makes it worth having on this interface.** Everything
-    /// else here is the presenter ASKING the demo for a moment; this is the one fact that travels
-    /// the other way, and it exists because a wrapping parameter interpolated the plain way sweeps
-    /// the long way round — for a sentry crossing due south, 358 degrees backwards over an
-    /// interpolation window.
-    /// </remarks>
-    /// <param name="staticProp">
-    /// Whether the model carries <c>STUDIOHDR_FLAGS_STATIC_PROP</c>, which exempts it from the cycle
-    /// history's reset on a new sequence (<c>c_baseanimating.cpp:4740</c>). It travels the same way and
-    /// for the same reason: only the model says it.
-    /// </param>
-    /// <param name="sequenceLoops">
-    /// Whether a sequence of the model loops — <c>IsSequenceLooping</c>, which <c>Interpolate</c> sets the cycle
-    /// interpolator's flag from every frame (<c>c_baseanimating.cpp:4471-4472</c>, B726). Null is the engine's no-model
-    /// answer: nothing loops (<c>game/shared/animation.cpp:572-580</c>).
-    /// </param>
-    public void OnNewModel(
-        int entityIndex, IReadOnlyList<bool> looping, bool staticProp, Func<int, bool>? sequenceLoops = null);
-}
-
-/// <summary>A demo's timeline, as a moment source.</summary>
-/// <param name="timeline">The decoded demo.</param>
-/// <remarks>
-/// **The production implementation, and it is a pass-through by design** — the same shape as
-/// `TimelineEyes` and `TimelineViewmodels`. Everything interesting is in `DemoTimeline`; this only
-/// names which of its many questions the scene asks.
-/// </remarks>
-public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
-{
-    /// <summary>
-    /// Where the class table a corpse's model is derived from comes from, or null to draw none.
-    /// </summary>
-    /// <remarks>
-    /// **A corpse is the one thing in the scene whose model is not in the demo** — `DT_TFRagdoll` is
-    /// `NOBASE` and sends no model index, so the client derives the path from `m_iClass` through the
-    /// game's own `scripts/playerclasses/*.txt` (`c_tf_player.cpp:689-696`). That needs the install,
-    /// which `DemoTimeline` deliberately does not have.
-    ///
-    /// **Read per call rather than captured, because the install arrives on its own schedule.**
-    /// `PlayerAppearances` exists for exactly this and already says why: *"Two settable properties,
-    /// because there are genuinely two lifecycles"* — the demo can open before the archives or after
-    /// them. Taking `Game.Classes` once, here, would cache whichever half happened to be missing at
-    /// construction, and a demo opened first would show no corpses for its whole life.
-    ///
-    /// **Null draws nothing, and that is the honest answer rather than a fallback.** With no game
-    /// folder there is no way to know which model a class wears — guessing `models/player/spy.mdl`
-    /// from the class name would be this project inventing a path that the era it is decoding may
-    /// not even use.
-    /// </remarks>
-    /// <remarks>
-    /// **A supplier rather than the holder, which is Interface Segregation doing real work here.**
-    /// What this needs is "a class table when one exists"; taking `PlayerAppearances` would drag in
-    /// the weapon roles, the timeline and the log, and would make every test of the corpse wiring
-    /// require a TF2 install to construct a `GameContent`. Production passes
-    /// <c>() =&gt; appearances.Game?.Classes?.Model</c>, which is the same per-call read.
-    /// </remarks>
-    public Func<Func<int, string?>?>? ClassModels { get; set; }
-
-    /// <summary>
-    /// Where the econ item schema comes from, for the two wearable skips that need it.
-    /// </summary>
-    /// <remarks>
-    /// **A supplier, and read per call, for the same reason <see cref="ClassModels"/> is** — the
-    /// archives open on their own schedule and a demo opened first would otherwise keep a null
-    /// schema for its whole life, quietly drawing cosmetics the engine drops.
-    /// </remarks>
-    public Func<ItemSchema?>? Items { get; set; }
-
-    /// <summary>Which entities the cull accepted last frame, for the corpse fade only (B385).</summary>
-    /// <remarks>
-    /// **A different question from the interpolation list, and separating them is the point.** This was
-    /// the same set — `MomentScene.PosedEntities` — serving both, and only one of the two ever wanted
-    /// it. `ShouldInterpolate` asks `IsVisible()`, which is leaf-system membership and involves no
-    /// frustum at all; the corpse fade asks `C_TFRagdoll::IsRagdollVisible`, which is
-    /// <c>engine-&gt;IsBoxInViewCluster</c> and then <c>engine-&gt;CullBox</c> around a ±1 box at the
-    /// corpse's origin (`c_tf_player.cpp:1350`). A frustum is exactly what that one needs, so it keeps
-    /// getting one and the sampler stops getting one.
-    ///
-    /// **Still the PREVIOUS frame's cull, which the engine's is not** — `IsRagdollVisible` runs live in
-    /// `ClientThink`. Filed as the remaining divergence in B385 rather than papered over: a corpse in
-    /// its last second could expire one frame late.
-    ///
-    /// **A supplier read per call, for the same reason <see cref="ClassModels"/> is.** Null means no
-    /// renderer has reported yet, and every corpse then fades on the long unseen timer, which is the
-    /// answer a headless caller should get.
-    /// </remarks>
-    public Func<IReadOnlySet<int>?>? InView { get; set; }
-
-    /// <summary>Where a model's <c>break</c> pieces come from — its gib list (B371).</summary>
-    /// <remarks>
-    /// **A supplier read per call, for the same reason <see cref="ClassModels"/> is**: the model
-    /// carrying the list is opened on the archives' own schedule, so a source bound once would hold
-    /// an empty answer for the life of the demo. Null until the renderer sets it, which is the
-    /// state in which a gibbed corpse draws nothing at all.
-    /// </remarks>
-    public Func<string, IReadOnlyList<PhysicsBreakPiece>>? Gibs { get; set; }
-
-    /// <summary>What each worn item hides, for a corpse's own <c>m_nBody</c> (B395).</summary>
-    /// <remarks>
-    /// **Read per call, for the reason every other supplier here is**: the item schema arrives with
-    /// the archives, long after a demo can be opened, so a source given a table at construction
-    /// would answer "no cosmetics hide anything" for the life of the demo. Null is the no-install
-    /// answer and draws every part's first alternative.
-    /// </remarks>
-    public Func<IPlayerAppearance?>? Appearance { get; set; }
-
-    /// <summary>The class model's part table, which turns a bodygroup name into an index.</summary>
-    /// <remarks>
-    /// **Its own supplier rather than a second use of <see cref="Appearance"/>**, because the two
-    /// come from different owners on different clocks: the schema belongs to the install and the
-    /// part table to the loaded model, exactly the split <see cref="Gibs"/> exists for.
-    /// </remarks>
-    public Func<IModelBodygroups?>? Bodygroups { get; set; }
-
-    /// <summary>The arrows bolts left standing, which the map load finds (B415); null before a map is read.</summary>
-    /// <remarks>A supplier read per call, for the reason every other one here is: the map is read on its own schedule.</remarks>
-    public Func<IReadOnlyList<StuckArrow>?>? Arrows { get; set; }
-
-    /// <summary>The watcher's own cvars, read each frame — `tf_spectate_pyrovision` (B873 review 6, item 3); null for defaults.</summary>
-    public Func<string, string?>? WatcherConVar { get; set; }
-
-    /// <summary>`tf_spectate_pyrovision` as each update was played, for a TF weapon's translation (B873 review 6, item 3).</summary>
-    private readonly ConVarPlayback _spectatePyrovision = new();
-
-    /// <summary>The renders this source's playback made, for a test of the whole frame path (B873 review 13c).</summary>
-    internal ConVarPlayback Played => _spectatePyrovision;
-
-    /// <inheritdoc />
-    /// <remarks>
-    /// The cvar is read every frame, as `GetVisionFilterFlags` reads it (`c_tf_player.cpp:8083`): a console change takes
-    /// effect at the next frame, with no decode (B873 review 6, item 3; review 5's re-decode is gone).
-    /// </remarks>
-    public VisionFrame? VisionFrameAt(double frameRead, double tick, long? hostFrame = null)
-    {
-        // A timeline built without the install's facts computed no flags: no frame, so the scene falls back to the holiday.
-        if (!timeline.LocalVision.Computed)
-        {
-            return null;
-        }
-
-        bool spectatePyrovision = LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision));
-
-        return timeline.LocalVision.FrameAt(frameRead, tick, spectatePyrovision, _spectatePyrovision, hostFrame);
-    }
-
-    /// <inheritdoc />
-    /// <remarks>The cvar as read now, as a played frame's events find it.</remarks>
-    public int? VisionPlayedBefore(SceneGameEvent fired)
-    {
-        ArgumentNullException.ThrowIfNull(fired);
-
-        return timeline.LocalVision.Computed
-            ? timeline.LocalVision.PlayedBefore(fired.Tick, _playthrough).With(LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision))).Vision
-            : null;
-    }
-
-    /// <summary>The playthrough's renders, never drawn: what a seek's HUD events found (B876).</summary>
-    private readonly ConVarPlayback _playthrough = new();
-
-    private const string SpectatePyrovision = "tf_spectate_pyrovision";
-
-    /// <summary>The viewer's demo player, whose viewpoint places a point-of-view demo's recorder (B56, B442).</summary>
-    /// <remarks>
-    /// The same instance <c>TimelineEyes</c> holds, so the camera and the recorder's body read one
-    /// <c>InterpolateViewpoint</c> per frame, as the engine's single <c>demoplayer</c> does. Null draws the
-    /// recorder on his networked track like anyone else.
-    /// </remarks>
-    public DemoPlayer? Player { get; init; }
-
-    /// <summary>
-    /// The demo player being rebuilt as TF2's (D283), whose host draws the classes in <see cref="PlayedClasses"/>; null
-    /// draws every class off the timeline.
-    /// </summary>
-    public DemoPlayback? Playback { get; init; }
-
-    /// <summary>
-    /// The transport's count of jumps (a seek, a scrub, a load: <c>PlaybackPresenter.Jumps</c>), read each frame: a change
-    /// makes the frame a jump, which <see cref="Playback"/> replays to, where a played frame is one frame (B931). Null plays
-    /// every frame.
-    /// </summary>
-    public Func<int>? Jumps { get; init; }
-
-    /// <summary>The jump count when the last frame landed: a jump that waits on the walk is not taken until it lands.</summary>
-    private int _jumps;
-
-    /// <summary>The classes <see cref="Playback"/> draws: doors first (D283 step 5); the rest move over in step 6.</summary>
-    public IReadOnlySet<string> PlayedClasses { get; init; } = new HashSet<string>(StringComparer.Ordinal) { SolidBrushEntities.DoorClass };
-
-    /// <summary>
-    /// Runs <see cref="Playback"/> to the drawn tick and moves each played class's prop to where its host entity is drawn.
-    /// A paused frame keeps the timeline's: it draws the last received position (B399), which the host does not model yet.
-    /// </summary>
-    private void Play(double tick, ICollection<SceneProp> into, bool interpolating)
-    {
-        if (!interpolating || Playback is not { } playback || into is not IList<SceneProp> drawn)
-        {
-            return;
-        }
-
-        // A jump (a seek, a scrub, a load) since the frame that last landed replays; a played frame is one frame (B931). A
-        // jump the walk ahead has yet to reach keeps the timeline's props until it does (D284), and stays a jump until then:
-        // taken as landed while waiting, the next frame would run the whole distance as one frame (B931 review 1).
-        int jumps = Jumps?.Invoke() ?? 0;
-        if (!playback.AdvanceTo(tick, jumps != _jumps))
-        {
-            return;
-        }
-
-        _jumps = jumps;
-
-        for (int index = drawn.Count - 1; index >= 0; index--)
-        {
-            SceneProp prop = drawn[index];
-            if (!PlayedClasses.Contains(prop.ClassName))
-            {
-                continue;
-            }
-
-            // The host is the client's entity list: no entity of the prop's class at its index is nothing for TF2 to draw,
-            // whatever the timeline's track holds (f12 `cp_process`: door 428's index taken by a `CSceneEntity` at 34486).
-            if (playback.Host.Table?.TryGet(prop.EntityIndex, out EntityState? state) == true &&
-                string.Equals(state.ClassName, prop.ClassName, StringComparison.Ordinal) &&
-                playback.Host.Entities?.Get(prop.EntityIndex) is { } entity)
-            {
-                drawn[index] = prop with { Pose = entity.Placed(prop.Pose) };
-            }
-            else
-            {
-                drawn.RemoveAt(index);
-            }
-        }
-    }
-
-    /// <summary>Every drawn player's anim-state feet, turned per frame: the recorder's from the viewpoint (B450), the rest from their drawn eyes (B750).</summary>
-    private readonly PlayerFeet _playerFeet = new();
-
-    /// <inheritdoc />
-    public float IntervalPerTick => timeline.IntervalPerTick;
-
-    /// <summary>Prediction of the recorder's velocity (D205); null leaves him on the networked one.</summary>
-    public Prediction.RecorderPrediction? Prediction { get; init; }
-
-    /// <inheritdoc />
-    public void PlayersAt(
-        double tick, ICollection<ScenePlayer> into, bool interpolating = true) =>
-        timeline.PlayersAt(
-            tick, into, interpolating, Player?.InterpolateViewpoint(tick), _playerFeet, Prediction?.MotionAt(tick), Clock);
-
-    /// <inheritdoc />
-    /// <remarks>
-    /// The timeline's own sampler, never the viewpoint, prediction or carried feet <see cref="PlayersAt"/> reads, whose
-    /// caches the scan would reset. **A viewed recorder still moves as the frame moves him** (B584, batch-31 review 7):
-    /// his speed is <c>LocalPlayer</c>'s, from the cache-free <see cref="Prediction.RecorderPrediction.VelocityThrough"/>
-    /// or the networked velocity, and whether he is viewed is <see cref="DemoPlayer.ViewsAt"/>; read off his track
-    /// instead, the scan judged him on differenced positions and could break an activity the frame never left. One
-    /// movement prediction per recorder probe: 14 ms of a seek on a POV match, mean, and 102 ms at the 2048-tick cap
-    /// (measurements/2026-10-26-pov-recorder-seek-scan.md) — OPEN, B602.
-    /// </remarks>
-    public ScenePlayer? ActivityPlayerAt(double tick, int entityIndex)
-    {
-        int whole = (int)Math.Floor(tick);
-
-        return entityIndex == timeline.RecorderEntityIndex && Player?.ViewsAt(whole) == true
-            ? timeline.PlayerAt(tick, entityIndex, recorderViewed: true, Prediction?.VelocityThrough(whole))
-            : timeline.PlayerAt(tick, entityIndex);
-    }
-
-    /// <inheritdoc />
-    public void FrameStart(double lastRead, double frameTick) => timeline.FrameStart(lastRead, frameTick);
-
-    /// <inheritdoc/>
-    public SavedFeet? SaveFeet() => _playerFeet.Save();
-
-    /// <inheritdoc/>
-    /// <remarks>
-    /// **And the view's bone setups forgotten** (B876 review 7 E): a seek's window sets them up again as playing through it
-    /// would (each is remembered for less than the window), where a setup kept from after the target would judge the window's
-    /// samples against a frame the playthrough never drew. Made again at the next report, as a new source's.
-    /// </remarks>
-    public void RestoreFeet(SavedFeet? saved)
-    {
-        _playerFeet.Restore(saved);
-        _setups = null;
-    }
-
-    /// <summary>
-    /// The drawing view's bone setups (B878), made at the first report: until then nothing has said what is drawn, and a
-    /// reader that never reports samples as before.
-    /// </summary>
-    private BoneSetups? _setups;
-
-    /// <inheritdoc />
-    public void BonesSetUp(IReadOnlySet<int> entities, double tick)
-    {
-        _setups ??= new BoneSetups();
-        timeline.NoteBonesSetUp(_setups, entities, tick);
-    }
-
-    /// <inheritdoc />
-    public void PropsAt(
-        double tick,
-        ICollection<SceneProp> into,
-        int? viewEntity = null,
-        bool interpolating = true)
-    {
-        ArgumentNullException.ThrowIfNull(into);
-
-        timeline.PropsAt(tick, into, viewEntity, interpolating, _setups, Clock);
-        Play(tick, into, interpolating);
-        InformOccupants(tick, into);
-
-        // **A rewind forgets every corpse's timer**, for the reason `DemoTimeline.PropsAt`
-        // rebuilds its whole sample on one: state carried across frames is wrong the moment the
-        // clock runs backwards, and a corpse expired on the way forward would otherwise be
-        // missing from a scrub back past its own death (D131).
-        bool rewound = tick < _lastTick;
-
-        // **Recorded whether or not there are corpses to fade** (B389). It was assigned inside the
-        // `ClassModels` branch, so a caller without a class list left it at zero for ever — and
-        // `OnNewModel` now uses it to say WHICH occupant of a reused slot the model resolved for.
-        // A tick that never advances would send every stamp to whichever track happens to be alive
-        // at zero, silently.
-        _lastTick = tick;
-
-        // **Temp models are drawn by the client like any studio model**, so they join the props after the timeline's.
-        if (Arrows?.Invoke() is { Count: > 0 } arrows)
-        {
-            BoltImpacts.Fill(arrows, tick, timeline.IntervalPerTick, into, Clock);
-        }
-
-        // **After, because `PropsAt` clears the buffer first.** Corpses are not prop tracks and
-        // never reach that walk — see `RagdollProps` for why the layering puts them here.
-        if (ClassModels?.Invoke() is { } classes)
-        {
-            if (rewound)
-            {
-                _fade.Rewound();
-            }
-
-            // **`interpolate` IS the previous frame's visible set** — the interface says so, and
-            // both uses come from the same place in the engine: `g_InterpolationList` membership
-            // and `IsRagdollVisible` are each gated on what the last render could see. Reusing it
-            // is not a shortcut but the avoidance of a second copy that the presenter would have to
-            // remember to set, which is precisely the wiring this project has shipped unset three
-            // times. Null is the first frame, where treating every corpse as unseen is right: their
-            // timers have only just started.
-            RagdollProps.Fill(
-                timeline.Corpses,
-                tick,
-                classes,
-                into,
-                _fade,
-                InView?.Invoke(),
-                Items?.Invoke(),
-                Gibs,
-                timeline.IntervalPerTick,
-
-                // **Both or neither** (B395). A corpse's `m_nBody` needs the item schema's view of
-                // what each cosmetic hides AND the model's own part table to turn a name into an
-                // index; one without the other answers nothing, so they are asked for together
-                // and `BodyAtDeath` treats either being null as "no install".
-                Appearance?.Invoke(),
-                Bodygroups?.Invoke(),
-                timeline.RecorderEntityIndex,
-                Clock);
-        }
-    }
-
-    /// <summary>Every body the demo's corpses simulate as, from the same suppliers <see cref="PropsAt"/> draws them with (D181).</summary>
-    /// <returns>The corpses and gibs, or none when there is no class table yet.</returns>
-    public IReadOnlyList<RecordedCorpse> RecordedCorpses() =>
-        ClassModels?.Invoke() is { } classes
-            ? RagdollProps.Recorded(
-                timeline.Corpses,
-                classes,
-                Items?.Invoke(),
-                Gibs,
-                timeline.IntervalPerTick,
-                Appearance?.Invoke(),
-                Bodygroups?.Invoke(),
-                timeline.Clock)
-            : [];
-
-    /// <inheritdoc />
-    public int? RoundStateAt(double tick) => timeline.RoundStateAt(tick);
-
-    /// <inheritdoc />
-    public int HolidayVisionFlagsAt(double tick) =>
-        TfHolidays.IsHalloweenOrFullMoonActive(
-            timeline.ServerConVarsAt((int)Math.Floor(tick)).Value,
-            timeline.RulesAt((int)Math.Floor(tick)).MapHolidayType,
-            TfHolidays.WatcherClock)
-            ? VisionVisibility.HalloweenFlag
-            : 0;
-
-    /// <summary>`TF_IsHolidayActive( kHoliday_Christmas )` at a tick: the server's ConVars and rules as of it (B848).</summary>
-    /// <param name="timeline">The demo.</param>
-    /// <param name="tick">The tick asked about.</param>
-    /// <returns>Whether Christmas is active then, by the server or the watcher's calendar.</returns>
-    public static bool ChristmasActiveAt(DemoTimeline timeline, int tick)
-    {
-        ArgumentNullException.ThrowIfNull(timeline);
-        return TfHolidays.IsChristmasActive(
-            timeline.ServerConVarsAt(tick).Value, timeline.RulesAt(tick).MapHolidayType, TfHolidays.WatcherClock);
-    }
-
-    /// <summary>`IsFixedWeaponSpreadEnabled()` for a shot at a tick (`tf_fx_shared.cpp:415-434`), B848.</summary>
-    /// <param name="timeline">The demo.</param>
-    /// <param name="tick">The shot's tick.</param>
-    /// <returns>Whether the shot's pellets take the fixed pattern.</returns>
-    /// <remarks>`GetInt`, so 0.5 is off and `1 x` on (B823 review 1, Fable). The weapon attribute branch is dead for a
-    /// demo's shot, which `FX_FireBullets` runs with no weapon.</remarks>
-    public static bool FixedWeaponSpreadAt(DemoTimeline timeline, int tick)
-    {
-        ArgumentNullException.ThrowIfNull(timeline);
-        return FixedWeaponSpreadFor(timeline.RulesAt(tick).MatchGroup, timeline.ServerConVarsAt(tick).GetBool("tf_use_fixed_weaponspreads"));
-    }
-
-    /// <summary>
-    /// The match group's word over `tf_use_fixed_weaponspreads`: `BUsesFixedWeaponSpread()` wherever
-    /// `GetMatchGroupDescription` finds a description (`tf_fx_shared.cpp:419-423`). The ladder description sets it
-    /// (`tf_match_description_comp.cpp:42`), registered for 6v6 ladder (2, `:224`) and inherited by the event placeholder
-    /// (8, `:226-266`); MvM (0, 1) and casual 12v12 (7) keep the base's false (`tf_match_description.h:167`). Any other
-    /// group has no description, so the ConVar stands.
-    /// </summary>
-    /// <param name="matchGroup">`m_nMatchGroupType`.</param>
-    /// <param name="conVar">`tf_use_fixed_weaponspreads`.</param>
-    /// <returns>Whether fixed spread is on.</returns>
-    public static bool FixedWeaponSpreadFor(int matchGroup, bool conVar) => matchGroup switch
-    {
-        2 or 8 => true,
-        0 or 1 or 7 => false,
-        _ => conVar,
-    };
-
-    /// <inheritdoc />
-    public int HalloweenScenarioAt(double tick) => timeline.RulesAt((int)Math.Floor(tick)).HalloweenScenario;
-
-    /// <inheritdoc />
-    public IReadOnlyList<SceneDormantPlayer> DormantPlayersAt(double tick) => timeline.DormantPlayersAt((int)Math.Floor(tick));
-
-    /// <inheritdoc />
-    public bool IsDormantAt(int entity, double tick) => timeline.Dormancy.IsDormant(entity, (int)Math.Floor(tick));
-
-    /// <inheritdoc />
-    public int? DormantSinceAt(int entity, double tick) => timeline.Dormancy.DormantSince(entity, (int)Math.Floor(tick));
-
-    /// <inheritdoc />
-    public int? Recorder => timeline.RecorderEntityIndex;
-
-    /// <inheritdoc />
-    /// <remarks>The playthrough's on every path, a seek's included (D270, above Valve).</remarks>
-    public ClientClock Clock => timeline.Clock;
-
-    /// <inheritdoc />
-    public void ViewerPause(int? resumedAt) => timeline.ViewerResumedAt = resumedAt;
-
-    /// <inheritdoc />
-    /// <remarks>Stepped from the recorded ticks on every path, so a seek's is a playthrough's (D270).</remarks>
-    public float? LocalChargeGlowAt(double tick, Func<ScenePlayer, bool>? weaponCrits) =>
-        _localChargeGlow.At(
-            tick,
-            _localAt ??= at => PlayerLookup.Of(timeline.PlayersAt(at), timeline.RecorderEntityIndex),
-            _packetTimeAt ??= ChargePacketTimeAt,
-            _frameTimeAt ??= ChargeFrameTimeAt,
-            weaponCrits);
-
-    /// <summary>The packet curtime <see cref="LocalChargeGlowAt"/> steps `UpdateChargeMeter` on; public so a probe prints the value used.</summary>
-    public float ChargePacketTimeAt(double tick) => timeline.PacketTimeAt((int)tick);
-
-    /// <summary>The frame curtime <see cref="LocalChargeGlowAt"/> binds the proxy at; public so a probe prints the value used.</summary>
-    public float ChargeFrameTimeAt(double tick) => (float)(timeline.CurTickAt(tick) * timeline.IntervalPerTick);
-
-    /// <summary>The local player's cool-down, kept from frame to frame.</summary>
-    private readonly LocalChargeGlow _localChargeGlow = new();
-
-    /// <summary>The local player on a tick, which <see cref="LocalChargeGlowAt"/> hands on, made once rather than each frame.</summary>
-    private Func<int, ScenePlayer?>? _localAt;
-
-    /// <summary>A packet's curtime on the frame clock's base, which <see cref="LocalChargeGlowAt"/> hands on, made once.</summary>
-    private Func<double, float>? _packetTimeAt;
-
-    /// <summary>The frame's curtime at a moment — the client clock the HUD reads too — which <see cref="LocalChargeGlowAt"/> hands on, made once.</summary>
-    private Func<double, float>? _frameTimeAt;
-
-    /// <inheritdoc/>
-    public float ServerTimeAt(double tick) => timeline.ServerTimeAt(tick);
-
-    /// <inheritdoc/>
-    public SceneProp? HiddenPropAt(int entity, double tick) => timeline.HiddenPropAt(entity, tick);
-
-    /// <inheritdoc />
-    public void OnNewModel(
-        int entityIndex, IReadOnlyList<bool> looping, bool staticProp, Func<int, bool>? sequenceLoops = null)
-    {
-        // **The occupant of that slot at the frame being drawn, not whichever was written last**
-        // (B389). An edict index does not name a track: the engine recycles slots, so
-        // `TrackFor(entityIndex)` hands back the LAST object to hold the index and a model resolving
-        // mid-match stamped a track that will not exist for another twenty thousand ticks. The same
-        // lookup produced B375's invisible rocket trails and B389's probe reporting a player for a
-        // door — it fails by answering, never by throwing.
-        //
-        // **No fallback to the index-only lookup when nothing is alive.** A model resolves during a
-        // frame, so if no occupant of the slot covers that frame then nothing of that entity is being
-        // drawn and there is no track this belongs to — a guess would be the failure again with an
-        // extra step (`docs/memory/fallbacks-do-not-make-guesses-safe.md`).
-        if (timeline.TrackFor(entityIndex, _lastTick) is { } track)
-        {
-            // **A drawn model restates the flags and nothing else** (B870): the history's resize is `OnNewModel`'s, which
-            // the build ran inside the update that set the model. Resizing here, at view time, seeded the end of the
-            // recording after entries that arrived later.
-            string model = track.FactsAt(_lastTick).ModelPath;
-            ModelFacts facts = new(looping, staticProp, sequenceLoops);
-
-            _modelFacts[model] = facts;
-            Inform(track, model, facts);
-        }
-    }
-
-    /// <summary>Each model's facts, by path, once any entity drawing it has been reported (B726).</summary>
-    private readonly Dictionary<string, ModelFacts> _modelFacts = new(StringComparer.Ordinal);
-
-    /// <summary>Which model each track was last told about.</summary>
-    private readonly Dictionary<ScenePropTrack, string> _informed = [];
-
-    /// <summary>The occupant each slot was last seen with, so a frame asks <c>TrackFor</c> only when it may have changed.</summary>
-    private readonly Dictionary<int, ScenePropTrack> _occupants = [];
-
-    /// <summary>Tells every drawn track whose model is known and which has not been told about it (B726).</summary>
-    /// <remarks>
-    /// **The engine runs `OnNewModel` on each new entity** (`c_baseanimating.cpp:1124-1178`): a recycled slot is a new
-    /// `C_BaseAnimating`. The model set reports a model once per index and path, so a second occupant with the same model —
-    /// a rocket, a pickup, a rebuilt building — or a timeline rebuilt with new tracks would otherwise never be told and would
-    /// blend its cycle with the no-model answer. **One frame late for a new occupant**: this runs after the frame's
-    /// sample, and the engine tells the entity before its first `Interpolate`; that first frame of a track holds one sample,
-    /// where the flag makes no difference.
-    /// </remarks>
-    private void InformOccupants(double tick, ICollection<SceneProp> drawn)
-    {
-        if (_modelFacts.Count == 0)
-        {
-            return;
-        }
-
-        foreach (SceneProp prop in drawn)
-        {
-            if (!_modelFacts.TryGetValue(prop.ModelPath, out ModelFacts? facts))
-            {
-                continue;
-            }
-
-            if (!_occupants.TryGetValue(prop.EntityIndex, out ScenePropTrack? track) || !track.Alive(tick))
-            {
-                if (timeline.TrackFor(prop.EntityIndex, tick) is not { } alive)
-                {
-                    continue;
-                }
-
-                _occupants[prop.EntityIndex] = track = alive;
-            }
-
-            if (!_informed.TryGetValue(track, out string? told) || !string.Equals(told, prop.ModelPath, StringComparison.Ordinal))
-            {
-                Inform(track, prop.ModelPath, facts);
-            }
-        }
-    }
-
-    /// <summary>One track told one drawn model's flags (B870: never its history's shape).</summary>
-    private void Inform(ScenePropTrack track, string model, ModelFacts facts)
-    {
-        track.Describe(facts.PoseParameterLoops, facts.StaticProp, facts.SequenceLoops);
-        _informed[track] = model;
-    }
-
-    /// <summary>When each corpse expires — <c>C_TFRagdoll::ClientThink</c>'s rule.</summary>
-    private readonly RagdollFade _fade = new(timeline.IntervalPerTick);
-
-    /// <summary>The last tick asked for, so a rewind can be noticed.</summary>
-    private double _lastTick;
+    /// <returns>Whether it is.</returns>
+    public bool IsDormant(int entity) => false;
 }

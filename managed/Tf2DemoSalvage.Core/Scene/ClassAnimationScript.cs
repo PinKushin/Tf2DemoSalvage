@@ -16,7 +16,7 @@ public readonly record struct ClassAnimationScript(bool DontDoAirwalk, bool Dont
 /// <summary>The class scripts the client reads, `scripts/playerclasses/*.txt`, carried in from the installed game.</summary>
 /// <remarks>
 /// **The demo does not carry them and Core cannot read the game**, so whoever opened the install hands them to
-/// <see cref="DemoTimeline.Build"/>. A demo decoded without them takes the engine's default for every class.
+/// the host. A demo played without them takes the engine's default for every class.
 /// </remarks>
 public interface IClassAnimationScripts
 {

@@ -37,7 +37,12 @@ internal sealed class FakePlaybackView : IPlaybackView
     public int LastShownTick => ShownTicks.Count > 0 ? ShownTicks[^1] : -1;
 
     /// <inheritdoc />
-    public void ShowTick(int tick) => ShownTicks.Add(tick);
+    /// <remarks>The scrubber's tick is clamped to the bar, as `TransportBar.ShowTick` does (B937 review 1, Fable).</remarks>
+    public void ShowTick(int tick)
+    {
+        ShownTicks.Add(tick);
+        CurrentTick = DemoLength < 0 ? tick : Math.Clamp(tick, 0, DemoLength);
+    }
 
     /// <summary>The length last set, or -1 when none has been.</summary>
     public int DemoLength { get; private set; } = -1;

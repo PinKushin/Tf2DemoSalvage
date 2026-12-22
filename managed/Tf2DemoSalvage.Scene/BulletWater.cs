@@ -51,25 +51,37 @@ public static class BulletWater
 
         foreach (ShotImpact impact in impacts)
         {
-            (float X, float Y, float Z) start = impact.Start;
-            (float X, float Y, float Z) end = impact.End;
-
-            if (impact.Shot < 0 ||
-                (contents(start.X, start.Y, start.Z) & Wet) != 0 ||
-                (contents(end.X, end.Y, end.Z) & Wet) == 0)
-            {
-                marked.Add(impact);
-                continue;
-            }
-
-            marked.Add(impact with
-            {
-                WaterEntry = Entry(start, end, contents),
-                Splash = weaponOf(impact) == MinigunId ? MinigunSplashSystem : SplashSystem,
-            });
+            marked.Add(Mark(impact, weaponOf(impact), contents));
         }
 
         return marked;
+    }
+
+    /// <summary>One bullet, marked with where it entered water and which splash it makes if it did.</summary>
+    /// <param name="impact">The bullet.</param>
+    /// <param name="weaponId">Its shooting weapon id.</param>
+    /// <param name="contents">A point's contents on the world.</param>
+    /// <returns>The bullet, marked or as it was.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="contents"/> is null.</exception>
+    public static ShotImpact Mark(ShotImpact impact, int weaponId, Func<float, float, float, int> contents)
+    {
+        ArgumentNullException.ThrowIfNull(contents);
+
+        (float X, float Y, float Z) start = impact.Start;
+        (float X, float Y, float Z) end = impact.End;
+
+        if (impact.Shot < 0 ||
+            (contents(start.X, start.Y, start.Z) & Wet) != 0 ||
+            (contents(end.X, end.Y, end.Z) & Wet) == 0)
+        {
+            return impact;
+        }
+
+        return impact with
+        {
+            WaterEntry = Entry(start, end, contents),
+            Splash = weaponId == MinigunId ? MinigunSplashSystem : SplashSystem,
+        };
     }
 
     /// <summary>Where a dry-to-wet segment first meets water, halved until the step is under a hundredth of a unit.</summary>

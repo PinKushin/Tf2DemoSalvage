@@ -33,6 +33,10 @@ public interface IWorldUpload
     /// <param name="assets">What the map read decoded.</param>
     public void UploadWorldTextures(MapAssets assets);
 
+    /// <summary>Uploads the textures a late model appended since the level's went up, and none before them.</summary>
+    /// <param name="assets">What the map read decoded, with whatever a late load appended.</param>
+    public void UploadAppendedWorldTextures(MapAssets assets);
+
     /// <summary>Uploads the built world geometry.</summary>
     /// <param name="world">The batched vertices.</param>
     public void UploadWorldGeometry(MapWorld world);

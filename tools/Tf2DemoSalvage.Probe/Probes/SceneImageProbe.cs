@@ -157,8 +157,7 @@ public sealed class SceneImageProbe : IProbe
 
                 output.WriteLine(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"  '{scene}': {staged.Count:N0} events, production gestures " +
-                    $"{taunt?.Gestures.Count ?? 0}, loops {taunt?.Loops}"));
+                    $"  '{scene}': {staged.Count:N0} events, {taunt?.Events.Count ?? 0} the client scene plays"));
 
                 foreach (SceneEvent one in staged)
                 {
@@ -167,9 +166,9 @@ public sealed class SceneImageProbe : IProbe
                         $"    at {one.At:N0}: type {one.Type}, {one.Start:F3}..{one.End:F3}, '{one.Parameters}'"));
                 }
 
-                foreach (Tf2DemoSalvage.Core.Scene.SceneTauntGesture gesture in taunt?.Gestures ?? [])
+                foreach (Tf2DemoSalvage.Core.Scene.SceneChoreoEvent played in taunt?.Events ?? [])
                 {
-                    output.WriteLine($"    gesture {gesture}");
+                    output.WriteLine($"    plays {played}");
                 }
             }
 

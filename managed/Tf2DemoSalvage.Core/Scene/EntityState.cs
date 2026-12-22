@@ -306,7 +306,7 @@ public sealed partial class EntityState
     /// 2 for unowned.
     ///
     /// Retained late. Everything downstream existed first — the renderer reads
-    /// <c>prop.Pose.Skin</c>, <c>ScenePropTrack</c> copies it through its clone — so the value was
+    /// <c>prop.Pose.Skin</c> — so the value was
     /// structurally zero for every entity, and zero is a legitimate skin, which is why nothing
     /// reported it.
     /// </remarks>
@@ -389,7 +389,7 @@ public sealed partial class EntityState
     /// <summary><c>NUM_AUDIO_LOCAL_SOUNDS</c>, <c>playernet_vars.h:16</c>.</summary>
     private const int AudioLocalSounds = 8;
 
-    // Built once (B613): the timeline reads all eight slots of every entity it samples, and formatting each key afresh
+    // Built once (B613): the host reads all eight slots of every animating entity, and formatting each key afresh
     // was most of a gigabyte of the f12 decode. A vector array, so its elements are bracketed, not dotted.
     private static readonly string[] LocalSoundKeys =
     [
@@ -503,8 +503,9 @@ public sealed partial class EntityState
     private string? _className;
 
     /// <summary>
-    /// Moved by every write, forget and class rename, and by nothing else: one state at one version answers every read
-    /// the same, so an answer remembered with it may be handed out again while it holds.
+    /// Moved by every write, forget, class rename and change of <see cref="IsVisible"/> or
+    /// <see cref="OldNoInterpolationParity"/>, and by nothing else: one state at one version answers every read of its
+    /// fields the same, so an answer remembered with it may be handed out again while it holds.
     /// </summary>
     internal long Version { get; private set; }
 
@@ -517,7 +518,17 @@ public sealed partial class EntityState
     /// returns with a delta rather than a fresh enter, so its properties must survive — but a
     /// viewer must not draw it while it is gone.
     /// </remarks>
-    public bool IsVisible { get; internal set; } = true;
+    public bool IsVisible
+    {
+        get => _isVisible;
+        internal set
+        {
+            Version += _isVisible == value ? 0 : 1;
+            _isVisible = value;
+        }
+    }
+
+    private bool _isVisible = true;
 
     /// <summary>The atmosphere this entity describes, or null when it is not a fog controller.</summary>
     /// <remarks>
@@ -538,6 +549,61 @@ public sealed partial class EntityState
     /// <c>fogparams_t</c> as a controller's, under a different path.
     /// </remarks>
     public SceneFog? SkyboxFog() => FogAt(LocalTable, "m_skybox3d.fog");
+
+    /// <summary>A controller's whole <c>m_fog</c> (<c>c_env_fog_controller.cpp:18-37</c>), for the local player's fog.</summary>
+    /// <returns>The fields as received; one never sent keeps <c>C_FogController</c>'s constructor value (<c>:42-48</c>).</returns>
+    public FogParams ControllerFog() => FogParamsAt(ControllerFogKeys, unsentMaxDensity: 1f);
+
+    /// <summary>The local player's whole <c>m_skybox3d.fog</c>, which the 3D sky reads as it stands.</summary>
+    /// <returns>
+    /// The fields as received. An unsent <c>maxdensity</c> is 0: <c>fogparams_t</c> has no constructor
+    /// (<c>playernet_vars.h:20-48</c>) and the client entity is zeroed; only <c>C_FogController</c> sets 1
+    /// (<c>c_env_fog_controller.cpp:46</c>).
+    /// </returns>
+    public FogParams SkyboxFogParams() => FogParamsAt(SkyboxFogKeys, unsentMaxDensity: 0f);
+
+    /// <summary>
+    /// The local player's `m_skybox3d.area` (`playerlocaldata.cpp:64`, 8 bits unsigned), 255 on a map with no 3D sky
+    /// (`:243`); unsent it is 0, as the zeroed entity holds it.
+    /// </summary>
+    /// <returns>The area.</returns>
+    public int Skybox3dArea() => Integer($"{LocalTable}.m_skybox3d.area") ?? 0;
+
+    /// <summary>`fogparams_t`'s fields as <see cref="FogParamsAt"/> reads them, their keys built once: every frame reads both.</summary>
+    private static string[] FogKeys(string path) =>
+    [
+        $"{path}.dirPrimary", $"{path}.colorPrimary", $"{path}.colorSecondary", $"{path}.colorPrimaryLerpTo",
+        $"{path}.colorSecondaryLerpTo", $"{path}.start", $"{path}.end", $"{path}.farz", $"{path}.maxdensity",
+        $"{path}.startLerpTo", $"{path}.endLerpTo", $"{path}.lerptime", $"{path}.duration", $"{path}.enable",
+        $"{path}.blend", $"{path}.radial",
+    ];
+
+    private static readonly string[] ControllerFogKeys = FogKeys($"{FogControllerTable}.m_fog");
+    private static readonly string[] SkyboxFogKeys = FogKeys($"{LocalTable}.m_skybox3d.fog");
+
+    private FogParams FogParamsAt(string[] keys, float unsentMaxDensity)
+    {
+        uint Colour(int field) => (uint)(Integer(keys[field]) ?? 0);
+        float Float(int field) => Number(keys[field]) ?? 0f;
+
+        return new FogParams(
+            Vector(keys[0]) ?? default,
+            Colour(1),
+            Colour(2),
+            Colour(3),
+            Colour(4),
+            Float(5),
+            Float(6),
+            Float(7),
+            Number(keys[8]) ?? unsentMaxDensity,
+            Float(9),
+            Float(10),
+            Float(11),
+            Float(12),
+            Integer(keys[13]) is not (null or 0),
+            Integer(keys[14]) is not (null or 0),
+            Integer(keys[15]) is not (null or 0));
+    }
 
     /// <summary>The handle of the fog controller this player views through, <c>m_PlayerFog.m_hCtrl</c>.</summary>
     /// <remarks>DT_Local (c_baseplayer.cpp:201); null on every entity but the recording's own player.</remarks>
@@ -566,24 +632,18 @@ public sealed partial class EntityState
             return null;
         }
 
-        // **A range of zero would divide by zero in the shader's `1 / (end - start)`.** The engine
-        // guards this by never authoring one; guarding it here means a malformed demo draws no fog
-        // rather than a screen of NaN.
-        if (end <= start)
-        {
-            return null;
-        }
-
+        // An end at or before the start is drawn as the engine draws it: `EnableWorldFog` sets any range, and shaderapi's
+        // `SetPixelShaderFogParams` takes one over the range, or 1 for an empty one (FogConstants, finding 118).
         return new SceneFog(
             start,
             end,
-            ((uint)packed & 0xFF) / 255f,
-            (((uint)packed >> 8) & 0xFF) / 255f,
-            (((uint)packed >> 16) & 0xFF) / 255f,
+            FogParams.Scaled((uint)packed, 0),
+            FogParams.Scaled((uint)packed, 1),
+            FogParams.Scaled((uint)packed, 2),
 
             // **Absent means 1, not 0.** maxdensity caps the fog; a controller that does not send
             // it wants no cap, and defaulting to zero would switch fog off entirely while
-            // reporting that it is on.
+            // reporting that it is on. The host's sky reads 0 instead (SkyboxFogParams).
             Number(Key(FogMaxDensityProperty)) ?? 1f,
 
             // Absent before the field existed — the 2007 table has no `m_fog.radial` — and absent
@@ -616,7 +676,7 @@ public sealed partial class EntityState
     /// </remarks>
     public IReadOnlyList<EconAttributeValue> EconAttributes(EconAttributeList list)
     {
-        // Cached until a key under either list is written, or the state is forgotten: the timeline
+        // Cached until a key under either list is written, or the state is forgotten: the item read
         // asks for every carried item's list on every packet, and walking every property each time
         // was 22 of z1800's 50 profiled seconds.
         int slot = list == EconAttributeList.Local ? 0 : 1;
@@ -902,13 +962,18 @@ public sealed partial class EntityState
     {
         ArgumentNullException.ThrowIfNull(entity);
 
-        if (entity.UpdateType == EntityUpdateType.Enter)
-        {
-            return AnimationSent.Everything;
-        }
+        return entity.UpdateType == EntityUpdateType.Enter ? AnimationSent.Everything : AnimationSentBy(entity.Properties);
+    }
 
+    /// <summary>Which of the fields <see cref="AnimationSent"/> tracks a list of received properties names.</summary>
+    /// <param name="properties">What the unpack wrote: a delta's wire, or a re-entry's baseline overlaid by its wire
+    /// (<see cref="EntityStateTable.Received"/>), since a kept object takes only what its buffers name
+    /// (`CL_CopyNewEntity`, `0x180088f40`; `RecvTable_Decode`, `0x18018b740`).</param>
+    /// <returns>The fields named.</returns>
+    public static AnimationSent AnimationSentBy(IReadOnlyList<DecodedProperty> properties)
+    {
+        ArgumentNullException.ThrowIfNull(properties);
         AnimationSent sent = default;
-        IReadOnlyList<DecodedProperty> properties = entity.Properties;
 
         if (properties is DecodedProperties decoded)
         {
@@ -934,6 +999,9 @@ public sealed partial class EntityState
     /// <summary>`m_flSimulationTime`'s key.</summary>
     internal const string SimulationTimeKey = $"{BaseEntityTable}.{SimulationTimeProperty}";
 
+    /// <summary>`m_iNextMeleeCrit`'s key (`DT_TFPlayerShared`, `tf_player_shared.cpp:380`).</summary>
+    internal const string NextMeleeCritKey = "DT_TFPlayerShared.m_iNextMeleeCrit";
+
     /// <summary>`m_flCycle`'s key.</summary>
     private const string CycleKey = $"{ServerAnimationTable}.{CycleProperty}";
 
@@ -942,12 +1010,12 @@ public sealed partial class EntityState
     {
         if (IndexOfController(key) is { } input)
         {
-            return input < ScenePropTrack.MaxStudioBoneControllers ? sent with { Controllers = sent.Controllers | (1 << input) } : sent;
+            return input < SceneMath.MaxStudioBoneControllers ? sent with { Controllers = sent.Controllers | (1 << input) } : sent;
         }
 
         if (IndexOfPoseParameter(key) is { } parameter)
         {
-            return parameter < ScenePropTrack.MaxStudioPoseParameters
+            return parameter < SceneMath.MaxStudioPoseParameters
                 ? sent with { PoseParameters = sent.PoseParameters | (1 << parameter) }
                 : sent;
         }
@@ -960,6 +1028,33 @@ public sealed partial class EntityState
         if (key.Equals(AnimTimeKey, StringComparison.Ordinal))
         {
             return sent with { AnimationTime = true };
+        }
+
+        if (key.Equals(NewSequenceParityKey, StringComparison.Ordinal))
+        {
+            return sent with { NewSequenceParity = true };
+        }
+
+        if (key.Equals(ResetEventsParityKey, StringComparison.Ordinal))
+        {
+            return sent with { ResetEventsParity = true };
+        }
+
+        if (key.Equals(NextMeleeCritKey, StringComparison.Ordinal))
+        {
+            return sent with { NextMeleeCrit = true };
+        }
+
+        if (key.Equals($"{AnimatingTable}.{SequenceProperty}", StringComparison.Ordinal))
+        {
+            return sent with { Sequence = true };
+        }
+
+        // Either table `Effects()` reads: a viewmodel declares its own copy.
+        if (key.Equals($"{BaseEntityTable}.{EffectsProperty}", StringComparison.Ordinal) ||
+            key.Equals($"{ViewModelTable}.{EffectsProperty}", StringComparison.Ordinal))
+        {
+            return sent with { Effects = true };
         }
 
         if (PathTail(key, "m_AnimOverlay") is not { } tail)
@@ -1260,7 +1355,7 @@ public sealed partial class EntityState
     /// at its LATCH packet's; on a POV recording, whose offset moves a tick or two with most packets, either put
     /// <c>(B − A) + (o_B − o_A)</c> between two entries where the engine has <c>B − A</c>, and two times one tick apart
     /// written one tick of drift apart shared a stamp (Fable L9). The frame's own position on the server clock is the
-    /// track's (<see cref="ClientClock.LagAt"/>).
+    /// client entity's (<see cref="ClientClock.CurTickAt"/>).
     /// </remarks>
     public void NoteTickEncodedTimes(int tick)
     {
@@ -1362,6 +1457,13 @@ public sealed partial class EntityState
     /// serial is not a creation, and the engine does not reset then.
     /// </remarks>
     public bool JustCreated { get; internal set; }
+
+    /// <summary>
+    /// The packet (<see cref="EntityStateTable.Packets"/>) of the last update that ran this entity's `PostDataUpdate`: any but
+    /// a <c>Leave</c> (D283 group F). <see cref="JustCreated"/> stays set until the next update, so this says whether it is
+    /// of a given packet.
+    /// </summary>
+    public int UpdatedInPacket { get; internal set; }
 
     /// <summary>The tick this entity last simulated on, or null before any packet said.</summary>
     /// <remarks>
@@ -1794,7 +1896,7 @@ public sealed partial class EntityState
     /// <c>SendViewModelMatchingSequence</c> (<c>baseviewmodel_shared.cpp:363</c>) bumps it every time
     /// the server hands the viewmodel an animation, including the one already playing, and
     /// <c>C_BaseViewModel::UpdateAnimationParity</c> (<c>c_baseviewmodel.cpp:467</c>) restarts the
-    /// cycle on any difference. See <see cref="ViewmodelAnimation.RestartAt"/>.
+    /// cycle on any difference.
     /// </remarks>
     public int? ViewmodelAnimationParity() =>
         Integer($"{ViewModelTable}.m_nAnimationParity");
@@ -1837,7 +1939,10 @@ public sealed partial class EntityState
     /// only the counter says the second one began.
     /// </remarks>
     public int? NewSequenceParity() =>
-        Integer($"{AnimatingTable}.m_nNewSequenceParity");
+        Integer(NewSequenceParityKey);
+
+    /// <summary>`DT_BaseAnimating.m_nNewSequenceParity`'s key.</summary>
+    private const string NewSequenceParityKey = $"{AnimatingTable}.m_nNewSequenceParity";
 
     /// <summary>The counter that says this entity JUMPED — <c>m_ubInterpolationFrame</c>.</summary>
     /// <remarks>
@@ -1911,7 +2016,17 @@ public sealed partial class EntityState
     /// engine recreates (B877, B880 review 7): the first sighting is not a toggle (B346's rule; the engine compares
     /// against a zeroed old value, B875).
     /// </remarks>
-    internal int? OldNoInterpolationParity { get; set; }
+    internal int? OldNoInterpolationParity
+    {
+        get => _oldNoInterpolationParity;
+        set
+        {
+            Version += _oldNoInterpolationParity == value ? 0 : 1;
+            _oldNoInterpolationParity = value;
+        }
+    }
+
+    private int? _oldNoInterpolationParity;
 
     /// <summary>
     /// `m_ubInterpolationFrame` as the client entity holds it: the newest value stated, or 0 on an object that never had
@@ -1986,6 +2101,22 @@ public sealed partial class EntityState
     /// <summary>The entity's team, `m_iTeamNum`, from whichever table this era declares it in.</summary>
     public int? Team() => TeamProperties.Select(Integer).FirstOrDefault(team => team is not null);
 
+    /// <summary>
+    /// The entity's networked solidity, or null when its `m_Collision` states no solid type: what the recorder's movement
+    /// trace meets (B450).
+    /// </summary>
+    public SceneCollision? Collision() =>
+        Integer("DT_CollisionProperty.m_nSolidType") is { } solidType
+            ? new SceneCollision(
+                solidType,
+                Integer("DT_CollisionProperty.m_usSolidFlags") ?? 0,
+                Integer("DT_BaseEntity.m_CollisionGroup") ?? 0)
+            {
+                Mins = Vector("DT_CollisionProperty.m_vecMins") ?? default,
+                Maxs = Vector("DT_CollisionProperty.m_vecMaxs") ?? default,
+            }
+            : null;
+
     /// <summary>The tables that declare `m_iTeamNum`, newest first.</summary>
     internal static readonly string[] TeamProperties =
     [
@@ -2013,17 +2144,11 @@ public sealed partial class EntityState
     /// </remarks>
     public int? PlayerClass() => Integer($"{PlayerClassTable}.m_iClass");
 
-    /// <summary>
-    /// <c>HasCustomModel() &amp;&amp; !CustomModelUsesClassAnimations()</c>: a model <c>CTFPlayerAnimState::Update</c>
-    /// does not animate, clearing the animation state instead (<c>tf_playeranimstate.cpp:340-366</c>).
-    /// </summary>
-    /// <remarks>
-    /// On the client a custom model is present when <c>m_iszCustomModel</c> is not empty
-    /// (<c>tf_playerclass_shared.h:46</c>); an absent <c>m_bUseClassAnimations</c> is its default, false.
-    /// </remarks>
-    public bool CustomModelWithoutClassAnimations() =>
-        CustomModel() is not null &&
-        Integer($"{PlayerClassTable}.m_bUseClassAnimations") is null or 0;
+    /// <summary><c>m_bUseClassAnimations</c>; false when unsent.</summary>
+    public bool CustomModelUsesClassAnimations() => Integer($"{PlayerClassTable}.m_bUseClassAnimations") is > 0;
+
+    /// <summary><c>m_iClassModelParity</c>, which <c>CustomModelHasChanged</c> compares (<c>tf_playerclass_shared.cpp:122-130</c>).</summary>
+    public int? ClassModelParity() => Integer($"{PlayerClassTable}.m_iClassModelParity");
 
     /// <summary>
     /// <c>m_iszCustomModel</c>, which <c>GetModelName()</c> returns in place of the class's model when it is not empty
@@ -2054,6 +2179,84 @@ public sealed partial class EntityState
     /// </remarks>
     public int? GrapplingHookTarget() => Integer($"{TfPlayerTable}.m_hGrapplingHookTarget");
 
+    /// <summary><c>m_flTauntYaw</c> (<c>tf_player.cpp:810</c>, sent to everyone): the eye yaw a taunting player's anim state takes.</summary>
+    public float? TauntYaw() => Number($"{TfPlayerTable}.m_flTauntYaw");
+
+    /// <summary><c>m_bAllowMoveDuringTaunt</c>, which <c>CanMoveDuringTaunt</c> reads (<c>tf_player_shared.cpp:13097-13125</c>).</summary>
+    public bool AllowMoveDuringTaunt() => Integer($"{TfPlayerTable}.m_bAllowMoveDuringTaunt") is > 0;
+
+    /// <summary><c>m_flCurrentTauntMoveSpeed</c>, a moving taunt's speed; null when unsent.</summary>
+    public float? CurrentTauntMoveSpeed() => Number($"{TfPlayerTable}.m_flCurrentTauntMoveSpeed");
+
+    /// <summary><c>m_flVehicleReverseTime</c>, when a kart taunt began reversing; null when unsent.</summary>
+    public float? VehicleReverseTime() => Number($"{TfPlayerTable}.m_flVehicleReverseTime");
+
+    /// <summary><c>m_hItem</c>, the handle as the wire carried it, for <see cref="EntityStateTable.Resolve"/>.</summary>
+    public int? HeldItemHandle() => Integer($"{TfPlayerTable}.m_hItem");
+
+    /// <summary>The slot <c>m_hItem</c> names, the flag or other item the player carries; null for none.</summary>
+    public int? HeldItem() => Slot(HeldItemHandle());
+
+    /// <summary><c>m_flGravity</c>, the entity's gravity scale; null when unsent.</summary>
+    public float? Gravity() => Number($"{BaseEntityTable}.m_flGravity");
+
+    /// <summary><c>m_Shared.m_flHypeMeter</c>; null when unsent.</summary>
+    public float? HypeMeter() => Number($"{PlayerSharedTable}.m_flHypeMeter");
+
+    /// <summary><c>m_Shared.m_nPlayerState</c> (<c>TF_STATE_*</c>); null when unsent.</summary>
+    public int? PlayerState() => Integer($"{PlayerSharedTable}.m_nPlayerState");
+
+    /// <summary><c>m_Shared.m_iMovementStunAmount</c>, the slow a movement stun applies; null when unsent.</summary>
+    public int? MovementStunAmount() => Integer($"{PlayerSharedTable}.m_iMovementStunAmount");
+
+    /// <summary><c>m_Shared.m_flMovementStunTime</c>, the active movement stun's duration; null when unsent.</summary>
+    public float? MovementStunTime() => Number($"{PlayerSharedTable}.m_flMovementStunTime");
+
+    /// <summary><c>m_Shared.m_iMovementStunParity</c>, bumped by each new movement stun; null when unsent.</summary>
+    public int? MovementStunParity() => Integer($"{PlayerSharedTable}.m_iMovementStunParity");
+
+    /// <summary>The eye height, <c>m_vecViewOffset[2]</c>, sent only to the player himself; null when unsent.</summary>
+    public float? ViewOffsetZ() => Number("DT_LocalPlayerExclusive.m_vecViewOffset[2]");
+
+    /// <summary>
+    /// The local player's own movement fields (`DT_Local`, `DT_LocalPlayerExclusive`, the shared air-dash and duck timer),
+    /// which only his own recording carries; null when `m_flDucktime` was never sent.
+    /// </summary>
+    /// <returns>The fields, or null.</returns>
+    public SceneLocalMovement? LocalMovement()
+    {
+        if (Number($"{LocalDataTable}.m_flDucktime") is not { } duckTime)
+        {
+            return null;
+        }
+
+        return new SceneLocalMovement
+        {
+            Ducked = Integer($"{LocalDataTable}.m_bDucked") is > 0,
+            Ducking = Integer($"{LocalDataTable}.m_bDucking") is > 0,
+            InDuckJump = Integer($"{LocalDataTable}.m_bInDuckJump") is > 0,
+            DuckTime = duckTime,
+            DuckJumpTime = Number($"{LocalDataTable}.m_flDuckJumpTime") ?? 0f,
+            JumpTime = Number($"{LocalDataTable}.m_flJumpTime") ?? 0f,
+            FallVelocity = Number($"{LocalDataTable}.m_flFallVelocity") ?? 0f,
+            AllowAutoMovement = Integer($"{LocalDataTable}.m_bAllowAutoMovement") is not 0,
+            BaseVelocity = Vector("DT_LocalPlayerExclusive.m_vecBaseVelocity") ?? default,
+            TickBase = TickBase(),
+            DuckTimer = Number($"{PlayerSharedTable}.m_flDuckTimer") ?? 0f,
+            AirDucked = Integer($"{PlayerSharedTable}.m_nAirDucked") ?? 0,
+            AirDash = AirDash(),
+        };
+    }
+
+    /// <summary>`m_Shared.m_iAirDash`, or the older `m_bAirDash`; 0 when neither was sent.</summary>
+    public int AirDash() => Integer($"{PlayerSharedTable}.m_iAirDash") ?? Integer($"{PlayerSharedTable}.m_bAirDash") ?? 0;
+
+    /// <summary><c>m_nActiveTauntSlot</c>: <c>LOADOUT_POSITION_INVALID</c> (−1) when the taunt names an item definition.</summary>
+    public int? ActiveTauntSlot() => Integer($"{TfPlayerTable}.m_nActiveTauntSlot");
+
+    /// <summary><c>m_iTauntItemDefIndex</c>: the taunt's item definition, 65535 for none.</summary>
+    public int? TauntItemDefIndex() => Integer($"{TfPlayerTable}.m_iTauntItemDefIndex");
+
     /// <summary>Where a TF player's class — and a custom model in its place — lives on the wire.</summary>
     private const string PlayerClassTable = "DT_TFPlayerClassShared";
 
@@ -2077,7 +2280,7 @@ public sealed partial class EntityState
     /// <remarks>
     /// `m_hWeaponAssociatedWith`, a `CNetworkHandle` on `DT_TFWearable` (`tf_item_wearable.h:84`), which
     /// `CTFWeaponBase::UpdateExtraWearables` sets on a weapon's extra wearables (`tf_weaponbase.cpp:993`, `:1021`). Kept
-    /// undereferenced: `GetWeaponAssociatedWith` resolves it when the wearable is drawn, so `DemoTimeline` does, against
+    /// undereferenced: `GetWeaponAssociatedWith` resolves it when the wearable is drawn, so the host does, against
     /// every entity alive at that tick.
     /// </remarks>
     public (int Entity, int Serial)? WeaponAssociatedWith() => Handle($"{WearableTable}.m_hWeaponAssociatedWith");
@@ -2092,6 +2295,9 @@ public sealed partial class EntityState
 
     /// <summary>A weapon's <c>m_hExtraWearableViewModel</c>, slot and serial; null when none (B69).</summary>
     public (int Entity, int Serial)? ExtraWearableViewModel() => Handle($"{TfWeaponTable}.m_hExtraWearableViewModel");
+
+    /// <summary>A TF player's raw <c>m_hOffHandWeapon</c> (<c>c_tf_player.cpp:3836</c>), as <see cref="WeaponOwnerHandle"/>; null when unsent (B862).</summary>
+    public int? OffHandWeaponHandle() => Integer("DT_TFPlayer.m_hOffHandWeapon");
 
     /// <summary>A networked <c>EHANDLE</c> as slot and serial, or null for none or the invalid handle.</summary>
     private (int Entity, int Serial)? Handle(string property) =>
@@ -2170,7 +2376,10 @@ public sealed partial class EntityState
     /// twice in a row sound twice, since the sequence number never moves between them (B275).
     /// </remarks>
     public int? ResetEventsParity() =>
-        Integer($"{AnimatingTable}.m_nResetEventsParity");
+        Integer(ResetEventsParityKey);
+
+    /// <summary>`DT_BaseAnimating.m_nResetEventsParity`'s key.</summary>
+    private const string ResetEventsParityKey = $"{AnimatingTable}.m_nResetEventsParity";
 
     /// <summary>The counter that re-arms animation events — <c>m_nResetEventsParity</c>.</summary>
     /// <remarks>
@@ -2325,7 +2534,7 @@ public sealed partial class EntityState
     /// <c>m_fEffects</c> at all** — because `CEconWearable::Spawn` adds it on the CLIENT, for every
     /// wearable any client creates, so it never needs to travel. The other half is
     /// <c>SchemaClasses.BoneMergesItself</c>, which derives the same thing from the class the way
-    /// the engine does; `DemoTimeline` combines them.
+    /// the engine does; `ReceivedPose` combines them.
     ///
     /// Using this alone sent every hat, cosmetic and powerup bottle down the transform path and
     /// broke the viewer outright.
@@ -2337,7 +2546,7 @@ public sealed partial class EntityState
     /// <remarks>
     /// The other half is the class: <c>CEconWearable::Spawn</c> (<c>econ_wearable.cpp:115-116</c>) and
     /// <c>CBaseCombatWeapon::Spawn</c> (<c>basecombatweapon_shared.cpp:229</c>) add it on the client, outside any server
-    /// guard; `DemoTimeline` combines them (B69).
+    /// guard; `ReceivedPose` combines them (B69).
     /// </remarks>
     public bool IsBoneMergeFastCull => (Effects() & BoneMergeFastCull) != 0;
 
@@ -2488,14 +2697,19 @@ public sealed partial class EntityState
         return weapons;
     }
 
-    /// <summary>`m_hMyWearables`: every wearable the player has, as entity slots, up to the vector's length.</summary>
-    /// <returns>The slots; empty when none were sent.</returns>
-    /// <remarks>
-    /// `SendPropUtlVector( m_hMyWearables, 8 )` on `DT_BasePlayer`: its elements under `_ST_m_hMyWearables_8`, its size
-    /// under that table's `lengthproxy` member. An element at or past the size is a stale slot. The size's key is found
-    /// once per entity and kept, because it carries the path above it.
-    /// </remarks>
-    public IReadOnlyList<int> MyWearables()
+    /// <summary>Whether `m_hMyWeapons` has been received at all: false for a player out of the table's data.</summary>
+    /// <returns>Whether its first element has a value.</returns>
+    public bool SendsMyWeapons() => Integer(MyWeaponKeys[0]) is not null;
+
+    /// <summary>
+    /// Whether `m_hMyWearables`' size has been received at all: false in an era before it (measured on the gcor specimens:
+    /// protocols 11 and 14 send `m_hMyWeapons` alone, 15 on both).
+    /// </summary>
+    /// <returns>Whether its size has a value.</returns>
+    public bool SendsMyWearables() => WearableLengthKey() is not null;
+
+    /// <summary>The key `m_hMyWearables`' size is stored under, found once; null until received.</summary>
+    private string? WearableLengthKey()
     {
         // The size travels under the vector's `lengthproxy` member, so it is stored by PATH (B234), not by flat name.
         if (_wearableLengthKey is null)
@@ -2510,7 +2724,19 @@ public sealed partial class EntityState
             }
         }
 
-        int length = _wearableLengthKey is { } lengthKey && _properties.TryGetValue(lengthKey, out PropertyValue sent) ? (int)sent.AsInt : 0;
+        return _wearableLengthKey;
+    }
+
+    /// <summary>`m_hMyWearables`: every wearable the player has, as entity slots, up to the vector's length.</summary>
+    /// <returns>The slots; empty when none were sent.</returns>
+    /// <remarks>
+    /// `SendPropUtlVector( m_hMyWearables, 8 )` on `DT_BasePlayer`: its elements under `_ST_m_hMyWearables_8`, its size
+    /// under that table's `lengthproxy` member. An element at or past the size is a stale slot. The size's key is found
+    /// once per entity and kept, because it carries the path above it.
+    /// </remarks>
+    public IReadOnlyList<int> MyWearables()
+    {
+        int length = WearableLengthKey() is { } lengthKey && _properties.TryGetValue(lengthKey, out PropertyValue sent) ? (int)sent.AsInt : 0;
         List<int> wearables = [];
 
         for (int element = 0; element < Math.Min(length, MaxWearables); element++)
@@ -3318,21 +3544,23 @@ public sealed partial class EntityState
         //
         // **Every projectile in the game arrives this way and every one of them was dropped.**
         // `CTFBaseRocket` declares its own origin and angles (`tf_weaponbase_rocket.cpp:43`), so a
-        // rocket's position was invisible to this method, `DemoTimeline` returned before creating a
-        // track, and 3,846 rocket updates in `z1800` produced nothing to draw. The named tables are
+        // rocket's position was invisible to this method, the reader returned before making a
+        // prop, and 3,846 rocket updates in `z1800` produced nothing to draw. The named tables are
         // still tried FIRST, because a player's local/non-local pair genuinely has a priority
         // between them that this fallback must not disturb.
-        string suffix = $".{OriginProperty}";
+        const string suffix = $".{OriginProperty}";
         string? declaring = null;
         long newest = long.MinValue;
 
-        foreach (string key in _properties.Keys)
+        // The keys that end so, found again only when the entity holds another number of properties: none leaves but by `Forget`.
+        if (_originDeclarers is not { } declarers || declarers.Of != _properties.Count)
         {
-            if (!key.EndsWith(suffix, StringComparison.Ordinal))
-            {
-                continue;
-            }
+            declarers = (_properties.Count, [.. _properties.Keys.Where(static key => key.EndsWith(suffix, StringComparison.Ordinal))]);
+            _originDeclarers = declarers;
+        }
 
+        foreach (string key in declarers.Keys)
+        {
             long when = Sequence(key);
 
             if (when > newest)
@@ -3361,6 +3589,10 @@ public sealed partial class EntityState
 
         return null;
     }
+
+    /// <summary><see cref="Origin"/>'s keys in tables other than the three it names, and how many properties they were found among.</summary>
+    [StateCopy.NotCopied]
+    private (int Of, string[] Keys)? _originDeclarers;
 
     /// <summary>Each eye-angle component's key in the local table and in the non-local one, built once (B407).</summary>
     private static readonly (string Local, string NonLocal) EyePitchKeys =
@@ -3399,6 +3631,20 @@ public sealed partial class EntityState
         return pitch is null && yaw is null ? null : (pitch ?? 0f, yaw ?? 0f);
     }
 
+    /// <summary>
+    /// `m_vecVelocity` (`DT_LocalPlayerExclusive`, `c_baseplayer.cpp:242-244`), which only the local player receives;
+    /// null when the x component was never written.
+    /// </summary>
+    /// <returns>The velocity, an unwritten y or z reading 0.</returns>
+    public (float X, float Y, float Z)? LocalVelocity() =>
+        Number("DT_LocalPlayerExclusive.m_vecVelocity[0]") is { } x
+            ? (x, Number("DT_LocalPlayerExclusive.m_vecVelocity[1]") ?? 0f, Number("DT_LocalPlayerExclusive.m_vecVelocity[2]") ?? 0f)
+            : null;
+
+    /// <summary>`m_nTickBase` (`DT_LocalPlayerExclusive`, `c_baseplayer.cpp:236`), which only the local player receives.</summary>
+    /// <returns>The tick base, or null when it was never written.</returns>
+    public int? TickBase() => Integer("DT_LocalPlayerExclusive.m_nTickBase");
+
     /// <summary>Whichever of two keys was written last, as one member written by two receive tables holds.</summary>
     private float? LastWritten((string Local, string NonLocal) keys) =>
         Number(Sequence(keys.Local) > Sequence(keys.NonLocal) ? keys.Local : keys.NonLocal);
@@ -3424,7 +3670,7 @@ public sealed partial class EntityState
     /// wire into it, writing only what each names (`RecvTable_Decode`, `FUN_18018b740`), so a re-entry keeps what both
     /// omit. `EntityStateTable.Apply` calls this for a new object and a full packet's restatement (the engine recreates
     /// it, B877) — and for nothing else: review 7 also forgot on a buffer this reader "did not hold" (B896), a case the
-    /// timeline's route never meets (B880 review 8). B245's bonesaw is held by its baseline's `m_iState 1`, not by this.
+    /// full route never meets (B880 review 8). B245's bonesaw is held by its baseline's `m_iState 1`, not by this.
     /// A forgotten entity holds no decoded time either (<see cref="NoteTickEncodedTimes(int)"/>).
     ///
     /// **The sequence counter is deliberately NOT reset.** It orders writes so the most recent
@@ -3434,6 +3680,7 @@ public sealed partial class EntityState
     internal void Forget()
     {
         _properties.Clear();
+        _originDeclarers = null;
         Version++;
         _econ[0] = _econ[1] = null;
         SimulatedAtTick = AnimatedAtTick = null;

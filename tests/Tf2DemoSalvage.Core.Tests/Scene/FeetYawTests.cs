@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
 
@@ -143,5 +144,21 @@ public sealed class FeetYawTests
         // A full-rate step at 66 ticks is 720/66 = 10.9 degrees, taken downward from 170 and
         // normalised — so just past the wrap rather than eased a fraction of a degree.
         feet.Current.ShouldBe(-179.1f, 0.2f);
+    }
+
+    /// <summary>
+    /// D268, above Valve: a player first seen moving, his eyes at 90, has his feet under them from his first update, and a
+    /// seek back there draws the same. TF2's start at 0 (`multiplayer_animstate.cpp:63-64`) and turn round at 720 degrees a
+    /// second (`:1759`), so at this tick they would still be turning.
+    /// </summary>
+    [Test]
+    public void AnimState_APlayerFirstSeenMoving_HasHisFeetUnderHisEyesOnASeekToo()
+    {
+        PlayedDemo demo = PlayedDemo.Build(SyntheticPlayer.DemoOfEyesOverTicks(
+            0.015f, [.. Enumerable.Range(100, 101).Select(tick => (tick, (tick - 100) * 4.5f, 90f, 0f))]));
+
+        demo.AnimStateAt(103).Feet.Current.ShouldBe(90f, 0.1f);
+        demo.AnimStateAt(180).Feet.Current.ShouldBe(90f, 0.1f, "the control: a runner's feet");
+        demo.AnimStateAt(103).Feet.Current.ShouldBe(90f, 0.1f, "a move back");
     }
 }

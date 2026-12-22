@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Tf2DemoSalvage.Core.Primitives;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -88,6 +89,13 @@ public readonly record struct SceneCaptureZone(int EntityIndex, int Team, bool D
 /// <param name="Zones">The capture zones.</param>
 public sealed record SceneFlags(IReadOnlyList<SceneFlag> Flags, IReadOnlyList<SceneCaptureZone> Zones)
 {
+    /// <summary>
+    /// A capture flag's server class. `HasTheFlag()` asks the held item's `GetItemID() == TF_ITEM_CAPTURE_FLAG`
+    /// (`tf_player_shared.cpp:11225`), which only `CCaptureFlag` returns (`entity_capture_flag.cpp:292`), so the class
+    /// stands in for the ID.
+    /// </summary>
+    internal const string FlagClass = "CCaptureFlag";
+
     /// <inheritdoc/>
     public bool Equals(SceneFlags? other) => other is not null && Flags.SequenceEqual(other.Flags) && Zones.SequenceEqual(other.Zones);
 
@@ -104,7 +112,7 @@ public sealed record SceneFlags(IReadOnlyList<SceneFlag> Flags, IReadOnlyList<Sc
         List<SceneFlag>? flags = null;
         List<SceneCaptureZone>? zones = null;
 
-        foreach (EntityState flag in entities.OfClass("CCaptureFlag"))
+        foreach (EntityState flag in entities.OfClass(FlagClass))
         {
             int? prevOwner = entities.Resolve(flag.Integer("DT_CaptureFlag.m_hPrevOwner"));
 
@@ -173,7 +181,7 @@ public sealed record SceneFlags(IReadOnlyList<SceneFlag> Flags, IReadOnlyList<Sc
     {
         foreach (EntityState player in entities.OfClass("CTFPlayer"))
         {
-            if (EntityState.Slot(player.Integer("DT_TFPlayer.m_hItem")) == flag)
+            if (player.HeldItem() == flag)
             {
                 return player.EntityIndex;
             }
@@ -214,17 +222,14 @@ public sealed record SceneFlags(IReadOnlyList<SceneFlag> Flags, IReadOnlyList<Sc
         return (origin.X + turned.X, origin.Y + turned.Y, origin.Z + turned.Z);
     }
 
-    /// <summary>`AngleMatrix` (mathlib_base.cpp) applied to a vector: `VectorRotate`.</summary>
+    /// <summary>`AngleMatrix` (mathlib_base.cpp) applied to a vector: `VectorRotate`, `out[i] = DotProduct( in1, in2[i] )`.</summary>
     private static (float X, float Y, float Z) Rotate((float X, float Y, float Z) v, (float Pitch, float Yaw, float Roll) angles)
     {
-        const float toRadians = MathF.PI / 180f;
-        (float sp, float cp) = MathF.SinCos(angles.Pitch * toRadians);
-        (float sy, float cy) = MathF.SinCos(angles.Yaw * toRadians);
-        (float sr, float cr) = MathF.SinCos(angles.Roll * toRadians);
-
+        Span<float> m = stackalloc float[ValveMatrix.Length];
+        ValveMatrix.AngleMatrix(angles.Pitch, angles.Yaw, angles.Roll, m);
         return (
-            (cp * cy * v.X) + (((sr * sp * cy) - (cr * sy)) * v.Y) + (((cr * sp * cy) + (sr * sy)) * v.Z),
-            (cp * sy * v.X) + (((sr * sp * sy) + (cr * cy)) * v.Y) + (((cr * sp * sy) - (sr * cy)) * v.Z),
-            (-sp * v.X) + (sr * cp * v.Y) + (cr * cp * v.Z));
+            (v.X * m[0]) + (v.Y * m[1]) + (v.Z * m[2]),
+            (v.X * m[4]) + (v.Y * m[5]) + (v.Z * m[6]),
+            (v.X * m[8]) + (v.Y * m[9]) + (v.Z * m[10]));
     }
 }

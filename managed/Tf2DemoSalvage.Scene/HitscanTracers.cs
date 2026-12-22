@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
@@ -9,14 +11,14 @@ using Tf2DemoSalvage.Core.Scene;
 namespace Tf2DemoSalvage.Scene;
 
 /// <summary>One tracer a shot draws: which effect, from where, to where.</summary>
-/// <param name="Shot">The shot's index in the timeline's feed.</param>
+/// <param name="Shot">The shot's index in the host's feed.</param>
 /// <param name="Bullet">Which of its bullets.</param>
 /// <param name="Tick">The tick it fired on.</param>
 /// <param name="Shooter">The shooter's entity index.</param>
 /// <param name="Weapon">Their active weapon's entity index when the shot arrived, whose `muzzle` the drawn tracer starts from.</param>
 /// <param name="Effect">The particle system, <c>GetTracerType()</c> plus <c>_crit</c>.</param>
 /// <param name="Start">Where the bullet started, `m_vecOrigin` — the fallback when there is no muzzle.</param>
-/// <param name="End">Where the WORLD stopped the bullet; players are clipped against it later, by the renderer.</param>
+/// <param name="End">`trace.endpos`: where the world or a player stopped the bullet.</param>
 /// <param name="Reach">`vecEnd`, the origin plus the whole range, which the player pass extends.</param>
 public readonly record struct ShotTracer(
     int Shot,
@@ -27,16 +29,20 @@ public readonly record struct ShotTracer(
     string Effect,
     (float X, float Y, float Z) Start,
     (float X, float Y, float Z) End,
-    (float X, float Y, float Z) Reach);
+    (float X, float Y, float Z) Reach)
+{
+    /// <summary>Its shot's place among every temp entity fired, the order its sounds fall in on a frame (B505); 0 unknown.</summary>
+    public int Place { get; init; }
+}
 
-/// <summary>One bullet the world stopped — `UTIL_ImpactTrace`'s trace, before the players are counted (B415).</summary>
-/// <param name="Shot">The shot's index in the timeline's feed.</param>
+/// <summary>One bullet the world or a player stopped — `UTIL_ImpactTrace`'s trace (B415).</summary>
+/// <param name="Shot">The shot's index in the host's feed.</param>
 /// <param name="Bullet">Which of its bullets.</param>
 /// <param name="Tick">The tick it fired on.</param>
 /// <param name="Shooter">The shooter's entity index.</param>
 /// <param name="Team">The shooter's team: `FireBullet` decals nothing on the shooter's own team.</param>
 /// <param name="Start">`trace.startpos`, the bullet's origin.</param>
-/// <param name="End">`trace.endpos` against the world alone.</param>
+/// <param name="End">`trace.endpos`.</param>
 /// <param name="Reach">The origin plus the whole range, for the player pass.</param>
 /// <param name="Texinfo">The struck brush side's texinfo — `trace.surface` — or −1 for terrain, whose surface is not traced.</param>
 /// <param name="Normal">`trace.plane.normal`; zero for terrain.</param>
@@ -68,6 +74,12 @@ public readonly record struct ShotImpact(
     int DamageType = 0,
     bool BrushOnly = false)
 {
+    /// <summary>
+    /// The player who stopped a client bullet, judged as it fired against the bones he stood in then; null when the world
+    /// did. His impact carries no world surface.
+    /// </summary>
+    public int? Struck { get; init; }
+
     /// <summary>Whether the server sent this impact rather than the client tracing it.</summary>
     public bool FromServer => Shot < 0 && !BrushOnly;
 
@@ -83,6 +95,9 @@ public readonly record struct ShotImpact(
     /// <summary>For a client bullet stopped by a brush entity's own model, such as a door, its entity index; −1 otherwise.</summary>
     public int BrushEntity { get; init; } = -1;
 
+    /// <summary>That brush entity as it stood when the bullet fired, which its decal is shot into; null otherwise.</summary>
+    public SolidBrush? Brush { get; init; }
+
     /// <summary>For a client bullet stopped by a static prop, its index in the map's lump; −1 otherwise.</summary>
     public int StaticProp { get; init; } = -1;
 
@@ -94,6 +109,15 @@ public readonly record struct ShotImpact(
 
     /// <summary>The splash's particle system when <see cref="WaterEntry"/> is set.</summary>
     public string? Splash { get; init; }
+
+    /// <summary>Its temp entity's place among every one fired, the order its sounds fall in on a frame (B505); 0 unknown.</summary>
+    public int Place { get; init; }
+
+    /// <summary>
+    /// The playback tick of the host frame whose `CL_FireEvents` fired it (<see cref="SceneEffectDispatch.FrameTick"/>): the
+    /// frame it lands in, a tick after <see cref="Tick"/> when it was due inside the tick before. Null off the host.
+    /// </summary>
+    public int? FrameTick { get; init; }
 }
 
 /// <summary>Which bullets of a demo's shots draw a tracer, and where each ends (B415).</summary>
@@ -103,7 +127,7 @@ public readonly record struct ShotImpact(
 /// `docs/findings/57-the-shot-is-a-seed.md`. Per bullet, in the engine's order:
 ///
 /// <code>
-/// trace from m_vecOrigin along the rebuilt direction for the mode's m_flRange
+/// UTIL_PlayerBulletTrace from m_vecOrigin along the rebuilt direction for the mode's m_flRange
 /// if ( trace.fraction &lt; 1.0 ) and ( tracerCount++ % m_iTracerFreq ) == 0:
 ///     UTIL_ParticleTracer( GetTracerType() [+ "_crit"], muzzle, trace.endpos, … )
 /// </code>
@@ -117,11 +141,9 @@ public readonly record struct ShotImpact(
 /// `muzzle` attachment, which needs the posed world model and lives with the renderer; <see cref="ShotTracer.Start"/>
 /// is the bullet's own origin, which is what the engine keeps when there is no attachment.
 ///
-/// **Players are the renderer's half.** `UTIL_PlayerBulletTrace` also traces `CONTENTS_HITBOX`, which needs every
-/// player posed at the moment of the shot, so <see cref="ShotTracer.End"/> is the world's answer and the viewer clips
-/// it with <see cref="PlayerBulletTrace"/> when the tracer is first drawn. The counter is decided here, on the world
-/// alone. A player changes it only for a bullet the world would have let run its whole range: that bullet hits the
-/// player (fraction below 1) and counts, where the world alone says it missed. *Not measured* how often that happens.
+/// **Players are judged here too, by the caller's `players`**: `UTIL_PlayerBulletTrace` traces `CONTENTS_HITBOX` with every
+/// player as he stands when the shot fires (<see cref="HostBodies"/>), and a bullet only a player stopped counts for
+/// `tracerCount` like any other with a fraction below 1.
 /// </remarks>
 public sealed class HitscanTracers
 {
@@ -152,7 +174,7 @@ public sealed class HitscanTracers
 
     private readonly Func<string, byte[]?> _readFile;
 
-    private readonly Dictionary<string, WeaponScript?> _scripts = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, WeaponScript?> _scripts = new(StringComparer.Ordinal);
 
     /// <summary>Reads tracers out of the game's own weapon scripts.</summary>
     /// <param name="readFile">Opens a path out of the game's content, or answers null.</param>
@@ -208,73 +230,120 @@ public sealed class HitscanTracers
         for (int index = 0; index < shots.Count; index++)
         {
             SceneShot shot = shots[index];
+            count = TraceShot(index, shot, (from, to) => sweep(shot.Tick, from, to), fixedSpreadAt(shot.Tick), count, impacts, tracers);
+        }
 
-            // `if ( !pPlayer ) return;`, and a weapon id with no script returns too.
-            if (shot.By is not { } by ||
-                TfWeaponAliases.Of(shot.WeaponId) is not { } alias ||
-                Script(alias) is not { } script)
+        return tracers;
+    }
+
+    /// <summary>
+    /// One shot's bullets as `FX_FireBullets` fires them (`tf_fx_shared.cpp:158-405`): every bullet the world stops, and
+    /// every <c>tracerCount</c>-th of those a tracer.
+    /// </summary>
+    /// <param name="index">The shot's number among every shot fired, which seeds its decals.</param>
+    /// <param name="shot">The shot, its shooter as the client stood when it fired.</param>
+    /// <param name="sweep">The world trace along a segment, as the world stands now.</param>
+    /// <param name="fixedSpread">`IsFixedWeaponSpreadEnabled()` now.</param>
+    /// <param name="count">The client's `tracerCount` before this shot.</param>
+    /// <param name="impacts">When given, added to: every bullet the world or a player stopped.</param>
+    /// <param name="tracers">Added to: every tracer drawn.</param>
+    /// <param name="players">
+    /// A bullet's start, its whole range and the world's trace of it, answered with where it ends and whom it struck
+    /// (<see cref="PlayerBulletTrace.Clip"/>); null with no players.
+    /// </param>
+    /// <returns>The `tracerCount` after this shot.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public int TraceShot(
+        int index,
+        SceneShot shot,
+        Func<(float X, float Y, float Z), (float X, float Y, float Z), BspTrace> sweep,
+        bool fixedSpread,
+        int count,
+        ICollection<ShotImpact>? impacts,
+        ICollection<ShotTracer> tracers,
+        Func<Vector3, Vector3, BspTrace, (Vector3 End, int? Struck)>? players = null)
+    {
+        ArgumentNullException.ThrowIfNull(sweep);
+        ArgumentNullException.ThrowIfNull(tracers);
+
+        // `if ( !pPlayer ) return;`, and a weapon id with no script returns too.
+        if (shot.By is not { } by ||
+            TfWeaponAliases.Of(shot.WeaponId) is not { } alias ||
+            Script(alias) is not { } script)
+        {
+            return count;
+        }
+
+        bool secondary = shot.Mode == SecondaryMode;
+        int bullets = Whole(script, secondary, "BulletsPerShot", 0);
+        float range = Real(script, secondary, "Range", DefaultRange);
+
+        // `pPlayer->GetActiveTFWeapon()` decides the damage type and whether the crit flag is read at all.
+        // *Interpolated:* its weapon id is taken to be the shot's; a player fires the weapon they hold.
+        bool holding = by.Weapon is not null;
+        int weapon = by.Weapon ?? 0;
+        bool buckshot = holding && Buckshot.Contains(shot.WeaponId);
+        bool critical = holding && shot.Critical;
+
+        (float X, float Y, float Z)[] directions = FireBulletsSpread.Directions(
+            shot.Pitch, shot.Yaw, shot.Spread, shot.Seed, bullets, buckshot && bullets > 1 && fixedSpread);
+
+        int frequency = shot.WeaponId == MinigunId ? DefaultTracerFrequency : TracerFrequency;
+        string? effect = holding ? TracerType(script, shot.WeaponId, by.Team, critical) : null;
+
+        for (int bullet = 0; bullet < directions.Length; bullet++)
+        {
+            (float X, float Y, float Z) direction = directions[bullet];
+            (float X, float Y, float Z) end = (
+                shot.Origin.X + (direction.X * range),
+                shot.Origin.Y + (direction.Y * range),
+                shot.Origin.Z + (direction.Z * range));
+
+            BspTrace hit = sweep(shot.Origin, end);
+            float fraction = hit.Fraction;
+            (Vector3 at, int? struck) = players?.Invoke(
+                new Vector3(shot.Origin.X, shot.Origin.Y, shot.Origin.Z), new Vector3(end.X, end.Y, end.Z), hit) ?? default;
+
+            if (struck is null && fraction >= 1f)
             {
                 continue;
             }
 
-            bool secondary = shot.Mode == SecondaryMode;
-            int bullets = Whole(script, secondary, "BulletsPerShot", 0);
-            float range = Real(script, secondary, "Range", DefaultRange);
+            (float X, float Y, float Z) stopped = struck is not null
+                ? (at.X, at.Y, at.Z)
+                : (shot.Origin.X + ((end.X - shot.Origin.X) * fraction),
+                   shot.Origin.Y + ((end.Y - shot.Origin.Y) * fraction),
+                   shot.Origin.Z + ((end.Z - shot.Origin.Z) * fraction));
 
-            // `pPlayer->GetActiveTFWeapon()` decides the damage type and whether the crit flag is read at all.
-            // *Interpolated:* its weapon id is taken to be the shot's; a player fires the weapon they hold.
-            bool holding = by.Weapon is not null;
-            int weapon = by.Weapon ?? 0;
-            bool buckshot = holding && Buckshot.Contains(shot.WeaponId);
-            bool critical = holding && shot.Critical;
-
-            (float X, float Y, float Z)[] directions = FireBulletsSpread.Directions(
-                shot.Pitch, shot.Yaw, shot.Spread, shot.Seed, bullets, buckshot && bullets > 1 && fixedSpreadAt(shot.Tick));
-
-            int frequency = shot.WeaponId == MinigunId ? DefaultTracerFrequency : TracerFrequency;
-            string? effect = holding ? TracerType(script, shot.WeaponId, by.Team, critical) : null;
-
-            for (int bullet = 0; bullet < directions.Length; bullet++)
-            {
-                (float X, float Y, float Z) direction = directions[bullet];
-                (float X, float Y, float Z) end = (
-                    shot.Origin.X + (direction.X * range),
-                    shot.Origin.Y + (direction.Y * range),
-                    shot.Origin.Z + (direction.Z * range));
-
-                BspTrace hit = sweep(shot.Tick, shot.Origin, end);
-                float fraction = hit.Fraction;
-
-                if (fraction >= 1f)
+            // A player's impact is on him, so nothing of the world's surface goes with it.
+            impacts?.Add(struck is not null
+                ? new ShotImpact(index, bullet, shot.Tick, shot.Shooter, by.Team, shot.Origin, stopped, end, -1)
                 {
-                    continue;
+                    Struck = struck,
+                    Place = shot.TempEntity,
                 }
-
-                (float X, float Y, float Z) stopped = (
-                    shot.Origin.X + ((end.X - shot.Origin.X) * fraction),
-                    shot.Origin.Y + ((end.Y - shot.Origin.Y) * fraction),
-                    shot.Origin.Z + ((end.Z - shot.Origin.Z) * fraction));
-
-                impacts?.Add(new ShotImpact(
-                    index, bullet, shot.Tick, shot.Shooter, by.Team, shot.Origin, stopped, end, hit.Texinfo, hit.Normal)
+                : new ShotImpact(index, bullet, shot.Tick, shot.Shooter, by.Team, shot.Origin, stopped, end, hit.Texinfo, hit.Normal)
                 {
                     DisplacementTexdata = hit.DisplacementTexdata,
                     SurfaceProp2 = hit.SurfaceProp2,
                     StudioSurfaceProp = hit.StudioSurfaceProp,
                     BrushEntity = hit.BrushEntity,
                     StaticProp = hit.StaticProp,
+                    Place = shot.TempEntity,
                 });
 
-                if ((count++ % frequency) != 0 || effect is null)
-                {
-                    continue;
-                }
-
-                tracers.Add(new ShotTracer(index, bullet, shot.Tick, shot.Shooter, weapon, effect, shot.Origin, stopped, end));
+            if ((count++ % frequency) != 0 || effect is null)
+            {
+                continue;
             }
+
+            tracers.Add(new ShotTracer(index, bullet, shot.Tick, shot.Shooter, weapon, effect, shot.Origin, stopped, end)
+            {
+                Place = shot.TempEntity,
+            });
         }
 
-        return tracers;
+        return count;
     }
 
     /// <summary>`CTFWeaponBase::GetTracerType`, plus `FireBullet`'s `_crit`.</summary>
@@ -298,10 +367,10 @@ public sealed class HitscanTracers
         }
         else if (weaponId == MinigunId)
         {
-            name = "BrightTracer";
+            name = MinigunTracer;
         }
 
-        return name is not null && critical ? name + "_crit" : name;
+        return name is not null && critical ? name + Critical : name;
     }
 
     /// <summary>A mode's integer: <c>Secondary_</c> falls back to the primary's value, as the parser does.</summary>
@@ -330,19 +399,37 @@ public sealed class HitscanTracers
             : primary;
     }
 
+    /// <summary>
+    /// Every tracer system a weapon can draw, as each weapon's `Precache` names its own: the script's `TracerEffect` for
+    /// both teams, plain and critical (`tf_weaponbase.cpp:495-520`), and the minigun's `BrightTracer`.
+    /// </summary>
+    /// <returns>The systems, each once.</returns>
+    /// <remarks>*Not established:* an item's own `tracer_effect`, which `Precache` takes over the script's (B415).</remarks>
+    public IReadOnlyList<string> Systems()
+    {
+        HashSet<string> systems = new(StringComparer.OrdinalIgnoreCase);
+        foreach (string alias in TfWeaponAliases.All)
+        {
+            if (Script(alias)?.Value("TracerEffect") is { Length: > 0 } effect)
+            {
+                systems.UnionWith([effect + "_red", effect + "_red" + Critical, effect + "_blue", effect + "_blue" + Critical]);
+            }
+        }
+
+        systems.UnionWith([MinigunTracer, MinigunTracer + Critical]);
+        return [.. systems];
+    }
+
+    /// <summary>`GetTracerType`'s minigun answer.</summary>
+    private const string MinigunTracer = "BrightTracer";
+
+    /// <summary>`FireBullet`'s suffix for a critical shot's tracer.</summary>
+    private const string Critical = "_crit";
+
     /// <summary>One weapon script, read once whether or not it exists.</summary>
     private WeaponScript? Script(string alias)
     {
-        // Stryker disable once : a mutated condition leaves 'already' unassigned in the body, CS0165 — B410.
-        if (_scripts.TryGetValue(alias, out WeaponScript? already))
-        {
-            return already;
-        }
-
-        WeaponScript? read = WeaponScript.Read(_readFile, alias);
-
-        _scripts[alias] = read;
-
-        return read;
+        // Concurrent: the walk ahead's host and the drawn one fire shots on two threads through one map's tracers.
+        return _scripts.GetOrAdd(alias, static (name, read) => WeaponScript.Read(read, name), _readFile);
     }
 }

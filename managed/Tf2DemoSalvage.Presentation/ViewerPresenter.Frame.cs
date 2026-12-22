@@ -10,7 +10,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <summary>What a window knows of the frame it is drawing: the transport, the tick it showed, its size, its clock.</summary>
 /// <param name="Tick">The transport's whole tick.</param>
 /// <param name="ShownTick">The moment last shown, which may fall between ticks.</param>
-/// <param name="Playing">Whether the transport is playing.</param>
+/// <param name="Playing">The client's running clock as last placed: the transport playing, no seek held, no recorded pause.</param>
 /// <param name="ViewportWidth">The viewport's width in pixels.</param>
 /// <param name="ViewportHeight">The viewport's height in pixels.</param>
 /// <param name="FrameSeconds">How long the last frame took.</param>
@@ -24,7 +24,11 @@ public readonly record struct WindowFrame(
     int ViewportHeight,
     float FrameSeconds,
     double DemoFrameSeconds,
-    bool ViewerPaused = false);
+    bool ViewerPaused = false)
+{
+    /// <summary>Whether the transport itself is paused, which neither a held seek nor a recorded pause is: what a seek plays and lands as (D270, D292).</summary>
+    public required bool TransportPaused { get; init; }
+}
 
 /// <summary>What the presenter asks of the window at its own moment — attached once, read when needed (D214).</summary>
 /// <param name="Frame">The window's frame facts as they are now.</param>
@@ -75,7 +79,7 @@ public sealed partial class ViewerPresenter
 
         _viewerWindow = window;
         _effects.AttachHud(new HudWindow(
-            gdi, () => _game, () => _demo?.MapName, HudWindowAt, _camera.ReadPosition, window.VguiSeconds, _camera.FirstPersonCamera, _camera.Followed));
+            gdi, () => _game, () => _demo?.MapName, HudWindowAt, _camera.ReadPosition, window.VguiSeconds, _camera.FirstPersonCamera, () => _camera.Spectating));
     }
 
     /// <summary>Whether a demo is open.</summary>
@@ -90,15 +94,23 @@ public sealed partial class ViewerPresenter
     /// <summary>The camera the last frame was drawn from, as handed to the device; null before one had a world (D226).</summary>
     public FreeCamera? LastViewing => _lastViewing;
 
-    /// <summary>Whether the open demo has a timeline to show.</summary>
-    public bool HasTimeline => _timeline is not null;
+    /// <summary>Whether the open demo has a client to show: one whose entities do not decode has a header alone.</summary>
+    public bool HasClient => _client is not null;
+
+    /// <summary>Whether the server the client follows is paused (`svc_SetPause`), as its last frame left it.</summary>
+    public bool ServerPaused => _client?.Host is { Paused: true };
+
+    /// <summary>Runs the client to the tick this frame shows, before anything reads where it stands.</summary>
+    /// <param name="tick">The transport's tick.</param>
+    /// <param name="playing">Whether the transport plays.</param>
+    public void RunClient(double tick, bool playing) => _moments.Run(tick, playing);
 
     /// <summary>What this presenter knows of the frame the window is drawing, for the presenters that draw it.</summary>
     private ViewFrame ViewFrameNow => FrameOf(Window.Frame());
 
     private ViewFrame FrameOf(in WindowFrame window) =>
         new(
-            _timeline,
+            _client,
             _loaded,
             _game,
             window.Tick,
@@ -113,33 +125,27 @@ public sealed partial class ViewerPresenter
             _settings.DoPixelVisibility,
             _settings.DrawViewmodel,
             _settings.HealTargetMarker,
-            _settings.Decals,
-            _settings.MaxModelDecals,
             _settings.ThreadedParticles,
             _settings.ShadowRenderToTexture,
             _settings.BlobbyShadows,
             _settings.ShadowMaxRendered,
             _settings.Shadows,
             SpeakingNow,
-            window.ViewerPaused);
+            window.ViewerPaused)
+        {
+            TransportPaused = window.TransportPaused,
+        };
 
     /// <summary>
-    /// `IsPlayerSpeaking` for the demo on screen (B549): only its own plan's, so one replaced before the next sound pass speaks
-    /// for nobody.
+    /// `IsPlayerSpeaking` for the demo on screen (B549): only its own channels', so one replaced before the next sound pass
+    /// speaks for nobody.
     /// </summary>
-    private System.Collections.Generic.IReadOnlySet<int>? SpeakingNow => ReferenceEquals(_voiceTimeline, _timeline) ? _voice.Speaking : null;
-
-    /// <summary>
-    /// Who the HUD hears speaking at a tick: the live channels at the transport's tick, and at any other — a seek's window, a
-    /// replay — who the playthrough heard (B876 review 10, GLM F1), the live set being another moment's.
-    /// </summary>
-    private System.Collections.Generic.IReadOnlySet<int>? SpeakingAtHud(int hudTick) =>
-        hudTick == Window.Frame().Tick || !ReferenceEquals(_voiceTimeline, _timeline) ? SpeakingNow : _voice.SpeakingAt(hudTick);
+    private System.Collections.Generic.IReadOnlySet<int>? SpeakingNow => ReferenceEquals(_voiceClient, _client) ? _voice.Speaking : null;
 
     /// <summary>What the HUD reads at a tick, its projection, and the frame — asked for by the HUD.</summary>
     private (HudView View, float[] WorldToScreen, ViewFrame Frame) HudWindowAt(int hudTick) =>
         (new HudView(
-            _timeline,
+            _client,
             hudTick,
             null,
             null,
@@ -150,8 +156,11 @@ public sealed partial class ViewerPresenter
             _camera.EffectiveMode,
             _camera.Followed(hudTick),
             _lastViewing,
-            SpeakingAtHud(hudTick),
-            Window.ClientConVarsAt),
+
+            // The live channels are the transport's tick's: at any other, a seek's window, the host there answers.
+            hudTick == Window.Frame().Tick ? SpeakingNow : null,
+            Window.ClientConVarsAt,
+            Host: _client?.Host),
          _camera.ViewMatrix(),
          ViewFrameNow);
 
@@ -169,13 +178,10 @@ public sealed partial class ViewerPresenter
         // the frame (the camera's `ReprojectScene` and the measure seek run only inside `RenderFrame`, which already returns
         // during a read — review 22 item 5), and a moment built now would pack models into the entity set while the worker
         // binds its loader and precaches into it.
-        if (_timeline is null || _readingMap)
+        if (_client is null || _readingMap)
         {
             return;
         }
-
-        // A `demo_*` change since the pass began restarts it, so its checkpoints are kept under one setting (B876 review 7).
-        RestartCheckpointPassIfTheViewChanged();
 
         // What a seek rebuilds on the way is the frame presenter's (D214); it comes back to show each tick it needs.
         _effects.ShowMoment(
@@ -192,14 +198,19 @@ public sealed partial class ViewerPresenter
     }
 
     /// <summary>Whether a skip is under way, so the moment shown is on its way to the transport's tick (B708).</summary>
-    public bool Skipping => _effects.Skipping;
+    public bool Skipping => _effects.Skipping || _effects.Holding;
+
+    /// <summary>Whether a seek waits to begin while its jump waits on the walk, so the frame is the tick shown last, paused (D292).</summary>
+    public bool Holding => _effects.Holding;
 
     /// <summary>Runs this frame's part of a skip under way, or begins an approximate seek's owed exact rebuild (D271).</summary>
     /// <returns>Whether a skip took this frame, the one it lands on included.</returns>
-    /// <param name="playing">Whether the transport plays now: the frame's own, which the window's last placed frame does not yet
-    /// know (B876 review 8, 5c — an owed rebuild begun here reads it).</param>
-    /// <remarks>Not gated on <see cref="Skipping"/>: the owed rebuild is due with no skip under way (review 7, Fable H1).</remarks>
-    public bool StepSkip(bool playing) => _effects.StepSkip(ViewFrameNow with { Playing = playing });
+    /// <remarks>
+    /// Not gated on <see cref="Skipping"/>: the owed rebuild is due with no skip under way (review 7, Fable H1). The frame's
+    /// <see cref="ViewFrame.TransportPaused"/> is the transport now, which an owed rebuild begun here reads (B876 review 8, 5c;
+    /// step 2a review 8).
+    /// </remarks>
+    public bool StepSkip() => _effects.StepSkip(ViewFrameNow);
 
     /// <summary>Opens or closes one host frame: <see cref="MomentPresenter.HostFrame"/>.</summary>
     /// <param name="open">True at the frame's start, false at its end.</param>
@@ -218,12 +229,6 @@ public sealed partial class ViewerPresenter
     /// <summary>Runs a skip under way to its landing.</summary>
     public void FinishSkip() => _effects.FinishSkip();
 
-    /// <summary>Whether `--windows` asked for the window cache beside the whole timeline (D217 step 4).</summary>
-    public bool CheckWindows { get; internal set; }
-
-    /// <summary>The window cache's check for the demo on screen, or null without `--windows`.</summary>
-    private WindowCheck? _windowCheck;
-
     /// <summary>The transport, asked only how many times playback has jumped — what makes a move a skip (D221).</summary>
     private readonly PlaybackPresenter _jumps;
 
@@ -237,15 +242,9 @@ public sealed partial class ViewerPresenter
     {
         WindowFrame window = Window.Frame();
 
-        // Every drawn frame, paused or playing, so a window finished after its seek is still checked.
-        if (_timeline is { } whole)
-        {
-            _windowCheck?.Observe(_effects.Skip, whole);
-        }
-
         return new FrameOverlay(_effects.BuildOverlay(
             new OverlayFrame(
-                _timeline,
+                _client,
                 _loaded,
                 _demo?.MapName,
                 window.Tick,

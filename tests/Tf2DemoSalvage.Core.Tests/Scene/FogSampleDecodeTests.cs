@@ -8,7 +8,7 @@ using Tf2DemoSalvage.Core.Scene;
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
 /// <summary>
-/// A fog controller written into a demo, decoded off the wire into the timeline's fog sample.
+/// A fog controller written into a demo, decoded off the wire into the host's fog.
 /// </summary>
 /// <remarks>
 /// **The send table is Valve's**, <c>fogcontroller.cpp:78-88</c>:
@@ -40,9 +40,10 @@ public sealed class FogSampleDecodeTests
         // Three distinct bytes, so the byte order is proved: read high-first, red would be 221 and blue 213.
         SceneFog fog = OnlyFog(Demo(enable: 1, ViaductColour, start: 0f, end: 6500f, density: 1f));
 
-        fog.Red.ShouldBe(213f / 255f);
-        fog.Green.ShouldBe(174f / 255f);
-        fog.Blue.ShouldBe(221f / 255f);
+        // `VectorScale( pColor, 1.0f / 255.0f )`, a multiply (viewrender.cpp:1581).
+        fog.Red.ShouldBe(213f * (1f / 255f));
+        fog.Green.ShouldBe(174f * (1f / 255f));
+        fog.Blue.ShouldBe(221f * (1f / 255f));
         fog.Start.ShouldBe(0f);
         fog.End.ShouldBe(6500f);
         fog.MaxDensity.ShouldBe(1f);
@@ -57,30 +58,20 @@ public sealed class FogSampleDecodeTests
         fog.Start.ShouldBe(1707f);
         fog.End.ShouldBe(4634f);
         fog.MaxDensity.ShouldBe(0.7f);
-        fog.Red.ShouldBe(131f / 255f);
-        fog.Green.ShouldBe(121f / 255f);
-        fog.Blue.ShouldBe(134f / 255f);
+        fog.Red.ShouldBe(131f * (1f / 255f));
+        fog.Green.ShouldBe(121f * (1f / 255f));
+        fog.Blue.ShouldBe(134f * (1f / 255f));
     }
 
     [Test]
     public void FogSamples_TheSameControllerWithFogDisabled_IsEmpty()
     {
         // The control: one property changed, and the sample the two tests above read is gone — so it came from this
-        // entity's decoded values, not from a default the timeline holds anyway.
-        DemoTimeline timeline = DemoTimeline.Build(Demo(enable: 0, ViaductColour, start: 0f, end: 6500f, density: 1f));
-
-        timeline.FogControllersSeen.ShouldBe(1);
-        timeline.FogSamples.ShouldBeEmpty();
+        // entity's decoded values, not from a default the demo holds anyway.
+        PlayedDemo.Build(Demo(enable: 0, ViaductColour, start: 0f, end: 6500f, density: 1f)).AtTheEnd().WorldFog.ShouldBeNull();
     }
 
-    private static SceneFog OnlyFog(byte[] demo)
-    {
-        DemoTimeline timeline = DemoTimeline.Build(demo);
-
-        timeline.FogSamples.Count.ShouldBe(1);
-
-        return timeline.FogSamples[0].Fog;
-    }
+    private static SceneFog OnlyFog(byte[] demo) => PlayedDemo.Build(demo).AtTheEnd().WorldFog.ShouldNotBeNull();
 
     /// <summary>
     /// One <c>CFogController</c> entering at tick 66, its table as Valve declares it, and a player whose

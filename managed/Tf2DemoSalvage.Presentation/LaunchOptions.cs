@@ -40,7 +40,6 @@ namespace Tf2DemoSalvage.Presentation;
 /// With <c>--measure</c>: once the measured playback ends, pause, seek to this tick and measure the paused frame for as
 /// long again, printing both (B420's scenario). Null for a single measurement.
 /// </param>
-/// <param name="Windows">`--windows`: run the window cache beside the whole timeline and check it on every seek (D217).</param>
 /// <param name="Like">`--like`: the TF2-side sidecar this run reproduces, recorded in its own sidecar (D226); its values
 /// were already expanded into the other options by <see cref="ShotSidecar.Expand(string[], Func{string, string}, Action{string, string})"/>.</param>
 /// <param name="Hud">The HUD to draw — a folder or `.vpk` laid out as in `tf/custom` — or null for TF2's stock HUD (D193).</param>
@@ -68,7 +67,6 @@ public readonly record struct LaunchOptions(
     double? PlaybackSpeed = null,
     int? ThenSeek = null,
     string? Hud = null,
-    bool Windows = false,
     string? Like = null,
     IReadOnlyList<string>? AfterConfigs = null);
 
@@ -172,14 +170,6 @@ public static class LaunchOptionsReader
             if (argument == "--colours")
             {
                 read = read with { SurfaceColours = true };
-                continue;
-            }
-
-            // **The window cache, beside the whole timeline and checked against it on every seek** (D217 step 4). Off by
-            // default: it changes nothing drawn, and a user never sets an environment variable (D210).
-            if (argument == "--windows")
-            {
-                read = read with { Windows = true };
                 continue;
             }
 

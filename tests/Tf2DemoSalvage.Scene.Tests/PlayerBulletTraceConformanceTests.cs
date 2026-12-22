@@ -125,6 +125,22 @@ public sealed class PlayerBulletTraceConformanceTests
         end.X.ShouldBe(520f, 0.001f);
     }
 
+    /// <remarks>
+    /// `!trace->DidHitNonWorldEntity()` (`tf_player_shared.cpp:10240`): a trace a door stopped is final, so the arm the case
+    /// above strikes is passed.
+    /// </remarks>
+    [Test]
+    public void Clip_AnArmOutsideTheHullOfATraceADoorStopped_IsNotAsked()
+    {
+        BulletTarget player = new(7, new Vector3(500f, 40f, 9f), Ducked: false);
+
+        (Vector3 end, int? struck) = PlayerBulletTrace.Clip(
+            Start, End, worldFraction: 0.9f, [player], Hitbox(7, 0.5f), Open, hitEntity: true);
+
+        struck.ShouldBeNull();
+        end.X.ShouldBe(900f, 0.001f);
+    }
+
     /// <remarks>The validation trace from the arm to the player's origin hits a wall first, so the hit is thrown away.</remarks>
     [Test]
     public void Clip_AnArmThroughAThinWall_IsRejected()

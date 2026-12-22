@@ -58,7 +58,12 @@ public sealed class ViewerPresenterTests
         }
     }
 
-    private string WriteDemo(string name, string map = Map, int ticks = 12345)
+    /// <summary>
+    /// A demo on <paramref name="map"/> whose header says <paramref name="ticks"/>: empty, or with <paramref name="played"/> a
+    /// one-player demo that plays to that tick, which a test of the transport's length needs, the length being the tick the
+    /// demo player reads `dem_stop` on (B937 review 2).
+    /// </summary>
+    private string WriteDemo(string name, string map = Map, int ticks = 12345, bool played = false)
     {
         DemoHeader header = new()
         {
@@ -75,7 +80,9 @@ public sealed class ViewerPresenterTests
         };
 
         string path = Path.Combine(_folder, name + ".dem");
-        File.WriteAllBytes(path, DemoWriter.Write(header, [new DemoCommand(DemoCommandType.Stop, 0, default)]));
+        File.WriteAllBytes(
+            path,
+            played ? Core.Tests.SyntheticPlayer.DemoPlayedTo(map, ticks) : DemoWriter.Write(header, [new DemoCommand(DemoCommandType.Stop, 0, default)]));
 
         return path;
     }
@@ -124,14 +131,13 @@ public sealed class ViewerPresenterTests
     public void LoadDemo_ADemoWithItsMap_AsksTheWindowInTheLoadsOrder()
     {
         WriteMap();
-        // A name nobody has: the camera says so while the demo is OPENING, which is the one thing a window sees of that step.
-        (ViewerPresenter loader, FakeLoadView view, FakePlaybackView transport) = Loader(spectateWho: "nobody by this name");
+        (ViewerPresenter loader, FakeLoadView view, FakePlaybackView transport) = Loader();
         Dictionary<string, int> lengthWhen = [];
         view.Asked = name => lengthWhen[name] = transport.DemoLength;
 
         using (loader)
         {
-            DemoLoadResult result = loader.LoadDemo(WriteDemo("order"));
+            DemoLoadResult result = loader.LoadDemo(WriteDemo("order", played: true));
 
             result.Loaded.ShouldBeTrue(result.Message);
 
@@ -139,7 +145,6 @@ public sealed class ViewerPresenterTests
             result.Message.ShouldEndWith("(" + ViewerPresenter.MapNotFound + ")");
             view.Names.ShouldBe(
             [
-                nameof(ICameraView.FailHeadless),
                 nameof(ILoadView.DemoOpened),
                 nameof(ILoadView.ClearWorld),
                 nameof(ILoadView.MapRead),
@@ -147,8 +152,7 @@ public sealed class ViewerPresenterTests
                 nameof(ILoadView.DemoShown),
             ]);
 
-            // The demo's systems open BETWEEN the two: the transport has no length at the first and the demo's at the second.
-            lengthWhen[nameof(ICameraView.FailHeadless)].ShouldBe(-1);
+            // The demo's systems are open by then: the transport has the demo's length.
             lengthWhen[nameof(ILoadView.DemoOpened)].ShouldBe(12345);
         }
     }
@@ -165,15 +169,65 @@ public sealed class ViewerPresenterTests
             loader.Map.ShouldBeNull();
             loader.Game.ShouldBeNull("nothing has asked for the install yet");
 
-            loader.LoadDemo(WriteDemo("held")).Loaded.ShouldBeTrue();
+            loader.LoadDemo(WriteDemo("held", played: true)).Loaded.ShouldBeTrue();
 
             loader.Demo.ShouldNotBeNull().MapName.ShouldBe(Map);
-            loader.Timeline.ShouldNotBeNull();
+            loader.HasClient.ShouldBeTrue();
             loader.Map.ShouldNotBeNull().Problem.ShouldBeNull();
             loader.Game.ShouldNotBeNull().Archives.IsEmpty.ShouldBeTrue("the machine has no game folder");
             transport.DemoLength.ShouldBe(12345, "the demo's systems were opened with its length");
             loader.ReadingMap.ShouldBeFalse();
             loader.LoadsInFlight.ShouldBe(0, "a load on this thread is never in flight");
+        }
+    }
+
+    /// <remarks>
+    /// **The demo player's commands run the weapon machine once the install is open** (B862): `UpdateButtonState`
+    /// (`baseplayer_shared.cpp:752-765`) is the one thing it does for every command, refused or not, so the buttons are what
+    /// shows it ran. The control: the same command before any install moves nothing.
+    /// </remarks>
+    [Test]
+    public void WeaponPrediction_BeforeAndAfterTheInstallOpens_RunsTheMachineOnlyWithIt()
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+
+        using (loader)
+        {
+            ClientEntityList list = new(_ => true) { LocalPlayer = 1 };
+            ClientEntity player = list.Create(1);
+            PredictedCommand command = new(67, default, Command: new Core.Container.UserCommand(5, 5, 0f, 0f, 0f, 0f, 0f, 0f, 1u << 13, 0, 0, 0, 0, 0, 0));
+
+            loader.WeaponPrediction()(list, command, true);
+            player.PlayerLocal.Buttons.ShouldBe(0, "no install, no machine");
+
+            loader.LoadDemo(WriteDemo("weapons")).Loaded.ShouldBeTrue();
+            loader.WeaponPrediction()(list, command, true);
+            player.PlayerLocal.Buttons.ShouldBe(1 << 13);
+        }
+    }
+
+    /// <remarks>
+    /// **The weapon scripts are read once an install, at level start** (B862): `W_Precache` reads them as a level loads
+    /// (`c_world.cpp:149`), and `PrecacheFileWeaponInfoDatabase` returns once the database holds anything
+    /// (`weapon_parse.cpp:165`). So the machine exists when the first demo has loaded, before any command, and a second demo
+    /// of the same install keeps it. The control: before any load there is none.
+    /// </remarks>
+    [Test]
+    public void LoadDemo_TwoDemosOfOneInstall_BuildTheWeaponMachineOnceAtTheLoad()
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+
+        using (loader)
+        {
+            loader.WeaponMachineBuilt.ShouldBeNull();
+            loader.LoadDemo(WriteDemo("first")).Loaded.ShouldBeTrue();
+            Scene.Prediction.TfWeaponPrediction first = loader.WeaponMachineBuilt.ShouldNotBeNull();
+
+            loader.LoadDemo(WriteDemo("second")).Loaded.ShouldBeTrue();
+
+            loader.WeaponMachineBuilt.ShouldBeSameAs(first);
         }
     }
 
@@ -201,6 +255,92 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <remarks>
+    /// **The players' appearance is built with the level, not in the first frame** (B933): its weapon scripts, sentences and
+    /// face lengths are read from the archives, which `W_Precache` does at level start (`PrecacheFileWeaponInfoDatabase`,
+    /// `c_world.cpp:149`); built by the first moment instead, they cost the opening rewind about 1.7 s. The control: the
+    /// install is open, so there is something to build from.
+    /// </remarks>
+    [Test]
+    public void LoadDemo_WithTheInstallOpen_BuildsTheAppearanceBeforeAnyFrame()
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+
+        using (loader)
+        {
+            loader.LoadDemo(WriteDemo("appearance")).Loaded.ShouldBeTrue();
+            loader.Game.ShouldNotBeNull("the control: the install is open");
+
+            loader.Moment.Appearance.ShouldNotBeSameAs(DemoAppearance.None);
+        }
+    }
+
+    /// <remarks>
+    /// **The HUD's scheme is built with the level, not in the first frame** (B941): `CHud::Init` loads it at the client DLL's
+    /// load (hud.cpp:395-475), and ours loaded 127 HUD materials in the opening frame. A loading frame states the screen
+    /// before the install opens, as a command-line open's does. The control: that frame built no HUD.
+    /// </remarks>
+    [Test]
+    public async Task LoadDemoAsync_AfterALoadingFrame_BuildsTheHudBeforeAnyFrame()
+    {
+        WriteMap();
+        string hud = Path.Combine(_folder, "hud");
+        Directory.CreateDirectory(Path.Combine(hud, "resource"));
+        await File.WriteAllBytesAsync(Path.Combine(hud, "resource", "ClientScheme.res"), []).ConfigureAwait(false);
+        (ViewerPresenter loader, _, _) = Loader();
+        Questions asked = new();
+
+        using (loader)
+        {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
+            loader.SetChosenHud(hud);
+            loader.BuildOverlay();
+            loader.Effects.HasHud.ShouldBeFalse("the control: the loading frame, with no install, built no HUD");
+
+            (await loader.LoadDemoAsync(WriteDemo("hudload")).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+
+            loader.Effects.HasHud.ShouldBeTrue();
+            Scene.Hud.HudViewport viewport = loader.Effects.Hud.ShouldNotBeNull().Viewport;
+            viewport.Context.ShouldNotBeNull("the scheme is loaded, not only the HUD built");
+            viewport.ParticleSystems.ShouldNotBeNull("laid out with the level's particle systems");
+        }
+    }
+
+    /// <remarks>
+    /// **The load lays the HUD out under the watcher's own ConVars** (B941 review 2), copied on the UI thread after the map's read
+    /// (review 3), since the console that holds them runs on the UI thread every frame. The control: a ConVar nobody set reads
+    /// its default.
+    /// </remarks>
+    [Test]
+    public async Task LoadDemoAsync_WithAWatcherConVarSet_LaysTheHudOutUnderIt()
+    {
+        WriteMap();
+        string hud = Path.Combine(_folder, "hud");
+        Directory.CreateDirectory(Path.Combine(hud, "resource"));
+        await File.WriteAllBytesAsync(Path.Combine(hud, "resource", "ClientScheme.res"), []).ConfigureAwait(false);
+        // Set only once the map's read has said so: a copy taken as the barrier goes up, before the read, would miss it.
+        FakeLoadView? reported = null;
+        (ViewerPresenter loader, FakeLoadView view, _) = Loader(
+            new SettingsPresenter(NullLoggerFactory.Instance, new ViewerSettings(), Path.Combine(_folder, "settings.cfg")),
+            clientConVars: name => name == "cl_hud_minmode" && reported is { } said && said.Names.Contains("Report: Loading models and sounds") ? "1" : null);
+        reported = view;
+        Questions asked = new();
+
+        using (loader)
+        {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
+            loader.SetChosenHud(hud);
+            loader.BuildOverlay();
+
+            (await loader.LoadDemoAsync(WriteDemo("hudconvars")).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+
+            Scene.Hud.HudConVars laidOut = loader.Effects.Hud.ShouldNotBeNull().Viewport.State.ConVars;
+            laidOut.GetBool("cl_hud_minmode").ShouldBeTrue();
+            laidOut.GetBool("cl_hud_playerclass_use_playermodel").ShouldBeTrue("the control: unset, it reads its default of 1");
+        }
+    }
+
     [Test]
     public void LoadDemo_WithNoMapAnywhere_OpensTheDemoAndSaysTheMapIsMissing()
     {
@@ -223,58 +363,6 @@ public sealed class ViewerPresenterTests
             view.Names.ShouldNotContain(nameof(ILoadView.MapRead));
             view.Names.ShouldContain(nameof(ILoadView.ClearWorld), "the old map goes whether or not a new one comes");
         }
-    }
-
-    /// <summary>
-    /// A load classifies its timeline's listings off the window thread, map or none (B932): left to the first jump far
-    /// ahead, every track was classified on the window thread, 3 to 7 s on z1800.
-    /// </summary>
-    [Test]
-    public void LoadDemo_WithNoMapAnywhere_ClassifiesEveryTrack()
-    {
-        (ViewerPresenter loader, _, _) = Loader();
-
-        using (loader)
-        {
-            // A player with a viewmodel, so there are tracks to classify; its map is nowhere.
-            string path = Path.Combine(_folder, "classified.dem");
-            File.WriteAllBytes(path, SyntheticPlayer.DemoWithViewmodel(owner: null));
-            loader.LoadDemo(path).Loaded.ShouldBeTrue();
-            DemoTimeline timeline = loader.Timeline.ShouldNotBeNull();
-            ScenePropTrack[] tracks = [.. timeline.Props, .. timeline.PlayerTracks];
-            tracks.ShouldNotBeEmpty();
-
-            loader.Classifying.ShouldNotBeNull().Wait(TimeSpan.FromMinutes(1)).ShouldBeTrue();
-            tracks.ShouldAllBe(track => track.ListingsClassified);
-        }
-    }
-
-    /// <summary>
-    /// The next demo cancels the last one's classification, and closing the viewer cancels the open one's (B932): left
-    /// running, a classification would hold the sampling lock of a timeline nobody draws.
-    /// </summary>
-    [Test]
-    public void LoadDemo_ANextDemoThenDispose_CancelsEachClassification()
-    {
-        (ViewerPresenter loader, _, _) = Loader();
-        string path = Path.Combine(_folder, "cancelled.dem");
-        File.WriteAllBytes(path, SyntheticPlayer.DemoWithViewmodel(owner: null));
-        CancellationToken second;
-
-        using (loader)
-        {
-            loader.LoadDemo(path).Loaded.ShouldBeTrue();
-            CancellationToken first = loader.ClassifyingCancel;
-            first.IsCancellationRequested.ShouldBeFalse();
-
-            loader.LoadDemo(path).Loaded.ShouldBeTrue();
-            second = loader.ClassifyingCancel;
-
-            first.IsCancellationRequested.ShouldBeTrue();
-            second.IsCancellationRequested.ShouldBeFalse();
-        }
-
-        second.IsCancellationRequested.ShouldBeTrue();
     }
 
     /// <remarks>
@@ -333,7 +421,7 @@ public sealed class ViewerPresenterTests
             result.Message.ShouldStartWith("Could not open broken.dem: ");
             view.Status.ShouldBe(result.Message);
             loader.Demo.ShouldBeNull("the demo that was open is closed, not left under a failure's words");
-            loader.Timeline.ShouldBeNull();
+            loader.HasClient.ShouldBeFalse();
             transport.DemoLength.ShouldBe(0, "closing a demo is opening none (B228)");
         }
     }
@@ -624,8 +712,8 @@ public sealed class ViewerPresenterTests
                 if (name == "Report: Loading models and sounds")
                 {
                     loader.SetChosenHud(hudB);
-                    HashSet<string> needed = DemoModels.Needed(null, game);
-                    HashSet<string> toPack = DemoModels.ToPack(null, game);
+                    HashSet<string> needed = DemoModels.Needed(null, [], game);
+                    HashSet<string> toPack = DemoModels.Needed(null, [], game);
                     midLoad = (needed.Contains(DoorsA), needed.Contains(DoorsB), toPack.Contains(DoorsA), toPack.Contains(DoorsB));
                 }
             };
@@ -635,7 +723,7 @@ public sealed class ViewerPresenterTests
 
             midLoad.ShouldBe((true, false, true, false));
             game.ChosenHud.ShouldBe(hudB, "the control: the HUD changed mid-load");
-            DemoModels.Needed(null, game).Contains(DoorsB).ShouldBeTrue("after the load, the HUD as it is now");
+            DemoModels.Needed(null, [], game).Contains(DoorsB).ShouldBeTrue("after the load, the HUD as it is now");
         }
     }
 
@@ -692,7 +780,7 @@ public sealed class ViewerPresenterTests
             {
                 upWhenThrown = loader.ReadingMap;
                 loader.SetChosenHud(hudB);
-                aWhenThrown = DemoModels.Needed(null, loader.Game.ShouldNotBeNull()).Contains(DoorsA);
+                aWhenThrown = DemoModels.Needed(null, [], loader.Game.ShouldNotBeNull()).Contains(DoorsA);
                 throw new InvalidOperationException("a read that fails");
             }
         };
@@ -704,7 +792,7 @@ public sealed class ViewerPresenterTests
 
             (upWhenThrown, aWhenThrown).ShouldBe(((bool?)true, (bool?)true), "the controls");
             loader.ReadingMap.ShouldBeFalse();
-            DemoModels.Needed(null, loader.Game.ShouldNotBeNull()).Contains(DoorsB).ShouldBeTrue("the load let its HUD go");
+            DemoModels.Needed(null, [], loader.Game.ShouldNotBeNull()).Contains(DoorsB).ShouldBeTrue("the load let its HUD go");
         }
     }
 
@@ -1016,19 +1104,16 @@ public sealed class ViewerPresenterTests
             loader.LoadDemo(WriteDemo("open")).Loaded.ShouldBeTrue();
             int afterLoad = log.Count("precached models in ");
             int soundsAfterLoad = log.Count(" sounds in ");
-            SoundSchedule? schedule = loader.SoundSchedule;
             afterLoad.ShouldBe(1);
             soundsAfterLoad.ShouldBe(1, "the control: the load precached sounds once");
-            schedule.ShouldNotBeNull("the control: the load made the demo's schedule");
+            loader.SoundDemoOpen.ShouldBeTrue("the control: the load opened the demo's sounds");
 
             loader.LoadMap(Map);
 
             log.Count("precached models in ").ShouldBe(afterLoad + 1);
             log.Count(" sounds in ").ShouldBe(soundsAfterLoad + 1, "the sounds precached again");
-            // The demo's schedule survives the reload (B228). Without an install the effect sounds schedule nothing, so this
-            // holds the demo's own schedule (`DemoSystems.Open`); the install's replacement is kept off the reload by
-            // `LoadMap` not calling `AddEffectSounds` at all.
-            loader.SoundSchedule.ShouldBeSameAs(schedule);
+            // The demo's sounds stay open across the reload (B228): `DemoSystems.Open` opened them, and the map read does not.
+            loader.SoundDemoOpen.ShouldBeTrue();
         }
     }
 
@@ -1058,7 +1143,7 @@ public sealed class ViewerPresenterTests
                 if (name == nameof(ILoadView.MapRead))
                 {
                     loader.SetChosenHud(hudB);
-                    duringA = DemoModels.Needed(null, game).Contains(DoorsA);
+                    duringA = DemoModels.Needed(null, [], game).Contains(DoorsA);
                 }
             };
 
@@ -1074,7 +1159,7 @@ public sealed class ViewerPresenterTests
             view.Asked = null;
 
             duringA.ShouldBe(true, "the control: during the read, the load's HUD");
-            DemoModels.Needed(null, game).Contains(DoorsB).ShouldBeTrue("after it, the HUD as it is now");
+            DemoModels.Needed(null, [], game).Contains(DoorsB).ShouldBeTrue("after it, the HUD as it is now");
         }
     }
 
@@ -1368,6 +1453,46 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <summary>
+    /// The hop from the window and the demo to the voice presenter: the viewer's pause freezes who is drawn speaking
+    /// (D279), and the demo's client is decided once, at its first pass. A protocol 16 demo is the
+    /// 2011 client's, and a protocol 24 demo is today's unless it carries a `vaudio_speex` init (D288).
+    /// </summary>
+    [TestCase(true, 24, null, false)]
+    [TestCase(false, 24, null, false)]
+    [TestCase(false, 16, null, true)]
+    [TestCase(false, 24, "vaudio_celt", false)]
+    [TestCase(false, 24, "vaudio_speex", true)]
+    public void PlaySoundsOver_APausedOrPlayedDemo_HandsTheVoiceItsFreezeAndItsClient(bool paused, int protocol, string? codec, bool oldClient)
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+        Questions asked = new() { Paused = paused };
+
+        using (loader)
+        {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
+            loader.LoadDemo(WriteVoicedDemo((ushort)protocol, codec)).Loaded.ShouldBeTrue();
+            loader.RunClient(20d, playing: true);
+
+            loader.PlaySoundsOver(new CountingSink(), () => Ears, static () => null, tick: 100);
+
+            (loader.Voice.Frozen, loader.Voice.OldClient).ShouldBe((paused, (bool?)oldClient));
+        }
+    }
+
+    /// <summary>A demo whose ServerInfo states <paramref name="protocol"/>, with a voice init of <paramref name="codec"/> if any.</summary>
+    private string WriteVoicedDemo(ushort protocol, string? codec)
+    {
+        Core.Net.INetMessage[] messages = codec is null ? [] : [new Core.Net.VoiceInitMessage(codec, 4)];
+        byte[] recorded = Core.Tests.SyntheticPlayer.DemoOfOnePlayerAtProtocol(protocol, (0, messages), (20, []));
+        string demo = Path.Combine(_folder, "voiced" + protocol + codec + ".dem");
+        File.WriteAllBytes(demo, DemoWriter.Write(
+            DemoHeader.Parse(recorded.AsSpan(0, DemoHeader.SizeBytes)) with { MapName = Map }, Core.Tests.SyntheticDemo.Synced(recorded)));
+
+        return demo;
+    }
+
     [Test]
     public void InvalidateWorld_ThenProjected_AsksForOneProjection()
     {
@@ -1409,7 +1534,7 @@ public sealed class ViewerPresenterTests
                 {
                     Frames++;
 
-                    return new WindowFrame(12, 12d, false, 1280, 720, 0.016f, 0d, Paused);
+                    return new WindowFrame(12, 12d, false, 1280, 720, 0.016f, 0d, Paused) { TransportPaused = true };
                 },
                 shown =>
                 {
@@ -1446,14 +1571,14 @@ public sealed class ViewerPresenterTests
         {
             loader.HasDemo.ShouldBeFalse();
             loader.DemoPath.ShouldBeNull();
-            loader.HasTimeline.ShouldBeFalse();
+            loader.HasClient.ShouldBeFalse();
 
             string path = WriteDemo("asked");
             loader.LoadDemo(path).Loaded.ShouldBeTrue();
 
             loader.HasDemo.ShouldBeTrue();
             loader.DemoPath.ShouldBe(path);
-            loader.HasTimeline.ShouldBeTrue();
+            loader.HasClient.ShouldBeTrue();
 
             loader.LoadDemo(broken);
 
@@ -1555,7 +1680,7 @@ public sealed class ViewerPresenterTests
                 Core.Tests.SyntheticDemo.Packet(Core.Tests.SyntheticDemo.DefaultProtocol, 0, info),
                 Core.Tests.SyntheticDemo.PacketAfter(info, 20)));
             loader.LoadDemo(demo).Loaded.ShouldBeTrue();
-            loader.Timeline.ShouldNotBeNull().IntervalPerTick.ShouldBe(0.01f, "the control: the timeline read the stated interval");
+            loader.Client.ShouldNotBeNull().IntervalPerTick.ShouldBe(0.01f, "the control: the stated interval was read");
             loader.ShowMoment(12d);
 
             loader.DrawSceneOver(device, 0f, 0f, 0f, leafVis: false, new FrameOverlay(new Tf2DemoSalvage.Scene.Hud.VguiDrawList(static _ => (0, 0))));
@@ -1630,9 +1755,11 @@ public sealed class ViewerPresenterTests
     /// <remarks>
     /// **The pose comes between the camera and the effects** (D221): `view->OnRenderStart()` places the view models
     /// (cdll_client_int.cpp:2184) before `ParticleMgr()->Simulate` reads any attachment (`:2234`). A spy on the pose marks it.
+    /// **The demo's feeds come after the camera** (D283 group B): `CViewRender::RenderView` follows `SetUpViews`, so the host
+    /// renders its fog and monitors through the gates that view decided, and the monitors are culled once they are known.
     /// </remarks>
     [Test]
-    public void UploadCameraOver_AFrame_SetsTheDemosFeedsThenTheExposureThenTheCameraThenPosesThenTheEffects()
+    public void UploadCameraOver_AFrame_SetsTheExposureThenTheCameraThenTheDemosFeedsThenTheMonitorsThenPosesThenTheEffects()
     {
         WriteMap();
         (ViewerPresenter loader, _, _) = Loader();
@@ -1650,17 +1777,21 @@ public sealed class ViewerPresenterTests
 
             device.Set.ShouldBe(
             [
-                "WorldFog none", "SkyFog none", "MonitorCameras 0", "Tonemap default",
                 "BloomHold BloomHold { Held = False, Landing = 0, Amount = 0 }",
                 "ExposureSeconds 0.25", "ObserverTarget nobody",
                 nameof(IViewerDevice.SetCamera),
+                "ViewGates read",
+                "WorldFog none", "ClearFogColor none", "SkyFog none", "MonitorCameras 0", "Tonemap default",
+                nameof(IViewerDevice.CullMonitors),
                 "DrawsMonitor read True",
                 "posed",
                 nameof(IViewerDevice.FinishDrawBeforeEffects),
                 nameof(IFrameDevice.SetParticles),
             ]);
             device.Camera.SurfaceColours.ShouldBeTrue();
-            device.Camera.Camera.ShouldNotBeNull();
+
+            // `GetZFar` with no landed host: `r_mapextents · 1.73205080757f` (`view.cpp:605`), not the camera's own default.
+            device.Camera.Camera.ShouldNotBeNull().FarZ.ShouldBe(16384f * 1.73205080757f);
         }
     }
 
@@ -1863,7 +1994,7 @@ public sealed class ViewerPresenterTests
         using (loader)
         {
             loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
-            loader.LoadDemo(WriteDemo("jumped")).Loaded.ShouldBeTrue();
+            loader.LoadDemo(WriteDemo("jumped", played: true)).Loaded.ShouldBeTrue();
             loader.ShowMoment(12d);
             loader.UploadCameraOver(device, new FakeFrameDevice(), flyTicks: 0, exposureSeconds: 0f, surfaceColours: false);
             device.Set.ShouldContain(line => line.StartsWith("BloomHold BloomHold { Held = False", StringComparison.Ordinal), "the control: played");
@@ -1982,11 +2113,19 @@ public sealed class ViewerPresenterTests
     [Test]
     public void ApplyMaterialSwitches_AChangeThenTheSameValue_RemovesTheModelDecalsOnlyOnTheChange()
     {
+        WriteMap();
         SettingsPresenter owner = new(NullLoggerFactory.Instance, new ViewerSettings(), Path.Combine(_folder, "settings.cfg"));
         (ViewerPresenter loader, _, _) = Loader(owner);
+        Questions asked = new();
 
         using (loader)
         {
+            // The pool is the drawn host's client's, which a pose hands the models (D283 group G).
+            loader.Models.Decals.ShouldBeNull("the control: no host drawn yet");
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
+            loader.LoadDemo(WriteDemo("switched", played: true)).Loaded.ShouldBeTrue();
+            loader.ShowMoment(12d);
+            loader.UploadCameraOver(new FakeViewerDevice(), new FakeFrameDevice(), flyTicks: 0, exposureSeconds: 0f, surfaceColours: false);
             ModelDecals pool = loader.Models.Decals.ShouldNotBeNull();
             PlaceAPropDecal(pool);
             loader.ApplyMaterialSwitches();
@@ -2056,7 +2195,7 @@ public sealed class ViewerPresenterTests
             new(0f, 0f, 100f, 0f, 0f, 0f, 0f, 1f, NormalX: 1f, NormalY: 0f, NormalZ: 0f),
         ];
 
-        pool.AddClipped(DecalReplay.StaticPropKey(3), face, System.Numerics.Vector3.Zero, new System.Numerics.Vector3(-1.1f, 0f, 0f), 4f, 1)
+        pool.AddClipped(ModelDecals.StaticPropKey(3), face, System.Numerics.Vector3.Zero, new System.Numerics.Vector3(-1.1f, 0f, 0f), 4f, 1)
             .ShouldBeTrue("the control: the prop took its decal");
     }
 

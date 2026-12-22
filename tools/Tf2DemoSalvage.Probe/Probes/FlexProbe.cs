@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Presentation;
 using Tf2DemoSalvage.Scene;
 
@@ -69,9 +70,9 @@ public sealed class FlexProbe : IProbe
 
         if (arguments[0] == "voices" && arguments.Count > 2 && DemoCorpus.Find(arguments[1], output) is { } demo)
         {
-            DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(demo), game);
+            PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(demo), game);
 
-            foreach (SceneSound sound in timeline.Sounds.Where(s => s.Name.Contains(arguments[2], StringComparison.OrdinalIgnoreCase)).Take(40))
+            foreach (SceneSound sound in played.Sounds.Where(s => s.Name.Contains(arguments[2], StringComparison.OrdinalIgnoreCase)).Take(40))
             {
                 output.WriteLine(string.Create(CultureInfo.InvariantCulture,
                     $"tick {sound.Tick} entity {sound.EntityIndex} channel {sound.Channel} '{sound.Name}' stop {sound.IsStop} ignore-phonemes {sound.IgnoresPhonemes} pitch {sound.Pitch}"));
@@ -94,49 +95,13 @@ public sealed class FlexProbe : IProbe
             }
 
             output.WriteLine($"{sentences.Count} cached sentences");
-            DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(spoken), game);
+            PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(spoken), game);
 
-            foreach (SceneSound sound in timeline.Sounds.Where(s => !s.IsStop &&
+            foreach (SceneSound sound in played.Sounds.Where(s => !s.IsStop &&
                 sentences.ContainsKey(SoundCacheFile.Normalise("sound/" + s.Name.TrimStart('*', '#', '@', '>', '<', '^', ')', '}', '$', '!', '?', '&', '~', '`', '+', '%', '(')))).Take(40))
             {
                 output.WriteLine(string.Create(CultureInfo.InvariantCulture,
                     $"tick {sound.Tick} entity {sound.EntityIndex} channel {sound.Channel} '{sound.Name}' ignore-phonemes {sound.IgnoresPhonemes}"));
-            }
-
-            return;
-        }
-
-        // Every scene a recording plays: actors, start and stop, and what of it moves a face. Overlapping runs on one
-        // actor are flagged. The control is the scene count, which `scene-wire` reports too.
-        if (arguments[0] == "played" && arguments.Count > 1 && DemoCorpus.Find(arguments[1], output) is { } played &&
-            game.Archives.Read("scenes/scenes.image") is { } imageBytes && SceneImage.Read(imageBytes) is { } image)
-        {
-            DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(played), game);
-            output.WriteLine($"{timeline.Scenes.Count} scene runs");
-            Dictionary<int, List<(int Start, int? Stop)>> byActor = [];
-
-            foreach (SceneChoreography run in timeline.Scenes)
-            {
-                SceneTaunt? plan = image.TauntFor(run.Scene, name =>
-                    game.Archives.Read("expressions/" + name.Replace('\\', '/') + ".vfe") is { Length: > 0 } vfe ? FlexSettings.Read(vfe) : null);
-                bool overlaps = false;
-
-                foreach (int actor in run.Actors)
-                {
-                    if (!byActor.TryGetValue(actor, out List<(int Start, int? Stop)>? runs))
-                    {
-                        runs = [];
-                        byActor[actor] = runs;
-                    }
-
-                    overlaps |= runs.Any(r => r.Stop is null || r.Stop > run.Tick);
-                    runs.Add((run.Tick, run.StoppedTick));
-                }
-
-                output.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                    $"tick {run.Tick}-{run.StoppedTick?.ToString(CultureInfo.InvariantCulture) ?? "?"} actors {string.Join(",", run.Actors)} '{run.Scene}': " +
-                    $"{plan?.Expressions.Count ?? -1} expressions, {plan?.FlexAnimations.Count ?? -1} flex animations " +
-                    $"({plan?.FlexAnimations.Sum(a => a.Tracks.Count) ?? 0} tracks){(overlaps ? " OVERLAPS" : "")}"));
             }
 
             return;
@@ -253,10 +218,10 @@ public sealed class FlexProbe : IProbe
         // Sounds whose message names a speaker entity — the control is the total sound count beside it.
         if (arguments[0] == "speakers" && arguments.Count > 1 && DemoCorpus.Find(arguments[1], output) is { } heard)
         {
-            DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(heard), game);
-            List<SceneSound> named = [.. timeline.Sounds.Where(s => s.SpeakerEntity >= 0)];
+            PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(heard), game);
+            List<SceneSound> named = [.. played.Sounds.Where(s => s.SpeakerEntity >= 0)];
 
-            output.WriteLine($"{timeline.Sounds.Count} sounds, {named.Count} naming a speaker");
+            output.WriteLine($"{played.Sounds.Count} sounds, {named.Count} naming a speaker");
 
             foreach (SceneSound sound in named.Take(10))
             {

@@ -34,8 +34,8 @@ public sealed class DemoPlayerRetimeViewTests
     [Test]
     public void Build_APacketCarryingANetTick_KeepsItsServerTick()
     {
-        // The fixture's control (B112): the encoder wrote it and the timeline's decode read it back.
-        DemoViewCommand[] packets = Packets(DemoTimeline.Build(Jittered()));
+        // The fixture's control (B112): the encoder wrote it and the demo's decode read it back.
+        DemoViewCommand[] packets = Packets(PlayedDemo.Build(Jittered()));
 
         packets.Select(packet => packet.ServerTick).ShouldBe(Enumerable.Range(0, 60).Select(k => (int?)(1000 + k)));
         packets[10].Tick.ShouldBe(111, "packet 10 is stamped late");
@@ -44,7 +44,7 @@ public sealed class DemoPlayerRetimeViewTests
     [Test]
     public void Build_APacketWithoutANetTick_HasNoServerTick()
     {
-        Packets(DemoTimeline.Build(Jittered(withServerTicks: false))).ShouldAllBe(packet => packet.ServerTick == null);
+        Packets(PlayedDemo.Build(Jittered(withServerTicks: false))).ShouldAllBe(packet => packet.ServerTick == null);
     }
 
     [Test]
@@ -229,7 +229,7 @@ public sealed class DemoPlayerRetimeViewTests
         DemoPlayer off = Player(demo, Off);
 
         // The fixture's control: the cut really is placed above its stamp.
-        on.ServerTimedTicks[Index(DemoTimeline.Build(demo), 33)].ShouldBe(133);
+        on.ServerTimedTicks[Index(PlayedDemo.Build(demo), 33)].ShouldBe(133);
 
         // Before 132 neither pair reaches the cut, and the origin is retimed: at 131.5 it blends toward packet 32 at its
         // placement, 133, where the engine blends toward its stamp, 132 — the control that the setting is on here.
@@ -281,9 +281,9 @@ public sealed class DemoPlayerRetimeViewTests
         Play();
     }
 
-    private static int Index(DemoTimeline timeline, int packet) =>
-        Enumerable.Range(0, timeline.ViewCommands.Count)
-            .Where(at => timeline.ViewCommands[at].Type == DemoCommandType.Packet && !timeline.ViewCommands[at].View.IsDefault)
+    private static int Index(PlayedDemo whole, int packet) =>
+        Enumerable.Range(0, whole.PreRead.ViewCommands.Count)
+            .Where(at => whole.PreRead.ViewCommands[at].Type == DemoCommandType.Packet && !whole.PreRead.ViewCommands[at].View.IsDefault)
             .ElementAt(packet);
 
     [Test]
@@ -292,7 +292,7 @@ public sealed class DemoPlayerRetimeViewTests
         // B450's rule for every demo_* ConVar, and a pause asks one moment again and again: the repeat may not answer
         // from before the change.
         DemoViewConVars vars = On;
-        DemoPlayer player = new(DemoTimeline.Build(Jittered())) { ConVars = () => vars };
+        DemoPlayer player = DemoPlayerConformanceTests.Fresh(Jittered(), () => vars);
 
         player.InterpolateViewpoint(110.5).ShouldNotBeNull().Origin.X.ShouldBe(4042f, Tolerance);
 
@@ -551,8 +551,8 @@ public sealed class DemoPlayerRetimeViewTests
     private static DemoViewCommand View(int stamp, int? server) =>
         new(DemoCommandType.Packet, stamp, new RecordedView { ViewOrigin = (stamp, 0f, 0f) }, server);
 
-    private static DemoViewCommand[] Packets(DemoTimeline timeline) =>
-        [.. timeline.ViewCommands.Where(command => command.Type == DemoCommandType.Packet && !command.View.IsDefault)];
+    private static DemoViewCommand[] Packets(PlayedDemo whole) =>
+        [.. whole.PreRead.ViewCommands.Where(command => command.Type == DemoCommandType.Packet && !command.View.IsDefault)];
 
     /// <summary>Sixty packets, server ticks 1000-1059, stamped server tick - 900 (+1 when late), origin 4 per server tick.</summary>
     /// <remarks>The yaw turns with the STAMP, as <c>cl.viewangles</c> does; a cut flag on <paramref name="cutAt"/> if asked.</remarks>

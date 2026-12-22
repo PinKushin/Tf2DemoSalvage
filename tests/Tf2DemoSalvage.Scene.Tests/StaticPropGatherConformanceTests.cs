@@ -25,19 +25,19 @@ public sealed class StaticPropGatherConformanceTests
 {
     /// <remarks>
     /// **A baked static prop is frame 0 too** (B560, D255): the static draw (`engine.dll` `0x1800f1bd0`) has no cycle. The
-    /// control is the same model as an entity: half a second into a one-cycle-a-second loop of four frames is cycle 0.5,
+    /// control is the same model as an entity: at cycle 0.5 of a loop of four frames,
     /// frame 1.5 over the three intervals, so frame 1.
     /// </remarks>
     [Test]
-    public void SelectFor_ABakedStaticPropHalfASecondIn_IsFrameZero()
+    public void SelectFor_ABakedStaticPropAtHalfItsCycle_IsFrameZero()
     {
-        SceneProp placed = Static(0);
-        SceneProp entity = new(5, placed.ModelPath, SceneModelKind.Studio, new ScenePose(), null, ClientSideAnimated: true);
+        SceneProp placed = Static(0) with { Pose = Static(0).Pose with { Cycle = 0.5f } };
+        SceneProp entity = new(5, placed.ModelPath, SceneModelKind.Studio, new ScenePose { Cycle = 0.5f }, null);
         EntityModelSet models = new() { StaticProps = [placed] };
 
         models.Add([entity], _ => FourFrameLoop());
 
-        (models.SelectFor(placed, 0.5d).Frame, models.SelectFor(entity, 0.5d).Frame).ShouldBe((0, 1));
+        (models.SelectFor(placed).Frame, models.SelectFor(entity).Frame).ShouldBe((0, 1));
     }
 
     /// <summary>A baked model whose sequence 0 loops four frames once a second.</summary>

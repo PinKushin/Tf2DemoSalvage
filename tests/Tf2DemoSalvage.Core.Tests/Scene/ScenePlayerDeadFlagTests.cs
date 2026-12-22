@@ -8,5 +8,5 @@ public sealed class ScenePlayerDeadFlagTests
     [TestCase(true)]
     [TestCase(false)]
     public void PlayersAt_ADeadFlagSent_ReachesTheScenePlayer(bool deadFlag) =>
-        DemoTimeline.Build(SyntheticPlayer.DemoWithDeadFlag(deadFlag)).PlayersAt(100).ShouldHaveSingleItem().DeadFlag.ShouldBe(deadFlag);
+        PlayedDemo.Build(SyntheticPlayer.DemoWithDeadFlag(deadFlag)).PlayersAt(100).ShouldHaveSingleItem().DeadFlag.ShouldBe(deadFlag);
 }

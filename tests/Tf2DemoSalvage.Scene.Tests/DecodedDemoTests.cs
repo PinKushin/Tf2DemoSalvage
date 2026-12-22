@@ -12,7 +12,7 @@ using Tf2DemoSalvage.Core.Tests;
 namespace Tf2DemoSalvage.Scene.Tests;
 
 /// <summary>
-/// Reading a demo and building its timeline, and which of the two a failure is allowed to cost.
+/// Reading a demo and opening its playback, and which of the two a failure is allowed to cost.
 /// </summary>
 /// <remarks>
 /// **The two failures are deliberately different shapes, and that is the whole of what is worth
@@ -28,7 +28,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// of the two.** A corpus test skips when the corpus is absent and takes minutes when it is not, so
 /// it kills no mutants — and more importantly a real demo cannot isolate the case that matters here,
 /// because every real demo carries a schema. Writing one that deliberately does NOT is what puts the
-/// header on one side of the guard and the timeline on the other
+/// header on one side of the guard and the playback on the other
 /// (<c>docs/memory/author-the-specimen-the-corpus-lacks.md</c>).
 ///
 /// <c>DemoWriter</c> is production code, so the specimen costs nothing to keep. An end-to-end
@@ -38,22 +38,41 @@ namespace Tf2DemoSalvage.Scene.Tests;
 public sealed class DecodedDemoTests
 {
     /// <summary>
-    /// **The read keeps what it built with** (B872): `WindowCheck` walks the same bytes with them, so a window and the whole
-    /// timeline are built from the same install.
+    /// **The read keeps the install's model facts it was handed**, which the demo player is then made with.
     /// </summary>
     [Test]
-    public void Read_WithModelFactsAndClassScripts_KeepsThemForTheWindowWalk()
+    public void Read_WithModelFacts_KeepsThem()
     {
         string path = Temporary(SchemalessDemo("cp_process_final"));
         NoFacts models = new();
-        NoScripts classes = new();
 
         try
         {
-            DecodedDemo decoded = DecodedDemo.Read(path, NullLogger.Instance, classes: classes, models: models);
+            DecodedDemo decoded = DecodedDemo.Read(path, NullLogger.Instance, models: models);
 
             decoded.Models.ShouldBeSameAs(models);
-            decoded.Classes.ShouldBeSameAs(classes);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    /// **The demo player is made from the pre-read** (D283), which the read keeps with its interpolation bounds.
+    /// </summary>
+    [Test]
+    public void Read_ADemoWithServerInfo_KeepsThePreRead()
+    {
+        string path = Temporary(SyntheticViews.Demo(9, [SyntheticViews.Packet(5, (1f, 2f, 3f))]));
+
+        try
+        {
+            DecodedDemo decoded = DecodedDemo.Read(path, NullLogger.Instance);
+
+            decoded.PreRead.ShouldNotBeNull();
+            decoded.PreRead.MaxClients.ShouldBe(9);
+            decoded.Interpolation.ShouldNotBeNull();
         }
         finally
         {
@@ -77,20 +96,10 @@ public sealed class DecodedDemoTests
         public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) => false;
     }
 
-    private sealed class NoScripts : Tf2DemoSalvage.Core.Scene.IClassAnimationScripts
-    {
-        public Tf2DemoSalvage.Core.Scene.ClassAnimationScript ScriptOf(int? playerClass) => default;
-    }
-
     [Test]
-    public void Read_OnADemoWithNoSchema_KeepsTheHeaderAndAnEmptyTimeline()
+    public void Read_OnADemoWithNoSchema_KeepsTheHeaderAndThePreRead()
     {
-        // **A schemaless demo is not a failed one, and finding that out corrected the test rather
-        // than the code.** The first version of this predicted a null timeline, on the assumption
-        // that no `dem_datatables` means nothing to build from. It does not: `DemoTimeline.Build`
-        // answers an EMPTY timeline, which is the honest result for a recording with no entities in
-        // it — so the guard's catch was never on this path and asserting null measured a behaviour
-        // that does not exist.
+        // **A schemaless demo is not a failed one**: a recording with no entities in it is read like any other.
         string path = Temporary(SchemalessDemo("cp_process_final"));
 
         try
@@ -98,8 +107,7 @@ public sealed class DecodedDemoTests
             DecodedDemo decoded = DecodedDemo.Read(path, NullLogger.Instance);
 
             decoded.Demo.MapName.ShouldBe("cp_process_final");
-            decoded.Timeline.ShouldNotBeNull();
-            decoded.Timeline.Frames.ShouldBeEmpty();
+            decoded.PreRead.ShouldNotBeNull();
         }
         finally
         {
@@ -108,11 +116,11 @@ public sealed class DecodedDemoTests
     }
 
     [Test]
-    public void Read_OnADemoWhoseSchemaIsCorrupt_KeepsTheHeaderAndAnswersNoTimeline()
+    public void Read_OnADemoWhoseSchemaIsCorrupt_KeepsTheHeaderAndAnswersNoPreRead()
     {
         // **The pair the guard exists for, and no real demo can express it.** A file whose schema
-        // will not parse still has a header, a map name and a length worth showing, so the timeline
-        // failing must cost the player positions and NOTHING else. Asserting only that the timeline
+        // will not parse still has a header, a map name and a length worth showing, so the pre-read
+        // failing must cost the playback and NOTHING else. Asserting only that the pre-read
         // is null would pass against a decode that returned nothing at all, which is why both halves
         // are measured in one test.
         //
@@ -130,7 +138,7 @@ public sealed class DecodedDemoTests
             DecodedDemo decoded = DecodedDemo.Read(path, NullLogger.Instance);
 
             decoded.Demo.MapName.ShouldBe("cp_process_final");
-            decoded.Timeline.ShouldBeNull();
+            decoded.PreRead.ShouldBeNull();
         }
         finally
         {
@@ -139,10 +147,10 @@ public sealed class DecodedDemoTests
     }
 
     [Test]
-    public void Read_OnADemoWhoseSchemaIsCorrupt_ReportsTheHeaderAndWarnsAboutTheTimeline()
+    public void Read_OnADemoWhoseSchemaIsCorrupt_ReportsTheHeaderAndWarnsAboutThePreRead()
     {
         // **The two are logged at different levels because they are different events.** The header
-        // is what opened and belongs in a release run; the timeline failing is a defect in the file
+        // is what opened and belongs in a release run; the pre-read failing is a defect in the file
         // and is a warning. A decode that reported neither would look identical from the outside to
         // one that worked.
         string path = Temporary(CorruptSchemaDemo("koth_viaduct"));
@@ -163,7 +171,7 @@ public sealed class DecodedDemoTests
             .ShouldAllBe(level => level == LogLevel.Information);
 
         log.Lines
-            .Where(line => line.Message.Contains("position timeline", StringComparison.Ordinal))
+            .Where(line => line.Message.Contains("pre-reading the demo", StringComparison.Ordinal))
             .Select(line => line.Level)
             .ShouldContain(LogLevel.Warning);
     }
@@ -210,10 +218,9 @@ public sealed class DecodedDemoTests
     }
 
     [Test]
-    public void Read_OnADemoOfTwentyPackets_LogsEachTenthOnceNamingTheDemo()
+    public void Read_OnADemoOfTwentyPackets_LogsTheHalfNamingTheDemo()
     {
-        // B613. Twenty-two commands (the tables, twenty packets, the stop) report 1/22 to 22/22 and then the end, so the
-        // first report past each tenth is predictable: 3/22, 5/22, 7/22, 9/22, 11/22, 14/22, 16/22, 18/22 and 20/22.
+        // B613. The read reports two halves, the pre-read and the items worn, and a log line for a report short of the end.
         string path = Temporary(TwentyPacketDemo());
         RecordingLogger log = new();
 
@@ -232,7 +239,7 @@ public sealed class DecodedDemoTests
             .Select(line => line.Message)
             .Where(message => message.StartsWith(DecodeProgressLog.Stage, StringComparison.Ordinal))
             .Select(message => message.Split(" after ")[0])
-            .ShouldBe([.. new[] { 14, 23, 32, 41, 50, 64, 73, 82, 91 }.Select(percent => $"{DecodeProgressLog.Stage} {name}: {percent}%")]);
+            .ShouldBe([$"{DecodeProgressLog.Stage} {name}: 50%"]);
     }
 
     [Test]
@@ -251,14 +258,14 @@ public sealed class DecodedDemoTests
             File.Delete(path);
         }
 
-        fractions.ShouldBe([.. Enumerable.Range(1, 22).Select(walked => walked / 22d), 1d]);
+        fractions.ShouldBe([0.5d, 1d]);
     }
 
     [Test]
-    public void Read_WithALogSinkThatThrows_StillBuildsTheTimelineAndHandsEveryFractionOn()
+    public void Read_WithALogSinkThatThrows_StillReadsTheDemoAndHandsEveryFractionOn()
     {
-        // A file sink's IOException out of a progress line would reach the decode's own IOException catch and drop the
-        // timeline; a progress line is worth nothing next to the decode it describes.
+        // A file sink's IOException out of a progress line would reach the read's own IOException catch and drop the
+        // demo; a progress line is worth nothing next to the decode it describes.
         string path = Temporary(TwentyPacketDemo());
         List<double> fractions = [];
         DecodedDemo read;
@@ -272,8 +279,8 @@ public sealed class DecodedDemoTests
             File.Delete(path);
         }
 
-        read.Timeline.ShouldNotBeNull();
-        fractions.Count.ShouldBe(23);
+        read.PreRead.ShouldNotBeNull();
+        fractions.Count.ShouldBe(2);
     }
 
     /// <summary>A demo log whose progress lines fail as a full disk would; every other line is kept.</summary>
@@ -321,7 +328,7 @@ public sealed class DecodedDemoTests
     /// hand from a reading of the format would prove only that the two readings agree.
     ///
     /// One <c>dem_stop</c> and nothing else: the header is complete and parses, and there is no
-    /// <c>dem_datatables</c> — which produces an EMPTY timeline rather than a failed one, the fact
+    /// <c>dem_datatables</c> — which produces an EMPTY playback rather than a failed one, the fact
     /// that corrected the first version of these tests.
     /// </remarks>
     private static byte[] SchemalessDemo(string map) => Demo(map, []);

@@ -26,7 +26,7 @@ namespace Tf2DemoSalvage.Core.Tests;
 /// this wrong produces a player with no position and a test that fails for a reason unrelated to
 /// what it measures. See <c>docs/memory/a-property-name-needs-its-declaring-table.md</c>.
 ///
-/// This is a MINIMAL player, not a faithful one. It carries what the timeline reads and nothing
+/// This is a MINIMAL player, not a faithful one. It carries what the demo reads and nothing
 /// else, which is the right trade for a fixture: a test that fails should point at the property it
 /// names rather than at three hundred it does not.
 /// </remarks>
@@ -34,6 +34,8 @@ internal static class SyntheticPlayer
 {
     /// <summary>Class id the player entity is created with.</summary>
     public const int PlayerClassId = 0;
+
+    private const string ClientSideAnimation = "DT_BaseAnimating.m_bClientSideAnimation";
 
     /// <summary>Which exclusive table carries a player's position.</summary>
     /// <remarks>
@@ -88,7 +90,7 @@ internal static class SyntheticPlayer
                 Int("m_fEffects", bits: 11),
 
                 // **Team lives here and not on DT_TFPlayer**, which is where the first draft of
-                // this fixture put it. The timeline looks for "DT_BaseEntity.m_iTeamNum" by its
+                // this fixture put it. The demo looks for "DT_BaseEntity.m_iTeamNum" by its
                 // fully qualified name, so the wrong table is not a near miss — it is silently no
                 // match, and the player comes back with a null team.
                 // See docs/memory/a-property-name-needs-its-declaring-table.md.
@@ -100,6 +102,7 @@ internal static class SyntheticPlayer
                 Float("m_flCycle", low: 0f, high: 1f, bits: 10),
                 Int("m_nSkin", bits: 10),
                 Table("baseentity", "DT_BaseEntity"),
+                UnsignedInt("m_bClientSideAnimation", bits: 1),
             ]),
             new SendTable("DT_BasePlayer", NeedsDecoder: true,
             [
@@ -298,7 +301,7 @@ internal static class SyntheticPlayer
     /// <returns>A demo's bytes.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="snapshots"/> is null.</exception>
     /// <remarks>
-    /// **The bystander is what makes an omitted update expressible**: every packet still carries a player, so the timeline
+    /// **The bystander is what makes an omitted update expressible**: every packet still carries a player, so the demo
     /// records a frame where player 1 had no update — the frame the engine's `IsNoInterpolationFrame()` still holds on
     /// (`c_baseentity.h:2164-2167`). `SendPropInt( SENDINFO( m_ubInterpolationFrame ), NOINTERP_PARITY_MAX_BITS,
     /// SPROP_UNSIGNED )` (`baseentity.cpp:273`), two bits.
@@ -402,8 +405,8 @@ internal static class SyntheticPlayer
     /// <param name="Updated">Whether it updates player 1, with a new position; false leaves player 1 out of the packet.</param>
     /// <param name="NoInterp">Player 1's parity, or null where the update omits it as an unchanged field.</param>
     /// <param name="UnplacedFull">
-    /// A full packet restating both players, player 1 with no origin: its rebuilt bag has none, so the timeline's player loop
-    /// skips it on that packet (`DemoTimeline`'s origin guard).
+    /// A full packet restating both players, player 1 with no origin: its rebuilt bag has none, so the demo's player loop
+    /// skips it on that packet (`DemoHost`'s origin guard).
     /// </param>
     public readonly record struct InterpolationSnapshot(int Tick, bool Updated, int? NoInterp, bool UnplacedFull = false);
 
@@ -435,7 +438,15 @@ internal static class SyntheticPlayer
     /// <returns>A demo's bytes.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="states"/> is null.</exception>
     public static byte[] DemoOfConditionListOverTicks(
-        float intervalPerTick, params (int Tick, int Conditions, int List)[] states)
+        float intervalPerTick, params (int Tick, int Conditions, int List)[] states) =>
+        DemoOfConditionListOverTicks(intervalPerTick, SourceTvSlot, states);
+
+    /// <inheritdoc cref="DemoOfConditionListOverTicks(float, ValueTuple{int, int, int}[])"/>
+    /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
+    /// <param name="playerSlot">The recording's slot, 0 for the player's own.</param>
+    /// <param name="states">One entry per snapshot: the tick, the <c>m_nPlayerCond</c> word and the list's bits.</param>
+    public static byte[] DemoOfConditionListOverTicks(
+        float intervalPerTick, byte playerSlot, params (int Tick, int Conditions, int List)[] states)
     {
         ArgumentNullException.ThrowIfNull(states);
 
@@ -446,7 +457,7 @@ internal static class SyntheticPlayer
         List<DemoCommand> commands =
         [
             SyntheticDemo.Packet(
-                SyntheticDemo.DefaultProtocol, 0, ServerInfo(intervalPerTick)),
+                SyntheticDemo.DefaultProtocol, 0, ServerInfo(intervalPerTick, playerSlot: playerSlot)),
             SyntheticDemo.DataTables(schema),
         ];
 
@@ -607,30 +618,33 @@ internal static class SyntheticPlayer
         /// <summary>The events the player raises in this snapshot's packet, after its entities, in order.</summary>
         public IReadOnlyList<PlayerAnimEvent> Events { get; init; } = [];
 
+        /// <summary>
+        /// The <c>CTETFExplosion</c> blasts in this snapshot's packet, after its events, each a world blast at the player's
+        /// feet: the host's blast feed, whose sounds the client makes (D283).
+        /// </summary>
+        public int Blasts { get; init; }
+
         /// <summary>A <c>svc_SetPause</c> in this snapshot's packet, after its entities, or null for none (B880 review 14).</summary>
         public bool? SetPause { get; init; }
 
         /// <summary>
         /// `svc_ServerInfo`'s player slot, read from the FIRST snapshot only, since the signon is sent once: 0 makes this
-        /// player (entity 1) the recorder, any other slot someone else.
+        /// player (entity 1) the recorder, any other slot someone else, as the SourceTV client's is.
         /// </summary>
-        public byte RecorderSlot { get; init; }
+        public byte RecorderSlot { get; init; } = SourceTvSlot;
 
         /// <summary>
         /// Read from the FIRST snapshot only: whether a <c>CTFPlayerResource</c> names the player's team and class, which is
-        /// where a drawn player's class is read (`DemoTimeline`), so the player has a model and is posed (B876 review 8).
+        /// where a drawn player's class is read (`DemoHost`), so the player has a model and is posed (B876 review 8).
         /// </summary>
         public bool PlayerResource { get; init; }
-
-        /// <summary>
-        /// Whether this snapshot sends <c>m_bClientSideAnimation</c> set, as every TF2 player does (`tf_player.cpp:953`), so
-        /// the client runs the player's cycle and walks its events (B876 review 8); unset sends nothing.
-        /// </summary>
-        public bool ClientSideAnimation { get; init; }
     }
 
     /// <summary>Class id of the <c>CTFPlayerResource</c> a <see cref="GestureSnapshot.PlayerResource"/> demo sends.</summary>
     private const int GestureResourceClassId = 5;
+
+    /// <summary>Class id of the <c>CTETFExplosion</c> a <see cref="GestureSnapshot.Blasts"/> snapshot sends.</summary>
+    private const int GestureExplosionClassId = 6;
 
     /// <summary>That resource's entity slot, above every other entity the gesture demo sends.</summary>
     private const int GestureResourceEntityIndex = 50;
@@ -729,7 +743,7 @@ internal static class SyntheticPlayer
 
         ServerInfoMessage serverInfo = ServerInfo(intervalPerTick) with
         {
-            PlayerSlot = snapshots.Length == 0 ? (byte)0 : snapshots[0].RecorderSlot,
+            PlayerSlot = snapshots.Length == 0 ? SourceTvSlot : snapshots[0].RecorderSlot,
         };
         // `sv_client_min_interp_ratio -1` leaves the window to the client (`ClientInterp.Amount`), so a test can decode
         // with no window at all and have an event fire on the tick it arrives (B437) — or with the default, a tenth late.
@@ -839,13 +853,33 @@ internal static class SyntheticPlayer
                 messages.Insert(0, new SetConVarMessage([new KeyValuePair<string, string>("tf_always_loser", alwaysLoser)]));
             }
 
-            if (snapshot.Events.Count > 0)
+            if (snapshot.Events.Count + snapshot.Blasts > 0)
             {
-                byte[] effects = decoder.EncodeTempEntities(
-                    [.. snapshot.Events.Select(anEvent => AnimEvent(decoder, 1, anEvent))], reliable: false, lengthBits: 0);
+                List<DecodedTempEntity> sent = [.. snapshot.Events.Select(anEvent => AnimEvent(decoder, 1, anEvent))];
 
-                messages.Add(new TempEntitiesMessage(Count: snapshot.Events.Count, BodyBits: effects.Length * 8, Body: effects));
+                for (int blast = 0; blast < snapshot.Blasts; blast++)
+                {
+                    sent.Add(new DecodedTempEntity(
+                        GestureExplosionClassId,
+                        DelaySeconds: 0f,
+                        SyntheticEffects.Properties(decoder, GestureExplosionClassId, new Dictionary<string, PropertyValue>
+                        {
+                            ["m_vecOrigin[0]"] = PropertyValue.FromFloat(snapshot.X),
+                            ["m_vecOrigin[2]"] = PropertyValue.FromFloat(snapshot.Z),
+                            ["m_iWeaponID"] = PropertyValue.FromInt(22),
+                            ["entindex"] = PropertyValue.FromInt(-1),
+                            ["m_iCustomParticleIndex"] = PropertyValue.FromInt(-1),
+                        })));
+                }
+
+                byte[] effects = decoder.EncodeTempEntities(sent, reliable: false, lengthBits: 0);
+
+                messages.Add(new TempEntitiesMessage(Count: sent.Count, BodyBits: effects.Length * 8, Body: effects));
             }
+
+            // As every real packet opens. Without it the client's clock during each read stands still, so every sample of a
+            // history takes one stamp and replaces the last.
+            messages.Insert(0, new NetTickMessage(snapshot.Tick, 0, 0));
 
             if (snapshot.SetPause is { } paused)
             {
@@ -952,11 +986,6 @@ internal static class SyntheticPlayer
             values["m_nDisguiseClass"] = PropertyValue.FromInt(disguiseClass);
         }
 
-        if (snapshot.ClientSideAnimation)
-        {
-            values["DT_BaseAnimating.m_bClientSideAnimation"] = PropertyValue.FromInt(1);
-        }
-
         return values;
     }
 
@@ -971,7 +1000,7 @@ internal static class SyntheticPlayer
             ["m_fEffects"] = PropertyValue.FromInt(snapshot.Effects),
             ["m_nWaterLevel"] = PropertyValue.FromInt(snapshot.WaterLevel),
 
-            // Qualified, because the fixture's DT_TFPlayer declares an m_iTeamNum too and the timeline reads this one.
+            // Qualified, because the fixture's DT_TFPlayer declares an m_iTeamNum too and the demo reads this one.
             ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(team),
             ["m_iClass"] = PropertyValue.FromInt(playerClass),
             ["m_iszCustomModel"] = PropertyValue.FromString(snapshot.CustomModel),
@@ -1020,7 +1049,7 @@ internal static class SyntheticPlayer
     /// **A variant rather than a change to <see cref="Schema()"/>**, for the reason
     /// <see cref="SchemaWithConditions"/> gives: a property added to the shared schema shifts every flattened index
     /// for every test that uses it. The round state is reached through
-    /// <c>teamplayroundbased_gamerules_data</c> as TF2's proxy reaches it, so the key the timeline reads is
+    /// <c>teamplayroundbased_gamerules_data</c> as TF2's proxy reaches it, so the key the demo reads is
     /// <c>DT_TeamplayRoundBasedRules.m_iRoundState</c>.
     /// </remarks>
     private static DemoSchema SchemaWithGestures()
@@ -1045,9 +1074,6 @@ internal static class SyntheticPlayer
                             Table("bcc", "DT_BaseCombatCharacter"),
                         ],
                     },
-
-                    // `m_bClientSideAnimation`, appended so no earlier property moves (`GestureSnapshot.ClientSideAnimation`).
-                    "DT_BaseAnimating" => table with { Properties = [.. table.Properties, UnsignedInt("m_bClientSideAnimation", bits: 1)] },
                     _ => table,
                 });
         }
@@ -1104,6 +1130,7 @@ internal static class SyntheticPlayer
             Table("m_iTeam", "m_iTeam"),
             Table("m_iPlayerClass", "m_iPlayerClass"),
         ]));
+        tables.Add(SyntheticEffects.ExplosionTable);
 
         return new DemoSchema(
             tables,
@@ -1114,8 +1141,33 @@ internal static class SyntheticPlayer
                 new ServerClass(GestureWeaponClassId, GestureWeaponClass, "DT_GestureWeapon"),
                 new ServerClass(GestureSniperRifleClassId, "CTFSniperRifle", "DT_GestureWeapon"),
                 new ServerClass(GestureResourceClassId, "CTFPlayerResource", "DT_TFPlayerResource"),
+                new ServerClass(GestureExplosionClassId, "CTETFExplosion", "DT_TETFExplosion"),
             ]);
     }
+
+    /// <summary>The hat <see cref="DemoOfACorpse"/>'s dead player wears with <c>gear</c>, model index 1.</summary>
+    public const string CorpseHat = "models/player/items/soldier/soldier_hat.mdl";
+
+    /// <summary>The gun he carries with <c>gear</c>, model index 2.</summary>
+    public const string CorpseGun = "models/weapons/w_models/w_shotgun.mdl";
+
+    /// <summary>His second hat with <c>gear</c>, model index 3.</summary>
+    public const string CorpseSecondHat = "models/player/items/soldier/soldier_helmet.mdl";
+
+    /// <summary>The first hat's <c>VISION_MODE_PYRO</c> override with <c>pyroHat</c>, model index 4.</summary>
+    public const string CorpsePyroHat = "models/player/items/pyro/pyro_hat_pyrovision.mdl";
+
+    /// <summary>The second hat with <c>bombs</c>, model index 5: a row of the <c>"weapons"</c> translation block.</summary>
+    public const string CorpseBombs = "models/player/items/demo/demo_bombs.mdl";
+
+    /// <summary><see cref="CorpseBombs"/> translated under <c>TF_VISION_FILTER_PYRO</c>, model index 6.</summary>
+    public const string CorpseBombsPyro = "models/player/items/all_class/mtp_bottle_demo.mdl";
+
+    /// <summary>The B.A.S.E. Jumper's closed pack, the first hat with <c>parachute</c>, model index 7.</summary>
+    public const string CorpsePackClosed = "models/workshop/weapons/c_models/c_paratooper_pack/c_paratrooper_pack.mdl";
+
+    /// <summary>Its open pack, model index 8.</summary>
+    public const string CorpsePackOpen = "models/workshop/weapons/c_models/c_paratooper_pack/c_paratrooper_pack_open.mdl";
 
     /// <summary>
     /// The recorder, entity 1 on RED, and a BLU player, entity 2, entering with the corpse that names him; then, on a
@@ -1137,6 +1189,73 @@ internal static class SyntheticPlayer
     /// <param name="resourceTeam">
     /// His team as a <c>CTFPlayerResource</c> states it, beside his entity's <paramref name="deadTeam"/>; null sends no resource.
     /// </param>
+    /// <param name="eyeYaw">His eye yaw at death, which the corpse faces; null sends none.</param>
+    /// <param name="laterEyeYaw">His eye yaw on the second tick, after the corpse was made; null repeats <paramref name="eyeYaw"/>.</param>
+    /// <param name="corpseLater">
+    /// What happens to the corpse after the second tick, one packet each: a <c>Leave</c>, an <c>Enter</c> back with the same
+    /// serial, or a <c>Delete</c> (D283 group F).
+    /// </param>
+    /// <param name="turnsLater">The dead player's eye yaw sent again at later ticks, merged with <paramref name="corpseLater"/>.</param>
+    /// <param name="replacedAt">A tick at which a <c>CTFPlayerResource</c> with a new serial takes the corpse's slot.</param>
+    /// <param name="fullPacketAt">A tick at which a full packet sends the two players and not the corpse, after everything else.</param>
+    /// <param name="gear">
+    /// Whether the dead player wears <see cref="CorpseHat"/> (item 30, a <c>CTFWearable</c> at 10) and
+    /// <see cref="CorpseSecondHat"/> (item 31, at 13), and carries <see cref="CorpseGun"/> as two <c>CTFShotgun</c>s (item 199
+    /// at 11, item 200 at 12), each bone-merged under his <c>moveparent</c>. His lists disagree with entity order:
+    /// <c>m_hMyWeapons</c> is 12 then 11, <c>m_hMyWearables</c> 10 then 13. A third hat (item 32, at 14) hangs off him in
+    /// neither list.
+    /// </param>
+    /// <param name="gearLists">Whether the schema has his <c>m_hMyWeapons</c> and <c>m_hMyWearables</c> at all, with <c>gear</c>.</param>
+    /// <param name="dataTablesAgain">Whether a second <c>dem_datatables</c> follows every packet.</param>
+    /// <param name="pyroHat">Whether the hat at 10 sends <see cref="CorpsePyroHat"/> as its <c>VISION_MODE_PYRO</c> override.</param>
+    /// <param name="recorderTeam">The recorder's team; 1 makes him a spectator.</param>
+    /// <param name="wearablesList">With <c>gearLists</c>, whether <c>m_hMyWearables</c> is in the schema beside <c>m_hMyWeapons</c>.</param>
+    /// <param name="parachute">
+    /// Whether the hat at 10 is a B.A.S.E. Jumper (<see cref="CorpsePackClosed"/>, owned by the dead player), and he holds
+    /// <c>TF_COND_PARACHUTE_ACTIVE</c> on the first two ticks; every later update of him clears it, as the death does.
+    /// </param>
+    /// <param name="bombs">Whether the hat at 13 is <see cref="CorpseBombs"/>.</param>
+    /// <param name="gearAt">A tick at which every piece of gear is sent again, as a delta.</param>
+    /// <param name="gearOnce">Whether the gear is sent only by the first packet, so no later update reaches it.</param>
+    /// <param name="gearAfterCorpse">Whether the gear sent at <paramref name="gearAt"/> is a second packet of its command.</param>
+    /// <param name="undisguisedLater">Whether his updates at <paramref name="turnsLater"/> clear <c>TF_COND_DISGUISED</c>, as a death does.</param>
+    /// <param name="gearCommandAfterCorpse">
+    /// With <paramref name="gearAfterCorpse"/>, whether that second packet is a command of its own at the same tick.
+    /// </param>
+    /// <param name="updatedTwiceAt">
+    /// A tick whose command sends him first alone, `TF_COND_DISGUISED` as its first value says, then again in a second packet
+    /// with that tick's other entities, as its second says.
+    /// </param>
+    /// <param name="gearUpdatedAtCreation">Whether the first entities' command sends the gear again, as a second packet.</param>
+    /// <param name="corpseAfterFullPacket">
+    /// With <paramref name="fullPacketAt"/>, whether a new corpse follows the full packet in a second packet of its command; the
+    /// full packet's players clear `TF_COND_DISGUISED` with <paramref name="undisguisedLater"/>.
+    /// </param>
+    /// <param name="asRecorded">
+    /// Whether the first entities' packet, at 100, is the recording's first full one, read at playback start
+    /// (<see cref="SyntheticDemo.AsRecorded"/>), rather than after <see cref="SyntheticDemo.SignonFull"/>.
+    /// </param>
+    /// <param name="corpseRemadeAt">
+    /// A tick at which a new corpse, with a new serial, takes the first's slot beside that tick's other entities; with its
+    /// second value, a packet before them updates the first corpse.
+    /// </param>
+    /// <param name="gearRemadeAt">
+    /// A tick at which every piece of gear is made again, with new serials: beside that tick's other entities, or, with its
+    /// second value, in a packet of its own before them.
+    /// </param>
+    /// <param name="ownerLate">
+    /// Whether the dead player first arrives in the second packet, after his gear, whose parent handle the first packet
+    /// cannot resolve; the first packet sends no corpse either, so one needs <paramref name="corpseLater"/>.
+    /// </param>
+    /// <param name="madeTwiceAt">
+    /// A tick whose command makes a corpse in the first's slot, then, in a second packet, another with a new serial there.
+    /// </param>
+    /// <param name="damageCustom">Each corpse's <c>m_iDamageCustom</c>, in the schema only when given.</param>
+    /// <param name="playerHandle">Whether the corpse names its player by <c>m_hPlayer</c>, the newer era's handle (B319).</param>
+    /// <param name="ownerReturnsAt">
+    /// A tick the dead player is deleted the tick before and made again, in a second packet after that tick's own.
+    /// </param>
+    /// <param name="feignDeath">Whether each corpse is a feign death (<c>m_bFeignDeath</c>), in the schema only when set.</param>
     /// <returns>A demo's bytes.</returns>
     /// <remarks>
     /// **The capture is what this specimen exists for**: <c>CreateTFRagdoll</c> asks the PLAYER for the model when the
@@ -1146,10 +1265,27 @@ internal static class SyntheticPlayer
     public static byte[] DemoOfACorpse(
         int playerClass, string customModel, bool disguised = false, string? laterCustomModel = null, int? disguiseClass = null,
         bool ghost = false, int deadTeam = SceneTeams.Blu, byte recorderSlot = 0, bool dispenser = false, bool crouched = false,
-        bool onGround = true, int groundSerial = 1, bool standsAfter = false, int? resourceTeam = null)
+        bool onGround = true, int groundSerial = 1, bool standsAfter = false, int? resourceTeam = null, float? eyeYaw = null,
+        float? laterEyeYaw = null, IReadOnlyList<(int Tick, EntityUpdateType Update)>? corpseLater = null,
+        IReadOnlyList<(int Tick, float EyeYaw)>? turnsLater = null, int? replacedAt = null, int? fullPacketAt = null,
+        bool gear = false, bool dataTablesAgain = false, bool pyroHat = false, bool gearLists = true, int recorderTeam = SceneTeams.Red,
+        bool wearablesList = true, bool parachute = false, bool bombs = false, int? gearAt = null, bool gearOnce = false,
+        bool undisguisedLater = false, bool gearAfterCorpse = false, bool gearCommandAfterCorpse = false,
+        (int Tick, bool FirstDisguised, bool SecondDisguised)? updatedTwiceAt = null, bool gearUpdatedAtCreation = false,
+        bool corpseAfterFullPacket = false, bool asRecorded = false, (int Tick, bool TouchedFirst)? corpseRemadeAt = null,
+        (int Tick, bool Alone)? gearRemadeAt = null, bool ownerLate = false, int? madeTwiceAt = null, int? damageCustom = null,
+        bool playerHandle = false, int? ownerReturnsAt = null, bool feignDeath = false)
     {
         const int RagdollClassId = 5;
         const int CorpseResourceClassId = 6;
+        const int WearableClassId = 7;
+        const int ShotgunClassId = 8;
+        const int HatEntityIndex = 10;
+        const int GunEntityIndex = 11;
+        const int SecondGunEntityIndex = 12;
+        const int SecondHatEntityIndex = 13;
+        const int UnlistedHatEntityIndex = 14;
+        const int BoneMergeEffect = 1;
         const int RagdollEntityIndex = 40;
         const int Dead = 2;
         const int DisguisedCondition = 1 << PlayerConditions.Disguised;
@@ -1159,6 +1295,33 @@ internal static class SyntheticPlayer
         // ground entity, and only whether there is one is read.
         const int GroundSerial = 1;
         DemoSchema gestures = SchemaWithGestures();
+        // The dead player's lists, as `DemoWithLoadout` sends them.
+        bool lists = gear && gearLists;
+        // Protocols 11 and 14 send `m_hMyWeapons` alone (finding 118).
+        bool wearing = lists && wearablesList;
+        SendProperty[] loadout =
+        [
+            .. lists ? [Table("m_hMyWeapons", "m_hMyWeapons")] : Array.Empty<SendProperty>(),
+            .. wearing ? [Table("m_hMyWearables", "_ST_m_hMyWearables_8")] : Array.Empty<SendProperty>(),
+        ];
+        SendTable[] loadoutTables =
+        [
+            .. lists
+                ? [new SendTable("m_hMyWeapons", NeedsDecoder: true,
+                    [.. Enumerable.Range(0, 48).Select(slot => UnsignedInt(slot.ToString("D3", CultureInfo.InvariantCulture), bits: 21))])]
+                : Array.Empty<SendTable>(),
+            .. wearing
+                ?
+                [
+                    new SendTable("_ST_m_hMyWearables_8", NeedsDecoder: true,
+                    [
+                        Table("lengthproxy", "_LPT_m_hMyWearables_8"),
+                        .. Enumerable.Range(0, 8).Select(slot => UnsignedInt(slot.ToString("D3", CultureInfo.InvariantCulture), bits: 21)),
+                    ]),
+                    new SendTable("_LPT_m_hMyWearables_8", NeedsDecoder: true, [UnsignedInt("lengthprop8", bits: 4)]),
+                ]
+                : Array.Empty<SendTable>(),
+        ];
         DemoSchema schema = new(
             [
                 .. gestures.Tables.Select(table => table.Name switch
@@ -1167,20 +1330,40 @@ internal static class SyntheticPlayer
                     // `DT_LocalPlayerExclusive`'s (player.cpp:8117-8138).
                     "DT_TFPlayer" => table with
                     {
-                        Properties = [.. table.Properties, Table("localdata", "DT_LocalPlayerExclusive")],
+                        Properties = [.. table.Properties, Table("localdata", "DT_LocalPlayerExclusive"), .. loadout],
                     },
                     "DT_TFPlayerShared" => table with
                     {
                         Properties = [.. table.Properties, UnsignedInt("m_nPlayerCondEx", bits: 32)],
                     },
+
+                    // The gear's parent (`SENDINFO_NAME( m_hMoveParent, moveparent )`, `baseentity.cpp:287`), appended.
+                    "DT_BaseEntity" => table with
+                    {
+                        Properties = [.. table.Properties, UnsignedInt("moveparent", bits: 21), UnsignedInt("m_hOwnerEntity", bits: 21)],
+                    },
                     _ => table,
                 }),
                 new SendTable("DT_LocalPlayerExclusive", NeedsDecoder: true, [UnsignedInt("m_hGroundEntity", bits: 21)]),
+                new SendTable("DT_TFWearable", NeedsDecoder: true,
+                [
+                    Table("baseclass", "DT_BaseEntity"),
+                    Table("m_Item", "DT_ScriptCreatedItem"),
+                    Table("m_nModelIndexOverrides", "m_nModelIndexOverrides"),
+                ]),
+                // `MAX_VISION_MODES` elements, keyed as the real trace keys them.
+                new SendTable("m_nModelIndexOverrides", NeedsDecoder: true,
+                    [.. Enumerable.Range(0, 4).Select(mode => UnsignedInt(mode.ToString("D3", CultureInfo.InvariantCulture), bits: 13))]),
+                .. loadoutTables,
+                new SendTable("DT_CorpseShotgun", NeedsDecoder: true,
+                    [Table("baseclass", "DT_BaseEntity"), Table("m_Item", "DT_ScriptCreatedItem")]),
                 new SendTable("DT_TFRagdoll", NeedsDecoder: true,
                 [
                     UnsignedInt("m_iClass", bits: 4),
                     UnsignedInt("m_iTeam", bits: 3),
-                    UnsignedInt("m_iPlayerIndex", bits: 7),
+                    playerHandle ? UnsignedInt("m_hPlayer", bits: 21) : UnsignedInt("m_iPlayerIndex", bits: 7),
+                    .. damageCustom is null ? Array.Empty<SendProperty>() : [UnsignedInt("m_iDamageCustom", bits: 8)],
+                    .. feignDeath ? [UnsignedInt("m_bFeignDeath", bits: 1)] : Array.Empty<SendProperty>(),
                 ]),
                 ArrayTable("m_iTeam"),
                 new SendTable("DT_TFPlayerResource", NeedsDecoder: true, [Table("m_iTeam", "m_iTeam")]),
@@ -1189,9 +1372,61 @@ internal static class SyntheticPlayer
                 .. gestures.ServerClasses,
                 new ServerClass(RagdollClassId, "CTFRagdoll", "DT_TFRagdoll"),
                 new ServerClass(CorpseResourceClassId, "CTFPlayerResource", "DT_TFPlayerResource"),
+                new ServerClass(WearableClassId, "CTFWearable", "DT_TFWearable"),
+                new ServerClass(ShotgunClassId, "CTFShotgun", "DT_CorpseShotgun"),
             ]);
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
         ServerInfoMessage serverInfo = ServerInfo(0.015f) with { PlayerSlot = recorderSlot };
+
+        // Bone-merged under the dead player, entity 2, whose serial is his index (`Entity`).
+        DecodedEntity Gear(int classId, int index, int model, int item, EntityUpdateType update, int pyroModel = 0)
+        {
+            Dictionary<string, PropertyValue> values = new()
+            {
+                ["m_nModelIndex"] = PropertyValue.FromInt(model),
+                ["m_fEffects"] = PropertyValue.FromInt(BoneMergeEffect),
+                ["moveparent"] = PropertyValue.FromInt(Dead | (Dead << 11)),
+                ["m_iItemDefinitionIndex"] = PropertyValue.FromInt(item),
+            };
+            if (pyroModel > 0)
+            {
+                values["m_nModelIndexOverrides.001"] = PropertyValue.FromInt(pyroModel);
+            }
+
+            // The pack's owner, whose condition opens it (`tf_item_wearable.cpp:476-494`).
+            if (parachute && index == HatEntityIndex)
+            {
+                values["m_hOwnerEntity"] = PropertyValue.FromInt(Dead | (Dead << 11));
+            }
+
+            return Entity(decoder, classId, index, values) with { UpdateType = update };
+        }
+        int hatOverride = pyroHat ? 4 : 0;
+        int hatModel = parachute ? 7 : 1;
+        int secondHatModel = bombs ? 5 : 3;
+        IEnumerable<DecodedEntity> Worn(EntityUpdateType update) => gear && (update == EntityUpdateType.Enter || !gearOnce)
+            ?
+            [
+                Gear(WearableClassId, HatEntityIndex, hatModel, 30, update, hatOverride),
+                Gear(ShotgunClassId, GunEntityIndex, 2, 199, update),
+                Gear(ShotgunClassId, SecondGunEntityIndex, 2, 200, update),
+                Gear(WearableClassId, SecondHatEntityIndex, secondHatModel, 31, update),
+                Gear(WearableClassId, UnlistedHatEntityIndex, 3, 32, update),
+            ]
+            : [];
+        Dictionary<string, PropertyValue> listed = [];
+        if (lists)
+        {
+            listed["m_hMyWeapons.000"] = LoadoutHandle(SecondGunEntityIndex);
+            listed["m_hMyWeapons.001"] = LoadoutHandle(GunEntityIndex);
+        }
+
+        if (wearing)
+        {
+            listed["_LPT_m_hMyWearables_8.lengthprop8"] = PropertyValue.FromInt(2);
+            listed["_ST_m_hMyWearables_8.000"] = LoadoutHandle(HatEntityIndex);
+            listed["_ST_m_hMyWearables_8.001"] = LoadoutHandle(SecondHatEntityIndex);
+        }
 
         // A player resource, between the players and the corpse in index order, when the test states his team there too.
         IEnumerable<DecodedEntity> Resource(EntityUpdateType update) => resourceTeam is { } stated
@@ -1208,9 +1443,33 @@ internal static class SyntheticPlayer
             ]
             : [];
 
-        List<DecodedEntity> Entities(string worn, EntityUpdateType update, bool asDied) =>
+        DecodedEntity Corpse(EntityUpdateType update)
+        {
+            Dictionary<string, PropertyValue> sent = new()
+            {
+                ["m_iClass"] = PropertyValue.FromInt(playerClass),
+                ["m_iTeam"] = PropertyValue.FromInt(deadTeam),
+                [playerHandle ? "m_hPlayer" : "m_iPlayerIndex"] = PropertyValue.FromInt(playerHandle ? Dead | (Dead << 11) : Dead),
+            };
+            if (damageCustom is { } how)
+            {
+                sent["m_iDamageCustom"] = PropertyValue.FromInt(how);
+            }
+
+            if (feignDeath)
+            {
+                sent["m_bFeignDeath"] = PropertyValue.FromInt(1);
+            }
+
+            return Entity(decoder, RagdollClassId, RagdollEntityIndex, sent) with { UpdateType = update };
+        }
+
+        // `TF_COND_PARACHUTE_ACTIVE` is condition 80, bit 16 of `m_nPlayerCondEx2`.
+        List<DecodedEntity> Entities(
+            string worn, EntityUpdateType update, bool asDied, float? yaw, bool parachuting = false, bool undisguised = false,
+            bool? disguisedNow = null) =>
         [
-            Entity(decoder, PlayerClassId, 1, GesturePlayerValues(new GestureSnapshot(100, 0f, 0), SceneTeams.Red, 3)) with
+            Entity(decoder, PlayerClassId, 1, GesturePlayerValues(new GestureSnapshot(100, 0f, 0), recorderTeam, 3)) with
             {
                 UpdateType = update,
                 SerialNumber = GroundSerial,
@@ -1219,9 +1478,10 @@ internal static class SyntheticPlayer
                 new GestureSnapshot(100, 0f, OnGroundFlag | (crouched && asDied ? Ducking : 0))
                 {
                     CustomModel = worn,
-                    PlayerCond = disguised ? DisguisedCondition : 0,
+                    PlayerCond = (disguisedNow ?? (disguised && !undisguised)) ? DisguisedCondition : 0,
                     DisguiseClass = disguiseClass,
-                    PlayerCondEx2 = ghost ? 1 << (PlayerConditions.HalloweenGhostMode - 64) : 0,
+                    PlayerCondEx2 = (ghost ? 1 << (PlayerConditions.HalloweenGhostMode - 64) : 0) | (parachuting ? 1 << (80 - 64) : 0),
+                    EyeYaw = yaw,
                 },
                 deadTeam,
                 playerClass))
@@ -1230,43 +1490,228 @@ internal static class SyntheticPlayer
                     dispenser && asDied ? 1 << (PlayerConditions.DisguisedAsDispenser - 32) : 0),
                 ["m_hGroundEntity"] = PropertyValue.FromInt(
                     onGround && asDied ? 1 | (groundSerial << 11) : InvalidNetworkedHandle),
-            }) with
+            }.Concat(listed).ToDictionary()) with
             {
                 UpdateType = update,
             },
+            .. Worn(update),
             .. Resource(update),
-            Entity(decoder, RagdollClassId, RagdollEntityIndex, new Dictionary<string, PropertyValue>
-            {
-                ["m_iClass"] = PropertyValue.FromInt(playerClass),
-                ["m_iTeam"] = PropertyValue.FromInt(deadTeam),
-                ["m_iPlayerIndex"] = PropertyValue.FromInt(Dead),
-            }) with
-            {
-                UpdateType = update,
-            },
+            Corpse(update),
         ];
 
-        List<DecodedEntity> first = Entities(customModel, EntityUpdateType.Enter, asDied: true);
-        List<DecodedEntity> second = Entities(laterCustomModel ?? customModel, EntityUpdateType.Delta, asDied: !standsAfter);
-        byte[] firstBody = decoder.EncodeEntities(first, [], isDelta: false, 0, out int firstBits);
-        byte[] secondBody = decoder.EncodeEntities(second, [], isDelta: true, 0, out int secondBits);
+        List<DecodedEntity> first = Entities(customModel, EntityUpdateType.Enter, asDied: true, eyeYaw, parachute);
+        List<DecodedEntity> second = Entities(
+            laterCustomModel ?? customModel, EntityUpdateType.Delta, asDied: !standsAfter, laterEyeYaw ?? eyeYaw, parachute);
 
-        return SyntheticDemo.From(
-            SyntheticDemo.DefaultProtocol,
-            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, serverInfo),
+        // With `ownerLate`, the first packet holds neither him nor the corpse, and the second makes him and not it.
+        List<DecodedEntity> firstSent = ownerLate
+            ? [.. first.Where(entity => entity.EntityIndex is not (Dead or RagdollEntityIndex))]
+            : first;
+        List<DecodedEntity> secondSent = ownerLate
+            ?
+            [
+                .. second.Where(entity => entity.EntityIndex != RagdollEntityIndex)
+                    .Select(entity => entity.EntityIndex == Dead ? first[1] : entity),
+            ]
+            : second;
+        byte[] firstBody = decoder.EncodeEntities(firstSent, [], isDelta: false, 0, out int firstBits);
+        byte[] secondBody = decoder.EncodeEntities(secondSent, [], isDelta: true, 0, out int secondBits);
+
+        INetMessage Delta(List<DecodedEntity> entities, int from)
+        {
+            byte[] body = decoder.EncodeEntities(entities, [], isDelta: true, 0, out int bits);
+            return new PacketEntitiesMessage(
+                MaxEntries: 64, IsDelta: true, DeltaFromTick: from, BaselineIndex: false,
+                UpdatedEntries: entities.Count, LengthBits: bits, UpdateBaseline: false, Body: body);
+        }
+
+        List<DemoCommand> commands =
+        [
+            gear
+                ? SyntheticDemo.Packet(
+                    SyntheticDemo.DefaultProtocol, 0, serverInfo,
+                    SyntheticDemo.StringTable(
+                        ModelPrecache.TableName,
+                        [
+                            string.Empty, CorpseHat, CorpseGun, CorpseSecondHat, CorpsePyroHat, CorpseBombs, CorpseBombsPyro,
+                            CorpsePackClosed, CorpsePackOpen,
+                        ],
+                        maxEntries: 16))
+                : SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, serverInfo),
             SyntheticDemo.DataTables(schema),
             SyntheticDemo.PacketAfter(
                 serverInfo,
                 100,
-                new PacketEntitiesMessage(
-                    MaxEntries: 64, IsDelta: false, DeltaFromTick: null, BaselineIndex: false,
-                    UpdatedEntries: first.Count, LengthBits: firstBits, UpdateBaseline: false, Body: firstBody)),
+                [
+                    new PacketEntitiesMessage(
+                        MaxEntries: 64, IsDelta: false, DeltaFromTick: null, BaselineIndex: false,
+                        UpdatedEntries: firstSent.Count, LengthBits: firstBits, UpdateBaseline: false, Body: firstBody),
+                    .. gearUpdatedAtCreation ? [Delta([.. Worn(EntityUpdateType.Delta)], 100)] : Array.Empty<INetMessage>(),
+                ]),
             SyntheticDemo.PacketAfter(
                 serverInfo,
                 101,
                 new PacketEntitiesMessage(
                     MaxEntries: 64, IsDelta: true, DeltaFromTick: 100, BaselineIndex: false,
-                    UpdatedEntries: second.Count, LengthBits: secondBits, UpdateBaseline: false, Body: secondBody)));
+                    UpdatedEntries: secondSent.Count, LengthBits: secondBits, UpdateBaseline: false, Body: secondBody)),
+        ];
+
+        int previous = 101;
+        SortedSet<int> ticks = [.. (corpseLater ?? []).Select(later => later.Tick), .. (turnsLater ?? []).Select(turn => turn.Tick)];
+        if (replacedAt is { } replacing)
+        {
+            ticks.Add(replacing);
+        }
+
+        if (gearAt is { } regearing)
+        {
+            ticks.Add(regearing);
+        }
+
+        if (updatedTwiceAt is { } twice)
+        {
+            ticks.Add(twice.Tick);
+        }
+
+        if (corpseRemadeAt is { } remaking)
+        {
+            ticks.Add(remaking.Tick);
+        }
+
+        if (gearRemadeAt is { } regearingAnew)
+        {
+            ticks.Add(regearingAnew.Tick);
+        }
+
+        if (madeTwiceAt is { } makingTwice)
+        {
+            ticks.Add(makingTwice);
+        }
+
+        if (ownerReturnsAt is { } returning)
+        {
+            ticks.Add(returning - 1);
+            ticks.Add(returning);
+        }
+
+        foreach (int tick in ticks)
+        {
+            List<DecodedEntity> later =
+            [
+                .. (turnsLater ?? []).Where(turn => turn.Tick == tick)
+                    .Select(turn => Entities(customModel, EntityUpdateType.Delta, asDied: true, turn.EyeYaw, undisguised: undisguisedLater)[1]),
+                .. tick == gearAt ? Worn(EntityUpdateType.Delta) : [],
+                .. (corpseLater ?? []).Where(entry => entry.Tick == tick).Select(entry => entry.Update == EntityUpdateType.Enter
+                    ? Corpse(entry.Update)
+                    : new DecodedEntity(RagdollEntityIndex, RagdollClassId, first[^1].SerialNumber, entry.Update, [])),
+            ];
+            if (tick == replacedAt)
+            {
+                later.Add(Entity(decoder, CorpseResourceClassId, RagdollEntityIndex, new Dictionary<string, PropertyValue>
+                {
+                    ["m_iTeam.001"] = PropertyValue.FromInt(SceneTeams.Red),
+                }) with
+                {
+                    SerialNumber = RagdollEntityIndex + 1,
+                });
+            }
+
+            // With `gearAfterCorpse`, the gear's deltas are a second packet of the same command, after the corpse's.
+            List<DecodedEntity> regear = tick == gearAt && gearAfterCorpse ? [.. Worn(EntityUpdateType.Delta)] : [];
+            later.RemoveAll(entity => regear.Any(gearing => gearing.EntityIndex == entity.EntityIndex));
+            List<INetMessage> messages = [];
+            if (updatedTwiceAt is { } both && both.Tick == tick)
+            {
+                // Him alone first, then again beside the tick's other entities.
+                messages.Add(Delta(
+                    [Entities(customModel, EntityUpdateType.Delta, asDied: true, eyeYaw, disguisedNow: both.FirstDisguised)[1]], previous));
+                later.RemoveAll(entity => entity.EntityIndex == Dead);
+                later.Insert(0, Entities(customModel, EntityUpdateType.Delta, asDied: true, eyeYaw, disguisedNow: both.SecondDisguised)[1]);
+            }
+
+            if (corpseRemadeAt is { } remade && remade.Tick == tick)
+            {
+                if (remade.TouchedFirst)
+                {
+                    messages.Add(Delta(
+                        [new DecodedEntity(RagdollEntityIndex, RagdollClassId, first[^1].SerialNumber, EntityUpdateType.Delta, [])], previous));
+                }
+
+                later.Add(Corpse(EntityUpdateType.Enter) with { SerialNumber = RagdollEntityIndex + 1 });
+            }
+
+            if (gearRemadeAt is { } anew && anew.Tick == tick)
+            {
+                List<DecodedEntity> made = [.. Worn(EntityUpdateType.Enter).Select(piece => piece with { SerialNumber = piece.EntityIndex + 1 })];
+                if (anew.Alone)
+                {
+                    messages.Add(Delta(made, messages.Count == 0 ? previous : tick));
+                }
+                else
+                {
+                    later.AddRange(made);
+                    later.Sort((one, other) => one.EntityIndex.CompareTo(other.EntityIndex));
+                }
+            }
+
+            if (tick == madeTwiceAt)
+            {
+                messages.Add(Delta([Corpse(EntityUpdateType.Enter)], messages.Count == 0 ? previous : tick));
+                later.Add(Corpse(EntityUpdateType.Enter) with { SerialNumber = RagdollEntityIndex + 1 });
+            }
+
+            // With `ownerReturnsAt`, the dead player leaves the table the tick before, and comes back in a second packet of
+            // that tick, after the corpse's.
+            if (tick == ownerReturnsAt - 1)
+            {
+                later.Add(new DecodedEntity(Dead, PlayerClassId, first[1].SerialNumber, EntityUpdateType.Delete, []));
+                later.Sort((one, other) => one.EntityIndex.CompareTo(other.EntityIndex));
+            }
+
+            messages.Add(Delta(later, messages.Count == 0 ? previous : tick));
+            if (tick == ownerReturnsAt)
+            {
+                messages.Add(Delta([first[1]], tick));
+            }
+
+            if (regear.Count > 0 && !gearCommandAfterCorpse)
+            {
+                messages.Add(Delta(regear, tick));
+            }
+
+            commands.Add(SyntheticDemo.PacketAfter(serverInfo, tick, [.. messages]));
+            if (regear.Count > 0 && gearCommandAfterCorpse)
+            {
+                commands.Add(SyntheticDemo.PacketAfter(serverInfo, tick, Delta(regear, tick)));
+            }
+
+            previous = tick;
+        }
+
+        if (fullPacketAt is { } full)
+        {
+            List<DecodedEntity> players =
+                [.. Entities(customModel, EntityUpdateType.Enter, asDied: true, eyeYaw, undisguised: undisguisedLater).Take(2)];
+            byte[] body = decoder.EncodeEntities(players, [], isDelta: false, 0, out int bits);
+            commands.Add(SyntheticDemo.PacketAfter(
+                serverInfo,
+                full,
+                [
+                    new PacketEntitiesMessage(
+                        MaxEntries: 64, IsDelta: false, DeltaFromTick: null, BaselineIndex: false,
+                        UpdatedEntries: players.Count, LengthBits: bits, UpdateBaseline: false, Body: body),
+                    .. corpseAfterFullPacket ? [Delta([Corpse(EntityUpdateType.Enter)], full)] : Array.Empty<INetMessage>(),
+                ]));
+        }
+
+        if (dataTablesAgain)
+        {
+            commands.Add(SyntheticDemo.DataTables(schema));
+        }
+
+        return asRecorded
+            ? SyntheticDemo.AsRecorded(SyntheticDemo.DefaultProtocol, [.. commands])
+            : SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
     }
 
     /// <summary>One of Valve's generated array sub-tables: properties named 000, 001, …</summary>
@@ -1286,12 +1731,17 @@ internal static class SyntheticPlayer
     /// The serial `m_hActiveWeapon` carries for the first weapon, or null for that weapon's own — so a test can name a
     /// slot whose occupant has changed.
     /// </param>
+    /// <param name="second">
+    /// When given, a second player (entity 2) holding these weapons, both on RED, and SourceTV's own client entity 10, so its
+    /// camera can follow either.
+    /// </param>
     /// <returns>A demo's bytes.</returns>
     public static byte[] DemoWithLoadout(
         (int Entity, int Definition)[] weapons,
         (int Entity, int Definition)[] wearables,
         int? staleWearable = null,
-        int? activeWeaponSerial = null)
+        int? activeWeaponSerial = null,
+        (int Entity, int Definition)[]? second = null)
     {
         ArgumentNullException.ThrowIfNull(weapons);
         ArgumentNullException.ThrowIfNull(wearables);
@@ -1362,9 +1812,34 @@ internal static class SyntheticPlayer
             player[$"_ST_m_hMyWearables_8.{wearables.Length:D3}"] = LoadoutHandle(stale);
         }
 
-        List<DecodedEntity> entities = [Entity(decoder, PlayerClassId, 1, player)];
+        List<DecodedEntity> entities = [];
 
-        foreach ((int entity, int definition) in weapons.Concat(wearables).OrderBy(item => item.Entity))
+        if (second is null)
+        {
+            entities.Add(Entity(decoder, PlayerClassId, 1, player));
+        }
+        else
+        {
+            player["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(2);
+
+            Dictionary<string, PropertyValue> other = new()
+            {
+                ["m_vecOrigin"] = PropertyValue.FromVectorXY(64f, 0f),
+                ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
+                ["m_lifeState"] = PropertyValue.FromInt(0),
+                ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(2),
+            };
+
+            for (int slot = 0; slot < second.Length; slot++)
+            {
+                other[$"m_hMyWeapons.{slot:D3}"] = LoadoutHandle(second[slot].Entity);
+            }
+
+            entities.Add(Entity(decoder, PlayerClassId, 1, player));
+            entities.Add(Entity(decoder, PlayerClassId, 2, other));
+        }
+
+        foreach ((int entity, int definition) in weapons.Concat(wearables).Concat(second ?? []).OrderBy(item => item.Entity))
         {
             // Every weapon's clip is 5 on the wire: `SendProxy_IntAddOne` of a clip of 4.
             entities.Add(Entity(decoder, ItemClassId, entity, new Dictionary<string, PropertyValue>
@@ -1373,6 +1848,64 @@ internal static class SyntheticPlayer
                 ["DT_LocalWeaponData.m_iClip1"] = PropertyValue.FromInt(5),
             }));
         }
+
+        byte[] body = decoder.EncodeEntities(entities, [], isDelta: false, 0, out int bits);
+
+        return SyntheticDemo.From(
+            SyntheticDemo.DefaultProtocol,
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo(playerSlot: (byte)(second is null ? 0 : 9))),
+            SyntheticDemo.DataTables(schema),
+            SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol,
+                100,
+                new PacketEntitiesMessage(
+                    MaxEntries: 64,
+                    IsDelta: false,
+                    DeltaFromTick: null,
+                    BaselineIndex: false,
+                    UpdatedEntries: entities.Count,
+                    LengthBits: bits,
+                    UpdateBaseline: false,
+                    Body: body)));
+    }
+
+    /// <summary>The entity slot <see cref="DemoWithOwnedWeapon"/>'s weapon occupies.</summary>
+    public const int OwnedWeaponEntityIndex = 30;
+
+    /// <summary>
+    /// The recorder (entity 1) and a weapon at <see cref="OwnedWeaponEntityIndex"/> whose `DT_BaseCombatWeapon.m_hOwner` names
+    /// <paramref name="owner"/>, in one full packet at tick 100.
+    /// </summary>
+    /// <param name="owner">The entity the weapon's owner handle names, with that entity's own serial.</param>
+    /// <param name="tfWeapon">Whether the weapon's table descends from `DT_TFWeaponBase`, or only from `DT_BaseCombatWeapon`.</param>
+    /// <returns>A demo's bytes.</returns>
+    public static byte[] DemoWithOwnedWeapon(int owner, bool tfWeapon)
+    {
+        const int WeaponClassId = 1;
+        DemoSchema baseline = Schema(OriginTable.NonLocal);
+        DemoSchema schema = new(
+            [
+                .. baseline.Tables,
+                new SendTable("DT_BaseCombatWeapon", NeedsDecoder: true, [UnsignedInt("m_hOwner", bits: 21)]),
+                new SendTable("DT_TFWeaponBase", NeedsDecoder: true, [Table("baseclass", "DT_BaseCombatWeapon")]),
+                new SendTable("DT_TestWeapon", NeedsDecoder: true,
+                    [Table("baseclass", tfWeapon ? "DT_TFWeaponBase" : "DT_BaseCombatWeapon")]),
+            ],
+            [.. baseline.ServerClasses, new ServerClass(WeaponClassId, "CTFShotgun", "DT_TestWeapon")]);
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+        List<DecodedEntity> entities =
+        [
+            Entity(decoder, PlayerClassId, 1, new Dictionary<string, PropertyValue>
+            {
+                ["m_vecOrigin"] = PropertyValue.FromVectorXY(0f, 0f),
+                ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
+                ["m_lifeState"] = PropertyValue.FromInt(0),
+            }),
+            Entity(decoder, WeaponClassId, OwnedWeaponEntityIndex, new Dictionary<string, PropertyValue>
+            {
+                ["DT_BaseCombatWeapon.m_hOwner"] = LoadoutHandle(owner),
+            }),
+        ];
 
         byte[] body = decoder.EncodeEntities(entities, [], isDelta: false, 0, out int bits);
 
@@ -1399,8 +1932,9 @@ internal static class SyntheticPlayer
     /// revenge, rune and item charge meters, the kart and the spawn counter, and weapon 30 carrying every per-weapon field.
     /// </summary>
     /// <param name="levelAt200">When given, a delta at tick 200 sets the weapon's `m_iEntityLevel` to it, and nothing else.</param>
+    /// <param name="sourceTv">Whether SourceTV recorded it.</param>
     /// <returns>A demo's bytes.</returns>
-    public static byte[] DemoWithItemEffectMeterFields(int? levelAt200 = null)
+    public static byte[] DemoWithItemEffectMeterFields(int? levelAt200 = null, bool sourceTv = true)
     {
         const int ItemClassId = 1;
         DemoSchema baseline = Schema(OriginTable.NonLocal);
@@ -1416,6 +1950,7 @@ internal static class SyntheticPlayer
                     [
                         .. table.Properties, Table("playershared", "DT_TFPlayerShared"),
                         NoScaleFloat("m_flKartNextAvailableBoost"), Int("m_iKartHealth", bits: 10), Int("m_iSpawnCounter", bits: 8),
+                        UnsignedInt("m_bUsingVRHeadset", bits: 1),
                         Table("tflocaldata", "DT_TFLocalPlayerExclusive"),
                     ],
                 },
@@ -1515,6 +2050,7 @@ internal static class SyntheticPlayer
             ["m_flKartNextAvailableBoost"] = PropertyValue.FromFloat(203.5f),
             ["m_iKartHealth"] = PropertyValue.FromInt(137),
             ["m_iSpawnCounter"] = PropertyValue.FromInt(1),
+            ["m_bUsingVRHeadset"] = PropertyValue.FromInt(1),
             ["m_iDesiredPlayerClass"] = PropertyValue.FromInt(4),
             ["m_bIsCoaching"] = PropertyValue.FromInt(1),
             ["m_hStudent"] = LoadoutHandle(30),
@@ -1554,7 +2090,7 @@ internal static class SyntheticPlayer
         byte[] body = decoder.EncodeEntities(entities, [], isDelta: false, 0, out int bits);
         List<Core.Container.DemoCommand> commands =
         [
-            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo()),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo(sourceTv: sourceTv)),
             SyntheticDemo.DataTables(schema),
             SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,
@@ -2228,8 +2764,73 @@ internal static class SyntheticPlayer
                     Body: body)));
     }
 
+    /// <summary>
+    /// A point-of-view recorder on RED (entity 1) and a `CTFObjectiveResource` whose one point BLU is capping, created in
+    /// one full update at <paramref name="tick"/> after a `net_Tick` naming <paramref name="serverTick"/>: the capping
+    /// team's arrival runs `SetCappingTeam`, which stamps `gpGlobals->curtime` (`c_team_objectiveresource.cpp:324-343`).
+    /// </summary>
+    /// <param name="tick">The demo's tick for the packet.</param>
+    /// <param name="serverTick">The server's tick the packet's `net_Tick` names.</param>
+    /// <returns>A demo's bytes.</returns>
+    public static byte[] DemoWithCapping(int tick, int serverTick)
+    {
+        const int ObjectiveClassId = 1;
+        DemoSchema baseline = Schema(OriginTable.NonLocal);
+        DemoSchema schema = new(
+            [
+                .. baseline.Tables,
+                ArrayTable("m_iCappingTeam"),
+                new SendTable(
+                    "DT_BaseTeamObjectiveResource",
+                    NeedsDecoder: true,
+                    [UnsignedInt("m_iNumControlPoints", bits: 4), Table("m_iCappingTeam", "m_iCappingTeam")]),
+                new SendTable("DT_TFObjectiveResource", NeedsDecoder: true, [Table("baseclass", "DT_BaseTeamObjectiveResource")]),
+            ],
+            [.. baseline.ServerClasses, new ServerClass(ObjectiveClassId, "CTFObjectiveResource", "DT_TFObjectiveResource")]);
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+
+        List<DecodedEntity> entities =
+        [
+            Entity(decoder, PlayerClassId, 1, new Dictionary<string, PropertyValue>
+            {
+                ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(SceneTeams.Red),
+                ["m_lifeState"] = PropertyValue.FromInt(0),
+            }),
+            Entity(decoder, ObjectiveClassId, 43, new Dictionary<string, PropertyValue>
+            {
+                ["m_iNumControlPoints"] = PropertyValue.FromInt(1),
+                ["m_iCappingTeam.000"] = PropertyValue.FromInt(SceneTeams.Blu),
+            }),
+        ];
+
+        byte[] body = decoder.EncodeEntities(entities, [], isDelta: false, 0, out int bits);
+
+        return SyntheticDemo.From(
+            SyntheticDemo.DefaultProtocol,
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo(sourceTv: false)),
+            SyntheticDemo.DataTables(schema),
+            SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol,
+                tick,
+                new NetTickMessage(serverTick, 0, 0),
+                new PacketEntitiesMessage(
+                    MaxEntries: 64,
+                    IsDelta: false,
+                    DeltaFromTick: null,
+                    BaselineIndex: false,
+                    UpdatedEntries: entities.Count,
+                    LengthBits: bits,
+                    UpdateBaseline: false,
+                    Body: body)));
+    }
+
     /// <summary>A demo carrying one player (the builder) and one `CObjectSentrygun`, every field of the object set to a distinctive value.</summary>
-    public static byte[] DemoWithBuilding()
+    /// <param name="rebuilt">
+    /// When set, a delta at that tick re-creates the sentry at the same index with a new serial, moved along X, and an empty
+    /// delta ten ticks later carries the demo past it: a new object at a reused index.
+    /// </param>
+    /// <returns>A demo's bytes.</returns>
+    public static byte[] DemoWithBuilding((int Tick, float X)? rebuilt = null)
     {
         const int BuilderClassId = PlayerClassId;
         const int SentrygunClassId = 1;
@@ -2278,7 +2879,10 @@ internal static class SyntheticPlayer
                 ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
                 ["m_lifeState"] = PropertyValue.FromInt(0),
             }),
-            Entity(decoder, SentrygunClassId, 55, new Dictionary<string, PropertyValue>
+            Sentry(128.5f),
+        ];
+
+        DecodedEntity Sentry(float x) => Entity(decoder, SentrygunClassId, 55, new Dictionary<string, PropertyValue>
             {
                 ["m_iHealth"] = PropertyValue.FromInt(111),
                 ["m_iMaxHealth"] = PropertyValue.FromInt(150),
@@ -2298,7 +2902,7 @@ internal static class SyntheticPlayer
                 ["m_iObjectMode"] = PropertyValue.FromInt(1),
                 ["m_bDisposableBuilding"] = PropertyValue.FromInt(1),
                 ["m_flPercentageConstructed"] = PropertyValue.FromFloat(0.75f),
-                ["m_vecOrigin"] = PropertyValue.FromVectorXY(128.5f, -64.25f),
+                ["m_vecOrigin"] = PropertyValue.FromVectorXY(x, -64.25f),
                 ["m_vecOrigin[2]"] = PropertyValue.FromFloat(32.75f),
                 ["m_iAmmoShells"] = PropertyValue.FromInt(140),
                 ["m_iAmmoRockets"] = PropertyValue.FromInt(6),
@@ -2306,27 +2910,42 @@ internal static class SyntheticPlayer
                 ["m_vecMaxs"] = PropertyValue.FromVector(20f, 20f, 66f),
                 ["m_nSolidType"] = PropertyValue.FromInt(2), // SOLID_BBOX
                 ["m_usSolidFlags"] = PropertyValue.FromInt(4), // FSOLID_NOT_SOLID
-            }),
-        ];
+                ["m_nModelIndex"] = PropertyValue.FromInt(1),
+            });
 
-        byte[] body = decoder.EncodeEntities(entities, [], isDelta: false, 0, out int bits);
+        PacketEntitiesMessage Snapshot(IReadOnlyList<DecodedEntity> changed, int? deltaFrom)
+        {
+            byte[] body = decoder.EncodeEntities(changed, [], isDelta: deltaFrom is not null, 0, out int bits);
+            return new PacketEntitiesMessage(
+                MaxEntries: 64,
+                IsDelta: deltaFrom is not null,
+                DeltaFromTick: deltaFrom,
+                BaselineIndex: false,
+                UpdatedEntries: changed.Count,
+                LengthBits: bits,
+                UpdateBaseline: false,
+                Body: body);
+        }
 
-        return SyntheticDemo.From(
-            SyntheticDemo.DefaultProtocol,
-            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo()),
-            SyntheticDemo.DataTables(schema),
+        List<DemoCommand> commands =
+        [
             SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,
-                100,
-                new PacketEntitiesMessage(
-                    MaxEntries: 64,
-                    IsDelta: false,
-                    DeltaFromTick: null,
-                    BaselineIndex: false,
-                    UpdatedEntries: entities.Count,
-                    LengthBits: bits,
-                    UpdateBaseline: false,
-                    Body: body)));
+                0,
+                ServerInfo(),
+                SyntheticDemo.StringTable(ModelPrecache.TableName, [string.Empty, "models/buildables/sentry1.mdl"], maxEntries: 8)),
+            SyntheticDemo.DataTables(schema),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 100, Snapshot(entities, null)),
+        ];
+
+        if (rebuilt is { } again)
+        {
+            commands.Add(SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol, again.Tick, Snapshot([Sentry(again.X) with { SerialNumber = 56 }], 100)));
+            commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, again.Tick + 10, Snapshot([], again.Tick)));
+        }
+
+        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
     }
 
     /// <summary>
@@ -2524,6 +3143,27 @@ internal static class SyntheticPlayer
                 .. packets.Select(packet => SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, packet.Tick, packet.Messages)),
             ]);
 
+    /// <summary>One player standing at the origin, each packet carrying its `net_Tick`, these messages and his snapshot.</summary>
+    /// <param name="packets">Each packet's tick and messages, in stream order.</param>
+    /// <returns>A demo's bytes.</returns>
+    public static byte[] DemoOfOnePlayerWithMessagesAt(params (int Tick, INetMessage[] Messages)[] packets) =>
+        DemoOfOnePlayerAtProtocol(SyntheticDemo.DefaultProtocol, packets);
+
+    /// <summary><see cref="DemoOfOnePlayerWithMessagesAt"/>, recorded at a network protocol.</summary>
+    /// <param name="protocol">The protocol.</param>
+    /// <param name="packets">Each packet's tick and messages, in stream order.</param>
+    /// <returns>A demo's bytes.</returns>
+    public static byte[] DemoOfOnePlayerAtProtocol(ushort protocol, params (int Tick, INetMessage[] Messages)[] packets) =>
+        DemoOfSnapshots(
+            Schema(),
+            intervalPerTick: 0.015f,
+            [.. packets.Select(static packet => (packet.Tick, (IReadOnlyDictionary<string, PropertyValue>)new Dictionary<string, PropertyValue>
+            {
+                ["m_vecOrigin"] = PropertyValue.FromVectorXY(0f, 0f),
+            }))],
+            preludes: [.. packets.Select(static packet => (INetMessage[])[new NetTickMessage(packet.Tick, 0, 0), .. packet.Messages])],
+            protocol: protocol);
+
     /// <summary>A demo whose snapshot follows a `net_Tick` naming the server's own tick.</summary>
     /// <param name="tick">The demo's tick for the snapshot.</param>
     /// <param name="serverTick">`gpGlobals->tickcount` on the recording server.</param>
@@ -2590,7 +3230,7 @@ internal static class SyntheticPlayer
 
         return SyntheticDemo.From(
             SyntheticDemo.DefaultProtocol,
-            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo()),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo(playerSlot: SourceTvSlot)),
             SyntheticDemo.DataTables(schema),
             serverTick is { } server
                 ? SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, new NetTickMessage(server, 0, 0), snapshot)
@@ -2752,7 +3392,7 @@ internal static class SyntheticPlayer
     /// or not that slot has a positioned <c>CTFPlayer</c> this tick — this fixture's resource slots
     /// carry no position at all, the same as a spectator or a mid-connect player. A frame is only
     /// recorded when the packet moved something, so one positioned entity is what makes the frame
-    /// exist for <see cref="Core.Scene.DemoTimeline.ScoreboardPlayersAt"/> to find, exactly as
+    /// exist for <see cref="Core.Scene.HostFrame.ScoreboardPlayers"/> to find, exactly as
     /// <see cref="DemoWithBuilding"/> pairs its building with a player entity for the same reason.
     /// </remarks>
     public static byte[] DemoWithScoreboard(
@@ -2816,6 +3456,27 @@ internal static class SyntheticPlayer
     }
 
     /// <summary>
+    /// The one-player demo, synced, on a map, that plays to a tick: a snapshot at 0 and one at the tick, and a header whose
+    /// count says the same. A demo plays to the tick it reads `dem_stop` on, not to its header's count (B937).
+    /// </summary>
+    /// <param name="map">The map the header names.</param>
+    /// <param name="ticks">The last tick.</param>
+    /// <returns>A demo's bytes.</returns>
+    public static byte[] DemoPlayedTo(string map, int ticks)
+    {
+        byte[] demo = DemoOverTicks(0.015f, (0, 0f, 0f), (ticks, 0f, 0f));
+        DemoHeader header = DemoHeader.Parse(demo.AsSpan(0, DemoHeader.SizeBytes)) with
+        {
+            MapName = map,
+            PlaybackTicks = ticks,
+            PlaybackFrames = ticks,
+            PlaybackTimeSeconds = ticks * 0.015f,
+        };
+
+        return DemoWriter.Write(header, SyntheticDemo.Synced(demo));
+    }
+
+    /// <summary>
     /// A demo whose one player is at a different place on each of several ticks.
     /// </summary>
     /// <param name="intervalPerTick">
@@ -2831,21 +3492,46 @@ internal static class SyntheticPlayer
     /// path is where an entity keeps the properties an update does not mention.
     /// </remarks>
     public static byte[] DemoOverTicks(
-        float intervalPerTick, params (int Tick, float X, float Y)[] positions)
+        float intervalPerTick, params (int Tick, float X, float Y)[] positions) =>
+        DemoOverTicks(intervalPerTick, model: null, positions);
+
+    /// <summary>
+    /// The one-player demo over ticks, the player's entering update giving him <paramref name="model"/> as his
+    /// <c>m_iszCustomModel</c> when given: the model `C_TFPlayer::ValidateModelIndex` takes with no install's class models
+    /// to name one (`tf_playerclass_shared.cpp:136`), and the client interpolates only an entity with a model
+    /// (`C_BaseEntity::ShouldInterpolate`, `!GetModel()`).
+    /// </summary>
+    /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
+    /// <param name="model">The player's custom model path, or null for none.</param>
+    /// <param name="positions">One entry per snapshot: the tick, and where the player is on it.</param>
+    /// <returns>A demo's bytes.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="positions"/> is null.</exception>
+    public static byte[] DemoOverTicks(
+        float intervalPerTick, string? model, params (int Tick, float X, float Y)[] positions)
     {
         ArgumentNullException.ThrowIfNull(positions);
 
         return DemoOfSnapshots(
-            Schema(),
+            model is null ? Schema() : SchemaWithGestures(),
             intervalPerTick,
             [
-                .. positions.Select(position => (position.Tick, (IReadOnlyDictionary<string, PropertyValue>)
-                    new Dictionary<string, PropertyValue>
+                .. positions.Select((position, index) =>
+                {
+                    Dictionary<string, PropertyValue> values = new()
                     {
                         ["m_vecOrigin"] = PropertyValue.FromVectorXY(position.X, position.Y),
                         ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
-                    })),
-            ]);
+                    };
+
+                    if (model is not null && index == 0)
+                    {
+                        values["m_iszCustomModel"] = PropertyValue.FromString(model);
+                    }
+
+                    return (position.Tick, (IReadOnlyDictionary<string, PropertyValue>)values);
+                }),
+            ],
+            preludes: model is null ? null : [.. positions.Select(static position => new INetMessage[] { new NetTickMessage(position.Tick, 0, 0) })]);
     }
 
     /// <summary>A demo whose one player moves along X and turns his eyes, a snapshot per entry (B749).</summary>
@@ -3022,9 +3708,16 @@ internal static class SyntheticPlayer
     /// </param>
     /// <param name="lastTick">The last snapshot's tick; 110 as before, later for a demo a seek's skip frames cross (B876).</param>
     /// <param name="recorderVelocityY">The recorder's networked <c>m_vecVelocity[1]</c>; 300 as before.</param>
+    /// <param name="recorderTickBaseLead">
+    /// Network the recorder's <c>m_nTickBase</c> (c_baseplayer.cpp:403) as each snapshot's tick plus this; null sends none,
+    /// as before (B949).
+    /// </param>
+    /// <param name="animated">
+    /// Send what his anim state runs on: `m_bClientSideAnimation` 1, a class (soldier) and each packet's `net_Tick`.
+    /// </param>
     /// <exception cref="ArgumentException">A turn is asked for without a view to carry it (B611).</exception>
     public static byte[] DemoOfARecorderAndABystander(
-        bool viewed = false, float localYawPerTick = 0f, int lastTick = 110, float recorderVelocityY = 300f)
+        bool viewed = false, float localYawPerTick = 0f, int lastTick = 110, float recorderVelocityY = 300f, int? recorderTickBaseLead = null, bool animated = false)
     {
         if (!viewed && localYawPerTick != 0f)
         {
@@ -3032,19 +3725,36 @@ internal static class SyntheticPlayer
         }
 
         DemoSchema baseline = Schema(OriginTable.NonLocal);
+        SendProperty[] playerClass = animated ? [Table("m_PlayerClass", "DT_TFPlayerClassShared")] : [];
         List<SendTable> tables = [];
 
         foreach (SendTable table in baseline.Tables)
         {
             tables.Add(table.Name == "DT_BasePlayer"
-                ? table with { Properties = [.. table.Properties, Table("localdata", "DT_LocalPlayerExclusive")] }
+                ? table with
+                {
+                    Properties =
+                    [
+                        .. table.Properties,
+                        Table("localdata", "DT_LocalPlayerExclusive"),
+                        .. playerClass,
+                    ],
+                }
                 : table);
         }
 
-        tables.Add(new SendTable("DT_LocalPlayerExclusive", NeedsDecoder: true,
-        [
-            NoScaleFloat("m_vecVelocity[0]"), NoScaleFloat("m_vecVelocity[1]"), NoScaleFloat("m_vecVelocity[2]"),
-        ]));
+        if (animated)
+        {
+            tables.Add(new SendTable("DT_TFPlayerClassShared", NeedsDecoder: true, [UnsignedInt("m_iClass", bits: 4)]));
+        }
+
+        List<SendProperty> exclusive = [NoScaleFloat("m_vecVelocity[0]"), NoScaleFloat("m_vecVelocity[1]"), NoScaleFloat("m_vecVelocity[2]")];
+        if (recorderTickBaseLead is not null)
+        {
+            exclusive.Add(Int("m_nTickBase", bits: 32));
+        }
+
+        tables.Add(new SendTable("DT_LocalPlayerExclusive", NeedsDecoder: true, exclusive));
 
         DemoSchema schema = new(tables, baseline.ServerClasses);
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
@@ -3084,6 +3794,17 @@ internal static class SyntheticPlayer
                     }
                 }
 
+                if (enter && animated)
+                {
+                    values["m_bClientSideAnimation"] = PropertyValue.FromInt(1);
+                    values["m_iClass"] = PropertyValue.FromInt(3);
+                }
+
+                if (entity == 1 && recorderTickBaseLead is { } lead)
+                {
+                    values["m_nTickBase"] = PropertyValue.FromInt(tick + lead);
+                }
+
                 players.Add(Entity(decoder, PlayerClassId, entity, values) with
                 {
                     UpdateType = enter ? EntityUpdateType.Enter : EntityUpdateType.Delta,
@@ -3092,18 +3813,18 @@ internal static class SyntheticPlayer
 
             byte[] body = decoder.EncodeEntities(players, [], isDelta: !enter, 0, out int bits);
 
-            DemoCommand packet = SyntheticDemo.Packet(
-                SyntheticDemo.DefaultProtocol,
-                tick,
-                new PacketEntitiesMessage(
-                    MaxEntries: 64,
-                    IsDelta: !enter,
-                    DeltaFromTick: enter ? null : tick - 1,
-                    BaselineIndex: false,
-                    UpdatedEntries: players.Count,
-                    LengthBits: bits,
-                    UpdateBaseline: false,
-                    Body: body));
+            PacketEntitiesMessage snapshot = new(
+                MaxEntries: 64,
+                IsDelta: !enter,
+                DeltaFromTick: enter ? null : tick - 1,
+                BaselineIndex: false,
+                UpdatedEntries: players.Count,
+                LengthBits: bits,
+                UpdateBaseline: false,
+                Body: body);
+            DemoCommand packet = animated
+                ? SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, new NetTickMessage(tick, 0, 0), snapshot)
+                : SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, snapshot);
 
             commands.Add(viewed
                 ? packet with { Prologue = ViewPrologue((tick * 4f, 100f, 64f), (tick - 100) * localYawPerTick) }
@@ -3244,7 +3965,8 @@ internal static class SyntheticPlayer
         List<(int Tick, IReadOnlyDictionary<string, PropertyValue> Values)> snapshots,
         bool teamOnEnter = true,
         IReadOnlyList<INetMessage[]>? preludes = null,
-        byte playerSlot = SourceTvSlot)
+        byte playerSlot = SourceTvSlot,
+        ushort protocol = SyntheticDemo.DefaultProtocol)
     {
         EntityDecoder decoder = new(
             schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
@@ -3255,8 +3977,8 @@ internal static class SyntheticPlayer
             // predicts its local player (`C_BasePlayer::ShouldPredict`), so a subject in that slot would be drawn as the
             // engine draws a predicted player. Slot 32 is where the SourceTV client sits on a full server.
             SyntheticDemo.Packet(
-                SyntheticDemo.DefaultProtocol, 0, ServerInfo(intervalPerTick, playerSlot: playerSlot)),
-            SyntheticDemo.DataTables(schema),
+                protocol, 0, ServerInfo(intervalPerTick, playerSlot: playerSlot) with { NetworkProtocol = protocol }),
+            SyntheticDemo.DataTables(schema, protocol),
         ];
 
         for (int index = 0; index < snapshots.Count; index++)
@@ -3286,10 +4008,10 @@ internal static class SyntheticPlayer
                 updated, [], isDelta: index > 0, 0, out int bits);
 
             commands.Add(SyntheticDemo.Packet(
-                SyntheticDemo.DefaultProtocol,
+                protocol,
                 tick,
                 [
-                    .. preludes?[index] ?? [],
+                    .. preludes?[index] ?? [new NetTickMessage(tick, 0, 0)],
                     new PacketEntitiesMessage(
                         MaxEntries: 64,
                         IsDelta: index > 0,
@@ -3302,7 +4024,7 @@ internal static class SyntheticPlayer
                 ]));
         }
 
-        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+        return SyntheticDemo.From(protocol, [.. commands]);
     }
 
     /// <summary>
@@ -3382,7 +4104,7 @@ internal static class SyntheticPlayer
     /// <returns>A demo's bytes.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="states"/> is null.</exception>
     /// <remarks>
-    /// **<see cref="DemoOverTicks"/> moves one player and fixes their life state at alive**, which
+    /// **<see cref="DemoOverTicks(float, string?, ValueTuple{int, float, float}[])"/> moves one player and fixes their life state at alive**, which
     /// is the right shape for testing movement and the wrong one for testing anything that
     /// branches on being dead: with a single subject, "held the position" and "interpolated
     /// nothing at all" are the same observation.
@@ -3415,8 +4137,7 @@ internal static class SyntheticPlayer
 
             // Ascending, because entity indices are delta-coded and the encoder writes the gap to
             // the next slot rather than the slot itself.
-            foreach ((int entityIndex, float x, int lifeState) in
-                players.OrderBy(player => player.EntityIndex))
+            foreach ((int entityIndex, float x, int lifeState) in players.OrderBy(player => player.EntityIndex))
             {
                 Dictionary<string, PropertyValue> values = new()
                 {
@@ -3447,6 +4168,7 @@ internal static class SyntheticPlayer
             commands.Add(SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,
                 tick,
+                new NetTickMessage(tick, 0, 0),
                 new PacketEntitiesMessage(
                     MaxEntries: 64,
                     IsDelta: index > 0,
@@ -3542,7 +4264,7 @@ internal static class SyntheticPlayer
     /// <param name="players">Each player's entity index and soundscape index.</param>
     /// <returns>A demo's bytes.</returns>
     /// <remarks>
-    /// **The SourceTV shape D217 found**: more than one entity carries `m_audio`, so the timeline's sampler meets a
+    /// **The SourceTV shape D217 found**: more than one entity carries `m_audio`, so the demo's sampler meets a
     /// different soundscape at every entity it walks within a single tick.
     /// </remarks>
     public static byte[] DemoOfSoundscapes(int[] ticks, params (int EntityIndex, int Soundscape)[] players) =>
@@ -3656,7 +4378,7 @@ internal static class SyntheticPlayer
     /// </param>
     /// <returns>A demo's bytes.</returns>
     /// <remarks>
-    /// **What it is for**: the timeline's choreography list has a run's stop written into it when the scene ends —
+    /// **What it is for**: the demo's choreography list has a run's stop written into it when the scene ends —
     /// at whatever index that run sits — and the soundscape sampler drops its last sample when another arrives in the
     /// same tick, including from a second packet on that tick. Those are the rewrites a resumed build must not inherit
     /// from a run that went on.
@@ -3800,7 +4522,7 @@ internal static class SyntheticPlayer
 
         // **A prop earns a track by resolving its model index through the precache**, so without
         // this table the entity decodes correctly, gets no model, and never becomes a prop the
-        // timeline can report. Index 7 is what the entity below names.
+        // demo can report. Index 7 is what the entity below names.
         List<string> models = [.. Enumerable.Repeat(string.Empty, 7), "models/props_gameplay/resupply_locker.mdl"];
 
         List<DemoCommand> commands =
@@ -4004,6 +4726,7 @@ internal static class SyntheticPlayer
     /// <param name="parityOmittedLater">
     /// Restate the player and main hand whole at <see cref="HiddenTick"/>, the main hand without `m_nNewSequenceParity`.
     /// </param>
+    /// <param name="playerSlot">Who records: 0 the player (entity 1), whose own view model the client predicts.</param>
     public static byte[] DemoWithViewmodel(
         int? owner,
         int? offHandModelIndex = null,
@@ -4013,7 +4736,8 @@ internal static class SyntheticPlayer
         bool offHandHiddenLater = false,
         bool offHandStowedLater = false,
         bool ownerFlips = false,
-        bool parityOmittedLater = false)
+        bool parityOmittedLater = false,
+        byte playerSlot = 0)
     {
         DemoSchema schema = SchemaWithViewmodel();
         EntityDecoder decoder = new(
@@ -4063,7 +4787,7 @@ internal static class SyntheticPlayer
             [.. entities], [], isDelta: false, 0, out int bits);
 
         // **The same scene again with the watch put away**, sent whole rather than as a delta so
-        // the fixture exercises the timeline rather than the delta decoder.
+        // the fixture exercises the demo rather than the delta decoder.
         List<DemoCommand> later = [];
 
         if ((offHandHiddenLater || offHandStowedLater) && offHandModelIndex is { } present)
@@ -4076,7 +4800,7 @@ internal static class SyntheticPlayer
         }
 
         // **The main hand restated whole without its parity** (B880 review 3, Fable): a full packet re-enters the entity
-        // with a rebuilt property bag (B877), so the timeline's carry of the earlier record's parity is all that keeps it.
+        // with a rebuilt property bag (B877), so the demo's carry of the earlier record's parity is all that keeps it.
         if (parityOmittedLater)
         {
             Dictionary<string, PropertyValue> restated = Viewmodel(modelIndex: 4, slot: 0, owner);
@@ -4109,7 +4833,7 @@ internal static class SyntheticPlayer
             SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,
                 0,
-                ServerInfo(),
+                ServerInfo(playerSlot: playerSlot, sourceTv: owner is not null),
 
                 // The precache is what turns the model index into a path, and without it the
                 // viewmodel decodes perfectly and resolves to nothing.
@@ -4310,7 +5034,7 @@ internal static class SyntheticPlayer
         EntityDecoder decoder,
         int classId,
         int entityIndex,
-        IReadOnlyDictionary<string, PropertyValue> values)
+        Dictionary<string, PropertyValue> values)
     {
         IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(classId);
         List<DecodedProperty> properties = [];
@@ -4319,6 +5043,14 @@ internal static class SyntheticPlayer
         {
             int index = IndexOf(flat, name);
             properties.Add(new DecodedProperty(index, flat[index], value));
+        }
+
+        // Every TF2 player animates on the client (`UseClientSideAnimation`, tf_player.cpp:953). Without it his anim state
+        // does not run: no move parameters, no angles, no gestures (B876 review 8).
+        if (classId == PlayerClassId && !values.ContainsKey(ClientSideAnimation))
+        {
+            int index = IndexOf(flat, ClientSideAnimation);
+            properties.Add(new DecodedProperty(index, flat[index], PropertyValue.FromInt(1)));
         }
 
         properties.Sort((left, right) => left.Index.CompareTo(right.Index));

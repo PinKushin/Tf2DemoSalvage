@@ -103,45 +103,6 @@ public sealed class MovementWorldConformanceTests
     }
 
     [Test]
-    public void Boxes_AStandingBuildingOfEitherTeam_IsABoxAtItsOrigin()
-    {
-        // CTraceFilterObject (tf_gamemovement.cpp:2234-2255) hits his own buildings, and CTraceFilterSimple everyone
-        // else's: TFCOLLISION_GROUP_OBJECT is refused to no group of player movement. SOLID_BBOX (2, const.h:240) is world-aligned.
-        ScenePlayer recorder = Player(1, team: 2);
-        SceneBuilding sentry = Building(40, team: 3) with { Position = (100f, 0f, 0f) };
-        SceneBuilding own = Building(41, team: 2) with { Position = (-100f, 0f, 0f) };
-
-        List<MovementBox> boxes = MovementWorld.Boxes([recorder], [sentry, own], recorder);
-
-        boxes.ShouldBe(
-        [
-            new MovementBox(new Vector3(80f, -20f, 0f), new Vector3(120f, 20f, 66f), 40, 0),
-            new MovementBox(new Vector3(-120f, -20f, 0f), new Vector3(-80f, 20f, 66f), 41, 0),
-        ]);
-    }
-
-    [Test]
-    public void Boxes_ABlueprintBeingPlaced_IsNoBox()
-    {
-        // tf_obj.cpp:881: a building being placed is FSOLID_NOT_SOLID.
-        ScenePlayer recorder = Player(1, team: 2);
-
-        MovementWorld.Boxes([recorder], [Building(40, team: 3) with { SolidFlags = 4 }], recorder).ShouldBeEmpty();
-    }
-
-    [Test]
-    public void Boxes_AnEnemyAndATeamMate_OnlyTheEnemyIsABoxAndOnlyForHisTeamsContents()
-    {
-        // C_TFPlayer::ShouldCollide passes a player to PLAYER_MOVEMENT only when the mask has his team's contents.
-        ScenePlayer recorder = Player(1, team: 2);
-        ScenePlayer enemy = Player(2, team: 3) with { X = 50f };
-        ScenePlayer mate = Player(3, team: 2) with { X = -50f };
-
-        MovementWorld.Boxes([recorder, enemy, mate], [], recorder).ShouldBe(
-            [new MovementBox(new Vector3(26f, -24f, 0f), new Vector3(74f, 24f, 82f), 2, MovementWorld.ContentsBlueTeam)]);
-    }
-
-    [Test]
     public void Sweep_FromInsideABoxStayingInside_IsAllSolid()
     {
         // CM_ClipBoxToBrush: never out at either end is allsolid, fraction 0, and the entity is the trace's.
@@ -264,20 +225,70 @@ public sealed class MovementWorldConformanceTests
         MapLevel.Nearer(near, far).ShouldBe(near);
     }
 
-    private static SceneCollision Bsp() => new(SolidType: 1, SolidFlags: 0, CollisionGroup: 0);
-
-    private static ScenePlayer Player(int index, int team) =>
-        new(index, 0f, 0f, 0f, team, Health: 100, PlayerClass: 3, LifeState: 0);
-
-    private static SceneBuilding Building(int index, int team) => new(index)
+    /// <summary>
+    /// The host's world (D283 group G) is its client entities as they stand, at their current origin (its network origin
+    /// is set elsewhere and never met): a red recorder's box swept along x through
+    /// entity 50, 100 units ahead, meets an alive enemy, a standing sentry and a solid door brush (`*1`, the slab of
+    /// <see cref="RotatedBrushTraceConformanceTests.Level"/>), and nothing for a teammate, a dead or dormant enemy (out of
+    /// the partition), a blueprint being placed (`FSOLID_NOT_SOLID`, `tf_obj.cpp:881`) or a dormant door. A building is
+    /// met whatever its team: `CTraceFilterObject` hits his own (`tf_gamemovement.cpp:2234-2255`).
+    /// </summary>
+    /// <param name="what">The entity at 50.</param>
+    /// <param name="hit">The entity the trace names; -1 for the world's clear trace.</param>
+    [TestCase("enemy", 50)]
+    [TestCase("mate", -1)]
+    [TestCase("dead", -1)]
+    [TestCase("dormant enemy", -1)]
+    [TestCase("sentry", 50)]
+    [TestCase("own sentry", 50)]
+    [TestCase("blueprint", -1)]
+    [TestCase("door", 50)]
+    [TestCase("dormant door", -1)]
+    public void At_TheHostsEntities_AreWhatTheTraceMeets(string what, int hit)
     {
-        Team = team,
-        Mins = (-20f, -20f, 0f),
-        Maxs = (20f, 20f, 66f),
-        SolidType = 2,
-        SolidFlags = 0,
-        Position = (0f, 0f, 0f),
-    };
+        System.ArgumentNullException.ThrowIfNull(what);
+        MapLevel level = RotatedBrushTraceConformanceTests.Level() with
+        {
+            BrushModels = [new BspModel(default, default, default, 0, 0, 0), new BspModel(default, default, default, 1, 0, 0)],
+        };
+        ClientEntityList list = new(_ => false);
+        ClientEntity entity = list.Create(50);
+        entity.IsDormant = what.StartsWith("dormant", System.StringComparison.Ordinal);
+        entity.Origin[0] = 100f;
+
+        // Where the last packet put it, far off: the trace meets the entity where it stands now, not where it was sent.
+        entity.NetworkOrigin[0] = 1000f;
+
+        if (what.EndsWith("door", System.StringComparison.Ordinal))
+        {
+            entity.ClassName = "CBaseDoor";
+            entity.ModelPath = "*1";
+            entity.Collision = Bsp();
+        }
+        else if (what is "sentry" or "own sentry" or "blueprint")
+        {
+            entity.ClassName = "CObjectSentrygun";
+            entity.Team = what == "own sentry" ? 2 : 3;
+            entity.Collision = new SceneCollision(SolidType: 2, SolidFlags: what == "blueprint" ? 4 : 0, CollisionGroup: 21)
+            {
+                Mins = (-20f, -20f, 0f),
+                Maxs = (20f, 20f, 66f),
+            };
+        }
+        else
+        {
+            entity.IsPlayer = true;
+            entity.Team = what == "mate" ? 2 : 3;
+            entity.LifeState = what == "dead" ? 2 : 0;
+        }
+
+        MovementWorld world = MovementWorld.At(list, level, new RecorderInputs { EntityIndex = 1, Team = 2 });
+
+        world.Trace(new Vector3(0f, 0f, 10f), new Vector3(200f, 0f, 10f), new Vector3(-24f, -24f, 0f), new Vector3(24f, 24f, 82f), RedPlayerMask)
+            .ShouldNotBeNull().BrushEntity.ShouldBe(hit);
+    }
+
+    private static SceneCollision Bsp() => new(SolidType: 1, SolidFlags: 0, CollisionGroup: 0);
 }
 
 /// <summary>What prediction restores from the recorder's last networked state (<c>CPrediction::_Update</c>).</summary>
@@ -288,8 +299,17 @@ public sealed class RecorderPredictionRestoreTests
     {
         // DT_Local (playerlocaldata.cpp:30-35, :49, :59) and DT_LocalPlayerExclusive (c_baseplayer.cpp:236, :246) are what
         // prediction restores before re-running the commands; FL_DUCKING stays the flag's.
-        ScenePlayer recorder = new(1, 10f, 20f, 30f, Team: 3, Health: 100, PlayerClass: 1, LifeState: 0, Flags: 1 | 2, MaxSpeed: 400f)
+        RecorderInputs recorder = new()
         {
+            EntityIndex = 1,
+            X = 10f,
+            Y = 20f,
+            Z = 30f,
+            Team = 3,
+            PlayerClass = 1,
+            IsAlive = true,
+            Flags = 1 | 2,
+            MaxSpeed = 400f,
             Movement = new SceneLocalMovement
             {
                 Ducked = true,
@@ -332,7 +352,7 @@ public sealed class RecorderPredictionRestoreTests
     public void Restore_WithNoDtLocal_DucksFromTheFlagAndTimesFromThePacket()
     {
         // The control: a demo without DT_Local keeps the flag-only start, and curtime falls back to the packet's tick.
-        ScenePlayer recorder = new(1, 0f, 0f, 0f, Team: 2, Health: 100, PlayerClass: 1, LifeState: 0, Flags: 2, MaxSpeed: 400f);
+        RecorderInputs recorder = new() { EntityIndex = 1, Team = 2, PlayerClass = 1, IsAlive = true, Flags = 2, MaxSpeed = 400f };
 
         PredictedPlayer player = RecorderPrediction.Restore(recorder, intervalPerTick: 0.015f, packetTick: 3000);
 

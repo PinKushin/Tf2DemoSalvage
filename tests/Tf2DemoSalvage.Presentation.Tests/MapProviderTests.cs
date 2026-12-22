@@ -276,7 +276,7 @@ public sealed class MapProviderTests
 
     /// <remarks>
     /// **The control against every checksum test below**, and why <c>Find</c> without one must
-    /// still trust whatever copy is on disk: a demo the timeline never carried a checksum for (or
+    /// still trust whatever copy is on disk: a demo that never carried a checksum (or
     /// one where the checksum was never asked) has to keep playing against the install it finds.
     /// </remarks>
     [Test]

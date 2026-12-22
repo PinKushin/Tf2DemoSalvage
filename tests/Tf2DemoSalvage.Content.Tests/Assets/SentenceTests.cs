@@ -38,6 +38,24 @@ public sealed class SentenceTests
         Should.Throw<InvalidDataException>(() => SoundCacheFile.Read(file));
     }
 
+    /// <remarks>
+    /// **A count past the data fails as malformed, not out of memory** (B933 review 19, Sonnet): the emphasis count sized
+    /// a list before any sample was read, so a corrupt one threw `OutOfMemoryException`, which no reader catches.
+    /// </remarks>
+    [Test]
+    public void Read_AnEmphasisCountPastTheData_FailsAsMalformed()
+    {
+        using MemoryStream stream = new();
+        using BinaryWriter w = new(stream);
+        w.Write(2);
+        w.Write(5);
+        w.Write(0x1234);
+        w.Write(1);
+        Record(w, "sound\\vo\\scout_test01.wav", sentence: true, emphasis: int.MaxValue);
+
+        Should.Throw<InvalidDataException>(() => SoundCacheFile.Read(stream.ToArray()));
+    }
+
     [Test]
     public void Intensity_NoEmphasis_IsNeutral() =>
         new Sentence([], [], 22050, 22050).Intensity(0.5f, 1f).ShouldBe(0.5f);
@@ -84,7 +102,7 @@ public sealed class SentenceTests
         return stream.ToArray();
     }
 
-    private static void Record(BinaryWriter w, string name, bool sentence)
+    private static void Record(BinaryWriter w, string name, bool sentence, int emphasis = 1)
     {
         using MemoryStream body = new();
         using BinaryWriter b = new(body);
@@ -111,7 +129,7 @@ public sealed class SentenceTests
             b.Write(9);
             b.Write(0.3f);
             b.Write(0.5f);
-            b.Write(1);
+            b.Write(emphasis);
             b.Write(0.2f);
             b.Write(0.75f);
             b.Write(0);

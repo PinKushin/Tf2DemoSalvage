@@ -14,7 +14,6 @@ using Tf2DemoSalvage.Scene;
 namespace Tf2DemoSalvage.Presentation;
 
 /// <summary>What one frame's particles are built against.</summary>
-/// <param name="Timeline">The loaded demo, or null.</param>
 /// <param name="Loaded">The loaded map, or null.</param>
 /// <param name="Tick">The whole tick being shown.</param>
 /// <param name="Viewing">The camera this frame, whose basis the quads face.</param>
@@ -26,9 +25,9 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Seeked">Whether this frame landed by a seek, the frame's one skip decision — a transport jump, never a long frame (`FrameSkip`, D221).</param>
 /// <param name="View">The views the world pass collated by, which the effects are collated by too (finding 84, D1); null draws every effect.</param>
 /// <param name="Playing">Whether the frame runs (`gpGlobals->frametime` not 0): one that does not steps no trail back (B880 review 16, item 2).</param>
-/// <param name="Clock">The frame's clock — a seek's own after one (B876 session 5m); null for the timeline's.</param>
+/// <param name="Clock">The frame's clock — a seek's own after one (B876 session 5m); null for the client's.</param>
+/// <param name="Host">The client as this frame left it, for its suns, its projectiles' births and its clock; null for none.</param>
 public readonly record struct ParticleFrame(
-    DemoTimeline? Timeline,
     LoadedMap? Loaded,
     int Tick,
     FreeCamera Viewing,
@@ -40,7 +39,8 @@ public readonly record struct ParticleFrame(
     bool Seeked = false,
     CollationView? View = null,
     bool Playing = true,
-    ClientClock? Clock = null);
+    ClientClock? Clock = null,
+    DemoHost? Host = null);
 
 /// <summary>What a loaded map holds that a frame's particles read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="RocketTrail">The rocket trail's definition, or null when the map loaded none.</param>
@@ -214,7 +214,7 @@ public sealed class FrameParticles
     {
         double shown = frame.ShownTick ?? frame.Tick;
 
-        return (frame.Timeline?.CurTickAt(shown) ?? shown) * (frame.Timeline?.IntervalPerTick ?? (1d / 66d));
+        return (frame.Host?.Table?.Clock.CurTickAt(shown) ?? shown) * (frame.Host?.IntervalPerTick ?? (1d / 66d));
     }
 
     /// <summary>
@@ -251,6 +251,9 @@ public sealed class FrameParticles
 
     /// <summary>The 3D skybox view's batches from the last build (B711): its particles, its sprites, then its strips.</summary>
     public IReadOnlyList<ParticleBatch> SkyBatches => _sky;
+
+    /// <summary>The last frame's effects and glows, refilled by the next.</summary>
+    private readonly List<ParticleBatch> _batchesAndGlows = [];
 
     private readonly List<ParticleBatch> _sky = [];
     private readonly EntitySpriteBatches _skySprites = new();
@@ -653,28 +656,15 @@ public sealed class FrameParticles
 
                 // **Where it started and how long ago**, so a trail seen for the first time
                 // mid-flight can be replayed along the path instead of piling up at the rocket.
-                // The track is the demo's own record of where the thing was; nothing is guessed.
+                // Both are the entity's own, stamped as the client made it (<see cref="ClientEntity.Created"/>).
                 ParticleControlPoint? born = null;
                 int age = 0;
 
-                // **`TrackFor` cannot answer this, because entity indices are REUSED.** This
-                // demo has 1,669 rocket tracks across a couple of thousand edict slots, and
-                // `_trackByEntity` keeps only the last track written for an index — so asking
-                // it for entity 407 returns a rocket from later in the match, whose `FirstTick`
-                // is past the current tick, so the age clamped to zero and the replay never ran.
-                // That is a lookup keyed on something that does not identify the thing
-                // (`docs/memory/key-a-lookup-on-the-question.md#lookups-must-match-exactly`).
-                //
-                // The track wanted is the one for this entity that CONTAINS this tick, found once per projectile and
-                // kept while it covers the tick (B588).
-                if (TrackAt(frame.Timeline, prop.EntityIndex, frame.Tick) is { } track)
+                if (frame.Host is { } host && host.Entities?.Get(prop.EntityIndex)?.Created is { } made)
                 {
-                    // The track's birth, not `Keyframes[0]`: a window's track is trimmed and index 0 is gone (D217 step 3).
-                    ScenePose pose = track.FirstPose;
-
-                    age = Math.Max(0, frame.Tick - track.FirstTick);
+                    age = Math.Max(0, (int)MathF.Round((host.CurTime - made.CurTime) / host.IntervalPerTick));
                     born = new ParticleControlPoint(
-                        new Vector3(pose.X, pose.Y, pose.Z),
+                        new Vector3(made.X, made.Y, made.Z),
                         here.Forward,
                         here.Right,
                         here.Up);
@@ -685,11 +675,11 @@ public sealed class FrameParticles
             }
         }
 
-        _particles.Clock = frame.Clock ?? frame.Timeline?.Clock ?? ClientClock.None;
+        _particles.Clock = frame.Clock ?? frame.Host?.Table?.Clock ?? ClientClock.None;
         _particles.Update(
             _projectilesNow,
             trail,
-            frame.Timeline?.IntervalPerTick ?? (1f / 66f),
+            frame.Host?.IntervalPerTick ?? (1f / 66f),
             map.Systems,
             frame.Tick,
             frame.ShownTick,
@@ -920,7 +910,7 @@ public sealed class FrameParticles
         // **`CGlowOverlay::DrawOverlays`, after the world and its entities and before `PixelVisibility_EndCurrentView`**
         // (`viewrender.cpp:1444-1450`): the sun's core and glow, asking the same gate with screen-space proxies (B378).
         IReadOnlyList<ParticleBatch> sunGlow = _sun.Build(
-            frame.Timeline?.Suns.At(frame.Tick) ?? [],
+            frame.Host?.Suns.At(frame.Tick) ?? [],
             new Vector3(viewing.Origin.X, viewing.Origin.Y, viewing.Origin.Z),
             new Vector3(ahead, across, above),
             viewing.FarZ,
@@ -958,9 +948,10 @@ public sealed class FrameParticles
 
         if (glows.Count > 0)
         {
-            List<ParticleBatch> both = [.. batches, .. glows];
-
-            batches = both;
+            _batchesAndGlows.Clear();
+            _batchesAndGlows.AddRange(batches);
+            _batchesAndGlows.AddRange(glows);
+            batches = _batchesAndGlows;
         }
 
         _ = FrameParts.Lap(Parts, "camera particles/build/end", partAt);
@@ -986,61 +977,4 @@ public sealed class FrameParticles
 
         return _map;
     }
-
-    /// <summary>How many times <see cref="TrackAt"/> walked the timeline, counted in the walk (B243, B588).</summary>
-    internal int TrackScans { get; private set; }
-
-    /// <summary>Each projectile's track as found, and the timeline it was found in (B588).</summary>
-    private readonly Dictionary<int, ScenePropTrack> _tracks = [];
-
-    private DemoTimeline? _tracksOf;
-
-    /// <summary>The track for one entity that covers a given tick.</summary>
-    /// <remarks>
-    /// **An entity index does not identify a track**, because the engine reuses edict slots: this
-    /// demo has 1,669 rocket tracks and a couple of thousand slots, so one index names many rockets
-    /// across a match. Only the index PLUS the tick picks one.
-    ///
-    /// **Found once per projectile** (B588): `CTFBaseRocket::CreateTrails` runs once, from
-    /// `OnDataChanged( DATA_UPDATE_CREATED )`. A track found is kept while it covers the tick; a slot reused by a later
-    /// rocket, or a seek outside it, walks the timeline again.
-    /// </remarks>
-    private ScenePropTrack? TrackAt(DemoTimeline? timeline, int entity, int tick)
-    {
-        if (timeline is null)
-        {
-            return null;
-        }
-
-        if (!ReferenceEquals(timeline, _tracksOf))
-        {
-            _tracks.Clear();
-            _tracksOf = timeline;
-        }
-
-        // **Strictly inside, so the answer is the walk's** (review): a slot holds one entity at a time, so two of its tracks
-        // can share at most a boundary tick, where the walk answers the first in order. A boundary walks again.
-        if (_tracks.TryGetValue(entity, out ScenePropTrack? kept) &&
-            kept.Keyframes.Count > 0 && kept.FirstTick < tick && tick < kept.Keyframes[^1].Tick)
-        {
-            return kept;
-        }
-
-        TrackScans++;
-
-        foreach (ScenePropTrack track in timeline.Props)
-        {
-            if (track.EntityIndex == entity && Covers(track, tick))
-            {
-                _tracks[entity] = track;
-                return track;
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>Whether a track has keyframes and spans the tick.</summary>
-    private static bool Covers(ScenePropTrack track, int tick) =>
-        track.Keyframes.Count > 0 && track.FirstTick <= tick && tick <= track.Keyframes[^1].Tick;
 }

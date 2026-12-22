@@ -21,7 +21,7 @@ namespace Tf2DemoSalvage.Core.Tests.Text;
 /// output, which is why this needs a demo where the difference is constructed: the entity below
 /// omits a property the baseline supplies, so the value can only have come from one place.
 ///
-/// Applying baselines was added to <c>DemoTimeline</c> long before the trace, and the trace's copy
+/// Applying baselines was added to <c>DemoHost</c> long before the trace, and the trace's copy
 /// went unasserted because <b>no corpus demo changes shape either way</b> — TF2's baselines repeat
 /// what the snapshot sends. Written data is what makes the mechanism observable at all.
 /// </remarks>

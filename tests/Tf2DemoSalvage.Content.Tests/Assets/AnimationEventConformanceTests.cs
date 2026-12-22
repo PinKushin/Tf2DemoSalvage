@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Content.Tests.Assets;
 
@@ -166,11 +167,12 @@ public sealed class AnimationEventConformanceTests
             model,
             Events + StrideFromTheSdk,
             cycle: 0.75f,
-            id: 12,
-            type: (1 << 10) | (1 << 4),
+            id: 0,
+            type: 1 << 10,
             options: "spyMask");
+        WriteName(model, Events + StrideFromTheSdk, at: 420, "AE_CL_BODYGROUP_SET_VALUE");
 
-        IReadOnlyList<StudioEvent> read = StudioEvent.Read(model, Sequence);
+        IReadOnlyList<StudioEvent> read = StudioEvents.Read(model, Sequence);
 
         read.Count.ShouldBe(2);
 
@@ -180,9 +182,32 @@ public sealed class AnimationEventConformanceTests
         read[0].FiresOnTheClient().ShouldBeTrue();
 
         read[1].Cycle.ShouldBe(0.75f);
-        read[1].Id.ShouldBe(12);
+        read[1].Id.ShouldBe(36);
         read[1].Options.ShouldBe("spyMask");
         read[1].FiresOnTheClient().ShouldBeTrue();
+    }
+
+    /// <remarks>
+    /// `SetEventIndexForSequence` (`shared/animation.cpp:60-100`): a new-system event's id is the one its NAME is registered
+    /// under, the shared type added to the file's; the registry ignores case (`utldict.h:51`), and an unknown name is
+    /// registered as the server's. The id in the file is a placeholder: 5004 here, which the old system would play.
+    /// </remarks>
+    [TestCase("AE_CL_PLAYSOUND", 15, true)]
+    [TestCase("AE_CL_PlAYSOUND", 15, true)]
+    [TestCase("AE_CL_EXCLUDE_PLAYER_SOUND", 49, true)]
+    [TestCase("AE_SV_PLAYSOUND", 16, false)]
+    [TestCase("AE_NOBODYS", -1, false)]
+    public void Read_ANewSystemEvent_IsResolvedByItsName(string name, int id, bool client)
+    {
+        byte[] model = new byte[512];
+        Write(model, StudioLayout.SequenceEventCountOffset, 1);
+        Write(model, StudioLayout.SequenceEventIndexOffset, 240);
+        WriteEvent(model, 240, cycle: 0f, id: 5004, type: 1 << 10, options: "Taunt.Sound");
+        WriteName(model, 240, at: 420, name);
+
+        StudioEvent read = StudioEvents.Read(model, 0)[0];
+
+        (read.Id, read.FiresOnTheClient(), read.PlaysSound).ShouldBe((id, client, id == 15));
     }
 
     /// <remarks>
@@ -197,7 +222,7 @@ public sealed class AnimationEventConformanceTests
         Write(model, 64 + StudioLayout.SequenceEventCountOffset, 0);
         Write(model, 64 + StudioLayout.SequenceEventIndexOffset, 128);
 
-        StudioEvent.Read(model, 64).ShouldBeEmpty();
+        StudioEvents.Read(model, 64).ShouldBeEmpty();
     }
 
     /// <remarks>
@@ -212,7 +237,14 @@ public sealed class AnimationEventConformanceTests
         Write(model, 0 + StudioLayout.SequenceEventCountOffset, 4);
         Write(model, 0 + StudioLayout.SequenceEventIndexOffset, 120);
 
-        StudioEvent.Read(model, 0).ShouldBeEmpty();
+        StudioEvents.Read(model, 0).ShouldBeEmpty();
+    }
+
+    /// <summary>`szeventindex`, from the event's own start, and the name there.</summary>
+    private static void WriteName(byte[] into, int each, int at, string name)
+    {
+        Write(into, each + 76, at - each);
+        System.Text.Encoding.ASCII.GetBytes(name).CopyTo(into, at);
     }
 
     private static void Write(byte[] into, int at, int value) =>

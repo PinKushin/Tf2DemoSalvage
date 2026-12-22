@@ -393,9 +393,9 @@ public sealed class EconParticleRuns
     /// writes the server's flags back (<see cref="SceneProp.EffectsReceived"/>). The same tick is the clear's: a receive's
     /// <c>PostDataUpdate</c> runs before its <c>OnDataChanged</c> re-decides.
     /// </summary>
-    /// <param name="prop">The prop as the timeline built it.</param>
+    /// <param name="prop">The prop as the host built it.</param>
     /// <param name="clearedAt"><see cref="ClearedAt"/> for it.</param>
-    /// <param name="tick">The tick shown; a clear after it is a state the timeline has not reached, and holds nothing.</param>
+    /// <param name="tick">The tick shown; a clear after it is a state the demo has not reached, and holds nothing.</param>
     /// <returns>The prop, or a copy without the bit.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="prop"/> is null.</exception>
     public static SceneProp FastCull(SceneProp prop, int? clearedAt, int tick)
@@ -406,7 +406,7 @@ public sealed class EconParticleRuns
     }
 
     /// <summary>Whether <see cref="FastCull"/> takes the bit off, without the copy.</summary>
-    /// <param name="prop">The prop as the timeline built it.</param>
+    /// <param name="prop">The prop as the host built it.</param>
     /// <param name="clearedAt"><see cref="ClearedAt"/> for it.</param>
     /// <param name="tick">The tick shown.</param>
     /// <returns>True when a clear holds for it.</returns>

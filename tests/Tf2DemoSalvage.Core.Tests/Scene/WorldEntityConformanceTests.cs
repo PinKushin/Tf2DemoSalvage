@@ -60,13 +60,13 @@ public sealed class WorldEntityConformanceTests
         // `maps/<name>.bsp` is submodel zero of the map — the world itself. It is mod_brush in
         // Valve's modtype_t exactly as `*1` is, and the only thing separating them is which
         // submodel they name.
-        ScenePropTrack.Classify("maps/cp_granary.bsp").ShouldBe(SceneModelKind.Brush);
+        SceneMath.Classify("maps/cp_granary.bsp").ShouldBe(SceneModelKind.Brush);
 
         // Case, because a precache string is whatever the server sent and nothing normalises it.
-        ScenePropTrack.Classify("MAPS/CP_GRANARY.BSP").ShouldBe(SceneModelKind.Brush);
+        SceneMath.Classify("MAPS/CP_GRANARY.BSP").ShouldBe(SceneModelKind.Brush);
 
         // The control: the extension is what decides, not the folder. A studio model living under
         // maps/ is still a studio model, and treating the prefix as the rule would misfile it.
-        ScenePropTrack.Classify("maps/props/crate.mdl").ShouldBe(SceneModelKind.Studio);
+        SceneMath.Classify("maps/props/crate.mdl").ShouldBe(SceneModelKind.Studio);
     }
 }

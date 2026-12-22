@@ -71,6 +71,9 @@ public interface IViewerDevice
     /// <summary>The fog in force this frame (B139).</summary>
     public SceneFog? WorldFog { get; set; }
 
+    /// <summary>The fog colour the main view clears to where `ViewDrawScene` clears to fog (`viewrender.cpp:1417-1424`), or null.</summary>
+    public (float Red, float Green, float Blue)? ClearFogColor { get; set; }
+
     /// <summary>The 3D sky's fog this frame.</summary>
     public SceneFog? SkyFog { get; set; }
 
@@ -96,6 +99,18 @@ public interface IViewerDevice
     /// <param name="camera">The camera.</param>
     /// <param name="surfaceColours">Whether the surface-colour view is on.</param>
     public void SetCamera(FreeCamera camera, bool surfaceColours = false);
+
+    /// <summary>
+    /// What the view <see cref="SetCamera"/> last culled decided this frame's render draws: the freeze frame, `cl_drawmonitors`,
+    /// the 3D sky's visibility from its eye and the world fog calls its water plan makes (D283 group B).
+    /// </summary>
+    public ViewGates ViewGates { get; }
+
+    /// <summary>
+    /// Culls the monitor views <see cref="MonitorCameras"/> names, riding on the view <see cref="SetCamera"/> last culled: after
+    /// the host's render, whose `DrawMonitors` decides them, and before the pose, which collates over them.
+    /// </summary>
+    public void CullMonitors();
 
     /// <summary>Waits for the frame in flight, if one is (`mat_queue_mode 2`): called after the pose and before the effects,
     /// because the particles, decals and lightmaps hand the device what the draw reads in place, while

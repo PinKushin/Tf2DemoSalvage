@@ -135,7 +135,7 @@ public sealed class RagdollFade(float intervalPerTick)
     /// <remarks>
     /// **The one place this and the engine part company, and D131 names why**: state that survives
     /// across frames is wrong the moment the clock runs backwards, which is a case the client does
-    /// not have. `DemoTimeline.PropsAt` rebuilds everything on a rewind for the same reason. Without
+    /// not have. A rewind rebuilds everything for the same reason. Without
     /// it, scrubbing back past a death shows a map missing every body it showed the first time.
     /// </remarks>
     public void Rewound()

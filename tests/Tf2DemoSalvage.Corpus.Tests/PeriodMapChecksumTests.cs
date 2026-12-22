@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Scene;
 
@@ -91,9 +92,9 @@ public sealed class PeriodMapChecksumTests
             return;
         }
 
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo(demoName));
+        ServerInfoMessage info = Corpus.ServerInfo(Corpus.Demo(demoName)).ShouldNotBeNull();
 
-        BspMapChecksum.Matches(File.ReadAllBytes(path), timeline.MapHash).ShouldBe(
+        BspMapChecksum.Matches(File.ReadAllBytes(path), info.MapHash).ShouldBe(
             true,
             $"{demoName} was recorded on {build}'s {map}, so the checksums must agree");
     }
@@ -116,10 +117,9 @@ public sealed class PeriodMapChecksumTests
             return;
         }
 
-        DemoTimeline timeline =
-            TimelineCache.For(Corpus.Demo("tf2-2007-build3258-spec-pov-cp_granary"));
+        ServerInfoMessage info = Corpus.ServerInfo(Corpus.Demo("tf2-2007-build3258-spec-pov-cp_granary")).ShouldNotBeNull();
 
-        BspMapChecksum.Matches(File.ReadAllBytes(modern), timeline.MapHash).ShouldBe(
+        BspMapChecksum.Matches(File.ReadAllBytes(modern), info.MapHash).ShouldBe(
             false, "today's cp_granary is not the map this 2007 demo was recorded on");
     }
 
@@ -140,9 +140,9 @@ public sealed class PeriodMapChecksumTests
             return;
         }
 
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("cp_process_f12"));
+        ServerInfoMessage info = Corpus.ServerInfo(Corpus.Demo("cp_process_f12")).ShouldNotBeNull();
 
-        BspMapChecksum.Matches(File.ReadAllBytes(map), timeline.MapHash).ShouldBe(true);
+        BspMapChecksum.Matches(File.ReadAllBytes(map), info.MapHash).ShouldBe(true);
     }
 
     /// <summary>That the modern map of the same name does NOT match — the whole point.</summary>
@@ -173,8 +173,8 @@ public sealed class PeriodMapChecksumTests
             return;
         }
 
-        uint recorded = TimelineCache.For(Corpus.Demo("tf2-2007-build3258-spec-pov-cp_granary"))
-            .MapCrc.ShouldNotBeNull("the 2007 demo carries a checksum");
+        uint recorded = Corpus.ServerInfo(Corpus.Demo("tf2-2007-build3258-spec-pov-cp_granary"))
+            .ShouldNotBeNull().MapCrc;
 
         BspMapChecksum.OfMap(File.ReadAllBytes(modern)).Crc.ShouldNotBe(
             recorded,

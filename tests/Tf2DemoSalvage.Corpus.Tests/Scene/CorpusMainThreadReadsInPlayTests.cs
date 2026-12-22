@@ -29,27 +29,28 @@ public sealed class CorpusMainThreadReadsInPlayTests
     {
         string path = Corpus.Demo("demostf-cp_process_f12-2026-08-08");
         string root = GameInstall.Require();
-        DemoTimeline timeline = TimelineCache.For(path);
+        PlayedDemo played = CorpusPlay.Of(path);
         GameContent game = GameContent.Open(root, NullLoggerFactory.Instance);
 
-        IPlayerAppearance appearance = DemoAppearance.Ensure(DemoAppearance.None, timeline, game, NullLogger.Instance);
+        IPlayerAppearance appearance = DemoAppearance.Ensure(DemoAppearance.None, demo: null, game, NullLogger.Instance);
         FaceSources faces = appearance.Faces.ShouldNotBeNull();
         // The game's own instance, the one the bursts read; `LevelSystems.OpenGame` precaches it at the install's open.
         WeaponMuzzleFlashes muzzles = game.MuzzleFlashes;
         muzzles.Precache();
 
         List<string> reads = [];
+        float interval = played.PreRead.IntervalPerTick;
         int voices = 0;
         int flashes = 0;
         GameArchives.ThreadReadObserver = (read, _) => reads.Add(read);
 
         try
         {
-            foreach (TimelineFrame frame in timeline.Frames)
+            foreach ((int tick, IReadOnlyList<ScenePlayer> players) in played.PlayersAcross())
             {
-                double seconds = frame.Tick * (double)timeline.IntervalPerTick;
+                double seconds = tick * (double)interval;
 
-                foreach (ScenePlayer player in frame.Players)
+                foreach (ScenePlayer player in players)
                 {
                     voices += faces.Voices(player.EntityIndex, seconds).Count;
 
@@ -69,7 +70,7 @@ public sealed class CorpusMainThreadReadsInPlayTests
         // `Voices` returns only lines with a sentence, and an MP3 has none, so the control is the recording's own VO MP3s —
         // the lengths the lazy read fetched in play (28 a minute, the measurement above).
         TestContext.Out.WriteLine($"voices answered {voices}, flashes {flashes}");
-        timeline.Sounds.Count(sound => sound.Name.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase) && !sound.IsStop)
+        played.Sounds.Count(sound => sound.Name.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase) && !sound.IsStop)
             .ShouldBeGreaterThan(0, "f12 starts VO MP3 lines, whose lengths a face reads");
         flashes.ShouldBeGreaterThan(0, "f12's players hold weapons with muzzle flashes");
         reads.Distinct(StringComparer.OrdinalIgnoreCase).ShouldBeEmpty();

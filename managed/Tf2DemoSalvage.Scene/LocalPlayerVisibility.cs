@@ -23,7 +23,7 @@ namespace Tf2DemoSalvage.Scene;
 /// hidden from himself keeps his cosmetics, bone-merged to a body that is posed and not drawn.
 ///
 /// The local player during playback is the recorder; a SourceTV recording's is the spectator, who is never zoomed and
-/// carries no custom model, so <c>Recorder</c> null hides nobody. The timeline sets the custom-model test only on the
+/// carries no custom model, so <c>Recorder</c> null hides nobody. The host sets the custom-model test only on the
 /// recorder.
 /// </remarks>
 public static class LocalPlayerVisibility

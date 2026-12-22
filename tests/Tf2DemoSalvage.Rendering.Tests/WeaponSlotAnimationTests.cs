@@ -37,14 +37,8 @@ public sealed class WeaponSlotAnimationTests
             return;
         }
 
-        // Running, on the ground, alive — the ordinary case, varied only by what is in the hands.
-        const float running = 300f;
-
-        int primary = PlayerAnimation.For(
-            model, running, PlayerActivityState.OnGround, alive: true, slot: "PRIMARY");
-
-        int secondary = PlayerAnimation.For(
-            model, running, PlayerActivityState.OnGround, alive: true, slot: "SECONDARY");
+        int primary = Sequence(model, PlayerActivity.Run, "PRIMARY");
+        int secondary = Sequence(model, PlayerActivity.Run, "SECONDARY");
 
         primary.ShouldBeGreaterThanOrEqualTo(0, "a medic has a primary run");
         secondary.ShouldBeGreaterThanOrEqualTo(0, "and a secondary one, which is the medigun's");
@@ -57,33 +51,28 @@ public sealed class WeaponSlotAnimationTests
     [Test]
     public void WeaponSlotAnimation_TheTwoJumpPhases_ResolveToDifferentSequences()
     {
-        // **The same wiring question as the slot, asked of the jump clock.** A push-off and a float
-        // are separate sequences in every class model, so a player in their first half second must
-        // not resolve to the one they play a second later. If the airborne time were computed and
-        // discarded these would be equal, and every jump would look like the float it looked like
-        // before — which is exactly the shape of the four no-ops this project has recorded.
+        // A push-off and a float are separate sequences in every class model, so the two phases of a jump must not
+        // resolve to one.
         if (Model() is not { } model)
         {
             Assert.Ignore("Team Fortress 2 is not installed; set TF2_FOLDER to run this.");
             return;
         }
 
-        // Airborne: the ground flag clear and nothing else set.
-        const int airborne = 0;
-
-        int start = PlayerAnimation.For(
-            model, speed: 200f, airborne, alive: true, slot: "PRIMARY", jumping: PlayerActivity.JumpStart);
-
-        int floating = PlayerAnimation.For(
-            model, speed: 200f, airborne, alive: true, slot: "PRIMARY", jumping: PlayerActivity.Jump);
+        int start = Sequence(model, PlayerActivity.JumpStart, "PRIMARY");
+        int floating = Sequence(model, PlayerActivity.Jump, "PRIMARY");
 
         start.ShouldBeGreaterThanOrEqualTo(0, "a medic has a jump push-off");
         floating.ShouldBeGreaterThanOrEqualTo(0, "and a float");
 
         start.ShouldNotBe(
             floating,
-            "the jump clock must reach the lookup; equal numbers mean it was computed and discarded");
+            "equal numbers mean the phase was computed and discarded");
     }
+
+    /// <summary>The model's sequence for an activity through the role's table, as the anim state looks it up.</summary>
+    private static int Sequence(PropModels.SkinnedModel model, PlayerActivity activity, string role) =>
+        model.ForActivity(PlayerActivityTable.Translate(PlayerActivityState.IdealName(activity), role, PlayerActivityOverride.None, null));
 
     [Test]
     public void WeaponSlotAnimation_TheMedigun_ResolvesToTheSecondarySlot()
@@ -103,8 +92,7 @@ public sealed class WeaponSlotAnimationTests
 
         const int medic = 5;
 
-        WeaponRoles roles = WeaponRoles.Read(
-            archives.Read, [("CWeaponMedigun", medic), ("CTFScatterGun", (int?)null)]);
+        WeaponRoles roles = new(archives.Read);
 
         roles.Suffix("CWeaponMedigun", medic).ShouldBe("SECONDARY");
         roles.Suffix("CTFScatterGun").ShouldBe("PRIMARY");

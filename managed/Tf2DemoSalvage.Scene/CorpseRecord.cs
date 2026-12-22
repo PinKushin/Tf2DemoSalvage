@@ -89,77 +89,8 @@ public sealed class CorpseRecord
     /// <summary>The last tick every corpse's pose has been recorded for, or <see cref="int.MinValue"/> before the first.</summary>
     public int Reached => Volatile.Read(ref _reached);
 
-    /// <summary>Whether <see cref="Run"/> has ended — finished, cancelled or failed — so <see cref="Reached"/> moves no further.</summary>
-    public bool Ended => Volatile.Read(ref _ended);
-
-    /// <summary>How many readers <see cref="WaitFor"/> holds now, for a test that orders a race on it.</summary>
-    internal int Waiters => Volatile.Read(ref _waiters);
-
-    private readonly object _gate = new();
-    private bool _ended;
-    private int _waiters;
-
-    /// <summary>
-    /// Blocks until the record has reached <paramref name="tick"/> (or the last tick it records, for a later one), its run has
-    /// ended, or <paramref name="token"/> is cancelled: for a reader on another thread that must not run ahead of it (B876
-    /// fix 8d item 4, the checkpoint pass's death cam).
-    /// </summary>
-    /// <param name="tick">The tick wanted.</param>
-    /// <param name="token">Ends the wait.</param>
-    /// <returns>Whether the record has reached the tick.</returns>
-    public bool WaitFor(int tick, CancellationToken token)
-    {
-        int last = int.MinValue;
-
-        foreach (RecordedCorpse recorded in _corpses)
-        {
-            last = Math.Max(last, recorded.LastTick);
-        }
-
-        int wanted = Math.Min(tick, last);
-
-        if (Reached >= wanted)
-        {
-            return Reached >= tick;
-        }
-
-        using CancellationTokenRegistration woken = token.Register(Wake);
-
-        lock (_gate)
-        {
-            _waiters++;
-
-            try
-            {
-                while (Reached < wanted && !_ended && !token.IsCancellationRequested)
-                {
-                    Monitor.Wait(_gate);
-                }
-            }
-            finally
-            {
-                _waiters--;
-            }
-        }
-
-        return Reached >= tick;
-    }
-
-    /// <summary>Wakes every <see cref="WaitFor"/> to look again.</summary>
-    private void Wake()
-    {
-        lock (_gate)
-        {
-            Monitor.PulseAll(_gate);
-        }
-    }
-
-    /// <summary>Publishes a recorded tick to readers and waiters.</summary>
-    private void Publish(int tick)
-    {
-        Volatile.Write(ref _reached, tick);
-        Wake();
-    }
+    /// <summary>Publishes a recorded tick to readers.</summary>
+    private void Publish(int tick) => Volatile.Write(ref _reached, tick);
 
     /// <summary>A corpse's recorded pose at a tick.</summary>
     /// <param name="entity">The index the corpse is drawn under.</param>
@@ -198,12 +129,7 @@ public sealed class CorpseRecord
     /// <param name="intervalPerTick">The demo's seconds per tick.</param>
     /// <param name="token">Stops the pass between ticks.</param>
     /// <param name="clock">The demo's client clock; null for none.</param>
-    /// <returns>The pass: cancelled, failed or finished, it has ended (<see cref="Ended"/>) by the time this completes.</returns>
-    /// <remarks>
-    /// **The token is not the task's** (B876 review 9, Sonnet 2): a task cancelled before its body runs never runs it, so
-    /// <see cref="Ended"/> stayed false and a <see cref="WaitFor"/> with no token of its own waited forever. The body always
-    /// runs, and <see cref="Run"/> ends at once on a cancelled token.
-    /// </remarks>
+    /// <returns>The pass.</returns>
     public Task Start(
         Func<string, PropModels.ModelFrames?> geometry,
         Func<float, IvpRagdollWorld>? createWorld,
@@ -232,16 +158,7 @@ public sealed class CorpseRecord
         ArgumentNullException.ThrowIfNull(geometry);
         ArgumentNullException.ThrowIfNull(surfaces);
 
-        try
-        {
-            Record(geometry, createWorld, surfaces, intervalPerTick, clock, token);
-        }
-        finally
-        {
-            // A waiter whose tick will never be recorded is let go, whatever ended the run.
-            Volatile.Write(ref _ended, true);
-            Wake();
-        }
+        Record(geometry, createWorld, surfaces, intervalPerTick, clock, token);
     }
 
     private void Record(

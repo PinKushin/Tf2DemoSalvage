@@ -61,7 +61,7 @@ public sealed class VisionVisibilityWiringTests
         scene.Build(
             [],
             [Worn(Balloonicorn, entity: 20, wearer: 4), Worn(RobotSkin, entity: 21, wearer: 4), ammo],
-            Info() with { Recorder = null, Vision = new VisionFrame(vision, vision, new ConVarPlayback()) });
+            Info() with { Recorder = null, Vision = (vision, vision) });
 
         scene.ShouldSatisfyAllConditions(
             () => scene.Drawn.Where(prop => prop.ItemDefinitionIndex is not null).Select(prop => prop.ItemDefinitionIndex)
@@ -87,7 +87,7 @@ public sealed class VisionVisibilityWiringTests
 
     /// <remarks>
     /// **The scene computes no flags of its own** (B873 review 7, item 2): a recorder holding the Rainblower, whose grant
-    /// the frame's flags do not carry, does not see the Balloonicorn — the timeline decides who provides, not the drawn
+    /// the frame's flags do not carry, does not see the Balloonicorn — the demo decides who provides, not the drawn
     /// list. Review 6's scene ORed the recorder's worn grants and drew it.
     /// </remarks>
     [Test]
@@ -98,7 +98,7 @@ public sealed class VisionVisibilityWiringTests
         scene.Build(
             [],
             [Worn(Balloonicorn, entity: 20, wearer: 4), Worn(Rainblower, entity: 21, wearer: 3)],
-            Info() with { Recorder = 3, Vision = new VisionFrame(0, 0, new ConVarPlayback()) });
+            Info() with { Recorder = 3, Vision = (0, 0) });
 
         // The Rainblower has no filter of its own, so it stays; the Balloonicorn goes.
         scene.Drawn.Select(prop => prop.EntityIndex).ShouldBe([21]);

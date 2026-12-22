@@ -13,21 +13,24 @@ using Tf2DemoSalvage.Scene;
 namespace Tf2DemoSalvage.Presentation;
 
 /// <summary>What one frame's beams, sprite trails and ropes are built against.</summary>
-/// <param name="Timeline">The loaded demo, or null.</param>
 /// <param name="Loaded">The loaded map, or null.</param>
 /// <param name="Tick">The whole tick being shown.</param>
 /// <param name="Viewing">The frame's camera.</param>
 /// <param name="Drawn">The entities the frame drew.</param>
 /// <param name="ViewportWidth">The viewport's width in pixels, which a rope's width is measured against.</param>
 /// <param name="ViewerVisionFlags">The local player's vision filter flags, for Pyrovision's holiday lights.</param>
+/// <param name="Host">
+/// The client as this frame left it: its entities end the beams and ropes, its fired `ShakeRopes` and received impulses move
+/// the ropes, and its rules and server ConVars decide their holiday lights. Null ends nothing, moves none and lights none.
+/// </param>
 public readonly record struct EffectEntityFrame(
-    DemoTimeline? Timeline,
     LoadedMap? Loaded,
     int Tick,
     FreeCamera Viewing,
     IReadOnlyList<SceneProp> Drawn,
     int ViewportWidth,
-    int ViewerVisionFlags);
+    int ViewerVisionFlags,
+    DemoHost? Host = null);
 
 /// <summary>What a loaded map holds that the effect entities read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="SpriteMaterials">The entity sprite materials by path; null when the map's assets would not load.</param>
@@ -91,7 +94,7 @@ public sealed class EffectEntities
         _ropeLight = RopeLight;
         _ropeCollide = RopeCollide;
         _ropeEndDormant = RopeEndDormantWithModel;
-        _christmas = ChristmasActive;
+        _christmas = () => ChristmasActive(_frame.Host);
         _beamSees = box => _boxes.Sees(_models.WorldView!, box.Min, box.Max);
         _trailPlace = box => _boxes.Place(_models.WorldView!, box.Min, box.Max);
         _beamBox = BeamBox;
@@ -235,13 +238,14 @@ public sealed class EffectEntities
     private List<ParticleBatch> BuildEffectEntities(
         FreeCamera viewing, Vector3 forward, Vector3 right, Vector3 up, Func<GlowQuery, float> sees)
     {
-        double interval = _frame.Timeline?.IntervalPerTick ?? (1d / 66d);
+        double interval = _frame.Host?.IntervalPerTick ?? (1d / 66d);
+        ClientClock clock = _frame.Host?.Table?.Clock ?? ClientClock.None;
         double tick = _frame.Tick;
 
         // `gpGlobals->curtime` and `frametime` on the client's clocks, which a server pause holds (B880 review 14, item 1):
         // curtime is moved by a slam too, the frame time — the run time's step — is not (item 5).
-        double clientTick = _frame.Timeline?.ClientTickAt(tick) ?? tick;
-        float seconds = (float)((_frame.Timeline?.CurTickAt(tick) ?? tick) * interval);
+        double clientTick = clock.ClientTickAt(tick);
+        float seconds = (float)(clock.CurTickAt(tick) * interval);
         float elapsed = (float)Math.Max(0d, (clientTick - _effectEntitiesClientTick) * interval);
         int previousTick = (int)_effectEntitiesTick;
 
@@ -264,7 +268,7 @@ public sealed class EffectEntities
             KickRopes(previousTick + 1, (int)tick);
         }
 
-        int? holidayStyle = RopeHolidayStyle((int)tick);
+        int? holidayStyle = RopeHolidayStyle();
 
         // `CHolidayLightManager::Update`: the lights the last frame dispatched are made or moved now.
         _ropeLights.Update(seconds, holidayStyle ?? 0);
@@ -309,7 +313,7 @@ public sealed class EffectEntities
             ropeView, spriteMaterials, _ropeEndDormant, holidayStyle, collated ? _beamSees : null);
         Lap("ropes");
 
-        QueueHolidayLights((int)tick);
+        QueueHolidayLights();
 
         IReadOnlyList<ParticleBatch> holidayLights =
             _ropeLights.Batches(spriteMaterials, forward, right, up, collated ? _beamSees : null);
@@ -605,24 +609,28 @@ public sealed class EffectEntities
     /// </summary>
     private void KickRopes(int fromTick, int toTick)
     {
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Timeline is not { } timeline || toTick < fromTick)
+        if (toTick < fromTick)
         {
             return;
         }
 
-        TickWindow.Between(timeline.RopeImpulses.All, static impulse => impulse.Tick, fromTick, toTick, _ropeImpulsesNow);
+        TickWindow.Between(_frame.Host?.RopeImpulses.All ?? [], static impulse => impulse.Tick, fromTick, toTick, _ropeImpulsesNow);
 
         foreach ((int _, SceneRopeImpulse impulse) in _ropeImpulsesNow)
         {
             _ropes.Impulse(impulse.EntityIndex, new Vector3(impulse.Impulse.X, impulse.Impulse.Y, impulse.Impulse.Z));
         }
 
-        TickWindow.Between(timeline.Dispatches.All, static dispatch => dispatch.Tick, fromTick, toTick, _ropeShakesNow);
+        if (_frame.Host?.Effects.Dispatches is not { } dispatches)
+        {
+            return;
+        }
+
+        TickWindow.Between(dispatches.All, static dispatch => dispatch.Tick, fromTick, toTick, _ropeShakesNow);
 
         foreach ((int _, SceneEffectDispatch shake) in _ropeShakesNow)
         {
-            if (string.Equals(timeline.Dispatches.Names.Name(shake.Name), "ShakeRopes", StringComparison.Ordinal))
+            if (string.Equals(dispatches.Names.Name(shake.Name), "ShakeRopes", StringComparison.Ordinal))
             {
                 _ropes.Shake(new Vector3(shake.Origin.X, shake.Origin.Y, shake.Origin.Z), shake.Radius, shake.Magnitude);
             }
@@ -633,21 +641,15 @@ public sealed class EffectEntities
     /// <c>CRopeManager::IsHolidayLightMode</c>'s answer this tick, as a style or null (B478): the game rules' gates, Christmas
     /// on the watcher's calendar, and the local player's Pyrovision.
     /// </summary>
-    private int? RopeHolidayStyle(int tick)
+    private int? RopeHolidayStyle()
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Timeline is not { } timeline)
+        if (_frame.Host?.Frame is not { Rules: { } rules })
         {
             return null;
         }
 
-        SceneGameRules rules = timeline.RulesAt(tick);
-
-        // The Christmas question is asked lazily, through one delegate made once over the frame and these rules rather
-        // than a closure per frame (B599). It reads the frame's own timeline, so no field of its own holds one (B612).
-        _holidayTimeline = timeline;
-        _holidayTick = tick;
-
+        // The Christmas question is asked lazily, through one delegate made once rather than a closure per frame (B599).
         return _ropeHolidayMode.Style(
             rules.Present,
             rules.PowerupMode,
@@ -656,43 +658,33 @@ public sealed class EffectEntities
             (_frame.ViewerVisionFlags & PyroVisionFlag) == PyroVisionFlag);
     }
 
-    /// <summary>The timeline and tick <see cref="RopeHolidayStyle"/> last read the rules at (B848).</summary>
-    private Core.Scene.DemoTimeline? _holidayTimeline;
-
-    private int _holidayTick;
-
     /// <summary>
-    /// `IsChristmasActive` at the tick <see cref="RopeHolidayStyle"/> last read: the rules and every `net_SetConVar` read by
-    /// then (B848), not the recording's last.
+    /// `TF_IsHolidayActive( kHoliday_Christmas )` (tf_gamerules.cpp:1030-1060) as a host stands: its rules and every
+    /// `net_SetConVar` it has read (B848), or the watcher's calendar.
     /// </summary>
-    private bool ChristmasActive() =>
-        _holidayTimeline is { } timeline && TimelineMoments.ChristmasActiveAt(timeline, _holidayTick);
+    /// <param name="host">The drawn host, or null.</param>
+    /// <returns>Whether Christmas is active; false with no host.</returns>
+    internal static bool ChristmasActive(DemoHost? host) =>
+        host is not null &&
+        TfHolidays.IsChristmasActive(host.ConVars.Value, host.Frame?.Rules.MapHolidayType ?? 0, TfHolidays.WatcherClock);
 
-    /// <summary>
-    /// The local player's `GetAbsOrigin()` at a tick, where he is drawn: his predicted pose, a tick back whatever the delay
-    /// (B860 review 13, Sonnet). Null with no timeline, no local player, or no track for him then.
-    /// </summary>
-    /// <param name="timeline">The demo.</param>
-    /// <param name="tick">The moment.</param>
+    /// <summary>The local player's `GetAbsOrigin()`. Null with no host or no local player.</summary>
+    /// <param name="host">The client.</param>
     /// <returns>The origin, or null.</returns>
-    internal static Vector3? LocalPlayerOrigin(DemoTimeline? timeline, int tick) =>
-        timeline?.RecorderEntityIndex is { } local &&
-        timeline.TrackFor(local, tick) is { } track &&
-        timeline.DrawnPose(local, track, tick) is { } pose
-            ? new Vector3(pose.X, pose.Y, pose.Z)
-            : null;
+    internal static Vector3? LocalPlayerOrigin(DemoHost? host) =>
+        host?.LocalPlayer is { } local && host.Entities?.Get(local)?.AbsOrigin is { } at ? new Vector3(at.X, at.Y, at.Z) : null;
 
     /// <summary>
     /// <c>CHolidayLightManager::AddHolidayLight</c> for each light the build just dispatched, against the local player's
     /// origin and the map's <c>sky_camera</c> — the origin <c>m_skybox3d</c> carries.
     /// </summary>
-    private void QueueHolidayLights(int tick)
+    private void QueueHolidayLights()
     {
-        if (!ReferenceEquals(_ropeLightsTimeline, _frame.Timeline))
+        if (!ReferenceEquals(_ropeLightsLevel, _frame.Loaded))
         {
             // `LevelShutdownPreEntity` and the temp entities' level shutdown.
             _ropeLights.Clear();
-            _ropeLightsTimeline = _frame.Timeline;
+            _ropeLightsLevel = _frame.Loaded;
         }
 
         if (_ropes.HolidayLights.Count == 0)
@@ -700,7 +692,7 @@ public sealed class EffectEntities
             return;
         }
 
-        Vector3? player = LocalPlayerOrigin(_frame.Timeline, tick);
+        Vector3? player = LocalPlayerOrigin(_frame.Host);
 
         (float X, float Y, float Z) sky = _map?.Level is { } level
             ? BspEntities.SkyCamera(level.Entities)?.Origin ?? default
@@ -716,25 +708,7 @@ public sealed class EffectEntities
     /// Whether a rope end's <c>EHANDLE</c> names an entity that is dormant and has a model index — <c>DrawModel</c>'s two
     /// tests of each end (`c_rope.cpp:1462-1467`).
     /// </summary>
-    internal bool RopeEndDormantWithModel(int handle)
-    {
-        const int InvalidHandle = (1 << 21) - 1;
-        const int SlotMask = (1 << 11) - 1;
-
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (handle == InvalidHandle || _frame.Timeline is not { } timeline)
-        {
-            return false;
-        }
-
-        int slot = handle & SlotMask;
-        int tick = _frame.Tick;
-
-        return timeline.TrackFor(slot, tick) is { } track &&
-            track.Continues(handle >> 11) &&
-            track.FactsAt(tick).ModelPath.Length > 0 &&
-            timeline.Dormancy.IsDormant(slot, tick);
-    }
+    internal bool RopeEndDormantWithModel(int handle) => _frame.Host?.Named(handle) is { IsDormant: true, ModelPath.Length: > 0 };
 
     /// <summary><c>TF_VISION_FILTER_PYRO</c> (`shareddefs.h:977`).</summary>
     private const int PyroVisionFlag = 1;
@@ -751,8 +725,8 @@ public sealed class EffectEntities
     /// <summary>The <c>TF_HolidayLight</c> temp entities.</summary>
     private readonly RopeHolidayLights _ropeLights = new();
 
-    /// <summary>The demo the lights belong to; another one is another level.</summary>
-    private DemoTimeline? _ropeLightsTimeline;
+    /// <summary>The level the lights belong to.</summary>
+    private LoadedMap? _ropeLightsLevel;
 
     /// <summary>
     /// <c>CalculateEndPointAttachment</c> (`c_rope.cpp:1923-1967`): with <c>ROPE_PLAYER_WPN_ATTACH</c> a player's weapon's
@@ -766,14 +740,14 @@ public sealed class EffectEntities
     internal RopeEndPoint? RopeEnd(int handle, int attachment, bool playerWeapon)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (Dereference(handle, out ScenePropTrack? track) is not { } prop || track is null)
+        if (Dereference(handle, out ClientEntity? named) is not { } prop || named is null)
         {
             return null;
         }
 
         ScenePose placed = AbsolutePose(prop);
         Vector3 forward = AngleForward(placed.Pitch, placed.Yaw);
-        bool player = string.Equals(track.ClassName, PlayerClassName, StringComparison.Ordinal);
+        bool player = named.IsPlayer;
 
         if (playerWeapon && player)
         {
@@ -792,13 +766,13 @@ public sealed class EffectEntities
         // collision box's centre (`collisionproperty.h:391-396`, B478).
         if (player)
         {
-            return new RopeEndPoint(new Vector3(placed.X, placed.Y, placed.Z + PlayerHull.CenterHeight(placed.Flags)), forward);
+            return new RopeEndPoint(new Vector3(placed.X, placed.Y, placed.Z + PlayerHull.CenterHeight(named.Flags)), forward);
         }
 
         return new RopeEndPoint(
-            string.Equals(track.ClassName, RopeImpulseFeed.RopeClassName, StringComparison.Ordinal)
+            string.Equals(named.ClassName, RopeImpulseFeed.RopeClassName, StringComparison.Ordinal)
                 ? new Vector3(placed.X, placed.Y, placed.Z)
-                : WorldSpaceCenter.Of(placed, track.CollisionAt(_frame.Tick)),
+                : WorldSpaceCenter.Of(placed, named.Collision),
             forward);
     }
 
@@ -901,9 +875,8 @@ public sealed class EffectEntities
     /// <param name="prop">The sprite.</param>
     /// <returns>Where it is drawn, or null for its own origin.</returns>
     /// <remarks>
-    /// **An entity the client holds but this moment does not draw** answers its last place, as the client's dormant entity
-    /// does (*interpolated:* its held pose, which for a gib, the one TF2 entity a plain sprite is attached to, is world
-    /// space). **Never on a viewmodel:** TF2's server attaches a <c>CSprite</c> only in <c>CSpriteTrail</c>'s
+    /// **An entity the client holds but does not draw** answers where it stands, as a dormant one does. **Never on a viewmodel:**
+    /// TF2's server attaches a <c>CSprite</c> only in <c>CSpriteTrail</c>'s
     /// <c>CreateTrail</c> and <c>CGibShooter::InitPointGib</c> (`effects.cpp:508-515`, read from published source by
     /// <c>SetAttachment</c>'s callers), to a projectile and a gib, so <see cref="SpritePlace.OnViewModel"/> is false.
     /// </remarks>
@@ -914,7 +887,7 @@ public sealed class EffectEntities
             return null;
         }
 
-        if (Dereference(sprite.AttachedTo, out ScenePropTrack? track) is { } attached)
+        if (Dereference(sprite.AttachedTo, out ClientEntity? named) is { } attached)
         {
             if (_models.AttachmentPosition(attached.EntityIndex, sprite.Attachment) is { } at)
             {
@@ -926,7 +899,7 @@ public sealed class EffectEntities
             return new SpritePlace(new Vector3(entity.X, entity.Y, entity.Z), OnViewModel: false);
         }
 
-        return track is not null && track.Continues(sprite.AttachedTo >> 11) && track.Held(_frame.Tick) is { } held
+        return named?.AbsOrigin is { } held
             ? new SpritePlace(new Vector3(held.X, held.Y, held.Z), OnViewModel: false)
             : null;
     }
@@ -938,26 +911,10 @@ public sealed class EffectEntities
     private SceneProp? Dereference(int handle) => Dereference(handle, out _);
 
     /// <inheritdoc cref="Dereference(int)"/>
-    private SceneProp? Dereference(int handle, out ScenePropTrack? track)
+    private SceneProp? Dereference(int handle, out ClientEntity? named)
     {
-        const int InvalidHandle = (1 << 21) - 1;
-        const int SlotMask = (1 << 11) - 1;
-
-        track = null;
-
-        if (handle == InvalidHandle || _frame.Timeline is null)
-        {
-            return null;
-        }
-
-        int slot = handle & SlotMask;
-
-        track = _frame.Timeline.TrackFor(slot, _frame.Tick);
-
-        return track is not null && track.Continues(handle >> 11) &&
-            _drawnByEntity.TryGetValue(slot, out SceneProp? prop)
-            ? prop
-            : null;
+        named = _frame.Host?.Named(handle);
+        return named is not null && _drawnByEntity.TryGetValue(named.Index, out SceneProp? prop) ? prop : null;
     }
 
     /// <summary>A drawn prop's place in the world, through its move parents — <c>GetAbsOrigin()</c>.</summary>
@@ -965,7 +922,7 @@ public sealed class EffectEntities
 
     /// <summary><c>ComputeBeamEntPosition</c> for one beam end, the handle dereferenced as the client does (B231).</summary>
     /// <remarks>
-    /// **The serial decides, as <c>CBaseHandle::Get</c>'s does**: the slot's track AT THIS TICK must carry the handle's
+    /// **The serial decides, as <c>CBaseHandle::Get</c>'s does**: the slot's occupant must carry the handle's
     /// serial, or the handle names an entity that is gone and the end is "not found". Then the engine's three answers —
     /// the attachment (or the hitbox point nearest the view), a player's <c>WorldSpaceCenter</c>, anything else's render
     /// origin.
@@ -973,7 +930,7 @@ public sealed class EffectEntities
     internal Vector3? BeamEnd(int handle, int attachment, bool hitboxes)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (Dereference(handle, out ScenePropTrack? track) is not { } prop || track is null)
+        if (Dereference(handle, out ClientEntity? named) is not { } prop || named is null)
         {
             return null;
         }
@@ -995,13 +952,10 @@ public sealed class EffectEntities
         ScenePose placed = AbsolutePose(prop);
 
         // "Player origins are at their feet": a player answers the middle of its hull.
-        return string.Equals(track.ClassName, PlayerClassName, StringComparison.Ordinal)
-            ? new Vector3(placed.X, placed.Y, placed.Z + PlayerHull.CenterHeight(placed.Flags))
+        return named.IsPlayer
+            ? new Vector3(placed.X, placed.Y, placed.Z + PlayerHull.CenterHeight(named.Flags))
             : new Vector3(placed.X, placed.Y, placed.Z);
     }
-
-    /// <summary>The one class <c>IsPlayer()</c> answers true for in TF2.</summary>
-    private const string PlayerClassName = "CTFPlayer";
 
     /// <summary>The demo tick the last frame's effect entities were built at, for the rope kicks since.</summary>
     private double _effectEntitiesTick;

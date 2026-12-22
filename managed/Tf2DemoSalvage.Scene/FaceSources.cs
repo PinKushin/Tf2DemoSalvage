@@ -7,11 +7,84 @@ using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
 
-/// <summary>One scene an actor is in: its plan and when it started and stopped, demo seconds (B513).</summary>
+/// <summary>One scene an actor is in, where the client's own scene clock stands (B513, <see cref="ClientScene"/>).</summary>
 /// <param name="Plan">The scene's resolved plan.</param>
-/// <param name="StartedSeconds">When <c>m_bIsPlayingBack</c> went true.</param>
-/// <param name="StoppedSeconds">When it went false, or null while it plays.</param>
-public readonly record struct FaceScene(SceneTaunt Plan, double StartedSeconds, double? StoppedSeconds);
+/// <param name="Now"><c>CChoreoScene::GetTime()</c> this frame.</param>
+/// <param name="Previous">The time this frame's think tested the events at, which decides the ones that run.</param>
+public readonly record struct FaceScene(SceneTaunt Plan, float Now, float Previous);
+
+/// <summary>What an open demo gives the faces: its client's scenes and sounds as they stand (B513, D283).</summary>
+/// <param name="Scenes">The scenes an actor is playing now, in the order they started.</param>
+/// <param name="Heard">Every sound read so far, in order, and the clock their ticks are on; null before a frame has run.</param>
+/// <param name="IntervalPerTick">Seconds per tick.</param>
+public sealed record FaceFeed(
+    Func<int, IReadOnlyList<FaceScene>> Scenes,
+    Func<(IReadOnlyList<SceneSound> Sounds, ClientClock Clock)?> Heard,
+    double IntervalPerTick)
+{
+    /// <summary>
+    /// <c>GetInterpolationAmount( LATCH_ANIMATION_VAR )</c> by tick — the delay <c>m_iv_flexWeight</c> is read at, the
+    /// same one every interpolated variable of a demo is (<c>c_baseentity.cpp:5937</c>), under the server's bounds as they
+    /// stand at each tick (B849). Null: Valve's defaults.
+    /// </summary>
+    public InterpolationSchedule? Interpolation { get; init; }
+
+    /// <summary>Every sound the demo plays, whose lengths are read before play (<see cref="CarriedItems.PlayedSounds"/>).</summary>
+    public IReadOnlyList<string> PlayedSounds { get; init; } = [];
+
+    /// <summary>The feed of a demo player: the drawn host's `C_SceneEntity`s and the sounds it read.</summary>
+    /// <param name="playback">The demo player, whose host a seek replaces.</param>
+    /// <param name="intervalPerTick">Seconds per tick.</param>
+    /// <returns>The feed.</returns>
+    public static FaceFeed Of(DemoPlayback playback, double intervalPerTick)
+    {
+        ArgumentNullException.ThrowIfNull(playback);
+
+        // One pass over the entities a frame, whatever number of faces ask.
+        Dictionary<int, List<(FaceScene Scene, float StartedAt)>> byActor = [];
+        (DemoHost? Host, double Drawn) read = default;
+
+        IReadOnlyList<FaceScene> Scenes(int actor)
+        {
+            DemoHost host = playback.Host;
+
+            if (read.Host != host || BitConverter.DoubleToInt64Bits(read.Drawn) != BitConverter.DoubleToInt64Bits(host.DrawnTick))
+            {
+                read = (host, host.DrawnTick);
+                byActor.Clear();
+
+                foreach (ClientEntity entity in host.Entities?.All ?? [])
+                {
+                    if (entity.Scene is not { IsPlayingBack: true, Plan: { } plan } scene)
+                    {
+                        continue;
+                    }
+
+                    foreach (int index in scene.Actors)
+                    {
+                        if (!byActor.TryGetValue(index, out List<(FaceScene, float)>? list))
+                        {
+                            byActor[index] = list = [];
+                        }
+
+                        list.Add((new FaceScene(plan, scene.Time, scene.ThoughtFrom), scene.StartedAt));
+                    }
+                }
+            }
+
+            // ponytail: by scene, where `m_SceneEvents` is by event; two scenes on one actor whose events interleave would mix
+            // their expressions in another order.
+            return byActor.TryGetValue(actor, out List<(FaceScene Scene, float StartedAt)>? playing)
+                ? [.. playing.OrderBy(one => one.StartedAt).Select(one => one.Scene)]
+                : [];
+        }
+
+        return new FaceFeed(
+            Scenes,
+            () => playback.Host is { Table: { } table } host ? (host.Sounds, table.Clock) : null,
+            intervalPerTick);
+    }
+}
 
 /// <summary>One sound an entity's mouth follows: its sentence and when it began (B513).</summary>
 /// <param name="Sentence">The cached lip-sync data.</param>
@@ -50,118 +123,113 @@ public sealed class FaceSources
     /// <summary><c>MAX_VOICE_DATA</c>, mouthinfo.h.</summary>
     private const int MouthSources = 4;
 
-    private readonly Dictionary<int, List<FaceScene>> _scenes = [];
+    private readonly FaceFeed _feed;
     private readonly Dictionary<int, List<(SceneSound Sound, double Start)>> _voices = [];
+    private readonly Dictionary<int, HashSet<int>> _mouthsOf = [];
     private readonly IReadOnlyDictionary<string, Sentence> _sentences;
     private readonly IReadOnlyDictionary<string, float> _lengths;
     private readonly Func<string, float?>? _readLength;
     private readonly Dictionary<string, float?> _readLengths = new(StringComparer.OrdinalIgnoreCase);
     private readonly Func<string, FlexSettings?> _expressions;
 
-    /// <summary>Indexes a recording's scenes and voice sounds.</summary>
-    /// <param name="scenes">Every scene playback the timeline saw.</param>
-    /// <param name="plan">A scene's plan by name, or null when it cannot be read.</param>
-    /// <param name="sounds">Every sound, in tick order.</param>
-    /// <param name="intervalPerTick">Seconds per tick.</param>
+    /// <summary>The list the voices were taken from, how many of it, and the last one taken.</summary>
+    private (IReadOnlyList<SceneSound>? List, int Count, SceneSound Last) _taken;
+
+    /// <summary>Wires the faces to an open demo.</summary>
+    /// <param name="feed">The demo's scenes and sounds.</param>
     /// <param name="sentences">Lip-sync data by sound path (<see cref="SoundCacheFile.Normalise"/>).</param>
     /// <param name="expressions">Reads an expression file by name, for the phoneme classes.</param>
     /// <param name="lengths">Each cached sound's length in seconds, by path; null knows none.</param>
     /// <param name="readLength">
     /// A sound's length read from its own file, for one the cache does not list (<see cref="SoundLength"/>); null reads none.
     /// </param>
-    /// <param name="clock">The client's clock every start and stop is carried to; null for one that never pauses.</param>
     public FaceSources(
-        IEnumerable<SceneChoreography> scenes,
-        Func<string, SceneTaunt?> plan,
-        IEnumerable<SceneSound> sounds,
-        double intervalPerTick,
+        FaceFeed feed,
         IReadOnlyDictionary<string, Sentence> sentences,
         Func<string, FlexSettings?> expressions,
         IReadOnlyDictionary<string, float>? lengths = null,
-        Func<string, float?>? readLength = null,
-        ClientClock? clock = null)
+        Func<string, float?>? readLength = null)
     {
+        _feed = feed ?? throw new ArgumentNullException(nameof(feed));
         _readLength = readLength;
-
-        // Every start and stop on the client's clock, which the faces are read at and a server pause holds (B880 review
-        // 14, item 1): `C_SceneEntity` runs `m_flCurrentTime += gpGlobals->frametime` (c_sceneentity.cpp:992).
-        clock ??= ClientClock.None;
-        ArgumentNullException.ThrowIfNull(scenes);
-        ArgumentNullException.ThrowIfNull(plan);
-        ArgumentNullException.ThrowIfNull(sounds);
-
         _lengths = lengths ?? new Dictionary<string, float>();
         _sentences = sentences ?? throw new ArgumentNullException(nameof(sentences));
         _expressions = expressions ?? throw new ArgumentNullException(nameof(expressions));
+    }
 
-        foreach (SceneChoreography run in scenes)
+    /// <summary>
+    /// Takes the sounds read since the last call. A list that is not the one last read, or no longer holds what was taken from
+    /// it (a seek's host, or a sound placed before later ones), is taken again from its start.
+    /// </summary>
+    private void TakeSounds()
+    {
+        if (_feed.Heard() is not { } heard)
         {
-            if (run.Scene.Length == 0 || plan(run.Scene) is not { } resolved)
-            {
-                continue;
-            }
-
-            double? stopped = run.StoppedTick is { } stop ? clock.ClientTickAt(stop) * intervalPerTick : null;
-
-            foreach (int actor in run.Actors)
-            {
-                if (!_scenes.TryGetValue(actor, out List<FaceScene>? list))
-                {
-                    list = [];
-                    _scenes[actor] = list;
-                }
-
-                list.Add(new FaceScene(resolved, clock.ClientTickAt(run.Tick) * intervalPerTick, stopped));
-            }
+            return;
         }
 
-        Dictionary<int, HashSet<int>> mouthsOf = [];
+        (IReadOnlyList<SceneSound> sounds, ClientClock clock) = heard;
 
-        foreach (SceneSound sound in sounds)
+        if (!ReferenceEquals(sounds, _taken.List) || sounds.Count < _taken.Count ||
+            (_taken.Count > 0 && sounds[_taken.Count - 1] != _taken.Last))
         {
-            // The mouth is the speaker's when there is one, else the sound's own entity — the mouth update reads the
-            // channel's speaker entity first (engine.dll 0x180046cf0: `+0xb4` when not -1, else the source `+0xac`).
-            // A stop carries no speaker (ClearStopFields, soundinfo.h:153), so it reaches every mouth its entity's sounds
-            // have fed, where Voices matches it by entity and channel.
-            int mouth = sound.SpeakerEntity >= 0 ? sound.SpeakerEntity : sound.EntityIndex;
-            double start = (clock.ClientTickAt(sound.Tick) * intervalPerTick) + sound.DelaySeconds;
-
-            if (!mouthsOf.TryGetValue(sound.EntityIndex, out HashSet<int>? fed))
-            {
-                fed = [sound.EntityIndex];
-                mouthsOf[sound.EntityIndex] = fed;
-            }
-
-            fed.Add(mouth);
-
-            foreach (int target in sound.IsStop ? fed : [mouth])
-            {
-                if (!_voices.TryGetValue(target, out List<(SceneSound, double)>? list))
-                {
-                    list = [];
-                    _voices[target] = list;
-                }
-
-                list.Add((sound, start));
-            }
+            _voices.Clear();
+            _mouthsOf.Clear();
+            _heard.Clear();
+            _taken = (sounds, 0, default);
         }
 
-        // A delayed sound starts after later ticks' sounds: the walk in Voices needs start order (stable, so one tick's
-        // sounds keep the server's order).
-        foreach (int entity in _voices.Keys.ToList())
+        for (int at = _taken.Count; at < sounds.Count; at++)
         {
-            _voices[entity] = [.. _voices[entity].OrderBy(one => one.Start)];
+            Take(sounds[at], clock);
+            _taken = (sounds, at + 1, sounds[at]);
+        }
+    }
+
+    private void Take(SceneSound sound, ClientClock clock)
+    {
+        // The mouth is the speaker's when there is one, else the sound's own entity — the mouth update reads the
+        // channel's speaker entity first (engine.dll 0x180046cf0: `+0xb4` when not -1, else the source `+0xac`).
+        // A stop carries no speaker (ClearStopFields, soundinfo.h:153), so it reaches every mouth its entity's sounds
+        // have fed, where Voices matches it by entity and channel.
+        int mouth = sound.SpeakerEntity >= 0 ? sound.SpeakerEntity : sound.EntityIndex;
+
+        // On the client's clock, which the faces are read at and a server pause holds (B880 review 14, item 1).
+        double start = (clock.ClientTickAt(sound.Tick) * _feed.IntervalPerTick) + sound.DelaySeconds;
+
+        if (!_mouthsOf.TryGetValue(sound.EntityIndex, out HashSet<int>? fed))
+        {
+            fed = [sound.EntityIndex];
+            _mouthsOf[sound.EntityIndex] = fed;
+        }
+
+        fed.Add(mouth);
+
+        foreach (int target in sound.IsStop ? fed : [mouth])
+        {
+            if (!_voices.TryGetValue(target, out List<(SceneSound Sound, double Start)>? list))
+            {
+                list = [];
+                _voices[target] = list;
+            }
+
+            // A delayed sound starts after later ticks' sounds: the walk in Voices needs start order, one tick's in the
+            // server's.
+            int place = list.Count;
+            while (place > 0 && list[place - 1].Start > start)
+            {
+                place--;
+            }
+
+            list.Insert(place, (sound, start));
+            _heard.Remove(target);
         }
     }
 
     /// <summary>The scenes an actor is playing now, in the order they started.</summary>
     /// <param name="actor">The entity.</param>
-    /// <param name="seconds">Demo seconds.</param>
-    /// <returns>The runs that have begun and not stopped.</returns>
-    public IReadOnlyList<FaceScene> Scenes(int actor, double seconds) =>
-        _scenes.TryGetValue(actor, out List<FaceScene>? runs)
-            ? [.. runs.Where(run => run.StartedSeconds <= seconds && (run.StoppedSeconds is not { } stop || seconds < stop))]
-            : [];
+    /// <returns>Each scene where its clock stands.</returns>
+    public IReadOnlyList<FaceScene> Scenes(int actor) => _feed.Scenes(actor);
 
     /// <summary>The voice sources an entity's mouth holds now (<c>CMouthInfo</c>), at most four, in the order added.</summary>
     /// <param name="entity">The entity.</param>
@@ -182,6 +250,8 @@ public sealed class FaceSources
     /// </remarks>
     public IReadOnlyList<FaceVoice> Voices(int entity, double seconds)
     {
+        TakeSounds();
+
         if (!_voices.TryGetValue(entity, out List<(SceneSound Sound, double Start)>? sounds))
         {
             return [];
@@ -311,7 +381,7 @@ public sealed class FaceSources
         return voices;
     }
 
-    /// <summary>Reads, now, the length of every sound the recording starts that the cache does not count (B595 part 6).</summary>
+    /// <summary>Reads, now, the length of every sound the demo plays that the cache does not count (B595 part 6).</summary>
     /// <remarks>
     /// The engine knows a sound's length from its audio source, which `S_PrecacheSound` creates for each precached sound
     /// at level load (`S_LoadSound`, engine.dll FUN_18002cab0, finding 90). Read lazily, the first frame a face asked read
@@ -319,15 +389,9 @@ public sealed class FaceSources
     /// </remarks>
     public void PrecacheLengths()
     {
-        foreach (List<(SceneSound Sound, double Start)> sounds in _voices.Values)
+        foreach (string name in _feed.PlayedSounds)
         {
-            foreach ((SceneSound sound, _) in sounds)
-            {
-                if (!sound.IsStop && !sound.ChangesVolume && !sound.ChangesPitch)
-                {
-                    _ = LengthOf(SoundPath(sound.Name));
-                }
-            }
+            _ = LengthOf(SoundPath(name));
         }
     }
 
@@ -381,12 +445,8 @@ public sealed class FaceSources
         return found;
     }
 
-    /// <summary>
-    /// <c>GetInterpolationAmount( LATCH_ANIMATION_VAR )</c> by tick — the delay <c>m_iv_flexWeight</c> is read at, the
-    /// same one every interpolated variable of a demo is (<c>c_baseentity.cpp:5937</c>), under the server's bounds as they
-    /// stand at each tick (B849). Null: Valve's defaults.
-    /// </summary>
-    public Core.Scene.InterpolationSchedule? Interpolation { get; init; }
+    /// <summary><see cref="FaceFeed.Interpolation"/>.</summary>
+    public InterpolationSchedule? Interpolation => _feed.Interpolation;
 
     /// <summary>An expression file by name, for the phoneme classes.</summary>
     /// <param name="name">As <c>FindSceneFile</c> takes it.</param>

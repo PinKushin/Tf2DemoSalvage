@@ -41,6 +41,31 @@ public readonly record struct SceneSoundscape(
     IReadOnlyList<(float X, float Y, float Z)?> Positions,
     int EntityIndex)
 {
+    /// <summary>
+    /// The listener's `m_audio` as `Soundscape_Update` hands it to `UpdateAudioParams` (`c_baseplayer.cpp:1051`,
+    /// `c_soundscape.cpp:262-266`): its index, bits, the eight slots raw, and the entity; null when it carries no index.
+    /// </summary>
+    /// <param name="listener">The local player's entity.</param>
+    /// <returns>The soundscape, or null.</returns>
+    public static SceneSoundscape? Of(EntityState listener)
+    {
+        ArgumentNullException.ThrowIfNull(listener);
+
+        if (listener.SoundscapeIndex() is not { } index)
+        {
+            return null;
+        }
+
+        // The slots raw: the vectors are separate properties and either can arrive without the other.
+        (float X, float Y, float Z)?[] slots = new (float X, float Y, float Z)?[8];
+        for (int slot = 0; slot < slots.Length; slot++)
+        {
+            slots[slot] = listener.SoundscapePosition(slot);
+        }
+
+        return new SceneSoundscape(index, listener.SoundscapePositionBits() ?? 0, slots, listener.SoundscapeEntity() ?? -1);
+    }
+
     /// <summary>Whether a position slot carries a value the engine considers used.</summary>
     /// <param name="slot">0 to 7.</param>
     /// <returns>Whether <c>localBits</c> marks it valid.</returns>

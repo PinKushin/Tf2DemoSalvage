@@ -18,12 +18,12 @@ namespace Tf2DemoSalvage.Presentation;
 /// <remarks>
 /// **This was the interesting half of <c>MainForm.PrecacheSounds</c>** (B188, D90) — a question
 /// about a demo and an install, asked from a window that had neither to do with it. It is
-/// <c>DemoModels.ToPack</c>'s sibling and shares its reasoning.
+/// <c>DemoModels.Needed</c>'s sibling and shares its reasoning.
 ///
-/// **Two sources, and the second is easy to forget.** The timeline names every sound the recording
-/// plays; the soundscape catalog names the AMBIENCE, which no timeline mentions because a soundscape
+/// **Two sources, and the second is easy to forget.** The recording names every sound it
+/// plays; the soundscape catalog names the AMBIENCE, which no recording mentions because a soundscape
 /// is chosen by the server and reaches the client as an index in private per-player data that a
-/// SourceTV recording carries for nobody (B173). A precache built from the timeline alone therefore
+/// SourceTV recording carries for nobody (B173). A precache built from the recording alone therefore
 /// decodes every ambient loop mid-playback, which is exactly the stall precaching exists to remove.
 ///
 /// **Valve has no equivalent, and that is worth stating rather than leaving as a silence.** Source
@@ -41,14 +41,13 @@ public static class DemoSounds
 {
     /// <summary>Decode every sound a demo will ask for, before it asks.</summary>
     /// <param name="cache">Where decoded sounds live.</param>
-    /// <param name="timeline">The demo, or null when none is open.</param>
+    /// <param name="played">The demo's played sounds (<see cref="CarriedItems.PlayedSounds"/>), or null when none is open.</param>
     /// <param name="game">The installed game's content, or null when it is not available.</param>
     /// <param name="soundscape">Supplies the ambient tracks a map wants.</param>
     /// <param name="audio">The audio log.</param>
-    /// <param name="emitted">
-    /// What the client emits itself — every explosion's and bullet landing's sound, from
-    /// <see cref="DemoSystems.AddEffectSounds(GameContent?, IReadOnlyList{BulletLanding})"/> — which
-    /// the timeline cannot list because no demo message names it. Empty until the schedule has them.
+    /// <param name="emittedScripts">
+    /// The scripts the client emits by name, which no demo message names, each precached whole (<see cref="Waves"/>): every
+    /// blast's, medigun patch's, decapitation's and bullet ricochet's (<see cref="DemoSystems.ClientScripts"/>).
     /// </param>
     /// <param name="scripts">The loaded scripts, whose every wave a script sound may deal is precached; null for none.</param>
     /// <param name="modelEvents">The packed models' animation events, whose sounds are precached with the model (<see cref="ModelWaves"/>).</param>
@@ -80,11 +79,11 @@ public static class DemoSounds
     /// </remarks>
     public static void Precache(
         SoundCache cache,
-        DemoTimeline? timeline,
+        IReadOnlyList<string>? played,
         GameContent? game,
         SoundscapeSystem soundscape,
         ILogger audio,
-        IReadOnlyList<SceneSound> emitted,
+        IEnumerable<string> emittedScripts,
         IReadOnlyDictionary<string, SoundScriptEntry>? scripts,
         IEnumerable<StudioEvent> modelEvents)
     {
@@ -92,9 +91,9 @@ public static class DemoSounds
         ArgumentNullException.ThrowIfNull(modelEvents);
         ArgumentNullException.ThrowIfNull(soundscape);
         ArgumentNullException.ThrowIfNull(audio);
-        ArgumentNullException.ThrowIfNull(emitted);
+        ArgumentNullException.ThrowIfNull(emittedScripts);
 
-        if (timeline is null || game is null)
+        if (played is null || game is null)
         {
             return;
         }
@@ -103,9 +102,9 @@ public static class DemoSounds
         {
             // **The map's ambience is listed alongside the demo's own sounds, because no demo
             // message names it.** A soundscape's loops come from the map's `env_soundscape`
-            // entities via `scripts/soundscapes.txt`, so the timeline cannot list them and the
+            // entities via `scripts/soundscapes.txt`, so the recording cannot list them and the
             // first pass here missed them entirely: measured 2026-08-25, `ambient/indoors.wav`
-            // still cost 103 ms in one frame after the timeline's 395 sounds were already
+            // still cost 103 ms in one frame after the recording's 395 sounds were already
             // precached.
             //
             // Every soundscape in the catalog rather than the ones this recording enters — which
@@ -115,15 +114,13 @@ public static class DemoSounds
                 ToPrecache(
                     // **The surfaces' sounds FIRST, as the engine precaches them at level init before the demo's.** The
                     // order matters only at the cache's cap, which the engine does not have: `SoundCache` lets the least
-                    // recently used go, so the first precached are the first evicted — a step wave before a timeline
+                    // recently used go, so the first precached are the first evicted — a step wave before a demo's own
                     // sound. f12 holds 277 MB of 512 (finding 84).
                     // **Then the packed models' event sounds**, as the server's `PrecacheModelComponents` does with each model
                     // (finding 87; the client's route is the soundprecache table, B568): a viewmodel's draw and reload are the
                     // client's own sounds, so no sound message names them.
-                    SurfaceWaves(game.Surfaces, scripts).Concat(ModelWaves(modelEvents, scripts)).Concat(timeline.SoundsToPrecache()).Concat(
-                        emitted.Select(sound => sound.Name)
-                            .Concat(ScriptWaves(emitted, scripts))
-                            .Distinct(StringComparer.OrdinalIgnoreCase)),
+                    SurfaceWaves(game.Surfaces, scripts).Concat(ModelWaves(modelEvents, scripts)).Concat(played).Concat(
+                        Waves(emittedScripts, scripts).Distinct(StringComparer.OrdinalIgnoreCase)),
                     soundscape));
 
             // Stryker disable all : the String mutator wraps the interpolated literal in a ternary
@@ -170,16 +167,40 @@ public static class DemoSounds
             .Distinct(StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>What `PrecacheScriptSound` precaches for each name (SoundEmitterSystem.cpp:397-432).</summary>
+    /// <param name="names">Script names, or raw waves.</param>
+    /// <param name="scripts">The loaded scripts, or null.</param>
+    /// <returns>Each wave once, in name then wave order.</returns>
+    /// <remarks>
+    /// A script's every wave (`InternalPrecacheWaves`); a name no script declares only when it holds `.wav` (any case,
+    /// `Q_stristr`) or `.mp3` (`Q_strstr`), as a wave; anything else nothing.
+    /// </remarks>
+    public static IEnumerable<string> Waves(IEnumerable<string> names, IReadOnlyDictionary<string, SoundScriptEntry>? scripts)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+
+        return names.SelectMany(name => WavesOf(name, scripts)).Distinct(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static IEnumerable<string> WavesOf(string name, IReadOnlyDictionary<string, SoundScriptEntry>? scripts)
+    {
+        if (scripts is not null && scripts.TryGetValue(name, out SoundScriptEntry entry))
+        {
+            return entry.Waves;
+        }
+
+        return name.Contains(".wav", StringComparison.OrdinalIgnoreCase) || name.Contains(".mp3", StringComparison.Ordinal) ? [name] : [];
+    }
+
     /// <summary>Every wave of every script a model's client sound events name — the model's sound list, precached with it.</summary>
     /// <param name="events">The packed models' animation events.</param>
     /// <param name="scripts">The loaded scripts, or null.</param>
     /// <returns>Each wave once, in event then wave order.</returns>
     /// <remarks>
     /// `CModelSoundsCache::BuildAnimationEventSoundList` (`ModelSoundsCache.cpp:131-218`) adds the options of every
-    /// `CL_EVENT_SOUND` as a script, and `PrecacheSoundList` precaches each one's waves (B503). Only the event this viewer
-    /// plays (<see cref="SoundPresenter.PlaySoundEvent"/>), and only where the client fires it
-    /// (<see cref="StudioEvent.FiresOnTheClient()"/>); the list's other cases are HL2's footsteps, NPC script events and the
-    /// new event system's server sounds, which nothing here fires. `FindOrAddScriptSound` (`:112-124`) keeps only a name
+    /// `CL_EVENT_SOUND`, `AE_CL_PLAYSOUND` and `AE_CL_EXCLUDE_PLAYER_SOUND` as a script, and `PrecacheSoundList` precaches each
+    /// one's waves (B503). Only where the client fires it (<see cref="StudioEvent.FiresOnTheClient()"/>); the list's other
+    /// cases are HL2's footsteps, NPC script events and the new event system's server sounds, which nothing here fires. `FindOrAddScriptSound` (`:112-124`) keeps only a name
     /// `GetSoundIndex` finds, so a raw wave adds nothing here either.
     ///
     /// **A divergence, deliberately interim** (finding 87, B568): this is the SERVER's route. The client receives the same
@@ -197,7 +218,7 @@ public static class DemoSounds
         }
 
         return events
-            .Where(static one => one.Id == SoundPresenter.PlaySoundEvent && one.FiresOnTheClient() && one.Options.Length > 0)
+            .Where(static one => (one.PlaysSound || one.Id == AnimationEventList.ExcludePlayerSound) && one.FiresOnTheClient() && one.Options.Length > 0)
             .Select(static one => one.Options)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .SelectMany(script => scripts.TryGetValue(script, out SoundScriptEntry entry) ? entry.Waves : [])
@@ -235,15 +256,12 @@ public static class DemoSounds
     }
 
     /// <summary>The names to decode before playback, from the demo and from the map's ambience.</summary>
-    /// <param name="fromDemo">What the timeline says the recording plays.</param>
+    /// <param name="fromDemo">What the recording plays.</param>
     /// <param name="soundscape">The ambience system, for its catalog.</param>
     /// <returns>The union, which is what a precache should decode.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
-    /// **Takes the demo's LIST rather than the demo**, because a `DemoTimeline` can only be built
-    /// from a real file — its constructor is private and `Build` takes bytes. A function that
-    /// demanded one could not be tested without shipping a demo into this project's fixtures, and
-    /// the union is the whole of what this decides.
+    /// **Takes the demo's LIST rather than the demo**: the union is the whole of what this decides.
     /// </remarks>
     public static IEnumerable<string> ToPrecache(
         IEnumerable<string> fromDemo, SoundscapeSystem soundscape)

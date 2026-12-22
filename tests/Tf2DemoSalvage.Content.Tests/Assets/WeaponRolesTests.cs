@@ -45,15 +45,7 @@ public sealed class WeaponRolesTests
             return;
         }
 
-        (string Weapon, int? Class)[] classes =
-        [
-            ("CTFScatterGun", null), ("CTFRocketLauncher", null), ("CTFMinigun", null),
-            ("CWeaponMedigun", null), ("CTFPistol", null), ("CTFShotgun", null),
-            ("CTFBonesaw", null), ("CTFBat", null), ("CTFFireAxe", null),
-            ("CTFWeaponPDA_Engineer_Build", null),
-        ];
-
-        WeaponRoles roles = WeaponRoles.Read(read, classes);
+        WeaponRoles roles = new(read);
 
         // Primaries.
         roles.Suffix("CTFScatterGun").ShouldBe("PRIMARY");
@@ -103,12 +95,7 @@ public sealed class WeaponRolesTests
         const int pyro = 7;
         const int engineer = 9;
 
-        WeaponRoles roles = WeaponRoles.Read(
-            read,
-            [
-                ("CTFShotgun", soldier), ("CTFShotgun", heavy),
-                ("CTFShotgun", pyro), ("CTFShotgun", engineer),
-            ]);
+        WeaponRoles roles = new(read);
 
         roles.Suffix("CTFShotgun", soldier).ShouldBe("SECONDARY");
         roles.Suffix("CTFShotgun", heavy).ShouldBe("SECONDARY");
@@ -133,7 +120,7 @@ public sealed class WeaponRolesTests
 
         const int scout = 1;
 
-        WeaponRoles roles = WeaponRoles.Read(read, [("CTFScatterGun", scout)]);
+        WeaponRoles roles = new(read);
 
         roles.Suffix("CTFScatterGun", scout).ShouldBe("PRIMARY");
     }
@@ -144,7 +131,7 @@ public sealed class WeaponRolesTests
         // **Primary is the engine's default too, not a guess made here.** ActivityList's switch
         // gives TF_WPN_TYPE_PRIMARY the same body as `default:`, so a weapon whose script is
         // missing animates exactly as the engine animates one whose type it does not recognise.
-        WeaponRoles roles = WeaponRoles.Read(_ => null, [("CTFNotAWeapon", (int?)null)]);
+        WeaponRoles roles = new(_ => null);
 
         roles.Suffix("CTFNotAWeapon").ShouldBe("PRIMARY");
         roles.Suffix(null).ShouldBe("PRIMARY", "an empty hand is the primary animation set");

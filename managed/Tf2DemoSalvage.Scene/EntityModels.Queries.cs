@@ -531,6 +531,67 @@ public sealed partial class EntityModelSet
         return StudioHitboxes.Trace(sets[0], bone => animating.Bones.Bone(bone).ToArray(), start, delta, mask);
     }
 
+    /// <summary>The pass name of entities posed for a trace alone (<see cref="PoseForTrace"/>).</summary>
+    private const string TracePass = "trace";
+
+    /// <summary>
+    /// Starts a trace's poses on a new bone frame with nothing kept, so what is posed next depends on its own prop alone
+    /// (<see cref="HostBodies"/>).
+    /// </summary>
+    internal void BeginTracePoses()
+    {
+        ForgetEntities();
+        BeginScenes();
+        _boneFrames.Advance();
+    }
+
+    /// <summary>
+    /// Brings one entity's animation state up to date so <see cref="TraceHitboxes"/> can set up its bones: no draw, no light,
+    /// and its model held for its bones and hitboxes with no vertex packed.
+    /// </summary>
+    /// <param name="prop">The entity, following no other.</param>
+    /// <param name="models">A model's frames by its path, or null for none.</param>
+    /// <param name="seconds">`gpGlobals->curtime`.</param>
+    internal void PoseForTrace(SceneProp prop, Func<string, PropModels.ModelFrames?> models, double seconds)
+    {
+        if (!HoldForTrace(prop.ModelPath, models))
+        {
+            return;
+        }
+
+        Simulate([prop], seconds);
+
+        if (!_scenes.TryGetValue(TracePass, out Dictionary<int, SceneProp>? scene))
+        {
+            scene = [];
+            _scenes[TracePass] = scene;
+        }
+
+        scene[prop.EntityIndex] = prop;
+    }
+
+    /// <summary>Holds a model for its bones, hitboxes and body parts, with no vertex packed.</summary>
+    /// <param name="modelPath">The model.</param>
+    /// <param name="models">A model's frames by its path, or null for none.</param>
+    /// <returns>Whether it is held.</returns>
+    internal bool HoldForTrace(string modelPath, Func<string, PropModels.ModelFrames?> models)
+    {
+        if (_frames.ContainsKey(modelPath))
+        {
+            return true;
+        }
+
+        if (models(modelPath) is not { } frames)
+        {
+            return false;
+        }
+
+        _frames[modelPath] = frames;
+        _modelsGeneration++;
+
+        return true;
+    }
+
     /// <summary>
     /// An entity's hitboxes as the last pass posed them — <c>CParticleSystemQuery::GetControllingObjectHitBoxInfo</c>
     /// (`particlesystemquery.cpp:392-462`), for a particle effect that is born on and rides a model (B538).
@@ -574,39 +635,6 @@ public sealed partial class EntityModelSet
         ScenePose origin = seen.BoneMerged && seen.AttachedTo is { } wearer && InScene(wearer) is { } worn ? worn.Pose : seen.Pose;
 
         return (posed, new System.Numerics.Vector3(origin.X, origin.Y, origin.Z));
-    }
-
-    /// <summary>How far a point lies outside one of an entity's posed hitboxes, in the box's own frame — an instrument.</summary>
-    /// <param name="entity">The entity.</param>
-    /// <param name="box">The box's index in set 0, as a server `Impact`'s `m_nHitBox` names it.</param>
-    /// <param name="point">The world point, such as the server's hit.</param>
-    /// <returns>The distance from the box's surface, zero inside it, and the offset from its centre in its bone's
-    /// frame; null when the entity or box is not there.</returns>
-    public (float Outside, System.Numerics.Vector3 FromCentre)? HitboxGap(int entity, int box, System.Numerics.Vector3 point)
-    {
-        if (InScene(entity) is null ||
-            !_entities.TryGetValue(entity, out AnimatingEntity? animating) ||
-            !_entityModels.TryGetValue(entity, out string? model) ||
-            !_frames.TryGetValue(model, out PropModels.ModelFrames? frames) ||
-            frames.Hitboxes is not { Count: > 0 } sets || box < 0 || box >= sets[0].Count ||
-            !animating.SetupBones(StudioBoneFlags.UsedByAnything, _simulatedSeconds))
-        {
-            return null;
-        }
-
-        StudioHitbox hitbox = sets[0][box];
-        ReadOnlySpan<float> m = animating.Bones.Bone(hitbox.Bone);
-        System.Numerics.Vector3 relative = point - new System.Numerics.Vector3(m[3], m[7], m[11]);
-
-        // Into the bone's frame: the rotation's transpose.
-        System.Numerics.Vector3 local = new(
-            (m[0] * relative.X) + (m[4] * relative.Y) + (m[8] * relative.Z),
-            (m[1] * relative.X) + (m[5] * relative.Y) + (m[9] * relative.Z),
-            (m[2] * relative.X) + (m[6] * relative.Y) + (m[10] * relative.Z));
-
-        System.Numerics.Vector3 clamped = System.Numerics.Vector3.Clamp(local, hitbox.Min, hitbox.Max);
-
-        return (System.Numerics.Vector3.Distance(local, clamped), local - ((hitbox.Min + hitbox.Max) * 0.5f));
     }
 
     /// <summary>
@@ -695,27 +723,6 @@ public sealed partial class EntityModelSet
     /// <param name="entity">The entity index.</param>
     /// <returns><c>true</c> once a pass has built its skeleton.</returns>
     public bool IsPosed(int entity) => _entities.ContainsKey(entity);
-
-    /// <summary>The entities whose bones were set up since the frame's world pass began (B878).</summary>
-    /// <param name="into">Filled with their indices; cleared first.</param>
-    /// <remarks>
-    /// **Every build counts, not only the world pass's**: the engine sets bones up on demand — drawing, an attachment, a
-    /// merge (`docs/RISKS.md` B878) — and each stores `m_nPrevNewSequenceParity` (`c_baseanimating.cpp:1835`), so the
-    /// viewmodel and undrawn passes and an attachment asked later in the frame are setups too.
-    /// </remarks>
-    public void BonesSetUpSinceWorldPass(ISet<int> into)
-    {
-        ArgumentNullException.ThrowIfNull(into);
-        into.Clear();
-
-        foreach ((int entity, AnimatingEntity animating) in _entities)
-        {
-            if (animating.BuiltSince(_worldBoneFrame))
-            {
-                into.Add(entity);
-            }
-        }
-    }
 
     /// <summary>
     /// An entity's model, skinning matrices and body as the last pass drew it — the pose `CModelRender::AddDecal` sets up
@@ -819,7 +826,6 @@ public sealed partial class EntityModelSet
         // `c_baseanimating.cpp:1026`; B880 review 1, the cavecrew reviewer): a new model fades nothing of the old one's
         // sequences, and its first setup pushes nothing.
         _transitions.Remove(prop.EntityIndex);
-        _currentSequence.Remove(prop.EntityIndex);
 
         return animating;
     }
@@ -856,23 +862,8 @@ public sealed partial class EntityModelSet
     {
         _entities.Remove(entity);
         _entityModels.Remove(entity);
-        _resolvedModels.Remove(entity);
         _pendingBlends.Remove(entity);
         _transitions.Remove(entity);
-        _currentSequence.Remove(entity);
-        _eventStates.Remove(entity);
-        _clientCycles.Remove(entity);
-        _propClocks.Remove(entity);
-        _restartCycles.Remove(entity);
-        _mainSequences.Remove(entity);
-
-        foreach (GestureSlot slot in Enum.GetValues<GestureSlot>())
-        {
-            _gestureClocks.Remove((entity, slot));
-        }
-
-        _duckJumps.Remove(entity);
-        _barrelSpin.Remove(entity);
         _cycles.Remove(entity);
         _shadowBias.Remove(entity);
         _faces.Remove(entity);
@@ -891,8 +882,7 @@ public sealed partial class EntityModelSet
 
     /// <summary>Every entity's built-up state forgotten, as a reload makes every entity new (a rewind, B527).</summary>
     /// <remarks>
-    /// The static props keep theirs: they are no entity, and a reload builds them as they were. The barrel's frame clock starts
-    /// again, so the first pose after has no duration, as a first sighting's has none.
+    /// The static props keep theirs: they are no entity, and a reload builds them as they were.
     /// </remarks>
     public void ForgetEntities()
     {
@@ -900,10 +890,6 @@ public sealed partial class EntityModelSet
         {
             Forget(entity);
         }
-
-        _barrelSeconds = double.NaN;
-        _barrelFrameTime = 0f;
-        _barrelBoneFrame = -1;
     }
 
     /// <summary>The pose parameters an entity was last posed with.</summary>

@@ -699,7 +699,7 @@ public sealed class SpecimenTriageProbe : IProbe
                 }
                 else if (message is CreateStringTableMessage table)
                 {
-                    writeState.AddStringTable(table.Name, table.MaxEntries);
+                    writeState.AddStringTable(table);
                 }
             }
         }

@@ -40,7 +40,7 @@ internal static class SyntheticSkinnedModel
 
     /// <summary>Builds a model carrying exactly the named sequences, in order.</summary>
     /// <param name="labels">
-    /// Sequence labels, which are what <see cref="PropModels.SkinnedModel.Find"/> matches on.
+    /// Sequence labels, which are what <see cref="StudioMergedModel.Find"/> matches on.
     /// </param>
     /// <returns>The model.</returns>
     /// <remarks>

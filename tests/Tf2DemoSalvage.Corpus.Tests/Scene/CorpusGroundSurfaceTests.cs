@@ -30,10 +30,10 @@ public sealed class CorpusGroundSurfaceTests
     {
         string game = SdkReference.GameInstall.Require();
         byte[] map = File.ReadAllBytes(Path.Combine(game, "maps", "cp_badlands.bsp"));
-        DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(Corpus.Demo("20171113_2240_cp_badlands_red_blu")));
+        PlayedDemo played = PlayedDemo.Build(File.ReadAllBytes(Corpus.Demo("20171113_2240_cp_badlands_red_blu")));
         GameContent content = GameContent.Open(game, NullLoggerFactory.Instance);
 
-        Probe probe = Sample(timeline, map, content, _ => true);
+        Probe probe = Sample(played, map, content, _ => true);
 
         TestContext.Out.WriteLine(probe.Report);
 
@@ -68,12 +68,12 @@ public sealed class CorpusGroundSurfaceTests
             return;
         }
 
-        DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(Corpus.Demo("rgl-pug-2026-08-10-pov")));
+        PlayedDemo played = PlayedDemo.Build(File.ReadAllBytes(Corpus.Demo("rgl-pug-2026-08-10-pov")));
         byte[] map = File.ReadAllBytes(mapPath);
 
         // **The map it was recorded on, or no verdict.** The locator may hand back a downloaded build of the same name; on
         // another build the floor is elsewhere and the rate means nothing. The demo's MapHash is the engine's own MD5 of it.
-        string recorded = timeline.MapHash is { } hash ? Convert.ToHexString([.. hash]) : "none";
+        string recorded = Corpus.ServerInfo(Corpus.Demo("rgl-pug-2026-08-10-pov"))?.MapHash is { } hash ? Convert.ToHexString([.. hash]) : "none";
         string located = Convert.ToHexString(BspMapChecksum.OfMap(map).Md5);
 
         if (located != recorded)
@@ -82,10 +82,10 @@ public sealed class CorpusGroundSurfaceTests
             return;
         }
 
-        int recorder = timeline.RecorderEntityIndex ?? -1;
+        int recorder = played.RecorderEntityIndex ?? -1;
         GameContent content = GameContent.Open(game, NullLoggerFactory.Instance);
 
-        Probe probe = Sample(timeline, map, content, player => player.EntityIndex == recorder);
+        Probe probe = Sample(played, map, content, player => player.EntityIndex == recorder);
 
         TestContext.Out.WriteLine($"the recorder, entity {recorder}: {probe.Report}");
 
@@ -97,7 +97,7 @@ public sealed class CorpusGroundSurfaceTests
     }
 
     /// <summary>The ground probe and its point-trace control, every 33rd tick, for the grounded living players chosen.</summary>
-    private static Probe Sample(DemoTimeline timeline, byte[] map, GameContent content, Func<ScenePlayer, bool> chosen)
+    private static Probe Sample(PlayedDemo played, byte[] map, GameContent content, Func<ScenePlayer, bool> chosen)
     {
         MapLevel level = MapLevel.Read(map, NullLogger.Instance);
         ImpactDecals decals = ImpactDecals.Load(map, content.Archives, content.Surfaces);
@@ -108,9 +108,9 @@ public sealed class CorpusGroundSurfaceTests
         int struck = 0;
         int agreed = 0;
 
-        for (int tick = timeline.FirstTick; tick < timeline.LastTick; tick += 33)
+        for (int tick = played.FirstTick; tick < played.LastTick; tick += 33)
         {
-            foreach (ScenePlayer player in timeline.PlayersAt(tick))
+            foreach (ScenePlayer player in played.PlayersAt(tick))
             {
                 if (!chosen(player) || !player.IsAlive || ((player.Flags ?? 0) & 1) == 0)
                 {

@@ -8,7 +8,7 @@ public sealed class SceneRoundTimerTests
     [Test]
     public void RoundTimersAt_ATimer_ReadsEveryField()
     {
-        SceneRoundTimer timer = DemoTimeline.Build(SyntheticPlayer.DemoWithRoundTimer(paused: true)).RoundTimersAt(100).ShouldHaveSingleItem();
+        SceneRoundTimer timer = PlayedDemo.Build(SyntheticPlayer.DemoWithRoundTimer(paused: true)).RoundTimersAt(100).ShouldHaveSingleItem();
 
         timer.ShouldBe(new SceneRoundTimer(42)
         {
@@ -31,7 +31,7 @@ public sealed class SceneRoundTimerTests
     [Test]
     public void RulesAt_TheTimePanelsRules_AreRead()
     {
-        SceneGameRules rules = DemoTimeline.Build(SyntheticPlayer.DemoWithRoundTimer(paused: false)).RulesAt(100);
+        SceneGameRules rules = PlayedDemo.Build(SyntheticPlayer.DemoWithRoundTimer(paused: false)).RulesAt(100);
 
         (rules.WaitingForPlayers, rules.Overtime, rules.Setup, rules.StopWatch, rules.GameType, rules.Koth, rules.ShowMatchSummary, rules.TimerToShowInHud)
             .ShouldBe((true, true, true, true, 4, true, true, 42));

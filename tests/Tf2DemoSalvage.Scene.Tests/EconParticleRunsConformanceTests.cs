@@ -162,7 +162,7 @@ public sealed class EconParticleRunsConformanceTests
             .ShouldBeTrue("a later receive restores it");
         EconParticleRuns.FastCull(hat, clearedAt: null, tick: 130).BoneMergeFastCull.ShouldBeTrue("the control: never cleared");
         EconParticleRuns.FastCull(hat, clearedAt: 200, tick: 130).BoneMergeFastCull
-            .ShouldBeTrue("a clear the timeline has not reached, as after a seek back");
+            .ShouldBeTrue("a clear the demo has not reached, as after a seek back");
     }
 
     /// <summary>

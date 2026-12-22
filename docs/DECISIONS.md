@@ -10148,9 +10148,12 @@ the road,, because theres probably a reason valve doesnt do it"* (`docs/memory/a
 - **Open question, not answered:** why Valve does not do it. The client plays a demo forward and cannot see a value
   before it arrives; whether there is a reason beyond that (a team that is genuinely unassigned at first, a class
   chosen after the first sighting) is unknown.
-- **Shape, so the builder stays resumable:** `Backfill` rewrote finished frames after the pass. Now `FirstStatedRoster`
-  records each player's first statement as each frame becomes final (only the last frame is ever replaced), and
-  `TimelineFrames` fills a frame from it when the frame is READ. No frame is rewritten; the table is cloneable.
+- **Shape since D283 (2026-12-21):** the walk ahead (`DemoPlayback.WalkFrame`) records each player's first statement in
+  `FirstStatedRoster`, and `DemoMoments.PlayersInto` fills a drawn player from it. Until the walk has passed the statement
+  the player is drawn as TF2 draws him. The HUD reads the client directly and stays TF2's. Held by
+  `PlayersInto_PlayerEntersBeforeTheirTeamIsStated_ReadsTheFirstStatedTeam`.
+- **The timeline's shape, gone with it:** `Backfill` rewrote finished frames after the pass; then `TimelineFrames` filled a
+  frame from the table when it was read.
 - Output identical: `timeline-fingerprint` hashes unchanged on f12, rgl-pug-2026-08-10-pov and
   movement-test-pov-cp_process. **But the control says that proves little:** with the table disconnected the three
   hashes are ALSO unchanged — none of those demos has a player sighted before a stated team or class — so the fill is
@@ -10722,7 +10725,8 @@ held to a tick, it stays where the tick left it while the eye and the hands move
   once by the particles and the sound, which kept cursors of their own until now. A frame whose effects do not run —
   no trail definition, every CI run — holds the seek for the first frame whose effects do.
 - **The frame-time clamp is the transport's, and it is the engine's** (*read in disassembly* by the coordinator,
-  engine.dll x64 `Host_FilterTime` = FUN_18019ffe0): playing back with `host_timescale` above 0, the frame time is
+  engine.dll x64 `Host_FilterTime` = FUN_18019ffe0 [another build's address; in the build read for B931, 2026-12-09,
+  it is `0x1801a1920`]): playing back with `host_timescale` above 0, the frame time is
   multiplied by the timescale and clamped to at most timescale × 0.1 s; otherwise to [0.001, 0.1] s; `host_framerate`
   above 0 replaces it with a fixed step times the playback timescale. `PlaybackPresenter.Advance` already hands the
   clock `min( elapsed, 0.1 s )` and the clock multiplies by the timescale, so a demo frame advances at most
@@ -12218,6 +12222,22 @@ chosen at run time from the machine's available memory, and a seek skipping forw
 `demo_gototick` skips from the start. The details (what a snapshot holds, how memory is measured, how spacing adapts)
 are still being brainstormed with the owner.
 
+**Q6, speed added (2026-12-13).** Picking option 1 for B940 (snapshots copied off the render thread by a recorder that
+replays the frames recorded), the owner wrote: *"1 i guess, the whole checkpoint system was suppose to be dynamic based
+on memory and speed"*. So the spacing is to be picked from the machine's speed as well as its memory. How speed is
+measured is not stated. The pick of option 1 itself came from a menu with "i guess", so it is recorded as a pick (D183),
+in `docs/RISKS.md` B940.
+
+**Q6, the rule (2026-12-14).** Asked how memory and speed combine, the owner picked from a menu **"Memory sets it, speed
+caps it"**, offered as: the spacing is the shortest the memory budget allows (a share of free memory over the measured
+size of one snapshot, across the demo's length), never under a second; and if replaying one spacing is fast enough for an
+instant seek, it may space wider to save memory. A menu pick with no reasoning of the owner's own (D183). Built as
+`SnapshotSpacing`: `max(1 s, 2 × demo length × largest copy / (a quarter of free memory), a tenth of a second × the
+recorder's replay rate)`, the recorder replaying the very frames a seek back replays; with no free memory, no snapshot
+after the first; and the widest gap a snapshot actually left kept, so a jump spans it. The quarter, the tenth of a second and the 2 (the walk's snapshots and the record's each span the
+demo) are the lead's judgements, not the owner's, and are the numbers to change if he disagrees. What it picks on z1800:
+B940.
+
 ## D284 — a jump forward lands from snapshots a background walk builds ahead of playback (2026-12-09)
 
 **What happened.** Gate phase 2 for D283 failed the transport tests (B930): step 5 runs `DemoPlayback.AdvanceTo` on the
@@ -12333,4 +12353,334 @@ would come from.
 **State left behind.** `Directory.Build.props` reads `0.1.0-beta.72` and `RELEASE-NOTES.md` carries a reviewed beta.72
 block on main, untagged, that describes the demo player and its walk as shipped. No tag until D283 is done; the block
 is rewritten then to say what a beta.71 user sees change.
+
+## D288 — where today's client dropped a feature, the old client that had it is the parity reference (2026-12-12)
+
+**What happened.** D283 group C ported the engine's voice ring from the x64 client of May 2026. That client cannot
+play Speex voice. `bin/x64` ships no `vaudio_speex.dll`, so a `vaudio_speex` init prints "Unable to load voice codec"
+and disables voice (finding 118, round 5). Strict parity with today's client would therefore silence every 2007 to
+2013 demo, and every B441 demo. D246 says parity never removes a feature without asking, so the lead put two questions
+to the owner. Should Speex stay as an addition above the engine, in `docs/ABOVE-VALVE.md`? And if it stays, what
+reference should it follow?
+
+**The owner, 2026-12-12:** *"I mean thats technically still parity with old clients. parity with old clients is still
+parity, but I need to know the difference between what we are doing and what old 32 bit tf2 did"*.
+
+**Decision.**
+- When today's TF2 lacks a feature that an older client had, such as Speex voice, the old client is the parity
+  reference. The feature is parity, so it gets no `docs/ABOVE-VALVE.md` entry.
+- The reference is read from the old client's own binaries: the 32-bit engine and plugins of the era the demo comes
+  from. A build's addresses are named with that build.
+- Before porting, the owner sees a difference table: old client, ours, same or different, and audible effect. For
+  Speex it is finding 118, "Speex against the old 32-bit client". It was read from the build 4604 `engine.dll` and
+  today's 32-bit `vaudio_speex.dll`.
+
+**Why it follows.** This project plays demos of every era (D5, `docs/TIMELINE.md`). The client a demo was recorded
+for is as much Valve's behaviour as today's client is. Today's client is not more correct about a codec it no longer
+loads.
+
+**Addendum, 2026-12-12: the Speex port and B441.** The lead put two more questions to the owner after showing the owner the
+pitch measurement (finding 118, "The measurement, with the file fed"): the 2011 client feeds the codec 11025 samples a
+second, and a 1000 Hz tone played at our 8000 sounds at 726 Hz.
+
+- *Provenance: picked from offered options, not voiced.* To *"Should Speex voice play at 11025 like the old client?"* the
+  owner picked **"Yes, 11025"**. So Speex voice now rings and plays as the build 4604 engine does: at 11025 (the static
+  format `0x10387e30`), each 160-sample frame unresampled, `n - 1` samples a packet from the carry 0.999, a fixed 0.2 s
+  pad (no `voice_buffer_ms`), the fade counted at 11025, a ring of 11025 samples (`0x5622` bytes, `FUN_102ad070`), and
+  each float truncated to a short with no clamp, as the plugin's `DecodeFrame` (`0x10011ea0`) does. Every one of those
+  was read from the 2011 binary or the x86 plugin before the port; the difference table in finding 118 records each
+  against the x64 path.
+- *Provenance: picked from offered options, not voiced.* For Steam SILK inside a `vaudio_speex` stream (B441), the owner
+  picked **"Keep ours, mark above-Valve"**. We keep choosing the decoder by the payload's shape and playing it cleanly.
+  The 2011 client chose by `sv_use_steam_voice`, not by the payload: on, it handed the payload to Steam's
+  `DecompressVoice`, which played it cleanly at 11025; off, it decoded the bytes as Speex frames, which is noise. So only
+  the "off" case is above Valve, and it is in `docs/ABOVE-VALVE.md` with a test.
+- **The rate of the clean SILK, decided from the engine:** 11025 in both cases. Where TF2 played it cleanly, it played
+  it at 11025 (`0x101ac100` passes no rate, and *published, not read:* that Steamworks' `DecompressVoice` gave 11025),
+  and the 2011 client has no other voice rate. Since the rate is the same whichever way the flag was set, the recorded
+  `sv_use_steam_voice` need not be read.
+- Not offered in either question: a choice of which client era to follow per demo. One `vaudio_speex` init means the old
+  client, because today's 64-bit client cannot load the codec at all.
+- *Round 9, the lead's review, not the owner:* which client an init is read under is named by **the init in force when
+  it arrives**. While `vaudio_speex` is in force, the 2011 `Voice_Init` (`0x101abc50`) rule applies: any name deinits,
+  and a name today's client does not know leaves voice off. The voice entchannel follows the same rule (`index + 7`).
+  The lead asked for the rule to be decided and written here; nobody chose between options. Finding 118, round 9.
+- *Round 10, the lead's review, not the owner — replaces the round 9 rule:* the era comes from **the demo itself**, its
+  network protocol, not from the init in force. The lead: "Era should come from the demo itself (header network
+  protocol / build) … not from the init in force". Measured: the 2007, 2011 and March 2013 (protocol 24) engines have
+  no list of names and ship only `vaudio_speex` and `vaudio_miles`; today's x86 and x64 have the list. So below
+  protocol 24 the old rule holds (any name deinits; only those two load); at 24, today's rule. Protocol 24 is the one
+  uncertain value, since it holds both clients. The ring, pad, rate and entchannel stay keyed on `vaudio_speex` as
+  decided above. Finding 118, round 10.
+- *Round 11, the lead's review, not the owner — corrects the entchannel:* Speex stays keyed on the codec at any
+  protocol, because today's client cannot play it. Under the old client's era (protocol 1 to 23), every codec it
+  loads uses `index + 7`, because its channel setup (`FUN_101adc50`) has no codec test. The lead: "under the old-client
+  era (<24) every codec the old client loads uses +7 … so vaudio_miles gets +7". Protocol 0, a demo with no server info,
+  reads as today's client. Finding 118, round 11.
+- *Round 13, the lead's ruling, not the owner — the paint and the entchannel are keyed per demo:* both are the client
+  build's code (the paint loop, and `VoiceSE_StartChannel`: `index + 8` in today's client at `0x18005a670`, `index + 7`
+  in the 2011 one at `FUN_101adc50`), so one decision for the whole demo covers both. A demo is the 2011 client's when
+  its protocol is 1 to 23, or when it carries any `vaudio_speex` init. This applies the owner's D288 words above: where
+  today's client dropped a feature, the old client that had it is the reference. The lead: "Entchannel: yes, follow
+  OldClient. It is the client build's Voice_Init … same as the paint loop, so one per-demo decision covers both".
+  Finding 118, round 13.
+- *Round 13, the lead's ruling, not the owner — a CELT init in a Speex demo keeps playing:* a protocol 24 demo with a
+  `vaudio_celt` init and a `vaudio_speex` init plays as the old client, yet its CELT is still accepted by today's list
+  of names. No real client did that, because the 2011 `Voice_Init` (`0x101abc50`) loads only Speex and Miles. The lead:
+  "keep it. Refusing celt there would silence voice today's client plays (D246: parity never removes a feature)". It
+  is recorded in `docs/ABOVE-VALVE.md` with a test.
+
+## D286 — a precache that arrives mid-match loads in the frame that reads it, as TF2's does (2026-12-12)
+
+**The question** (D283 step 6, group D). TF2 loads a model or sound whose precache string-table entry first arrives
+MID-MATCH (a string-table update after signon) inside the frame that reads that update, so TF2 hitches there. The
+viewer holds the whole recording and could look ahead and load every such entry before the first frame, which would
+be above Valve. Asked which the viewer should do, **the owner picked "Match TF2, hitch"** (a picked option, D183; no
+reasoning was given beyond the standing parity rule, D89).
+
+**A follow-up question, not a decision.** Later the same day the owner asked: *"shouldnt tf2 prechache, all be during
+load too? its literally called a PREchache"*. Answered: almost all of it is; the precache tables are filled at signon,
+before the first frame. The engine still lets a server add an entry mid-match, which reaches the client as a table
+update and is loaded by the table's callback then (finding 118, "Group D, precache"). This decision covers only those
+late entries. How many a real demo carries is measured by the group D probe before anything is built.
+
+**What it changes.**
+- D87 (load at load time) is narrowed, not reversed: every entry present at signon still loads before the first frame.
+  Its reasoning, *"the set is known before the first frame, because the recording already happened"*, is the
+  whole-demo look-ahead this decision declines for the late entries.
+- The source of what loads is the engine's precache tables, as the engine reads them, rather than the timeline's
+  narrower model list (`DemoModels.cs`). That part is the standing parity rule, not this decision.
+
+## D287 — worn items stay loaded before the first frame, above Valve; the load and the draw are still the engine's (2026-12-12)
+
+**The question** (D283 step 6, group D). TF2 loads a worn item's model only when an entity references it, through the
+model loader's queue: one model at a time, at least two frames each, and the entity draws nothing until its model
+is ready (finding 118, "Group D, the worn items"). So in TF2 a hat can appear a moment after its wearer. The viewer
+loads every worn item with the map (`DemoModels.Worn`, `LoadedMap.cs`), so it never shows that pop-in. Asked whether
+to port the queue, **the owner picked "Keep preloading"** (a picked option, D183). Then, in their own words:
+*"if we are already above valve, then keep it, but make sure we are still handeling the actual loading and redering
+like valve"*.
+
+**What it means.**
+- Only the TIMING of a worn item's load is above Valve: it is loaded before the first frame and is never pending.
+  It is a row in `docs/ABOVE-VALVE.md` with a test.
+- Everything else about loading and drawing a worn item follows the engine: which models are dynamic (the
+  `DynamicModels` table and a negative model index), how a model, its materials and its textures are read, and how it
+  is bone-merged and drawn. A parity fix in any of those is still a defect fix, not a question for the owner.
+- D286 is untouched. A late precache-table entry still loads in the frame that reads it.
+
+**And the extra must not become a second structure** — the owner again, straight after: *"like make sure this extra
+isnt going to cost us downt he line, like the timeline stuff did"*. The timeline was an above-Valve convenience that
+grew into a parallel model of the game, and D283 is the cost of taking it out. Today's preload is that same shape:
+`DemoModels.Worn` reads the TIMELINE's props, so it is one of the timeline's readers. So the port is built like this:
+- The engine's dynamic-model loader is ported whole: the records, `AddRef`/`Release`, the queue, the callbacks,
+  `IsDynamicModelLoading`, an entity that draws nothing while pending, and the unload pass.
+- The extra is ONE step on top of it. At level load, every dynamic model the recording will ever register is
+  referenced, finished synchronously, and held by the session. That means the `DynamicModels` table's names AND the
+  client's own registrations, which come from each item's definition through the item schema
+  (`RegisterDynamicModel( name, bClientSide )`). Measured on z1800, the client's own registrations are most worn items
+  (finding 118, "what the tables name"), so the look-ahead is the background walk (D284) collecting item definitions,
+  not the timeline. Because the hold is never released, the unload pass never frees those models, and nothing is ever
+  pending.
+- Taking the extra out is then removing that one step, and the engine's path is already there and already tested.
+  No reader of the timeline is added, and `DemoModels.Worn`'s timeline scan goes when the port lands.
+
+*Correction (review r1 of group D, 2026-12-13; the owner's words above are untouched).* The code as landed before the
+port does read the timeline in two places, and this entry claimed it did not. `DemoModels.Needed` lists the precache
+tables from `DemoTimeline.Precached`, the arrivals the timeline build collects; and `DemoModels.Worn` still scans the
+timeline's props, as the bullet above says it does until the port lands. Both move to the host when the loader port
+lands: the arrivals already reach `HudHeard.Precaches` as the host reads them, which is the loader's input. The
+look-ahead (`ItemLookAhead.Collect`) reads the demo's bytes through the entity decoder, not the timeline.
+
+## D289 — B936's parts that need bones or a new design get their own bugs and branches (2026-12-14)
+
+**What was asked.** B936 was reviewed clean and its suites passed, but the merge hook refused it (D258): RISKS still
+listed five open parts. The lead asked how to handle the two that need bones on the host, which Core's host cannot read
+today: a parent hung on an attachment, and the animating bone-merge override.
+
+**What the owner said.** He picked "Separate bug, merge B936" from the options offered, then added in his own words:
+*"we will be fixing that, but they need their own branches i think"*. Asked which parts that covered, he picked "Bones
+only; small here": the bone parts get their own branches, and the small ones are finished on B936 first. Asked about the
+timeline's own local player, which turned out not to be small, he said: *"wtf does this mean? probably its own bug, seems
+like something we might be able to design around though or optiomize away somehow"*.
+
+**So.** B942 (the attachment) and B943 (the bone-merge override) are filed, each for its own branch, and need a way for
+the host to read a model's bones. B944 (the timeline's player on a paused or not-yet-landed frame) is filed as its own
+bug with no design chosen; the owner's "design around or optimise away" is his thinking aloud, not a decision, so B944
+records it as a lead only. After the lead explained it, he added: *"the timeline shoiuld be coming out for the most part
+isnt it? ... like we were redoing it, thats what we have been building towards, because we fucked it up earlier"*: B944
+needs no timeline fix, and closes as D283 moves the players' remaining timeline frames onto the host. The observer views' eyes and the dead fallback were finished on B936.
+
+**A correction to how the lead works, same day.** *"You are getting in the weeds on the old timeline i think, the reviews
+may have caused that so make sure they know whats going on"*. Review findings about the timeline's own path had grown
+B936; from here every review and implementer brief says the timeline is being replaced (D283), so a timeline-only gap is
+one line pointing at the step that removes it, not work (memory `the-timeline-is-coming-out`).
+
+**Why this does not break D261** (a filed part is not split off to merge): that rule is the lead's; here the owner made
+the split himself, and each split-off part is a bug of its own, filed and open, not a part quietly dropped. The lead
+should have explained the timeline question in plainer words; the owner had to ask what it meant.
+
+**A second correction, 2026-12-18.** Group G step 3's reviews found engine divergences in the host's own prediction, all
+in the first frame after the recorder appears (B958, B959, B960); the lead fixed B959 and had started B958 when the
+owner asked whether the refactor was going well or worth restarting, then said: *"thats all we are supoposd to be doing
+right now, is getting this refactor done and the old timeline BS out"*. The lead first read that as parking the host
+bugs, and the owner corrected it at once: *"like a lot of bugs are because we are running 2 sepereate systems right now.
+dont waste time on shit that doesnt have to do with the refactor. but if these bugs are in the new code, and not the
+old, they do have to be fixed for the refactor"*. So the line is which system the bug is in: a bug in the host (the new
+code) is refactor work and is fixed; a bug only in the old timeline, or one that exists only because both systems run
+side by side, is not worked on, and goes when the timeline does. He then drew the line exactly: *"if the host bug isnt
+a bug the old timeline had, yes. if the bug was also in the old timeline so a new release with the new refactor wont be
+worse than the current release, its fine to file"*. So the test is D285's: would the release be worse. A host bug the
+timeline did not have is fixed before the merge; a host bug the timeline shares is filed. B959 and B958 (the
+timeline ran every first-frame command, the host ran none, the engine runs one a tick; status in `docs/RISKS.md`) are
+new; B960 (no ground-entity rewind)
+the timeline shares, so it is filed.
+
+## D290 — B862's own shots and its weapon-field error check get their own bugs; both block the main merge (2026-12-16)
+
+**What was asked.** B862's weapon census was done: every shipped weapon class is either predicted or refused with its
+reason filed. Two parts B862 names still needed structure the host lacks. Layer 3b, the recorder's own shots drawn and
+heard, needs a shot path on the host, and only the timeline has one (D283's step). The weapon-field error check
+(`PostNetworkDataReceived` over weapon fields) is only faithful for commands predicted whole, and refused commands would
+cause false resets. The lead asked about each, with splitting recommended.
+
+**What the owner said.** He picked "Own bug, merge B862" for the shots and "Own bug, later" for the error check. Then, in
+his own words: *"these are all bugs that need fixed before the actual full main merge and release but, yea just file them
+for now"*.
+
+**So.** B945 (the recorder's own shots) and B946 (the weapon-field error check) are filed as their own bugs, each for its
+own branch. B862 can merge into the D283 branch without them. Both must be fixed before D283's main merge and before any
+release (D285). Like D289, this does not break D261: the owner made the split.
+
+## D291 — B862's remaining weapon refusals get their own bug; it blocks the main merge (2026-12-16)
+
+**What was asked.** B862's prediction structure was done and matched the engine: the positional slots, the counts,
+re-prediction, the error check, and the scripts read at level start. Left were the weapon machine's refusals: about 75
+named paths where the engine predicts and the port runs nothing for that command, so the weapon keeps the networked
+values. Examples: a sniper's zoom, a spy's backstab and disguise, the medigun's heal, a weapon switch, an inspect, a bow's
+draw (`TfWeaponPredictionConformanceTests.Refusal`). Most need two things the host lacks: predicted player conditions
+and world traces. The lead asked whether to file them as their own bug and merge B862, or keep going inside B862 for
+several more days, recommending the first.
+
+**What the owner said.** He picked "Own bug, merge B862 (Recommended)". It was picked from two options I offered; he gave
+no reasoning of his own (D183). *Not offered:* a split by mechanism into a conditions bug, a traces bug, and a switch
+bug. He could ask for that split later. His words under D290, *"these are all bugs that need fixed before the actual full
+main merge and release"*, were about B945 and B946. They are applied here only by analogy, and I treat this bug the
+same way: it blocks D283's main merge and any release (D285).
+
+**So.** B947 holds every refusal in `TfWeaponPredictionConformanceTests.Refusal` that a demo could exercise. B862 merges
+into the D283 branch without it. This does not break D261: the owner made the split.
+
+## D292 — a jump the walk has yet to reach freezes the last frame, as TF2's skip does (2026-12-17)
+
+**What was asked.** D284's second pick drew the timeline's picture of a jump's target while the walk ahead had yet to
+reach it ("timeline until caught up"). Group G deletes the timeline, so that picture goes. The lead offered three
+replacements: freeze the last frame until the jump lands, as TF2 does during `demo_gototick`
+(`CDemoPlayer::SkipToTick`, finding 118); replay from the walk's latest snapshot on a worker thread, holding the old frame
+meanwhile; or replay on the draw thread, which stops the window answering (35 s on `z1800.dem` at worst). The first was
+recommended.
+
+**What the owner said.** He picked "Freeze, like TF2 (Recommended)". It was picked from the menu, with no reasoning of his
+own (D183). *Not offered:* how long the freeze lasts on a long match early in its walk, which nobody has measured.
+
+**So.** It supersedes D284's "timeline until caught up". While a jump waits on the walk, every reader draws the host's
+last landed frame, and the jump lands from the walk's snapshot once the walk passes the target. D284's waiting rules
+(which jumps wait, which land at once) are unchanged.
+
+**Where it lands** (the lead's call, not the owner's). A first attempt in group G's step 1 had each reader draw the held
+frame while the frame still showed the target tick; review 1 found the HUD's events, two camera caches, the corpses and
+the rosters all broken by it, one at a time (B944). The freeze therefore comes with the seek path, which owns the tick a
+frame shows: the frame shows the held frame's own tick until the jump lands. Until then D284's timeline stands.
+*Landed* in group G step 2a (2026-12-17): a spread seek waits to begin while its jump would wait, its frames the tick
+shown last as paused frames (RISKS B944, finding 118). A seek wanted in one call waits for the
+walk instead (2026-12-20, finding 118).
+
+## D293 — correction: the prop tracks are built once, from the host's one walk, not by two feeds (2026-12-17)
+
+**What was asked.** Group G step 2b moved the prop tracks' client state into one object, `PropFeed` (finding 118, "the
+facts are a state machine"). The lead's report said "one feed object both paths use": the timeline's builder filling
+one, and the host's walker filling a second, while the checkpoint pass poses on a third decode of its own.
+
+**What the owner said.** *"anything we build should be built once, not in multiple places, single responsibility, is the
+very first letter in SOLID"*, and then, quoting the report's "one feed object both paths use": *"i just saw that, thats
+why i said that."* So the objection is to both paths running the feed, not only to two copies of its rules. And then:
+*"that rule was already a thing, we have been building SOLID and MVP, its inherent to the design."* This entry is not a
+new rule. It records a plan of the lead's that broke the standing one (single responsibility, DRY: the global
+`CLAUDE.md`), and the correction.
+
+**So.** A piece of state has one builder. The prop and player tracks are recorded once, from the host's own decode of
+each packet, during D284's one walk of the recording; the timeline's builder stops decoding packets for them, and the
+checkpoint pass stops decoding a timeline of its own. A second build that exists today is a defect to delete, not a
+design to keep, and no step may add one: the host's `_creationModels` beside `TfWeaponModels`' creation models, and the
+timeline's and the pass's whole decodes beside the walk's, are deleted in the change that moves their consumers.
+
+## D294 — the seek checkpoints are posed on a second thread that follows the walk, not on the walk itself (2026-12-17)
+
+**The question.** Group G step 2 removes the checkpoint pass's own decode (D293) by posing the seek checkpoints from
+D284's walk. Measured on f12 (finding 118, step 1): the walk alone reaches the end in 97.3 s; posing the scene costs
+about 503 s more. Posed on the walk's own thread, a jump the walk has yet to reach (D292 freezes it) would wait up to
+about 600 s instead of about 97 s.
+
+**Provenance: picked from two options the lead offered**, not voiced. Offered: one walk does both (one thread, the long
+wait), or a second thread poses from the walk's frames (one decode, the walk keeps its pace, checkpoints still done
+about 503 s in). Not offered: making the posing itself cheaper, which is the other way to shorten the wait and stays
+open beside this choice. The owner picked the second thread.
+
+**So.** The walk decodes once and publishes each frame; a posing thread follows it, never drives it, and fills
+`SceneCheckpoints` as today. Nothing decodes the recording a second time for the checkpoints.
+
+**Landed in two parts.** Step 2 (2026-12-17) removes the second decode: the pass reads the window's own timeline through
+`DemoTimeline.NewReader()`, a reader with its own sampling state over the same tracks, and each track keeps what the build
+said of its model per tick so two readers at different ticks read each its own model (finding 118). It still poses from
+the first tick on its own, not after the walk; following the walk is step 3's, when the recording is the walk's.
+
+## D295 — the items move to the host before step 3b+3c, not in step 4 (2026-12-18)
+
+**The question.** On 2026-12-18 the owner chose to fold the provider list, the vision flags and the weapon models into
+step 4, with the host's prediction taking the recorder's items from the timeline until then (finding 118). Once the rest
+of prediction had moved onto the host, step 3c (the walk builds the timeline) met that choice: during the walk no
+finished timeline exists for the walk's own prediction to read the items from.
+
+**Provenance: picked from two options the lead offered**, not voiced. Offered: move the items now, before 3b+3c, so
+prediction reads them from the host (the lead's recommendation), or keep them on the timeline and have prediction read
+the timeline being built, up to the tick already walked, as a bridge step 4 deletes. The owner picked moving them now.
+No reason was given beyond the pick.
+
+**So.** The provider list (`VisionStep`), the vision flags and the weapon model choices that read them move to the host
+as one piece, with their consumers, before 3b+3c. One builder per piece of state still holds (D293): the timeline stops
+building them when the host does. This reverses the order, not the scope, of the earlier choice.
+
+**Correction, same day: the question should not have been his.** The owner: *"they are not really my decisions, you have
+the rules and what is the problem, I shouldn't be having to make minuscule decisions that I really am not sure of"*, and
+earlier, *"the point is to get the design to valve"*. The standing rules settle the order: the engine keeps the items on
+its entities (D89), one builder per piece of state (D293), the timeline goes (D283). The outcome is the same; the
+provenance is the lead's, from those rules, not a pick. Order-of-work and structure questions go to the rules, not to him
+(`docs/memory/the-valve-design-is-the-point.md`).
+
+**Addendum, same day: a timeline workaround is deleted, not ported.** The owner asked whether this is the right
+refactoring. The lead answered that it is, and named the one way it would go wrong: carrying the timeline's workarounds
+onto the host. The owner: *"ok good, lets go and make note of that stuff so you don't forget it"*. In force:
+
+- The vision code's replay layer (`ConVarPlayback`, `VisionRenders`, `LocalVisionHistory`'s per-render replay, the
+  per-read input record) exists only because the timeline is built ahead of time and cannot know the watcher's frames
+  (B882). The host draws its own frames, as the engine's client does, so that layer is deleted with its readers, not
+  moved onto the host. The host's flags are its `VisionStep`'s at its own frame, and a weapon's model is translated at
+  its own update with the flags and `tf_spectate_pyrovision` of that frame, as `UpdateModelIndex` does.
+- Running both systems is an interim state only. Each timeline builder goes as soon as its readers read the host, and
+  group G merges whole (D261), so no release carries both.
+- The test for every next step: does the host now hold the state where the engine's client holds it, and did the
+  timeline's copy of it go? Something that keeps the timeline's shape, but now on the host, is the wrong turn.
+
+## D296 — the checkpoint pass is deleted: D271, D272 and D294 are superseded (2026-12-21)
+
+**What changed.** D271 (draw approximately, then snap), D272 (the pass culls with the demo's own camera) and D294 (a second
+thread poses the checkpoints) each answered a question about one machine: a background pass that posed the whole recording,
+because the state a seek needs was kept by the view. That state is now the host's, which a snapshot copies whole, so there
+is nothing left to pose ahead of time and the machine is gone (finding 118).
+
+**Provenance: the lead's, from the standing rules**, not a pick: one builder per piece of state (D293), state where the
+engine's client keeps it (D89, D283), and a timeline workaround is deleted, not ported (D295).
+
+**What still holds.** D270: a seek draws what playing there draws. D292: a jump the walk has yet to reach freezes the last
+frame, which is what stands where D271's approximate frame stood. D275: the HUD hears its whole reach.
 

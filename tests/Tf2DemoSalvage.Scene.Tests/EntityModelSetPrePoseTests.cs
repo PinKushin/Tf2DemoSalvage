@@ -240,7 +240,7 @@ public sealed class EntityModelSetPrePoseTests
             Skinned: SyntheticSkinnedModel.WithBones(bones));
 
     internal static SceneProp Prop(string model, int entity, float x = 0f, float yaw = 0f, int? attachedTo = null) =>
-        new(entity, model, ScenePropTrack.Classify(model), new ScenePose { X = x, Yaw = yaw, Scale = 1f }, attachedTo);
+        new(entity, model, SceneMath.Classify(model), new ScenePose { X = x, Yaw = yaw, Scale = 1f }, attachedTo);
 
     /// <summary>Every bone float's bits, so a difference in the last place fails.</summary>
     private static int[] Bytes(IReadOnlyList<float[]>? bones) =>

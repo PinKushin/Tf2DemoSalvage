@@ -51,14 +51,41 @@ public readonly record struct SceneEffectDispatch(
     /// <summary>Its 1-based place among every temp entity the demo carried — `CL_FireEvents`' order (B505); 0 when unknown.</summary>
     public int TempEntity { get; init; }
 
-    /// <summary>Whether it came reliably (a zero count), which a demo skip still queues (B504).</summary>
-    public bool Reliable { get; init; }
-
     /// <summary>`m_flMagnitude`, 0 unless sent — what `ShakeRopes` shakes by (`c_rope.cpp:860`, B478).</summary>
     public float Magnitude { get; init; }
 
     /// <summary>`m_flRadius`, 0 unless sent — how far `ShakeRopes` reaches (`c_rope.cpp:859`, B478).</summary>
     public float Radius { get; init; }
+
+    /// <summary>
+    /// For an `"Impact"` on an entity the host fired, the struck entity as `ImpactCallback` read it then
+    /// (<see cref="StruckEntity.Of"/>); null where the client had no entity at that index — the callback returns
+    /// (`tf_fx_impacts.cpp:32`) — and for every other dispatch.
+    /// </summary>
+    public StruckEntity? Struck { get; init; }
+
+    /// <summary>The playback tick of the host frame that fired it (<see cref="SceneExplosion.FrameTick"/>).</summary>
+    public int? FrameTick { get; init; }
+}
+
+/// <summary>What `ImpactCallback` reads of the entity an `"Impact"` names, as it fires (`tf_fx_impacts.cpp:30-49`).</summary>
+/// <param name="Team">`GetTeamNumber()`.</param>
+/// <param name="DisguiseTeam">`GetDisguiseTeam()` for a player `InCond( TF_COND_DISGUISED )`; null for anyone else, whom it never asks.</param>
+public readonly record struct StruckEntity(int Team, int? DisguiseTeam)
+{
+    /// <summary>The struck entity's state, or null when the client has none at that index.</summary>
+    /// <param name="entity">The client's entity at the dispatch's `entindex`, or null.</param>
+    /// <returns>The state, or null.</returns>
+    public static StruckEntity? Of(ClientEntity? entity)
+    {
+        if (entity is null)
+        {
+            return null;
+        }
+
+        return new StruckEntity(
+            entity.Team, entity.IsPlayer && entity.Conditions.Has(PlayerConditions.Disguised) ? entity.DisguiseTeam : null);
+    }
 }
 
 /// <summary>Every `CTEEffectDispatch` a demo carries, in fire order, and the table naming them (B415).</summary>
@@ -77,10 +104,41 @@ public sealed class EffectDispatchFeed
     /// <summary>The string table <c>m_iEffectName</c> points into.</summary>
     public const string TableName = "EffectDispatch";
 
+    /// <summary>The effect name `CBaseEntity::ImpactTrace` dispatches.</summary>
+    public const string ImpactName = "Impact";
+
+    /// <summary>`PARTICLE_DISPATCH_FROM_ENTITY`, particle_parse.h:37.</summary>
+    private const int FromEntity = 1 << 0;
+
+    /// <summary>`PARTICLE_DISPATCH_RESET_PARTICLES`, particle_parse.h:38.</summary>
+    private const int ResetParticles = 1 << 1;
+
     private readonly ChunkedList<SceneEffectDispatch> _effects = [];
+
+    private readonly ChunkedList<int?> _stops = [];
+
+    /// <summary>Each entity's owned `"ParticleEffect"` dispatches not yet stopped, by index: what its `ParticleProp()` holds.</summary>
+    private readonly Dictionary<int, List<int>> _running = [];
 
     /// <summary>Every dispatch, in tick order.</summary>
     public IReadOnlyList<SceneEffectDispatch> All => _effects;
+
+    /// <summary>
+    /// Each dispatch's stop tick as the client has met it so far, by index: null while nothing has stopped it, and for every
+    /// dispatch but an entity's own `"ParticleEffect"`.
+    /// </summary>
+    /// <remarks>
+    /// <code>
+    /// // particle_parse.cpp:500-519  StopParticleEffects( pEntity ) → DispatchEffect( "ParticleEffectStop", data )
+    /// // c_particle_system.cpp:269   ParticleEffectStopCallback: pEnt->ParticleProp()->StopEmission()   — every effect it owns
+    /// // c_particle_system.cpp:193   PARTICLE_DISPATCH_RESET_PARTICLES: StopEmission() before Create
+    /// </code>
+    /// **The owner's deletion ends them too** (<see cref="StopEmission"/>, which the host calls as it deletes), and an index
+    /// used again after it is another entity, whose stops are not these. Dormancy is not a stop: it hides the effect
+    /// (`OwnerSetDormantTo`). An effect from no entity is `CNewParticleEffect::Create( NULL, … )`, nobody's to stop. A stop
+    /// is written when it happens, never in advance: a frame reads only stops at or before its own tick.
+    /// </remarks>
+    public IReadOnlyList<int?> Stops => _stops;
 
     /// <summary>The <c>EffectDispatch</c> table: an effect's name by its index.</summary>
     public NameTable Names { get; } = new();
@@ -96,10 +154,17 @@ public sealed class EffectDispatchFeed
     /// <param name="effect">The decoded effect.</param>
     /// <param name="tick">The tick its packet arrived on.</param>
     /// <param name="tempEntity">Its place among all the demo's temp entities, or 0.</param>
-    /// <param name="reliable">Whether it came reliably.</param>
+    /// <param name="frameTick">The firing host frame's playback tick, or null off the host.</param>
+    /// <param name="entity">The host's client entity at an index, read for an `"Impact"` on an entity; null off the host.</param>
     /// <returns><c>true</c> when it was a dispatch and was recorded.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public bool Record(string className, DecodedTempEntity effect, int tick, int tempEntity = 0, bool reliable = false)
+    public bool Record(
+        string className,
+        DecodedTempEntity effect,
+        int tick,
+        int tempEntity = 0,
+        int? frameTick = null,
+        Func<int, ClientEntity?>? entity = null)
     {
         ArgumentNullException.ThrowIfNull(className);
         ArgumentNullException.ThrowIfNull(effect);
@@ -109,6 +174,62 @@ public sealed class EffectDispatchFeed
             return false;
         }
 
+        SceneEffectDispatch dispatch = Decode(effect, tick) with { TempEntity = tempEntity, FrameTick = frameTick };
+        string? name = Names.Name(dispatch.Name);
+
+        if (entity is not null && dispatch.Entity > 0 && string.Equals(name, ImpactName, StringComparison.Ordinal))
+        {
+            dispatch = dispatch with { Struck = StruckEntity.Of(entity(dispatch.Entity)) };
+        }
+
+        if (string.Equals(name, "ParticleEffectStop", StringComparison.Ordinal) ||
+            (string.Equals(name, "ParticleEffect", StringComparison.Ordinal) && (dispatch.Flags & (FromEntity | ResetParticles)) == (FromEntity | ResetParticles)))
+        {
+            StopEmission(dispatch.Entity, tick);
+        }
+
+        _effects.Add(dispatch);
+        _stops.Add(null);
+
+        if (string.Equals(name, "ParticleEffect", StringComparison.Ordinal) && (dispatch.Flags & FromEntity) != 0)
+        {
+            if (!_running.TryGetValue(dispatch.Entity, out List<int>? running))
+            {
+                _running[dispatch.Entity] = running = [];
+            }
+
+            running.Add(_effects.Count - 1);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// `ParticleProp()->StopEmission()`: stops every effect the entity at this index still runs, at this tick — a stop sent
+    /// to it, or its deletion.
+    /// </summary>
+    /// <param name="entity">The entity's index.</param>
+    /// <param name="tick">The tick it stopped on.</param>
+    public void StopEmission(int entity, int tick)
+    {
+        if (_running.Remove(entity, out List<int>? running))
+        {
+            foreach (int index in running)
+            {
+                _stops[index] = tick;
+            }
+        }
+    }
+
+    /// <summary>One `CTEEffectDispatch` as a dispatch.</summary>
+    /// <param name="effect">The decoded effect.</param>
+    /// <param name="tick">The tick it fires on.</param>
+    /// <returns>The dispatch.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="effect"/> is null.</exception>
+    public static SceneEffectDispatch Decode(DecodedTempEntity effect, int tick)
+    {
+        ArgumentNullException.ThrowIfNull(effect);
+
         Fields fields = new();
 
         foreach (DecodedProperty property in effect.State)
@@ -116,9 +237,7 @@ public sealed class EffectDispatchFeed
             fields.Read(property.Definition.Property.Name, property.Value);
         }
 
-        _effects.Add(fields.At(tick) with { TempEntity = tempEntity, Reliable = reliable });
-
-        return true;
+        return fields.At(tick);
     }
 
     /// <summary>The fields as they arrive, starting from zero through each proxy.</summary>

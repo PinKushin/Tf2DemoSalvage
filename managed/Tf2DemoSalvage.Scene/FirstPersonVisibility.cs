@@ -30,7 +30,7 @@ namespace Tf2DemoSalvage.Scene;
 public static class FirstPersonVisibility
 {
     /// <summary>Filters a scene for the camera being inside a player.</summary>
-    /// <param name="scene">Everything the timeline says exists at this tick.</param>
+    /// <param name="scene">Everything the host says exists at this tick.</param>
     /// <param name="viewed">
     /// The entity whose eyes the camera is in, or <c>null</c> for every other camera mode.
     /// </param>

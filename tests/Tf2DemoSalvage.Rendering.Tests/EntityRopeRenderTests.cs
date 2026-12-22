@@ -12,7 +12,7 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 
 /// <summary>A <c>C_RopeKeyframe</c> as a recording networks it, hung and drawn by the real renderer (B477).</summary>
 /// <remarks>
-/// **The output-level half of `EntityRopesConformanceTests`**, through the chain the viewer runs after the timeline: the
+/// **The output-level half of `EntityRopesConformanceTests`**, through the chain the viewer runs after the demo: the
 /// map load reading <c>cable/cable</c> and its <c>_back</c> from the install, <see cref="EntityRopes.Build"/> hanging the
 /// rope, and <see cref="OffscreenTarget.DrawSprites"/>.
 ///

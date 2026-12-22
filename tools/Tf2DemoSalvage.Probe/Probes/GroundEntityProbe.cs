@@ -5,10 +5,11 @@ using System.IO;
 using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
-/// <summary>Each player's `GetGroundEntity()` as the timeline resolves it, tick by tick (B768).</summary>
+/// <summary>Each player's `GetGroundEntity()` as the demo resolves it, tick by tick (B768).</summary>
 /// <remarks>
 /// **The question B768 turns on.** `m_hGroundEntity` is in `DT_LocalPlayerExclusive` (player.cpp:8117-8138), sent to the
 /// player himself, and `C_TFPlayer::BuildTransformations` dips a crouching player whose `GetGroundEntity()` is NULL
@@ -27,7 +28,7 @@ public sealed class GroundEntityProbe : IProbe
 
     /// <inheritdoc/>
     public string Summary =>
-        "per player, the resolved ground entity the timeline holds each tick, recorder marked: ground-entity <demo>";
+        "per player, the resolved ground entity the demo holds each tick, recorder marked: ground-entity <demo>";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -47,12 +48,12 @@ public sealed class GroundEntityProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
         Dictionary<(int Index, int Serial), (int Held, int None, HashSet<int> Values)> players = [];
 
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick++)
+        for (int tick = played.FirstTick; tick <= played.LastTick; tick++)
         {
-            foreach (ScenePlayer player in timeline.PlayersAt(tick))
+            foreach (ScenePlayer player in played.PlayersAt(tick))
             {
                 (int, int) key = (player.EntityIndex, player.SerialNumber);
                 (int Held, int None, HashSet<int> Values) seen = players.TryGetValue(key, out (int, int, HashSet<int>) was) ? was : (0, 0, []);
@@ -73,13 +74,13 @@ public sealed class GroundEntityProbe : IProbe
 
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"{Path.GetFileName(path)}: recorder entity {timeline.RecorderEntityIndex?.ToString(CultureInfo.InvariantCulture) ?? "none"}"));
+            $"{Path.GetFileName(path)}: recorder entity {played.RecorderEntityIndex?.ToString(CultureInfo.InvariantCulture) ?? "none"}"));
 
         foreach (((int index, int serial), (int held, int none, HashSet<int> values)) in players.OrderBy(pair => pair.Key))
         {
             output.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
-                $"  player {index,3}/{serial,-4}{(timeline.RecorderEntityIndex == index ? " RECORDER" : "         ")}  " +
+                $"  player {index,3}/{serial,-4}{(played.RecorderEntityIndex == index ? " RECORDER" : "         ")}  " +
                 $"ground held {held,6} ticks, none {none,6}; values {string.Join(' ', values.Order().Take(8))}"));
         }
     }

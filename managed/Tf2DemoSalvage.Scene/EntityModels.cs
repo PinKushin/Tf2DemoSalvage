@@ -9,25 +9,6 @@ using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
 
-/// <summary>One animation event an entity's cycle crossed this frame.</summary>
-/// <param name="EntityIndex">Whose animation fired it.</param>
-/// <param name="Event">The event, as the model declares it.</param>
-/// <param name="Origin">Where that entity stands, which is where the engine plays it from.</param>
-/// <param name="Sequence">The sequence the walk crossed it in.</param>
-/// <param name="Cycle">The cycle the walk reached this frame.</param>
-/// <remarks>
-/// **<c>FireEvent( GetAbsOrigin(), GetAbsAngles(), event, options )</c>** — the engine hands the
-/// handler the entity's place along with the event, and for <c>AE_CL_PLAYSOUND</c> that is the
-/// position the sound is emitted at when the model has no attachments
-/// (<c>c_baseanimating.cpp:3988</c>).
-/// </remarks>
-public readonly record struct FiredAnimationEvent(
-    int EntityIndex,
-    StudioEvent Event,
-    (float X, float Y, float Z) Origin,
-    int Sequence = -1,
-    float Cycle = 0f);
-
 /// <summary>One model to draw, where it stands, and the light reaching it.</summary>
 /// <param name="ModelPath">Which packed model to draw.</param>
 /// <param name="Matrix">Sixteen floats, row major, for the shader's model constant.</param>
@@ -114,6 +95,7 @@ public readonly record struct FiredAnimationEvent(
 /// <param name="Flex">The face's position and normal deltas per buffer vertex, or null (B513).</param>
 /// <param name="FlexRange">The slots of <paramref name="Flex"/> a flex can move, or null for all of them (B597).</param>
 /// <param name="DecalLight">The light its decals draw with, or null for the model's own (B642).</param>
+/// <param name="Decals">The decals its model holds, as the pose found them, or null for none (B415).</param>
 /// <param name="OutsideMainView">Posed for a water view alone, which no main or sky view draws (B711).</param>
 /// <param name="Face">The eye and teeth shaders' values, or null (B725).</param>
 /// <param name="WeaponSkin">The war paint a <c>WeaponSkin</c> proxy binds as <c>$basetexture</c>, or null (B754).</param>
@@ -269,6 +251,9 @@ public readonly record struct ModelInstance(
     // (`0x1800f1bd0`, `0x1800eb5e0`). Null for everything else, and for a prop holding no decal: the decals take `Light`,
     // `Sun` and `Locals`. A reference, so the struct copied on every sort and add grows by a pointer, not by the light.
     DecalLighting? DecalLight = null,
+
+    // **The decals its model holds, drawn after it with its bones** (B415), as the pose found them; null for none.
+    PlacedModelDecals? Decals = null,
 
     // **Posed for a water view alone** (B711): no main or sky view collated it, so neither draws it; the water views that did
     // list it in `EntityModelSet.WaterEntries`.
@@ -485,7 +470,7 @@ public sealed partial class EntityModelSet : Hud.IMdlCache, IPosedEntities
             return null;
         }
 
-        _loadOne[0] = new SceneProp(0, path, ScenePropTrack.Classify(path), default);
+        _loadOne[0] = new SceneProp(0, path, SceneMath.Classify(path), default);
 
         // A path the packer refuses (no studio model, `CanDraw`) never reaches `_byModel`: remembered apart, so the next
         // paint's ask is answered above (review 16 item 2) and it is not counted as a model (review 18 item 6).
@@ -1011,9 +996,6 @@ public sealed partial class EntityModelSet : Hud.IMdlCache, IPosedEntities
     /// <summary>What per-prop reporting has cost, ever.</summary>
     public long ReportTicks { get; set; }
 
-    /// <summary>How much of <see cref="ReportTicks"/> was spent inside the log sink.</summary>
-    public long ReportLogTicks => _reports.LogTicks;
-
     /// <summary>What sampling light for WORN items has cost, ever — the uncached path.</summary>
     /// <remarks>
     /// **Valve has both halves of this and we have one.** `m_hLightingOrigin` makes an entity take
@@ -1113,24 +1095,8 @@ public sealed partial class EntityModelSet : Hud.IMdlCache, IPosedEntities
     /// </remarks>
     private readonly Dictionary<int, string> _entityModels = [];
 
-    /// <summary>Which model each entity was last reported to <see cref="ModelResolved"/> for, skinned or baked (B726).</summary>
-    private readonly Dictionary<int, string> _resolvedModels = [];
-
-    /// <summary>Each entity's outgoing sequences, still fading — Valve's animation queue.</summary>
-    /// <remarks>
-    /// **`CSequenceTransitioner`, which the engine keeps ON the entity**
-    /// (`C_BaseAnimating::m_SequenceTransitioner`), so this does too. Without it every sequence
-    /// change is a cut: a player who stops running snaps from the run pose to the idle in one
-    /// frame, and a door that starts opening jumps to its first frame.
-    ///
-    /// **A list rather than one entry, because Valve's is a queue.** Two changes inside one fade
-    /// window leave two sequences fading at once, and dropping the older would make a fast
-    /// direction change snap in a way a slow one does not.
-    /// </remarks>
-    private readonly Dictionary<int, List<FadingSequence>> _transitions = [];
-
-    /// <summary>Each entity's duck-jump interpolation, which is state across frames (B314).</summary>
-    private readonly Dictionary<int, DuckJump> _duckJumps = [];
+    /// <summary>Each entity's `m_SequenceTransitioner`, as its last bone setup here left it (B880).</summary>
+    private readonly Dictionary<int, SequenceTransitioner> _transitions = [];
 
     /// <summary>How much shorter TF2's crouch hull is than its standing one, in units.</summary>
     /// <remarks>
@@ -1140,27 +1106,6 @@ public sealed partial class EntityModelSet : Hud.IMdlCache, IPosedEntities
     /// whole vector and subtracts it; only this component is ever non-zero.
     /// </remarks>
     private const float DuckHullDifference = 20f;
-
-    /// <summary>One sequence an entity has left, still contributing while it fades.</summary>
-    /// <param name="Sequence">The sequence being left.</param>
-    /// <param name="Cycle">Where its cycle stood when it stopped being current.</param>
-    /// <param name="LeftAtSeconds">Demo time at that moment — Valve's <c>m_flLayerAnimtime</c>.</param>
-    /// <param name="FadeOutSeconds">
-    /// How long it has to fade, <c>MIN( prevseqdesc.fadeouttime, seqdesc.fadeintime )</c>.
-    /// </param>
-    /// <param name="PlaybackRate">Its rate, so it keeps advancing while it fades.</param>
-    /// <remarks>
-    /// **It keeps PLAYING while it fades**, which is easy to miss:
-    /// `MaintainSequenceTransitions` advances the outgoing cycle by
-    /// `dt * m_flPlaybackRate * GetSequenceCycleRate( … )` before accumulating it
-    /// (`c_baseanimating.cpp:1853`). Freezing it instead would blend toward a still frame.
-    /// </remarks>
-    private readonly record struct FadingSequence(
-        int Sequence,
-        float Cycle,
-        double LeftAtSeconds,
-        float FadeOutSeconds,
-        float PlaybackRate);
 
     /// <summary>Which frame the bone caches belong to; advanced once per call.</summary>
     private readonly BoneFrameCounter _boneFrames = new();

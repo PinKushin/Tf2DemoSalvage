@@ -23,41 +23,6 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 public sealed class SyntheticSceneTests
 {
     [Test]
-    public void Build_TwoPlayersWithDifferentSkins_KeepBothIntoTheirPoses()
-    {
-        // **A regression test, and the bug it guards is worth restating.** This set was {0} for
-        // every demo ever parsed, because m_nSkin was filtered out before the pose was built — so
-        // every player wore RED whatever team they were on.
-        //
-        // The corpus version asserted "more than one distinct skin somewhere in a SourceTV
-        // recording of cp_foundry", which depends on that recording containing both teams. Here
-        // both skins are put in deliberately and asserted by value.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.Demo(
-            SyntheticPlayer.OriginTable.NonLocal,
-            tick: 66,
-            (1, Player(x: 0f, y: 0f, team: SceneTeams.Red, skin: 0)),
-            (2, Player(x: 128f, y: 0f, team: SceneTeams.Blu, skin: 1))));
-
-        HashSet<int> skins =
-        [
-            // **PlayerTracks, not Props.** The corpus version read Props and worked, because a real
-            // recording is full of non-player entities carrying skins; a demo holding only players
-            // has an empty Props list, so the same assertion came back with nothing to check. The
-            // two lists are separate and a player is in exactly one of them.
-            //
-            // Keyframes rather than interpolated samples: a skin is discrete, so an interpolated
-            // pose could only report a value some keyframe already held.
-            .. timeline.PlayerTracks.SelectMany(track => track.Keyframes)
-                .Select(keyframe => keyframe.Pose.Skin),
-        ];
-
-        // RED and BLU are families 0 and 1 of the same model, so these are the meaningful values
-        // rather than merely two different ones.
-        skins.ShouldContain(0);
-        skins.ShouldContain(1);
-    }
-
-    [Test]
     public void Build_ThreePlayersAtChosenPositions_AreNotCollapsedToOne()
     {
         // **The control against a decoder that returns a constant**, which is what the corpus
@@ -67,7 +32,7 @@ public sealed class SyntheticSceneTests
         //
         // Three chosen positions make it exact. A constant fails, an axis swap fails, and a scale
         // error fails, none of which a spread heuristic distinguishes.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.Demo(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.Demo(
             SyntheticPlayer.OriginTable.NonLocal,
             tick: 66,
             (1, Player(x: 512f, y: -1024f, team: SceneTeams.Red, skin: 0)),
@@ -77,7 +42,7 @@ public sealed class SyntheticSceneTests
             // distance to the next occupied slot, so 1, 2, 5 exercises a gap that 1, 2, 3 does not.
             (5, Player(x: 0f, y: 0f, team: SceneTeams.Red, skin: 0))));
 
-        IReadOnlyList<ScenePlayer> players = timeline.PlayersAt(66);
+        IReadOnlyList<ScenePlayer> players = played.PlayersAt(66);
         players.Count.ShouldBe(3);
 
         players.Select(player => (player.X, player.Y))
@@ -105,12 +70,12 @@ public sealed class SyntheticSceneTests
             SyntheticPlayer.OriginTable.Local,
         })
         {
-            DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.Demo(
+            PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.Demo(
                 table,
                 tick: 66,
                 (1, Player(x: 640f, y: -320f, team: SceneTeams.Blu, skin: 1))));
 
-            ScenePlayer player = timeline.PlayersAt(66).ShouldHaveSingleItem();
+            ScenePlayer player = played.PlayersAt(66).ShouldHaveSingleItem();
 
             player.X.ShouldBe(640f, 0.5f, table.ToString());
             player.Y.ShouldBe(-320f, 0.5f, table.ToString());

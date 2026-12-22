@@ -39,12 +39,12 @@ public sealed class CorpusModelLightAverageTests
     [Test]
     public void Instances_AlongARealWalkThroughARealMap_DrawTheEnginesRecurrenceOverTheRawStates()
     {
-        (MapAssets assets, MapLevel level, DemoTimeline timeline) = Load();
-        Walk averaged = Run(assets, level, timeline, true);
-        Walk control = Run(assets, level, timeline, false);
+        (MapAssets assets, MapLevel level, PlayedDemo played) = Load();
+        Walk averaged = Run(assets, level, played, true);
+        Walk control = Run(assets, level, played, false);
 
         // This spectator never stands in the sun (0 of 17,494 draws), so the same walk again, up in the map's own sky.
-        Walk sunlit = Run(assets, level, timeline, true, SunlitHeight);
+        Walk sunlit = Run(assets, level, played, true, SunlitHeight);
 
         TestContext.Out.WriteLine($"sunlit: {sunlit}");
         sunlit.Suns.ShouldBeGreaterThan(0, "the walk up there must reach the sun");
@@ -70,9 +70,9 @@ public sealed class CorpusModelLightAverageTests
     [Test]
     public void Pose_AlongARealWalkAtWorldLightsOfOne_DrawsOneLampAndFoldsTheRestIntoTheCube()
     {
-        (MapAssets assets, MapLevel level, DemoTimeline timeline) = Load();
-        (int oneMost, int oneDraws, float oneCube) = SceneWalk(assets, level, timeline, 1);
-        (int fourMost, int fourDraws, float fourCube) = SceneWalk(assets, level, timeline, 4);
+        (MapAssets assets, MapLevel level, PlayedDemo played) = Load();
+        (int oneMost, int oneDraws, float oneCube) = SceneWalk(assets, level, played, 1);
+        (int fourMost, int fourDraws, float fourCube) = SceneWalk(assets, level, played, 4);
 
         TestContext.Out.WriteLine($"one: most {oneMost}, draws {oneDraws}, cube {oneCube:0.0}; four: most {fourMost}, draws {fourDraws}, cube {fourCube:0.0}");
 
@@ -116,23 +116,23 @@ public sealed class CorpusModelLightAverageTests
         instance.Locals.ShouldNotBeNull().Count.ShouldBe(LocalLights.MaximumLocalLights - 1, "the sun holds the fourth slot");
     }
 
-    private static (int MostLamps, int Draws, float Cube) SceneWalk(MapAssets assets, MapLevel level, DemoTimeline timeline, int worldLights)
+    private static (int MostLamps, int Draws, float Cube) SceneWalk(MapAssets assets, MapLevel level, PlayedDemo played, int worldLights)
     {
         LevelLighting lighting = LevelLighting.From(level, NullLogger.Instance, find: null);
         EntityModelSet models = new() { Geometry = assets.Geometry };
         MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance) { Lighting = lighting };
         SceneProp stands = assets.StaticModels[0] with { EntityIndex = Walker };
         List<ScenePlayer> players = [];
-        int recorder = timeline.RecorderEntityIndex ?? throw new InvalidOperationException("a point-of-view demo has a recorder");
+        int recorder = played.RecorderEntityIndex ?? throw new InvalidOperationException("a point-of-view demo has a recorder");
         int most = 0;
         int draws = 0;
         float cube = 0f;
 
         models.Add([stands]);
 
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick += 4)
+        for (int tick = played.FirstTick; tick <= played.LastTick; tick += 4)
         {
-            timeline.PlayersAt(tick, players, false);
+            played.PlayersAt(tick, players);
 
             int at = players.FindIndex(candidate => candidate.EntityIndex == recorder);
 
@@ -142,7 +142,7 @@ public sealed class CorpusModelLightAverageTests
             }
 
             SceneProp prop = stands with { Pose = stands.Pose with { X = players[at].X, Y = players[at].Y, Z = players[at].Z } };
-            MomentInfo info = new(tick, tick, false, null, null, timeline.IntervalPerTick, 54f, WorldLights: worldLights);
+            MomentInfo info = new(tick, tick, false, null, null, played.IntervalPerTick, 54f, WorldLights: worldLights);
 
             scene.Build([], [prop], info);
             scene.Pose(info);
@@ -161,7 +161,7 @@ public sealed class CorpusModelLightAverageTests
         return (most, draws, cube);
     }
 
-    private static (MapAssets Assets, MapLevel Level, DemoTimeline Timeline) Load()
+    private static (MapAssets Assets, MapLevel Level, PlayedDemo Timeline) Load()
     {
         if (Corpus.Demo(Demo) is not { } path)
         {
@@ -182,12 +182,12 @@ public sealed class CorpusModelLightAverageTests
         return (
             MapAssets.Load(bytes, GameArchives.Open(folder), 64, mapName: map),
             MapLevel.Read(bytes, NullLogger.Instance),
-            TimelineCache.For(path));
+            CorpusPlay.Of(path));
     }
 
     private readonly record struct Walk(int Drawn, float LargestStep, float WorstFromRaw, float WorstFromRecurrence, float WorstSlot, int Suns, int Lamps, int Left);
 
-    private static Walk Run(MapAssets assets, MapLevel level, DemoTimeline timeline, bool enabled, float height = 0f)
+    private static Walk Run(MapAssets assets, MapLevel level, PlayedDemo played, bool enabled, float height = 0f)
     {
         LevelLighting lighting = LevelLighting.From(level, NullLogger.Instance, find: null);
         EntityModelSet models = new() { Geometry = assets.Geometry };
@@ -209,13 +209,13 @@ public sealed class CorpusModelLightAverageTests
         int leftDraws = 0;
         int sunAndThree = 0;
         int count = 0;
-        int recorder = timeline.RecorderEntityIndex ?? throw new InvalidOperationException("a point-of-view demo has a recorder");
+        int recorder = played.RecorderEntityIndex ?? throw new InvalidOperationException("a point-of-view demo has a recorder");
 
         models.Add([stands]);
 
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick++)
+        for (int tick = played.FirstTick; tick <= played.LastTick; tick++)
         {
-            timeline.PlayersAt(tick, players, false);
+            played.PlayersAt(tick, players);
 
             int at_ = players.FindIndex(candidate => candidate.EntityIndex == recorder);
 
@@ -230,7 +230,7 @@ public sealed class CorpusModelLightAverageTests
 
             SceneProp prop = stands with { Pose = stands.Pose with { X = player.X, Y = player.Y, Z = player.Z + height } };
 
-            models.Instances([prop], drawn, lighting.ModelLightingAt, lighting.ModelSunAt, tick * timeline.IntervalPerTick);
+            models.Instances([prop], drawn, lighting.ModelLightingAt, lighting.ModelSunAt, tick * played.IntervalPerTick);
 
             if (drawn.FirstOrDefault(instance => instance.EntityIndex == Walker) is not { Light: { } light, Origin: { } origin })
             {
@@ -243,7 +243,7 @@ public sealed class CorpusModelLightAverageTests
             float[] shown = Faces(light);
 
             // `FUN_1800f4090`, over a tick's dt, from a first draw at the raw state.
-            float f = MathF.Exp(-5f * timeline.IntervalPerTick);
+            float f = MathF.Exp(-5f * played.IntervalPerTick);
 
             predicted = predicted is null
                 ? raw

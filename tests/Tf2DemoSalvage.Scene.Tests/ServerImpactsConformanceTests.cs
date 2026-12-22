@@ -140,6 +140,25 @@ public sealed class ServerImpactsConformanceTests
             .ShouldBeFalse("disguised as the team the bits name");
     }
 
+    /// <remarks>
+    /// D283: the host's impact carries the struck entity as `ImpactCallback` read it firing (`tf_fx_impacts.cpp:30-49`); with
+    /// none, the callback returned at `if ( !pEntity )` (`:32`), so nothing follows.
+    /// </remarks>
+    [TestCase(3, null, true, TestName = "Impacts_AStruckEntityOnAnotherTeam_Impacts")]
+    [TestCase(2, null, false, TestName = "Impacts_AStruckEntityOnTheDamageBitsTeam_IsRefused")]
+    [TestCase(3, 2, false, TestName = "Impacts_AStruckSpyDisguisedAsTheDamageBitsTeam_IsRefused")]
+    public void Impacts_AHostImpact_GatesOnTheEntityItStruck(int team, int? disguiseTeam, bool expected) =>
+        ServerImpacts.Impacts(Impact(5) with { DamageType = 2, Struck = new StruckEntity(team, disguiseTeam) }).ShouldBe(expected);
+
+    [Test]
+    public void Impacts_AHostImpactThatStruckNoEntity_IsRefused()
+    {
+        SceneEffectDispatch impact = Impact(5) with { DamageType = 2 };
+
+        ServerImpacts.Impacts(impact with { Struck = new StruckEntity(3, null) }).ShouldBeTrue("the control: an entity there sounds");
+        ServerImpacts.Impacts(impact).ShouldBeFalse();
+    }
+
     private static string? Names(int index) => index switch
     {
         0 => "Impact",

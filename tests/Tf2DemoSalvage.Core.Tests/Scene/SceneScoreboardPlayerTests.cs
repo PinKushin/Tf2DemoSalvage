@@ -11,7 +11,7 @@ public sealed class SceneScoreboardPlayerTests
     [Test]
     public void ScoreboardPlayersAt_AConnectedSlot_ReadsEveryField()
     {
-        SceneScoreboardPlayer player = DemoTimeline.Build(SyntheticPlayer.DemoWithScoreboard(
+        SceneScoreboardPlayer player = PlayedDemo.Build(SyntheticPlayer.DemoWithScoreboard(
                 (EntityIndex: 3, Connected: true, Valid: true, Team: SceneTeams.Blu, Alive: true,
                     Score: 12, TotalScore: 34, Deaths: 5, Ping: 67, PlayerClass: 3, ActiveDominations: 2)))
             .ScoreboardPlayersAt(100)
@@ -35,7 +35,7 @@ public sealed class SceneScoreboardPlayerTests
     [Test]
     public void ScoreboardPlayersAt_ASlotThatIsNeitherConnectedNorValid_IsExcluded()
     {
-        IReadOnlyList<SceneScoreboardPlayer> players = DemoTimeline.Build(SyntheticPlayer.DemoWithScoreboard(
+        IReadOnlyList<SceneScoreboardPlayer> players = PlayedDemo.Build(SyntheticPlayer.DemoWithScoreboard(
                 (EntityIndex: 3, Connected: false, Valid: false, Team: SceneTeams.Blu, Alive: true,
                     Score: 12, TotalScore: 34, Deaths: 5, Ping: 67, PlayerClass: 3, ActiveDominations: 2)))
             .ScoreboardPlayersAt(100);
@@ -46,7 +46,7 @@ public sealed class SceneScoreboardPlayerTests
     [Test]
     public void ScoreboardPlayersAt_TwoSlots_KeepsBothInEntityIndexOrder()
     {
-        IReadOnlyList<SceneScoreboardPlayer> players = DemoTimeline.Build(SyntheticPlayer.DemoWithScoreboard(
+        IReadOnlyList<SceneScoreboardPlayer> players = PlayedDemo.Build(SyntheticPlayer.DemoWithScoreboard(
                 (EntityIndex: 2, Connected: true, Valid: true, Team: SceneTeams.Red, Alive: true,
                     Score: 1, TotalScore: 1, Deaths: 0, Ping: 20, PlayerClass: 1, ActiveDominations: 0),
                 (EntityIndex: 5, Connected: true, Valid: true, Team: SceneTeams.Blu, Alive: false,

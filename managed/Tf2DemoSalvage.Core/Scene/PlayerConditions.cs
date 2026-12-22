@@ -153,7 +153,7 @@ public readonly record struct PlayerConditions(int Cond, int Ex, int Ex2, int Ex
 
     /// <summary>`CTFPlayerShared::IsCritBoosted`'s all-weapon conditions on the client (`tf_player_shared.cpp:8058-8069`).</summary>
     /// <remarks>
-    /// The weapon branches at :8075-8091 need the active weapon and are `CritBoostEffects.IsCritBoosted`'s.
+    /// The weapon branches at :8075-8091 need the active weapon and are <see cref="CritBoostGlow.IsCritBoosted"/>'s.
     /// </remarks>
     public bool AllWeaponCritBoosted
     {
@@ -169,6 +169,32 @@ public readonly record struct PlayerConditions(int Cond, int Ex, int Ex2, int Ex
 
             return false;
         }
+    }
+
+    /// <summary>
+    /// The client's condition bits after a packet: each networked word (`m_nPlayerCond`, `…Ex` to `…Ex4`) takes the
+    /// server's value where the server changed it since the last one received, and keeps the client's own otherwise.
+    /// </summary>
+    /// <remarks>
+    /// The first word as decoded also carries the condition list's TF_COND_CRITBOOSTED (B902), which `AddCond` never
+    /// sets in `m_nPlayerCond` (`tf_player_shared.cpp:1135-1139`): that bit is the list's, always the server's, and a change
+    /// to it alone is not a new `m_nPlayerCond`. *Interpolated:* a PVS re-entry, which writes a word that differs from the
+    /// baseline whether or not it changed, is taken as an ordinary packet.
+    /// </remarks>
+    /// <param name="client">The client's bits before it.</param>
+    /// <param name="sent">The server's, as now received.</param>
+    /// <param name="last">The server's, as last received.</param>
+    /// <returns>The client's bits after it.</returns>
+    public static PlayerConditions Received(PlayerConditions client, PlayerConditions sent, PlayerConditions last)
+    {
+        const int ListBit = 1 << CritBoosted;
+
+        return new(
+            ((((sent.Cond ^ last.Cond) & ~ListBit) != 0 ? sent.Cond : client.Cond) & ~ListBit) | (sent.Cond & ListBit),
+            sent.Ex != last.Ex ? sent.Ex : client.Ex,
+            sent.Ex2 != last.Ex2 ? sent.Ex2 : client.Ex2,
+            sent.Ex3 != last.Ex3 ? sent.Ex3 : client.Ex3,
+            sent.Ex4 != last.Ex4 ? sent.Ex4 : client.Ex4);
     }
 
     /// <summary>How many conditions one variable carries.</summary>

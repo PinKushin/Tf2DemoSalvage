@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 
 using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
@@ -11,7 +12,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// Entity snapshots in signon commands, and packets stamped below the running maximum of every packet before them (B881).
 /// </summary>
 /// <remarks>
-/// **Why**: `DemoTimeline.RecordProp` hands a track each command's own tick, for a signon as well as a packet, and a
+/// **Why**: `DemoHost.RecordProp` hands a track each command's own tick, for a signon as well as a packet, and a
 /// signon carries the server's tick (70,718 on z1800). If a signon holds a snapshot that updates an entity, or a packet's
 /// tick falls below an earlier packet's, a track can receive a tick that is not its arrival. **Controls**: the signon
 /// commands counted on the same stream (an absence of signon snapshots means nothing without them), and the packets

@@ -248,8 +248,12 @@ internal sealed class VisionStep(IModelFacts facts)
     /// its `OnDataChanged`s. A hook the cache does not hold is computed and its fill held until <see cref="CommitRender"/>,
     /// so a render the playback replaces leaves no fill behind.
     /// </summary>
+    /// <param name="spectatePyrovision">
+    /// The watcher's `tf_spectate_pyrovision` as this render reads it, which <see cref="Vision"/> and
+    /// <see cref="WeaponVision"/> include (<see cref="LocalVisionFlags.With"/>).
+    /// </param>
     /// <returns>The flags, without the watcher's cvar.</returns>
-    public LocalVisionFlags Render()
+    public LocalVisionFlags Render(bool spectatePyrovision = false)
     {
         _fills.Clear();
         VisionEntity? local = LocalEntity();
@@ -266,9 +270,8 @@ internal sealed class VisionStep(IModelFacts facts)
             vision = VisionFilterFlags(optIn);
         }
 
-        Vision = vision;
-        WeaponVision = local is not null && _forcedVision != 0 ? _forcedVision : vision;
         Flags = new LocalVisionFlags(vision, local?.Team == SpectatorTeam, local is null ? 0 : _forcedVision);
+        (Vision, WeaponVision) = Flags.With(spectatePyrovision);
 
         return Flags;
     }
@@ -282,75 +285,6 @@ internal sealed class VisionStep(IModelFacts facts)
         }
 
         _fills.Clear();
-    }
-
-    /// <summary>`ProcessOnDataChangedEvents` (`:2194`): every changed entity's `OnDataChanged`, in the order each first changed.</summary>
-    public void DataChangedAll()
-    {
-        foreach (int slot in _changed)
-        {
-            DataChanged(slot);
-        }
-
-        ClearChanged();
-    }
-
-    /// <summary>
-    /// A copy of every piece of state, which goes on exactly as this step would: a skip's checkpoint (B873 review 13,
-    /// item 2). The entity facts are immutable; each player's provider list is copied.
-    /// </summary>
-    /// <returns>The copy.</returns>
-    public VisionStep Clone()
-    {
-        VisionStep copy = new(facts)
-        {
-            _local = _local,
-            _localUpdated = _localUpdated,
-            _holiday = _holiday,
-            _forcedVision = _forcedVision,
-            _wasFreezeFraming = _wasFreezeFraming,
-            ProvisionsAdded = ProvisionsAdded,
-            ParityReapplications = ParityReapplications,
-            Flags = Flags,
-            Vision = Vision,
-            WeaponVision = WeaponVision,
-        };
-
-        foreach ((int slot, VisionEntity entity) in _entities)
-        {
-            copy._entities.Add(slot, entity);
-        }
-
-        foreach ((int slot, List<int> providers) in _providers)
-        {
-            copy._providers.Add(slot, [.. providers]);
-        }
-
-        foreach ((int slot, ProvisionState state) in _provisionStates)
-        {
-            copy._provisionStates.Add(slot, state);
-        }
-
-        foreach ((int slot, (int, (int, int)?) old) in _oldActiveWeapons)
-        {
-            copy._oldActiveWeapons.Add(slot, old);
-        }
-
-        foreach ((int slot, (int, int) state) in _clientWeaponStates)
-        {
-            copy._clientWeaponStates.Add(slot, state);
-        }
-
-        foreach ((int slot, int flags) in _optInCaches)
-        {
-            copy._optInCaches.Add(slot, flags);
-        }
-
-        copy._changed.AddRange(_changed);
-        copy._queued.UnionWith(_queued);
-        copy._fills.AddRange(_fills);
-
-        return copy;
     }
 
     /// <summary>Forgets the queue once the caller ran each entity's `OnDataChanged` itself.</summary>
@@ -404,6 +338,11 @@ internal sealed class VisionStep(IModelFacts facts)
 
         _provisionStates[slot] = state;
     }
+
+    /// <summary>A player's `m_Providers`, in the list's own order.</summary>
+    /// <param name="slot">The player.</param>
+    /// <returns>The providers' slots; empty before any joined.</returns>
+    public IReadOnlyList<int> Providers(int slot) => _providers.TryGetValue(slot, out List<int>? providers) ? providers : [];
 
     /// <summary>A player's attribute lists, as `CAttributeContainerPlayer` walks them: his own, then each provider in order.</summary>
     /// <param name="slot">The player.</param>
@@ -567,7 +506,7 @@ internal sealed class VisionStep(IModelFacts facts)
     /// <list type="bullet">
     /// <item>`vision_opt_in_flags` hooked on the player: its own list, then what provides to it (<see cref="Sources"/>).</item>
     /// <item>For the local player on `TEAM_SPECTATOR`, `tf_spectate_pyrovision` — the WATCHER's cvar (`:8080-8087`), read
-    /// every frame: added by the view (<see cref="LocalVisionFlags.With"/>), never here (review 6, item 3).</item>
+    /// every frame: added by <see cref="Render"/> (<see cref="LocalVisionFlags.With"/>), never here (review 6, item 3).</item>
     /// <item>`TF_VISION_FILTER_HALLOWEEN` while `IsHolidayActive( kHoliday_HalloweenOrFullMoon )` (`:8092-8095`), for ANY
     /// player — so a killer's forced flags carry it, and a nonzero forced value replaces the recorder's own (`:8048`): a
     /// holiday-only killer suppresses the recorder's Pyrovision (B873 review 5, item 2). `ValidateModelIndex` tests it too.</item>

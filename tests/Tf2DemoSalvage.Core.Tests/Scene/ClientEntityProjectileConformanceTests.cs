@@ -1,0 +1,200 @@
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
+
+namespace Tf2DemoSalvage.Core.Tests.Scene;
+
+/// <summary>
+/// TF2's projectiles at creation (D283 step 6, group A). `C_TFBaseRocket::PostDataUpdate` and `C_TFBaseProjectile::PostDataUpdate`
+/// clear the origin and rotation histories on `DATA_UPDATE_CREATED` and put back an origin one second behind by
+/// `m_vInitialVelocity` and the current one, and the angles twice, both a second back (`tf_weaponbase_rocket.cpp:187-216`,
+/// `tf_projectile_base.cpp:257-286`); `C_TFWeaponBaseGrenadeProj::OnDataChanged` does the origin half a render later
+/// (`tf_weaponbase_grenadeproj.cpp:179-199`). `DrawModel` draws nothing for the first 0.2 s of a rocket
+/// (`tf_weaponbase_rocket.cpp:237-244`), 0.1 s of a base projectile (`tf_projectile_base.cpp:292-299`), and 0.1 s of a pipebomb
+/// from its `OnDataChanged` (`tf_weapon_grenade_pipebomb.cpp:246`, `:379-385`).
+/// </summary>
+public sealed class ClientEntityProjectileConformanceTests
+{
+    private const int Index = 40;
+    private const float SimulationTime = 5f;
+    private static readonly float[] Velocity = [300f, -60f, 12f];
+    private static readonly float[] Position = [100f, 200f, 50f];
+    private static readonly float[] Facing = [10f, 90f, 0f];
+
+    /// <summary>
+    /// A projectile the wire has just created: received, then <see cref="ClientEntityList.PostDataUpdate"/>. Every one is a
+    /// `C_BaseAnimating` (`baseprojectile.h:35-39`).
+    /// </summary>
+    private static (ClientEntityList List, ClientEntity Entity) Created(ProjectileKind kind, float curtime = 10f)
+    {
+        ClientEntityList list = new(_ => true);
+        ClientEntity entity = list.Create(Index, animating: true);
+        entity.Projectile = kind;
+        entity.ProjectileSpawnTime = kind is ProjectileKind.Rocket or ProjectileKind.BaseProjectile ? curtime : null;
+        ClientEntityList.PreDataUpdate(entity, created: true);
+        Position.CopyTo(entity.NetworkOrigin, 0);
+        Facing.CopyTo(entity.NetworkAngles, 0);
+        Velocity.CopyTo(entity.InitialVelocity, 0);
+        entity.SimulationTime = SimulationTime;
+        list.PostDataUpdate(entity, created: true, new ClientFrameClock(curtime, 0.1f, curtime));
+        return (list, entity);
+    }
+
+    private static float[] Behind() => [Position[0] - Velocity[0], Position[1] - Velocity[1], Position[2] - Velocity[2]];
+
+    [TestCase(ProjectileKind.Rocket)]
+    [TestCase(ProjectileKind.BaseProjectile)]
+    public void PostDataUpdate_ACreatedRocketOrBaseProjectile_HoldsTheOriginASecondBackByItsInitialVelocity(ProjectileKind kind)
+    {
+        (_, ClientEntity entity) = Created(kind);
+
+        InterpolatedVar origin = entity.WatcherOf(entity.Origin)!;
+
+        (origin.Count, origin.ChangeTimeAt(0), origin.ChangeTimeAt(1)).ShouldBe((2, SimulationTime, SimulationTime - 1f));
+        origin.ValuesAt(0).ShouldBe(Position);
+        origin.ValuesAt(1).ShouldBe(Behind());
+    }
+
+    /// <summary>Both rotation samples are stamped a second back, the second by `flChangeTime - 1.0` (`:269`), as Valve wrote it.</summary>
+    [TestCase(ProjectileKind.Rocket)]
+    [TestCase(ProjectileKind.BaseProjectile)]
+    public void PostDataUpdate_ACreatedRocketOrBaseProjectile_HoldsTheAnglesTwiceASecondBack(ProjectileKind kind)
+    {
+        (_, ClientEntity entity) = Created(kind);
+
+        InterpolatedVar angles = entity.WatcherOf(entity.Angles)!;
+
+        (angles.Count, angles.ChangeTimeAt(0), angles.ChangeTimeAt(1)).ShouldBe((2, SimulationTime - 1f, SimulationTime - 1f));
+        angles.ValuesAt(0).ShouldBe(Facing);
+        angles.ValuesAt(1).ShouldBe(Facing);
+    }
+
+    /// <summary>A grenade's `PostDataUpdate` is the base's: `ResetLatched` leaves three entries of the received origin.</summary>
+    [Test]
+    public void PostDataUpdate_ACreatedGrenade_LeavesTheResetUntilItsDataChangedEvent()
+    {
+        (_, ClientEntity entity) = Created(ProjectileKind.Grenade);
+
+        entity.WatcherOf(entity.Origin)!.Count.ShouldBe(3);
+    }
+
+    [TestCase(ProjectileKind.Grenade)]
+    [TestCase(ProjectileKind.Pipebomb)]
+    public void ProcessOnDataChangedEvents_ACreatedGrenade_HoldsTheOriginASecondBackAndLeavesTheAngles(ProjectileKind kind)
+    {
+        (ClientEntityList list, ClientEntity entity) = Created(kind);
+
+        list.ProcessOnDataChangedEvents(11f);
+
+        InterpolatedVar origin = entity.WatcherOf(entity.Origin)!;
+        (origin.Count, origin.ChangeTimeAt(0), origin.ChangeTimeAt(1)).ShouldBe((2, SimulationTime, SimulationTime - 1f));
+        origin.ValuesAt(0).ShouldBe(Position);
+        origin.ValuesAt(1).ShouldBe(Behind());
+        entity.WatcherOf(entity.Angles)!.Count.ShouldBe(3);
+    }
+
+    /// <summary>
+    /// A rocket's `OnDataChanged` reaches `C_BaseAnimating`'s with no override between (`tf_weaponbase_rocket.cpp:222-224`,
+    /// `baseprojectile.h:35-39`), whose `ResetLatched` on creation (`c_baseanimating.cpp:5004-5006`) replaces the spawn
+    /// history with three entries of the origin as drawn, at the frame's curtime (`interpolatedvar.h` `Reset`).
+    /// </summary>
+    [TestCase(ProjectileKind.Rocket)]
+    [TestCase(ProjectileKind.BaseProjectile)]
+    public void ProcessOnDataChangedEvents_ACreatedRocket_ResetsTheSpawnHistoryAtTheFrame(ProjectileKind kind)
+    {
+        (ClientEntityList list, ClientEntity entity) = Created(kind);
+
+        list.ProcessOnDataChangedEvents(11f);
+
+        InterpolatedVar origin = entity.WatcherOf(entity.Origin)!;
+        (origin.Count, origin.ChangeTimeAt(0), origin.ChangeTimeAt(2)).ShouldBe((3, 11f, 11f));
+        origin.ValuesAt(2).ShouldBe(entity.Origin);
+        entity.WatcherOf(entity.Angles)!.ChangeTimeAt(0).ShouldBe(11f);
+    }
+
+    /// <summary>`OnDataChanged( DATA_UPDATE_DATATABLE_CHANGED )` is not a creation: the history the packet latched stays.</summary>
+    [Test]
+    public void ProcessOnDataChangedEvents_AGrenadeOnlyChanged_KeepsItsHistory()
+    {
+        (ClientEntityList list, ClientEntity entity) = Created(ProjectileKind.Grenade);
+        list.ProcessOnDataChangedEvents(11f);
+        ClientEntityList.PreDataUpdate(entity, created: false);
+        entity.SimulationTime = 6f;
+        list.PostDataUpdate(entity, created: false, new ClientFrameClock(12f, 0.1f, 12f));
+
+        list.ProcessOnDataChangedEvents(12f);
+
+        InterpolatedVar origin = entity.WatcherOf(entity.Origin)!;
+        (origin.Count, origin.ChangeTimeAt(0)).ShouldBe((3, 6f));
+    }
+
+    /// <summary>`GetLastChangeTime( LATCH_SIMULATION_VAR )` is curtime for an entity never sent a simulation time (`c_baseentity.cpp:5980-5986`).</summary>
+    [Test]
+    public void PostDataUpdate_ARocketWithNoSimulationTime_StampsItsHistoryAtCurtime()
+    {
+        ClientEntityList list = new(_ => true);
+        ClientEntity entity = list.Create(Index);
+        entity.Projectile = ProjectileKind.Rocket;
+        ClientEntityList.PreDataUpdate(entity, created: true);
+
+        list.PostDataUpdate(entity, created: true, new ClientFrameClock(10f, 0.1f, 10f));
+
+        InterpolatedVar origin = entity.WatcherOf(entity.Origin)!;
+        (origin.ChangeTimeAt(0), origin.ChangeTimeAt(1)).ShouldBe((10f, 9f));
+    }
+
+    [TestCase(ProjectileKind.Rocket, 0.19f, true)]
+    [TestCase(ProjectileKind.Rocket, 0.2f, false)]
+    [TestCase(ProjectileKind.BaseProjectile, 0.09f, true)]
+    [TestCase(ProjectileKind.BaseProjectile, 0.1f, false)]
+    [TestCase(ProjectileKind.Grenade, 0f, false)]
+    [TestCase(ProjectileKind.None, 0f, false)]
+    public void HidesItsModel_ASpawnedProjectile_DrawsNothingUntilItsDelay(ProjectileKind kind, float sinceSpawn, bool hidden)
+    {
+        (_, ClientEntity entity) = Created(kind, curtime: 0f);
+
+        entity.HidesItsModel(sinceSpawn).ShouldBe(hidden);
+    }
+
+    /// <summary>A pipebomb counts from `m_flCreationTime`, its `OnDataChanged`'s curtime, against the double `0.1`.</summary>
+    [TestCase(0.09f, true)]
+    [TestCase(0.1f, false)]
+    public void HidesItsModel_APipebomb_CountsFromItsDataChangedEvent(float sinceEvent, bool hidden)
+    {
+        (ClientEntityList list, ClientEntity entity) = Created(ProjectileKind.Pipebomb, curtime: 0f);
+        list.ProcessOnDataChangedEvents(0f);
+
+        entity.HidesItsModel(sinceEvent).ShouldBe(hidden);
+    }
+
+    [Test]
+    public void HidesItsModel_APipebombBeforeItsDataChangedEvent_IsNotYetHidden()
+    {
+        (_, ClientEntity entity) = Created(ProjectileKind.Pipebomb, curtime: 0f);
+
+        entity.HidesItsModel(5f).ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// The receive takes `m_vInitialVelocity` from the family's own table, and `Spawn` runs inside `PreDataUpdate` on
+    /// creation (`c_baseentity.cpp:2171-2173`) with the packet's curtime (`tf_weaponbase_rocket.cpp:144`).
+    /// </summary>
+    [Test]
+    public void Apply_ARocketEnter_TakesItsKindInitialVelocityAndSpawnTime()
+    {
+        ClientEntityList list = new(_ => true);
+        ClientEntityPackets packets = new(list, _ => false, projectile: _ => ProjectileKind.Rocket);
+        EntityStateTable table = new(EntityBaselines.None);
+        DecodedProperty velocity = new(
+            0,
+            new FlatProperty(new SendProperty(SendPropType.Vector, "m_vInitialVelocity", 0, string.Empty, 0f, 0f, 12, 0), "DT_TFBaseRocket", null),
+            PropertyValue.FromVector(Velocity[0], Velocity[1], Velocity[2]));
+        DecodedEntity enter = new(Index, ClassId: 1, SerialNumber: 3, EntityUpdateType.Enter, [velocity]);
+        table.Apply(enter);
+
+        packets.Apply([enter], table, new ClientFrameClock(7f, 0.1f, 7f));
+
+        ClientEntity entity = list.Get(Index)!;
+        (entity.Projectile, entity.ProjectileSpawnTime).ShouldBe((ProjectileKind.Rocket, 7f));
+        entity.InitialVelocity.ShouldBe(Velocity);
+    }
+}

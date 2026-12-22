@@ -266,7 +266,7 @@ internal static class SyntheticAnimatingProp
 
     /// <summary>
     /// The prop with one overlay element whose weight each update states (B876 item 3): the decoded half of the overlay
-    /// latch, through the timeline, with `m_bClientSideAnimation` stated on every update.
+    /// latch, through the demo, with `m_bClientSideAnimation` stated on every update.
     /// </summary>
     /// <param name="models">The model precache table.</param>
     /// <param name="clientSideAnimated">Whether every update states the entity client-side animated.</param>
@@ -465,9 +465,13 @@ internal static class SyntheticAnimatingProp
         // (B876 review 3); the others keep the interval-less header every earlier test was written against.
         ServerInfoMessage? serverInfo = clientSideAnimated ? ServerInfo(0, schema, sourceTv: true) : null;
 
-        if (weapon?.RecorderSlot is { } recorder)
+        // A weapon demo that names no recorder is SourceTV's, whose own spectator is the local player: without one
+        // `C_TFWeaponBase::GetWorldModelIndex` is 0 (`tf_weaponbase.cpp:3609`).
+        if (weapon is not null)
         {
-            serverInfo = ServerInfo(recorder, schema, weapon.SourceTv);
+            serverInfo = weapon.RecorderSlot is { } recorder
+                ? ServerInfo(recorder, schema, weapon.SourceTv)
+                : ServerInfo(WatcherSlot - 1, schema, sourceTv: true);
         }
 
         List<INetMessage> signon = [SyntheticDemo.StringTable(ModelPrecache.TableName, [.. models], maxEntries: 32)];
@@ -788,9 +792,8 @@ internal static class SyntheticAnimatingProp
                 Body: body);
 
             // A tick-encoded time decodes against the SERVER tick, which `net_Tick` carries (`EntityState.NoteTickEncodedTimes`).
-            List<INetMessage> messages = animationLag is null
-                ? [entities]
-                : [new NetTickMessage(serverTick?.Invoke(tick) ?? tick, 0, 0), entities];
+            // Without one the client's clock stands still.
+            List<INetMessage> messages = [new NetTickMessage(serverTick?.Invoke(tick) ?? tick, 0, 0), entities];
 
             // A model precached mid-recording: the whole table restated with it appended, before this frame's entities.
             if (weapon?.PrecachedAt is { } added && added.Frame == index)
@@ -866,7 +869,7 @@ internal static class SyntheticAnimatingProp
             properties.Add(Property(flat, "m_bInitialized", PropertyValue.FromInt(initialized ? 1 : 0)));
         }
 
-        if (weapon.WireAttribute is { } attribute)
+        if (weapon.WireAttribute is { } attribute && index >= weapon.WireAttributeFromFrame)
         {
             properties.Add(Property(flat, "lengthprop20", PropertyValue.FromInt(1)));
             properties.Add(Property(flat, "m_iAttributeDefinitionIndex", PropertyValue.FromInt(attribute.Definition)));
@@ -966,6 +969,12 @@ internal static class SyntheticAnimatingProp
         }
 
         bool enters = index == 0 || !isDelta;
+
+        // SourceTV's own spectator, `TEAM_SPECTATOR`.
+        if (enters && weapon.RecorderSlot is null)
+        {
+            stated.TryAdd("m_iTeamNum", 1);
+        }
 
         if (stated.Count == 0 && !(enters && weapon.WatcherFrames is not null))
         {
@@ -1388,7 +1397,7 @@ internal sealed record TfWeaponSpec
     /// <summary>The owner's `m_iObserverMode`, or null for unsent.</summary>
     public int? OwnerObserverMode { get; init; }
 
-    /// <summary>The recording's local player slot — `svc_ServerInfo`'s — or null for none sent.</summary>
+    /// <summary>The recording's local player slot — `svc_ServerInfo`'s — or null for SourceTV's own spectator.</summary>
     public int? RecorderSlot { get; init; }
 
     /// <summary>`m_iViewModelIndex` every frame states, or null.</summary>
@@ -1447,6 +1456,9 @@ internal sealed record TfWeaponSpec
 
     /// <summary>One attribute in the item's own networked list every frame states; null for none.</summary>
     public (int Definition, float Value)? WireAttribute { get; init; }
+
+    /// <summary>The first frame that states <see cref="WireAttribute"/>; the frames before it send none.</summary>
+    public int WireAttributeFromFrame { get; init; }
 
     /// <summary>Whether the recording's `svc_ServerInfo` says SourceTV.</summary>
     public bool SourceTv { get; init; }

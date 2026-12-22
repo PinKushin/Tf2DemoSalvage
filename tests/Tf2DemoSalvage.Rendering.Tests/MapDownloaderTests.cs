@@ -328,9 +328,9 @@ public sealed class MapDownloaderTests
 
     /// <summary>What a demo says about its map: <c>MapWanted.From</c>, against the two facts it carries.</summary>
     /// <remarks>
-    /// **The map hash, never the map CRC.** Finding 43 settled that <c>DemoTimeline.MapHash</c> is the
+    /// **The map hash, never the map CRC.** Finding 43 settled that <c>DemoHost.MapHash</c> is the
     /// field a real map checksums against, on every era, and that <c>MapCrc</c> is a different,
-    /// unidentified field. Nothing here builds a <c>DemoTimeline</c> — the two facts `From` needs are
+    /// unidentified field. Nothing here builds a <c>DemoHost</c> — the two facts `From` needs are
     /// the hash bytes and the server's ConVars, both cheaply constructed on their own.
     /// </remarks>
     [Test]

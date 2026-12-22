@@ -76,7 +76,7 @@ public sealed class MapFetchCostProbe : IProbe
             GameContent game = GameContent.Open(folder, NullLoggerFactory.Instance);
             Stopwatch decodeClock = Stopwatch.StartNew();
             DecodedDemo decoded = DecodedDemo.Read(
-                path, NullLogger.Instance, classes: game.ClassAnimation, models: game.ModelFactsAt(fetched.Path, NullLogger.Instance));
+                path, NullLogger.Instance, models: game.ModelFactsAt(fetched.Path, NullLogger.Instance));
             decodeClock.Stop();
 
             double fetch = fetchClock.Elapsed.TotalSeconds;
@@ -85,7 +85,7 @@ public sealed class MapFetchCostProbe : IProbe
             output.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
                 $"{Path.GetFileName(path)} on {fetchedName}: {new FileInfo(fetched.Path).Length:N0} bytes fetched in {fetch:0.00} s; " +
-                $"decode {decode:0.00} s ({(decoded.Timeline is null ? "no timeline" : "timeline built")})"));
+                $"decode {decode:0.00} s ({(decoded.PreRead is null ? "not readable" : "read")})"));
             output.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
                 $"serial {fetch + decode:0.00} s; overlapped max {Math.Max(fetch, decode):0.00} s; overlap would save {Math.Min(fetch, decode):0.00} s"));

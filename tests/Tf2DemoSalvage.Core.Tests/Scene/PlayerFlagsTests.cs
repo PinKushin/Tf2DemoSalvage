@@ -31,15 +31,11 @@ public sealed class PlayerFlagsTests
 
     [Test]
     public void Build_TheSyntheticElevenBitPlayer_HasTheCurrentLayout() =>
-        DemoTimeline.Build(SyntheticPlayer.DemoWithItemEffectMeterFields()).FlagLayout.ShouldBe(PlayerFlagLayout.Current);
+        PlayedDemo.Build(SyntheticPlayer.DemoWithItemEffectMeterFields()).AtTheEnd().Entities.ShouldNotBeNull().FlagLayout.ShouldBe(PlayerFlagLayout.Current);
 
     [Test]
     public void Frozen_NoPlayerTable_IsTheCurrentBit() =>
         PlayerFlags.Frozen(new DemoSchema([], [])).ShouldBe(1 << 6);
-
-    [Test]
-    public void Build_TheSyntheticElevenBitPlayer_CarriesBitSix() =>
-        DemoTimeline.Build(SyntheticPlayer.DemoWithItemEffectMeterFields()).FrozenFlag.ShouldBe(1 << 6);
 
     private static DemoSchema Schema(int bits) => new(
         [new SendTable("DT_BasePlayer", NeedsDecoder: true, [new SendProperty(SendPropType.Int, "m_fFlags", 0, string.Empty, 0f, 0f, bits, 0)])],

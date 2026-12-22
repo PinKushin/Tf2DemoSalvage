@@ -6,6 +6,7 @@ using System.Linq;
 
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Probe.Probes;
@@ -17,7 +18,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// **<c>CalcAbsolutePosition</c>'s third branch** (<c>c_baseentity.cpp:4393</c>): world =
 /// <c>GetParentToWorldTransform</c> × local, where the parent's transform is its own
 /// <c>EntityToWorldTransform</c> — itself composed up the chain — or the named attachment when
-/// <c>m_iParentAttachment</c> is set (<c>:4330</c>). <c>DemoTimeline.PropsAt</c> answers the
+/// <c>m_iParentAttachment</c> is set (<c>:4330</c>). <c>DemoHost.PropsAt</c> answers the
 /// wire's LOCAL pose; composing it is Scene's job.
 ///
 /// Per class: how many, how many have a parent that is itself parented (depth ≥ 2, where a
@@ -56,7 +57,7 @@ public sealed class MoveParentProbe : IProbe
         }
 
         int samples = arguments.Count > 1 ? int.Parse(arguments[1], CultureInfo.InvariantCulture) : 20;
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
 
         // class -> (props seen, deep, attachment, nonzero local, worst one-level error)
         Dictionary<string, (int Seen, int Deep, int Attached, int Offset, float Worst)> rows = [];
@@ -64,8 +65,8 @@ public sealed class MoveParentProbe : IProbe
 
         for (int i = 0; i < samples; i++)
         {
-            double tick = timeline.FirstTick + ((timeline.LastTick - timeline.FirstTick) * (i + 0.5) / samples);
-            timeline.PropsAt(tick, props);
+            double tick = played.FirstTick + ((played.LastTick - played.FirstTick) * (i + 0.5) / samples);
+            played.PropsAt(tick, props);
             Dictionary<int, SceneProp> byEntity = props.ToDictionary(prop => prop.EntityIndex);
 
             foreach (SceneProp prop in props)

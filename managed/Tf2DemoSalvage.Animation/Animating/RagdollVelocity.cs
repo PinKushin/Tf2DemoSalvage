@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Primitives;
 
 namespace Tf2DemoSalvage.Animation.Animating;
 
@@ -80,7 +81,7 @@ public static class RagdollVelocity
     /// - **The rotations go through EULER ANGLES**, not straight from matrix to quaternion.
     ///   `MatrixAngles`' `QAngle` overload is what Valve calls, and `RotationDeltaAxisAngle` takes
     ///   two `QAngle`s and converts them back. The round trip loses roll wherever a bone points at
-    ///   the sky — see <see cref="StudioBones.ToAngles"/> — and skipping it would give a DIFFERENT
+    ///   the sky — see <see cref="ValveMatrix.MatrixAngles"/> — and skipping it would give a DIFFERENT
     ///   answer there rather than a better one.
     /// </remarks>
     public static (Vector3 Velocity, Vector3 Angular) BoneDerivatives(
@@ -88,8 +89,8 @@ public static class RagdollVelocity
     {
         float scale = interval > 0f ? 1f / interval : 1f;
 
-        (float Pitch, float Yaw, float Roll) start = StudioBones.ToAngles(previous);
-        (float Pitch, float Yaw, float Roll) end = StudioBones.ToAngles(current);
+        (float Pitch, float Yaw, float Roll) start = ValveMatrix.MatrixAngles(previous);
+        (float Pitch, float Yaw, float Roll) end = ValveMatrix.MatrixAngles(current);
 
         // A matrix3x4_t's translation is its fourth column.
         Vector3 velocity = new(

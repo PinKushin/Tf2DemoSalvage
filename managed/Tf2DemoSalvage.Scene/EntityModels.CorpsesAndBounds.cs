@@ -91,7 +91,7 @@ public sealed partial class EntityModelSet
     /// <param name="seconds">Demo time.</param>
     /// <exception cref="ArgumentNullException"><paramref name="corpses"/> is null.</exception>
     /// <remarks>
-    /// **The same three steps a live frame runs for a corpse, in the same order** — <see cref="UpdateClientSideAnimations"/>, then
+    /// **The same three steps a live frame runs for a corpse, in the same order** — <see cref="Occupy(IList{SceneProp})"/>, then
     /// the bone clock and <c>Simulate</c>, then <c>AdvanceCorpses</c> — and nothing else, so the record's corpses are seeded and
     /// stepped by the production path rather than by a copy of it.
     /// </remarks>
@@ -99,7 +99,7 @@ public sealed partial class EntityModelSet
     {
         ArgumentNullException.ThrowIfNull(corpses);
 
-        UpdateClientSideAnimations(corpses);
+        Occupy(corpses);
         _boneFrames.Advance();
 
         // This set's frame has no world collation to sweep its resolutions, and a corpse whose sequence changes is a new object
@@ -111,9 +111,8 @@ public sealed partial class EntityModelSet
     }
 
     /// <summary>
-    /// While true, passes step no corpse — for a seek's model-decal replay, which poses players at ticks it jumps between
-    /// and would otherwise make the corpse environment catch up across every gap (15.7 of 17.8 s on f12). A bullet cannot
-    /// decal a corpse, and the frame at the target steps them as a seek always has.
+    /// While true, passes step no corpse — for a seek's pre-roll, whose ticks would otherwise make the corpse environment
+    /// catch up across the jump (15.7 of 17.8 s on f12); the frame at the target steps them as a seek always has.
     /// </summary>
     public bool HoldsCorpses { get; set; }
 
@@ -413,163 +412,27 @@ public sealed partial class EntityModelSet
                 (prop.Pose.X, prop.Pose.Y, prop.Pose.Z),
                 (prop.Pose.Pitch, prop.Pose.Yaw, prop.Pose.Roll));
 
-    /// <summary>A value for each pose parameter the model declares, in its own order.</summary>
+    /// <summary>`m_flPoseParameter` at the model's count, normalized.</summary>
     /// <remarks>
-    /// **Matched by NAME rather than by position**, because a pose parameter's index is a property
-    /// of the model: a scout and a heavy declare their own lists and there is no guarantee
-    /// <c>move_x</c> lands at the same index in both. Filling an array positionally works right up
-    /// until a class orders them differently, and then that class alone animates from the wrong
-    /// input — the kind of defect that looks like a bad animation rather than a bad lookup.
-    ///
-    /// Anything this project does not compute stays at zero, which is what the engine leaves an
-    /// unset parameter at.
+    /// The entity's own array, off the wire (`server/baseanimating.cpp:243`) or from the host's anim state for a player,
+    /// whose table excludes it (`tf_player.cpp:769`), indexed directly since its index is the model's. **The two counts can
+    /// differ**: the server's array is 24 slots, and a delta may name only the low ones. An entity that sent none keeps
+    /// what `OnNewModel` set, `SetPoseParameter( hdr, i, 0.0 )` for each (`c_baseanimating.cpp:1134`): a raw zero,
+    /// normalized, so a parameter running −1 to 1 lies in the middle.
     /// </remarks>
-    private static float[] PoseValues(PropModels.SkinnedModel model, ScenePose pose, int sequence)
+    private static float[] PoseValues(PropModels.SkinnedModel model, ScenePose pose)
     {
         IReadOnlyList<StudioPoseParameter> parameters = model.PoseParameters;
-
-        if (parameters.Count == 0)
-        {
-            return [];
-        }
-
-        // **What the entity itself sent wins, and for most animating entities that is everything**
-        // (B269). `CBaseAnimating` networks the whole array (`server/baseanimating.cpp:243`) and
-        // `C_BaseAnimating::GetPoseParameters` (`c_baseanimating.cpp:1401`) hands it straight to
-        // the blend, so a sentry's aim comes off the wire and nothing below this line applies to
-        // one. The derivation underneath is `CBasePlayerAnimState`, which exists precisely because
-        // `tf_player.cpp:769` EXCLUDES the array for players — so the two paths are the engine's
-        // own split rather than a preference between them, and an entity can only be on one side.
-        //
-        // Indexed directly, because the wire's index IS the model's: `GetNumPoseParameters` counts
-        // the virtual model's merged list, whose first entries are the root model's own in order
-        // (`CVirtualModel::AppendPoseParameters`).
-        if (pose.PoseParameters.Count > 0)
-        {
-            return Sent(parameters.Count, pose.PoseParameters);
-        }
-
-        float[] values = Filled(parameters, pose.MoveX, pose.MoveY, pose.EyePitch, pose.AimYaw, pose.WeaponPoseParameters);
-
-        // **The speed scaling, and it happens HERE rather than in the scene layer because only this
-        // side can open a model.** ComputePoseParam_MoveYaw finishes with
-        //
-        //     float flMaxSpeed = GetSequenceGroundSpeed( GetSequence() );
-        //     if ( flMaxSpeed > flSpeed ) { x *= flSpeed / flMaxSpeed; y *= flSpeed / flMaxSpeed; }
-        //
-        // which pulls a player moving slower than their animation was authored for back towards the
-        // middle of the blend grid. Without it a scout walking at 100 units a second animated with
-        // the same full-magnitude stride as one sprinting at 400.
-        //
-        // **The two-pass shape is Valve's, not an accident of this port.** The engine sets move_x
-        // and move_y, reads the ground speed WITH THOSE IN PLACE — the parameters choose which
-        // cells of the grid are blended, so they choose whose authored speed is being asked about —
-        // and only then rescales and sets them again. Reading the speed first would ask about
-        // whichever cells the previous frame happened to leave behind.
-        // Stryker disable once : a mutant that empties the guard body leaves 'speed'
-        // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
-        if (pose.Speed is not { } speed || speed <= 0f)
-        {
-            return values;
-        }
-
-        float authored = model.GroundSpeed(sequence, values);
-
-        // Valve's guard is `if ( flMaxSpeed > flSpeed )`, so a player moving FASTER than their
-        // animation was authored for is left alone rather than scaled past the edge of the grid.
-        if (authored <= speed)
-        {
-            return values;
-        }
-
-        float scale = speed / authored;
-
-        return Filled(
-            parameters, pose.MoveX * scale, pose.MoveY * scale, pose.EyePitch, pose.AimYaw, pose.WeaponPoseParameters);
-    }
-
-    /// <summary>The values an entity sent, sized to the model that will consume them.</summary>
-    /// <remarks>
-    /// **The two counts can legitimately differ**, and neither direction is an error. The array is
-    /// a fixed 24 slots on the server (`MAXSTUDIOPOSEPARAM`) of which only the model's own are
-    /// meaningful, so more values than parameters is the ordinary case; fewer happens when a delta
-    /// has named only the low elements of an entity whose model wants more, and the engine's
-    /// unsent slots read as the zero `OnNewModel` left them at (`c_baseanimating.cpp:1134`).
-    /// </remarks>
-    private static float[] Sent(int count, IReadOnlyList<float> values)
-    {
-        float[] sized = new float[count];
-
-        for (int index = 0; index < count && index < values.Count; index++)
-        {
-            sized[index] = values[index];
-        }
-
-        return sized;
-    }
-
-    /// <summary>Every pose parameter's stored value, given the two this project computes.</summary>
-    /// <remarks>
-    /// Anything not computed stays at a raw zero, which is what the engine leaves an unset
-    /// parameter at — and note that zero is normalised like any other value, so a parameter running
-    /// −1 to 1 lands in the MIDDLE of its range rather than at the bottom.
-    /// </remarks>
-    private static float[] Filled(
-        IReadOnlyList<StudioPoseParameter> parameters,
-        float moveX,
-        float moveY,
-        float? eyePitch,
-        float? aimYaw,
-        IReadOnlyList<(string Name, float Value)> weapon)
-    {
         float[] values = new float[parameters.Count];
+        IReadOnlyList<float> sent = pose.PoseParameters;
 
-        for (int index = 0; index < parameters.Count; index++)
+        for (int index = 0; index < values.Length; index++)
         {
-            float raw = parameters[index].Name switch
-            {
-                "move_x" => moveX,
-                "move_y" => moveY,
-
-                // **Negated, which is the whole of ComputePoseParam_AimPitch:**
-                // `SetPoseParameter( m_iAimPitch, -flAimPitch )` with flAimPitch the eye pitch. The
-                // sign lives here rather than in the stored value, so what the scene carries still
-                // matches what the wire said.
-                //
-                // Zero when the recording sent no eye angles, which is level — the same answer this
-                // gave before aiming existed, rather than a guess at where they were looking.
-                "body_pitch" => -(eyePitch ?? 0f),
-
-                // **Already negated**, unlike body_pitch above. The twist is computed where the
-                // feet are simulated, because it is the difference between two values only that
-                // state machine holds — and SetPoseParameter( m_iAimYaw, -flAimYaw ) is applied
-                // there with them.
-                "body_yaw" => aimYaw ?? 0f,
-
-                // The weapon's `m_PlayerPoseParams`, set before the movement and the aim and by name, which
-                // `Studio_LookupPoseParameter` matches without case (`tf_playeranimstate.cpp:414-417`, B876).
-                _ => WeaponValue(weapon, parameters[index].Name),
-            };
-
-            // Stored normalised, as the engine stores it - see StudioBlendGrid.Normalize.
-            values[index] = StudioBlendGrid.Normalize(parameters[index], raw);
+            float unsent = sent.Count == 0 ? StudioBlendGrid.Normalize(parameters[index], 0f) : 0f;
+            values[index] = index < sent.Count ? sent[index] : unsent;
         }
 
         return values;
-    }
-
-    /// <summary>The raw value the last of the weapon's list sets on a named parameter, or the unset zero.</summary>
-    private static float WeaponValue(IReadOnlyList<(string Name, float Value)> weapon, string name)
-    {
-        for (int i = weapon.Count - 1; i >= 0; i--)
-        {
-            if (string.Equals(weapon[i].Name, name, StringComparison.OrdinalIgnoreCase))
-            {
-                return weapon[i].Value;
-            }
-        }
-
-        return 0f;
     }
 
     /// <summary>Which axis a model is longest along, named for the log.</summary>

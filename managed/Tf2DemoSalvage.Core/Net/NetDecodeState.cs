@@ -108,17 +108,49 @@ public sealed class NetDecodeState
     /// <summary>Records a table's name and capacity as it is created.</summary>
     /// <param name="name">The table's name, e.g. <c>userinfo</c>.</param>
     /// <param name="maxEntries">The table's capacity.</param>
+    /// <param name="userDataSizeBits">The fixed user data width, or <c>null</c> when variable.</param>
     /// <remarks>
     /// **The name is kept because an update does not carry one.** `svc_UpdateStringTable`
     /// identifies its table only by creation-order id, so without this there is no way to ask
     /// whether an update is for `userinfo` — which is why every player who joined after signon
     /// was invisible (RISKS B22).
+    ///
+    /// **The width is kept because an update does not restate it either.** The engine reads each
+    /// payload of an update at the width the table was created with (`m_bUserDataFixedSize`,
+    /// `m_nUserDataSizeBits`), so an update to a fixed-size table (`DynamicModels`, one bit) read
+    /// as variable-size decoded nothing (B962).
     /// </remarks>
-    public void AddStringTable(string name, int maxEntries)
+    public void AddStringTable(string name, int maxEntries, int? userDataSizeBits = null)
     {
         _stringTableNames.Add(name);
         _stringTableCapacities.Add(maxEntries);
+        _stringTableUserDataBits.Add(userDataSizeBits);
     }
+
+    /// <summary>Records a table as its <c>svc_CreateStringTable</c> declared it.</summary>
+    /// <param name="table">The message as read.</param>
+    public void AddStringTable(CreateStringTableMessage table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        AddStringTable(
+            table.Name,
+            table.MaxEntries,
+            table.Wire?.FixedUserDataSizeBytes is null ? null : table.Wire.FixedUserDataSizeBits);
+    }
+
+    /// <summary>User data widths of the tables declared so far; <c>null</c> where variable.</summary>
+    private readonly List<int?> _stringTableUserDataBits = [];
+
+    /// <summary>
+    /// The fixed user data width of the table with the given id, in bits, or <c>null</c> when its
+    /// payloads are variable-size or the table has not been seen.
+    /// </summary>
+    /// <param name="tableId">Table id, by creation order.</param>
+    /// <returns>The width, or <c>null</c>.</returns>
+    public int? StringTableUserDataBits(int tableId) =>
+        tableId >= 0 && tableId < _stringTableUserDataBits.Count
+            ? _stringTableUserDataBits[tableId]
+            : null;
 
     /// <summary>Name of the table with the given id, or <c>null</c> if it has not been seen.</summary>
     /// <param name="tableId">Table id, by creation order.</param>

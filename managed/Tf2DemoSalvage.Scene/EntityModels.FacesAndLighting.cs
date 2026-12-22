@@ -604,7 +604,7 @@ public sealed partial class EntityModelSet
 
         // The arguments taken into locals, in the order C# evaluates them, so each is timed apart.
         long scenesAt = Stopwatch.GetTimestamp();
-        IReadOnlyList<FaceScene> scenes = Faces?.Scenes(actor, seconds) ?? GestureScenes(prop);
+        IReadOnlyList<FaceScene> scenes = Faces?.Scenes(actor) ?? [];
         long voicesAt = Stopwatch.GetTimestamp();
         IReadOnlyList<FaceVoice> voices = Faces?.Voices(actor, seconds) ?? [];
         long stepAt = Stopwatch.GetTimestamp();
@@ -634,9 +634,8 @@ public sealed partial class EntityModelSet
 
     /// <summary>
     /// Every player's frame start, drawn or not: the engine interpolates and latches each client-animated entity every
-    /// frame (`InterpolateServerEntities`, `UpdateClientSideAnimations`, `cdll_client_int.cpp:2156`, `:2189`) and each
-    /// scene thinks every frame (`C_SceneEntity::ClientThink`), whatever is on screen — so a face that returns to view is
-    /// current. Only `SetupGlobalWeights` — the decay, the flex animations, the expressions — waits for a draw.
+    /// frame (`InterpolateServerEntities`, `UpdateClientSideAnimations`, `cdll_client_int.cpp:2156`, `:2189`), whatever is on
+    /// screen — so a face that returns to view is current. Only `SetupGlobalWeights` — the decay, the flex animations, the expressions — waits for a draw.
     /// </summary>
     private void BeginFaces(IReadOnlyList<SceneProp> props, double seconds)
     {
@@ -648,7 +647,7 @@ public sealed partial class EntityModelSet
 
                 if (_faces.TryGetValue(prop.EntityIndex, out (string Model, ActorFace Face) face))
                 {
-                    face.Face.BeginFrame(seconds, Faces?.Scenes(prop.EntityIndex, seconds) ?? GestureScenes(prop));
+                    face.Face.BeginFrame(seconds);
                 }
             }
         }
@@ -682,10 +681,6 @@ public sealed partial class EntityModelSet
         prop.ModelPath.StartsWith("models/player/", StringComparison.OrdinalIgnoreCase) &&
         prop.ModelPath.IndexOf('/', "models/player/".Length) < 0;
 
-    /// <summary>Without a recording's sources, the gesture slot's scenes — the scene a test hands a prop.</summary>
-    private static List<FaceScene> GestureScenes(SceneProp prop) =>
-        [.. (prop.Pose.Gestures ?? []).Where(g => g.Taunt is not null)
-            .Select(g => new FaceScene(g.Taunt!, g.StartedSeconds, g.StoppedSeconds))];
 
     /// <summary><c>RunFlexDelay</c> on the drawing entity's own delayed weights.</summary>
     private float[] Delayed(int entity, float[] weights, double seconds)
@@ -725,7 +720,6 @@ public sealed partial class EntityModelSet
             field = value;
             _bakedByEntity.Clear();
             _decalLights.Clear();
-            _colourMeshOrigins.Clear();
             RestoreStaticPropColours();
         }
     } = MaterialSwitches.Default;
@@ -747,8 +741,6 @@ public sealed partial class EntityModelSet
             field = value;
             _bakedByEntity.Clear();
             _decalLights.Clear();
-            _colourMeshOrigins.Clear();
-            _lateLitVersion = -1;
         }
     } = new Dictionary<int, float[]>();
 
@@ -764,18 +756,8 @@ public sealed partial class EntityModelSet
     /// </summary>
     public Func<int, float, float, float, (PointLighting Lighting, SunLight? Sun)>? StaticPropFullLighting { get; set; }
 
-    /// <summary>The model decal pool the device draws from, read to light only a static prop that holds a decal (B642).</summary>
-    public ModelDecals? Decals
-    {
-        get;
-        set
-        {
-            field = value;
-
-            // A new pool may share the old one's version; light it on the next step whatever it says (B642 review 3).
-            _lateLitVersion = -1;
-        }
-    }
+    /// <summary>The drawn host's model decals (<see cref="ClientDecals.Models"/>), which each instance made is given its own of; null for none.</summary>
+    public ModelDecals? Decals { get; set; }
 
     /// <summary>Each decal-holding colour-mesh prop's last decal light, kept while it is unchanged.</summary>
     private readonly Dictionary<int, DecalLighting> _decalLights = [];
@@ -790,13 +772,12 @@ public sealed partial class EntityModelSet
     /// **The static state its colours carry, added back**: `engine.dll` lights a colour-mesh prop's decals with its draw
     /// state plus the record's static state at `record + 0x88` (`0x1800f1bd0`, `0x1800eb5e0`), the full state, flags 7.
     /// **Only for a prop that holds a decal**, as the engine's gate `record + 0x10 != 0` is: a prop with none pays no second
-    /// ranking. The pool is read as this frame's model pass sees it; a decal the replay places after the pass is lit by
-    /// <see cref="LightDecalHolders"/>, which the decal step calls, so the first draw is right even on a paused frame.
+    /// ranking. The host places a frame's decals before its models are posed, so the first draw of one is lit.
     /// ponytail: one ranking over static, styled and dynamic lights; the engine lists the record's lights first and appends
     /// the draw's without ranking again, which differs only past four lights at one prop (B654).
     /// </remarks>
     private DecalLighting? DecalLightOf(int entity, float x, float y, float z) =>
-        Decals?.Holds(DecalReplay.KeyOf(entity)) == true ? DecalLightAt(entity, x, y, z) : null;
+        Decals?.Holds(ModelDecals.KeyOf(entity)) == true ? DecalLightAt(entity, x, y, z) : null;
 
     /// <summary>The full state at a colour-mesh prop's lighting origin, the kept instance where nothing changed.</summary>
     private DecalLighting? DecalLightAt(int entity, float x, float y, float z)
@@ -819,66 +800,6 @@ public sealed partial class EntityModelSet
 
         return made;
     }
-
-    /// <summary>Each colour-mesh static prop's lighting origin, recorded at load, for a decal lit after the pose (B642).</summary>
-    private readonly Dictionary<int, (float X, float Y, float Z)> _colourMeshOrigins = [];
-
-    /// <summary>The pool version <see cref="LightDecalHolders"/> last lit for.</summary>
-    private int _lateLitVersion = -1;
-
-    /// <summary>Decal lights built by <see cref="LightDecalHolders"/>, ever: the control that late holders are lit.</summary>
-    public int LateDecalLights { get; private set; }
-
-    /// <summary>Times <see cref="LightDecalHolders"/> found the pool changed and lit it, ever: the control that the step calls it.</summary>
-    public int DecalLightPasses { get; private set; }
-
-    /// <summary>
-    /// Lights every colour-mesh static prop holding a decal, into the pool's late lights, after the decal step (B642).
-    /// </summary>
-    /// <remarks>
-    /// **The replay places a static prop's decals after this frame's pose** (`DecalEffects.StepOver`): on a map's first
-    /// frame, after a seek, whenever a bullet lands. That pose saw no holder and a paused viewer poses once per build, so
-    /// without this the first draw — and every draw of a paused frame — would light the decal with the prop's own flags-6
-    /// state. `engine.dll` has no such window: the record's static state is built with the colour mesh (`0x1800eac60`) and
-    /// read at the draw. Runs only when the pool changed, and lights only holders, so a frame with no new decal costs a
-    /// compare.
-    /// </remarks>
-    public void LightDecalHolders()
-    {
-        // **The static props' own version, not the pool's** (B642 review 3): a player's decal, heal, über, class change or
-        // cloak changes the pool and none of these lights.
-        if (Decals is not { } pool || pool.StaticPropVersion == _lateLitVersion)
-        {
-            return;
-        }
-
-        _lateLitVersion = pool.StaticPropVersion;
-        DecalLightPasses++;
-
-        // Reused lists: a pass allocates nothing of its own (B642 review 3).
-        pool.StaticPropHolders(_lateHolderKeys);
-        _lateLightBuffer.Clear();
-
-        foreach (int key in _lateHolderKeys)
-        {
-            int entity = PropModels.FirstStaticPropEntityIndex + DecalReplay.StaticPropOf(key);
-
-            if (_colourMeshOrigins.TryGetValue(entity, out (float X, float Y, float Z) origin) &&
-                DecalLightAt(entity, origin.X, origin.Y, origin.Z) is { } light)
-            {
-                _lateLightBuffer.Add(new(key, light));
-                LateDecalLights++;
-            }
-        }
-
-        pool.SetLateLights(_lateLightBuffer);
-    }
-
-    /// <summary><see cref="LightDecalHolders"/>'s holder keys, reused.</summary>
-    private readonly List<int> _lateHolderKeys = [];
-
-    /// <summary><see cref="LightDecalHolders"/>'s lights, reused.</summary>
-    private readonly List<KeyValuePair<int, DecalLighting>> _lateLightBuffer = [];
 
     /// <summary>
     /// A static prop handle's static lighting state at its lighting origin (<see cref="LevelLighting.StaticPropLightingAt"/>),
@@ -1037,10 +958,6 @@ public sealed partial class EntityModelSet
     /// </remarks>
     private void PrecacheStaticLighting()
     {
-        // The origins are recorded now: a decal step that ran since the map's colours cleared them found none and marked the
-        // pool lit, so light it again on the next step (B642 review 3 follow-up).
-        _lateLitVersion = -1;
-
         foreach (SceneProp prop in _staticProps)
         {
             if (!CanDraw(prop) || prop.EntityIndex < PropModels.FirstStaticPropEntityIndex)
@@ -1068,8 +985,6 @@ public sealed partial class EntityModelSet
     /// </summary>
     private void RestoreStaticPropColours()
     {
-        _lateLitVersion = -1;
-
         foreach (SceneProp prop in _staticProps)
         {
             if (!CanDraw(prop) || prop.EntityIndex < PropModels.FirstStaticPropEntityIndex)
@@ -1084,18 +999,15 @@ public sealed partial class EntityModelSet
         }
     }
 
-    /// <summary>A static prop's colour mesh under the current switches, and where its decals are lit if it has one (B642).</summary>
-    /// <remarks>
-    /// A prop refused one builds none it would never draw; its decals take its own light, so it records no decal origin.
-    /// </remarks>
+    /// <summary>A static prop's colour mesh under the current switches; a prop refused one builds none it would never draw.</summary>
     private void BuildColourMesh(SceneProp prop, ScenePose pose, float x, float y, float z)
     {
         bool fullyLit = ResolvedFor(prop).Frames is { } frames
             && StaticPropVertexLighting.RefusesColourMesh(frames.StudioFlagsUnder(MaterialSwitches));
 
-        if (!fullyLit && BakedColoursOf(prop, pose, x, y, z) is not null)
+        if (!fullyLit)
         {
-            _colourMeshOrigins[prop.EntityIndex] = (x, y, z);
+            _ = BakedColoursOf(prop, pose, x, y, z);
         }
     }
 

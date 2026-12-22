@@ -29,10 +29,9 @@ public sealed class StudioFaceWiringTests
         SceneProp prop = new(
             7,
             "models/props_gameplay/resupply_locker.mdl",
-            ScenePropTrack.Classify("models/props_gameplay/resupply_locker.mdl"),
+            SceneMath.Classify("models/props_gameplay/resupply_locker.mdl"),
             new ScenePose { X = 100f },
-            null,
-            ClientSideAnimated: true);
+            null);
 
         SceneProp[] props = [prop];
         models.Add(props, _ => Faced());
@@ -66,10 +65,9 @@ public sealed class StudioFaceWiringTests
         SceneProp prop = new(
             7,
             "models/props_gameplay/resupply_locker.mdl",
-            ScenePropTrack.Classify("models/props_gameplay/resupply_locker.mdl"),
+            SceneMath.Classify("models/props_gameplay/resupply_locker.mdl"),
             new ScenePose { X = 100f },
-            null,
-            ClientSideAnimated: true);
+            null);
 
         SceneProp[] props = [prop];
         models.Add(props, _ => Faced() with { HasTeeth = false });
@@ -167,10 +165,9 @@ public sealed class StudioFaceWiringTests
         SceneProp prop = new(
             7,
             "models/props_gameplay/resupply_locker.mdl",
-            ScenePropTrack.Classify("models/props_gameplay/resupply_locker.mdl"),
+            SceneMath.Classify("models/props_gameplay/resupply_locker.mdl"),
             new ScenePose { X = 100f },
-            null,
-            ClientSideAnimated: true);
+            null);
         List<SceneProp> props = after ? [player, prop] : [prop, player];
 
         models.Add(props, _ => Faced());
@@ -235,7 +232,7 @@ public sealed class StudioFaceWiringTests
         EntityModelSet models = new() { PlayerAlive = _ => true };
         SceneProp player = Player(2, 0f, 0f);
         SceneProp hat = new(
-            8, Hat, ScenePropTrack.Classify(Hat), new ScenePose(), AttachedTo: 2, ClientSideAnimated: true, BoneMerged: true);
+            8, Hat, SceneMath.Classify(Hat), new ScenePose(), AttachedTo: 2, BoneMerged: true);
         List<SceneProp> props = [player, hat];
 
         models.Add(props, path => path == Hat || wearerFlexes ? Faced() : Faced() with { Flex = StudioFlexData.None });
@@ -268,10 +265,9 @@ public sealed class StudioFaceWiringTests
         SceneProp corpse = new(
             9,
             "models/player/scout.mdl",
-            ScenePropTrack.Classify("models/player/scout.mdl"),
+            SceneMath.Classify("models/player/scout.mdl"),
             new ScenePose { X = 100f },
             null,
-            ClientSideAnimated: true,
             FaceOf: 2);
         List<SceneProp> props = [corpse];
 
@@ -314,10 +310,9 @@ public sealed class StudioFaceWiringTests
         SceneProp corpse = new(
             9,
             "models/player/scout.mdl",
-            ScenePropTrack.Classify("models/player/scout.mdl"),
+            SceneMath.Classify("models/player/scout.mdl"),
             new ScenePose { X = 100f },
             null,
-            ClientSideAnimated: true,
             FaceOf: 2);
         List<SceneProp> props = [corpse];
 
@@ -352,10 +347,9 @@ public sealed class StudioFaceWiringTests
         SceneProp corpse = new(
             9,
             "models/player/scout.mdl",
-            ScenePropTrack.Classify("models/player/scout.mdl"),
+            SceneMath.Classify("models/player/scout.mdl"),
             new ScenePose { X = 100f },
             null,
-            ClientSideAnimated: true,
             FaceOf: 2);
 
         models.Add([corpse], _ => Faced());
@@ -378,10 +372,9 @@ public sealed class StudioFaceWiringTests
         SceneProp corpse = new(
             9,
             "models/player/scout.mdl",
-            ScenePropTrack.Classify("models/player/scout.mdl"),
+            SceneMath.Classify("models/player/scout.mdl"),
             new ScenePose { X = 100f },
             null,
-            ClientSideAnimated: true,
             FaceOf: 2);
         List<SceneProp> props = [corpse];
 
@@ -630,10 +623,9 @@ public sealed class StudioFaceWiringTests
         new(
             index,
             "models/player/scout.mdl",
-            ScenePropTrack.Classify("models/player/scout.mdl"),
+            SceneMath.Classify("models/player/scout.mdl"),
             new ScenePose { X = x, Y = y, Yaw = yaw },
-            null,
-            ClientSideAnimated: true);
+            null);
 
     /// <summary>
     /// An eye, a mouth, teeth and one flex controller — a real face has controllers, without which a C_BaseFlex never

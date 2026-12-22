@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Presentation;
 using Tf2DemoSalvage.Scene;
 
@@ -57,11 +58,11 @@ public sealed class CorpseProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline;
+        PlayedDemo played;
 
         try
         {
-            timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
+            played = ProbeInstall.Play(File.ReadAllBytes(path), output);
         }
         catch (InvalidDataException truncated)
         {
@@ -81,7 +82,7 @@ public sealed class CorpseProbe : IProbe
         int burning = 0;
         List<string> examples = [];
 
-        foreach (SceneRagdoll corpse in timeline.Corpses)
+        foreach (SceneRagdoll corpse in played.Corpses)
         {
             seen++;
 
@@ -134,7 +135,7 @@ public sealed class CorpseProbe : IProbe
         int feigned = 0;
         int wasDisguised = 0;
 
-        foreach (SceneRagdoll corpse in timeline.Corpses)
+        foreach (SceneRagdoll corpse in played.Corpses)
         {
             if (corpse.FeignDeath)
             {
@@ -157,7 +158,7 @@ public sealed class CorpseProbe : IProbe
         int animated = 0;
         int grounded = 0;
 
-        foreach (SceneRagdoll corpse in timeline.Corpses)
+        foreach (SceneRagdoll corpse in played.Corpses)
         {
             if (corpse.OnGround)
             {
@@ -176,7 +177,7 @@ public sealed class CorpseProbe : IProbe
         // **The number that says whether the feature is VISIBLE.** A match's total is a decode
         // measurement; how many lie on the floor at one moment is what somebody looking at the
         // viewer would see, and it is also how a tick worth screenshotting gets picked.
-        (int Tick, int Count) busiest = Busiest(timeline.Corpses);
+        (int Tick, int Count) busiest = Busiest(played.Corpses);
 
         output.WriteLine(
             $"  most at once: {busiest.Count}, at tick {busiest.Tick}");
@@ -185,7 +186,7 @@ public sealed class CorpseProbe : IProbe
         int last = int.MinValue;
         int single = 0;
 
-        foreach (SceneRagdoll corpse in timeline.Corpses)
+        foreach (SceneRagdoll corpse in played.Corpses)
         {
             first = Math.Min(first, corpse.FirstTick);
             last = Math.Max(last, corpse.LastTick);
@@ -204,7 +205,7 @@ public sealed class CorpseProbe : IProbe
 
         int born = 0;
 
-        foreach (SceneRagdoll corpse in timeline.Corpses)
+        foreach (SceneRagdoll corpse in played.Corpses)
         {
             if (corpse.FirstTick <= 10)
             {
@@ -219,7 +220,7 @@ public sealed class CorpseProbe : IProbe
 
         int facing = 0;
 
-        foreach (SceneRagdoll corpse in timeline.Corpses)
+        foreach (SceneRagdoll corpse in played.Corpses)
         {
             if (corpse.Yaw != 0f)
             {
@@ -247,7 +248,7 @@ public sealed class CorpseProbe : IProbe
 
         List<SceneProp> atDeath = [];
 
-        foreach (SceneRagdoll corpse in timeline.Corpses)
+        foreach (SceneRagdoll corpse in played.Corpses)
         {
             if (corpse.PlayerIndex is not { } player)
             {
@@ -257,7 +258,7 @@ public sealed class CorpseProbe : IProbe
             withPlayer++;
 
             atDeath.Clear();
-            timeline.PropsAt(corpse.FirstTick, atDeath);
+            played.PropsAt(corpse.FirstTick, atDeath);
 
             int worn = 0;
 
@@ -282,7 +283,7 @@ public sealed class CorpseProbe : IProbe
 
         // **What the corpse's own `m_nBody` is built from, measured rather than assumed** (B395).
         // Three claims were made when `CarriedAtDeath` was written and none of them had been
-        // checked against a real demo: that a player's WEAPONS reach the timeline as bone-merged
+        // checked against a real demo: that a player's WEAPONS reach the demo as bone-merged
         // tracks carrying an item index, that the held one can be identified, and that a corpse
         // ends up with more equipment than it has cosmetics. Each is a number here.
         int withCarried = 0;
@@ -290,7 +291,7 @@ public sealed class CorpseProbe : IProbe
         int weaponsTotal = 0;
         int withDeployed = 0;
 
-        foreach (SceneRagdoll corpse in timeline.Corpses)
+        foreach (SceneRagdoll corpse in played.Corpses)
         {
             if (corpse.Carried is not { Count: > 0 } carried)
             {
@@ -315,7 +316,7 @@ public sealed class CorpseProbe : IProbe
         }
 
         output.WriteLine(
-            $"  m_nBody inputs: {withCarried} of {timeline.Corpses.Count} corpses carry equipment, " +
+            $"  m_nBody inputs: {withCarried} of {played.Corpses.Count} corpses carry equipment, " +
             $"{carriedTotal} items of which {weaponsTotal} are weapons; " +
             $"{withDeployed} name the weapon that was held");
 
@@ -330,7 +331,7 @@ public sealed class CorpseProbe : IProbe
 
         List<ScenePlayer> living = [];
 
-        foreach (SceneRagdoll corpse in timeline.Corpses)
+        foreach (SceneRagdoll corpse in played.Corpses)
         {
             if (corpse.PlayerIndex is not { } player)
             {
@@ -338,7 +339,7 @@ public sealed class CorpseProbe : IProbe
             }
 
             living.Clear();
-            timeline.PlayersAt(corpse.FirstTick, living);
+            played.PlayersAt(corpse.FirstTick, living);
 
             int at = living.FindIndex(one => one.EntityIndex == player);
 
@@ -350,7 +351,7 @@ public sealed class CorpseProbe : IProbe
             readable++;
 
             atDeath.Clear();
-            timeline.PropsAt(corpse.FirstTick, atDeath);
+            played.PropsAt(corpse.FirstTick, atDeath);
 
             if (atDeath.Any(prop =>
                 prop.AttachedTo == player && prop.EntityIndex == weapon))
@@ -373,7 +374,7 @@ public sealed class CorpseProbe : IProbe
         int eligible = 0;
         int noCustom = 0;
 
-        foreach (SceneRagdoll corpse in timeline.Corpses)
+        foreach (SceneRagdoll corpse in played.Corpses)
         {
             if (corpse.DamageCustom is not { } how)
             {
@@ -400,7 +401,7 @@ public sealed class CorpseProbe : IProbe
         // rather than assumed, and a single value repeated 159 times would mean the decode.
         Dictionary<int, int> kinds = [];
 
-        foreach (SceneRagdoll corpse in timeline.Corpses)
+        foreach (SceneRagdoll corpse in played.Corpses)
         {
             if (corpse.DamageCustom is { } how)
             {
@@ -420,7 +421,7 @@ public sealed class CorpseProbe : IProbe
         HashSet<int> slots = [];
         int overlapping = 0;
 
-        foreach (SceneRagdoll corpse in timeline.Corpses)
+        foreach (SceneRagdoll corpse in played.Corpses)
         {
             if (busiest.Tick >= corpse.FirstTick && busiest.Tick <= corpse.LastTick &&
                 !slots.Add(corpse.EntityIndex))
@@ -440,7 +441,7 @@ public sealed class CorpseProbe : IProbe
         // Nothing here is visible, since a probe has no camera — so this measures the case the
         // engine calls "never seen", the 15-second one. A real viewer keeps a corpse longer
         // whenever it is on screen, and that is the point of the rule.
-        RagdollFade fade = new(timeline.IntervalPerTick);
+        RagdollFade fade = new(played.IntervalPerTick);
         List<SceneProp> drawnAt = [];
 
         // **The real schema, because the two new skips are no-ops without it** (B324) — and a probe
@@ -479,17 +480,17 @@ public sealed class CorpseProbe : IProbe
         // table, unlike the count below: the head is found by the class model's own break list.
         Func<int, string?> realClass = install?.Classes is { } table ? table.Model : ClassModel;
 
-        foreach (SceneRagdoll corpse in timeline.Corpses.Where(RagdollProps.IsDecapitation))
+        foreach (SceneRagdoll corpse in played.Corpses.Where(RagdollProps.IsDecapitation))
         {
             output.WriteLine(
                 $"  decapitated: tick {corpse.FirstTick}-{corpse.LastTick}, player {corpse.PlayerIndex}, class {corpse.PlayerClass}, " +
                 $"custom {corpse.DamageCustom}, gib {corpse.Gib}, feign {corpse.FeignDeath}, at ({corpse.X:F0} {corpse.Y:F0} {corpse.Z:F0})" +
-                (corpse.PlayerIndex == timeline.RecorderEntityIndex ? ", the recorder" : string.Empty));
+                (corpse.PlayerIndex == played.RecorderEntityIndex ? ", the recorder" : string.Empty));
 
             List<SceneProp> emitted = [];
             RagdollProps.Fill(
-                timeline.Corpses, corpse.FirstTick + 13, realClass, emitted, items: schema, gibsOf: gibList,
-                intervalPerTick: timeline.IntervalPerTick, recorder: timeline.RecorderEntityIndex);
+                played.Corpses, corpse.FirstTick + 13, realClass, emitted, items: schema, gibsOf: gibList,
+                intervalPerTick: played.IntervalPerTick, recorder: played.RecorderEntityIndex);
 
             foreach (SceneProp prop in emitted.Where(prop => prop.FirstTick == corpse.FirstTick && prop.ClassName is { } name &&
                          (name == RagdollProps.RagdollClassName || RagdollProps.IsGib(name))))
@@ -506,12 +507,12 @@ public sealed class CorpseProbe : IProbe
         // body 0 drew (B395). Schema only: this asks what the items DECLARE, so it needs no model
         // set, which is the expensive half.
         IPlayerAppearance wardrobe =
-            DemoAppearance.Ensure(DemoAppearance.None, timeline, install, NullLogger.Instance);
+            DemoAppearance.Ensure(DemoAppearance.None, demo: null, install, NullLogger.Instance);
 
         int declaring = 0;
         int corpsesAffected = 0;
 
-        foreach (SceneRagdoll corpse in timeline.Corpses)
+        foreach (SceneRagdoll corpse in played.Corpses)
         {
             if (corpse.Carried is not { Count: > 0 } carried)
             {
@@ -581,7 +582,7 @@ public sealed class CorpseProbe : IProbe
             int when = first + (((last - first) * fraction) / 4);
             int alive = 0;
 
-            foreach (SceneRagdoll corpse in timeline.Corpses)
+            foreach (SceneRagdoll corpse in played.Corpses)
             {
                 if (when >= corpse.FirstTick && when <= corpse.LastTick)
                 {
@@ -598,7 +599,7 @@ public sealed class CorpseProbe : IProbe
             // `.phy` through the same `DemoModels.BreakPiecesOf` the viewer is wired to, so the two
             // cannot disagree about what a model declares.
             RagdollProps.Fill(
-                timeline.Corpses,
+                played.Corpses,
                 when,
                 ClassModel,
                 drawnAt,
@@ -606,7 +607,7 @@ public sealed class CorpseProbe : IProbe
                 visible: null,
                 items: schema,
                 gibsOf: gibList,
-                intervalPerTick: timeline.IntervalPerTick);
+                intervalPerTick: played.IntervalPerTick);
 
             output.WriteLine($"  tick {when}: {alive} entities alive, {drawnAt.Count} drawn");
 

@@ -16,18 +16,18 @@ public sealed class SoundscapeListenerCorpusTests
     [Test]
     public void SoundscapeAt_OnASourceTvMatch_IsCarriedByTheSourceTvClient()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo(Match));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo(Match));
 
-        timeline.SoundscapeAt(Middle(timeline)).ShouldNotBeNull();
+        played.SoundscapeAt(Middle(played)).ShouldNotBeNull();
     }
 
     [Test]
-    public void FogAt_OnASourceTvMatch_IsCarriedByTheSourceTvClient()
+    public void WorldFog_OnASourceTvMatch_IsCarriedByTheSourceTvClient()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo(Match));
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo(Match));
 
-        timeline.FogAt(Middle(timeline)).ShouldNotBeNull();
+        played.At(Middle(played)).WorldFog.ShouldNotBeNull();
     }
 
-    private static int Middle(DemoTimeline timeline) => timeline.FirstTick + ((timeline.LastTick - timeline.FirstTick) / 2);
+    private static int Middle(PlayedDemo played) => played.FirstTick + ((played.LastTick - played.FirstTick) / 2);
 }

@@ -524,4 +524,30 @@ internal static class Corpus
 
         return new VoiceSummary(codec, packets);
     }
+
+    /// <summary>The demo's first `svc_ServerInfo`, or null where its signon carries none.</summary>
+    public static ServerInfoMessage? ServerInfo(string path)
+    {
+        byte[] bytes = File.ReadAllBytes(path);
+        // Seeded from the header: the protocol sizes the message type field, so a
+        // protocol-15 demo yields no messages at all without it (RISKS B17).
+        NetDecodeState state = new()
+        {
+            NetworkProtocol = (ushort)DemoHeader.Parse(bytes).NetworkProtocol,
+        };
+
+        foreach (DemoCommand command in DemoCommandReader.Read(bytes.AsMemory(DemoHeader.SizeBytes))
+            .Where(c => c.Type is DemoCommandType.Signon or DemoCommandType.Packet)
+            .Take(50))
+        {
+            ServerInfoMessage? info = NetMessageReader.Read(command.Payload.Span, state)
+                .Messages.OfType<ServerInfoMessage>().FirstOrDefault();
+            if (info is not null)
+            {
+                return info;
+            }
+        }
+
+        return null;
+    }
 }

@@ -66,7 +66,7 @@ public sealed class TfSpectatorGuiConformanceTests
     [Test]
     public void RecalculatePlayerPanels_AnStvDemoWithNoLocalSlotFound_StillListsBothTeams()
     {
-        // The local player on SourceTV is the SourceTV client, team 1 — even where the timeline found no slot for it, which
+        // The local player on SourceTV is the SourceTV client, team 1 — even where the demo found no slot for it, which
         // leaves `HudState.Team` 0 and would otherwise fail `iTeam != iLocalTeam && iLocalTeam != TEAM_SPECTATOR`.
         (TfSpectatorGui gui, HudState state) = Built();
 

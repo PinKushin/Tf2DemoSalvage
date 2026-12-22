@@ -28,7 +28,7 @@ public sealed class WorldCullingMapTests
     /// <summary>The map's level data and its built world, as the viewer would have them.</summary>
     /// <remarks>
     /// **Built through `MapWorldBuilder` directly rather than through `LoadedMap`**, which wants a
-    /// `GameContent` and a timeline this has no use for. The arguments below are exactly what
+    /// `GameContent` and a demo this has no use for. The arguments below are exactly what
     /// `LoadedMap.BuildWorld` passes, so this is the same world the viewer draws — and
     /// <see cref="MapCache"/> means the assets are decoded once for the whole assembly.
     /// </remarks>

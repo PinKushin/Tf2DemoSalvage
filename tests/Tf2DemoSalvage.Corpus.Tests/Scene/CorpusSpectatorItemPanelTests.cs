@@ -30,14 +30,14 @@ public sealed class CorpusSpectatorItemPanelTests
             Assert.Ignore("the game is not present");
         }
 
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("rgl-pug-2026-08-10-pov"));
+        using IEnumerator<(DemoHost Host, HostFrame Frame)> walk = Probe.HostTicks.Walk(Corpus.Demo("rgl-pug-2026-08-10-pov"));
         (HudViewport viewport, TfSpectatorGui gui) = Built(ItemSchema.Read(System.IO.File.ReadAllBytes(schemaPath)));
         (int Tick, int? Definition, string Label)? seen = null;
         HudState shownAt = default;
 
         for (int tick = 23500; tick <= 24300; tick++)
         {
-            HudState state = HudStates.For(timeline, tick);
+            HudState state = HudStates.For(Probe.HostTicks.WalkTo(walk, tick));
 
             viewport.SetState(state);
             gui.Update(state);

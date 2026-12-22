@@ -31,12 +31,12 @@ public sealed class SyntheticPlayerResourceTests
     {
         // Distinct values per player, so a lookup keyed on the wrong slot returns the other
         // player's numbers rather than a plausible default. Scout is 1 and Soldier 3.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithResource(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithResource(
             tick: 66,
             (1, SceneTeams.Red, 1),
             (2, SceneTeams.Blu, 3)));
 
-        ScenePlayer[] players = [.. timeline.PlayersAt(66).OrderBy(player => player.EntityIndex)];
+        ScenePlayer[] players = [.. played.PlayersAt(66).OrderBy(player => player.EntityIndex)];
 
         players.Length.ShouldBe(2);
 
@@ -54,12 +54,12 @@ public sealed class SyntheticPlayerResourceTests
         // player list rather than by entity slot. With players in slots 1 and 2 the two are the
         // same, so the bug hides. A gap makes them differ — slot 7's class must come from
         // m_iPlayerClass.007, not from the second entry.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithResource(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithResource(
             tick: 66,
             (1, SceneTeams.Red, 2),
             (7, SceneTeams.Blu, 8)));
 
-        ScenePlayer seventh = timeline.PlayersAt(66)
+        ScenePlayer seventh = played.PlayersAt(66)
             .Single(player => player.EntityIndex == 7);
 
         seventh.PlayerClass.ShouldBe(8);
@@ -77,13 +77,13 @@ public sealed class SyntheticPlayerResourceTests
         //
         // Both directions and a player the resource agrees with, so a reader that took either source unconditionally
         // for everyone fails on one of the three.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithResourceAndOwnTeams(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithResourceAndOwnTeams(
             tick: 66,
             (1, SceneTeams.Red, SceneTeams.Blu, 5),
             (2, SceneTeams.Blu, SceneTeams.Red, 3),
             (3, SceneTeams.Red, SceneTeams.Red, 1)));
 
-        ScenePlayer[] players = [.. timeline.PlayersAt(66).OrderBy(player => player.EntityIndex)];
+        ScenePlayer[] players = [.. played.PlayersAt(66).OrderBy(player => player.EntityIndex)];
 
         players.Select(player => player.Team).ShouldBe([SceneTeams.Blu, SceneTeams.Red, SceneTeams.Red]);
     }
@@ -93,11 +93,11 @@ public sealed class SyntheticPlayerResourceTests
     {
         // The fallback the other way round: an entity that has not stated `m_iTeamNum` still has a team if the
         // resource names one, rather than drawing with none.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithResourceAndOwnTeams(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithResourceAndOwnTeams(
             tick: 66,
             (4, SceneTeams.Blu, null, 2)));
 
-        timeline.PlayersAt(66).ShouldHaveSingleItem().Team.ShouldBe(SceneTeams.Blu);
+        played.PlayersAt(66).ShouldHaveSingleItem().Team.ShouldBe(SceneTeams.Blu);
     }
 
     [Test]
@@ -106,11 +106,11 @@ public sealed class SyntheticPlayerResourceTests
         // `GetTeamNumber()` returns `m_iTeamNum` whatever it holds, so a stated 0 (TEAM_UNASSIGNED) is the answer, not
         // an absence: only an entity that never sent the field falls back. A reader that treated 0 as "not sent" would
         // take the resource's BLU here.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithResourceAndOwnTeams(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithResourceAndOwnTeams(
             tick: 66,
             (4, SceneTeams.Blu, 0, 2)));
 
-        timeline.PlayersAt(66).ShouldHaveSingleItem().Team.ShouldBe(0);
+        played.PlayersAt(66).ShouldHaveSingleItem().Team.ShouldBe(0);
     }
 
     [Test]
@@ -122,10 +122,10 @@ public sealed class SyntheticPlayerResourceTests
         //
         // Slot 9 is positioned but absent from the arrays, which the fixture arranges by simply
         // not naming it.
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithResource(
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithResource(
             tick: 66,
             (1, SceneTeams.Red, 5)));
 
-        timeline.PlayersAt(66).ShouldHaveSingleItem().PlayerClass.ShouldBe(5);
+        played.PlayersAt(66).ShouldHaveSingleItem().PlayerClass.ShouldBe(5);
     }
 }

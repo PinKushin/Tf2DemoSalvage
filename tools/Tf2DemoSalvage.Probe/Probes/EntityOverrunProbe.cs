@@ -9,6 +9,7 @@ using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Schema;
+using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
@@ -77,7 +78,7 @@ public sealed class EntityOverrunProbe : IProbe
         byte[] bytes = File.ReadAllBytes(path);
         ushort protocol = (ushort)DemoHeader.Parse(bytes).NetworkProtocol;
 
-        // **The first dem_datatables in the file, as DemoTimeline.Build takes it** — found before the walk, so a
+        // **The first dem_datatables in the file, as PlayedDemo.Build takes it** — found before the walk, so a
         // snapshot is never met without the schema it needs.
         DemoCommand tables = DemoCommandReader.Read(bytes.AsMemory(DemoHeader.SizeBytes))
             .FirstOrDefault(command => command.Type == DemoCommandType.DataTables);

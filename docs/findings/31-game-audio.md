@@ -1295,7 +1295,9 @@ packet that arrives, behind a fresh pad, a fresh gain and a fresh decoder.
 
 **The choices that are ours, not the engine's** — each is a place a listener could tell the difference:
 
-1. **The channel layout assumes playback at the recording's own speed.** `VoicePlan` decides channel assignment, the
+1. **The channel layout assumes playback at the recording's own speed.** *Superseded:* `VoicePlan` was deleted in
+   D283 group C, and the presenter now runs the engine's voice channels on the played path (finding 118). As written
+   then: `VoicePlan` decides channel assignment, the
    plan's starves and buffer overflow once, in demo time. At another speed the presenter starves and resumes on the
    real transport — the mixer reads on the wall clock, packets arrive on demo time — so slow playback stutters as the
    engine's does, but which of five channels a resume lands on, and overflow at speed, are the 1x plan's.
@@ -1303,7 +1305,10 @@ packet that arrives, behind a fresh pad, a fresh gain and a fresh decoder.
    the last `voice_fadeouttime` of what is buffered (FUN_180057dc0) is followed per voice with `SetVoiceGain` as the
    read closes on the end of what arrived — once a frame, where the engine fades per sample — and the voice is
    silenced when the read reaches it. The planned run's own end is faded per sample in the render.
-3. **The device resamples.** The engine upsamples linearly into its buffer (`FUN_180056eb0`).
+3. **The device resamples `vaudio_speex` only.** The engine writes every packet linearly into a ring at the init's
+   rate (`FUN_180056eb0`), and so do the channels for CELT and `steam` (`VoiceChannels`, findings/118, "step 3, the
+   write loop ported"). `vaudio_speex` keeps the codec's rate until the owner decides how it follows the old 32-bit
+   client (D288), so the device resamples that one.
 4. **Steam Voice decoders are fresh per start, like the frame codecs.** The engine hands Steam Voice to
    `steamclient`'s `DecompressVoice`, whose state is not read.
 5. **The view entity is `svc_ServerInfo`'s player slot + 1** (`DemoTimeline.RecorderEntityIndex`), not the engine's
@@ -1327,7 +1332,8 @@ packet that arrives, behind a fresh pad, a fresh gain and a fresh decoder.
 **Measured 2026-10-16.** On the heaviest voice demo in lcor (`2013-08-23-20-53-blu_vs_red-cp_granary.dem`: 6,861
 packets, 2.39 MB of voice, 908 spurts), the plan's heap is 0.56 MB and it lays out in 46 ms in Release — so it runs off
 the frame. The largest single render is 0.45 MB; the five largest together, the most five channels hold, 2.05 MB;
-every render at once, which the first version kept resident, would be 49.6 MB (`voice-memory` probe).
+every render at once, which the first version kept resident, would be 49.6 MB (`voice-memory` probe). *Superseded 2026-12-20:* the plan and the probe are gone (finding 118, "Who has been
+speaking rides the host").
 
 **Not measured in TF2.** The task asked for slow playback in TF2 at `host_timescale 0.25`. The current client would
 not play the voice demos available: z1800 and the 2020 ETF2L SourceTV demo both end at load with

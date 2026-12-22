@@ -277,35 +277,25 @@ public sealed class SceneImage
 
         SequenceIn(Body(entry), events, out _, out _, out _, sceneRamp);
 
-        List<SceneTauntGesture> gestures = [];
-        float loopsFrom = -1f;
-        float loopsAt = -1f;
-
-        foreach (SceneEvent one in events)
-        {
-            if (one.Type is Gesture or Sequence && one.Parameters.Length > 0)
-            {
-                gestures.Add(new SceneTauntGesture(one.Start, one.Parameters));
-                continue;
-            }
-
-            // **The FIRST loop wins, matching the engine's own scan.** `StopGestureSceneEvent`
-            // breaks out of its walk at the first `LOOP` it finds (`c_tf_player.cpp:9500`), and a
-            // scene with two of them is not something any shipped taunt does.
-            if (one.Type == Loop && loopsAt < 0f &&
-                float.TryParse(
-                    one.Parameters, NumberStyles.Float, CultureInfo.InvariantCulture, out float back))
-            {
-                loopsFrom = back;
-                loopsAt = one.Start;
-            }
-        }
-
-        return new SceneTaunt(gestures, loopsFrom, loopsAt)
+        return new SceneTaunt
         {
             Expressions = expressions is null ? [] : ExpressionsOf(events, expressions),
             FlexAnimations = expressions is null ? [] : FlexAnimationsOf(events),
             SceneRamp = sceneRamp,
+            Events =
+            [
+                .. events
+                    .Where(one => one.Type is Gesture or Sequence or Loop)
+                    .Select(one => new SceneChoreoEvent(
+                        one.Type, one.Name, one.Start, one.End, one.Parameters, one.Actor, one.Channel, one.LoopCount)),
+            ],
+            // Over what `RemoveEventsExceptTypes` keeps for a multiplayer scene (`c_sceneentity.cpp:290-301`).
+            EarliestTime = Math.Min(
+                0f,
+                events.Where(one => one.Type is FlexAnimation or Expression or Gesture or Sequence or Speak or Loop)
+                    .Select(one => one.Start)
+                    .DefaultIfEmpty(0f)
+                    .Min()),
             // `FindStopTime` (choreoscene.cpp:1558): the latest end, or start for an event with none.
             Duration = events.Count == 0 ? 0f : events.Max(one => HasEndTime(one) ? one.End : one.Start),
         };
@@ -616,9 +606,10 @@ public sealed class SceneImage
 
         string? found = null;
 
-        Events(ref buffer, buffer.Byte(), into, ref found);
+        Events(ref buffer, buffer.Byte(), into, ref found, actor: -1, channel: -1);
 
         int actors = buffer.Byte();
+        int channelsSoFar = 0;
 
         for (int actor = 0; actor < actors; actor++)
         {
@@ -630,7 +621,7 @@ public sealed class SceneImage
             {
                 buffer.Short();                           // the channel's name, pooled
 
-                Events(ref buffer, buffer.Byte(), into, ref found);
+                Events(ref buffer, buffer.Byte(), into, ref found, actor, channelsSoFar++);
 
                 buffer.Byte();                            // the channel's active flag
             }
@@ -657,7 +648,13 @@ public sealed class SceneImage
     /// the cursor mid-event, and the actor tree after it unreadable. Read for read, this is
     /// <c>CChoreoEvent::RestoreFromBuffer</c> (<c>choreoevent.cpp:4244</c>).
     /// </remarks>
-    private void Events(ref EngineBuffer buffer, int count, List<SceneEvent>? into, ref string? found)
+    /// <param name="buffer">The scene's bytes, at the run's first event.</param>
+    /// <param name="count">How many events the run holds.</param>
+    /// <param name="into">Receives each event, or null to keep none.</param>
+    /// <param name="found">The first gesture or sequence parameter seen so far.</param>
+    /// <param name="actor">The actor's place in the scene's actor list (`FindActorIndex`), or −1 for a top-level event.</param>
+    /// <param name="channel">The channel's place among every actor's channels, or −1 for a top-level event.</param>
+    private void Events(ref EngineBuffer buffer, int count, List<SceneEvent>? into, ref string? found, int actor, int channel)
     {
         for (int index = 0; index < count; index++)
         {
@@ -703,9 +700,11 @@ public sealed class SceneImage
             // writes its count and a `SPEAK` its caption type, token and flags after the flex
             // tracks (<c>choreoevent.cpp:4213</c>); skipping either leaves the cursor inside the
             // event that follows, which in a taunt is the gesture.
+            // `SetLoopCount( buf.GetChar() )` (`choreoevent.cpp:4335`): a signed char, −1 for ever.
+            int loops = -1;
             if (type == Loop)
             {
-                buffer.Byte();
+                loops = (sbyte)buffer.Byte();
             }
             else if (type == Speak)
             {
@@ -722,6 +721,9 @@ public sealed class SceneImage
                 Name = Pooled(name, ParametersBuffer),
                 Ramp = ramp,
                 FlexTracks = tracks,
+                Actor = actor,
+                Channel = channel,
+                LoopCount = loops,
             });
 
             if (found is null && type is Gesture or Sequence && named.Length > 0)

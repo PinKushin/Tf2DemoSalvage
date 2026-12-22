@@ -6,6 +6,7 @@ using System.IO;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Presentation;
 using Tf2DemoSalvage.Scene;
 
@@ -71,10 +72,10 @@ public sealed class PaintProbe : IProbe
             + $"game {folder ?? "NOT FOUND — every item will read as unpainted"}");
 
         GameContent game = ProbeInstall.Game(output);
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), game);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), game);
 
         List<SceneProp> props = [];
-        timeline.PropsAt(tick, props);
+        played.PropsAt(tick, props);
 
         int econ = 0;
         int painted = 0;

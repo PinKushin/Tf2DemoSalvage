@@ -119,10 +119,9 @@ public sealed class ModelScaleIkConformanceTests
             new(
                 Entity,
                 "models/player/scout.mdl",
-                ScenePropTrack.Classify("models/player/scout.mdl"),
+                SceneMath.Classify("models/player/scout.mdl"),
                 new ScenePose { Sequence = 0, Cycle = 0f, Scale = scale },
-                null,
-                ClientSideAnimated: true),
+                null),
         ];
 
         models.Add(drawn, _ => frames);

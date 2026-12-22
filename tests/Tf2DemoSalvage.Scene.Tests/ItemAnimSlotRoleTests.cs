@@ -50,23 +50,13 @@ public sealed class ItemAnimSlotRoleTests
     private const int Spy = 8;
     private const int Engineer = 9;
 
-    /// <summary>Every (weapon, holder) any row asks about, read once: each costs an ICE decryption.</summary>
-    private static readonly (string Weapon, int? Class)[] Held =
-    [
-        ("CTFPipebombLauncher", Demoman), ("CTFGrenadeLauncher", Demoman), ("CTFBuffItem", Soldier),
-        ("CTFShotgun_Soldier", Soldier), ("CTFRobotArm", Engineer), ("CTFWrench", Engineer),
-        ("CTFWeaponFlameBall", Pyro), ("CTFFlameThrower", Pyro), ("CTFShovel", Soldier), ("CTFKatana", Demoman),
-        ("CTFKatana", Soldier), ("CTFSword", Demoman), ("CTFBottle", Demoman), ("CTFKnife", Spy),
-        ("CTFScatterGun", Scout), ("CTFParticleCannon", Soldier), ("CTFRocketLauncher", Soldier),
-    ];
-
     /// <summary>The installed game's schema and scripts, as the viewer opens them.</summary>
     private static readonly Lazy<GameAppearance> Installed = new(() =>
     {
         GameContent game = GameContent.Open(GameInstall.Root, NullLoggerFactory.Instance);
 
         return new GameAppearance(
-            Classes: null, Roles: WeaponRoles.Read(game.Archives.Read, Held), Items: game.Weapons.Items);
+            Classes: null, Roles: new WeaponRoles(game.Archives.Read), Items: game.Weapons.Items);
     });
 
     [TestCase("CTFPipebombLauncher", Demoman, 130, "PRIMARY", "ACT_MP_RUN_PRIMARY")]
@@ -89,7 +79,7 @@ public sealed class ItemAnimSlotRoleTests
         string chosen = Appearance().WeaponSuffix(weapon, holder, item).ShouldNotBeNull();
 
         chosen.ShouldBe(role);
-        PlayerAnimation.Translate(PlayerActivity.Run, chosen).ShouldBe(run);
+        PlayerActivityTable.Translate("ACT_MP_RUN", chosen, PlayerActivityOverride.None, null).ShouldBe(run);
     }
 
     /// <remarks>The stock weapon of the same slot, so a row above cannot pass by answering every item alike.</remarks>

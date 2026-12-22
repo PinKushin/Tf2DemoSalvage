@@ -96,12 +96,12 @@ public sealed class CorpusPlayerOriginTests
             present.Add(path);
         }
 
-        // In the order that joins the other sweeps' timelines rather than building its own (B439).
-        foreach (string path in TimelineCache.WarmFirst(present))
+        // In the order that joins the other sweeps' demos rather than building its own (B439).
+        foreach (string path in present)
         {
-            DemoTimeline? timeline = TryTimeline(path);
+            PlayedDemo? played = TryPlay(path);
 
-            if (timeline is null)
+            if (played is null)
             {
                 TestContext.Out.WriteLine($"unreadable: {Path.GetFileName(path)}");
                 continue;
@@ -109,15 +109,15 @@ public sealed class CorpusPlayerOriginTests
 
             demos++;
 
-            int first = timeline.FirstTick;
-            int last = timeline.LastTick;
+            int first = played.FirstTick;
+            int last = played.LastTick;
             int step = System.Math.Max(1, (last - first) / Samples);
 
             for (int tick = first; tick <= last; tick += step)
             {
                 sampled++;
 
-                foreach (ScenePlayer player in timeline.PlayersAt(tick))
+                foreach (ScenePlayer player in played.PlayersAt(tick))
                 {
                     if (player is { X: 0f, Y: 0f, Z: 0f })
                     {
@@ -159,11 +159,11 @@ public sealed class CorpusPlayerOriginTests
         sampled.ShouldBeGreaterThan(0, "no ticks were sampled, so the zero above means nothing");
     }
 
-    private static DemoTimeline? TryTimeline(string path)
+    private static PlayedDemo? TryPlay(string path)
     {
         try
         {
-            return TimelineCache.For(path);
+            return CorpusPlay.Of(path);
         }
         catch (IOException)
         {

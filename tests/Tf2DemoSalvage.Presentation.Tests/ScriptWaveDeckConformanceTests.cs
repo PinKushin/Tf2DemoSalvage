@@ -171,38 +171,51 @@ public sealed class ScriptWaveDeckConformanceTests
     }
 
     [Test]
-    public void Update_ThreeScheduledDealsOfOneThreeWaveScript_PlayEachWaveOnce()
+    public void Update_ThreeEmitsOfOneThreeWaveScript_PlayEachWaveOnce()
     {
         List<string> played = [];
         SoundPresenter presenter = Presenter(played, Entry(channel:0, "a.wav", "b.wav", "c.wav"));
 
-        presenter.Schedule = new SoundSchedule([Dealt(10, 0), Dealt(20, 0), Dealt(30, 0)]);
-
+        presenter.DemoOpen = true;
         presenter.Update(new Silent(), 0, Listener, Right, now: 0d);
+        Emit(presenter, Dealt(10, 0), Dealt(20, 0), Dealt(30, 0));
         presenter.Update(new Silent(), 40, Listener, Right, now: 0.6d);
 
         played.ShouldBe(["a.wav", "b.wav", "c.wav"]);
     }
 
     /// <remarks>
-    /// B789. `EmitSoundByHandle` (`SoundEmitterSystem.cpp:465-468`): `if ( !GetParametersForSoundEx( … ) ) return;` — a
-    /// script the level's catalog does not declare plays nothing, whatever its producer drew against another catalog.
-    /// The control is the same sound with its script declared.
+    /// The host dealt what its client made as its frame ran (<see cref="ClientFrameSounds"/>), so the presenter plays it as
+    /// named and its own deck is untouched. The control: the same sound emitted by the view is dealt.
     /// </remarks>
-    [TestCase(true, ExpectedResult = 1)]
-    [TestCase(false, ExpectedResult = 0)]
-    public int Update_AScriptSoundTheCatalogDeclaresOrNot_PlaysOnlyWhenDeclared(bool declared)
+    [Test]
+    public void Update_ASoundTheHostMade_PlaysAsNamedAndIsNotDealtAgain()
     {
         List<string> played = [];
-        SoundScriptEntry entry = Entry(channel: 0, "a.wav");
-        SoundPresenter presenter = Presenter(played, declared ? entry : entry with { Name = "Test.Elsewhere" });
+        SoundPresenter presenter = Presenter(played, Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
         Silent sink = new();
+        string fresh = presenter.DeckFingerprint;
+        HostReads host = new([], Made: [Dealt(10, 0) with { Name = "c.wav" }]);
 
-        presenter.Schedule = new SoundSchedule([Dealt(10, 0)]);
-        presenter.Update(sink, 0, Listener, Right, now: 0d);
-        presenter.Update(sink, 20, Listener, Right, now: 0.3d);
+        presenter.DemoOpen = true;
+        presenter.Update(sink, 0, Listener, Right, now: 0d, host: host);
+        presenter.Update(sink, 20, Listener, Right, now: 0.3d, host: host);
 
-        return sink.Started.Count;
+        sink.Started.ShouldBe([(0, "c.wav")]);
+        presenter.DeckFingerprint.ShouldBe(fresh);
+
+        presenter.Emit(Dealt(30, 0));
+        presenter.Update(sink, 30, Listener, Right, now: 0.45d, host: host);
+        presenter.DeckFingerprint.ShouldNotBe(fresh, "the control: the view's own is dealt");
+    }
+
+    /// <summary>Hands the presenter sounds the view made.</summary>
+    private static void Emit(SoundPresenter presenter, params SceneSound[] sounds)
+    {
+        foreach (SceneSound sound in sounds)
+        {
+            presenter.Emit(sound);
+        }
     }
 
     /// <remarks>
@@ -224,8 +237,9 @@ public sealed class ScriptWaveDeckConformanceTests
         SceneSound loop = Dealt(20, 0, emitted: false) with { EntityIndex = 5, Channel = 6 };
         loop = loop with { WaveDraw = loop.WaveDraw! with { Scaled = true, Kept = true } };
 
-        presenter.Schedule = new SoundSchedule([loop, loop with { Tick = 30, ChangesVolume = true, Volume = 0.5f }]);
+        presenter.DemoOpen = true;
         presenter.Update(sink, 0, Listener, Right, now: 0d);
+        Emit(presenter, loop, loop with { Tick = 30, ChangesVolume = true, Volume = 0.5f });
         presenter.Update(sink, 40, Listener, Right, now: 0.6d);
 
         return sink.Started.Count;
@@ -248,14 +262,19 @@ public sealed class ScriptWaveDeckConformanceTests
         SceneSound loop = Dealt(20, 0, emitted: false) with { EntityIndex = 5, Channel = 6 };
         loop = loop with { WaveDraw = loop.WaveDraw! with { Scaled = true, Kept = true } };
 
-        presenter.Schedule = new SoundSchedule([loop, loop with { Tick = 30, IsStop = true }]);
+        presenter.DemoOpen = true;
         presenter.Update(sink, 0, Listener, Right, now: 0d);
+        Emit(presenter, loop, loop with { Tick = 30, IsStop = true });
         presenter.Update(sink, 40, Listener, Right, now: 0.6d);
 
         return sink.Silenced.Count;
     }
 
-    /// <remarks>The same for a sound the client emits during play, the pass's other road to the deck (B789).</remarks>
+    /// <remarks>
+    /// B789. `EmitSoundByHandle` (`SoundEmitterSystem.cpp:465-468`): `if ( !GetParametersForSoundEx( … ) ) return;` — a
+    /// script the level's catalog does not declare plays nothing, whatever its producer drew against another catalog.
+    /// The control is the same sound with its script declared.
+    /// </remarks>
     [TestCase(true, ExpectedResult = 1)]
     [TestCase(false, ExpectedResult = 0)]
     public int Update_AnEmittedScriptSoundTheCatalogDeclaresOrNot_PlaysOnlyWhenDeclared(bool declared)
@@ -265,7 +284,7 @@ public sealed class ScriptWaveDeckConformanceTests
         SoundPresenter presenter = Presenter(played, declared ? entry : entry with { Name = "Test.Elsewhere" });
         Silent sink = new();
 
-        presenter.Schedule = new SoundSchedule([]);
+        presenter.DemoOpen = true;
         presenter.Update(sink, 0, Listener, Right, now: 0d);
         presenter.Emit(Dealt(10, 0) with { EntityIndex = 9 });
         presenter.Update(sink, 20, Listener, Right, now: 0.3d);
@@ -287,16 +306,17 @@ public sealed class ScriptWaveDeckConformanceTests
 
         presenter.Emit(Dealt(5, 0) with { EntityIndex = 9 });
         presenter.Update(sink, 5, Listener, Right, now: 0d);
-        presenter.Schedule = new SoundSchedule([Dealt(30, 0)]);
+        presenter.DemoOpen = true;
         presenter.Update(sink, 0, Listener, Right, now: 0d);
+        presenter.Emit(Dealt(30, 0));
         presenter.Update(sink, 40, Listener, Right, now: 0.6d);
 
         sink.Started.ShouldBe([(0, "b.wav")]);
     }
 
     /// <remarks>
-    /// A frame sat out, with no device or no ears, forgets its emits undealt (B918 review, Sonnet): it advances no schedule,
-    /// so a deal there would come ahead of the scheduled sounds the next pass deals for the same ticks.
+    /// A frame sat out, with no device or no ears, forgets its emits undealt (B918 review, Sonnet): it advances nothing, so
+    /// the next pass's first draw is the deck's first.
     /// </remarks>
     [Test]
     public void SitOut_AnEmit_IsForgottenUndealt()
@@ -305,13 +325,14 @@ public sealed class ScriptWaveDeckConformanceTests
         SoundPresenter presenter = Presenter(played, Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
         Silent sink = new();
 
-        presenter.Schedule = new SoundSchedule([Dealt(30, 0)]);
+        presenter.DemoOpen = true;
         presenter.Update(sink, 0, Listener, Right, now: 0d);
         presenter.Emit(Dealt(5, 0) with { EntityIndex = 9 });
         presenter.SitOut(null);
+        presenter.Emit(Dealt(30, 0));
         presenter.Update(sink, 40, Listener, Right, now: 0.6d);
 
-        sink.Started.ShouldBe([(0, "a.wav")], "the scheduled sound draws first, and the emit neither plays nor dealt");
+        sink.Started.ShouldBe([(0, "a.wav")], "the later sound draws first, and the emit neither plays nor dealt");
     }
 
     /// <summary>A pass with no demo open says it reloaded nothing, though the pass before it did (B907, the lead's review).</summary>
@@ -323,31 +344,31 @@ public sealed class ScriptWaveDeckConformanceTests
         SoundPresenter presenter = Presenter(played, Entry(channel: 0, "a.wav"));
         Silent sink = new();
 
-        presenter.Schedule = new SoundSchedule([]);
+        presenter.DemoOpen = true;
         presenter.Update(sink, 0, Listener, Right, now: 0d);
         presenter.Reloaded.ShouldBeTrue("the control: the open's first pass reloads");
 
-        presenter.Schedule = null;
+        presenter.DemoOpen = false;
         presenter.Update(sink, 1, Listener, Right, now: 0d);
 
         presenter.Reloaded.ShouldBeFalse();
     }
 
     [Test]
-    public void Update_AnEmittedSoundBetweenTwoScheduledOnes_IsDealtInTickOrder()
+    public void Update_EmitsOutOfTickOrder_AreDealtInTickOrder()
     {
         List<string> played = [];
         SoundPresenter presenter = Presenter(played, Entry(channel:0, "a.wav", "b.wav", "c.wav"));
 
-        presenter.Schedule = new SoundSchedule([Dealt(10, 0), Dealt(30, 0)]);
+        presenter.DemoOpen = true;
 
         Silent sink = new();
 
         presenter.Update(sink, 0, Listener, Right, now: 0d);
-        presenter.Emit(Dealt(20, 0) with { EntityIndex = 9 });
+        Emit(presenter, Dealt(10, 0), Dealt(30, 0), Dealt(20, 0) with { EntityIndex = 9 });
         presenter.Update(sink, 40, Listener, Right, now: 0.6d);
 
-        // Dealt 10, 20, 30 — the emitted one (entity 9) second. Scheduled first would have given it c, last.
+        // Dealt 10, 20, 30 — entity 9's second. In the order emitted it would have had c, last.
         sink.Started.ShouldBe([(0, "a.wav"), (9, "b.wav"), (0, "c.wav")]);
     }
 
@@ -362,9 +383,9 @@ public sealed class ScriptWaveDeckConformanceTests
         SceneSound loop = Dealt(20, 0, emitted: false) with { EntityIndex = 5, Channel = 6 };
         loop = loop with { WaveDraw = loop.WaveDraw! with { Scaled = true, Kept = true } };
 
-        presenter.Schedule = new SoundSchedule([Dealt(10, 0), loop, Dealt(25, 0), loop with { Tick = 30, IsStop = true }]);
-
+        presenter.DemoOpen = true;
         presenter.Update(sink, 0, Listener, Right, now: 0d);
+        Emit(presenter, Dealt(10, 0), loop, Dealt(25, 0), loop with { Tick = 30, IsStop = true });
         presenter.Update(sink, 40, Listener, Right, now: 0.6d);
 
         // The deal at 10 took a; the patch read the deck and found only b; the deal at 25 took b, emptying the deck — so
@@ -384,9 +405,9 @@ public sealed class ScriptWaveDeckConformanceTests
         List<string> played = [];
         SoundPresenter presenter = Presenter(played, Entry(channel: 6, "a.wav", "b.wav"));
         SceneSound loop = Dealt(20, 0, emitted: false) with { EntityIndex = 5, Channel = 6 };
-        presenter.Schedule = new SoundSchedule([loop with { WaveDraw = loop.WaveDraw! with { Scaled = true, Kept = true } }]);
-
+        presenter.DemoOpen = true;
         presenter.Update(new Silent(), 0, Listener, Right, now: 0d);
+        presenter.Emit(loop with { WaveDraw = loop.WaveDraw! with { Scaled = true, Kept = true } });
         presenter.Update(new Silent(), 25, Listener, Right, now: 0.4d);
         presenter.PatchesHeld.ShouldBe(1, "the condition: the patch was dealt");
 
@@ -563,7 +584,8 @@ public sealed class ScriptWaveDeckConformanceTests
     {
         List<string> played = [];
         SoundPresenter presenter = Presenter(played, Entry(channel: 0, "a.wav"), arrived, loops);
-        presenter.Schedule = new SoundSchedule([Dealt(20, 0)]);
+        presenter.DemoOpen = true;
+        HostReads host = Read(Dealt(20, 0));
 
         VphysicsSurfaceProps surfaces = new([]);
         surfaces.ParseSurfaceData(System.Text.Encoding.Latin1.GetBytes(
@@ -576,8 +598,8 @@ public sealed class ScriptWaveDeckConformanceTests
         };
         CorpseFriction friction = new(40, 7750f, surfaces.GetSurfaceIndex("flesh"), surfaces.GetSurfaceIndex("default"));
 
-        presenter.Update(new Silent(), 0, Listener, Right, now: 0d);
-        presenter.Update(new Silent(), 25, Listener, Right, now: 0.4d);
+        presenter.Update(new Silent(), 0, Listener, Right, now: 0d, host: host);
+        presenter.Update(new Silent(), 25, Listener, Right, now: 0.4d, host: host);
         scrape = presenter.FrictionSounds.Step(25, 0.4, [friction], static (entity, tick) => (entity, tick, 0f), surfaces, scripts).ShouldHaveSingleItem();
         presenter.FrictionSounds.Playing.ShouldBe(1, "the condition: a scrape loop plays");
 
@@ -595,134 +617,15 @@ public sealed class ScriptWaveDeckConformanceTests
         List<string> played = [];
         SoundPresenter presenter = Presenter(played, Entry(channel: 6, "a.wav", "b.wav"));
         SceneSound loop = Dealt(20, 0, emitted: false) with { EntityIndex = 5, Channel = 6 };
-        presenter.Schedule = new SoundSchedule([loop with { WaveDraw = loop.WaveDraw! with { Scaled = true, Kept = true } }]);
-
+        presenter.DemoOpen = true;
         presenter.Update(new Silent(), 0, Listener, Right, now: 0d);
+        presenter.Emit(loop with { WaveDraw = loop.WaveDraw! with { Scaled = true, Kept = true } });
         presenter.Update(new Silent(), 25, Listener, Right, now: 0.4d);
         presenter.PatchesHeld.ShouldBe(1, "the condition: the patch was dealt");
 
         SoundScriptCatalog? level = presenter.Scripts;
         presenter.Scripts = level;
         presenter.PatchesHeld.ShouldBe(0);
-    }
-
-    /// <remarks>
-    /// **A skip drops every unreliable temp entity.** `CL_ParseTempEntities`' queueing (engine.dll FUN_1801f9bc0) returns
-    /// before queueing anything when the message is unreliable (a non-zero count) and the demo player's skip test — the
-    /// vtable slot +0x48 that `CDemoPlayer::ReadPacket` (FUN_180072ee0) asks too — is true. A blast skipped over never
-    /// fires, so it never deals.
-    /// </remarks>
-    [Test]
-    public void Update_ASeekPastTwoUnreliableBlasts_DealsNeither()
-    {
-        List<string> played = [];
-        SoundPresenter seeking = Presenter(played, Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
-        seeking.Schedule = new SoundSchedule([Dealt(100, 0), Dealt(200, 0), Dealt(400, 0)]);
-
-        seeking.Update(new Silent(), 0, Listener, Right, now: 0d);
-        seeking.Update(new Silent(), 350, Listener, Right, now: 1d);
-        seeking.Update(new Silent(), 400, Listener, Right, now: 1.1d);
-
-        played.ShouldBe(["a.wav"], "the skip dropped both blasts, so the deck is full at 400");
-    }
-
-    /// <remarks>A RELIABLE temp entity (a zero count, FUN_1801f9bc0's first branch) is queued while skipping, and fires.</remarks>
-    [Test]
-    public void Update_ASeekPastTwoReliableTempEntities_DealsBoth()
-    {
-        List<string> played = [];
-        SoundPresenter seeking = Presenter(played, Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
-        seeking.Schedule = new SoundSchedule([Reliable(100, 0), Reliable(200, 0), Dealt(400, 0)]);
-
-        seeking.Update(new Silent(), 0, Listener, Right, now: 0d);
-        seeking.Update(new Silent(), 350, Listener, Right, now: 1d);
-        seeking.Update(new Silent(), 400, Listener, Right, now: 1.1d);
-
-        played.ShouldBe(["c.wav"], "the skip dealt a and b without playing them");
-    }
-
-    /// <remarks>An unreliable blast behind a skip back was dealt by playing and is not dealt again; the deck is not rewound.</remarks>
-    [Test]
-    public void Update_ASeekBackPastAnUnreliableBlast_LeavesTheDeckAsPlayingLeftIt()
-    {
-        List<string> played = [];
-        SoundPresenter presenter = Presenter(played, Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
-        presenter.Schedule = new SoundSchedule([Dealt(100, 0), Dealt(200, 0)]);
-
-        presenter.Update(new Silent(), 0, Listener, Right, now: 0d);
-        presenter.Update(new Silent(), 100, Listener, Right, now: 1.5d);
-        presenter.Update(new Silent(), 200, Listener, Right, now: 3d);
-        presenter.Update(new Silent(), 150, Listener, Right, now: 4d);
-        presenter.Update(new Silent(), 200, Listener, Right, now: 5d);
-
-        played.ShouldBe(["a.wav", "b.wav", "c.wav"]);
-    }
-
-    [Test]
-    public void Update_ASeekBack_DealsFromTheStartAgainOntoTheDeckPlayingLeft()
-    {
-        // **The engine has no seek backwards: `demo_gototick` to an earlier tick RELOADS the demo and skips forward from
-        // its start** (engine.dll FUN_180073b10, "DemoPlayer: Reloading demo file"), and the flags live in
-        // soundemittersystem.dll, which a reload does not touch. So the deck is not rewound: the skip deals every
-        // reliable emitted sound through the tick again, on top of what playing had already dealt.
-        SoundScriptEntry entry = Entry(channel: 0, "a.wav", "b.wav", "c.wav");
-
-        List<string> played = [];
-        SoundPresenter presenter = Presenter(played, entry);
-        presenter.Schedule = new SoundSchedule([Reliable(100, 0), Reliable(200, 0)]);
-
-        presenter.Update(new Silent(), 0, Listener, Right, now: 0d);
-        presenter.Update(new Silent(), 100, Listener, Right, now: 1.5d);
-        presenter.Update(new Silent(), 200, Listener, Right, now: 3d);
-
-        // Back to 150: the skip from the start deals the sound at 100 again — c, the only wave left — emptying the deck,
-        // so the sound at 200 resets it and takes a.
-        presenter.Update(new Silent(), 150, Listener, Right, now: 4d);
-        presenter.Update(new Silent(), 200, Listener, Right, now: 5d);
-
-        played.ShouldBe(["a.wav", "b.wav", "a.wav"]);
-    }
-
-    /// <remarks>A skip forward reads ahead from where playback is: only the ticks it passes over deal (FUN_180073b10).</remarks>
-    [Test]
-    public void Update_ASeekForwardFromMidway_DealsOnlyTheTicksItSkips()
-    {
-        SoundScriptEntry entry = Entry(channel: 0, "a.wav", "b.wav", "c.wav");
-
-        List<string> played = [];
-        SoundPresenter presenter = Presenter(played, entry);
-        presenter.Schedule = new SoundSchedule([Reliable(100, 0), Reliable(200, 0), Reliable(400, 0), Reliable(600, 0)]);
-
-        presenter.Update(new Silent(), 0, Listener, Right, now: 0d);
-        presenter.Update(new Silent(), 100, Listener, Right, now: 1.5d);
-        presenter.Update(new Silent(), 200, Listener, Right, now: 3d);
-        presenter.Update(new Silent(), 500, Listener, Right, now: 7d);
-        presenter.Update(new Silent(), 600, Listener, Right, now: 9d);
-
-        // a and b played; the skip dealt c at 400; the deck is empty, so 600 resets it and takes a.
-        played.ShouldBe(["a.wav", "b.wav", "a.wav"]);
-    }
-
-    /// <remarks>
-    /// **A skip deals what `CL_FireEvents` fires, and only that.** A queued temp entity fires with no skipping test
-    /// (engine.dll FUN_1800905d0), so a reliable one's emitted sound deals; a READ never changes which waves are available,
-    /// so a skip has nothing to do for one.
-    /// </remarks>
-    [Test]
-    public void Update_ASeekPastAReadAndADeal_DealsOnlyTheEmittedOne()
-    {
-        SoundScriptEntry entry = Entry(channel: 0, "a.wav", "b.wav", "c.wav");
-
-        List<string> played = [];
-        SoundPresenter presenter = Presenter(played, entry);
-        presenter.Schedule = new SoundSchedule([Reliable(100, 1, emitted: false), Reliable(200, 1), Dealt(400, 1)]);
-
-        presenter.Update(new Silent(), 0, Listener, Right, now: 0d);
-        presenter.Update(new Silent(), 350, Listener, Right, now: 1d);
-        presenter.Update(new Silent(), 400, Listener, Right, now: 1.1d);
-
-        // The deal at 200 took b (1 mod 3); at 400, 1 mod 2 over a and c is c.
-        played.ShouldBe(["c.wav"]);
     }
 
     /// <remarks>
@@ -737,9 +640,9 @@ public sealed class ScriptWaveDeckConformanceTests
         SoundPresenter presenter = Presenter(played, Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
         Silent sink = new();
 
-        presenter.Schedule = new SoundSchedule([Dealt(20, 0) with { Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 1, 0) }]);
-
+        presenter.DemoOpen = true;
         presenter.Update(sink, 0, Listener, Right, now: 0d);
+        presenter.Emit(Dealt(20, 0) with { Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 1, 0) });
         presenter.Emit(Dealt(20, 0) with { EntityIndex = 9, Order = new ClientSoundOrder(ClientSoundPhase.Simulate, 0, 0) });
         presenter.Update(sink, 40, Listener, Right, now: 0.6d);
 
@@ -754,9 +657,9 @@ public sealed class ScriptWaveDeckConformanceTests
         SoundPresenter presenter = Presenter(played, Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
         Silent sink = new();
 
-        presenter.Schedule = new SoundSchedule([Dealt(20, 0) with { Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 9, 0) }]);
-
+        presenter.DemoOpen = true;
         presenter.Update(sink, 0, Listener, Right, now: 0d);
+        presenter.Emit(Dealt(20, 0) with { Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 9, 0) });
         presenter.Emit(Dealt(20, 0) with { EntityIndex = 9, Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 5, 0) });
         presenter.Update(sink, 40, Listener, Right, now: 0.6d);
 
@@ -771,35 +674,37 @@ public sealed class ScriptWaveDeckConformanceTests
     /// blast on the earlier one.
     /// </remarks>
     [Test]
-    public void Update_OneFrameOverABlastThenAHudSoundOnTheNextTick_DealsTheHudSoundFirst()
+    public void Update_OneFrameOverABlastThenAHudSoundOnTheNextTick_StartsTheHudSoundFirst()
     {
         List<string> played = [];
-        SoundPresenter presenter = Presenter(played, Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
+        SoundPresenter presenter = Presenter(played, Entry(channel: 0, "b.wav"));
         Silent sink = new();
 
-        presenter.Schedule = new SoundSchedule([Dealt(20, 0) with { Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 1, 0) }]);
+        presenter.DemoOpen = true;
+        HostReads host = new([], Made: [Dealt(20, 0) with { Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 1, 0) }]);
 
-        presenter.Update(sink, 19, Listener, Right, now: 0d);
+        presenter.Update(sink, 19, Listener, Right, now: 0d, host: host);
         presenter.Emit(Dealt(21, 0) with { EntityIndex = 9, Order = new ClientSoundOrder(ClientSoundPhase.Network, 0, 0) });
-        presenter.Update(sink, 21, Listener, Right, now: 0.03d);
+        presenter.Update(sink, 21, Listener, Right, now: 0.03d, host: host);
 
-        sink.Started.ShouldBe([(9, "a.wav"), (0, "b.wav")]);
+        sink.Started.ShouldBe([(9, "b.wav"), (0, "a.wav")]);
     }
 
     /// <remarks>The control for the test above: one tick per frame, and the blast's frame comes first.</remarks>
     [Test]
-    public void Update_ABlastThenAHudSoundOnTheNextFrame_DealsTheBlastFirst()
+    public void Update_ABlastThenAHudSoundOnTheNextFrame_StartsTheBlastFirst()
     {
         List<string> played = [];
-        SoundPresenter presenter = Presenter(played, Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
+        SoundPresenter presenter = Presenter(played, Entry(channel: 0, "b.wav"));
         Silent sink = new();
 
-        presenter.Schedule = new SoundSchedule([Dealt(20, 0) with { Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 1, 0) }]);
+        presenter.DemoOpen = true;
+        HostReads host = new([], Made: [Dealt(20, 0) with { Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 1, 0) }]);
 
-        presenter.Update(sink, 19, Listener, Right, now: 0d);
-        presenter.Update(sink, 20, Listener, Right, now: 0.015d);
+        presenter.Update(sink, 19, Listener, Right, now: 0d, host: host);
+        presenter.Update(sink, 20, Listener, Right, now: 0.015d, host: host);
         presenter.Emit(Dealt(21, 0) with { EntityIndex = 9, Order = new ClientSoundOrder(ClientSoundPhase.Network, 0, 0) });
-        presenter.Update(sink, 21, Listener, Right, now: 0.03d);
+        presenter.Update(sink, 21, Listener, Right, now: 0.03d, host: host);
 
         sink.Started.ShouldBe([(0, "a.wav"), (9, "b.wav")]);
     }
@@ -812,23 +717,23 @@ public sealed class ScriptWaveDeckConformanceTests
         SoundPresenter presenter = Presenter(played, Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
         Silent sink = new();
 
-        presenter.Schedule = new SoundSchedule([
-            Dealt(20, 0) with { Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 1, 0) },
-            Dealt(21, 0) with { EntityIndex = 9, Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 2, 0) },
-        ]);
-
+        presenter.DemoOpen = true;
         presenter.Update(sink, 19, Listener, Right, now: 0d);
-        presenter.Emit(Dealt(21, 0) with { EntityIndex = 7, Order = new ClientSoundOrder(ClientSoundPhase.Simulate, 0, 0) });
+        Emit(
+            presenter,
+            Dealt(21, 0) with { EntityIndex = 9, Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 2, 0) },
+            Dealt(20, 0) with { Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 1, 0) },
+            Dealt(21, 0) with { EntityIndex = 7, Order = new ClientSoundOrder(ClientSoundPhase.Simulate, 0, 0) });
         presenter.Update(sink, 21, Listener, Right, now: 0.03d);
 
         sink.Started.ShouldBe([(7, "a.wav"), (0, "b.wav"), (9, "c.wav")]);
     }
 
-    /// <remarks>The schedule's own rule for a seek — backwards, the first call, or past its catch-up — shared, not copied.</remarks>
+    /// <remarks>The presenter's own rule for a seek — backwards, the first call, or past its catch-up — shared, not copied.</remarks>
     [Test]
-    public void IsSkip_EachKindOfMove_IsTheSchedulesSeek()
+    public void IsSkip_EachKindOfMove_IsASeekOrNot()
     {
-        (SoundSchedule.IsSkip(null, 5), SoundSchedule.IsSkip(100, 99), SoundSchedule.IsSkip(100, 233), SoundSchedule.IsSkip(100, 234))
+        (SoundPresenter.IsSkip(null, 5), SoundPresenter.IsSkip(100, 99), SoundPresenter.IsSkip(100, 233), SoundPresenter.IsSkip(100, 234))
             .ShouldBe((true, true, false, true));
     }
 
@@ -842,7 +747,7 @@ public sealed class ScriptWaveDeckConformanceTests
         };
 
         SceneSound blast = ExplosionSounds.For(
-            [new SceneExplosion(5, 0f, 0f, 0f, (0f, 0f, 1f), 22, SceneExplosion.NoEntity, SceneExplosion.NoCustomParticle) { TempEntity = 7, Reliable = true }],
+            [new SceneExplosion(5, 0f, 0f, 0f, (0f, 0f, 1f), 22, SceneExplosion.NoEntity, SceneExplosion.NoCustomParticle) { TempEntity = 7 }],
             static _ => Script,
             scripts).ShouldHaveSingleItem();
 
@@ -859,9 +764,6 @@ public sealed class ScriptWaveDeckConformanceTests
             new ClientSoundOrder(ClientSoundPhase.TempEntities, 8, 2),
             new ClientSoundOrder(ClientSoundPhase.TempEntities, 8, 2),
             new ClientSoundOrder(ClientSoundPhase.Network, 0, 0)));
-
-        // A reliable temp entity survives a skip (FUN_1801f9bc0); an unreliable one does not.
-        (blast.DealtBySkip, impact.DealtBySkip).ShouldBe((true, false));
     }
 
     /// <remarks>
@@ -907,8 +809,11 @@ public sealed class ScriptWaveDeckConformanceTests
         throw new InvalidOperationException($"no seed under 1000 draws {residue} mod 6");
     }
 
-    /// <summary>A sound from a reliable temp entity, which a skip still fires.</summary>
-    private static SceneSound Reliable(int tick, int draw, bool emitted = true) => Dealt(tick, draw, emitted) with { DealtBySkip = true };
+    /// <summary>
+    /// What a host holds of the demo's own sounds once it has read them (`DemoHost.Sounds`, which forgets nothing): every pass
+    /// takes the span it crossed.
+    /// </summary>
+    internal static HostReads Read(params SceneSound[] sounds) => new(sounds);
 
     internal static SoundScriptEntry Entry(int channel, params string[] waves) =>
         new(Script, channel,new SoundRange(1f, 1f), new SoundRange(100f, 100f), new SoundRange(75f, 75f), waves);

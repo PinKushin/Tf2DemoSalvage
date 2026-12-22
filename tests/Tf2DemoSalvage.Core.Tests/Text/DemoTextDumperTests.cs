@@ -72,7 +72,7 @@ public sealed class DemoTextDumperTests
         dump.ShouldContain("player_hurt");
         dump.ShouldContain("2");                       // the count column
         dump.ShouldContain("userid=7");                // a field from Describe
-        dump.ShouldContain("tick 99");                 // the timeline
+        dump.ShouldContain("tick 99");                 // the demo
     }
 
     [Test]

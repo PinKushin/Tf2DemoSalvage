@@ -345,7 +345,7 @@ internal static class SyntheticDemo
     /// reader that saw ServerInfo earlier reads it at the demo's real one. Every width that depends on the protocol
     /// then disagrees: <c>svc_TempEntities</c> states its length in 17 bits at protocol 23 and below and as a VarInt
     /// above, and the body lands nine bits from where it was written — which surfaced as a gesture event decoding to
-    /// "no class" and every gesture in a synthetic timeline silently missing (B112).
+    /// "no class" and every gesture in a synthetic demo silently missing (B112).
     /// </remarks>
     public static DemoCommand PacketAfter(ServerInfoMessage serverInfo, int tick, params INetMessage[] messages)
     {
@@ -423,7 +423,7 @@ internal static class SyntheticDemo
                     break;
 
                 case CreateStringTableMessage table:
-                    state.AddStringTable(table.Name, table.MaxEntries);
+                    state.AddStringTable(table);
                     break;
 
                 case GameEventListMessage list:
@@ -515,8 +515,16 @@ internal static class SyntheticDemo
         ArgumentNullException.ThrowIfNull(demo);
 
         List<DemoCommand> commands = [.. DemoCommandReader.Read(demo.AsMemory(DemoHeader.SizeBytes))];
-        int signedOn = commands.FindLastIndex(command => command.Type == DemoCommandType.Signon) + 1;
-        commands.Insert(signedOn, new DemoCommand(DemoCommandType.SyncTick, 0, ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty));
+        int first = commands.FindIndex(command => command.Type == DemoCommandType.Packet);
+        commands.Insert(first < 0 ? commands.Count : first, new DemoCommand(DemoCommandType.SyncTick, 0, ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty));
         return commands;
     }
+
+    /// <summary>
+    /// <see cref="Synced"/> as a file, for a test that opens one: without the mark the demo player reads the whole file in
+    /// its first frame, and again for each tick it is asked for.
+    /// </summary>
+    /// <param name="demo">A demo's bytes.</param>
+    /// <returns>The demo's bytes with the mark, its header unchanged.</returns>
+    public static byte[] SyncedFile(byte[] demo) => DemoWriter.Write(DemoHeader.Parse(demo.AsSpan(0, DemoHeader.SizeBytes)), Synced(demo));
 }

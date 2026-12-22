@@ -19,7 +19,7 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// (`IdTargetTraceConformanceTests`, `IdTargetTracesTests`); asserted here is who is in them, from which eye, and when
 /// nothing is traced at all.
 ///
-/// **Not here:** a building's box and a dropped weapon's collide, which need a timeline that carries them.
+/// **Not here:** a building's box and a dropped weapon's collide, which need a demo that carries them.
 /// </remarks>
 public sealed class IdTargetsTests
 {
@@ -33,10 +33,10 @@ public sealed class IdTargetsTests
     private static readonly MapLevel Empty = new(
         null, null, null, new Dictionary<int, string>(), null, null, null, [], [], [], [], null, new VertexNormals([], []));
 
-    private static readonly DemoTimeline Pov = DemoTimeline.Build(SyntheticPlayer.DemoWithRecordedViews(
+    private static readonly DemoMoments Pov = Hosted.Build(SyntheticPlayer.DemoWithRecordedViews(
         (0, (0f, 0f, 64f)), (200, (0f, 0f, 64f))));
 
-    private static readonly DemoTimeline SourceTv = SyntheticEffects.TimelineWrittenWith(PlayerFlagLayout.Current);
+    private static readonly DemoMoments SourceTv = Hosted.OnePlayer();
 
     private static readonly FreeCamera Eye = new() { Origin = (0f, 0f, 64f), Angles = (0f, 0f, 0f) };
 
@@ -52,14 +52,14 @@ public sealed class IdTargetsTests
     /// <summary>Target ID over players nobody posed, whose hulls answer for them, and how often the eye was asked for.</summary>
     private sealed class Looking
     {
-        private readonly IdTargets _targets = new(new BulletStrikes(new FakePosedEntities(), new RecordingLogger()), new RecordingLogger());
+        private readonly IdTargets _targets = new(new FakePosedEntities(), new RecordingLogger());
 
         public int EyeAsked { get; private set; }
 
-        public HudState With(HudState state, DemoTimeline? timeline, IReadOnlyList<ScenePlayer>? shown, MapLevel? level, FreeCamera? eye)
+        public HudState With(HudState state, DemoMoments? played, IReadOnlyList<ScenePlayer>? shown, MapLevel? level, FreeCamera? eye)
         {
             IdTargetFrame frame = new(
-                timeline,
+                played,
                 null,
                 null,
                 shown,
@@ -70,7 +70,7 @@ public sealed class IdTargetsTests
                     return eye;
                 });
 
-            return _targets.WithOver(state, Tick, frame, level);
+            return _targets.WithOver(state, frame, level);
         }
     }
 
@@ -117,7 +117,7 @@ public sealed class IdTargetsTests
     [Test]
     public void WithOver_WithNoSampleOfThisTickFromTheFrame_TracesTheRecordingsOwnPlayers()
     {
-        DemoTimeline recorded = DemoTimeline.Build(SyntheticEffects.Demo(
+        DemoMoments recorded = Hosted.Build(SyntheticEffects.Demo(
             [
                 new(Local, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, Red)),
                 new(Other, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(300f, 0f, 0f, Blue)),
@@ -127,7 +127,8 @@ public sealed class IdTargetsTests
             [],
             new SyntheticEffects.Effect(200, "CTETFBlood", new Dictionary<string, Core.Schema.PropertyValue>(System.StringComparer.Ordinal))));
 
-        recorded.PlayersAt(Tick).Count.ShouldBe(2, "the control: both stand at this tick");
+        recorded.Run(Tick, playing: true);
+        recorded.Players().Count.ShouldBe(2, "the control: both stand at this tick");
 
         // Not a point-of-view demo, so nothing is traced; the recorded players are reached only past that guard.
         new Looking().With(Living, recorded, null, Empty, Eye).IdTarget.ShouldBeNull();

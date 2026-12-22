@@ -4,12 +4,13 @@ using System.Globalization;
 using System.IO;
 
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>Every change of a point-of-view recorder's observer mode and target, with his death time (B745, B738).</summary>
 /// <remarks>
-/// **Through the production path**: the <c>ScenePlayer</c> the timeline hands the camera. **The control** is the first
+/// **Through the production path**: the <c>ScenePlayer</c> the demo hands the camera. **The control** is the first
 /// line, the recorder's mode at the first frame: a SourceTV demo has no recorder and says so.
 /// <code>
 ///   observer &lt;demo&gt;
@@ -35,9 +36,9 @@ public sealed class ObserverModeProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
 
-        if (timeline.RecorderEntityIndex is not { } recorder)
+        if (played.RecorderEntityIndex is not { } recorder)
         {
             output.WriteLine($"{Path.GetFileName(path)}: no recorder (SourceTV)");
             return;
@@ -47,9 +48,9 @@ public sealed class ObserverModeProbe : IProbe
 
         (int? Mode, int? Target)? last = null;
 
-        foreach (TimelineFrame frame in timeline.Frames)
+        foreach ((int tick, IReadOnlyList<ScenePlayer> players) in played.PlayersAcross())
         {
-            foreach (ScenePlayer player in frame.Players)
+            foreach (ScenePlayer player in players)
             {
                 if (player.EntityIndex != recorder)
                 {
@@ -62,7 +63,7 @@ public sealed class ObserverModeProbe : IProbe
                 {
                     output.WriteLine(string.Create(
                         CultureInfo.InvariantCulture,
-                        $"tick {frame.Tick}: mode {now.Mode?.ToString(CultureInfo.InvariantCulture) ?? "-"} target {now.Target?.ToString(CultureInfo.InvariantCulture) ?? "-"} alive {player.IsAlive} death time {player.DeathTime:0.###} ({player.DeathTime / timeline.IntervalPerTick:0} ticks)"));
+                        $"tick {tick}: mode {now.Mode?.ToString(CultureInfo.InvariantCulture) ?? "-"} target {now.Target?.ToString(CultureInfo.InvariantCulture) ?? "-"} alive {player.IsAlive} death time {player.DeathTime:0.###} ({player.DeathTime / played.IntervalPerTick:0} ticks)"));
                     last = now;
                 }
             }

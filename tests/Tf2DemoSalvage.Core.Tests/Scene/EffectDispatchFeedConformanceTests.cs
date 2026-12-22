@@ -1,3 +1,4 @@
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Scene;
 
@@ -143,6 +144,185 @@ public sealed class EffectDispatchFeedConformanceTests
     {
         new EffectDispatchFeed().Record("CTETFBlood", Effect(), 1).ShouldBeFalse();
     }
+
+    // When an entity's dispatched particle effect stops — Valve's two messages and the owner's deletion, not a window:
+    // particle_parse.cpp:500-519  StopParticleEffects( pEntity ) → DispatchEffect( "ParticleEffectStop", data )
+    // c_particle_system.cpp:269   ParticleEffectStopCallback: pEnt->ParticleProp()->StopEmission()   — every effect it owns
+    // c_particle_system.cpp:193   ParticleEffectCallback, PARTICLE_DISPATCH_RESET_PARTICLES: StopEmission() before Create
+    private const int ParticleEffect = 1;
+    private const int ParticleEffectStop = 2;
+
+    [Test]
+    public void Stops_AStopOnTheSameEntity_StopsItThere()
+    {
+        EffectDispatchFeed feed = Fed((100, ParticleEffect, 7, 1), (300, ParticleEffectStop, 8, 1), (500, ParticleEffectStop, 7, 1));
+
+        feed.Stops[0].ShouldBe(500, "the stop on another entity is not its own");
+    }
+
+    [Test]
+    public void Stops_ALaterResetDispatchOnTheSameEntity_StopsTheEarlierOne()
+    {
+        EffectDispatchFeed feed = Fed((100, ParticleEffect, 7, 1), (200, ParticleEffect, 7, 3));
+
+        feed.Stops[0].ShouldBe(200);
+        feed.Stops[1].ShouldBeNull("the reset stops what came before it, not itself");
+    }
+
+    [Test]
+    public void Stops_AnEffectFromNoEntity_IsNeverStopped()
+    {
+        // `CNewParticleEffect::Create( NULL, … )`: nobody's to stop.
+        EffectDispatchFeed feed = Fed((100, ParticleEffect, 7, 0), (200, ParticleEffectStop, 7, 1));
+
+        feed.Stops[0].ShouldBeNull();
+    }
+
+    [Test]
+    public void Stops_ADispatchAfterAStop_IsNotStoppedByIt()
+    {
+        EffectDispatchFeed feed = Fed((100, ParticleEffectStop, 7, 1), (200, ParticleEffect, 7, 1));
+
+        feed.Stops[1].ShouldBeNull();
+    }
+
+    [Test]
+    public void Stops_TwoStops_TheFirstStopsIt()
+    {
+        EffectDispatchFeed feed = Fed((100, ParticleEffect, 7, 1), (300, ParticleEffectStop, 7, 1), (400, ParticleEffectStop, 7, 1));
+
+        feed.Stops[0].ShouldBe(300);
+    }
+
+    [Test]
+    public void Stops_AResetWithoutFromEntity_StopsNothing()
+    {
+        // `PARTICLE_DISPATCH_RESET_PARTICLES` is read only inside the FROM_ENTITY branch (c_particle_system.cpp:189-196).
+        EffectDispatchFeed feed = Fed((100, ParticleEffect, 7, 1), (200, ParticleEffect, 7, 2));
+
+        feed.Stops[0].ShouldBeNull();
+    }
+
+    [Test]
+    public void Stops_AStopOnTheSameTickAfterIt_StopsItAtThatTick()
+    {
+        // Effects fire in order within a tick: a stop sent after the effect, on its tick, stops it there.
+        EffectDispatchFeed feed = Fed((100, ParticleEffect, 7, 1), (100, ParticleEffectStop, 7, 1));
+
+        feed.Stops[0].ShouldBe(100);
+    }
+
+    [Test]
+    public void StopEmission_TheOwnerDeletedBeforeAStopToItsIndex_EndsAtTheDelete()
+    {
+        // The owner deleted ends it, and its index used again is another entity: a stop sent after belongs to the new one.
+        EffectDispatchFeed feed = Fed((100, ParticleEffect, 7, 1));
+
+        feed.StopEmission(7, 250);
+        Feed(feed, 400, ParticleEffectStop, 7, 1);
+
+        feed.Stops[0].ShouldBe(250);
+    }
+
+    [Test]
+    public void StopEmission_AfterAStop_LeavesItAtTheStop()
+    {
+        EffectDispatchFeed feed = Fed((100, ParticleEffect, 7, 1), (200, ParticleEffectStop, 7, 1));
+
+        feed.StopEmission(7, 250);
+
+        feed.Stops[0].ShouldBe(200);
+    }
+
+    [Test]
+    public void StopEmission_AnotherEntity_StopsNothingOfThisOne()
+    {
+        EffectDispatchFeed feed = Fed((100, ParticleEffect, 7, 1));
+
+        feed.StopEmission(8, 250);
+        feed.Stops[0].ShouldBeNull("the control: entity 8 owns nothing");
+
+        feed.StopEmission(7, 260);
+        feed.Stops[0].ShouldBe(260);
+    }
+
+    /// <remarks>
+    /// D283: `ImpactCallback` reads the struck entity as the dispatch fires (`tf_fx_impacts.cpp:30-49`), so the host stamps
+    /// what it read then, with its frame. Only an `"Impact"` on an entity is stamped; the world, another effect and an index
+    /// the client holds nothing at are not, and the last is the callback's `if ( !pEntity ) return` (`:32`).
+    /// </remarks>
+    [TestCase("Impact", Struck, 3, TestName = "Record_AnImpactOnAnEntity_StampsTheStruckEntity")]
+    [TestCase("Impact", 0, null, TestName = "Record_AnImpactOnTheWorld_StampsNothing")]
+    [TestCase("Impact", Struck + 1, null, TestName = "Record_AnImpactOnAnIndexTheClientHoldsNothingAt_StampsNothing")]
+    [TestCase("ParticleEffect", Struck, null, TestName = "Record_AnotherEffectOnAnEntity_StampsNothing")]
+    public void Record_OnTheHost_StampsTheFrameAndOnlyAnImpactsStruckEntity(string effect, int entity, int? team)
+    {
+        EffectDispatchFeed feed = new();
+        feed.Names.Apply([new StringTableEntry(1, "Impact", []), new StringTableEntry(2, "ParticleEffect", [])]);
+        ClientEntity struck = new(Struck) { Team = 3 };
+
+        feed.Record(
+            EffectDispatchFeed.EventClassName,
+            Effect(Int("m_iEffectName", effect == "Impact" ? 1 : 2), Int("entindex", entity)),
+            40,
+            frameTick: 42,
+            entity: index => index == Struck ? struck : null);
+
+        feed.All[0].FrameTick.ShouldBe(42);
+        feed.All[0].Struck.ShouldBe(team is { } t ? new StruckEntity(t, null) : null);
+    }
+
+    [Test]
+    public void Record_OffTheHost_StampsNoFrameAndNoStruckEntity()
+    {
+        EffectDispatchFeed feed = new();
+        feed.Names.Apply([new StringTableEntry(1, "Impact", [])]);
+
+        feed.Record(EffectDispatchFeed.EventClassName, Effect(Int("m_iEffectName", 1), Int("entindex", Struck)), 40);
+
+        feed.All[0].FrameTick.ShouldBeNull();
+        feed.All[0].Struck.ShouldBeNull();
+    }
+
+    /// <remarks>
+    /// `ImpactCallback` asks `GetDisguiseTeam()` only of a player `InCond( TF_COND_DISGUISED )` (`tf_fx_impacts.cpp:44-48`).
+    /// </remarks>
+    [TestCase(true, true, 2, TestName = "Of_ADisguisedPlayer_CarriesHisDisguiseTeam")]
+    [TestCase(true, false, null, TestName = "Of_AnUndisguisedPlayer_CarriesNoDisguiseTeam")]
+    [TestCase(false, true, null, TestName = "Of_ANonPlayerWithTheBitSet_CarriesNoDisguiseTeam")]
+    public void Of_AStruckEntity_CarriesItsTeamAndADisguisedPlayersDisguise(bool player, bool disguised, int? expected)
+    {
+        ClientEntity struck = new(Struck)
+        {
+            Team = 3,
+            DisguiseTeam = 2,
+            Conditions = new PlayerConditions(disguised ? 1 << PlayerConditions.Disguised : 0, 0, 0, 0, 0),
+        };
+        struck.IsPlayer = player;
+
+        StruckEntity.Of(struck).ShouldBe(new StruckEntity(3, expected));
+    }
+
+    [Test]
+    public void Of_NoEntity_IsNull() => StruckEntity.Of(null).ShouldBeNull();
+
+    private const int Struck = 5;
+
+    private static EffectDispatchFeed Fed(params (int Tick, int Name, int Entity, int Flags)[] dispatches)
+    {
+        EffectDispatchFeed feed = new();
+        feed.Names.Apply([new StringTableEntry(ParticleEffect, "ParticleEffect", []), new StringTableEntry(ParticleEffectStop, "ParticleEffectStop", [])]);
+
+        foreach ((int tick, int name, int entity, int flags) in dispatches)
+        {
+            Feed(feed, tick, name, entity, flags);
+        }
+
+        return feed;
+    }
+
+    private static void Feed(EffectDispatchFeed feed, int tick, int name, int entity, int flags) =>
+        feed.Record(EffectDispatchFeed.EventClassName, Effect(Int("m_iEffectName", name), Int("m_fFlags", flags), Int("entindex", entity)), tick);
 
     private static DecodedTempEntity Effect(params DecodedProperty[] properties) =>
         new(ClassId: 150, DelaySeconds: 0f, Properties: properties);

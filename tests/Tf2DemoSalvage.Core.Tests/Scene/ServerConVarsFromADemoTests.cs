@@ -6,7 +6,7 @@ using Tf2DemoSalvage.Core.Scene;
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
 /// <summary>
-/// A vanilla server's <c>net_SetConVar</c>, and a demo that sends none, read through the timeline.
+/// A vanilla server's <c>net_SetConVar</c>, and a demo that sends none, read through the host.
 /// </summary>
 /// <remarks>
 /// **The vanilla list is a real server's.** The 2011 koth_viaduct SourceTV recording (retired from gcor 2026-10-29,
@@ -29,7 +29,7 @@ public sealed class ServerConVarsFromADemoTests
     [Test]
     public void ServerConVars_AVanillaServersList_ChangesNoMovementConVar()
     {
-        ServerConVars convars = TimelineOf(new SetConVarMessage(Vanilla)).ServerConVars;
+        ServerConVars convars = Played(new SetConVarMessage(Vanilla)).ServerConVars;
 
         // The list arrived — and the pairing survived — or the assertions below say nothing.
         convars.Value("sv_skyname").ShouldBe("sky_morningsnow_01");
@@ -45,7 +45,7 @@ public sealed class ServerConVarsFromADemoTests
     {
         // The control: an empty Changed must be reachable only by a server that moved nothing.
         ServerConVars convars =
-            TimelineOf(new SetConVarMessage([.. Vanilla, new("sv_maxspeed", "400")])).ServerConVars;
+            Played(new SetConVarMessage([.. Vanilla, new("sv_maxspeed", "400")])).ServerConVars;
 
         convars.Changed.ShouldBe(["sv_maxspeed"]);
         convars.Number("sv_maxspeed").ShouldBe(400f);
@@ -55,12 +55,12 @@ public sealed class ServerConVarsFromADemoTests
     public void ServerConVars_ADemoThatSendsNoConVars_AreValvesDefaults()
     {
         // The path where no net_SetConVar ever arrives, which a null ServerConVars would throw on.
-        ServerConVars convars = TimelineOf().ServerConVars;
+        ServerConVars convars = Played().ServerConVars;
 
         convars.Number("sv_maxspeed").ShouldBe(320f);
         convars.Changed.ShouldBeEmpty();
     }
 
-    private static DemoTimeline TimelineOf(params INetMessage[] messages) =>
-        DemoTimeline.Build(SyntheticPlayer.DemoWithMessages(messages));
+    private static PlayedDemo Played(params INetMessage[] messages) =>
+        PlayedDemo.Build(SyntheticPlayer.DemoWithMessages(messages));
 }

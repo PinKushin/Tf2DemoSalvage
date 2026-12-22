@@ -13,17 +13,37 @@ namespace Tf2DemoSalvage.Core.Scene;
 public sealed record SceneGameEvent(int Tick, string Name, IReadOnlyDictionary<string, object?> Values, IReadOnlyDictionary<int, PlayerInfo> Roster)
 {
     /// <summary>
-    /// The ordinal of the `Packet` or `Signon` command that carried it, counted from the file's first (<see cref="LocalVisionHistory.Reads"/>);
+    /// The ordinal of the `Packet` or `Signon` command that carried it, counted from the file's first;
     /// which skip read loop heard it (B873 review 11, items 5-6). Required (review 12, item 13): the build stamps every event
     /// it reads; an event the client makes itself, which no skip resolves, says 0.
     /// </summary>
     public required int Read { get; init; }
 
+    /// <summary>
+    /// `GetLocalPlayerVisionFilterFlags()` as its listeners find it: the flags of the render before the frame that read it,
+    /// whose packets fire their events before that frame's `UpdateLocalPlayerVisionFlags` (`cdll_client_int.cpp:2151`).
+    /// Stamped by the host that read it (D283 group G); null when no host did.
+    /// </summary>
+    public int? Vision { get; init; }
+
+    /// <summary>
+    /// The world its listeners read while it is handled, stamped by the host that read it (D283 group G); null when none
+    /// did. `ProcessGameEvent` (engine.dll x64 `0x1801f9510`) fires it inside the packet's read.
+    /// </summary>
+    public EventWorld? World { get; init; }
+
     /// <summary>`IGameEvent::GetInt`: a whole-number field, or <paramref name="fallback"/> when absent.</summary>
     /// <param name="key">The field.</param>
     /// <param name="fallback">The default.</param>
     /// <returns>The value.</returns>
-    public int GetInt(string key, int fallback = 0) => Values.GetValueOrDefault(key) switch
+    public int GetInt(string key, int fallback = 0) => IntOf(Values, key, fallback);
+
+    /// <summary><see cref="GetInt"/> over an event's fields before it is kept.</summary>
+    /// <param name="values">The fields.</param>
+    /// <param name="key">The field.</param>
+    /// <param name="fallback">The default.</param>
+    /// <returns>The value.</returns>
+    public static int IntOf(IReadOnlyDictionary<string, object?> values, string key, int fallback = 0) => values.GetValueOrDefault(key) switch
     {
         int whole => whole,
         short whole => whole,
@@ -71,3 +91,10 @@ public sealed record SceneGameEvent(int Tick, string Name, IReadOnlyDictionary<s
         return 0;
     }
 }
+
+/// <summary>What a game event's listeners read of the world while the packet that carried it is read.</summary>
+/// <param name="CurTime">`gpGlobals->curtime`: the packet's `net_Tick` (`CClientState::ProcessTick`, `0x1801fb8c0`).</param>
+/// <param name="Players">`UTIL_PlayerByIndex` over the client's entities as they stand.</param>
+/// <param name="Rules">The game rules as they stand.</param>
+/// <param name="LocalPlayer">`GetLocalPlayerIndex()`: the recording slot plus one, or 0 before `svc_ServerInfo`.</param>
+public sealed record EventWorld(float CurTime, IReadOnlyList<ScenePlayer> Players, SceneGameRules Rules, int LocalPlayer);

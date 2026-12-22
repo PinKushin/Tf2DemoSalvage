@@ -171,7 +171,7 @@ public enum GestureSlot
 /// <param name="InDuck">
 /// <c>m_fFlags &amp; FL_DUCKING</c>. The SDK also treats a player as not ducking when the model has no
 /// crouch form of the activity; that fallback belongs to the model layer, which already applies it
-/// (<c>PlayerAnimation.For</c>), so this is the raw flag.
+/// (<see cref="PlayerActivityState"/>), so this is the raw flag.
 /// </param>
 /// <param name="InSwim">
 /// Waist-deep or more. The SDK reads this two ways — <c>m_bInSwim</c> and

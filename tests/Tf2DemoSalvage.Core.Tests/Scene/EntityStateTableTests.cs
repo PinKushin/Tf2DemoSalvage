@@ -34,7 +34,7 @@ public sealed class EntityStateTableTests
         table.NoteClock(FullSnapshot, Core.Container.DemoCommandType.Packet, 0);
 
         table.StampOffset.ShouldBe(-100);
-        table.Clock.LagAt(0).ShouldBe(-30);
+        table.Clock.CurTickAt(0).ShouldBe(30d, "30 ahead: lag -30");
         table.ReadAt(Core.Container.DemoCommandType.Signon, 9000).ShouldBe(1, "after the last packet read, at 0");
         table.NotePacket(7);
         table.ReadAt(Core.Container.DemoCommandType.Packet, 7).ShouldBe(7);
@@ -75,9 +75,9 @@ public sealed class EntityStateTableTests
     }
 
     /// <summary>
-    /// The timeline drops the same deltas (B880 review 14, item 7): a prop at X = tick, entering in a delta at tick 1, the
-    /// first full snapshot at frame index 4 (tick 5), so the first state the timeline holds is X 5; with no full snapshot
-    /// there is no prop and <see cref="DemoTimeline.ReadAFullSnapshot"/> is false. The control: full from the first packet,
+    /// Playback drops the same deltas (B880 review 14, item 7): a prop at X = tick, entering in a delta at tick 1, the
+    /// first full snapshot at frame index 4 (tick 5), so the first X drawn is 5; with no full snapshot
+    /// there is no prop and <see cref="DemoPreRead.ReadAFullSnapshot"/> is false. The control: full from the first packet,
     /// X 1.
     /// </summary>
     [TestCase(4, 5f, true)]
@@ -85,11 +85,11 @@ public sealed class EntityStateTableTests
     [TestCase(0, 1f, true)]
     public void Build_ADeltaBeforeTheFirstFullSnapshot_IsDropped(int firstFull, float? firstX, bool full)
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoWithFullAt(
+        PlayedDemo played = PlayedDemo.Build(SyntheticProp.DemoWithFullAt(
             firstFull, [.. Enumerable.Range(1, 10).Select(tick => (tick, 1000 + tick, (int?)null, (float?)tick, true))]));
 
-        timeline.ReadAFullSnapshot.ShouldBe(full);
-        timeline.Props.Select(track => (float?)track.Keyframes[0].Pose.X).DefaultIfEmpty(null).Min().ShouldBe(firstX);
+        played.PreRead.ReadAFullSnapshot.ShouldBe(full);
+        Enumerable.Range(0, 11).SelectMany(played.PropsAt).Select(prop => (float?)prop.Pose.X).DefaultIfEmpty(null).Min().ShouldBe(firstX);
     }
 
     /// <summary>An empty full <c>PacketEntities</c>: signon state 6 (<see cref="EntityStateTable.ReadAt"/>).</summary>
@@ -136,7 +136,7 @@ public sealed class EntityStateTableTests
         table.NoteClock(FullSnapshot, Packet, 6);
         table.NoteClock(new Core.Net.NetTickMessage(1300, 0, 0), Packet, 6);
 
-        (table.Clock.LagAt(0), table.ReadAt(Packet, 6)).ShouldBe((-300, 0));
+        (table.Clock.CurTickAt(0), table.ReadAt(Packet, 6)).ShouldBe((300d, 0));
     }
 
     /// <summary>
@@ -208,7 +208,7 @@ public sealed class EntityStateTableTests
         table.NoteClock(FullSnapshot, Core.Container.DemoCommandType.Packet, 6);
         table.NoteNetTick(1301, Core.Container.DemoCommandType.Packet, 7);
 
-        (table.Clock.LagAt(0), table.Clock.LagAt(7)).ShouldBe((-300, -300));
+        (table.Clock.CurTickAt(0), table.Clock.CurTickAt(7)).ShouldBe((300d, 307d));
         table.ReadAt(Core.Container.DemoCommandType.Packet, 7).ShouldBe(7, "the control: a later packet at its own tick");
     }
 
@@ -234,7 +234,7 @@ public sealed class EntityStateTableTests
         table.NoteClock(new Core.Net.NetTickMessage(110, 0, 0), Packet, 40).ShouldBeTrue();
         table.NoteClock(new Core.Net.SetPauseMessage(false), Packet, 40).ShouldBeTrue();
 
-        (table.Clock.LagAt(25), table.Clock.LagAt(40), table.Clock.LagAt(60)).ShouldBe((15, 30, 30));
+        (table.Clock.CurTickAt(25), table.Clock.CurTickAt(40), table.Clock.CurTickAt(60)).ShouldBe((10d, 10d, 30d));
         table.NoteClock(new Core.Net.SetConVarMessage([]), Packet, 41).ShouldBeFalse("the control: not a clock message");
     }
 
@@ -508,7 +508,7 @@ public sealed class EntityStateTableTests
         // NAME wherever the property is declared, which is what makes the table a detail here.
         //
         // **Reading only a fixed list of tables dropped every projectile in the game** (B372):
-        // `Origin()` answered null, `DemoTimeline` returned before creating a track, and 3,846
+        // `Origin()` answered null, `DemoHost` returned before creating a track, and 3,846
         // rocket updates in `z1800` produced nothing to draw while the decoder saw all of them.
         //
         // The values are a real rocket's, out of that demo's own trace at entity 658.

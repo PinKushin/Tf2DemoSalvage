@@ -66,6 +66,46 @@ public interface IAudioSink
         SoundPlace place) =>
         Play(sample, leftPan, rightPan, gain, pitch, entity, channel);
 
+    /// <summary>
+    /// Starts a voice channel's sound, which streams: <c>VoiceSE_StartChannel</c> (engine.dll x64 FUN_18005a670) starts a
+    /// sound whose source, <c>CAudioSourceVoice</c>, pulls the channel's ring through <c>Voice_GetOutputData</c>
+    /// (<c>0x180057dc0</c>) as the mixer paints. The first samples are those the first paint reads; the rest arrive by
+    /// <see cref="Feed"/>. Picked, stolen and spatialised as <see cref="PlayAt"/>; it ends only when silenced.
+    /// </summary>
+    /// <param name="first">The first read's samples, a mono 16-bit voice source.</param>
+    /// <param name="leftPan">Left channel scale.</param>
+    /// <param name="rightPan">Right channel scale.</param>
+    /// <param name="gain">Volume.</param>
+    /// <param name="entity">Which entity it belongs to.</param>
+    /// <param name="channel">Which channel of that entity.</param>
+    /// <param name="place">Its origin, the listener and whether it is the local player's.</param>
+    /// <returns>As <see cref="PlayAt"/>, which a sink that does not stream is asked instead.</returns>
+    public int PlayStream(
+        SoundSample first,
+        float leftPan,
+        float rightPan,
+        float gain,
+        int entity,
+        int channel,
+        SoundPlace place) =>
+        PlayAt(first, leftPan, rightPan, gain, 1f, entity, channel, place);
+
+    /// <summary>Hands a streaming voice what the voice mixer read since the last pass, after what it already holds.</summary>
+    /// <param name="voice">The handle <see cref="PlayStream"/> returned.</param>
+    /// <param name="samples">Mono 16-bit samples at the voice's rate; may be empty.</param>
+    /// <returns>Whether that voice still plays; never, from a sink that does not stream.</returns>
+    public bool Feed(int voice, System.ReadOnlyMemory<short> samples) => false;
+
+    /// <summary>
+    /// The first output sample of the mixer's clock the feeds that follow cover, for a sink that keeps that clock itself; a
+    /// device that plays as it is fed needs none.
+    /// </summary>
+    /// <param name="first">The paint's first output sample.</param>
+    public void Painting(long first)
+    {
+        // A device that plays as it is fed keeps no clock of the mixer's.
+    }
+
     /// <summary>Why the last start that answered 0 played nothing; <see cref="StartRefusal.None"/> from a sink that does not say.</summary>
     public StartRefusal Refusal => StartRefusal.None;
 
@@ -123,7 +163,7 @@ public interface IAudioSink
 
     /// <summary>Silences everything at once, for a seek.</summary>
     /// <remarks>
-    /// **A seek silences the world rather than fading it.** Sounds are scheduled from the timeline
+    /// **A seek silences the world rather than fading it.** Sounds are scheduled from the demo
     /// by tick, so after a jump the ones in flight belong to a moment the viewer has left, and
     /// letting them finish plays the old place over the new one.
     /// </remarks>

@@ -291,7 +291,7 @@ public static class MessageAssembly
         {
             // Registered as the reader registers it: an update names a table by creation order
             // and its entry indices are sized from that table's capacity.
-            state.AddStringTable(table.Name, table.MaxEntries);
+            state.AddStringTable(table);
         }
         else if (message is GameEventListMessage list)
         {

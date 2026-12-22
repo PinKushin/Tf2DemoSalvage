@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -35,15 +36,16 @@ public sealed class DemoPlayerRewindPropertyTests
             bool tame = seed % 2 == 0;
             List<DemoCommand> commands = RandomCommands(random, tame);
             byte[] demo = SyntheticViews.Demo(seed % 5 == 0 ? (byte)1 : (byte)24, commands);
-            DemoTimeline timeline = DemoTimeline.Build(demo);
-            DemoPlayer played = new(timeline);
+            DemoPreRead read = DemoPreRead.Read(demo);
+            InterpolationSchedule interpolation = read.Interpolation(new ClientInterp());
+            DemoPlayer played = new(read, interpolation);
 
             // An untame draw can still come out simple; what is asserted below holds on either path.
             simple += played.IsSimple ? 1 : 0;
 
             // The packets' span, past the ServerInfo packet `SyntheticViews.Demo` puts at index 0, tick 0.
             // A mid-file dem_stop ends the demo where it stands, so an untame one can hold no packet of ours at all.
-            int[] ticks = [.. timeline.ViewCommands.Skip(1).Where(command => command.Type == DemoCommandType.Packet).Select(command => command.Tick)];
+            int[] ticks = [.. read.ViewCommands.Skip(1).Where(command => command.Type == DemoCommandType.Packet).Select(command => command.Tick)];
 
             if (ticks.Length == 0)
             {
@@ -52,13 +54,13 @@ public sealed class DemoPlayerRewindPropertyTests
 
             int first = ticks.Min();
             int last = ticks.Max();
-            int commandsRead = timeline.ViewCommands.Count;
+            int commandsRead = read.ViewCommands.Count;
 
             for (int target = first - 3; target <= last + 3; target++)
             {
                 played.InterpolateViewpoint(last + 2.5d);
                 long before = played.CommandsRead;
-                DemoPlayer fresh = new(timeline);
+                DemoPlayer fresh = new(read, interpolation);
 
                 foreach (double tick in new[] { target, target + 0.5d, target + 1.25d })
                 {
@@ -77,7 +79,7 @@ public sealed class DemoPlayerRewindPropertyTests
             // **Before every command**, from mid-file where the parse-ahead found its interval: the rewind reads nothing at
             // all, so only Restart itself can clear `m_bInterpolateView` to a fresh player's false.
             played.InterpolateViewpoint((first + last) / 2d);
-            played.InterpolateViewpoint(-1d).ShouldBe(new DemoPlayer(timeline).InterpolateViewpoint(-1d), $"seed {seed}, before the file");
+            played.InterpolateViewpoint(-1d).ShouldBe(new DemoPlayer(read, interpolation).InterpolateViewpoint(-1d), $"seed {seed}, before the file");
             played.InterpolatesView.ShouldBeFalse($"seed {seed}: a fresh player has read nothing");
             played.QueuedPackets.ShouldBeEmpty($"seed {seed}");
         }

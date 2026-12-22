@@ -37,19 +37,4 @@ public sealed class PlaybackRateTests
 
         pose.PlaybackRate.ShouldBe(1f);
     }
-
-    [Test]
-    public void PlaybackRate_TheRate_IsCarriedThroughARebuild()
-    {
-        // **The completeness hazard this project keeps hitting**, and the reason this assertion
-        // exists at all: ScenePose is rebuilt field by field when a pose is interpolated, and Body,
-        // Skin and Yaw have each fallen off that list. A rate that silently reverted to 1 between
-        // keyframes would be the same defect wearing a new name.
-        ScenePropTrack track = new(entityIndex: 1, modelPath: "a.mdl", serialNumber: 1);
-
-        track.Add(0, new ScenePose { PlaybackRate = 2f, Cycle = 0.0f });
-        track.Add(10, new ScenePose { PlaybackRate = 2f, Cycle = 0.2f });
-
-        track.At(5).ShouldNotBeNull().PlaybackRate.ShouldBe(2f);
-    }
 }

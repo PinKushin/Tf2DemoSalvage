@@ -120,22 +120,19 @@ public sealed class ChildBeforeParentConformanceTests
     }
 
     /// <remarks>
-    /// **A parent asked for first is advanced once, not again when the loop reaches it.** The parent plays a one-second
-    /// client-animated loop with events at 0 and 0.5; the frames at 0.1, 0.6 and 0.7 s fire "zero", "half", nothing —
-    /// the walk of <c>AnimationEventWalkConformanceTests</c> — in either order, two entities simulated a pass, and the
-    /// parent's frame is the same in both orders.
+    /// **A parent asked for first is simulated once, not again when the loop reaches it.** Two entities are simulated a pass
+    /// in either order, and the parent's cycle after 0.1, 0.6 and 0.7 s is the same in both.
     /// </remarks>
     [Test]
-    public void Instances_AChildBeforeAnAnimatingParent_AdvancesTheParentOnce()
+    public void Instances_AChildBeforeAnAnimatingParent_SimulatesTheParentOnce()
     {
-        (string[][] childFirst, int simulatedChildFirst, (int, float)? frameChildFirst) = Walk(childFirst: true);
-        (string[][] parentFirst, int simulatedParentFirst, (int, float)? frameParentFirst) = Walk(childFirst: false);
+        (int simulatedChildFirst, (int, float)? frameChildFirst) = Walk(childFirst: true);
+        (int simulatedParentFirst, (int, float)? frameParentFirst) = Walk(childFirst: false);
 
-        parentFirst.ShouldBe([["zero"], ["half"], []], "the control: the walk in list order");
-        childFirst.ShouldBe([["zero"], ["half"], []]);
         simulatedParentFirst.ShouldBe(2);
         simulatedChildFirst.ShouldBe(2);
-        frameChildFirst.ShouldNotBeNull().ShouldBe(frameParentFirst.ShouldNotBeNull());
+        frameParentFirst.ShouldNotBeNull().Item2.ShouldBeGreaterThan(0f, "the control: the parent's cycle moved");
+        frameChildFirst.ShouldNotBeNull().ShouldBe(frameParentFirst.Value);
     }
 
     /// <remarks>
@@ -176,20 +173,17 @@ public sealed class ChildBeforeParentConformanceTests
     }
 
     /// <remarks>
-    /// **The later parent is posed in the sequence its own pass resolved** (review, Fable): `PlaceFrame` runs before
-    /// `UpdateClientSideAnimations` replaces a player's prop with the one carrying its chosen sequence, so a parent brought up
-    /// to date ahead of its pass from the frame's copy took the wire sequence (0, `idle`) and kept it for the frame. A
-    /// standing player resolves `ACT_MP_STAND_PRIMARY`, sequence 1. The parent in the child's own pass is the control: the
-    /// same sequence, and the child at the same place on its muzzle.
+    /// **A parent in a later pass is posed in its own sequence**, 1 here, when its child asks for it ahead of that pass. The
+    /// parent in the child's own pass is the control: the same sequence, and the child at the same place on its muzzle.
     /// </remarks>
     [Test]
-    public void Instances_AParentInALaterPass_IsPosedInItsResolvedSequence()
+    public void Instances_AParentInALaterPass_IsPosedInItsOwnSequence()
     {
         ((int Sequence, float ChildX) control, bool controlAsked) = Resolved(laterPass: false);
         ((int Sequence, float ChildX) later, bool laterAsked) = Resolved(laterPass: true);
 
         controlAsked.ShouldBeTrue("the control: the child found its parent's attachment");
-        control.Sequence.ShouldBe(1, "the control: a standing player plays ACT_MP_STAND_PRIMARY");
+        control.Sequence.ShouldBe(1, "the control: the sequence the parent plays");
         laterAsked.ShouldBeTrue();
         later.ShouldBe(control);
     }
@@ -205,7 +199,7 @@ public sealed class ChildBeforeParentConformanceTests
         {
             Attachments = MoveChildPlacementConformanceTests.WithMuzzle().Attachments,
         };
-        SceneProp parent = new(3, "models/player/soldier.mdl", SceneModelKind.Studio, new ScenePose { X = 100f, Sequence = 0, Speed = 0f });
+        SceneProp parent = new(3, "models/player/soldier.mdl", SceneModelKind.Studio, new ScenePose { X = 100f, Sequence = 1 });
         SceneProp child = new(4, ChildModel, SceneModelKind.Studio, new ScenePose { X = 2f }, AttachedTo: 3, AttachmentPoint: 1);
 
         EntityModelSet models = new() { Geometry = path => path == ChildModel ? MoveChildPlacementConformanceTests.WithMuzzle() : player };
@@ -214,10 +208,10 @@ public sealed class ChildBeforeParentConformanceTests
         List<SceneProp> drawn = laterPass ? [child] : [child, parent];
         List<SceneProp> undrawn = laterPass ? [parent] : [];
 
-        // `MomentScene`'s order: the frame's props, then each list's sequences, then the passes.
+        // `MomentScene`'s order: the frame's props, then each list's occupants, then the passes.
         models.PlaceFrame([child, parent]);
-        models.UpdateClientSideAnimations(drawn);
-        models.UpdateClientSideAnimations(undrawn);
+        models.Occupy(drawn);
+        models.Occupy(undrawn);
         models.Instances(drawn, [], seconds: 1d);
         models.Instances(undrawn, [], seconds: 1d, pass: EntityModelSet.UndrawnPass);
 
@@ -227,78 +221,28 @@ public sealed class ChildBeforeParentConformanceTests
         return ((models.CycleOf(3)?.Sequence ?? -1, childX), childX is > 3.5f or < 2.5f);
     }
 
-    /// <remarks>
-    /// **And it is advanced once a frame, not again when its own pass reaches it**: a spinning minigun's barrel steps its
-    /// velocity by 0.1 per call (`UpdateBarrelMovement`, B347), so a parent brought up to date for its child and then
-    /// simulated again by its own pass would wind up twice as fast. Eight frames a tenth of a second apart, the minigun in
-    /// the undrawn pass with a child on its muzzle in the world pass before it; the same minigun with no child is the
-    /// control, and the barrel angles must be equal.
-    /// </remarks>
-    [Test]
-    public void Instances_AParentAskedBeforeItsLaterPass_IsAdvancedOnceAFrame()
+    private static (int Simulated, (int, float)? Frame) Walk(bool childFirst)
     {
-        static float Spun(bool withChild)
-        {
-            PropModels.ModelFrames minigun = MinigunBarrelWiringTests.Frames(barrel: true) with
-            {
-                Attachments = MoveChildPlacementConformanceTests.WithMuzzle().Attachments,
-            };
-            SceneProp parent = MinigunBarrelWiringTests.Minigun(3);
-            SceneProp child = new(
-                2, ChildModel, SceneModelKind.Studio, new ScenePose { X = 2f }, AttachedTo: parent.EntityIndex, AttachmentPoint: 1);
-
-            EntityModelSet models = new() { Geometry = path => path == ChildModel ? MoveChildPlacementConformanceTests.WithMuzzle() : minigun };
-            models.Add([parent, child], path => path == ChildModel ? MoveChildPlacementConformanceTests.WithMuzzle() : minigun);
-
-            for (int frame = 0; frame < 8; frame++)
-            {
-                double seconds = frame * 0.1d;
-
-                models.PlaceFrame(withChild ? [child, parent] : [parent]);
-                models.Instances(withChild ? [child] : [], [], seconds: seconds);
-                models.Instances([parent], [], seconds: seconds, pass: EntityModelSet.UndrawnPass);
-            }
-
-            // The arm that must have asked did ask: the child stands on the minigun's muzzle, 1 + 2 + 1 along x.
-            if (withChild)
-            {
-                models.AttachmentPosition(2, "muzzle").ShouldNotBeNull("the child asked its parent's attachment").X.ShouldBe(4f, 1e-3f);
-            }
-
-            return models.FurthestBarrelAngle;
-        }
-
-        float control = Spun(withChild: false);
-
-        control.ShouldBeGreaterThan(0f, "the control: the barrel turned");
-        Spun(withChild: true).ShouldBe(control, 1e-4f);
-    }
-
-    private static (string[][] Fired, int Simulated, (int, float)? Frame) Walk(bool childFirst)
-    {
-        PropModels.ModelFrames animated = AnimationEventWalkConformanceTests.Built() with
+        PropModels.ModelFrames animated = ModelFramesFixture.OneSecondLoop(ParentModel) with
         {
             Attachments = MoveChildPlacementConformanceTests.WithMuzzle().Attachments,
         };
-        SceneProp parent = AnimationEventWalkConformanceTests.Playing();
+        SceneProp parent = new(4, ParentModel, SceneModelKind.Studio, new ScenePose { Cycle = 0f }, null);
         SceneProp child = new(
             2, ChildModel, SceneModelKind.Studio, new ScenePose { X = 2f }, AttachedTo: parent.EntityIndex, AttachmentPoint: 1);
 
         EntityModelSet models = new() { Geometry = path => path == ChildModel ? MoveChildPlacementConformanceTests.WithMuzzle() : animated };
         models.Add([parent, child], path => path == ChildModel ? MoveChildPlacementConformanceTests.WithMuzzle() : animated);
 
-        List<string[]> walked = [];
         int simulated = 0;
 
         foreach (double seconds in new[] { 0.1d, 0.6d, 0.7d })
         {
-            List<FiredAnimationEvent> fired = [];
-            models.Instances(childFirst ? [child, parent] : [parent, child], [], seconds: seconds);
+            SceneProp now = parent with { Pose = parent.Pose with { Cycle = (float)seconds } };
+            models.Instances(childFirst ? [child, now] : [now, child], [], seconds: seconds);
             simulated = models.Simulated;
-            models.TakeFiredEvents(fired);
-            walked.Add([.. fired.Select(static one => one.Event.Options)]);
         }
 
-        return ([.. walked], simulated, models.CycleOf(parent.EntityIndex));
+        return (simulated, models.CycleOf(parent.EntityIndex));
     }
 }

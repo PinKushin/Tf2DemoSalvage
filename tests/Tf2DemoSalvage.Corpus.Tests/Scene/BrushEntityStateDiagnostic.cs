@@ -26,7 +26,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 ///   the symptom was reported, so "the grate stopped drawing" has an obvious new suspect.
 ///
 /// **Neither can be settled from the map alone**, because the map states a SPAWN value and the demo
-/// states what the entity actually became: a server may change either. This walks the timeline and
+/// states what the entity actually became: a server may change either. This walks the demo and
 /// reports what the recording says, which is the only thing that can tell "the map says 90" from
 /// "the demo says 90" from "nobody says 90 and the rotation is ours".
 ///
@@ -48,10 +48,10 @@ public sealed class BrushEntityStateDiagnostic
     {
         string path = Corpus.Demo(Recording);
 
-        DemoTimeline timeline = TimelineCache.For(path);
+        PlayedDemo played = CorpusPlay.Of(path);
 
-        int first = timeline.FirstTick;
-        int last = timeline.LastTick;
+        int first = played.FirstTick;
+        int last = played.LastTick;
         int step = Math.Max(1, (last - first) / Samples);
 
         // Keyed by model rather than by entity index, because a brush entity IS its submodel: `*162`
@@ -64,7 +64,7 @@ public sealed class BrushEntityStateDiagnostic
         for (int tick = first; tick <= last; tick += step)
         {
             props.Clear();
-            timeline.PropsAt(tick, props);
+            played.PropsAt(tick, props);
 
             HashSet<string> present = [];
 

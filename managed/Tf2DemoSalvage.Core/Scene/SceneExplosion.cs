@@ -53,8 +53,23 @@ public readonly record struct SceneExplosion(
     /// <summary>Its 1-based place among every temp entity the demo carried — `CL_FireEvents`' order (B505); 0 when unknown.</summary>
     public int TempEntity { get; init; }
 
-    /// <summary>Whether it came reliably (a zero count), which a demo skip still queues (B504).</summary>
-    public bool Reliable { get; init; }
+    /// <summary>
+    /// The local player's team as it fired, null with no local player: what `TFExplosionCallback` passes
+    /// `GetWeaponReplacementSound` (`tf_fx_explosions.cpp:136-143`, `C_TFPlayer::GetLocalTFPlayer()->GetTeamNumber()`), which
+    /// the client reads in `CL_FireEvents` after the frame's packets. Stamped by the host (D283 group G).
+    /// </summary>
+    public int? LocalTeam { get; init; }
+
+    /// <summary>
+    /// The playback tick of the frame whose `CL_FireEvents` fired it, where `TFExplosionCallback` emits its sound
+    /// (`tf_fx_explosions.cpp:162-163`); <see cref="SceneExplosion.Tick"/> where no host stamped one. Not the stamp: a frame on
+    /// a whole tick fires an event due inside the tick before it (<c>DemoHost.FiredTick</c>), so the stamp can be a tick
+    /// behind the frame that fires it.
+    /// </summary>
+    public int FrameTick { get => field == NotFramed ? Tick : field; init; } = NotFramed;
+
+    /// <summary>What <see cref="FrameTick"/> holds before a host stamps it.</summary>
+    private const int NotFramed = int.MinValue;
 
     /// <summary>`m_nDefID` when no item fired the blast — `C_TETFExplosion`'s constructor sets −1.</summary>
     public const int NoItem = -1;

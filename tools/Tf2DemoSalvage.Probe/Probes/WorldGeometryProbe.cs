@@ -73,7 +73,7 @@ public sealed class WorldGeometryProbe : IProbe
         byte[] bytes = File.ReadAllBytes(path);
 
         GameContent game = ProbeInstall.Game(output);
-        LoadedMap loaded = LoadedMap.Read(bytes, game, timeline: null, 0, NullLoggerFactory.Instance, path);
+        LoadedMap loaded = LoadedMap.Read(bytes, game, precached: null, items: [], 0, NullLoggerFactory.Instance, path);
 
         if (loaded.Assets is not { } assets)
         {

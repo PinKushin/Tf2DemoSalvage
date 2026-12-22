@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Presentation;
 using Tf2DemoSalvage.Scene;
 
@@ -66,7 +67,7 @@ public sealed class AutoplayProbe : IProbe
         }
 
         byte[] file = File.ReadAllBytes(path);
-        DemoTimeline timeline = ProbeInstall.Timeline(file, output);
+        PlayedDemo played = ProbeInstall.Play(file, output);
 
         string mapName = Tf2DemoSalvage.Core.Container.DemoHeader.Parse(file).MapName;
 
@@ -80,13 +81,13 @@ public sealed class AutoplayProbe : IProbe
 
         int tick = arguments.Count > 1
             ? int.Parse(arguments[1], CultureInfo.InvariantCulture)
-            : timeline.FirstTick + ((timeline.LastTick - timeline.FirstTick) / 2);
+            : played.FirstTick + ((played.LastTick - played.FirstTick) / 2);
 
         List<SceneProp> props = [];
-        timeline.PropsAt(tick, props);
+        played.PropsAt(tick, props);
 
         List<ScenePlayer> players = [];
-        timeline.PlayersAt(tick, players);
+        played.PlayersAt(tick, players);
 
 
         // The production resolution step, for the same reason `props` runs it: a model named only
@@ -94,7 +95,7 @@ public sealed class AutoplayProbe : IProbe
         new WeaponPropModels().Resolve(props, players, game.Weapons.For, game.Weapons.WorldDisplayModel);
 
         LoadedMap map = LoadedMap.Read(
-            File.ReadAllBytes(mapPath), game, timeline, 0, NullLoggerFactory.Instance, mapPath);
+            File.ReadAllBytes(mapPath), game, played.Precached, ItemLookAhead.Collect(file), 0, NullLoggerFactory.Instance, mapPath);
 
         if (map.Assets is not { } assets)
         {

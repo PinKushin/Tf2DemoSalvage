@@ -275,6 +275,13 @@ public sealed class WorldCulling
     public SkyboxVisibility SkyVisibleFrom(float x, float y, float z) =>
         _tree.SkyboxVisibleFrom(x, y, z);
 
+    /// <summary>Whether the main view's vis uses radial vis, from its eye — <c>BspLeafTree.UsesRadialVisFrom</c>.</summary>
+    /// <param name="x">The main view's eye, the one vis origin <c>SetupVis</c> passes (<c>viewrender.cpp:1908</c>).</param>
+    /// <param name="y">The main view's eye.</param>
+    /// <param name="z">The main view's eye.</param>
+    /// <returns>True when the eye's leaf carries <c>LEAF_FLAGS_RADIAL</c>.</returns>
+    public bool UsesRadialVisFrom(float x, float y, float z) => _tree.UsesRadialVisFrom(x, y, z);
+
     /// <summary>The world runs to draw from one eye, or null when this map cannot be culled.</summary>
     /// <param name="x">The eye's world position — the vis origin.</param>
     /// <param name="y">The eye's world position.</param>

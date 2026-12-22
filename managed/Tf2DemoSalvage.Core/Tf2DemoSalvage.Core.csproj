@@ -42,8 +42,7 @@
          in `FrameParticles` read a dropped first keyframe and threw, which only a trimmed track can show. -->
     <InternalsVisibleTo Include="Tf2DemoSalvage.Presentation.Tests" />
 
-    <!-- The `timeline-resume` probe runs `DemoTimeline.BuildThroughSnapshot`, the snapshot-and-resume harness, on real
-         demos: the synthetic test proves the mechanism, and only a real match has every feed and track at once (D217). -->
+    <!-- The probes read Core's internal instruments on real demos (D126: the production path). -->
     <InternalsVisibleTo Include="Tf2DemoSalvage.Probe" />
 
     <!-- `DemoPlayer.CommandsRead`, an instrument rather than an API: `CorpusDemoPlayerRewindTests` counts a real demo's

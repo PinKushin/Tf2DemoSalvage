@@ -8,9 +8,8 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// <remarks>
 /// **The hop the decode and completeness tests cannot see.** `RenderStateDecodeTests` proves the three
 /// bytes are read off the field, and `PoseCompletenessTests` that a rebuilt pose keeps them; neither
-/// says whether `DemoTimeline` ever copies them from the entity into the pose. That copy is one line,
-/// and B391 exists because the field it copies had been decoded and read by nothing on the sprite path —
-/// the shape `MinigunStateWiringTests` was written for, and that suite's two paths are this one's.
+/// says whether `DemoHost` ever copies them from the entity into the pose. That copy is one line,
+/// and B391 exists because the field it copies had been decoded and read by nothing on the sprite path.
 ///
 /// **The fixture's color is `0xFF3366CC`**: alpha 255 so every other test on `SyntheticProp` keeps an
 /// opaque prop, and three different color bytes, none of them 255, so a field dropped anywhere on the way
@@ -28,11 +27,11 @@ public sealed class RenderColorWiringTests
     [Test]
     public void PropsAt_AtTheLaterKeyframe_CarriesTheRenderColorThroughTheRebuild()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.Demo(
+        PlayedDemo played = PlayedDemo.Build(SyntheticProp.Demo(
             (Tick: 0, Sequence: 0, Parity: 0),
             (Tick: 660, Sequence: 0, Parity: 0)));
 
-        SyntheticProp.PoseAt(timeline, 660).RenderColor.ShouldBe(
+        SyntheticProp.PoseAt(played, 660).RenderColor.ShouldBe(
             ((byte)0xCC, (byte)0x66, (byte)0x33),
             "the fixture sends 0xFF3366CC, and the pose is what the sprite pass reads");
     }
@@ -44,11 +43,11 @@ public sealed class RenderColorWiringTests
     [Test]
     public void PropsAt_BeforeTheLaterKeyframeArrives_CarriesTheRenderColorFromTheEarlierPose()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.Demo(
+        PlayedDemo played = PlayedDemo.Build(SyntheticProp.Demo(
             (Tick: 0, Sequence: 0, Parity: 0),
             (Tick: 660, Sequence: 1, Parity: 1)));
 
-        SyntheticProp.PoseAt(timeline, 330).RenderColor.ShouldBe(
+        SyntheticProp.PoseAt(played, 330).RenderColor.ShouldBe(
             ((byte)0xCC, (byte)0x66, (byte)0x33),
             "the earlier keyframe is what a client would be holding, and it carries the color too");
     }

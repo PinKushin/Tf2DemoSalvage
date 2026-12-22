@@ -1,4 +1,4 @@
-using Tf2DemoSalvage.Animation.Animating;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Animation.Tests;
 

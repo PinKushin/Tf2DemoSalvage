@@ -70,6 +70,8 @@ internal sealed class FakeViewerDevice : IViewerDevice
 
     public SceneFog? WorldFog { get => null; set => Note(nameof(WorldFog), value is null ? "none" : "set"); }
 
+    public (float Red, float Green, float Blue)? ClearFogColor { get => null; set => Note(nameof(ClearFogColor), value is null ? "none" : "set"); }
+
     public SceneFog? SkyFog { get => null; set => Note(nameof(SkyFog), value is null ? "none" : "set"); }
 
     public IReadOnlyList<ScenePointCamera> MonitorCameras { get => []; set => Note(nameof(MonitorCameras), value.Count); }
@@ -135,6 +137,19 @@ internal sealed class FakeViewerDevice : IViewerDevice
         _set.Add(Queue is null ? nameof(SetCamera) : string.Create(CultureInfo.InvariantCulture, $"{nameof(SetCamera)} in flight {Queue.InFlight}"));
         Camera = (camera, surfaceColours);
     }
+
+    /// <summary>What the view decided, which a test sets; written down when read, as its place in the frame is the point.</summary>
+    public ViewGates ViewGates
+    {
+        get
+        {
+            _set.Add(nameof(ViewGates) + " read");
+            return field;
+        }
+        set;
+    } = ViewGates.Drawn;
+
+    public void CullMonitors() => _set.Add(nameof(CullMonitors));
 
     /// <summary>Drains <see cref="Queue"/>, as the device does, and writes the call down.</summary>
     public void FinishDrawBeforeEffects()

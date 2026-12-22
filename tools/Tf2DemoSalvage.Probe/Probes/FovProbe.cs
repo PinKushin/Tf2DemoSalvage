@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
@@ -33,16 +34,16 @@ public sealed class FovProbe : IProbe
         }
 
         int? only = arguments.Count > 1 ? int.Parse(arguments[1], CultureInfo.InvariantCulture) : null;
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
+        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
         Dictionary<int, (int?, int?, float?, float?, int?)> last = [];
         HashSet<int> seen = [];
         HashSet<int> withDefault = [];
 
-        output.WriteLine($"recorder {timeline.RecorderEntityIndex?.ToString(CultureInfo.InvariantCulture) ?? "none"}");
+        output.WriteLine($"recorder {played.RecorderEntityIndex?.ToString(CultureInfo.InvariantCulture) ?? "none"}");
 
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick++)
+        for (int tick = played.FirstTick; tick <= played.LastTick; tick++)
         {
-            IReadOnlyList<ScenePlayer> players = timeline.PlayersAt(tick);
+            IReadOnlyList<ScenePlayer> players = played.PlayersAt(tick);
 
             foreach (ScenePlayer player in players)
             {
@@ -61,8 +62,8 @@ public sealed class FovProbe : IProbe
                 }
 
                 last[player.EntityIndex] = now;
-                bool isLocal = player.EntityIndex == timeline.RecorderEntityIndex;
-                float curTime = (timeline.ServerTickAt(tick) ?? tick) * timeline.IntervalPerTick;
+                bool isLocal = player.EntityIndex == played.RecorderEntityIndex;
+                float curTime = (played.ServerTickAt(tick) ?? tick) * played.IntervalPerTick;
                 float fov = PlayerFov.Get(player, index => Find(players, index), isLocal, 0f, curTime);
 
                 output.WriteLine(string.Create(

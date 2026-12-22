@@ -24,17 +24,18 @@ public interface IAppearanceSource
 /// <param name="log">Where the resolved weapon-role table is reported.</param>
 /// <remarks>
 /// **This was `MainForm.EnsureWeaponRoles` and the two fields it read** (B188, D90): one line in the
-/// window, called from `ShowMoment` on every frame, reaching for `_timeline` and `_game`.
+/// window, called from `ShowMoment` on every frame, reaching for the demo and `_game`.
 ///
-/// **Two settable properties, because there are genuinely two lifecycles.** The timeline arrives
+/// **Two settable properties, because there are genuinely two lifecycles.** The demo arrives
 /// when a demo opens and changes with each one; the install is located on the first map read and
 /// never again. Nothing sees both moments, which is exactly why this ended up in the window — the
 /// form was the only object that happened to hold both. A holder with two owners is the honest shape
 /// for that, rather than a constructor argument that would have to be one or the other.
 ///
 /// **Lazy on purpose, and a constraint rather than an optimisation.** The archives open AFTER a demo
-/// is applied, so building at load time reads nothing — the first attempt did exactly that and
-/// produced an empty table in silence. Asking per moment costs nothing once there is an answer.
+/// is applied, so building as the demo opens reads nothing — the first attempt did exactly that and
+/// produced an empty table in silence. The level's precache builds it, after the map read opens the
+/// install (B933); asking per moment covers an install that opens later and costs nothing once built.
 ///
 /// **A missed wiring is caught at the third level and not here.** Both properties left unset gives
 /// <see cref="DemoAppearance.None"/> for ever, which `MomentScene` reports as "no player appearance"
@@ -45,13 +46,13 @@ public sealed class PlayerAppearances(ILogger log) : IAppearanceSource
 {
     private readonly ILogger _log = log ?? throw new ArgumentNullException(nameof(log));
 
-    /// <summary>The demo being shown, set when one is opened. Null when none is.</summary>
-    public DemoTimeline? Timeline { get; set; }
+    /// <summary>What the open demo gives the faces, set when one is opened. Null when none is.</summary>
+    public FaceFeed? Demo { get; set; }
 
     /// <summary>What the install provides, set when it is located. Null before that.</summary>
     public GameContent? Game { get; set; }
 
     /// <inheritdoc />
     public IPlayerAppearance Ensure(IPlayerAppearance current) =>
-        DemoAppearance.Ensure(current, Timeline, Game, _log);
+        DemoAppearance.Ensure(current, Demo, Game, _log);
 }

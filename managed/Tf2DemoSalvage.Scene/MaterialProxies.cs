@@ -714,7 +714,7 @@ public static class MaterialProxies
         PlayerConditions conditions = player.Conditions;
         bool red = player.Team == SceneTeams.Red;
 
-        if (CritBoostEffects.IsCritBoosted(player, weaponCrits))
+        if (CritBoostGlow.IsCritBoosted(player, weaponCrits))
         {
             // Never on a disguised spy unless it is the local player: the guard skips the assignment, leaving white.
             if (conditions.Has(PlayerConditions.Disguised) && !isLocal)

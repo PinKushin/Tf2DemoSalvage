@@ -11,7 +11,7 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 
 /// <summary>A <c>CSpriteTrail</c> as a recording networks it, stepped tick by tick and drawn by the real renderer (B475).</summary>
 /// <remarks>
-/// **The output-level half of `EntityTrailsConformanceTests`**, through the chain the viewer runs after the timeline:
+/// **The output-level half of `EntityTrailsConformanceTests`**, through the chain the viewer runs after the demo:
 /// <see cref="EntityTrails.Build"/> each tick so the ring fills as it does in playback, the trail's material as the map
 /// load reads it from the install, and <see cref="OffscreenTarget.DrawSprites"/>.
 ///

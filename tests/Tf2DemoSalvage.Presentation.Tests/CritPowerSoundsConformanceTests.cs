@@ -14,7 +14,7 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// `controller.Play( loop, 1.0, 100 )`, destroyed with it (`tf_player_shared.cpp:7541-7547`, `:7603-7611`).
 /// </summary>
 /// <remarks>
-/// <see cref="CritBoostEffects.Loops"/> says which loops live at a tick; this starts and stops them as the frames reach
+/// <see cref="CritBoostGlow"/> says which loops live, player by player; this starts and stops them as the frames reach
 /// them. A loop is state, not an event (docs/memory/a-loop-is-state-not-an-event.md): a seek silences every sound in flight,
 /// so the frame it lands on starts every loop alive there, as playing to it would have them.
 /// </remarks>
@@ -23,7 +23,7 @@ public sealed class CritPowerSoundsConformanceTests
     [Test]
     public void Step_ALoopAppearing_StartsCritPowerAsAPatchFromThePlayer()
     {
-        SceneSound started = new CritPowerSounds().Step(100, [new CritPowerLoop(3, 100)], At, Scripts(), silent: false, seeked: false)
+        SceneSound started = new CritPowerSounds().Step(100, [new CritPowerLoop(3, 100)], At, Scripts(), seeked: false)
             .ShouldHaveSingleItem();
 
         started.ShouldBe(started with
@@ -47,18 +47,18 @@ public sealed class CritPowerSoundsConformanceTests
     public void Step_ALoopStillAlive_IsNotStartedAgain()
     {
         CritPowerSounds sounds = new();
-        sounds.Step(100, [new CritPowerLoop(3, 100)], At, Scripts(), silent: false, seeked: false);
+        sounds.Step(100, [new CritPowerLoop(3, 100)], At, Scripts(), seeked: false);
 
-        sounds.Step(101, [new CritPowerLoop(3, 100)], At, Scripts(), silent: false, seeked: false).ShouldBeEmpty();
+        sounds.Step(101, [new CritPowerLoop(3, 100)], At, Scripts(), seeked: false).ShouldBeEmpty();
     }
 
     [Test]
     public void Step_ALoopGone_StopsItOnThatTick()
     {
         CritPowerSounds sounds = new();
-        SceneSound started = sounds.Step(100, [new CritPowerLoop(3, 100)], At, Scripts(), silent: false, seeked: false)[0];
+        SceneSound started = sounds.Step(100, [new CritPowerLoop(3, 100)], At, Scripts(), seeked: false)[0];
 
-        sounds.Step(120, [], At, Scripts(), silent: false, seeked: false).ShouldBe([started with { Tick = 120, IsStop = true }]);
+        sounds.Step(120, [], At, Scripts(), seeked: false).ShouldBe([started with { Tick = 120, IsStop = true }]);
     }
 
     /// <remarks>A refresh destroys the loop and makes a new one (`:7524-7548`): the old stops, then the new starts.</remarks>
@@ -66,9 +66,9 @@ public sealed class CritPowerSoundsConformanceTests
     public void Step_ALoopRemade_StopsTheOldThenStartsTheNew()
     {
         CritPowerSounds sounds = new();
-        sounds.Step(100, [new CritPowerLoop(3, 100)], At, Scripts(), silent: false, seeked: false);
+        sounds.Step(100, [new CritPowerLoop(3, 100)], At, Scripts(), seeked: false);
 
-        IReadOnlyList<SceneSound> changed = sounds.Step(120, [new CritPowerLoop(3, 120)], At, Scripts(), silent: false, seeked: false);
+        IReadOnlyList<SceneSound> changed = sounds.Step(120, [new CritPowerLoop(3, 120)], At, Scripts(), seeked: false);
 
         changed.Count.ShouldBe(2);
         (changed[0].IsStop, changed[1].IsStop, changed[1].Tick).ShouldBe((true, false, 120));
@@ -76,7 +76,7 @@ public sealed class CritPowerSoundsConformanceTests
 
     /// <remarks>
     /// **The frame a seek lands on changes nothing**: the sound presenter deals that frame's emitted sounds and starts none
-    /// (`SoundPresenter.DealRebuiltLanding`, and a jump drops them), so a start there would be lost while this believed it
+    /// (`SoundPresenter.LandSeek`, and a jump drops them), so a start there would be lost while this believed it
     /// playing. The changes go out on the frame after — the control is the same step without the seek, which starts.
     /// </remarks>
     [TestCase(true, 0)]
@@ -84,9 +84,9 @@ public sealed class CritPowerSoundsConformanceTests
     public void Step_TheFrameASeekLandsOn_ChangesNothing(bool seeked, int started)
     {
         CritPowerSounds sounds = new();
-        sounds.Step(100, [new CritPowerLoop(3, 100)], At, Scripts(), silent: false, seeked: false);
+        sounds.Step(100, [new CritPowerLoop(3, 100)], At, Scripts(), seeked: false);
 
-        sounds.Step(101, [new CritPowerLoop(3, 100), new CritPowerLoop(5, 101)], At, Scripts(), silent: false, seeked: seeked)
+        sounds.Step(101, [new CritPowerLoop(3, 100), new CritPowerLoop(5, 101)], At, Scripts(), seeked: seeked)
             .Count.ShouldBe(started);
     }
 
@@ -102,13 +102,12 @@ public sealed class CritPowerSoundsConformanceTests
     {
         int reloads = landing < 100 ? 1 : 0;
         CritPowerSounds sounds = new();
-        sounds.Step(100, [new CritPowerLoop(3, 10)], At, Scripts(), silent: false, seeked: false);
-        sounds.Step(landing - 5, [new CritPowerLoop(5, 300)], At, Scripts(), silent: true, seeked: true).ShouldBeEmpty();
-        sounds.Step(landing, [new CritPowerLoop(3, 10), new CritPowerLoop(5, 300)], At, Scripts(), silent: false, seeked: false)
+        sounds.Step(100, [new CritPowerLoop(3, 10)], At, Scripts(), seeked: false);
+        sounds.Step(landing, [new CritPowerLoop(3, 10), new CritPowerLoop(5, 300)], At, Scripts(), seeked: true)
             .ShouldBeEmpty();
 
         IReadOnlyList<CritPowerLoop> alive = landing < 100 ? [new CritPowerLoop(3, 10)] : [new CritPowerLoop(3, 10), new CritPowerLoop(5, 300)];
-        IReadOnlyList<SceneSound> changed = sounds.Step(landing + 1, alive, At, Scripts(), silent: false, seeked: false, reloads);
+        IReadOnlyList<SceneSound> changed = sounds.Step(landing + 1, alive, At, Scripts(), seeked: false, reloads);
 
         changed.Select(static sound => sound.EntityIndex).ShouldBe(changedEntities);
         changed.Select(static sound => sound.IsStop).ShouldBe(stops);
@@ -123,15 +122,15 @@ public sealed class CritPowerSoundsConformanceTests
     public void Step_ARebuildsLanding_HoldsItsChangesUntilTheFrameAfter(bool landed, int atLanding, int after)
     {
         CritPowerSounds sounds = new();
-        sounds.Step(100, [], At, Scripts(), silent: false, seeked: false);
+        sounds.Step(100, [], At, Scripts(), seeked: false);
 
         if (landed)
         {
             sounds.Land();
         }
 
-        sounds.Step(100, [new CritPowerLoop(3, 50)], At, Scripts(), silent: false, seeked: false).Count.ShouldBe(atLanding);
-        sounds.Step(101, [new CritPowerLoop(3, 50)], At, Scripts(), silent: false, seeked: false).Count.ShouldBe(after);
+        sounds.Step(100, [new CritPowerLoop(3, 50)], At, Scripts(), seeked: false).Count.ShouldBe(atLanding);
+        sounds.Step(101, [new CritPowerLoop(3, 50)], At, Scripts(), seeked: false).Count.ShouldBe(after);
     }
 
     /// <remarks>
@@ -143,11 +142,11 @@ public sealed class CritPowerSoundsConformanceTests
     public void Step_ARebuildLandingWithoutAReload_KeepsTheLoopPlaying()
     {
         CritPowerSounds sounds = new();
-        sounds.Step(100, [new CritPowerLoop(3, 50)], At, Scripts(), silent: false, seeked: false).Count.ShouldBe(1);
+        sounds.Step(100, [new CritPowerLoop(3, 50)], At, Scripts(), seeked: false).Count.ShouldBe(1);
 
         sounds.Land();
-        sounds.Step(100, [new CritPowerLoop(3, 50), new CritPowerLoop(5, 100)], At, Scripts(), silent: false, seeked: false).ShouldBeEmpty();
-        sounds.Step(101, [new CritPowerLoop(3, 50), new CritPowerLoop(5, 100)], At, Scripts(), silent: false, seeked: false)
+        sounds.Step(100, [new CritPowerLoop(3, 50), new CritPowerLoop(5, 100)], At, Scripts(), seeked: false).ShouldBeEmpty();
+        sounds.Step(101, [new CritPowerLoop(3, 50), new CritPowerLoop(5, 100)], At, Scripts(), seeked: false)
             .Select(static sound => (sound.EntityIndex, sound.IsStop)).ShouldBe([(5, false)]);
     }
 
@@ -168,8 +167,8 @@ public sealed class CritPowerSoundsConformanceTests
 
         sounds.Forget();
 
-        sounds.Step(10, [new CritPowerLoop(3, 5)], At, Scripts(), silent: false, seeked: false).Count.ShouldBe(atFirst);
-        sounds.Step(11, [new CritPowerLoop(3, 5)], At, Scripts(), silent: false, seeked: false).Count.ShouldBe(after);
+        sounds.Step(10, [new CritPowerLoop(3, 5)], At, Scripts(), seeked: false).Count.ShouldBe(atFirst);
+        sounds.Step(11, [new CritPowerLoop(3, 5)], At, Scripts(), seeked: false).Count.ShouldBe(after);
     }
 
     /// <remarks>
@@ -183,20 +182,20 @@ public sealed class CritPowerSoundsConformanceTests
     {
         int reloads = reloaded ? 1 : 0;
         CritPowerSounds sounds = new();
-        sounds.Step(1000, [new CritPowerLoop(3, 900)], At, Scripts(), silent: false, seeked: false).Count.ShouldBe(1);
+        sounds.Step(1000, [new CritPowerLoop(3, 900)], At, Scripts(), seeked: false).Count.ShouldBe(1);
 
-        sounds.Step(1500, [new CritPowerLoop(3, 900)], At, Scripts(), silent: false, seeked: true, reloads).ShouldBeEmpty();
-        sounds.Step(1501, [new CritPowerLoop(3, 900)], At, Scripts(), silent: false, seeked: false, reloads).Count.ShouldBe(restarted);
+        sounds.Step(1500, [new CritPowerLoop(3, 900)], At, Scripts(), seeked: true, reloads).ShouldBeEmpty();
+        sounds.Step(1501, [new CritPowerLoop(3, 900)], At, Scripts(), seeked: false, reloads).Count.ShouldBe(restarted);
     }
 
     [Test]
     public void Step_TheFrameAfterASeekAheadPastALoopsEnd_StopsIt()
     {
         CritPowerSounds sounds = new();
-        sounds.Step(100, [new CritPowerLoop(3, 10)], At, Scripts(), silent: false, seeked: false);
-        sounds.Step(500, [], At, Scripts(), silent: false, seeked: true).ShouldBeEmpty();
+        sounds.Step(100, [new CritPowerLoop(3, 10)], At, Scripts(), seeked: false);
+        sounds.Step(500, [], At, Scripts(), seeked: true).ShouldBeEmpty();
 
-        SceneSound stopped = sounds.Step(501, [], At, Scripts(), silent: false, seeked: false).ShouldHaveSingleItem();
+        SceneSound stopped = sounds.Step(501, [], At, Scripts(), seeked: false).ShouldHaveSingleItem();
         (stopped.EntityIndex, stopped.IsStop, stopped.Tick).ShouldBe((3, true, 501));
     }
 
@@ -210,10 +209,10 @@ public sealed class CritPowerSoundsConformanceTests
         Dictionary<string, SoundScriptEntry> scripts = Scripts();
         scripts["Weapon_General.CritPower"] = scripts["Weapon_General.CritPower"] with { Waves = ["a.wav", "b.wav", "c.wav", "d.wav"] };
 
-        SceneSound played = new CritPowerSounds().Step(100, [new CritPowerLoop(3, 100)], At, scripts, silent: false, seeked: false)[0];
+        SceneSound played = new CritPowerSounds().Step(100, [new CritPowerLoop(3, 100)], At, scripts, seeked: false)[0];
         CritPowerSounds seeking = new();
-        seeking.Step(900, [new CritPowerLoop(3, 100)], At, scripts, silent: false, seeked: true).ShouldBeEmpty();
-        SceneSound landed = seeking.Step(901, [new CritPowerLoop(3, 100)], At, scripts, silent: false, seeked: false)[0];
+        seeking.Step(900, [new CritPowerLoop(3, 100)], At, scripts, seeked: true).ShouldBeEmpty();
+        SceneSound landed = seeking.Step(901, [new CritPowerLoop(3, 100)], At, scripts, seeked: false)[0];
 
         landed.ShouldBe(played with { Tick = 901 });
     }
@@ -230,7 +229,7 @@ public sealed class CritPowerSoundsConformanceTests
     public void Step_AChargeCritAddedOrRemoved_StopsTheOnThenEmitsFromThePlayer(bool added, string emitted)
     {
         IReadOnlyList<SceneSound> changed = new CritPowerSounds().Step(
-            100, [new CritPowerLoop(3, 100)], At, Scripts(), silent: false, seeked: false, charges: [new ChargeCritEdge(100, 3, added, (7f, 8f, 9f))]);
+            100, [new CritPowerLoop(3, 100)], At, Scripts(), seeked: false, charges: [new ChargeCritEdge(100, 3, added, (7f, 8f, 9f))]);
 
         changed.Count.ShouldBe(3);
         (changed[0].Name, changed[0].IsStop, changed[0].Channel, changed[0].EntityIndex, changed[0].Tick, changed[0].OriginX)
@@ -242,8 +241,7 @@ public sealed class CritPowerSoundsConformanceTests
     }
 
     /// <remarks>
-    /// **Each change goes out once, on the frame that reaches it**; one a seek's replay passed or its landing reached goes
-    /// out on none, as an emitted sound a seek passes is never heard. The control is the frame after the landing, which
+    /// **Each change goes out once, on the frame that reaches it**; one a seek's landing reached goes out on none, as an emitted sound a seek passes is never heard. The control is the frame after the landing, which
     /// emits the change it reaches.
     /// </remarks>
     [Test]
@@ -252,11 +250,10 @@ public sealed class CritPowerSoundsConformanceTests
         CritPowerSounds sounds = new();
         ChargeCritEdge[] charges = [new(100, 3, true), new(500, 3, false), new(901, 3, true)];
 
-        sounds.Step(100, [], At, Scripts(), silent: false, seeked: false, charges: charges).Count.ShouldBe(2);
-        sounds.Step(101, [], At, Scripts(), silent: false, seeked: false, charges: charges).ShouldBeEmpty();
-        sounds.Step(600, [], At, Scripts(), silent: true, seeked: false, charges: charges).ShouldBeEmpty();
-        sounds.Step(900, [], At, Scripts(), silent: false, seeked: true, charges: charges).ShouldBeEmpty();
-        sounds.Step(901, [], At, Scripts(), silent: false, seeked: false, charges: charges)
+        sounds.Step(100, [], At, Scripts(), seeked: false, charges: charges).Count.ShouldBe(2);
+        sounds.Step(101, [], At, Scripts(), seeked: false, charges: charges).ShouldBeEmpty();
+        sounds.Step(900, [], At, Scripts(), seeked: true, charges: charges).ShouldBeEmpty();
+        sounds.Step(901, [], At, Scripts(), seeked: false, charges: charges)
             .Select(static sound => (sound.Tick, sound.IsStop)).ShouldBe([(901, true), (901, false)]);
     }
 
@@ -272,8 +269,8 @@ public sealed class CritPowerSoundsConformanceTests
         CritPowerSounds sounds = new();
         ChargeCritEdge[] charges = [new(103, 3, false), new(103, 3, true)];
 
-        sounds.Step(100, [], At, Scripts(), silent: false, seeked: false, charges: charges).ShouldBeEmpty();
-        IReadOnlyList<SceneSound> heard = sounds.Step(105, [], At, Scripts(), silent: false, seeked: false, charges: charges);
+        sounds.Step(100, [], At, Scripts(), seeked: false, charges: charges).ShouldBeEmpty();
+        IReadOnlyList<SceneSound> heard = sounds.Step(105, [], At, Scripts(), seeked: false, charges: charges);
 
         heard.Select(static sound => (sound.Name, sound.IsStop, sound.Tick))
             .ShouldBe([
@@ -292,31 +289,12 @@ public sealed class CritPowerSoundsConformanceTests
     {
         CritPowerSounds sounds = new();
         ChargeCritEdge[] charges = [new(100, 3, true), new(300, 3, false), new(301, 3, true)];
-        sounds.Step(100, [], At, Scripts(), silent: false, seeked: false, charges: charges);
+        sounds.Step(100, [], At, Scripts(), seeked: false, charges: charges);
 
-        sounds.PassCharges(300, silent: false);
+        sounds.PassCharges(300);
 
-        sounds.Step(301, [], At, Scripts(), silent: false, seeked: false, charges: charges)
+        sounds.Step(301, [], At, Scripts(), seeked: false, charges: charges)
             .Select(static sound => (sound.Name, sound.IsStop)).ShouldBe([("weapons/weapon_crit_charged_on.wav", true), ("weapons/weapon_crit_charged_on.wav", false)]);
-    }
-
-    /// <remarks>
-    /// **A seek's replay frame passes nothing** (review, Fable): the replay hears nothing, and its landing decides what was
-    /// heard. A silent pass leaves the cursor at 100, so the frame at 301 hears the remove at 300 too; the control is the
-    /// heard pass above, after which 301 hears only its own.
-    /// </remarks>
-    [Test]
-    public void PassCharges_ASilentFrame_LeavesTheCursorWhereItWas()
-    {
-        CritPowerSounds sounds = new();
-        ChargeCritEdge[] charges = [new(100, 3, true), new(300, 3, false), new(301, 3, true)];
-        sounds.Step(100, [], At, Scripts(), silent: false, seeked: false, charges: charges);
-
-        sounds.PassCharges(300, silent: true);
-
-        sounds.Step(301, [], At, Scripts(), silent: false, seeked: false, charges: charges)
-            .Where(static sound => !sound.IsStop).Select(static sound => sound.Name)
-            .ShouldBe(["weapons/weapon_crit_charged_off.wav", "weapons/weapon_crit_charged_on.wav"]);
     }
 
     /// <remarks>
@@ -327,18 +305,18 @@ public sealed class CritPowerSoundsConformanceTests
     public void Forget_AfterHearingChanges_HearsTheNextFirstFramesOwn()
     {
         CritPowerSounds sounds = new();
-        sounds.Step(500, [], At, Scripts(), silent: false, seeked: false, charges: [new ChargeCritEdge(500, 3, true)]);
+        sounds.Step(500, [], At, Scripts(), seeked: false, charges: [new ChargeCritEdge(500, 3, true)]);
 
         sounds.Forget();
 
-        sounds.Step(100, [], At, Scripts(), silent: false, seeked: false, charges: [new ChargeCritEdge(50, 3, false), new ChargeCritEdge(100, 3, true)])
+        sounds.Step(100, [], At, Scripts(), seeked: false, charges: [new ChargeCritEdge(50, 3, false), new ChargeCritEdge(100, 3, true)])
             .Where(static sound => !sound.IsStop).Select(static sound => sound.Name)
             .ShouldBe(["weapons/weapon_crit_charged_on.wav"]);
     }
 
     [Test]
     public void Step_NoScriptForCritPower_StartsNothing() =>
-        new CritPowerSounds().Step(100, [new CritPowerLoop(3, 100)], At, new Dictionary<string, SoundScriptEntry>(), silent: false, seeked: false)
+        new CritPowerSounds().Step(100, [new CritPowerLoop(3, 100)], At, new Dictionary<string, SoundScriptEntry>(), seeked: false)
             .ShouldBeEmpty();
 
     private static (float X, float Y, float Z) At(int entity) => (1f, 2f, 3f);

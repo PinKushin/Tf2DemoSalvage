@@ -13,7 +13,7 @@ namespace Tf2DemoSalvage.Core.Tests.Text;
 /// </summary>
 /// <remarks>
 /// **A wiring test, not a component test, and that is the whole point.** `BaselineBuilder` works
-/// and has its own unit tests; `DemoTimeline` calls it. The trace writer did not — it handled
+/// and has its own unit tests; `DemoHost` calls it. The trace writer did not — it handled
 /// string tables only to resolve sound names — so the text dump decoded every entity against a
 /// zero baseline. Nothing in the component tests could see that, because the component was never
 /// the thing at fault.

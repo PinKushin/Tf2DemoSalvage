@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 using Tf2DemoSalvage.Content.Assets;
@@ -107,6 +108,23 @@ public sealed class SceneImageTests
 
         SceneFlexAnimation animation = archive.TauntFor("test/taunt", _ => null).ShouldNotBeNull().FlexAnimations.ShouldHaveSingleItem();
         animation.Tracks.ShouldHaveSingleItem().Controller.ShouldBe("loop_event");
+    }
+
+    /// <summary>
+    /// D283: the client scene needs `m_Events` in file order — the actor-less events, then each actor's channels — with each
+    /// event's actor index (`FindActorIndex`) and a loop's count, read by `GetChar` and so signed (`choreoevent.cpp:4335`).
+    /// </summary>
+    [Test]
+    public void TauntFor_ALoopAndAnActorsGesture_CarriesTheirActorsChannelsAndSignedCount()
+    {
+        byte[] image = Image(TauntCrc, Scene(
+            loose: [Loop(name: 1, loopCount: -5)],
+            channelled: [Gesture(name: 2, parameters: SequenceSlot)]));
+
+        SceneTaunt taunt = SceneImage.Read(image).ShouldNotBeNull().TauntFor("test/taunt").ShouldNotBeNull();
+
+        taunt.Events.Select(one => (one.Type, one.Name, one.Actor, one.Channel, one.LoopCount, one.Parameters))
+            .ShouldBe([(SceneChoreoEvent.Loop, "loop_event", -1, -1, -5, ""), (SceneChoreoEvent.Gesture, "hi5", 0, 0, -1, Sequence)]);
     }
 
     [Test]

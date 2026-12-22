@@ -53,6 +53,12 @@ public record struct PredictedPlayer
 
     public float JumpTime { get; set; }
 
+    /// <summary>
+    /// <c>m_Shared.m_bJumping</c>, predicted and sent (<c>tf_player_shared.cpp:360</c>, <c>:454</c>): set as a jump leaves
+    /// the ground, cleared on landing or in water. The sniper rifle reads it.
+    /// </summary>
+    public bool Jumping { get; set; }
+
     public uint OldButtons { get; set; }
 
     public float OldForwardMove { get; set; }
@@ -85,6 +91,12 @@ public record struct PredictedPlayer
 
     /// <summary><c>gpGlobals->curtime</c>: <c>m_nTickBase · TICK_INTERVAL</c> during prediction.</summary>
     public float CurTime { get; set; }
+
+    /// <summary>
+    /// <c>m_nTickBase</c>, the integer <see cref="CurTime"/> is set from before each command (<c>prediction.cpp:1635</c>) and
+    /// that advances after it unless it ran paused (<c>:975-978</c>; B949).
+    /// </summary>
+    public int TickBase { get; set; }
 
     /// <summary><c>m_Local.m_bAllowAutoMovement</c>: true as <c>CBasePlayer::Spawn</c> leaves it.</summary>
     public bool AllowAutoMovement { get; set; } = true;
@@ -138,6 +150,12 @@ public record struct PredictedPlayer
 
     /// <summary><c>m_iStunFlags</c>: <c>TF_STUN_*</c>.</summary>
     public int StunFlags { get; set; }
+
+    /// <summary>
+    /// <c>GetStunFlags()</c>: the active stun's <c>iStunFlags</c>, mirrored from <c>m_iStunFlags</c> only when the parity
+    /// changes (<c>tf_player_shared.cpp:7463</c>), and 0 without an active stun (<c>tf_player_shared.h:570</c>).
+    /// </summary>
+    public int ActiveStunFlags { get; set; }
 
     /// <summary><c>m_flStunEnd</c>: the client's curtime when the stun parity changed plus its duration (<c>:1440-1449</c>).</summary>
     public float StunExpireTime { get; set; }

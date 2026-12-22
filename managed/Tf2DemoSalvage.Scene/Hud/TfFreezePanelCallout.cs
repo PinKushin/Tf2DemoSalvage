@@ -60,7 +60,7 @@ public sealed record FreezeCalloutSources(
 
         if (level is not null)
         {
-            IReadOnlyList<SolidBrush> standing = doors?.At(tick) ?? [];
+            IReadOnlyList<SolidBrush> standing = doors?.Standing ?? [];
             trace = (from, to) => level.Trace((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), (0f, 0f, 0f), MapLevel.MaskOpaque, standing).Fraction;
         }
 

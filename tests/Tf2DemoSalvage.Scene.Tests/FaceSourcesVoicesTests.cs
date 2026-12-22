@@ -69,16 +69,16 @@ public sealed class FaceSourcesVoicesTests
     {
         Sentence line = new([], [], SampleCount: 44100, SampleRate: 44100);
 
+        SceneSound[] sounds =
+        [
+            Voice(tick: 0, "vo/a.wav"),
+            Voice(tick: 30, "vo/b.wav"),
+            Voice(tick: 120, "vo/c.wav"),
+            Voice(tick: 100, "vo/b.wav") with { IsStop = true },
+        ];
+
         return new FaceSources(
-            [],
-            _ => null,
-            [
-                Voice(tick: 0, "vo/a.wav"),
-                Voice(tick: 30, "vo/b.wav"),
-                Voice(tick: 120, "vo/c.wav"),
-                Voice(tick: 100, "vo/b.wav") with { IsStop = true },
-            ],
-            Interval,
+            new FaceFeed(_ => [], () => (sounds, ClientClock.None), Interval),
             new Dictionary<string, Sentence>(StringComparer.OrdinalIgnoreCase)
             {
                 [SoundCacheFile.Normalise("sound/vo/a.wav")] = line,

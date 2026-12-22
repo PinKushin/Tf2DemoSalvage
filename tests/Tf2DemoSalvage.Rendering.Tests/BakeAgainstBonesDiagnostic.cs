@@ -39,11 +39,11 @@ public sealed class BakeAgainstBonesDiagnostic
 
         // The demo names the map's animated entities (doors, lockers) and the projectiles; without one only the stock set
         // loads. Passed as `-- TestRunParameters.Parameter(name=\"demo\", value=\"<f12 .dem>\")`.
-        DemoTimeline? timeline = TestContext.Parameters.Get("demo") is { Length: > 0 } demo && File.Exists(demo)
-            ? DemoTimeline.Build(File.ReadAllBytes(demo))
+        DecodedDemo? read = TestContext.Parameters.Get("demo") is { Length: > 0 } demo && File.Exists(demo)
+            ? DecodedDemo.Read(demo, NullLogger.Instance)
             : null;
 
-        TestContext.Out.WriteLine(timeline is null ? "no demo: the stock model set only" : "with the demo's models");
+        TestContext.Out.WriteLine(read is null ? "no demo: the stock model set only" : "with the demo's models");
 
         byte[] map = File.ReadAllBytes(path);
         PakFile pak = PakFile.ReadFrom(map);
@@ -54,7 +54,7 @@ public sealed class BakeAgainstBonesDiagnostic
 
         try
         {
-            assets = MapAssets.Load(map, SharedGame.Archives, maximumTextureSize: 16, entityModels: DemoModels.Needed(timeline, SharedGame.Content));
+            assets = MapAssets.Load(map, SharedGame.Archives, maximumTextureSize: 16, entityModels: DemoModels.Needed(read?.PreRead?.Precached, read?.Items ?? [], SharedGame.Content));
         }
         finally
         {

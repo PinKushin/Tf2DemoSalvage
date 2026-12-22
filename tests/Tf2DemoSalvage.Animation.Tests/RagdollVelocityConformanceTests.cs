@@ -3,6 +3,7 @@ using System.Numerics;
 
 using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Primitives;
 
 namespace Tf2DemoSalvage.Animation.Tests;
 
@@ -31,7 +32,7 @@ public sealed class RagdollVelocityConformanceTests
     /// zero.
     /// </remarks>
     [Test]
-    public void ToAngles_ForAQuarterTurnOfYaw_ReadsNinetyDegrees()
+    public void MatrixAngles_ForAQuarterTurnOfYaw_ReadsNinetyDegrees()
     {
         float[] matrix =
         [
@@ -40,7 +41,7 @@ public sealed class RagdollVelocityConformanceTests
             0f, 0f, 1f, 0f,
         ];
 
-        (float pitch, float yaw, float roll) = StudioBones.ToAngles(matrix);
+        (float pitch, float yaw, float roll) = ValveMatrix.MatrixAngles(matrix);
 
         pitch.ShouldBe(0f, Close);
         yaw.ShouldBe(90f, Close);
@@ -58,7 +59,7 @@ public sealed class RagdollVelocityConformanceTests
     /// returns a different answer for a bone pointing at the sky, which on a ragdoll is a spine.
     /// </remarks>
     [Test]
-    public void ToAngles_WhenForwardPointsUp_TakesTheGimbalBranchAndReportsRollAsYaw()
+    public void MatrixAngles_WhenForwardPointsUp_TakesTheGimbalBranchAndReportsRollAsYaw()
     {
         const float Half = 0.70710678f;
 
@@ -69,7 +70,7 @@ public sealed class RagdollVelocityConformanceTests
             1f, 0f, 0f, 0f,
         ];
 
-        (float pitch, float yaw, float roll) = StudioBones.ToAngles(matrix);
+        (float pitch, float yaw, float roll) = ValveMatrix.MatrixAngles(matrix);
 
         pitch.ShouldBe(-90f, Close);
         yaw.ShouldBe(45f, Close, "the lost roll reappears as yaw");

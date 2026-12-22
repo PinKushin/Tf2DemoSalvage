@@ -43,6 +43,8 @@ pwsh C:/Users/pinku/source/repos/PinKushin/run-exclusive.ps1 -Shared \
   dotnet run --project tools/Tf2DemoSalvage.Probe -c Release -- latch-lead <lcor>/rgl-pug-2026-08-10-pov.dem 55000 56000
 ```
 
+`latch-lead` was deleted in D283 group H. Finding 118, "Group H, probes", gives the git command that restores it.
+
 The probe builds the timeline afresh each round and calls `DemoTimeline.PropsAt` at every whole tick of the range in
 playback order, as the viewer asks once a frame; one warm round, then three, each reported with its median, p90, p99,
 max and total, and the round's first sample (the catch-up from the start; see Result) apart. `InterpolatedHistory.CountingCosts` is on in both builds, so both pay the same counting. Main runs the

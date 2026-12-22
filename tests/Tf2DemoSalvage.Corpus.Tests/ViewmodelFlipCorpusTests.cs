@@ -19,17 +19,18 @@ public sealed class ViewmodelFlipCorpusTests
     [Test]
     public void Build_OnF12_FlipsTheViewmodelOfALeftHandedPlayerAndNotTheOthers()
     {
-        DemoTimeline timeline = TimelineCache.For(Corpus.Demo("cp_process_f12"));
-        TimelineViewmodels source = new(timeline);
+        PlayedDemo played = CorpusPlay.Of(Corpus.Demo("cp_process_f12"));
 
         HashSet<bool> owners = [];
         HashSet<bool> drawn = [];
 
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick += 2000)
+        for (int tick = played.FirstTick; tick <= played.LastTick && (owners.Count < 2 || drawn.Count < 2); tick += 2000)
         {
-            foreach (ScenePlayer player in timeline.PlayersAt(tick))
+            HostHands source = new(played.At(tick));
+
+            foreach (ScenePlayer player in played.PlayersAt(tick))
             {
-                if (source.MainHandAt(tick, player.EntityIndex) is not { OwnerFlipsViewModels: { } flips })
+                if (source.MainHandAt(player.EntityIndex) is not { OwnerFlipsViewModels: { } flips })
                 {
                     continue;
                 }
@@ -38,7 +39,7 @@ public sealed class ViewmodelFlipCorpusTests
 
                 // Through the scene, as production builds it: the arms prop carries the same answer.
                 ViewmodelSceneResult scene = new ViewmodelScene().Build(
-                    source, tick, player.EntityIndex, new ViewmodelPlacement(0f, 0f, 0f, 0f, 0f, 0f), null, null);
+                    source, player.EntityIndex, new ViewmodelPlacement(0f, 0f, 0f, 0f, 0f, 0f), null, null);
 
                 drawn.UnionWith(scene.Props.Select(prop => prop.FlipViewModel));
             }

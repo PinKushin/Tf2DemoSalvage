@@ -79,7 +79,7 @@ public sealed partial class WeaponModels
     }
 
     // ponytail: never evicted; one entry per item wire seen, cleared with the resolver. Evict per demo if it ever shows in memory.
-    // Concurrent because the frame and the background checkpoint pass pose through one resolver (B919). A lost race
+    // Concurrent since B919, when a second thread posed through one resolver. A lost race
     // resolves a key twice, and GetOrAdd hands every thread the one stored answer.
     private readonly ConcurrentDictionary<PaintKey, string?> _materials = new(PaintKeyComparer.Instance);
     private readonly ConcurrentDictionary<PaintKey, WeaponSkin?> _skins = new(PaintKeyComparer.Instance);
@@ -124,16 +124,17 @@ public sealed partial class WeaponModels
     /// Every material a painted item in the demo can be forced to, and every texture its composites read, for loading
     /// before playback as every other asset is (D86).
     /// </summary>
-    /// <param name="timeline">The decoded demo.</param>
+    /// <param name="wires">Every item entity's definition and wire (<see cref="CarriedItems.ItemWires"/>).</param>
     /// <returns>VMT paths with their extension, and texture names under `materials/`.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="timeline"/> is null.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="wires"/> is null.</exception>
     /// <remarks>
     /// **Every team, because the definition's override is per team** and a texture's red or blue variant is per team; a
     /// recipe's texture names do not depend on the seed, since <c>TextureCompositor.TextureNames</c> lists every sticker.
     /// </remarks>
-    public (IReadOnlyList<string> Materials, IReadOnlyList<string> Textures) PaintedIn(DemoTimeline timeline)
+    public (IReadOnlyList<string> Materials, IReadOnlyList<string> Textures) PaintedIn(
+        IEnumerable<(int Item, EconAttributeWire Wire)> wires)
     {
-        ArgumentNullException.ThrowIfNull(timeline);
+        ArgumentNullException.ThrowIfNull(wires);
 
         HashSet<string> materials = new(StringComparer.OrdinalIgnoreCase);
         HashSet<string> textures = new(StringComparer.OrdinalIgnoreCase);
@@ -145,9 +146,9 @@ public sealed partial class WeaponModels
 
         HashSet<(int, EconAttributeWire?)> asked = [];
 
-        foreach (ScenePropTrack track in timeline.Props)
+        foreach ((int item, EconAttributeWire wire) in wires)
         {
-            if (track.ItemDefinitionIndex is not { } item || !asked.Add((item, track.Econ)))
+            if (!asked.Add((item, wire)))
             {
                 continue;
             }
@@ -160,7 +161,7 @@ public sealed partial class WeaponModels
                 }
             }
 
-            if (Painting(schema, ResolveAttributes(item, track.Econ)) is not { } painting || PaintKits is not { } kits)
+            if (Painting(schema, ResolveAttributes(item, wire)) is not { } painting || PaintKits is not { } kits)
             {
                 continue;
             }

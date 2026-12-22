@@ -28,84 +28,6 @@ namespace Tf2DemoSalvage.Audio.Tests;
 /// </remarks>
 public sealed class VoiceConformanceTests
 {
-    private const float Interval = 0.015f;
-
-    /// <summary>
-    /// Every <c>svc_VoiceInit</c> calls <c>Voice_Deinit</c> first (B549 item 5), so a spurt ends at the next init after the
-    /// one it arrived under. The signon's (here 5000, a tick not ordered against the game's) precedes all voice, so it is
-    /// never a "next" one; the last spurt has none.
-    /// </summary>
-    [Test]
-    public void Build_SpurtsUnderSuccessiveInits_EndAtTheNextInitsTick()
-    {
-        VoiceFraming framing = new(VoiceKind.Speex, 8000, 160);
-        VoiceArrival[] packets =
-        [
-            new(100, 3, false, framing, Array.Empty<byte>(), Init: 0),
-            new(130, 3, false, framing, Array.Empty<byte>(), Init: 1),
-            new(950, 3, false, framing, Array.Empty<byte>(), Init: 2),
-        ];
-
-        IReadOnlyList<VoiceSpurt> spurts = VoicePlan.Build(packets, Interval, [5000, 120, 900]);
-
-        spurts.Select(spurt => spurt.EndTick).ShouldBe([120, 900, null]);
-    }
-
-    /// <summary>
-    /// An init whose tick is below the spurt's last packet — a signon's, not ordered against the game packets' — still came
-    /// after that packet in the stream, so the spurt ends at that packet's tick, not before its own speech arrived. A
-    /// packet under no init (-1) ends at the first init.
-    /// </summary>
-    [Test]
-    public void Build_AnInitTickBeforeTheSpurtsLastPacket_EndsAtThatPacket()
-    {
-        VoiceFraming framing = new(VoiceKind.Speex, 8000, 160);
-        VoiceArrival[] packets =
-        [
-            new(100, 3, false, framing, Array.Empty<byte>(), Init: -1),
-            new(104, 3, false, framing, Array.Empty<byte>(), Init: -1),
-            new(400, 3, false, framing, Array.Empty<byte>(), Init: 0),
-        ];
-
-        IReadOnlyList<VoiceSpurt> spurts = VoicePlan.Build(packets, Interval, [7]);
-
-        spurts.Select(spurt => spurt.EndTick).ShouldBe([104, null]);
-    }
-
-    /// <summary>
-    /// `cl_voice_filter` (engine.dll FUN_1801fba10, B549 item 4): a packet whose speaker's name does not CONTAIN the filter
-    /// — `strstr`, case-sensitive (FUN_18031b9dc) — is dropped before `Voice_AssignChannel`, so it holds no channel. An empty
-    /// filter, the default, keeps everyone.
-    /// </summary>
-    [TestCase("", new[] { "Alice", "Bob" })]
-    [TestCase("lic", new[] { "Alice" })]
-    [TestCase("LIC", new string[0])]
-    public void From_AVoiceFilter_KeepsOnlySpeakersWhoseNameContainsIt(string filter, string[] kept)
-    {
-        SceneVoiceInit[] inits = [new(0, "vaudio_speex", 4, null)];
-        SceneVoice[] voice =
-        [
-            new(100, 0, false, new byte[] { 0 }, Init: 0, Speaker: "Alice"),
-            new(100, 1, false, new byte[] { 0 }, Init: 0, Speaker: "Bob"),
-        ];
-
-        VoicePlanResult plan = VoicePlan.From(inits, voice, Interval, unavailable: _ => null, filter: filter);
-
-        plan.Spurts.Select(spurt => spurt.Entity == 1 ? "Alice" : "Bob").ShouldBe(kept);
-    }
-
-    /// <summary>The plan the viewer lays out from a demo's own inits carries the end (the wiring, B549 item 5).</summary>
-    [Test]
-    public void From_VoiceUnderTwoInits_EndsTheFirstSpurtAtTheSecondInit()
-    {
-        SceneVoiceInit[] inits = [new(0, "vaudio_speex", 4, null), new(300, "vaudio_speex", 4, null)];
-        SceneVoice[] voice = [new(100, 2, false, new byte[] { 0 }, Init: 0), new(400, 2, false, new byte[] { 0 }, Init: 1)];
-
-        VoicePlanResult plan = VoicePlan.From(inits, voice, Interval, unavailable: _ => null);
-
-        plan.Spurts.Select(spurt => spurt.EndTick).ShouldBe([300, null]);
-    }
-
     // ── CAutoGain ────────────────────────────────────────────────────────────────────────────────
 
     /// <summary><c>Reset</c> starts the fixed gain at <c>0x80</c>, 1.0, with no ramp, so the first block passes unchanged.</summary>
@@ -170,82 +92,6 @@ public sealed class VoiceConformanceTests
         samples[128].ShouldBe(short.MinValue);
     }
 
-    // ── Voice_AssignChannel / Voice_Idle: the plan ────────────────────────────────────────────────
-
-    /// <summary>The pad, <c>voice_buffer_ms</c> 100, drained by <c>Voice_Idle</c>: <c>ceil(0.1 / 0.015) = 7</c> ticks late.</summary>
-    [Test]
-    public void Build_OnePacket_StartsSevenTicksLateOnTheFirstChannel()
-    {
-        VoiceSpurt spurt = VoicePlan.Build([Packet(10, entity: 3, samples: 160)], Interval).ShouldHaveSingleItem();
-
-        (spurt.Entity, spurt.Channel, spurt.StartTick, spurt.Length).ShouldBe((3, 0, 17, 160));
-    }
-
-    [Test]
-    public void EngineChannel_ForTheThirdSlot_IsTen() =>
-        VoicePlan.EngineChannel(2).ShouldBe(10, "VoiceSE_StartChannel: entchannel = index + 8, CHAN_VOICE_BASE");
-
-    [Test]
-    public void Build_APacketBeforeTheBufferEmpties_JoinsTheSameSpurt()
-    {
-        VoiceSpurt spurt = VoicePlan.Build([Packet(10, 3, 160), Packet(11, 3, 160)], Interval).ShouldHaveSingleItem();
-
-        spurt.Packets.Select(packet => (packet.Tick, packet.Offset)).ShouldBe([(10, 0), (11, 160)]);
-    }
-
-    /// <summary>A channel that runs dry is ended (<c>Voice_EndChannel</c>, FUN_1800578c0); 20 ms from 0.25 s is dry by 0.27 s.</summary>
-    [Test]
-    public void Build_APacketAfterTheBufferRanDry_StartsANewSpurt()
-    {
-        IReadOnlyList<VoiceSpurt> spurts = VoicePlan.Build([Packet(10, 3, 160), Packet(30, 3, 160)], Interval);
-
-        spurts.Select(spurt => (spurt.Channel, spurt.StartTick)).ShouldBe([(0, 17), (0, 37)]);
-    }
-
-    /// <summary><c>Voice_AddIncomingData</c> refuses a channel above 4: five at once, no sixth.</summary>
-    [Test]
-    public void Build_SixSpeakersAtOnce_PlaysTheFirstFive()
-    {
-        IReadOnlyList<VoiceSpurt> spurts = VoicePlan.Build([.. Enumerable.Range(1, 6).Select(entity => Packet(10, entity, 160))], Interval);
-
-        spurts.Select(spurt => (spurt.Entity, spurt.Channel)).ShouldBe([(1, 0), (2, 1), (3, 2), (4, 3), (5, 4)]);
-    }
-
-    [Test]
-    public void Build_ASixthSpeakerAfterAChannelRanDry_TakesTheFreedChannel()
-    {
-        IReadOnlyList<VoiceSpurt> spurts = VoicePlan.Build(
-            [.. Enumerable.Range(1, 5).Select(entity => Packet(10, entity, 160)), Packet(30, 6, 160)], Interval);
-
-        spurts.Single(spurt => spurt.Entity == 6).Channel.ShouldBe(0);
-    }
-
-    /// <summary><c>Voice_Init</c> calls <c>Voice_Deinit</c> (FUN_180057510) before anything else, ending every channel.</summary>
-    [Test]
-    public void Build_AVoiceInitBetweenTwoPackets_EndsTheChannel()
-    {
-        IReadOnlyList<VoiceSpurt> spurts = VoicePlan.Build([Packet(10, 3, 160), Packet(11, 3, 160) with { Init = 1 }], Interval);
-
-        spurts.Select(spurt => spurt.StartTick).ShouldBe([17, 18]);
-    }
-
-    /// <summary>
-    /// The buffer is <c>0xac44</c> bytes, 22050 samples at the output rate. At an 8 kHz output, a 30000-sample packet
-    /// overflows it by 7950, and the write wins: the OLDEST 7950 are lost.
-    /// </summary>
-    [Test]
-    public void Build_APacketPastTheBuffer_LosesItsOldestSamples()
-    {
-        VoiceSpurt spurt = VoicePlan.Build([Packet(10, 3, 30000)], Interval)[0];
-
-        spurt.Cuts.ShouldBe([new VoiceCut(0, 7950)]);
-        VoicePlan.Render(spurt, 0, 0, 1f, Steady).FrameCount.ShouldBe(22050);
-    }
-
-    [Test]
-    public void OutputRate_SteamWithNoRate_Is44100() =>
-        VoicePlan.OutputRate(new SceneVoiceInit(0, "steam", 5, null), 24000).ShouldBe(44100, "Voice_Init: 0xac44 when steam and no rate");
-
     // ── Framing, with no native library ───────────────────────────────────────────────────────────
 
     [TestCase(0xF8, 0, 480, TestName = "OpusPacketSamples_ACelt20msFrame_Is480")]
@@ -258,6 +104,38 @@ public sealed class VoiceConformanceTests
     [Test]
     public void Frame_TwoCeltFrames_Are1024SamplesAt22050() =>
         VoiceDecoding.Frame("vaudio_celt", new byte[128]).ShouldBe(new VoiceFraming(VoiceKind.Celt, 22050, 1024));
+
+    /// <summary>`Voice_Init` (`0x180058700`) matches the codec name case-insensitively, so an upper-case name frames alike.</summary>
+    [Test]
+    public void Frame_AnUpperCaseCodecName_FramesAsTheLowerCase() =>
+        VoiceDecoding.Frame("VAUDIO_CELT", new byte[128]).ShouldBe(new VoiceFraming(VoiceKind.Celt, 22050, 1024));
+
+    /// <summary>
+    /// `Voice_Init` (engine.dll x64 `0x180058700`) loads `vaudio_celt` for `vaudio_celt_high` and passes quality 4, not 3,
+    /// to the encoder and to every channel's decoder (`EDX = EDI` before each `Init` at `0x1800589ce` and `0x1800589f9`);
+    /// `vaudio_celt.dll` indexes its mode table by that quality, entry 4 being 44100 Hz, 1024 samples, 128 bytes
+    /// (findings/02). So two such frames are 256 bytes and 2048 samples at 44100.
+    /// </summary>
+    [Test]
+    public void Frame_TwoCeltHighFrames_Are2048SamplesAt44100() =>
+        VoiceDecoding.Frame("vaudio_celt_high", new byte[256]).ShouldBe(new VoiceFraming(VoiceKind.CeltHigh, 44100, 2048));
+
+    /// <summary>
+    /// `Voice_AddIncomingData` (2011 `0x101ac100`, x64 `0x180056eb0`) hands the decoder 0x5800 bytes, and the plugin's
+    /// `Decompress` (`0x10011c80`) stops before a frame's 320 bytes would not fit: 70 frames, 11200 samples, of 71.
+    /// </summary>
+    [Test]
+    public void Frame_SeventyOneSpeexFrames_AreCutAtSeventy() =>
+        VoiceDecoding.Frame("vaudio_speex", new byte[71 * 28]).ShouldBe(new VoiceFraming(VoiceKind.Speex, 8000, 11200));
+
+    /// <summary>
+    /// The CELT plugin's `VoiceCodec_Frame::Decompress` (x64 `vaudio_celt.dll` `0x180001b10`) stops the same way: 0x5800
+    /// bytes hold 22 frames of 512 samples, or 11 of 1024 at the high quality.
+    /// </summary>
+    [TestCase("vaudio_celt", 23 * 64, VoiceKind.Celt, 22050, 22 * 512, TestName = "Frame_TwentyThreeCeltFrames_AreCutAtTwentyTwo")]
+    [TestCase("vaudio_celt_high", 12 * 128, VoiceKind.CeltHigh, 44100, 11 * 1024, TestName = "Frame_TwelveCeltHighFrames_AreCutAtEleven")]
+    public void Frame_PastTheCeltCap_IsCut(string codec, int bytes, VoiceKind kind, int rate, int samples) =>
+        VoiceDecoding.Frame(codec, new byte[bytes]).ShouldBe(new VoiceFraming(kind, rate, samples));
 
     [Test]
     public void Frame_TwoRawSpeexFrames_Are320SamplesAt8000() =>
@@ -273,74 +151,8 @@ public sealed class VoiceConformanceTests
     public void Frame_AnUnknownCodec_IsNone() =>
         VoiceDecoding.Frame("vaudio_miles", new byte[56]).Kind.ShouldBe(VoiceKind.None);
 
-    /// <summary>Each packet is framed by the codec in force when it ARRIVED, and the second init also ends the channel.</summary>
-    [Test]
-    public void From_ASecondVoiceInit_FramesLaterPacketsByTheNewCodec()
-    {
-        VoicePlanResult plan = VoicePlan.From(
-            [new SceneVoiceInit(0, "vaudio_speex", 5, null), new SceneVoiceInit(11, "vaudio_celt", 255, 22050)],
-            [new SceneVoice(10, 2, false, new byte[28], Init: 0), new SceneVoice(11, 2, false, new byte[64], Init: 1)],
-            Interval,
-            _ => null);
-
-        plan.Spurts.Select(spurt => spurt.Kind).ShouldBe([VoiceKind.Speex, VoiceKind.Celt]);
-    }
-
-    [Test]
-    public void From_AMissingLibrary_RefusesWithItsReason()
-    {
-        VoicePlanResult plan = VoicePlan.From(
-            [new SceneVoiceInit(0, "vaudio_celt", 255, 22050)],
-            [new SceneVoice(10, 2, false, new byte[64], Init: 0)],
-            Interval,
-            kind => kind + " is missing");
-
-        plan.Spurts.ShouldBeEmpty();
-        plan.Refusal.ShouldBe("Celt is missing");
-    }
-
-    // ── Voice_GetOutputData: the fade ───────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// The last <c>N = max(2, rate × voice_fadeouttime)</c> samples fall as <c>1 - k / (N - 1)</c>. A 100-sample spurt at 8 kHz
-    /// is inside the 800-sample fade, so it starts 700 steps down: <c>(int)((1 - 700 / 799) × 1000) = (int)123.9 = 123</c>.
-    /// </summary>
-    [Test]
-    public void Render_AShortSpurt_StartsPartWayDownTheFadeAndEndsSilent()
-    {
-        SoundSample sample = VoicePlan.Render(VoicePlan.Build([Packet(10, 3, 100)], Interval)[0], 0, 0, 1f, Steady);
-
-        sample.Samples.Span[0].ShouldBe(123 / 32768f);
-        sample.Samples.Span[99].ShouldBe(0f);
-        (sample.SampleRate, sample.Channels, sample.Loops).ShouldBe((8000, 1, false));
-    }
-
-    [Test]
-    public void Render_FromALaterPacket_StartsAtItsSamples() =>
-        VoicePlan.Render(VoicePlan.Build([Packet(10, 3, 1600), Packet(11, 3, 1600)], Interval)[0], 1, 0, 1f, Steady)
-            .FrameCount.ShouldBe(1600);
-
-    [Test]
-    public void Render_WithSamplesAlreadyRead_SkipsThem() =>
-        VoicePlan.Render(VoicePlan.Build([Packet(10, 3, 1600)], Interval)[0], 0, 360, 1f, Steady).FrameCount.ShouldBe(1240);
-
-    /// <summary>A fresh decoder per start: <c>Voice_AssignChannel</c> resets the channel's codec.</summary>
-    [Test]
-    public void Render_EachStart_MakesAFreshDecoder()
-    {
-        VoiceSpurt spurt = VoicePlan.Build([Packet(10, 3, 160)], Interval)[0];
-        int made = 0;
-
-        VoicePlan.Render(spurt, 0, 0, 1f, _ => { made++; return new SteadyDecoder(); });
-        VoicePlan.Render(spurt, 0, 0, 1f, _ => { made++; return new SteadyDecoder(); });
-
-        made.ShouldBe(2);
-    }
-
-    private static IVoiceStreamDecoder Steady(VoiceKind kind) => new SteadyDecoder();
-
     /// <summary>A Steam Voice payload: steamID, a 16 kHz rate record, a SILK record of two-byte frames, its CRC32 tail.</summary>
-    private static byte[] SteamSilk(int frames)
+    internal static byte[] SteamSilk(int frames)
     {
         List<byte> block = [];
 
@@ -350,10 +162,33 @@ public sealed class VoiceConformanceTests
             block.AddRange([1, 2]);
         }
 
+        return SteamPayload(0x04, 16000, block);
+    }
+
+    /// <summary>
+    /// A Steam Voice payload at 24 kHz whose Opus record holds one-byte packets of TOC <c>0xF8</c>: config 31, one 20 ms
+    /// frame, 480 samples each (RFC 6716 §3.1).
+    /// </summary>
+    internal static byte[] SteamOpus(int packets)
+    {
+        List<byte> block = [];
+
+        for (int i = 0; i < packets; i++)
+        {
+            block.AddRange(BitConverter.GetBytes((ushort)1));
+            block.AddRange(BitConverter.GetBytes((ushort)i));
+            block.Add(0xF8);
+        }
+
+        return SteamPayload(0x06, 24000, block);
+    }
+
+    private static byte[] SteamPayload(byte type, ushort rate, List<byte> block)
+    {
         block.AddRange(BitConverter.GetBytes((ushort)0xFFFF));
 
-        List<byte> payload = [.. BitConverter.GetBytes(76561197960265728UL), 0x0B, .. BitConverter.GetBytes((ushort)16000)];
-        payload.Add(0x04);
+        List<byte> payload = [.. BitConverter.GetBytes(76561197960265728UL), 0x0B, .. BitConverter.GetBytes(rate)];
+        payload.Add(type);
         payload.AddRange(BitConverter.GetBytes((ushort)block.Count));
         payload.AddRange(block);
         payload.AddRange(BitConverter.GetBytes(System.IO.Hashing.Crc32.HashToUInt32([.. payload])));
@@ -361,23 +196,5 @@ public sealed class VoiceConformanceTests
         return [.. payload];
     }
 
-    private static VoiceArrival Packet(int tick, int entity, int samples) =>
-        new(tick, entity, Proximity: false, new VoiceFraming(VoiceKind.Speex, 8000, samples), Array.Empty<byte>());
-
     private static short[] Constant(int count, short value) => [.. Enumerable.Repeat(value, count)];
-
-    /// <summary>Decodes every packet to a steady 1000, so a test needs no native library.</summary>
-    private sealed class SteadyDecoder : IVoiceStreamDecoder
-    {
-        public int Decode(ReadOnlySpan<byte> body, Span<short> into)
-        {
-            into.Fill(1000);
-            return 0;
-        }
-
-        public void Dispose()
-        {
-            // Nothing native to release.
-        }
-    }
 }

@@ -15,7 +15,7 @@ namespace Tf2DemoSalvage.Core.Tests;
 /// entity stream cannot be decoded without a schema, the schema arrives in <c>dem_datatables</c>,
 /// and this project reads that command but has never written one — the text assembly carries the
 /// payload verbatim as bits, because reproducing it is not needed to round-trip a real demo. So
-/// every test touching entities needed a recording, and <c>DemoTimeline</c> sat at 424 of 528
+/// every test touching entities needed a recording, and <c>DemoHost</c> sat at 424 of 528
 /// lines never executed by <c>Core.Tests</c>.
 ///
 /// **This is a test instrument, not production code, and the distinction is deliberate.** Nothing

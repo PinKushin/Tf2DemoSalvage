@@ -5,7 +5,7 @@ using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
-/// <summary>The voice a timeline keeps for playback: every <c>svc_VoiceData</c> with its speaker, and the codec <c>svc_VoiceInit</c> named.</summary>
+/// <summary>The voice a demo keeps for playback: every <c>svc_VoiceData</c> with its speaker, and the codec <c>svc_VoiceInit</c> named.</summary>
 /// <remarks>
 /// **The speaker is the client slot plus one.** engine.dll (x64), <c>CClientState::ProcessVoiceData</c> at
 /// <c>FUN_1801fa0d0</c>: <c>iVar1 = *(int *)(msg + 0x28) + 1</c>, and that <c>iVar1</c> is what reaches
@@ -20,9 +20,9 @@ public sealed class SceneVoiceConformanceTests
     {
         byte[] body = [1, 2, 3, 4];
 
-        DemoTimeline timeline = Watching(new VoiceDataMessage(Client: 2, Proximity: 1, BodyBits: 32, body));
+        PlayedDemo played = Watching(new VoiceDataMessage(Client: 2, Proximity: 1, BodyBits: 32, body));
 
-        SceneVoice voice = timeline.Voice.ShouldHaveSingleItem();
+        SceneVoice voice = played.Voice.ShouldHaveSingleItem();
         (voice.Tick, voice.Client, voice.Proximity).ShouldBe((7, 2, true));
         voice.Body.ToArray().ShouldBe(body);
     }
@@ -34,14 +34,14 @@ public sealed class SceneVoiceConformanceTests
     [Test]
     public void Voice_APacketBeforeAndAfterARename_CarriesEachTimesName()
     {
-        DemoTimeline timeline = Watching(
+        PlayedDemo played = Watching(
             SyntheticDemo.StringTable("userinfo", [("0", SceneGameEventTests.Record("Alice", 7))]),
             new VoiceDataMessage(Client: 0, Proximity: 0, BodyBits: 8, new byte[1]),
             SyntheticDemo.UpdateTable(0, [("0", SceneGameEventTests.Record("Bob", 7))]),
             new VoiceDataMessage(Client: 0, Proximity: 0, BodyBits: 8, new byte[1]),
             new VoiceDataMessage(Client: 5, Proximity: 0, BodyBits: 8, new byte[1]));
 
-        timeline.Voice.Select(voice => voice.Speaker).ShouldBe(["Alice", "Bob", null], "slot 5 holds nobody");
+        played.Voice.Select(voice => voice.Speaker).ShouldBe(["Alice", "Bob", null], "slot 5 holds nobody");
     }
 
     [Test]
@@ -61,20 +61,8 @@ public sealed class SceneVoiceConformanceTests
         (init.Tick, init.Codec, init.Quality, init.SampleRate).ShouldBe((7, "vaudio_celt", 22050, (int?)22050));
     }
 
-    /// <summary>By stream order: the engine applies each message as it reads it, whatever the tick says.</summary>
-    [Test]
-    public void VoiceCodecOf_PacketsBeforeAndAfterAnInit_AreNullThenTheInitsCodec()
-    {
-        DemoTimeline timeline = Watching(
-            new VoiceDataMessage(1, 0, 8, new byte[1]),
-            new VoiceInitMessage("steam", 5),
-            new VoiceDataMessage(1, 0, 8, new byte[1]));
-
-        timeline.Voice.Select(timeline.VoiceCodecOf).ShouldBe([null, "steam"]);
-    }
-
-    private static DemoTimeline Watching(params INetMessage[] messages) =>
-        DemoTimeline.Build(SyntheticDemo.From(
+    private static PlayedDemo Watching(params INetMessage[] messages) =>
+        PlayedDemo.Build(SyntheticDemo.From(
             SyntheticDemo.DefaultProtocol,
             SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
             SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 7, messages)));

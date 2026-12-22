@@ -10,7 +10,7 @@ using Tf2DemoSalvage.Core.Scene;
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
 /// <summary>
-/// <c>m_iObserverMode</c> reaching the timeline off real recordings.
+/// <c>m_iObserverMode</c> reaching the demo off real recordings.
 /// </summary>
 /// <remarks>
 /// **The level that catches a wiring failure, and nothing below it can** — `ObserverModeConformance
@@ -69,9 +69,9 @@ public sealed class CorpusObserverModeDiagnostic
                 continue;
             }
 
-            DemoTimeline? timeline = TryTimeline(path);
+            PlayedDemo? played = TryPlay(path);
 
-            if (timeline is null)
+            if (played is null)
             {
                 TestContext.Out.WriteLine($"unreadable: {fragment}");
                 continue;
@@ -80,8 +80,8 @@ public sealed class CorpusObserverModeDiagnostic
             demos++;
 
             Dictionary<int, int> here = [];
-            int first = timeline.FirstTick;
-            int last = timeline.LastTick;
+            int first = played.FirstTick;
+            int last = played.LastTick;
             int step = Math.Max(1, (last - first) / Samples);
 
             // **The number that says whether this fix changes anything at all.** A player observing
@@ -93,7 +93,7 @@ public sealed class CorpusObserverModeDiagnostic
 
             for (int tick = first; tick <= last; tick += step)
             {
-                foreach (ScenePlayer player in timeline.PlayersAt(tick))
+                foreach (ScenePlayer player in played.PlayersAt(tick))
                 {
                     int mode = player.ObserverMode ?? ObserverModes.None;
 
@@ -137,16 +137,16 @@ public sealed class CorpusObserverModeDiagnostic
         seen.Count.ShouldBeGreaterThan(0, "the sampled demos yielded no observer modes at all");
     }
 
-    /// <summary>The timeline, or null when the file will not read.</summary>
+    /// <summary>The demo, or null when the file will not read.</summary>
     /// <remarks>
     /// A demo that will not read is a different finding with its own suites; it must not silently
     /// reduce this measurement's denominator, which is why the count is asserted and printed.
     /// </remarks>
-    private static DemoTimeline? TryTimeline(string path)
+    private static PlayedDemo? TryPlay(string path)
     {
         try
         {
-            return TimelineCache.For(path);
+            return CorpusPlay.Of(path);
         }
         catch (IOException)
         {

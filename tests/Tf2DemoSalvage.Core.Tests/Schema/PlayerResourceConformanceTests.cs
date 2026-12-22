@@ -89,7 +89,7 @@ public sealed class PlayerResourceConformanceTests
         }
 
         // Score and rounds won are decoded (Tf2DemoSalvage.Core.Scene.SceneTeam) and read distinctly
-        // — DemoTimeline.Teams reads DT_Team.m_iScore into SceneTeam.Score and DT_Team.m_iRoundsWon
+        // — DemoHost.Teams reads DT_Team.m_iScore into SceneTeam.Score and DT_Team.m_iRoundsWon
         // into SceneTeam.RoundsWon separately, per SceneTeamTests. The roster (the player array) is
         // NOT decoded — team membership is still inferred by walking player entities — so that part
         // of this gap remains open.

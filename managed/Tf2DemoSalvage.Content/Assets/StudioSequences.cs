@@ -2,6 +2,8 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 
+using Tf2DemoSalvage.Core.Scene;
+
 using static Tf2DemoSalvage.Content.Assets.StudioLayout;
 
 namespace Tf2DemoSalvage.Content.Assets;
@@ -262,7 +264,7 @@ public static class StudioSequences
                 // points outside the description: the events sit elsewhere in the model and the
                 // offset is measured from the sequence's own start. Passing the slice would bound
                 // the read to 212 bytes and find nothing.
-                StudioEvent.Read(bytes, start),
+                StudioEvents.Read(bytes, start),
 
                 // **The COUNT only, and deliberately not the layers themselves.** Reading them
                 // would be building `AddSequenceLayers` without deciding to; reading how many
@@ -566,24 +568,6 @@ public static class StudioSequences
         float wrapped = cycle - (int)cycle;
 
         return wrapped < 0f ? wrapped + 1f : wrapped;
-    }
-
-    /// <summary>Where <c>C_BaseViewModel::Interpolate</c> leaves a viewmodel's cycle (B726).</summary>
-    /// <param name="dt">Elapsed time (already clamped at zero) × cycle rate × playback rate.</param>
-    /// <param name="loops">Whether the sequence loops, from <c>STUDIO_LOOPING</c>.</param>
-    /// <returns>The cycle <c>SetCycle</c> stores.</returns>
-    /// <remarks>
-    /// **`c_baseviewmodel.cpp:197-210`**: only <c>dt &gt;= 1</c> is touched — a one-shot to <see cref="EndOfOneShotCycle"/>,
-    /// a loop by <c>fmod( dt, 1.0f )</c>. A negative <c>dt</c> (a negative playback rate) is kept.
-    /// </remarks>
-    public static float ViewmodelCycle(float dt, bool loops)
-    {
-        if (dt < 1f)
-        {
-            return dt;
-        }
-
-        return loops ? dt % 1f : EndOfOneShotCycle;
     }
 
     /// <summary>Two fields of a sequence that nothing here implements yet, for measuring.</summary>

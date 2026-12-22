@@ -140,7 +140,7 @@ public sealed class CorpusSceneTests
             classes = schema.ServerClasses;
         }
 
-        // The decoder, so this harness reads entities the way DemoTimeline.Build does: an entering
+        // The decoder, so this harness reads entities the way PlayedDemo.Build does: an entering
         // entity is a delta against its class baseline. A demo with no dem_datatables has no
         // schema to resolve against and decodes nothing anyway.
         EntityStateTable table = new((IEntityBaselines?)decoder ?? EntityBaselines.None);
@@ -158,7 +158,7 @@ public sealed class CorpusSceneTests
             return (table, 0);
         }
 
-        // The timeline's route, baselines and the `dem_stringtables` block included (B880 review 9: this loaded none).
+        // The demo's route, baselines and the `dem_stringtables` block included (B880 review 9: this loaded none).
         return (table, EntityWalk.Apply(commands, state, decoder, table, packetLimit));
     }
 }

@@ -53,25 +53,25 @@ public sealed class ViewmodelClassAgreementTests
         // kind of change that could do it by filtering out one demo entirely.
         HashSet<string> compared = [];
 
-        foreach (string path in TimelineCache.WarmFirst(Corpus.FilesWithSchema()))
+        foreach (string path in Corpus.FilesWithSchema())
         {
-            DemoTimeline timeline = TimelineCache.For(path);
+            PlayedDemo whole = CorpusPlay.Of(path);
 
-            if (timeline.RecorderEntityIndex is not { } recorder)
+            if (whole.RecorderEntityIndex is not { } recorder)
             {
                 continue;
             }
 
             // Sampled across the demo rather than at one tick, because a player changes class and
             // a single sample cannot tell a wrong resolution from a class switch.
-            foreach (int tick in Ticks(timeline))
+            foreach (int tick in Ticks(whole))
             {
-                if (timeline.ViewmodelAt(tick, recorder) is not { } weapon)
+                if (whole.ViewmodelAt(tick, recorder) is not { } weapon)
                 {
                     continue;
                 }
 
-                int? played = timeline.PlayersAt(tick)
+                int? played = whole.PlayersAt(tick)
                     .Where(player => player.EntityIndex == recorder)
                     .Select(player => player.PlayerClass)
                     .FirstOrDefault();
@@ -129,10 +129,10 @@ public sealed class ViewmodelClassAgreementTests
     private const string TwoViewmodelDemo = "tf2-2009-build3862-spec-pov-cp_granary.dem";
 
     /// <summary>A spread of ticks across the demo, so a class change is visible.</summary>
-    private static IEnumerable<int> Ticks(DemoTimeline timeline)
+    private static IEnumerable<int> Ticks(PlayedDemo whole)
     {
-        int first = timeline.FirstTick;
-        int last = timeline.LastTick;
+        int first = whole.FirstTick;
+        int last = whole.LastTick;
 
         if (last <= first)
         {

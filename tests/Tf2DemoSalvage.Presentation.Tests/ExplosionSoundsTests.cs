@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 
 using Tf2DemoSalvage.Audio;
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
 
@@ -114,24 +117,56 @@ public sealed class ExplosionSoundsTests
         (sound.Volume, sound.Pitch, sound.Name, sound.SoundLevel).ShouldBe((volume, pitch, wave, level));
     }
 
+    /// <remarks>
+    /// **A frame sounds the blasts the host fired since the last one** (D283), each drawn from its own place in the host's
+    /// feed, so a frame's sounds are exactly what one walk of the whole feed gives the same blasts, however the frames cut it.
+    /// </remarks>
     [Test]
-    public void Merged_TwoTickOrderedLists_AreOneTickOrderedListWithTheDemosFirstOnATie()
+    public void For_BlastsAlreadySounded_AreSkippedAndTheRestDrawAsInTheWholeFeed()
     {
-        SceneSound[] demo = [Sound(10, "demo10"), Sound(20, "demo20"), Sound(30, "demo30")];
-        SceneSound[] effects = [Sound(5, "blast5"), Sound(20, "blast20"), Sound(40, "blast40")];
+        SceneExplosion[] blasts = [.. new[] { 40, 50, 55, 55, 60, 70 }.Select(tick => Blast(tick: tick))];
+        IReadOnlyDictionary<string, SoundScriptEntry> scripts = Scripts(Entry("Test.Explode", 1, 95, "a.wav", "b.wav", "c.wav"));
 
-        ExplosionSounds.Merged(demo, effects).Select(sound => sound.Name)
-            .ShouldBe(["blast5", "demo10", "demo20", "blast20", "demo30", "blast40"]);
+        IReadOnlyList<SceneSound> all = ExplosionSounds.For(blasts, static _ => "Test.Explode", scripts);
+
+        ExplosionSounds.For(blasts, static _ => "Test.Explode", scripts, from: 2).ShouldBe(all.Skip(2));
+        ExplosionSounds.For(blasts, static _ => "Test.Explode", scripts, from: 6).ShouldBeEmpty("the control: a frame that fired none");
     }
 
-    /// <remarks>Within a tick the client's own sounds keep `OnRenderStart`'s order, temp entities by their place (B505).</remarks>
+    /// <remarks>
+    /// The server's precache, which reaches the client in the sound precache table: `CTFWeaponBase::Precache` precaches each
+    /// weapon's `m_szExplosionSound` (tf_weaponbase.cpp:465-467) and `CBaseCombatWeapon::Precache` every shoot sound its item
+    /// replaces (basecombatweapon_shared.cpp:302-309); every team's, because the blast picks by the local team
+    /// (tf_fx_explosions.cpp:142; above Valve in load timing, `ExplosionSounds.Scripts`). An item nobody carried names nothing.
+    /// </remarks>
     [Test]
-    public void Merged_TwoEffectsOnOneTick_TakeTheClientsOrder()
+    public void Scripts_ACarriedItem_IsEveryTeamsReplacementWithEveryWeaponsExplosionSound()
     {
-        SceneSound late = Sound(20, "late") with { Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 9, 0) };
-        SceneSound early = Sound(20, "early") with { Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 4, 0) };
+        Dictionary<string, byte[]> files = new(StringComparer.Ordinal)
+        {
+            ["scripts/TF_WEAPON_ROCKETLAUNCHER.txt"] = Encoding.UTF8.GetBytes("WeaponData\n{\n\"ExplosionSound\" \"Weapon_RPG.Explode\"\n}\n"),
+        };
+        ItemSchema items = ItemSchema.Read(Encoding.UTF8.GetBytes(
+            """
+            "items_game"
+            {
+                "items"
+                {
+                    "513"
+                    {
+                        "visuals" { "sound_special1" "Base.Boom" }
+                        "visuals_red" { "sound_special1" "Red.Boom" }
+                        "visuals_blu" { "sound_single_shot" "Blu.Shot" }
+                    }
+                    "999" { "visuals" { "sound_special1" "Uncarried.Boom" } }
+                }
+            }
+            """));
 
-        ExplosionSounds.Merged([late], [early]).Select(sound => sound.Name).ShouldBe(["early", "late"]);
+        ExplosionSounds.Scripts(new ExplosionEffects(path => files.GetValueOrDefault(path)), items, [513])
+            .ShouldBe(
+                ["BaseExplosionEffect.Sound", "Halloween.PumpkinExplode", "Weapon_RPG.Explode", "Base.Boom", "Red.Boom", "Blu.Shot"],
+                ignoreOrder: true);
     }
 
     private static SceneExplosion Blast(int tick = 1, float x = 0f, float y = 0f, float z = 0f) =>
@@ -142,7 +177,4 @@ public sealed class ExplosionSoundsTests
 
     private static Dictionary<string, SoundScriptEntry> Scripts(params SoundScriptEntry[] entries) =>
         entries.ToDictionary(entry => entry.Name, StringComparer.OrdinalIgnoreCase);
-
-    private static SceneSound Sound(int tick, string name) =>
-        new(tick, name, -1, 0, 0, 1f, 75, 100, 0f, 0f, 0f, 0f);
 }

@@ -66,7 +66,7 @@ public sealed class FrameLedger
         _longestFrameSeconds = Math.Max(_longestFrameSeconds, frameSeconds);
     }
 
-    /// <summary>Adds time spent reading a tick's players and props off the timeline.</summary>
+    /// <summary>Adds time spent reading a tick's players and props off the host.</summary>
     /// <param name="ticks">Stopwatch ticks.</param>
     public void Sampled(long ticks) => _sampling += ticks;
 

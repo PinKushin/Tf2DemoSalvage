@@ -137,12 +137,11 @@ public sealed class AutoplaySequenceTests
     public void Instances_WithAnAutoplaySequence_AdvancesOnAnEntityThatIsNotAnimated()
     {
         // **The distinguishing case, and the reason autoplay is a mechanism of its own.** This prop
-        // is not client-side animated and holds cycle zero for ever, so every other layer this
-        // project builds is frozen. If the autoplay cycle came from the entity rather than from the
+        // holds cycle zero for ever, so every other layer this project builds is frozen. If the autoplay cycle came from the entity rather than from the
         // clock, this would sit on frame zero at every time.
-        EntityModelSet models = Loaded(Frozen(Held));
+        EntityModelSet models = Loaded(Playing(Held));
 
-        models.Instances([Frozen(Held)], [], seconds: 0.5d);
+        models.Instances([Playing(Held)], [], seconds: 0.5d);
 
         SampledFrame.Of(models.LayersOf(4).ShouldNotBeNull()
             .Single(layer => layer.Sequence == Autoplaying).Cycle, loops: false)
@@ -159,7 +158,7 @@ public sealed class AutoplaySequenceTests
     public void Instances_WithAnAutoplayBlendGrid_AdvancesAtTheBlendedRate()
     {
         PropModels.ModelFrames frames = GridFrames();
-        SceneProp prop = Frozen(Held) with { Pose = new ScenePose { Sequence = Held, Cycle = 0f, PoseParameters = [0.5f] } };
+        SceneProp prop = Playing(Held) with { Pose = new ScenePose { Sequence = Held, Cycle = 0f, PoseParameters = [0.5f] } };
         EntityModelSet models = new() { Geometry = _ => frames };
 
         models.Add([prop], _ => frames);
@@ -199,19 +198,14 @@ public sealed class AutoplaySequenceTests
         };
     }
 
-    /// <summary>A prop playing one sequence, client-side animated so its own cycle advances.</summary>
+    /// <summary>A prop holding cycle zero of one sequence.</summary>
     private static SceneProp Playing(int sequence) =>
         new(
             4,
             "models/props_gameplay/resupply_locker.mdl",
-            ScenePropTrack.Classify("models/props_gameplay/resupply_locker.mdl"),
+            SceneMath.Classify("models/props_gameplay/resupply_locker.mdl"),
             new ScenePose { Sequence = sequence, Cycle = 0f },
-            null,
-            ClientSideAnimated: true);
-
-    /// <summary>The same prop with nothing advancing its own cycle.</summary>
-    private static SceneProp Frozen(int sequence) =>
-        Playing(sequence) with { ClientSideAnimated = false };
+            null);
 
     /// <summary>A model set with the prop already loaded, so a pose can be built for it.</summary>
     private static EntityModelSet Loaded(SceneProp prop)

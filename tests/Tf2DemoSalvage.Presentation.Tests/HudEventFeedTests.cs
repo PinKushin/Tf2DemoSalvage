@@ -3,6 +3,8 @@ using System.Linq;
 
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
+using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
 
@@ -14,6 +16,46 @@ public sealed class HudEventFeedTests
 
     private static readonly IReadOnlyList<SceneGameEvent> Events =
         [.. Enumerable.Range(1, 20).Select(i => new SceneGameEvent(i * 100, "player_death", new Dictionary<string, object?>(), new Dictionary<int, PlayerInfo>()) { Read = i })];
+
+    /// <summary>
+    /// **An event a host read is heard with the world its listener read** (D283 group G): `ProcessGameEvent`
+    /// (`0x1801f9510`) fires it inside the packet's read, where `gpGlobals->curtime` is the packet's `net_Tick`
+    /// (`ProcessTick`, `0x1801fb8c0`) — the clock the HUD's curtime runs on, which a death notice's creation time is
+    /// compared with. The demo's tick, 100, is a thousand off the server's 1100; the demo's tick would put it there.
+    /// </summary>
+    [Test]
+    public void Resolve_AnEventAHostRead_IsAtThePacketsServerTime()
+    {
+        byte[] demo = SyntheticPlayer.DemoWithMessagesAt(
+            (100,
+            [
+                new NetTickMessage(1100, 0, 0),
+                new GameEventListMessage([new GameEventDefinition(1, "player_death", [new GameEventField("userid", GameEventValueType.Short)])]),
+                new GameEventMessage(1, "player_death", new Dictionary<string, object?> { ["userid"] = (short)7 }),
+            ]));
+        DemoHost host = Hosted.At(demo, 100);
+
+        Scene.Hud.HudGameEvent heard = HudEventFeed.ResolveFrame([.. host.HudHeard.Events], "cp_test").ShouldHaveSingleItem();
+
+        heard.CurTime.ShouldBe(1100 * host.IntervalPerTick);
+        heard.LocalPlayerIndex.ShouldBe(host.LocalPlayer ?? 0);
+    }
+
+    /// <summary>
+    /// **The feed hands the host it hears the watcher's settings** (D220), so the host keeps its items for the reach this
+    /// feed's windows span (<see cref="DemoHost.HudReach"/>).
+    /// </summary>
+    [Test]
+    public void Advance_OnAHost_HandsItTheFeedsSettings()
+    {
+        byte[] demo = SyntheticPlayer.DemoWithMessagesAt((100, [new NetTickMessage(1100, 0, 0)]));
+        DemoHost host = Hosted.At(demo, 100);
+        HudEventFeed feed = new() { Settings = new WindowSettings(DeathNoticeSeconds: 100d) };
+
+        feed.Advance(host.IntervalPerTick, host, 100);
+
+        host.HudReach.ShouldBeSameAs(feed.Settings);
+    }
 
     [TestCase("player_death")]
     [TestCase("teamplay_update_timer")]
@@ -83,7 +125,7 @@ public sealed class HudEventFeedTests
 
     /// <remarks>
     /// **The longest move a played frame makes is the HUD's reach (`WindowReach.HudTicks`), the one the seek's pre-roll and
-    /// the timeline's output lists use**: a 9 s kill feed lives 18 s for the local player, 1,200 ticks, so 1,100 ticks forward
+    /// the demo's output lists use**: a 9 s kill feed lives 18 s for the local player, 1,200 ticks, so 1,100 ticks forward
     /// is no reset and 1,300 is. Superseded: the reset's replay of that span.
     /// </remarks>
     /// <param name="to">The tick moved to from 100.</param>
@@ -115,7 +157,7 @@ public sealed class HudEventFeedTests
     /// at all forty.
     /// </remarks>
     [Test]
-    public void Advance_AnOrderedTimeline_ExaminesOnlyTheCrossedItems()
+    public void Advance_AnOrderedList_ExaminesOnlyTheCrossedItems()
     {
         HudEventFeed feed = new();
         IReadOnlyList<SceneUserMessage> messages = [.. Events.Select(fired => Message(fired.Tick))];
@@ -127,7 +169,7 @@ public sealed class HudEventFeedTests
     }
 
     [Test]
-    public void Advance_AnUnorderedTimeline_ExaminesEveryItem()
+    public void Advance_AnUnorderedList_ExaminesEveryItem()
     {
         HudEventFeed feed = new();
         IReadOnlyList<SceneGameEvent> unordered = [.. Events.Reverse()];
@@ -140,7 +182,7 @@ public sealed class HudEventFeedTests
 
     /// <remarks>
     /// The control is the walk this replaced, run beside the feed over one random sequence of ticks: steps forward, seeks
-    /// back, skips past the window, repeats of the same tick and frames on the window's exact edge. The timeline has
+    /// back, skips past the window, repeats of the same tick and frames on the window's exact edge. The demo has
     /// duplicate ticks; the third case is out of order and must still match, walked whole.
     /// </remarks>
     [TestCase(false, false)]
@@ -200,6 +242,44 @@ public sealed class HudEventFeedTests
             actualEvents.ShouldBe([.. events.Where(fired => fired.Tick > from && fired.Tick <= shown)], $"frame {frame}");
             actualMessages.ShouldBe([.. messages.Where(message => message.Tick > from && message.Tick <= shown)], $"frame {frame}");
         }
+    }
+
+    /// <remarks>
+    /// **The HUD hears an item the frame its host reads it** (D283 group G; `ProcessGameEvent`, `0x1801f9510`, fires each as
+    /// it is read): a frame drawn at 100 whose host stands a tick short (B954) has not read the event at 100, so it is heard
+    /// the next frame, when the host has.
+    /// </remarks>
+    [Test]
+    public void Advance_AHostATickShortOfTheFrame_HearsItsItemTheFrameItReadsIt()
+    {
+        int at = FramePresenterHudTests.FirstTick + 100;
+        DemoMoments played = FramePresenterHudTests.WithAnObjectDestroyedAt(at);
+        Hosted.Walk walk = new(Hosted.DemoOf(played).ShouldNotBeNull());
+        HudEventFeed feed = new();
+
+        feed.Advance(Interval, walk.To(at - 2), at - 2);
+        IReadOnlyList<SceneGameEvent> aTickShort = feed.Advance(Interval, walk.To(at - 1), at).Events;
+        IReadOnlyList<SceneGameEvent> read = feed.Advance(Interval, walk.To(at), at + 1).Events;
+
+        walk.Played.PlaybackTick.ShouldBe(at, "the control: the host stood on each tick asked");
+        aTickShort.ShouldBeEmpty();
+        read.Select(fired => fired.Tick).ShouldBe([at]);
+    }
+
+    /// <remarks>
+    /// **A step back of one tick is from the tick shown, not the tick heard**: a host a tick short of its frame has been heard
+    /// through the tick before, so the frame stepped back to stands on the tick last heard.
+    /// </remarks>
+    [Test]
+    public void Advance_OneTickBackFromAHostATickShort_Resets()
+    {
+        int at = FramePresenterHudTests.FirstTick + 100;
+        Hosted.Walk walk = new(Hosted.DemoOf(FramePresenterHudTests.WithAnObjectDestroyedAt(at)).ShouldNotBeNull());
+        HudEventFeed feed = new();
+        feed.Advance(Interval, walk.To(at - 1), at);
+
+        feed.Advance(Interval, walk.Played, at).Reset.ShouldBeFalse("the control: the same frame again");
+        feed.Advance(Interval, walk.Played, at - 1).Reset.ShouldBeTrue();
     }
 
     private static SceneGameEvent Event(int tick, int id) =>

@@ -1,3 +1,5 @@
+using System;
+
 namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>One hitscan shot as `CTEFireBullets` carried it (B415).</summary>
@@ -34,13 +36,40 @@ public readonly record struct SceneShot(
 {
     /// <summary>Its 1-based place among every temp entity the demo carried — `CL_FireEvents`' order (B505); 0 when unknown.</summary>
     public int TempEntity { get; init; }
-
-    /// <summary>Whether it came reliably (a zero count), which a demo skip still queues (B504).</summary>
-    public bool Reliable { get; init; }
 }
 
-/// <summary>What the client knew about a shooter when their shot arrived.</summary>
+/// <summary>What the client knew about a shooter when their shot fired.</summary>
 /// <param name="Team">`GetTeamNumber()`, which picks a tracer's `_red` or `_blue`.</param>
 /// <param name="Weapon">The active weapon's entity index, or null when they held none.</param>
 /// <param name="Item">That weapon's `m_iItemDefinitionIndex`, or null when unknown.</param>
-public readonly record struct ShotShooter(int Team, int? Weapon, int? Item);
+public readonly record struct ShotShooter(int Team, int? Weapon, int? Item)
+{
+    private const string PlayerClass = "CTFPlayer";
+
+    /// <summary>
+    /// `ToTFPlayer( GetBaseEntity( iPlayer ) )` for a shot, with what the tracer asks of it, or null where no player stands
+    /// at <paramref name="index"/>: the host's one reader (D293).
+    /// </summary>
+    /// <param name="entities">The client's entities as they stand.</param>
+    /// <param name="index">The shooter's entity index, `m_iPlayer + 1`.</param>
+    /// <returns>The shooter, or null.</returns>
+    /// <remarks>
+    /// Existence in the table and not visibility: the client's list keeps a dormant entity, and so does this.
+    /// </remarks>
+    public static ShotShooter? Of(EntityStateTable entities, int index)
+    {
+        ArgumentNullException.ThrowIfNull(entities);
+        if (!entities.TryGet(index, out EntityState? player) ||
+            !PlayerClass.Equals(player.ClassName, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        int? weapon = entities.Resolve(player.ActiveWeaponHandle());
+        int? item = weapon is { } held && entities.TryGet(held, out EntityState? holding)
+            ? holding.ItemDefinitionIndex()
+            : null;
+
+        return new ShotShooter(player.Team() ?? 0, weapon, item);
+    }
+}

@@ -146,9 +146,8 @@ public readonly record struct UndrawnCensus(long SunWorld, long SunUndrawn, int 
 /// C_BaseAnimating::ThreadedBoneSetup();
 /// </code>
 ///
-/// Sequence selection happens BEFORE simulation and before any bone is built. Ours is the same:
-/// <see cref="EntityModelSet.UpdateClientSideAnimations"/>, then <see cref="EntityModelSet.Instances"/>,
-/// which simulates and then builds bones.
+/// The host has run `UpdateClientSideAnimations` and `SimulateEntities` before this draws;
+/// <see cref="EntityModelSet.Occupy(IList{SceneProp})"/> picks a corpse's sequence, then <see cref="EntityModelSet.Instances"/> builds bones.
 ///
 /// **It is TOLD what it needs** through <see cref="MomentInfo"/>, which is <c>SetupRenderInfo_t</c>'s
 /// arrangement (<c>clientleafsystem.h:75</c>) rather than reaching back into a form for the camera
@@ -192,7 +191,6 @@ public sealed class MomentScene : IGameSystemPerFrame
         }
 
         _econOwners.Clear();
-        _econAwake.Clear();
         _econTick = null;
         foreach (List<ModelInstance> instances in _instancesByHalf)
         {
@@ -208,10 +206,6 @@ public sealed class MomentScene : IGameSystemPerFrame
     }
 
     private readonly EntityModelSet _models;
-
-    /// <summary>The entities the last frame set bones up for (B878).</summary>
-    /// <param name="into">Filled with their indices; cleared first.</param>
-    public void BonesSetUp(ISet<int> into) => _models.BonesSetUpSinceWorldPass(into);
 
     /// <summary>The client's dlights and elights (B425), handed to every <see cref="Lighting"/> this scene is given.</summary>
     private readonly DynamicLights _dynamic = new();
@@ -345,41 +339,6 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <summary>The tick the econ items were last decided at; one before it is a clock gone back, which forgets the owners.</summary>
     private int? _econTick;
 
-    /// <summary>This frame's <see cref="MomentInfo.DormantSince"/>, which <see cref="_econLastAwake"/> reads.</summary>
-    private Func<int, int?>? _econSince;
-
-    /// <summary>A dormant owner as last received before his spell (B69 review 6); made once over <see cref="_econSince"/>.</summary>
-    private Func<int, ScenePlayer?>? _econLastAwake;
-
-    /// <summary>
-    /// Each dormant owner's record as last received, keyed on his spell's start: the timeline builds a player per
-    /// <see cref="EarlierPlayer"/> call, so a spell asks once, not once a frame per item (B69 fourth round, item 1).
-    /// </summary>
-    private readonly Dictionary<int, (int Since, ScenePlayer Player)> _econAwake = [];
-
-    /// <summary><see cref="_econLastAwake"/>: the owner the tick before his spell began, or null.</summary>
-    private ScenePlayer? LastAwake(int owner)
-    {
-        if (_econSince?.Invoke(owner) is not { } since)
-        {
-            return null;
-        }
-
-        if (_econAwake.TryGetValue(owner, out (int Since, ScenePlayer Player) held) && held.Since == since)
-        {
-            return held.Player;
-        }
-
-        // No record is not kept (fifth round, item 2): the next frame asks again.
-        if (EarlierPlayer?.Invoke(since - 1, owner) is not { } player)
-        {
-            return null;
-        }
-
-        _econAwake[owner] = (since, player);
-        return player;
-    }
-
     /// <summary>The props this frame draws, for the econ items' <c>ShouldDraw</c>; reused.</summary>
     private readonly HashSet<SceneProp> _econShown = new(ReferenceEqualityComparer.Instance);
 
@@ -435,51 +394,20 @@ public sealed class MomentScene : IGameSystemPerFrame
         _models = models;
         _viewmodels = viewmodels;
         _render = render;
-        _models.PlayerPropAt = EarlierPlayerProp;
         _instances = _instancesByHalf[0];
         _viewmodelInstances = _viewmodelByHalf[0];
         (_drawn, _undrawn, _hidden, _hiddenInstances, _viewmodelWearables) =
             (_drawnBy[0], _undrawnBy[0], _hiddenBy[0], _hiddenInstancesBy[0], _viewmodelWearablesBy[0]);
     }
 
-    /// <summary>One player at an earlier moment, side-effect free (<see cref="IMomentSource.ActivityPlayerAt"/>); null for none.</summary>
-    /// <remarks>
-    /// Set beside the moment source; read by the seek scan that recovers when an activity began (D233). **A new source forgets
-    /// the dormant owners' answers and every owner's last record held from the old one** (B69 fifth round, item 2 and its
-    /// review), as <see cref="LevelShutdownPreEntity"/> does: another demo's entity is not this one.
-    /// </remarks>
-    public Func<double, int, ScenePlayer?>? EarlierPlayer
+    /// <summary>
+    /// A new source's scene is another demo's: every econ item's owner held from the old one is forgotten (B69), as
+    /// <see cref="LevelShutdownPreEntity"/> does.
+    /// </summary>
+    public void ForgetOwners()
     {
-        get => _earlierPlayerOf;
-        set
-        {
-            _earlierPlayerOf = value;
-            _econOwners.Clear();
-            _econAwake.Clear();
-            _econTick = null;
-        }
-    }
-
-    private Func<double, int, ScenePlayer?>? _earlierPlayerOf;
-
-    private readonly ScenePlayer[] _earlierPlayer = new ScenePlayer[1];
-    private readonly List<SceneProp> _earlierProps = [];
-
-    /// <summary>The player's prop at an earlier moment, built by the same <see cref="PlayerProps.Add"/> the frame uses.</summary>
-    /// <remarks>
-    /// No equipment beside him, so his body number is not the frame's; nothing the activity is chosen from reads it.
-    /// </remarks>
-    private SceneProp? EarlierPlayerProp(double tick, int entityIndex)
-    {
-        if (EarlierPlayer?.Invoke(tick, entityIndex) is not { } player)
-        {
-            return null;
-        }
-
-        _earlierPlayer[0] = player;
-        _earlierProps.Clear();
-        PlayerProps.Add(_earlierPlayer, _earlierProps, Appearance, _models);
-        return _earlierProps.Count > 0 ? _earlierProps[0] : null;
+        _econOwners.Clear();
+        _econTick = null;
     }
 
     /// <summary>What light the map casts, set when a map is read.</summary>
@@ -510,7 +438,7 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <remarks>
     /// **Handed to the model set once, never put on the draw list** (finding 83 item 1): the engine registers a
     /// static prop with the leaf system at level load and reaches it only through the in-view gather, so none of
-    /// this class's per-entity passes — the visibility filters, `PlaceFrame`, `UpdateClientSideAnimations` — visits one.
+    /// this class's per-entity passes — the visibility filters, `PlaceFrame`, `Occupy` — visits one.
     /// </remarks>
     public IReadOnlyList<SceneProp> StaticProps
     {
@@ -521,22 +449,49 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <summary>Whether a moment is built for simulation alone — a skip's frame (B504) — and so holds entities only.</summary>
     public bool EntitiesOnly { get; set; }
 
-    /// <summary>
-    /// Whether a moment is built and posed for a checkpoint's state alone — a pre-roll's light step (D271, above Valve): no
-    /// econ particle inputs, no dynamic lights, and the models' own light step (<see cref="EntityModelSet.LightStep"/>).
-    /// </summary>
-    public bool LightStep
-    {
-        get => _models.LightStep;
-        set => _models.LightStep = value;
-    }
-
     /// <summary>How a player is dressed, set once the game's archives are open.</summary>
     public IPlayerAppearance Appearance { get; set; } = NoAppearance.Instance;
 
     /// <summary>Where packed geometry goes, set when a device exists.</summary>
     /// <remarks>Null before one does, which is every frame until the viewport has a handle.</remarks>
     public IModelUpload? Upload { get; set; }
+
+    /// <summary>The level's model lookup, set with its geometry (D283 group D); null before a level with assets is bound.</summary>
+    public ModelLoader? Loader { get; set; }
+
+    /// <summary>
+    /// `UpdateDynamicModels`, once a render frame, paused or not (D283 group D): the engine's host frame runs it whatever the
+    /// demo does (<c>0x1800ff260</c>). **A paused frame is frozen** (D279, above Valve): a load finishing while the viewer is
+    /// paused is held back from the picture until it resumes.
+    /// </summary>
+    /// <param name="frozen">Whether the viewer is paused.</param>
+    /// <returns>The models the step unloaded, which the set has let go.</returns>
+    public IReadOnlyList<string> StepLoads(bool frozen = false)
+    {
+        return StepLoadsNow(Loader?.Step(frozen));
+    }
+
+    /// <summary>The loader's step, and the set letting go of what it unloaded and packing what it finished.</summary>
+    /// <param name="stepped">The step's answer, or null with no loader.</param>
+    private IReadOnlyList<string> StepLoadsNow((IReadOnlyList<string> Finished, IReadOnlyList<string> Unloaded)? stepped)
+    {
+        if (stepped is not ({ } finished, { } unloaded))
+        {
+            return [];
+        }
+
+        if (unloaded.Count > 0)
+        {
+            _models.Unpack(unloaded);
+        }
+
+        if (finished.Count > 0)
+        {
+            _models.Precache(finished);
+        }
+
+        return unloaded;
+    }
 
     /// <summary>Where first-person weapons come from, set when a demo is loaded.</summary>
     public IViewmodelSource? Viewmodels { get; set; }
@@ -645,7 +600,7 @@ public sealed class MomentScene : IGameSystemPerFrame
     private Func<int, (float X, float Y, float Z)?>? _originOf;
 
     /// <summary>Rebuilds the scene for one moment.</summary>
-    /// <param name="players">Everyone the timeline says is present.</param>
+    /// <param name="players">Everyone the host says is present.</param>
     /// <param name="props">Every non-player entity it says is present.</param>
     /// <param name="info">Everything else the rebuild needs, rather than reaching for it.</param>
     /// <returns>Where the time went.</returns>
@@ -664,17 +619,12 @@ public sealed class MomentScene : IGameSystemPerFrame
         _models.HoldsJiggle = info.HoldsJiggle;
         _models.JiggleJumps = info.JiggleJumps;
 
-        // `FrameAdvance`'s restamped clock for a client-animated cycle, and the run clock the gesture layers step on (B880
-        // review 14, item 5).
-        ClockTheCycles(info);
+        TakeFrameClock(info);
 
         // Before `Pack`, whose static props are lit with it (B676).
         Lighting.WorldLightSlots = info.WorldLights;
 
-        if (!LightStep)
-        {
-            ThinkDynamicLights(props, info);
-        }
+        ThinkDynamicLights(props, info);
 
         // **Players become props, rather than getting a pipeline of their own.** A player is a model
         // at a pose, which is exactly what the prop path already draws, lights and interpolates — and
@@ -717,20 +667,13 @@ public sealed class MomentScene : IGameSystemPerFrame
         // **`ValidateModelIndex` at the draw** (B873 review 6, item 2): `C_BaseAnimating::DrawModel` validates before it
         // draws (`c_baseanimating.cpp:3194-3196`), so an override or a translation follows THIS frame's vision flags, an
         // update or not. After the item's model, which is the `m_nModelIndex` it falls back to.
-        if (info.Vision is { } frame)
-        {
-            ValidateModels(_drawn, players, frame, _validated);
+        // A frame with no flags (no recording) validates no vision choice, but the TF2VRH's branch reads none and still runs;
+        HeadsetLookup headset = new(Weapons.VrHeadsetModel, ModelTables, info.Tick);
+        ValidateModels(_drawn, players, info.Vision, headset);
 
-            // And the no-draw holstered ones: `ValidateModelIndex` runs on every update, drawn or not
-            // (`c_baseentity.cpp:2609`), and a glow reads the validated model's hitboxes (B903 review 9).
-            ValidateModels(_holstered, players, frame, _validatedHidden);
-        }
-        else
-        {
-            // A frame with no flags still ends, so last frame's copies are released (B873 review 8, item 9).
-            _validated.EndFrame();
-            _validatedHidden.EndFrame();
-        }
+        // And the no-draw holstered ones: `ValidateModelIndex` runs on every update, drawn or not
+        // (`c_baseentity.cpp:2609`), and a glow reads the validated model's hitboxes (B903 review 9).
+        ValidateModels(_holstered, players, info.Vision, headset);
 
         // **An item's `attached_models`, asked per prop because the answer needs the owner's TEAM**
         // — `GetNumAttachedModels( GetTeamNumber() )`, and the Quick-Fix's `c_overhealer.mdl` is
@@ -1021,7 +964,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         // **A wearable a weapon controls draws with that weapon** (B770, `tf_item_wearable.cpp:378-410`). **Last of all**:
         // `!pWeapon->ShouldDraw()` is read as "its weapon left this list", so every rule that can remove a weapon — the
         // vision filter above included, `CEconEntity::ShouldDraw` being the weapon's too — must already have run. Both lists,
-        // for the monitor's reason above; `props` only lends the weapon's taunt flag, the timeline having dereferenced the
+        // for the monitor's reason above; `props` only lends the weapon's taunt flag, the host having dereferenced the
         // handle.
         DrawList.KeepOnly(_drawn, WeaponWearableVisibility.Visible(_drawn, props, players));
         DrawList.KeepOnly(_undrawn, WeaponWearableVisibility.Visible(_undrawn, props, players));
@@ -1041,8 +984,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         // survived every rule above, so this runs after the last of them.
         _econItems.Clear();
 
-        // Particle inputs only, which a light step draws none of (D271).
-        if (Weapons.Items is { } items && hooks is not null && !LightStep)
+        if (Weapons.Items is { } items && hooks is not null)
         {
             // Reused with its question, not made each frame (B69 review).
             _econShown.Clear();
@@ -1063,10 +1005,6 @@ public sealed class MomentScene : IGameSystemPerFrame
 
             _econTick = info.CurrentTick;
 
-            // A dormant owner is found as last received, the tick before his spell began, however the frame reached him —
-            // played, or landed by a seek either way (B69 reviews 6 and 4.2). Made once; looked up once per spell.
-            _econSince = info.DormantSince;
-            _econLastAwake ??= LastAwake;
 
             // Any entity's own dormancy, an item's included (B69); a caller keeping none answers for players only.
             EconParticleItems.Of(
@@ -1082,18 +1020,16 @@ public sealed class MomentScene : IGameSystemPerFrame
                 _econItems,
                 _econOwners,
                 asleep,
-                _econLastAwake);
+                info.LastReceived);
         }
 
         long rolesAt = Stopwatch.GetTimestamp();
 
-        // **The demo's tick before `Pack`**, whose `UpdateClientSideAnimations` holds and recovers each player's main
-        // sequence by it (D233); `Pose` sets it again for the corpses. Set only there, a seek frame's sequences were chosen
-        // at the PREVIOUS frame's tick.
+        // **The demo's tick before `Pack`**, whose `Occupy` picks a corpse's sequence by it (D233); `Pose` sets it again.
         _models.CurrentTick = info.Tick;
 
         PackedAt = rolesAt;
-        Pack(info.Seconds);
+        Pack(info.EntityModel);
 
         long uploadedAt = Stopwatch.GetTimestamp();
 
@@ -1259,13 +1195,7 @@ public sealed class MomentScene : IGameSystemPerFrame
     }
 
     /// <summary>Each prop with a fast-cull bit this pose, by the prop it replaces, so every list shares one copy.</summary>
-    private Dictionary<SceneProp, SceneProp> _unculled = new(ReferenceEqualityComparer.Instance);
-
-    /// <summary>
-    /// The last pose's <see cref="_unculled"/>: a source prop met again — the moment's props are the timeline's cached ones
-    /// — takes the copy it was given then, rather than a new one each pose (B69 review). Swapped, so it holds one pose only.
-    /// </summary>
-    private Dictionary<SceneProp, SceneProp> _unculledBefore = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SceneProp, SceneProp> _unculled = new(ReferenceEqualityComparer.Instance);
 
     /// <summary><see cref="FastCullClearedAt"/> and the tick for <see cref="Unculled"/>, this pose's.</summary>
     private (Func<int, int?> ClearedAt, int Tick) _uncullAt;
@@ -1286,7 +1216,6 @@ public sealed class MomentScene : IGameSystemPerFrame
             return;
         }
 
-        (_unculledBefore, _unculled) = (_unculled, _unculledBefore);
         _unculled.Clear();
         _uncullAt = (clearedAt, tick);
         _unculledOf ??= Unculled;
@@ -1316,9 +1245,7 @@ public sealed class MomentScene : IGameSystemPerFrame
 
             if (EconParticleRuns.Unculls(prop, _uncullAt.ClearedAt(prop.EntityIndex), _uncullAt.Tick))
             {
-                made = _unculledBefore.TryGetValue(prop, out SceneProp? before) && !ReferenceEquals(before, prop)
-                    ? before
-                    : prop with { BoneMergeFastCull = false };
+                made = prop with { BoneMergeFastCull = false };
             }
 
             _unculled[prop] = made;
@@ -1417,9 +1344,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         _models.HoldsJiggle = info.HoldsJiggle;
         _models.JiggleJumps = info.JiggleJumps;
 
-        // `FrameAdvance`'s restamped clock for a client-animated cycle, and the run clock the gesture layers step on (B880
-        // review 14, item 5).
-        ClockTheCycles(info);
+        TakeFrameClock(info);
 
         // `r_framecount` for the light cache: its miss budget is per frame (`LightcacheGet`, `0x1801b9cd0`).
         Lighting.Frame++;
@@ -1440,12 +1365,9 @@ public sealed class MomentScene : IGameSystemPerFrame
         // read by this frame's `GetAimEntOrigin` (c_baseanimating.cpp:5986-5999). The networked view model's model is named
         // first, so the decision's attachment lookup on it reads this frame's model, as `LookupAttachment` does.
         _models.ViewModelModel = info.FirstPerson && info.Followed is { } viewer
-            ? Viewmodels?.MainHandAt(info.CurrentTick, viewer)?.ModelPath
+            ? Viewmodels?.MainHandAt(viewer)?.ModelPath
             : null;
-        if (!LightStep)
-        {
-            DecideEconParticles?.Invoke(info);
-        }
+        DecideEconParticles?.Invoke(info);
 
         Uncull(info.CurrentTick);
 
@@ -1574,15 +1496,11 @@ public sealed class MomentScene : IGameSystemPerFrame
 
         ReportInstances();
 
-        // A light step lit nothing and thought no light (D271).
-        if (!LightStep)
-        {
-            // The world's lightmaps are rebuilt after this pass, so they read the lights as the frame drew them (B425).
-            _dynamic.CopyTo(WorldLights);
+        // The world's lightmaps are rebuilt after this pass, so they read the lights as the frame drew them (B425).
+        _dynamic.CopyTo(WorldLights);
 
-            // After everything this frame lit, as `_Host_RunFrame_Render` calls `CL_DecayLights` after `SCR_UpdateScreen`.
-            DecayDynamicLights(info);
-        }
+        // After everything this frame lit, as `_Host_RunFrame_Render` calls `CL_DecayLights` after `SCR_UpdateScreen`.
+        DecayDynamicLights(info);
 
         return new MomentPhases(
             Total: Stopwatch.GetTimestamp() - posingAt,
@@ -1628,45 +1546,21 @@ public sealed class MomentScene : IGameSystemPerFrame
         }
     }
 
-    /// <summary>A players-only build — the seek's decal replay — held on the models, where it guards the main-sequence cache (B876).</summary>
-    public bool PlayersOnly
-    {
-        get => _models.PlayersOnly;
-        set => _models.PlayersOnly = value;
-    }
-
     /// <summary>The clock the last moment shown was handed, or null when none was set (B876 session 5m).</summary>
     public ClientClock? FrameClock { get; private set; }
 
-    /// <summary>The models' cycle and gesture clocks for this moment: one cached delegate over the moment's clock and tick.</summary>
+    /// <summary>The frame's clock, for the effects drawn after the moment and the live corpses' ages (B876 session 5m).</summary>
     /// <param name="info">The moment.</param>
-    /// <remarks>
-    /// Per entity, from the tick it joined the client-side animation list (B880 review 15, item 4): the delegate reads the
-    /// fields this sets, so a frame allocates nothing.
-    /// </remarks>
-    private void ClockTheCycles(in MomentInfo info)
+    private void TakeFrameClock(in MomentInfo info)
     {
-        // The frame's clock for the effects drawn after the moment (B876 session 5m): a seek's own after one.
-        (_cycleClock, _cycleTick, _cycleInterval) = (info.Clock, info.Tick, info.SecondsPerTick);
         FrameClock = info.SetClock;
 
-        // The live corpses age on the frame's clock too (`CorpsePhysics.Clock`): a seek's own after one. The record's pass
-        // took its clock when it started and keeps it.
+        // A seek's own after one. The record's pass took its clock when it started and keeps it.
         if (info.SetClock is { } frameClock)
         {
             _models.Corpses.Clock = frameClock;
         }
-        _models.CycleSecondsFrom = _cycleSecondsFrom ??= joined => MomentInfo.CycleSeconds(_cycleClock, joined, _cycleTick, _cycleInterval);
-        _models.RunSeconds = info.RunSeconds;
-
-        // Where the frame read on from: a jump starts the per-frame latch from the wire (B876 session 5m).
-        _models.FrameReadFrom = info.ReadFrom;
     }
-
-    private ClientClock _cycleClock = ClientClock.None;
-    private double _cycleTick;
-    private double _cycleInterval;
-    private Func<int, double>? _cycleSecondsFrom;
 
     /// <summary>`CL_DecayLights` with the client's run time since the last one; a jump backwards is a seek, which clears the list.</summary>
     /// <remarks>
@@ -1741,14 +1635,25 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <see cref="Pack"/> — which runs from the moment's show, and not at all on a paused frame with a still camera. So the
     /// frame calls this after the overlay and before the draw. Nothing grown, nothing done: an unchanged frame costs a bool.
     /// </remarks>
-    public void UploadGrown()
+    public void UploadGrown() => UploadIfGrown(HudPaintRoute);
+
+    /// <summary>Hands the level's precache to the device with the load, before any moment (B933 part 1).</summary>
+    /// <remarks>
+    /// The engine loads a model's data when it is precached (`Studio_LoadModel` → `Mod_TouchAllData` →
+    /// `IMDLCache::TouchAllData_Old`, under `mod_touchalldata` and `mod_forcetouchdata`, both "1"), so the level's model data
+    /// is in the cache before its first frame; where the engine builds the device's buffers is *not read*. Before this the first moment uploaded it: 1,252 ms on z1800's first frame
+    /// (measurements/2026-12-13-b933-opening-stall.md). Without a device yet, the first moment still does.
+    /// </remarks>
+    public void UploadPrecached() => UploadIfGrown(PrecacheRoute);
+
+    private void UploadIfGrown(string route)
     {
         if (!_models.Grown || Upload is not { } upload)
         {
             return;
         }
 
-        UploadNow(upload, HudPaintRoute);
+        UploadNow(upload, route);
     }
 
     /// <summary>The upload line's route for the moment's own upload (`Pack`), which also names every packed path.</summary>
@@ -1756,6 +1661,9 @@ public sealed class MomentScene : IGameSystemPerFrame
 
     /// <summary>The upload line's route for the HUD overlay's upload (`UploadGrown`).</summary>
     public const string HudPaintRoute = "hud paint";
+
+    /// <summary>The upload line's route for the level's precache, uploaded with the load (`UploadPrecached`).</summary>
+    public const string PrecacheRoute = "precache";
 
     /// <summary>The upload line's route for the first-person viewmodel's upload (`AddViewmodel`).</summary>
     public const string ViewmodelRoute = "viewmodel";
@@ -1843,9 +1751,13 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// both in one frame, and both outside the pose and draw counters. A frame that spent a second
     /// here reported no time anywhere and only ever showed as "everything freezes for half a second".
     /// </remarks>
-    private void Pack(double seconds)
+    private void Pack(Func<int, string?>? occupant)
     {
         long addedAt = Stopwatch.GetTimestamp();
+
+        // Each entity's reference on its model, which queues a dynamic model nobody loaded and releases one left behind. The
+        // loader's own step is the render frame's (<see cref="StepLoads"/>).
+        Loader?.Reference(_drawn, _hidden, _undrawn, occupant);
 
         // **`Grown` as well as this call's own answer** (B363). The set can grow outside any call
         // this class makes — a map packs its detail models at the level boundary — and asking only
@@ -1874,22 +1786,11 @@ public sealed class MomentScene : IGameSystemPerFrame
             // Stryker restore all
         }
 
-        // **Valve's own pass, under Valve's own name.** `UpdateClientSideAnimations` →
-        // `SimulateEntities` → `ThreadedBoneSetup` is the engine's order
-        // (`cdll_client_int.cpp:2188-2210`). It has to follow `Add` because nothing on the wire
-        // carries a player's sequence and choosing one needs the model's merged sequence table.
-        _models.UpdateClientSideAnimations(_drawn);
-
-        // **The engine's list is every client-animating entity, drawn or not** — the first-person player included, or
-        // he is posed in whatever sequence he last had: standing while the server crouched him, 29 units off his hitboxes.
-        _models.UpdateClientSideAnimations(_undrawn);
-        _models.UpdateClientSideAnimations(_hidden);
-
-        // `InterpolateServerEntities`, then each client-side entity's per-frame `LATCH_ANIMATION_VAR` latch (B876 session 5h):
-        // both before `SimulateEntities` reads the pose parameters (`cdll_client_int.cpp:2156`, `:2189`).
-        _models.LatchAnimationVariables(_drawn, seconds);
-        _models.LatchAnimationVariables(_undrawn, seconds);
-        _models.LatchAnimationVariables(_hidden, seconds);
+        // After `Add`, which loads the table a corpse's death sequence is looked up in; the undrawn too, whose slots are
+        // reused like any other.
+        _models.Occupy(_drawn);
+        _models.Occupy(_undrawn);
+        _models.Occupy(_hidden);
 
         // **An old demo's sequence numbers, into today's models** (B380, D160) — after `Add`, which
         // loads the tables they translate into, and before `Instances`, whose `Simulate` advances each
@@ -2016,21 +1917,27 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <summary>Each prop's `ValidateModelIndex` with the drawn frame's flags (B873 review 6, item 2), in place.</summary>
     /// <param name="drawn">The props.</param>
     /// <param name="players">This moment's players, for a parachute owner's condition.</param>
-    /// <param name="frame">The frame's vision flags.</param>
-    /// <param name="validated">The copies made for earlier frames, reused while their sample and model stand; null for none.</param>
-    /// <remarks>
-    /// **No copy a frame for an unchanged prop** (B873 review 7, S5): a track's sample is cached between frames
-    /// (`ScenePropTrack.Live`), so the same sample validated to the same model is handed the copy made the first time.
-    /// </remarks>
+    /// <param name="frame">The frame's vision flags; null for a caller with no recording, which validates no vision choice.</param>
+    /// <param name="headset">The TF2VRH's lookups; null for none.</param>
     internal static void ValidateModels(
-        List<SceneProp> drawn, IReadOnlyList<ScenePlayer> players, VisionFrame frame, ValidatedProps? validated = null)
+        List<SceneProp> drawn,
+        IReadOnlyList<ScenePlayer> players,
+        (int Vision, int WeaponVision)? frame,
+        HeadsetLookup? headset = null)
     {
         for (int index = 0; index < drawn.Count; index++)
         {
             SceneProp prop = drawn[index];
+            string? headsetModel = headset?.ModelFor(prop, players);
 
-            if (prop.Vision is not { } vision)
+            if (prop.Vision is not { } vision || frame is not { } flags)
             {
+                // No overrides and no creation model to differ: `GetWorldModelIndex` is the headset's or the wire's.
+                if (headsetModel is not null && !string.Equals(headsetModel, prop.ModelPath, StringComparison.Ordinal))
+                {
+                    drawn[index] = prop with { ModelPath = headsetModel, Kind = SceneMath.Classify(headsetModel) };
+                }
+
                 continue;
             }
 
@@ -2045,19 +1952,44 @@ public sealed class MomentScene : IGameSystemPerFrame
                 }
             }
 
-            string model = frame.Resolve(prop.ModelPath, vision, parachuteActive);
+            string model = vision.Resolve(prop.ModelPath, flags.Vision, flags.WeaponVision, parachuteActive, headsetModel);
 
             if (!string.Equals(model, prop.ModelPath, StringComparison.Ordinal))
             {
-                drawn[index] = validated?.Copy(prop, model) ?? prop with { ModelPath = model, Kind = ScenePropTrack.Classify(model) };
+                drawn[index] = prop with { ModelPath = model, Kind = SceneMath.Classify(model) };
             }
         }
-
-        validated?.EndFrame();
     }
 
     /// <summary>`TF_COND_PARACHUTE_ACTIVE` (`tf_shareddefs.h:770`).</summary>
     private const int ParachuteActiveCondition = 80;
+
+    /// <summary>
+    /// Each model's first arrival tick in `modelprecache` or `DynamicModels`: what `modelinfo->GetModelIndex( name )` can find
+    /// by a tick; null for no recording. Set by the demo's systems.
+    /// </summary>
+    public IReadOnlyDictionary<string, int>? ModelTables { get; set; }
+
+    /// <summary>Each model's first arrival in the two model tables, for <see cref="ModelTables"/>.</summary>
+    /// <param name="arrivals">The demo's precache arrivals.</param>
+    /// <returns>Model name to the tick it first arrived, case ignored as the tables' lookup ignores it.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="arrivals"/> is null.</exception>
+    public static Dictionary<string, int> FirstModelArrivals(IEnumerable<PrecacheArrival> arrivals)
+    {
+        ArgumentNullException.ThrowIfNull(arrivals);
+
+        Dictionary<string, int> first = new(StringComparer.OrdinalIgnoreCase);
+
+        foreach (PrecacheArrival arrival in arrivals)
+        {
+            if (arrival.Table is ModelPrecache.TableName or ModelPrecache.DynamicTableName)
+            {
+                first.TryAdd(arrival.Name, arrival.Tick);
+            }
+        }
+
+        return first;
+    }
 
     /// <summary>What `spy_invis` and `invis` bind for one prop.</summary>
     /// <param name="prop">The entity being drawn.</param>
@@ -2175,12 +2107,6 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// (`cdll_util.cpp:125`); <c>TF_VISION_FILTER_PYRO</c> is 1 (B478).
     /// </summary>
     public int ViewerVisionFlags { get; private set; }
-
-    /// <summary>The validated copies of the frames before, reused while their sample and model stand (B873 review 7, S5).</summary>
-    private readonly ValidatedProps _validated = new();
-
-    /// <summary>The same for the no-draw weapons of <see cref="_holstered"/> (B903 review 10), which end their own frame.</summary>
-    private readonly ValidatedProps _validatedHidden = new();
 
     /// <summary>The jarate multiplier for the player in an entity slot (B336).</summary>
     /// <param name="entity">The slot, or null for a prop nobody owns.</param>
@@ -2323,7 +2249,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         // The model still comes from the item schema either way, because that is where Valve gets
         // it: `pItem->GetPlayerDisplayModel( iClass, team )`, `econ_entity.cpp:1167`. Only the
         // question "which weapon" moves.
-        SceneViewmodel? inHand = source.MainHandAt(info.CurrentTick, follower);
+        SceneViewmodel? inHand = source.MainHandAt(follower);
 
         // **The player's active weapon still decides, and the viewmodel's own is REPORTED beside
         // it** (B222). Switching the decision to `m_hWeapon` did not fix the reported dropout, so it
@@ -2453,13 +2379,11 @@ public sealed class MomentScene : IGameSystemPerFrame
         ViewmodelSceneResult scene =
             _viewmodels.Build(
                 source,
-                info.CurrentTick,
                 follower,
                 eye,
                 hands,
                 weaponModel,
                 info.Seconds,
-                info.IntervalPerTick,
 
                 // **The team of the weapon's OWNER**, which is what `GetSkin` takes — not the
                 // followed player's (B242). In first person the viewer follows the recording's own
@@ -2472,10 +2396,7 @@ public sealed class MomentScene : IGameSystemPerFrame
                 item => Weapons.Items?.FlipsViewmodel(item) ?? false,
 
                 // B771: the wearables that follow a viewmodel, judged in `Build`.
-                _viewmodelWearables,
-
-                // B876 session 5m: the frame's clock — a seek's own after one.
-                info.SetClock);
+                _viewmodelWearables);
 
         long addAt = Stopwatch.GetTimestamp();
 

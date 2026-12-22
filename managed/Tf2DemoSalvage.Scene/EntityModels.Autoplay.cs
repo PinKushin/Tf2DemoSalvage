@@ -402,121 +402,42 @@ public sealed partial class EntityModelSet
     {
         fading.Clear();
 
-        if (!_transitions.TryGetValue(prop.EntityIndex, out List<FadingSequence>? queue))
+        IReadOnlyList<FadingSequence> queue;
+
+        if (prop.Pose.HostBones is { } host)
         {
-            queue = [];
-            _transitions[prop.EntityIndex] = queue;
+            queue = host.Fading;
         }
-
-        if (!_currentSequence.TryGetValue(
-            prop.EntityIndex, out (int Sequence, float Cycle, double Seconds, int Parity, float PlaybackRate) was))
+        else
         {
-            _currentSequence[prop.EntityIndex] =
-                (sequence, cycle, seconds, prop.Pose.NewSequenceParity, prop.Pose.PlaybackRate);
+            if (!_transitions.TryGetValue(prop.EntityIndex, out SequenceTransitioner? transitioner))
+            {
+                transitioner = new SequenceTransitioner();
+                _transitions[prop.EntityIndex] = transitioner;
+            }
 
-            return;
-        }
-
-        // **A sequence can begin again without its NUMBER changing, and Valve's second term is
-        // exactly for that.** `CheckForSequenceChange` triggers on
-        // `currentblend->m_nSequence != nCurSequence || bForceNewSequence`
-        // (`sequence_Transitioner.cpp:38`), and `bForceNewSequence` is
-        // `m_nNewSequenceParity != m_nPrevNewSequenceParity` (`c_baseanimating.cpp:1831`) — a
-        // counter the server bumps on every `ResetSequenceInfo` (`baseanimating.cpp:1001`), so a cabinet opened twice
-        // restarts twice and only the counter says the second one began.
-        //
-        // **The parity itself, against the one this method last stored — at the last bone setup** (B880): the engine
-        // writes `m_nPrevNewSequenceParity` there (`:1835`) and nowhere else in a running entity. The timeline's
-        // `AnimationStartSeconds` was compared here before, and it is not the same signal: it also moves on a client-side
-        // entity's `m_bClientSideFrameReset` (which `SetCycle( 0 )`s and forces no transition), and it counts eight starts
-        // between two setups as a restart where the 3-bit counter has come back to the stored value. **A second store of
-        // the setup's parity beside B878's `BoneSetup.ParityThen`, deliberately**: that one is the newest update's, for the
-        // cycle history the timeline keeps; this one is the drawn pose's, as its sequence is — the two fields the
-        // transitioner compares must come from one moment.
-        bool restarted = prop.Pose.NewSequenceParity != was.Parity;
-
-        // **The other half of the same guard** (B346): `bInterpolate` is `!IsNoInterpolationFrame()`
-        // (`c_baseanimating.cpp:1832`), `m_ubOldInterpolationFrame != m_ubInterpolationFrame` (`c_baseentity.h:2166`) —
-        // "Call this to cause a discontinuity (teleport)" (`baseentity.h:878`). **The newest update's answer**, carried on
-        // the pose (`ScenePose.NoInterpolationFrame`): the old value is copied only in `PreDataUpdate`
-        // (`c_baseentity.cpp:2198`), so the test holds from the toggling update until the entity's next, however many
-        // frames (B880 review 3) — neither one simulated frame (review 2) nor everything since the last setup (review 1).
-        bool jumped = prop.Pose.NoInterpolationFrame;
-
-        if (was.Sequence != sequence || restarted)
-        {
-            // `if ((seqdesc.flags & STUDIO_SNAP) || !bInterpolate) m_animationQueue.RemoveAll();`
+            // **The newest update's `IsNoInterpolationFrame()`, carried on the pose** (`ScenePose.NoInterpolationFrame`, B346):
+            // the old value is copied only in `PreDataUpdate` (`c_baseentity.cpp:2198`), so the test holds from the toggling
+            // update until the entity's next, however many frames (B880 review 3). TF2 toggles it when a dead player becomes
+            // respawnable (`tf_player.cpp:14005`) and at every teleport (`baseentity.cpp:4955`).
             //
-            // **A teleport CUTS.** TF2 bumps the parity when a dead player becomes respawnable,
-            // straight after `StopAnimation()` (`tf_player.cpp:14005`), and `CBaseEntity::Teleport`
-            // bumps it for every entity given a new position (`baseentity.cpp:4955`) — every
-            // teleporter in the game. A transition only exists when the sequence changed, so this
-            // bites exactly where the two coincide, which is what a respawn is: without it the
-            // pre-death pose fades into the spawn animation instead of cutting.
-            if (skinned.SnapsTo(sequence) || jumped)
-            {
-                // **Counted where the clear HAPPENS, not recomputed by a second route** (B243).
-                // The unit tests prove the guard clears a queue when it is called with a jump;
-                // only this says a real demo ever reaches it, and it separates the two halves so a
-                // reader can tell a teleport from an authored cut rather than seeing one total.
-                if (jumped)
-                {
-                    QueuesClearedByADiscontinuity++;
-                }
-                else
-                {
-                    QueuesClearedBySnap++;
-                }
-
-                queue.Clear();
-            }
-            else
-            {
-                float window = MathF.Min(
-                    skinned.FadeOut(was.Sequence), skinned.FadeIn(sequence));
-
-                if (window > 0f)
-                {
-                    TransitionsCreated++;
-
-                    // **Pushed as `UpdateCurrent` last left it** (B712): `CheckForSequenceChange` restamps nothing, so its
-                    // `m_flLayerAnimtime`, `m_flCycle` and `m_flPlaybackRate` are the last setup's
-                    // (`sequence_Transitioner.cpp:36-65`, `:94-97`) — the rate too, not this frame's (B880 review 1, Fable).
-                    queue.Add(new FadingSequence(
-                        was.Sequence, was.Cycle, was.Seconds, window, was.PlaybackRate));
-                }
-            }
-
-            // **The CONTROL for the two clear counters, and it is not optional here.** An absence
-            // means nothing without something that must be present: zero clears can mean the guard
-            // never fires or that nothing ever changed sequence, and only this separates them. The
-            // first instrument written for B346 reported "0 and 0" for a demo that certainly
-            // contains both, and the cause was the probe sampling a single tick — a fact about the
-            // measurement rather than about the code.
-            SequenceChangesSeen++;
+            // The parity is the drawn pose's, as its sequence is: the two fields the transitioner compares must come from
+            // one moment (B880).
+            CountTransition(transitioner.Maintain(
+                new SequenceSetup(sequence, cycle, seconds, prop.Pose.NewSequenceParity, prop.Pose.PlaybackRate),
+                prop.Pose.NoInterpolationFrame,
+                skinned,
+                static (model, of) => model.SequenceFadeOf(of)));
+            queue = transitioner.Fading;
         }
-
-        _currentSequence[prop.EntityIndex] =
-            (sequence, cycle, seconds, prop.Pose.NewSequenceParity, prop.Pose.PlaybackRate);
 
         for (int index = queue.Count - 1; index >= 0; index--)
         {
             FadingSequence leaving = queue[index];
-
-            double elapsed = seconds - leaving.LeftAtSeconds;
-
-            float weight = StudioSequenceFade.Fadeout(elapsed, leaving.FadeOutSeconds);
-
-            // `if (s > 0) … else m_animationQueue.Remove( i )` — a finished entry leaves the queue
-            // rather than being accumulated at no weight, which is what stops it growing.
-            if (weight <= 0f)
-            {
-                queue.RemoveAt(index);
-                continue;
-            }
+            float weight = leaving.WeightAt(seconds);
 
             double advanced = leaving.Cycle +
-                (elapsed * skinned.CyclesPerSecond(leaving.Sequence) * leaving.PlaybackRate);
+                ((seconds - leaving.LeftAtSeconds) * skinned.CyclesPerSecond(leaving.Sequence) * leaving.PlaybackRate);
 
             // **The FOURTH site of `STUDIO_REALTIME`, found by asking where else `AccumulatePose`
             // runs** (B309). `MaintainSequenceTransitions` ends with
@@ -541,6 +462,18 @@ public sealed partial class EntityModelSet
         // engine walks from the front, which it does not in any of the four SDK trees.
     }
 
+    /// <summary>
+    /// Counted where the queue is changed, not recomputed by a second route (B243): the two clears apart, so a reader can
+    /// tell a teleport from an authored cut, and every change as their control.
+    /// </summary>
+    private void CountTransition(SequenceTransition happened)
+    {
+        SequenceChangesSeen += happened is SequenceTransition.None ? 0 : 1;
+        TransitionsCreated += happened is SequenceTransition.Faded ? 1 : 0;
+        QueuesClearedBySnap += happened is SequenceTransition.Snapped ? 1 : 0;
+        QueuesClearedByADiscontinuity += happened is SequenceTransition.Jumped ? 1 : 0;
+    }
+
     /// <summary>The bone a model spins procedurally, by the name the engine looks it up under.</summary>
     /// <remarks>
     /// **Two weapons and two names**: `LookupBone("barrel")` for the minigun
@@ -554,97 +487,27 @@ public sealed partial class EntityModelSet
     /// </remarks>
     private readonly Dictionary<(string Model, string Name), int> _barrelBones = [];
 
-    /// <summary>Each spinning barrel's velocity and angle, integrated across frames.</summary>
-    private readonly Dictionary<int, (float Velocity, float Angle)> _barrelSpin = [];
-
-    /// <summary>An entity's barrel velocity and angle as <c>SpinBarrel</c> last stored them, carried (B243), or null.</summary>
-    internal (float Velocity, float Angle)? BarrelSpinOf(int entityIndex) =>
-        _barrelSpin.TryGetValue(entityIndex, out (float Velocity, float Angle) spin) ? spin : null;
-
-    /// <summary>Demo time at the previous FRAME, so a frame's duration can be differenced.</summary>
-    /// <remarks>
-    /// **`gpGlobals->frametime`, which the engine has and this layer has to derive.** Clamped at
-    /// zero rather than allowed negative: frametime never is, so scrubbing BACKWARDS holds the
-    /// barrel where it is instead of unwinding it — the engine has no opinion about a case it
-    /// cannot reach, and unwinding would be ours.
-    /// </remarks>
-    private double _barrelSeconds = double.NaN;
-
-    /// <summary>
-    /// This frame's `gpGlobals->frametime` for the barrels, differenced once per bone frame (<see cref="BarrelFrame"/>) — one
-    /// value every pass of the frame reads. It was differenced after each PASS, so every pass after the world's read zero
-    /// and a minigun posed only there never turned (found by B729's later-pass test).
-    /// </summary>
-    private float _barrelFrameTime;
-
-    /// <summary>The previous frame's demo time, NaN before the second frame: what a client-side prop's creation is placed against.</summary>
-    private double _previousFrameSeconds = double.NaN;
-
-    /// <summary>The bone frame <see cref="_barrelFrameTime"/> was taken for.</summary>
-    private long _barrelBoneFrame = -1;
-
-    /// <summary>Takes the frame's barrel time at its first pass: the time since the previous frame's, once per bone frame.</summary>
-    private void BarrelFrame(double seconds)
-    {
-        if (_boneFrames.Frame == _barrelBoneFrame)
-        {
-            return;
-        }
-
-        _barrelBoneFrame = _boneFrames.Frame;
-        _previousFrameSeconds = _barrelSeconds;
-        _barrelFrameTime = double.IsNaN(_barrelSeconds) ? 0f : (float)Math.Max(seconds - _barrelSeconds, 0d);
-        _barrelSeconds = seconds;
-    }
-
-    /// <summary>Spins a minigun's barrel bone, as its own blending rules do.</summary>
+    /// <summary>Puts the barrel's angle on a minigun's `barrel` bone, as its own blending rules do.</summary>
     /// <param name="prop">The entity.</param>
     /// <param name="skinned">Its model, for the bone list.</param>
     /// <param name="posed">The pose being built.</param>
     /// <remarks>
-    /// **Per FRAME, which is TF2's arithmetic rather than a misreading.** `UpdateBarrelMovement`
-    /// steps the velocity by a literal 0.1 once per call and is reached from
-    /// `StandardBlendingRules`, so a minigun genuinely winds up faster at a higher framerate. That
-    /// is reproduced rather than corrected — a per-second rate would be our number, not the game's,
-    /// and `docs/DECISIONS.md` D89 settles which one this project wants.
+    /// `CTFMinigun::StandardBlendingRules` (`tf_weapon_minigun.cpp:1068-1091`) and, in first person,
+    /// `ViewModelAttachmentBlending` (`:1343`): both read `GetBarrelRotation`. **The demo player turns the barrel**
+    /// (<see cref="ClientEntityList.StandardBlendingRules"/>, D283); this only writes the bone.
     /// </remarks>
     private void SpinBarrel(
         SceneProp prop, PropModels.SkinnedModel skinned, SkeletonPose posed)
     {
-        // Stryker disable once : a mutant that empties the guard body leaves 'state'
-        // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
-        if (prop.Pose.MinigunState is not { } state)
+        if (prop.Pose.BarrelAngle is not { } angle || BoneNamed(skinned, prop.ModelPath, "barrel") is not (>= 0 and int bone))
         {
             return;
         }
-
-        int bone = BoneNamed(skinned, prop.ModelPath, "barrel");
-
-        if (bone < 0)
-        {
-            return;
-        }
-
-        float frame = _barrelFrameTime;
-
-        _barrelSpin.TryGetValue(prop.EntityIndex, out (float Velocity, float Angle) spin);
-
-        // **`CanHolsterWhileSpinning` is an econ ATTRIBUTE — the Tomislav's** — and this layer does
-        // not read attributes, so the ordinary 0.1 is used for every minigun. Named rather than
-        // silently assumed: a Tomislav winds up five times faster and will look slow here.
-        spin.Velocity = MinigunBarrel.Approach(
-            MinigunBarrel.TargetVelocity((MinigunState)state),
-            spin.Velocity,
-            MinigunBarrel.Acceleration(canHolsterWhileSpinning: false));
-
-        spin.Angle = MinigunBarrel.Advance(spin.Angle, spin.Velocity, frame);
-
-        _barrelSpin[prop.EntityIndex] = spin;
 
         posed.BarrelBone = bone;
-        posed.BarrelRotation = MinigunBarrel.Rotation(spin.Angle);
+        posed.BarrelRotation = MinigunBarrel.Rotation(angle);
 
-        FurthestBarrelAngle = MathF.Max(FurthestBarrelAngle, MathF.Abs(spin.Angle));
+        FurthestBarrelAngle = MathF.Max(FurthestBarrelAngle, MathF.Abs(angle));
     }
 
     /// <summary>Turns a grenade launcher's chamber, as its own blending rules do.</summary>
@@ -735,72 +598,6 @@ public sealed partial class EntityModelSet
 
         _barrelBones[key] = found;
         return found;
-    }
-
-    /// <summary>
-    /// What sequence each entity was playing at its last bone setup, where its cycle stood, that setup's demo time and the
-    /// parity it stored (B880).
-    /// </summary>
-    /// <remarks>
-    /// **`UpdateCurrent`'s job**, kept per entity for the same reason the queue is. The cycle is
-    /// remembered as well as the number because a sequence being left has to carry on from where it
-    /// was rather than restarting; the time is `m_flLayerAnimtime`, which its fade is measured from (B712). The parity is
-    /// `m_nPrevNewSequenceParity` (`c_baseanimating.cpp:1835`).
-    /// </remarks>
-    private readonly Dictionary<int, (int Sequence, float Cycle, double Seconds, int Parity, float PlaybackRate)>
-        _currentSequence = [];
-
-    /// <summary>Walks one entity's events for this frame.</summary>
-    /// <param name="prop">The entity.</param>
-    /// <param name="skinned">Its model, for the MERGED sequence list.</param>
-    /// <param name="sequence">The sequence it is playing.</param>
-    /// <param name="phase">Its cycle now, after the client's own advance.</param>
-    private void AnimationEvents(
-        SceneProp prop, PropModels.SkinnedModel skinned, int sequence, float phase)
-    {
-        // **Through the merged table, because a TF2 player model declares no events at all.** They
-        // live in the included `<class>_animations.mdl`, so asking the root model answers "none"
-        // for every player in every demo.
-        IReadOnlyList<StudioEvent> events = skinned.Events(sequence);
-
-        if (events.Count == 0)
-        {
-            return;
-        }
-
-        _eventStates.TryGetValue(
-            prop.EntityIndex, out (AnimationEventState State, int Parity) remembered);
-
-        _firedScratch.Clear();
-
-        AnimationEventState next = AnimationEventFiring.Fired(
-            events,
-            sequence,
-            remembered.State,
-            phase,
-            resetEvents: remembered.Parity != prop.Pose.ResetEventsParity,
-            into: _firedScratch);
-
-        if (_firedScratch.Count > 0 && _render.IsEnabled(LogLevel.Debug))
-        {
-            _render.LogDebug(
-                "{Message}",
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"event walk entity {prop.EntityIndex} model {prop.ModelPath} sequence {remembered.State.Sequence}->{sequence} cycle {remembered.State.PreviousCycle:0.000}->{phase:0.000} parity {remembered.Parity}->{prop.Pose.ResetEventsParity}: {_firedScratch.Count} fired"));
-        }
-
-        _eventStates[prop.EntityIndex] = (next, prop.Pose.ResetEventsParity);
-
-        foreach (StudioEvent fired in _firedScratch)
-        {
-            _fired.Add(new FiredAnimationEvent(
-                prop.EntityIndex,
-                fired,
-                (prop.Pose.X, prop.Pose.Y, prop.Pose.Z),
-                sequence,
-                phase));
-        }
     }
 
     /// <summary>The sequence and cycle an entity's skeleton was last posed at.</summary>

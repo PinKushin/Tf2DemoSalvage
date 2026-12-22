@@ -23,7 +23,16 @@ belonged in round 1.
 was every caller of the state primitive (`HierarchySetParent`, `UnlinkFromHierarchy`) in the SDK plus the engine; a
 virtual with no SDK caller is an engine entry point (`docs/findings/104-when-the-engine-judges-visibility.md`).
 
+**And on B862 (18 rounds, 2026-12-16)**: rounds 1-13 each found one more piece of client state the rebuilt
+`ClientEntityList` lost; the engine keeps it in globals a second `dem_datatables` does not touch. The method change
+came at round 14, not 5: a reflection test sorting every field of the list into carried or rebuilt
+(`ClientEntityListClientStateConformanceTests`). Rounds 15-18 were wording: each fix round's comments listed some
+members of that set, and the next round found the list incomplete.
+
 **How to apply:**
+- When the findings are "one more member of a set", stop and write the test that enumerates the whole set (reflection
+  over the fields, every caller), then fix against it.
+- In a comment or doc, point to the test that holds a set; never list its members.
 - For a rule about engine STATE (a link, a flag, a list membership), list every caller of every function that sets or
   clears it, SDK and engine, before the first design.
 - For any "which X does the engine still touch" fix, enumerate every engine path that reaches X BEFORE the first commit,

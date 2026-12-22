@@ -183,7 +183,7 @@ public sealed class CorpusRenderModeDiagnostic
             return table;
         }
 
-        // The timeline's route, baselines and the `dem_stringtables` block included (B880 review 9: this loaded none).
+        // The demo's route, baselines and the `dem_stringtables` block included (B880 review 9: this loaded none).
         EntityWalk.Apply(commands, state, decoder, table, packetLimit);
 
         return table;

@@ -237,11 +237,10 @@ public sealed class IkRuleDependencyTests
             new(
                 7,
                 "models/bots/headless_hatman.mdl",
-                ScenePropTrack.Classify("models/bots/headless_hatman.mdl"),
+                SceneMath.Classify("models/bots/headless_hatman.mdl"),
                 new ScenePose { Sequence = 0, Cycle = 0.5f, Scale = 1f },
                 null,
                 ClassName: "CHeadlessHatman",
-                ClientSideAnimated: true,
                 NoIk: noIk),
         ];
 

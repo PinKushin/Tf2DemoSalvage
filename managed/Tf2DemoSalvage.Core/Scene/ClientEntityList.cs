@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using Tf2DemoSalvage.Core.Primitives;
+using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -39,6 +41,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     private readonly List<ClientEntity> _interpolationList = [];
     private readonly List<ClientEntity> _teleportList = [];
 
+    /// <summary>`g_ClientSideAnimationList`, in its order (`c_baseanimating.cpp:149`).</summary>
+    private readonly List<ClientEntity> _clientSideAnimationList = [];
+
     /// <summary>`g_InterpolationList`, in its order.</summary>
     public IReadOnlyList<ClientEntity> InterpolationList => _interpolationList;
 
@@ -56,11 +61,305 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <summary>`cl_interp_all` (`c_baseentity.cpp:62-77`), the watcher's: an entity done interpolating stays listed.</summary>
     public bool InterpolateAll { get; set; }
 
+    /// <summary>
+    /// A player class's `GetPlayerClassData( iClass )->GetModelName()`, which only the install's class scripts answer; null
+    /// for no install, when no player is named a model (`C_TFPlayer::ValidateModelIndex`).
+    /// </summary>
+    public Func<int, string?>? ClassModel { get; init; }
+
+    /// <summary>The install's class scripts, asked per event as <see cref="ClassModel"/> is; null for none.</summary>
+    public Func<IClassAnimationScripts?>? ClassScripts { get; init; }
+
+    /// <summary>Every player's anim state memory that `DoAnimationEvent` writes: the jump, the air walk, the gestures.</summary>
+    public PlayerGestureFeed Gestures { get; } = new();
+
+    /// <summary>
+    /// `C_TEPlayerAnimEvent::PostDataUpdate` (`c_tf_player.cpp`), as `CL_FireEvents` runs it: `DoAnimationEvent` for a TF
+    /// player who is not dormant, except the stun, pass-time and CYOA PDA events, which the client plays itself.
+    /// </summary>
+    /// <param name="effect">The decoded `CTEPlayerAnimEvent`.</param>
+    /// <param name="table">The entity state as received, which `DoAnimationEvent` reads off the player.</param>
+    /// <param name="curTime">`gpGlobals->curtime` as it fires.</param>
+    /// <param name="alwaysLoser">The server's `tf_always_loser.GetBool()`, which `IsLoser()` reads.</param>
+    /// <param name="tick">The client tick it fires on, which keys a gesture's variant roll (D233).</param>
+    internal void PlayerAnimEvent(DecodedTempEntity effect, EntityStateTable table, float curTime, bool alwaysLoser, long tick = 0)
+    {
+        (int? player, int? anEvent, int data) = PlayerGestureFeed.Fields(effect);
+        if (player is not { } index || Get(index) is not { IsPlayer: true, IsDormant: false } target ||
+            anEvent is not { } which || which is >= (int)Scene.PlayerAnimEvent.StunBegin and <= (int)Scene.PlayerAnimEvent.CyoaPdaEnd)
+        {
+            return;
+        }
+
+        GestureContext context = ClientReads.PostureOf(effect, table, alwaysLoser, ClassScripts?.Invoke());
+        int restarts = Gestures.MainRestarts(index);
+
+        // The air walk as the event reads it, before the event writes anything (`tf_playeranimstate.cpp:1141`).
+        GestureContext posture = context with { InAirWalk = Gestures.InAirWalk(index) };
+        Gestures.Record(PlayerGestureFeed.EventClassName, effect, curTime, context);
+        ApplyMainRestarts(target, Gestures, restarts, curTime);
+
+        // The attack, pre-fire and post-fire events send the held weapon their gesture's own activity
+        // (`GetActiveWeapon()->SendWeaponAnim( iGestureActivity )`, `tf_playeranimstate.cpp:1012`, `:1128`, `:1252`).
+        if ((Scene.PlayerAnimEvent)which is Scene.PlayerAnimEvent.AttackPrimary or Scene.PlayerAnimEvent.AttackPre or Scene.PlayerAnimEvent.AttackPost &&
+            target.ActiveWeapon is { } held && Get(held) is { IsMinigun: true } minigun &&
+            MinigunBarrel.TargetVelocity(PlayerGestureEvent.Map((Scene.PlayerAnimEvent)which, posture)?.ActivityName) is { } spun)
+        {
+            minigun.Barrel = minigun.Barrel with { Target = spun };
+        }
+
+        if (target.AnimState is { } animState)
+        {
+            Func<string, bool>? declared = target.Model?.DeclaresActivity;
+            animState.DoAnimationEvent(
+                target,
+                (Scene.PlayerAnimEvent)which,
+                posture with { NData = data },
+                activity => TranslateActivity is { } translate && context.Holder is { } holder
+                    ? translate(holder, activity, declared)
+                    : activity,
+                tick);
+        }
+    }
+
+    /// <summary>
+    /// `CMultiPlayerAnimState::RestartMainSequence` (`multiplayer_animstate.cpp:787-795`) for each call the feed counted since
+    /// <paramref name="before"/>: `m_flAnimTime = gpGlobals->curtime`, `SetCycle( 0 )`. The feed counts the calls;
+    /// the cycle restarts as the anim state's call returns.
+    /// </summary>
+    /// <param name="player">The player.</param>
+    /// <param name="gestures">The feed that counted.</param>
+    /// <param name="before">The count before the anim state's call.</param>
+    /// <param name="curTime">`gpGlobals->curtime`.</param>
+    internal static void ApplyMainRestarts(ClientEntity player, PlayerGestureFeed gestures, int before, float curTime)
+    {
+        if (gestures.MainRestarts(player.Index) != before)
+        {
+            player.AnimTime = curTime;
+            player.Cycle[0] = 0f;
+        }
+    }
+
+    /// <summary>
+    /// `CTFPlayerAnimState::TranslateActivity` (`tf_playeranimstate.cpp:124-153`), answered by the install: the holder, the
+    /// activity, and whether the player's model declares a name. Null asks the model for the untranslated activity.
+    /// </summary>
+    public Func<GestureHolder, string, Func<string, bool>?, string>? TranslateActivity { get; init; }
+
+    /// <summary>The active weapon's `GetPlayerPoseParamList` (`tf_weaponbase.cpp:748-759`), answered by the install; null for none.</summary>
+    public Func<GestureHolder, IReadOnlyList<(string Name, float Value)>>? WeaponPoseParameters { get; init; }
+
     /// <summary>The local player's entity, `IsLocalPlayer()`: the player slot from `svc_ServerInfo`, plus one.</summary>
     public int LocalPlayer { get; set; }
 
+    /// <summary>
+    /// `cl_predict->GetInt()`: `sv_client_predict` where the server's is not -1, else the client's, which TF2 forces to 1
+    /// (`cdll_bounded_cvars.cpp:36-48`, `cdll_client_int.cpp:1645-1652`), so on wherever the server's is not 0.
+    /// </summary>
+    public bool ClientPredicts { get; set; }
+
+    /// <summary>
+    /// `CPrediction::Update` for the local player (D205, B862): asked by <see cref="RunPrediction(int, int)"/> with the tick the
+    /// demo has read through, where `PerformPrediction` would run and after the original data is restored, it answers
+    /// what prediction ran; null for no prediction (a SourceTV demo, or no map yet). It is handed the host's
+    /// own <see cref="CommandBuffer"/>, as `CL_RunPrediction` reads `cl` (engine.dll `0x180092710`, D283 group E), and
+    /// this list, whose pause and restores decide each command's frame time (B949).
+    /// </summary>
+    public Func<int, CommandBuffer, ClientEntityList, PredictedFrame?>? LocalPrediction { get; init; }
+
+    /// <summary>What the client makes of each temp entity as it fires (D283 group G); null makes nothing.</summary>
+    /// <remarks>Copied with the list: what it made is this client's state, and a checkpoint keeps it.</remarks>
+    public ITempEntityReceiver? TempEntities { get; init; }
+
+    /// <summary>The sounds the client's entities make each frame (D283 group G), copied with the list; null makes none.</summary>
+    public IClientSounds? ClientSounds { get; init; }
+
+    /// <summary>The decals the client holds (D283 group G), copied with the list; null keeps none.</summary>
+    public IClientFrameStep? ClientDecals { get; init; }
+
+    /// <summary>
+    /// The install's model facts as the client has them loaded: what the attribute provision and vision step reads (D283
+    /// group G). Asked, not held, since the install can arrive after the demo; null before one.
+    /// </summary>
+    public Func<IModelFacts?>? Install { get; init; }
+
+    /// <summary>
+    /// The watcher's own cvars, read when the client reads them — `tf_spectate_pyrovision` at each render's
+    /// `UpdateLocalPlayerVisionFlags` (`c_tf_player.cpp:8080-8087`); null for defaults.
+    /// </summary>
+    public Func<string, string?>? ClientConVars { get; init; }
+
+    /// <summary>The entities whose `OnDataChanged` this frame runs, in <see cref="ProcessOnDataChangedEvents"/>'s order.</summary>
+    /// <returns>The queued entities.</returns>
+    public IEnumerable<ClientEntity> QueuedDataChanges()
+    {
+        foreach (ClientEntity entity in _entities.Values)
+        {
+            if (entity.DataChangeEventQueued)
+            {
+                yield return entity;
+            }
+        }
+    }
+
+    /// <summary>`gpGlobals->interval_per_tick`.</summary>
+    public float IntervalPerTick { get; set; } = (float)SceneMath.Tf2TickInterval;
+
+    /// <summary>`gpGlobals->maxClients`: `cl.m_nMaxClients`, which `CClientState::ProcessServerInfo` takes from the message.</summary>
+    public int MaxClients { get; set; }
+
+    /// <summary>The `m_fFlags` list the demo was written with (<see cref="PlayerFlagLayout.For"/>), from the list's schema.</summary>
+    public PlayerFlagLayout FlagLayout { get; set; } = PlayerFlagLayout.Current;
+
+    /// <summary>`gpGlobals->interpolation_amount`: the fraction of the next tick the frame has reached (finding 118).</summary>
+    public float InterpolationFraction { get; set; }
+
+    /// <summary>
+    /// The local player's `pl.v_angle`: what `CDemoPlayer::InterpolateViewpoint` last handed `SetLocalViewAngles`
+    /// (finding 68), relative to his move parent; <see cref="LocalEyeAngles"/> turns it into the world.
+    /// </summary>
+    public (float Pitch, float Yaw, float Roll) LocalViewAngles { get; set; }
+
+    /// <summary>`cl.viewangles` (engine.dll `0x18053f4e4`), what `engine->GetViewAngles` answers: set by <see cref="SetView"/> and <see cref="SetEngineViewAngles"/>.</summary>
+    private (float Pitch, float Yaw, float Roll) _engineViewAngles;
+
+    /// <summary>
+    /// `CPrediction::SetViewOrigin` and `SetViewAngles` (`prediction.cpp:1837-1847`, `:1870-1878`), which
+    /// `CDemoPlayer::InterpolateViewpoint` calls every frame it has a view (engine.dll `0x180072180`): the local player's
+    /// origin and network origin become the view's, his angles and network angles the view angles
+    /// (`C_BasePlayer::SetViewAngles`, `c_baseplayer.cpp:706-710`), and both histories are reset at the frame's `curtime`
+    /// (`interpolatedvar.h:740-752`), so the next interpolation draws him at the view whatever prediction latched (B862).
+    /// </summary>
+    /// <param name="origin">The interpolated view origin.</param>
+    /// <param name="angles">The interpolated view angles.</param>
+    /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
+    public void SetView((float X, float Y, float Z) origin, (float Pitch, float Yaw, float Roll) angles, float curtime)
+    {
+        // `cl.viewangles` takes the angles `SetViewAngles` was handed (engine.dll `0x1800729ab-0x1800729c1`).
+        _engineViewAngles = angles;
+        if (Get(LocalPlayer) is not { } local)
+        {
+            return;
+        }
+
+        local.Origin[0] = local.NetworkOrigin[0] = origin.X;
+        local.Origin[1] = local.NetworkOrigin[1] = origin.Y;
+        local.Origin[2] = local.NetworkOrigin[2] = origin.Z;
+        local.OriginWatcher.Reset(curtime, local.Origin);
+        local.Angles[0] = local.NetworkAngles[0] = angles.Pitch;
+        local.Angles[1] = local.NetworkAngles[1] = angles.Yaw;
+        local.Angles[2] = local.NetworkAngles[2] = angles.Roll;
+        local.WatcherOf(local.Angles)?.Reset(curtime, local.Angles);
+    }
+
+    /// <summary>
+    /// `cl.viewangles` written without a view: by an absolute `svc_FixAngle` (engine.dll `0x1801f9360`), by `svc_ServerInfo`'s
+    /// clear (`0x1800a1be0`), or by the host's copy for a first list (<see cref="TakeClientState"/> for a later one). The
+    /// packet's own player update then reads it (`c_baseplayer.cpp:868`) until the next <see cref="SetView"/>.
+    /// </summary>
+    /// <param name="angles">`cl.viewangles`.</param>
+    public void SetEngineViewAngles((float Pitch, float Yaw, float Roll) angles) => _engineViewAngles = angles;
+
+    /// <summary>
+    /// Takes over what the engine keeps outside the entity list when a second `dem_datatables` replaces it: the
+    /// demo player's `dem_datatables` case only parses the block (engine.dll `0x180072ee0`, *decompiled*, Fable). That is
+    /// every member here standing for an engine global: `CClientState`'s `cl.viewangles` and `last_command_ack`;
+    /// `CPrediction`'s `m_bOldCLPredictValue`, `m_nCommandsPredicted`, `m_nServerCommandsAcknowledged`,
+    /// `m_bPreviousAckHadErrors` and what this port keeps of `m_EntsWithPredictionErrorsInLastAck` (`prediction.h:130-148`);
+    /// vstdlib's stream; and the usercmd ring, which holds `cmd->hasbeenpredicted`. The rest is the list's own or set by the
+    /// host (`gpGlobals->framecount` among them); `ClientEntityListClientStateConformanceTests` holds that partition.
+    /// </summary>
+    /// <param name="previous">The list being replaced.</param>
+    public void TakeClientState(ClientEntityList previous)
+    {
+        System.ArgumentNullException.ThrowIfNull(previous);
+        _engineViewAngles = previous._engineViewAngles;
+        LastCommandAck = previous.LastCommandAck;
+        _oldClientPredicts = previous._oldClientPredicts;
+        _commandsPredicted = previous._commandsPredicted;
+        _serverCommandsAcknowledged = previous._serverCommandsAcknowledged;
+        _previousAckHadErrors = previous._previousAckHadErrors;
+        _observing = previous._observing;
+        _errorTickBase = previous._errorTickBase;
+        RandomStream = previous.RandomStream;
+        Input = previous.Input;
+    }
+
+    /// <summary>
+    /// `CBasePlayer::EyeAngles()` (`baseplayer_shared.cpp:303-321`), pitch and yaw: `pl.v_angle` without a move parent; with
+    /// one, `MatrixAngles( ConcatTransforms( pMoveParent->EntityToWorldTransform(), AngleMatrix( pl.v_angle ) ) )`.
+    /// </summary>
+    /// <param name="local">The local player.</param>
+    /// <returns>His eyes in the world.</returns>
+    internal (float Pitch, float Yaw) LocalEyeAngles(ClientEntity local)
+    {
+        (float pitch, float yaw, float _) = EyeAngles(local, LocalViewAngles);
+        return (pitch, yaw);
+    }
+
+    /// <summary>
+    /// `CBasePlayer::EyeAngles()` (`baseplayer_shared.cpp:303-321`) on a given `pl.v_angle`, roll included: the angles
+    /// themselves without a move parent, else `MatrixAngles( ConcatTransforms( pMoveParent->EntityToWorldTransform(),
+    /// AngleMatrix( pl.v_angle ) ) )`.
+    /// </summary>
+    /// <param name="local">The local player.</param>
+    /// <param name="viewAngles">His `pl.v_angle`.</param>
+    /// <returns>His eyes in the world.</returns>
+    public static (float Pitch, float Yaw, float Roll) EyeAngles(ClientEntity local, (float Pitch, float Yaw, float Roll) viewAngles)
+    {
+        ArgumentNullException.ThrowIfNull(local);
+        if (local.MoveParent is not { } parent)
+        {
+            return viewAngles;
+        }
+
+        Span<float> parentFrame = stackalloc float[ValveMatrix.Length];
+        Span<float> eyes = stackalloc float[ValveMatrix.Length];
+        Span<float> world = stackalloc float[ValveMatrix.Length];
+        parent.EntityToWorld(parentFrame);
+        ValveMatrix.AngleMatrix(viewAngles.Pitch, viewAngles.Yaw, viewAngles.Roll, eyes);
+        ValveMatrix.ConcatTransforms(parentFrame, eyes, world);
+        return ValveMatrix.MatrixAngles(world);
+    }
+
+    /// <summary>`C_TFPlayer::EyeAngles()` (`c_tf_player.cpp:7280-7290`): the local player's <see cref="LocalEyeAngles"/> outside a kill cam, anyone else's `m_angEyeAngles`.</summary>
+    private (float Pitch, float Yaw) EyeAnglesOf(ClientEntity entity) =>
+        entity.Index == LocalPlayer ? LocalEyeAngles(entity) : (entity.EyeAngles[0], entity.EyeAngles[1]);
+
+    /// <summary>
+    /// A player where the host draws him and with the eyes it sees through (D283 step 6, group A players, step 5): his
+    /// interpolated origin, `GetAbsOrigin()`, and <see cref="EyeAnglesOf"/>, which `CalcInEyeCamView` reads
+    /// (`c_baseplayer.cpp:1755-1756`).
+    /// </summary>
+    /// <param name="player">The player, whose other fields are kept.</param>
+    /// <returns>The player placed, or unchanged when the list holds no entity at his index.</returns>
+    public ScenePlayer Placed(ScenePlayer player)
+    {
+        if (Get(player.EntityIndex) is not { } entity)
+        {
+            return player;
+        }
+
+        (float pitch, float yaw) = EyeAnglesOf(entity);
+        return player with { X = entity.Origin[0], Y = entity.Origin[1], Z = entity.Origin[2], EyePitch = pitch, EyeYaw = yaw };
+    }
+
     /// <summary>Every entity held.</summary>
-    internal IEnumerable<ClientEntity> All => _entities.Values;
+    public IEnumerable<ClientEntity> All => _entities.Values;
+
+    /// <summary>
+    /// Every client animation event this host frame fired, in the order the engine calls `FireEvent` (D283 group G): the
+    /// walks of <see cref="Simulate"/>, and a gesture cut off or finished. The host clears it as a frame starts.
+    /// </summary>
+    public IReadOnlyList<(ClientEntity Entity, StudioEvent Event)> FiredEvents => _fired;
+
+    private readonly List<(ClientEntity Entity, StudioEvent Event)> _fired = [];
+
+    /// <summary>What one entity's walk crossed; reused.</summary>
+    private readonly List<StudioEvent> _crossed = [];
+
+    /// <summary>A new host frame: the last one's events were its own.</summary>
+    internal void ForgetFiredEvents() => _fired.Clear();
 
     /// <summary>A new entity at an index, replacing any there (`DATA_UPDATE_CREATED`).</summary>
     /// <param name="index">The entity index.</param>
@@ -69,7 +368,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     public ClientEntity Create(int index, bool animating = false)
     {
         Remove(index);
-        ClientEntity entity = new(index, animating);
+        ClientEntity entity = new(index, animating) { Fired = _fired };
         _entities[index] = entity;
         return entity;
     }
@@ -83,21 +382,74 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     {
         if (_entities.Remove(index, out ClientEntity? entity))
         {
+            // `~C_SceneEntity` → `UnloadScene` (`c_sceneentity.cpp:64-68`): the actors' events of it cleared.
+            entity.Scene?.Unload(this);
+
+            // `CWeaponMedigun::UpdateOnRemove` and its destructor (`tf_weapon_medigun.cpp:459-483`, `:232-256`).
+            entity.Medigun?.Removed(this);
+            CritBoostRemoved(entity);
             UnlinkFromHierarchy(entity);
             RemoveFromInterpolationList(entity);
             RemoveFromTeleportList(entity);
+            RemoveFromClientSideAnimationList(entity);
         }
+    }
+
+    /// <summary>
+    /// A deletion's half of the crit boosts (<see cref="CritBoostGlow"/>): a player's `RemoveAllCond` ends his effect and
+    /// removes the demo charge with the rest (B906), and a deleted weapon releases the effect on it.
+    /// </summary>
+    private void CritBoostRemoved(ClientEntity entity)
+    {
+        if (entity.IsPlayer)
+        {
+            entity.CritGlow?.Removed(FrameTick, CritBoosts);
+
+            if (entity.SharedConditions.Has(PlayerConditions.CritBoostedDemoCharge))
+            {
+                CritBoosts.Add(new ChargeCritEdge(FrameTick, entity.Index, Added: false, (entity.Origin[0], entity.Origin[1], entity.Origin[2])));
+            }
+        }
+        else if (entity.IsTfWeapon)
+        {
+            foreach (ClientEntity player in _entities.Values)
+            {
+                player.CritGlow?.WeaponRemoved(entity.Index, FrameTick);
+            }
+        }
+    }
+
+    /// <summary>
+    /// `RemoveFromClientSideAnimationList`'s list half (`c_baseanimating.cpp:6329-6357`): the last entry moves into the
+    /// removed one's slot (`FastRemove`).
+    /// </summary>
+    private void RemoveFromClientSideAnimationList(ClientEntity entity)
+    {
+        if (!entity.IsOnClientSideAnimationList)
+        {
+            return;
+        }
+
+        entity.IsOnClientSideAnimationList = false;
+        int slot = _clientSideAnimationList.IndexOf(entity);
+        _clientSideAnimationList[slot] = _clientSideAnimationList[^1];
+        _clientSideAnimationList.RemoveAt(_clientSideAnimationList.Count - 1);
     }
 
     /// <summary>`PreDataUpdate` (`c_baseentity.cpp:2149-2200`), with `OnPreDataChanged` (`:3303-3307`).</summary>
     /// <param name="entity">The entity about to be written.</param>
     /// <param name="created">`DATA_UPDATE_CREATED`.</param>
-    public static void PreDataUpdate(ClientEntity entity, bool created)
+    /// <param name="curtime">`gpGlobals->curtime` as the packet is read, which a player's `SharedThink` compares with.</param>
+    public static void PreDataUpdate(ClientEntity entity, bool created, float curtime = 0f)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
-        // `C_BaseAnimating::PreDataUpdate` keeps the cycle before the base restores it (`c_baseanimating.cpp:4644-4664`).
+        // `C_BaseAnimating::PreDataUpdate` keeps the cycle, sequence, controllers and pose parameters before the base restores
+        // them (`c_baseanimating.cpp:4644-4664`).
         entity.OldCycle = entity.Cycle[0];
+        entity.OldSequence = entity.Sequence;
+        entity.EncodedControllers.CopyTo(entity.OldEncodedControllers, 0);
+        entity.PoseParameters.CopyTo(entity.OldPoseParameters, 0);
 
         // `AddDataChangeEvent` (`cdll_client_int.cpp:2020-2041`) queues once per entity until `ProcessOnDataChangedEvents`,
         // and only a queuing call runs `OnPreDataChanged` (`c_baseentity.cpp:2153-2157`).
@@ -106,7 +458,21 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             entity.DataChangeEventQueued = true;
             entity.OldMoveParent = entity.NetworkMoveParent;
             entity.OldParentAttachment = entity.ParentAttachment;
+
+            // `C_BaseAnimating::OnPreDataChanged` (`c_baseanimating.cpp:4756-4761`).
+            entity.LastClientSideFrameReset = entity.ClientSideFrameReset;
+
+            // `C_TFPlayer::OnPreDataChanged` (`c_tf_player.cpp:4390-4393`).
+            entity.PrevTauntYaw = entity.TauntYaw;
+            entity.PrevTauntItem = (entity.ActiveTauntSlot, entity.TauntItemDefIndex);
+
+            // `CTFPlayerShared::OnPreDataChanged` (`tf_player_shared.cpp:1424`).
+            entity.OldMovementStunParity = entity.MovementStunParity;
+            entity.SharedThinkTime = curtime;
         }
+
+        // "DATA_UPDATE_CREATED always overrides DATA_UPDATE_CHANGED." (`cdll_client_int.cpp:2028-2030`)
+        entity.DataChangeEventCreated |= created;
 
         if (!created)
         {
@@ -122,18 +488,531 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         entity.OldSimulationTime = entity.SimulationTime;
         entity.OldInterpolationFrame = entity.InterpolationFrame;
         entity.OldShouldDraw = entity.ShouldDraw;
+
+        // `C_SceneEntity::PreDataUpdate`, after the base (`c_sceneentity.cpp:364-369`).
+        entity.Scene?.PreDataUpdate();
     }
 
     /// <summary>
     /// `ProcessOnDataChangedEvents` (`cdll_client_int.cpp:2051-2067`), from `OnRenderStart` (`:2194`): the queue empties,
-    /// so each entity's next packet runs `OnPreDataChanged` again. `OnDataChanged` itself is not ported here.
+    /// so each entity's next packet runs `OnPreDataChanged` again. Of `OnDataChanged`: the base's visibility on creation,
+    /// `C_BaseAnimating`'s interpolation half, and a grenade's creation half after it (<see cref="ProjectileKind.Grenade"/>).
     /// </summary>
-    public void ProcessOnDataChangedEvents()
+    /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
+    /// <param name="received">A player as his fields now stand (`DemoHost`), which a crit boost asks about; null for none.</param>
+    public void ProcessOnDataChangedEvents(float curtime, Func<ClientEntity, ScenePlayer?>? received = null)
     {
         foreach (ClientEntity entity in _entities.Values)
         {
+            if (!entity.DataChangeEventQueued)
+            {
+                continue;
+            }
+
+            bool created = entity.DataChangeEventCreated;
+            if (created)
+            {
+                entity.Created = (curtime, entity.NetworkOrigin[0], entity.NetworkOrigin[1], entity.NetworkOrigin[2]);
+            }
+
+            // `C_TFProjectile_Arrow::OnDataChanged` replaces the rocket's and calls no base: on creation it only joins the
+            // think list (`c_tf_projectile_arrow.cpp:63-70`); the healing bolt's and the grappling hook's call it (`:209`, `:215`).
+            if (entity.Arrow != ArrowFamily.None)
+            {
+                entity.ThinksAlways |= created;
+                entity.DataChangeEventQueued = false;
+                entity.DataChangeEventCreated = false;
+                continue;
+            }
+
+            // `C_BaseEntity::OnDataChanged` (`c_baseentity.cpp`, after `CreateShadow`): `UpdateVisibility` on creation.
+            if (created)
+            {
+                UpdateVisibility(entity);
+            }
+
+            if (entity.IsAnimating)
+            {
+                AnimatingOnDataChanged(entity, created, curtime);
+            }
+
+            // `C_BasePlayer::OnDataChanged` and `C_BaseViewModel::OnDataChanged` make them eligible before the base
+            // (`c_baseplayer.cpp:1017-1020`, `c_baseviewmodel.cpp:484`), whose `CheckInitPredictable` follows (`:3312`).
+            if ((entity.IsPlayer && entity.Index == LocalPlayer) || entity.IsViewModel)
+            {
+                entity.PredictionEligible = true;
+            }
+
+            CheckInitPredictable(entity);
+
+            // `CTFWeaponBase::OnDataChanged`, after the base: `if ( GetPredictable() && !ShouldPredict() )
+            // ShutdownPredictable()` (`tf_weaponbase.cpp:3509-3512`, `c_baseentity.cpp:4547-4556`), an owner no longer his.
+            if (entity.IsTfWeapon && entity.Predictable && entity.WeaponOwner != LocalPlayer)
+            {
+                ShutdownPredictable(entity);
+            }
+
+            if (entity.IsMinigun)
+            {
+                MinigunDataChanged(entity, created);
+            }
+
+            // `C_TFPlayer::OnDataChanged`, after the base, on an update that is not the creation (`c_tf_player.cpp:4455-4458`).
+            if (!created && entity.IsPlayer && entity.PrevTauntItem != (entity.ActiveTauntSlot, entity.TauntItemDefIndex))
+            {
+                UpdateTauntItem(entity);
+            }
+
+            // `m_Shared.OnDataChanged()`, after that branch closes, so the creation runs it too (`c_tf_player.cpp:4589`): inside
+            // `if ( !IsHLTV() )` (`:4557`), which is false only for SourceTV's own local player (`c_baseplayer.cpp:527-530`).
+            if (entity.IsPlayer)
+            {
+                StunDataChanged(entity, curtime);
+                ConditionsDataChanged(entity, received);
+            }
+
+            if (created && entity.Projectile is ProjectileKind.Grenade or ProjectileKind.Pipebomb)
+            {
+                // `C_TFWeaponBaseGrenadeProj::OnDataChanged` (`tf_weaponbase_grenadeproj.cpp:179-199`): the origin only.
+                SeedSpawnHistory(entity, curtime, rotation: false);
+
+                // `C_TFGrenadePipebombProjectile::OnDataChanged`, after the base (`tf_weapon_grenade_pipebomb.cpp:246`).
+                if (entity.Projectile == ProjectileKind.Pipebomb)
+                {
+                    entity.ProjectileSpawnTime = curtime;
+                }
+            }
+
             entity.DataChangeEventQueued = false;
+            entity.DataChangeEventCreated = false;
         }
+    }
+
+    /// <summary>
+    /// What `CTFMinigun::OnDataChanged` (`tf_weapon_minigun.cpp:1124-1146`) does to the barrel: its base's `WeaponReset` on
+    /// a moved `m_bResetParity` (`tf_weaponbase.cpp:3520-3523`), then `WeaponSoundUpdate`'s stop of an idle gun still
+    /// turning, which only a gun with spin sounds takes (`:1383-1402`).
+    /// </summary>
+    /// <param name="minigun">The weapon.</param>
+    /// <param name="created">Whether this update created it.</param>
+    /// <remarks>
+    /// **The local player's own winds here with his state.** The server sends him none of his events, and `WindUp` and
+    /// `WindDown` (`:757-795`, `:855-894`), which send the STAND activities whatever his posture, are prediction's, which
+    /// this port refuses: both move `m_iWeaponState` across `AC_STATE_IDLE`, so the received state says the same a ping
+    /// later. Created already firing, his next predicted shot sends `STAND_PRIMARYFIRE`.
+    /// </remarks>
+    private void MinigunDataChanged(ClientEntity minigun, bool created)
+    {
+        if (minigun.ResetParity != minigun.OldResetParity)
+        {
+            minigun.Barrel = default;
+            minigun.OldResetParity = minigun.ResetParity;
+        }
+
+        int state = minigun.Weapon.WeaponState;
+        bool wound = state > MinigunBarrel.Idle;
+        if (minigun.WeaponOwner == LocalPlayer && wound != minigun.PrevMinigunState > MinigunBarrel.Idle && (!created || state == MinigunBarrel.Firing))
+        {
+            minigun.Barrel = minigun.Barrel with { Target = wound ? MinigunBarrel.FullSpinVelocity : 0f };
+        }
+
+        minigun.PrevMinigunState = state;
+        if (!wound && minigun.Barrel is { Velocity: > 0f, Target: > 0f } && WeaponAttribute(minigun, "minigun_no_spin_sounds") != 1)
+        {
+            minigun.Barrel = minigun.Barrel with { Target = 0f };
+        }
+    }
+
+    /// <summary>
+    /// What `StandardBlendingRules` keeps on an entity, once a frame after the events, for everything drawn:
+    /// `SetSequence( 0 )` on a sequence the model lacks (`c_baseanimating.cpp:1967-1970`), and `CTFMinigun`'s own
+    /// `UpdateBarrelMovement` (`tf_weapon_minigun.cpp:1068-1074`). The predicting recorder's own barrel is turned by his
+    /// commands (<see cref="TurnHeldBarrel"/>).
+    /// </summary>
+    /// <param name="frameTime">`gpGlobals->frametime`.</param>
+    /// <remarks>
+    /// *Interpolated:* the engine calls it as it sets the entity's bones up, so one drawn and out of view stands still
+    /// there. Here it runs, because what a view drew is not the demo's (as <see cref="ClientEntity.KeepBoneState"/>).
+    /// </remarks>
+    public void StandardBlendingRules(float frameTime)
+    {
+        foreach (ClientEntity entity in _entities.Values)
+        {
+            if (!(entity.HasRenderHandle || entity.IsViewModel))
+            {
+                continue;
+            }
+
+            if (entity.Model is { SequenceCount: > 0 and int count } && (entity.Sequence == -1 || entity.Sequence >= count))
+            {
+                // `SetSequence` to a different number (`c_baseanimating.cpp:5304-5313`).
+                entity.Sequence = 0;
+                if (entity.ClientSideAnimation)
+                {
+                    ClientSideAnimationChanged(entity);
+                }
+            }
+
+            if (entity.IsMinigun && !(entity.Predictable && entity.WeaponOwner == LocalPlayer))
+            {
+                UpdateBarrelMovement(entity, frameTime);
+            }
+        }
+    }
+
+    /// <summary>
+    /// `CTFMinigun::ItemPreFrame` (`tf_weapon_minigun.cpp:1196-1200`), which `C_BasePlayer::PreThink` reaches for the active
+    /// weapon once a command, from `m_flNextAttack` on (`baseplayer_shared.cpp:161-195`); only a command's first prediction
+    /// turns it (`:1098-1101`).
+    /// </summary>
+    private void TurnHeldBarrel(ClientEntity local, PredictedCommand command)
+    {
+        if (local.ActiveWeapon is { } held && Get(held) is { IsMinigun: true } minigun &&
+            command.ChangeTime(IntervalPerTick) >= local.PlayerNetworked.NextAttack)
+        {
+            UpdateBarrelMovement(minigun, command.Paused ? 0f : IntervalPerTick);
+        }
+    }
+
+    private void UpdateBarrelMovement(ClientEntity minigun, float frameTime)
+    {
+        BarrelSpin spin = minigun.Barrel;
+#pragma warning disable S1244 // Valve's own exact compare: `if ( m_flBarrelCurrentVelocity != m_flBarrelTargetVelocity )` (`:1103`).
+        bool fast = spin.Velocity != spin.Target && WeaponAttribute(minigun, "mod_minigun_can_holster_while_spinning") != 0;
+#pragma warning restore S1244
+        minigun.Barrel = MinigunBarrel.Step(spin, fast, frameTime);
+    }
+
+    /// <summary>`CALL_ATTRIB_HOOK_INT` on a weapon from 0: its item's own, then its owner's list; 0 without an install.</summary>
+    private int WeaponAttribute(ClientEntity weapon, string attributeClass)
+    {
+        if (Install?.Invoke() is not { } install)
+        {
+            return 0;
+        }
+
+        AttributeSource[] sources =
+        [
+            new(weapon.Item?.DefinitionIndex, weapon.Item?.Wire, null),
+            new(null, null, weapon.WeaponOwner is { } owner ? Get(owner)?.OwnAttributes : null),
+        ];
+
+        return (int)MathF.Round(install.AttributeHook(attributeClass, 0f, sources), MidpointRounding.ToEven);
+    }
+    /// <summary>
+    /// `CTFPlayerShared::OnDataChanged`'s stun half (`tf_player_shared.cpp:1440-1450`): when the parity moved, the fade and
+    /// the end are stamped from this curtime, a control stun's end 1.5 s later (`CONTROL_STUN_ANIM_TIME`,
+    /// `tf_player_shared.h:202`) while its animation has not begun, and `UpdateLegacyStunSystem` mirrors the networked amount
+    /// and flags into the active stun (`:7458-7463`).
+    /// </summary>
+    /// <param name="player">The player updated.</param>
+    /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
+    /// <remarks>
+    /// ponytail: `m_iStunAnimState` is taken as `STUN_ANIM_NONE`. The animation state machine that moves it, and that
+    /// rewrites the end as the stun animation finishes (`tf_playeranimstate.cpp:673-716`), is not ported (B961).
+    /// </remarks>
+    internal static void StunDataChanged(ClientEntity player, float curtime)
+    {
+        const float ControlStunAnimTime = 1.5f;
+        const int StunControls = 1 << 1;
+
+        // Unsent is the zeroed entity's 0.
+        if ((player.OldMovementStunParity ?? 0) == (player.MovementStunParity ?? 0))
+        {
+            return;
+        }
+
+        // `m_flStunFade`, read only by the stun animation (`tf_playeranimstate.cpp:693`), which is not ported.
+        float fade = curtime + (player.MovementStunTime ?? 0f);
+        bool controlStunned = player.StunIndex >= 0 && player.Conditions.Has(PlayerConditions.Stunned) &&
+            (player.StunFlags & StunControls) != 0;
+        float end = fade + (controlStunned ? ControlStunAnimTime : 0f);
+        player.ActiveStun = (end, player.MovementStunAmount ?? 0, player.StunFlags);
+    }
+
+    /// <summary>
+    /// The rest of `CTFPlayerShared::OnDataChanged` (`tf_player_shared.cpp:1452-1500`) for what the effects on a player hang
+    /// off: `SyncConditions` against the conditions held before the frame's first packet, `OnDisguiseChanged`, then
+    /// `InvisibilityThink`'s safety net. `CreateOverhealEffect` reads every condition as all of the words left them, so the
+    /// order of the hooks inside one frame does not show.
+    /// </summary>
+    /// <param name="player">The player updated.</param>
+    /// <param name="received">The player as his fields now stand.</param>
+    private void ConditionsDataChanged(ClientEntity player, Func<ClientEntity, ScenePlayer?>? received)
+    {
+        PlayerConditions was = player.SharedConditions;
+        PlayerConditions landed = PlayerConditions.Received(was, player.Conditions, player.SentConditions);
+        PlayerConditions now = landed;
+        bool local = player.Index == LocalPlayer;
+
+        if (local)
+        {
+            // Run in `OnPreDataChanged`, on the player as the frame before left him, which the glow keeps.
+            player.ChargeGlow ??= new LocalChargeGlow();
+            player.ChargeGlow.Think(player.SharedThinkTime);
+        }
+
+        // `OnConditionAdded`/`OnConditionRemoved` for 35 (`:1618`, `:1908`), as the data lands (B906).
+        bool charging = landed.Has(PlayerConditions.CritBoostedDemoCharge);
+        if (charging != was.Has(PlayerConditions.CritBoostedDemoCharge))
+        {
+            CritBoosts.Add(new ChargeCritEdge(FrameTick, player.Index, charging, (player.Origin[0], player.Origin[1], player.Origin[2])));
+        }
+
+        // `m_nOldDisguiseClass != GetDisguiseClass() || m_nOldDisguiseTeam != GetDisguiseTeam()` (`:1476`).
+        (int Class, int Team) disguise = (player.DisguiseClass, player.DisguiseTeam ?? 0);
+        bool updates = OverhealEffects.Updates(was, now) || disguise != player.SharedDisguise;
+
+        // `InvisibilityThink` (`:7979-7988`): "shouldn't happen", a player not a spy who is cloaked is uncloaked here, which
+        // `OnRemoveStealthed` hears (`:7123`). Until his class arrives he is taken for no class.
+        if (player.PlayerClass is not (0 or LoserState.Spy) && now.Has(PlayerConditions.Stealthed))
+        {
+            now = now with { Cond = now.Cond & ~(1 << PlayerConditions.Stealthed) };
+            updates = true;
+        }
+
+        if (updates && !local)
+        {
+            // `C_BaseEntity::InSameTeam` (`c_baseentity.cpp:3910`): on nobody's team with no local player.
+            bool sameTeam = Get(LocalPlayer) is { } watcher && watcher.Team == player.Team;
+            player.Overheal ??= new OverhealEffects();
+            player.Overheal.Update(player.Index, OverhealEffects.ShownTeam(player, now, sameTeam), FrameTick);
+        }
+
+        player.CritGlow ??= new CritBoostGlow();
+        player.CritGlow.DataChanged(
+            new CritBoostUpdate(
+                was, landed, now, player.HolsterAnimTime, player.SharedThinkTime, FrameTick, local, Get(LocalPlayer)?.Team ?? 0),
+            player,
+            received,
+            CritRules,
+            CritBoosts);
+
+        player.SharedConditions = now;
+        player.SentConditions = player.Conditions;
+        player.SharedDisguise = disguise;
+    }
+
+    /// <summary>
+    /// `C_TFPlayer::UpdateTauntItem` (`c_tf_player.cpp:4899-4926`) with `ParseSharedTauntDataFromEconItemView`'s turn
+    /// acceleration (`tf_player_shared.cpp:13176-13181`), the one value the anim state reads: a view `Init` from
+    /// `m_iTauntItemDefIndex` while `m_nActiveTauntSlot` is `LOADOUT_POSITION_INVALID`, an absent attribute reading 0. A
+    /// loadout slot names the GC inventory's item, which no demo carries, and an invalidated view parses nothing: both keep
+    /// the previous value, as a view left as it was re-parses to the same one.
+    /// </summary>
+    /// <param name="player">The player whose taunt item changed.</param>
+    private void UpdateTauntItem(ClientEntity player)
+    {
+        const int LoadoutPositionInvalid = -1;
+        const int InvalidItemDefIndex = 65535;
+
+        if (player.ActiveTauntSlot == LoadoutPositionInvalid && player.TauntItemDefIndex != InvalidItemDefIndex)
+        {
+            int raw = ItemDefinitionAttribute?.Invoke(player.TauntItemDefIndex, "taunt turn acceleration time") ?? 0;
+            player.TauntTurnAccelerationTime = BitConverter.Int32BitsToSingle(raw);
+        }
+    }
+
+    /// <summary>
+    /// `CClientThinkList::PerformThinkFunctions`, from `SimulateEntities` before any `Simulate` (`cdll_client_int.cpp:2005`):
+    /// every entity at `CLIENT_THINK_ALWAYS`, dormant or not (`client_thinklist.cpp:186-220`, `:266-300`). The only thinkers
+    /// ported are the arrows; the grappling hook's think is its rope (`c_tf_projectile_arrow.cpp:273-276`), not drawn here.
+    /// </summary>
+    /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
+    /// <param name="frameTime">The frame's `gpGlobals->frametime`, which a scene's clock advances by.</param>
+    /// <param name="tick">The frame's whole tick, which an overhead icon a think adds is made at.</param>
+    public void PerformThinkFunctions(float curtime, float frameTime = 0f, int tick = 0)
+    {
+        foreach (ClientEntity entity in _entities.Values)
+        {
+            if (entity.ThinksAlways && entity.Arrow == ArrowFamily.Arrow)
+            {
+                ArrowThink(entity, curtime);
+            }
+
+            // A player's `ClientThink` for his overhead icons, dormant or not (`c_tf_player.cpp:6109-6111`, B765).
+            entity.Overhead?.Think(entity.OverheadInputs, tick);
+
+            // `C_SceneEntity::ClientThink`, at `CLIENT_THINK_ALWAYS` from its creation (`c_sceneentity.cpp:317`, `:995-998`).
+            entity.Scene?.DoThink(this, frameTime);
+
+            // `CWeaponMedigun::ClientThink` (`tf_weapon_medigun.cpp:2274-2349`), at `CLIENT_THINK_ALWAYS` while its
+            // `OnDataChanged` keeps it there.
+            entity.Medigun?.Think(this);
+        }
+    }
+
+    /// <summary>What the mediguns' sound patches did (<see cref="ClientMedigun"/>), handed by the host.</summary>
+    public MedigunSoundFeed MedigunSounds { get; set; } = new();
+
+    /// <summary>What the crit boosts left outside any player (<see cref="CritBoostGlow"/>), handed by the host.</summary>
+    public CritBoostFeed CritBoosts { get; set; } = new();
+
+    /// <summary>What the install answers of a player's active weapon for his crit boost; nothing by default.</summary>
+    public CritWeaponRules CritRules { get; init; }
+
+    /// <summary>The playback tick of the frame running, which a medigun's sound act and a crit boost are stamped with; set by the host.</summary>
+    public int FrameTick { get; set; }
+
+    /// <summary>What each scene file holds, by the name the `Scenes` table gives it; null when the scenes cannot be read.</summary>
+    public Func<string, SceneTaunt?>? ScenePlans { get; init; }
+
+    /// <summary>
+    /// `CEconItemView::FindAttribute` on a view `Init` from a definition alone: the named attribute's 32 raw bits, or null when
+    /// the definition does not carry it or no item schema is loaded.
+    /// </summary>
+    public Func<int, string, int?>? ItemDefinitionAttribute { get; init; }
+
+    /// <summary>`NEAR_MISS_THRESHOLD` (`c_tf_projectile_arrow.cpp:36`).</summary>
+    private const float NearMissThreshold = 120f;
+
+    /// <summary>
+    /// `C_TFProjectile_Arrow::ClientThink` (`c_tf_projectile_arrow.cpp:98-140`) for a networked arrow, which is never bone
+    /// attached (`AttachEntityToBone`'s callers are client-created arrows only), so the `m_pAttachedTo` branch never runs.
+    /// Not ported: the crit trail's particles. A stopped think still finishes this call, as the engine's does.
+    /// </summary>
+    private void ArrowThink(ClientEntity arrow, float curtime)
+    {
+        if (!arrow.NearMiss && curtime > arrow.NextNearMissCheck)
+        {
+            CheckNearMiss(arrow);
+            arrow.NextNearMissCheck = curtime + 0.05f;
+        }
+
+        if (arrow.IsDormant && (arrow.Effects & ClientEntity.NoDrawEffect) == 0)
+        {
+            SetEffects(arrow, arrow.Effects | ClientEntity.NoDrawEffect);
+        }
+    }
+
+    /// <summary>`CheckNearMiss` (`:146-158`): a stationary arrow settles the check; a near miss also stops the think.</summary>
+    private void CheckNearMiss(ClientEntity arrow)
+    {
+        if (arrow.MoveType == MoveTypeNone)
+        {
+            arrow.NearMiss = true;
+            return;
+        }
+
+        if (PerformNearMiss(arrow))
+        {
+            arrow.ThinksAlways = false;
+            arrow.NearMiss = true;
+        }
+    }
+
+    /// <summary>`MOVETYPE_NONE`.</summary>
+    private const int MoveTypeNone = 0;
+
+    /// <summary>
+    /// `UTIL_BPerformNearMiss` (`cdll_util.cpp:1327-1378`), its answer: both outcomes of its trace return true, so the trace
+    /// only chooses whether the near-miss sound plays, which is not ported. A networked arrow is never parented (the server
+    /// parents only the grappling hook, `tf_projectile_arrow.cpp:1436`), nor is a player, so each origin is its abs origin.
+    /// </summary>
+    private bool PerformNearMiss(ClientEntity arrow)
+    {
+        // `!pLocalPlayer || !pLocalPlayer->IsAlive()`; `IsAlive` is `m_lifeState == LIFE_ALIVE`.
+        if (Get(LocalPlayer) is not { IsPlayer: true } local || local.LifeState != 0 || local.Team == arrow.Team)
+        {
+            return false;
+        }
+
+        // `AngleVectors( GetAbsAngles(), &forward )` (`mathlib_base.cpp`), and the point 200 units ahead.
+        float pitch = float.DegreesToRadians(arrow.Angles[0]);
+        float yaw = float.DegreesToRadians(arrow.Angles[1]);
+        (float sp, float cp) = MathF.SinCos(pitch);
+        (float sy, float cy) = MathF.SinCos(yaw);
+        float[] forward = [cp * cy, cp * sy, -sp];
+        float[] from = arrow.Origin;
+        float[] player = local.Origin;
+        float[] to = [from[0] + (forward[0] * 200f), from[1] + (forward[1] * 200f), from[2] + (forward[2] * 200f)];
+
+        // Moving away: stop checking.
+        if (DistanceSquared(to, player) > DistanceSquared(from, player))
+        {
+            return true;
+        }
+
+        // `CalcClosestPointOnLineSegment` (`mathlib_base.cpp`): `CalcClosestPointToLineT`, clamped to the segment.
+        float[] direction = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+        float divisor = Dot(direction, direction);
+        float t = divisor < 0.00001f ? 0f : (Dot(direction, player) - Dot(direction, from)) / divisor;
+        t = Math.Clamp(t, 0f, 1f);
+        float[] closest = [from[0] + (direction[0] * t), from[1] + (direction[1] * t), from[2] + (direction[2] * t)];
+        return MathF.Sqrt(DistanceSquared(player, closest)) <= NearMissThreshold;
+    }
+
+    private static float Dot(float[] a, float[] b) => (a[0] * b[0]) + (a[1] * b[1]) + (a[2] * b[2]);
+
+    private static float DistanceSquared(float[] a, float[] b)
+    {
+        float x = a[0] - b[0];
+        float y = a[1] - b[1];
+        float z = a[2] - b[2];
+        return (x * x) + (y * y) + (z * z);
+    }
+
+    /// <summary>
+    /// `C_BaseAnimating::OnDataChanged` (`c_baseanimating.cpp:4968-5060`), its interpolation half: `ResetLatched` on creation
+    /// (`:5004-5006`; the model-changed half never fires, `ValidateModelIndex` having already set the model), then a
+    /// client-side entity's flipped `m_bClientSideFrameReset` runs `ResetClientsideFrame`, `SetCycle( 0 )` (`:5022-5029`,
+    /// `c_baseanimating.h:348`). Not ported: the ragdoll and restored-sequence branches, whose entities the client builds.
+    /// </summary>
+    private static void AnimatingOnDataChanged(ClientEntity entity, bool created, float curtime)
+    {
+        if (created)
+        {
+            ResetLatched(entity, curtime);
+        }
+
+        if (entity.ClientSideAnimation && entity.ClientSideFrameReset != entity.LastClientSideFrameReset)
+        {
+            entity.Cycle[0] = 0f;
+        }
+    }
+
+    /// <summary>
+    /// The creation half of `C_TFBaseRocket::PostDataUpdate` (`tf_weaponbase_rocket.cpp:187-216`), the same in
+    /// `C_TFBaseProjectile` (`tf_projectile_base.cpp:257-286`), and of `C_TFWeaponBaseGrenadeProj::OnDataChanged` without the
+    /// rotation: the histories cleared, an origin a second back by `m_vInitialVelocity`, then the current one. The rotation
+    /// takes the current angles twice, both stamped a second back (`:263`, `:269`).
+    /// </summary>
+    private static void SeedSpawnHistory(ClientEntity entity, float curtime, bool rotation)
+    {
+        float changeTime = LastSimulationChangeTime(entity, curtime);
+        InterpolatedVar origin = entity.WatcherOf(entity.Origin)!;
+        InterpolatedVar angles = entity.WatcherOf(entity.Angles)!;
+        origin.ClearHistory();
+        if (rotation)
+        {
+            angles.ClearHistory();
+        }
+
+        float[] behind = new float[3];
+        for (int axis = 0; axis < 3; axis++)
+        {
+            behind[axis] = entity.Origin[axis] - entity.InitialVelocity[axis];
+        }
+
+        origin.AddToHead(changeTime - 1f, behind, flushNewer: false);
+        if (rotation)
+        {
+            angles.AddToHead(changeTime - 1f, entity.Angles, flushNewer: false);
+        }
+
+        origin.AddToHead(changeTime, entity.Origin, flushNewer: false);
+        if (rotation)
+        {
+            angles.AddToHead(changeTime - 1f, entity.Angles, flushNewer: false);
+        }
+    }
+
+    /// <summary>`GetLastChangeTime( LATCH_SIMULATION_VAR )` (`c_baseentity.cpp:5964-5992`): the simulation time, or curtime for none.</summary>
+    private static float LastSimulationChangeTime(ClientEntity entity, float curtime)
+    {
+#pragma warning disable S1244 // Valve's own exact compare: `if ( st == 0.0f )` (`:5982`).
+        return entity.SimulationTime == 0f ? curtime : entity.SimulationTime;
+#pragma warning restore S1244
     }
 
     /// <summary>
@@ -166,12 +1045,13 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         bool originChanged = !entity.OldOrigin.AsSpan().SequenceEqual(entity.Origin);
         bool anglesChanged = !entity.OldAngles.AsSpan().SequenceEqual(entity.Angles);
 
-        if (animTimeChanged)
+        // A predictable only stores the last networked value; prediction latches it (`:2578-2598`).
+        if (animTimeChanged && !entity.Predictable)
         {
             OnLatchInterpolatedVariables(entity, ClientEntity.LatchAnimationVar, clock);
         }
 
-        if (originChanged || anglesChanged || simTimeChanged)
+        if ((originChanged || anglesChanged || simTimeChanged) && !entity.Predictable)
         {
             OnLatchInterpolatedVariables(entity, ClientEntity.LatchSimulationVar, clock);
         }
@@ -179,18 +1059,16 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         // `HierarchySetParent( m_hNetworkMoveParent )` (`:2604`), after the latch: the latch saw the previous links.
         HierarchySetParent(entity, entity.ResolvedMoveParent is { } parent ? Get(parent) : null);
 
-        // `ValidateModelIndex` (`:2609`): `SetModelPointer` runs `OnNewModel`, then `UpdateVisibility`, when the model changes
-        // (`:1782-1792`).
-        if (!string.Equals(entity.ModelPath, entity.LoadedModelPath, StringComparison.Ordinal))
-        {
-            OnNewModel(entity, clock.CurTime);
-            UpdateVisibility(entity);
-        }
+        // `ValidateModelIndex` (`:2609`).
+        SetModelPointer(entity, clock.CurTime);
 
         if (created)
         {
             ResetLatched(entity, clock.CurTime);
         }
+
+        // `CheckInitPredictable( "PostDataUpdate" )` (`:2622`), after the latch above saw it unpredictable (B959).
+        CheckInitPredictable(entity);
 
         if (entity.Teleported || entity.IsNoInterpolationFrame)
         {
@@ -207,6 +1085,62 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         {
             AnimatingPostDataUpdate(entity, clock.CurTime);
         }
+
+        // `C_BasePlayer::PostDataUpdate`, after the base: the local player's rotation is the engine's view angles
+        // (`c_baseplayer.cpp:865-883`), before `PostNetworkDataReceived` saves the original, and on creation his
+        // `pl.v_angle` too (`:871`).
+        if (entity.IsPlayer && entity.Index == LocalPlayer)
+        {
+            if (created)
+            {
+                LocalViewAngles = _engineViewAngles;
+            }
+
+            SetLocalAngles(entity, _engineViewAngles);
+
+            // `if ( !m_bWasFreezeFraming && GetObserverMode() == OBS_MODE_FREEZECAM )` (`:885-888`).
+            entity.FreezeFrameStart = entity.InFreezeCam ? entity.FreezeFrameStart ?? clock.CurTime : null;
+        }
+
+        // Its tail, every player: "If we are updated while paused, allow the player origin to be snapped by the server"
+        // (`c_baseplayer.cpp:957-961`; B949), on `IsPaused()` or a changed `m_ubInterpolationFrame` as the update found it
+        // (`bForceEFNoInterp`, `:843`). The teleport list does not cover the second: a later packet in the same frame copies
+        // the counter forward, and `ProcessTeleportList` then drops him without a reset (`c_baseentity.cpp:3067-3079`).
+        if (entity.IsPlayer && (EnginePaused || entity.IsNoInterpolationFrame))
+        {
+            ResetLatched(entity, clock.CurTime);
+        }
+
+        // `C_BaseViewModel::PostDataUpdate` latches its animation variables after the base, predictable or not
+        // (`c_baseviewmodel.cpp:488-492`).
+        if (entity.IsViewModel)
+        {
+            OnLatchInterpolatedVariables(entity, ClientEntity.LatchAnimationVar, clock);
+        }
+
+        // The rocket's and base projectile's own `PostDataUpdate`, after `BaseClass::PostDataUpdate` (`:189`, `:259`).
+        if (created && entity.Projectile is ProjectileKind.Rocket or ProjectileKind.BaseProjectile)
+        {
+            SeedSpawnHistory(entity, clock.CurTime, rotation: true);
+        }
+
+        // `C_SceneEntity::PostDataUpdate`, after the base (`c_sceneentity.cpp:260-361`).
+        entity.Scene?.PostDataUpdate(this, created, ScenePlans, clock.CurTime);
+    }
+
+    /// <summary>
+    /// `C_BaseEntity::SetModelPointer` (`c_baseentity.cpp:1782-1792`) of <see cref="ClientEntity.ModelPath"/>: when the model
+    /// changes, `OnNewModel`, then `UpdateVisibility`.
+    /// </summary>
+    /// <param name="entity">The entity, its path already the one to hold.</param>
+    /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
+    internal void SetModelPointer(ClientEntity entity, float curtime)
+    {
+        if (!string.Equals(entity.ModelPath, entity.LoadedModelPath, StringComparison.Ordinal))
+        {
+            OnNewModel(entity, curtime);
+            UpdateVisibility(entity);
+        }
     }
 
     /// <summary>
@@ -218,8 +1152,24 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </remarks>
     private void OnNewModel(ClientEntity entity, float curtime)
     {
+        AnimatingOnNewModel(entity, curtime);
+
+        // `C_TFPlayer::OnNewModel` after `BaseClass::OnNewModel()` (`c_tf_player.cpp:5345-5361`).
+        entity.AnimState?.OnNewModel(entity, Gestures);
+    }
+
+    private void AnimatingOnNewModel(ClientEntity entity, float curtime)
+    {
         entity.LoadedModelPath = entity.ModelPath;
-        entity.Model = entity.ModelPath is { } path ? modelFacts?.Invoke(path) : null;
+
+        // `CTFMinigun::OnNewModel` (`tf_weapon_minigun.cpp:1052-1060`); zero already for anything else.
+        entity.Barrel = default;
+
+        // `m_SequenceTransitioner.RemoveAll()` (`c_baseanimating.cpp:1026`), header or not.
+        entity.Transitions.Clear();
+
+        // "" is the NULL model (`SetModelByIndex` of an index no table holds), which has no studio header to read.
+        entity.Model = entity.ModelPath is { Length: > 0 } path ? modelFacts?.Invoke(path) : null;
 
         // `C_BaseAnimatingOverlay::OnNewModel` after the base, header or not: "Clear out animation layers", the live
         // values only (`c_baseanimatingoverlay.cpp:554-566`, `C_AnimationLayer::Reset`, `client/animationlayer.h:64-76`).
@@ -290,23 +1240,37 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     }
 
     /// <summary>`C_BaseAnimating::PostDataUpdate` after the base (`c_baseanimating.cpp:4685-4750`), its interpolation half.</summary>
-    private static void AnimatingPostDataUpdate(ClientEntity entity, float curtime)
+    private void AnimatingPostDataUpdate(ClientEntity entity, float curtime)
     {
         // `AddToClientSideAnimationList` and `RemoveFromClientSideAnimationList` (`:6316-6364`) each act only on a
-        // change of membership, then `UpdateRelevantInterpolatedVars`.
+        // change of membership; a join computes the entry's flags, then each runs `UpdateRelevantInterpolatedVars`.
         if (entity.ClientSideAnimation)
         {
             entity.Cycle[0] = entity.OldCycle;
             if (!entity.IsOnClientSideAnimationList)
             {
                 entity.IsOnClientSideAnimationList = true;
+                _clientSideAnimationList.Add(entity);
+                ClientSideAnimationChanged(entity);
                 UpdateRelevantInterpolatedVars(entity);
             }
         }
         else if (entity.IsOnClientSideAnimationList)
         {
-            entity.IsOnClientSideAnimationList = false;
+            RemoveFromClientSideAnimationList(entity);
             UpdateRelevantInterpolatedVars(entity);
+        }
+
+        // "Cycle change? Then re-render" (`:4697-4735`): the flags again when the sequence, a pose parameter or a
+        // controller differs from what `PreDataUpdate` kept.
+#pragma warning disable S1244 // Valve's own exact compares (`:4701`, `:4711`, `:4721`).
+        bool animationChanged = entity.OldCycle != entity.Cycle[0] ||
+            !entity.OldEncodedControllers.AsSpan().SequenceEqual(entity.EncodedControllers) ||
+            !entity.OldPoseParameters.AsSpan().SequenceEqual(entity.PoseParameters);
+#pragma warning restore S1244
+        if ((animationChanged || entity.OldSequence != entity.Sequence) && entity.ClientSideAnimation)
+        {
+            ClientSideAnimationChanged(entity);
         }
 
         // "reset prev cycle if new sequence", unless the model is a static prop or there is no header (`:4737-4749`).
@@ -334,6 +1298,794 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             Interpolate(entity, clock, interpolate, lastTimeStamp);
         }
     }
+
+    /// <summary>
+    /// The frame TF2 draws while its demo is paused (B399, B944): `InterpolateServerEntities` with `s_bInterpolate` false
+    /// (`c_baseentity.cpp:3226-3229`) runs `BaseInterpolatePart1`'s `MoveToLastReceivedPosition( false )` on each entity of
+    /// the interpolation list (`:2843-2849`, `:3020-3027`), which then draws at its last received origin and angles; every
+    /// other interpolated value keeps the last frame's. Held while the viewer is paused and given back by
+    /// <see cref="ReleasePaused"/> before the next frame runs, so the viewer's pause changes nothing played (D279). The
+    /// engine's frame also takes each entity off the list, which this leaves, for the same reason.
+    /// </summary>
+    public void HoldPaused()
+    {
+        if (_pausedHold is not null)
+        {
+            return;
+        }
+
+        _pausedHold = [];
+        foreach (ClientEntity entity in _interpolationList)
+        {
+            _pausedHold.Add((entity, [.. entity.Origin], [.. entity.Angles]));
+            entity.MoveToLastReceivedPosition(false);
+        }
+    }
+
+    /// <summary>Gives back what <see cref="HoldPaused"/> moved; nothing when nothing is held.</summary>
+    /// <returns>Whether anything was held.</returns>
+    public bool ReleasePaused()
+    {
+        if (_pausedHold is not { } held)
+        {
+            return false;
+        }
+
+        foreach ((ClientEntity entity, float[] origin, float[] angles) in held)
+        {
+            origin.CopyTo(entity.Origin, 0);
+            angles.CopyTo(entity.Angles, 0);
+        }
+
+        _pausedHold = null;
+        return true;
+    }
+
+    /// <summary>Whether the entities stand as <see cref="HoldPaused"/> put them.</summary>
+    internal bool HoldsPaused => _pausedHold is not null;
+
+    /// <summary>The origins and angles <see cref="HoldPaused"/> moved, or null when nothing is held.</summary>
+    private List<(ClientEntity Entity, float[] Origin, float[] Angles)>? _pausedHold;
+
+    /// <summary>
+    /// What `CPrediction::Update` leaves on the local player (D205, B862): each command's origin latched at its `curtime`
+    /// as `RunSimulation` latches it (`prediction.cpp:1195-1282`), the final predicted time (`:1650-1653`), and the velocity
+    /// `FinishMove` wrote, which `EstimateAbsVelocity` reads.
+    /// </summary>
+    /// <param name="tick">The whole tick the demo has read through, which <see cref="LocalPrediction"/> is asked with.</param>
+    /// <param name="tickCount">
+    /// `gpGlobals->tickcount`, which his simulation guard compares (`c_baseplayer.cpp:2351-2355`) and prediction never sets
+    /// (<see cref="DemoHost.TickCount"/>).
+    /// </param>
+    /// <remarks>
+    /// First the reset an acknowledgement with errors asks for (<see cref="PostNetworkDataReceived"/>).
+    /// **Not ported:** `CheckError`'s own `ResetLatched` from `NotePredictionError` (`prediction.cpp:128-200`,
+    /// `c_baseplayer.cpp:2641-2660`), and the frames the port declines (<c>RecorderPrediction</c>), which latch nothing where
+    /// the engine would have predicted. Only his origin is set from the command; every other latched variable, his and every
+    /// other predictable's, keeps its networked value, as the restore leaves it for what this port does not predict.
+    /// </remarks>
+    public void RunPrediction(int tick, int tickCount) => RunPrediction(tick, tickCount, null);
+
+    /// <summary>
+    /// <see cref="RunPrediction(int, int)"/> with the frame's prediction asked of <paramref name="predict"/>, after the original
+    /// data is restored (`prediction.cpp:1781-1784`) and before `ComputeFirstCommandToExecute` spends the acknowledgement
+    /// its `skipahead` is counted from, so it reads what the packet left on every predictable.
+    /// </summary>
+    /// <param name="predict">The frame's prediction; null, or a null answer, when the port declines to run it.</param>
+    /// <remarks>Every call is at tick count 0, so a second call is a second pass at the same tick.</remarks>
+    internal void RunPrediction(Func<PredictedFrame?>? predict) => RunPrediction(0, 0, predict ?? NoPrediction);
+
+    /// <summary>
+    /// The commands whose landing this frame's prediction ran for the first time (<see cref="PredictedCommand.Landing"/>),
+    /// oldest first: the local player's landing sounds. Empty in a frame that ran no prediction, a skip's.
+    /// </summary>
+    public IReadOnlyList<PredictedCommand> Landings => _landingsFrame == FrameCount ? _landings : [];
+
+    private readonly List<PredictedCommand> _landings = [];
+
+    /// <summary>
+    /// The local player's `m_vecVelocity` and whether `GetGroundEntity()` holds one, as this frame's prediction left them
+    /// on him, or as the packet left them where none ran; null with no local player.
+    /// </summary>
+    public PredictedMotion? LocalMotion =>
+        Get(LocalPlayer) is { } local
+            ? new PredictedMotion((local.Velocity[0], local.Velocity[1], local.Velocity[2]), local.GroundEntity is not null)
+            : null;
+
+    /// <summary>The <see cref="FrameCount"/> <see cref="_landings"/> was predicted in.</summary>
+    private int _landingsFrame;
+
+    /// <summary>The ask that declines, so a null one given to the test form never reaches <see cref="LocalPrediction"/>.</summary>
+    private static readonly Func<PredictedFrame?> NoPrediction = () => null;
+
+    /// <summary>
+    /// Both forms: <paramref name="predict"/> when given, else <see cref="LocalPrediction"/> asked with
+    /// <paramref name="tick"/>. No delegate is held on the list: a checkpoint shares delegates (`StateCopy.Immutable`), so
+    /// one closed over this list would ask a resumed copy's prediction of the list it was copied from.
+    /// </summary>
+    private void RunPrediction(int tick, int tickCount, Func<PredictedFrame?>? predict)
+    {
+        _landings.Clear();
+        _landingsFrame = FrameCount;
+        if (Get(LocalPlayer) is not { } local)
+        {
+            return;
+        }
+
+        // "Always using current view angles no matter what" (`prediction.cpp:1750-1754`); with `cl_predict` off, his
+        // `pl.v_angle` as well, and nothing more (`:1761-1768`).
+        SetLocalAngles(local, _engineViewAngles);
+        if (!ClientPredicts)
+        {
+            LocalViewAngles = _engineViewAngles;
+            return;
+        }
+
+        // Nothing asks whether he is predictable (`:1742-1788`, `:1570-1698`): the pass runs for whatever is, and
+        // `Perform` decides whether a command reaches him (B958).
+
+        // Prediction starts from what the packet left, never from an interpolated value (`:1454-1455`, `:1476-1478`,
+        // `:1781-1784`): for a field this port does not simulate, the original data and every predicted frame agree.
+        foreach (ClientEntity entity in All)
+        {
+            if (!entity.Predictable)
+            {
+                continue;
+            }
+
+            foreach (VarMapEntry entry in entity.Vars)
+            {
+                entry.Original?.CopyTo(entry.Data, 0);
+            }
+        }
+
+        // The copied fields: `RestoreOriginalEntityState` (`:1781-1784`), then `ComputeFirstCommandToExecute`'s restore.
+        // The engine skips the first without a new world update (`received_new_world_update`, `:1716-1726`), where the second
+        // always restores a whole slot, so the order of the two decides nothing; and here every acknowledgement comes with
+        // one (`PostNetworkDataReceived` runs only at the end of an entity update), so the flag decides no branch either.
+        RestorePredictedFrame(-1);
+        PredictedFrame? frame = predict is null ? LocalPrediction?.Invoke(tick, Input, this) : predict();
+        int skip = FirstCommandToExecute(local, frame?.Outstanding ?? 0);
+
+        // `PerformPrediction` returns false when its `i`, `1 + skipahead`, starts past `MULTIPLAYER_BACKUP` (`:1692-1695`),
+        // which only the shift's skip can, after an acknowledgement that went back; its loop runs nothing, and `_Update`
+        // returns before the view angles (`:1787-1788`).
+        if (skip + 1 > CommandBuffer.MultiplayerBackup)
+        {
+            return;
+        }
+
+        if (frame is { Commands.Count: > 0 } predicted)
+        {
+            Perform(local, predicted, skip, tickCount);
+        }
+
+        // "Overwrite predicted angles with the actual view angles" (`:1790-1791`), whether or not a command ran.
+        SetLocalAngles(local, _engineViewAngles);
+    }
+
+    /// <summary>
+    /// `PerformPrediction`'s loop (`prediction.cpp:1611-1679`) from <paramref name="skip"/>, at <paramref name="tickCount"/>,
+    /// the `gpGlobals->tickcount` his simulation guard compares, which prediction never changes.
+    /// </summary>
+    private void Perform(ClientEntity local, PredictedFrame predicted, int skip, int tickCount)
+    {
+        // Before he is predictable his command reaches him only through a predictable carried on him: its
+        // `PhysicsSimulate` simulates its move parent first (`physics_main_shared.cpp:1794-1797`), and his
+        // `m_nSimulationTick` guard (`c_baseplayer.cpp:2351-2355`), which `RunSimulation` resets only on predictables
+        // (`prediction.cpp:1213-1220`), lets one command through a tick, across every pass at that tick (B958). Of the three
+        // kinds this port predicts, only a TF weapon has a move parent, and it is its owner.
+        bool reachesHim = local.Predictable;
+        if (!reachesHim)
+        {
+            foreach (ClientEntity entity in All)
+            {
+                reachesHim |= entity.Predictable && entity.MoveParent == local;
+            }
+        }
+
+        // `PerformPrediction`'s loop (`:1611-1679`): command `i` from `1 + skipahead`, its results in slot `i − 1`, and none
+        // past the outgoing command (`:1617-1618`).
+        for (int index = 0; index < predicted.Commands.Count && index < predicted.Outstanding; index++)
+        {
+            // A skipped command is never visited: his state stays the slot the restore put back (`:1455`, `:1478`). A run
+            // command's is what it left, which this port holds as that command's recorded motion: `FinishMove` writes it to
+            // both origins (`prediction.cpp:710`, `:721`).
+            if (index < skip)
+            {
+                continue;
+            }
+
+            // `curtime` is his tick base as the command starts (`:1635`). While he is predictable that is the recorded one,
+            // since every pass restores him; before, nothing restores him, so it is where his networked one and the commands
+            // that reached him left it.
+            PredictedCommand command = local.Predictable
+                ? predicted.Commands[index]
+                : predicted.Commands[index] with { TickBase = local.TickBase, CurTime = null };
+            float changeTime = command.ChangeTime(IntervalPerTick);
+
+            // `RunSimulation` resets the guard on every predictable for each command (`:1213-1220`), him included once he
+            // is one; his `PhysicsSimulate` then runs only where it does not hold the tick (`c_baseplayer.cpp:2351-2355`).
+            // Only his guard is held: the port simulates no other entity through `PhysicsSimulate`.
+            if (local.Predictable)
+            {
+                local.SimulationTick = -1;
+            }
+
+            bool runsHim = reachesHim && local.SimulationTick != tickCount;
+            if (runsHim)
+            {
+                local.SimulationTick = tickCount;
+
+                // ponytail: his origin is the command's recorded result, which assumes the commands before it ran from his
+                // restored state. Before he is predictable that holds only for the first command to reach him; a later
+                // one (a later tick in the same window, with a skip) runs from where the earlier left him. Movement run on
+                // the host replaces the recorded result with group G step 3b+3c, before group G merges.
+                (local.Origin[0], local.Origin[1], local.Origin[2]) = command.Origin;
+                (local.NetworkOrigin[0], local.NetworkOrigin[1], local.NetworkOrigin[2]) = command.Origin;
+                local.Velocity[0] = command.Velocity.X;
+                local.Velocity[1] = command.Velocity.Y;
+                local.Velocity[2] = command.Velocity.Z;
+
+                // The move's `SetGroundEntity` into the predicted `m_hGroundEntity` (`c_baseplayer.cpp:405`).
+                if (command.OnGround is { } grounded)
+                {
+                    local.GroundEntity = ClientReads.PredictedGround(local.GroundEntity, grounded);
+                }
+
+                // His `PhysicsSimulate` runs the command (`RunCommand`, `prediction.cpp:882-980`) at its curtime, its
+                // effects only the first time it is predicted (`:1208`, `:1632`, `:1675`).
+                bool first = command.Sequence is not { } sequence || !Input.HasBeenPredicted(sequence);
+                if (first)
+                {
+                    TurnHeldBarrel(local, command);
+                }
+
+                CommandSimulation?.Invoke(this, command, first);
+
+                // `PlayStepSound` plays in prediction only `IsFirstTimePredicted` (`baseplayer_shared.cpp:673-676`).
+                if (first && command.Landing is not null)
+                {
+                    _landings.Add(command);
+                }
+            }
+
+            // `cmd->hasbeenpredicted = true` for every walked command, whether it reached him or not (`:1675`).
+            if (command.Sequence is { } predictedNow)
+            {
+                Input.MarkPredicted(predictedNow, command.Paused);
+            }
+
+            ClientFrameClock latch = new(changeTime, IntervalPerTick, changeTime);
+
+            // Every predictable, him first (`:1223-1277`); only a player-simulated one is skipped, and only a beam is
+            // (`beam_shared.cpp:570`), which this list does not hold.
+            if (local.Predictable)
+            {
+                OnLatchInterpolatedVariables(local, ClientEntity.LatchSimulationVar | ClientEntity.LatchAnimationVar, latch, omitLastNetworked: true);
+            }
+
+            foreach (ClientEntity entity in All)
+            {
+                if (entity.Predictable && entity != local)
+                {
+                    OnLatchInterpolatedVariables(
+                        entity, ClientEntity.LatchSimulationVar | ClientEntity.LatchAnimationVar, latch, omitLastNetworked: true);
+                }
+            }
+
+            // `RunCommand` advances his tick base (`:975-978`), only where it ran.
+            if (runsHim)
+            {
+                local.TickBase = command.TickBaseAfter;
+            }
+
+            // `StorePredictionResults( i − 1 )` (`:1646`), then `m_nCommandsPredicted = i` (`:1648`).
+            foreach (ClientEntity entity in All)
+            {
+                if (entity.Predictable)
+                {
+                    entity.StorePredicted(index);
+                }
+            }
+
+            _commandsPredicted = index + 1;
+
+            // `m_nFinalPredictedTick = m_nTickBase` at the outgoing command (`:1650-1653`): his tick base after it, one tick
+            // past the time it ran at, or at it when it ran paused (`if ( gpGlobals->frametime > 0 ) m_nTickBase++`,
+            // `:975-978`; B949), or where his networked one stands when no command reached him (B958); none when the loop
+            // stops short.
+            if (index == predicted.Outstanding - 1)
+            {
+                local.FinalPredictedTime = local.TickBase * IntervalPerTick;
+            }
+        }
+    }
+
+    /// <summary>`SetLocalAngles` on <paramref name="entity"/>'s `m_angRotation`.</summary>
+    private static void SetLocalAngles(ClientEntity entity, (float Pitch, float Yaw, float Roll) angles) =>
+        (entity.Angles[0], entity.Angles[1], entity.Angles[2]) = angles;
+
+    /// <summary>
+    /// Where this client's vstdlib stream is (`random.h:17-115`), which a predicted crit roll reseeds only when its seed
+    /// changes (`tf_weaponbase.cpp:1685-1689`). One per client and never restored by prediction, as the engine's global is;
+    /// on the list so two hosts sharing one weapon machine each keep their own (B862).
+    /// </summary>
+    public RandomStreamPosition RandomStream { get; set; }
+
+    /// <summary>
+    /// `last_command_ack` (`CClientState`, engine.dll offset `0x8c7c`); 0 until a packet that carried the entity update ends.
+    /// Client state, so a list built for a new schema takes it over (<see cref="TakeClientState"/>) and `svc_ServerInfo`
+    /// clears it (`0x1800a1be0`, *decompiled*).
+    /// </summary>
+    public int LastCommandAck { get; set; }
+
+    /// <summary>`m_bPreviousAckHadErrors` (`prediction.cpp:435`, `:474`).</summary>
+    private bool _previousAckHadErrors;
+
+    /// <summary>`pLocalPlayer->GetObserverTarget() != nullptr` as of that packet, which keeps the reset to the erring entity (`:1508`).</summary>
+    private bool _observing;
+
+    /// <summary>The networked tick base of the packet the errors came in, whose time the reset is stamped at (`:1505`).</summary>
+    private int _errorTickBase;
+
+    /// <summary>
+    /// `CClientState::PacketEnd` (engine.dll `0x1801f9010`) for a packet that carried the entity update, into
+    /// `CPrediction::PostNetworkDataReceived` (`prediction.cpp:415-560`): `command_ack − last_command_ack` commands
+    /// acknowledged, and where that is above 0 the local player's networked state checked against the state his prediction
+    /// left after the newest of them (`C_BaseEntity::PostNetworkDataReceived`, `c_baseentity.cpp:4666-4717`). A component of
+    /// `m_vecNetworkOrigin` more than `2 / 32` off, or of `m_vecVelocity` more than 0.5 (`:487`, `:498`, `:519`;
+    /// `predictioncopy.cpp:900-934`), is an error, which the next <see cref="RunPrediction(int, int)"/> answers.
+    /// </summary>
+    /// <param name="commandAck">`command_ack`: the packet's acknowledged sequence (`CClientState::PacketStart`, `0x1801f9070`).</param>
+    /// <param name="origin">His networked `m_vecOrigin`.</param>
+    /// <param name="velocity">His networked `m_vecVelocity`.</param>
+    /// <param name="tickBase">His networked `m_nTickBase`.</param>
+    /// <param name="observing">Whether he has an observer target.</param>
+    /// <remarks>
+    /// The count is added to `m_nServerCommandsAcknowledged`, and the check reads that sum's slot whatever filled it: an
+    /// acknowledgement past the commands last predicted is compared with what an earlier frame, or `InitPredictable`, left.
+    /// **Not ported:** every other `PC_NETWORKED_ONLY` field the engine compares (B946), because this port predicts only the
+    /// origin and velocity; and `CheckError`'s view smoothing (`prediction.cpp:128-200`, `NotePredictionError`), which a demo
+    /// never shows.
+    /// </remarks>
+    public void PostNetworkDataReceived(
+        int commandAck, (float X, float Y, float Z) origin, (float X, float Y, float Z) velocity, int tickBase, bool observing = false)
+    {
+        int acknowledged = commandAck - LastCommandAck;
+        LastCommandAck = commandAck;
+        _serverCommandsAcknowledged += acknowledged;
+
+        // Each acknowledgement starts clean (`prediction.cpp:435-437`): a second packet before the next `_Update` replaces
+        // the first's errors with its own.
+        _previousAckHadErrors = false;
+
+        // His networked `m_nTickBase` came with the packet (`c_baseplayer.cpp:403`; B949), so the original holds it.
+        if (Get(LocalPlayer) is { } received)
+        {
+            received.TickBase = tickBase;
+        }
+
+        // Each predictable's `PostNetworkDataReceived` first saves its data as the original (`c_baseentity.cpp:4675`).
+        if (ClientPredicts)
+        {
+            foreach (ClientEntity entity in All)
+            {
+                if (!entity.Predictable)
+                {
+                    continue;
+                }
+
+                foreach (VarMapEntry entry in entity.Vars)
+                {
+                    entry.Original ??= new float[entry.Data.Length];
+                    entry.Data.CopyTo(entry.Original, 0);
+                }
+
+                entity.OriginalPredicted = entity.SavePredictedSlot();
+            }
+        }
+
+        if (Get(LocalPlayer) is not { } local)
+        {
+            return;
+        }
+
+        // The slot is the sum's (`c_baseentity.cpp:4694`), whatever last filled it.
+        if (ClientPredicts && _serverCommandsAcknowledged > 0 && local.Predictable &&
+            local.PredictedFrame(_serverCommandsAcknowledged - 1) is { } slot &&
+            (Differs(slot.NetworkOrigin, origin, CoordTolerance) || Differs(slot.Velocity, velocity, VelocityTolerance) ||
+             slot.TickBase != tickBase))
+        {
+            _previousAckHadErrors = true;
+            _observing = observing;
+            _errorTickBase = tickBase;
+        }
+
+        // `cl_predict` changed since the last acknowledgement: turned on, `ReinitPredictables` (`prediction.cpp:578-590`,
+        // `:250-270`); either way both counts zeroed.
+        if (ClientPredicts != (_oldClientPredicts ?? ClientPredicts))
+        {
+            if (ClientPredicts)
+            {
+                foreach (ClientEntity entity in All)
+                {
+                    CheckInitPredictable(entity);
+                }
+            }
+
+            _commandsPredicted = 0;
+            _serverCommandsAcknowledged = 0;
+        }
+
+        _oldClientPredicts = ClientPredicts;
+    }
+
+    /// <summary>
+    /// `m_bOldCLPredictValue` (`prediction.cpp:590`); null until the first acknowledgement, where `CPrediction::Init`'s
+    /// `cl_predict` (`:116`) is the value then.
+    /// </summary>
+    private bool? _oldClientPredicts;
+
+    /// <summary>
+    /// `CPrediction::PreEntityPacketReceived`, from `CL_PreprocessEntities` (engine.dll `0x1800881c0`) before a DELTA packet's
+    /// entities are read (`ProcessPacketEntities`, `0x1801f9620`; a full packet calls `OnReceivedUncompressedPacket`
+    /// instead): with `cl_predict` off, `ShutdownPredictables` (`prediction.cpp:304-310`, `:204-244`). Each predictable's
+    /// `ShutdownPredictable` (`c_baseentity.cpp:4547-4556`) drops its predicted frames and `SetPredictable( false )`; its
+    /// interpolation history is kept, and the network latches it again from this packet on. With it on, each predictable's
+    /// `PreEntityPacketReceived( command_ack − last_command_ack )` (`c_baseentity.cpp:4613-4639`; the count from
+    /// `0x1800881ef`): where that acknowledges a command, its non-networked fields from the newest acknowledged command's
+    /// slot and its networked ones from the original; otherwise everything from the original. So the unpack compares
+    /// against the last packet's networked values.
+    /// </summary>
+    /// <param name="commandAck">This packet's `command_ack`; null where it carries none, which acknowledges nothing.</param>
+    /// <remarks>
+    /// The slot is `commands_acknowledged − 1` by this packet's own count, while the slots count from the last `_Update`: after
+    /// another packet with no prediction between (a skip runs none), it is an older command's slot, as in the engine.
+    /// </remarks>
+    public void PreEntityPacketReceived(int? commandAck = null)
+    {
+        if (ClientPredicts)
+        {
+            // "No local player object?" (`prediction.cpp:312-315`).
+            if (Get(LocalPlayer) is null)
+            {
+                return;
+            }
+
+            int acknowledged = (commandAck ?? 0) - LastCommandAck;
+            foreach (ClientEntity entity in All)
+            {
+                if (!entity.Predictable || entity.OriginalPredicted is not { } original)
+                {
+                    continue;
+                }
+
+                if (acknowledged > 0 && entity.PredictedFrame(acknowledged - 1) is { } slot)
+                {
+                    entity.RestorePredicted(slot, PredictionCopy.NonNetworkedOnly);
+                    entity.RestorePredicted(original, PredictionCopy.NetworkedOnly);
+                }
+                else
+                {
+                    entity.RestorePredicted(original, PredictionCopy.Everything);
+                }
+            }
+
+            return;
+        }
+
+        foreach (ClientEntity entity in All)
+        {
+            ShutdownPredictable(entity);
+        }
+    }
+
+    /// <summary>`C_BaseEntity::ShutdownPredictable` (`c_baseentity.cpp:4547-4556`): its slots destroyed, no longer predictable.</summary>
+    private static void ShutdownPredictable(ClientEntity entity)
+    {
+        entity.Predictable = false;
+        entity.DestroyPredicted();
+    }
+
+    /// <summary>
+    /// `C_BaseEntity::CheckInitPredictable` (`c_baseentity.cpp:2674-2713`) for the three this port predicts: the local player
+    /// (`C_BasePlayer::OnDataChanged` makes him eligible, `c_baseplayer.cpp:1014-1020`; `ShouldPredict` is `IsLocalPlayer`),
+    /// his view models (`c_baseviewmodel.cpp:484`; `CTFViewModel::ShouldPredict`, an owner that is the local player), and
+    /// his TF weapons (eligible from the constructor, `tf_weaponbase.cpp:289`; `CTFWeaponBase::ShouldPredict`, `:3433-3441`).
+    /// It needs eligibility (`:2686-2698`; the predictable-ID route is for client-created entities, which this port has none
+    /// of) and a local player (`:2681-2684`), which a view model's owner does not imply: its handle is read as a slot
+    /// without resolving it, so it can name him before his entity exists.
+    /// </summary>
+    private void CheckInitPredictable(ClientEntity entity)
+    {
+        // `IsIntermediateDataAllocated` (`:2706`): once, until a shutdown destroys the slots.
+        if (ClientPredicts && !entity.Predictable && Get(LocalPlayer) is not null && (entity.PredictionEligible || entity.IsTfWeapon) &&
+            ((entity.IsPlayer && entity.Index == LocalPlayer) ||
+             (entity.IsViewModel && entity.ViewModelOwner == LocalPlayer) ||
+             (entity.IsTfWeapon && entity.WeaponOwner == LocalPlayer)))
+        {
+            // `InitPredictable` (`:4561-4585`): its `PostNetworkDataReceived( 0 )` saves the original, then every slot
+            // takes a copy.
+            entity.Predictable = true;
+            foreach (VarMapEntry entry in entity.Vars)
+            {
+                entry.Original ??= new float[entry.Data.Length];
+                entry.Data.CopyTo(entry.Original, 0);
+            }
+
+            entity.InitPredicted();
+        }
+    }
+
+    /// <summary>`coordTolerance`, `2.0f / ( 1 &lt;&lt; COORD_FRACTIONAL_BITS )` (`c_baseentity.cpp:487`, `coordsize.h:17`).</summary>
+    private const float CoordTolerance = 2f / (1 << 5);
+
+    /// <summary>`m_vecVelocity`'s tolerance (`c_baseentity.cpp:498`).</summary>
+    private const float VelocityTolerance = 0.5f;
+
+    /// <summary>
+    /// `ComputeFirstCommandToExecute`'s `skipahead` (`prediction.cpp:1434`) as this frame's prediction will take it,
+    /// without its restores: the outstanding commands it restores from their slots rather than runs (B949, so prediction
+    /// can run those at the frame time their slot was built at).
+    /// </summary>
+    /// <param name="outstanding">`outgoing_command − incoming_acknowledged`.</param>
+    /// <returns>The count of leading commands restored.</returns>
+    public int PredictionSkip(int outstanding)
+    {
+        if (_serverCommandsAcknowledged == 0)
+        {
+            return Math.Min(Math.Max(0, outstanding - 1), _commandsPredicted);
+        }
+
+        return RestoresPredicted ? _commandsPredicted - _serverCommandsAcknowledged : 0;
+    }
+
+    /// <summary>`ComputeFirstCommandToExecute`'s second branch: no errors, and the acknowledged commands were all predicted.</summary>
+    private bool RestoresPredicted =>
+        !_previousAckHadErrors && _commandsPredicted > 0 && _serverCommandsAcknowledged <= _commandsPredicted;
+
+    /// <summary>`CPredictionCopy::CompareVector` with a tolerance (`predictioncopy.cpp:912-929`): any component past it.</summary>
+    private static bool Differs((float X, float Y, float Z) predicted, (float X, float Y, float Z) networked, float tolerance) =>
+        MathF.Abs(predicted.X - networked.X) > tolerance || MathF.Abs(predicted.Y - networked.Y) > tolerance ||
+        MathF.Abs(predicted.Z - networked.Z) > tolerance;
+
+    /// <summary>
+    /// `CPrediction::ComputeFirstCommandToExecute` (`prediction.cpp:1434-1565`), with `cl_pred_optimize 2`, the default
+    /// (`:46`). Without a new world update, or one that acknowledged nothing, every command but the newest is skipped, at
+    /// most as many as the last frame ran, and their last one's slot restored (`:1445-1462`). With one and no errors, the
+    /// last frame's final slot is restored and the slots shifted by the commands acknowledged, so only newer commands run
+    /// (`:1471-1492`). With errors, at `GetTimeBase() − TICK_INTERVAL`, every predictable's history is reset to its last
+    /// received state, or only the local player's while he has an observer target (`:1495-1553`): `ResetLatched` is
+    /// `Interp_Reset` alone (`c_baseentity.cpp:5879-5885`), seeded from the state the original's restore left, and moves
+    /// nothing. Then the counts and the errors are zeroed (`:1559-1562`).
+    /// </summary>
+    /// <param name="local">The local player.</param>
+    /// <param name="outstanding">`outgoing_command − incoming_acknowledged` (<see cref="PredictedFrame.Outstanding"/>).</param>
+    /// <returns>`skipahead`: how many commands are restored rather than run.</returns>
+    private int FirstCommandToExecute(ClientEntity local, int outstanding)
+    {
+        int skip = PredictionSkip(outstanding);
+        if (_serverCommandsAcknowledged == 0)
+        {
+            RestorePredictedFrame(skip - 1);
+        }
+        else if (RestoresPredicted)
+        {
+            RestorePredictedFrame(_commandsPredicted - 1);
+            foreach (ClientEntity entity in All)
+            {
+                if (entity.Predictable)
+                {
+                    entity.ShiftPredicted(_serverCommandsAcknowledged, _commandsPredicted);
+                }
+            }
+        }
+        else if (_previousAckHadErrors)
+        {
+            float curtime = (_errorTickBase * IntervalPerTick) - IntervalPerTick;
+            foreach (ClientEntity entity in All)
+            {
+                if (entity.Predictable && (!_observing || entity == local))
+                {
+                    ResetLatched(entity, curtime);
+                }
+            }
+        }
+
+        _commandsPredicted = 0;
+        _previousAckHadErrors = false;
+        _serverCommandsAcknowledged = 0;
+        return skip;
+    }
+
+    /// <summary>
+    /// `RestoreEntityToPredictedFrame` (`prediction.cpp:1395-1425`): every predictable's copied fields from slot
+    /// <paramref name="slot"/>, or from the original for `SLOT_ORIGINALDATA`, -1 (`c_baseentity.h:825`).
+    /// </summary>
+    private void RestorePredictedFrame(int slot)
+    {
+        foreach (ClientEntity entity in All)
+        {
+            if (!entity.Predictable)
+            {
+                continue;
+            }
+
+            if (slot >= 0 && entity.PredictedFrame(slot) is { } held)
+            {
+                entity.RestorePredicted(held, PredictionCopy.Everything);
+            }
+            else if (entity.OriginalPredicted is { } original)
+            {
+                entity.RestorePredicted(original, PredictionCopy.Everything);
+            }
+        }
+    }
+
+    /// <summary>`m_nCommandsPredicted`: how many commands the last frame ran, set by each (`prediction.cpp:1648`).</summary>
+    private int _commandsPredicted;
+
+    /// <summary>`m_nServerCommandsAcknowledged`: the commands acknowledged since the last `_Update` (`:434`, `:1562`).</summary>
+    private int _serverCommandsAcknowledged;
+
+    /// <summary>
+    /// `CPrediction::OnReceivedUncompressedPacket` (`prediction.cpp:276-283`), which `ProcessPacketEntities` calls for a full
+    /// packet (engine.dll `0x1801f9620`): nothing counts as predicted or acknowledged. Its `m_nPreviousStartFrame = -1` makes
+    /// the next frame a new world update, which decides nothing here (<see cref="RunPrediction(int, int)"/>).
+    /// </summary>
+    public void OnReceivedUncompressedPacket()
+    {
+        _commandsPredicted = 0;
+        _serverCommandsAcknowledged = 0;
+    }
+
+    /// <summary>
+    /// The usercmd ring the commands came from, which holds each one's `cmd->hasbeenpredicted` (`prediction.cpp:1632`,
+    /// `:1675`): on the command, so a full packet leaves it alone and a list built for a new schema shares the host's ring.
+    /// A list no host gives one predicts into its own.
+    /// </summary>
+    public CommandBuffer Input { get; set; } = new();
+
+    /// <summary>
+    /// What each command runs on the predictables (`CPrediction::RunCommand`, `prediction.cpp:882-980`), after the start of
+    /// the frame's restore and before its latch and store; the flag is `IsFirstTimePredicted` (`:1632`). Null runs nothing.
+    /// </summary>
+    public Action<ClientEntityList, PredictedCommand, bool>? CommandSimulation { get; set; }
+
+    /// <summary>
+    /// The game rules as the proxy last sent them (B862): `m_iRoundState`, `m_iWinningTeam`
+    /// (`teamplayroundbased_gamerules.cpp:87-89`) and `m_bPowerupMode` (`tf_gamerules.cpp:1467`).
+    /// </summary>
+    public GameRulesState GameRules { get; set; } = new(0, 0, false);
+
+    /// <summary>The server's replicated convars as the host last read them; null where no host sets them.</summary>
+    public Net.ServerConVars? ConVars { get; set; }
+
+    /// <summary>`gpGlobals->framecount`: the host's frames so far, which the crit roll checks once each (B862).</summary>
+    public int FrameCount { get; set; }
+
+    /// <summary>`engine->IsPaused()`: a recorded `svc_SetPause` holds the client (B949). The host sets it as it reads one.</summary>
+    public bool EnginePaused { get; set; }
+
+    /// <summary>
+    /// `C_BaseEntity::EstimateAbsVelocity` (`c_baseentity.cpp:5852-5864`): the local player's `GetAbsVelocity()` — networked,
+    /// or what prediction wrote (<see cref="RunPrediction(int, int)"/>) — anyone else's origin history differentiated at the frame's
+    /// time. Its own `CInterpolationContext` allows extrapolation, and its last timestamp is the one the context stack
+    /// restored: `InterpolateServerEntities`' context is gone by then and no other is open (`cdll_client_int.cpp:2154-2189`),
+    /// so it is the initial 0 (`interpolatedvar.cpp:24`).
+    /// </summary>
+    /// <param name="entity">The entity.</param>
+    /// <param name="clock">The frame's clocks.</param>
+    /// <returns>The velocity.</returns>
+    /// <remarks>
+    /// Not ported: `GetAbsVelocity()` rotating a parented local player's velocity into the world (`CalcAbsoluteVelocity`).
+    /// </remarks>
+    internal (float X, float Y, float Z) EstimateAbsVelocity(ClientEntity entity, ClientFrameClock clock)
+    {
+        if (entity.Index == LocalPlayer)
+        {
+            return (entity.Velocity[0], entity.Velocity[1], entity.Velocity[2]);
+        }
+
+        Span<float> velocity = stackalloc float[3];
+        entity.OriginWatcher.SmoothVelocity(clock.CurTime, clock.Interpolation, velocity, extrapolation: 0f);
+        return (velocity[0], velocity[1], velocity[2]);
+    }
+
+    /// <summary>
+    /// `C_BaseAnimating::UpdateClientSideAnimations` (`c_baseanimating.cpp:6368-6381`), which `OnRenderStart` runs after
+    /// `InterpolateServerEntities` (`cdll_client_int.cpp:2156`, `:2189`): each list entry whose flags hold
+    /// `FCLIENTANIM_SEQUENCE_CYCLE` runs `UpdateClientSideAnimation` (`:5134-5146`), which for a sequence other than −1
+    /// latches the animation variables, then `FrameAdvance( 0.0f )`. A player's override (`c_tf_player.cpp:4275-4303`) runs
+    /// his anim state first, whatever his sequence, with his received `m_angEyeAngles`.
+    /// </summary>
+    /// <remarks>
+    /// The local player's are his `EyeAngles()` instead (`:4279-4284`): `pl.v_angle` outside a kill cam
+    /// (`c_tf_player.cpp:7280-7290`, `baseplayer_shared.cpp:303-321`; `g_nKillCamMode` is never assigned on the client),
+    /// rotated into the world by a move parent: <see cref="LocalEyeAngles"/>. Not ported: the active weapon's
+    /// `UpdateAllViewmodelAddons`.
+    /// </remarks>
+    /// <param name="clock">The frame's clocks.</param>
+    /// <param name="frameTime">`gpGlobals->frametime`.</param>
+    /// <param name="tick">The whole tick the frame is on, which keys a player's variant roll (D233).</param>
+    /// <param name="entities">The entity table, which a player's main sequence reads; null runs his pose parameters alone.</param>
+    /// <param name="alwaysLoser">The server's `tf_always_loser.GetBool()`.</param>
+    public void UpdateClientSideAnimations(
+        ClientFrameClock clock, float frameTime, long tick = 0, EntityStateTable? entities = null, bool alwaysLoser = false)
+    {
+        foreach (ClientEntity entity in _clientSideAnimationList)
+        {
+            if (!entity.AdvancesSequenceCycle)
+            {
+                continue;
+            }
+
+            if (entity.AnimState is { } animState)
+            {
+                AnimStateFrame? frame = entities is not null &&
+                    ClientReads.PlayerBodyOf(entity.Index, entities, alwaysLoser, ClassScripts?.Invoke()) is { } body
+                        ? new AnimStateFrame(body, Gestures, clock.CurTime, tick, TranslateActivity, WeaponPoseParameters)
+                        : null;
+                (float Pitch, float Yaw) eyes = EyeAnglesOf(entity);
+                animState.Update(entity, EstimateAbsVelocity(entity, clock), (frameTime, clock.CurTime), eyes, frame);
+            }
+
+            if (entity.Sequence != -1)
+            {
+                OnLatchInterpolatedVariables(entity, ClientEntity.LatchAnimationVar, clock);
+                FrameAdvance(entity, clock.CurTime);
+            }
+        }
+    }
+
+    /// <summary>`C_BaseAnimating::FrameAdvance( 0.0f )` (`c_baseanimating.cpp:5464-5549`).</summary>
+    /// <remarks>`GetServerIntendedCycle` is −1 on every client class (`c_baseanimating.h:430-431`), so its branch never runs.</remarks>
+    private static void FrameAdvance(ClientEntity entity, float curtime)
+    {
+        if (entity.Model is not { } model)
+        {
+            return;
+        }
+
+        float interval = curtime - entity.AnimTime;
+        if (interval <= 0.001f)
+        {
+            return;
+        }
+
+#pragma warning disable S1244 // Valve's own test of the float as a bool: `if ( !m_flAnimTime )` (`:5487`).
+        if (entity.AnimTime == 0f)
+#pragma warning restore S1244
+        {
+            interval = 0f;
+        }
+
+        float cycle = entity.Cycle[0] + (interval * SequenceCycleRate(entity) * entity.PlaybackRate);
+        entity.AnimTime = curtime;
+        entity.Cycle[0] = SceneMath.FrameAdvanceCycle(cycle, model.SequenceLooping?.Invoke(entity.Sequence) ?? false);
+    }
+
+    /// <summary>
+    /// `GetSequenceCycleRate( GetModelPtr(), GetSequence() )` on the live pose parameters (`c_baseanimating.cpp:5258-5267`):
+    /// with no header `SequenceDuration` is 0.1 s (`:5590-5594`), so 10 cycles a second; the same where the facts cannot say.
+    /// </summary>
+    private static float SequenceCycleRate(ClientEntity entity) =>
+        entity.Model?.SequenceCycleRate?.Invoke(entity.Sequence, entity.PoseParameters) ?? NoHeaderCycleRate;
+
+    /// <summary>`1 / SequenceDuration` with no studio header, whose duration is 0.1 s (`c_baseanimating.cpp:5590-5594`).</summary>
+    private const float NoHeaderCycleRate = 10f;
+
+    /// <summary>
+    /// `ClientSideAnimationChanged` (`c_baseanimating.cpp:5110-5127`): the list entry's flags from
+    /// `ComputeClientSideAnimationFlags`, `C_DynamicProp`'s where the class has it (`c_props.cpp:104-117`). The sequence
+    /// transitioner's half is not ported here.
+    /// </summary>
+#pragma warning disable S1244 // Valve's own exact compare: `GetSequenceCycleRate(...) != 0.0f` (`c_props.cpp:109`).
+    private static void ClientSideAnimationChanged(ClientEntity entity) =>
+        entity.AdvancesSequenceCycle =
+            !entity.HasDynamicPropFlags || (entity.Sequence != -1 && SequenceCycleRate(entity) != 0f);
+#pragma warning restore S1244
 
     /// <summary>
     /// `ResizeAnimationLayerCallback` (`c_baseanimatingoverlay.cpp:67-111`), the `m_AnimOverlay` length proxy, which the
@@ -398,14 +2150,71 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             // `!pStudioHdr || !pStudioHdr->SequencesAvailable()` returns before the check (`:430-431`).
             if (frameTime != 0f && entity.Model is { } model)
             {
+                DoAnimationEvents(entity, model);
                 CheckForLayerChanges(entity, model, clock);
+                DoOverlayEvents(entity, model);
             }
+
+            // His bones are set up after this, by the draw or by a bullet's trace (`CL_FireEvents` follows the simulation).
+            entity.KeepBoneState(clock.CurTime);
 
             if (entity.IsNoInterpolationFrame)
             {
                 ResetLatched(entity, clock.CurTime);
             }
         }
+    }
+
+    /// <summary>
+    /// `C_BaseAnimating::DoAnimationEvents` (`c_baseanimating.cpp:3550-3735`): nothing for no sequence, an entity without a
+    /// render handle that is no view model, a sequence the model lacks, or one without events, each before the parity is
+    /// taken; then the walk (<see cref="AnimationEventFiring.Fired"/>).
+    /// </summary>
+    /// <remarks>Not ported: the muzzle flash (`:3575-3580`), and `IsMenuModel`, which no demo holds.</remarks>
+    private void DoAnimationEvents(ClientEntity entity, ModelFacts model)
+    {
+        if (entity.Sequence < 0 || entity.Sequence >= model.SequenceCount || !(entity.HasRenderHandle || entity.IsViewModel) ||
+            model.SequenceEvents?.Invoke(entity.Sequence) is not { Count: > 0 } events)
+        {
+            return;
+        }
+
+        bool reset = entity.ResetEventsParity != entity.PrevResetEventsParity;
+        entity.PrevResetEventsParity = entity.ResetEventsParity;
+        _crossed.Clear();
+        entity.EventState = AnimationEventFiring.Fired(events, entity.Sequence, entity.EventState, entity.Cycle[0], reset, _crossed);
+        entity.Fire(_crossed);
+    }
+
+    /// <summary>
+    /// `C_BaseAnimatingOverlay::DoAnimationEvents` after its base (`c_baseanimatingoverlay.cpp:443-548`), visible or not: each
+    /// overlay's walk — a player's gesture slots, anyone else's networked layers.
+    /// </summary>
+    private void DoOverlayEvents(ClientEntity entity, ModelFacts model)
+    {
+        IReadOnlyList<AnimationLayer>? gestures = entity.AnimState?.Slots.Layers;
+        int count = gestures?.Count ?? entity.Layers.Count;
+        _crossed.Clear();
+        for (int layer = 0; layer < count; layer++)
+        {
+            (int sequence, float cycle) = gestures is not null
+                ? (gestures[layer].Sequence, gestures[layer].Cycle)
+                : ((int)entity.Layers[layer].Data[ClientEntity.LayerSequence], entity.Layers[layer].Data[ClientEntity.LayerCycle]);
+
+            // Past the count is skipped (`:445-448`); below zero is sequence 0 (`CStudioHdr::pSeqdesc`, `studio.cpp:932-949`).
+            if (sequence >= model.SequenceCount || model.SequenceEvents?.Invoke(Math.Max(0, sequence)) is not { Count: > 0 } events)
+            {
+                continue;
+            }
+
+            bool loops = model.SequenceLooping?.Invoke(sequence) ?? false;
+            if (!AnimationEventFiring.Overlay(events, loops, cycle, ref entity.OverlayEventCycles[layer], _crossed))
+            {
+                break;
+            }
+        }
+
+        entity.Fire(_crossed);
     }
 
     /// <summary>
@@ -416,8 +2225,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     private static void CheckForLayerChanges(ClientEntity entity, ModelFacts model, ClientFrameClock clock)
     {
-        foreach (VarMapEntry layer in entity.Layers)
+        for (int element = 0; element < entity.Layers.Count; element++)
         {
+            VarMapEntry layer = entity.Layers[element];
             InterpolatedVar watcher = layer.Watcher;
 
             // `GetInterpolationInfo( currentTime, &iHead, &iPrev1, &iPrev2 )` with the watcher's own amount (`:892-905`).
@@ -452,36 +2262,45 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
                 float[] oldest = watcher.ValuesAt(info.Oldest);
                 oldest[ClientEntity.LayerSequence] = head[ClientEntity.LayerSequence];
-                oldest[ClientEntity.LayerCycle] = loops ? ScenePropTrack.LoopingLerp(from, to, num) : from + ((to - from) * num);
+                oldest[ClientEntity.LayerCycle] = loops ? SceneMath.LoopingLerp(from, to, num) : from + ((to - from) * num);
                 oldest[ClientEntity.LayerWeight] = head[ClientEntity.LayerWeight];
             }
 
             // `SetLooping` sets the struct's one flag, which only the cycle's blend reads.
             watcher.SetLooping(loops, ClientEntity.LayerCycle);
             watcher.Interpolate(clock.CurTime, clock.Interpolation, layer.Data, watcher.Looping, layer.Kinds.Span, extrapolation: null);
+
+            // "reset event indexes" (`:281`).
+            entity.OverlayEventCycles[element] = (float)(head[ClientEntity.LayerPrevCycle] - 0.01d);
         }
     }
 
     /// <summary>`OnLatchInterpolatedVariables` (`c_baseentity.cpp:2806-2836`) with `GetLastChangeTime` (`:5964-5992`).</summary>
-    private void OnLatchInterpolatedVariables(ClientEntity entity, int flags, ClientFrameClock clock)
+    /// <param name="entity">The entity.</param>
+    /// <param name="flags">`LATCH_*` flags.</param>
+    /// <param name="clock">The frame's clocks.</param>
+    /// <param name="omitLastNetworked">`INTERPOLATE_OMIT_UPDATE_LAST_NETWORKED`, prediction's latch (`prediction.cpp:1276`).</param>
+    private void OnLatchInterpolatedVariables(ClientEntity entity, int flags, ClientFrameClock clock, bool omitLastNetworked = false)
     {
-        float changeTime = entity.SimulationTime;
-#pragma warning disable S1244 // Valve's own exact compare: `if ( st == 0.0f )` (`:5982`).
-        if (changeTime == 0f)
-#pragma warning restore S1244
-        {
-            changeTime = clock.CurTime;
-        }
-
+        float changeTime = LastSimulationChangeTime(entity, clock.CurTime);
         if ((flags & ClientEntity.LatchAnimationVar) != 0)
         {
             changeTime = entity.AnimTime;
         }
 
+        // A predictable's change time is `curtime` (`:5966-5968`), and its amount one tick (`GetInterpolationAmount`, `:5925-5928`).
+        float interpolation = clock.Interpolation;
+        if (entity.Predictable)
+        {
+            changeTime = clock.CurTime;
+            interpolation = IntervalPerTick;
+        }
+
+        float? lastTimeStamp = omitLastNetworked ? null : clock.LastTimeStamp;
         foreach (VarMapEntry entry in entity.Vars)
         {
             if ((entry.Type & flags) != 0
-                && entry.Watcher.NoteChanged(clock.CurTime, changeTime, clock.Interpolation, entry.Data, clock.LastTimeStamp))
+                && entry.Watcher.NoteChanged(clock.CurTime, changeTime, interpolation, entry.Data, lastTimeStamp))
             {
                 entry.NeedsToInterpolate = true;
             }
@@ -505,6 +2324,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </remarks>
     internal bool ShouldInterpolate(ClientEntity entity)
     {
+        // Every latch asks, and nearly every entity answers for itself.
+        if (InterpolatesItself(entity) is { } itself)
+        {
+            return itself;
+        }
+
         HashSet<ClientEntity> asked = new(ReferenceEqualityComparer.Instance);
         Stack<ClientEntity> pending = new([entity]);
         while (pending.TryPop(out ClientEntity? next))
@@ -514,24 +2339,14 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 continue;
             }
 
-            // The overrides first, then the base's view clause: the local player's (`c_baseplayer.cpp:1426-1437`; its
-            // HLTV camera man clause is not ported, as the timeline does not port it), and `C_SpotlightEnd`'s.
-            if (alwaysInterpolates(next)
-                || (next.IsPlayer && next.Index == LocalPlayer)
-                || next.IsSpotlightEnd
-                || next.Index == ViewEntity)
+            if (InterpolatesItself(next) is { } answer)
             {
-                return true;
-            }
+                if (answer)
+                {
+                    return true;
+                }
 
-            if (next.Index == 0 || string.IsNullOrEmpty(next.LoadedModelPath))
-            {
                 continue;
-            }
-
-            if (next.HasRenderHandle)
-            {
-                return true;
             }
 
             foreach (ClientEntity child in next.MoveChildren)
@@ -541,6 +2356,32 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         }
 
         return false;
+    }
+
+    /// <summary><see cref="ShouldInterpolate"/> before the move children: null when they decide.</summary>
+    private bool? InterpolatesItself(ClientEntity entity)
+    {
+        // The overrides first, then the base's view clause: the local player's (`c_baseplayer.cpp:1426-1437`; its
+        // HLTV camera man clause is not ported), and `C_SpotlightEnd`'s.
+        if (alwaysInterpolates(entity)
+            || (entity.IsPlayer && entity.Index == LocalPlayer)
+            || entity.IsSpotlightEnd
+            || entity.Index == ViewEntity)
+        {
+            return true;
+        }
+
+        if (entity.Index == 0 || string.IsNullOrEmpty(entity.LoadedModelPath))
+        {
+            return false;
+        }
+
+        if (entity.HasRenderHandle)
+        {
+            return true;
+        }
+
+        return entity.MoveChildren.Count == 0 ? false : null;
     }
 
     /// <summary>`UpdateVisibility` (`c_baseentity.cpp:1422-1431`): a render handle exactly while drawn and awake.</summary>
@@ -561,7 +2402,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
     /// <summary>
     /// `NotifyShouldTransmit` (`c_baseentity.cpp:2073-2134`): `SHOULDTRANSMIT_START` wakes the entity, `SHOULDTRANSMIT_END`
-    /// unlinks it from the hierarchy and makes it dormant; `SetDormant` recomputes the handle (`:4015-4024`).
+    /// unlinks it from the hierarchy and makes it dormant; `SetDormant` recomputes the handle (`:4015-4024`). A
+    /// `C_BaseAnimating` that starts takes its events from where it stands (`c_baseanimating.cpp:4664-4679`).
     /// </summary>
     /// <param name="entity">The entity.</param>
     /// <param name="transmit">True for `SHOULDTRANSMIT_START`.</param>
@@ -575,6 +2417,11 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
         entity.IsDormant = !transmit;
         UpdateVisibility(entity);
+        if (transmit)
+        {
+            entity.PrevResetEventsParity = entity.ResetEventsParity;
+            entity.EventState = entity.EventState with { Sequence = entity.Sequence };
+        }
     }
 
     /// <summary>`HierarchySetParent` (`c_baseentity.cpp:2385-2408`): unlinked from the old parent, linked under the new.</summary>
@@ -631,8 +2478,48 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         }
     }
 
-    /// <summary>`C_BaseEntity::Interpolate` (`:2914-2938`) through `BaseInterpolatePart1` (`:2838-2872`).</summary>
+    /// <summary>
+    /// `C_BaseViewModel::Interpolate` (`c_baseviewmodel.cpp:166-221`) around <see cref="BaseInterpolate"/>: the parity restart
+    /// first, then the cycle extrapolated from `m_flAnimTime` on curtime, or for a predicted viewmodel on the local player's
+    /// final predicted time plus the frame's part of a tick.
+    /// </summary>
     private void Interpolate(ClientEntity entity, ClientFrameClock clock, bool interpolate, float? lastTimeStamp)
+    {
+        if (!entity.IsViewModel)
+        {
+            BaseInterpolate(entity, clock, interpolate, lastTimeStamp);
+            return;
+        }
+
+        // `UpdateAnimationParity` (`:460-477`): a predicting viewmodel changes its own animations, so only a parity the
+        // server bumped restarts one.
+        if (entity.OldAnimationParity != entity.AnimationParity && !entity.Predictable)
+        {
+            entity.Cycle[0] = 0f;
+            entity.AnimTime = clock.CurTime;
+        }
+
+        BaseInterpolate(entity, clock, interpolate, lastTimeStamp);
+
+        float elapsed = clock.CurTime - entity.AnimTime;
+        if (entity.Predictable)
+        {
+            float curtime = Get(LocalPlayer)?.FinalPredictedTime ?? clock.CurTime;
+            // "Adjust for interpolated partial frame" only `if ( !engine->IsPaused() )` (`:184-187`; B949).
+            elapsed = curtime - entity.AnimTime + (EnginePaused ? 0f : InterpolationFraction * IntervalPerTick);
+        }
+
+        float cycle = MathF.Max(elapsed, 0f) * SequenceCycleRate(entity) * entity.PlaybackRate;
+        if (cycle >= 1f)
+        {
+            cycle = entity.Model?.SequenceLoops?.Invoke(entity.Sequence) == true ? cycle % 1f : 0.999f;
+        }
+
+        entity.Cycle[0] = cycle;
+    }
+
+    /// <summary>`C_BaseEntity::Interpolate` (`:2914-2938`) through `BaseInterpolatePart1` (`:2838-2872`).</summary>
+    private void BaseInterpolate(ClientEntity entity, ClientFrameClock clock, bool interpolate, float? lastTimeStamp)
     {
         if (entity.IsFollowingEntity || !interpolate)
         {
@@ -646,6 +2533,17 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         if (entity.IsAnimating && !entity.ClientSideAnimation)
         {
             entity.WatcherOf(entity.Cycle)!.SetLooping(entity.Model?.SequenceLoops?.Invoke(entity.Sequence) ?? false, 0);
+        }
+
+        // A predictable is sampled at the local player's final predicted time, one tick behind it, with its own one-tick
+        // amount (`:2853-2862`, `:5925-5928`).
+        if (entity.Predictable && Get(LocalPlayer)?.FinalPredictedTime is { } final)
+        {
+            clock = clock with
+            {
+                CurTime = final - IntervalPerTick + (InterpolationFraction * IntervalPerTick),
+                Interpolation = IntervalPerTick,
+            };
         }
 
         // `cl_interp_all` keeps it listed (`:2869-2870`).

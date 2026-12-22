@@ -141,7 +141,7 @@ public sealed class ServerConVars
     /// <summary><see cref="Value"/> as one delegate made once, for a reader asked every frame (B843 review 1).</summary>
     /// <returns>The same delegate on every call.</returns>
     /// <remarks>
-    /// A method, not a property: `TimelineFingerprint` walks public properties, and a delegate's `Target` leads back here
+    /// A method, not a property: a reflection walk reads public properties, and a delegate's `Target` leads back here
     /// without end — the test host died of the stack overflow while reporting a passing, truncated total.
     ///
     /// **A copy makes its own** (B843 review 3, Fable): the cache is `NotCopied`, so `StateCopy` neither shares a delegate

@@ -183,7 +183,7 @@ public sealed class EntityRopesConformanceTests
 
     /// <remarks>
     /// **The sprite pass leaves a rope alone**: <c>C_RopeKeyframe::DrawModel</c> is the rope's whole draw, and its
-    /// material path is only a carrier for the timeline.
+    /// material path is only a carrier for the demo.
     /// </remarks>
     [Test]
     public void SpriteBatches_ARopeProp_IsLeftToTheRopePass()

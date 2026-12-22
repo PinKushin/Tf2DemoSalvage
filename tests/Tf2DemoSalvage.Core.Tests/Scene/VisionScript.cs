@@ -5,8 +5,9 @@ using Tf2DemoSalvage.Core.Scene;
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
 /// <summary>
-/// A recording's vision inputs written by hand, command by command, as <c>TfWeaponModels.Packet</c> records them (B873
-/// review 12d): the local player is slot <see cref="Local"/>, every object serial 1.
+/// A recording's vision inputs written by hand, command by command, and played through a <see cref="VisionStep"/> as
+/// `TfWeaponModels` runs it: every read packet's inputs, one render, then the frame's `OnDataChanged`s
+/// (`cdll_client_int.cpp:2151`, `:2194`). The local player is slot <see cref="Local"/>, every object serial 1.
 /// </summary>
 internal sealed class VisionScript
 {
@@ -29,46 +30,65 @@ internal sealed class VisionScript
             Pyrovision = new HashSet<int> { Goggles },
             HalloweenBit = new HashSet<int> { HalloweenItem },
         };
-        History.Facts = Facts;
-        History.Record(new VisionInput(VisionInputKind.LocalSlot, Local));
+        Step = new VisionStep(Facts);
+        Step.Apply(new VisionInput(VisionInputKind.LocalSlot, Local));
     }
+
+    private readonly List<(int Tick, VisionInput[] Inputs)> _commands = [];
+
+    private int _read;
 
     /// <summary>The facts, which record every `vision_opt_in_flags` hook asked.</summary>
     public RecordingWeaponFacts Facts { get; }
 
-    /// <summary>The recording.</summary>
-    public LocalVisionHistory History { get; } = new();
+    /// <summary>The state the frames played so far left.</summary>
+    public VisionStep Step { get; }
 
     /// <summary>One `Packet` command at a tick, with its inputs in order.</summary>
     public VisionScript Read(int tick, params VisionInput[] inputs)
     {
-        History.NoteRead(tick);
-
-        foreach (VisionInput input in inputs)
-        {
-            History.Record(input);
-        }
-
+        _commands.Add((tick, inputs));
         return this;
     }
 
-    /// <summary>Commands carrying nothing, one at each tick from <paramref name="from"/> through <paramref name="to"/>.</summary>
-    public VisionScript Through(int from, int to)
+    /// <summary>One frame reading every unread command through a tick.</summary>
+    /// <param name="tick">The tick.</param>
+    /// <param name="spectatePyrovision">The watcher's `tf_spectate_pyrovision`.</param>
+    /// <returns>The flags its render computed, before its `OnDataChanged`s.</returns>
+    public LocalVisionFlags Frame(int tick, bool spectatePyrovision = false)
     {
-        for (int tick = from; tick <= to; tick++)
+        List<int> changed = [];
+
+        for (; _read < _commands.Count && _commands[_read].Tick <= tick; _read++)
         {
-            History.NoteRead(tick);
+            foreach (VisionInput input in _commands[_read].Inputs)
+            {
+                Step.Apply(input);
+
+                if (input.Kind is VisionInputKind.Entity or VisionInputKind.Updated && !changed.Contains(input.Slot))
+                {
+                    changed.Add(input.Slot);
+                }
+            }
+
+            Step.EndPacket();
         }
 
-        return this;
+        LocalVisionFlags drawn = Step.Render(spectatePyrovision);
+        Step.CommitRender();
+        changed.ForEach(Step.DataChanged);
+        Step.ClearChanged();
+        return drawn;
     }
 
-    /// <summary><paramref name="count"/> commands carrying nothing, all at one tick.</summary>
-    public VisionScript Repeat(int count, int tick)
+    /// <summary>One frame a tick, from 1 through <paramref name="tick"/>.</summary>
+    /// <param name="tick">The last tick played.</param>
+    /// <returns>This script.</returns>
+    public VisionScript PlayTo(int tick)
     {
-        for (int read = 0; read < count; read++)
+        for (int at = 1; at <= tick; at++)
         {
-            History.NoteRead(tick);
+            Frame(at);
         }
 
         return this;

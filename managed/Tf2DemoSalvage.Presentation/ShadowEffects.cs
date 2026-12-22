@@ -10,7 +10,6 @@ namespace Tf2DemoSalvage.Presentation;
 
 /// <summary>What a frame's shadows are worked out from.</summary>
 /// <param name="Enabled">`r_shadowrendertotexture`: off, every shadow is the blob, cast straight down.</param>
-/// <param name="Timeline">The demo, for its <c>shadow_control</c>; null for none.</param>
 /// <param name="Loaded">The map; null for none.</param>
 /// <param name="World">The map as the decal walk sees it; null for none.</param>
 /// <param name="Tick">The tick shown.</param>
@@ -21,9 +20,9 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Blobby">`cl_blobbyshadows`: a player casts the blob.</param>
 /// <param name="MaxRendered">`r_shadowmaxrendered`: the cells a view may redraw this frame.</param>
 /// <param name="Shadows">`r_shadows`: off, no shadow is drawn at all.</param>
+/// <param name="Host">The client as this frame left it, for its <c>shadow_control</c>, local player and clock; null for none.</param>
 internal readonly record struct ShadowStep(
     bool Enabled,
-    DemoTimeline? Timeline,
     LoadedMap? Loaded,
     DecalWorld? World,
     int Tick,
@@ -33,7 +32,8 @@ internal readonly record struct ShadowStep(
     int ViewportHeight,
     bool Blobby = false,
     int MaxRendered = ShadowCasters.MaxRendered,
-    bool Shadows = true);
+    bool Shadows = true,
+    DemoHost? Host = null);
 
 /// <summary>
 /// The frame's render-to-texture shadows (B702, finding 107): the casters (<see cref="ShadowCasters"/>), the world
@@ -142,7 +142,7 @@ internal sealed class ShadowEffects(EntityModelSet models)
 
         _handed = [];
 
-        SceneShadowControl? control = step.Timeline?.ShadowControl.At(step.Tick);
+        SceneShadowControl? control = step.Host?.ShadowControl.At(step.Tick);
 
         // `r_shadows 0`: `ComputeShadowTextures` draws no cell (`clientshadowmgr.cpp:4005`) and engine.dll draws no shadow
         // decal (`FUN_180120f00`, `FUN_18012aac0`), blobs included.
@@ -384,7 +384,7 @@ internal sealed class ShadowEffects(EntityModelSet models)
     {
         Vector3? local = null;
 
-        if (step.Timeline?.RecorderEntityIndex is { } recorder)
+        if (step.Host?.LocalPlayer is { } recorder)
         {
             foreach (ScenePlayer player in step.Players ?? [])
             {
@@ -397,7 +397,7 @@ internal sealed class ShadowEffects(EntityModelSet models)
         }
 
         return new ShadowGatherContext(
-            local, step.Tick * (double)(step.Timeline?.IntervalPerTick ?? 0f), RenderToTextureOff: !step.Enabled, Blobby: step.Blobby);
+            local, step.Tick * (double)(step.Host?.IntervalPerTick ?? 0f), RenderToTextureOff: !step.Enabled, Blobby: step.Blobby);
     }
 
     /// <summary>`SetPixelShaderConstantGammaToLinear`: a colour byte as the shader's linear constant, `pow( c, 2.2 )`.</summary>

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Audio;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Scene;
@@ -26,22 +27,24 @@ public sealed class FramePresenterTests
 {
     private static readonly FreeCamera AlongX = new() { Origin = (0f, 0f, 0f), Angles = (0f, 0f, 0f) };
 
-    private static FramePresenter Presenter()
+    private static FramePresenter Presenter(IMomentSource? source = null) => Presenter(source, out _);
+
+    private static FramePresenter Presenter(IMomentSource? source, out MomentPresenter moments)
     {
         EntityModelSet models = new();
         MomentScene moment = new(models, new ViewmodelScene(), NullLogger.Instance);
-        MomentPresenter moments = new(moment, new FrameLedger(), NullLogger.Instance);
+        moments = new(moment, new FrameLedger(), NullLogger.Instance) { Source = source };
         SoundPresenter sound = new(
             new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance),
             new ActiveLoops(),
             static _ => null,
             NullLogger.Instance);
 
-        return new FramePresenter(models, moment, moments, sound, NullLogger.Instance, NullLogger.Instance, NullLogger.Instance);
+        return new FramePresenter(models, moment, moments, sound, NullLogger.Instance, NullLogger.Instance);
     }
 
-    private static ViewFrame Frame(DemoTimeline? timeline = null, int tick = 4321) =>
-        new(timeline, null, null, tick, tick, false, false, null, 1280, 720, 0.016f, 0d, true, true, true, 2048, 50);
+    private static ViewFrame Frame(DemoMoments? whole = null, int tick = 4321) =>
+        new(whole, null, null, tick, tick, false, false, null, 1280, 720, 0.016f, 0d, true, true, true) { TransportPaused = true };
 
     /// <remarks>
     /// **The econ effects are decided at the pose, not the draw** (B69 g): the presenter hands the moment its decision and
@@ -57,7 +60,7 @@ public sealed class FramePresenterTests
 
         _ = new FramePresenter(
             models, moment, new MomentPresenter(moment, new FrameLedger(), NullLogger.Instance), sound,
-            NullLogger.Instance, NullLogger.Instance, NullLogger.Instance);
+            NullLogger.Instance, NullLogger.Instance);
 
         (moment.DecideEconParticles is not null, moment.FastCullClearedAt is not null).ShouldBe((true, true));
         Should.NotThrow(() => moment.DecideEconParticles!(new MomentInfo(1d, 1, false, null, null, 0.015f, 54f)));
@@ -77,7 +80,7 @@ public sealed class FramePresenterTests
             new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance);
         FramePresenter presenter = new(
             models, moment, new MomentPresenter(moment, new FrameLedger(), NullLogger.Instance), sound,
-            NullLogger.Instance, NullLogger.Instance, NullLogger.Instance);
+            NullLogger.Instance, NullLogger.Instance);
         EconParticleHolder worn = new(true, true, false, false, false, true, false, false, null);
         EconParticleItem hat = new(
             40, Wearable: true, Received: null, Dormant: false, EconParticleState.Visible,
@@ -121,24 +124,28 @@ public sealed class FramePresenterTests
     }
 
     /// <remarks>
-    /// **The voice icons are gated by the server's ConVars as of the frame's tick** (B843 review 1): `mp_tournament` was
-    /// set to 1 at tick 10 and 2 at 20, so a frame at 15 reads 1 where the recording's last value is 2, and one at 25
-    /// reads 2, which is not the default either (review 2, Sonnet). Drawing with no demo then lets the timeline go (Fable).
+    /// **The voice icons are gated by the server's ConVars as the drawn host has read them** (B843 review 1): `mp_tournament`
+    /// was set to 2, which is not the default (review 2, Sonnet), so a frame before the host has read anything has the
+    /// default and one after has 2. Drawing with no demo then lets the values go (Fable).
     /// </remarks>
-    [TestCase(15, "1")]
-    [TestCase(25, "2")]
-    public void DrawOver_AFrameBetweenTwoSets_GatesTheVoiceIconsByItsTicksValues(int tick, string expected)
+    [Test]
+    public void DrawOver_BeforeAndAfterTheHostReadASet_GatesTheVoiceIconsByItsValues()
     {
-        FramePresenter frames = Presenter();
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithMessagesAt(
-            (10, [new Core.Net.SetConVarMessage([new("mp_tournament", "1")])]),
-            (20, [new Core.Net.SetConVarMessage([new("mp_tournament", "2")])])));
+        byte[] demo = SyntheticPlayer.DemoOfOnePlayerWithMessagesAt((1, []), (10, [new Core.Net.SetConVarMessage([new("mp_tournament", "2")])]));
+        DemoMoments whole = Hosted.Build(demo);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => false), 0.25);
+        FramePresenter frames = Presenter(Hosted.On(demo, playback), out MomentPresenter moments);
 
-        frames.DrawOver(Frame(timeline, tick), AlongX, new FakeFrameDevice());
-        string? gated = frames.VoiceIconConVars.GetString("mp_tournament");
+        frames.DrawOver(Frame(whole, 0), AlongX, new FakeFrameDevice());
+        string before = frames.VoiceIconConVars.GetString("mp_tournament");
+        playback.AdvanceTo(10, jumped: false).ShouldBeTrue();
+        frames.DrawOver(Frame(whole, 10), AlongX, new FakeFrameDevice());
+        string after = frames.VoiceIconConVars.GetString("mp_tournament");
+        moments.Source = null;
         frames.DrawOver(Frame(), AlongX, new FakeFrameDevice());
 
-        (gated, frames.VoiceIconConVars.FindAt).ShouldBe((expected, null));
+        (before, after, frames.VoiceIconConVars.Find).ShouldBe(("0", "2", null));
     }
 
     /// <remarks>
@@ -176,13 +183,27 @@ public sealed class FramePresenterTests
     [Test]
     public void DrawOver_WithAMapLoaded_UploadsTheLightmapThenTheDecalsThenTheParticles()
     {
-        DemoTimeline timeline = SyntheticEffects.TimelineWrittenWith(PlayerFlagLayout.Current);
-        LoadedMap map = SyntheticMap.Read(timeline);
-        FramePresenter frames = Presenter();
+        DemoMoments whole = Hosted.OnePlayer();
+        LoadedMap map = SyntheticMap.Read(whole.Precached);
+
+        // The light styles are the drawn host's (D283 group G), and so are the decals: a demo of one player and two decals, played
+        // past the first.
+        byte[] demo = SyntheticEffects.DemoWithLightStyles(
+            [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))], [], [], ["m"], [],
+            DecalEffectsTests.WorldDecal(20, 100f), DecalEffectsTests.WorldDecal(60, 200f));
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => DecalEffectsTests.Client(map.DecalFaces), 0.25);
+
+        while (playback.Host.PlaybackTick < 40 && !playback.Host.Stopped)
+        {
+            playback.Host.RunFrame(playback.Host.IntervalPerTick);
+        }
+
+        FramePresenter frames = Presenter(Hosted.On(demo, playback));
         FakeFrameDevice device = new();
 
         frames.LevelInit(map, doPixelVisibility: true);
-        frames.DrawOver(Frame(timeline) with { Loaded = map, Game = SyntheticMap.NoInstall() }, AlongX, device);
+        frames.DrawOver(Frame(whole) with { Loaded = map, Game = SyntheticMap.NoInstall() }, AlongX, device);
 
         device.Calls.ShouldBe(
             [nameof(FakeFrameDevice.UpdateLightmap), nameof(FakeFrameDevice.UploadShotDecals), nameof(FakeFrameDevice.SetParticles)],
@@ -199,7 +220,7 @@ public sealed class FramePresenterTests
         FramePresenter frames = Presenter();
         FakeFrameDevice device = new();
 
-        frames.ShowMomentOver(Frame(tick: 100), 100d, null, static tick => Frame(tick: (int)tick));
+        frames.ShowMomentOver(Frame(tick: 100), 100d, static tick => Frame(tick: (int)tick));
         frames.Skip.ShouldNotBeNull().Skipped.ShouldBeTrue("the control: the first move is a skip");
 
         frames.DrawOver(Frame(tick: 100), AlongX, device);
@@ -224,8 +245,8 @@ public sealed class FramePresenterTests
             new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance),
             new ActiveLoops(),
             static _ => null,
-            NullLogger.Instance) { Schedule = new SoundSchedule([]) };
-        FramePresenter frames = new(models, moment, moments, sound, NullLogger.Instance, NullLogger.Instance, NullLogger.Instance);
+            NullLogger.Instance) { DemoOpen = true };
+        FramePresenter frames = new(models, moment, moments, sound, NullLogger.Instance, NullLogger.Instance);
         ScriptWaveDeckConformanceTests.Silent sink = new();
 
         sound.Update(sink, 100, (0f, 0f, 0f), (0f, -1f, 0f), 1.5d);
@@ -234,7 +255,7 @@ public sealed class FramePresenterTests
 
         if (seek)
         {
-            frames.ShowMomentOver(Frame(tick: 50), 50d, null, static tick => Frame(tick: (int)tick));
+            frames.ShowMomentOver(Frame(tick: 50), 50d, static tick => Frame(tick: (int)tick));
         }
 
         frames.DrawOver(Frame(tick: 50), AlongX, new FakeFrameDevice());
@@ -266,12 +287,12 @@ public sealed class FramePresenterTests
     public void ShowMomentOver_ANewDemoAtTheSameTickAndJumpCount_IsASkip()
     {
         FramePresenter frames = Presenter();
-        DemoTimeline next = SyntheticEffects.TimelineWrittenWith(PlayerFlagLayout.Current);
+        DemoMoments next = Hosted.OnePlayer();
 
-        frames.ShowMomentOver(Frame(tick: 500), 500d, null, static tick => Frame(tick: (int)tick), jumps: 1);
+        frames.ShowMomentOver(Frame(tick: 500), 500d, static tick => Frame(tick: (int)tick), jumps: 1);
         int skips = frames.Skip.ShouldNotBeNull().Skips;
 
-        frames.ShowMomentOver(Frame(next, 500), 500d, null, tick => Frame(next, (int)tick), jumps: 1);
+        frames.ShowMomentOver(Frame(next, 500), 500d, tick => Frame(next, (int)tick), jumps: 1);
 
         frames.Skip.ShouldNotBeNull().Skips.ShouldBe(skips + 1);
     }
@@ -297,10 +318,10 @@ public sealed class FramePresenterTests
         FramePresenter frames = Presenter();
         (int, int) sound = default;
 
-        frames.ShowMomentOver(Frame(tick: 400), 400d, null, static tick => Frame(tick: (int)tick), jumps: 1);
+        frames.ShowMomentOver(Frame(tick: 400), 400d, static tick => Frame(tick: (int)tick), jumps: 1);
         frames.Skip!.Take(ref sound);
-        frames.ShowMomentOver(Frame(tick: 20000), 20000d, null, static tick => Frame(tick: (int)tick), jumps: 2);
-        frames.ShowMomentOver(Frame(tick: 20053), 20053d, null, static tick => Frame(tick: (int)tick), jumps: 2);
+        frames.ShowMomentOver(Frame(tick: 20000), 20000d, static tick => Frame(tick: (int)tick), jumps: 2);
+        frames.ShowMomentOver(Frame(tick: 20053), 20053d, static tick => Frame(tick: (int)tick), jumps: 2);
 
         FrameSkip last = frames.Skip.ShouldNotBeNull();
 
@@ -328,7 +349,7 @@ public sealed class FramePresenterTests
         HudState state = frames.WithIdTargets(
             looking,
             100,
-            Frame(SyntheticEffects.TimelineWrittenWith(PlayerFlagLayout.Current)),
+            Frame(Hosted.OnePlayer()),
             () =>
             {
                 asked++;

@@ -96,6 +96,32 @@ public sealed class TfAmmoConformanceTests
         TfAmmo.MaxAmmo(scout, 1, ammoType, Scripts(), Hooks.OnPlayer).ShouldBe(expected, "GetCarryingRuneType is the first rune in order (tf_player_shared.cpp:11498)");
     }
 
+    /// <summary>
+    /// `CTFWeaponBase::GetMaxClip1`'s runes (`tf_weaponbase.cpp:602-620`): haste doubles any clip; precision or vampire
+    /// multiply a blast weapon's by 1.5 unless `TF_COND_POWERUPMODE_DOMINANT` (129). The rune conditions are
+    /// `TF_COND_RUNE_HASTE` 91, `TF_COND_RUNE_VAMPIRE` 94 and `TF_COND_RUNE_PRECISION` 96 (`GetConditionFromRuneType`).
+    /// </summary>
+    [TestCase("CTFScatterGun", 6, 0, 0, 0, 6)]
+    [TestCase("CTFScatterGun", 6, 1 << 91 - 64, 0, 0, 12)]
+    [TestCase("CTFScatterGun", 6, 1 << 94 - 64, 0, 0, 6)]
+    [TestCase("CTFRocketLauncher", 4, 1 << 91 - 64, 0, 0, 8)]
+    [TestCase("CTFRocketLauncher", 4, 1 << 94 - 64, 0, 0, 6)]
+    [TestCase("CTFRocketLauncher", 4, 0, 1 << 96 - 96, 0, 6)]
+    [TestCase("CTFRocketLauncher", 4, 1 << 94 - 64, 0, 1 << 129 - 128, 4)]
+    public void MaxClip1_ARune_ScalesTheClipAsTheWeaponsKindSays(string weapon, int scriptClip, int word2, int word3, int word4, int expected) =>
+        TfAmmo.MaxClip1((_, value) => value, weapon, scriptClip, new PlayerConditions(0, 0, word2, word3, word4)).ShouldBe(expected);
+
+    /// <summary>
+    /// `clipsize_increase_on_kill` (`tf_weaponbase.cpp:594-600`) adds the owner's `m_iDecapitations`, at most the
+    /// attribute's value, to a blast weapon's clip only; the controls are a gun, which never asks, and no attribute.
+    /// </summary>
+    [TestCase("CTFRocketLauncher_AirStrike", 4f, 2, 6)]
+    [TestCase("CTFRocketLauncher_AirStrike", 4f, 7, 8)]
+    [TestCase("CTFRocketLauncher_AirStrike", 0f, 7, 4)]
+    [TestCase("CTFScatterGun", 4f, 7, 4)]
+    public void MaxClip1_KillsWithClipSizeIncreaseOnKill_AddUpToTheAttribute(string weapon, float increase, int decapitations, int expected) =>
+        TfAmmo.MaxClip1((name, value) => name == "clipsize_increase_on_kill" ? value + increase : value, weapon, 4, default, decapitations).ShouldBe(expected);
+
     private static TfWeaponData Scripts() => new(path => Files.TryGetValue(path, out string? text) ? Encoding.UTF8.GetBytes(text) : null);
 
     private static ScenePlayer Scout(string weapon, int? definition) =>

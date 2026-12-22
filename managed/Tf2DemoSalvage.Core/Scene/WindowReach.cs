@@ -65,10 +65,8 @@ public sealed record WindowSettings(ClientInterp? Client = null, double DeathNot
     ///   pre-roll runs the edge and every frame after it. *Limit*: a loop whose edge came before the reach runs from the reset
     ///   frame — its phase is a function of the edge, not of any period, so no finite reach bounds it. Not measured: the
     ///   longest one-shot sequence in TF2's shipped `scripts/hudanimations_*.txt`.
-    /// - **Unbounded, kept as a per-demo replay at the reset frame, not in the reach**: the spectator tip's stream
-    ///   (`TfSpectatorGui.ReplayTips`), the item walk (a finished walk is absorbing, `ReplayItemWalk`), the duck level-up
-    ///   stream (`TfStreakNotice.ReplayDuckLevelUps`) and the voice speaker list (a spurt of speech has no bound,
-    ///   `TfHudVoiceStatus.Replay`).
+    /// - **Unbounded, carried on the host (`HudCarry`), not in the reach**: the spectator tip's stream, the item walk (a
+    ///   finished walk is absorbing), the duck level-up stream and who has been speaking (a spurt of speech has no bound).
     /// - **State-driven, no reach**: every panel rebuilt from the tick's state (flag panel, item meters, training, player
     ///   panels, timers' displays).
     /// </remarks>
@@ -77,64 +75,10 @@ public sealed record WindowSettings(ClientInterp? Client = null, double DeathNot
 }
 
 /// <summary>
-/// How far back before a checkpoint its output must reach, in ticks: ONE function of the current settings over every
-/// reader a window serves (D220), never a fixed number of seconds.
+/// The HUD's look-back span in ticks: ONE conversion of the current settings (D220), never a fixed number of ticks.
 /// </summary>
-/// <param name="TrackTicks">What track histories and keyframes must keep: the interpolation delay.</param>
-/// <param name="OutputTicks">What the tick-ordered output lists must keep: the longest HUD feed that looks back.</param>
-/// <remarks>
-/// **Each reader, and what bounds it.** A window answers through <see cref="TimelineAnswers"/>' questions plus the HUD
-/// feeds that read its lists:
-///
-/// - **Track pose** (<c>At</c>, <c>Held</c>): samples at <c>tick − delay</c>, the delay from <c>GetClientInterpAmount</c>
-///   (cdll_bounded_cvars.cpp:126) under the server's ratio bounds — so <c>cl_interp</c>, <c>cl_interp_ratio</c>,
-///   <c>cl_updaterate</c>, <c>sv_client_min/max_interp_ratio</c>. The spline's older samples are a COUNT of entries,
-///   which <c>ScenePropTrack.TrimBefore</c> keeps beyond the cut whatever the reach.
-/// - **A player's speed and heading**: `EstimateAbsVelocity`'s derivative of the same origin history at the same target
-///   (<c>ScenePropTrack.SmoothVelocityAt</c>), so nothing beyond the track pose's reach. Until B876 part 2 they differenced
-///   the pose a further 0.1 s back, a reach of its own that the windows probe found on rgl-pug.
-/// - **The HUD's pre-roll** (D275: a seek's HUD hears every tick of <see cref="WindowSettings.HudSeconds"/> before its
-///   target, its <c>GameEvents</c> and <c>UserMessages</c> and its state): the longest-lived HUD effect.
-/// - **Frames, by the same pre-roll**: a HUD state and <c>HudEventFeed.Resolve</c> read the players and rules at each
-///   pre-roll tick, so frames are cut at the OUTPUT reach, not the track's.
-/// - **Fixed, reach 0**: every other at-or-before list (soundscape, fog, director, recorded view, ConVar history,
-///   viewmodels by stream) — the trim keeps the element in force at the cut, which is all an at-or-before reader reads.
-/// - **Unbounded, carried in the checkpoint**: sounds, kept whole (a loop started long ago still plays,
-///   `docs/memory/a-loop-is-state-not-an-event.md`); and a track's birth tick and pose, kept through any trim.
-///
-/// **Corpses are not a reader of the window.** <c>C_TFRagdoll::ClientThink</c> re-arms the fade at
-/// <c>cl_ragdoll_fade_time × 0.33</c> on every think the corpse is visible (c_tf_player.cpp:1532-1546), so a corpse in
-/// view never fades — no setting bounds it — and its state belongs in a checkpoint, not a reach. The ragdoll ENTITY is a
-/// track, kept while live with its birth; the simulated corpse is the viewer's (<c>RagdollFade</c>) and is a follow-up.
-/// </remarks>
-public sealed record WindowReach(int TrackTicks, int OutputTicks)
+public static class WindowReach
 {
-    /// <summary>The reach the readers need under these settings and these server bounds.</summary>
-    /// <param name="settings">The viewer's settings.</param>
-    /// <param name="server">The server's ConVars, which bound the interpolation.</param>
-    /// <param name="intervalPerTick">Seconds per tick.</param>
-    /// <returns>The reach.</returns>
-    public static WindowReach For(WindowSettings settings, ServerConVars server, double intervalPerTick)
-    {
-        ArgumentNullException.ThrowIfNull(settings);
-        ArgumentNullException.ThrowIfNull(server);
-
-        double interval = intervalPerTick > 0d ? intervalPerTick : ScenePropTrack.Tf2TickInterval;
-
-        return new WindowReach(ScenePropTrack.DelayTicksFor(interval, settings.Interp.Amount(server)), HudTicks(settings, interval));
-    }
-
-    /// <summary>The HUD feed span in ticks.</summary>
-    /// <param name="settings">The viewer's settings.</param>
-    /// <param name="intervalPerTick">Seconds per tick; TF2's when the demo states none.</param>
-    /// <returns><see cref="WindowSettings.FeedSeconds"/> in ticks, rounded up.</returns>
-    public static int FeedTicks(WindowSettings settings, double intervalPerTick)
-    {
-        ArgumentNullException.ThrowIfNull(settings);
-
-        return Ticks(settings.FeedSeconds, intervalPerTick);
-    }
-
     /// <summary>
     /// A seek's HUD pre-roll in ticks (D275) — the one conversion, read by this reach's output lists and by the seek that
     /// runs it (`FramePresenter`).
@@ -152,19 +96,10 @@ public sealed record WindowReach(int TrackTicks, int OutputTicks)
     /// <summary>Seconds in ticks, rounded up.</summary>
     private static int Ticks(double seconds, double intervalPerTick)
     {
-        double interval = intervalPerTick > 0d ? intervalPerTick : ScenePropTrack.Tf2TickInterval;
+        double interval = intervalPerTick > 0d ? intervalPerTick : SceneMath.Tf2TickInterval;
 
         // Rounded to a thousandth of a tick before the ceiling: an interval arrives as a float, and 12 s over 0.015f
         // widened to double is 800.0000179 ticks, which a bare ceiling makes 801 where the span is 800.
         return (int)Math.Ceiling(Math.Round(seconds / interval, 3));
-    }
-
-    /// <summary>Whether this reach keeps at least everything <paramref name="other"/> needs.</summary>
-    /// <param name="other">The reach asked about.</param>
-    /// <returns>True when nothing need be walked again.</returns>
-    public bool Covers(WindowReach other)
-    {
-        ArgumentNullException.ThrowIfNull(other);
-        return TrackTicks >= other.TrackTicks && OutputTicks >= other.OutputTicks;
     }
 }

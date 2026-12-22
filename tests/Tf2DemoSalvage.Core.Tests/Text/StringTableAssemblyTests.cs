@@ -206,6 +206,36 @@ public sealed class StringTableAssemblyTests
         read.Entries[1].Text.ShouldBe("beta");
     }
 
+    [Test]
+    public void BuildUpdate_ToAFixedUserDataTable_WritesPayloadsAtTheCreatedWidth()
+    {
+        // The text form carries an update's entries, not its bits, so compiling it back must
+        // write each payload at the width its table was created with, as the engine reads it
+        // (B962). Written as variable-size, the body grows a 14-bit length per payload.
+        StringTableEntry[] entries =
+            [new(0, "models/a.mdl", [1]), new(1, "models/b.mdl", [0])];
+        (byte[] body, int bits) = StringTableCodec.WriteEntries(
+            entries, MaxEntries, fixedUserData: true, userDataSizeBits: 1);
+
+        UpdateStringTableMessage update = new(
+            TableId: 0,
+            Entries: entries,
+            UndecodedReason: null,
+            Wire: new UpdateStringTableWire(EntryCount: 2, BodyBits: bits, Body: body));
+
+        IReadOnlyList<string> lines = StringTableAssembly.WriteUpdate(update).ShouldNotBeNull();
+
+        int next = 1;
+        NetDecodeState state = new() { NetworkProtocol = 24 };
+        state.AddStringTable("DynamicModels", MaxEntries, userDataSizeBits: 1);
+
+        UpdateStringTableMessage read = StringTableAssembly.BuildUpdate(
+            Tokenize(lines[0]), () => next < lines.Count ? lines[next++] : null, state);
+
+        read.Wire.ShouldNotBeNull().BodyBits.ShouldBe(bits);
+        read.Wire.Body.ToArray().ShouldBe(body);
+    }
+
     /// <summary>An ordinary entry sent in full.</summary>
     private static StringTableEntry Entry(int index, string text) => new(index, text, []);
 

@@ -40,7 +40,7 @@ public sealed class HeldWeaponModelTests
         }
 
         ItemSchema schema = ItemSchema.Read(File.ReadAllBytes(SchemaPath));
-        DemoTimeline timeline = TimelineCache.For(path);
+        PlayedDemo played = CorpusPlay.Of(path);
 
         int holding = 0;
         int identified = 0;
@@ -50,7 +50,7 @@ public sealed class HeldWeaponModelTests
 
         foreach (int tick in (int[])[2883, 20000, 40000])
         {
-            foreach (ScenePlayer player in timeline.PlayersAt(tick))
+            foreach (ScenePlayer player in played.PlayersAt(tick))
             {
                 if (player.ActiveWeapon is null)
                 {

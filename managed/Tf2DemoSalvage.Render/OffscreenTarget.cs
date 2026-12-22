@@ -1094,6 +1094,27 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         return _world.EyeShadersCompiled;
     }
 
+    /// <summary>Uploads a material table as a map load does, or only what it appended since, drawing nothing (D283 group D).</summary>
+    /// <param name="assets">The materials.</param>
+    /// <param name="appended">True for the late tail, <see cref="WorldRenderer.UploadAppendedTextures"/>.</param>
+    /// <returns>How many materials the device then holds, the first one's view, and how many full uploads have run.</returns>
+    internal (int Materials, nint First, int FullUploads) UploadMaterials(MapAssets assets, bool appended)
+    {
+        EnsureWorld();
+
+        if (appended)
+        {
+            _world.UploadAppendedTextures(_device, _context, assets);
+        }
+        else
+        {
+            _world.UploadTextures(_device, _context, assets);
+        }
+
+        _uploaded = assets;
+        return (_world.UploadedMaterials, _world.FirstMaterialView, _world.TextureUploads);
+    }
+
     /// <summary>
     /// Draws a model into whatever the renderer has bound right now, under its current camera: a water view's
     /// <c>DrawEntities</c> callback, where <see cref="DrawModelPose"/> would rebind this target's own frame (B663).

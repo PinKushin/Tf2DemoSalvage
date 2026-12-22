@@ -33,7 +33,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// cannot be a level hook. The engine never faces that because a client cannot play a demo whose map
 /// it lacks; ours must, because being able to is the point of the program (B201).
 ///
-/// **The order matters and is not alphabetical.** Sound is silenced before the schedule is replaced,
+/// **The order matters and is not alphabetical.** Sound is silenced before the new demo opens,
 /// or the loops still in flight belong to the previous demo and keep playing over the new one.
 /// </remarks>
 public sealed class DemoSystems
@@ -114,170 +114,123 @@ public sealed class DemoSystems
             vars.GetBool(DemoViewConVars.RetimeViewName));
     }
 
-    /// <summary>Adds what the client emits itself — every explosion's sound — to the demo's schedule (B415).</summary>
+    /// <summary>
+    /// Sets what the client sounds itself from the install (B415): the picker each blast the host fires is sounded with
+    /// (<see cref="ExplosionSound"/>, D283), each medigun's mode, and the scripts to precache for them.
+    /// </summary>
     /// <param name="game">The install, or null when none is open.</param>
-    /// <returns>The sounds added, which a precache wants; empty when the demo or the install is missing.</returns>
+    /// <param name="carried">The items the recording's players carry (<see cref="CarriedItems.Carried"/>), for <see cref="ClientScripts"/>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="carried"/> is null.</exception>
     /// <remarks>
-    /// **Two lifetimes meet here, as they do for the appearance.** The blasts are the demo's; their sounds come from
+    /// **Two lifetimes meet here, as they do for the appearance.** The recording is the demo's; the sounds come from
     /// the install's weapon scripts, item schema and soundscripts. So this runs once both are known — after the map
-    /// read that opens the install — and it rebuilds the schedule from the demo's own list, so a second call replaces
-    /// rather than doubles.
-    ///
-    /// **The listener's team is the recorder's at each blast**, and a SourceTV recording has none, which is what
-    /// makes `TFExplosionCallback` skip an item's replacement there (`ExplosionEffects.SoundFor`).
+    /// read that opens the install — and a second call replaces rather than doubles. Every client-made sound comes from
+    /// the host's frame as it is made (D283), and the demo's own sounds from what the host reads.
     /// </remarks>
-    public IReadOnlyList<SceneSound> AddEffectSounds(GameContent? game) => AddEffectSounds(game, []);
-
-    /// <summary>As <see cref="AddEffectSounds(GameContent?)"/>, with every bullet's landing sounds too.</summary>
-    /// <param name="game">The install, or null when none is open.</param>
-    /// <param name="landings">Where the demo's bullets land, in tick order — the map's to know.</param>
-    /// <returns>The sounds added.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="landings"/> is null.</exception>
-    public IReadOnlyList<SceneSound> AddEffectSounds(GameContent? game, IReadOnlyList<BulletLanding> landings)
+    public void AddEffectSounds(GameContent? game, IEnumerable<SceneItem> carried)
     {
-        ArgumentNullException.ThrowIfNull(landings);
+        ArgumentNullException.ThrowIfNull(carried);
 
-        if (game is null || _appearances.Timeline is not { } timeline || _sound.Scripts is not { } scripts)
+        // An earlier install's picker sounds nothing of this one's.
+        ExplosionSound = null;
+        MedigunMode = null;
+        ClientScripts = [];
+
+        if (game is null || _appearances.Demo is null || _sound.Scripts is null)
         {
-            return [];
+            return;
         }
 
-        ExplosionEffects effects = new(game.Archives.Read);
         ItemSchema? items = game.Weapons.Items;
+        ExplosionEffects effects = new(game.Archives.Read);
 
-        IReadOnlyList<SceneSound> sounds = ExplosionSounds.For(
-            timeline.Explosions.All,
-            blast =>
-            {
-                int? team = timeline.RecorderTeamAt(blast.Tick);
+        // **Each blast sounds from the host that fired it** (D283), with the local team it fired under.
+        ExplosionSound = ExplosionSounds.Picker(effects, items);
 
-                return effects.SoundFor(
-                    blast,
-                    (item, weaponSound) => items?.WeaponSoundReplacement(item, team ?? 0, weaponSound),
-                    hasLocalPlayer: team is not null);
-            },
-            scripts.Entries);
+        // **Each medigun sounds from the host's own** (`ClientMedigun`, D283): `GetMedigunType` is
+        // `CALL_ATTRIB_HOOK_INT( iMode, set_weapon_mode )` from 0.
+        MedigunMode = item => (int)(items?.HookValue(item, "set_weapon_mode", 0f) ?? 0f);
+        ClientScripts =
+        [
+            .. ExplosionSounds.Scripts(effects, items, carried.Select(static item => item.DefinitionIndex).OfType<int>()),
+            .. MedigunSounds.Precached,
 
-        IReadOnlyList<SceneSound> impacts = ImpactSounds.For(landings, scripts.Entries);
-        // **Where the medic is DRAWN on that tick** (B531): `EmitSound` on an entity starts at its abs origin, the
-        // interpolated one, which trails the newest recorded frame by the interpolation delay.
-        List<ScenePlayer> drawn = [];
+            // `CTFPlayer::Precache` (`tf_player.cpp:2950`): the server's precache, which the client loads with the level.
+            DecapitationSounds.Name,
 
-        IReadOnlyList<SceneSound> mediguns = MedigunSounds.For(
-            timeline.HealBeams.All,
-            (entity, tick) =>
-            {
-                timeline.PlayersAt((double)tick, drawn);
-
-                foreach (ScenePlayer player in drawn)
-                {
-                    if (player.EntityIndex == entity)
-                    {
-                        return (player.X, player.Y, player.Z);
-                    }
-                }
-
-                return (0f, 0f, 0f);
-            },
-            scripts.Entries,
-            timeline.HealBeams.HealingStops,
-
-            // `GetMedigunType`: `CALL_ATTRIB_HOOK_INT( iMode, set_weapon_mode )` from 0.
-            item => (int)(items?.HookValue(item, "set_weapon_mode", 0f) ?? 0f));
-
-        IReadOnlyList<SceneSound> emitted = ClientMade(timeline, scripts.Entries, sounds, impacts, mediguns);
+            // `ClientPrecache` (`client.cpp:412`), for `ImpactCallback`'s ricochet; the surfaces' own impact sounds are
+            // `PrecachePhysicsSounds`' at level init (`physics.cpp:385`, `DemoSounds.SurfaceWaves`).
+            ImpactSounds.Shrapnel,
+        ];
 
         _audioLog.LogInformation(
-            "{Message}",
-            $"{mediguns.Count} medigun sounds from {timeline.HealBeams.All.Count} beams and {timeline.HealBeams.HealingStops.Count} healing stops " +
-            $"(first: {string.Join(' ', timeline.HealBeams.HealingStops.Take(6).Select(stop => $"{stop.Medigun}@{stop.Tick}"))}; " +
-            $"beam ends: {string.Join(' ', timeline.HealBeams.All.Take(6).Select(beam => $"{beam.Medigun}@{beam.End}"))})");
-
-        _sound.Schedule = new SoundSchedule(ExplosionSounds.Merged(timeline.Sounds, emitted));
-
-        _audioLog.LogInformation(
-            "{Message}",
-            $"{sounds.Count} of {timeline.Explosions.All.Count} explosions given a sound; {impacts.Count} impact sounds from " +
-            $"{landings.Count} landings");
-
-        return emitted;
+            "{Message}", $"{ClientScripts.Count} blast, medigun, decapitation and ricochet scripts to precache");
     }
 
     /// <summary>
-    /// The sounds the client makes from the demo's own records, merged in tick order: the blasts', the bullets' landings,
-    /// the mediguns', and the decapitated corpses' (B762).
+    /// Every script a blast, a medigun's patch or a decapitated corpse can sound, for the level load to precache
+    /// (<see cref="ExplosionSounds.Scripts"/>, <see cref="MedigunSounds.Precached"/>, <see cref="DecapitationSounds.Name"/>); set by <see cref="AddEffectSounds"/>, empty before it or without an install.
     /// </summary>
-    /// <param name="timeline">The demo, for its corpses.</param>
-    /// <param name="scripts">The sound scripts.</param>
-    /// <param name="explosions">The blasts' sounds.</param>
-    /// <param name="impacts">The landings' sounds.</param>
-    /// <param name="mediguns">The mediguns' sounds.</param>
-    /// <returns>All of them.</returns>
-    internal static IReadOnlyList<SceneSound> ClientMade(
-        DemoTimeline timeline,
-        IReadOnlyDictionary<string, SoundScriptEntry> scripts,
-        IReadOnlyList<SceneSound> explosions,
-        IReadOnlyList<SceneSound> impacts,
-        IReadOnlyList<SceneSound> mediguns) =>
-        ExplosionSounds.Merged(
-            ExplosionSounds.Merged(ExplosionSounds.Merged(explosions, impacts), mediguns),
-            DecapitationSounds.For(timeline.Corpses, scripts));
+    public IReadOnlyList<string> ClientScripts { get; private set; } = [];
+
+    /// <summary>
+    /// The script a blast plays, for the host's client to sound it with (<see cref="ClientSoundWorld.ExplosionSound"/>); set by
+    /// <see cref="AddEffectSounds"/>, null before it or without an install.
+    /// </summary>
+    public Func<SceneExplosion, string>? ExplosionSound { get; private set; }
+
+    /// <summary>An item's `set_weapon_mode` (<see cref="ClientSoundWorld.MedigunMode"/>); set as <see cref="ExplosionSound"/> is.</summary>
+    public Func<int, int>? MedigunMode { get; private set; }
 
     /// <summary>Hands a newly-opened demo to everything that reads one.</summary>
-    /// <param name="timeline">The decoded demo, or null when it carried no schema.</param>
+    /// <param name="demo">The open demo, owned by the caller, or null when its entities do not decode; its suppliers are set here.</param>
+    /// <param name="protocol">The demo's network protocol, for <see cref="Bind"/>.</param>
     /// <param name="lastTick">The demo's final tick, for the clock.</param>
     /// <param name="audio">The output to silence, or null when the machine has no device.</param>
     /// <param name="autoPlay">Whether playback starts as soon as the clock exists.</param>
     /// <param name="autoPlayReason">What asked for it, for the log.</param>
-    /// <param name="playback">The demo player being rebuilt as TF2's (D283), owned by the caller; null for none.</param>
-    /// <returns>The playback clock, or null when there is no timeline to run one over.</returns>
+    /// <param name="faces">What the demo gives the faces (<see cref="FaceFeed.Of"/>), or null for none.</param>
     /// <remarks>
     /// **Every source is set on BOTH paths, including the null one.** A demo whose schema failed to
-    /// decode still has to clear the previous demo's eyes, viewmodels and schedule — leaving them is
+    /// decode still has to clear the previous demo's eyes, viewmodels and open sound — leaving them is
     /// how a closed demo goes on being spectated. That is why each is a conditional expression
     /// rather than an `if` that only assigns when there is something to assign.
     ///
-    /// **A schedule holds a cursor into ONE timeline's sound list**, so it is replaced rather than
-    /// updated; carrying one across a load indexes the previous demo's sounds.
+    /// **Opening a demo resets the sound's last tick taken** (`SoundPresenter.DemoOpen`), so a new
+    /// demo's first pass is a reload rather than a step from the previous demo's tick.
     /// </remarks>
     public void Open(
-        DemoTimeline? timeline, int lastTick, AudioOutput? audio, bool autoPlay, string autoPlayReason, DemoPlayback? playback = null)
+        DemoMoments? demo,
+        int protocol,
+        int lastTick,
+        AudioOutput? audio,
+        bool autoPlay,
+        string autoPlayReason,
+        FaceFeed? faces = null)
     {
-        // **Silenced BEFORE the schedule changes.** Loops in flight belong to the demo being closed;
-        // replacing the schedule first leaves them playing over the new one with no owner.
+        // **Silenced BEFORE the new demo opens.** Loops in flight belong to the demo being closed;
+        // opening first leaves them playing over the new one with no owner.
         audio?.StopAll();
         _loops.Clear();
+        Bind(_moment, _moments, _appearances, demo, protocol, faces);
+        _spectator.Eyes = demo is null ? null : new DemoEyes(demo);
+        _spectator.SecondsPerTick = demo?.IntervalPerTick ?? PlaybackClock.DefaultIntervalPerTick;
+        _sound.DemoOpen = demo is not null;
 
-        // **One demo player, shared by the camera and the recorder's body** (B56), as the engine has one `demoplayer`.
-        DemoPlayer? player = timeline is { } played ? new DemoPlayer(played) { ConVars = ViewConVars } : null;
-        _spectator.Eyes = timeline is { } eyes && player is not null ? new TimelineEyes(eyes, player) : null;
-        _spectator.SecondsPerTick =
-            timeline is { IntervalPerTick: > 0f } timed ? timed.IntervalPerTick : PlaybackClock.DefaultIntervalPerTick;
-        Bind(_moment, _moments, _appearances, timeline, player, playback);
-        _sound.Schedule = timeline is { } withSound ? new SoundSchedule(withSound.Sounds) : null;
+        _audioLog.LogInformation("{Message}", audio is null ? "no audio device, so no sound will play" : "output is open");
 
-        _audioLog.LogInformation(
-            "{Message}",
-            $"{timeline?.Sounds.Count ?? 0} sounds on the timeline; " +
-            (audio is null ? "no audio device, so none will play" : "output is open"));
-
-        OpenPlayback(timeline, lastTick, autoPlay, autoPlayReason);
+        OpenPlayback(demo, lastTick, autoPlay, autoPlayReason);
     }
 
     /// <summary>
-    /// What a demo hands a moment, its presenter and the appearance: the one wiring of a posing pipeline to a recording, the
-    /// window's and the background checkpoint pass's alike (D271), so the pass cannot keep a checkpoint of a differently wired
-    /// scene.
+    /// What a demo hands a moment, its presenter and the appearance: the one wiring of a posing pipeline to a recording.
     /// </summary>
     /// <param name="moment">The moment.</param>
     /// <param name="moments">Its presenter, whose source this sets.</param>
     /// <param name="appearances">The appearance, whose demo half this sets.</param>
-    /// <param name="timeline">The demo, or null for none.</param>
-    /// <param name="player">The demo player over <paramref name="timeline"/>, or null.</param>
-    /// <param name="playback">
-    /// The demo player being rebuilt as TF2's (D283), which draws the classes it has taken over; null draws all of them off
-    /// <paramref name="timeline"/>, as the background checkpoint pass does until step 6.
-    /// </param>
+    /// <param name="demo">The demo, or null for none; the suppliers it reads the install and the scene by are set here.</param>
+    /// <param name="protocol">The demo's network protocol, which says which era's sequence lists its numbers index.</param>
+    /// <param name="faces">What the demo gives the faces (<see cref="FaceFeed.Of"/>), or null for none.</param>
     /// <remarks>
     /// The source's delegates read this instance's level and install halves (<see cref="World"/>, <see cref="GroundSurface"/>,
     /// the corpses') as the window's does: reads of a loaded map's and an install's tables, which nothing writes after their
@@ -287,73 +240,66 @@ public sealed class DemoSystems
         MomentScene moment,
         MomentPresenter moments,
         PlayerAppearances appearances,
-        DemoTimeline? timeline,
-        DemoPlayer? player,
-        DemoPlayback? playback = null)
+        DemoMoments? demo,
+        int protocol,
+        FaceFeed? faces = null)
     {
         ArgumentNullException.ThrowIfNull(moment);
         ArgumentNullException.ThrowIfNull(moments);
         ArgumentNullException.ThrowIfNull(appearances);
 
-        moment.Viewmodels = timeline is { } weapons ? new TimelineViewmodels(weapons) : null;
-
         // **Which era's sequence lists the demo's numbers index** (B380, D160), from its protocol.
         // Null for a protocol the shipped table has no era for, which reads against today's models.
-        moment.SequenceEra = timeline is { } era ? SequenceEras.Shipped.EraFor(era.NetworkProtocol) : null;
-        // **The corpses need the install half too**, which `_appearances` already carries on its own
-        // lifecycle — so the source reads it per call rather than being given a table now (B315).
-        moments.Source = timeline is { } recording
-            ? new TimelineMoments(recording)
+        moment.SequenceEra = demo is null ? null : SequenceEras.Shipped.EraFor(protocol);
+        // What `modelinfo->GetModelIndex` finds by a tick, for a draw-time model swap such as the TF2VRH's (D283 group D).
+        moment.ModelTables = demo is null ? null : MomentScene.FirstModelArrivals(demo.Precached);
+        // **The recorder's prediction** (D205), against the map the viewer has loaded, asked per frame: the host predicts its
+        // local player with it (B862), reading only the host's own state (D283 group G).
+        Prediction = demo is not null
+            ? new RecorderPrediction(() => World?.Invoke())
             {
-                Player = player,
-                Playback = playback,
-                Jumps = () => _playback.Jumps,
-
-                // **The recorder's velocity from prediction** (D205), against the map the viewer has loaded, asked per frame.
-                Prediction = new RecorderPrediction(recording, () => World?.Invoke())
-                {
-                    Hooks = RecorderHooks,
-                    GroundSurface = trace => GroundSurface?.Invoke(trace),
-                },
-                ClassModels = CorpseModels,
-                Items = CorpseItems,
-                Gibs = Gibs,
-                Arrows = () => Arrows?.Invoke(),
-
-                // **The watcher's cvars, read per frame as `GetVisionFilterFlags` reads `tf_spectate_pyrovision`** (B873 review
-                // 6, item 3): through the property, so a store attached later is the one read.
-                WatcherConVar = name => ClientConVars?.Invoke(name),
-
-                // **The corpse's own bodygroups** (B395). `_moment.Appearance` is replaced when the
-                // archives open — `PlayerAppearances` fills it on the first moment that can answer
-                // — so this reads the property per call rather than capturing today's value, which
-                // would be `DemoAppearance.None` for the life of the demo.
-                Appearance = () => moment.Appearance,
-                Bodygroups = () => Bodygroups,
-
-                // **The cull's answer, for the corpse fade and nothing else** (B385). It used to reach
-                // the sampler as the interpolation list too, and the two questions are not the same
-                // one: `IsRagdollVisible` wants a frustum (`c_tf_player.cpp:1350`) and
-                // `ShouldInterpolate` wants leaf-system membership, which involves none.
-                InView = () => moment.InView,
+                Hooks = RecorderHooks,
+                GroundSurface = trace => GroundSurface?.Invoke(trace),
             }
             : null;
 
+        if (demo is not null)
+        {
+            demo.Jumps = () => _playback.Jumps;
+
+            // **The corpses need the install half too**, which `_appearances` already carries on its own lifecycle, so these
+            // are read per call rather than given a table now (B315).
+            demo.ClassModels = CorpseModels;
+            demo.Items = CorpseItems;
+            demo.Gibs = Gibs;
+
+            // **The corpse's own bodygroups** (B395). The moment's appearance is replaced when the archives open: the level's
+            // precache fills it, or failing that the first moment (B933).
+            demo.Appearance = () => moment.Appearance;
+            demo.Bodygroups = () => Bodygroups;
+
+            // **The cull's answer, for the corpse fade and nothing else** (B385, `c_tf_player.cpp:1350`).
+            demo.InView = () => moment.InView;
+        }
+
+        moments.Source = demo;
+        moment.Viewmodels = demo is null ? null : new HostViewmodels(demo.Playback);
+
         // **Forgotten rather than rebuilt.** The archives open later than this, so building the
         // appearance now reads nothing and caches that nothing for the life of the demo — the first
-        // attempt did exactly that. `PlayerAppearances` fills it on the first moment that can
-        // answer.
+        // attempt did exactly that. The level's precache fills it once the install is open (B933),
+        // and failing that the first moment that can answer.
         moment.Appearance = DemoAppearance.None;
 
         // **The demo half of the appearance.** The install half is set by `LevelSystems.Install`,
         // which happens on the first map read and never again — two lifetimes, so two setters. This
         // one is nulled on the failure path with everything else, or a closed demo would go on
         // supplying the weapon-role table for the next one.
-        appearances.Timeline = timeline;
+        appearances.Demo = faces;
     }
 
     /// <summary>The transport half of <see cref="Open"/>: the length, the clock and the autoplay.</summary>
-    private void OpenPlayback(DemoTimeline? timeline, int lastTick, bool autoPlay, string autoPlayReason)
+    private void OpenPlayback(DemoMoments? opened, int lastTick, bool autoPlay, string autoPlayReason)
     {
         // **The transport's length is set HERE, and moving it here is the whole of B223.** It was
         // the window's job, one line after this call — and because sizing the controls also clears
@@ -373,7 +319,7 @@ public sealed class DemoSystems
 
         // Stryker disable once : a mutant that empties the guard body leaves 'demo'
         // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
-        if (timeline is not { } demo)
+        if (opened is not { } demo)
         {
             // **The clock is a source like the others and was the one this method did not clear.**
             // Every line above nulls the previous demo's state; the presenter kept the previous
@@ -394,7 +340,9 @@ public sealed class DemoSystems
         // **The rate the recording server ran, not a constant.** It is a server setting, so a box
         // left at its default runs 33 where a configured one runs 66, and replaying at the wrong
         // rate reads as a slow or fast server rather than as a defect.
-        PlaybackClock clock = new(demo.IntervalPerTick, lastTick);
+        //
+        // **Played on until the host reads `dem_stop`** (B937): the engine has no stop at a tick count.
+        PlaybackClock clock = new(demo.IntervalPerTick, lastTick, () => demo.Playback.Host.Stopped);
 
         // The presenter owns playback over this clock from here (D62).
         _playback.Load(clock);
@@ -451,8 +399,11 @@ public sealed class DemoSystems
     /// </remarks>
     public Func<string, IReadOnlyList<PhysicsBreakPiece>>? Gibs { get; set; }
 
-    /// <summary>The arrows the loaded map found bolts leaving (B415), set by whoever owns the map; null before one loads.</summary>
-    public Func<IReadOnlyList<StuckArrow>?>? Arrows { get; set; }
+    /// <summary>
+    /// The recorder's prediction <see cref="Bind"/> made (D205), which the host's local player is predicted by too (B862);
+    /// null before a demo is bound or for none.
+    /// </summary>
+    public RecorderPrediction? Prediction { get; private set; }
 
     /// <summary>The loaded map's world, which prediction moves the recorder through (D205); null before a map is read.</summary>
     public Func<MapLevel?>? World { get; set; }

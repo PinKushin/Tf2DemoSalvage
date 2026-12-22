@@ -43,6 +43,9 @@ public sealed class PlaybackPresenter
 
     private PlaybackClock? _clock;
 
+    /// <summary>Whether the moment last shown by <see cref="Advance"/> was shown playing, so a pause shows it again.</summary>
+    private bool _shownPlaying;
+
     /// <summary>Wires a presenter to its view.</summary>
     /// <param name="view">The transport controls.</param>
     /// <param name="elapsed">Where real time comes from; a stopwatch in production.</param>
@@ -78,6 +81,7 @@ public sealed class PlaybackPresenter
     public void Load(PlaybackClock? clock)
     {
         _clock = clock;
+        _shownPlaying = false;
         Jumps++;
 
         _view.Playing = false;
@@ -108,7 +112,7 @@ public sealed class PlaybackPresenter
     /// assignment records the same fault being found and fixed once before.
     ///
     /// Silent when nothing is loaded, because the startup path calls it before it knows whether a
-    /// timeline was decoded.
+    /// demo was decoded.
     /// </remarks>
     /// <summary>Where playback currently is, in ticks, or null when no demo is open.</summary>
     /// <remarks>
@@ -205,8 +209,22 @@ public sealed class PlaybackPresenter
     {
         // Stryker disable once : a mutant that empties the guard body leaves 'clock'
         // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
-        if (!_view.Playing || _clock is not { } clock)
+        if (_clock is not { } clock)
         {
+            return;
+        }
+
+        if (!_view.Playing)
+        {
+            // **The first paused frame is drawn again, paused** (B399): TF2 draws every paused frame with `s_bInterpolate`
+            // false (`c_baseentity.cpp:3226-3229`), each entity at its last received origin, so the frame shown while
+            // playing is not the one a pause shows, however the pause came.
+            if (_shownPlaying)
+            {
+                _shownPlaying = false;
+                MomentChanged?.Invoke(this, new MomentEventArgs(clock.Position));
+            }
+
             return;
         }
 
@@ -250,6 +268,7 @@ public sealed class PlaybackPresenter
         }
 
         _view.ShowTick(clock.Tick);
+        _shownPlaying = _view.Playing;
         MomentChanged?.Invoke(this, new MomentEventArgs(clock.Position));
 
         // **Whichever end it is travelling towards.** Stopping only at the end would leave reverse

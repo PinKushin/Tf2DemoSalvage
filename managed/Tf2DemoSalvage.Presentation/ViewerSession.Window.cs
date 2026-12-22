@@ -296,7 +296,7 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         // A SourceTV demo draws through the HLTV camera, which TF2's first- and third-person commands do not reach.
         // `engine->IsHLTV()`, asked directly: a POV demo with no recorded view is still drawn through its local player
         // (B841 review 10, Sonnet).
-        _console.HltvPlayback = () => DrawsThroughHltv(_presenter.Timeline);
+        _console.HltvPlayback = () => _presenter.Client is { IsSourceTv: true };
 
         // A key bound exactly to a spectator button moves the camera only where there is a local player: an open demo (B844).
         _console.Spectating = () => _presenter.HasDemo;
@@ -309,7 +309,7 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
             // **The tick drives the picture.** Scrubbing and playing both arrive here, so the
             // viewer has one path from "which moment" to "who is where" rather than two that can
             // disagree.
-            if (!_presenter.HasTimeline)
+            if (!_presenter.HasClient)
             {
                 return;
             }
@@ -444,14 +444,6 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
     /// <param name="loadsInFlight">How many opens are in progress.</param>
     /// <returns>Whether a demo plays back.</returns>
     internal static bool PlaysBack(bool hasDemo, int loadsInFlight) => hasDemo || loadsInFlight > 0;
-
-    /// <summary>
-    /// `engine->IsHLTV()` for the open demo: whether TF2 draws it through the HLTV camera alone (`view.cpp:660-662`), as
-    /// its ServerInfo says, whatever views it recorded (B841 review 10, Sonnet, Fable).
-    /// </summary>
-    /// <param name="timeline">The open demo, or null.</param>
-    /// <returns>Whether it is a SourceTV demo.</returns>
-    internal static bool DrawsThroughHltv(Core.Scene.DemoTimeline? timeline) => timeline is { IsSourceTv: true };
 
     /// <summary>Whether the startup prompt for a missing install should open, saying what discovery found.</summary>
     /// <returns>Whether to ask.</returns>

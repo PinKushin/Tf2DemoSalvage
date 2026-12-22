@@ -574,6 +574,42 @@ public sealed class StringTableCodecTests
     }
 
     [Test]
+    public void Update_ToAFixedUserDataTable_ReadsPayloadsAtTheCreatedWidth()
+    {
+        // An update carries no user data header of its own: CNetworkStringTable::ParseUpdate
+        // reads each payload at the width the table was CREATED with (m_bUserDataFixedSize,
+        // m_nUserDataSizeBits). Reading it as variable-size desynchronised every update to
+        // DynamicModels, so every cosmetic precached after signon resolved to no model (B962).
+        BitWriter created = new();
+        created.Write(1, 1).Write(1, 1).Write(0, 1).String("slot0").Write(1, 1).Write(0b1011, 4);
+
+        BitWriter updated = new();
+        updated.Write(1, 1).Write(1, 1).Write(0, 1).String("slot1").Write(1, 1).Write(0b0110, 4);
+        updated.Write(1, 1).Write(1, 1).Write(0, 1).String("slot2").Write(1, 1).Write(0b0011, 4);
+
+        BitWriter writer = new BitWriter().Message(NetMessageType.CreateStringTable);
+        writer.String("fixed").Write(64, 16).Write(1, TableBuilder.BitsFor(64) + 1);
+        WriteVarInt(writer, (uint)created.BitCount);
+        writer.Write(1, 1).Write(1, 12).Write(4, 4).Write(0, 1);
+        AppendBits(writer, created.Build(), created.BitCount);
+
+        writer.Message(NetMessageType.UpdateStringTable);
+        writer.Write(0, 5)        // table 0
+            .Write(1, 1)          // an explicit count follows
+            .Write(2, 16)
+            .Write((uint)updated.BitCount, 20);
+        AppendBits(writer, updated.Build(), updated.BitCount);
+
+        UpdateStringTableMessage message = ReadWithProtocol(writer.Build())
+            .Messages[1].ShouldBeOfType<UpdateStringTableMessage>();
+
+        message.UndecodedReason.ShouldBeNull();
+        message.Entries.Select(e => e.Text).ShouldBe(["slot1", "slot2"]);
+        message.Entries[0].UserData.ShouldBe([(byte)0b0110]);
+        message.Entries[1].UserData.ShouldBe([(byte)0b0011]);
+    }
+
+    [Test]
     public void Create_SubstringCopyExactlyTheSourceLength_TakesAllOfIt()
     {
         // Boundary: copy length equal to the source length must take the whole string, not

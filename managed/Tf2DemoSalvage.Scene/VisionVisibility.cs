@@ -30,7 +30,7 @@ namespace Tf2DemoSalvage.Scene;
 /// <c>TF_VISION_FILTER_ROME</c> (<c>shareddefs.h:977</c>).
 ///
 /// **The viewer's flags are `g_nLocalPlayerVisionFlags` of the frame** (B873 review 7, item 2): the one value the
-/// timeline computes per frame (`LocalVisionHistory` — the recorder's opt-in providers, the holiday, the freeze cam,
+/// host computes per frame (`VisionStep` — the recorder's opt-in providers, the holiday, the freeze cam,
 /// SourceTV's spectator with the watcher's `tf_spectate_pyrovision`, Rome by the opt-in attribute) and the scene reads,
 /// as drawn models and holiday lights read it. Review 6 and earlier recomputed it here from the recorder's worn items,
 /// which returned 0 for SourceTV and ignored the cvar, the freeze cam, the providers and Rome.
@@ -41,7 +41,7 @@ public static class VisionVisibility
     public const int HalloweenFlag = 1 << 1;
 
     /// <summary>Drops the items the person watching has no vision for.</summary>
-    /// <param name="scene">Everything the timeline says exists at this tick.</param>
+    /// <param name="scene">Everything the host says exists at this tick.</param>
     /// <param name="viewer">The frame's `g_nLocalPlayerVisionFlags` (<see cref="MomentScene.ViewerVisionFlags"/>).</param>
     /// <param name="required">What an item requires, by definition index; 0 for most.</param>
     /// <returns>What to draw.</returns>

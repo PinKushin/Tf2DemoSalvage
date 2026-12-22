@@ -74,7 +74,7 @@ public sealed class GoldRagdollMaterialWiringTests
     /// <summary>Everything a corpse draws at its own tick, keyed by model path.</summary>
     /// <remarks>
     /// **The production route, not a hand-built `SceneProp`.** `RagdollProps.Fill` is what the
-    /// timeline calls and `EntityModelSet.Instances` is what the renderer consumes; building a prop
+    /// demo calls and `EntityModelSet.Instances` is what the renderer consumes; building a prop
     /// here would test that `ModelInstance` can hold a string, which nobody doubts.
     /// </remarks>
     private static Dictionary<string, ModelInstance> Drawn(SceneRagdoll corpse)

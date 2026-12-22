@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Primitives;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
 
@@ -168,6 +170,7 @@ public readonly record struct DecalNode(
 /// <param name="Nodes">Every node, the root first.</param>
 /// <param name="LeafFaces">Each leaf's face indices, as LEAFFACES lists them.</param>
 /// <param name="Faces">Faces by index; null where a face has nothing to decal.</param>
+[SharedByCopies]
 public sealed record DecalWorld(
     IReadOnlyList<DecalNode> Nodes,
     IReadOnlyList<IReadOnlyList<int>> LeafFaces,
@@ -547,16 +550,6 @@ public sealed class WorldDecals
                 into.Add(new PlacedDecal(decal.Slot, decal.Face.Index, decal.Material, decal.Polygon) { Entity = decal.Entity });
             }
         }
-    }
-
-    /// <summary>Removes every decal — `r_cleardecals`, and what a seek backwards needs before replaying.</summary>
-    public void Clear()
-    {
-        Array.Clear(_slots);
-        _byFace.Clear();
-        _dynamic = 0;
-        _last = -1;
-        Version++;
     }
 
     /// <summary>`R_DecalShoot` on the world model, with no direction axis and no flags.</summary>
@@ -1188,8 +1181,9 @@ public sealed class WorldDecals
         public int Entity { get; init; } = -1;
     }
 
-    /// <summary>A live decal: where it sits and how it is mapped.</summary>
-    private sealed record Decal(
+    /// <summary>A live decal: where it sits and how it is mapped. Never written once placed.</summary>
+    [SharedByCopies]
+    internal sealed record Decal(
         int Slot, DecalFace Face, DecalMaterial Material, Vector3 S, Vector3 T, float Dx, float Dy, float Inverse)
     {
         public IReadOnlyList<DecalVertex> Polygon { get; set; } = [];

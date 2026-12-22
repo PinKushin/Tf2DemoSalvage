@@ -158,7 +158,7 @@ public static class StallReport
 
     /// <summary>Reports a scene rebuild that took too long, naming each phase and sub-phase.</summary>
     /// <param name="phases">What <see cref="MomentScene.Build"/> measured.</param>
-    /// <param name="sampleTicks">Reading the tick's players and props off the timeline.</param>
+    /// <param name="sampleTicks">Reading the tick's players and props off the host.</param>
     /// <param name="playerTicks">Building the overhead marker list.</param>
     /// <param name="log">Where the line goes.</param>
     /// <exception cref="ArgumentNullException"><paramref name="log"/> is null.</exception>
@@ -208,6 +208,8 @@ public static class StallReport
                 CultureInfo.InvariantCulture,
                 $"SLOW MOMENT {total:0} ms: sample {Ms(sampleTicks):0.#}" +
                 $", drawlist {Ms(phases.DrawList):0.#}" +
+                $" (prepare {Ms(phases.DrawListParts.Prepare):0.#}, players {Ms(phases.DrawListParts.Players):0.#}" +
+                $", place {Ms(phases.DrawListParts.Place):0.#}, filters {Ms(phases.DrawListParts.Filters):0.#})" +
                 $", models {Ms(phases.Models):0.#}" +
                 $", pose {Ms(phases.Pose):0.#}" +
                 $" (lighting {lighting:0.#}, viewmodel {viewmodel:0.#}" +

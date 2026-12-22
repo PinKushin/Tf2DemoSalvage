@@ -7,14 +7,14 @@ namespace Tf2DemoSalvage.Scene.Tests;
 
 /// <summary>
 /// **A seek's spectator tip is the playthrough's** (D270, above Valve; B876 fix 10 (d)): `g_TFTips` walks one class-tip index
-/// and one random stream at every change since the HUD was made, so a seek replays the walk from a fresh one over every tick
-/// before its reset frame (<see cref="TfSpectatorGui.ReplayTips"/>).
+/// and one random stream at every change since the HUD was made, so a seek draws every change to its reset frame again from a
+/// fresh walk (<see cref="TfSpectatorGui.RestoreTips"/>).
 /// </summary>
 public sealed class TfSpectatorGuiTipReplayTests
 {
     private const double Interval = 0.015d;
 
-    /// <summary>The ticks a seek's window plays after its reset frame: `SceneCheckpoints.SpacingTicks`.</summary>
+    /// <summary>The ticks a seek's window plays after its reset frame: `FramePresenter.PreRollTicks`.</summary>
     private const int Window = 133;
 
     /// <summary>
@@ -36,7 +36,7 @@ public sealed class TfSpectatorGuiTipReplayTests
     [TestCase(2600, null)]
     [TestCase(2850, null)]
     [TestCase(3100, "Tip: scout two")]
-    public void ReplayTips_ASeeksResetFrame_LandsOnThePlaythroughsTip(int target, string? predicted)
+    public void RestoreTips_ASeeksResetFrame_LandsOnThePlaythroughsTip(int target, string? predicted)
     {
         (TfSpectatorGui played, HudState state, Dictionary<string, string> strings) = TfSpectatorGuiConformanceTests.BuiltPlainWithStrings();
         HudState pov = Pov(state, strings);
@@ -51,16 +51,21 @@ public sealed class TfSpectatorGuiTipReplayTests
         (TfSpectatorGui sought, _, Dictionary<string, string> soughtStrings) = TfSpectatorGuiConformanceTests.BuiltPlainWithStrings();
         HudState soughtPov = Pov(state, soughtStrings);
         int first = target - Window;
-        List<HudStep> steps = [];
+        List<HudStep> changes = [];
+        TfTipClock clock = default;
 
-        for (int tick = 0; tick < first; tick++)
+        // As the host's carry keeps them, the reset frame's own tick heard too.
+        for (int tick = 0; tick <= first; tick++)
         {
-            steps.Add(HudStep.Of(At(soughtPov, tick)));
+            if (HudStep.Of(At(soughtPov, tick)) is { Updates: true } step && clock.Changes(step))
+            {
+                changes.Add(step);
+            }
         }
 
         // Whatever the viewer drew before: another moment entirely.
         sought.Update(At(soughtPov, 5000));
-        sought.ReplayTips(steps, steps.Count, At(soughtPov, first));
+        sought.RestoreTips(changes, At(soughtPov, first));
 
         for (int tick = first; tick <= target; tick++)
         {

@@ -61,7 +61,14 @@ public sealed class LoadedDemoTests
         };
 
         string path = Path.Combine(_folder, map + ".dem");
-        File.WriteAllBytes(path, DemoWriter.Write(header, [new DemoCommand(DemoCommandType.Stop, 0, default)]));
+        // A packet at the header's count: the transport ends where the demo player reads `dem_stop`, at the last command it
+        // waited for (`DemoPreRead.StopTick`, B937), whatever the header says.
+        File.WriteAllBytes(path, DemoWriter.Write(
+            header,
+            [
+                new DemoCommand(DemoCommandType.Packet, ticks, default, new byte[84]),
+                new DemoCommand(DemoCommandType.Stop, ticks, default),
+            ]));
         return path;
     }
 

@@ -115,7 +115,7 @@ public sealed class EyeAnglesConformanceTests
     [Test]
     public void EyeAngles_AnEntityNeitherTableWrote_IsNull()
     {
-        // **Null, not (0, 0), because a caller takes any answer over the entity's own rotation**: the timeline
+        // **Null, not (0, 0), because a caller takes any answer over the entity's own rotation**: the demo
         // replaces a pose's pitch and yaw with the eye angles whenever there are some, so an answer here for a
         // rocket that sends only m_angRotation (tf_weaponbase_rocket.cpp:44) would point it due east, level.
         EntityState rocket = new(40, 0, 0, "CTFProjectile_Rocket");

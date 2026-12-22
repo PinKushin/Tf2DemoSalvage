@@ -7,12 +7,12 @@ namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>Every explosion a demo carries, in the order they fired (B415).</summary>
 /// <remarks>
-/// **An explosion is a one-shot at a tick, which is a different lifetime from anything else the timeline holds.**
-/// A player has a state at every tick and a prop has a track; a blast happens once and its effect then runs for its
+/// **An explosion is a one-shot at a tick, which is a different lifetime from anything else the demo carries.**
+/// A player has a state at every tick and a prop has a pose; a blast happens once and its effect then runs for its
 /// own duration. So this is a list in tick order and a range search over it, rather than a per-tick sample — a
 /// viewer asks what fired in a window and replays each from where it started.
 ///
-/// **The same shape as `PlayerGestureFeed`, filled from the same walk.** `DemoTimeline` decodes each
+/// **Filled from the packet read.** The host decodes each
 /// `svc_TempEntities` body once and offers every effect in it to the feeds that want one; this takes
 /// `CTETFExplosion` and leaves the rest alone.
 ///
@@ -67,7 +67,6 @@ public sealed class ExplosionFeed
     /// `C_BaseEntity::Instance` returns for it. Never asked about "no entity".
     /// </param>
     /// <param name="tempEntity">Its place among all the demo's temp entities, or 0.</param>
-    /// <param name="reliable">Whether it came reliably.</param>
     /// <returns><c>true</c> when it was an explosion and was recorded.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
@@ -75,7 +74,16 @@ public sealed class ExplosionFeed
     /// properties are a delta against the class's defaults, so a blast that sends no `m_iCustomParticleIndex` means
     /// `INVALID_STRING_INDEX` rather than nothing — `docs/memory/sentinels-conflate-unknown-with-answer.md`.
     /// </remarks>
-    public bool Record(string className, DecodedTempEntity effect, int tick, Func<int, bool> isPlayer, int tempEntity = 0, bool reliable = false)
+    /// <param name="localTeam">The local player's team as it fires (<see cref="SceneExplosion.LocalTeam"/>), or null.</param>
+    /// <param name="frameTick">The firing frame's playback tick (<see cref="SceneExplosion.FrameTick"/>), or null for the stamp's.</param>
+    public bool Record(
+        string className,
+        DecodedTempEntity effect,
+        int tick,
+        Func<int, bool> isPlayer,
+        int tempEntity = 0,
+        int? localTeam = null,
+        int? frameTick = null)
     {
         ArgumentNullException.ThrowIfNull(className);
         ArgumentNullException.ThrowIfNull(effect);
@@ -116,7 +124,8 @@ public sealed class ExplosionFeed
         // `INVALID_EHANDLE.Get()` is null, so "no entity" is never a player and is never looked up.
         bool struck = entity != SceneExplosion.NoEntity && isPlayer(entity);
 
-        _blasts.Add(new SceneExplosion(tick, x, y, z, normal, weapon, entity, custom, struck, item, sound) { TempEntity = tempEntity, Reliable = reliable });
+        SceneExplosion blast = new(tick, x, y, z, normal, weapon, entity, custom, struck, item, sound) { TempEntity = tempEntity, LocalTeam = localTeam };
+        _blasts.Add(frameTick is { } framed ? blast with { FrameTick = framed } : blast);
 
         return true;
     }
