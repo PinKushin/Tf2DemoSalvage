@@ -31,7 +31,10 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// **Not here:** the HUD's scripts and attribute hooks, which need `items_game.txt`, and which models the class panel's
 /// precache names, which needs a class model; that the frame asks for it is here (B779 review 3). The first-person frames
 /// hold the drawn HUD, byte for byte.
+///
+/// **One at a time among themselves, beside other fixtures**: they play one static demo and write one scheme file.
 /// </remarks>
+[Parallelizable(ParallelScope.Self)]
 public sealed class FramePresenterHudTests
 {
     private static readonly DemoMoments Timeline = Hosted.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(

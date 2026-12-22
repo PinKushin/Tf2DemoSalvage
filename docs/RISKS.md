@@ -50552,9 +50552,10 @@ cut. The peak is ours: it stands during the load, before the walk starts, and th
 **Two causes fixed (2026-12-21).** The runtime's counters, once a second over the same `--shot`, showed no full collection
 between the texture upload and the load's end:
 - About 4 GB of texture pixels were released after their upload and stood as garbage under the models and sounds. The load
-  collects once more there, on its worker, as it does at its end (D199).
+  collects once more at the end of the map's read, as it does at its own end (D199).
 - The packed vertices were allocated twice, 1.3 GB each: the static props pack second and outgrew the first reservation.
-  Both are reserved at once (`Precache_WithStaticPropsToo_ReservesOnceForBoth`).
+  Both are reserved at once (`Precache_WithStaticPropsToo_ReservesOnceForBoth`). A map with detail models packs its
+  statics with those, first, and copies that smaller list once when the demo's models follow.
 
 | the same `--shot` | before | after | beta.71 |
 |---|---|---|---|
@@ -50570,6 +50571,7 @@ measured:
 - `VtfTexture.DecodeCore` keeps slices of the file, so each kept level holds its whole `.vtf`, the levels skipped included.
 - `MaterialTable.ReleaseImages` and `MapAssets.ReleaseUploaded` leave some uploaded textures: light warps, blend
   modulation, second bumps, self-illumination and exponent maps, water, placed cubemaps and sky faces.
+- The packed vertices, 1.3 GB, live through the sounds' precache until the first frame uploads them.
 - `WorldVertex` is 128 bytes a corner on the device, both poses in each, where most models have one pose.
 
 ## B967 — a corpse still there when the demo stops made its record 32 GB (2026-12-21) — FIXED

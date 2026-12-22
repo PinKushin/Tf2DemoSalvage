@@ -836,7 +836,17 @@ public sealed partial class ViewerPresenter : IDisposable
 
         _mapLog.LogInformation("{Message}", $"found {path}");
 
-        return (ReadMap(mapName, path, precached, items, said), _game, said);
+        bool drawn = ReadMap(mapName, path, precached, items, said);
+
+        // **Once the level's textures are on the device their pixels are garbage** (B968): about 4 GB that no collection
+        // visits before the load ends, under everything the models and sounds add next. Handed back here, as the load's
+        // end does (D199), for every caller; nothing was released with no device, and nothing is paid.
+        if (_loaded?.Assets is { Released: true })
+        {
+            CollectTheLoadsGarbage();
+        }
+
+        return (drawn, _game, said);
     }
 
     // `DownloadMapAsync` was here until B507: a fetch started after the decode, fire-and-forget, whose map read ran
@@ -1316,10 +1326,6 @@ public sealed partial class ViewerPresenter : IDisposable
                 // a crowd of props came into view — measured 2026-08-24. Inside this Task.Run
                 // and before `_readingMap` is cleared, so it runs on the worker behind the
                 // barrier that already holds the render loop off during a map read (B146).
-                // **The level's textures are on the device by now, and their pixels are garbage** (B968): about 4 GB that no
-                // collection visits before the load ends, under everything the models and sounds add. Handed back first, as
-                // the load's end does (D199).
-                CollectTheLoadsGarbage();
                 DemoModels.Precache(_models, decoded.PreRead?.Precached, decoded.Items, game, _renderLog);
 
                 // Same timing, same reason, and the audio path is where the cost actually
