@@ -50651,7 +50651,16 @@ All *read* from the SDK.
   c_tf_player.cpp:7883-7927). Ours refuses the decal and draws nothing.
 - **A corpse fading under `cl_ragdoll_forcefade` drops its decals** (c_tf_player.cpp:1540). Not ported; the default is off.
 
-## B970 — 1,323 of TF2's particle systems never made a particle (2026-12-22) — FIXED (branch `fix/b963-animation-events`)
+## B971 — particle operators that read their `.pcf` where the engine reads what `InitParams` made of it (2026-12-22) — OPEN
+
+B970's kind, looked for in every `InitParams` of `particles.lib` with a branch in it (41 of them, disassembled or listed by
+their compares). Ported with B970: the burst, the continuous emitter's negative duration, `Alpha Fade and Decay`'s windows put
+in order. **Left**: most of the rest clamp a control point number to 0..63, which ours reads raw and clamps late or not at
+all; `Velocity Random` swaps `speed_min` above `speed_max`; `Alpha Fade Out Random`, its fade in and `Radius Scale` take a
+bias of 0 as 0.5, and the first two are *interpolated* here and draw no random fade time at all, which is the visible part.
+*Not measured*: which shipped systems any of these reach.
+
+## B970 — 1,323 of TF2's particle systems had a burst that never made a particle (2026-12-22) — FIXED (branch `fix/b963-animation-events`)
 
 Found looking for B963's snow puff: placed, running, and holding no particle. `emit_instantaneously` reads `maximum emission
 per frame`, whose −1 means no cap, and ours took it as one, so the burst owed was never paid. **Read** in the disassembly of
@@ -50660,6 +50669,7 @@ per frame`, whose −1 means no cap, and ours took it as one, so the burst owed 
 `InitParams`, and its test held the unswapped rule. **Counted** (`particles uncapped`): 1,323 of 9,743 systems have such a
 burst, among them `healthgained_red`, `speech_mediccall`, `impact_concrete`, `muzzle_dragons_fury` and `Explosion_ShockWave_01`.
 Held by `Step_ABurstWithAPerFrameCap_EmitsUpToItAndANegativeOneIsNone` and `Step_ABurstMinimumAboveItsCount_EmitsTheEnginesDraw`.
+*Not built:* `emission count scale control point`, which no shipped system states.
 The snow puff seen at tick 13899 of `tf2-2011-build4604-stv-koth_viaduct`, absent before; the rest not looked at one by one.
 
 ## B969 — no bullet hole or scorch on terrain was ever drawn (2026-12-22) — FIXED (branch `fix/b963-animation-events`)
@@ -50698,7 +50708,7 @@ and 74 and 5 body group events (a sentry's rockets, a toolbox); view models 40 o
 `SetWeaponVisible` (`WeaponVisibleConformanceTests`); taunt movement; every body group event
 (`BodygroupEventConformanceTests`), the rocket seen in the hand of z1800's player 16 at tick 13892 and absent before; the
 particles created and stopped (`ParticleEventConformanceTests`), kept by the host beside the demo's own dispatches, so a
-`ParticleEffectStop` or a deletion ends both. The puff seen under z1800's player 18 at tick 1243 and absent before. The
+`ParticleEffectStop` or a deletion ends both, but for a step's, whose emission is over by then. The puff seen under z1800's player 18 at tick 1243 and absent before. The
 taunts' own particles are tested and not looked at. A view model's `AE_CL_BODYGROUP_SET_VALUE_CMODEL_WPN` (55 on z1800, the
 shell of a reload), which `CEconEntity::InternalFireEvent` (`econ_entity.cpp:1330-1345`) hands to the weapon model on the
 hands: the flare seen in the hand of z1800's player 7 at tick 3914, in his eyes, and absent before.

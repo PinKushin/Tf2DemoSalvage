@@ -309,18 +309,20 @@ public sealed class ParticleEffectConformanceTests
     [TestCase(-1d, 8)]
     [TestCase(3d, 3)]
     [TestCase(0d, 0)]
-    public void Step_ABurstWithAPerFrameCap_EmitsUpToItAndANegativeOneIsNone(double cap, int emitted)
+    [TestCase(null, 8)]
+    public void Step_ABurstWithAPerFrameCap_EmitsUpToItAndANegativeOneIsNone(double? cap, int emitted)
     {
+        Dictionary<string, DmxValue> stated = new(StringComparer.Ordinal) { ["num_to_emit"] = new DmxValue(DmxAttributeType.Whole, 8d) };
+        if (cap is { } most)
+        {
+            stated["maximum emission per frame"] = new DmxValue(DmxAttributeType.Whole, most);
+        }
+
         ParticleSystem burst = Burst(lifetimeLeast: 10d, lifetimeMost: 10d) with
         {
             Emitters =
             [
-                new ParticleFunction("emit_instantaneously", "emit",
-                    new Dictionary<string, DmxValue>(StringComparer.Ordinal)
-                    {
-                        ["num_to_emit"] = new DmxValue(DmxAttributeType.Whole, 8d),
-                        ["maximum emission per frame"] = new DmxValue(DmxAttributeType.Whole, cap),
-                    }),
+                new ParticleFunction("emit_instantaneously", "emit", stated),
             ],
         };
 

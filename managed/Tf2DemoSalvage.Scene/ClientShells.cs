@@ -579,10 +579,10 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
         // Each a gib to the corpse physics, which flies a corpse's pieces from the same start (<see cref="RagdollProps"/>).
         foreach (ThrownProp prop in _props)
         {
-            float fading = prop.FadeTime > 0f ? RagdollProps.Fading(prop.FadeTime, seconds - prop.Born) : 1f;
             ThrownProp thrown = walked is not null && prop.Index < walked._props.Count && walked._props[prop.Index].Model == prop.Model
                 ? walked._props[prop.Index]
                 : prop;
+            float fading = thrown.FadeTime > 0f ? RagdollProps.Fading(thrown.FadeTime, seconds - thrown.Born) : 1f;
             if (fading > 0f && thrown.Tick <= tick)
             {
                 into.Add(SceneProp(thrown, fading));

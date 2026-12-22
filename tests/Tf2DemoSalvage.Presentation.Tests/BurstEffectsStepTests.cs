@@ -782,6 +782,15 @@ public sealed class BurstEffectsStepTests
 
         awake.Bursts.ShouldHaveSingleItem().At.At.X.ShouldBe(2f);
         slept.Bursts.Select(static burst => burst.At.At.X).ShouldBe([1f, 2f]);
+
+        // Nothing kills a particle of a system with no operator that does, so it is never over.
+        Dictionary<string, ParticleSystem> unending = new(FiniteSystems, StringComparer.Ordinal)
+        {
+            ["test_finished"] = FiniteSystems["test_finished"] with { Operators = [] },
+        };
+        (BurstEffects lasting, _, _) = Presenter();
+        lasting.StepOver(frame, World() with { Systems = unending });
+        lasting.Bursts.Count.ShouldBe(2);
     }
 
     /// <remarks>

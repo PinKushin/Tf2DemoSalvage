@@ -142,6 +142,15 @@ public sealed class ParticleEventConformanceTests
         list.Particles.Created.ShouldHaveSingleItem().Origin.X.ShouldBe(x);
     }
 
+    /// <remarks>One that cannot be placed is stopped by its name (`particle_property.cpp:608-617`), and so is every other of it.</remarks>
+    [Test]
+    public void Simulate_AParticleEventFollowingNoAttachment_StopsTheOthersOfItsName() =>
+        Fired(
+                ("AE_CL_CREATE_PARTICLE_EFFECT", "steam follow_attachment hand"),
+                ("AE_CL_CREATE_PARTICLE_EFFECT", "flies follow_attachment hand"),
+                ("AE_CL_CREATE_PARTICLE_EFFECT", "steam follow_attachment"))
+            .CreatedStops.ShouldBe([100, null]);
+
     /// <remarks>His weapon is no more drawn from his eyes than he is, so its event's effect says whose it is.</remarks>
     [Test]
     public void Simulate_AHeldWeaponsParticleEvent_NamesWhoHoldsIt()

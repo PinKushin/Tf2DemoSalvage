@@ -105,9 +105,10 @@ public sealed partial class ClientEntityList
             return;
         }
 
-        // An attachment nobody has cannot be placed, which removes the effect (`particle_property.cpp:608-617`).
+        // An attachment nobody has cannot be placed, which stops every effect of the name (`particle_property.cpp:608-617`).
         if (attach is AttachPoint or AttachPointFollow && name is null)
         {
+            Particles.StopParticles(entity.Index, system, null, FrameTick);
             return;
         }
 

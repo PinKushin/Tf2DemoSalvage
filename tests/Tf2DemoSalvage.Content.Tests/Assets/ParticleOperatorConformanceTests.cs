@@ -520,6 +520,23 @@ public sealed class ParticleOperatorConformanceTests
             ["end_fade_out_time"] = new DmxValue(DmxAttributeType.Real, 1d),
         };
 
+    /// <remarks>
+    /// `C_OP_FadeAndKill::InitParams` (B970): a window ending before it starts ends as it starts, then the two are put in
+    /// order. In 0.6 to 0.5 and out 0.2 to 1 become in 0.2 to 0.6 and out 0.6 to 1; raw, there is no fade in at all.
+    /// </remarks>
+    [TestCase(0.4f, 0.5f)]
+    [TestCase(0.8f, 0.5f)]
+    public void AlphaFadeAndDecay_WindowsOutOfOrder_ArePutInOrder(float at, float alpha)
+    {
+        ParticleStore particles = new();
+        particles.Add(Vector3.Zero, lives: 1f);
+        particles.Tick(at);
+
+        Step(particles, "Alpha Fade and Decay", Windows(startAlpha: 0d, inFrom: 0.6d, inTo: 0.5d, outFrom: 0.2d, outTo: 1d), seconds: 0f, previous: null);
+
+        particles.Alpha[0].ShouldBe(alpha, 0.01f);
+    }
+
     [Test]
     public void All_EveryOperator_IsFoundByTheNameAPcfUses()
     {

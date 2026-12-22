@@ -241,7 +241,7 @@ public sealed class EffectDispatchFeed
     /// <param name="entity">The entity's index.</param>
     /// <param name="system">The system.</param>
     /// <param name="attach">`ParticleAttachment_t`.</param>
-    /// <param name="attachment">The attachment, one-based; 0 for none.</param>
+    /// <param name="attachment">The attachment, one-based; −1 for none.</param>
     /// <param name="tick">The tick of the frame creating it.</param>
     /// <param name="viewModel">What a view model's needs, else null.</param>
     /// <param name="at">`GetAbsOrigin()` and the angles `GetVectors` turns by, where one that does not follow stays.</param>

@@ -372,7 +372,8 @@ public sealed class ParticleEffect
         {
             if (string.Equals(emitter.Function, BurstEmitter, StringComparison.Ordinal))
             {
-                int count = (int)emitter.Number("num_to_emit", 0d);
+                // 100 is the unpack table's; no shipped system leaves it out (`particles uncapped`).
+                int count = (int)emitter.Number("num_to_emit", 100d);
                 int least = (int)emitter.Number("num_to_emit_minimum", -1d);
                 (least, count) = least > count && least >= 0 ? (count, least) : (least, count);
 
@@ -571,7 +572,7 @@ public sealed class ParticleEffect
     private void SkipToTime(ParticleFunction emitter)
     {
         float rate = (float)emitter.Number("emission_rate", DefaultEmissionRate);
-        float duration = (float)emitter.Number("emission_duration", 0d);
+        float duration = MathF.Max(0f, (float)emitter.Number("emission_duration", 0d));
         float from = (float)emitter.Number("emission_start_time", 0d);
         float now = Particles.Age;
 
@@ -1178,7 +1179,9 @@ public sealed class ParticleEffect
     private void EmitContinuously(ParticleFunction emitter, float seconds)
     {
         float rate = (float)emitter.Number("emission_rate", DefaultEmissionRate);
-        float duration = (float)emitter.Number("emission_duration", 0d);
+
+        // `C_OP_ContinuousEmitter::InitParams` leaves none below 0, so a negative duration is for ever too.
+        float duration = MathF.Max(0f, (float)emitter.Number("emission_duration", 0d));
         float from = (float)emitter.Number("emission_start_time", 0d);
         float now = Particles.Age;
 

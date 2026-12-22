@@ -250,6 +250,16 @@ public sealed class ParticleProbe : IProbe
                     {
                         uncapped.Add(one);
                     }
+
+                    if (bursts.Any(static emitter => emitter.Number("emission count scale control point", -1d) >= 0d))
+                    {
+                        output.WriteLine($"  scaled by a control point: {one}");
+                    }
+
+                    if (bursts.Any(static emitter => !emitter.Parameters.ContainsKey("num_to_emit")))
+                    {
+                        output.WriteLine($"  no num_to_emit stated: {one}");
+                    }
                 }
             }
 
