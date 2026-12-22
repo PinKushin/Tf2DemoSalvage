@@ -731,7 +731,11 @@ internal static class StateCopy
         || type == typeof(SceneGameEvent) || type == typeof(ScenePlayerDetail) || type == typeof(SceneItem);
 
     private sealed record Hashing(
-        IReadOnlySet<object> Share, Dictionary<object, int> Seen, System.Security.Cryptography.IncrementalHash Sha, bool BagValues);
+        IReadOnlySet<object> Share, Dictionary<object, int> Seen, System.Security.Cryptography.IncrementalHash Sha, bool BagValues)
+    {
+        /// <summary>The hash of each object copies share, taken by itself.</summary>
+        public Dictionary<object, byte[]> Held { get; } = new(ReferenceEqualityComparer.Instance);
+    }
 
     private static void Hash(object? value, Hashing hashing)
     {
@@ -785,6 +789,25 @@ internal static class StateCopy
             return;
         }
 
+        // Hashed by itself, once: a copy shares it but copies the host's own references to the same lists, so a back-reference
+        // across the two would tell a resumed host from the one that played on.
+        if (!type.IsValueType && type.IsDefined(typeof(SharedByCopiesAttribute), inherit: false))
+        {
+            if (!hashing.Held.TryGetValue(value, out byte[]? alone))
+            {
+                // Named before it is gone into, so one that held itself would end.
+                hashing.Held[value] = [];
+                using System.Security.Cryptography.IncrementalHash own =
+                    System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+                HashContents(value, type, hashing with { Seen = new Dictionary<object, int>(ReferenceEqualityComparer.Instance), Sha = own });
+                alone = own.GetHashAndReset();
+                hashing.Held[value] = alone;
+            }
+
+            hash.AppendData(alone);
+            return;
+        }
+
         if (!type.IsValueType)
         {
             if (seen.TryGetValue(value, out int at))
@@ -794,14 +817,14 @@ internal static class StateCopy
             }
 
             seen[value] = seen.Count;
-
-            // What it holds is hashed by itself: a copy shares it but copies the host's own references to the same lists, so
-            // a back-reference across the two would tell a resumed host from the one that played on.
-            if (type.IsDefined(typeof(SharedByCopiesAttribute), inherit: false))
-            {
-                hashing = hashing with { Seen = new Dictionary<object, int>(ReferenceEqualityComparer.Instance) };
-            }
         }
+
+        HashContents(value, type, hashing);
+    }
+
+    private static void HashContents(object value, Type type, Hashing hashing)
+    {
+        System.Security.Cryptography.IncrementalHash hash = hashing.Sha;
 
         if (hashing.BagValues && value is PropertyBag bag)
         {

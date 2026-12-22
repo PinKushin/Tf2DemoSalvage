@@ -46,7 +46,7 @@ public sealed class InterpolatedVar(int width)
     /// <summary>The row of the newest entry (`m_firstElement`).</summary>
     private int _first;
 
-    /// <summary>`CSimpleRingBuffer( int startSize = 4 )` (`interpolatedvar.h:308`).</summary>
+    /// <summary>`CSimpleRingBuffer( int startSize = 4 )` (`interpolatedvar.h:308`), which it rounds up to 16; nothing reads it.</summary>
     private const int StartEntries = 4;
 
     /// <summary>The floats in a row.</summary>

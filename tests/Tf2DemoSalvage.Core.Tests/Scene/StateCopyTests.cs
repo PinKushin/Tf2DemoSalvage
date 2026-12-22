@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
@@ -122,10 +123,22 @@ public sealed class StateCopyTests
         HashSet<object> none = [];
         List<object> held = [.. Enumerable.Range(0, 20_000).Select(static _ => (object)new List<int>())];
 
-        StateCopy.Of(held, none);
-        StateCopy.Of(held, none);
+        long first = 0;
+        long second = -1;
 
-        StateCopy.MapGrowth.ShouldBe(0);
+        // A thread of its own: the map is the thread's, and an earlier test may have grown this one's.
+        Thread copier = new(() =>
+        {
+            StateCopy.Of(held, none);
+            first = StateCopy.MapGrowth;
+            StateCopy.Of(held, none);
+            second = StateCopy.MapGrowth;
+        });
+        copier.Start();
+        copier.Join();
+
+        first.ShouldBeGreaterThan(20_000 * 28, "the control: an entry an object");
+        second.ShouldBe(0);
     }
 
     /// <remarks>

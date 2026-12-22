@@ -103,7 +103,7 @@ public sealed class WalkTimeProbe : IProbe
         for (int run = 0; run < 40; run++)
         {
             // Five seconds of play between them, as a walk's have: a second copy at once finds every bag frozen already.
-            for (int frame = 0; frame < 333; frame++)
+            for (double played = 0; played < 5; played += host.IntervalPerTick)
             {
                 host.RunFrame(host.IntervalPerTick);
             }
@@ -122,7 +122,7 @@ public sealed class WalkTimeProbe : IProbe
 
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"snapshot, forty from tick {taken} five seconds apart: {copies.Elapsed.TotalMilliseconds / 40:F1} ms, of it the set of what it shares ({shared} objects) {shares.Elapsed.TotalMilliseconds / 40:F1} ms; {allocated / 1048576d:F1} MB allocated, holding {bytes / 1048576d:F1} MB in {seen.Count} objects"));
+            $"snapshot, forty from tick {taken} five seconds apart: {copies.Elapsed.TotalMilliseconds / 40:F1} ms, of it the set of what it shares ({shared} objects) {shares.Elapsed.TotalMilliseconds / 40:F1} ms; {allocated / 1048576d:F1} MB allocated; one at tick {host.PlaybackTick} holds {bytes / 1048576d:F1} MB in {seen.Count} objects"));
 
         Dictionary<Type, int> counts = seen.GroupBy(static held => held.GetType()).ToDictionary(static of => of.Key, static of => of.Count());
 
