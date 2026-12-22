@@ -1789,6 +1789,7 @@ public sealed class MapAssets
     {
         ArgumentNullException.ThrowIfNull(archives);
 
+        using IDisposable folders = archives.HoldFolders();
         TextureFiles? textures = shareTextures ? new TextureFiles() : null;
 
         // **A factory rather than a logger, because this reaches into PropModels and EntityModels**
@@ -2143,7 +2144,29 @@ public sealed class MapAssets
             PropModels.ModelFrames? error = null;
             bool triedError = false;
 
-            foreach (string path in toLoad)
+            // **A batch's files are read ahead on every core, then its models are made one at a time** (B968): nine tenths of
+            // this loop was waiting on the disk, and the table's order is the order the models are made in. A batch, so the
+            // raw files held at once are a few dozen models' and not all of them.
+            ConcurrentDictionary<string, byte[]?> ahead = new(StringComparer.OrdinalIgnoreCase);
+            ConcurrentDictionary<string, bool> resolvedAhead = new(StringComparer.OrdinalIgnoreCase);
+
+            foreach (string[] batch in toLoad.Chunk(ModelsReadAhead))
+            {
+                if (textures is not null)
+                {
+                    Parallel.ForEach(batch, path => ReadModelAhead(
+                        path, pak, archives, maximumTextureSize, animatedDetails, textures, ahead, resolvedAhead));
+                }
+
+                foreach (string path in batch)
+                {
+                    LoadEntityModel(path);
+                }
+
+                ahead.Clear();
+            }
+
+            void LoadEntityModel(string path)
             {
                 PropModels.ModelFrames? frames = PropModels.LoadFrames(
                     factory.CreateLogger("props"),
@@ -2156,7 +2179,8 @@ public sealed class MapAssets
                     // **Worn models are skinned regardless of how cheap they are.** A bone-merged
                     // item has no transform of its own; it is placed entirely by its wearer's
                     // skeleton, so baking away its bones leaves nothing to hang it from.
-                    mustSkin: wornModels?.Contains(path) == true);
+                    mustSkin: wornModels?.Contains(path) == true,
+                    ahead);
 
                 // **A meshless model that loaded is kept, drawing nothing** (B158): the substitution below is for a
                 // model that could not be read, and a rig with no meshes was read fine.
@@ -2164,7 +2188,7 @@ public sealed class MapAssets
                 {
                     models[path] = frames;
                     loaded++;
-                    continue;
+                    return;
                 }
 
                 // **Valve substitutes a model rather than drawing nothing, and so does this now.**
@@ -3017,6 +3041,8 @@ public sealed class MapAssets
             new(StringComparer.OrdinalIgnoreCase);
 
         HashSet<string> wanted = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> asked = new(StringComparer.OrdinalIgnoreCase);
+        List<string> inOrder = [];
         Queue<string> pending = new();
 
         foreach (string one in used)
@@ -3049,11 +3075,21 @@ public sealed class MapAssets
 
             string named = ParticleEffects.MaterialOf(one);
 
-            if (named.Length == 0 || materials.ContainsKey(named))
+            if (named.Length > 0 && asked.Add(named))
             {
-                continue;
+                inOrder.Add(named);
             }
+        }
 
+        // Their textures read ahead on every core, then the materials made in the order asked (B968).
+        if (textures is not null)
+        {
+            Parallel.ForEach(inOrder, name => Resolve(
+                NullLogger.Instance, name, pak, archives, maximumTextureSize, report: false, textures: textures));
+        }
+
+        foreach (string named in inOrder)
+        {
             (IReadOnlyList<SheetSequence> frames, SpriteBlend how) =
                 Sequences(named, pak, archives);
 
@@ -3093,6 +3129,60 @@ public sealed class MapAssets
         // Stryker restore all
 
         return (trail, systems, materials);
+    }
+
+    /// <summary>How many models' files are read ahead at once (<see cref="ReadModelAhead"/>).</summary>
+    private const int ModelsReadAhead = 64;
+
+    /// <summary>
+    /// Reads a model's files into <paramref name="ahead"/> and its materials' textures into <paramref name="textures"/>, for
+    /// the load that follows on the one thread which hands out the table's places (B968). It makes nothing itself.
+    /// </summary>
+    /// <param name="path">The <c>.mdl</c>.</param>
+    /// <param name="pak">The map's own files.</param>
+    /// <param name="archives">The game's.</param>
+    /// <param name="maximumTextureSize">The load's size cap.</param>
+    /// <param name="animatedDetails">The load's animated detail frames.</param>
+    /// <param name="textures">The load's texture files and decodes.</param>
+    /// <param name="ahead">The files read, by name.</param>
+    /// <param name="resolved">Each material name already asked for, and whether it has a shader.</param>
+    private static void ReadModelAhead(
+        string path,
+        PakFile pak,
+        GameArchives archives,
+        int maximumTextureSize,
+        ConcurrentDictionary<string, IReadOnlyList<MapTexture>> animatedDetails,
+        TextureFiles textures,
+        ConcurrentDictionary<string, byte[]?> ahead,
+        ConcurrentDictionary<string, bool> resolved)
+    {
+        foreach (string file in PropModels.FilesOf(path))
+        {
+            ahead[file] = PropModels.FindFile(file, pak, archives);
+        }
+
+        if (!ahead.TryGetValue(path, out byte[]? model) || model is null)
+        {
+            return;
+        }
+
+        try
+        {
+            StudioModelInfo read = StudioModel.Read(model);
+
+            for (int material = 0; material < read.Materials.Count; material++)
+            {
+                // The first name with a VMT is the material, and the load looks no further (`PropModels.Register`).
+                _ = read.MaterialPaths(material).Any(name => resolved.GetOrAdd(name, one => Resolve(
+                    NullLogger.Instance, one, pak, archives, maximumTextureSize, report: false, animatedDetails, model: true,
+                    textures: textures).Shader is not null));
+            }
+        }
+        catch (Exception failure) when (failure is InvalidDataException or IOException or ArgumentException)
+        {
+            // The load meets the same fault on its own read of the model, and says so there.
+            return;
+        }
     }
 
     /// <summary>A particle material's <c>$overbrightfactor</c> as its shader takes it — the <c>srgb?</c> form first, as TF2 on the PC does.</summary>

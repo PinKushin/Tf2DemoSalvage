@@ -90,39 +90,6 @@ public sealed class BspTerrainTests
         }
     }
 
-    [Test]
-    [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
-    public void ReadTriangles_AWholeMap_IsFasterThanThePerFacePath()
-    {
-        // **A timing assertion, deliberately, because speed is the whole reason this type exists.**
-        // The margin is enormous on purpose: the measured difference is around fiftyfold, so a
-        // factor of five fails only if the lump caching has actually been lost. A tighter bound
-        // would measure the machine's mood instead of the code.
-        BspTerrain terrain = BspTerrain.Create(_map);
-
-        Stopwatch clock = Stopwatch.StartNew();
-
-        foreach (BspSurface surface in _displacements)
-        {
-            terrain.ReadTriangles(surface);
-        }
-
-        TimeSpan fast = clock.Elapsed;
-
-        clock.Restart();
-
-        foreach (BspSurface surface in _displacements)
-        {
-            BspDisplacements.ReadTriangles(_map, surface);
-        }
-
-        TimeSpan slow = clock.Elapsed;
-
-        fast.ShouldBeLessThan(
-            slow / 5,
-            $"the cached reader took {fast.TotalMilliseconds:F0} ms against {slow.TotalMilliseconds:F0} ms");
-    }
-
     /// <remarks>
     /// The decal mesh is the drawn one (B702): its nodes' runs tile its index list end to end, in walk order, and its
     /// triangles are <see cref="BspTerrain.ReadTriangles"/>'s, corner for corner, on every displacement of a real map.

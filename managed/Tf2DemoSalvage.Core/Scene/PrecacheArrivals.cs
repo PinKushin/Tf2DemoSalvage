@@ -19,6 +19,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// Whether it arrived in a signon command, while the level loads: the engine's preload then is the level load's
 /// (<c>SetModel</c> inside the signon read), and a later arrival loads in the frame that reads it.
 /// </param>
+[SharedByCopies]
 public sealed record PrecacheArrival(string Table, int Index, string Name, bool Preload, int Tick, bool Signon = false);
 
 /// <summary>
@@ -37,7 +38,8 @@ public sealed record PrecacheArrival(string Table, int Index, string Name, bool 
 /// </remarks>
 public sealed class PrecacheArrivals
 {
-    private readonly Dictionary<string, Dictionary<int, (string Name, byte[] Data)>> _tables = new(StringComparer.Ordinal);
+    // The data read-only, so a snapshot shares it (`StateCopy`, B968): a changed entry takes new bytes, never these again.
+    private readonly Dictionary<string, Dictionary<int, (string Name, ReadOnlyMemory<byte> Data)>> _tables = new(StringComparer.Ordinal);
 
     /// <summary>Every table with a callback, by the name it is installed under.</summary>
     private static readonly string[] CallbackTables =
@@ -108,7 +110,7 @@ public sealed class PrecacheArrivals
 
         table = installed;
         int first = FirstIndex(table);
-        if (!_tables.TryGetValue(table, out Dictionary<int, (string Name, byte[] Data)>? held))
+        if (!_tables.TryGetValue(table, out Dictionary<int, (string Name, ReadOnlyMemory<byte> Data)>? held))
         {
             held = [];
             _tables[table] = held;
@@ -126,14 +128,14 @@ public sealed class PrecacheArrivals
             // `ParseUpdate` (0x1801e7b60): an existing index runs `SetStringUserData` alone, which drops the string sent and
             // fires only when the data changed (`SetUserData`, 0x1801ea350, no data counting as a change from some); a new
             // index runs `AddString`.
-            bool known = held.TryGetValue(entry.Index, out (string Name, byte[] Data) was);
+            bool known = held.TryGetValue(entry.Index, out (string Name, ReadOnlyMemory<byte> Data) was);
             if ((known ? was.Name : entry.Text) is not { } name)
             {
                 continue;
             }
 
             byte[] data = [.. entry.UserData];
-            if (known && was.Data.AsSpan().SequenceEqual(data))
+            if (known && was.Data.Span.SequenceEqual(data))
             {
                 continue;
             }

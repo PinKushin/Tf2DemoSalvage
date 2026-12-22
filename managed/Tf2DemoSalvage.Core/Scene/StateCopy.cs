@@ -378,7 +378,7 @@ internal static class StateCopy
         {
             // A struct is copied by value already; only references inside it need following, and one whose references
             // all stay the same is its own copy.
-            if (!HasReferences(type))
+            if (!Follows(type))
             {
                 return value;
             }
@@ -429,6 +429,11 @@ internal static class StateCopy
             reuse.Created(type, array.Length);
             copies[value] = copy;
 
+            if (!Follows(element))
+            {
+                return copy;
+            }
+
             if (!element.IsValueType)
             {
                 // A reference type's one-dimensional array is an object[] (array covariance), read and written without
@@ -444,7 +449,7 @@ internal static class StateCopy
                     }
                 }
             }
-            else if (HasReferences(element))
+            else
             {
                 for (int index = 0; index < array.Length; index++)
                 {
@@ -515,7 +520,7 @@ internal static class StateCopy
 
 #pragma warning disable S3011 // A deep copy reaches private fields and the protected MemberwiseClone by design.
     private static FieldPlan PlanOf(Type type) => Plans.GetOrAdd(type, static type => new FieldPlan(
-        [.. Fields(type).Where(field => HasReferences(field.FieldType))],
+        [.. Fields(type).Where(field => Follows(field.FieldType))],
         [.. type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
             .Where(field => field.IsDefined(typeof(NotCopiedAttribute), inherit: false))
             .Select(field => (field, ResetValue(field.FieldType)))]));
@@ -799,6 +804,18 @@ internal static class StateCopy
     // `IsEnum` were 41% of a playback checkpoint's own time.
     private static bool HasReferences(Type type) => ContainsReferences.GetOrAdd(type, static type =>
         !type.IsPrimitive && !type.IsEnum && (!type.IsValueType || Ask(type)));
+
+    /// <summary>Whether a copy must go into a value declared as this type, or has it whole from the clone it sits in.</summary>
+    /// <remarks>
+    /// **Text and the other immutable forms are references a copy shares** (B968): a table of names was unboxed entry by
+    /// entry, 100,000 a snapshot on f12, to find nothing to copy. The declared type decides, so it must admit no other: an
+    /// immutable class anyone may derive from is gone into still.
+    /// </remarks>
+    private static bool Follows(Type type) => Followed.GetOrAdd(type, static type =>
+        HasReferences(type) && !(Immutable(type) && type.IsSealed)
+        && (!type.IsValueType || PlanOf(type) is { } plan && (plan.References.Length > 0 || plan.NotCopied.Length > 0)));
+
+    private static readonly ConcurrentDictionary<Type, bool> Followed = new();
 
     private static readonly ConcurrentDictionary<Type, bool> ContainsReferences = new();
 

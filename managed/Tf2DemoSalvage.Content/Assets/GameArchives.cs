@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 
 namespace Tf2DemoSalvage.Content.Assets;
 
@@ -417,6 +419,50 @@ public sealed class GameArchives
     [ThreadStatic]
     private static ArchiveReadTiming _threadReads;
 
+    /// <summary>
+    /// Until disposed, which loose folders exist is asked once each (B968): a level load asks for thousands of files whose
+    /// folder no loose source has, and asking Windows for each was 2.4 s of f12's 11.7. A folder made meanwhile is seen after.
+    /// </summary>
+    /// <returns>What ends it. Holds nest, and overlap between threads; the last to end forgets.</returns>
+    public IDisposable HoldFolders()
+    {
+        lock (_holding)
+        {
+            _folderHolds++;
+            _folders ??= new ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        return new FolderHold(this);
+    }
+
+    /// <summary>Guards <see cref="_folderHolds"/> and the making and forgetting of <see cref="_folders"/>.</summary>
+    private readonly Lock _holding = new();
+
+    private ConcurrentDictionary<string, bool>? _folders;
+
+    private int _folderHolds;
+
+    private sealed class FolderHold(GameArchives archives) : IDisposable
+    {
+        private int _ended;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _ended, 1) == 1)
+            {
+                return;
+            }
+
+            lock (archives._holding)
+            {
+                if (--archives._folderHolds == 0)
+                {
+                    archives._folders = null;
+                }
+            }
+        }
+    }
+
     private byte[]? ReadUntimed(string path)
     {
         // `CBaseFileSystem::FixUpPath` runs `V_RemoveDotSlashes` on every open: the stock HUD's `vgui/../hud/health_bg`
@@ -446,6 +492,12 @@ public sealed class GameArchives
                 // material name in a map written by a stranger, and ".." in one would otherwise
                 // read any file on the machine (D32).
                 if (InsideFolder(folder, path) is not { } candidate)
+                {
+                    continue;
+                }
+
+                if (Volatile.Read(ref _folders) is { } known &&
+                    !known.GetOrAdd(Path.GetDirectoryName(candidate) ?? folder, static directory => Directory.Exists(directory)))
                 {
                     continue;
                 }

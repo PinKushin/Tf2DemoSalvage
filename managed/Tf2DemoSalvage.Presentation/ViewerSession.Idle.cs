@@ -90,7 +90,9 @@ public sealed partial class ViewerSession
             // unfocused window still rendered at full rate whenever a frame WAS due, which is every
             // frame at any reachable limit.
             // On activation, not focus: CEngine::Frame (engine.dll FUN_18020cbd0) sleeps when `!IsActiveApp()`.
-            int idle = FramePacer.NoFocusSleep(_window.IsActiveApp, MeasuredNoFocusSleep());
+            // **Not between a skip's frames** (B968): `SkipToTick` reads to its tick inside one host frame, so the engine
+            // sleeps once for it, and a skip spread over 84 frames here slept 4 s for 1.1 s of work.
+            int idle = _presenter.Skipping ? 0 : FramePacer.NoFocusSleep(_window.IsActiveApp, MeasuredNoFocusSleep());
 
             if (idle > 0)
             {

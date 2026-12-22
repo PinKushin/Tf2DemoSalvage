@@ -53,6 +53,23 @@ public sealed class BspLumpDataTests
         read.ToArray().ShouldBe(Blocks(CompressedPayloadLength));
     }
 
+    /// <summary>
+    /// A map's compressed lump is decompressed once while anyone holds it (B968): four readers want the lighting. The
+    /// control: the same bytes as another map's are decompressed for it.
+    /// </summary>
+    [Test]
+    public void Read_CompressedLumpAskedForAgain_IsTheSameBytes()
+    {
+        byte[] lump = Convert.FromHexString(CompressedLump);
+        byte[] file = FileWith(lump);
+        BspLump at = new(BspHeader.SizeBytes, lump.Length, 0);
+
+        ReadOnlyMemory<byte> first = BspLumpData.Read(file, at);
+
+        BspLumpData.Read(file, at).Equals(first).ShouldBeTrue();
+        BspLumpData.Read((byte[])file.Clone(), at).Equals(first).ShouldBeFalse();
+    }
+
     [Test]
     public void Read_CompressedLump_IsShorterOnDiskThanInMemory()
     {

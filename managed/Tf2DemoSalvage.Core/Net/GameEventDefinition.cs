@@ -74,6 +74,7 @@ public readonly record struct GameEventField(string Name, GameEventValueType Typ
 /// demo carries the schema for its own events, so a parser needs no compiled-in knowledge of
 /// what TF2's events looked like in any given year.
 /// </remarks>
+[Scene.SharedByCopies]
 public sealed record GameEventDefinition(
     int Id,
     string Name,

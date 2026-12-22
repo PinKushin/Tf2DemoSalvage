@@ -50565,7 +50565,18 @@ between the texture upload and the load's end:
 
 The capture is byte-identical before and after. One run each before, two after.
 
-**Still open, and still no release (D285):** twice beta.71's memory and 13 s more to open and capture. About 4.6 GB private
+**The opening is 10 s shorter (2026-12-21).** The same `--shot`, process start to exit: 35 s to 24 and 26 s, beta.71 22 s,
+the picture still byte-identical. From a sampled trace of it:
+- A skip spread over frames slept 50 ms at each while the window was in the background (`engine_no_focus_sleep`): 4 s for
+  1.1 s of work. The engine skips inside one host frame, so a skip's frames no longer sleep.
+- The map's lighting lump was decompressed four times, 0.8 s each. `BspLumpData` hands out what is still held.
+- 2.4 s went on asking whether loose files exist in folders no source has: a load asks once a folder
+  (`GameArchives.HoldFolders`).
+- Models' and particles' files are read ahead on every core; the table is still filled in order on one.
+- A snapshot copied 35,000 objects, 23,000 of them the precache entries, their tables' bytes and the event schema, which
+  nothing writes once read: 70 to 30 ms each, 32 to 19-25 MB.
+
+**Still open, and still no release (D285):** twice beta.71's memory. About 4.6 GB private
 that is not in the working set is taken to be the driver's copies of the textures and vertices (*interpolated*). Leads, not
 measured:
 - `VtfTexture.DecodeCore` keeps slices of the file, so each kept level holds its whole `.vtf`, the levels skipped included.
