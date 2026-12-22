@@ -1857,6 +1857,15 @@ public sealed class DemoHost : IDisposable
         return list.Placed(received) with { Speed = MathF.Sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y)) };
     }
 
+    /// <summary>`EstimateAbsVelocity` this frame.</summary>
+    /// <param name="entity">The entity.</param>
+    /// <returns>The velocity; null before the first packet's entities.</returns>
+    public (float X, float Y, float Z)? EstimatedVelocityOf(ClientEntity entity)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        return Entities?.EstimateAbsVelocity(entity, _frameClock);
+    }
+
     /// <summary>
     /// <see cref="ReceivedOf"/>'s own builder: its players carry no pose, and a detail shared with <see cref="_players"/> would
     /// differ from the drawn one's and be made anew by both every frame.

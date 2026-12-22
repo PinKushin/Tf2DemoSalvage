@@ -732,6 +732,30 @@ public sealed class BurstEffectsStepTests
     }
 
     /// <remarks>
+    /// B963: a step's print stays where it was made, its colour in control point 1 (`c_tf_player.cpp:9230-9254`). The one made
+    /// for a player not drawn (`tf_player_shared.cpp:12157-12190`) is seen in his eyes alone, and asks no pose of him.
+    /// </remarks>
+    [TestCase(false, false, true)]
+    [TestCase(true, true, true, TestName = "StepOver_APrintOfHisOwnEyes_IsSeenFromThem")]
+    [TestCase(true, false, false, TestName = "StepOver_APrintOfHisOwnEyes_IsNotSeenFromOutside")]
+    public void StepOver_AStepsPrint_IsAtItsPlaceInItsColour(bool ofHisEyes, bool inHisEyes, bool drawn)
+    {
+        EffectFeeds feeds = new();
+        feeds.Dispatches.CreateStep(Scout, "rocketjump_smoke", 100, (0.5f, 0.25f, 1f), ofHisEyes ? (3f, 4f, 5f) : null);
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+
+        if (!ofHisEyes)
+        {
+            models.Origins[Scout] = ParticleControlPoint.Unoriented(new Vector3(3f, 4f, 5f));
+        }
+
+        bursts.StepOver(Frame(Timeline(), 100, firstPerson: inHisEyes, followed: Scout) with { Effects = feeds }, World());
+
+        bursts.Bursts.Where(static burst => !burst.Undrawn).Select(static burst => (burst.At.At, burst.End?.At))
+            .ShouldBe(drawn ? [(new Vector3(3f, 4f, 5f), new Vector3(0.5f, 0.25f, 1f))] : []);
+    }
+
+    /// <remarks>
     /// `CTFViewModel::ModifyEventParticles` asks the weapon (`tf_viewmodel.cpp:406-414`), and `CBaseViewModel::GetAttachment`
     /// the model on the hands (`baseviewmodel_shared.cpp:649-677`): seen only in the owner's own eyes.
     /// </remarks>

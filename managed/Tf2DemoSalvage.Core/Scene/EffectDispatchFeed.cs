@@ -72,6 +72,9 @@ public readonly record struct SceneEffectDispatch(
 
     /// <summary>For one an animation event created on a view model, what places and renames it; null for any other entity.</summary>
     public ViewModelEffect? OnViewModel { get; init; }
+
+    /// <summary>The player whose eyes the view must be in for the client to have made it at all; null for one made whoever watches.</summary>
+    public int? InEyesOf { get; init; }
 }
 
 /// <summary>What a view model's particle event needs that only the install and the view know (B963).</summary>
@@ -238,16 +241,46 @@ public sealed class EffectDispatchFeed
     /// <param name="attachment">The attachment, one-based; 0 for none.</param>
     /// <param name="tick">The tick of the frame creating it.</param>
     /// <param name="viewModel">What a view model's needs, else null.</param>
-    internal void Create(int entity, string system, int attach, int attachment, int tick, ViewModelEffect? viewModel = null)
-    {
-        _created.Add(new SceneEffectDispatch(
+    internal void Create(int entity, string system, int attach, int attachment, int tick, ViewModelEffect? viewModel = null) =>
+        Create(new SceneEffectDispatch(
             tick, -1, default, default, default, default, FromEntity, 0f, attachment, -1, 0, attach, -1, entity, 0)
         {
             System = system,
             OnViewModel = viewModel,
         });
+
+    /// <summary>A step's effect at a player's feet, which stays where it was made (`c_tf_player.cpp:9079`, `:9230-9254`).</summary>
+    /// <param name="player">The player's index.</param>
+    /// <param name="system">The system.</param>
+    /// <param name="tick">The tick of the frame creating it.</param>
+    /// <param name="colour">`SetControlPoint( 1, … )`, or null for none.</param>
+    /// <param name="inHisEyesAt">
+    /// For the one `OnEmitFootstepSound` makes while he is not drawn (`tf_player_shared.cpp:12160-12188`), his `GetAbsOrigin()`;
+    /// null for his animation's own.
+    /// </param>
+    public void CreateStep(
+        int player,
+        string system,
+        int tick,
+        (float X, float Y, float Z)? colour = null,
+        (float X, float Y, float Z)? inHisEyesAt = null) =>
+        Create(new SceneEffectDispatch(
+            tick, -1, inHisEyesAt ?? default, default, default, default, FromEntity, 0f, 0, -1, 0,
+            inHisEyesAt is null ? AbsOrigin : CustomOrigin, -1, player, 0,
+            HasControlPoint1: colour is not null, ControlPoint1: colour ?? default)
+        {
+            System = system,
+            InEyesOf = inHisEyesAt is null ? null : player,
+        });
+
+    /// <summary>`PATTACH_ABSORIGIN` and `PATTACH_CUSTOMORIGIN`.</summary>
+    private const int AbsOrigin = 0, CustomOrigin = 2;
+
+    private void Create(SceneEffectDispatch created)
+    {
+        _created.Add(created);
         _createdStops.Add(null);
-        Run(entity, created: true, _created.Count - 1);
+        Run(created.Entity, created: true, _created.Count - 1);
     }
 
     private void Run(int entity, bool created, int index)

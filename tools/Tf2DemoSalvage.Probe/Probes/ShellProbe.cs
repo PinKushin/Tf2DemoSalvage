@@ -67,8 +67,8 @@ public sealed class ShellProbe : IProbe
                     seen[shell.Index] = shell.Resting;
                     output.WriteLine(string.Create(
                         CultureInfo.InvariantCulture,
-                        $"tick {host.PlaybackTick} shell {shell.Index} of player {shell.Owner}, " +
-                        $"moving {(host.Entities?.Get(shell.Owner) is { } owner ? host.PlayerOf(owner)?.Speed : null):F0}, {(shell.Resting ? "lies" : "thrown")} " +
+                        $"tick {host.PlaybackTick} shell {shell.Index} of player {shell.Owner?.ToString(CultureInfo.InvariantCulture) ?? "anyone's eyes"}, " +
+                        $"moving {(host.Entities?.Get(shell.Owner ?? ClientEntity.NoParent) is { } owner ? host.PlayerOf(owner)?.Speed : null):F0}, {(shell.Resting ? "lies" : "thrown")} " +
                         $"at {shell.Origin.X:F1} {shell.Origin.Y:F1} {shell.Origin.Z:F1} going {shell.Velocity.X:F0} {shell.Velocity.Y:F0} {shell.Velocity.Z:F0}: {shell.Model}"));
                 }
             }

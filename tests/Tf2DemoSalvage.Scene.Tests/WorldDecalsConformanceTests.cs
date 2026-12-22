@@ -205,13 +205,15 @@ public sealed class WorldDecalsConformanceTests
     }
 
     /// <remarks>
-    /// The decal pass culls back faces, so a fragment must be wound about the surface's normal as a brush face's decal is,
-    /// whichever way the displacement's own triangles are wound: here they are wound downward, the way ours are drawn.
+    /// The decal pass culls back faces, so a fragment must be wound clockwise seen from above, as a map's own faces and so a
+    /// brush face's decal are, whichever way the displacement's triangles are wound. **Not as <see cref="Wall"/> is**, whose
+    /// corners go the other way about: this test once asked for that, and no decal on terrain was ever drawn (B969).
     /// </remarks>
-    [Test]
-    public void Shoot_OntoADisplacementWoundDownward_WindsItsFragmentsUp()
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Shoot_OntoADisplacement_WindsItsFragmentsClockwiseFromAbove(bool downward)
     {
-        WorldDecals decals = new(Ground(downward: true));
+        WorldDecals decals = new(Ground(downward));
 
         decals.Shoot(Hole, new Vector3(256f, 256f, 1f));
 
@@ -233,7 +235,7 @@ public sealed class WorldDecalsConformanceTests
                 area += (from.X * to.Y) - (to.X * from.Y);
             }
 
-            area.ShouldBeGreaterThan(0f);
+            area.ShouldBeLessThan(0f);
         }
     }
 

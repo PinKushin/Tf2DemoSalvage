@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 
@@ -9,6 +10,17 @@ public sealed partial class ClientEntityList
 {
     /// <summary>The Heavy's fists, the one weapon that refuses to be hidden.</summary>
     private const string FistsClass = "CTFFists";
+
+    /// <summary>The Frontier Justice, whose taunt is played on a guitar.</summary>
+    private const string RevengeClass = "CTFShotgun_Revenge";
+
+    /// <summary>`TF_CLASS_ENGINEER`, and the taunt of the weapon held.</summary>
+    private const int Engineer = 9, TauntBaseWeapon = 0;
+
+    /// <summary>The engineers whose guitar broke this host frame, which the client's thrown models take.</summary>
+    public IReadOnlyList<ClientEntity> BrokenGuitars => _brokenGuitars;
+
+    private readonly List<ClientEntity> _brokenGuitars = [];
 
     /// <summary>How many of <see cref="FiredEvents"/> have written what they write.</summary>
     private int _acted;
@@ -160,8 +172,8 @@ public sealed partial class ClientEntityList
     /// from 0 again, so what his events set is gone. Called once a frame, before it is drawn.
     /// </summary>
     /// <remarks>
-    /// Not here: the dirt of the local player's own observer target changing (`:4755-4784`, `:9940-9962`) and of a change of
-    /// the Halloween vision (`:8126`).
+    /// Not here: the dirt of the recorder's own camera leaving his eyes for a taunt and coming back (`:9940-9962`), and of a
+    /// change of the Halloween vision (`:8126`).
     /// </remarks>
     internal void RecalcBodies()
     {
@@ -181,6 +193,30 @@ public sealed partial class ClientEntityList
         ClientEntity? owner = Get((item.IsTfWeapon ? item.WeaponOwner : item.NetworkMoveParent) ?? ClientEntity.NoParent);
         return owner is { IsPlayer: true } ? owner : null;
     }
+
+    /// <summary>
+    /// The local player watching someone else, or into or out of someone's eyes: both he watched and he watches have their
+    /// bodies built again (`C_TFPlayer::OnDataChanged`, `c_tf_player.cpp:4701-4787`).
+    /// </summary>
+    private void ObserverDataChanged(ClientEntity player)
+    {
+        ((int oldMode, int? oldTarget), (int mode, int? target)) = (player.OldObserving, player.Observing);
+        bool eyes = oldMode != mode && (oldMode == ObserverModes.InEye || mode == ObserverModes.InEye);
+        if (player.Index != LocalPlayer || (oldTarget == target && !eyes))
+        {
+            return;
+        }
+
+        if (oldTarget != target)
+        {
+            PlayerAt(oldTarget)?.BodyWritten();
+        }
+
+        PlayerAt(target)?.BodyWritten();
+    }
+
+    /// <summary>`ToTFPlayer` of a handle resolved.</summary>
+    private ClientEntity? PlayerAt(int? index) => Get(index ?? ClientEntity.NoParent) is { IsPlayer: true } player ? player : null;
 
     /// <summary>The game events a player's body is built again on (`C_TFPlayer::FireGameEvent`, `c_tf_player.cpp:10975-11025`).</summary>
     /// <param name="heard">The event, as its packet is read.</param>
@@ -262,14 +298,22 @@ public sealed partial class ClientEntityList
     /// (`tf_weapon_fists.cpp:237-243`).
     /// </summary>
     /// <remarks>
-    /// Not here: the Frontier Justice's guitar breaking as it is hidden (`tf_weapon_shotgun.cpp:230-258`), and a watch's view
-    /// model (`tf_weapon_invis.cpp:119`), which no caller here can name, a watch never being the active weapon.
+    /// Not here: a watch's view model (`tf_weapon_invis.cpp:119`), which no caller here can name, a watch never being the
+    /// active weapon.
     /// </remarks>
-    private static void SetWeaponVisible(ClientEntity weapon, bool visible, float curtime)
+    private void SetWeaponVisible(ClientEntity weapon, bool visible, float curtime)
     {
         if (!visible && string.Equals(weapon.ClassName, FistsClass, StringComparison.Ordinal))
         {
             return;
+        }
+
+        // `CTFShotgun_Revenge::SetWeaponVisible` (`tf_weapon_shotgun.cpp:230-258`): hidden in its own taunt, the guitar breaks.
+        if (!visible && string.Equals(weapon.ClassName, RevengeClass, StringComparison.Ordinal) &&
+            Get(weapon.WeaponOwner ?? ClientEntity.NoParent) is { IsPlayer: true, PlayerClass: Engineer, TauntIndex: TauntBaseWeapon } strummer &&
+            strummer.Conditions.Has(PlayerConditions.Taunting))
+        {
+            _brokenGuitars.Add(strummer);
         }
 
         SetEffects(weapon, visible ? weapon.Effects & ~ClientEntity.NoDrawEffect : weapon.Effects | ClientEntity.NoDrawEffect);

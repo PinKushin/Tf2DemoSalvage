@@ -404,6 +404,8 @@ public sealed class ClientEntityPackets(
             ReceiveOwnAttributes(entity, state);
             entity.OffHandWeapon = table.Resolve(state.OffHandWeaponHandle());
             entity.AirDash = state.AirDash();
+            entity.TauntIndex = state.Integer("DT_TFPlayerShared.m_iTauntIndex") ?? 0;
+            entity.Observing = (state.ObserverMode() ?? 0, table.Resolve(state.ObserverTargetHandle()));
             entity.NumHealers = state.Integer("DT_TFPlayerShared.m_nNumHealers") ?? entity.NumHealers;
             entity.CritMult = state.Integer("DT_TFPlayerShared.m_iCritMult") ?? entity.CritMult;
             entity.StealthNoAttackExpire = state.Number("DT_TFPlayerSharedLocal.m_flStealthNoAttackExpire") ?? entity.StealthNoAttackExpire;

@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Numerics;
 
 using Tf2DemoSalvage.Animation.Animating;
+using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
@@ -35,7 +37,14 @@ public sealed record ClientDecalWorld(
     HostBodies? Bodies,
     IPlayerAppearance Appearance,
     int MaxDecals,
-    int MaxModelDecals);
+    int MaxModelDecals)
+{
+    /// <summary>The map's geometry, which a step in snow is traced on; null for none.</summary>
+    public MapLevel? Level { get; init; }
+
+    /// <summary>The item schema, which says whose steps leave Halloween's prints; null without an install.</summary>
+    public ItemSchema? Items { get; init; }
+}
 
 /// <summary>
 /// The decals the client holds (D283 group G): the world's (`R_DecalShoot`'s pool) and every model's (`CStudioRender`'s
@@ -104,7 +113,78 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
         // `ProcessOnDataChangedEvents`, a corpse's creation among them, before `CL_FireEvents`.
         WipeChanged(host, list);
         GiveToCorpses(host, list);
+        StepInSnow(host, list);
         ShootFired(host, list);
+    }
+
+    /// <summary>`SURFACE_SNOW` and `PLAYER_HALFWIDTH` (`c_tf_player.cpp:9062-9063`), and `COORD_EXTENT * 1.74`.</summary>
+    private const int Snow = 91;
+
+    private const float FootAside = 10f, FootReach = 2f * 16384f * 1.74f;
+
+    /// <summary>
+    /// `C_TFPlayer::FireEvent`'s step past its sound (`c_tf_player.cpp:9075-9124`): for one running and neither cloaked nor
+    /// disguised, a puff and a print where it is snow, then Halloween's prints. In `Simulate`, before `CL_FireEvents`.
+    /// </summary>
+    private void StepInSnow(DemoHost host, ClientEntityList list)
+    {
+        ClientDecalWorld? asked = null;
+
+        foreach ((ClientEntity entity, StudioEvent fired) in list.FiredEvents)
+        {
+            if (fired.Id != StudioEvent.FootstepId || !entity.IsPlayer || (asked ??= world()) is not { Level: { } level } at ||
+                host.EstimatedVelocityOf(entity) is not (float x, float y, _) || (MathF.Abs(x) <= 150f && MathF.Abs(y) <= 150f) ||
+                host.PlayerOf(entity) is not { } player || player.Conditions.IsStealthed ||
+                player.Conditions.Has(PlayerConditions.Disguised))
+            {
+                continue;
+            }
+
+            SolidBrushEntities doors = DemoMoments.DoorsOf(host, level.BrushModels);
+            BspTrace ground = level.GroundTrace((player.X, player.Y, player.Z), doors.Standing);
+
+            // `t_pSurface`: nothing underfoot leaves nothing.
+            if (ground.Fraction >= 1f || at.Surfaces?.GetSurfaceData(at.Impacts.SurfacePropOfTrace(ground)) is not { } surface)
+            {
+                continue;
+            }
+
+            if (surface.GameMaterial == Snow)
+            {
+                host.Effects.Dispatches.CreateStep(entity.Index, "snow_steppuff01", host.PlaybackTick);
+                Print(host, at, level, doors, entity, player);
+            }
+
+            if (HalloweenFootsteps.Of(host, at.Items, player) is { } print)
+            {
+                host.Effects.Dispatches.CreateStep(entity.Index, print.System, host.PlaybackTick, print.Colour);
+            }
+        }
+    }
+
+    /// <summary>The print of the foot he steps on, straight down from ten units beside him.</summary>
+    private void Print(DemoHost host, ClientDecalWorld at, MapLevel level, SolidBrushEntities doors, ClientEntity entity, ScenePlayer player)
+    {
+        (float pitch, float yaw, float roll) = entity.LocalAngles;
+        (float rx, float ry, float rz) = AngleVectors.Right(pitch, yaw, roll);
+        float aside = entity.IsFootprintOnLeft ? -FootAside : FootAside;
+        (float X, float Y, float Z) hip = (player.X + (rx * aside), player.Y + (ry * aside), player.Z + (rz * aside));
+        BspTrace hit = level.Trace(hip, (hip.X, hip.Y, hip.Z - FootReach), 0f, doors.Standing);
+
+        // `UTIL_DecalTrace` drops a trace that hit nothing (`util_shared.cpp:863-870`); the foot changes all the same.
+        if (hit.Fraction < 1f && at.Impacts.Named(entity.IsFootprintOnLeft ? "footprintL_snow" : "footprintR_snow") is { } material)
+        {
+            (float X, float Y, float Z) end = (hip.X, hip.Y, hip.Z - (FootReach * hit.Fraction));
+            World ??= new WorldDecals(at.Faces, at.MaxDecals);
+            Models.PerModel = at.MaxModelDecals;
+            Place(at, World, material, new ShotImpact(-1, 0, host.PlaybackTick, entity.Index, entity.Team, hip, end, end, hit.Texinfo, hit.Normal)
+            {
+                StaticProp = hit.StaticProp,
+                Brush = hit.BrushEntity >= 0 ? doors.Of(hit.BrushEntity) : null,
+            });
+        }
+
+        entity.IsFootprintOnLeft = !entity.IsFootprintOnLeft;
     }
 
     /// <summary>An entity whose model holds decals.</summary>
@@ -268,22 +348,7 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
 
         private ShotPoses? _poses;
 
-        public ShotPoses Poses
-        {
-            get
-            {
-                if (_poses is null)
-                {
-                    List<ScenePlayer> players = [];
-                    List<SceneProp> props = [];
-                    Host.PlayersInto(players);
-                    Host.PropsInto(props);
-                    _poses = new ShotPoses(players, At.Appearance, Host.CurTime) { Equipment = props };
-                }
-
-                return _poses;
-            }
-        }
+        public ShotPoses Poses => _poses ??= ShotPoses.Of(Host, At.Appearance);
     }
 
     /// <remarks>
@@ -325,10 +390,16 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
             return;
         }
 
+        Place(frame.At, pool, material, impact);
+    }
+
+    /// <summary>Puts a decal where a trace of the map ended: on a static prop, a brush entity or the world.</summary>
+    private void Place(ClientDecalWorld at, WorldDecals pool, DecalMaterial material, ShotImpact impact)
+    {
         // A static prop's hit goes to `AddDecalToStaticProp` alone — never into the brushes behind it.
         if (impact.StaticProp >= 0)
         {
-            Refuse(RefusalOfProp(frame.At.Assets, impact, material));
+            Refuse(RefusalOfProp(at.Assets, impact, material));
             return;
         }
 

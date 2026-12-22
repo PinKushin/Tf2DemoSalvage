@@ -2801,6 +2801,11 @@ public sealed class BurstEffects
             return ViewModelPoint(held);
         }
 
+        if (dispatch.InEyesOf is { } eyes && (!_frame.FirstPerson || _frame.Followed != eyes))
+        {
+            return null;
+        }
+
         switch (fromEntity ? dispatch.DamageType : AttachCustomOrigin)
         {
             case AttachPointFollow:
@@ -2822,7 +2827,7 @@ public sealed class BurstEffects
 
         if (!fromEntity || dispatch.DamageType == AttachCustomOrigin)
         {
-            if (fromEntity && !_models.IsPosed(dispatch.Entity))
+            if (fromEntity && dispatch.InEyesOf is null && !_models.IsPosed(dispatch.Entity))
             {
                 return null;
             }

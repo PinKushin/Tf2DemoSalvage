@@ -28,6 +28,12 @@ public sealed record ClientSoundWorld(
 
     /// <summary>An item's `set_weapon_mode`, which picks a medigun's loop (`GetMedigunType`), or null for the stock type.</summary>
     public Func<int, int>? MedigunMode { get; init; }
+
+    /// <summary>A weapon's sound by its slot's name: its item, class, holder's class and team (`GameContent.WeaponSound`); null without an install.</summary>
+    public Func<int?, string?, int?, int, string, string?>? WeaponSound { get; init; }
+
+    /// <summary>The item schema, which says whose steps leave Halloween's prints; null without an install.</summary>
+    public ItemSchema? Items { get; init; }
 }
 
 /// <summary>
@@ -47,8 +53,7 @@ public sealed record ClientSoundWorld(
 /// engine asks who hears it. What only a view decides (a tracer's whiz, a corpse's impacts, a HUD line) is the sound
 /// presenter's.
 ///
-/// *Not ported here:* an event that is no sound (a weapon hidden, a particle, a body group), the snow puff and the
-/// Halloween footprints of 7001 (B963).
+/// *Not here:* an event that is no sound, which the entity list and <see cref="ClientDecals"/> take (B963).
 /// </remarks>
 /// <param name="world">The loaded level's, asked each frame: null before one, when nothing sounds.</param>
 public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSounds
@@ -162,7 +167,12 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         foreach (PredictedCommand landed in list.Landings)
         {
             (float volume, string? name) = landed.Landing!.Value;
-            Keep(_footsteps.Land(tick, list.LocalPlayer, landed.Origin, name is null ? null : Named(at, name), volume, at.Scripts));
+            SceneSound? sound = _footsteps.Land(tick, list.LocalPlayer, landed.Origin, name is null ? null : Named(at, name), volume, at.Scripts);
+            Keep(sound);
+            if (sound is not null && list.Get(list.LocalPlayer) is { } local && host.PlayerOf(local) is { } recorder)
+            {
+                PrintInHisEyes(host, recorder, at);
+            }
         }
 
         foreach ((ClientEntity entity, StudioEvent fired) in list.FiredEvents)
@@ -186,6 +196,43 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             {
                 Keep(_footsteps.Step(tick, stepper, Ground(host, stepper, at), name => Named(at, name), at.Scripts, list.FlagLayout));
             }
+            else if (fired.Id == AnimationEventList.PlayWeaponSound && entity.IsPlayer)
+            {
+                WeaponSound(host, list, entity, fired.Options, at);
+            }
+        }
+    }
+
+    /// <summary>
+    /// `OnEmitFootstepSound`'s "Halloween-specific bonus footsteps for viewmodel-rendering only" (`tf_player_shared.cpp:12157-12190`):
+    /// with each step that sounds, for a player not drawn because the view is in his eyes. An undrawn player's animation walks
+    /// no event (`c_baseanimating.cpp:3568-3572`), so the steps it sounds are the recorder's predicted landings.
+    /// </summary>
+    private static void PrintInHisEyes(DemoHost host, ScenePlayer player, ClientSoundWorld at)
+    {
+        if (!player.Conditions.IsStealthed && !player.Conditions.Has(PlayerConditions.Disguised) &&
+            HalloweenFootsteps.Of(host, at.Items, player) is { } print)
+        {
+            host.Effects.Dispatches.CreateStep(player.EntityIndex, print.System, host.PlaybackTick, print.Colour, (player.X, player.Y, player.Z));
+        }
+    }
+
+    /// <summary>`AE_WPN_PLAYWPNSOUND` (`c_tf_player.cpp:9154-9164`): `WeaponSound( slot )` on what he holds, from him.</summary>
+    private void WeaponSound(DemoHost host, ClientEntityList list, ClientEntity player, string slot, ClientSoundWorld at)
+    {
+        // "a define used in replacing visuals via itemdefs" (`tf_weaponbase.cpp:4676-4684`).
+        const int Invaders = 3, InvadingGiants = 4;
+
+        if (list.Get(player.ActiveWeapon ?? ClientEntity.NoParent) is not { } weapon)
+        {
+            return;
+        }
+
+        bool giant = weapon.Team == Invaders && host.Frame?.Rules.MannVsMachine is true && host.PlayerOf(player) is { IsMiniBoss: true };
+        if (at.WeaponSound?.Invoke(
+                weapon.Item?.DefinitionIndex, weapon.ClassName, player.PlayerClass, giant ? InvadingGiants : weapon.Team, slot) is { } sound)
+        {
+            Emit(host.PlaybackTick, player, sound, fromAttachment: false, at);
         }
     }
 

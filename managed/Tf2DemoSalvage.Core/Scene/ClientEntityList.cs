@@ -367,6 +367,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     {
         _fired.Clear();
         _acted = 0;
+        _brokenGuitars.Clear();
     }
 
     /// <summary>A new entity at an index, replacing any there (`DATA_UPDATE_CREATED`).</summary>
@@ -479,6 +480,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // `C_TFPlayer::OnPreDataChanged` (`c_tf_player.cpp:4390-4393`).
             entity.PrevTauntYaw = entity.TauntYaw;
             entity.PrevTauntItem = (entity.ActiveTauntSlot, entity.TauntItemDefIndex);
+            entity.OldObserving = entity.Observing;
 
             // `CTFPlayerShared::OnPreDataChanged` (`tf_player_shared.cpp:1424`).
             entity.OldMovementStunParity = entity.MovementStunParity;
@@ -586,6 +588,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             {
                 StunDataChanged(entity, curtime);
                 ConditionsDataChanged(entity, received, curtime);
+                ObserverDataChanged(entity);
             }
 
             if (created && entity.Projectile is ProjectileKind.Grenade or ProjectileKind.Pipebomb)

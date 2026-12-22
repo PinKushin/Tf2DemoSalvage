@@ -284,6 +284,36 @@ public sealed class GameContent
 
     private BrassModels? _brass;
 
+    /// <summary>`CTFWeaponBase::GetShootSound` (`tf_weaponbase.cpp:4669-4688`): the item's own for the team, else the script's.</summary>
+    /// <param name="item">The weapon's item, or null.</param>
+    /// <param name="weaponClass">Its class.</param>
+    /// <param name="playerClass">Who holds it, whose class can choose the script.</param>
+    /// <param name="team">Its team, an MvM giant's being 4.</param>
+    /// <param name="slot">The sound's slot by name, such as `TAUNT`.</param>
+    /// <returns>The sound script's name, or null for a slot that is none or says nothing.</returns>
+    public string? WeaponSound(int? item, string? weaponClass, int? playerClass, int team, string slot)
+    {
+        if (ItemSchema.WeaponSoundOf(slot) is not (>= 0 and int sound))
+        {
+            return null;
+        }
+
+        if (item is { } definition && Weapons.Items?.WeaponSoundReplacement(definition, team, sound) is { } own)
+        {
+            return own;
+        }
+
+        foreach (string name in weaponClass is null ? [] : WeaponScriptName.Candidates(weaponClass, playerClass))
+        {
+            if (WeaponScript.Read(Archives.Read, name) is { } script)
+            {
+                return script.Sound(slot);
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>What each surface is like to touch, parsed by vphysics' own parser from the game's files (B58, B369).</summary>
     /// <remarks>
     /// **The friction and elasticity a corpse collides with**, out of the files `scripts/surfaceproperties_manifest.txt` lists —

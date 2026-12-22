@@ -641,6 +641,18 @@ public sealed class ClientEntity
     /// <summary>`m_bAllowMoveDuringTaunt`, false when unsent.</summary>
     public bool AllowMoveDuringTaunt { get; set; }
 
+    /// <summary>`m_Shared.GetTauntIndex()`, 0 (`TAUNT_BASE_WEAPON`) when unsent.</summary>
+    public int TauntIndex { get; set; }
+
+    /// <summary>`m_IsFootprintOnLeft`: whether his next print in snow is his left foot's (`c_tf_player.cpp:9085-9097`).</summary>
+    public bool IsFootprintOnLeft { get; set; }
+
+    /// <summary>`GetObserverMode()` and `GetObserverTarget()` as last received.</summary>
+    internal (int Mode, int? Target) Observing { get; set; }
+
+    /// <summary>`m_iOldObserverMode` and `m_hOldObserverTarget`, as `OnPreDataChanged` found them (`c_tf_player.cpp:4397-4398`).</summary>
+    internal (int Mode, int? Target) OldObserving { get; set; }
+
     /// <summary>`m_Shared.GetAirDash()`, 0 when unsent.</summary>
     public int AirDash { get; internal set; }
 

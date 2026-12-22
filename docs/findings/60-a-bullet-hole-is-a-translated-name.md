@@ -117,6 +117,12 @@ decal's texture basis with the same routine brush decals use (`0x1800bd1c0`), th
 likewise) overlap the unit square [0, 1] (constants 0x18035c93c = 1.0, 0x18035d4b4 = 0.5). No depth limit is applied at
 this point.
 
+**What was believed first and was wrong** (B969, 2026-12-22): that a brush face's decal is wound counter-clockwise about
+its normal, so a terrain fragment should be. The test's hand-made wall is wound so; a real map's faces are clockwise from
+the front (measured on `koth_viaduct`: every floor decal's corners). The decal pass culls back faces, so every hole and
+scorch on terrain was placed, uploaded and never drawn, until a footprint in snow was looked for and a second capture
+with none matched the first to the pixel.
+
 At draw (`0x1800c4a90` → `0x1800c64b0` → `0x1800c2490`), each marked quad emits the triangles the displacement's own
 render mesh uses for it. Per triangle: its normal from two edges; refused unless dot(decal centre − first corner,
 normal) is less than the radius (one-sided); corners mapped as for a brush face; the lightmap coordinate copied from

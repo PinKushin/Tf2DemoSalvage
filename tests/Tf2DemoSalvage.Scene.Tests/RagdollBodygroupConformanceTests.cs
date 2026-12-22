@@ -209,6 +209,23 @@ public sealed class RagdollBodygroupConformanceTests
             appearance: new Appearance(),
             bodygroups: new Bodygroups()).ShouldBeGreaterThan(0);
 
+    /// <remarks>
+    /// `m_nBody = pPlayer->GetBody()` (`c_tf_player.cpp:790-793`) is his body with what his animation set on it (B963), over
+    /// his items', and none of it for a feign death.
+    /// </remarks>
+    [TestCase("models/player/medic.mdl", false, RivalGroup)]
+    [TestCase("models/player/medic.mdl", true, 0, TestName = "Fill_AFeignedCorpseWhoseAnimationSetABodygroup_HasNone")]
+    [TestCase("models/other.mdl", false, HeadGroup, TestName = "Fill_ABodygroupSetOnAnotherModel_IsNotTheCorpses")]
+    public void Fill_ACorpseWhoseAnimationSetABodygroup_KeepsIt(string posedOn, bool feign, int body)
+    {
+        List<SceneProp> scene = [];
+        HostPlayerPose died = new(posedOn, 0, 0f, [], [], default) { BodyEdits = [("rocket", 1), ("no_such", 1)] };
+
+        Fill(Corpse(feign) with { Died = died }, scene);
+
+        scene[0].Pose.Body.ShouldBe(body);
+    }
+
     private static SceneRagdoll Corpse(
         bool feign = false,
         bool disguised = false,
@@ -271,7 +288,7 @@ public sealed class RagdollBodygroupConformanceTests
     /// <summary>A model with one part, so a set of it is exactly its group number.</summary>
     private sealed class Bodygroups : IModelBodygroups
     {
-        public int FindBodygroup(string modelPath, string group) => -1;
+        public int FindBodygroup(string modelPath, string group) => group == "rocket" ? RivalGroup : -1;
 
         /// <inheritdoc/>
         /// <remarks>

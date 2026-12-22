@@ -267,7 +267,7 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
             BoltImpacts.Fill(arrows, _shown, IntervalPerTick, into, Clock);
         }
 
-        ClientShells.Of(host)?.Fill(into);
+        ClientShells.Of(host)?.Fill(into, host.CurTime);
 
         if (ClassModels?.Invoke() is { } classes)
         {

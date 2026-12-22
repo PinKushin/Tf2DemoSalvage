@@ -50651,7 +50651,17 @@ All *read* from the SDK.
   c_tf_player.cpp:7883-7927). Ours refuses the decal and draws nothing.
 - **A corpse fading under `cl_ragdoll_forcefade` drops its decals** (c_tf_player.cpp:1540). Not ported; the default is off.
 
-## B963 — the client's animation events that are not sounds are fired and not acted on (2026-12-21) — OPEN
+## B969 — no bullet hole or scorch on terrain was ever drawn (2026-12-22) — FIXED (branch `fix/b963-animation-events`)
+
+Found looking for B963's footprints: the prints were placed on a displacement and the picture did not change by one pixel,
+nor did it show a scorch the pool held on the same ground. `WorldDecals.Cut` wound a terrain fragment counter-clockwise
+about its normal; a map's own faces, and so a brush face's decal, are clockwise from the front, and the decal pass culls
+back faces. The build of 2026-12-17 is the same, so no recent change did it; whether terrain decals ever drew was not
+traced. Fixed by the other winding, held by `Shoot_OntoADisplacement_WindsItsFragmentsClockwiseFromAbove` (the test before
+asserted the wrong one, off a hand-made wall). Seen on `tf2-2011-build4604-stv-koth_viaduct` at tick 13884: a scorch and
+the footprints on the snow, both absent before. Finding 60.
+
+## B963 — the client's animation events that are not sounds are fired and not acted on (2026-12-21) — FIXED (branch `fix/b963-animation-events`)
 
 Found moving animation events onto the demo player (group G). The host walks every sequence's events as
 `C_BaseAnimating::DoAnimationEvents` does and now resolves new-system events by name, which the viewer never had, so it
@@ -50688,10 +50698,19 @@ A first-person gun's shell, 6002 (`ClientShells`, `ClientShellsConformanceTests`
 drawn hands and the host's own stood within one unit), and that it lands on the world, its props and its doors only. 5001 is
 in no model TF2 plays: the 19 events there are belong to Half-Life 2's turrets and `_dx7` weapons (`seqevents all 5001`).
 
-**Left:** `AE_WPN_PLAYWPNSOUND`, the thrown cigarette and head, `AE_CL_STOPSOUND`, the snow and
-Halloween footprints; the Frontier Justice's guitar breaking (`tf_weapon_shotgun.cpp:230-258`). And of the body groups: a
-corpse does not take the set ones with it (`c_tf_player.cpp:791`), a body is not built again when a POV recording's own
-observer target changes (`:4755-4784`), and a view model's own event (none seen) is not drawn.
+The rest (`PlayerEventEffectsConformanceTests` and the suites beside each): a step in snow, its puff and print
+(`ClientDecals.StepInSnow`), the prints seen on `tf2-2011-build4604-stv-koth_viaduct` at tick 13884 and absent before
+(B969 had to be fixed first); a Halloween spell's footprints; the spy's cigarette; the thrown head, the Frontier
+Justice's guitar and a Robot Destruction robot's panels (`AE_RD_ROBOT_POP_PANELS_OFF`, 4 events, `bot_worker_a` alone),
+which are physics props the corpses' physics carries; `AE_WPN_PLAYWPNSOUND`; a corpse keeping what an animation set on
+the body; both bodies built again when the recorder changes whom he watches. No demo here was found with any but the
+snow, so those are tested and not looked at. `AE_CL_STOPSOUND` is named by Half-Life 2's models alone (`seqevents all
+17`), so there is nothing to do for it.
+
+**Not here, each stated where it would be:** the white footprints of a map's supporters, which come from Steam's record of
+each player and are in no demo; the body built again as a recorder's own camera leaves his eyes for a taunt and returns
+(`c_tf_player.cpp:9940-9962`); a view model's own body group event, which no shipped view model's was seen to fire;
+`burstScale`, 1 unit a second on a broken piece.
 
 ## B962 — an update to a fixed user data table decoded nothing, so every cosmetic precached after signon had no model (2026-12-19) — FIXED
 

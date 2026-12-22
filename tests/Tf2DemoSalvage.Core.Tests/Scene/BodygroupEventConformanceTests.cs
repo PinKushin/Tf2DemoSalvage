@@ -153,6 +153,34 @@ public sealed class BodygroupEventConformanceTests
         player.BodyEdits.ShouldBeEmpty();
     }
 
+    /// <remarks>`C_TFPlayer::OnDataChanged` (`c_tf_player.cpp:4701-4787`): the recorder's own observing, not a stranger's.</remarks>
+    [TestCase(Watcher, 4, null, 5, Owner, true, TestName = "OnDataChanged_TheRecorderStartingToWatchHim_BuildsHisBodyAgain")]
+    [TestCase(Watcher, 5, Owner, 5, null, true, TestName = "OnDataChanged_TheRecorderLeavingHim_BuildsHisBodyAgain")]
+    [TestCase(Watcher, 4, Owner, 5, Owner, true, TestName = "OnDataChanged_TheRecorderLeavingHisEyes_BuildsHisBodyAgain")]
+    [TestCase(Watcher, 5, Owner, 6, Owner, false, TestName = "OnDataChanged_TheRecorderInAnotherOutsideView_LeavesHisBody")]
+    [TestCase(Watcher, 4, Owner, 4, Owner, false, TestName = "OnDataChanged_TheRecorderStillInHisEyes_LeavesHisBody")]
+    [TestCase(0, 4, null, 5, Owner, false, TestName = "OnDataChanged_AStrangerStartingToWatchHim_LeavesHisBody")]
+    public void OnDataChanged_AChangeOfWhoIsWatched_BuildsTheirBodiesAgain(
+        int recorder, int oldMode, int? oldTarget, int mode, int? target, bool taken)
+    {
+        (ClientEntityList list, ClientEntity player, _) = Soldier();
+        ClientEntity watcher = Placed(list, Watcher);
+        watcher.IsPlayer = true;
+        watcher.Observing = (oldMode, oldTarget);
+        list.LocalPlayer = recorder;
+        list.ProcessOnDataChangedEvents(1f);
+        Cross(list, player);
+        player.BodyEdits.Count.ShouldBe(1, "the control");
+
+        ClientEntityList.PreDataUpdate(watcher, created: false);
+        watcher.Observing = (mode, target);
+        list.ProcessOnDataChangedEvents(1f);
+
+        player.BodyEdits.Count.ShouldBe(taken ? 0 : 1);
+    }
+
+    private const int Watcher = 3;
+
     [TestCase("post_inventory_application", "userid", 7, true)]
     [TestCase("hltv_changed_target", "obs_target", Owner, true)]
     [TestCase("hltv_changed_target", "old_target", Owner, true)]

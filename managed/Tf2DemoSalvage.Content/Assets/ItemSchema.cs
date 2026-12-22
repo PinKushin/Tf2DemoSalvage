@@ -318,6 +318,12 @@ public sealed class ItemSchema
     /// <summary>`NUM_SHOOT_SOUND_TYPES`: how many `WeaponSound_t` values <see cref="WeaponSoundReplacement"/> answers for.</summary>
     public static int WeaponSoundCount => WeaponSoundCategories.Length;
 
+    /// <summary>`GetWeaponSoundFromString` (`weapon_parse.cpp:42-50`).</summary>
+    /// <param name="name">The slot's name, in any case.</param>
+    /// <returns>The `WeaponSound_t`, or −1 (`EMPTY`'s own error) for a name that is none.</returns>
+    public static int WeaponSoundOf(string name) =>
+        Array.FindIndex(WeaponSoundCategories, slot => string.Equals(slot, name, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>How deep a prefab chain is followed before giving up.</summary>
     /// <remarks>
     /// A schema with a cycle would otherwise hang the viewer. Six is well past the deepest real

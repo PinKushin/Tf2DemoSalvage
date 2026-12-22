@@ -188,6 +188,27 @@ public sealed class PhysicsModelConformanceTests
     /// written here — a minimal `.phy`, header and all, ending exactly on its final block.
     /// </remarks>
     [Test]
+    public void Read_SpawnBlocks_AreApartFromTheBreakOnesWithTheirVelocity()
+    {
+        byte[] file =
+        [
+            .. BitConverter.GetBytes(16),
+            .. BitConverter.GetBytes(0),
+            .. BitConverter.GetBytes(0),
+            .. BitConverter.GetBytes(0),
+            .. System.Text.Encoding.ASCII.GetBytes("""
+                break {"model" "bots/body_gib.mdl" "health" "0" "fadetime" "10"  }
+                spawn {"model" "bots/head_gib_L.mdl" "health" "10" "fadetime" "30" "velocity" "7 -98 100.5"  }
+                """),
+        ];
+
+        PhysicsModel physics = PhysicsModel.Read(file);
+
+        physics.BreakPieces.ShouldBe([new PhysicsBreakPiece("bots/body_gib.mdl", 0f, 10f)]);
+        physics.SpawnPieces.ShouldBe([new PhysicsBreakPiece("bots/head_gib_l.mdl", 10f, 30f) { Velocity = (7f, -98f, 100.5f) }]);
+    }
+
+    [Test]
     public void Read_APhysicsFileEndingOnItsLastJoint_KeepsThatJoint()
     {
         byte[] file =

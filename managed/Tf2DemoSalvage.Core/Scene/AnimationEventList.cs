@@ -52,6 +52,18 @@ public static class AnimationEventList
     /// <summary>`AE_CL_EXCLUDE_PLAYER_SOUND`: a sound for everyone but the player making the animation.</summary>
     public const int ExcludePlayerSound = 49;
 
+    /// <summary>`AE_WPN_PLAYWPNSOUND`: a sound of the weapon he holds, by its slot's name.</summary>
+    public const int PlayWeaponSound = 42;
+
+    /// <summary>`AE_RD_ROBOT_POP_PANELS_OFF`: a Robot Destruction robot's `spawn` pieces whose model's name holds the option.</summary>
+    public const int PopPanelsOff = 43;
+
+    /// <summary>`TF_AE_CIGARETTE_THROW` (`tf_shareddefs.h:1604`), by number: the attachment it leaves from.</summary>
+    public const int ThrowCigarette = 7000;
+
+    /// <summary>`TF_AE_HEAD_THROW` (`tf_shareddefs.h:1607`), by number: the attachment it leaves from.</summary>
+    public const int ThrowHead = 7003;
+
     private const int Server = 1 << 0;
     private const int Weapon = 1 << 3;
     private const int Client = StudioEvent.ClientType;

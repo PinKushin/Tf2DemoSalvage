@@ -750,13 +750,12 @@ public static class RagdollProps
         // `m_pOuter->m_nBody = 0` opens `RecalculatePlayerBodygroups`. A viewer with no
         // `items_game.txt` draws every part's first alternative, which is what it drew before this
         // existed.
-        if (appearance is null || bodygroups is null ||
-            corpse.Carried is not { Count: > 0 } carried ||
-            (corpse.FeignDeath && !corpse.WasDisguised))
+        if (appearance is null || bodygroups is null || (corpse.FeignDeath && !corpse.WasDisguised))
         {
             return 0;
         }
 
+        IReadOnlyList<SceneCarriedItem> carried = corpse.Carried ?? [];
         int body = 0;
 
         // **Three passes in Valve's order, not one loop** (`tf_player_shared.cpp:13693-13709`):
@@ -799,6 +798,12 @@ public static class RagdollProps
                 body = PlayerProps.Bodygroup(
                     item.ItemDefinitionIndex, deployed: true, appearance, bodygroups, model, body, corpse.Team ?? 0);
             }
+        }
+
+        // What his animations set over that (B963): a soldier killed as he reloads keeps the rocket in his hand.
+        foreach ((string group, int value) in corpse.Died?.On(model)?.BodyEdits ?? [])
+        {
+            body = bodygroups.SetBodygroup(model, bodygroups.FindBodygroup(model, group), value, body);
         }
 
         return body;
@@ -1171,7 +1176,7 @@ public static class RagdollProps
 
     /// <summary>How much of a gib is left: 1 before its <c>fadetime</c>, falling to 0 over the second after — gone at or below 0.</summary>
     /// <remarks>The one rule both <see cref="Gibs"/> and <see cref="Recorded"/> read, so what is drawn and what is simulated end together.</remarks>
-    private static float Fading(float fadeTime, double since) =>
+    internal static float Fading(float fadeTime, double since) =>
         since > fadeTime ? (float)(fadeTime + FadeOutSeconds - since) : 1f;
 
     /// <summary><c>FADEOUT_TIME</c>: the second a client-side prop fades through after its <c>fadetime</c> (`physpropclientside.cpp:21`).</summary>

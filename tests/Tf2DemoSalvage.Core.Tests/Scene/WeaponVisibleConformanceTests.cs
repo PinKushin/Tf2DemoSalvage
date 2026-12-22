@@ -203,6 +203,28 @@ public sealed class WeaponVisibleConformanceTests
         weapon.HasRenderHandle.ShouldBe(shown);
     }
 
+    /// <summary>`CTFShotgun_Revenge::SetWeaponVisible` (`tf_weapon_shotgun.cpp:230-258`): the guitar of its own taunt, and no other's.</summary>
+    [TestCase("AE_WPN_HIDE", "CTFShotgun_Revenge", 9, 0, true, 1)]
+    [TestCase("AE_WPN_UNHIDE", "CTFShotgun_Revenge", 9, 0, true, 0)]
+    [TestCase("AE_WPN_HIDE", "CTFShotgun", 9, 0, true, 0)]
+    [TestCase("AE_WPN_HIDE", "CTFShotgun_Revenge", 1, 0, true, 0)]
+    [TestCase("AE_WPN_HIDE", "CTFShotgun_Revenge", 9, 1, true, 0)]
+    [TestCase("AE_WPN_HIDE", "CTFShotgun_Revenge", 9, 0, false, 0)]
+    public void Simulate_TheFrontierJusticeHiddenInItsTaunt_BreaksTheGuitar(
+        string name, string weaponClass, int playerClass, int taunt, bool taunting, int broken)
+    {
+        (ClientEntityList list, ClientEntity player, _) = Held(name, weaponClass);
+        player.PlayerClass = playerClass;
+        player.TauntIndex = taunt;
+        player.Conditions = taunting ? In(PlayerConditions.Taunting) : default;
+
+        Cross(list, player);
+
+        list.BrokenGuitars.Count.ShouldBe(broken);
+        list.ForgetFiredEvents();
+        list.BrokenGuitars.ShouldBeEmpty();
+    }
+
     [Test]
     public void OnDataChanged_ACompetitiveLoser_HidesHisWeapon()
     {

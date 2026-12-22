@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
@@ -20,7 +21,28 @@ public sealed record ShellWorld(
     HostBodies Bodies,
     WeaponModels Weapons,
     BrassModels Brass,
-    (float World, float Viewmodel) Fov);
+    (float World, float Viewmodel) Fov)
+{
+    /// <summary>What the installed game says a player looks like, for one who throws something himself.</summary>
+    public IPlayerAppearance Appearance { get; init; } = DemoAppearance.None;
+
+    /// <summary>A model's `break` pieces, or its `spawn` ones (`BuildPropList`).</summary>
+    public Func<string, bool, IReadOnlyList<PhysicsBreakPiece>> Pieces { get; init; } = static (_, _) => [];
+}
+
+/// <summary>A `C_PhysPropClientside` thrown by an animation (B963), which the client's physics carries from where it starts.</summary>
+/// <param name="Index">Its number among every one thrown.</param>
+/// <param name="Model">Its model.</param>
+/// <param name="Tick">The tick it was thrown.</param>
+/// <param name="Born">Curtime then.</param>
+/// <param name="FadeTime">`StartFadeOut`'s seconds; 0 for one that stays.</param>
+/// <param name="Origin">Where it starts.</param>
+/// <param name="Yaw">The way it faces, its angles' other two being 0 for every one thrown.</param>
+/// <param name="Velocity">`AddVelocity`'s first argument.</param>
+/// <param name="Spin">Its second, degrees a second.</param>
+/// <param name="Skin">`m_nSkin`.</param>
+public sealed record ThrownProp(
+    int Index, string Model, int Tick, float Born, float FadeTime, Vector3 Origin, float Yaw, Vector3 Velocity, Vector3 Spin, int Skin);
 
 /// <summary>A weapon's shell — `TF_EjectBrassCallback`'s choice (`tf_fx_ejectbrass.cpp:26-54`).</summary>
 /// <param name="readFile">Opens a game file.</param>
@@ -60,8 +82,11 @@ public sealed class ThrownShell
     /// <summary>Its number among every shell thrown.</summary>
     public required int Index { get; init; }
 
-    /// <summary>The player whose gun threw it.</summary>
-    public required int Owner { get; init; }
+    /// <summary>The player whose first-person gun threw it, in whose eyes alone it is seen; null for one everyone sees.</summary>
+    public required int? Owner { get; init; }
+
+    /// <summary>`m_nSkin`.</summary>
+    public int Skin { get; init; }
 
     /// <summary>Its model.</summary>
     public required string Model { get; init; }
@@ -93,7 +118,10 @@ public sealed class ThrownShell
 
 /// <summary>
 /// The shells first-person guns throw (B963): a viewmodel's 6002, `CTFWeaponBase::OnFireEvent` (`tf_weaponbase.cpp:4948-4977`),
-/// `TF_EjectBrassCallback` (`tf_fx_ejectbrass.cpp:22-107`), then `CTempEnts::Update` each frame.
+/// `TF_EjectBrassCallback` (`tf_fx_ejectbrass.cpp:22-107`), then `CTempEnts::Update` each frame. And what a taunt throws:
+/// a spy's cigarette, a shell in all but its throw (`TF_ThrowCigaretteCallback`, `tf_fx_taunteffects.cpp:17-71`); a head
+/// (`TF_ThrowHeadCallback`, `:97-155`), the Frontier Justice's guitar (`tf_weapon_shotgun.cpp:230-258`) and a Robot
+/// Destruction robot's panels (`tf_robot_destruction_robot.cpp:305-341`), which are physics props (<see cref="Props"/>).
 /// </summary>
 /// <remarks>
 /// **Every player's gun throws here and only the watched one's are drawn** (<see cref="KeepOnly"/>). The engine throws for
@@ -105,7 +133,8 @@ public sealed class ThrownShell
 /// `CTempEnts::PlaySound` knows only in Counter-Strike (`c_te_legacytempents.cpp:2225-2245`).
 ///
 /// *Not here:* the bob of the hands in the throw's place, a unit at most, which the drawn view alone steps; and
-/// `FTENT_COLLIDEALL` against anything but the world, its props and its doors.
+/// `FTENT_COLLIDEALL` against anything but the world, its props and its doors; and `burstScale`, which adds 1 unit a second
+/// to a broken piece.
 /// </remarks>
 /// <param name="world">The loaded map's; null before a map, when nothing is thrown.</param>
 public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
@@ -122,7 +151,29 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
     /// <summary>`MAX_TEMP_ENTITIES`, past which none is made (`c_te_legacytempents.h`), and how many can be told apart.</summary>
     private const int MostShells = 500;
 
+    /// <summary>Where the physics props' start, past the shells'.</summary>
+    public const int FirstPropEntityIndex = FirstShellEntityIndex + MostShells;
+
+    /// <summary>`TF_TEAM_RED`.</summary>
+    private const int Red = 2;
+
+    private const string Cigarette = "models/weapons/shells/shell_cigarrette.mdl";
+
+    private const string Guitar = "models/player/items/engineer/guitar.mdl";
+
+    private const string RobotClass = "CTFRobotDestruction_Robot";
+
+    /// <summary>`szModelsStr` (`tf_fx_taunteffects.cpp:75-78`).</summary>
+    private static readonly string[] Heads = ["models/player/gibs/soldiergib007.mdl", "models/player/gibs/soldiergib008.mdl"];
+
     private readonly List<ThrownShell> _shells = [];
+
+    private readonly List<ThrownProp> _props = [];
+
+    private int _propsThrown;
+
+    /// <summary>The physics props there now, oldest first.</summary>
+    public IReadOnlyList<ThrownProp> Props => _props;
 
     /// <summary>`random`, the client's own stream.</summary>
     private readonly UniformRandomStream _random = new();
@@ -152,13 +203,41 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
             return;
         }
 
+        ShotPoses? poses = null;
+
         foreach ((ClientEntity entity, StudioEvent fired) in list.FiredEvents)
         {
-            if (fired.Id == EjectBrass && entity.IsViewModel && _shells.Count < MostShells)
+            switch (fired.Id)
             {
-                Throw(host, list, at, entity, fired.Options);
+                case EjectBrass when entity.IsViewModel && _shells.Count < MostShells:
+                    Throw(host, list, at, entity, fired.Options);
+                    break;
+
+                case AnimationEventList.ThrowCigarette or AnimationEventList.ThrowHead when entity.IsPlayer:
+                    poses ??= ShotPoses.Of(host, at.Appearance);
+                    ThrowByHand(host, at, poses, entity, fired);
+                    break;
+
+                case AnimationEventList.PopPanelsOff when string.Equals(entity.ClassName, RobotClass, StringComparison.Ordinal):
+                    Break(
+                        host,
+                        entity,
+                        at.Pieces(entity.ModelPath ?? string.Empty, true)
+                            .Where(piece => piece.Model.Contains(fired.Options, StringComparison.OrdinalIgnoreCase)),
+                        host.Table is { } table && table.TryGet(entity.Index, out EntityState? state) ? state.Skin() ?? 0 : 0);
+                    break;
+
+                default:
+                    break;
             }
         }
+
+        foreach (ClientEntity strummer in list.BrokenGuitars)
+        {
+            Break(host, strummer, at.Pieces(Guitar, false), skin: 0);
+        }
+
+        _props.RemoveAll(prop => prop.FadeTime > 0f && RagdollProps.Fading(prop.FadeTime, host.CurTime - prop.Born) <= 0f);
 
         // "Don't simulate while paused" (`CTempEnts::Update`, `:2376-2385`).
         if (_shells.Count == 0 || host.FrameTime == 0f)
@@ -206,7 +285,13 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
             (_random.RandomFloat(-30f, 30f) * port.Right) +
             (_random.RandomFloat(-30f, 30f) * port.Up);
 
-        // `SpawnTempModel` draws a spin of its own, which the callback writes over (`c_te_legacytempents.cpp:1740-1742`).
+        Spawn(host, model, port.At, port.Up, velocity, owner.Index, skin: 0);
+    }
+
+    /// <summary>`SpawnTempModel` as both callbacks have it: end up, `FTENT_FADEOUT | FTENT_GRAVITY | FTENT_COLLIDEALL | FTENT_ROTATE`.</summary>
+    private void Spawn(DemoHost host, string model, Vector3 at, Vector3 up, Vector3 velocity, int? owner, int skin)
+    {
+        // It draws a spin of its own, which the callback writes over (`c_te_legacytempents.cpp:1740-1742`).
         for (int axis = 0; axis < 3; axis++)
         {
             _ = _random.RandomFloat(-255f, 255f);
@@ -215,15 +300,91 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
         _shells.Add(new ThrownShell
         {
             Index = _thrown++,
-            Owner = owner.Index,
+            Owner = owner,
+            Skin = skin,
             Model = model,
             Tick = host.PlaybackTick,
             Die = host.CurTime + Life,
-            Origin = port.At,
+            Origin = at,
             Velocity = velocity,
-            Angles = Facing(-port.Up),
+            Angles = Facing(-up),
             Spin = new Vector3(_random.RandomFloat(-512f, 511f), _random.RandomFloat(-255f, 255f), _random.RandomFloat(-255f, 255f)),
         });
+    }
+
+    /// <summary>
+    /// `C_TFPlayer::FireEvent`'s two throws (`c_tf_player.cpp:9165-9177`): from the attachment named, the way he is drawn facing.
+    /// </summary>
+    private void ThrowByHand(DemoHost host, ShellWorld at, ShotPoses poses, ClientEntity player, StudioEvent fired)
+    {
+        if (at.Bodies.PlayerPoint(poses, player.Index, fired.Options) is not { } hand)
+        {
+            Refuse($"no {fired.Options} to throw from");
+            return;
+        }
+
+        ScenePlayer thrower = poses.Players.First(one => one.EntityIndex == player.Index);
+        (float pitch, float yaw, float roll) = thrower.HostPose?.RenderAngles ?? (0f, thrower.Yaw, 0f);
+        (Vector3 forward, Vector3 right, Vector3 up) = Axes(pitch, yaw, roll);
+        bool red = player.Team == Red;
+
+        if (fired.Id == AnimationEventList.ThrowCigarette)
+        {
+            if (_shells.Count < MostShells)
+            {
+                Vector3 velocity = (180f * forward) + (_random.RandomFloat(-20f, 20f) * right) + (_random.RandomFloat(0f, 20f) * up);
+                Spawn(host, Cigarette, hand.At, up, velocity + new Vector3(0f, 0f, 100f), owner: null, skin: red ? 0 : 1);
+            }
+
+            return;
+        }
+
+        // `tf_head_throw_*`, each `FCVAR_DEVELOPMENTONLY`; both halves go one way, each with a spin of its own.
+        Vector3 thrown = (1800f * forward) + (_random.RandomFloat(-18f, 18f) * right) + (_random.RandomFloat(0f, 20f) * up) +
+            new Vector3(0f, 0f, 800f);
+        foreach (string head in Heads)
+        {
+            Vector3 spin = new(_random.RandomFloat(-512f, 512f), _random.RandomFloat(-256f, 256f), _random.RandomFloat(-256f, 256f));
+            Add(host, head, fadeTime: 20f, hand.At - new Vector3(0f, 0f, 72f), yaw: 0f, thrown, spin, skin: red ? 1 : 0);
+        }
+    }
+
+    /// <summary>
+    /// `CreateGibsFromList` as the guitar and the robot call it: 70 ahead and 10 above, up at 200, or as the piece's own
+    /// `velocity` says (`props_shared.cpp:1428-1497`; none of these models has a `placementOrigin`).
+    /// </summary>
+    internal void Break(DemoHost host, ClientEntity maker, IEnumerable<PhysicsBreakPiece> pieces, int skin)
+    {
+        (float pitch, float yaw, float roll) = maker.LocalAngles;
+        (Vector3 forward, Vector3 right, Vector3 up) = Axes(pitch, yaw, roll);
+        Vector3 origin = new Vector3(maker.LocalOrigin.X, maker.LocalOrigin.Y, maker.LocalOrigin.Z) + (70f * forward) + (10f * up);
+        Vector3 spin = new(_random.RandomFloat(0f, 120f), _random.RandomFloat(0f, 120f), 0f);
+
+        foreach (PhysicsBreakPiece piece in pieces)
+        {
+            Vector3 velocity = (piece.Velocity.X * forward) - (piece.Velocity.Y * right) + (piece.Velocity.Z * up);
+            if (piece.Velocity == default)
+            {
+                velocity = 200f * Vector3.Normalize(
+                    new Vector3(_random.RandomFloat(-1f, 1f), _random.RandomFloat(-1f, 1f), 1f + _random.RandomFloat(0f, 1f)));
+            }
+
+            // "randomize velocity by 5%" (`BreakModelCreateSingle`, `physpropclientside.cpp:791-793`).
+            velocity *= 1f + _random.RandomFloat(-0.025f, 0.025f);
+            Add(host, PhysicsModel.GibPath(piece.Model), piece.FadeTime, origin, yaw, velocity, spin, skin);
+        }
+    }
+
+    private void Add(DemoHost host, string model, float fadeTime, Vector3 origin, float yaw, Vector3 velocity, Vector3 spin, int skin) =>
+        _props.Add(new ThrownProp(_propsThrown++, model, host.PlaybackTick, host.CurTime, fadeTime, origin, yaw, velocity, spin, skin));
+
+    /// <summary>`AngleVectors`.</summary>
+    private static (Vector3 Forward, Vector3 Right, Vector3 Up) Axes(float pitch, float yaw, float roll)
+    {
+        (float fx, float fy, float fz) = AngleVectors.Forward(pitch, yaw);
+        (float rx, float ry, float rz) = AngleVectors.Right(pitch, yaw, roll);
+        (float ux, float uy, float uz) = AngleVectors.Up(pitch, yaw, roll);
+        return (new Vector3(fx, fy, fz), new Vector3(rx, ry, rz), new Vector3(ux, uy, uz));
     }
 
     /// <summary>
@@ -344,9 +505,10 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
         }
     }
 
-    /// <summary>Adds the shells to a frame's props.</summary>
+    /// <summary>Adds the shells and the thrown props to a frame's props.</summary>
     /// <param name="into">The props.</param>
-    public void Fill(ICollection<SceneProp> into)
+    /// <param name="seconds">The frame's `gpGlobals->curtime`, which a thrown prop fades on.</param>
+    public void Fill(ICollection<SceneProp> into, float seconds)
     {
         ArgumentNullException.ThrowIfNull(into);
 
@@ -364,12 +526,38 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
                     Pitch = shell.Angles.X,
                     Yaw = shell.Angles.Y,
                     Roll = shell.Angles.Z,
+                    Skin = shell.Skin,
                     RenderAlpha = shell.Alpha,
                     RenderMode = shell.Alpha < 255 ? TransTexture : 0,
                 },
                 OwnedBy: shell.Owner,
                 FirstTick: shell.Tick,
                 SerialNumber: shell.Index / MostShells));
+        }
+
+        // Each a gib to the corpse physics, which flies a corpse's pieces from the same start (<see cref="RagdollProps"/>).
+        foreach (ThrownProp prop in _props)
+        {
+            float fading = prop.FadeTime > 0f ? RagdollProps.Fading(prop.FadeTime, seconds - prop.Born) : 1f;
+            into.Add(new SceneProp(
+                FirstPropEntityIndex + (prop.Index % MostShells),
+                prop.Model,
+                SceneModelKind.Studio,
+                new ScenePose
+                {
+                    X = prop.Origin.X,
+                    Y = prop.Origin.Y,
+                    Z = prop.Origin.Z,
+                    Yaw = prop.Yaw,
+                    Skin = prop.Skin,
+                    RenderMode = fading < 1f ? TransTexture : 0,
+                    RenderAlpha = fading < 1f ? (byte)Math.Clamp(fading * 256f, 0f, 255f) : (byte)255,
+                },
+                ClassName: RagdollProps.GibClassName,
+                FirstTick: prop.Tick,
+                Force: (prop.Velocity.X, prop.Velocity.Y, prop.Velocity.Z),
+                RagdollVelocity: (prop.Spin.X, prop.Spin.Y, prop.Spin.Z),
+                SerialNumber: prop.Index / MostShells));
         }
     }
 
@@ -388,7 +576,7 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
 
         for (int at = props.Count - 1; at >= 0; at--)
         {
-            if (!IsShell(props[at].EntityIndex))
+            if (props[at].OwnedBy is null || !IsShell(props[at].EntityIndex))
             {
                 continue;
             }
