@@ -337,7 +337,7 @@ public sealed class ClientEntityPackets(
             scene.Actors = state.SceneActors();
         }
 
-        entity.ParticleSystem?.Receive(state, table.Resolve);
+        entity.ParticleSystem?.Receive(state);
 
         (float x, float y, float z) = state.Origin() ?? default;
         entity.NetworkOrigin[0] = x;

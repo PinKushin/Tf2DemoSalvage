@@ -106,6 +106,11 @@ public sealed partial class EntityState
                 "m_flLifeTime", "m_flStartWidth", "m_flEndWidth", "m_flStartWidthVariance", "m_flTextureRes",
                 "m_flMinFadeLength", "m_vecSkyboxOrigin", "m_flSkyboxScale",
             ],
+            ["DT_ParticleSystem"] =
+            [
+                "m_iEffectIndex", "m_bActive", "m_flStartTime", "m_hControlPointEnts", "m_bWeatherEffect", "m_iParentAttachment",
+                OriginProperty, AnglesProperty, ParentProperty,
+            ],
             ["DT_Sprite"] = ["m_hAttachedToEntity", "m_nAttachment", "m_flScaleTime", "m_flBrightnessTime"],
             ["DT_RopeKeyframe"] =
             [

@@ -879,7 +879,7 @@ public sealed class ParticleEffects
 
     /// <summary>A map's own effect, moved on as `C_ParticleSystem::ClientThink` moves it (`c_particle_system.cpp:157-172`, B986).</summary>
     /// <remarks>
-    /// Its points set, then `SkipToTime`: the sleep time was set as it was made, on a clock that then moved.
+    /// Its points set, then `SkipToTime`, which moves the collection's clock and not the game's, which the sleep time is on.
     ///
     /// **Met later than it was made, one that never ends is as a client has it that came to the server a while ago**, which is this same
     /// skip to how long it had run by then: a map holds hundreds from its start, and a landing would replay each from there. The while is
@@ -895,17 +895,14 @@ public sealed class ParticleEffects
         {
             double longest = ParticleEffect.LongestParticle(burst.Definition, others, Sheets) / seconds;
 
-            late = Math.Max(0d, wanted - (double.IsPositiveInfinity(longest) ? noDraw : Math.Max(noDraw, longest)));
+            // 0 for one whose particles never die: all it ever made is still there to see.
+            late = Math.Max(0d, wanted - Math.Max(noDraw, longest));
         }
 
         made.Effect.SetControlPoint(0, burst.At);
         made.Effect.SkipToTime(burst.Skip + (float)(late * seconds));
 
-        return made with
-        {
-            SimulatedTo = late,
-            NextSleep = now ? noDraw - (burst.Skip / seconds) : CurAge(Clock, made.Tick, late) + noDraw,
-        };
+        return made with { SimulatedTo = late, NextSleep = CurAge(Clock, made.Tick, late) + noDraw };
     }
 
     /// <summary>This frame's offers, by reference: the caller's own list or array, or a copy of anything else.</summary>

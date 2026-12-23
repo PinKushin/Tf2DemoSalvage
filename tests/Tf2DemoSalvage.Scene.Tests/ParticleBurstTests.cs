@@ -1077,7 +1077,48 @@ public sealed class ParticleBurstTests
 
     private static readonly ParticleControlPoint Origin = new(Vector3.Zero, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ);
 
-    /// <summary>A system that sleeps 0.15 s after its last draw.</summary>
+    /// <summary>
+    /// B986: landed on, a map's effect whose particles live 10 s runs those 660 ticks and not its shorter no-draw time; one whose particles never
+    /// die, every tick since it was made.
+    /// </summary>
+    [TestCase(true, 660)]
+    [TestCase(false, 1900)]
+    public void Bursts_AMapsOwnEffectLandedOn_RunsItsLongestParticlesLife(bool dies, int steps)
+    {
+        ParticleFunction life = new("Lifetime Random", "life", new Dictionary<string, DmxValue>(StringComparer.Ordinal)
+        {
+            ["lifetime_min"] = new(DmxAttributeType.Real, 10d),
+            ["lifetime_max"] = new(DmxAttributeType.Real, 10d),
+        });
+        ParticleSystem lasting = Beam with { Initializers = [life], Operators = dies ? Beam.Operators : [] };
+        ParticleEffects effects = new();
+
+        effects.Bursts([new(1, lasting, Origin, 100) { Standing = true, Skip = 2f }], Interval, null, 2000, seeked: true);
+
+        effects.BurstSteps(1).ShouldBe(steps);
+    }
+
+    /// <summary>
+    /// B986: `SkipToTime` moves the collection's clock, and `m_flNextSleepTime` is on the game's (particlemgr.cpp:1833), so one skipped far on and
+    /// never drawn still runs its no-draw time, 0.15 s, before it sleeps.
+    /// </summary>
+    [Test]
+    public void Bursts_AMapsOwnEffectNeverDrawn_RunsItsSleepTimeFirst()
+    {
+        ParticleEffects effects = new();
+        ParticleBurst smoke = new(1, Sleepy(Beam), Origin, 100) { Standing = true, Skip = 5f };
+
+        effects.Bursts([smoke], Interval, null, 99);
+        effects.Bursts([smoke], Interval, null, 100);
+
+        for (int tick = 101; tick <= 130; tick++)
+        {
+            effects.Bursts([smoke with { Undrawn = true }], Interval, null, tick);
+        }
+
+        effects.BurstSteps(1).ShouldBe(10);
+    }
+
     /// <summary>
     /// B986: a map's own effect is moved on by its `SkipToTime` as it is made (`c_particle_system.cpp:165-172`). Landed on long after, one that
     /// never ends runs the no-draw time (8 s, 528 ticks) up to the moment, as a client that came then has it, and its clock reads the same.
@@ -1107,6 +1148,7 @@ public sealed class ParticleBurstTests
         effects.BurstParticles(1)!.Count.ShouldBeGreaterThan(20, "half a second's particles at 66 a second");
     }
 
+    /// <summary>A system that sleeps 0.15 s after its last draw.</summary>
     private static ParticleSystem Sleepy(ParticleSystem system) => system with
     {
         Parameters = new Dictionary<string, DmxValue>(StringComparer.Ordinal)

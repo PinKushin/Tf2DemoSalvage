@@ -867,7 +867,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
     /// <param name="frameTime">The frame's `gpGlobals->frametime`, which a scene's clock advances by.</param>
     /// <param name="tick">The frame's whole tick, which an overhead icon a think adds is made at.</param>
-    public void PerformThinkFunctions(float curtime, float frameTime = 0f, int tick = 0)
+    /// <param name="resolve">`CHandle::Get` over the entities as the packets left them, for a think that reads a handle; null finds none.</param>
+    public void PerformThinkFunctions(float curtime, float frameTime = 0f, int tick = 0, Func<int?, int?>? resolve = null)
     {
         foreach (ClientEntity entity in _entities.Values)
         {
@@ -887,7 +888,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.Medigun?.Think(this);
 
             // `C_ParticleSystem::ClientThink`, where its `PostDataUpdate` asked for one (`c_particle_system.cpp:119-176`).
-            entity.ParticleSystem?.Think(this, entity, curtime);
+            entity.ParticleSystem?.Think(this, entity, curtime, resolve ?? (static _ => null));
         }
     }
 

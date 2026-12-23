@@ -578,7 +578,6 @@ public sealed class ParticleFunctionConformanceTests
         return effect;
     }
 
-    /// <summary>A system that makes one particle at once.</summary>
     /// <summary>
     /// `CParticleCollection::SkipToTime` (`particles.obj`) clears the first-frame flag, so an effect skipped as it is made has no initial
     /// particles; a burst more than two seconds past its start is owed nothing, and one less is owed all it was (B986).
@@ -625,6 +624,7 @@ public sealed class ParticleFunctionConformanceTests
         effect.Children[0].Particles.Age.ShouldBe(age, 1e-5f);
     }
 
+    /// <summary>A system that makes one particle at once.</summary>
     private static ParticleSystem Declaring(IReadOnlyList<ParticleFunction>? initializers = null, IReadOnlyList<ParticleFunction>? operators = null) =>
         new("test", [Fn("emit_instantaneously", ("num_to_emit", Of(1d)))], initializers ?? [], operators ?? [], [], [], Stated());
 

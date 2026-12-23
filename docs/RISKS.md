@@ -50699,7 +50699,7 @@ All *read* from the SDK.
   had moved was asked of the sum of their origins, which stands still. *Interpolated:* the
   `SURF_NODRAW` face, from no pass drawing one. *Not looked at.*
 
-## B986 — no effect a map places itself was ever drawn (2026-12-23) — OPEN
+## B986 — no effect a map places itself was ever drawn (2026-12-23) — FIXED (branch `fix/b984-particle-functions`)
 
 **Found by the picture B984 asked for**: the cart's explosion at the end of Upward (`demostf-pl_upward_f12-1491354.dem`, tick 45217, entity
 470) drew nothing, with every function it uses built. `info_particle_system` is `C_ParticleSystem` (`c_particle_system.cpp`), whose table
@@ -50712,7 +50712,7 @@ active on `cp_cowerhouse`, 27 on `cp_gullywash_final1` (its waterfalls, its gutt
 stop, its deletion and its owner are that path's. Weather goes by `tf_particles_disable_weather`.
 
 **A landing does not replay one that never ends from where it was made**: it is as a client has it that came its longest particle's life
-earlier (`ParticleEffects.Stood`), the engine's own call for exactly that. Gullywash's 27 cost 86 ms at a landing, most of it the sky's smoke.
+earlier (`ParticleEffects.Stood`), the engine's own call for exactly that; one whose particles never die is replayed whole. Gullywash's 27 cost 86 ms at a landing, most of it the sky's smoke.
 
 **Observed against TF2** from the same cameras (the tf2 MCP, a listen server, 2026-12-23): the cart's explosion, its black hexagons and green
 trails with it; the waterfall's splash; the smoke over the roofs, from the same stack the same way. TF2's smoke came in clumps, some thrown
@@ -50728,7 +50728,7 @@ that turns by a point nothing set turns by that frame, and B496 made it turn eve
 
 **Fixed:** `ParticleControlPoint.Unset`; B496's four tests now ask for these axes. *Not looked at.*
 
-## B984 — thirty-odd particle functions TF2's systems use are not built (2026-12-23) — OPEN
+## B984 — thirty-odd particle functions TF2's systems use are not built (2026-12-23) — FIXED (branch `fix/b984-particle-functions`)
 
 Counted while closing B971 (`particles functions`, 9,743 systems): what the files name and nothing here runs, by uses. No entry
 said so; `ParticleOperators` said the tail was *"for unusual hats"*, which the counts deny.

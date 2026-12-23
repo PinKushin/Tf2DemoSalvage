@@ -40,7 +40,8 @@ public sealed class ClientParticleSystem
 
     private static readonly ElementKeys PointKeys = new("m_hControlPointEnts", MaximumControlPoints);
 
-    private readonly List<(int Point, int Entity)> _points = [];
+    /// <summary>`m_hControlPointEnts` as sent, beside the point each is; those never named left out.</summary>
+    private readonly List<(int Point, int Handle)> _points = [];
     private int _effect;
     private bool _active;
     private bool _oldActive;
@@ -50,8 +51,7 @@ public sealed class ClientParticleSystem
 
     /// <summary>`PreDataUpdate` and the receive.</summary>
     /// <param name="state">The entity as the packet left it.</param>
-    /// <param name="resolve">A handle's entity, serial checked, or null.</param>
-    internal void Receive(EntityState state, Func<int?, int?> resolve)
+    internal void Receive(EntityState state)
     {
         _oldActive = _active;
         _effect = state.Integer($"{Table}.m_iEffectIndex") ?? 0;
@@ -62,9 +62,9 @@ public sealed class ClientParticleSystem
 
         for (int index = 0; index < MaximumControlPoints; index++)
         {
-            if (resolve(state.Integer(PointKeys[index])) is { } entity)
+            if (state.Integer(PointKeys[index]) is { } handle && handle != EntityState.NoHandle)
             {
-                _points.Add((index + 1, entity));
+                _points.Add((index + 1, handle));
             }
         }
     }
@@ -89,7 +89,8 @@ public sealed class ClientParticleSystem
     /// <param name="list">The client's entities.</param>
     /// <param name="entity">The entity this is.</param>
     /// <param name="curtime">`gpGlobals->curtime`.</param>
-    internal void Think(ClientEntityList list, ClientEntity entity, float curtime)
+    /// <param name="resolve">`CHandle::Get`: a handle's entity, serial checked, or null.</param>
+    internal void Think(ClientEntityList list, ClientEntity entity, float curtime, Func<int?, int?> resolve)
     {
         if (!_thinks)
         {
@@ -105,9 +106,18 @@ public sealed class ClientParticleSystem
         }
 
         float late = curtime - _startTime;
+        List<(int Point, int Entity)> points = [];
+
+        foreach ((int point, int handle) in _points)
+        {
+            if (resolve(handle) is { } target)
+            {
+                points.Add((point, target));
+            }
+        }
 
         list.Particles.Create(
             entity.Index, name, AttachAbsOriginFollow, -1, list.FrameTick, skip: late > 0.01f ? late : 0f,
-            points: _points.Count > 0 ? [.. _points] : null);
+            points: points.Count > 0 ? points : null);
     }
 }

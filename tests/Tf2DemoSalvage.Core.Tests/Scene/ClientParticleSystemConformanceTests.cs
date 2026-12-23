@@ -78,8 +78,10 @@ public sealed class ClientParticleSystemConformanceTests
             new FlatProperty(new SendProperty(SendPropType.Int, "001", 0, string.Empty, 0f, 0f, 32, 0), "m_hControlPointEnts", null),
             PropertyValue.FromInt(Target | (3 << 11)));
 
-        Send(packets, table, new DecodedEntity(Target, 2, 3, EntityUpdateType.Enter, []), Enter(1, 10f, second));
-        list.PerformThinkFunctions(10f);
+        // The entity comes in a later packet of the same frame: a handle is read when it thinks.
+        Send(packets, table, Enter(1, 10f, second));
+        Send(packets, table, new DecodedEntity(Target, 2, 3, EntityUpdateType.Enter, []));
+        list.PerformThinkFunctions(10f, resolve: table.Resolve);
 
         list.Particles.Created.Single().Points.ShouldBe([(2, Target)]);
     }
