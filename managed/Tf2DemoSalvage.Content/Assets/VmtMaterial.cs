@@ -255,11 +255,12 @@ public sealed class VmtMaterial
 
     /// <summary>
     /// <c>nDetailTranslucencyTexture</c> (vertexlitgeneric_dx9_helper.cpp:419-433): the detail whose alpha makes the material
-    /// translucent too, that of a mode which writes it; null for any other, and under <c>$treesway</c>, which drops the detail.
+    /// translucent too, that of a mode which writes it; null for any other, and under VertexLitGeneric's <c>$treesway</c>, which
+    /// drops the detail. UnlitGeneric passes on no <c>$treesway</c> (unlitgeneric_dx9.cpp:83-160).
     /// </summary>
     public string? TranslucencyDetail =>
-        (IsVertexLitOffTheSkinShader || Shader.Equals("UnlitGeneric", StringComparison.OrdinalIgnoreCase)) &&
-        DetailBlendMode is 3 or 8 or 9 && !Flag("$treesway")
+        DetailBlendMode is 3 or 8 or 9 &&
+        ((IsVertexLitOffTheSkinShader && !Flag("$treesway")) || Shader.Equals("UnlitGeneric", StringComparison.OrdinalIgnoreCase))
             ? Detail
             : null;
 

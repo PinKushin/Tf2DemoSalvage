@@ -188,7 +188,7 @@ public sealed class ModelFadeRenderTests
         lit.ShouldBeInRange(100, 254, "the control: lit, and not saturated");
 
         // `$color [0 1 1]`, `$color2 [1 1 0]`, `$alpha .5`, translucent by that alone. What is behind it is drawn after it.
-        (int Red, int Green, int Blue) Of((float Red, float Green, float Blue)? entity, string path = "models/a.mdl", string? sine = null)
+        (int Red, int Green, int Blue) Of((float Red, float Green, float Blue)? entity, string path = "models/a.mdl", string? sine = null, string at = "1")
         {
             MapTexture said = White(255, Mask.None).Textures[0]!.Value with
             {
@@ -200,7 +200,7 @@ public sealed class ModelFadeRenderTests
             };
             IReadOnlyList<MaterialProxy> proxies = VmtMaterial.Parse(System.Text.Encoding.ASCII.GetBytes(
                 $$"""
-                "VertexLitGeneric" { "Proxies" { "Sine" { "resultVar" "{{sine}}" "sineMin" "1" "sineMax" "1" } } }
+                "VertexLitGeneric" { "Proxies" { "Sine" { "resultVar" "{{sine}}" "sineMin" "{{at}}" "sineMax" "{{at}}" } } }
                 """)).Proxies;
             target.Clear(0f, 0f, 0f);
             Draw(
@@ -213,6 +213,8 @@ public sealed class ModelFadeRenderTests
         Of(null).ShouldBe((lit, lit, 0), "white and whole, and in front");
         Of((1f, 0f, 1f)).ShouldBe((lit, 0, 0));
         Of((1f, 0f, 1f), sine: "$color[1]").ShouldBe((lit, lit, 0), "a proxy runs after the write, and here writes one component");
+        Of((1f, 0f, 1f), sine: "$color2[2]").ShouldBe((lit, 0, lit), "and here one of the other color's");
+        Of(null, sine: "$alpha", at: "0.5").Blue.ShouldBeGreaterThan(0, "a proxy's alpha below one blends");
 
         // A brush entity's are its own until its blend or color is not one (engine.dll 0x18012e5b0).
         (int _, int _, int blue) = Of(null, "*1");

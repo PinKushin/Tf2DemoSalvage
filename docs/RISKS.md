@@ -50765,8 +50765,9 @@ decoded and read by sprites, beams and trails only; the draw takes it now, view 
 - **A `Sine` proxy writes whatever it names now**, one component or all (`CResultProxy::SetFloatResult`,
   functionproxy.cpp:141-160), and `$color` times `$color2` stays the product: only `$alpha` and a whole `$color` were
   written, and the latter dropped `$color2`. `props_badlands/beam` and `props_soho/sign002_skin2` pulse by component.
-- *Not reproduced*: a `$alpha` a proxy takes below one makes the engine blend a material that is not translucent (the probe
-  lists the 17 that a `Sine` drives); and `StatTrakIllum`, which writes `$color` on 27 StatTrak materials, is not ported.
+  It reads `timeOffset` too (mathproxy.cpp:392, :412). A model material whose `$alpha` a proxy drives blends, translucent by
+  its file or not: the probe lists the 17 that a `Sine` drives.
+- *Not reproduced*: `StatTrakIllum`, which writes `$color` on 27 StatTrak materials.
 
 ## B973 — an entity that fades popped instead (2026-12-22) — FIXED (branch `fix/b964-decals-on-entities`)
 

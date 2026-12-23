@@ -4705,7 +4705,10 @@ public sealed class MapAssets
                 "(standard)",
                 material.IsAlphaTested,
                 material.IsAdditive,
-                material.IsTranslucentOver(maskHasAlpha, isBaseTexture: false));
+                material.IsTranslucentOver(maskHasAlpha, isBaseTexture: false)) with
+            {
+                IsOpaqueAtFullAlpha = !material.IsTranslucentWhateverItsAlpha(maskHasAlpha, isBaseTexture: false),
+            };
         }
 
         // **`$phong` drawn at all**: only where the skin shader draws it, for VertexLitGeneric (B720). One that
@@ -4787,6 +4790,7 @@ public sealed class MapAssets
                     IsCameraTarget: true)
                 {
                     SecondColourFactor = material.SecondColourFactor,
+                    IsOpaqueAtFullAlpha = !material.IsTranslucentWhateverItsAlpha(textureHasAlpha: false),
                 };
             }
 
