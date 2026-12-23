@@ -171,6 +171,34 @@ public sealed class ParticleStore
     /// <summary>How long the system has been running, in seconds.</summary>
     public float Age { get; private set; }
 
+    /// <summary>Each particle's turn, in radians a second — <c>ROTATION_SPEED</c>, attribute 5 (B984).</summary>
+    internal float[] RotationSpeed = new float[Initial];
+
+    /// <summary>What the definition's forces add to each particle this step, for `Movement Basic` (<see cref="ParticleForces"/>); no attribute.</summary>
+    internal Vector3[] Force = [];
+
+    /// <summary>Whether <see cref="Force"/> holds this step's forces.</summary>
+    internal bool Forced { get; private set; }
+
+    /// <summary>Zeroes the forces, before they are summed.</summary>
+    /// <param name="any">Whether the definition has any.</param>
+    internal void ClearForces(bool any)
+    {
+        Forced = any;
+
+        if (!any)
+        {
+            return;
+        }
+
+        if (Force.Length < Count)
+        {
+            Force = new Vector3[Position.Length];
+        }
+
+        Array.Clear(Force, 0, Count);
+    }
+
     /// <summary>`m_nOperatorRandomSampleOffset` (+0x2748): 17 on for each operator a step has run, so two draw apart (B971).</summary>
     internal int OperatorDraws { get; set; }
 
@@ -314,6 +342,7 @@ public sealed class ParticleStore
         Alpha[Count] = 1f;
         AlphaAtBirth[Count] = 1f;
         Rotation[Count] = 0f;
+        RotationSpeed[Count] = 0f;
         Sequence[Count] = 0;
         TrailLength[Count] = DefaultTrailLength;
         HitboxIndex[Count] = 0;
@@ -422,6 +451,7 @@ public sealed class ParticleStore
             Alpha[index] = Alpha[last];
             AlphaAtBirth[index] = AlphaAtBirth[last];
             Rotation[index] = Rotation[last];
+            RotationSpeed[index] = RotationSpeed[last];
             Sequence[index] = Sequence[last];
             TrailLength[index] = TrailLength[last];
             HitboxIndex[index] = HitboxIndex[last];
@@ -450,6 +480,7 @@ public sealed class ParticleStore
         Array.Resize(ref Alpha, size);
         Array.Resize(ref AlphaAtBirth, size);
         Array.Resize(ref Rotation, size);
+        Array.Resize(ref RotationSpeed, size);
         Array.Resize(ref Sequence, size);
         Array.Resize(ref TrailLength, size);
         Array.Resize(ref HitboxIndex, size);

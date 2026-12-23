@@ -56,6 +56,8 @@ public static class ParticleOperators
             new OscillateScalar(),
             new RemapScalar(),
             new RotationSpinRoll(),
+            new MovementMaxVelocity(),
+            new RotationBasic(),
         ])
         {
             all[one.Named] = one;
@@ -90,7 +92,8 @@ public static class ParticleOperators
 /// `exp( ln( 1 − drag ) · 29.999998 · dt ) · dt / prevDt`: drag is lost per thirtieth of a second, whatever the step,
 /// so at 66 ticks a second and drag 0.1 a particle keeps 0.953 of its step, not 0.9. Drag 0, which is the rocket
 /// trail's, is unchanged. **The same operator then applies the system's constraints**, which
-/// <see cref="ParticleEffect"/> does after it. *Not built:* force generators (`C_OP_*Force`).
+/// <see cref="ParticleEffect"/> does after it, and adds the system's forces (<see cref="ParticleForces"/>) to the gravity, which it has
+/// summed before.
 /// </remarks>
 public sealed class MovementBasic : IParticleOperator
 {
@@ -122,8 +125,14 @@ public sealed class MovementBasic : IParticleOperator
             Vector3 position = particles.Position[index];
             Vector3 carried = (position - particles.Previous[index]) * carry;
 
-            Vector3 next = position + carried +
-                (new Vector3(gravity.X, gravity.Y, gravity.Z) * seconds * seconds);
+            Vector3 pushed = new(gravity.X, gravity.Y, gravity.Z);
+
+            if (particles.Forced)
+            {
+                pushed += particles.Force[index];
+            }
+
+            Vector3 next = position + carried + (pushed * seconds * seconds);
 
             particles.Previous[index] = position;
             particles.Position[index] = next;
@@ -411,7 +420,7 @@ public sealed class RadiusScale : IParticleOperator
 public sealed class RemapScalar : IParticleOperator
 {
     /// <summary>The attributes this reads and writes, by Valve's number (`particles.h:63`).</summary>
-    private const int LifeDuration = 1, Radius = 3, Rotation = 4, Alpha = 7, CreationTime = 8, TrailLength = 10;
+    private const int LifeDuration = 1, Radius = 3, Rotation = 4, RotationSpeed = 5, Alpha = 7, CreationTime = 8, TrailLength = 10;
 
     /// <summary>`ALPHA` and `ALPHA2` — the output fields whose bounds are clamped to [0, 1].</summary>
     private const int ClampedOutputs = 0x10080;
@@ -481,6 +490,7 @@ public sealed class RemapScalar : IParticleOperator
         LifeDuration => particles.Lifetime,
         Radius => particles.Radius,
         Rotation => particles.Rotation,
+        RotationSpeed => particles.RotationSpeed,
         Alpha => particles.Alpha,
         TrailLength => particles.TrailLength,
         _ => null,
@@ -926,6 +936,7 @@ public sealed class OscillateScalar : IParticleOperator
             1 => particles.Lifetime,
             3 => particles.Radius,
             4 => particles.Rotation,
+            5 => particles.RotationSpeed,
             AlphaField => particles.Alpha,
             8 => particles.Born,
             10 => particles.TrailLength,

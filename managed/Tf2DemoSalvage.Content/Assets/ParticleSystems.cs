@@ -261,7 +261,7 @@ public static class ParticleSystems
     /// <returns>Its index, or -1 at <c>max_particles</c>.</returns>
     /// <remarks>
     /// `CParticleCollection::Init` (`particles.obj`) fills each attribute's constant from the definition: `radius` "5", `rotation` "0"
-    /// as it stands, unconverted, `sequence_number` "0", and `color` "255 255 255 255", its alpha the particle's. **Blue is given
+    /// and `rotation_speed` "0" as they stand, unconverted, `sequence_number` "0", and `color` "255 255 255 255", its alpha the particle's. **Blue is given
     /// GREEN's byte**: <c>+0x1e9</c> is stored at both <c>+0x130</c> and <c>+0x140</c>. A Valve bug, reproduced (B971).
     /// </remarks>
     internal static int Birth(ParticleSystem system, ParticleStore into, Vector3 at, float lives, float? born)
@@ -282,6 +282,7 @@ public static class ParticleSystems
         into.Tint[index] = new Vector3(color.X, color.Y, color.Y);
         into.Alpha[index] = color.W / 255f;
         into.Rotation[index] = (float)Number(system, "rotation", 0d);
+        into.RotationSpeed[index] = (float)Number(system, "rotation_speed", 0d);
         into.Sequence[index] = (int)Number(system, "sequence_number", 0d);
 
         return index;
@@ -299,6 +300,7 @@ public static class ParticleSystems
     /// <param name="seconds">`m_flPreviousDt`, which the velocity initializers scale by (B494).</param>
     /// <param name="sheet">The material's sheet, or null.</param>
     /// <param name="modelOf">A control point as it stands now, with its entity's posed hitboxes (B538); null for none.</param>
+    /// <param name="sources">What else of the collection an initializer reads (B984); null for a collection with no parent, before its first step.</param>
     /// <remarks>
     /// **Initializer by initializer, each over the whole batch.** A seeded ("scrubbable") collection runs every
     /// initializer that is not scrub-safe through `InitNewParticlesScalar( i, 1 )` for each new particle in turn
@@ -319,8 +321,11 @@ public static class ParticleSystems
         Func<int, (ParticleControlPoint Point, IReadOnlyList<ParticleControlPoint>? Points)> pointsOf,
         float seconds,
         IReadOnlyList<SheetSequence>? sheet,
-        Func<int, (ParticleControlPoint Point, IReadOnlyList<ModelHitbox> Boxes)>? modelOf = null)
+        Func<int, (ParticleControlPoint Point, IReadOnlyList<ModelHitbox> Boxes)>? modelOf = null,
+        BirthSources? sources = null)
     {
+        sources ??= new BirthSources(static _ => Vector3.Zero, Parent: null, Step: 0f, []);
+
         foreach (ParticleFunction one in system.Initializers)
         {
             for (int index = first; index < first + count; index++)
@@ -338,7 +343,7 @@ public static class ParticleSystems
 
                 (ParticleControlPoint point, IReadOnlyList<ParticleControlPoint>? points) = pointsOf(index);
 
-                InitializeOne(one, into, index, point, points, seconds, sheet);
+                InitializeOne(one, into, index, point, points, seconds, sheet, sources);
             }
         }
 
@@ -361,7 +366,8 @@ public static class ParticleSystems
         ParticleControlPoint point,
         IReadOnlyList<ParticleControlPoint>? points,
         float seconds,
-        IReadOnlyList<SheetSequence>? sheet)
+        IReadOnlyList<SheetSequence>? sheet,
+        BirthSources sources)
     {
         int seed = into.Seed;
 
@@ -515,6 +521,27 @@ public static class ParticleSystems
 
                 case "Move Particles Between 2 Control Points":
                     MoveBetween(one, into, index, ControlPoint(point, points, (int)one.Number("end control point", 1d)), seconds);
+                    break;
+
+                case "Velocity Random":
+                    ParticleBirths.Launch(one, into, index, ControlPoint(point, points, (int)one.Number(ControlPointNumber, 0d)), seconds);
+                    break;
+
+                case "Velocity Inherit from Control Point":
+                    int inherited = Math.Clamp((int)one.Number("control point number", 0d), 0, 63);
+                    ParticleBirths.Inherit(one, into, index, ControlPoint(point, points, inherited), sources.PreviousPoint(inherited));
+                    break;
+
+                case "Position Within Box Random":
+                    ParticleBirths.WithinBox(one, into, index, ControlPoint(point, points, (int)one.Number("control point number", 0d)));
+                    break;
+
+                case "Position From Parent Particles":
+                    ParticleBirths.FromParent(one, into, index, sources);
+                    break;
+
+                case "Rotation Speed Random":
+                    ParticleBirths.Spin(one, into, index);
                     break;
 
                 default:

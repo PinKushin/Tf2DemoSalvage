@@ -54,7 +54,7 @@ public sealed class ParticleDefinitionSweepConformanceTests
                 foreach ((string array, IReadOnlyList<ParticleFunction> functions) in new[]
                 {
                     ("emitters", system.Emitters), ("initializers", system.Initializers), ("operators", system.Operators),
-                    ("renderers", system.Renderers), ("constraints", system.Constraints),
+                    ("renderers", system.Renderers), ("constraints", system.Constraints), ("forces", system.Forces),
                 })
                 {
                     List<DmxElement> declared = definition.Attributes.TryGetValue(array, out DmxValue value) && value.Elements is { } references
@@ -131,7 +131,8 @@ public sealed class ParticleDefinitionSweepConformanceTests
 
         foreach (ParticleSystem system in systems)
         {
-            foreach (ParticleFunction one in system.Emitters.Concat(system.Initializers).Concat(system.Operators).Concat(system.Constraints))
+            foreach (ParticleFunction one in system.Emitters.Concat(system.Initializers).Concat(system.Operators).Concat(system.Constraints)
+                .Concat(system.Forces))
             {
                 if (!stated.TryGetValue(one.Function, out HashSet<string>? names))
                 {
@@ -152,6 +153,7 @@ public sealed class ParticleDefinitionSweepConformanceTests
             new Dictionary<string, DmxValue>(StringComparer.Ordinal) { ["initial_particles"] = new(DmxAttributeType.Whole, 1d) })
         {
             Constraints = Noted(systems.SelectMany(static one => one.Constraints)),
+            Forces = Noted(systems.SelectMany(static one => one.Forces)),
         });
 
         effect.Step(ParticleControlPoint.Unset, 1f / 66f);

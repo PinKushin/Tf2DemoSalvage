@@ -8,6 +8,7 @@
 - [[playback-at-100-before-anything-else]] (D277) — no new front ends or features until playback matches TF2 completely.
 - [[never-release-a-worse-product]] (D285) — no release of any kind till D283 done (main carries step 5, no cage); nothing worse than beta.71; release talk = work longer.
 - [[handoff-2026-12-21]] — group G merged locally (`8d502f0ae`); B963 to B981 on main; open B982, B983, B984 (next).
+- [[a-stuck-core-stalls-every-server-gc-process]] — tests crawl on an idle machine: `DOTNET_GCNoAffinitize=1`.
 - [[run-the-whole-object-in-the-shipped-dll]] (B981) — routine checks miss what callers hand over.
 - [[a-frame-cache-keys-on-every-writer]] — pause hold writes entities after the frame; oracle = cache-free checkpoint copy; count misses by reason.
 - [[handoff-2026-12-20]] — group G: decals in the checkpoint; HUD hears only the host, reach is the watcher's (`ad7da3cf2`); next ledger, step-4 readers.

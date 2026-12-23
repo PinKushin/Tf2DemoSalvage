@@ -386,7 +386,7 @@ public sealed class ParticleEffect
                 others.TryGetValue(named.Name, out ParticleSystem? child))
             {
                 // `m_Children[i].m_flDelay - m_flCurTime`: the child's own delay plus this collection's (B564).
-                children.Add(new ParticleEffect(child, others, sheets, running, path, named.Delay - Particles.Age));
+                children.Add(new ParticleEffect(child, others, sheets, running, path, named.Delay - Particles.Age) { Parent = Particles });
             }
         }
 
@@ -943,6 +943,11 @@ public sealed class ParticleEffect
 
             if (_operators.TryGetValue(one.Function, out IParticleOperator? run))
             {
+                if (run is MovementBasic)
+                {
+                    ParticleForces.Sum(System.Forces, Particles, ControlPoint);
+                }
+
                 run.Operate(Particles, one, seconds);
 
                 if (run is MovementBasic)
@@ -961,6 +966,10 @@ public sealed class ParticleEffect
                 int number = (int)one.Number("control_point_number", 0d);
 
                 locked.Operate(Particles, one, seconds, ControlPoint(number));
+            }
+            else if (string.Equals(one.Function, RotateAroundAxis.Named, StringComparison.Ordinal))
+            {
+                RotateAroundAxis.Operate(Particles, one, seconds, ControlPoint((int)one.Number("Control Point", 0d)));
             }
             else if (string.Equals(one.Function, LockToBone.Named, StringComparison.Ordinal))
             {
@@ -1374,8 +1383,18 @@ public sealed class ParticleEffect
             },
             Particles.PreviousStep,
             _sheet,
-            number => (ControlPoint(number), HitboxesOf(number).Now));
+            number => (ControlPoint(number), HitboxesOf(number).Now),
+            new BirthSources(PreviousPoint, Parent, Particles.LastStep, _parentCursors));
     }
+
+    /// <summary>The parent collection's particles — `m_pParent` — or null for a collection nothing spawned.</summary>
+    private ParticleStore? Parent { get; init; }
+
+    /// <summary>Which of the parent's particles each `Position From Parent Particles` takes next.</summary>
+    private readonly Dictionary<ParticleFunction, int> _parentCursors = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>`GetControlPointAtPrevTime`: a point where the last call left it, the origin for one nothing has set.</summary>
+    private Vector3 PreviousPoint(int number) => number < _previous.Count ? _previous[number] : Vector3.Zero;
 
     /// <summary>Each control point's entity's posed hitboxes, this step's and the last one's — <c>m_ControlPointHitBoxes</c>.</summary>
     private readonly Dictionary<int, (IReadOnlyList<ModelHitbox> Now, IReadOnlyList<ModelHitbox> Before)> _hitboxes = [];

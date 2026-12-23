@@ -40,6 +40,7 @@ internal static class ParticleFunctionNames
         "Constrain distance to path between two control points", "Lifetime From Sequence", "Move Particles Between 2 Control Points",
         "Remap Initial Scalar", "emit_continuously", "emit_instantaneously", "render_animated_sprites", "render_sprite_trail", "render_rope",
         "Lifespan Minimum Velocity Decay", "Cull when crossing plane", "Cull relative to model", "Remap CP Speed to CP",
+        "random force", "Pull towards control point", "twist around axis", "Movement Rotate Particle Around Axis",
         "Set Control Point Positions", "Set Control Point To Particles' Center", "Set Control Point To Player",
     ];
 
