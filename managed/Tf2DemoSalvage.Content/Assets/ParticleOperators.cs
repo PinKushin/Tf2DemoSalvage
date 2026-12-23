@@ -56,6 +56,7 @@ public static class ParticleOperators
             new OscillateScalar(),
             new RemapScalar(),
             new RotationSpinRoll(),
+            new RotationSpinRoll(yaw: true),
             new MovementMaxVelocity(),
             new RotationBasic(),
         ])
@@ -420,7 +421,7 @@ public sealed class RadiusScale : IParticleOperator
 public sealed class RemapScalar : IParticleOperator
 {
     /// <summary>The attributes this reads and writes, by Valve's number (`particles.h:63`).</summary>
-    private const int LifeDuration = 1, Radius = 3, Rotation = 4, RotationSpeed = 5, Alpha = 7, CreationTime = 8, TrailLength = 10;
+    private const int LifeDuration = 1, Radius = 3, Rotation = 4, RotationSpeed = 5, Alpha = 7, CreationTime = 8, TrailLength = 10, Yaw = 12;
 
     /// <summary>`ALPHA` and `ALPHA2` — the output fields whose bounds are clamped to [0, 1].</summary>
     private const int ClampedOutputs = 0x10080;
@@ -493,6 +494,7 @@ public sealed class RemapScalar : IParticleOperator
         RotationSpeed => particles.RotationSpeed,
         Alpha => particles.Alpha,
         TrailLength => particles.TrailLength,
+        Yaw => particles.Yaw,
         _ => null,
     };
 
@@ -521,11 +523,19 @@ public sealed class RemapScalar : IParticleOperator
 ///
 /// **The rate is converted to radians and then used as revolutions** — multiplied by 2π a second time. That is the
 /// engine's arithmetic and it is reproduced: 36° a second turns a card 3.95 radians a second.
+///
+/// **`C_OP_SpinYaw` is the same class on attribute 12**, its parameters named `yaw_rate_degrees`, `yaw_rate_min` and
+/// `yaw_stop_time` (B984).
 /// </remarks>
-public sealed class RotationSpinRoll : IParticleOperator
+/// <param name="yaw">Whether it turns the yaw — `Rotation Spin Yaw` — and not the roll.</param>
+public sealed class RotationSpinRoll(bool yaw = false) : IParticleOperator
 {
+    private readonly (string Rate, string Least, string Stop) _named = yaw
+        ? ("yaw_rate_degrees", "yaw_rate_min", "yaw_stop_time")
+        : ("spin_rate_degrees", "spin_rate_min", "spin_stop_time");
+
     /// <inheritdoc/>
-    public string Named => "Rotation Spin Roll";
+    public string Named => yaw ? "Rotation Spin Yaw" : "Rotation Spin Roll";
 
     /// <inheritdoc/>
     public void Operate(ParticleStore particles, ParticleFunction parameters, float seconds)
@@ -533,9 +543,10 @@ public sealed class RotationSpinRoll : IParticleOperator
         ArgumentNullException.ThrowIfNull(particles);
         ArgumentNullException.ThrowIfNull(parameters);
 
-        float rate = (int)parameters.Number("spin_rate_degrees", 0d) * (MathF.PI / 180f) * particles.Strength;
-        float minimum = (int)parameters.Number("spin_rate_min", 0d) * (MathF.PI / 180f);
-        float stop = (float)parameters.Number("spin_stop_time", 0d);
+        float rate = (int)parameters.Number(_named.Rate, 0d) * (MathF.PI / 180f) * particles.Strength;
+        float minimum = (int)parameters.Number(_named.Least, 0d) * (MathF.PI / 180f);
+        float stop = (float)parameters.Number(_named.Stop, 0d);
+        float[] turned = yaw ? particles.Yaw : particles.Rotation;
 
         if (rate == 0f)
         {
@@ -560,7 +571,7 @@ public sealed class RotationSpinRoll : IParticleOperator
         {
             float scale = stop == 0f ? 0f : 1f / (stop * particles.Lifetime[index]);
             float factor = MathF.Max(0f, 1f - ((particles.Age - particles.Born[index]) * scale));
-            float rotation = particles.Rotation[index] + MathF.Max(factor * turn, least);
+            float rotation = turned[index] + MathF.Max(factor * turn, least);
 
             if (rotation >= MathF.Tau)
             {
@@ -571,7 +582,7 @@ public sealed class RotationSpinRoll : IParticleOperator
                 rotation += MathF.Tau;
             }
 
-            particles.Rotation[index] = rotation;
+            turned[index] = rotation;
         }
     }
 }
@@ -940,6 +951,7 @@ public sealed class OscillateScalar : IParticleOperator
             AlphaField => particles.Alpha,
             8 => particles.Born,
             10 => particles.TrailLength,
+            12 => particles.Yaw,
             _ => null,
         };
 

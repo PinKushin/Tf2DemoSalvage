@@ -56,6 +56,35 @@ public sealed class RotationBasic : IParticleOperator
     }
 }
 
+/// <summary><c>Rotation Orient Relative to CP</c> — turns each card to point away from a control point, seen from above (B984).</summary>
+/// <remarks>
+/// `C_OP_Orient2DRelToCP::Operate` (`builtin_particle_ops.obj`): <c>want = atan2( dy, dx ) + π + "Rotation Offset"</c>, of the particle from
+/// the point as it stands, and <c>ROTATION += ( want − ROTATION ) · "Spin Strength"</c>. No step and no operator strength.
+/// </remarks>
+internal static class OrientToPoint
+{
+    /// <summary>The <c>functionName</c> a <c>.pcf</c> uses.</summary>
+    public const string Named = "Rotation Orient Relative to CP";
+
+    /// <summary>Turns every particle.</summary>
+    /// <param name="particles">The live collection.</param>
+    /// <param name="parameters">The declared function.</param>
+    /// <param name="point">The control point it names, where it is now.</param>
+    public static void Operate(ParticleStore particles, ParticleFunction parameters, ParticleControlPoint point)
+    {
+        float offset = float.DegreesToRadians((float)parameters.Number("Rotation Offset", 0d));
+        float share = (float)parameters.Number("Spin Strength", 1d);
+
+        for (int index = 0; index < particles.Count; index++)
+        {
+            Vector3 from = particles.Position[index] - point.At;
+            float want = MathF.Atan2(from.Y, from.X) + MathF.PI + offset;
+
+            particles.Rotation[index] += (want - particles.Rotation[index]) * share;
+        }
+    }
+}
+
 /// <summary><c>Movement Rotate Particle Around Axis</c> — carries every particle round a line through a control point (B984).</summary>
 /// <remarks>
 /// `C_OP_MovementRotateParticleAroundAxis` (`builtin_particle_ops.obj`): `InitParams` makes the axis a unit; `Operate` turns it by

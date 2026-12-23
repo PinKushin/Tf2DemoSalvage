@@ -41,6 +41,7 @@ internal static class ParticleFunctionNames
         "Remap Initial Scalar", "emit_continuously", "emit_instantaneously", "render_animated_sprites", "render_sprite_trail", "render_rope",
         "Lifespan Minimum Velocity Decay", "Cull when crossing plane", "Cull relative to model", "Remap CP Speed to CP",
         "random force", "Pull towards control point", "twist around axis", "Movement Rotate Particle Around Axis",
+        "Rotation Orient Relative to CP",
         "Set Control Point Positions", "Set Control Point To Particles' Center", "Set Control Point To Player",
     ];
 

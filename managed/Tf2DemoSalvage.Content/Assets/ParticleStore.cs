@@ -174,6 +174,9 @@ public sealed class ParticleStore
     /// <summary>Each particle's turn, in radians a second — <c>ROTATION_SPEED</c>, attribute 5 (B984).</summary>
     internal float[] RotationSpeed = new float[Initial];
 
+    /// <summary>Each particle's card turned about its own upright, in radians — <c>YAW</c>, attribute 12 (B984).</summary>
+    internal float[] Yaw = new float[Initial];
+
     /// <summary>What the definition's forces add to each particle this step, for `Movement Basic` (<see cref="ParticleForces"/>); no attribute.</summary>
     internal Vector3[] Force = [];
 
@@ -343,6 +346,7 @@ public sealed class ParticleStore
         AlphaAtBirth[Count] = 1f;
         Rotation[Count] = 0f;
         RotationSpeed[Count] = 0f;
+        Yaw[Count] = 0f;
         Sequence[Count] = 0;
         TrailLength[Count] = DefaultTrailLength;
         HitboxIndex[Count] = 0;
@@ -361,6 +365,11 @@ public sealed class ParticleStore
     /// <param name="index">Which particle.</param>
     /// <returns>Its rotation.</returns>
     public float RotationOf(int index) => Rotation[index];
+
+    /// <summary>How far one particle's card is turned about its own upright, in radians.</summary>
+    /// <param name="index">Which particle.</param>
+    /// <returns>Its yaw.</returns>
+    public float YawOf(int index) => Yaw[index];
 
     /// <summary>A particle's own id, which no later particle reuses.</summary>
     /// <param name="index">Which slot it is in.</param>
@@ -452,6 +461,7 @@ public sealed class ParticleStore
             AlphaAtBirth[index] = AlphaAtBirth[last];
             Rotation[index] = Rotation[last];
             RotationSpeed[index] = RotationSpeed[last];
+            Yaw[index] = Yaw[last];
             Sequence[index] = Sequence[last];
             TrailLength[index] = TrailLength[last];
             HitboxIndex[index] = HitboxIndex[last];
@@ -481,6 +491,7 @@ public sealed class ParticleStore
         Array.Resize(ref AlphaAtBirth, size);
         Array.Resize(ref Rotation, size);
         Array.Resize(ref RotationSpeed, size);
+        Array.Resize(ref Yaw, size);
         Array.Resize(ref Sequence, size);
         Array.Resize(ref TrailLength, size);
         Array.Resize(ref HitboxIndex, size);

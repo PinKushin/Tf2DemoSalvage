@@ -540,6 +540,21 @@ public static class ParticleSystems
                     ParticleBirths.FromParent(one, into, index, sources);
                     break;
 
+                // `C_INIT_RandomYaw` is `CGeneralRandomRotation` on attribute 12: `Rotation Random`'s line, with its own names.
+                case "Rotation Yaw Random":
+                    into.Yaw[index] = float.DegreesToRadians(
+                        DrawExp(
+                            into,
+                            (float)one.Number("yaw_offset_min", 0d),
+                            (float)one.Number("yaw_offset_max", 360d),
+                            (float)one.Number("yaw_random_exponent", 1d)) + (float)one.Number("yaw_initial", 0d));
+                    break;
+
+                // `C_INIT_RandomYawFlip`: half a turn more when the draw is below the share, which mirrors the card.
+                case "Rotation Yaw Flip Random":
+                    into.Yaw[index] += ParticleRandom.Sample(seed, into.Query(), 0) < (float)one.Number("Flip Percentage", 0.5d) ? MathF.PI : 0f;
+                    break;
+
                 case "Rotation Speed Random":
                     ParticleBirths.Spin(one, into, index);
                     break;

@@ -29,10 +29,7 @@ namespace Tf2DemoSalvage.Scene;
 /// on, and the frame it is mixing toward. What that replaced was every particle stretching the whole
 /// 512×256 texture across itself: four columns of smoke at once, on every puff, identically.
 ///
-/// **What this does NOT do yet, stated so a green test does not imply it**: the material's blend
-/// mode is the detail pass's rather than the one the particle system declares, and `ROTATION` is
-/// carried by the store and ignored here — the engine passes it in texcoord 2 beside the frame blend
-/// (`spritecard.cpp:271`) and rotates the card. Both are named in B373.
+/// **Which way a card is turned is the renderer's** (<see cref="SpriteFacing"/>, B984): facing the view is one of four.
 /// </remarks>
 public static class ParticleSprites
 {
@@ -55,6 +52,7 @@ public static class ParticleSprites
     /// <param name="eye">Where the camera is, for <paramref name="size"/>; null applies none.</param>
     /// <param name="size">The material's size clamps and fades by distance; null applies none.</param>
     /// <param name="gammaTint">Whether the material's shader converts the tint from gamma to linear, as SpriteCard's does.</param>
+    /// <param name="facing">Which way the cards are turned (B984); null for sprite cards that face the view.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// **Two triangles rather than a quad**, because the existing pass draws a triangle list. The
@@ -76,8 +74,11 @@ public static class ParticleSprites
         bool fitLifetime,
         Vector3? eye = null,
         SpriteCardSize? size = null,
-        bool gammaTint = false)
+        bool gammaTint = false,
+        SpriteFacing? facing = null)
     {
+        SpriteFacing faces = facing ?? SpriteFacing.View;
+
         ArgumentNullException.ThrowIfNull(particles);
         ArgumentNullException.ThrowIfNull(into);
         ArgumentNullException.ThrowIfNull(sheet);
@@ -100,6 +101,19 @@ public static class ParticleSprites
                 continue;
             }
 
+            if (faces.Axes(centre, particles.YawOf(index), radius, right, up, eye) is not { } card)
+            {
+                continue;
+            }
+
+            fade *= card.Fade;
+
+            // `ORIENTATION == 2` lays the card out by the vertex's own radius and not the clamped one (`spritecard_vsxx.fxc:285`).
+            if (faces is { Card: true, Type: 2 })
+            {
+                radius = particles.RadiusOf(index);
+            }
+
             // **`ROTATION` spins the CARD about the view axis**, which is what the engine does with
             // it: `spritecard.cpp:271` passes rotation in texcoord 2 beside the frame blend and the
             // vertex shader turns the quad. This pass builds corners on the CPU, so the basis is
@@ -110,8 +124,8 @@ public static class ParticleSprites
             // axis-aligned, the same five tiles repeat in lockstep across the whole plume.
             (float sine, float cosine) = MathF.SinCos(particles.RotationOf(index));
 
-            Vector3 across = ((right * cosine) + (up * sine)) * radius;
-            Vector3 above = ((up * cosine) - (right * sine)) * radius;
+            Vector3 across = ((card.Across * cosine) + (card.Above * sine)) * radius;
+            Vector3 above = ((card.Above * cosine) - (card.Across * sine)) * radius;
 
             // `tint *= …` is all four channels in the shader, so the fade scales the colour and the alpha both.
             float alpha = particles.AlphaOf(index) * fade;

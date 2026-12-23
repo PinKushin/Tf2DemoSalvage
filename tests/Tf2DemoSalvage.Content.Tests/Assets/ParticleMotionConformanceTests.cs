@@ -223,6 +223,44 @@ public sealed class ParticleMotionConformanceTests
         Near(store.PreviousOf(0), Turned.At + (new Vector3(toX, toY, toZ) * 0.5f));
     }
 
+    /// <summary>`C_INIT_RandomYaw`, one draw in degrees plus the initial, and `C_INIT_RandomYawFlip`, half a turn when its draw is under the share.</summary>
+    [Test]
+    public void Spawn_YawRandomAndItsFlip_AreADrawEach()
+    {
+        float drawn = Born("Rotation Yaw Random", [("yaw_initial", Of(90d)), ("yaw_offset_min", Of(-20d)), ("yaw_offset_max", Of(20d))]).YawOf(0);
+
+        drawn.ShouldBe(float.DegreesToRadians(70f + (40f * Entry(Seed))), 1e-5f);
+        Born("Rotation Yaw Flip Random", [("Flip Percentage", Of(Entry(Seed) + 0.01d))]).YawOf(0).ShouldBe(MathF.PI);
+        Born("Rotation Yaw Flip Random", [("Flip Percentage", Of(Entry(Seed) - 0.01d))]).YawOf(0).ShouldBe(0f);
+    }
+
+    /// <summary>`C_OP_SpinYaw` is the roll's spin on the yaw: 36 degrees a second, in radians used as turns, for half a second.</summary>
+    [Test]
+    public void RotationSpinYaw_AStep_TurnsTheYawAndNotTheRoll()
+    {
+        ParticleStore store = One(Vector3.Zero);
+
+        Run("Rotation Spin Yaw", store, 0.5f, ("yaw_rate_degrees", new DmxValue(DmxAttributeType.Whole, 36d)));
+
+        store.YawOf(0).ShouldBe(0.5f * float.DegreesToRadians(36f) * MathF.Tau, 1e-5f);
+        store.RotationOf(0).ShouldBe(0f);
+    }
+
+    /// <summary>
+    /// `C_OP_Orient2DRelToCP`: a particle to the point's +y wants a quarter turn, plus π, plus the offset, and goes half the way.
+    /// </summary>
+    [Test]
+    public void OrientToPoint_HalfStrength_GoesHalfWayToPointingAway()
+    {
+        ParticleStore store = One(Turned.At + new Vector3(0f, 3f, 50f));
+        store.Rotation[0] = 1f;
+
+        OrientToPoint.Operate(
+            store, new ParticleFunction(OrientToPoint.Named, "it", Stated(("Rotation Offset", Of(90d)), ("Spin Strength", Of(0.5d)))), Turned);
+
+        store.RotationOf(0).ShouldBe((1f + MathF.Tau) / 2f, 1e-5f);
+    }
+
     private static ParticleEffect Moving(IReadOnlyList<ParticleFunction> forces, Vector3 at)
     {
         DmxValue corner = At(at.X, at.Y, at.Z);

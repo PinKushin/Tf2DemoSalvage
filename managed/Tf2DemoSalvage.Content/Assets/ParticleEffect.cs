@@ -967,6 +967,10 @@ public sealed class ParticleEffect
 
                 locked.Operate(Particles, one, seconds, ControlPoint(number));
             }
+            else if (string.Equals(one.Function, OrientToPoint.Named, StringComparison.Ordinal))
+            {
+                OrientToPoint.Operate(Particles, one, ControlPoint((int)one.Number("Control Point", 0d)));
+            }
             else if (string.Equals(one.Function, RotateAroundAxis.Named, StringComparison.Ordinal))
             {
                 RotateAroundAxis.Operate(Particles, one, seconds, ControlPoint((int)one.Number("Control Point", 0d)));

@@ -49,6 +49,9 @@ public sealed class ParticleEffects
     /// </summary>
     private const string AnimatedSprites = "render_animated_sprites";
 
+    /// <summary>The shader that turns a card itself (<see cref="SpriteFacing"/>).</summary>
+    private const string SpriteCard = "SpriteCard";
+
     /// <summary>The demo tick this last advanced to, so a still advances nothing.</summary>
     private double _tick = double.NaN;
 
@@ -2405,7 +2408,8 @@ public sealed class ParticleEffects
                         renderer.Number("animation_fit_lifetime", 0d) != 0d,
                         eye,
                         material.Size,
-                        material.TintIsGamma);
+                        material.TintIsGamma,
+                        SpriteFacing.Of(renderer, string.Equals(material.Shader, SpriteCard, StringComparison.OrdinalIgnoreCase), effect.ControlPoint));
                     break;
 
                 // `C_OP_RenderSpriteTrail`, read out of `client.dll` — see `ParticleSpriteTrails`. Its defaults are
