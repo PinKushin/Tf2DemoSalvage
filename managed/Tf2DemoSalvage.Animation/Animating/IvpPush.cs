@@ -190,32 +190,33 @@ public static class IvpPush
     /// <param name="at">Where it is applied, in world space.</param>
     /// <exception cref="ArgumentNullException"><paramref name="body"/> is null.</exception>
     /// <remarks>
-    /// **The lever arm is measured from the body's own position**, and the angular part is
-    /// `r × J` through the inverse inertia — the same expression a contact uses, because it is the
-    /// same physics.
+    /// `FUN_180076a90`, called by vphysics' own `ApplyForceOffset` (`FUN_18001a8b0`): the arm is taken from the core matrix's
+    /// translation, **`r × J` is turned into the body's own axes** before the inverse inertia, because that is where a body's spin
+    /// is kept, and the push is summed in double. *It was not turned* (B980), so a body lying at an angle spun about a wrong axis.
     /// </remarks>
     public static void ApplyForceOffset(
-        IvpRigidBody body, (float X, float Y, float Z) impulse, (float X, float Y, float Z) at)
+        IvpRigidBody body, (float X, float Y, float Z) impulse, (double X, double Y, double Z) at)
     {
         ArgumentNullException.ThrowIfNull(body);
 
-        (float X, float Y, float Z) arm = (
-            at.X - (float)body.Position.X,
-            at.Y - (float)body.Position.Y,
-            at.Z - (float)body.Position.Z);
+        (double X, double Y, double Z) center = body.CoreMatrix.Translation;
+        (float X, float Y, float Z) arm = ((float)(at.X - center.X), (float)(at.Y - center.Y), (float)(at.Z - center.Z));
 
-        (float X, float Y, float Z) turn = (
+        (float X, float Y, float Z) turn = body.CoreMatrix.RotateInverseNarrowed((
             (arm.Y * impulse.Z) - (arm.Z * impulse.Y),
             (arm.Z * impulse.X) - (arm.X * impulse.Z),
-            (arm.X * impulse.Y) - (arm.Y * impulse.X));
+            (arm.X * impulse.Y) - (arm.Y * impulse.X)));
 
         AddVelocity(
             body,
-            (impulse.X * body.InverseMass,
-             impulse.Y * body.InverseMass,
-             impulse.Z * body.InverseMass),
+            (0f, 0f, 0f),
             (turn.X * body.InverseInertia.X,
              turn.Y * body.InverseInertia.Y,
              turn.Z * body.InverseInertia.Z));
+
+        body.PendingVelocity = (
+            (float)(((double)impulse.X * body.InverseMass) + body.PendingVelocity.X),
+            (float)(((double)impulse.Y * body.InverseMass) + body.PendingVelocity.Y),
+            (float)(((double)impulse.Z * body.InverseMass) + body.PendingVelocity.Z));
     }
 }

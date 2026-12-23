@@ -27,6 +27,7 @@ namespace Tf2DemoSalvage.Scene;
 /// model with no skeleton to seed from, so it starts here; unused for a corpse.
 /// </param>
 /// <param name="RotationDampingScale">A decapitated head's extra rotational damping, 6, or 1 (B746).</param>
+/// <param name="Died">The corpse's death when its simulation begins after it, at the end of a death animation (B978); else null.</param>
 /// <remarks><paramref name="Entity"/> is null for a gib drawn as a baked model — it has no animating entity to hook a pose to.</remarks>
 public readonly record struct CorpseRequest(
     int EntityIndex,
@@ -39,7 +40,12 @@ public readonly record struct CorpseRequest(
     bool Gib = false,
     (float X, float Y, float Z)? Spin = null,
     (Vector3 Origin, float Yaw)? Spawn = null,
-    float RotationDampingScale = 1f);
+    float RotationDampingScale = 1f,
+    int? Died = null)
+{
+    /// <summary>The tick a record keeps this body under: its death, whenever its simulation began.</summary>
+    internal int? RecordedUnder => Died ?? BornAt;
+}
 
 /// <summary>One `IPhysicsCollisionEvent::Friction` for a corpse: which one, how hard, and the two surfaces.</summary>
 /// <param name="Entity">The corpse's entity index.</param>
@@ -169,6 +175,9 @@ public sealed class CorpsePhysics
 
     /// <summary>The tick each corpse was seeded at — its death, when known.</summary>
     public IReadOnlyDictionary<int, int> Born => _born;
+
+    /// <summary>Told each corpse's request and the pose its bodies were made at — for instruments, which replay it in the shipped vphysics.</summary>
+    internal Action<CorpseRequest, (Vector3 Position, Quaternion Orientation)[]>? Placed { get; set; }
 
     /// <summary>Where each corpse's root body was placed when it was seeded.</summary>
     public IReadOnlyDictionary<int, Vector3> Seeded => _seeded;
@@ -492,6 +501,8 @@ public sealed class CorpsePhysics
             _contacts.Remove(entity);
         }
 
+        // A corpse shown from the record has a root and no running body: one a rewind takes back into its death animation has none.
+        Forget(_roots, asked);
         Forget(_placements, asked);
         Forget(_massCentres, asked);
         Forget(_shown, asked);
@@ -569,7 +580,7 @@ public sealed class CorpsePhysics
         {
             CorpseRequest corpse = corpses[index];
 
-            if (corpse.BornAt is not { } born || !record.TryGet(corpse.EntityIndex, born, tick, out (Vector3 Position, Quaternion Orientation)[]? state))
+            if (corpse.RecordedUnder is not { } born || !record.TryGet(corpse.EntityIndex, born, tick, out (Vector3 Position, Quaternion Orientation)[]? state))
             {
                 return false;
             }
@@ -584,7 +595,7 @@ public sealed class CorpsePhysics
 
             // The record's update at that tick, or none — a corpse at its death tick has had no update, and a stale one would
             // keep the last seek's box and count (B702).
-            if (record.UpdateAt(corpse.EntityIndex, corpse.BornAt!.Value, tick) is { } update)
+            if (record.UpdateAt(corpse.EntityIndex, corpse.RecordedUnder!.Value, tick) is { } update)
             {
                 _updates[corpse.EntityIndex] = update;
             }
@@ -673,6 +684,9 @@ public sealed class CorpsePhysics
                 continue;
             }
 
+            // The one this index had before is not this one's.
+            _blows.Remove(corpse.EntityIndex);
+
             IvpRagdoll ragdoll;
 
             if (corpse.Gib)
@@ -694,16 +708,17 @@ public sealed class CorpsePhysics
             {
                 ragdoll = IvpRagdoll.Create(_world!, corpse.Ragdoll, start);
 
-                // **The killing blow, applied at creation exactly as `RagdollCreate` does** (B58), staged so it lands on the first step.
-                if (corpse.Velocity is { } inherited)
-                {
-                    ragdoll.Inherit(new Vector3(inherited.X, inherited.Y, inherited.Z));
-                }
-
+                // **The killing blow, applied at creation exactly as `RagdollCreate` does** (B58), staged so it lands on the first
+                // step — and before the inherited velocity, `CRagdoll::Init`'s order (`ragdoll.cpp:115`, `:121`): each push ends in a limit.
                 if (corpse.Force is { } blow)
                 {
                     ragdoll.Kill(new Vector3(blow.X, blow.Y, blow.Z), corpse.ForceBone ?? -1);
                     _blows[corpse.EntityIndex] = blow;
+                }
+
+                if (corpse.Velocity is { } inherited)
+                {
+                    ragdoll.Inherit(new Vector3(inherited.X, inherited.Y, inherited.Z));
                 }
             }
 
@@ -712,6 +727,7 @@ public sealed class CorpsePhysics
             _running[corpse.EntityIndex] = (ragdoll, birth);
             _born[corpse.EntityIndex] = birth;
             _seeded[corpse.EntityIndex] = start.Length > 0 ? start[0].Position : Vector3.Zero;
+            Placed?.Invoke(corpse, start);
             _seedSeconds[corpse.EntityIndex] = seedSeconds;
             seeded.Add(corpse.EntityIndex);
         }

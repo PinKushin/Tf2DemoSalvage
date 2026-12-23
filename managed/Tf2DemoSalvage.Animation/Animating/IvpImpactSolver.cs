@@ -31,6 +31,10 @@ public sealed class IvpImpactEnvironment
     /// <remarks>The friction system's firmness test and energy allowance read it (<see cref="IvpFrictionSystem"/>).</remarks>
     public float GravityLength { get; init; }
 
+    /// <summary>The length of the environment's double gravity vector, <c>env+0x118</c>, taken in double (<c>FUN_18006fc60</c>).</summary>
+    /// <remarks>What parts two bodies found inside each other reads this one (<see cref="IvpPenetration.Speed"/>).</remarks>
+    public double GravityMagnitude { get; init; }
+
     /// <summary>The impacts solved, <c>env+0x94</c>, counted through the first core's environment.</summary>
     public int Impacts { get; set; }
 

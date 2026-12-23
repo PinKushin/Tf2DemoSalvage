@@ -25638,6 +25638,8 @@ carry one solid and zero constraints each, as expected.
 
 ### B323 FIXED 2026-09-04: the death animation, which was filed as OPEN instead of built
 
+*It was built and never seen: the ragdoll drew over it from its first tick (B978, 2026-12-23).*
+
 **The owner's correction: filing a divergence is not fixing it.** B316 measured this branch at about
 one corpse in a hundred and left it open. Measurement decides PRIORITY, not whether parity is owed —
 and a frag video is made of exactly these deaths.
@@ -50693,18 +50695,70 @@ All *read* from the SDK.
   had moved was asked of the sum of their origins, which stands still. *Interpolated:* the
   `SURF_NODRAW` face, from no pass drawing one. *Not looked at.*
 
-## B978 — a corpse's death animation never hands over to the ragdoll (2026-12-23) — OPEN
+## B983 — a corpse on the ground parts from the DLL's (2026-12-23) — OPEN
+
+*Measured* with `vphysics-drop corpse` after B981: the two agree to the thousandth of an inch until the corpse lands, then lie up to
+an inch apart (a heavy), up to six on one limb (a scout), both at rest within the same second. Not run down: which contact first
+answers differently. The brushes are the same; the port's world also holds the map's other two brush objects, which a corpse passes.
+
+## B982 — a new corpse's speed is the one on the wire, not its player's (2026-12-23) — OPEN
+
+`CRagdoll::Init` gives each limb the motion between two poses, `boneDt` apart (`ragdoll.cpp:121`, `c_baseanimating.cpp:4775`): the
+living player's, 0.05 seconds apart. We give every limb `m_vecRagdollVelocity`. Stated at `IvpRagdoll.Inherit` since corpses had
+physics and never filed. A player's own cycle is left out of that second pose (`EXCLUDE_AUTO_INTERPOLATE`), so what is missed is
+his interpolated path and his layers, not his run. A corpse whose death animation ended has none of it: both poses are the same.
+
+## B981 — a ragdoll's joints bent the wrong way, and its knees were not hinges (2026-12-23) — FIXED (branch `fix/b977-vtf-formats`)
+
+Every corpse, since corpses had joints. Found when B978 let a death animation end: the body it left was thrown across the map.
+A whole corpse was then run in TF2's own `vphysics.dll` beside ours (`vphysics-drop corpse`), and not one of a heavy's 15 joints
+answered as the DLL's did. Six faults, what was read and what was measured: finding 51, *A whole corpse in the shipped DLL*.
+
+- **What it looked like**: a joint of uneven range was open on the side it should be shut, the cone pushed at any bend unless its
+  range was wide, and a knee or elbow fought every pose that was not straight. B306's *"thats contorted as hell"* had one cause
+  found then, which axis is the twist; these are the rest.
+- Every joint now moves as the DLL's does, and a corpse falls where the DLL's falls to the thousandth of an inch, until it lands
+  (B983).
+- *Gone with it*: a second joint solver that nothing but tests ran, and that carried the misreadings.
+
+## B980 — the killing blow spun a body about the wrong axis (2026-12-23) — FIXED (branch `fix/b977-vtf-formats`)
+
+`ApplyForceOffset` turns the spin into the body's own axes and the port did not, so a body lying down when it was shot spun as if
+it stood; and every push ends in the 2,000 in/s limit, which a blow and an inherited velocity skipped here, in the wrong order.
+Finding 51, *The killing blow*.
+
+## B979 — a body that starts inside something is never pushed out (2026-12-23) — FIXED (branch `fix/b977-vtf-formats`)
+
+`vphysics.dll` parts two bodies it finds inside each other at four steps of gravity; the port saw the case and dropped it, so a limb
+in the floor fell through it. Finding 51, *Two bodies inside each other*. *Measured*: a crate inside a crate moves as the DLL's does.
+The client's collision solver was also missing from the corpse world; it answers as the default did, except that a friction system over
+its contact limit would have thrown.
+
+## B978 — a corpse's death animation never hands over to the ragdoll (2026-12-23) — FIXED (branch `fix/b977-vtf-formats`)
 
 Found by B975's review (Fable). `C_TFRagdoll::FrameAdvance` waits for `IsSequenceFinished()` with `m_bDeathAnim`, then starts
-the ragdoll from the bones of that frame and calls `StartFadeOut` again (c_tf_player.cpp:1035-1058). Nothing here does
-either: no code asks when a corpse's death sequence ends. About 1 corpse in 100 plays one (B316). *Not read here*: what ours
-does on screen when the animation is over.
+the ragdoll from the bones of that frame, at rest, and calls `StartFadeOut` again (c_tf_player.cpp:1035-1058). About 1 corpse in
+100 plays one (B316).
 
-## B977 — a texture in a format `VtfFormat` does not name is drawn as the error texture (2026-12-23) — OPEN
+- **The animation never played at all**: the ragdoll was made on the corpse's first tick and drew over it. B323 says it was built
+  and showing; it was built.
+- The corpse is animated now until its sequence ends, by the highest the client's clock has reached (a clock
+  slammed back holds the pose and does not unwind it, c_baseanimating.cpp:5480-5485), then goes limp from its last frame with no blow and no
+  velocity, and its fade starts over. *Observed* on `pl_upward`: a heavy, a sniper, a scout, a soldier and a demoman fall to their knees,
+  drop, and settle.
+- *Not covered*: a corpse that dissolves or freezes.
+
+## B977 — a texture in a format `VtfFormat` does not name is drawn as the error texture (2026-12-23) — FIXED (branch `fix/b977-vtf-formats`)
 
 Found measuring B976: *"VTF pixel format 1 is not supported"*, ABGR8888, on 45 overlays of 13 materials in the installed maps'
-own pakfiles (`overlay-vertex-alpha`). The game's own materials name 12 textures of format 1, 15 of 16 and 2 of 22
-(`additive-census`). The engine reads every format of `imageformat.h`.
+own pakfiles (`overlay-vertex-alpha`). The engine reads every format of `imageformat.h`.
+
+- *Measured* (the `vtf-formats` probe, every texture of the game and its installed maps): ABGR8888 on 78, I8 on 16, BGRX8888
+  on 10 (the low-dynamic-range `sky_day01_08` and `sky_day03_01`), A8 and BGR565 on 1 each. All five are read now.
+- The byte orders are the formats' names, as `imageformat.h` lays out the ones it gives a struct; *observed*, a decoded
+  ABGR8888 map photograph and a BGRX8888 sky face have right colors. *Interpolated:* A8's color is black, as Direct3D 9
+  samples `D3DFMT_A8`.
+- *Not read*: UV88, 31 of the game's, a signed offset map. Only the DirectX 8 materials and `shadertest` name one.
 
 ## B976 — an additive material with alpha in its texture adds all of itself (2026-12-22) — FIXED (branch `fix/b974-model-colour`)
 

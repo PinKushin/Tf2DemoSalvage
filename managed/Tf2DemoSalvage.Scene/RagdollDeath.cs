@@ -88,6 +88,50 @@ public static class RagdollDeath
         return corpse.OnGround ? wanted : null;
     }
 
+    /// <summary>
+    /// The tick a death animation ends at, where <c>C_TFRagdoll::FrameAdvance</c> finds <c>IsSequenceFinished()</c> and makes the
+    /// corpse a ragdoll (`c_tf_player.cpp:1035-1058`, B978).
+    /// </summary>
+    /// <param name="firstTick">The corpse's death.</param>
+    /// <param name="lasts">The sequence's duration in seconds; infinite for one that never advances.</param>
+    /// <param name="intervalPerTick">Seconds per tick.</param>
+    /// <param name="clock">The client's clock: the cycle advances by `curtime - m_flAnimTime` (`c_baseanimating.cpp:5480`).</param>
+    /// <param name="tick">The tick asked at.</param>
+    /// <returns>The tick, no later than <paramref name="tick"/>; null while it still plays.</returns>
+    /// <exception cref="System.ArgumentNullException"><paramref name="clock"/> is null.</exception>
+    public static int? EndsAt(int firstTick, float lasts, float intervalPerTick, ClientClock clock, double tick)
+    {
+        System.ArgumentNullException.ThrowIfNull(clock);
+
+        double born = clock.CurTickAt(firstTick);
+
+        // The highest it has reached: across a slam back the cycle stands and does not go back (`:5480-5485`), and a corpse that went
+        // limp stays limp, `m_bRagdollOn` being set for good.
+        bool Over(double at) => (clock.HighestCurTickBetween(firstTick, at) - born) * intervalPerTick >= lasts;
+
+        // Asked of whole ticks, which the bodies are stepped on: a frame between the end and the next one still draws the last pose.
+        tick = System.Math.Floor(tick);
+
+        if (!Over(tick))
+        {
+            return null;
+        }
+
+        int ends = firstTick + (int)System.Math.Min(lasts / intervalPerTick, System.Math.Max(0d, tick - firstTick));
+
+        while (ends > firstTick && Over(ends - 1))
+        {
+            ends--;
+        }
+
+        while (ends < tick && !Over(ends))
+        {
+            ends++;
+        }
+
+        return ends;
+    }
+
     /// <summary>The corpse's own draw, standing in for <c>RandomFloat( 0, 1 )</c>.</summary>
     /// <param name="corpse">The corpse.</param>
     /// <returns>A number in [0, 1).</returns>

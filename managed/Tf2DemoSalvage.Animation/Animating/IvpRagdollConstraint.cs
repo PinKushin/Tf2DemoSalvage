@@ -43,10 +43,7 @@ public readonly record struct IvpConstraintFrame(
 /// (weighted by each body's inverse mass at `core+0x4c`), then orders the other two by range. So
 /// slot 0 is the primary, slot 1 the narrower swing, slot 2 the wider.
 ///
-/// **What is NOT settled** is the cone limit's sense: its bounds are half the WIDER swing's range in
-/// radians and its measure is a cosine, so a few degrees off the bind pose the clamp fires. At the
-/// bind pose itself the axis is degenerate and retired, so a settled corpse is not fighting it.
-/// `docs/findings/51` carries the arithmetic and what would falsify the reading.
+/// **Checked against the shipped DLL** joint by joint and angle by angle (`vphysics-drop corpse … sweep`, B981).
 /// </remarks>
 public sealed class IvpRagdollConstraint
 {
@@ -87,24 +84,11 @@ public sealed class IvpRagdollConstraint
     /// makes one of them a cosine and the other a sine: dotted with A's primary they measure the
     /// angle between the same axis seen two ways, and with A's wider swing they measure a
     /// perpendicular.
+    ///
+    /// **Off the rotation the PSI stands at**: the engine turns the frames through the matrix at <c>core+0x90</c> (`FUN_180037620`),
+    /// which a PSI rebuilds from <c>+0x1a0</c>, not from <c>+0x180</c>, a step behind.
     /// </remarks>
     public void Measure(IvpRigidBody a, IvpRigidBody b)
-    {
-        ArgumentNullException.ThrowIfNull(a);
-        ArgumentNullException.ThrowIfNull(b);
-
-        Measure(a.Orientation, b.Orientation);
-    }
-
-    /// <summary>Reads the three deflections off the rotation the PSI stands at — each core's working orientation.</summary>
-    /// <param name="a">The reference body.</param>
-    /// <param name="b">The attached body.</param>
-    /// <exception cref="ArgumentNullException">Either body is null.</exception>
-    /// <remarks>
-    /// **The engine turns the frames through the matrix at <c>core+0x90</c>** (`FUN_180037620`), which a PSI rebuilds from
-    /// <c>+0x1a0</c>. *<see cref="Measure(IvpRigidBody, IvpRigidBody)"/> reads <c>+0x180</c>, a step behind.*
-    /// </remarks>
-    public void MeasureWorking(IvpRigidBody a, IvpRigidBody b)
     {
         ArgumentNullException.ThrowIfNull(a);
         ArgumentNullException.ThrowIfNull(b);
@@ -130,8 +114,45 @@ public sealed class IvpRagdollConstraint
         // engine spells it out as `a.z*m.y − a.y*m.z`, which is the NEGATED `a × m`.
         (float X, float Y, float Z) perpendicular = Normalise(Cross(bisector, widerA));
 
-        Twist.Angle = -MathF.Atan2(
+        Twist.Angle = -Atan2(
             Dot(widerB, perpendicular), Dot(widerB, Cross(perpendicular, bisector)));
+    }
+
+    /// <summary>The twist's own arctangent, a three-term polynomial — one lane of <c>FUN_180036b80</c>.</summary>
+    /// <param name="y">The numerator.</param>
+    /// <param name="x">The denominator.</param>
+    /// <returns>The angle, a few millionths of a radian from the true one.</returns>
+    /// <remarks>
+    /// The smaller of the ratio and the diagonal's own is what the polynomial takes, so its argument never passes 0.4143. A hinge's
+    /// angle is the C library's `atan2f`, not this.
+    /// </remarks>
+    internal static float Atan2(float y, float x)
+    {
+        float up = MathF.Abs(y);
+        float along = MathF.Abs(x);
+        bool steep = along < up;
+        float longest = steep ? up : along;
+        float shortest = steep ? along : up;
+        float ratio = longest > FloatEpsilon ? shortest / longest : 0f;
+        float diagonal = (up - along) / (along + up);
+        bool near = longest > FloatEpsilon && MathF.Abs(diagonal) < ratio;
+        float z = near ? diagonal : ratio;
+        float square = z * z;
+        float angle = ((((square * 0.16591105f) - 0.33080792f) * square) + 0.9999531f) * z;
+
+        if (near)
+        {
+            angle += MathF.PI / 4f;
+        }
+        else if (steep)
+        {
+            angle = (MathF.PI / 2f) - angle;
+        }
+
+        // The sign BITS exclusive-ored, where the half turn below asks a comparison: x = −0 turns the sign and adds no half turn.
+        angle = float.IsNegative(y) != float.IsNegative(x) ? -angle : angle;
+
+        return x < 0f ? angle + MathF.CopySign(MathF.PI, y) : angle;
     }
 
     /// <summary>Builds a joint's three limits from the degree ranges a <c>.phy</c> declares.</summary>
@@ -151,8 +172,12 @@ public sealed class IvpRagdollConstraint
     /// | block | bounds |
     /// |---|---|
     /// | twist | `−hi`, `−lo` of the primary — negated AND swapped, matching its negated angle |
-    /// | cone | `range × ∓0.5` of the WIDER swing, re-centred because the frame carries the offset |
-    /// | swing | `lo`, `hi` of the NARROWER swing, straight through |
+    /// | cone | `cos( half the range )`, `100` of the WIDER swing, the reference frame turned by the range's middle |
+    /// | swing | `−sin( hi )`, `−sin( lo )` of the NARROWER swing |
+    ///
+    /// **The last two are turned into a cosine and a sine at the end of `FUN_180037890`** (`180037b01`..`180037b58`), which is what
+    /// they are compared with. *They were left as radians until B981*, on a reading that called that function a plain copy, so a
+    /// joint's cone pulled at rest and its swing was bounded backwards. The full-turn test comes first, on the angles.
     ///
     /// **Both frames are passed in rather than defaulted, and that is deliberate.** A TF2 ragdoll's
     /// `constraintToReference` genuinely is the identity (`ragdoll_shared.cpp:245`) while its
@@ -167,21 +192,11 @@ public sealed class IvpRagdollConstraint
         IvpConstraintFrame reference,
         IvpConstraintFrame attached)
     {
-        IvpRagdollConstraint joint = new()
-        {
-            FrameA = reference,
-            FrameB = attached,
-        };
-
-        Bound(joint.Twist, -primary.Maximum * DegreesToRadians, -primary.Minimum * DegreesToRadians);
-        Bound(joint.Swing, narrower.Minimum * DegreesToRadians, narrower.Maximum * DegreesToRadians);
-
-        float half = (wider.Maximum - wider.Minimum) * DegreesToRadians * Half;
-
-        Bound(joint.Cone, -half, half);
-
-        return joint;
+        return FromLimits(Radians(primary), Radians(narrower), Radians(wider), reference, attached);
     }
+
+    private static IvpAxisLimit Radians((float Minimum, float Maximum) degrees) =>
+        new(degrees.Minimum * DegreesToRadians, degrees.Maximum * DegreesToRadians);
 
     /// <summary>Builds a joint from limits already converted into IVP's slots and radians (<see cref="RagdollJointLimits.Convert"/>).</summary>
     /// <param name="primary">The primary axis's limit.</param>
@@ -199,15 +214,23 @@ public sealed class IvpRagdollConstraint
             FrameB = attached,
         };
 
-        Bound(joint.Twist, -primary.Maximum, -primary.Minimum);
-        Bound(joint.Swing, narrower.Minimum, narrower.Maximum);
-
         float half = (wider.Maximum - wider.Minimum) * Half;
 
+        Bound(joint.Twist, -primary.Maximum, -primary.Minimum);
+        Bound(joint.Swing, narrower.Minimum, narrower.Maximum);
         Bound(joint.Cone, -half, half);
+
+        // Then the two swings' angles become what they are measured in, at the end of `FUN_180037890` (B981).
+        joint.Cone.Lower = MathF.Cos(half);
+        joint.Cone.Upper = NoUpperCosine;
+        joint.Swing.Lower = -MathF.Sin(narrower.Maximum);
+        joint.Swing.Upper = -MathF.Sin(narrower.Minimum);
 
         return joint;
     }
+
+    /// <summary>The cone's upper bound, <c>100.0f</c> — a cosine never reaches it.</summary>
+    private const float NoUpperCosine = 100f;
 
     /// <summary>Sets one block's bounds, disabling it when the range covers a full turn.</summary>
     /// <remarks>

@@ -150,6 +150,12 @@ public interface IModelBodygroups
     /// whenever two items name the same part (B352).
     /// </remarks>
     public int SetBodygroup(string modelPath, int group, int value, int body);
+
+    /// <summary>How long a model's sequence plays, or null when it has none of that label, or is not loaded yet (B978).</summary>
+    /// <param name="modelPath">The model.</param>
+    /// <param name="label">The sequence's label, as <c>LookupSequence</c> takes it.</param>
+    /// <returns>Seconds; infinite for a sequence whose cycle never advances.</returns>
+    public float? SequenceSeconds(string modelPath, string label) => null;
 }
 
 /// <summary>A model set with nothing loaded, which answers every question honestly.</summary>

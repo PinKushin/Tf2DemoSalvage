@@ -342,13 +342,20 @@ public sealed class IvpSimulation
     {
         ArgumentNullException.ThrowIfNull(group);
 
+        group.Environment = Environment;
         IvpConstraintController controller = new(group);
         IvpSimulationUnit? into = null;
 
-        foreach (IvpRagdollJoint joint in group.Joints)
+        // `FUN_180074a30`: the group's movable cores, each once, LAST FIRST, every unit into the first met. The order is the unit's from
+        // then on, and so which part of a corpse is woken first and named first in the pairs that wake makes (B981).
+        List<IvpRigidBody> cores = group.Cores();
+
+        for (int index = cores.Count - 1; index >= 0; index--)
         {
-            into = Join(joint.BodyA, controller, into);
-            into = Join(joint.BodyB, controller, into);
+            if (!cores[index].Immovable)
+            {
+                into = Join(cores[index], controller, into);
+            }
         }
 
         return into ?? throw new InvalidOperationException("A constraint group with no joints has no unit to file on.");
@@ -359,9 +366,6 @@ public sealed class IvpSimulation
         IvpSimulationUnit unit = core.Unit
             ?? throw new InvalidOperationException("A joint names a body this simulation does not hold.");
 
-        // `FUN_1800748b0` appends without checking, and the rebuild finds the controller's entry rather than making a second, so
-        // a body named by two joints of one group carries the controller twice and the entry holds it twice. That is the
-        // engine's own shape; a de-duplicating guard here was this port's invention and is gone.
         core.Controllers.Add(controller);
 
         if (into is null)
@@ -399,13 +403,13 @@ public sealed class IvpSimulation
     {
         ArgumentNullException.ThrowIfNull(group);
 
-        foreach (IvpRagdollJoint joint in group.Joints)
+        foreach (IvpJoint joint in group.Joints)
         {
             foreach (IvpRigidBody body in new[] { joint.BodyA, joint.BodyB })
             {
                 foreach (IvpCollisionObject collisionObject in body.Objects)
                 {
-                    WakeAsPhysicsObject(collisionObject, body);
+                    IvpUnitManager.WakeObject(collisionObject, body, Environment);
                 }
 
                 body.Controllers.RemoveAll(controller => controller is IvpConstraintController);
@@ -567,7 +571,7 @@ public sealed class IvpSimulation
 
                 foreach (IvpCollisionObject neighbour in other.Objects)
                 {
-                    WakeAsPhysicsObject(neighbour, other);
+                    IvpUnitManager.WakeObject(neighbour, other, Environment);
                 }
 
                 Rebuild(contact);
@@ -605,23 +609,6 @@ public sealed class IvpSimulation
 
         contact.SetMaterials(Environment.Materials);
         contact.Weigh();
-    }
-
-    /// <summary><c>IPhysicsObject::Wake</c>'s body, <c>FUN_180073a30</c>.</summary>
-    /// <remarks>
-    /// An object whose movement state is <c>8</c> takes <c>FUN_180087e00</c> and only JOINS the environment's revive list, for
-    /// the next PSI to drain; any other state takes <c>FUN_180078820</c>, which resets the core's two anchor times to now.
-    /// </remarks>
-    private void WakeAsPhysicsObject(IvpCollisionObject collisionObject, IvpRigidBody core)
-    {
-        if (collisionObject.MovementState != 8)
-        {
-            core.RestAnchorTime = Environment.Now;
-            core.SettleAnchorTime = Environment.Now;
-            return;
-        }
-
-        IvpUnitManager.QueueRevive(core, Environment);
     }
 
     /// <summary>One unit absorbs another, which leaves the time manager's lists — <c>FUN_180074e40</c>.</summary>
@@ -1015,8 +1002,28 @@ public sealed class IvpSimulation
     {
         (IvpLedgeSide first, IvpLedgeSide second) = SidesOf(mindist);
 
-        _ = IvpMindistMinimize.Minimize(mindist, first, second, _timeCode);
+        Settle(mindist, first, second, IvpMindistMinimize.Minimize(mindist, first, second, _timeCode));
+    }
+
+    /// <summary>What follows a minimize: its length kept, and a pair found inside each other parted (B979).</summary>
+    /// <remarks>
+    /// The mindist's virtual <c>+0x28</c>, <c>FUN_1800947e0</c>: the anomaly manager's slot 7 asked for a speed, then its slot 2 handed
+    /// the pair and that speed.
+    /// </remarks>
+    private void Settle(IvpMindist mindist, IvpLedgeSide first, IvpLedgeSide second, IvpMinimizeOutcome outcome)
+    {
         LastLength = mindist.Length;
+
+        if (!outcome.NotifiesEnvironment)
+        {
+            return;
+        }
+
+        IvpPenetratingPair pair = new(
+            ObjectOf(mindist.HullRecord(0)), mindist.Synapse(0).Kind, first,
+            ObjectOf(mindist.HullRecord(1)), mindist.Synapse(1).Kind, second);
+
+        Environment.Anomalies.Penetrated(Environment, pair, Environment.Anomalies.PenetrationSpeed(Environment));
     }
 
     /// <summary>The distance the last minimize measured for a pair — an instrument, not a field the engine keeps.</summary>
@@ -1161,8 +1168,7 @@ public sealed class IvpSimulation
     {
         (IvpLedgeSide first, IvpLedgeSide second) = SidesOf(mindist);
 
-        _ = IvpMindistMinimize.Minimize(mindist, first, second, _timeCode, budget: 0);
-        LastLength = mindist.Length;
+        Settle(mindist, first, second, IvpMindistMinimize.Minimize(mindist, first, second, _timeCode, budget: 0));
     }
 
     /// <summary>What the last hull pass did with a filed pair — an instrument, not a field the engine keeps.</summary>

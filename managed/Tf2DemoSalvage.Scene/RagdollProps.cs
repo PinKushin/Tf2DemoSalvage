@@ -330,10 +330,15 @@ public static class RagdollProps
         // **Visibility is asked under the DRAWN index**, since that is what the renderer put in
         // the set — asking under the corpse's own slot would report every corpse unseen and
         // expire each one on the long timer, a fade that looks plausible and is never right.
+        string? deathSequence = RagdollDeath.SequenceFor(corpse);
+        int? limp = fade is not null && deathSequence is not null && bodygroups?.SequenceSeconds(model, deathSequence) is { } lasts
+            ? RagdollDeath.EndsAt(corpse.FirstTick, lasts, fade.IntervalPerTick, clock, tick)
+            : null;
+
         if (fade is not null &&
             fade.Gone(corpse, clock.CurTickAt(tick) * fade.IntervalPerTick,
                 visible?.Contains(drawnAs) ?? false, clock.CurTickAt(corpse.FirstTick) * fade.IntervalPerTick,
-                age * fade.IntervalPerTick))
+                age * fade.IntervalPerTick, limp is { } ended ? clock.CurTickAt(ended) * fade.IntervalPerTick : null))
         {
             return Pieces();
         }
@@ -400,7 +405,7 @@ public static class RagdollProps
             // **The death animation, decided here and resolved where models are open** (B323).
             // Null for the great majority: only a headshot, a decapitation or a backstab is
             // eligible at all, and three quarters of those discard it on the draw.
-            DeathSequence: RagdollDeath.SequenceFor(corpse),
+            DeathSequence: deathSequence,
 
             // **The gold or ice VMT, replacing every material the model has** (B325).
             //

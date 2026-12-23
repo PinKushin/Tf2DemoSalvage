@@ -499,5 +499,7 @@ public static class IvpImpactReplay
         public bool ShouldFreezeObject(IvpRigidBody body) => answer;
 
         public bool ShouldFreezeContacts(IReadOnlyList<IvpRigidBody> objects) => answer;
+
+        public bool ShouldSolvePenetration(IvpCollisionObject first, IvpCollisionObject second) => true;
     }
 }

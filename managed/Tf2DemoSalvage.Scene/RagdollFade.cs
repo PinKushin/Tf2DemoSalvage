@@ -108,7 +108,12 @@ public sealed class RagdollFade(float intervalPerTick)
     /// How long it has been there by the clock `gpGlobals->frametime` steps, which a forced fade counts by; null for its age on
     /// <paramref name="seconds"/>.
     /// </param>
-    public bool Gone(SceneRagdoll corpse, double seconds, bool visible, double? createdSeconds = null, double? frameAge = null)
+    /// <param name="limpSeconds">
+    /// When its death animation ended and it became a ragdoll, on the same clock: `StartFadeOut` again
+    /// (`c_tf_player.cpp:1056`, B978). Null for one that plays none, or is still playing it.
+    /// </param>
+    public bool Gone(
+        SceneRagdoll corpse, double seconds, bool visible, double? createdSeconds = null, double? frameAge = null, double? limpSeconds = null)
     {
         (int, int) key = (corpse.EntityIndex, corpse.Serial);
         double created = createdSeconds ?? (corpse.FirstTick * intervalPerTick);
@@ -158,6 +163,12 @@ public sealed class RagdollFade(float intervalPerTick)
             _deathTimes[key] = deathTime;
         }
 
+        if (limpSeconds is { } limp && _limp.Add(key))
+        {
+            deathTime = limp + FadeTime;
+            _deathTimes[key] = deathTime;
+        }
+
         if (visible)
         {
             _deathTimes[key] = seconds + AfterLeavingViewSeconds;
@@ -192,6 +203,7 @@ public sealed class RagdollFade(float intervalPerTick)
         _deathTimes.Clear();
         _expired.Clear();
         _fading.Clear();
+        _limp.Clear();
     }
 
     /// <summary>
@@ -205,6 +217,9 @@ public sealed class RagdollFade(float intervalPerTick)
     private readonly Dictionary<(int Index, int Serial), double> _deathTimes = [];
 
     private readonly HashSet<(int Index, int Serial)> _expired = [];
+
+    /// <summary>Those whose fade has been started again at the end of their death animation.</summary>
+    private readonly HashSet<(int Index, int Serial)> _limp = [];
 
     /// <summary>`m_bFadingOut` and the alpha it has fallen to, its age when last stepped, and whether it has been seen in view.</summary>
     private readonly Dictionary<(int Index, int Serial), (int Alpha, double At, bool Seen)> _fading = [];

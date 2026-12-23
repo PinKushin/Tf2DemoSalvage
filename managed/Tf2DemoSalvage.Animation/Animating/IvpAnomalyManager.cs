@@ -118,12 +118,41 @@ public interface IPhysicsCollisionSolver
     /// <returns>Whether to freeze them.</returns>
     /// <remarks>*"The system has determined that these objects have too many contacts, should we freeze them?"* (`vphysics_interface.h:514`).</remarks>
     public bool ShouldFreezeContacts(IReadOnlyList<IvpRigidBody> objects);
+
+    /// <summary>Whether IVP should part two objects found inside each other — <c>ShouldSolvePenetration</c>.</summary>
+    /// <param name="first">The first object.</param>
+    /// <param name="second">The second.</param>
+    /// <returns>Whether the default push should run; no when the game has seen to it.</returns>
+    /// <remarks>*"solve it yourself here and return 0, or have the default implementation do it"* (`game/client/physics.cpp:307`).</remarks>
+    public bool ShouldSolvePenetration(IvpCollisionObject first, IvpCollisionObject second);
 }
 
 /// <summary>The client's collision solver — <c>CCollisionEvent</c>, which <c>PhysicsLevelInit</c> hands the environment (B369).</summary>
+/// <param name="ragdollOf">The ragdoll an object is part of — its game data — or null for the world's.</param>
 /// <remarks>`physenv->SetCollisionSolver( &amp;g_Collisions )` (`game/client/physics.cpp:182`).</remarks>
-public sealed class ClientCollisionEvent : IPhysicsCollisionSolver
+public sealed class ClientCollisionEvent(Func<IvpRigidBody, IvpRagdoll?> ragdollOf) : IPhysicsCollisionSolver
 {
+    /// <inheritdoc />
+    /// <remarks>
+    /// `CCollisionEvent::ShouldSolvePenetration` (`game/client/physics.cpp:304-329`): two parts of one ragdoll go to its constraint
+    /// group's `SolvePenetration` and the default push is refused; anything else takes the default. *A gib is one part, so it is
+    /// never a pair with itself and needs no `FVPHYSICS_PART_OF_RAGDOLL` test.*
+    /// </remarks>
+    public bool ShouldSolvePenetration(IvpCollisionObject first, IvpCollisionObject second)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+
+        if (first.Core is not { } firstCore || second.Core is not { } secondCore ||
+            ragdollOf(firstCore) is not { Joints: { } group } ragdoll || !ReferenceEquals(ragdoll, ragdollOf(secondCore)))
+        {
+            return true;
+        }
+
+        group.SolvePenetration(first, second);
+        return false;
+    }
+
     /// <inheritdoc />
     /// <remarks>`bool ShouldFreezeObject( IPhysicsObject *pObject ) { return true; }` (`game/client/physics.cpp:76`).</remarks>
     public bool ShouldFreezeObject(IvpRigidBody body) => true;
@@ -133,7 +162,7 @@ public sealed class ClientCollisionEvent : IPhysicsCollisionSolver
     public bool ShouldFreezeContacts(IReadOnlyList<IvpRigidBody> objects) => true;
 }
 
-/// <summary>The three anomaly checks the impact solver makes — the slots of <c>IVP_Anomaly_Manager</c> it calls (B369).</summary>
+/// <summary>What IVP asks when a limit is passed or two bodies overlap — the slots of <c>IVP_Anomaly_Manager</c> it calls (B369, B979).</summary>
 public interface IIvpAnomalyManager
 {
     /// <summary>Slot 0: a core's velocity is over the limit.</summary>
@@ -160,6 +189,28 @@ public interface IIvpAnomalyManager
     /// <param name="cores">The system's cores, <c>system+0x50</c>.</param>
     /// <returns>Whether to freeze them.</returns>
     public bool MaximumContactsExceeded(IReadOnlyList<IvpRigidBody> cores);
+
+    /// <summary>Slot 7: the speed two objects found inside each other are parted at (B979).</summary>
+    /// <param name="environment">The environment.</param>
+    /// <returns>The speed, in metres a second; the base's, <c>FUN_180089660</c>, unless overridden.</returns>
+    public float PenetrationSpeed(IvpImpactEnvironment environment)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+
+        return IvpPenetration.Speed(environment);
+    }
+
+    /// <summary>Slot 2: a minimize found two objects inside each other (B979).</summary>
+    /// <param name="environment">The environment.</param>
+    /// <param name="pair">The pair.</param>
+    /// <param name="speed">The speed slot 7 gave.</param>
+    /// <remarks>The base's, <c>FUN_1800896b0</c>, unless overridden.</remarks>
+    public void Penetrated(IvpImpactEnvironment environment, in IvpPenetratingPair pair, double speed)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+
+        IvpPenetration.Separate(environment, pair, speed);
+    }
 }
 
 /// <summary>
@@ -187,6 +238,41 @@ public sealed class VphysicsAnomalyManager(IPhysicsCollisionSolver? collisionSol
 
     /// <summary><c>DAT_1800fd588</c>: <c>0.9f</c> widened, the share of the limit a spinning core is scaled to.</summary>
     private const double AngularShare = 0.9f;
+
+    /// <summary>The movable pairs parted since the last <see cref="BeginSimulate"/> — the manager's <c>+0x18</c>.</summary>
+    private readonly List<(IvpCollisionObject First, IvpCollisionObject Second)> _penetrated = [];
+
+    /// <summary>Forgets the pairs already parted, as each <c>CPhysicsEnvironment::Simulate</c> does.</summary>
+    public void BeginSimulate() => _penetrated.Clear();
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// `FUN_180016cc0`: with no game solver, the base at once. With one, **a movable pair is parted once a `Simulate`**, however many
+    /// of its ledges are found inside each other; then the game may refuse. Its test of each object's
+    /// <c>CALLBACK_IS_PLAYER_CONTROLLER</c> (<c>0x400</c>) is not carried: nothing here is one.
+    /// </remarks>
+    public void Penetrated(IvpImpactEnvironment environment, in IvpPenetratingPair pair, double speed)
+    {
+        if (collisionSolver is not null)
+        {
+            if (!pair.FirstCore.Immovable && !pair.SecondCore.Immovable)
+            {
+                if (_penetrated.Contains((pair.First, pair.Second)) || _penetrated.Contains((pair.Second, pair.First)))
+                {
+                    return;
+                }
+
+                _penetrated.Add((pair.First, pair.Second));
+            }
+
+            if (!collisionSolver.ShouldSolvePenetration(pair.First, pair.Second))
+            {
+                return;
+            }
+        }
+
+        IvpPenetration.Separate(environment, pair, speed);
+    }
 
     /// <inheritdoc />
     /// <remarks>

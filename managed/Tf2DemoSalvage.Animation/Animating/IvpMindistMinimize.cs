@@ -242,7 +242,7 @@ public class IvpMindist : IvpCollision, IIvpTimeEvent
 /// <param name="Result">1 settled, 2 gave up, 3 backside, 4 already minimized this step.</param>
 /// <param name="NotifiesEnvironment">
 /// Whether a result other than settled called the mindist's virtual <c>+0x28</c>, which for a plain mindist hands it to
-/// the environment's <c>+0x40</c> object (<c>FUN_1800947e0</c>). <i>What that object does with it is not read.</i>
+/// the environment's <c>+0x40</c> object (<c>FUN_1800947e0</c>), the anomaly manager: <see cref="IIvpAnomalyManager.Penetrated"/>.
 /// </param>
 public readonly record struct IvpMinimizeOutcome(int Result, bool NotifiesEnvironment);
 

@@ -2447,7 +2447,8 @@ score, read from its disassembly (`1800395f6..180039ae5`):
    `SUBSS`) — so each arm is measured from the mass center.
 2. For each axis `i`, the reference frame's column `i` and the attached frame's, each put into the world
    through its object's matrix (`FUN_18003ec30`).
-3. A purely angular constraint row per body, the world axis taken back into that core's frame, handed to
+3. A purely angular constraint row per body, the REFERENCE frame's world axis taken back into that core's frame (B981: this step
+   said each frame's own, and each core's own inertia; the second call is handed the reference core again), handed to
    `FUN_18003d320`, the general `J · M⁻¹ · Jᵀ` accumulator: its angular lanes are weighted by the core's
    inverse inertia at `+0x40/+0x44/+0x48` and its linear lanes by the inverse mass at `+0x4c`. Both calls add
    into the same element.
@@ -3092,7 +3093,7 @@ FUN_180095cb0(mindist):
 `FUN_180094f70` is three instructions — flip bit 8, jump to `FUN_180094c70` — so `(1,0)` and `(2,0)` become `(0,1)`
 and `(0,2)`. `FUN_180094c70` builds both sides and routes on `kind(B) + 4·kind(A)`: `0` → PP, `1` → PK, `2` → PF, `5` →
 KK, anything else → FF, each called `(solver, featureA, featureB, sideA, sideB)`. *The result names — `1` settled, `2`
-gave up, `3` backside, `4` already done — are INFERRED from what each path does*; the virtual at `+0x28` is unread.
+gave up, `3` backside, `4` already done — are INFERRED from what each path does*; the virtual at `+0x28` parts the pair (*Two bodies inside each other*, below).
 
 **The loop check, `FUN_180094600(solver, typeA, featureA, typeB, featureB)`**, is consulted only once the budget has
 gone negative: it ORs each feature's low 32 bits with its type, orders the pair by signed value, returns `1` if the
@@ -3274,7 +3275,7 @@ purpose of result `4`, of the flags bits, of the `+0x9c` value and of kind `3` r
 carried as `PhysicsLedge.PierceTriangles`. **The plain mindist's virtual `+0x28` is `FUN_1800947e0`**, read to find
 what the minimize's failure path calls: it asks the environment's `+0x40` object's slot 7 for a float and hands
 that object's slot 2 the mindist, both real objects and the float — the recursive mindist's slot 5 is
-`_guard_check_icall`, a no-op. The port reports that the call happens; what the object does with it is unread. Two
+`_guard_check_icall`, a no-op. What the object does with it: *Two bodies inside each other*, below. Two
 readings carried into the port that are easy to lose, and that **no test yet pins**: **the point-edge routine's
 degenerate normal is written in the edge's own frame**, never turned into the world, and **the face-face routine
 handicaps every candidate after the point pairs by `1.000000000001`** while storing the unhandicapped distance, so
@@ -7075,7 +7076,8 @@ axes and scales each `minRotation`/`maxRotation` by one of two dumped constants 
 **swaps min with max**, which is what a negation requires if the interval is to stay ordered. So
 degrees in, radians out, with a per-axis sign convention.
 
-**`FUN_180037890` converts nothing.** It is a straight copy of the descriptor into the constraint,
+**`FUN_180037890` converts nothing.** *Wrong, and so is what follows from it: its tail does (*A whole corpse in the shipped DLL*,
+below).* It is a straight copy of the descriptor into the constraint,
 which is why looking there for a conversion found none — including for the two swing axes.
 
 **`FUN_1800393d0` is where each block's bounds are actually decided, and the three are treated
@@ -7110,8 +7112,8 @@ if (cVar6 == '\0') {                                          // nothing moves a
 }
 ```
 
-A TF2 ragdoll's three axes all have a nonzero range, so `cVar6` is **3** and it takes the branch
-that writes all three blocks — the table above. The `±0.1` is the degenerate fallback for a joint
+A TF2 ragdoll's three axes all have a nonzero range (*wrong for its knees and elbows, B981*), so `cVar6` is **3** and it takes the branch
+that writes all three blocks, which 2 takes too (`if ((cVar5 != 2) && (cVar5 != 3)) return 1;`) — the table above. The `±0.1` is the degenerate fallback for a joint
 welded shut on every axis.
 
 **And the fork at the top of `FUN_18000eac0` is a HINGE test, which a ragdoll fails.**
@@ -7125,7 +7127,8 @@ if (cVar5 != '\x01') { return 0; }
 ```
 
 One free axis is a hinge and gets `FUN_18000e090`; three free axes is a ragdoll joint and falls
-through to everything described above. So the general path IS the corpse's path.
+through to everything described above. So the general path IS the corpse's path. *Wrong: a knee and an elbow have one free axis
+(*A whole corpse in the shipped DLL*, below).*
 
 **So the original question is answered: all six bounds a ragdoll joint carries are RADIANS**,
 converted once in `FUN_18000eac0`, redistributed across the three blocks by `FUN_1800393d0` with a
@@ -7322,6 +7325,9 @@ rescue it.** `constraintToReference` maps constraint space into the reference ob
 pose. So `A[iVar9] · B[iVar9]` is `1` at rest by construction.
 
 ### So `flags+0xcc` is a CONE limit, and this is the most probable reading of it
+
+*A cone, yes; its bound is the cosine of the half range, not the angle (*A whole corpse in the shipped DLL*, below). The rest of this
+section is the wrong turn.*
 
 `A[iVar9] · B[iVar9]` is the cosine of the total angle between the joint's primary axis as the two
 bones see it — one number covering deflection in every direction, which is a cone. Its bounds are
@@ -8592,3 +8598,94 @@ unsafe after their own `DestroyObject` had run — and waking a body that is abo
 one already torn down is not.
 
 *Evidence class: read from the shipped binary, and disassembled by hand where Ghidra had no function.*
+
+## A whole corpse in the shipped DLL, and what it said about our joints (B979-B981, 2026-12-23)
+
+**The oracle that was missing.** Every differential here checked one routine or one falling body. `vphysics-drop corpse <demo>
+<deathTick>` makes one of a demo's corpses in `vphysics.dll` as `RagdollCreateObjects` does — each solid, each joint through the
+DLL's own `ParseRagdollConstraint`, the client's collision solver — from the pose the viewer's own path seeds it at, on the map's
+own brushes, and steps the port beside it. `sweep` turns one joint at a time about each of its axes and compares one step.
+
+*Measured*, a heavy on `pl_upward` whose headshot animation has ended: the DLL's fastest limb was at 317 in/s after one step and
+the body settled where it lay. The port's was at 1,980 and the body was thrown over a balcony. Turned one joint at a
+time, 24 ways each, not one of its 15 joints answered as the DLL's did. After the corrections below all 360 steps agree to 0.001
+radians a second, and the whole corpse is where the DLL's is to the thousandth of an inch until it has landed, 25 steps on. *Left
+over*: once it lies on the ground the two part, by an inch on that heavy and by up to six on one limb of a scout, and a corpse on
+the edge of a drop falls its own way (B983).
+
+**What was wrong, six things, and five of them were said here to be read:**
+
+1. **`FUN_180037890` does convert.** Its last twenty instructions (`180037b01`..`180037b58`) replace the two swings' angles with what
+   they are compared with: the cone's bounds become `cos( half range )` and `100.0`, the narrower swing's `−sin( hi )` and
+   `−sin( lo )`. *This document called it a straight copy, then spent four sections on why a cosine was bounded in radians*, and
+   settled on *"dimensionally wrong and monotonically right"* as the most probable reading. It was the cutoff of a decompile.
+2. **The reference frame is turned by the middle of the wider swing's range** (`FUN_18003dde0`, read here and never ported), so a
+   joint of −79..35 is centered on −22 and not on straight.
+3. **The twist is scored with the CHILD's inertia twice.** `FUN_1800393d0` hands `FUN_18003d320` the reference core for both rows, and
+   the second row is the child's axis seen in the parent's frame as they stand, not the parent's own constraint axis.
+4. **`useClockwiseRotations` is always on.** The parser (`FUN_18002e750`) writes 1 at `+0xb2` for every joint it reads, so every
+   range is negated and turned round on the way in. The header calls the flag a hack and no published code sets it.
+5. **A joint with one free axis is a HINGE**, which this document found and then said a ragdoll never is. Every TF2 knee and elbow
+   declares two ranges of `0 0`. `FUN_18000cc20` → `FUN_18000e090` makes it the constraint of table `1800eea20`.
+
+6. **A corpse's parts are one unit in the order its joints name them, from the last** (`FUN_180074a30` over the group's list, which
+   `FUN_18003c5d0` fills with each joint's parent before its child, each once). The order is who is woken first, and so who is named
+   first in a pair; ours was the other way round, and a spin of one step a second, given to the first one way and the second the
+   other, showed it as 0.003 inch a step on a spine.
+
+The swing is also solved before the cone (`FUN_180036e10` hands over `+0xe8`, then `+0xcc`). The twist's `atan2` is a three-term
+polynomial, a few millionths of a radian out and not the *"about seven digits"* said above; it is ported as it is. Its sign is the two sign
+bits exclusive-ored (`180036c8d`) while the half turn asks `x < 0` (`180036ca1`), so an x of −0 turns a quarter turn over; two zeros
+answer 0, their diagonal being no number and the select a comparison (`180036c2f`).
+
+### The hinge — `FUN_18003a270`, slots 3 and 4 `FUN_18003a740` and `FUN_18003b570`
+
+```
+at creation, from where the two bodies stand:
+  pivot = the reference object's origin, in each object's frame        +0x30, +0x50
+  axis  = the reference object's free axis, the same                   +0x40, +0x60
+  p     = its next axis (k+1)%3, and that through constraintToAttached +0x70, +0x80
+slot 3:  c = p_A × axis_A
+         the twist routine FUN_180036f80 about axis_A, angle atan2( c·p_B, p_A·p_B ), the file's own range    -- once a step
+         five rows: the pivot along x, y, z (turn r × e);  a turn about p_A;  a turn about c;  each negated for B
+         error = (pivot_B − pivot_A)/step,  (axis_B·c)/step,  −(axis_B·p_A)/step
+         K⁻¹ by elimination with no pivoting (FUN_18003e790);  impulse = (x·error − y·rate)·K⁻¹
+slot 4:  the rates again, the same errors and K⁻¹, the limit not solved again
+```
+
+**So a knee made bent sideways stays bent sideways.** The axis both bodies are held to is the one the child had when the corpse was
+made. Solved as a three-axis joint, its two shut ranges were two limits of zero width that every animated pose is outside of.
+
+### Two bodies inside each other
+
+A minimize that gives up or finds a backside calls the mindist's virtual `+0x28`, `FUN_1800947e0`: the anomaly manager's slot 7 for
+a speed, then its slot 2 with the pair. *The port reported the call and dropped it*, so a body that started inside a floor met
+nothing and fell through.
+
+```
+slot 7  FUN_180089660   (float)( |g| · 4.0 · (double)(float)step )
+slot 2  FUN_180016cc0   vphysics': a pair of movable objects once a Simulate;  then the game's ShouldSolvePenetration
+        FUN_1800896b0   IVP's: one side immovable →
+                          the triangle of its ledge the mover's center is least behind;  n its normal in the world
+                          (committed + staged velocity)·n < 0.1·speed → staged velocity += n·speed
+        FUN_180089b70   both movable → along the line between the centers, (1,0,0) within a hundredth of a metre
+                          impulse = the lesser mass · speed, both applied at the FIRST body's center
+                          then ±step radians a second about each body's own x
+```
+
+The client's `ShouldSolvePenetration` (`game/client/physics.cpp:304-329`) sends two parts of one corpse to the constraint group
+instead. `FUN_18003cff0` remembers up to four pairs, and the group's next solve (`FUN_18003c780`, its tail) parts them along the
+same line by the WHOLE corpse's mass times `2·|g|·step`.
+
+*Measured*: a crate dropped inside a crate (`ivp-phy-drop` beside `vphysics-drop phy`, starting 12, 6 and 0 inches deeper than
+half way) has the DLL's position and speed at every one of its first sixteen steps to the two decimals printed.
+
+*Evidence class: read from the shipped binary, decompiled, the creation tail and the bound conversion from the disassembly; every
+number above measured against the DLL called in process.*
+
+### The killing blow
+
+`ApplyForceOffset` is `FUN_18001a8b0` → `FUN_180076a90`: the arm crossed with the impulse in the world, **then turned into the core's
+own axes** before the inverse inertia. The port left it in the world's, which is right only for a body standing upright. And
+`ApplyForceCenter`, `ApplyForceOffset` and `AddVelocity` each end in the speed limit of `FUN_180076710`, so a blow is held to 2,000
+in/s before the inherited velocity is added to it; `CRagdoll::Init` applies them in that order (`game/client/ragdoll.cpp:115`, `:121`).
