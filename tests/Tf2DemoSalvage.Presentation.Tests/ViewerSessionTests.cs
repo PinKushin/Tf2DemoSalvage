@@ -4098,7 +4098,7 @@ public sealed class ViewerSessionTests
     /// pose carry a scrub to 700 across frames; a frame that ends with the seek still under way must not pose the moment (it
     /// showed the batch's last tick again, and its bone setup advanced a barrel, B878's setups and what the next checkpoint
     /// keeps), and the landing frame does. The controls: several frames were between batches, and the landing posed. Showing
-    /// the batch's last tick between batches again reddens it (3837 stopwatch ticks of simulation between batches).
+    /// the batch's last tick between batches again reddens it.
     /// </summary>
     [Test]
     public async Task RenderFrame_BetweenASeeksBatches_PosesNothing()
@@ -4109,9 +4109,9 @@ public sealed class ViewerSessionTests
         (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
         rig.Session.Presenter.FinishSkip();
 
-        long posed = 0;
+        int posed = 0;
         int between = 0;
-        long posedBetween = 0;
+        int posedBetween = 0;
 
         rig.Transport.Scrub(700);
         rig.Session.Presenter.Skipping.ShouldBeTrue("the control: the seek is under way across frames");
@@ -4121,16 +4121,16 @@ public sealed class ViewerSessionTests
         for (int frame = 0; frame < 1_000_000 && rig.Session.Presenter.Skipping; frame++)
         {
             // The frame's step, then its pose (`FrameSequence`: `Simulate`, then the camera stage's and `ProjectWorld`'s),
-            // the pose's simulation time carried out of the model set: zero when nothing was posed. Each a render frame, as
-            // `RenderFrame` opens one (`OnRenderStart`).
+            // the pose's simulations counted in the model set. They were timed, and the landing's one pose of an empty scene
+            // could take less than the clock's tick. Each a render frame, as `RenderFrame` opens one (`OnRenderStart`).
             rig.Session.Presenter.NextFrame();
             rig.Session.Simulate();
 
-            long before = rig.Session.Presenter.Models.SimulateTicks;
+            int before = rig.Session.Presenter.Models.Simulations;
 
             rig.Session.Presenter.PoseNow();
 
-            long spent = rig.Session.Presenter.Models.SimulateTicks - before;
+            int spent = rig.Session.Presenter.Models.Simulations - before;
 
             posed += spent;
 

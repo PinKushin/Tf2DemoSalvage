@@ -203,6 +203,7 @@ public sealed partial class EntityModelSet
         }
 
         SimulateTicks += System.Diagnostics.Stopwatch.GetTimestamp() - simulatedAt;
+        Simulations++;
         BuildsSimulating += SkeletonPose.PoseBuilds - buildsBefore;
 
         long advancedAt = System.Diagnostics.Stopwatch.GetTimestamp();
