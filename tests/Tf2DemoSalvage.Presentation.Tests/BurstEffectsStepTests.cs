@@ -739,6 +739,34 @@ public sealed class BurstEffectsStepTests
     }
 
     /// <remarks>
+    /// B987: what a condition puts on a player is made however the view is, so it is drawn in his own eyes, where what his animation makes is
+    /// not; unless its definition is not to be drawn from its own point 0 (particles_new.cpp:541-571).
+    /// </remarks>
+    [TestCase(true, false, true)]
+    [TestCase(true, true, false)]
+    [TestCase(false, false, false)]
+    public void StepOver_AConditionsEffectInHisEyes_IsDrawnUnlessItsDefinitionSaysNot(bool condition, bool skipsItsCamera, bool drawn)
+    {
+        EffectFeeds feeds = new();
+        feeds.Dispatches.Create(Scout, "rocketjump_smoke", 1, -1, 100, whoeverWatches: condition);
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        models.Origins[Scout] = ParticleControlPoint.Unoriented(new Vector3(70f, 0f, 0f));
+        ParticleSystem smoke = Systems["rocketjump_smoke"];
+        Dictionary<string, DmxValue> parameters = new(smoke.Parameters, StringComparer.Ordinal)
+        {
+            ["control point to disable rendering if it is the camera"] = new(DmxAttributeType.Whole, skipsItsCamera ? 0d : -1d),
+        };
+        BurstWorld world = World() with
+        {
+            Systems = new Dictionary<string, ParticleSystem>(StringComparer.OrdinalIgnoreCase) { ["rocketjump_smoke"] = smoke with { Parameters = parameters } },
+        };
+
+        bursts.StepOver(Frame(Timeline(), 100, firstPerson: true, followed: Scout) with { Effects = feeds }, world);
+
+        bursts.Bursts.ShouldHaveSingleItem().Undrawn.ShouldBe(!drawn);
+    }
+
+    /// <remarks>
     /// B986: a map's particle system has no model and is never posed, so it is where the client's entity is, turned by its angles, and so
     /// is each control point entity. Any other entity not posed still draws nothing.
     /// </remarks>

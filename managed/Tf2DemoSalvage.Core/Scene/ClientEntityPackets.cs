@@ -440,7 +440,8 @@ public sealed class ClientEntityPackets(
                 state.Integer("DT_TeamplayRoundBasedRules.m_iWinningTeam") ?? rules.WinningTeam,
                 state.Integer("DT_TFGameRules.m_bPowerupMode") is { } powerup ? powerup != 0 : rules.PowerupMode,
                 state.Integer("DT_TFGameRules.m_nMatchGroupType") ?? rules.MatchGroup,
-                Exists: true);
+                Exists: true,
+                MannVsMachine: state.Integer("DT_TFGameRules.m_bPlayingMannVsMachine") is { } bots ? bots != 0 : rules.MannVsMachine);
         }
 
         if (entity.IsTfWeapon)
@@ -539,6 +540,9 @@ public sealed class ClientEntityPackets(
         entity.EyeAngles[1] = eyeYaw;
         entity.Flags = state.Flags() ?? 0;
         entity.WaterLevel = state.WaterLevel() ?? 0;
+        entity.TeleporterTeam = state.Integer("DT_TFPlayerShared.m_nTeamTeleporterUsed") ?? 0;
+        entity.EnergyDrinkMeter = state.Number("DT_TFPlayerShared.m_flEnergyDrinkMeter") ?? 0f;
+        entity.KingRuneBuffActive = state.Integer("DT_TFPlayerShared.m_bKingRuneBuffActive") is > 0;
         entity.PlayerClass = state.PlayerClass() ?? 0;
         entity.ActiveWeapon = table.Resolve(state.ActiveWeaponHandle());
         entity.Conditions = state.Conditions();

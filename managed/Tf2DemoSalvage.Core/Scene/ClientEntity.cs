@@ -569,6 +569,21 @@ public sealed class ClientEntity
     /// <summary>`m_nWaterLevel` (`DT_TFPlayer`).</summary>
     public int WaterLevel { get; set; }
 
+    /// <summary>`m_nOldWaterLevel`, as `OnPreDataChanged` kept it (`c_tf_player.cpp:4381`).</summary>
+    internal int OldWaterLevel { get; set; }
+
+    /// <summary>`m_nTeamTeleporterUsed` (`DT_TFPlayerShared`); 0, no team's, until sent.</summary>
+    internal int TeleporterTeam { get; set; }
+
+    /// <summary>`m_flEnergyDrinkMeter` (`DT_TFPlayerShared`).</summary>
+    internal float EnergyDrinkMeter { get; set; }
+
+    /// <summary>`m_bKingRuneBuffActive` (`DT_TFPlayerShared`).</summary>
+    internal bool KingRuneBuffActive { get; set; }
+
+    /// <summary>What his conditions put on him, made at his first update (B987).</summary>
+    internal ConditionParticles? ConditionParticles { get; set; }
+
     /// <summary>`m_PlayerClass.m_iClass` (`DT_TFPlayerClassShared`).</summary>
     public int PlayerClass { get; set; }
 

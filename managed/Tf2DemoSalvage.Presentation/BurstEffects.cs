@@ -2754,6 +2754,10 @@ public sealed class BurstEffects
         // a long-lived effect. Its point is a placeholder that an undrawn effect never reads.
         bool undrawn = definition is not null && point is null && owner is not null;
 
+        // `m_nSkipRenderControlPoint` (particles_new.cpp:541-571): a view from the entity its point 0 is on does not draw it.
+        bool skipped = dispatch.WhoeverWatches && _frame.FirstPerson && _frame.Followed == dispatch.Entity &&
+            definition?.Parameters.GetValueOrDefault(SkipRenderControlPoint, new DmxValue(DmxAttributeType.Whole, -1d)).Number == 0d;
+
         if (undrawn)
         {
             point = ParticleControlPoint.Unoriented(Vector3.Zero);
@@ -2765,10 +2769,17 @@ public sealed class BurstEffects
             {
                 DormantAt = owner?.DormantAt,
                 Model = owner?.Model,
-                Undrawn = undrawn,
+                Undrawn = undrawn || skipped,
                 Standing = dispatch.Standing,
                 Skip = dispatch.Skip,
                 Points = PointsOf(dispatch),
+
+                // What a condition puts on a player trails where he went, as the pluses do; anything else replays where it is now.
+                History = dispatch is { WhoeverWatches: true, DamageType: AttachAbsOriginFollow }
+                    ? then => (_drawn.PlayersAt(then).TryGetValue(dispatch.Entity, out ScenePlayer was)
+                        ? ParticleControlPoint.Facing(new Vector3(was.X, was.Y, was.Z), was.Yaw)
+                        : at, null)
+                    : null,
             };
 
             if (remember)
@@ -2869,7 +2880,7 @@ public sealed class BurstEffects
         // **What a player's animation makes is seen from outside him alone**: the view in his eyes takes his render handle, and
         // `DoAnimationEvents` returns for one with none (`c_baseanimating.cpp:3567-3572`). The one made for his eyes is the
         // other way about. By where the view is now, as the shells are, since nothing says where it was before a seek.
-        if (dispatch.System is not null &&
+        if (dispatch is { System: not null, WhoeverWatches: false } &&
             (_frame.FirstPerson && _frame.Followed == (dispatch.Bearer ?? dispatch.Entity)) != dispatch.InEyesOf is not null)
         {
             return null;

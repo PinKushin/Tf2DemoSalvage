@@ -780,6 +780,12 @@ public sealed class DemoHost : IDisposable
 
         ProvisionDataChanged();
         MedigunsDataChanged();
+        if (Entities is { } seeing)
+        {
+            seeing.LocalPyrovision = VisionFlags is { } flags &&
+                (flags.With(LocalVisionFlags.IsTrue(seeing.ClientConVars?.Invoke(LocalVisionFlags.SpectatePyrovision))).Vision & VisionModels.PyroFlag) != 0;
+        }
+
         Entities?.ProcessOnDataChangedEvents(frame.CurTime, _received ??= ReceivedOf);
 
         // `C_TFRagdoll::OnDataChanged( DATA_UPDATE_CREATED )` in the same queue (`cdll_client_int.cpp:2194`): each corpse this

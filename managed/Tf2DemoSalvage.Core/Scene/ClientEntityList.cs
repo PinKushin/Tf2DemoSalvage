@@ -193,6 +193,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// </summary>
     public Func<string, string?>? ClientConVars { get; init; }
 
+    /// <summary>`IsLocalPlayerUsingVisionFilterFlags( TF_VISION_FILTER_PYRO )` as the last frame's render left it; set by the host.</summary>
+    internal bool LocalPyrovision { get; set; }
+
     /// <summary>The entities whose `OnDataChanged` this frame runs, in <see cref="ProcessOnDataChangedEvents"/>'s order.</summary>
     /// <returns>The queued entities.</returns>
     public IEnumerable<ClientEntity> QueuedDataChanges()
@@ -482,6 +485,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.PrevTauntYaw = entity.TauntYaw;
             entity.PrevTauntItem = (entity.ActiveTauntSlot, entity.TauntItemDefIndex);
             entity.OldObserving = entity.Observing;
+            entity.OldWaterLevel = entity.WaterLevel;
 
             // `CTFPlayerShared::OnPreDataChanged` (`tf_player_shared.cpp:1424`).
             entity.OldMovementStunParity = entity.MovementStunParity;
@@ -824,6 +828,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             player.Overheal ??= new OverhealEffects();
             player.Overheal.Update(player.Index, OverhealEffects.ShownTeam(player, now, sameTeam), FrameTick);
         }
+
+        player.ConditionParticles ??= new ConditionParticles();
+        player.ConditionParticles.DataChanged(this, player, was, landed, now, disguise != player.SharedDisguise, curtime);
 
         player.CritGlow ??= new CritBoostGlow();
         player.CritGlow.DataChanged(
