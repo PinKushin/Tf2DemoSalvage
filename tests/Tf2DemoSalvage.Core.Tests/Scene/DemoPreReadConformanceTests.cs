@@ -43,6 +43,14 @@ public sealed class DemoPreReadConformanceTests
 
         PrecacheArrival spray = read.Precached.ShouldHaveSingleItem();
         (spray.Table, spray.Index, spray.Name).ShouldBe((RosterBuilder.TableName, 2, "f924c822"));
+
+        // One who joins later comes in an update, which names no table.
+        byte[] joined = new byte[PlayerInfo.RecordBytes];
+        joined[112] = 0xAB;
+        DemoPreRead.Read(Demo(
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, SyntheticDemo.StringTable(RosterBuilder.TableName, [("0", new byte[PlayerInfo.RecordBytes])])),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 5, SyntheticDemo.UpdateTable(0, [("0", joined)]))))
+            .Precached.ShouldHaveSingleItem().Name.ShouldBe("ab000000");
     }
 
     /// <summary>A signon's block tick is the server's when recording began, not where playback starts.</summary>

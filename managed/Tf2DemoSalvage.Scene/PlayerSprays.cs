@@ -80,7 +80,7 @@ public static class PlayerSprays
     {
         try
         {
-            return VtfTexture.Read(bytes, 1) is { MappingWidth: > 0, MappingHeight: > 0 };
+            return VtfTexture.Read(bytes) is { MappingWidth: > 0, MappingHeight: > 0 };
         }
         catch (InvalidDataException)
         {

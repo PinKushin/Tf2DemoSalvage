@@ -29,6 +29,61 @@ public sealed class ModelFadeRenderTests
 
         /// <summary><c>$basemapalphaphongmask</c>.</summary>
         Phong,
+
+        /// <summary><c>$blendtintbybasealpha</c>.</summary>
+        Tint,
+    }
+
+    /// <remarks>
+    /// `MATERIAL_VAR_ADDITIVE` with `IsAlphaModulating()` is `BT_BLENDADD`, `src * srcAlpha + dst`, where a whole entity's is
+    /// `BT_ADD`: a half-faded white adds half of itself.
+    /// </remarks>
+    [TestCase(1f, 1d)]
+    [TestCase(0.5f, 0.5d)]
+    public void DrawModelPose_AFadingAdditiveModel_AddsLess(float alpha, double share)
+    {
+        using OffscreenTarget? target = OffscreenTarget.TryCreate(64, 64);
+
+        if (target is null)
+        {
+            Assert.Ignore("no Direct3D on this machine");
+            return;
+        }
+
+        target.Clear(0f, 0f, 0f);
+        Draw(target, White(255, Mask.None, additive: true), y: 0f, alpha, clearDepth: true);
+
+        int expected = SrgbTarget.Encode(share);
+        target.PixelAt(32, 32).Red.ShouldBeInRange(expected - 1, expected + 1);
+    }
+
+    /// <remarks>
+    /// Teeth, as EyeRefract and Eyes, ask nothing of the modulation (`teeth.cpp:93-201`): a fading face's are drawn whole, and
+    /// write depth, so what is drawn behind them after stays hidden.
+    /// </remarks>
+    [Test]
+    public void DrawModelPose_AFadingFacesTeeth_AreWhole()
+    {
+        using OffscreenTarget? target = OffscreenTarget.TryCreate(64, 64);
+
+        if (target is null)
+        {
+            Assert.Ignore("no Direct3D on this machine");
+            return;
+        }
+
+        (int, int, int) Teeth(float alpha)
+        {
+            target.Clear(0f, 0f, 0f);
+            Draw(target, White(51, Mask.None, red: 0, teeth: true), y: 0f, alpha, clearDepth: true);
+            Draw(target, White(255, Mask.None), y: 50f, alpha: 1f, clearDepth: false);
+            return target.PixelAt(32, 32);
+        }
+
+        (int Red, int Green, int Blue) whole = Teeth(1f);
+        whole.Green.ShouldBeGreaterThan(0, "the control: they draw");
+        whole.Red.ShouldBe(0, "the control: nothing behind them shows");
+        Teeth(0.5f).ShouldBe(whole);
     }
 
     [TestCase(1f, 255, Mask.None, 1d)]
@@ -37,6 +92,7 @@ public sealed class ModelFadeRenderTests
     [TestCase(0.5f, 51, Mask.None, 0.1d, TestName = "DrawModelPose_AFadingModelWithAlphaInItsBase_IsBothMultiplied")]
     [TestCase(0.5f, 51, Mask.SelfIllum, 0.5d, TestName = "DrawModelPose_AFadingModelWhoseBaseAlphaLightsIt_IsTheFadeAlone")]
     [TestCase(0.5f, 51, Mask.Phong, 0.5d, TestName = "DrawModelPose_AFadingModelWhoseBaseAlphaMasksPhong_IsTheFadeAlone")]
+    [TestCase(0.5f, 51, Mask.Tint, 0.5d, TestName = "DrawModelPose_AFadingModelWhoseBaseAlphaMasksItsTint_IsTheFadeAlone")]
     public void DrawModelPose_AnEntityAtAnAlpha_IsBlendedByIt(float alpha, int baseAlpha, Mask mask, double share)
     {
         using OffscreenTarget? target = OffscreenTarget.TryCreate(64, 64);
@@ -74,7 +130,7 @@ public sealed class ModelFadeRenderTests
         target.PixelAt(32, 32).Red.ShouldBe(behind);
     }
 
-    private static MapAssets White(byte alpha, Mask mask, byte red = 255)
+    private static MapAssets White(byte alpha, Mask mask, byte red = 255, bool additive = false, bool teeth = false)
     {
         byte[] texels = [.. Enumerable.Range(0, 16).SelectMany(_ => new byte[] { red, 255, 255, alpha })];
 
@@ -84,9 +140,17 @@ public sealed class ModelFadeRenderTests
                     4, 4, 4, 4, TextureImage.Rgba(texels), IsTransparent: false, SelfIllum: mask == Mask.SelfIllum ? (1f, 1f, 1f) : null)
                 {
                     ColourFactor = (1f, 1f, 1f),
+                    IsAdditive = additive,
+                    TintsByBaseAlpha = mask == Mask.Tint,
+
+                    // The mask is the skin shader's alone; off it a `$phong` material is drawn by the generic one (`:376`).
+                    IsSkinShader = mask == Mask.Phong,
+                    Eye = teeth
+                        ? new EyeMaterial(EyeShader.Teeth, HalfLambert: false, Forward: (0f, -1f, 0f), IllumFactor: 1f, MouthShader: true)
+                        : null,
                 },
             ],
-            ["VertexLitGeneric"],
+            [teeth ? "Teeth" : "VertexLitGeneric"],
             phong: mask == Mask.Phong ? [new MapPhong(5f, 0f, (0f, 0f, 0f), (1f, 1f, 1f), MaskedByBaseAlpha: true)] : null);
     }
 

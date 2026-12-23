@@ -341,7 +341,7 @@ public sealed class ClientDecalsConformanceTests
     }
 
     /// <summary>A vcollide ten about an entity in x and y, between heights 30 and 50; its axes are the physics' own, in meters.</summary>
-    private static IvpStaticPropCollide Block()
+    private static IvpStaticPropCollide Block(float aside = 0f)
     {
         const float Meter = 39.37008f;
         List<Vector3> points = [];
@@ -352,7 +352,7 @@ public sealed class ClientDecalsConformanceTests
             {
                 foreach (float across in new[] { -10f, 10f })
                 {
-                    points.Add(new Vector3(along, -height, across) / Meter);
+                    points.Add(new Vector3(along, -height, across + aside) / Meter);
                 }
             }
         }
@@ -363,7 +363,7 @@ public sealed class ClientDecalsConformanceTests
         ];
 
         return new IvpStaticPropCollide(
-            PhysicsLedgeTree.ForLedge(new PhysicsLedge(points, triangles, [], [], [], new Vector3(0f, -40f / Meter, 0f), 1.1f)), "metal");
+            PhysicsLedgeTree.ForLedge(new PhysicsLedge(points, triangles, [], [], [], new Vector3(0f, -40f, aside) / Meter, 1.1f)), "metal");
     }
 
     /// <summary>A building as <see cref="Built"/>, of a solid type.</summary>
@@ -405,11 +405,14 @@ public sealed class ClientDecalsConformanceTests
         marked.Length.ShouldBe(layers, string.Join(" ", marked));
     }
 
-    /// <remarks>`if ( tr.fraction == 1.0f ) return;`: a `SOLID_VPHYSICS` entity whose vcollide the ray misses takes none, its hitbox struck or not.</remarks>
+    /// <remarks>
+    /// `if ( tr.fraction == 1.0f ) return;`: a `SOLID_VPHYSICS` entity whose vcollide the ray misses takes none, its hitbox struck
+    /// or not. The vcollide is ten wide and moved forty aside; the test above, the same one in the way, is the control.
+    /// </remarks>
     [Test]
     public void Frame_AServerImpactPastABuildingsVcollide_LeavesNothing()
     {
-        using DemoHost host = Played([BuildingImpact(100)], more: [BuiltOf(6)]);
+        using DemoHost host = Played([BuildingImpact(100)], more: [BuiltOf(6)], collide: Block(aside: 40f));
 
         DecalsOf(host).Models.Count.ShouldBe(0);
         DecalsOf(host).Refusals.ShouldBe(new Dictionary<string, int> { ["the ray misses the entity"] = 1 });
@@ -483,12 +486,16 @@ public sealed class ClientDecalsConformanceTests
     /// `TE_PlayerDecal` (`c_te_playerdecal.cpp:205-256`): the owner's picture on the wall, by his record's CRC; none for a player
     /// with no CRC, with `cl_spraydisable`, or whose picture this machine has not got.
     /// </remarks>
-    [TestCase(1, false, true, 1)]
-    [TestCase(2, false, true, 0, TestName = "Frame_ASprayOfAPlayerWithNone_LeavesNothing")]
-    [TestCase(1, true, true, 0, TestName = "Frame_ASprayWithSpraysOff_LeavesNothing")]
-    [TestCase(1, false, false, 0, TestName = "Frame_ASprayThisMachineHasNot_LeavesNothing")]
-    public void Frame_APlayersSpray_IsHisPictureOnTheWall(int player, bool disabled, bool held, int left)
+    [TestCase(1, false, true, 2048, 0, 200f)]
+    [TestCase(1, false, true, 2048, 61, 180f, TestName = "Frame_ASprayOnADoor_IsInTheDoorsOwnFrame")]
+    [TestCase(1, false, true, 2048, Shooter, null, TestName = "Frame_ASprayOnAPlayer_LeavesNothing")]
+    [TestCase(2, false, true, 2048, 0, null, TestName = "Frame_ASprayOfAPlayerWithNone_LeavesNothing")]
+    [TestCase(1, true, true, 2048, 0, null, TestName = "Frame_ASprayWithSpraysOff_LeavesNothing")]
+    [TestCase(1, false, true, 0, 0, null, TestName = "Frame_ASprayWithDecalsOff_LeavesNothing")]
+    [TestCase(1, false, false, 2048, 0, null, TestName = "Frame_ASprayThisMachineHasNot_LeavesNothing")]
+    public void Frame_APlayersSpray_IsHisPictureOnTheWall(int player, bool disabled, bool held, int decalsHeld, int on, float? middle)
     {
+        BspModel whole = new(default, default, default, 0, 0, 0);
         byte[] named = new byte[PlayerInfo.RecordBytes];
         new byte[] { 0xF9, 0x24, 0xC8, 0x22 }.CopyTo(named, 112);
         ImpactDecals decals = new(
@@ -497,21 +504,30 @@ public sealed class ClientDecalsConformanceTests
                 path => held && path == "materials/decals/playerlogo01/f924c822.vmt" ? "\"LightmappedGeneric\" { \"$basetexture\" \"temp/f924c822\" }"u8.ToArray() : null,
                 static _ => (64, 64)),
             [], []);
-        ClientDecalWorld at = World() with { Impacts = decals, SpraysDisabled = disabled };
+        ClientDecalWorld at = World() with
+        {
+            Impacts = decals, SpraysDisabled = disabled, MaxDecals = decalsHeld, Level = Level() with { BrushModels = [whole, whole] },
+        };
         StubAppearance appearance = new();
 
+        // The door is the whole wall again, twenty aside.
         using DemoHost host = SyntheticEffects.Played(
             SyntheticEffects.DemoWithRoster(
-                [Standing(Shooter, 100f, Red), Standing(Victim, 0f, Blue)],
+                [
+                    Standing(Shooter, 100f, Red),
+                    Standing(Victim, 0f, Blue),
+                    new SyntheticEffects.Placed(
+                        61, SyntheticEffects.DoorClass, Values(("m_nModelIndex", Int(1)), ("m_vecOrigin", PropertyValue.FromVector(0f, 20f, 0f)))),
+                ],
                 [named, new byte[PlayerInfo.RecordBytes]],
                 new SyntheticEffects.Effect(100, DecalFeed.PlayerClassName, Values(
-                    ("m_vecOrigin", PropertyValue.FromVector(0f, 200f, 100f)), ("m_nPlayer", Int(player))))),
+                    ("m_vecOrigin", PropertyValue.FromVector(0f, 200f, 100f)), ("m_nPlayer", Int(player)), ("m_nEntity", Int(on))))),
             list: () => new ClientEntityList(_ => false)
             {
                 TempEntities = new ClientShots(static () => null, () => appearance), ClientDecals = new ClientDecals(() => at),
             });
 
-        WallHeld(DecalsOf(host)).ShouldBe(Enumerable.Repeat(200f, left));
+        WallHeld(DecalsOf(host)).ShouldBe(middle is { } spray ? [spray] : []);
     }
 
     /// <summary>`C_TEDecal` on an entity, or on static prop <see cref="Prop"/>, cast from +x at the triangle it is given.</summary>

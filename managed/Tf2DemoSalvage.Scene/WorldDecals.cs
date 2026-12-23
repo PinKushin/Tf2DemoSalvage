@@ -449,8 +449,7 @@ public sealed record DecalWorld(
 ///   the basis scaled by `$decalScale` over the mapping size; clipped v &lt; 1, u &gt; 0, u &lt; 1, v &gt; 0, each
 ///   strict; each corner pushed 0.1 along the plane's normal; a paged material's coordinates remapped into its page.
 ///
-/// **Not built, and each is filed in B415:** displacements (their own path, `0x800`), brush entities (a door's decals
-/// ride the door), static props and models (studio decals), decal fade (`$decalFadeDuration`). **Interpolated:** that the <c>0x4000</c> face flag both passes test is the
+/// **Not built, and filed in B415:** decal fade (`$decalFadeDuration`). **Interpolated:** that the <c>0x4000</c> face flag both passes test is the
 /// BSP's <c>SURF_NODECALS</c>; the flag is set outside `Mod_LoadFaces`, and where was not found.
 /// </remarks>
 public sealed class WorldDecals

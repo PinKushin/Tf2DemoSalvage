@@ -178,14 +178,15 @@ public sealed class RagdollFadeConformanceTests
         fade.Forced = true;
 
         fade.Gone(Corpse, seconds: 100d, visible: false).ShouldBeFalse("new, and not drawn yet");
-        fade.AlphaOf(Corpse).ShouldBeNull();
-        fade.Gone(Corpse, seconds: 100.02d, visible: true).ShouldBeFalse();
         fade.AlphaOf(Corpse).ShouldBe((byte)255);
+        fade.Gone(Corpse, seconds: 100d, visible: false).ShouldBeFalse("no time passed, so still not drawn");
+        fade.Gone(Corpse, seconds: 100.03125d, visible: true).ShouldBeFalse();
+        fade.AlphaOf(Corpse).ShouldBe((byte)236, "255 - 18.75, truncated");
         fade.Forced = false;
-        fade.Gone(Corpse, seconds: 100.12d, visible: false).ShouldBeFalse();
-        fade.AlphaOf(Corpse).ShouldBe((byte)195);
-        fade.Gone(Corpse, seconds: 100.12d, visible: false).ShouldBeFalse();
-        fade.AlphaOf(Corpse).ShouldBe((byte)195, "no time passed");
+        fade.Gone(Corpse, seconds: 100.125d, visible: false).ShouldBeFalse("seen once is enough");
+        fade.AlphaOf(Corpse).ShouldBe((byte)179, "236 - 56.25, truncated");
+        fade.Gone(Corpse, seconds: 100.125d, visible: false).ShouldBeFalse();
+        fade.AlphaOf(Corpse).ShouldBe((byte)179, "no time passed");
         fade.Gone(Corpse, seconds: 100.5d, visible: true).ShouldBeTrue();
         fade.Gone(Corpse, seconds: 100.6d, visible: true).ShouldBeTrue();
     }
@@ -197,10 +198,46 @@ public sealed class RagdollFadeConformanceTests
         RagdollFade fade = OneSecondPerTick();
         fade.Forced = true;
 
-        fade.Gone(Corpse, seconds: 100d, visible: true, frameSeconds: 50d).ShouldBeFalse();
-        fade.Gone(Corpse, seconds: 130d, visible: true, frameSeconds: 50.1d).ShouldBeFalse();
+        fade.Gone(Corpse, seconds: 100d, visible: true, frameAge: 0d).ShouldBeFalse();
+        fade.Gone(Corpse, seconds: 130d, visible: true, frameAge: 0.125d).ShouldBeFalse();
 
-        fade.AlphaOf(Corpse).ShouldBe((byte)195);
+        fade.AlphaOf(Corpse).ShouldBe((byte)180);
+    }
+
+    /// <remarks>
+    /// D270: a corpse that fades began at its first think, so one a seek lands on part way is as faded as playing to there had
+    /// it, whatever the frame before the seek held in view, and one past its fade is not drawn at all.
+    /// </remarks>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Gone_AForcedCorpseASeekLandsOn_IsAsFadedAsPlayingToItWould(bool visible)
+    {
+        RagdollFade fade = OneSecondPerTick();
+        fade.Forced = true;
+        fade.Gone(Corpse, seconds: 100d, visible: false).ShouldBeFalse();
+        fade.Gone(Corpse, seconds: 100.375d, visible: true).ShouldBeFalse();
+        fade.AlphaOf(Corpse).ShouldBe((byte)30);
+
+        fade.Rewound();
+        fade.Gone(Corpse, seconds: 100.125d, visible).ShouldBeFalse();
+        fade.AlphaOf(Corpse).ShouldBe((byte)180);
+
+        fade.Rewound();
+        fade.Gone(Corpse, seconds: 110d, visible).ShouldBeTrue();
+    }
+
+    /// <remarks>The convar turned on over a corpse already lying there: it keeps its time until it is seen, and fades from whole then (`:1532-1545`).</remarks>
+    [Test]
+    public void Gone_TheConvarTurnedOnOverAnOldCorpse_FadesItFromWholeWhenSeen()
+    {
+        RagdollFade fade = OneSecondPerTick();
+        fade.Gone(Corpse, seconds: 100d, visible: false).ShouldBeFalse();
+        fade.Forced = true;
+
+        fade.Gone(Corpse, seconds: 110d, visible: false).ShouldBeFalse("its death time is 115");
+        fade.AlphaOf(Corpse).ShouldBeNull();
+        fade.Gone(Corpse, seconds: 111d, visible: true).ShouldBeFalse();
+        fade.AlphaOf(Corpse).ShouldBe((byte)255);
     }
 
     /// <remarks>

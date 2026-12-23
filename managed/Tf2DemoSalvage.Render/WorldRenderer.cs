@@ -2294,7 +2294,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // **The base's alpha is no coverage where the material uses it as a mask** (B973): the output is then
             // g_DiffuseModulation.a alone — self-illumination, $blendtintbybasealpha, $basealphaenvmapmask
             // (vertexlit_and_unlit_generic_ps2x.fxc:374-378) and $basemapalphaphongmask (skin_ps20b.fxc:370-374).
-            bool alphaIsMask = bump.z > 0.5f || tintControl.x > 0.5f || phongControl.w > 0.5f ||
+            bool alphaIsMask = bump.z > 0.5f || tintControl.x > 0.5f || (phongControl.z > 0.5f && phongControl.w > 0.5f) ||
                 (envmapControl.y > 0.5f && envmapControl.y < 1.5f);
             float4 result = float4(
                 ViewFog(lit, input.wpos, tintControl.z, tintControl.w),
@@ -2724,6 +2724,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
     /// <summary>Blend state that ADDS a fragment to what is already there.</summary>
     private ComPtr<ID3D11BlendState> _addBlend;
+
+    /// <summary><c>BT_BLENDADD</c>, an additive material on an entity that is fading (B973).</summary>
+    private ComPtr<ID3D11BlendState> _fadingAddBlend;
     private readonly List<ComPtr<ID3D11ShaderResourceView>> _blendTextures = [];
     private ComPtr<ID3D11ShaderResourceView> _lightmap;
     private ComPtr<ID3D11ShaderResourceView> _white;
@@ -3936,6 +3939,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             SilkMarshal.ThrowHResult(device.CreateBlendState(in description, ref state));
 
             _addBlend = state;
+
+            BlendDesc fading = BlendStates.BlendAdd;
+            SilkMarshal.ThrowHResult(device.CreateBlendState(in fading, ref _fadingAddBlend));
         }
 
         if (_alphaBlend.Handle is null)
@@ -8467,6 +8473,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     public void Dispose()
     {
         _addBlend.Dispose();
+        _fadingAddBlend.Dispose();
         _alphaBlend.Dispose();
         _depthReadOnly.Dispose();
         _decalDepth.Dispose();
@@ -9471,18 +9478,23 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // is behind it, which is what a hologram does; modulate multiplies it; alpha blends.
             ComPtr<ID3D11BlendState> blending = default;
 
+            // `render->SetBlend( GetFxBlend() / 255 )`: a fading entity's materials are `IsAlphaModulating()`, so BT_BLEND, and
+            // BT_BLENDADD where additive (`EvaluateBlendRequirements`, BaseVSShader.cpp:1580-1606). **Not a face's**: EyeRefract,
+            // Eyes and Teeth ask nothing of the kind, blend only under a flashlight, write depth and state their own alpha
+            // (eye_refract_helper.cpp:111-235, eyes_dx8_dx9_helper.cpp:320-340, teeth.cpp:93-201), so the eyes of a fading
+            // corpse stay whole (B973).
+            float modulated = _eyes.ContainsKey(material) ? 1f : alpha;
+
             if (_modulate.TryGetValue(material, out bool twice))
             {
                 blending = twice ? _modulateTwiceBlend : _modulateBlend;
             }
             else if (_additive.Contains(material))
             {
-                blending = _addBlend;
+                blending = modulated < 1f ? _fadingAddBlend : _addBlend;
             }
-            else if (alpha < 1f || _translucent.Contains(material))
+            else if (modulated < 1f || _translucent.Contains(material))
             {
-                // `render->SetBlend( GetFxBlend() / 255 )`: an entity fading makes every material of its `IsAlphaModulating()`,
-                // and that is BT_BLEND (`EvaluateBlendRequirements`, BaseVSShader.cpp), B973.
                 blending = _alphaBlend;
             }
 
@@ -9684,7 +9696,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // A model's own batches carry their category too — `Prop`, or `Missing` where the
             // material did not resolve. A brush entity adds its class colour on top (B219).
             SubmitSpans.Lap(SubmitSpan.BatchState);
-            SetMaterial(context, material, batch.Category, tint, paint, burn, urine, alpha, glow);
+            SetMaterial(context, material, batch.Category, tint, paint, burn, urine, modulated, glow);
 
             // **The frame after the chain has run, because the chain is what writes `$frame`** (B343; B788 review 3: read
             // before it, the frame was the previous draw's). The frame of the material DRAWN — a skin's swap, a forced one or

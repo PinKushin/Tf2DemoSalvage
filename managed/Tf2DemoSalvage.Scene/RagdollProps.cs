@@ -333,7 +333,7 @@ public static class RagdollProps
         if (fade is not null &&
             fade.Gone(corpse, clock.CurTickAt(tick) * fade.IntervalPerTick,
                 visible?.Contains(drawnAs) ?? false, clock.CurTickAt(corpse.FirstTick) * fade.IntervalPerTick,
-                clock.ClientTickAt(tick) * fade.IntervalPerTick))
+                age * fade.IntervalPerTick))
         {
             return Pieces();
         }
@@ -391,7 +391,8 @@ public static class RagdollProps
                 RenderMode = forced < byte.MaxValue ? RenderModes.TransAlpha : RenderModes.Normal,
                 RenderAlpha = forced ?? byte.MaxValue,
 
-                // `RemoveAllDecals()` as it begins (`:1540`); nothing marks a corpse after that.
+                // `RemoveAllDecals()` as it begins (`:1540`). *Interpolated:* hidden rather than freed, since what is in view is
+                // the watcher's and the pool the host's, so they count against the pool until the corpse's entity goes.
                 DropsDecals = forced is not null,
             },
             ClassName: RagdollClassName,

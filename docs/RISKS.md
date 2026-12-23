@@ -50669,7 +50669,7 @@ All *read* from the SDK.
   watcher's own TF2 has downloaded it, which is what the owner asked of sprays on 2026-09-22 (above, "Sprays are CLOSED").
   engine.dll, September build, disassembled: `R_PlayerDecalShoot` (`0x18011d320`) takes the player's other sprays away and
   shoots with the flag `0x1000`; `0x1800bd1c0` brings one down to 64 units by whole steps of 64 texels; neither the overlap
-  test (`0x180116b90`) nor the pool's ring (`0x1801168b0`) pushes one out. `cl_spraydisable` is honored. **Observed** on
+  test (`0x180116b90`) nor the pool's ring (`0x1801168b0`) pushes one out, short of a pool of nothing but sprays. `cl_spraydisable` is honored. **Observed** on
   `demostf-pass_coastal_rc8-1491292` at tick 8700, a real spray event with another picture put in its place: on the wall, lit
   by its lightmap (texture 192 red, drawn 117, the wall beside it dark). The `sprays` probe lists a demo's. *Not looked at:* one
   with several frames, which `AnimatedTexture` plays at 5 a second.
@@ -50679,7 +50679,8 @@ All *read* from the SDK.
   corpse seen once drops its decals and loses 600 of 255 alpha a second, what it wears staying whole till it is gone; one out
   of view goes at once. **Observed** on cp_process_f12, the medic who dies at tick 17063: fading at 17078 and 17084, gone at
   17092, whole without the setting. *Interpolated:* a new corpse is given the one frame it takes to learn whether it is in
-  view, as every corpse here is (B385), so an unseen one is gone a frame late.
+  view, as every corpse here is (B385), so an unseen one is gone a frame late; its decals are hidden and not freed, so they
+  count against `r_maxmodeldecal`'s pool until its entity goes.
 
 ## B975 — `cl_ragdoll_fade_time` is a constant, not the watcher's setting (2026-12-22) — OPEN
 
@@ -50698,8 +50699,9 @@ decoded and read by sprites, beams and trails only. *Not measured*: which entiti
 Found looking at B964's corpse fade: its shadow faded and its body stayed whole. `ComputeFxBlend`'s answer reached the
 instance and chose its render list (B221), and nothing handed it to the draw, so gibs, shells, props past their fade
 distance and every entity sent with an alpha were drawn solid until they were gone. The draw now takes it as the engine's
-`SetBlend` (viewrender.cpp:4327-4342): `IsAlphaModulating()` makes each material `BT_BLEND` with no depth write, and the
-output alpha is the modulation's times the base's, or the modulation's alone where the base's alpha is a mask
+`SetBlend` (viewrender.cpp:4327-4342): `IsAlphaModulating()` makes a material `BT_BLEND`, or `BT_BLENDADD` where additive
+(BaseVSShader.cpp:1580-1606), with no depth write. Eyes and teeth do not fade: their shaders never ask, so a fading corpse's
+stay whole (eye_refract_helper.cpp:111-235, teeth.cpp:93-201). The output alpha is the modulation's times the base's, or the modulation's alone where the base's alpha is a mask
 (vertexlit_and_unlit_generic_ps2x.fxc:374-378, skin_ps20b.fxc:368-374). That last rule holds for every draw of the shader, a
 translucent material with `$selfillum` among them. **Observed**: the corpse above. *Not looked at*: a prop at its fade distance.
 

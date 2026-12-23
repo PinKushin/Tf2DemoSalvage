@@ -458,7 +458,12 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
             return "prop not drawn";
         }
 
-        if (material.Fades || !assets.DecalMaterials.TryGetValue(OnModel(material), out int index))
+        if (material.Fades)
+        {
+            return FadingDecal;
+        }
+
+        if (!assets.DecalMaterials.TryGetValue(OnModel(material), out int index))
         {
             return $"model material not loaded: {OnModel(material)}";
         }
@@ -617,7 +622,12 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
             return "prop not drawn";
         }
 
-        if (material.Fades || !assets.DecalMaterials.TryGetValue(OnModel(material), out int index))
+        if (material.Fades)
+        {
+            return FadingDecal;
+        }
+
+        if (!assets.DecalMaterials.TryGetValue(OnModel(material), out int index))
         {
             return $"model material not loaded: {OnModel(material)}";
         }
@@ -699,6 +709,9 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
     }
 
     private const string Missed = "the ray misses the entity";
+
+    /// <summary>`CModelRender::AddDecal`'s refusal of `$decalFadeDuration` (engine.dll `0x1800edc60`).</summary>
+    private const string FadingDecal = "a decal that fades goes on no model";
 
     /// <remarks>
     /// `AddStudioDecal` traces the entity again down the longer ray, and on a `SOLID_VPHYSICS` one shoots from where that

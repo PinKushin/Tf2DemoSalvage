@@ -187,9 +187,12 @@ public sealed class RagdollPropsTests
             return (scene[0].Pose.RenderAlpha, scene[0].Pose.RenderMode, scene[0].Pose.DropsDecals);
         }
 
-        Body(100d, null).ShouldBe(((byte)255, RenderModes.Normal, false), "the control: not seen yet");
-        Body(100d, seen).ShouldBe(((byte)255, RenderModes.Normal, true));
+        Body(100d, null).ShouldBe(((byte)255, RenderModes.Normal, true));
         Body(110d, seen).ShouldBe(((byte)195, RenderModes.TransAlpha, true));
+
+        List<SceneProp> whole = [];
+        RagdollProps.Fill([dressed], 110d, Classes, whole, new RagdollFade(0.01f), seen, intervalPerTick: 0.01f);
+        (whole[0].Pose.RenderAlpha, whole[0].Pose.DropsDecals).ShouldBe(((byte)255, false), "the control: the convar off");
         RagdollProps.Fill([dressed], 150d, Classes, [], fade, seen, intervalPerTick: 0.01f).ShouldBe(0);
     }
 
