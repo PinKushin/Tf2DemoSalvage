@@ -229,7 +229,7 @@ public sealed class VmtMaterial
     /// <returns>Whether the material is blended at an <c>$alpha</c> of one.</returns>
     public bool IsTranslucentWhateverItsAlpha(bool textureHasAlpha, bool isBaseTexture = true, bool detailHasAlpha = false)
     {
-        bool kept = !Flag("$selfillum") && !Flag("$basealphaenvmapmask") && !Flag("$opaquetexture");
+        bool kept = !IsSelfIlluminated && !Flag("$basealphaenvmapmask") && !Flag("$opaquetexture");
         bool gates = !isBaseTexture || (Flag("$translucent") && kept && !TintIsTheBasesAlpha);
         bool textureClause = gates && !IsAlphaTested && textureHasAlpha;
 

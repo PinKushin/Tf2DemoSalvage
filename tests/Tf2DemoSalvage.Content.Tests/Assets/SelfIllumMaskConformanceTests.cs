@@ -44,6 +44,14 @@ public sealed class SelfIllumMaskConformanceTests
             "{{shader}}" { "$selfillum" "1" {{more}} }
             """).SelfIlluminatesOver(alpha).ShouldBe(lit);
 
+    /// <summary>A glow spends the base's alpha, so it does not blend; UnlitGeneric's is cleared, so it does (`vertexlitgeneric_dx9_helper.cpp:141-148`).</summary>
+    [TestCase("VertexLitGeneric", false)]
+    [TestCase("UnlitGeneric", true)]
+    public void IsTranslucentOver_ATranslucentGlow_BlendsWhereTheGlowIsCleared(string shader, bool blends) =>
+        Material($$"""
+            "{{shader}}" { "$translucent" "1" "$selfillum" "1" }
+            """).IsTranslucentOver(textureHasAlpha: true).ShouldBe(blends);
+
     [TestCase("", 0f, 1f, 1f)]
     [TestCase("\"$selfIllumFresnelMinMaxExp\" \"[0 18 13]\"", 0f, 18f, 13f)]
     public void SelfIllumFresnelMinMaxExp_AMaterial_IsItsOwnOrTheDefault(string more, float min, float max, float exponent) =>
