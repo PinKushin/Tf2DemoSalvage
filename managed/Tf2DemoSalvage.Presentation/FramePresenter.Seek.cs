@@ -198,6 +198,16 @@ public sealed partial class FramePresenter
             return true;
         }
 
+        // Reverse play has stopped on a cheap HUD (D276): the exact one it owes is run here, before this frame's camera and pose,
+        // and lands on the moment shown (B966).
+        if (_hudApproximate && frame.HudExact && frame.Demo is { } demo && ReferenceEquals(demo, _skipDemo))
+        {
+            _frame = frame;
+            HudPreRollBefore(demo, frame.ShownTick);
+
+            return true;
+        }
+
         return false;
     }
 
@@ -325,9 +335,22 @@ public sealed partial class FramePresenter
         PublishSkip(from, target, skipped);
 
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Demo is not { } demo || !skipped)
+        if (_frame.Demo is not { } demo)
         {
             return false;
+        }
+
+        if (!skipped)
+        {
+            // A step back whose HUD is to be exact (`demo_reverse_hud_exact`) is a seek to its own moment (B966).
+            if (_vguiHud is null || !_frame.HudExact || target >= from)
+            {
+                return false;
+            }
+
+            HudPreRollBefore(demo, tick);
+
+            return true;
         }
 
         // A rewind lands as the engine's reload (D246); a forward skip and a cold seek read on from the pre-roll's last tick (D270).
@@ -494,11 +517,15 @@ public sealed partial class FramePresenter
 
         // No more to pose than a frame's share (a target near the demo's first tick): it lands in this call.
         // One spread over frames waits for the walk between them (`StepSkip`), never in this call.
-        if (!SkipsAcrossFrames || (target - first <= RewindTicksPerFrame && !JumpWaits(first)))
+        if (!SkipsAcrossFrames || (target - first <= RewindTicksPerFrame && !JumpWaits(first) && !AwaitsHud(_rebuild)))
         {
             FinishSkip();
         }
     }
+
+    /// <summary>Whether a seek has yet to begin and the HUD to hear it is not built: at most a frame's wait, for the first overlay (B966).</summary>
+    private bool AwaitsHud(Rebuild rebuild) =>
+        _window is not null && _vguiHud is null && rebuild.Frames < 2 && rebuild.Next == rebuild.First && rebuild.First < rebuild.End;
 
     /// <summary>Whether the host's jump would wait on the walk to land at <paramref name="tick"/> (D284, D292).</summary>
     private bool JumpWaits(int tick) => (_moments.Source as DemoMoments)?.JumpWaits(tick) == true;
@@ -575,8 +602,7 @@ public sealed partial class FramePresenter
         {
             // A session's opening seek waits a frame for the HUD the first overlay builds, so the HUD hears its first tick:
             // heard late, the ticks before would reach it as one frame's (D275).
-            if (ticks != int.MaxValue && _window is not null && _vguiHud is null && rebuild.Frames < 2 &&
-                rebuild.Next == rebuild.First && rebuild.First < rebuild.WindowFirst)
+            if (ticks != int.MaxValue && AwaitsHud(rebuild))
             {
                 posed = true;
 

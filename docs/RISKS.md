@@ -50623,10 +50623,12 @@ the demo.
 **Why no suite saw it.** Every record test states its own end tick, and no component test runs the walk's corpses into a
 record. `RecordedCorpses_ACorpseThereWhenTheDemoStops_EndsWithTheDemo` does, and was red at 2,147,483,647.
 
-## B966 — two HUD pre-roll edges where a seek's HUD is not the playthrough's (2026-12-21) — OPEN
+## B966 — two HUD pre-roll edges where a seek's HUD is not the playthrough's (2026-12-21) — FIXED (branch `fix/b966-hud-preroll`)
 
 Found by Fable's review of group G. Both are D270 divergences of the HUD only, each for at most a few ticks or one frame.
-*Read from our code, not measured.*
+Both were reproduced by a test before the fix. The first edge now waits for the HUD as a longer opening seek does. The second
+now runs at the frame's start, before the camera and the pose, and lands on the moment shown; so does each step back under
+`demo_reverse_hud_exact`, which had the same fault on every frame. What was wrong:
 
 - **An opening seek near the demo's start, before the HUD exists.** The HUD's wait frame needs `First < WindowFirst`
   (`FramePresenter.Seek.cs`, the batch loop). A `--tick` target less than 133 ticks after the first tick leaves the first

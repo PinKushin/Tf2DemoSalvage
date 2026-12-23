@@ -2136,12 +2136,61 @@ public sealed class ViewerSessionTests
         rig.Session.ClientConVarsAt(last).ShouldBeNull("the next frame's ticks all come after the run");
     }
 
+    /// <remarks>**A pause is not a seek** (B966): the paused frame's HUD reads on from the played frame before it, and runs no pre-roll — but the one reverse play owes.</remarks>
+    /// <param name="autoexec">The watcher's autoexec.</param>
+    /// <param name="speed">The speed played at before the pause.</param>
+    /// <param name="owed">The pre-rolls the paused frames run.</param>
+    [TestCase("", 1f, 0)]
+    [TestCase("", -1f, 1)]
+    [TestCase("demo_reverse_hud_exact 1\n", -1f, 0)]
+    public async Task RenderFrame_APauseAfterPlaying_RunsOnlyTheHudPreRollOwed(string autoexec, float speed, int owed)
+    {
+        using Rig rig = BuildWithAutoexec(autoexec).WithDevice();
+        string scout = await WriteScoutDemo("pausehud-scout", 1000).ConfigureAwait(false);
+        string demo = await WriteDemoBesideTheMap("pausehud", await File.ReadAllBytesAsync(scout).ConfigureAwait(false), 1000).ConfigureAwait(false);
+
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Session.Presenter.FinishSkip();
+
+        for (int frame = 0; frame < 5; frame++)
+        {
+            Frame();
+            rig.Session.Presenter.FinishSkip();
+        }
+
+        rig.Transport.Scrub(500);
+        rig.Session.Presenter.FinishSkip();
+        rig.Transport.PressPlayPause(true);
+        rig.Transport.ChooseSpeed(speed);
+
+        for (int frame = 0; frame < 5; frame++)
+        {
+            Frame();
+        }
+
+        int preRolls = rig.Session.Presenter.Effects.HudPreRolls;
+
+        preRolls.ShouldBeGreaterThan(0, "the control: the session's overlays reach the HUD");
+        rig.Transport.PressPlayPause(false);
+        Frame();
+        Frame();
+
+        rig.Session.Presenter.Effects.HudPreRolls.ShouldBe(preRolls + owed);
+
+        void Frame()
+        {
+            rig.Session.RenderFrame();
+            rig.Transport.CurrentTick = rig.Transport.LastShownTick;
+            _ = rig.Session.BuildOverlay();
+        }
+    }
+
     /// <remarks>
     /// **The session's reverse play reaches the HUD's policy, and `demo_reverse_hud_exact` picks it** (D276, B876 fix 17): playing
     /// backwards through the real transport, three frames each a step back run no HUD pre-roll under the default and the
     /// first frame playing forwards again runs one; with `demo_reverse_hud_exact 1` in the autoexec each of the three runs one
-    /// and the forward frame none (nothing is owed). Stopped by playing forwards, not by a pause: a pause frame runs a pre-roll
-    /// of its own under either policy (measured here, not traced), which would hide the owed one. The controls: the frames
+    /// and the forward frame none (nothing is owed). Stopped by playing forwards; a pause is
+    /// `RenderFrame_APauseAfterPlaying_RunsOnlyTheHudPreRollOwed`'s. The controls: the frames
     /// stepped back, and the autoexec reached the watcher's store. Red with the overlay not told it is reversing, or the
     /// ConVar not read.
     /// </remarks>

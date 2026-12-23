@@ -67,6 +67,9 @@ public readonly record struct ViewFrame(
     /// </summary>
     public required bool TransportPaused { get; init; }
 
+    /// <summary>Whether this frame's HUD is to be the playthrough's: false only while reverse play runs under D276's default.</summary>
+    public bool HudExact { get; init; } = true;
+
     /// <summary>
     /// `gpGlobals->curtime` in ticks (<see cref="ClientClock.CurTickAt"/>) at the moment shown: held by a server pause
     /// (B880 review 14, item 1) and moved by a slam (item 5).
