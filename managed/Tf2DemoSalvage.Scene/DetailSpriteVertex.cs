@@ -22,6 +22,10 @@ namespace Tf2DemoSalvage.Scene;
 /// How far between the two frames, 0 to 1 — <c>0</c> means "show <paramref name="U"/> alone", which
 /// is what a detail sprite passes.
 /// </param>
+/// <param name="SecondU">The second sequence's frame, for a `$dualsequence` card alone.</param>
+/// <param name="SecondV">The second sequence's frame.</param>
+/// <param name="SecondNextU">The frame its second sequence is going toward.</param>
+/// <param name="SecondNextV">The frame its second sequence is going toward.</param>
 /// <remarks>
 /// **Its own vertex type, rather than the world's, because the world's has nowhere to put alpha.**
 /// <see cref="WorldVertex"/>'s `Alpha` is the two-texture blend a `WorldVertexTransition`
@@ -42,8 +46,16 @@ namespace Tf2DemoSalvage.Scene;
 /// lerp an identity and leaves that pass drawing exactly what it drew before. That is deliberate:
 /// one sprite pipeline serves both, and two that must agree about blending is the defect shape this
 /// project has already met.
+///
+/// **A `$dualsequence` card has two more** (B984): `spritecard.cpp`'s texcoords 5 and 6, the second sequence's two frames. Its
+/// <c>Blend</c> is <see cref="Dual"/> past the first sequence's, which is how the pixel shader tells one, all four corners alike.
 /// </remarks>
 public readonly record struct DetailSpriteVertex(
     float X, float Y, float Z, float U, float V,
     float Red, float Green, float Blue, float Alpha,
-    float NextU, float NextV, float Blend);
+    float NextU, float NextV, float Blend,
+    float SecondU = 0f, float SecondV = 0f, float SecondNextU = 0f, float SecondNextV = 0f)
+{
+    /// <summary>What a `$dualsequence` card's blend has added to it.</summary>
+    public const float Dual = 2f;
+}

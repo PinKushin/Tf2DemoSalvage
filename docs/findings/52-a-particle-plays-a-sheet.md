@@ -299,10 +299,9 @@ project does not control.
   an offset of 0..45, so every puff should be tilted differently and none of them is.
 - **The blend MODE is the detail pass's**, not the one `SpriteCard` picks from `$additive` and the
   rest (`spritecard.cpp:255-270`).
-- **Only the first of four coordinate sets is read**, so `$additive2ndtexture` and second-sequence
-  materials would draw their first sequence alone.
-- **`$dualsequence` is unimplemented**, and exactly one shipped material sets it — a named gap
-  rather than an open question.
+- **Only the first of four coordinate sets is read**, so an `$additive2ndtexture` material would draw without it.
+- ~~`$dualsequence` is unimplemented~~ — built with B984. The census above found one material because it looked for the name in
+  lower case; six set it, `$DUALSEQUENCE`, every one of them smoke.
 ## The comparison was made, and it found something
 
 *Measured.* B161's tool now drives real TF2 to a chosen tick and dumps a frame, so ours and the

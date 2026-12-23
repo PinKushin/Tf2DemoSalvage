@@ -2413,7 +2413,10 @@ public sealed class ParticleEffects
                         eye,
                         material.Size,
                         material.TintIsGamma,
-                        SpriteFacing.Of(renderer, string.Equals(material.Shader, SpriteCard, StringComparison.OrdinalIgnoreCase), effect.ControlPoint));
+                        SpriteFacing.Of(renderer, string.Equals(material.Shader, SpriteCard, StringComparison.OrdinalIgnoreCase), effect.ControlPoint),
+                        material.SecondSequenceZoom is { } zoom
+                            ? ((float)renderer.Number("second sequence animation rate", 0d), zoom)
+                            : null);
                     break;
 
                 // `C_OP_RenderSpriteTrail`, read out of `client.dll` — see `ParticleSpriteTrails`. Its defaults are

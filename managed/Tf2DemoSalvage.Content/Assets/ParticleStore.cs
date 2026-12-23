@@ -111,6 +111,14 @@ public sealed class ParticleStore
     /// </remarks>
     internal float[] Sequence = new float[Initial];
 
+    /// <summary>The second sequence a `$dualsequence` card plays over the first — <c>SEQUENCE_NUMBER1</c>, attribute 13 (B984).</summary>
+    internal int[] SecondSequence = new int[Initial];
+
+    /// <summary>Which second sequence a particle plays.</summary>
+    /// <param name="index">Which particle.</param>
+    /// <returns>Its number.</returns>
+    public int SecondSequenceOf(int index) => SecondSequence[index];
+
     /// <summary>Each particle's own id — <c>PARTICLE_ID</c>.</summary>
     /// <remarks>
     /// **Not the index, because the index is reused.** <see cref="Reap"/> swaps the last particle
@@ -358,6 +366,7 @@ public sealed class ParticleStore
         RotationSpeed[Count] = 0f;
         Yaw[Count] = 0f;
         Sequence[Count] = 0;
+        SecondSequence[Count] = 0;
         TrailLength[Count] = DefaultTrailLength;
         HitboxIndex[Count] = 0;
         HitboxRelative[Count] = Vector3.Zero;
@@ -563,6 +572,7 @@ public sealed class ParticleStore
         RotationSpeedAtBirth[to] = RotationSpeedAtBirth[from];
         Yaw[to] = Yaw[from];
         Sequence[to] = Sequence[from];
+        SecondSequence[to] = SecondSequence[from];
         TrailLength[to] = TrailLength[from];
         TrailLengthAtBirth[to] = TrailLengthAtBirth[from];
         HitboxIndex[to] = HitboxIndex[from];
@@ -604,6 +614,7 @@ public sealed class ParticleStore
         Array.Resize(ref RotationSpeed, size);
         Array.Resize(ref Yaw, size);
         Array.Resize(ref Sequence, size);
+        Array.Resize(ref SecondSequence, size);
         Array.Resize(ref TrailLength, size);
         Array.Resize(ref HitboxIndex, size);
         Array.Resize(ref HitboxRelative, size);

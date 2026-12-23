@@ -50723,7 +50723,9 @@ missing in review, the three culls, the three path functions, `Movement Match Pa
 `Rotation Orient to 2D Direction` 9, `Color Light From Control Point` 4 and the curved cylinder's 1. A name-by-name search of the
 9,743 systems' functions now finds one not compared with in code, `Assign target CP`: its value is always 0 (`ParticleFollows.Chase`).
 
-**Left**: `Sequence Two Random` 7, which only a `$dualsequence` material shows, and no material here plays a second sequence.
+`Sequence Two Random` 7 came with what shows it, `SpriteCard`'s `$dualsequence`: six materials now and not the one counted before, all
+smoke and all blended one way, which is the way built (`DetailSpriteVertex.Dual`, `ParticleSprites.Build`). Their smoke drew its first
+sequence's own color, where TF2 takes the shape from the first and the color from the second.
 
 **What each leaves out is said on its class**, and is in no shipped system unless marked *interpolated*: a replay's earlier ticks are
 answered with the local player and the doors where they are now; a building's `$contents` is taken as solid; a HUD panel's effect is

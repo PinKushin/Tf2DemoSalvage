@@ -53,6 +53,7 @@ public static class ParticleSprites
     /// <param name="size">The material's size clamps and fades by distance; null applies none.</param>
     /// <param name="gammaTint">Whether the material's shader converts the tint from gamma to linear, as SpriteCard's does.</param>
     /// <param name="facing">Which way the cards are turned (B984); null for sprite cards that face the view.</param>
+    /// <param name="second">A `$dualsequence` card's second sequence: its `second sequence animation rate` and `$zoomanimateseq2` (B984); null for none.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// **Two triangles rather than a quad**, because the existing pass draws a triangle list. The
@@ -75,7 +76,8 @@ public static class ParticleSprites
         Vector3? eye = null,
         SpriteCardSize? size = null,
         bool gammaTint = false,
-        SpriteFacing? facing = null)
+        SpriteFacing? facing = null,
+        (float Rate, float Zoom)? second = null)
     {
         SpriteFacing faces = facing ?? SpriteFacing.View;
 
@@ -156,11 +158,43 @@ public static class ParticleSprites
                     sheet[((particles.SequenceOf(index) % sheet.Count) + sheet.Count) % sheet.Count],
                     particles.AgeOf(index),
                     rate,
-                    asFramesPerSecond,
+                    asFramesPerSecond && second is null,
                     particles.LifetimeOf(index),
-                    fitLifetime);
+                    fitLifetime && second is null);
 
-            DetailSpriteVertex Corner(Vector3 at, float across0, float down0) =>
+            // `RenderTwoSequenceSpriteCard`: `SEQUENCE_NUMBER1` at its own rate. It reads neither of the flags the one-sequence card has.
+            (SheetFrame other, SheetFrame later, float along) = second is not { } two || sheet.Count == 0
+                ? (VtfSheet.Whole, VtfSheet.Whole, 0f)
+                : VtfSheet.At(
+                    sheet[((particles.SecondSequenceOf(index) % sheet.Count) + sheet.Count) % sheet.Count],
+                    particles.AgeOf(index), two.Rate, asFramesPerSecond: false, particles.LifetimeOf(index), fitLifetime: false);
+
+            // `ZOOM_ANIMATE_SEQ2`, for a zoom above 1: each frame goes on shrinking its window on the sheet, from 1 to the middle of 1 and
+            // 1 / zoom while it is the later one and from there to 1 / zoom while it is the earlier (`spritecard_vsxx.fxc`, `spritecard.cpp:417`).
+            float least = second is { Zoom: > 1f } zoomed ? 1f / zoomed.Zoom : 1f;
+            float halfway = 0.5f * (1f + least);
+            float earlierScale = Mix(halfway, least, along);
+            float laterScale = Mix(1f, halfway, along);
+
+            DetailSpriteVertex Corner(Vector3 at, float across0, float down0)
+            {
+                DetailSpriteVertex one = First(at, across0, down0);
+
+                return second is null
+                    ? one
+                    : one with
+                    {
+                        Blend = one.Blend + DetailSpriteVertex.Dual,
+                        SecondU = Mix(other.U0, other.U1, About(across0, earlierScale)),
+                        SecondV = Mix(other.V0, other.V1, About(down0, earlierScale)),
+                        SecondNextU = Mix(later.U0, later.U1, About(across0, laterScale)),
+                        SecondNextV = Mix(later.V0, later.V1, About(down0, laterScale)),
+                    };
+            }
+
+            static float About(float corner, float scale) => 0.5f + ((corner - 0.5f) * scale);
+
+            DetailSpriteVertex First(Vector3 at, float across0, float down0) =>
                 new(
                     at.X,
                     at.Y,

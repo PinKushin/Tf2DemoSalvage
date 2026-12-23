@@ -301,6 +301,7 @@ public static class ParticleSystems
         into.Rotation[index] = (float)Number(system, "rotation", 0d);
         into.RotationSpeed[index] = (float)Number(system, "rotation_speed", 0d);
         into.Sequence[index] = (int)Number(system, "sequence_number", 0d);
+        into.SecondSequence[index] = (int)Number(system, "sequence_number 1", 0d);
 
         return index;
     }
@@ -396,6 +397,13 @@ public static class ParticleSystems
                         0,
                         (int)one.Number("sequence_min", 0d),
                         (int)one.Number("sequence_max", 0d));
+
+                    break;
+
+                // `C_INIT_RandomSecondSequence`, the same on attribute 13 (B984).
+                case "Sequence Two Random":
+                    into.SecondSequence[index] = ParticleRandom.Whole(
+                        seed, into.Query(), 0, (int)one.Number("sequence_min", 0d), (int)one.Number("sequence_max", 0d));
 
                     break;
 
