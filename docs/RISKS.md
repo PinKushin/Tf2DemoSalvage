@@ -50699,6 +50699,29 @@ All *read* from the SDK.
   had moved was asked of the sum of their origins, which stands still. *Interpolated:* the
   `SURF_NODRAW` face, from no pass drawing one. *Not looked at.*
 
+## B990 — a map's dust, smoke stacks, smoke volumes, rain volumes, sparks and wind are not drawn (2026-12-23) — OPEN
+
+Counted in the entity lumps of the maps TF2 ships (*measured*, maps that place one / how many): `func_dustmotes` 87 / 680, `env_spark` 67 /
+303, `env_wind` 25 / 25, `env_smokestack` 11 / 369, `env_steam` 9 / 22, `func_smokevolume` 8 / 15, `func_precipitation` 4 / 41,
+`func_dustcloud` 2 / 3. No shipped assembly names `CFunc_Dust`, `CSmokeStack`, `CFuncSmokeVolume`, `CSteamJet`, `CPrecipitation` or
+`CEnvWind`. `env_shake` (95 / 190) and what `env_spark` sends were not traced. Ranked 10, 11 and 13 in finding 117, which filed nothing.
+
+## B989 — a sniper's dot is not drawn (2026-12-23) — OPEN
+
+`CSniperDot` (`tf_weapon_sniperrifle.cpp:1587-1661`): a team-colored sprite where his aim ends, its inner size by his charge. In 9 of finding
+117's 10 matches, 3rd in its ranking; no shipped assembly names it.
+
+## B988 — a map's light glows are not drawn (2026-12-23) — OPEN
+
+`env_lightglow` is `CLightGlow` (`c_lightglow.cpp:114-176`), a glow overlay with fade distances. 160 of the 245 maps TF2 ships place 6,141 of
+them, and 8 of finding 117's 10 matches carried them. No shipped assembly names it.
+
+## B987 — what a condition puts on a player is not drawn, the crit glow apart (2026-12-23) — OPEN
+
+`CTFPlayerShared::OnConditionAdded` creates these and nothing here does (finding 117, read there with their lines): flames on a burning
+player, `burningplayer_red`; the speed boost's trail; the teleporter's sparkle after a trip, `player_recent_teleport_red`; the healing
+taunt's ring; the Vaccinator's bubble; the banners' and the Soda Popper's. No shipped assembly holds any of the names.
+
 ## B986 — no effect a map places itself was ever drawn (2026-12-23) — FIXED (branch `fix/b984-particle-functions`)
 
 **Found by the picture B984 asked for**: the cart's explosion at the end of Upward (`demostf-pl_upward_f12-1491354.dem`, tick 45217, entity
