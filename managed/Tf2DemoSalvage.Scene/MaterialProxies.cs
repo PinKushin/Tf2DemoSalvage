@@ -772,6 +772,16 @@ public static class MaterialProxies
             : fallback;
 }
 
+/// <summary>What the übercharge and resist bubble proxies write for one entity (B991); null on an instance is both proxies' 1.</summary>
+/// <param name="InvulnLevel"><c>CProxyInvulnLevel</c> (`c_tf_player.cpp:1772-1819`): 0 while his übercharge wears off, else 1.</param>
+/// <param name="ShieldFalloff"><c>CProxyResistShield</c> (`:2389-2421`), <c>ResistShields.Falloff</c>.</param>
+/// <remarks>A reference for the instance's size budget, as <see cref="GlowTint"/> is.</remarks>
+public sealed record ConditionProxies(float InvulnLevel = 1f, float ShieldFalloff = 1f)
+{
+    /// <summary>An übercharge wearing off.</summary>
+    public static readonly ConditionProxies WearingOff = new(InvulnLevel: 0f);
+}
+
 /// <summary>One of <c>CProxyModelGlowColor</c>'s fixed multipliers (B903); null where it answers white.</summary>
 /// <param name="Red">The red lane.</param>
 /// <param name="Green">The green lane.</param>

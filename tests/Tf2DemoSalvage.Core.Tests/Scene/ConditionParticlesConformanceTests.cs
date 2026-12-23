@@ -256,6 +256,100 @@ public sealed class ConditionParticlesConformanceTests
         client.Running.Count.ShouldBe(made);
     }
 
+    /// <summary>`:14090-14099`: the recorder's own shimmer goes as he runs and comes as he stands.</summary>
+    [Test]
+    public void DataChanged_TheRecorderBonked_ShimmersOnlyStanding()
+    {
+        Client client = new();
+        client.List.LocalPlayer = Player;
+
+        client.Frame(100, Red, [ConditionParticles.Phase], Scout);
+        client.Running.ShouldBe(["warp_version"]);
+        client.Frame(110, Red, [ConditionParticles.Phase], Scout, speed: 200f);
+        client.Running.ShouldBeEmpty();
+        client.Frame(120, Red, [ConditionParticles.Phase], Scout);
+        client.Running.ShouldBe(["warp_version"]);
+    }
+
+    /// <summary>`:3212-3216`: a control stun's stars go at its fade, a second and a half before it ends.</summary>
+    [Test]
+    public void DataChanged_AControlStunPastItsFade_LosesItsStarsBeforeItEnds()
+    {
+        Client client = new();
+
+        client.Frame(100, Red, [PlayerConditions.Stunned], stunFlags: 1 << 1, stunSeconds: 1f, stunParity: 1);
+        client.Frame(160, Red, [PlayerConditions.Stunned], stunFlags: 1 << 1, stunSeconds: 1f, stunParity: 1);
+        client.Running.ShouldBe(["conc_stars"]);
+        client.Frame(170, Red, [PlayerConditions.Stunned], stunFlags: 1 << 1, stunSeconds: 1f, stunParity: 1);
+        client.Running.ShouldBeEmpty();
+    }
+
+    /// <summary>`:5385`: a kart's dash ending takes the speed's lines. `:5456`: a ghost turned back loses everything on him, and may have it again.</summary>
+    [Test]
+    public void DataChanged_ADashOrAGhostEnds_StopsWhatTheyStop()
+    {
+        Client client = new();
+
+        client.Frame(100, Red, [ConditionParticles.SpeedBoost, ConditionParticles.KartDash]);
+        client.Frame(110, Red, [ConditionParticles.SpeedBoost]);
+        client.Running.ShouldBeEmpty();
+
+        client.Frame(120, Red, [PlayerConditions.Burning, PlayerConditions.HalloweenGhostMode]);
+        client.Running.ShouldBe(["burningplayer_red"]);
+        client.Frame(130, Red, [PlayerConditions.Burning]);
+        client.Running.ShouldBeEmpty();
+        client.Frame(140, Red, []);
+        client.Frame(150, Red, [PlayerConditions.Burning]);
+        client.Running.ShouldBe(["burningplayer_red"]);
+    }
+
+    /// <summary>`:14365-14381`: one healed by the damage he does has the healing ring too, in his own color, back after a cloak.</summary>
+    [Test]
+    public void DataChanged_HealedByHisDamage_HasTheRingWhileHeIs()
+    {
+        Client client = new();
+
+        client.Frame(100, Blue, [ConditionParticles.RadiusHealOnDamage]);
+        client.Running.ShouldBe(["medic_healradius_blue_buffed"]);
+        client.Frame(110, Blue, []);
+        client.Running.ShouldBeEmpty();
+    }
+
+    /// <summary>Mannpower: a king's ring while he buffs somebody, unless plagued, and none begun cloaked; a buffed player's in the rules' mode alone.</summary>
+    [TestCase(true, true, "plain", 1)]
+    [TestCase(true, false, "plain", 0)]
+    [TestCase(true, true, "plagued", 0)]
+    [TestCase(true, true, "cloaked", 0)]
+    [TestCase(false, true, "plain", 1)]
+    public void DataChanged_AKing_HasHisRingAsHeBuffs(bool powerups, bool buffing, string how, int rings)
+    {
+        Client client = new();
+        client.List.GameRules = new GameRulesState(0, 0, powerups);
+        List<int> conditions = [ConditionParticles.RuneKing];
+
+        if (how != "plain")
+        {
+            conditions.Add(how == "plagued" ? ConditionParticles.Plague : PlayerConditions.Stealthed);
+        }
+
+        client.Frame(100, Red, conditions, buffing: buffing);
+
+        client.Running.Count(static system => system == "powerup_king_red").ShouldBe(rings);
+    }
+
+    [TestCase(true, 1)]
+    [TestCase(false, 0)]
+    public void DataChanged_BuffedByAKing_HasARingInMannpower(bool powerups, int rings)
+    {
+        Client client = new();
+        client.List.GameRules = new GameRulesState(0, 0, powerups);
+
+        client.Frame(100, Blue, [ConditionParticles.KingBuffed]);
+        client.Running.Count(static system => system == "powerup_king_blue").ShouldBe(rings);
+        client.Frame(110, Blue, []);
+        client.Running.ShouldBeEmpty();
+    }
+
     private sealed class Client
     {
         private static readonly ClientFrameClock Clock = new(1f, 0.1f, 1f);
@@ -288,7 +382,7 @@ public sealed class ConditionParticlesConformanceTests
 
         public void Frame(
             int tick, int team, IReadOnlyCollection<int> conditions, int playerClass = Heavy, int disguiseTeam = 0, int teleporterTeam = 0, int water = 0,
-            int heads = 0, int stunFlags = 0)
+            int heads = 0, int stunFlags = 0, float stunSeconds = 0f, int stunParity = 0, float speed = 0f, bool buffing = false)
         {
             int Word(int word) => conditions.Where(one => one / 32 == word).Aggregate(0, static (bits, one) => bits | (1 << (one % 32)));
 
@@ -312,6 +406,10 @@ public sealed class ConditionParticlesConformanceTests
                     Int(11, "DT_TFPlayerShared", "m_iStunIndex", 0),
                     Of(12, "DT_BaseEntity", "m_vecOrigin", PropertyValue.FromVector(5f, 6f, 7f), SendPropType.Vector),
                     Of(13, "DT_BasePlayer", "m_flMaxspeed", PropertyValue.FromFloat(300f), SendPropType.Float),
+                    Of(14, "DT_TFPlayerShared", "m_flMovementStunTime", PropertyValue.FromFloat(stunSeconds), SendPropType.Float),
+                    Int(15, "DT_TFPlayerShared", "m_iMovementStunParity", stunParity),
+                    Of(16, "DT_LocalPlayerExclusive", "m_vecVelocity[0]", PropertyValue.FromFloat(speed), SendPropType.Float),
+                    Int(17, "DT_TFPlayerShared", "m_bKingRuneBuffActive", buffing ? 1 : 0),
                 ]));
             _made = true;
             List.FrameTick = tick;

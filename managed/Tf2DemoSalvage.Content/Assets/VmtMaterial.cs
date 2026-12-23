@@ -1402,6 +1402,23 @@ public sealed class VmtMaterial
     /// <summary><c>$selfillumfresnel</c> set, as written; whether <c>$selfillum</c> survives the inits beside it is the caller's.</summary>
     public bool HasSelfIllumFresnel => Flag("$selfillumfresnel");
 
+    /// <summary><c>$selfillumfresnelminmaxexp</c>, whose default is 0, 1, 1 (`skin_dx9_helper.cpp:104-107`, B991).</summary>
+    public (float Min, float Max, float Exponent) SelfIllumFresnelMinMaxExp =>
+        Value("$selfillumfresnelminmaxexp") is null ? (0f, 1f, 1f) : Colour("$selfillumfresnelminmaxexp");
+
+    /// <summary>Whether <c>$selfillum</c> survives the shader's init over its base texture (B991).</summary>
+    /// <param name="baseHasAlpha">Whether the base texture carries alpha flags.</param>
+    /// <returns>False where the init clears it.</returns>
+    /// <remarks>
+    /// "No alpha channel in any of the textures? No self illum": the model shader keeps it over a base with none only for a
+    /// Fresnel or a mask of its own (`vertexlitgeneric_dx9_helper.cpp:290-303`, `skin_dx9_helper.cpp:146-160`), and
+    /// LightmappedGeneric never does (`lightmappedgeneric_dx9_helper.cpp:211-218`).
+    /// </remarks>
+    public bool SelfIlluminatesOver(bool baseHasAlpha) =>
+        IsSelfIlluminated &&
+        (baseHasAlpha ||
+            (Shader.StartsWith("VertexLitGeneric", StringComparison.OrdinalIgnoreCase) && (HasSelfIllumFresnel || SelfIllumMask is not null)));
+
     /// <summary>Whether this is a tool material the player never sees.</summary>
     /// <remarks>
     /// A second line of defence behind the surface flags. A map can paint a nodraw-ish material

@@ -263,7 +263,7 @@ public sealed partial class ClientEntityList
     /// <summary>`ToTFPlayer` of a handle resolved.</summary>
     private ClientEntity? PlayerAt(int? index) => Get(index ?? ClientEntity.NoParent) is { IsPlayer: true } player ? player : null;
 
-    /// <summary>The game events a player's body is built again on (`C_TFPlayer::FireGameEvent`, `c_tf_player.cpp:10975-11025`).</summary>
+    /// <summary>The game events a player's body is built again on, and the one his bubble pulses by (`C_TFPlayer::FireGameEvent`, `c_tf_player.cpp:10975-11136`).</summary>
     /// <param name="heard">The event, as its packet is read.</param>
     internal void BodiesHear(SceneGameEvent heard)
     {
@@ -280,6 +280,11 @@ public sealed partial class ClientEntityList
 
             case "hltv_changed_mode" when heard.GetInt("oldmode") == ObserverModes.InEye || heard.GetInt("newmode") == ObserverModes.InEye:
                 DirtyBody(PlayerAt(heard.GetInt("obs_target")));
+                break;
+
+            // `m_flLastResistTime` (`:11129-11136`), which his bubble pulses by.
+            case "damage_resisted":
+                Shields.Resisted(heard.GetInt("entindex"), FrameTick);
                 break;
 
             default:

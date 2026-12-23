@@ -744,6 +744,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
         return (int)MathF.Round(install.AttributeHook(attributeClass, 0f, sources), MidpointRounding.ToEven);
     }
+    /// <summary>`CONTROL_STUN_ANIM_TIME` (`tf_player_shared.h:202`).</summary>
+    internal const float ControlStunAnimTime = 1.5f;
+
     /// <summary>
     /// `CTFPlayerShared::OnDataChanged`'s stun half (`tf_player_shared.cpp:1440-1450`): when the parity moved, the fade and
     /// the end are stamped from this curtime, a control stun's end 1.5 s later (`CONTROL_STUN_ANIM_TIME`,
@@ -758,8 +761,6 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// </remarks>
     internal static void StunDataChanged(ClientEntity player, float curtime)
     {
-        const float ControlStunAnimTime = 1.5f;
-
         // Unsent is the zeroed entity's 0.
         if ((player.OldMovementStunParity ?? 0) == (player.MovementStunParity ?? 0))
         {
@@ -838,7 +839,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         player.ConditionParticles ??= new ConditionParticles();
         player.ConditionParticles.DataChanged(this, player, was, landed, now, disguise != player.SharedDisguise, curtime);
 
-        Shields.DataChanged(this, player, was, now);
+        Shields.DataChanged(this, player, was, now, disguise != player.SharedDisguise);
 
         player.CritGlow ??= new CritBoostGlow();
         player.CritGlow.DataChanged(

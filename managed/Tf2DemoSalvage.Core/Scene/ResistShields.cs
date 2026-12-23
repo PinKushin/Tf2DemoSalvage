@@ -53,20 +53,48 @@ public sealed class ResistShields
     /// <summary>Players in a slot of made ticks, so a bubble made while the last fades is another entity.</summary>
     private const int PlayerSlots = 128, MadeSlots = 1024;
 
+    /// <summary>Whether an entity index is a bubble's: a `C_LocalTempEntity`, a model with no instance whose light is averaged (B676).</summary>
+    /// <param name="entity">The index.</param>
+    /// <returns>True for a bubble's.</returns>
+    public static bool IsShield(int entity) => entity is >= FirstEntityIndex and < FirstEntityIndex + (PlayerSlots * MadeSlots);
+
     private readonly Dictionary<int, ResistShield> _held = [];
     private readonly List<ResistShield> _fading = [];
+
+    /// <summary>`m_flLastResistTime` by player, as the tick his `damage_resisted` was heard.</summary>
+    private readonly Dictionary<int, int> _resisted = [];
+
+    /// <summary>`damage_resisted`: a player's resist took damage.</summary>
+    /// <param name="player">The player.</param>
+    /// <param name="tick">The tick its packet is read at.</param>
+    internal void Resisted(int player, int tick) => _resisted[player] = tick;
+
+    /// <summary>`CProxyResistShield::OnBind`: `RemapValClamped( since, 0, 0.4, 7, -4 )` (`c_tf_player.cpp:2408-2410`).</summary>
+    /// <param name="since">Seconds since he last resisted damage.</param>
+    /// <returns>What `ShieldFalloff` writes.</returns>
+    public static float Falloff(double since) => (float)(7d - (11d * Math.Clamp(since / 0.4d, 0d, 1d)));
 
     /// <summary>`OnConditionAdded` and `OnConditionRemoved`'s bubbles, and a cloak's.</summary>
     /// <param name="list">The client's entities.</param>
     /// <param name="player">The player.</param>
     /// <param name="was">His conditions before the frame's packets.</param>
     /// <param name="now">His conditions after.</param>
-    internal void DataChanged(ClientEntityList list, ClientEntity player, PlayerConditions was, PlayerConditions now)
+    /// <param name="disguised">Whether his disguise's class or team changed.</param>
+    internal void DataChanged(ClientEntityList list, ClientEntity player, PlayerConditions was, PlayerConditions now, bool disguised = false)
     {
+        if (was == now && !disguised)
+        {
+            return;
+        }
+
+        // Each condition in its order, as `SyncConditions` walks them.
         for (int kind = 0; kind < Kinds; kind++)
         {
             Change(UberResist + kind, kind);
+        }
 
+        for (int kind = 0; kind < Kinds; kind++)
+        {
             // A spy's fire immunity shows nothing (`:5144`, `:5159`).
             if (kind != FireResist || player.PlayerClass != LoserState.Spy)
             {
@@ -95,7 +123,9 @@ public sealed class ResistShields
         Plague(list, player, was, now);
 
         // `UpdateSpyStateChange` (`c_tf_player.cpp:10020-10024`).
-        if (now.Has(RuneResist) && _held.TryGetValue(player.Index, out ResistShield worn))
+        bool spyState = disguised || was.Has(PlayerConditions.Disguised) != now.Has(PlayerConditions.Disguised) || was.IsStealthed != now.IsStealthed;
+
+        if (spyState && now.Has(RuneResist) && _held.TryGetValue(player.Index, out ResistShield worn))
         {
             _held[player.Index] = worn with { Skin = TeamSkin(list, player, now) };
         }
@@ -138,7 +168,7 @@ public sealed class ResistShields
             {
                 Remove(list, player, now);
             }
-            else if (list.Get(list.LocalPlayer) is { } recorder && recorder.SharedConditions.Has(ConditionParticles.Plague) && IsEnemy(list, player))
+            else if (list.Get(list.LocalPlayer) is { } recorder && recorder.Conditions.Has(ConditionParticles.Plague) && IsEnemy(list, player))
             {
                 Add(list, player, now, kind: null);
             }
@@ -159,7 +189,7 @@ public sealed class ResistShields
             }
             else
             {
-                Fade(list, carrier);
+                Remove(list, carrier, carrier.Conditions);
             }
         }
     }
@@ -170,6 +200,7 @@ public sealed class ResistShields
     internal void Removed(ClientEntityList list, ClientEntity player)
     {
         Fade(list, player);
+        _resisted.Remove(player.Index);
 
         for (int at = 0; at < _fading.Count; at++)
         {
@@ -200,14 +231,18 @@ public sealed class ResistShields
 
         foreach (ResistShield fading in _fading)
         {
-            int began = fading.Faded!.Value;
-            double gone = (clock.CurTickAt(tick) - clock.CurTickAt(began)) * intervalPerTick;
+            double gone = Since(fading.Faded!.Value);
 
             if (gone < 1d)
             {
                 Put(fading, (byte)(byte.MaxValue * (1d - Math.Max(gone, 0d))));
             }
         }
+
+        double Since(int then) => (clock.CurTickAt(tick) - clock.CurTickAt(then)) * intervalPerTick;
+
+        // One who never resisted has the time an entity is allocated with, 0, which is long ago.
+        double SinceResist(int player) => _resisted.TryGetValue(player, out int then) ? Since(then) : double.MaxValue;
 
         void Put(ResistShield shield, byte alpha)
         {
@@ -233,7 +268,10 @@ public sealed class ResistShields
                     RenderAlpha = alpha,
                     RenderMode = shield.Faded is null ? 0 : TransTexture,
                 },
-                FirstTick: shield.Made));
+                FirstTick: shield.Made,
+
+                // A player gone leaves the proxy its 1 (`:2418`).
+                ShieldFalloff: shield.Left is null ? Falloff(SinceResist(shield.Player)) : 1f));
         }
     }
 

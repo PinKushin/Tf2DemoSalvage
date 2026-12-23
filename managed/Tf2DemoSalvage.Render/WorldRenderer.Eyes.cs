@@ -565,21 +565,20 @@ internal sealed unsafe partial class WorldRenderer
     /// <summary><c>r_glint_alwaysdraw</c> and <c>r_glint_procedural</c> (B725 glint review 1, 2).</summary>
     internal Scene.GlintSwitches Glint { get; set; }
 
-    /// <summary>The face materials whose own cube is 8-bit (<see cref="IsByteCube"/>), so the eye shader reads it through sRGB.</summary>
-    private readonly HashSet<int> _eyeByteCubes = [];
+    /// <summary>The materials whose own cube is 8-bit (<see cref="IsByteCube"/>), which the eye shader reads through sRGB and the others by <see cref="CubeReading"/>.</summary>
+    private readonly HashSet<int> _ownByteCubes = [];
 
     /// <summary>Uploads a face material's extra textures, and compiles the face shaders the first time one loads (B725).</summary>
     /// <param name="device">The device.</param>
     /// <param name="context">The context.</param>
     /// <param name="index">The material's index.</param>
     /// <param name="eye">Its parameters.</param>
-    /// <param name="cube">Its own cube, or null.</param>
     /// <remarks>
     /// **At load, not at the first face drawn**: the engine's shaders are compiled offline and bound by the material's
     /// snapshot when the material is precached; compiling three here at the first eye was a stall mid-playback.
     /// </remarks>
     private void UploadEye(
-        ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, int index, Scene.EyeMaterial eye, Scene.MapCubemap? cube)
+        ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, int index, Scene.EyeMaterial eye)
     {
         EnsureEyeShaders();
 
@@ -589,11 +588,6 @@ internal sealed unsafe partial class WorldRenderer
             eye.AmbientOcclusion is { } occlusion ? Upload(device, context, occlusion) : default,
             eye.Iris is { } iris ? Upload(device, context, iris) : default,
             eye.BumpMap is { } bump ? Upload(device, context, bump, srgb: false) : default);
-
-        if (cube is { } own && IsByteCube(own.Faces))
-        {
-            _eyeByteCubes.Add(index);
-        }
     }
 
     /// <summary>
@@ -625,7 +619,7 @@ internal sealed unsafe partial class WorldRenderer
         }
 
         _eyes.Clear();
-        _eyeByteCubes.Clear();
+        _ownByteCubes.Clear();
     }
 
     private void DisposeEyes()

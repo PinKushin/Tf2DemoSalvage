@@ -311,8 +311,12 @@ public sealed class PhongLocalLightRenderTests
         // N·L is N·R, which is N·V; the rim's exponent is moot with L on R.
         float rim = 255f * facing * 0.5f * MathF.Pow(1f - facing, 4f);
 
+        // Its glow whole: by the angle in the skin shader and whole beside its detail out of it (B991), it would stay in the difference;
+        // whole in both, it hides the diffuse light, which the two shaders wrap differently.
+        MapAssets whole = MapAssets.ForMaterials(
+            [assets.Textures[material]!.Value with { SelfIllumFresnel = null }], ["VertexLitGeneric"], phong: [phong], lightWarps: [assets.LightWarps[material]]);
         (int R, int G, int B) shine = Highlight(
-            target, assets, material, Grazing, [], Neutral, sun: new SunLight(0.5f, 0.5f, 0.5f, -toward.X, -toward.Y, -toward.Z));
+            target, whole, 0, Grazing, [], Neutral, sun: new SunLight(0.5f, 0.5f, 0.5f, -toward.X, -toward.Y, -toward.Z));
 
         TestContext.Out.WriteLine($"fiercesome_fluorescence_1 rim: {shine}, predicted red {rim:0.00}");
 

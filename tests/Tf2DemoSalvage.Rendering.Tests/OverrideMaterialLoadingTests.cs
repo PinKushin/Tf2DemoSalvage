@@ -27,17 +27,17 @@ public sealed class OverrideMaterialLoadingTests
     private static readonly WeakMemo<MapAssets> WithoutTheGame = new();
 
     /// <remarks>
-    /// **Both, by name, rather than a count.** A count of two is satisfied by loading one material
-    /// twice, and the two paths are typed out in one array in the loader — a transposition there
+    /// **Each by name, rather than a count.** A count is satisfied by loading one material
+    /// twice, and the paths are typed out in one array in the loader — a transposition there
     /// would give the right total and the wrong contents.
     /// </remarks>
     [Test]
-    public void OverrideMaterials_AfterALoadFromTheGameArchives_HoldBothVmtsTheEngineNames()
+    public void OverrideMaterials_AfterALoadFromTheGameArchives_HoldEveryVmtTheEngineNames()
     {
         MapAssets assets = MapCache.Load();
 
         assets.OverrideMaterials.Keys.OrderBy(key => key, StringComparer.Ordinal).ShouldBe(
-            [RagdollAppearance.GoldMaterial, RagdollAppearance.IceMaterial]);
+            [Disguise.InvulnerableBlue, Disguise.InvulnerableRed, RagdollAppearance.GoldMaterial, RagdollAppearance.IceMaterial]);
     }
 
     /// <remarks>

@@ -38,6 +38,27 @@ public sealed class InvulnerableSkinConformanceTests
         return new PlayerConditions(bits[0], bits[1], bits[2], bits[3], bits[4]);
     }
 
+    /// <summary>
+    /// The material his weapon and wearables are forced to (B994): his team's, a disguise's to an enemy, and with the hide condition only
+    /// after damage, which a view model does not ask.
+    /// </summary>
+    [TestCase(SceneTeams.Red, 5, false, false, Disguise.InvulnerableRed)]
+    [TestCase(SceneTeams.Blu, 57, false, false, Disguise.InvulnerableBlue)]
+    [TestCase(SceneTeams.Red, 5, true, false, Disguise.InvulnerableBlue)]
+    [TestCase(SceneTeams.Red, 51, false, false, null)]
+    [TestCase(SceneTeams.Red, 51, false, true, Disguise.InvulnerableRed)]
+    [TestCase(SceneTeams.Red, 8, false, true, null)]
+    public void InvulnerableMaterial_AnOwner_IsTheTeamHeIsSeenAs(int team, int condition, bool disguised, bool viewModel, string? material)
+    {
+        ScenePlayer owner = Player(team, Heavy, disguised ? With(condition, PlayerConditions.Disguised) : With(condition)) with
+        {
+            IsEnemy = disguised,
+            DisguiseTeam = SceneTeams.Blu,
+        };
+
+        Disguise.InvulnerableMaterial(owner, curTime: 30f, viewModel).ShouldBe(material);
+    }
+
     private static ScenePlayer Player(int team, int playerClass, PlayerConditions conditions) =>
         new(1, 0f, 0f, 0f, Team: team, Health: 100, PlayerClass: playerClass, Conditions: conditions);
 

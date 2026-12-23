@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Numerics;
 
 using Microsoft.Extensions.Logging;
@@ -172,7 +173,7 @@ public sealed class BurstEffects
     /// <summary>Overhead icon keys sit above all but the econ items': start, icon and player (B765), more than a block of 32 bits holds.</summary>
     private const long OverheadKeys = 1L << 40;
 
-    /// <summary>Crit-boost glow keys sit above the overhead icons': start and player (B903).</summary>
+    /// <summary>Crit-boost glow keys sit above the decapitations': start and player (B903).</summary>
     private const long CritBoostKeys = 12L << 32;
 
     /// <summary>What the client created on an entity itself sits above the glows' (B963).</summary>
@@ -2754,9 +2755,7 @@ public sealed class BurstEffects
         // a long-lived effect. Its point is a placeholder that an undrawn effect never reads.
         bool undrawn = definition is not null && point is null && owner is not null;
 
-        // `m_nSkipRenderControlPoint` (particles_new.cpp:541-571): a view from the entity its point 0 is on does not draw it.
-        bool skipped = dispatch.WhoeverWatches && _frame.FirstPerson && _frame.Followed == dispatch.Entity &&
-            definition?.Parameters.GetValueOrDefault(SkipRenderControlPoint, new DmxValue(DmxAttributeType.Whole, -1d)).Number == 0d;
+        bool skipped = dispatch.WhoeverWatches && _frame.FirstPerson && _frame.Followed is { } eyes && SkipsAView(definition, dispatch, eyes);
 
         if (undrawn)
         {
@@ -2791,6 +2790,19 @@ public sealed class BurstEffects
                 _burstsNow.Add(burst);
             }
         }
+    }
+
+    /// <summary>`m_nSkipRenderControlPoint` (particles_new.cpp:541-571): a view from the entity that point is on does not draw the effect.</summary>
+    private static bool SkipsAView(ParticleSystem? definition, SceneEffectDispatch dispatch, int eyes)
+    {
+        if (definition is null || !definition.Parameters.TryGetValue(SkipRenderControlPoint, out DmxValue skip))
+        {
+            return false;
+        }
+
+        int point = (int)skip.Number;
+
+        return point == 0 ? dispatch.Entity == eyes : dispatch.Points is { } points && points.Contains((point, eyes));
     }
 
     /// <summary>Where an entity with no model, so never posed, stands: its `GetAbsOrigin()` and the axes of its `GetAbsAngles()`.</summary>
@@ -2901,7 +2913,7 @@ public sealed class BurstEffects
             // name gives its number (`particle_parse.cpp:43-51`), whose point is the switch's `default` and is kept up.
             case AttachAbsOriginFollow or AttachWorldOrigin:
                 return _models.AbsOrigin(dispatch.Entity) ??
-                    (_frame.Entities?.Get(dispatch.Entity) is { ParticleSystem: not null } system ? StandsAt(system) : null);
+                    (_frame.Entities?.Get(dispatch.Entity) is { } stands && (stands.ParticleSystem is not null || dispatch.WhoeverWatches) ? StandsAt(stands) : null);
             case AttachRootBoneFollow:
                 return _models.RootBone(dispatch.Entity);
             default:

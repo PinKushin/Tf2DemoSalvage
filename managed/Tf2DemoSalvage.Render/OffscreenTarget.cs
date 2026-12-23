@@ -934,6 +934,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// <param name="glow">The entity's <c>ModelGlowColor</c> multiplier (B903), or null for white.</param>
     /// <param name="alpha">The entity's `GetFxBlend() / 255` (B973).</param>
     /// <param name="modulate">The entity's own color, or null for white (B974).</param>
+    /// <param name="conditions">What its <c>InvulnLevel</c> and <c>ShieldFalloff</c> write (B991), or null for both at 1.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// **The model path is not the world path and the difference has hidden a defect.** Every
@@ -978,7 +979,8 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         IReadOnlyList<StoredPlane>? facePlanes = null,
         (float Red, float Green, float Blue)? glow = null,
         float alpha = 1f,
-        (float Red, float Green, float Blue)? modulate = null)
+        (float Red, float Green, float Blue)? modulate = null,
+        ConditionProxies? conditions = null)
     {
         ArgumentNullException.ThrowIfNull(vertices);
         ArgumentNullException.ThrowIfNull(batches);
@@ -1077,7 +1079,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
                 _context, Posed, model, _world.ModelBatches(Posed), light, sun, bones: bones?.Count ?? 0, bothSides: bothSides,
                 origin: origin, locals: locals, overrideMaterial: overrideMaterial, bakedColours: bakedColours, cloak: cloak,
                 flex: flex, flexRange: flexRange, eyes: eyes, mouth: mouth, weaponSkin: weaponSkin, glow: glow,
-                alpha: alpha, modulate: modulate);
+                alpha: alpha, modulate: modulate, conditions: conditions);
         }
         finally
         {

@@ -15,7 +15,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// **Not here, because it is elsewhere**: the crit glow (<see cref="CritBoostGlow"/>), the overheal's pluses
 /// (<see cref="OverhealEffects"/>), what stands over his head (<see cref="OverheadEffects"/>) and the screen's overlay
 /// (<see cref="ScreenOverlay"/>). *Not built*: the taunt's own effect, which its item names from the watcher's inventory; what only
-/// Mann vs. Machine's bots do (`bot_radio_waves`, no sparkle after a teleport); the karts'.
+/// Mann vs. Machine's bots do (`bot_radio_waves`, no sparkle after a teleport); the karts'; a respawn's end of the Eyelander's eye
+/// (`c_tf_player.cpp:7932`), whose condition his death took already.
 /// </remarks>
 internal sealed class ConditionParticles
 {
@@ -35,7 +36,7 @@ internal sealed class ConditionParticles
     /// <summary>The conditions with a case of their own here, by `ETFCond` (`tf_shareddefs.h:688-822`).</summary>
     internal const int Teleported = 6, FeignDeath = 13, Phase = 14, DemoBuff = 18, RadiusHeal = 20, DefenseBuff = 26, MadMilk = 27, MegaHeal = 28,
         RegenOnDamageBuff = 29, NoHealingDamageBuff = 31, SpeedBoost = 32, DefenseBuffNoCritBlock = 42, DefenseBuffHigh = 45, Sapped = 50,
-        HalloweenBombHead = 53, KartDash = 83, PasstimeInterception = 106, RuneKing = 109, RunePlague = 110, Plague = 112, KingBuffed = 113,
+        HalloweenBombHead = 53, RadiusHealOnDamage = 55, KartDash = 83, PasstimeInterception = 106, RuneKing = 109, RunePlague = 110, Plague = 112, KingBuffed = 113,
         Gas = 123;
 
     /// <summary>`TF_COND_LAST` rounded up to the words that carry them.</summary>
@@ -64,9 +65,10 @@ internal sealed class ConditionParticles
         Player him = new(list, player, landed);
 
         FadeStun(him, curtime);
+        Pulse(him);
         UpdateKing(him);
 
-        for (int condition = 0; condition < Words * PerWord; condition++)
+        for (int condition = 0; was != landed && condition < Words * PerWord; condition++)
         {
             bool has = landed.Has(condition);
 
@@ -190,8 +192,10 @@ internal sealed class ConditionParticles
                 UpdateSpyState(him);
                 break;
 
-            // `:7035`.
+            // `:7029-7036`. The recorder's own runs as he is predicted and not at the sync (`bFirstPrediction`, `:6957`); no condition is
+            // predicted here, so his runs at the sync.
             case PlayerConditions.Stealthed or PlayerConditions.StealthedUserBuff:
+                him.List.Particles.StopParticles(him.Entity.Index, "balloontoss_drip", null, him.List.FrameTick);
                 UpdateSpyState(him);
                 break;
 
@@ -323,13 +327,18 @@ internal sealed class ConditionParticles
 
             // `:5066`, `:6477`: `EndKingBuffRadiusEffect` ends both.
             case RuneKing or KingBuffed:
-                Stop(him, Slot.King);
-                Stop(him, Slot.KingRune);
+                EndKing(him);
                 break;
 
-            // `:5456`: `ParticleProp()->StopEmission()`, everything on him.
+            // `:4543` → `:14265-14270`.
+            case RadiusHealOnDamage:
+                Stop(him, Slot.RadiusHeal);
+                break;
+
+            // `:5456`: `ParticleProp()->StopEmission()`, everything on him. Each handle is null once its effect has faded.
             case PlayerConditions.HalloweenGhostMode:
                 him.List.Particles.StopEmission(him.Entity.Index, him.List.FrameTick);
+                _held.Clear();
                 break;
 
             default:
@@ -425,17 +434,16 @@ internal sealed class ConditionParticles
     }
 
     /// <summary>
-    /// `ConditionThink`'s end of the stars (`:3212-3226`), as he was before the packets: a control stun past its fade, whose end is a
-    /// second and a half on (`CONTROL_STUN_ANIM_TIME`), or a stun that says it has none.
+    /// `ConditionThink`'s end of the stars (`:3212-3226`), once an update as <see cref="Pulse"/>: a control stun past its fade, whose end is
+    /// `CONTROL_STUN_ANIM_TIME` on, or a stun that says it has none.
     /// </summary>
     private void FadeStun(in Player him, float curtime)
     {
-        const float ControlStunAnimTime = 1.5f;
         ClientEntity player = him.Entity;
 
         if (_held.ContainsKey(Slot.Stunned) && player.StunIndex >= 0 &&
             ((player.StunFlags & StunNoEffects) != 0 ||
-                (ClientEntityList.IsControlStunned(player, him.Conditions) && curtime > player.ActiveStun.ExpireTime - ControlStunAnimTime)))
+                (ClientEntityList.IsControlStunned(player, him.Conditions) && curtime > player.ActiveStun.ExpireTime - ClientEntityList.ControlStunAnimTime)))
         {
             Stop(him, Slot.Stunned);
         }
@@ -477,7 +485,15 @@ internal sealed class ConditionParticles
             return;
         }
 
-        if (him.Conditions.Has(KingBuffed))
+        if (!him.Conditions.Has(KingBuffed))
+        {
+            // `else if ( m_pKingBuffRadiusEffect ) EndKingBuffRadiusEffect()`, which ends both.
+            if (_held.ContainsKey(Slot.King))
+            {
+                EndKing(him);
+            }
+        }
+        else
         {
             int? team = him.Entity.Team;
 
@@ -489,22 +505,43 @@ internal sealed class ConditionParticles
 
             Start(him, Slot.King, team == SceneTeams.Red ? "powerup_king_red" : "powerup_king_blue");
         }
-        else
+    }
+
+    /// <summary>`EndKingBuffRadiusEffect` (`:6323-6337`).</summary>
+    private void EndKing(in Player him)
+    {
+        Stop(him, Slot.King);
+        Stop(him, Slot.KingRune);
+    }
+
+    /// <summary>
+    /// `SharedThink`'s rings, `PulseMedicRadiusHeal` and `PulseKingRuneBuff` (`:3167-3168`, `:14365-14381`, `:14387-14457`), which
+    /// `OnPreDataChanged` runs once an update for anybody not predicted (`:1427-1430`).
+    /// </summary>
+    private void Pulse(in Player him)
+    {
+        // One healed by the damage he does (`Heal_Radius`, `:14239`), in his own team's color.
+        if (him.Conditions.Has(RadiusHealOnDamage))
         {
-            Stop(him, Slot.King);
+            Start(him, Slot.RadiusHeal, him.IsRed ? "medic_healradius_red_buffed" : "medic_healradius_blue_buffed");
         }
 
-        if (him.Conditions.Has(RuneKing) && him.Entity.KingRuneBuffActive && !him.Conditions.Has(Plague))
+        if (him.Entity.DeadFlag || him.Conditions.IsStealthed || !him.Conditions.Has(RuneKing))
+        {
+            return;
+        }
+
+        if (him.Entity.KingRuneBuffActive && !him.Conditions.Has(Plague))
         {
             Start(him, Slot.KingRune, him.IsRed ? "powerup_king_red" : "powerup_king_blue");
         }
         else
         {
-            Stop(him, Slot.KingRune);
+            EndKing(him);
         }
     }
 
-    /// <summary>`ClientDemoBuffThink` (`:6507-6517`) and a bonked scout's shimmer (`:14096-14099`), which run between updates.</summary>
+    /// <summary>`ClientDemoBuffThink` (`:6507-6517`), and the recorder's shimmer when bonked, his alone (`:14096-14099`).</summary>
     private void Think(in Player him)
     {
         int heads = him.Entity.Decapitations;
@@ -515,7 +552,7 @@ internal sealed class ConditionParticles
             UpdateEye(him, heads);
         }
 
-        if (him.Conditions.Has(Phase))
+        if (him.IsLocal && him.Conditions.Has(Phase))
         {
             UpdatePhase(him);
         }

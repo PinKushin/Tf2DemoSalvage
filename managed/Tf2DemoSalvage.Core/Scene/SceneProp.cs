@@ -635,6 +635,7 @@ public readonly record struct ScenePose
 /// a new object for a new serial (<c>C_BaseEntity::Init( entnum, iSerialNum )</c>, <c>c_baseentity.cpp:1088</c>), so state
 /// kept per entity index restarts when this changes. Zero for what is not a track — a player, a corpse, a viewmodel.
 /// </param>
+/// <param name="ShieldFalloff">What <c>ShieldFalloff</c> writes for a resist's bubble (B991); null for everything else.</param>
 public sealed record SceneProp(
     int EntityIndex,
     string ModelPath,
@@ -807,7 +808,10 @@ public sealed record SceneProp(
 
     // **What `ValidateModelIndex` chooses among at every draw** (B873 review 6, item 2): resolved by the scene with the
     // drawn frame's vision flags; null for an entity whose model no flag can change.
-    VisionModels? Vision = null);
+    VisionModels? Vision = null,
+
+    // **What `ShieldFalloff` writes for a resist's bubble** (B991), null for everything else (`ResistShields.Falloff`).
+    float? ShieldFalloff = null);
 
 /// <summary>What a prop track's entity was at one moment — the fields an update can change while it stays itself (B548).</summary>
 /// <param name="ModelPath">What <c>m_nModelIndex</c> named.</param>

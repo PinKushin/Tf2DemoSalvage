@@ -85,6 +85,46 @@ public sealed class GlowSceneWiringTests
         Glow(weapon, demoman, Info(recorder: Owner + 1) with { LocalChargeGlow = 0.5f }).ShouldBeNull();
     }
 
+    /// <summary>
+    /// An übercharged player's weapon and wearables reach the instance in his invulnerable material, over the item's own (B994); wearing
+    /// off, the weapon's proxies read 0 and a wearable's, which is no `IHasOwner`, stay 1 (B991).
+    /// </summary>
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void Build_AnUberWearingOff_ReachesHisItems(bool wearable, bool flickers)
+    {
+        EntityModelSet models = new() { Geometry = _ => Frames() };
+        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger());
+        SceneProp item = Gun() with { WeaponState = wearable ? null : 2, TfWearable = wearable };
+        ScenePlayer medic = Player(5) with { Conditions = new PlayerConditions((1 << 5) | (1 << 8), 0, 0, 0, 0) };
+        List<ModelInstance> instances = [];
+
+        scene.Build([medic], [], default);
+        models.ItemMaterial = _ => "its/own.vmt";
+        models.Add([item], _ => Frames());
+        models.Instances([item], instances);
+
+        ModelInstance drawn = instances.ShouldHaveSingleItem();
+        drawn.MaterialOverride.ShouldBe(Disguise.InvulnerableBlue);
+        drawn.Conditions.ShouldBe(flickers ? ConditionProxies.WearingOff : null);
+    }
+
+    /// <summary>A resist's bubble carries its falloff to the instance (B991).</summary>
+    [Test]
+    public void Build_AResistsBubble_CarriesItsFalloff()
+    {
+        EntityModelSet models = new() { Geometry = _ => Frames() };
+        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger());
+        SceneProp bubble = Gun() with { OwnedBy = null, ShieldFalloff = 7f };
+        List<ModelInstance> instances = [];
+
+        scene.Build([Player(12)], [], default);
+        models.Add([bubble], _ => Frames());
+        models.Instances([bubble], instances);
+
+        instances.ShouldHaveSingleItem().Conditions.ShouldBe(new ConditionProxies(ShieldFalloff: 7f));
+    }
+
     private static MomentInfo Info(int? followed = null, int? recorder = null) =>
         new(0d, 0, FirstPerson: false, followed, null, 0.015f, 54f, Recorder: recorder);
 

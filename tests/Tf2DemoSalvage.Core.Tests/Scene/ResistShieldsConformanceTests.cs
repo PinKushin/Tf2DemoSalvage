@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -119,6 +120,35 @@ public sealed class ResistShieldsConformanceTests
         Shown(list, 120).Single().Pose.Skin.ShouldBe(2);
     }
 
+    /// <summary>
+    /// `:5786-5791`, `:5834-5868`: a plagued recorder sees a bubble round the enemy who carries it, whichever of the two comes first, and it
+    /// stays past the plague for a resist of his own.
+    /// </summary>
+    [TestCase(true, false, 0)]
+    [TestCase(false, false, 0)]
+    [TestCase(true, true, 1)]
+    public void DataChanged_ThePlaguesCarrier_HasABubbleToAPlaguedRecorder(bool carrierFirst, bool resists, int left)
+    {
+        (ClientEntityList list, ClientEntity carrier) = Client(Red);
+        ClientEntity recorder = list.Get(Watcher)!;
+        int[] carried = resists ? [110, 58] : [110];
+
+        // Both are received before either's data change runs.
+        carrier.Conditions = Conditions(carried);
+        recorder.Conditions = Conditions([112]);
+
+        foreach (ClientEntity player in (ClientEntity[])(carrierFirst ? [carrier, recorder] : [recorder, carrier]))
+        {
+            Change(list, player, 100, [], ReferenceEquals(player, carrier) ? carried : [112]);
+        }
+
+        Shown(list, 100).Count.ShouldBe(1);
+
+        recorder.Conditions = Conditions([]);
+        Change(list, recorder, 200, [112], []);
+        Shown(list, 300).Count.ShouldBe(left);
+    }
+
     /// <summary>His entity gone, what fades stays where he was.</summary>
     [Test]
     public void Remove_AShieldedPlayer_LeavesTheBubbleToFadeWhereHeWas()
@@ -131,6 +161,25 @@ public sealed class ResistShieldsConformanceTests
         list.Remove(Player);
 
         Shown(list, 210).ShouldHaveSingleItem().Pose.X.ShouldBe(9f);
+    }
+
+    /// <summary>`RemapValClamped( since, 0, 0.4, 7, -4 )` from his last `damage_resisted`; his alone, and at rest before any (B991).</summary>
+    [TestCase(Player, 100, 7f)]
+    [TestCase(Player, 120, 1.5f)]
+    [TestCase(Player, 200, -4f)]
+    [TestCase(Watcher, 100, -4f)]
+    public void BodiesHear_DamageResisted_PulsesHisBubble(int resisted, int tick, float falloff)
+    {
+        const float Fiftieth = 0.01f;
+        (ClientEntityList list, ClientEntity player) = Client(Red);
+
+        Change(list, player, 100, [], [58]);
+        list.BodiesHear(new SceneGameEvent(
+            100, "damage_resisted", new Dictionary<string, object?> { ["entindex"] = resisted }, new Dictionary<int, PlayerInfo>()) { Read = 1 });
+
+        List<SceneProp> props = [];
+        list.Shields.Fill(list, tick, Fiftieth, ClientClock.None, props);
+        props.ShouldHaveSingleItem().ShieldFalloff!.Value.ShouldBe(falloff, 0.0001f);
     }
 
     private static (ClientEntityList List, ClientEntity Player) Client(int team)

@@ -142,6 +142,15 @@ public sealed class TextureProbe : IProbe
         // or blocks read at the wrong stride. Sixteen columns of one character each does.
         Picture(output, first);
 
+        // `TEXTUREFLAGS_ENVMAP`: each face, whose means say which bake and which scale a reflection reads (B991).
+        for (int face = 0; face < 6 && (first.Flags & 0x4000) != 0; face++)
+        {
+            (double red, double green, double blue, double alpha) = Mean(VtfTexture.Decode(bytes, maximumSize: 0, face: face, frame: 0));
+
+            output.WriteLine(string.Create(
+                CultureInfo.InvariantCulture, $"  face {face}: mean R G B A {red:0.0} {green:0.0} {blue:0.0} {alpha:0.0}"));
+        }
+
         if (first.FrameCount <= 1)
         {
             return;

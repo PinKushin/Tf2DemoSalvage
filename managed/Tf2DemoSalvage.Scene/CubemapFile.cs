@@ -32,11 +32,21 @@ public static class CubemapFile
     /// <returns>What was read, or null when neither exists.</returns>
     /// <typeparam name="T">What reading a path gives: its bytes, or its faces.</typeparam>
     public static T? Find<T>(string name, Func<string, T?> find)
+        where T : class =>
+        Find(name, find, Content.Bsp.BspHdr.Enabled);
+
+    /// <summary><see cref="Find{T}(string, Func{string, T})"/> with HDR on or off stated.</summary>
+    /// <param name="name">The texture name.</param>
+    /// <param name="find">Reads a path, or null when it is absent.</param>
+    /// <param name="hdr">Whether the HDR type is not `HDR_TYPE_NONE`.</param>
+    /// <returns>What was read, or null when neither exists.</returns>
+    /// <typeparam name="T">What reading a path gives: its bytes, or its faces.</typeparam>
+    public static T? Find<T>(string name, Func<string, T?> find, bool hdr)
         where T : class
     {
         ArgumentNullException.ThrowIfNull(find);
 
-        foreach (string path in Candidates(name))
+        foreach (string path in Candidates(name, hdr))
         {
             if (find(path) is { } file)
             {
