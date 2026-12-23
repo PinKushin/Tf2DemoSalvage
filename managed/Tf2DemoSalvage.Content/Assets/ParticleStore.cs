@@ -171,6 +171,15 @@ public sealed class ParticleStore
     /// <summary>How long the system has been running, in seconds.</summary>
     public float Age { get; private set; }
 
+    /// <summary>`m_nOperatorRandomSampleOffset` (+0x2748): 17 on for each operator a step has run, so two draw apart (B971).</summary>
+    internal int OperatorDraws { get; set; }
+
+    /// <summary>The strength the running operator is given: how far into or out of its own window the collection is (B971).</summary>
+    internal float Strength { get; set; } = 1f;
+
+    /// <summary>A particle's own draw for the running operator, the same on every step.</summary>
+    internal float OperatorDraw(int index, int entry = 0) => ParticleRandom.Sample(Seed, Id[index], OperatorDraws + entry);
+
     /// <summary>How long the last step was, in seconds — the collection's <c>m_flDt</c>.</summary>
     /// <remarks>
     /// **A trail's length is a SPEED times a time, and under Verlet the speed is <c>(XYZ − PREV_XYZ) / dt</c>.**

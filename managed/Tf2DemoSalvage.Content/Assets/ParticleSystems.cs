@@ -46,6 +46,9 @@ public sealed record ParticleFunction(
             ? value.Vector
             : otherwise;
 
+    /// <summary>When it runs (B971), read once: every step asks.</summary>
+    public OperatorWindow Window { get; } = OperatorWindow.Of(Parameters);
+
     /// <summary>A declared string, or null.</summary>
     /// <param name="named">The attribute name.</param>
     /// <returns>The value, or null when absent.</returns>
@@ -91,6 +94,9 @@ public sealed record ParticleSystem(
     /// beam is made of particles a path constraint holds between the gun and its patient. `Movement Basic` applies them.
     /// </remarks>
     public IReadOnlyList<ParticleFunction> Constraints { get; init; } = [];
+
+    /// <summary>What pushes particles as they move — the definition's `forces` array, which `Movement Basic` sums (B971).</summary>
+    public IReadOnlyList<ParticleFunction> Forces { get; init; } = [];
 }
 
 /// <summary>
@@ -182,6 +188,7 @@ public static class ParticleSystems
                 ParticleParameterDictionary.Of(element.Attributes))
             {
                 Constraints = Functions(elements, element, "constraints"),
+                Forces = Functions(elements, element, "forces"),
             };
         }
 
@@ -252,6 +259,11 @@ public static class ParticleSystems
 
     /// <summary>Adds one particle with the definition's constant attributes and no initializer run yet.</summary>
     /// <returns>Its index, or -1 at <c>max_particles</c>.</returns>
+    /// <remarks>
+    /// `CParticleCollection::Init` (`particles.obj`) fills each attribute's constant from the definition: `radius` "5", `rotation` "0"
+    /// as it stands, unconverted, `sequence_number` "0", and `color` "255 255 255 255", its alpha the particle's. **Blue is given
+    /// GREEN's byte**: <c>+0x1e9</c> is stored at both <c>+0x130</c> and <c>+0x140</c>. A Valve bug, reproduced (B971).
+    /// </remarks>
     internal static int Birth(ParticleSystem system, ParticleStore into, Vector3 at, float lives, float? born)
     {
         if (into.Count >= MaxParticles(system))
@@ -261,7 +273,16 @@ public static class ParticleSystems
 
         int index = into.Add(at, lives, born);
 
-        into.Resize(index, (float)Number(system, "radius", 1d));
+        into.Resize(index, (float)Number(system, "radius", 5d));
+
+        Vector4 color = system.Parameters.TryGetValue("color", out DmxValue stated) && stated.Type is DmxAttributeType.Colour
+            ? stated.Vector
+            : White;
+
+        into.Tint[index] = new Vector3(color.X, color.Y, color.Y);
+        into.Alpha[index] = color.W / 255f;
+        into.Rotation[index] = (float)Number(system, "rotation", 0d);
+        into.Sequence[index] = (int)Number(system, "sequence_number", 0d);
 
         return index;
     }
@@ -365,10 +386,8 @@ public static class ParticleSystems
                 // our own.
                 // `C_INIT_RandomLifeTime`: one `RandomFloatExp` with `lifetime_random_exponent` (B495).
                 case "Lifetime Random":
-                    float least = (float)one.Number("lifetime_min", into.Lifetime[index]);
-
                     into.Lifetime[index] = DrawExp(
-                        into, least, (float)one.Number("lifetime_max", least), (float)one.Number("lifetime_random_exponent", 1d));
+                        into, (float)one.Number("lifetime_min", 0d), (float)one.Number("lifetime_max", 0d), (float)one.Number("lifetime_random_exponent", 1d));
 
                     break;
 
@@ -382,8 +401,8 @@ public static class ParticleSystems
                 // (`builtin_initializers.obj`, B495): a single `m_nRandomQueryCount++` entry multiplies all three channel
                 // spans. This was carried as *interpolated* until that read. Its tint-from-lighting blend is not built.
                 case "Color Random":
-                    Vector4 from = one.Vector("color1", new Vector4(255f, 255f, 255f, 255f));
-                    Vector4 to = one.Vector("color2", from);
+                    Vector4 from = one.Vector("color1", White);
+                    Vector4 to = one.Vector("color2", White);
 
                     float along = ParticleRandom.Sample(seed, into.Query(), 0);
 
@@ -400,10 +419,8 @@ public static class ParticleSystems
                 // 96..128, which is 0.38..0.50 — and every particle was spawning at 1.0, more than
                 // twice as opaque as the effect declares.
                 case "Alpha Random":
-                    float dimmest = (float)one.Number("alpha_min", 255d);
-
                     into.Alpha[index] = DrawExp(
-                        into, dimmest, (float)one.Number("alpha_max", dimmest), (float)one.Number("alpha_random_exponent", 1d)) / 255f;
+                        into, (float)one.Number("alpha_min", 255d), (float)one.Number("alpha_max", 255d), (float)one.Number("alpha_random_exponent", 1d)) / 255f;
 
                     into.AlphaAtBirth[index] = into.Alpha[index];
 
@@ -415,10 +432,8 @@ public static class ParticleSystems
                 // which on an additive material reads as a string of large yellow blobs down the
                 // trail where the engine draws a small flame at the rocket.
                 case "Radius Random":
-                    float smallest = (float)one.Number("radius_min", 1d);
-
                     into.Resize(index, DrawExp(
-                        into, smallest, (float)one.Number("radius_max", smallest), (float)one.Number("radius_random_exponent", 1d)));
+                        into, (float)one.Number("radius_min", 1d), (float)one.Number("radius_max", 1d), (float)one.Number("radius_random_exponent", 1d)));
 
                     break;
 
@@ -439,14 +454,13 @@ public static class ParticleSystems
                 // and the conversion belongs where the file's own unit is known.
                 case "Rotation Random":
                     float initial = (float)one.Number("rotation_initial", 0d);
-                    float turnedLeast = (float)one.Number("rotation_offset_min", 0d);
 
                     // `CGeneralRandomRotation`: one `RandomFloatExp` with `rotation_random_exponent`, plus the initial (B495).
                     into.Rotation[index] = float.DegreesToRadians(
                         DrawExp(
                             into,
-                            turnedLeast,
-                            (float)one.Number("rotation_offset_max", turnedLeast),
+                            (float)one.Number("rotation_offset_min", 0d),
+                            (float)one.Number("rotation_offset_max", 360d),
                             (float)one.Number("rotation_random_exponent", 1d)) + initial);
 
                     break;
@@ -491,7 +505,7 @@ public static class ParticleSystems
 
                     break;
 
-                case "remap initial scalar":
+                case "Remap Initial Scalar":
                     RemapInitial(one, into, index);
                     break;
 
@@ -499,7 +513,7 @@ public static class ParticleSystems
                     AlongPath(one, into, index, points is { Count: > 0 } ? points : [point]);
                     break;
 
-                case "move particles between 2 control points":
+                case "Move Particles Between 2 Control Points":
                     MoveBetween(one, into, index, ControlPoint(point, points, (int)one.Number("end control point", 1d)), seconds);
                     break;
 
@@ -627,7 +641,7 @@ public static class ParticleSystems
             : Vector3.UnitZ;
 
         float least = (float)one.Number("distance_min", 0d);
-        float most = (float)one.Number("distance_max", least);
+        float most = (float)one.Number("distance_max", 0d);
 
         Vector3 offset = outward * (least + (radius * (most - least)));
 
@@ -656,7 +670,7 @@ public static class ParticleSystems
             : 0f;
 
         Vector4 localLeast = one.Vector("speed_in_local_coordinate_system_min", default);
-        Vector4 localMost = one.Vector("speed_in_local_coordinate_system_max", localLeast);
+        Vector4 localMost = one.Vector("speed_in_local_coordinate_system_max", default);
 
         // **Three draws, one per axis** (B495): `RandomFloat( m_nRandomQueryCount++, … )` three times over the local speed's
         // three bounds. This port drew once for all three before that read.
@@ -804,7 +818,7 @@ public static class ParticleSystems
         ParticleFunction one, ParticleStore into, int index, IReadOnlyList<ParticleControlPoint> points)
     {
         int seed = into.Seed;
-        (Vector3 start, Vector3 mid, Vector3 end) = PathConstraint.PathValues(one, points, seed);
+        (Vector3 start, Vector3 mid, Vector3 end) = PathConstraint.PathValues(one, points, seed, "bulge");
 
         // **Four entries for two queries** (B495): `t` reads the first query; the jitter is a `RandomVector` on the second,
         // which reads that entry and the two after it — the second jitter entry is the third query's, and so on.
@@ -824,16 +838,19 @@ public static class ParticleSystems
         into.Previous[index] = into.Position[index];
     }
 
-    /// <summary>Control point <paramref name="number"/>, or the origin when it is unset.</summary>
+    /// <summary>`color` when a file states none.</summary>
+    private static readonly Vector4 White = new(255f, 255f, 255f, 255f);
+
+    /// <summary>Control point <paramref name="number"/>, or the origin when it is unset; a negative one is 0, as `InitParams` clamps it.</summary>
     private static ParticleControlPoint ControlPoint(
         ParticleControlPoint zero, IReadOnlyList<ParticleControlPoint>? points, int number)
     {
-        if (number == 0)
+        if (number <= 0)
         {
             return zero;
         }
 
-        return points is not null && number > 0 && number < points.Count
+        return points is not null && number < points.Count
             ? points[number]
             : ParticleControlPoint.Unset;
     }
@@ -897,7 +914,7 @@ public static class ParticleSystems
             functions.Add(new ParticleFunction(
                 element.Attributes.TryGetValue("functionName", out DmxValue named) &&
                     named.Text is { Length: > 0 } function
-                    ? function
+                    ? ParticleFunctionNames.Registered(function)
                     : string.Empty,
                 element.Name,
 

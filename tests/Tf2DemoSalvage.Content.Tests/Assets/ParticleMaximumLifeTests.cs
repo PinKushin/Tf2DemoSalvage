@@ -36,20 +36,20 @@ public sealed class ParticleMaximumLifeTests
     }
 
     /// <remarks>
-    /// **`Lifetime Random` mirrored exactly** (`ParticleSystems`, `C_INIT_RandomLifeTime`): `lifetime_min` defaults to the
-    /// lifetime as it stands and `lifetime_max` to `lifetime_min`, and the draw lies between the two either way round.
+    /// **`Lifetime Random` mirrored exactly** (`ParticleSystems`, `C_INIT_RandomLifeTime`): both bounds default to 0 (its unpack
+    /// table, B971), whatever life an earlier initializer gave, and the draw lies between the two either way round.
     /// </remarks>
     [Test]
     public void MaximumLife_LifetimeRandomDefaults_AreThoseTheInitializerReads()
     {
-        ParticleEffect.MaximumLife(WithLifetime(("lifetime_min", 3d)), null).ShouldBe(2d + 3d + 8d, 1e-6, "no max: the max is the min");
+        ParticleEffect.MaximumLife(WithLifetime(("lifetime_min", 3d)), null).ShouldBe(2d + 3d + 8d, 1e-6, "no max: from 3 down to 0");
         ParticleEffect.MaximumLife(WithLifetime(("lifetime_min", 4d), ("lifetime_max", 2d)), null)
             .ShouldBe(2d + 4d + 8d, 1e-6, "max below min: the larger bounds the draw");
-        ParticleEffect.MaximumLife(WithLifetime(), null).ShouldBe(2d + 1d + 8d, 1e-6, "no keys: the default lifetime stands");
+        ParticleEffect.MaximumLife(WithLifetime(), null).ShouldBe(2d + 0d + 8d, 1e-6, "no keys: a life of 0");
     }
 
     [Test]
-    public void MaximumLife_LifetimeRandomWithNoKeysAfterLifetimeFromSequence_KeepsTheSequenceLife()
+    public void MaximumLife_LifetimeRandomWithNoKeysAfterLifetimeFromSequence_IsNoLife()
     {
         ParticleSystem flame = Timed(2d) with
         {
@@ -64,7 +64,7 @@ public sealed class ParticleMaximumLifeTests
         };
         IReadOnlyList<SheetSequence> sheet = [new SheetSequence(0, false, 50f, [])];
 
-        ParticleEffect.MaximumLife(flame, null, _ => sheet).ShouldBe(2d + 5d + 8d, 1e-6);
+        ParticleEffect.MaximumLife(flame, null, _ => sheet).ShouldBe(2d + 0d + 8d, 1e-6);
     }
 
     /// <remarks>
@@ -75,9 +75,9 @@ public sealed class ParticleMaximumLifeTests
     [Test]
     public void MaximumLife_LifetimeWritersWithoutABound_AreUnboundedAndOthersAreNot()
     {
-        ParticleEffect.MaximumLife(Initialized("move particles between 2 control points"), null).ShouldBe(double.PositiveInfinity);
-        ParticleEffect.MaximumLife(Initialized("remap initial scalar", ("output field", 1d)), null).ShouldBe(double.PositiveInfinity);
-        ParticleEffect.MaximumLife(Initialized("remap initial scalar", ("output field", 3d)), null)
+        ParticleEffect.MaximumLife(Initialized("Move Particles Between 2 Control Points"), null).ShouldBe(double.PositiveInfinity);
+        ParticleEffect.MaximumLife(Initialized("Remap Initial Scalar", ("output field", 1d)), null).ShouldBe(double.PositiveInfinity);
+        ParticleEffect.MaximumLife(Initialized("Remap Initial Scalar", ("output field", 3d)), null)
             .ShouldBe(2d + 0.5d + 8d, 1e-6, "the control: remapping the radius leaves the life bounded");
     }
 
@@ -172,7 +172,6 @@ public sealed class ParticleMaximumLifeTests
     /// </remarks>
     [TestCase("Lifespan Decay", true)]
     [TestCase("Alpha Fade and Decay", true)]
-    [TestCase("lifespan_decay", true, TestName = "MaximumLife_AKillerNotImplemented_IsBoundedByTheReapStandingInForIt")]
     [TestCase("Cull when crossing plane", true)]
     [TestCase("Cull Random", true)]
     [TestCase("Cull relative to model", true)]

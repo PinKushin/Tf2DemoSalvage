@@ -1158,7 +1158,7 @@ public sealed class ParticleBurstTests
             {
                 ["num_to_emit"] = new(DmxAttributeType.Whole, 1d),
             })],
-            Initializers: [new ParticleFunction("move particles between 2 control points", "move", new Dictionary<string, DmxValue>(StringComparer.Ordinal)
+            Initializers: [new ParticleFunction("Move Particles Between 2 Control Points", "move", new Dictionary<string, DmxValue>(StringComparer.Ordinal)
             {
                 ["minimum speed"] = new(DmxAttributeType.Real, 1000d),
                 ["maximum speed"] = new(DmxAttributeType.Real, 1000d),

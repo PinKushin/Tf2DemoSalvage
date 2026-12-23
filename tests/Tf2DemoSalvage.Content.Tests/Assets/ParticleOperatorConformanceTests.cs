@@ -10,12 +10,8 @@ namespace Tf2DemoSalvage.Content.Tests.Assets;
 /// The particle operators, and what each assertion is grounded in (B373).
 /// </summary>
 /// <remarks>
-/// **These pin the DECLARED behaviour, not visual parity with TF2.** The operator implementations
-/// are absent from the SDK, so what can be asserted here is that a particle does what its
-/// parameters say — the integrator is the one Valve's header names, a fade runs over the fraction
-/// its parameter gives, an absent parameter takes the documented default. What CANNOT be asserted
-/// without a capture of the same effect in TF2 is that the result looks like the engine's, and
-/// `docs/RISKS.md` B373 says so rather than letting a green suite imply it.
+/// **Each pins what a routine of `particles.lib` does**, worked by hand. A parameter's NAME is the one thing these cannot check: a test
+/// writes the name the operator reads. `Step_EveryFunctionTheFilesUse_AsksOnlyForAttributesTheyState` checks those (B971).
 /// </remarks>
 [TestFixture]
 public sealed class ParticleOperatorConformanceTests
@@ -118,25 +114,276 @@ public sealed class ParticleOperatorConformanceTests
         particles.LifetimeOf(0).ShouldBe(10f);
     }
 
-    [Test]
-    public void AlphaFadeOut_HalfwayThroughItsFadeWindow_IsHalfTransparent()
+    /// <remarks>
+    /// **`C_OP_FadeOut::Operate`** (`builtin_particle_ops.obj`, B971), a life of 4 and an own alpha of 0.8, worked by hand. The
+    /// attribute names are the unpack table's and the files': spaces, not underscores. Smoothstep at ¼ is 0.15625, so 0.8 · 0.84375;
+    /// the bias ¼ there is 0.25 / ( 2 · 0.75 + 1 ) = 0.1, so 0.8 · 0.9. *The controls*: before the fade begins the alpha is left as
+    /// it was, at 0.3, and with nothing stated the fade is the last quarter.
+    /// </remarks>
+    /// <param name="age">The particle's age.</param>
+    /// <param name="time">Both fade times, or null for none stated.</param>
+    /// <param name="proportional">`proportional 0/1`.</param>
+    /// <param name="ease">`ease in and out`.</param>
+    /// <param name="bias">`fade bias`.</param>
+    /// <param name="alpha">The alpha it leaves.</param>
+    [TestCase(1.9f, 0.5d, 1d, 1d, 0.5d, 0.3f)]
+    [TestCase(2.5f, 0.5d, 1d, 1d, 0.5d, 0.675f)]
+    [TestCase(2.5f, 0.5d, 1d, 0d, 0.25d, 0.72f)]
+    [TestCase(2.5f, 0.5d, 1d, 0d, 0d, 0.6f)]
+    [TestCase(3f, 2d, 0d, 0d, 0.5d, 0.4f)]
+    [TestCase(2.9f, null, 1d, 1d, 0.5d, 0.3f)]
+    [TestCase(3.5f, null, 1d, 1d, 0.5d, 0.4f)]
+    public void AlphaFadeOut_AtAnAge_IsTheEnginesFadeOfItsOwnAlpha(
+        float age, double? time, double proportional, double ease, double bias, float alpha)
     {
-        // `fade_out_time_max` is a FRACTION of the life, so a fade of 0.5 begins halfway through.
-        // Asserted at three-quarters, where a linear fade is exactly half faded.
-        ParticleStore particles = new();
-
-        particles.Add(Vector3.Zero, lives: 4f);
-        particles.Tick(3f);
-
+        ParticleStore particles = Faded(age);
         Dictionary<string, DmxValue> fade = new(StringComparer.Ordinal)
         {
-            ["fade_out_time_max"] = new DmxValue(DmxAttributeType.Real, 0.5d),
+            ["proportional 0/1"] = new DmxValue(DmxAttributeType.Boolean, proportional),
+            ["ease in and out"] = new DmxValue(DmxAttributeType.Boolean, ease),
+            ["fade bias"] = new DmxValue(DmxAttributeType.Real, bias),
         };
+
+        if (time is { } stated)
+        {
+            fade["fade out time min"] = new DmxValue(DmxAttributeType.Real, stated);
+            fade["fade out time max"] = new DmxValue(DmxAttributeType.Real, stated);
+        }
 
         Step(particles, "Alpha Fade Out Random", fade, seconds: 0f, previous: null);
 
-        particles.AlphaOf(0).ShouldBe(0.5f, 0.0001d);
+        // Two reciprocals of twelve bits each (`RCPPS`).
+        particles.AlphaOf(0).ShouldBe(alpha, 0.002d);
     }
+
+    /// <remarks>
+    /// **`C_OP_FadeIn::Operate`** (B971), as above: up from 0 to its own alpha and not to 1. The curve exponent 2 at half way is
+    /// 0.25. *The controls*: past the fade the alpha is left at 0.3, and with nothing stated the fade is the first quarter.
+    /// </remarks>
+    /// <param name="age">The particle's age.</param>
+    /// <param name="time">Both fade times, or null for none stated.</param>
+    /// <param name="proportional">`proportional 0/1`.</param>
+    /// <param name="curve">`fade in curve exponent`.</param>
+    /// <param name="alpha">The alpha it leaves.</param>
+    [TestCase(2.1f, 0.5d, 1d, 0d, 0.3f)]
+    [TestCase(0.5f, 0.5d, 1d, 0d, 0.125f)]
+    [TestCase(1f, 2d, 0d, 0d, 0.4f)]
+    [TestCase(1f, 0.5d, 1d, 2d, 0.2f)]
+    [TestCase(1.1f, null, 1d, 0d, 0.3f)]
+    [TestCase(0.5f, null, 1d, 0d, 0.4f)]
+    public void AlphaFadeIn_AtAnAge_IsTheEnginesFadeOfItsOwnAlpha(float age, double? time, double proportional, double curve, float alpha)
+    {
+        ParticleStore particles = Faded(age);
+        Dictionary<string, DmxValue> fade = new(StringComparer.Ordinal)
+        {
+            ["proportional 0/1"] = new DmxValue(DmxAttributeType.Boolean, proportional),
+            ["fade in curve exponent"] = new DmxValue(DmxAttributeType.Real, curve),
+        };
+
+        if (time is { } stated)
+        {
+            fade["fade in time min"] = new DmxValue(DmxAttributeType.Real, stated);
+            fade["fade in time max"] = new DmxValue(DmxAttributeType.Real, stated);
+        }
+
+        Step(particles, "Alpha Fade In Random", fade, seconds: 0f, previous: null);
+
+        particles.AlphaOf(0).ShouldBe(alpha, 0.0005d);
+    }
+
+    /// <summary>A fade's time is the particle's own draw between the two bounds, the running operator's, the same every step (B971).</summary>
+    [Test]
+    public void AlphaFadeOut_WithARange_DrawsItsTimeByTheOperatorsPlaceInTheStep()
+    {
+        const int place = 34;
+        float time = 0.2f + (0.6f * ParticleRandom.Sample(0, 0, place));
+        ParticleStore particles = Faded(3.6f);
+        particles.OperatorDraws = place;
+        float through = (0.9f - (1f - time)) / time;
+
+        Step(
+            particles,
+            "Alpha Fade Out Random",
+            new Dictionary<string, DmxValue>(StringComparer.Ordinal)
+            {
+                ["fade out time min"] = new DmxValue(DmxAttributeType.Real, 0.2d),
+                ["fade out time max"] = new DmxValue(DmxAttributeType.Real, 0.8d),
+                ["ease in and out"] = new DmxValue(DmxAttributeType.Boolean, 0d),
+            },
+            seconds: 0f,
+            previous: null);
+
+        particles.AlphaOf(0).ShouldBe(0.8f * (1f - through), 0.002d);
+    }
+
+    /// <summary>One particle of life 4, its own alpha 0.8 and its present one 0.3, at an age.</summary>
+    private static ParticleStore Faded(float age)
+    {
+        ParticleStore particles = new();
+        particles.Add(Vector3.Zero, lives: 4f);
+        particles.AlphaAtBirth[0] = 0.8f;
+        particles.Alpha[0] = 0.3f;
+        particles.Tick(age);
+
+        return particles;
+    }
+
+    /// <remarks>
+    /// **`C_OP_ColorInterpolate::Operate`** (B971): nothing when the two times are equal, and eased when `ease_in_and_out` is not
+    /// stated. From 200 to 0 at a quarter: eased 200 · 0.84375, straight 200 · 0.75.
+    /// </remarks>
+    /// <param name="start">`fade_start_time`.</param>
+    /// <param name="end">`fade_end_time`.</param>
+    /// <param name="ease">`ease_in_and_out`, or null for unstated.</param>
+    /// <param name="red">The red it leaves.</param>
+    [TestCase(0d, 1d, null, 168.75f)]
+    [TestCase(0d, 1d, 0d, 150f)]
+    [TestCase(0.1d, 0.1d, null, 200f)]
+    public void ColorFade_AQuarterThrough_IsTheEnginesColor(double start, double end, double? ease, float red)
+    {
+        ParticleStore particles = Faded(1f);
+        particles.Tint[0] = particles.TintAtBirth[0] = new Vector3(200f, 0f, 0f);
+        Dictionary<string, DmxValue> fade = new(StringComparer.Ordinal)
+        {
+            ["color_fade"] = new DmxValue(DmxAttributeType.Colour, Vector: new Vector4(0f, 0f, 0f, 255f)),
+            ["fade_start_time"] = new DmxValue(DmxAttributeType.Real, start),
+            ["fade_end_time"] = new DmxValue(DmxAttributeType.Real, end),
+        };
+
+        if (ease is { } stated)
+        {
+            fade["ease_in_and_out"] = new DmxValue(DmxAttributeType.Boolean, stated);
+        }
+
+        Step(particles, "Color Fade", fade, seconds: 0f, previous: null);
+
+        particles.Tint[0].X.ShouldBe(red, 0.01f);
+    }
+
+    /// <remarks>
+    /// `CheckIfOperatorShouldRun` and `FadeInOut` (`particles.obj`, B971), each line of them: shut before its start and past its end,
+    /// ramped at both ends, open for good with no end, and with a period the clock a fraction of it that starts again.
+    /// </remarks>
+    [TestCase(0f, 0f, 0f, 0f, 0f, 5f, 1f)]
+    [TestCase(1f, 1f, 0f, 0f, 0f, 0.9f, 0f)]
+    [TestCase(1f, 1f, 0f, 0f, 0f, 1f, 1f)]
+    [TestCase(1f, 3f, 0f, 0f, 0f, 1.5f, 0.25f)]
+    [TestCase(0f, 0f, 2f, 4f, 0f, 3.5f, 0.25f)]
+    [TestCase(0f, 0f, 2f, 4f, 0f, 4.1f, 0f)]
+    [TestCase(0f, 0f, 0.5f, 0.5f, 0f, 0.5f, 1f)]
+    [TestCase(0.5f, 0.5f, 0f, 0f, 4f, 9f, 0f)]
+    [TestCase(0.5f, 0.5f, 0f, 0f, 4f, 11f, 1f)]
+    public void Strength_AtATime_IsTheEnginesWindow(
+        float startIn, float endIn, float startOut, float endOut, float period, float time, float strength) =>
+        new OperatorWindow(startIn, endIn, startOut, endOut, period).Strength(time).ShouldBe(strength, 1e-5f);
+
+    /// <remarks>
+    /// **The definition's own constants are what a particle is born with** (`CParticleCollection::Init`, B971), and its blue is its
+    /// GREEN: one byte stored in two channels. *The control*: a definition stating none is white, opaque and of radius 5.
+    /// </remarks>
+    [Test]
+    public void Spawn_WithNoInitializer_TakesTheDefinitionsConstants()
+    {
+        ParticleStore stated = Born(new Dictionary<string, DmxValue>(StringComparer.Ordinal)
+        {
+            ["radius"] = new DmxValue(DmxAttributeType.Real, 3d),
+            ["color"] = new DmxValue(DmxAttributeType.Colour, Vector: new Vector4(10f, 20f, 30f, 51f)),
+            ["rotation"] = new DmxValue(DmxAttributeType.Real, 2d),
+            ["sequence_number"] = new DmxValue(DmxAttributeType.Whole, 4d),
+        });
+        ParticleStore plain = Born(None);
+
+        (stated.RadiusOf(0), stated.Tint[0], stated.AlphaAtBirth[0], stated.RotationOf(0), stated.SequenceOf(0))
+            .ShouldBe((3f, new Vector3(10f, 20f, 20f), 0.2f, 2f, 4));
+        (plain.RadiusOf(0), plain.Tint[0], plain.AlphaOf(0)).ShouldBe((5f, new Vector3(255f, 255f, 255f), 1f));
+
+        static ParticleStore Born(IReadOnlyDictionary<string, DmxValue> parameters)
+        {
+            ParticleStore store = new();
+            ParticleSystems.Spawn(Of([], parameters: parameters), store, ParticleControlPoint.Unset, 1f, 1f / 66f);
+
+            return store;
+        }
+    }
+
+    /// <remarks>
+    /// **An operator outside its window does not run, one inside runs at its strength, and each that runs moves the next one's draws
+    /// 17 on**, built here or not (`Simulate`, B971). The fade's time is drawn, so its alpha says which entry it read.
+    /// </remarks>
+    /// <param name="before">The operator listed first.</param>
+    /// <param name="start">Its `operator start fadein`.</param>
+    /// <param name="place">The entry the fade then draws.</param>
+    [TestCase("Movement Basic", 0d, 17)]
+    [TestCase("Rotation Basic", 0d, 17)]
+    [TestCase("Movement Basic", 9d, 0)]
+    [TestCase("Set Control Point To Player", 0d, 0)]
+    public void Step_AnOperatorBeforeADrawingOne_MovesItsDrawWhenItRuns(string before, double start, int place)
+    {
+        ParticleFunction first = new(before, before, new Dictionary<string, DmxValue>(StringComparer.Ordinal)
+        {
+            ["operator start fadein"] = new DmxValue(DmxAttributeType.Real, start),
+            ["operator end fadein"] = new DmxValue(DmxAttributeType.Real, start),
+        });
+        ParticleFunction fade = new("Alpha Fade In Random", "fade", new Dictionary<string, DmxValue>(StringComparer.Ordinal)
+        {
+            ["fade in time min"] = new DmxValue(DmxAttributeType.Real, 2d),
+            ["fade in time max"] = new DmxValue(DmxAttributeType.Real, 4d),
+            ["proportional 0/1"] = new DmxValue(DmxAttributeType.Boolean, 0d),
+            ["fade in curve exponent"] = new DmxValue(DmxAttributeType.Real, 1d),
+        });
+        const int seed = 7;
+        ParticleEffect effect = new(
+            Of([first, fade], new Dictionary<string, DmxValue>(StringComparer.Ordinal)
+            {
+                ["initial_particles"] = new DmxValue(DmxAttributeType.Whole, 1d),
+            }),
+            seed: seed);
+
+        effect.Step(ParticleControlPoint.Unset, 0.1f);
+
+        float time = 2f + (2f * ParticleRandom.Sample(effect.Particles.Seed, effect.Particles.IdOf(0), place));
+        effect.Particles.AlphaOf(0).ShouldBe(0.1f / time, 0.0002d);
+    }
+
+    /// <summary>An emitter outside its window emits nothing (`Simulate`, B971).</summary>
+    /// <param name="start">Its `operator start fadein`.</param>
+    /// <param name="made">The particles after a tenth of a second at 100 a second.</param>
+    [TestCase(0d, 10)]
+    [TestCase(1d, 0)]
+    public void Step_AnEmitterOutsideItsWindow_EmitsNothing(double start, int made)
+    {
+        ParticleSystem system = Of([]) with
+        {
+            Emitters =
+            [
+                new ParticleFunction("emit_continuously", "emit", new Dictionary<string, DmxValue>(StringComparer.Ordinal)
+                {
+                    ["emission_rate"] = new DmxValue(DmxAttributeType.Real, 100d),
+                    ["operator start fadein"] = new DmxValue(DmxAttributeType.Real, start),
+                }),
+            ],
+        };
+        ParticleEffect effect = new(system);
+
+        effect.Step(ParticleControlPoint.Unset, 0.1001f);
+
+        effect.Particles.Count.ShouldBe(made);
+    }
+
+    private static ParticleSystem Of(IReadOnlyList<ParticleFunction> operators, IReadOnlyDictionary<string, DmxValue>? parameters = null) =>
+        new("test", [], [], operators, [], [], parameters ?? None);
+
+    /// <summary>A file's old or differently cased name is found by its registered one (`ParseOperators`, B971).</summary>
+    /// <param name="stated">The file's name.</param>
+    /// <param name="registered">The operator's.</param>
+    [TestCase("alpha_fade", "Alpha Fade and Decay")]
+    [TestCase("ALPHA_FADE", "Alpha Fade and Decay")]
+    [TestCase("lifetime from sequence", "Lifetime From Sequence")]
+    [TestCase("move particles between 2 control points", "Move Particles Between 2 Control Points")]
+    [TestCase("movement basic", "Movement Basic")]
+    [TestCase("not an operator", "not an operator")]
+    public void Registered_AStatedName_IsTheOperatorsOwn(string stated, string registered) =>
+        ParticleFunctionNames.Registered(stated).ShouldBe(registered);
 
     [Test]
     public void RadiusScale_WithNeitherScaleDeclared_LeavesTheRadiusAlone()
