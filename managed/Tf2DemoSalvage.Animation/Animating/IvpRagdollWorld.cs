@@ -56,8 +56,9 @@ public sealed class IvpRagdollWorld
 
     private readonly IvpRandom _random = new();
 
-    /// <summary>The fixed-step byte <c>+0xcf</c>, set by the constructor and cleared by the first frame of another length.</summary>
     private readonly VphysicsAnomalyManager _anomalies;
+
+    /// <summary>The fixed-step byte <c>+0xcf</c>, set by the constructor and cleared by the first frame of another length.</summary>
     private bool _fixedStep = true;
     private readonly Dictionary<IvpRigidBody, (IvpRagdoll Ragdoll, int Element)> _owners = [];
     private readonly Dictionary<IvpCollisionObject, int> _contents = [];
@@ -1370,9 +1371,10 @@ public sealed class IvpRagdoll
 
         if (free == 0)
         {
-            // No free axis: the axes in their own order, and a cone of a tenth of a radian (`FUN_1800393d0`'s first branch).
+            // No free axis: the axes in their own order, a cone of a tenth of a radian and nothing else open, whatever angle the file
+            // shut them at (`FUN_1800393d0`'s first branch).
             (primary, narrower, wider) = (0, 1, 2);
-            limits[wider] = new IvpAxisLimit(-WeldedCone, WeldedCone);
+            limits = [default, default, new IvpAxisLimit(-WeldedCone, WeldedCone)];
         }
 
         return new IvpRagdollJoint

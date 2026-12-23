@@ -546,6 +546,33 @@ public sealed class CorpsePhysicsWiringTests
     }
 
     /// <remarks>
+    /// **The blow, then the velocity** (`RagdollCreate` then `RagdollApplyAnimationAsVelocity`, `ragdoll.cpp:115`, `:121`), each held to
+    /// 2,000 in/s: 40,000 kg·in/s through ten kilos is held to 2,000, and 300 back leaves 1,700. The other way round the velocity is
+    /// swallowed and 2,000 is left.
+    /// </remarks>
+    [Test]
+    public void Instances_ABlowPastTheLimitAgainstTheVelocity_KeepsTheVelocitysShare()
+    {
+        SceneProp corpse = Corpse() with { FirstTick = 66, Force = (40000f, 0f, 0f), ForceBone = 0, RagdollVelocity = (-300f, 0f, 0f) };
+        EntityModelSet models = new() { Geometry = _ => Frames() };
+        models.Corpses.CreateWorld = interval => new IvpRagdollWorld(interval, Vector3.Zero, new VphysicsSurfaceProps([]));
+        List<SceneProp> drawn = [corpse];
+        models.Add(drawn, _ => Frames());
+
+        float before = 0f;
+        float now = 0f;
+
+        for (int tick = 66; tick <= 66 + 11; tick++)
+        {
+            models.CurrentTick = tick;
+            models.Instances(drawn, [], seconds: tick / 66d);
+            (before, now) = (now, models.Corpses.Roots[corpse.EntityIndex].X);
+        }
+
+        ((now - before) * 66f).ShouldBe(1700f, 40f, "a little is lost to the air");
+    }
+
+    /// <remarks>
     /// **Bounds first, then the settle check, in the one update** (`ragdoll.cpp:194-218`). A corpse drifting thirty inches a second
     /// moves less than an inch a step, so `CheckSettleStationaryRagdoll` forces it to sleep five seconds after its death — and
     /// IVP, which sees it move, never froze it. The update that slept it had already set the cube, and the next `Simulate` takes it

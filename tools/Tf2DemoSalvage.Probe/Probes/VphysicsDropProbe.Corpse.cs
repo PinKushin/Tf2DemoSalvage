@@ -271,7 +271,7 @@ public sealed partial class VphysicsDropProbe
                 output.WriteLine(string.Create(
                     CultureInfo.InvariantCulture,
                     $"  body {index,2}  v dll ({CoreFloat(core, 0x140):0.000} {CoreFloat(core, 0x144):0.000} {CoreFloat(core, 0x148):0.000}) port ({x:0.000} {y:0.000} {z:0.000})  " +
-                    $"w dll ({CoreFloat(core, 0x130):0.000} {CoreFloat(core, 0x134):0.000} {CoreFloat(core, 0x138):0.000}) port ({spin.X:0.000} {spin.Y:0.000} {spin.Z:0.000})"));
+                    $"w dll ({CoreFloat(core, 0x130):0.000} {CoreFloat(core, 0x134):0.000} {CoreFloat(core, 0x138):0.000}) port ({spin.X:0.000} {spin.Y:0.000} {spin.Z:0.000})  impacts {ragdoll.World.Simulation.Environment.Impacts} contacts {ragdoll.Contacts}"));
             }
 
             root = index == 0 ? position : root;
@@ -504,6 +504,11 @@ public sealed partial class VphysicsDropProbe
                     if (firstData != secondData || firstData == 0)
                     {
                         return 1;
+                    }
+
+                    if (Environment.GetEnvironmentVariable("TF2VPHYSICS_PROBE_TRACE_JOINTS") is not null)
+                    {
+                        Console.WriteLine($"penetration dll {bodies.IndexOf(first)}-{bodies.IndexOf(second)}");
                     }
 
                     VCall<HandleTripleDelegate>(group(), 6)(group(), first, second);

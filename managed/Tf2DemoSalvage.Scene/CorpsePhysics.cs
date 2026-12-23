@@ -706,7 +706,9 @@ public sealed class CorpsePhysics
                 ragdoll = IvpRagdoll.Create(_world!, corpse.Ragdoll, start);
 
                 // **The killing blow, applied at creation exactly as `RagdollCreate` does** (B58), staged so it lands on the first
-                // step — and before the inherited velocity, `CRagdoll::Init`'s order (`ragdoll.cpp:113-119`): each push ends in a limit.
+                // step — and before the inherited velocity, `CRagdoll::Init`'s order (`ragdoll.cpp:115`, `:121`): each push ends in a limit.
+                _blows.Remove(corpse.EntityIndex);
+
                 if (corpse.Force is { } blow)
                 {
                     ragdoll.Kill(new Vector3(blow.X, blow.Y, blow.Z), corpse.ForceBone ?? -1);

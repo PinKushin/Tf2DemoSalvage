@@ -82,7 +82,9 @@ public sealed partial class EntityModelSet
             {
                 // **No ragdoll until the death animation is over, and then one from its last frame, at rest**
                 // (`C_TFRagdoll::FrameAdvance`, `c_tf_player.cpp:1035-1058`, B978): the killing blow and the velocity were
-                // zeroed when the animation was chosen (`:847-848`).
+                // zeroed when the animation was chosen (`:847-848`). The limbs' own motion over the last tenth of a second is none
+                // either: `GetRagdollInitBoneArrays` poses the corpse twice at one `m_flCycle`, which a client-animated entity
+                // leaves out of interpolation (`EXCLUDE_AUTO_INTERPOLATE`, `c_baseanimating.cpp:892-896`).
                 if (DeathEnds(prop, death.Seconds) is not { } ends)
                 {
                     Unhook(animating);

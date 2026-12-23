@@ -241,7 +241,7 @@ public sealed partial class EntityModelSet
     /// <summary>`m_flCycle` of a corpse playing its death animation (`FrameAdvance`, `c_baseanimating.cpp:5492-5546`): one once it is over.</summary>
     private float DeathCycle(SceneProp prop, float lasts) =>
         prop.FirstTick is { } died && DeathEnds(prop, lasts) is null
-            ? Math.Clamp((float)((Corpses.Clock.CurTickAt(CurrentTick) - Corpses.Clock.CurTickAt(died)) * IntervalPerTick / lasts), 0f, 1f)
+            ? Math.Clamp((float)((Corpses.Clock.HighestCurTickBetween(died, CurrentTick) - Corpses.Clock.CurTickAt(died)) * IntervalPerTick / lasts), 0f, 1f)
             : 1f;
 
     /// <summary>The frame's first per-entity pass: forgets what an earlier occupant left, and sets each corpse's sequence.</summary>

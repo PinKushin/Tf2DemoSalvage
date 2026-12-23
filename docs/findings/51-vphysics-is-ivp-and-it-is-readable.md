@@ -7112,8 +7112,8 @@ if (cVar6 == '\0') {                                          // nothing moves a
 }
 ```
 
-A TF2 ragdoll's three axes all have a nonzero range, so `cVar6` is **3** and it takes the branch
-that writes all three blocks — the table above. The `±0.1` is the degenerate fallback for a joint
+A TF2 ragdoll's three axes all have a nonzero range (*wrong for its knees and elbows, B981*), so `cVar6` is **3** and it takes the branch
+that writes all three blocks, which 2 takes too (`if ((cVar5 != 2) && (cVar5 != 3)) return 1;`) — the table above. The `±0.1` is the degenerate fallback for a joint
 welded shut on every axis.
 
 **And the fork at the top of `FUN_18000eac0` is a HINGE test, which a ragdoll fails.**
@@ -8608,13 +8608,12 @@ own brushes, and steps the port beside it. `sweep` turns one joint at a time abo
 
 *Measured*, a heavy on `pl_upward` whose headshot animation has ended: the DLL's fastest limb was at 317 in/s after one step and
 the body settled where it lay. The port's was at 1,980 and the body was thrown over a balcony. Turned one joint at a
-time, 24 ways each, not one of its 15 joints answered as the DLL's did. After the corrections below all 360 steps agree to 0.02
-radians a second, and the whole corpse stays within 0.04 inch of the DLL's for the first 25 steps and within 0.7 for the four
-seconds after. A corpse
-on the edge of a drop parts from it sooner, as two chaotic runs do. *Left over and not run down*: about 0.003 inch a step on the
-first spine body of the whole corpse, which no single joint shows.
+time, 24 ways each, not one of its 15 joints answered as the DLL's did. After the corrections below all 360 steps agree to 0.001
+radians a second, and the whole corpse is where the DLL's is to the thousandth of an inch until it has landed, 25 steps on. *Left
+over*: once it lies on the ground the two part, by an inch on that heavy and by up to six on one limb of a scout, and a corpse on
+the edge of a drop falls its own way (B983).
 
-**What was wrong, five things, and four of them were said here to be read:**
+**What was wrong, six things, and five of them were said here to be read:**
 
 1. **`FUN_180037890` does convert.** Its last twenty instructions (`180037b01`..`180037b58`) replace the two swings' angles with what
    they are compared with: the cone's bounds become `cos( half range )` and `100.0`, the narrower swing's `−sin( hi )` and
@@ -8629,7 +8628,13 @@ first spine body of the whole corpse, which no single joint shows.
 5. **A joint with one free axis is a HINGE**, which this document found and then said a ragdoll never is. Every TF2 knee and elbow
    declares two ranges of `0 0`. `FUN_18000cc20` → `FUN_18000e090` makes it the constraint of table `1800eea20`.
 
-The swing is also solved before the cone (`FUN_180036e10` hands over `+0xe8`, then `+0xcc`).
+6. **A corpse's parts are one unit in the order its joints name them, from the last** (`FUN_180074a30` over the group's list, which
+   `FUN_18003c5d0` fills with each joint's parent before its child, each once). The order is who is woken first, and so who is named
+   first in a pair; ours was the other way round, and a spin of one step a second, given to the first one way and the second the
+   other, showed it as 0.003 inch a step on a spine.
+
+The swing is also solved before the cone (`FUN_180036e10` hands over `+0xe8`, then `+0xcc`). The twist's `atan2` is a three-term
+polynomial, a few millionths of a radian out and not the *"about seven digits"* said above; it is ported as it is.
 
 ### The hinge — `FUN_18003a270`, slots 3 and 4 `FUN_18003a740` and `FUN_18003b570`
 
@@ -8681,4 +8686,4 @@ number above measured against the DLL called in process.*
 `ApplyForceOffset` is `FUN_18001a8b0` → `FUN_180076a90`: the arm crossed with the impulse in the world, **then turned into the core's
 own axes** before the inverse inertia. The port left it in the world's, which is right only for a body standing upright. And
 `ApplyForceCenter`, `ApplyForceOffset` and `AddVelocity` each end in the speed limit of `FUN_180076710`, so a blow is held to 2,000
-in/s before the inherited velocity is added to it; `CRagdoll::Init` applies them in that order (`game/client/ragdoll.cpp:113-119`).
+in/s before the inherited velocity is added to it; `CRagdoll::Init` applies them in that order (`game/client/ragdoll.cpp:115`, `:121`).

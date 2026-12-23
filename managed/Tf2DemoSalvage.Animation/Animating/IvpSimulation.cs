@@ -346,10 +346,16 @@ public sealed class IvpSimulation
         IvpConstraintController controller = new(group);
         IvpSimulationUnit? into = null;
 
-        foreach (IvpJoint joint in group.Joints)
+        // `FUN_180074a30`: the group's movable cores, each once, LAST FIRST, every unit into the first met. The order is the unit's from
+        // then on, and so which part of a corpse is woken first and named first in the pairs that wake makes (B981).
+        List<IvpRigidBody> cores = group.Cores();
+
+        for (int index = cores.Count - 1; index >= 0; index--)
         {
-            into = Join(joint.BodyA, controller, into);
-            into = Join(joint.BodyB, controller, into);
+            if (!cores[index].Immovable)
+            {
+                into = Join(cores[index], controller, into);
+            }
         }
 
         return into ?? throw new InvalidOperationException("A constraint group with no joints has no unit to file on.");
@@ -360,9 +366,6 @@ public sealed class IvpSimulation
         IvpSimulationUnit unit = core.Unit
             ?? throw new InvalidOperationException("A joint names a body this simulation does not hold.");
 
-        // `FUN_1800748b0` appends without checking, and the rebuild finds the controller's entry rather than making a second, so
-        // a body named by two joints of one group carries the controller twice and the entry holds it twice. That is the
-        // engine's own shape; a de-duplicating guard here was this port's invention and is gone.
         core.Controllers.Add(controller);
 
         if (into is null)

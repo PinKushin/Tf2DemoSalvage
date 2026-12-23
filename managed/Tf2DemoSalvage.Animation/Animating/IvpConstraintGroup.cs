@@ -241,23 +241,38 @@ public sealed class IvpConstraintGroup
         ArgumentNullException.ThrowIfNull(first);
         ArgumentNullException.ThrowIfNull(second);
 
-        if (_penetrations.Count < MostPenetrations && Holds(first.Core) && Holds(second.Core))
+        _cores ??= Cores();
+
+        if (_penetrations.Count < MostPenetrations &&
+            first.Core is { } firstCore && _cores.Contains(firstCore) && second.Core is { } secondCore && _cores.Contains(secondCore))
         {
             _penetrations.Add((first, second));
         }
     }
 
-    private bool Holds(IvpRigidBody? core)
+    /// <summary>The bodies a pair is looked for in, taken once at the first pair: a corpse's joints do not change.</summary>
+    private List<IvpRigidBody>? _cores;
+
+    /// <summary>The group's bodies, each joint's attached one before its reference one — the lists at <c>+0x40</c> and <c>+0x18</c>, <c>FUN_18003c5d0</c>.</summary>
+    /// <returns>A new list.</returns>
+    internal List<IvpRigidBody> Cores()
     {
+        List<IvpRigidBody> cores = [];
+
         foreach (IvpJoint joint in Joints)
         {
-            if (ReferenceEquals(joint.BodyA, core) || ReferenceEquals(joint.BodyB, core))
+            if (!cores.Contains(joint.BodyB))
             {
-                return true;
+                cores.Add(joint.BodyB);
+            }
+
+            if (!cores.Contains(joint.BodyA))
+            {
+                cores.Add(joint.BodyA);
             }
         }
 
-        return false;
+        return cores;
     }
 
     /// <summary>The remembered pairs pushed apart — the tail of <c>FUN_18003c780</c> (B979).</summary>
@@ -272,24 +287,9 @@ public sealed class IvpConstraintGroup
     /// </remarks>
     private void PartPenetrations()
     {
-        if (_penetrations.Count == 0 || Environment is not { } environment)
+        if (_penetrations.Count == 0 || Environment is not { } environment || _cores is not { } cores)
         {
             return;
-        }
-
-        List<IvpRigidBody> cores = [];
-
-        foreach (IvpJoint joint in Joints)
-        {
-            if (!cores.Contains(joint.BodyB))
-            {
-                cores.Add(joint.BodyB);
-            }
-
-            if (!cores.Contains(joint.BodyA))
-            {
-                cores.Add(joint.BodyA);
-            }
         }
 
         float mass = 0f;

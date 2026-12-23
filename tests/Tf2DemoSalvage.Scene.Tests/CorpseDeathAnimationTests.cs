@@ -54,13 +54,16 @@ public sealed class CorpseDeathAnimationTests
         };
     }
 
-    private static void Draw(EntityModelSet models, int tick)
+    private static List<ModelInstance> Draw(EntityModelSet models, int tick)
     {
         List<SceneProp> drawn = [Corpse()];
+        List<ModelInstance> instances = [];
         models.Add(drawn, Frames);
         models.CurrentTick = tick;
         models.Occupy(drawn);
-        models.Instances(drawn, [], seconds: tick * (double)models.IntervalPerTick);
+        models.Instances(drawn, instances, seconds: tick * (double)models.IntervalPerTick);
+
+        return instances;
     }
 
     [Test]
@@ -90,9 +93,49 @@ public sealed class CorpseDeathAnimationTests
         Draw(models, Limp + 10);
         models.Corpses.Roots.ShouldContainKey(9, "the control: it had become a ragdoll");
 
-        Draw(models, Limp - 10);
+        float[] limp = [.. Draw(models, Limp + 40)[0].Bones![0]];
+        float[] rewound = [.. Draw(models, Limp - 10)[0].Bones![0]];
         models.Corpses.Count.ShouldBe(0);
         models.Corpses.Roots.ShouldNotContainKey(9);
+
+        rewound.ShouldBe(Draw(new EntityModelSet { Geometry = Frames }, Limp - 10)[0].Bones![0], "the bones playing to here gives");
+        rewound.ShouldNotBe(limp, "the control: the ragdoll's were elsewhere");
+    }
+
+    /// <summary>The first `net_Tick` at 100 and a slam of 25 ticks back at a tick after it.</summary>
+    private static ClientClock SlammedBackAt(int tick)
+    {
+        ClientClock clock = new();
+        clock.Note(100, 1100);
+        clock.Note(tick, 1000 + tick - 25);
+
+        return clock;
+    }
+
+    /// <remarks>
+    /// **A slam back holds the animation and does not turn it back** (`FrameAdvance` returns without restamping while curtime is behind
+    /// its stamp, `c_baseanimating.cpp:5480-5485`): slammed 25 back at age 20, it stands at 20 until curtime passes it and ends 25 ticks
+    /// late. **And a corpse gone limp stays limp**: a slam after the end leaves the end where it was.
+    /// </remarks>
+    [TestCase(120, 130d, null)]
+    [TestCase(120, 190d, null)]
+    [TestCase(120, 191d, 191)]
+    [TestCase(170, 171d, 166)]
+    public void EndsAt_AcrossASlamBack_CountsFromTheHighestTheClockReached(int slam, double tick, int? ends) =>
+        RagdollDeath.EndsAt(100, 1f, 1f / 66f, SlammedBackAt(slam), tick).ShouldBe(ends);
+
+    [TestCase(130, 20f)]
+    [TestCase(150, 25f)]
+    public void Occupy_AcrossASlamBack_HoldsTheAnimationUntilTheClockPassesIt(int tick, float age)
+    {
+        EntityModelSet models = new() { Geometry = Frames, CurrentTick = tick };
+        models.Corpses.Clock = SlammedBackAt(120);
+        List<SceneProp> drawn = [Corpse() with { FirstTick = 100 }];
+        models.Add(drawn, Frames);
+
+        models.Occupy(drawn);
+
+        drawn[0].Pose.Cycle.ShouldBe(age / 66f, 1e-4f);
     }
 
     [TestCase(Death, 0f)]

@@ -104,7 +104,10 @@ public static class RagdollDeath
         System.ArgumentNullException.ThrowIfNull(clock);
 
         double born = clock.CurTickAt(firstTick);
-        bool Over(double at) => (clock.CurTickAt(at) - born) * intervalPerTick >= lasts;
+
+        // The highest it has reached: across a slam back the cycle stands and does not go back (`:5480-5485`), and a corpse that went
+        // limp stays limp, `m_bRagdollOn` being set for good.
+        bool Over(double at) => (clock.HighestCurTickBetween(firstTick, at) - born) * intervalPerTick >= lasts;
 
         if (!Over(tick))
         {

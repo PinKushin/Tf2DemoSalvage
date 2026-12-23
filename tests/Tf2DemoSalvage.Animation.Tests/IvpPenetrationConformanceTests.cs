@@ -149,6 +149,59 @@ public sealed class IvpPenetrationConformanceTests
         light.Core.PendingVelocity.X.ShouldBe(-size, 1e-4f, "and forgotten");
     }
 
+    /// <remarks>**Four pairs are remembered and a fifth is dropped**: five parts in a row, each overlapping the hub.</remarks>
+    [Test]
+    public void SolvePenetration_AFifthPair_IsDropped()
+    {
+        VphysicsAnomalyManager manager = Manager();
+        IvpCollisionObject hub = Subject((0d, 0d, 0d), mass: 1f);
+        IvpConstraintGroup group = new() { Environment = Environment(manager) };
+        List<IvpCollisionObject> parts = [];
+
+        for (int index = 0; index < 5; index++)
+        {
+            parts.Add(Subject((2d + index, 0d, 0d)));
+            group.Joints.Add(Loose(parts[index], hub));
+        }
+
+        foreach (IvpCollisionObject part in parts)
+        {
+            group.SolvePenetration(hub, part);
+        }
+
+        group.SolveOverStep((float)Step, 66f);
+
+        parts[3].Core!.PendingVelocity.X.ShouldBeGreaterThan(1f, "the control: the fourth");
+        parts[4].Core!.PendingVelocity.X.ShouldBe(0f);
+    }
+
+    /// <remarks>
+    /// **The client sends two parts of one corpse to its group and leaves every other pair to IVP** (`physics.cpp:304-329`): two
+    /// corpses, or a corpse and the world, are not one ragdoll.
+    /// </remarks>
+    [Test]
+    public void ShouldSolvePenetration_OnlyTwoPartsOfOneRagdoll_GoToItsGroup()
+    {
+        IvpRagdollWorld world = new(1f / 66f, Vector3.Zero, new VphysicsSurfaceProps([]));
+        IvpRagdoll corpse = IvpRagdollTests.Pair(world);
+        IvpRagdoll other = IvpRagdollTests.Pair(world);
+        Dictionary<IvpRigidBody, IvpRagdoll> owners = new() { [corpse.Bodies[0]] = corpse, [corpse.Bodies[1]] = corpse, [other.Bodies[1]] = other };
+        ClientCollisionEvent client = new(owners.GetValueOrDefault);
+        IvpCollisionObject root = new() { Core = corpse.Bodies[0] };
+        IvpCollisionObject child = new() { Core = corpse.Bodies[1] };
+        corpse.Bodies[0].UnitState = 1;
+        corpse.Bodies[1].UnitState = 1;
+
+        client.ShouldSolvePenetration(root, new IvpCollisionObject { Core = other.Bodies[1] }).ShouldBeTrue("two corpses");
+        client.ShouldSolvePenetration(root, Subject((0d, 0d, 0d), immovable: true)).ShouldBeTrue("the world");
+        corpse.Joints!.SolveOverStep(1f / 66f, 66f);
+        corpse.Bodies[1].PendingAngularVelocity.X.ShouldBe(0f, "the control: neither reached the group");
+
+        client.ShouldSolvePenetration(root, child).ShouldBeFalse();
+        corpse.Joints.SolveOverStep(1f / 66f, 66f);
+        corpse.Bodies[1].PendingAngularVelocity.X.ShouldNotBe(0f, "parted by the group, the binary's own spin on it");
+    }
+
     /// <remarks>
     /// **The wiring**: a body made with its center inside a static slab is thrown up out of it on the first step, where it used to fall
     /// through. Two feet of slab, the body a tenth of a metre high in its upper half; four steps of gravity up less two down is two.

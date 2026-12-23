@@ -54,7 +54,7 @@ public sealed class IvpCorpseStepDifferentialTests
         ragdoll.PoseHook.ShouldBeSameAs(ragdoll.PoseHook);
         world.Simulation.Environment.Impacts.ShouldBeGreaterThan(0, $"the control: the corpse struck the floor; root at {ragdoll.State()[0].Position}");
         // Taken again for B979-B981, which changed what a corpse's joints and its killing blow do on purpose; 1606571577950495611 before.
-        hash.ShouldBe(16521099015046389662UL, "the poses' bits as they were before the allocation work");
+        hash.ShouldBe(13990636786805883143UL, "the poses' bits as they were before the allocation work");
     }
 
     /// <summary>The bytes the loop's non-physics work allocates over <paramref name="ticks"/> ticks: State() and the hash.</summary>

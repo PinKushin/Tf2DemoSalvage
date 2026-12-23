@@ -114,8 +114,44 @@ public sealed class IvpRagdollConstraint
         // engine spells it out as `a.z*m.y − a.y*m.z`, which is the NEGATED `a × m`.
         (float X, float Y, float Z) perpendicular = Normalise(Cross(bisector, widerA));
 
-        Twist.Angle = -MathF.Atan2(
+        Twist.Angle = -Atan2(
             Dot(widerB, perpendicular), Dot(widerB, Cross(perpendicular, bisector)));
+    }
+
+    /// <summary>The twist's own arctangent, a three-term polynomial — one lane of <c>FUN_180036b80</c>.</summary>
+    /// <param name="y">The numerator.</param>
+    /// <param name="x">The denominator.</param>
+    /// <returns>The angle, a few millionths of a radian from the true one.</returns>
+    /// <remarks>
+    /// The smaller of the ratio and the diagonal's own is what the polynomial takes, so its argument never passes 0.41. A hinge's
+    /// angle is the C library's `atan2f`, not this.
+    /// </remarks>
+    internal static float Atan2(float y, float x)
+    {
+        float up = MathF.Abs(y);
+        float along = MathF.Abs(x);
+        bool steep = along < up;
+        float longest = steep ? up : along;
+        float shortest = steep ? along : up;
+        float ratio = longest > FloatEpsilon ? shortest / longest : 0f;
+        float diagonal = (up - along) / (along + up);
+        bool near = longest > FloatEpsilon && MathF.Abs(diagonal) < ratio;
+        float z = near ? diagonal : ratio;
+        float square = z * z;
+        float angle = ((((square * 0.16591105f) - 0.33080792f) * square) + 0.9999531f) * z;
+
+        if (near)
+        {
+            angle += MathF.PI / 4f;
+        }
+        else if (steep)
+        {
+            angle = (MathF.PI / 2f) - angle;
+        }
+
+        angle = (y < 0f) != (x < 0f) ? -angle : angle;
+
+        return x < 0f ? angle + MathF.CopySign(MathF.PI, y) : angle;
     }
 
     /// <summary>Builds a joint's three limits from the degree ranges a <c>.phy</c> declares.</summary>

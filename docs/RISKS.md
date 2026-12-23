@@ -50695,6 +50695,19 @@ All *read* from the SDK.
   had moved was asked of the sum of their origins, which stands still. *Interpolated:* the
   `SURF_NODRAW` face, from no pass drawing one. *Not looked at.*
 
+## B983 — a corpse on the ground parts from the DLL's (2026-12-23) — OPEN
+
+*Measured* with `vphysics-drop corpse` after B981: the two agree to the thousandth of an inch until the corpse lands, then lie up to
+an inch apart (a heavy), up to six on one limb (a scout), both at rest within the same second. Not run down: which contact first
+answers differently. The brushes are the same; the port's world also holds the map's other two brush objects, which a corpse passes.
+
+## B982 — a new corpse's speed is the one on the wire, not its player's (2026-12-23) — OPEN
+
+`CRagdoll::Init` gives each limb the motion between two poses, `boneDt` apart (`ragdoll.cpp:121`, `c_baseanimating.cpp:4775`): the
+living player's, 0.05 seconds apart. We give every limb `m_vecRagdollVelocity`. Stated at `IvpRagdoll.Inherit` since corpses had
+physics and never filed. A player's own cycle is left out of that second pose (`EXCLUDE_AUTO_INTERPOLATE`), so what is missed is
+his interpolated path and his layers, not his run. A corpse whose death animation ended has none of it: both poses are the same.
+
 ## B981 — a ragdoll's joints bent the wrong way, and its knees were not hinges (2026-12-23) — FIXED (branch `fix/b977-vtf-formats`)
 
 Every corpse, since corpses had joints. Found when B978 let a death animation end: the body it left was thrown across the map.
@@ -50704,9 +50717,9 @@ answered as the DLL's did. Five faults, what was read and what was measured: fin
 - **What it looked like**: a joint of uneven range was open on the side it should be shut, the cone pushed at any bend unless its
   range was wide, and a knee or elbow fought every pose that was not straight. B306's *"thats contorted as hell"* had one cause
   found then, which axis is the twist; these are the rest.
-- Every joint now moves as the DLL's does, and a settled corpse lies within 0.7 inch of it.
+- Every joint now moves as the DLL's does, and a corpse falls where the DLL's falls to the thousandth of an inch, until it lands
+  (B983).
 - *Gone with it*: a second joint solver that nothing but tests ran, and that carried the misreadings.
-- *Left over*: about 0.003 inch a step on one spine body, seen only with the whole corpse.
 
 ## B980 — the killing blow spun a body about the wrong axis (2026-12-23) — FIXED (branch `fix/b977-vtf-formats`)
 

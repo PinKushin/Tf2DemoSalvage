@@ -145,6 +145,22 @@ public sealed class IvpRagdollConstraintConformanceTests
     }
 
     /// <remarks>
+    /// **The twist's arctangent is the engine's polynomial and not the true one** (`FUN_180036b80`), each octant worked by hand from its
+    /// three coefficients. *The control* is the last column: the true angle, which every case misses by more than the tolerance.
+    /// </remarks>
+    [TestCase(0.5f, 1f, 0.46364985f, 0.46364761f)]
+    [TestCase(1f, 0.5f, 1.10714648f, 1.10714872f)]
+    [TestCase(0.1f, 1f, 0.09966616f, 0.09966865f)]
+    [TestCase(-0.5f, 1f, -0.46364985f, -0.46364761f)]
+    [TestCase(0.5f, -1f, 2.67794281f, 2.67794504f)]
+    [TestCase(-0.5f, -1f, -2.67794281f, -2.67794504f)]
+    public void Atan2_InEachOctant_IsTheEnginesPolynomial(float y, float x, float engine, float exact)
+    {
+        IvpRagdollConstraint.Atan2(y, x).ShouldBe(engine, 1e-6f);
+        MathF.Abs(engine - exact).ShouldBeGreaterThan(2e-6f, "the control");
+    }
+
+    /// <remarks>
     /// **An axis whose range covers a full turn is disabled rather than clamped**, and the test uses
     /// a range that is outside its bounds so a solver ignoring the flag would be caught.
     /// `FUN_180037890` clears the enable when `upper − lower >= 2π`.
