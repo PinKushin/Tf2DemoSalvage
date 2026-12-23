@@ -25,9 +25,8 @@ public sealed class MovementMaxVelocity : IParticleOperator
         {
             Vector3 before = particles.Previous[index];
             Vector3 moved = particles.Position[index] - before;
-            float length = moved.Length();
 
-            particles.Position[index] = before + (moved * (MathF.Min(length, furthest) / MathF.Sqrt((length * length) + 1e-10f)));
+            particles.Position[index] = before + (ParticleMath.Unit(moved) * MathF.Min(moved.Length(), furthest));
         }
     }
 }
@@ -134,14 +133,11 @@ internal static class RotateAroundAxis
     /// <param name="point">The control point it names, where it is now.</param>
     public static void Operate(ParticleStore particles, ParticleFunction parameters, float seconds, ParticleControlPoint point)
     {
-        Vector4 stated = parameters.Vector("Rotation Axis", new Vector4(0f, 0f, 1f, 0f));
-        Vector3 axis = new(stated.X, stated.Y, stated.Z);
-
-        axis /= MathF.Sqrt(axis.LengthSquared() + 1e-10f);
+        Vector3 axis = ParticleMath.Unit(parameters.Axes("Rotation Axis", Vector3.UnitZ));
 
         if (parameters.Number("Use Local Space", 0d) != 0d)
         {
-            axis = (point.Forward * axis.X) - (point.Right * axis.Y) + (point.Up * axis.Z);
+            axis = point.Turned(axis);
         }
 
         (float sine, float cosine) = MathF.SinCos(float.DegreesToRadians((float)parameters.Number("Rotation Rate", 180d) * seconds));

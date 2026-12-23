@@ -1045,7 +1045,11 @@ public sealed class ParticleBurstTests
     public void Bursts_AsleepWithAMovedPoint_StoreTheFramesTimeWithoutSimulating(bool moving, float expectedTicks)
     {
         ParticleEffects effects = new();
-        ParticleBurst beam = new(1, Sleepy(Beam), Origin, 100);
+        ParticleFunction reader = new("Position Within Sphere Random", "place", new Dictionary<string, DmxValue>(StringComparer.Ordinal)
+        {
+            ["control_point_number"] = new(DmxAttributeType.Whole, 1d),
+        });
+        ParticleBurst beam = new(1, Sleepy(Beam) with { Initializers = [.. Beam.Initializers, reader] }, Origin, 100);
 
         for (int tick = 100; tick <= 110; tick++)
         {

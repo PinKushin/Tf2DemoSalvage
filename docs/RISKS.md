@@ -50729,7 +50729,9 @@ sequence's own color, where TF2 takes the shape from the first and the color fro
 
 **What each leaves out is said on its class**, and is in no shipped system unless marked *interpolated*: a replay's earlier ticks are
 answered with the local player and the doors where they are now; a building's `$contents` is taken as solid; a HUD panel's effect is
-told of no player, map or light. `ALPHA2` (16), which 26 remaps and 16 waves write, is read by no renderer in the library.
+told of no player, map or light. `Set Control Point Positions` moving point 0 by an offset from itself would add up between frames for an
+effect whose owner sets that point once, where ours is given it every step: about 60 systems do it, all worn, held or taunted, whose
+point the game sets every frame. `ALPHA2` (16), which 26 remaps and 16 waves write, is read by no renderer in the library.
 
 The whole list as counted:
 

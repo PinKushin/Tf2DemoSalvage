@@ -301,6 +301,9 @@ internal static class ParticleMath
     /// <summary>The flag that says a fade's times are fractions of the life and not seconds.</summary>
     public const string Proportional = "proportional 0/1";
 
+    /// <summary>A unit as the library makes one: 1e−10 added to the square, so nothing stays nothing.</summary>
+    public static Vector3 Unit(Vector3 of) => of / MathF.Sqrt(of.LengthSquared() + 1e-10f);
+
     /// <summary>An exponent as `Pow_FixedPoint_Exponent_SIMD` takes it: in quarters, cut (<c>CVTTSS2SI</c>).</summary>
     public static int Quarters(float exponent) => (int)(exponent * 4f);
 

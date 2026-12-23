@@ -88,6 +88,11 @@ public readonly record struct ParticleControlPoint(
     /// <returns>The direction in the world.</returns>
     internal Vector3 Turned(Vector3 local) => (Forward * local.X) - (Right * local.Y) + (Up * local.Z);
 
+    /// <summary>A direction by `TransformAxis` (`particles.h:1642-1654`), whose x is the point's RIGHT and y its forward.</summary>
+    /// <param name="local">The direction in the point's frame.</param>
+    /// <returns>The direction in the world.</returns>
+    internal Vector3 Framed(Vector3 local) => (Right * local.X) + (Forward * local.Y) + (Up * local.Z);
+
     /// <summary>`VectorITransform` by the same matrix: a world place in the point's frame.</summary>
     /// <param name="world">The place.</param>
     /// <returns>The place in the frame.</returns>

@@ -49,8 +49,8 @@ internal static class ParticleBirths
     /// </remarks>
     public static void Launch(ParticleFunction one, ParticleStore into, int index, ParticleControlPoint point, float seconds)
     {
-        Vector3 localLeast = Xyz(one.Vector("speed_in_local_coordinate_system_min", default));
-        Vector3 localMost = Xyz(one.Vector("speed_in_local_coordinate_system_max", default));
+        Vector3 localLeast = one.Axes("speed_in_local_coordinate_system_min", Vector3.Zero);
+        Vector3 localMost = one.Axes("speed_in_local_coordinate_system_max", Vector3.Zero);
         (float least, float most) = Ordered((float)one.Number("random_speed_min", 0d), (float)one.Number("random_speed_max", 0d));
         Vector3 velocity = Vector3.Zero;
 
@@ -58,7 +58,7 @@ internal static class ParticleBirths
         {
             Vector3 local = (Drawn(into, unchecked(into.Seed + into.Query())) * (localMost - localLeast)) + localLeast;
 
-            velocity = (point.Forward * local.X) - (point.Right * local.Y) + (point.Up * local.Z);
+            velocity = point.Turned(local);
         }
 
         if (most > 0f)
@@ -80,8 +80,8 @@ internal static class ParticleBirths
     /// <summary>`Position Within Box Random`: the point plus a draw for each world axis, one query with its seed counted twice.</summary>
     public static void WithinBox(ParticleFunction one, ParticleStore into, int index, ParticleControlPoint point)
     {
-        Vector3 least = Xyz(one.Vector("min", default));
-        Vector3 most = Xyz(one.Vector("max", default));
+        Vector3 least = one.Axes("min", Vector3.Zero);
+        Vector3 most = one.Axes("max", Vector3.Zero);
 
         into.Position[index] = (Drawn(into, unchecked(into.Seed + into.Query())) * (most - least)) + least + point.At;
         into.Previous[index] = into.Position[index];
@@ -234,7 +234,7 @@ internal static class ParticleBirths
         Vector3 start = sources.Now(from).At;
         Vector3 across = sources.Now(to).At - start;
         float radius = RemapScalar.Target(along, 0f, 1f, sources.Carried(from).Radius, Wide(to));
-        (Vector3 right, Vector3 up) = ParticleControlPoint.AxesOf(across / MathF.Sqrt(across.LengthSquared() + 1e-10f));
+        (Vector3 right, Vector3 up) = ParticleControlPoint.AxesOf(ParticleMath.Unit(across));
         (float sine, float cosine) = MathF.SinCos(ParticleRandom.Sample(into.Seed, into.Query(), 0) * MathF.Tau);
         float share = ParticleRandom.Sample(into.Seed, into.Query(), 0) * radius;
         float carried = Lerped("min scale factor for mapping cp velocity to particle velocity", "max scale factor for mapping cp velocity to particle velocity");
@@ -320,6 +320,4 @@ internal static class ParticleBirths
         ParticleRandom.Sample(into.Seed, query, 0), ParticleRandom.Sample(into.Seed, query, 1), ParticleRandom.Sample(into.Seed, query, 2));
 
     private static (float Least, float Most) Ordered(float least, float most) => most < least ? (most, least) : (least, most);
-
-    private static Vector3 Xyz(Vector4 value) => new(value.X, value.Y, value.Z);
 }

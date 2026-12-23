@@ -67,6 +67,42 @@ public sealed class ParticleFunctionConformanceTests
         effect.ControlPoint(1).At.ShouldBe(Turned.At + Vector3.UnitZ);
     }
 
+    /// <summary>From the second call the box takes in every point the definition READS, here 0 and 3 and not 1; with no particle, they alone.</summary>
+    [Test]
+    public void Step_SetControlPointToCenterWithNoParticle_IsAmongThePointsRead()
+    {
+        ParticleEffect effect = new(new ParticleSystem(
+            "test", [], [],
+            [
+                Fn("Set Control Point To Particles' Center"),
+                Fn("Remap Distance Between Two Control Points to Scalar", ("starting control point", Of(0d)), ("ending control point", Of(3d))),
+            ],
+            [], [], Stated()));
+
+        effect.SetControlPoint(3, ParticleControlPoint.Unset with { At = new Vector3(8f, 0f, 0f) });
+
+        for (int call = 0; call < 3; call++)
+        {
+            effect.Step(ParticleControlPoint.Unset, 0.05f);
+        }
+
+        effect.ControlPoint(1).At.ShouldBe(new Vector3(4f, 0f, 0f));
+    }
+
+    /// <summary>`Simulate` +0x52a: with no particle no operator after the emitters runs, so the flock's point stays where it was put.</summary>
+    [Test]
+    public void Step_WithNoParticle_RunsNoOperator()
+    {
+        ParticleEffect effect = new(new ParticleSystem(
+            "test", [], [], [Fn("Movement Match Particle Velocities", ("Control Point to Broadcast Speed and Direction To", Of(2d)))], [], [], Stated()));
+        ParticleControlPoint put = ParticleControlPoint.Unset with { At = Vector3.One };
+
+        effect.SetControlPoint(2, put);
+        effect.Step(ParticleControlPoint.Unset, 0.05f);
+
+        effect.ControlPoint(2).ShouldBe(put);
+    }
+
     /// <summary>`C_OP_RemapSpeedtoCP`: one axis alone, over the last call's length.</summary>
     [Test]
     public void Step_RemapCpSpeed_WritesOneAxis()

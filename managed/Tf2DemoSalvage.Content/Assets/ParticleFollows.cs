@@ -86,8 +86,7 @@ internal static class ParticleFollows
             }
         }
 
-        // No particle divides 0 by 0 for the pace in the engine; nothing reads it before there is one, but a point it is broadcast to.
-        return (Unit(sum), particles.Count == 0 ? 0f : paces / particles.Count);
+        return (Unit(sum), paces / particles.Count);
     }
 
     /// <summary>`C_OP_MovementFollowCP::Operate`: particles drawn to a point at the point's own speed.</summary>
@@ -133,5 +132,5 @@ internal static class ParticleFollows
         }
     }
 
-    private static Vector3 Unit(Vector3 of) => of / MathF.Sqrt(of.LengthSquared() + 1e-10f);
+    private static Vector3 Unit(Vector3 of) => ParticleMath.Unit(of);
 }

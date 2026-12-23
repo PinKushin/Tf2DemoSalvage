@@ -329,6 +329,15 @@ public sealed partial class ParticleEffect
     {
     }
 
+    /// <summary>The control points the definition reads, a bit each.</summary>
+    private readonly ulong _reads;
+
+    /// <summary>The lookups the functions are handed, made once: a step runs them every frame.</summary>
+    private readonly Func<int, ParticleControlPoint> _pointOf;
+
+    private readonly Func<int, Vector3> _previousOf;
+    private readonly Func<int, CarriedPoint> _carriedOf;
+
     /// <summary>What this collection asks of the game, its children's too.</summary>
     private readonly ParticleQuery _query;
 
@@ -352,7 +361,8 @@ public sealed partial class ParticleEffect
 
         System = system;
         _query = query ?? new ParticleQuery();
-        _centers = AsksForCenter(system);
+        _reads = ParticlePointsRead.Of(system);
+        (_pointOf, _previousOf, _carriedOf) = (ControlPoint, PreviousPoint, CarriedBy);
 
         // `RequiresOrderInvariance`: the rope alone answers yes (B984).
         Particles = new ParticleStore { Seed = seed, KeepsOrder = system.Renderers.Any(static one => one.Function is "render_rope") };
@@ -403,6 +413,11 @@ public sealed partial class ParticleEffect
         }
 
         Children = children;
+
+        if (system.Operators.Any(static one => one.Function is PointToCenter))
+        {
+            AskForBounds();
+        }
     }
 
     /// <summary>What each entry of a seeded definition's `children` adds to the seed — the <c>0x81</c> in its <c>lea</c>.</summary>
@@ -827,6 +842,8 @@ public sealed partial class ParticleEffect
             return;
         }
 
+        _calls++;
+
         float step = ParticleSystems.Declared(System, "maximum time step", 0d) is double declared and > 0d
             ? (float)declared
             : DefaultMaximumStep;
@@ -941,6 +958,12 @@ public sealed partial class ParticleEffect
 
         foreach (ParticleFunction one in System.Operators)
         {
+            // `Simulate` +0x52a and +0x658: no particle, no operator, from the start or once one has ended the last of them.
+            if (Particles.Count == 0)
+            {
+                break;
+            }
+
             // `CheckIfOperatorShouldRun`: one outside its window neither runs nor counts (B971).
             float strength = one.Window.Strength(Particles.Age);
 
@@ -955,7 +978,7 @@ public sealed partial class ParticleEffect
             {
                 if (run is MovementBasic)
                 {
-                    ParticleForces.Sum(System.Forces, Particles, ControlPoint);
+                    ParticleForces.Sum(System.Forces, Particles, _pointOf);
                 }
 
                 run.Operate(Particles, one, seconds);
@@ -1127,14 +1150,13 @@ public sealed partial class ParticleEffect
     /// <summary>`CParticleCollection::HasMoved` (`0x000e1410`): a control point away from its previous position, or a child's.</summary>
     /// <returns>Whether this effect or any child moved since its last simulation.</returns>
     /// <remarks>
-    /// The engine asks only the points the definition reads (its mask at definition +0x20); this project keeps no such
-    /// mask, so every point set is asked — an APPROXIMATION, wider than the engine's.
+    /// The engine asks only the points the definition reads (its mask at definition +0x20, <see cref="ParticlePointsRead"/>).
     /// </remarks>
     public bool HasMoved()
     {
         for (int number = 0; number < _points.Count; number++)
         {
-            if (_points[number].At != _previous[number])
+            if ((_reads & (1UL << number)) != 0 && _points[number].At != _previous[number])
             {
                 return true;
             }
@@ -1155,8 +1177,7 @@ public sealed partial class ParticleEffect
     /// <param name="seconds">The frame's time.</param>
     /// <remarks>
     /// Read in `particles.obj`: with `updateBboxOnly` the sub-step loop is skipped, and still every child is given the
-    /// same call, `m_flPreviousDt` is set to `dt` and the previous control points to the present ones. The bounds are not
-    /// kept here.
+    /// same call, `m_flPreviousDt` is set to `dt` and the previous control points to the present ones, and the bounds are kept.
     /// </remarks>
     public void SimulateBoundsOnly(float seconds)
     {
@@ -1181,6 +1202,7 @@ public sealed partial class ParticleEffect
 
         Particles.EndCall(seconds);
         RememberPoints();
+        KeepBounds();
     }
 
     /// <summary>`Simulate`'s branch for a collection whose clock is still negative: a delayed child not yet started (B564).</summary>
@@ -1279,8 +1301,8 @@ public sealed partial class ParticleEffect
         constraint.Window.Strength(Particles.Age) > 0f && constraint.Function switch
         {
             PathConstraint.Named => PathConstraint.Enforce(Particles, constraint, points),
-            ParticleConstraints.Distance => ParticleConstraints.KeepWithin(Particles, constraint, ControlPoint),
-            ParticleConstraints.Plane => ParticleConstraints.KeepOutside(Particles, constraint, ControlPoint),
+            ParticleConstraints.Distance => ParticleConstraints.KeepWithin(Particles, constraint, _pointOf),
+            ParticleConstraints.Plane => ParticleConstraints.KeepOutside(Particles, constraint, _pointOf),
             ParticleConstraints.Collision => ParticleConstraints.Collide(
                 Particles, constraint, (Parent ?? Particles).CollisionCache, ControlPoint(0).At, _query.Trace),
             _ => false,
@@ -1507,10 +1529,10 @@ public sealed partial class ParticleEffect
             Particles.PreviousStep,
             _sheet,
             number => (ControlPoint(number), HitboxesOf(number).Now),
-            new BirthSources(PreviousPoint, Parent, Particles.LastStep, _parentCursors)
+            new BirthSources(_previousOf, Parent, Particles.LastStep, _parentCursors)
             {
-                Now = ControlPoint,
-                Carried = CarriedBy,
+                Now = _pointOf,
+                Carried = _carriedOf,
                 Highest = Math.Max(0, _points.Count - 1),
                 Paths = _paths,
                 Lit = _lit,

@@ -187,7 +187,7 @@ public sealed class ParticleSimulateConformanceTests
     [Test]
     public void SimulateBoundsOnly_AfterAMove_KeepsTheTimeAndSettlesThePoints()
     {
-        ParticleEffect effect = new(Defined());
+        ParticleEffect effect = new(Reading(0));
 
         effect.Step(Oriented(Vector3.Zero), 0.05f);
         bool still = effect.HasMoved();
@@ -203,13 +203,27 @@ public sealed class ParticleSimulateConformanceTests
     [Test]
     public void HasMoved_OnlyAChildsPointMoved_IsTrue()
     {
-        Dictionary<string, ParticleSystem> others = new(StringComparer.OrdinalIgnoreCase) { ["kid"] = Defined() with { Name = "kid" } };
+        Dictionary<string, ParticleSystem> others = new(StringComparer.OrdinalIgnoreCase) { ["kid"] = Reading(0) with { Name = "kid" } };
         ParticleEffect effect = new(Defined() with { Children = ["kid"] }, others);
 
         effect.Step(Oriented(Vector3.Zero), 0.05f);
         effect.Children[0].SetControlPoint(0, Oriented(new Vector3(3f, 0f, 0f)));
 
         (effect.Children.Count, effect.HasMoved()).ShouldBe((1, true));
+    }
+
+    /// <summary>Only the points in the definition's mask are asked (+0x20): point 1 moves, and a definition reading point 0 has not.</summary>
+    [TestCase(0, false)]
+    [TestCase(1, true)]
+    public void HasMoved_APointMoved_IsTrueOnlyWhenTheDefinitionReadsIt(int read, bool expected)
+    {
+        ParticleEffect effect = new(Reading(read));
+
+        effect.SetControlPoint(1, Oriented(Vector3.Zero));
+        effect.Step(Oriented(Vector3.Zero), 0.05f);
+        effect.SetControlPoint(1, Oriented(new Vector3(3f, 0f, 0f)));
+
+        effect.HasMoved().ShouldBe(expected);
     }
 
     /// <summary>Four particles at once, two a frame, one at a time, each living a tenth of a second, in whole-call steps.</summary>
@@ -325,6 +339,18 @@ public sealed class ParticleSimulateConformanceTests
             [],
             [],
             new Dictionary<string, DmxValue>(StringComparer.Ordinal));
+
+    /// <summary>A system whose one function reads control point <paramref name="point"/>.</summary>
+    private static ParticleSystem Reading(int point) => Defined() with
+    {
+        Initializers =
+        [
+            new ParticleFunction("Position Within Sphere Random", "place", new Dictionary<string, DmxValue>(StringComparer.Ordinal)
+            {
+                ["control_point_number"] = new DmxValue(DmxAttributeType.Whole, point),
+            }),
+        ],
+    };
 
     /// <summary>A system with no functions whose definition declares <paramref name="declared"/>.</summary>
     private static ParticleSystem Defined(params (string Name, double Value)[] declared)

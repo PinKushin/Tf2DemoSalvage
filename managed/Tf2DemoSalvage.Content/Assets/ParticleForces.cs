@@ -63,8 +63,8 @@ internal static class ParticleForces
 
     private static void Randomly(ParticleFunction force, ParticleStore particles, float strength, int which)
     {
-        Vector3 least = Xyz(force.Vector("min force", default)) * strength;
-        Vector3 most = Xyz(force.Vector("max force", default)) * strength;
+        Vector3 least = force.Axes("min force", Vector3.Zero) * strength;
+        Vector3 most = force.Axes("max force", Vector3.Zero) * strength;
 
         for (int index = 0; index < particles.Count; index++)
         {
@@ -98,12 +98,11 @@ internal static class ParticleForces
 
     private static void Twist(ParticleFunction force, ParticleStore particles, float strength, ParticleControlPoint about)
     {
-        Vector3 axis = Xyz(force.Vector("twist axis", new Vector4(0f, 0f, 1f, 0f)));
+        Vector3 axis = force.Axes("twist axis", Vector3.UnitZ);
 
-        // `TransformAxis` (`particles.h:1642-1654`): x is the point's RIGHT and y its forward.
         if (force.Number("object local space axis 0/1", 0d) != 0d)
         {
-            axis = (axis.X * about.Right) + (axis.Y * about.Forward) + (axis.Z * about.Up);
+            axis = about.Framed(axis);
         }
 
         axis = Vector3.Normalize(axis);
@@ -127,6 +126,4 @@ internal static class ParticleForces
             }
         }
     }
-
-    private static Vector3 Xyz(Vector4 value) => new(value.X, value.Y, value.Z);
 }

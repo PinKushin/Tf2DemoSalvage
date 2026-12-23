@@ -187,14 +187,28 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             // spritecard_ps2x.fxc's DUALSEQUENCE (B984), for what every shipped material asks of it: SEQUENCE_BLEND_MODE 1, the
             // first sequence's alpha over the second's color, and MAXLUMFRAMEBLEND2, whichever of its two frames is the brighter,
             // each weighed by the FIRST sequence's blend, as Valve's writes it. A blend past 2 says so (DetailSpriteVertex.Dual).
-            float dual = step(1.5f, input.next.z);
-            float blend = input.next.z - (2.0f * dual);
-            float4 texel = lerp(first, second, blend);
-            float3 frame = sheet.Sample(linearWrap, input.second.xy).rgb;
-            float3 later = sheet.Sample(linearWrap, input.second.zw).rgb;
-            float3 weight = float3(0.3f, 0.59f, 0.11f);
-            float3 brighter = dot(weight, frame * (1.0f - blend)) > dot(weight, later * blend) ? frame : later;
-            texel.rgb = lerp(texel.rgb, brighter, dual);
+            float blend = input.next.z;
+            float4 across = ddx(input.second);
+            float4 down = ddy(input.second);
+            float4 texel;
+
+            [branch]
+            if (blend < 1.5f)
+            {
+                texel = lerp(first, second, blend);
+            }
+            else
+            {
+                blend -= 2.0f;
+                texel = lerp(first, second, blend);
+
+                float3 frame = sheet.SampleGrad(linearWrap, input.second.xy, across.xy, down.xy).rgb;
+                float3 later = sheet.SampleGrad(linearWrap, input.second.zw, across.zw, down.zw).rgb;
+                float3 weight = float3(0.3f, 0.59f, 0.11f);
+
+                texel.rgb = dot(weight, frame * (1.0f - blend)) > dot(weight, later * blend) ? frame : later;
+            }
+
             return float4(texel.rgb * input.col.rgb, texel.a * input.col.a);
         }
 

@@ -87,6 +87,14 @@ public sealed class SpriteFacingConformanceTests
         }
     }
 
+    /// <summary>A flat card has no such test in the shader and is drawn round the eye; a flat sprite of another material has it (`comiss`, +0x29a).</summary>
+    [Test]
+    public void Axes_AFlatCardAroundTheEye_IsStillDrawn()
+    {
+        Facing(2, card: true, point: -1).Axes(At, 0f, 21f, -Vector3.UnitY, Vector3.UnitZ, Eye).ShouldNotBeNull();
+        Facing(2, card: false, point: -1).Axes(At, 0f, 21f, -Vector3.UnitY, Vector3.UnitZ, Eye).ShouldBeNull();
+    }
+
     /// <summary>The corners themselves: a flat card of radius 2 spans the world's plane at its own height, whatever the view.</summary>
     [Test]
     public void Build_AFlatCard_LiesOnTheGround()

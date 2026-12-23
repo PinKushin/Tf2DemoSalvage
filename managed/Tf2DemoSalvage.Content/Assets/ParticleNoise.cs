@@ -22,7 +22,7 @@ internal static class ParticleNoise
         Vector3 at = Where(
             into,
             index,
-            Xyz(one.Vector("Spatial Coordinate Offset", default)),
+            one.Axes("Spatial Coordinate Offset", Vector3.Zero),
             (float)one.Number("Spatial Noise Coordinate Scale", 0.01d),
             (float)one.Number("Time Coordinate Offset", 0d),
             (float)one.Number("Time Noise Coordinate Scale", 1d));
@@ -39,7 +39,7 @@ internal static class ParticleNoise
 
         if (one.Number("Apply Velocity in Local Space (0/1)", 0d) != 0d)
         {
-            velocity = (point.Forward * velocity.X) - (point.Right * velocity.Y) + (point.Up * velocity.Z);
+            velocity = point.Turned(velocity);
         }
 
         into.Previous[index] -= velocity * seconds;
@@ -68,7 +68,7 @@ internal static class ParticleNoise
             ValveNoise.At(Where(
                 into,
                 index,
-                Xyz(one.Vector("spatial coordinate offset", default)),
+                one.Axes("spatial coordinate offset", Vector3.Zero),
                 (float)one.Number("spatial noise coordinate scale", 0.001d),
                 (float)one.Number("time coordinate offset", 0d),
                 (float)one.Number("time noise coordinate scale", 0.1d))),
@@ -127,8 +127,6 @@ internal static class ParticleNoise
 
         return ((inverted ? 1f - value : value) * (most - least) * half) + ((1f - half) * (most - least)) + least;
     }
-
-    private static Vector3 Xyz(Vector4 value) => new(value.X, value.Y, value.Z);
 }
 
 /// <summary><c>Noise Scalar</c> — an attribute set from the noise where each particle is (B984).</summary>
@@ -222,10 +220,10 @@ public sealed class OscillateVector : IParticleOperator
         ArgumentNullException.ThrowIfNull(parameters);
 
         int field = (int)parameters.Number("oscillation field", PositionField);
-        Vector3 rate = Xyz(parameters.Vector("oscillation rate min", default));
-        Vector3 rateWidth = Xyz(parameters.Vector("oscillation rate max", default)) - rate;
-        Vector3 frequency = Xyz(parameters.Vector("oscillation frequency min", new Vector4(1f, 1f, 1f, 0f)));
-        Vector3 frequencyWidth = Xyz(parameters.Vector("oscillation frequency max", new Vector4(1f, 1f, 1f, 0f))) - frequency;
+        Vector3 rate = parameters.Axes("oscillation rate min", Vector3.Zero);
+        Vector3 rateWidth = parameters.Axes("oscillation rate max", Vector3.Zero) - rate;
+        Vector3 frequency = parameters.Axes("oscillation frequency min", Vector3.One);
+        Vector3 frequencyWidth = parameters.Axes("oscillation frequency max", Vector3.One) - frequency;
         float startLeast = (float)parameters.Number("start time min", 0d);
         float startWidth = (float)parameters.Number("start time max", 0d) - startLeast;
         float endLeast = (float)parameters.Number("end time min", 1d);
@@ -297,6 +295,4 @@ public sealed class OscillateVector : IParticleOperator
 
     private static Vector3 Drawn(ParticleStore particles, int index, int x, int y, int z) =>
         new(particles.OperatorDraw(index, x), particles.OperatorDraw(index, y), particles.OperatorDraw(index, z));
-
-    private static Vector3 Xyz(Vector4 value) => new(value.X, value.Y, value.Z);
 }

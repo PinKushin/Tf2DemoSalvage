@@ -110,7 +110,7 @@ public static class ParticleSprites
 
             fade *= card.Fade;
 
-            // `ORIENTATION == 2` lays the card out by the vertex's own radius and not the clamped one (`spritecard_vsxx.fxc:285`).
+            // `ORIENTATION == 2` lays the card out by the vertex's own radius and not the clamped one (`spritecard_vsxx.fxc:272`).
             if (faces is { Card: true, Type: 2 })
             {
                 radius = particles.RadiusOf(index);

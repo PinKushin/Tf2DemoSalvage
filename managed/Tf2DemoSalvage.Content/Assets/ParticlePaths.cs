@@ -201,9 +201,8 @@ internal static class ParticlePaths
         Vector3 Near(Vector3 from, Vector3 on)
         {
             Vector3 away = from - on;
-            float squared = away.LengthSquared();
 
-            return on + (away * (MathF.Min(MathF.Sqrt(squared), reach) * loose / MathF.Sqrt(squared + 1e-10f)));
+            return on + (ParticleMath.Unit(away) * (MathF.Min(away.Length(), reach) * loose));
         }
     }
 

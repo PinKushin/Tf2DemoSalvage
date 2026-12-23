@@ -24,7 +24,7 @@ public sealed partial class ParticleEffect
     /// <summary>What a control point carries beside its place and axes, or what the constructor leaves one never given any.</summary>
     private CarriedPoint CarriedBy(int number) => _carried.GetValueOrDefault(number, CarriedPoint.Unset);
 
-    /// <summary>The particles' box when the last `Simulate` call ended — `RecomputeBounds`; empty before one.</summary>
+    /// <summary>The box when the last `Simulate` call ended (<see cref="KeepBounds"/>); 0 to 0 before one.</summary>
     private (Vector3 Min, Vector3 Max) _bounds;
 
     /// <summary>`SetControlPoint`: a point's place alone, on this collection and every one under it.</summary>
@@ -88,7 +88,7 @@ public sealed partial class ParticleEffect
                     break;
 
                 case PointToCenter:
-                    // With no particles the box is FLT_MAX to −FLT_MAX, whose middle is 0: the offset alone, in the world.
+                    // A box nothing is in is FLT_MAX to −FLT_MAX, whose middle is 0: the offset alone, in the world.
                     MovePoint(
                         (int)one.Number("Control Point Number to Set", 1d),
                         ((_bounds.Min + _bounds.Max) * 0.5f) + one.Axes("Center Offset", Vector3.Zero));
@@ -260,10 +260,14 @@ public sealed partial class ParticleEffect
         }
     }
 
-    /// <summary>`RecomputeBounds`: this collection's own particles, grown by the definition's box; not the radius, nor its children.</summary>
+    /// <summary>The end of `Simulate`: `RecomputeBounds`, then the points the definition reads, then the children.</summary>
+    /// <remarks>
+    /// The particles' places grown by the definition's box and not by their radius; with none, FLT_MAX to −FLT_MAX. From the second
+    /// call on (`m_nSimulatedFrames` above 2, which the first frame starts at 1) every point read is taken in, and always every child.
+    /// </remarks>
     private void KeepBounds()
     {
-        if (!_centers)
+        if (!_keepsBounds)
         {
             return;
         }
@@ -277,9 +281,28 @@ public sealed partial class ParticleEffect
             max = Vector3.Max(max, Particles.Position[index]);
         }
 
-        _bounds = Particles.Count == 0
-            ? (min, max)
-            : (min + Stated("bounding_box_min", -10f), max + Stated("bounding_box_max", 10f));
+        if (Particles.Count > 0)
+        {
+            min += Stated("bounding_box_min", -10f);
+            max += Stated("bounding_box_max", 10f);
+        }
+
+        for (int number = 0; _calls > 1 && number < _points.Count; number++)
+        {
+            if ((_reads & (1UL << number)) != 0)
+            {
+                min = Vector3.Min(min, _points[number].At);
+                max = Vector3.Max(max, _points[number].At);
+            }
+        }
+
+        foreach (ParticleEffect child in Children)
+        {
+            min = Vector3.Min(min, child._bounds.Min);
+            max = Vector3.Max(max, child._bounds.Max);
+        }
+
+        _bounds = (min, max);
 
         Vector3 Stated(string named, float otherwise) =>
             System.Parameters.TryGetValue(named, out DmxValue value) && value.Type is DmxAttributeType.Vector3
@@ -287,9 +310,19 @@ public sealed partial class ParticleEffect
                 : new Vector3(otherwise);
     }
 
-    /// <summary>Whether the definition asks for the particles' center, the one reader of <see cref="_bounds"/>.</summary>
-    private readonly bool _centers;
+    /// <summary>Whether this definition or one above it asks for the particles' center, the one reader of <see cref="_bounds"/>.</summary>
+    private bool _keepsBounds;
 
-    private static bool AsksForCenter(ParticleSystem system) =>
-        system.Operators.Any(static one => one.Function is PointToCenter);
+    /// <summary>How many times it has simulated, a bounds-only call apart.</summary>
+    private int _calls;
+
+    private void AskForBounds()
+    {
+        _keepsBounds = true;
+
+        foreach (ParticleEffect child in Children)
+        {
+            child.AskForBounds();
+        }
+    }
 }

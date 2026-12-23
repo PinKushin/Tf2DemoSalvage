@@ -64,7 +64,7 @@ internal static class ParticleConstraints
 
         if (one.Number("global normal", 0d) == 0d)
         {
-            normal = Framed(normal, points(Number(one)));
+            normal = points(Number(one)).Framed(normal);
         }
 
         normal = Vector3.Normalize(normal);
@@ -225,11 +225,8 @@ internal static class ParticleConstraints
 
         ParticleControlPoint point = points(Number(one));
 
-        return point.At + Framed(given, point);
+        return point.At + point.Framed(given);
     }
 
-    private static int Number(ParticleFunction one) => Math.Clamp((int)one.Number("control point number", 0d), 0, 63);
-
-    private static Vector3 Framed(Vector3 given, ParticleControlPoint point) =>
-        (point.Right * given.X) + (point.Forward * given.Y) + (point.Up * given.Z);
+    private static int Number(ParticleFunction one) => one.PointNumber("control point number");
 }

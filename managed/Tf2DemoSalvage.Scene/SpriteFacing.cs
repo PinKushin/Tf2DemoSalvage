@@ -71,14 +71,17 @@ public readonly record struct SpriteFacing(int Type, bool Card, Vector3 Forward,
 
         float distance = Vector3.Distance(at, from);
 
-        if (Type is < 0 or > 3 || distance < radius / 2f)
+        // `ORIENTATION == 2` alone has no such test (`spritecard_vsxx.fxc:246-274`); every one of `C_OP_RenderSprites`' own ways has it.
+        bool near = distance < radius / 2f && this is not { Card: true, Type: 2 };
+
+        if (Type is < 0 or > 3 || near)
         {
             return null;
         }
 
         if (Type == 1)
         {
-            return Card ? Upright(at, yaw, radius, from, distance) : (Vector3.Normalize(new Vector3(-from.Y, from.X, 0f)), Vector3.UnitZ, 1f);
+            return Card ? Upright(at, yaw, radius, from, distance) : (ParticleMath.Unit(new Vector3(-from.Y, from.X, 0f)), Vector3.UnitZ, 1f);
         }
 
         if (Card)
@@ -94,7 +97,8 @@ public readonly record struct SpriteFacing(int Type, bool Card, Vector3 Forward,
     /// <summary>`ORIENTATION == 1`: <c>right = normalize( up × v2p )</c>, turned by the yaw, the card fading out within its diameter.</summary>
     private static (Vector3 Across, Vector3 Above, float Fade) Upright(Vector3 at, float yaw, float radius, Vector3 eye, float distance)
     {
-        Vector3 left = Vector3.Normalize(Vector3.Cross(Vector3.UnitZ, at - eye));
+        // Straight above or below the eye the shader's `normalize` has nothing to turn by and the card is not drawn; here it has no width.
+        Vector3 left = ParticleMath.Unit(Vector3.Cross(Vector3.UnitZ, at - eye));
         (float sine, float cosine) = MathF.SinCos(yaw);
         Vector3 turned = new((left.X * cosine) + (left.Y * sine), (left.Y * cosine) - (left.X * sine), 0f);
         float near = Math.Clamp((distance - (radius / 2f)) / (radius / 2f), 0f, 1f);
