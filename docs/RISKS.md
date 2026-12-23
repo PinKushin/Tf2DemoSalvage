@@ -50669,7 +50669,8 @@ per frame`, whose −1 means no cap, and ours took it as one, so the burst owed 
 `InitParams`, and its test held the unswapped rule. **Counted** (`particles uncapped`): 1,323 of 9,743 systems have such a
 burst, among them `healthgained_red`, `speech_mediccall`, `impact_concrete`, `muzzle_dragons_fury` and `Explosion_ShockWave_01`.
 Held by `Step_ABurstWithAPerFrameCap_EmitsUpToItAndANegativeOneIsNone` and `Step_ABurstMinimumAboveItsCount_EmitsTheEnginesDraw`.
-*Not built:* `emission count scale control point`, which no shipped system states.
+*Not built:* `emission count scale control point`: 1,707 shipped bursts state it and every one as none (−1); `num_to_emit` is
+left out by none of the 1,708 (`particles uncapped` prints both counts, so neither absence is a misspelled key).
 The snow puff seen at tick 13899 of `tf2-2011-build4604-stv-koth_viaduct`, absent before; the rest not looked at one by one.
 
 ## B969 — no bullet hole or scorch on terrain was ever drawn (2026-12-22) — FIXED (branch `fix/b963-animation-events`)

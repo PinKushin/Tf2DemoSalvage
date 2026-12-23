@@ -101,14 +101,18 @@ public sealed partial class ClientEntityList
 
         if (!creates)
         {
+            // −1 stated is −1 left out: every one of the name (`:3976-3984`).
+            attachment = attachment == -1 ? null : attachment;
             Particles.StopParticles(entity.Index, system, attachment, FrameTick, entity.IsViewModel ? name : null);
             return;
         }
 
-        // An attachment nobody has cannot be placed, which stops every effect of the name (`particle_property.cpp:608-617`).
-        if (attach is AttachPoint or AttachPointFollow && name is null)
+        // An attachment nobody has cannot be placed, which stops every effect of the name (`particle_property.cpp:608-617`). A
+        // view model's is its weapon's, asked where the effect is placed.
+        if (attach is AttachPoint or AttachPointFollow &&
+            (name is null || (viewModel is null && !(attachment >= 1 && attachment <= entity.Model?.AttachmentCount))))
         {
-            Particles.StopParticles(entity.Index, system, null, FrameTick);
+            Particles.Orphan(entity.Index, system, FrameTick);
             return;
         }
 

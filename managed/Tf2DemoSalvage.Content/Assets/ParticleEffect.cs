@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 namespace Tf2DemoSalvage.Content.Assets;
@@ -348,21 +349,7 @@ public sealed class ParticleEffect
         _operators = ParticleOperators.All();
         _sheet = sheets?.Invoke(system);
 
-        bool killsUnimplemented = false;
-        bool killsImplemented = false;
-
-        foreach (ParticleFunction one in system.Operators)
-        {
-            if (Killers.Contains(one.Function))
-            {
-                killsImplemented |= _operators.ContainsKey(one.Function);
-                killsUnimplemented |= !_operators.ContainsKey(one.Function);
-            }
-
-            killsUnimplemented |= NotInTheSdkLibrary.Contains(one.Function);
-        }
-
-        _reapsForAKillerNotImplemented = killsUnimplemented && !killsImplemented;
+        _reapsForAKillerNotImplemented = ReapsInstead(system, _operators);
 
         // **`InitializeContextData`, at `Init`, before any particle** (B472, B495): a burst's count is drawn from the
         // collection's query stream when the collection is made. A minimum of −1 means the count is exact, and it is what
@@ -676,7 +663,7 @@ public sealed class ParticleEffect
         int depth,
         double waited)
     {
-        if (depth > DeepestChild)
+        if (depth > DeepestChild || !EndsWithItsLifetime(system))
         {
             return double.PositiveInfinity;
         }
@@ -700,6 +687,13 @@ public sealed class ParticleEffect
             }
             else if (string.Equals(emitter.Function, BurstEmitter, StringComparison.Ordinal))
             {
+                // A cap below the count spreads the burst over as many frames as it takes, which seconds cannot say.
+                double cap = emitter.Number("maximum emission per frame", -1d);
+                if (cap >= 0d && cap < Math.Max(emitter.Number("num_to_emit", 100d), emitter.Number("num_to_emit_minimum", -1d)))
+                {
+                    return double.PositiveInfinity;
+                }
+
                 emitted = Math.Max(emitted, start);
             }
             else
@@ -997,6 +991,26 @@ public sealed class ParticleEffect
 
     /// <summary>Whether this system kills only through operators this project does not implement; see <see cref="SubStep"/>.</summary>
     private readonly bool _reapsForAKillerNotImplemented;
+
+    private static bool ReapsInstead(ParticleSystem system, IReadOnlyDictionary<string, IParticleOperator> operators) =>
+        !system.Operators.Any(one => Killers.Contains(one.Function) && operators.ContainsKey(one.Function)) &&
+        system.Operators.Any(static one => Killers.Contains(one.Function) || NotInTheSdkLibrary.Contains(one.Function));
+
+    /// <summary>
+    /// Whether every particle of this collection, its children's apart, is gone once its first lifetime has run out. The engine
+    /// has no age kill, so only `C_OP_Decay` and `C_OP_FadeAndKill` promise it, and here the reap standing in for a killer not
+    /// built; the other four kill the particles that meet their condition. An operator writing the life itself puts the end off.
+    /// </summary>
+    private static bool EndsWithItsLifetime(ParticleSystem system) =>
+        (system.Emitters.Count == 0 && ParticleSystems.Declared(system, "initial_particles", 0d) < 1d) ||
+        ((system.Operators.Any(static one => one.Function is "Lifespan Decay" or "Alpha Fade and Decay") ||
+            ReapsInstead(system, ParticleOperators.All())) &&
+        !system.Operators.Any(static one => one.Function switch
+        {
+            "Remap Scalar" => (int)one.Number("output field", 3d) == LifeDurationField,
+            "Oscillate Scalar" => (int)one.Number("oscillation field", 7d) == LifeDurationField,
+            _ => false,
+        }));
 
     /// <summary>`CParticleCollection::HasMoved` (`0x000e1410`): a control point away from its previous position, or a child's.</summary>
     /// <returns>Whether this effect or any child moved since its last simulation.</returns>

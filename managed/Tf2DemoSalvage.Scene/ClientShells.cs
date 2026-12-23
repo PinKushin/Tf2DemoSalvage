@@ -188,7 +188,7 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
     public IEnumerable<RecordedCorpse> Recorded(float intervalPerTick, ClientClock clock) =>
         _props.Select(prop => new RecordedCorpse(
             SceneProp(prop, fading: 1f),
-            prop.FadeTime > 0f && intervalPerTick > 0f
+            prop.FadeTime > 0f && float.IsFinite(prop.FadeTime) && intervalPerTick > 0f
                 ? RagdollProps.LastTickOf(prop.Tick, prop.FadeTime, intervalPerTick, clock)
                 : int.MaxValue));
 
@@ -547,7 +547,7 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
     /// <param name="tick">The tick shown.</param>
     /// <param name="walked">
     /// The finished walk's, whose throws the corpse record holds, or null. The same throw a frame of another length earlier or
-    /// later is another tick, which the record would not know: a prop is shown as the walk threw it, from the walk's tick on.
+    /// later is another tick, which the record would not know: the props shown are the walk's, each from its own tick on.
     /// </param>
     public void Fill(ICollection<SceneProp> into, float seconds, double tick = double.MaxValue, ClientShells? walked = null)
     {
@@ -577,11 +577,8 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
         }
 
         // Each a gib to the corpse physics, which flies a corpse's pieces from the same start (<see cref="RagdollProps"/>).
-        foreach (ThrownProp prop in _props)
+        foreach (ThrownProp thrown in (walked ?? this)._props)
         {
-            ThrownProp thrown = walked is not null && prop.Index < walked._props.Count && walked._props[prop.Index].Model == prop.Model
-                ? walked._props[prop.Index]
-                : prop;
             float fading = thrown.FadeTime > 0f ? RagdollProps.Fading(thrown.FadeTime, seconds - thrown.Born) : 1f;
             if (fading > 0f && thrown.Tick <= tick)
             {

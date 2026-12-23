@@ -166,19 +166,31 @@ public sealed class PlayerEventEffectsConformanceTests
         RecordedCorpse[] recorded = [.. shells.Recorded(Interval, ClientClock.None)];
         recorded.Select(static body => (body.Corpse.EntityIndex, body.Corpse.FirstTick)).ShouldBe(
             props.Select(static prop => (prop.EntityIndex, prop.FirstTick)));
-        recorded[0].LastTick.ShouldBeInRange(first.Tick + 1399, first.Tick + 1400);
+        int lasts = recorded[0].LastTick - first.Tick;
+        RagdollProps.Fading(20f, lasts * (double)Interval).ShouldBeGreaterThan(0f);
+        RagdollProps.Fading(20f, (lasts + 1) * (double)Interval).ShouldBeLessThanOrEqualTo(0f, "the tick after is past the fade");
 
         // The walk threw the same a tick later: shown as it threw it, and not before it had, so the record knows it.
+        host.RunFrame(host.IntervalPerTick);
         ClientShells walked = Thrower();
         walked.Add(host, first.Model, first.FadeTime, first.Origin, 0f, first.Velocity, first.Spin, 1);
         ThrownProp theirs = walked.Props[0];
-        theirs.Tick.ShouldBeGreaterThan(0);
+        theirs.Tick.ShouldBeGreaterThan(first.Tick);
         List<SceneProp> early = [];
         shells.Fill(early, host.CurTime, theirs.Tick - 1, walked);
-        List<SceneProp> late = [];
-        shells.Fill(late, host.CurTime, theirs.Tick, walked);
-        early.ShouldNotContain(static prop => prop.EntityIndex == ClientShells.FirstPropEntityIndex);
-        late[0].FirstTick.ShouldBe(theirs.Tick);
+        early.ShouldBeEmpty();
+
+        // And shown to a playback that has not thrown it yet, as a seek onto the walk's own tick has not.
+        foreach (ClientShells playing in (ClientShells[])[shells, Thrower()])
+        {
+            List<SceneProp> late = [];
+            playing.Fill(late, host.CurTime, theirs.Tick, walked);
+            late.ShouldHaveSingleItem().FirstTick.ShouldBe(theirs.Tick);
+        }
+
+        // A fade time that is no number never runs out.
+        walked.Add(host, first.Model, float.PositiveInfinity, first.Origin, 0f, first.Velocity, first.Spin, 1);
+        walked.Recorded(Interval, ClientClock.None).Last().LastTick.ShouldBe(int.MaxValue);
 
         props.Clear();
         shells.Fill(props, first.Born + 21.1f);

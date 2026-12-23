@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Globalization;
 using System.Numerics;
 
@@ -1598,13 +1597,8 @@ public sealed class ParticleEffects
     public bool IsOver(ParticleSystem system, IReadOnlyDictionary<string, ParticleSystem>? others, double seconds)
     {
         ArgumentNullException.ThrowIfNull(system);
-        return seconds > LifeOf(system, others) && Kills(system, others, depth: 0);
+        return seconds > LifeOf(system, others);
     }
-
-    /// <summary>Whether every collection of a system can end: past its lifetime a particle lives until an operator kills it.</summary>
-    private static bool Kills(ParticleSystem system, IReadOnlyDictionary<string, ParticleSystem>? others, int depth) =>
-        depth < 16 && system.Operators.Any(static one => ParticleEffect.Killers.Contains(one.Function)) &&
-        system.Children.All(child => others?.GetValueOrDefault(child.Name) is not { } made || Kills(made, others, depth + 1));
 
     /// <summary>
     /// The bursts retired finished since the last seek: playing never builds one again, as the engine never re-creates an effect

@@ -759,6 +759,20 @@ public sealed class BurstEffectsStepTests
             .ShouldBe(drawn ? [(new Vector3(3f, 4f, 5f), new Vector3(0.5f, 0.25f, 1f))] : []);
     }
 
+    /// <remarks>His weapon is drawn from outside him alone, as he is (`c_baseanimating.cpp:3567-3572`), so what it makes is seen as his is.</remarks>
+    [TestCase(false, 1)]
+    [TestCase(true, 0)]
+    public void StepOver_AnEffectOfTheWeaponHeHolds_IsNotSeenFromHisEyes(bool inHisEyes, int drawn)
+    {
+        EffectFeeds feeds = new();
+        feeds.Dispatches.Create(Sentry, "rocketjump_smoke", 0, -1, 100, at: ((3f, 4f, 5f), default), bearer: Scout);
+        (BurstEffects bursts, _, _) = Presenter();
+
+        bursts.StepOver(Frame(Timeline(), 100, firstPerson: inHisEyes, followed: Scout) with { Effects = feeds }, World());
+
+        bursts.Bursts.Count(static burst => !burst.Undrawn).ShouldBe(drawn);
+    }
+
     /// <remarks>
     /// A landing offers what is still going, not every step ever taken: one past its system's life is over, its owner's sleep
     /// left out of the count, since a sleeping effect's clock stands.

@@ -264,6 +264,29 @@ public sealed class EffectDispatchFeed
             OnViewModel = viewModel,
         });
         Run(entity, created: true, _created.Count - 1);
+
+        if (_orphans.Contains((entity, system.ToUpperInvariant(), tick)))
+        {
+            StopParticles(entity, system, null, tick);
+        }
+    }
+
+    /// <summary>What <see cref="Orphan"/> was told of, of the last tick it was told anything.</summary>
+    private readonly HashSet<(int Entity, string System, int Tick)> _orphans = [];
+
+    /// <summary>
+    /// A creation whose control point has no attachment to be at. `UpdateControlPoint` stops every effect of its name as it is
+    /// made (`particle_property.cpp:155`, `:608-617`), and again at its one update (`particlemgr.cpp:1844-1848`), after the
+    /// frame's other events: those made between the two stop as well.
+    /// </summary>
+    /// <param name="entity">The entity's index.</param>
+    /// <param name="system">The system.</param>
+    /// <param name="tick">The tick of the frame making it.</param>
+    internal void Orphan(int entity, string system, int tick)
+    {
+        _orphans.RemoveWhere(orphan => orphan.Tick != tick);
+        _orphans.Add((entity, system.ToUpperInvariant(), tick));
+        StopParticles(entity, system, null, tick);
     }
 
     /// <summary>A step's effect at a player's feet, which stays where it was made (`c_tf_player.cpp:9079`, `:9230-9254`).</summary>

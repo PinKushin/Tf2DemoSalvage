@@ -154,6 +154,24 @@ public sealed class ParticleCreationTimeConformanceTests
         Born(effect).ShouldBe([0.125f, 0.25f, 0.375f]);
     }
 
+    /// <remarks>`C_OP_ContinuousEmitter::InitParams` leaves no duration below 0 (B970), and 0 is for ever, woken from sleep too.</remarks>
+    [Test]
+    public void Step_AnEmitterWithANegativeDuration_EmitsAsOneForEver()
+    {
+        ParticleEffect negative = new(Continuous(duration: -1d, startTime: 0.125d));
+        ParticleEffect forEver = new(Continuous(duration: 0d, startTime: 0.125d));
+
+        foreach (ParticleEffect effect in (ParticleEffect[])[negative, forEver])
+        {
+            effect.Step(At(0f), Quarter);
+            effect.Step(At(0f), Quarter);
+            effect.StartEmission();
+        }
+
+        Born(negative).Length.ShouldBeGreaterThan(0);
+        Born(negative).ShouldBe(Born(forEver));
+    }
+
     [Test]
     public void Step_AnInitializerOnAnotherControlPoint_ReadsItAtTheCreationTime()
     {

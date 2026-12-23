@@ -154,6 +154,7 @@ public sealed class StudioModelFacts(
             SequenceFade = FadesOf(files, table, groups),
             SetBodygroup = (group, value, body) => model.WithBodygroup(body, model.FindBodygroup(group), value),
             LookupAttachment = AttachmentsOf(root),
+            AttachmentCount = StudioAttachment.Read(root).Count,
             FindTransitionSequence = StudioTransitions.Read(files, table, StudioModelGroups.Read(root).Count > 0).FindTransitionSequence,
         };
     }

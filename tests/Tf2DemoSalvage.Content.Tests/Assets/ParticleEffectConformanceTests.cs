@@ -310,9 +310,15 @@ public sealed class ParticleEffectConformanceTests
     [TestCase(3d, 3)]
     [TestCase(0d, 0)]
     [TestCase(null, 8)]
-    public void Step_ABurstWithAPerFrameCap_EmitsUpToItAndANegativeOneIsNone(double? cap, int emitted)
+    [TestCase(null, 100, false, TestName = "Step_ABurstStatingNoCount_EmitsTheUnpackTablesHundred")]
+    public void Step_ABurstWithAPerFrameCap_EmitsUpToItAndANegativeOneIsNone(double? cap, int emitted, bool counted = true)
     {
-        Dictionary<string, DmxValue> stated = new(StringComparer.Ordinal) { ["num_to_emit"] = new DmxValue(DmxAttributeType.Whole, 8d) };
+        Dictionary<string, DmxValue> stated = new(StringComparer.Ordinal);
+        if (counted)
+        {
+            stated["num_to_emit"] = new DmxValue(DmxAttributeType.Whole, 8d);
+        }
+
         if (cap is { } most)
         {
             stated["maximum emission per frame"] = new DmxValue(DmxAttributeType.Whole, most);

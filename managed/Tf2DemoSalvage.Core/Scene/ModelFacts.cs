@@ -101,6 +101,9 @@ public sealed record ModelFacts(IReadOnlyList<bool> PoseParameterLoops, bool Sta
 
     /// <summary>`LookupAttachment( name )` (`c_baseanimating.cpp:5078-5089`), one-based and without case: 0 for none.</summary>
     public Func<string, int>? LookupAttachment { get; init; }
+
+    /// <summary>`m_Attachments.Count()`, past which `GetAttachment( number )` finds none.</summary>
+    public int AttachmentCount { get; init; }
 }
 
 /// <summary>One merged pose parameter, as `mstudioposeparamdesc_t` declares it.</summary>

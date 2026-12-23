@@ -27,6 +27,7 @@ public sealed class ParticleEventConformanceTests
                 })
                 : [],
             LookupAttachment = name => string.Equals(name, "hand", StringComparison.OrdinalIgnoreCase) ? 2 : 0,
+            AttachmentCount = 7,
         };
 
     private static ClientEntity Placed(ClientEntityList list, int index)
@@ -84,6 +85,7 @@ public sealed class ParticleEventConformanceTests
 
     [TestCase("steam hand", 1, 2, TestName = "Simulate_ARemoveEventWithAnAttachment_StopsThatSystemThereAlone")]
     [TestCase("STEAM", 2, 2, TestName = "Simulate_ARemoveEventWithNoAttachment_StopsThatSystemEverywhere")]
+    [TestCase("steam -1", 2, 2, TestName = "Simulate_ARemoveEventStatingMinusOne_StopsThatSystemEverywhere")]
     [TestCase("steam tail", 0, 2, TestName = "Simulate_ARemoveEventNamingAnAttachmentTheModelLacks_StopsNothing")]
     public void Simulate_ARemoveEvent_StopsTheSystemNamed(string options, int stopped, int steams)
     {
@@ -142,14 +144,22 @@ public sealed class ParticleEventConformanceTests
         list.Particles.Created.ShouldHaveSingleItem().Origin.X.ShouldBe(x);
     }
 
-    /// <remarks>One that cannot be placed is stopped by its name (`particle_property.cpp:608-617`), and so is every other of it.</remarks>
-    [Test]
-    public void Simulate_AParticleEventFollowingNoAttachment_StopsTheOthersOfItsName() =>
+    /// <remarks>
+    /// One that cannot be placed stops every effect of its name (`particle_property.cpp:608-617`) as it is made, and again at
+    /// its update after the frame's events (`particlemgr.cpp:1844-1848`), so one made after it in that frame stops too.
+    /// </remarks>
+    [TestCase("steam follow_attachment")]
+    [TestCase("steam follow_attachment 0")]
+    [TestCase("steam start_at_attachment 8")]
+    [TestCase("steam follow_attachment -1")]
+    public void Simulate_AParticleEventFollowingNoAttachment_StopsTheOthersOfItsName(string orphan) =>
         Fired(
                 ("AE_CL_CREATE_PARTICLE_EFFECT", "steam follow_attachment hand"),
                 ("AE_CL_CREATE_PARTICLE_EFFECT", "flies follow_attachment hand"),
-                ("AE_CL_CREATE_PARTICLE_EFFECT", "steam follow_attachment"))
-            .CreatedStops.ShouldBe([100, null]);
+                ("AE_CL_CREATE_PARTICLE_EFFECT", orphan),
+                ("AE_CL_CREATE_PARTICLE_EFFECT", "Steam follow_attachment hand"),
+                ("AE_CL_CREATE_PARTICLE_EFFECT", "flies follow_attachment hand"))
+            .CreatedStops.ShouldBe([100, null, 100, null]);
 
     /// <remarks>His weapon is no more drawn from his eyes than he is, so its event's effect says whose it is.</remarks>
     [Test]

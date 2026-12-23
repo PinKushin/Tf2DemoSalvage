@@ -239,6 +239,7 @@ public sealed class ParticleProbe : IProbe
             GameArchives store = GameArchives.Open(game);
             HashSet<string> all = new(StringComparer.OrdinalIgnoreCase);
             SortedSet<string> uncapped = new(StringComparer.OrdinalIgnoreCase);
+            (int scaleStated, int countStated) = (0, 0);
 
             foreach (string path in ParticleManifest.Files(store.Read))
             {
@@ -250,6 +251,10 @@ public sealed class ParticleProbe : IProbe
                     {
                         uncapped.Add(one);
                     }
+
+                    // The control for the two absences below: how often each key is stated at all.
+                    scaleStated += bursts.Count(static emitter => emitter.Parameters.ContainsKey("emission count scale control point"));
+                    countStated += bursts.Count(static emitter => emitter.Parameters.ContainsKey("num_to_emit"));
 
                     if (bursts.Any(static emitter => emitter.Number("emission count scale control point", -1d) >= 0d))
                     {
@@ -263,6 +268,7 @@ public sealed class ParticleProbe : IProbe
                 }
             }
 
+            output.WriteLine($"  bursts stating `emission count scale control point`: {scaleStated}, `num_to_emit`: {countStated}");
             output.WriteLine($"  {uncapped.Count} of {all.Count} systems have a burst with a negative cap");
             output.WriteLine("  " + string.Join(", ", uncapped));
             return;
