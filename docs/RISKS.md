@@ -50693,11 +50693,18 @@ All *read* from the SDK.
   had moved was asked of the sum of their origins, which stands still. *Interpolated:* the
   `SURF_NODRAW` face, from no pass drawing one. *Not looked at.*
 
-## B977 — a texture stored as ABGR8888 is drawn as the error texture (2026-12-23) — OPEN
+## B978 — a corpse's death animation never hands over to the ragdoll (2026-12-23) — OPEN
 
-Found measuring B976: *"VTF pixel format 1 is not supported"* on 45 overlays of 13 materials in the installed maps' own
-pakfiles (`overlay-vertex-alpha`). The engine reads every format of `imageformat.h`. *Not measured*: which other formats the
-installed game and its maps hold that `VtfFormat` does not name.
+Found by B975's review (Fable). `C_TFRagdoll::FrameAdvance` waits for `IsSequenceFinished()` with `m_bDeathAnim`, then starts
+the ragdoll from the bones of that frame and calls `StartFadeOut` again (c_tf_player.cpp:1035-1058). Nothing here does
+either: no code asks when a corpse's death sequence ends. About 1 corpse in 100 plays one (B316). *Not read here*: what ours
+does on screen when the animation is over.
+
+## B977 — a texture in a format `VtfFormat` does not name is drawn as the error texture (2026-12-23) — OPEN
+
+Found measuring B976: *"VTF pixel format 1 is not supported"*, ABGR8888, on 45 overlays of 13 materials in the installed maps'
+own pakfiles (`overlay-vertex-alpha`). The game's own materials name 12 textures of format 1, 15 of 16 and 2 of 22
+(`additive-census`). The engine reads every format of `imageformat.h`.
 
 ## B976 — an additive material with alpha in its texture adds all of itself (2026-12-22) — FIXED (branch `fix/b974-model-colour`)
 
@@ -50714,6 +50721,15 @@ the HUD's renderer asks the same two flags.
 - **An overlay or decal was blended by its alpha whatever its material said**, and an additive one never added. *Measured*
   (`overlay-vertex-alpha`, 48,929 overlays of the installed maps): 753 are additive, the burning edges of event maps most of
   them, and 35 are opaque over a texture that has alpha, so they were seen through.
+- **A HUD material that is neither was blended too.** It is painted whole now, as 44 of the shipped ones over a texture with
+  alpha are, the class portraits and achievement icons most of them; the 2 cut out by `$alphatest` stay blended, that shader
+  having no alpha test.
+- **A detail texture can be what makes a material translucent**, one whose blend mode writes alpha
+  (vertexlitgeneric_dx9_helper.cpp:423-443): 9 shipped, the win panel's and objective panel's backgrounds. A base whose
+  alpha masks a tint is not asked (`:442`). An additive Refract is weighed by its normal map's alpha
+  (refract_dx9_helper.cpp:124-129): 1 shipped.
+- *Not reproduced*: `LightmappedGeneric_Decal` never adds, whatever it says (lightmappedgeneric_decal.cpp:87); none shipped
+  says so.
 - **An additive font's glyphs** were solid white boxes, its page being white all over with the shape in its alpha
   (`fontpage_additive`, `$translucent` and `$vertexalpha`, strings of vguimatsurface.dll). *No font of the stock HUD's was
   checked for being additive.*
@@ -50723,17 +50739,30 @@ the HUD's renderer asks the same two flags.
 
 ## B975 — `cl_ragdoll_fade_time` is a constant, not the watcher's setting (2026-12-22) — FIXED (branch `fix/b974-model-colour`)
 
-Found building `cl_ragdoll_forcefade`. TF2 reads it for how long a corpse lasts (c_tf_player.cpp:869, :1537, :1544) and to
+Found building `cl_ragdoll_forcefade`. TF2 reads it for how long a corpse lasts (c_tf_player.cpp:863, :1537, :1544) and to
 allow a decapitation or a smashed head at all, above 5 (:1300-1316). Both follow the watcher's setting now
-(`SceneRagdoll.FadeTimeOf`), its default 15. *Not looked at.*
+(`SceneRagdoll.FadeTimeOf`), its default 15. *Not looked at.* The fifth read, at the end of a death animation (:1056), is
+B978's. The bodies simulated ahead take the setting as it stood when the demo was walked, so one moved across 5 mid-demo
+leaves a body simulated with a head the drawn corpse has lost.
 
 ## B974 — a model's own color is not drawn (2026-12-22) — FIXED (branch `fix/b974-model-colour`)
 
 Found with B973. `DrawTranslucentRenderable` and its opaque twin call `render->SetColorModulation( pEnt->GetColorModulation )`
 (viewrender.cpp:4344-4346), so an entity's `m_clrRender` red, green and blue tint its model. `ScenePose.RenderColor` was
-decoded and read by sprites, beams and trails only; the draw takes it now, multiplied into `$color` in gamma and made linear
-with it. *Measured*, `moment-dump` at tick 20000 of four demos: no model carried a color, only sprites did, so nothing on
-those screens changes. *Not looked at.*
+decoded and read by sprites, beams and trails only; the draw takes it now, view models included
+(`C_BaseViewModel::DrawModel`, c_baseviewmodel.cpp:306-321), which take their alpha with it.
+
+- **It replaces the material's `$color`, and the alpha replaces `$alpha`**; the first version multiplied. *Read in
+  disassembly* after Fable's review: studiorender calls `AlphaModulate` and `ColorModulate` on every draw before the bind,
+  white and opaque included (`R_StudioSetupSkinAndLighting`, `0x1800041c0`), and those write the two variables
+  (materialsystem.dll `0x1800059d0`, `0x180005e90`). So a model material's own `$color` and `$alpha` are never seen,
+  `$color2` tints it, and a proxy that writes either has the last word. A brush entity's materials are written only where its
+  blend or color is not one (engine.dll `0x18012e5b0`, `0x1800e13e0`, `0x1800dcaa0`).
+- *Measured* (the `model-modulation` probe, 12,299 model materials): 14 state a `$color`, the StatTrak digits among them,
+  drawn at 0.8 of their brightness until now, and 2 an `$alpha`.
+- *Measured*, `moment-dump` at tick 20000 of four demos: no model carried a color, only sprites did. *Not looked at.*
+- *Not reproduced*: a `$alpha` a proxy takes below one makes the engine blend a material that is not translucent. No shipped
+  model material outside `shadertest` that does so was checked.
 
 ## B973 — an entity that fades popped instead (2026-12-22) — FIXED (branch `fix/b964-decals-on-entities`)
 

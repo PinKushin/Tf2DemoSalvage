@@ -39,28 +39,51 @@ public sealed class AdditiveCensusProbe : IProbe
         string kind = twoTexture ? "two-texture, not additive" : "additive";
         SortedDictionary<string, (int Additive, int Translucent, int Unread)> shaders = new(StringComparer.OrdinalIgnoreCase);
 
+        bool? Alpha(string? name)
+        {
+            try
+            {
+                return name is not null && archives.Read("materials/" + name.Replace('\\', '/') + ".vtf") is { } vtf
+                    ? VtfTexture.Read(vtf, 1).HasAlpha
+                    : null;
+            }
+            catch (InvalidDataException failure)
+            {
+                output.WriteLine($"unreadable {name}: {failure.Message}");
+                return null;
+            }
+        }
+
         foreach (string path in archives.Paths()
             .Where(static path => path.EndsWith(".vmt", StringComparison.OrdinalIgnoreCase))
             .Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            if (archives.Read(path) is not { } bytes || VmtMaterial.Load(bytes, archives.Read) is not { } material ||
-                !(twoTexture ? material.IsTwoTexture && !material.IsAdditive : material.IsAdditive))
+            if (archives.Read(path) is not { } bytes || VmtMaterial.Load(bytes, archives.Read) is not { } material)
             {
                 continue;
             }
 
-            bool? alpha = null;
+            bool? alpha = Alpha(material.BaseTexture);
 
-            if (material.BaseTexture is { } name)
+            // A HUD material that blends nothing, over a texture whose alpha would show if it did.
+            if ((path.StartsWith("materials/vgui/", StringComparison.OrdinalIgnoreCase) ||
+                    path.StartsWith("materials/hud/", StringComparison.OrdinalIgnoreCase) ||
+                    path.StartsWith("materials/sprites/obj_icons/", StringComparison.OrdinalIgnoreCase)) &&
+                material is { IsAdditive: false, IsModulate: false } && alpha is true && !material.IsTranslucentOver(textureHasAlpha: true))
             {
-                try
-                {
-                    alpha = archives.Read("materials/" + name.Replace('\\', '/') + ".vtf") is { } vtf ? VtfTexture.Read(vtf, 1).HasAlpha : null;
-                }
-                catch (InvalidDataException failure)
-                {
-                    output.WriteLine($"unreadable {name}: {failure.Message}");
-                }
+                output.WriteLine($"hud, opaque over alpha: {material.Shader} {path}{(material.IsAlphaTested ? " alpha tested" : string.Empty)}");
+            }
+
+            // `nDetailTranslucencyTexture`: the detail's alpha, asked where the base's says nothing.
+            if (material.Value("$detail") is { } detail && material.Value("$detailblendmode")?.Trim() is "3" or "8" or "9" &&
+                !material.IsTranslucentOver(alpha ?? false) && material.IsTranslucentOver(textureHasAlpha: true) && Alpha(detail) is true)
+            {
+                output.WriteLine($"translucent by its detail: {material.Shader} {path}");
+            }
+
+            if (!(twoTexture ? material.IsTwoTexture && !material.IsAdditive : material.IsAdditive))
+            {
+                continue;
             }
 
             (int additive, int translucent, int unread) = shaders.GetValueOrDefault(material.Shader);

@@ -1258,7 +1258,11 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 flexRange: instance.FlexRange,
                 eyes: instance.Face?.Eyes is { Length: > 0 } eyeShading ? eyeShading : null,
                 mouth: instance.Face?.Mouth,
-                weaponSkin: instance.WeaponSkin);
+                weaponSkin: instance.WeaponSkin,
+
+                // `C_BaseViewModel::DrawModel` sets both itself (c_baseviewmodel.cpp:306-321, B974).
+                alpha: instance.Alpha / (float)RenderGroups.FullyOpaque,
+                modulate: instance.Color);
         }
 
         // **Then the view-model effects, `DrawRenderablesInList( translucentViewModelList )`** (`viewrender.cpp:1150`,

@@ -3125,6 +3125,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>Each material's <c>$color</c> alone, which <c>$color2</c> multiplies against.</summary>
     private readonly List<(float Red, float Green, float Blue)> _colourFactors = [];
 
+    /// <summary>Each material's <c>$color2</c> alone, or null where its resting modulation already is that (B974).</summary>
+    private readonly List<(float Red, float Green, float Blue)?> _secondColourFactors = [];
+
+    /// <summary>What <c>$color</c> holds for the draw being set up, when the draw wrote it; null when it is the material's.</summary>
+    private (float Red, float Green, float Blue)? _writtenColour;
+
     /// <summary>The proxies each material runs, empty for the great majority.</summary>
     private IReadOnlyList<IReadOnlyList<MaterialProxy>> _proxies = [];
 
@@ -4759,6 +4765,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 index < assets.DetailAnimations.Count ? assets.DetailAnimations[index] : null,
                 RateOf(index < assets.Proxies.Count ? assets.Proxies[index] : [], "$detail")));
             _colourFactors.Add(surface?.ColourFactor ?? (1f, 1f, 1f));
+            _secondColourFactors.Add(surface?.SecondColourFactor);
 
             float rimExponent = phong?.Rim?.Exponent ?? 4f;
             float rimBoost = phong?.Rim?.Boost ?? 1f;
@@ -6667,9 +6674,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         }
 
         (float Red, float Green, float Blue) factor =
-            materialIndex >= 0 && materialIndex < _colourFactors.Count
-                ? _colourFactors[materialIndex]
-                : (1f, 1f, 1f);
+            _writtenColour ??
+            (materialIndex >= 0 && materialIndex < _colourFactors.Count ? _colourFactors[materialIndex] : (1f, 1f, 1f));
 
         contents[ModulationRed] = factor.Red * value.Red;
         contents[ModulationRed + 1] = factor.Green * value.Green;
@@ -7229,6 +7235,27 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             context.PSSetShaderResources(EnvmapMaskTextureSlot, 1, ref envmapMask);
         }
 
+        // **`AlphaModulate` and `ColorModulate` write `$alpha` and `$color` before the bind** (B974; materialsystem.dll
+        // `0x1800059d0`, `0x180005e90`), so on such a draw the material's own values are not read: `$color2` is what tints a
+        // model, and a proxy below that writes either has the last word.
+        _writtenColour = modulate;
+
+        if (modulate is { } entityColor && materialIndex >= 0)
+        {
+            (float Red, float Green, float Blue) resting =
+                (contents[ModulationRed], contents[ModulationRed + 1], contents[ModulationRed + 2]);
+            (float Red, float Green, float Blue) second =
+                (materialIndex < _secondColourFactors.Count ? _secondColourFactors[materialIndex] : null) ?? resting;
+            (float Red, float Green, float Blue, float Alpha) written =
+                (second.Red * entityColor.Red, second.Green * entityColor.Green, second.Blue * entityColor.Blue, alpha);
+
+            if (!written.Equals((resting.Red, resting.Green, resting.Blue, contents[ModulationAlpha])))
+            {
+                contents = Scratch(contents);
+                (contents[ModulationRed], contents[ModulationRed + 1], contents[ModulationRed + 2], contents[ModulationAlpha]) = written;
+            }
+        }
+
         // **This is the engine's OnBind.** IMaterialProxy has Init, OnBind and Release and no tick,
         // so a proxy runs when its material is bound for a draw — which is here. A material drawn
         // twice evaluates twice; one nothing draws evaluates never.
@@ -7249,16 +7276,6 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 // every player black — the neutral-default trap `_white` already sprang once.
                 urine ?? (1f, 1f, 1f),
                 glow ?? (1f, 1f, 1f));
-        }
-
-        // `ComputeModulationColor` (`BaseVSShader.cpp`): `$color` and `$color2` times the entity's own, as `SetColorModulation`
-        // left it, all three gamma colours (B974).
-        if (modulate is { } entityColor && materialIndex >= 0)
-        {
-            contents = Scratch(contents);
-            contents[ModulationRed] *= entityColor.Red;
-            contents[ModulationRed + 1] *= entityColor.Green;
-            contents[ModulationRed + 2] *= entityColor.Blue;
         }
 
         // **`SetModulationPixelShaderDynamicState_LinearColorSpace`** (B514, `BaseVSShader.cpp:652-661`): a model
@@ -7373,8 +7390,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         // **An overlay's distance fade, per draw** (lump 60). The engine writes it into the
         // fragment's vertex alpha; this multiplies it into the same `modulation.a` that `$alpha`
-        // drives, which the shader already folds into the output alpha.
-        ((float*)mapped.PData)[ModulationAlpha] *= alpha;
+        // drives, which the shader already folds into the output alpha. A draw that wrote `$alpha` did so above.
+        if (modulate is null)
+        {
+            ((float*)mapped.PData)[ModulationAlpha] *= alpha;
+        }
 
         context.Unmap(_material, 0);
         context.PSSetConstantBuffers(1, 1, ref _material);
@@ -8614,6 +8634,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         _detailAnimations.Clear();
         _detailAnimation.Clear();
         _colourFactors.Clear();
+        _secondColourFactors.Clear();
         _sortedTranslucent = [];
         Overlays = null;
         _detailParameters.Clear();
@@ -9708,7 +9729,15 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // A model's own batches carry their category too — `Prop`, or `Missing` where the
             // material did not resolve. A brush entity adds its class colour on top (B219).
             SubmitSpans.Lap(SubmitSpan.BatchState);
-            SetMaterial(context, material, batch.Category, tint, paint, burn, urine, modulated, glow, modulate);
+
+            // **studiorender writes both on every draw, white and opaque included** (`R_StudioSetupSkinAndLighting`,
+            // studiorender.dll `0x1800041c0`), but on its own wireframe material. A brush entity's materials are written only
+            // where its blend or color is not one (engine.dll `0x18012e5b0`, `0x1800e13e0`, `0x1800dcaa0`).
+            (float Red, float Green, float Blue) color = modulate ?? (1f, 1f, 1f);
+            bool writes = modelPath.StartsWith('*')
+                ? modulated < 1f || !color.Equals((1f, 1f, 1f))
+                : Wireframe == 0 || overrideMaterial is not null || material != _modelWireframe?.Material;
+            SetMaterial(context, material, batch.Category, tint, paint, burn, urine, modulated, glow, writes ? color : null);
 
             // **The frame after the chain has run, because the chain is what writes `$frame`** (B343; B788 review 3: read
             // before it, the frame was the previous draw's). The frame of the material DRAWN — a skin's swap, a forced one or

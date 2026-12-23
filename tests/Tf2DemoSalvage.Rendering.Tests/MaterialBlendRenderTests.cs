@@ -74,9 +74,11 @@ public sealed class MaterialBlendRenderTests
     /// A VGUI material is one like any other. An additive font's page declares `$translucent` and `$vertexalpha`
     /// (vguimatsurface.dll's `fontpage_additive`), and is white wherever it is, so its alpha is all that shapes a glyph.
     /// </remarks>
-    [TestCase(true, Alpha / 255d)]
-    [TestCase(false, 1d)]
-    public void DrawVgui_AnAdditiveMaterial_AddsByItsAlphaOnlyWhereTranslucent(bool translucent, double share)
+    [TestCase(true, true, Alpha / 255d, 1d)]
+    [TestCase(true, false, 1d, 1d)]
+    [TestCase(false, true, Alpha / 255d, 1d - (Alpha / 255d))]
+    [TestCase(false, false, 1d, 0d)]
+    public void DrawVgui_AMaterial_BlendsAsItDeclares(bool additive, bool translucent, double share, double left)
     {
         using OffscreenTarget? target = OffscreenTarget.TryCreate(4, 4);
 
@@ -95,11 +97,11 @@ public sealed class MaterialBlendRenderTests
         list.DrawTexturedRect(0, 0, 4, 4);
 
         target.Clear(0f, 1f, 0f);
-        target.DrawVgui(list, _ => Texel(additive: true, translucent));
+        target.DrawVgui(list, _ => Texel(additive, translucent));
 
         (int red, int green, _) = target.PixelAt(2, 2);
         Near(red, share);
-        green.ShouldBe(255);
+        Near(green, left);
     }
 
     private static void Near(int actual, double share)

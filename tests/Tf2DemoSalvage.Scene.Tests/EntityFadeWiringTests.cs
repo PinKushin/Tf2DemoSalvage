@@ -316,7 +316,6 @@ public sealed class EntityFadeWiringTests
             },
             null);
 
-    /// <summary>The same prop with no band, for the control.</summary>
     /// <remarks>`GetColorModulation` (`c_baseentity.cpp:3568-3573`), B974: each over 255, and white as none.</remarks>
     [Test]
     public void Instances_AnEntityWithAColor_CarryItOverTwoFiftyFive()
@@ -332,6 +331,7 @@ public sealed class EntityFadeWiringTests
         instances.ConvertAll(static one => one.Color).ShouldBe([(0.2f, 1f, 0f), null]);
     }
 
+    /// <summary>The same prop with no band, for the control.</summary>
     private static SceneProp Prop(float x) =>
         new(
             1,

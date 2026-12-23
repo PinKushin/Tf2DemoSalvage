@@ -559,7 +559,8 @@ internal sealed unsafe class VguiRenderer : IDisposable
         }
 
         // `$vertexalpha` blends and keeps the texture's alpha, so the upload must not force it opaque.
-        MapTexture? texture = resolve(name) is { } found ? found with { IsTransparent = true } : null;
+        MapTexture? resolved = resolve(name);
+        MapTexture? texture = resolved is { } found ? found with { IsTransparent = true } : null;
         VguiShading? shading = texture?.Vgui;
 
         // Read through the sRGB curve for every mode but mod2x (vertexlitgeneric_dx9_helper.cpp:607-608).
@@ -568,11 +569,13 @@ internal sealed unsafe class VguiRenderer : IDisposable
                 device, context, combined.Texture with { IsTransparent = true }, SamplerSrgb.DetailReadsAsSrgb("UnlitGeneric", combined.Mode))
             : default;
 
-        // `EvaluateBlendRequirements`: an additive material that is translucent too is `BT_BLENDADD` (B976).
-        ComPtr<ID3D11BlendState> blend = texture switch
+        // `EvaluateBlendRequirements` (B976): `BT_BLENDADD`, `BT_ADD`, `BT_NONE` or `BT_BLEND`. One cut out by `$alphatest`
+        // stays blended, since this shader has no alpha test; two shipped HUD materials are.
+        ComPtr<ID3D11BlendState> blend = resolved switch
         {
             { IsAdditive: true, IsTranslucent: true } => _blendAdd,
             { IsAdditive: true } => _additive,
+            { IsTranslucent: false, IsTransparent: false } => default,
             _ => _translucent,
         };
         (ComPtr<ID3D11ShaderResourceView>, ComPtr<ID3D11BlendState>, ComPtr<ID3D11ShaderResourceView>, VguiShading?) entry =

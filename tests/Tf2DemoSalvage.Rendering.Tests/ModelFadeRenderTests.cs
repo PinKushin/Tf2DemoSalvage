@@ -167,6 +167,41 @@ public sealed class ModelFadeRenderTests
         Of(null).ShouldBe(white, "the next model is its own color");
     }
 
+    /// <remarks>
+    /// studiorender writes `$color` and `$alpha` on every draw (`R_StudioSetupSkinAndLighting`, 0x1800041c0), so what the
+    /// material says of either is never seen on a model, and `$color2` is what tints one (B974).
+    /// </remarks>
+    [Test]
+    public void DrawModelPose_AMaterialsOwnColorAndAlpha_AreWrittenOver()
+    {
+        using OffscreenTarget? target = OffscreenTarget.TryCreate(64, 64);
+
+        if (target is null)
+        {
+            Assert.Ignore("no Direct3D on this machine");
+            return;
+        }
+
+        (int Red, int Green, int Blue) Of(
+            (float Red, float Green, float Blue, float Alpha)? resting, (float Red, float Green, float Blue)? second,
+            (float Red, float Green, float Blue)? entity)
+        {
+            MapAssets white = White(255, Mask.None);
+            MapTexture said = white.Textures[0]!.Value with { Modulation = resting, SecondColourFactor = second, IsTranslucent = true };
+            target.Clear(0f, 0f, 0f);
+            Draw(target, MapAssets.ForMaterials([said], ["VertexLitGeneric"]), y: 0f, alpha: 1f, clearDepth: true, modulate: entity, cube: 0.2f);
+            return target.PixelAt(32, 32);
+        }
+
+        (int Red, int Green, int Blue) plain = Of(null, null, null);
+        plain.Red.ShouldBeInRange(100, 254, "the control: lit, and not saturated");
+
+        // `$color [.5 0 1]`, `$color2 [1 1 0]`, `$alpha .5`.
+        (int red, int green, int blue) = Of((0.5f, 0f, 0f, 0.5f), (1f, 1f, 0f), null);
+        (red, green, blue).ShouldBe((plain.Red, plain.Green, 0));
+        Of((0.5f, 0f, 0f, 0.5f), (1f, 1f, 0f), (1f, 0f, 1f)).ShouldBe((plain.Red, 0, 0));
+    }
+
     private static MapAssets White(byte alpha, Mask mask, byte red = 255, bool additive = false, bool teeth = false)
     {
         byte[] texels = [.. Enumerable.Range(0, 16).SelectMany(_ => new byte[] { red, 255, 255, alpha })];

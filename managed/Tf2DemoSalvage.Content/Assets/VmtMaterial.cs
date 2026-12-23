@@ -215,13 +215,17 @@ public sealed class VmtMaterial
     /// `lightmappedgeneric_dx9_helper.cpp:292-294`, `vertexlitgeneric_dx9_helper.cpp:441-447`) is asked for its alpha
     /// alone, with none of the base texture's flag gates.
     /// </param>
-    public bool IsTranslucentOver(bool textureHasAlpha, bool isBaseTexture = true)
+    /// <param name="detailHasAlpha">Whether <see cref="TranslucencyDetail"/> has alpha.</param>
+    public bool IsTranslucentOver(bool textureHasAlpha, bool isBaseTexture = true, bool detailHasAlpha = false)
     {
-        bool gates = !isBaseTexture ||
-            (Flag("$translucent") && !Flag("$selfillum") && !Flag("$basealphaenvmapmask") && !Flag("$opaquetexture"));
+        bool kept = !Flag("$selfillum") && !Flag("$basealphaenvmapmask") && !Flag("$opaquetexture");
+        bool gates = !isBaseTexture || (Flag("$translucent") && kept && !TintIsTheBasesAlpha);
         bool textureClause = gates && !IsAlphaTested && textureHasAlpha;
 
-        if (Flag("$vertexalpha") || textureClause)
+        // The detail is asked as a base texture is, and `$alphatest` does not cancel it (BaseVSShader.cpp:1593-1596).
+        bool detailClause = detailHasAlpha && kept && (Flag("$translucent") || IsAlphaTested);
+
+        if (Flag("$vertexalpha") || textureClause || detailClause)
         {
             return true;
         }
@@ -230,6 +234,20 @@ public sealed class VmtMaterial
         // translucency; any other is read as the engine's var reads it (`Number`, B728).
         return Number("$alpha", 1f) < 1f;
     }
+
+    /// <summary>Whether <c>DrawVertexLitGeneric_DX9_Internal</c> draws it: the generic model shaders, off the skin shader.</summary>
+    private bool IsVertexLitHelper =>
+        Shader.Equals("UnlitGeneric", StringComparison.OrdinalIgnoreCase) ||
+        (Shader.Equals("VertexLitGeneric", StringComparison.OrdinalIgnoreCase) && !UsesSkinShader);
+
+    /// <summary>"if base alpha is used for tinting, ignore the base texture for computing translucency" (vertexlitgeneric_dx9_helper.cpp:442-443).</summary>
+    private bool TintIsTheBasesAlpha => IsVertexLitHelper && Flag("$blendtintbybasealpha");
+
+    /// <summary>
+    /// <c>nDetailTranslucencyTexture</c> (vertexlitgeneric_dx9_helper.cpp:423-433): the detail whose alpha makes the material
+    /// translucent too, that of a mode which writes it; null for any other.
+    /// </summary>
+    public string? TranslucencyDetail => IsVertexLitHelper && DetailBlendMode is 3 or 8 or 9 ? Detail : null;
 
     /// <summary>Whether the material is drawn by ADDING its colour to what is behind it.</summary>
     /// <remarks>
@@ -776,6 +794,10 @@ public sealed class VmtMaterial
     /// <c>color.Init( 1.0, 1.0, 1.0, 1.0 )</c>.
     /// </remarks>
     public (float Red, float Green, float Blue) ColourFactor => Colour("$color");
+
+    /// <summary><c>$color2</c> alone, or null where <see cref="Modulation"/> already is it, the material naming no <c>$color</c>.</summary>
+    /// <remarks>What a model's draw keeps: it writes the entity's own color over <c>$color</c> (B974).</remarks>
+    public (float Red, float Green, float Blue)? SecondColourFactor => ColourFactor is (1f, 1f, 1f) ? null : Colour("$color2");
 
     /// <summary>The colour a tintable item wears when it is NOT painted (B330).</summary>
     /// <remarks>

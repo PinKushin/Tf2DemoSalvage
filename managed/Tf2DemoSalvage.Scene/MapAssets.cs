@@ -193,6 +193,9 @@ public readonly record struct MapTexture(
     // **A face material, drawn by `EyeRefract`, `Eyes` or `Teeth`** (B725); null for every other.
     EyeMaterial? Eye = null)
 {
+    /// <summary><c>$color2</c> alone where the material names a <c>$color</c>, which a model's draw writes over (B974); else null.</summary>
+    public (float Red, float Green, float Blue)? SecondColourFactor { get; init; }
+
     /// <summary>The render target <c>CTFRenderTargets</c> creates for monitors (`baseclientrendertargets.cpp:37-46`).</summary>
     public const string CameraTargetName = "_rt_Camera";
 
@@ -4002,7 +4005,7 @@ public sealed class MapAssets
                 : null;
 
             return RefractMaterial.Read(material, MapTexture.Of(normal), tint) is { } refract
-                ? MapTexture.Of(normal) with { IsTranslucent = !material.IsAdditive, IsAdditive = material.IsAdditive, Refract = refract }
+                ? MapTexture.Of(normal) with { IsTranslucent = normal.HasAlpha || !material.IsAdditive, IsAdditive = material.IsAdditive, Refract = refract }
                 : null;
         }
 
@@ -4804,7 +4807,10 @@ public sealed class MapAssets
             // that does not load. Its procedural flags carry alpha (`ErrorTexture.HasAlpha`).
             decoded ??= VtfTexture.Error();
 
-            return Compose(decoded, bare, transparent, additive, material.IsTranslucentOver(decoded.HasAlpha));
+            bool detailHasAlpha = material.TranslucencyDetail is { } detail && Load(detail, "detail texture").HasAlpha;
+
+            return Compose(
+                decoded, bare, transparent, additive, material.IsTranslucentOver(decoded.HasAlpha, detailHasAlpha: detailHasAlpha));
         }
 
         // The material's own state over the texture its base slot binds: a decoded one, the error texture, or a standard
@@ -4899,7 +4905,10 @@ public sealed class MapAssets
                     : material.SecondTextureTransform),
                 material.TakesVertexAlpha,
                 IsErrorTexture: decoded.IsError,
-                IsSkinShader: material.UsesSkinShader);
+                IsSkinShader: material.UsesSkinShader)
+            {
+                SecondColourFactor = material.SecondColourFactor,
+            };
         }
     }
 }
