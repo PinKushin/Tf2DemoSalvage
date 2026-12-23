@@ -30,6 +30,9 @@ public sealed class ModelFadeRenderTests
         /// <summary><c>$basemapalphaphongmask</c>.</summary>
         Phong,
 
+        /// <summary><c>$basemapalphaphongmask</c> on a material the skin shader does not draw, where it masks nothing.</summary>
+        PhongOffTheSkinShader,
+
         /// <summary><c>$blendtintbybasealpha</c>.</summary>
         Tint,
     }
@@ -92,6 +95,7 @@ public sealed class ModelFadeRenderTests
     [TestCase(0.5f, 51, Mask.None, 0.1d, TestName = "DrawModelPose_AFadingModelWithAlphaInItsBase_IsBothMultiplied")]
     [TestCase(0.5f, 51, Mask.SelfIllum, 0.5d, TestName = "DrawModelPose_AFadingModelWhoseBaseAlphaLightsIt_IsTheFadeAlone")]
     [TestCase(0.5f, 51, Mask.Phong, 0.5d, TestName = "DrawModelPose_AFadingModelWhoseBaseAlphaMasksPhong_IsTheFadeAlone")]
+    [TestCase(0.5f, 51, Mask.PhongOffTheSkinShader, 0.1d, TestName = "DrawModelPose_AFadingPhongModelOffTheSkinShader_IsBothMultiplied")]
     [TestCase(0.5f, 51, Mask.Tint, 0.5d, TestName = "DrawModelPose_AFadingModelWhoseBaseAlphaMasksItsTint_IsTheFadeAlone")]
     public void DrawModelPose_AnEntityAtAnAlpha_IsBlendedByIt(float alpha, int baseAlpha, Mask mask, double share)
     {
@@ -151,7 +155,7 @@ public sealed class ModelFadeRenderTests
                 },
             ],
             [teeth ? "Teeth" : "VertexLitGeneric"],
-            phong: mask == Mask.Phong ? [new MapPhong(5f, 0f, (0f, 0f, 0f), (1f, 1f, 1f), MaskedByBaseAlpha: true)] : null);
+            phong: mask is Mask.Phong or Mask.PhongOffTheSkinShader ? [new MapPhong(5f, 0f, (0f, 0f, 0f), (1f, 1f, 1f), MaskedByBaseAlpha: true)] : null);
     }
 
     private static void Draw(OffscreenTarget target, MapAssets assets, float y, float alpha, bool clearDepth)

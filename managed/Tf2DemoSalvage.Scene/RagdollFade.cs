@@ -90,7 +90,8 @@ public sealed class RagdollFade(float intervalPerTick)
         _fading.TryGetValue((corpse.EntityIndex, corpse.Serial), out (int Alpha, double At, bool Seen) fading) ? (byte)fading.Alpha : null;
 
     /// <summary>`iAlpha = MAX( iAlpha - ( iFadeSpeed * gpGlobals->frametime ), 0 )` into an int (`c_tf_player.cpp:1518`).</summary>
-    private static int Faded(int alpha, double seconds) => Math.Max((int)(alpha - (ForcedPerSecond * (float)seconds)), 0);
+    private static int Faded(int alpha, double seconds) =>
+        Math.Clamp((int)(alpha - (ForcedPerSecond * (float)seconds)), 0, byte.MaxValue);
 
     /// <summary>Whether this corpse has expired and must not be drawn.</summary>
     /// <param name="corpse">The corpse.</param>

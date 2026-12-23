@@ -418,6 +418,19 @@ public sealed class ClientDecalsConformanceTests
         DecalsOf(host).Refusals.ShouldBe(new Dictionary<string, int> { ["the ray misses the entity"] = 1 });
     }
 
+    /// <remarks>`DamageDecal` answers nothing for `kRenderTransAlpha` (`baseentity_shared.cpp:708`): a building placed so takes no mark.</remarks>
+    [TestCase(RenderModes.Normal, 1)]
+    [TestCase(RenderModes.TransAlpha, 0)]
+    public void Frame_AShotAtABuildingOfARenderMode_IsTheModesToTake(int mode, int held)
+    {
+        SyntheticEffects.Placed built = Built(Blue);
+        built = built with { Values = new Dictionary<string, PropertyValue>(built.Values, StringComparer.Ordinal) { ["m_nRenderMode"] = Int(mode) } };
+
+        using DemoHost host = Played([Shot(100, y: 200f)], more: [built]);
+
+        DecalsOf(host).Models.Count.ShouldBe(held);
+    }
+
     /// <remarks>
     /// `0x180202670`: a static prop an impact traced is marked from the face it was struck on and no deeper than the decal's radius,
     /// and an event's decal, untraced, goes down its own ray through both of the prop's triangles, 50 apart.

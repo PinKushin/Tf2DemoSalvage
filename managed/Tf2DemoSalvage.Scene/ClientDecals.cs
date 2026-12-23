@@ -491,7 +491,13 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
             return;
         }
 
-        if (material.Fades || !frame.At.Assets.DecalMaterials.TryGetValue(OnModel(material), out int index))
+        if (material.Fades)
+        {
+            Refuse(FadingDecal);
+            return;
+        }
+
+        if (!frame.At.Assets.DecalMaterials.TryGetValue(OnModel(material), out int index))
         {
             Refuse("no decal material");
             return;
@@ -753,8 +759,19 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
         Func<float, float, float> draw,
         bool noPokeThru = false)
     {
-        if (frame.At.Impacts.ForEntity(impact.SurfaceProp, impact.DamageType, 0, draw, frame.Bloodless) is not { Fades: false } decal ||
-            !frame.At.Assets.DecalMaterials.TryGetValue(OnModel(decal), out int material))
+        int renderMode = frame.List.Get(impact.Entity)?.RenderMode ?? RenderModes.Normal;
+
+        if (frame.At.Impacts.ForEntity(impact.SurfaceProp, impact.DamageType, renderMode, draw, frame.Bloodless) is not { } decal)
+        {
+            return "no decal material";
+        }
+
+        if (decal.Fades)
+        {
+            return FadingDecal;
+        }
+
+        if (!frame.At.Assets.DecalMaterials.TryGetValue(OnModel(decal), out int material))
         {
             return "no decal material";
         }

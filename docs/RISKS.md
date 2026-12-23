@@ -50682,6 +50682,19 @@ All *read* from the SDK.
   view, as every corpse here is (B385), so an unseen one is gone a frame late; its decals are hidden and not freed, so they
   count against `r_maxmodeldecal`'s pool until its entity goes.
 
+- **FIXED with it: a decal on a door nobody sees was drawn in the air.** The owner, 2026-12-22: *"a spray on a moving door may
+  not work in real tf2 im not sure"*. It lands: the server sprays on any brushwork and names what it hit (`CSprayCan::Think`,
+  player.cpp:5777-5796, `MASK_SOLID_BRUSHONLY`; util.cpp:1396), and the client puts it in that door's model. But most of TF2's
+  doors are a brush set `kRenderNone` with a model hung from it, and a decal is drawn with what holds it, so there it never
+  shows. Ours drew a door's bullet holes and sprays whether or not the door was; it asks now (`SolidBrush.Drawn`), and a face
+  of `SURF_NODRAW` shows none either. *Interpolated:* that last, from no pass drawing such a face. *Not looked at.*
+
+## B976 — an additive material with alpha in its texture adds all of itself (2026-12-22) — OPEN
+
+Found by B973's review (Fable). `EvaluateBlendRequirements` makes `$additive` over a translucent texture `BT_BLENDADD`,
+`src * srcAlpha + dst` (BaseVSShader.cpp:1580-1606); ours draws every additive world and model material `BT_ADD`, but for an
+entity that is fading. *Not measured*: which shipped materials it is.
+
 ## B975 — `cl_ragdoll_fade_time` is a constant, not the watcher's setting (2026-12-22) — OPEN
 
 Found building `cl_ragdoll_forcefade`. TF2 reads it for how long a corpse lasts (c_tf_player.cpp:869, :1537, :1544) and to

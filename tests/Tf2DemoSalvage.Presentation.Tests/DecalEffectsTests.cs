@@ -223,7 +223,46 @@ public sealed class DecalEffectsTests
         }).ShouldBe([300f, 372f]);
     }
 
-    private static SolidBrushEntities DoorAt(float height)
+    /// <remarks>
+    /// Most of TF2's doors are a brush nobody sees, `kRenderNone` or `EF_NODRAW`, with a model hung from it: the engine takes a
+    /// decal into the brush all the same and draws it with the brush, so never (`ShouldDraw`, `c_baseentity.cpp:1437-1451`). One
+    /// that is shown again shows its decals.
+    /// </remarks>
+    [TestCase("m_nRenderMode", RenderModes.None)]
+    [TestCase("m_fEffects", 0x20)]
+    public void Step_ADoorThatIsNotDrawn_DrawsNoDecalOfIts(string field, int value)
+    {
+        using DemoHost host = Played([20]);
+        WorldDecals pool = ClientDecals.Of(host).ShouldNotBeNull().World.ShouldNotBeNull();
+        pool.Shoot(Decals().Materials.Resolve(SyntheticEffects.DecalName).ShouldNotBeNull(), new Vector3(0f, 300f, 300f), 0, Door);
+        DecalEffects decals = new(new RecordingLogger());
+        FakeDecalUpload device = new();
+
+        decals.Step(ClientDecals.Of(host), Map with { Doors = DoorAt(0f, (field, value)) }, device);
+        decals.Step(ClientDecals.Of(host), Map with { Doors = DoorAt(0f) }, device);
+
+        device.Uploads.Select(static one => one.EntityBatches.Length).ShouldBe([0, 1]);
+        device.Uploads[0].Batches.Length.ShouldBe(1, "the control: the wall's own is drawn");
+    }
+
+    /// <remarks>A spray lands on a `SURF_NODRAW` face as on any other, and no pass draws the face or what is on it.</remarks>
+    [Test]
+    public void Step_ADecalOnAFaceThatIsNotDrawn_IsNotDrawn()
+    {
+        using DemoHost host = Played([20]);
+        DecalWorld wall = DecalWall.World();
+        DecalMap hidden = Map with { Faces = wall with { Faces = [.. wall.Faces.Select(static face => face! with { Flags = SurfaceProperties.NoDraw })] } };
+        FakeDecalUpload device = new();
+
+        new DecalEffects(new RecordingLogger()).Step(ClientDecals.Of(host), hidden, device);
+
+        device.Uploads.ShouldHaveSingleItem().Vertices.ShouldBeEmpty();
+    }
+
+    private static DecodedProperty Entity(string name, int value) => new(
+        0, new FlatProperty(new SendProperty(SendPropType.Int, name, 0, string.Empty, 0f, 0f, 32, 0), "DT_BaseEntity", null), PropertyValue.FromInt(value));
+
+    private static SolidBrushEntities DoorAt(float height, params (string Name, int Value)[] more)
     {
         EntityStateTable table = new(EntityBaselines.None);
         table.SetClassName(1, "CBaseDoor");
@@ -237,6 +276,7 @@ public sealed class DecalEffectsTests
                     0,
                     new FlatProperty(new SendProperty(SendPropType.Vector, "m_vecOrigin", 0, string.Empty, 0f, 0f, 32, 0), "DT_BaseEntity", null),
                     PropertyValue.FromVector(0f, 0f, height)),
+                .. more.Select(static one => Entity(one.Name, one.Value)),
             ]));
 
         return SolidBrushEntities.From(
