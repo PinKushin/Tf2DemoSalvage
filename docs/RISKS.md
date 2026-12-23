@@ -50712,7 +50712,9 @@ active on `cp_cowerhouse`, 27 on `cp_gullywash_final1` (its waterfalls, its gutt
 stop, its deletion and its owner are that path's. Weather goes by `tf_particles_disable_weather`.
 
 **A landing does not replay one that never ends from where it was made**: it is as a client has it that came its longest particle's life
-earlier (`ParticleEffects.Stood`), the engine's own call for exactly that; one whose particles never die is replayed whole. Gullywash's 27 cost 86 ms at a landing, most of it the sky's smoke.
+earlier (`ParticleEffects.Stood`), the engine's own call for exactly that; one whose particles never die is replayed whole. Of
+the 304 systems of TF2's own that its maps place, 10 never end and never die, 7 at most on a map; the 484 a map brings itself were not
+counted, nor a landing among hundreds timed. Gullywash's 27 cost 86 ms at a landing, most of it the sky's smoke.
 
 **Observed against TF2** from the same cameras (the tf2 MCP, a listen server, 2026-12-23): the cart's explosion, its black hexagons and green
 trails with it; the waterfall's splash; the smoke over the roofs, from the same stack the same way. TF2's smoke came in clumps, some thrown

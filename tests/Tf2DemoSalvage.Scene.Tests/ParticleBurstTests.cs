@@ -1108,12 +1108,12 @@ public sealed class ParticleBurstTests
         ParticleEffects effects = new();
         ParticleBurst smoke = new(1, Sleepy(Beam), Origin, 100) { Standing = true, Skip = 5f };
 
-        effects.Bursts([smoke], Interval, null, 99);
-        effects.Bursts([smoke], Interval, null, 100);
+        CollationView elsewhere = new(default, new RenderableViews([], null, default), Tree: null);
 
-        for (int tick = 101; tick <= 130; tick++)
+        for (int tick = 99; tick <= 130; tick++)
         {
-            effects.Bursts([smoke with { Undrawn = true }], Interval, null, tick);
+            effects.Bursts([smoke], Interval, null, tick);
+            effects.Build(Vector3.Zero, Vector3.UnitX, Vector3.UnitZ, new Dictionary<string, ParticleMaterial>(StringComparer.Ordinal), elsewhere);
         }
 
         effects.BurstSteps(1).ShouldBe(10);
