@@ -109,6 +109,9 @@ public static class RagdollDeath
         // limp stays limp, `m_bRagdollOn` being set for good.
         bool Over(double at) => (clock.HighestCurTickBetween(firstTick, at) - born) * intervalPerTick >= lasts;
 
+        // Asked of whole ticks, which the bodies are stepped on: a frame between the end and the next one still draws the last pose.
+        tick = System.Math.Floor(tick);
+
         if (!Over(tick))
         {
             return null;

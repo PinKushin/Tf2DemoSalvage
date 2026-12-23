@@ -123,7 +123,7 @@ public sealed class IvpRagdollConstraint
     /// <param name="x">The denominator.</param>
     /// <returns>The angle, a few millionths of a radian from the true one.</returns>
     /// <remarks>
-    /// The smaller of the ratio and the diagonal's own is what the polynomial takes, so its argument never passes 0.41. A hinge's
+    /// The smaller of the ratio and the diagonal's own is what the polynomial takes, so its argument never passes 0.4143. A hinge's
     /// angle is the C library's `atan2f`, not this.
     /// </remarks>
     internal static float Atan2(float y, float x)

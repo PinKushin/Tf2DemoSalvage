@@ -178,6 +178,12 @@ public sealed class CorpseDeathAnimationTests
     public void EndsAt_AnAnimationOfOneSecond_IsItsFirstTickAtThatAge(double tick, int? ends) =>
         RagdollDeath.EndsAt(100, 1f, 1f / 66f, ClientClock.None, tick).ShouldBe(ends);
 
+    /// <remarks>An animation of 65.5 ticks, asked between the two: the body is made on the tick after its end and not before it is reached.</remarks>
+    [TestCase(165.7d, null)]
+    [TestCase(166d, 166)]
+    public void EndsAt_AnEndBetweenTwoTicks_IsTheNextWholeTickOnceReached(double tick, int? ends) =>
+        RagdollDeath.EndsAt(100, 65.5f / 66f, 1f / 66f, ClientClock.None, tick).ShouldBe(ends);
+
     [Test]
     public void EndsAt_AnAnimationThatNeverAdvances_NeverEnds() =>
         RagdollDeath.EndsAt(100, float.PositiveInfinity, 1f / 66f, ClientClock.None, 1e9d).ShouldBeNull();
