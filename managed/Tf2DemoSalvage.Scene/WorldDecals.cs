@@ -725,11 +725,11 @@ public sealed class WorldDecals
                 continue;
             }
 
-            // **Wound about the normal, as a brush face's decal is** — the decal pass culls back faces, and a fragment wound
-            // the other way is never drawn.
+            // **Clockwise seen from the normal's side, as a brush face's decal is**: a map's faces are wound so, the decal
+            // pass culls back faces, and a fragment wound the other way is never drawn. Every one was, until B969.
             List<ClipCorner> polygon = reversed
-                ? [Corner(a, decal), Corner(c, decal), Corner(b, decal)]
-                : [Corner(a, decal), Corner(b, decal), Corner(c, decal)];
+                ? [Corner(a, decal), Corner(b, decal), Corner(c, decal)]
+                : [Corner(a, decal), Corner(c, decal), Corner(b, decal)];
 
             polygon = ClipToSquare(polygon);
 

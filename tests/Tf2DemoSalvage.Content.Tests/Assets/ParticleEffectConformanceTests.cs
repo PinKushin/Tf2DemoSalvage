@@ -274,12 +274,14 @@ public sealed class ParticleEffectConformanceTests
 
     /// <remarks>
     /// `C_OP_InstantaneousEmitter::InitializeContextData`, read in `builtin_particle_emitters.obj` (B472): a minimum of 0
-    /// or more always draws, `(int)( ( num_to_emit − minimum + 1 ) · r ) + minimum` — with no special case for a minimum
-    /// at or above `num_to_emit`. 3 and 5 give `(int)( −r ) + 5`, which is 5 for every draw.
+    /// or more always draws, `(int)( ( num_to_emit − minimum + 1 ) · r ) + minimum`. `InitParams` runs first and swaps a
+    /// minimum above the count with it, which was missed at first (B970): 3 and 5 are a draw from 3 to 5.
     /// </remarks>
     [Test]
     public void Step_ABurstMinimumAboveItsCount_EmitsTheEnginesDraw()
     {
+        int drawn = ParticleRandom.Whole(0, 0, 0, 3, 5);
+        drawn.ShouldBeInRange(3, 4, "the control: a draw the unswapped rule, always 5, would not make");
         ParticleSystem burst = Burst(lifetimeLeast: 10d, lifetimeMost: 10d) with
         {
             Emitters =
@@ -297,7 +299,44 @@ public sealed class ParticleEffectConformanceTests
 
         effect.Step(ParticleControlPoint.Unoriented(Vector3.Zero), seconds: 0.25f);
 
-        effect.Particles.Count.ShouldBe(5);
+        effect.Particles.Count.ShouldBe(drawn);
+    }
+
+    /// <remarks>
+    /// `C_OP_InstantaneousEmitter::InitParams`, in the disassembly of `builtin_particle_emitters.obj` (B970):
+    /// `if ( m_nMaxEmittedPerFrame &lt; 0 ) m_nMaxEmittedPerFrame = INT_MAX`. A `.pcf` that states its −1 emitted nothing.
+    /// </remarks>
+    [TestCase(-1d, 8)]
+    [TestCase(3d, 3)]
+    [TestCase(0d, 0)]
+    [TestCase(null, 8)]
+    [TestCase(null, 100, false, TestName = "Step_ABurstStatingNoCount_EmitsTheUnpackTablesHundred")]
+    public void Step_ABurstWithAPerFrameCap_EmitsUpToItAndANegativeOneIsNone(double? cap, int emitted, bool counted = true)
+    {
+        Dictionary<string, DmxValue> stated = new(StringComparer.Ordinal);
+        if (counted)
+        {
+            stated["num_to_emit"] = new DmxValue(DmxAttributeType.Whole, 8d);
+        }
+
+        if (cap is { } most)
+        {
+            stated["maximum emission per frame"] = new DmxValue(DmxAttributeType.Whole, most);
+        }
+
+        ParticleSystem burst = Burst(lifetimeLeast: 10d, lifetimeMost: 10d) with
+        {
+            Emitters =
+            [
+                new ParticleFunction("emit_instantaneously", "emit", stated),
+            ],
+        };
+
+        ParticleEffect effect = new(burst);
+
+        effect.Step(ParticleControlPoint.Unoriented(Vector3.Zero), seconds: 0.01f);
+
+        effect.Particles.Count.ShouldBe(emitted);
     }
 
     /// <remarks>

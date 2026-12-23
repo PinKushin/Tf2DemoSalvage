@@ -32,7 +32,7 @@ public readonly record struct ClientFrameClock(float CurTime, float Interpolatio
 /// A model's studio header, which `OnNewModel` reads (`c_baseanimating.cpp:1021-1189`); null for a path with none, and for
 /// every path when no install is given, which is the engine's `GetModelPtr()` null.
 /// </param>
-public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates, Func<string, ModelFacts?>? modelFacts = null)
+public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates, Func<string, ModelFacts?>? modelFacts = null)
 {
     private readonly Dictionary<int, ClientEntity> _entities = [];
 
@@ -119,6 +119,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                     ? translate(holder, activity, declared)
                     : activity,
                 tick);
+            ActOnFired(curTime);
         }
     }
 
@@ -176,6 +177,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
     /// <summary>The decals the client holds (D283 group G), copied with the list; null keeps none.</summary>
     public IClientFrameStep? ClientDecals { get; init; }
+
+    /// <summary>The models the client throws, `tempents` (B963), copied with the list; null keeps none.</summary>
+    public IClientFrameStep? ClientTempModels { get; init; }
 
     /// <summary>
     /// The install's model facts as the client has them loaded: what the attribute provision and vision step reads (D283
@@ -359,7 +363,13 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     private readonly List<StudioEvent> _crossed = [];
 
     /// <summary>A new host frame: the last one's events were its own.</summary>
-    internal void ForgetFiredEvents() => _fired.Clear();
+    internal void ForgetFiredEvents()
+    {
+        _fired.Clear();
+        Particles.ForgetOrphans();
+        _acted = 0;
+        _brokenGuitars.Clear();
+    }
 
     /// <summary>A new entity at an index, replacing any there (`DATA_UPDATE_CREATED`).</summary>
     /// <param name="index">The entity index.</param>
@@ -388,6 +398,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             // `CWeaponMedigun::UpdateOnRemove` and its destructor (`tf_weapon_medigun.cpp:459-483`, `:232-256`).
             entity.Medigun?.Removed(this);
             CritBoostRemoved(entity);
+            if (entity.Item is not null)
+            {
+                // `CTFWearable::UnEquip` (`tf_item_wearable.cpp:758-771`).
+                DirtyBody(BodyOwnerOf(entity));
+            }
+
             UnlinkFromHierarchy(entity);
             RemoveFromInterpolationList(entity);
             RemoveFromTeleportList(entity);
@@ -465,6 +481,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             // `C_TFPlayer::OnPreDataChanged` (`c_tf_player.cpp:4390-4393`).
             entity.PrevTauntYaw = entity.TauntYaw;
             entity.PrevTauntItem = (entity.ActiveTauntSlot, entity.TauntItemDefIndex);
+            entity.OldObserving = entity.Observing;
 
             // `CTFPlayerShared::OnPreDataChanged` (`tf_player_shared.cpp:1424`).
             entity.OldMovementStunParity = entity.MovementStunParity;
@@ -502,6 +519,20 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <param name="received">A player as his fields now stand (`DemoHost`), which a crit boost asks about; null for none.</param>
     public void ProcessOnDataChangedEvents(float curtime, Func<ClientEntity, ScenePlayer?>? received = null)
     {
+        // One queued by another's `OnDataChanged` joins the end of the list being walked (`cdll_client_int.cpp:2051-2067`).
+        do
+        {
+            _queuedInUpdate = false;
+            ProcessQueued(curtime, received);
+        }
+        while (_queuedInUpdate);
+    }
+
+    /// <summary>Whether <see cref="SetWeaponVisible"/> queued a weapon since the walk of the queue began.</summary>
+    private bool _queuedInUpdate;
+
+    private void ProcessQueued(float curtime, Func<ClientEntity, ScenePlayer?>? received)
+    {
         foreach (ClientEntity entity in _entities.Values)
         {
             if (!entity.DataChangeEventQueued)
@@ -529,6 +560,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             if (created)
             {
                 UpdateVisibility(entity);
+
+                // An econ item has its owner's body built again as its item arrives (`econ_entity.cpp:1057-1064`).
+                entity.DirtiesOwnerBody |= entity.Item is not null;
             }
 
             if (entity.IsAnimating)
@@ -568,7 +602,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             if (entity.IsPlayer)
             {
                 StunDataChanged(entity, curtime);
-                ConditionsDataChanged(entity, received);
+                ConditionsDataChanged(entity, received, curtime);
+                ObserverDataChanged(entity);
             }
 
             if (created && entity.Projectile is ProjectileKind.Grenade or ProjectileKind.Pipebomb)
@@ -714,7 +749,6 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     internal static void StunDataChanged(ClientEntity player, float curtime)
     {
         const float ControlStunAnimTime = 1.5f;
-        const int StunControls = 1 << 1;
 
         // Unsent is the zeroed entity's 0.
         if ((player.OldMovementStunParity ?? 0) == (player.MovementStunParity ?? 0))
@@ -724,9 +758,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
         // `m_flStunFade`, read only by the stun animation (`tf_playeranimstate.cpp:693`), which is not ported.
         float fade = curtime + (player.MovementStunTime ?? 0f);
-        bool controlStunned = player.StunIndex >= 0 && player.Conditions.Has(PlayerConditions.Stunned) &&
-            (player.StunFlags & StunControls) != 0;
-        float end = fade + (controlStunned ? ControlStunAnimTime : 0f);
+        float end = fade + (IsControlStunned(player, player.Conditions) ? ControlStunAnimTime : 0f);
         player.ActiveStun = (end, player.MovementStunAmount ?? 0, player.StunFlags);
     }
 
@@ -738,12 +770,26 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     /// <param name="player">The player updated.</param>
     /// <param name="received">The player as his fields now stand.</param>
-    private void ConditionsDataChanged(ClientEntity player, Func<ClientEntity, ScenePlayer?>? received)
+    /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
+    private void ConditionsDataChanged(ClientEntity player, Func<ClientEntity, ScenePlayer?>? received, float curtime)
     {
         PlayerConditions was = player.SharedConditions;
         PlayerConditions landed = PlayerConditions.Received(was, player.Conditions, player.SentConditions);
         PlayerConditions now = landed;
         bool local = player.Index == LocalPlayer;
+        WeaponConditions(player, was, landed, curtime);
+        if (was.Has(PlayerConditions.Disguised) != landed.Has(PlayerConditions.Disguised))
+        {
+            // `SetBodygroupsDirty()` (`c_tf_player.cpp:4591-4597`).
+            player.BodyDirty = true;
+
+            // `OnRemoveDisguised`'s, for whom he was disguised as (`tf_player_shared.cpp:7217-7263`); a predictable spy's
+            // returns first (`:7220`).
+            if (was.Has(PlayerConditions.Disguised) && !player.Predictable)
+            {
+                DirtyBody(PlayerAt(player.DisguiseTarget));
+            }
+        }
 
         if (local)
         {
@@ -847,6 +893,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
     /// <summary>What the crit boosts left outside any player (<see cref="CritBoostGlow"/>), handed by the host.</summary>
     public CritBoostFeed CritBoosts { get; set; } = new();
+
+    /// <summary>Where an entity's `ParticleProp()` keeps what its animation events create (B963), handed by the host.</summary>
+    internal EffectDispatchFeed Particles { get; set; } = new();
 
     /// <summary>What the install answers of a player's active weapon for his crit boost; nothing by default.</summary>
     public CritWeaponRules CritRules { get; init; }
@@ -2029,6 +2078,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                         : null;
                 (float Pitch, float Yaw) eyes = EyeAnglesOf(entity);
                 animState.Update(entity, EstimateAbsVelocity(entity, clock), (frameTime, clock.CurTime), eyes, frame);
+                ActOnFired(clock.CurTime);
             }
 
             if (entity.Sequence != -1)
@@ -2153,6 +2203,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 DoAnimationEvents(entity, model);
                 CheckForLayerChanges(entity, model, clock);
                 DoOverlayEvents(entity, model);
+                ActOnFired(clock.CurTime);
             }
 
             // His bones are set up after this, by the draw or by a bullet's trace (`CL_FireEvents` follows the simulation).
@@ -2385,7 +2436,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     }
 
     /// <summary>`UpdateVisibility` (`c_baseentity.cpp:1422-1431`): a render handle exactly while drawn and awake.</summary>
-    private static void UpdateVisibility(ClientEntity entity) => entity.HasRenderHandle = entity.ShouldDraw && !entity.IsDormant;
+    /// <remarks>A TF weapon's own then has its owner's body built again (`tf_weaponbase.cpp:3267-3278`), its flag read by <see cref="RecalcBodies"/>.</remarks>
+    private static void UpdateVisibility(ClientEntity entity)
+    {
+        entity.HasRenderHandle = entity.ShouldDraw && !entity.IsDormant;
+        entity.DirtiesOwnerBody |= entity.IsTfWeapon;
+    }
 
     /// <summary>`SetEffects` (`baseentity_shared.cpp:198-227`), which `RecvProxy_EffectFlags` calls (`c_baseentity.cpp:417-420`).</summary>
     /// <param name="entity">The entity being written.</param>
@@ -2419,6 +2475,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         UpdateVisibility(entity);
         if (transmit)
         {
+            if (entity.IsPlayer)
+            {
+                // `C_TFPlayer::NotifyShouldTransmit`'s way in: `SetBodygroupsDirty()` (`c_tf_player.cpp:4338-4340`).
+                entity.BodyDirty = true;
+            }
+
             entity.PrevResetEventsParity = entity.ResetEventsParity;
             entity.EventState = entity.EventState with { Sequence = entity.Sequence };
         }

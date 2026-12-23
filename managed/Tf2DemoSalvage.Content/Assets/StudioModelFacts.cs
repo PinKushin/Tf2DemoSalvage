@@ -94,6 +94,16 @@ public sealed class StudioModelFacts(
         return sequence => (uint)sequence < (uint)events.Length ? events[sequence] : [];
     }
 
+    /// <summary>
+    /// `Studio_FindAttachment` plus one over the root model's own attachments, the ones the model is drawn with: TF2's
+    /// animation includes declare none.
+    /// </summary>
+    private static Func<string, int> AttachmentsOf(byte[] root)
+    {
+        string[] names = [.. StudioAttachment.Read(root).Select(attachment => attachment.Name)];
+        return name => Array.FindIndex(names, declared => string.Equals(declared, name, StringComparison.OrdinalIgnoreCase)) + 1;
+    }
+
     /// <summary>Each merged sequence's fade, read once so the cache holds no model file.</summary>
     private static Func<int, SequenceFade> FadesOf(
         List<byte[]> files, StudioSequenceTable table, List<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups)
@@ -142,6 +152,9 @@ public sealed class StudioModelFacts(
             SequenceDuration = rates.SequenceDuration,
             SequenceEvents = EventsOf(table, groups),
             SequenceFade = FadesOf(files, table, groups),
+            SetBodygroup = (group, value, body) => model.WithBodygroup(body, model.FindBodygroup(group), value),
+            LookupAttachment = AttachmentsOf(root),
+            AttachmentCount = StudioAttachment.Read(root).Count,
             FindTransitionSequence = StudioTransitions.Read(files, table, StudioModelGroups.Read(root).Count > 0).FindTransitionSequence,
         };
     }

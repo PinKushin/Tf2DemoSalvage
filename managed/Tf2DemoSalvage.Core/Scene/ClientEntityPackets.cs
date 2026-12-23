@@ -403,6 +403,10 @@ public sealed class ClientEntityPackets(
             ReceivePlayer(entity, state, table);
             ReceiveOwnAttributes(entity, state);
             entity.OffHandWeapon = table.Resolve(state.OffHandWeaponHandle());
+            entity.DisguiseTarget = table.Resolve(state.DisguiseTargetHandle());
+            entity.AirDash = state.AirDash();
+            entity.TauntIndex = state.Integer("DT_TFPlayerShared.m_iTauntIndex") ?? 0;
+            entity.Observing = (state.ObserverMode() ?? 0, table.Resolve(state.ObserverTargetHandle()));
             entity.NumHealers = state.Integer("DT_TFPlayerShared.m_nNumHealers") ?? entity.NumHealers;
             entity.CritMult = state.Integer("DT_TFPlayerShared.m_iCritMult") ?? entity.CritMult;
             entity.StealthNoAttackExpire = state.Number("DT_TFPlayerSharedLocal.m_flStealthNoAttackExpire") ?? entity.StealthNoAttackExpire;
@@ -411,6 +415,11 @@ public sealed class ClientEntityPackets(
             entity.ViewingCyoaPda = state.Integer("DT_TFPlayer.m_bViewingCYOAPDA") is { } pda ? pda != 0 : entity.ViewingCyoaPda;
             entity.Decapitations = state.Integer("DT_TFPlayerShared.m_iDecapitations") ?? entity.Decapitations;
             entity.RevengeCrits = state.Integer("DT_TFPlayerShared.m_iRevengeCrits") ?? entity.RevengeCrits;
+            if (sent.AllowMoveDuringTaunt)
+            {
+                entity.AllowMoveDuringTaunt = state.AllowMoveDuringTaunt();
+            }
+
             if (sent.NextMeleeCrit)
             {
                 entity.NextMeleeCrit = state.Integer(EntityState.NextMeleeCritKey) ?? entity.NextMeleeCrit;
@@ -537,7 +546,6 @@ public sealed class ClientEntityPackets(
         entity.CustomModelRotationSet = state.CustomModelRotationSet();
         entity.CustomModelRotation = state.CustomModelRotation() ?? default;
         entity.ClassModelParity = state.ClassModelParity() ?? 0;
-        entity.AllowMoveDuringTaunt = state.AllowMoveDuringTaunt();
         entity.ActiveTauntSlot = state.ActiveTauntSlot() ?? 0;
         entity.TauntItemDefIndex = state.TauntItemDefIndex() ?? 0;
         entity.CurrentTauntMoveSpeed = state.CurrentTauntMoveSpeed();
@@ -651,6 +659,12 @@ public sealed class ClientEntityPackets(
             WriteIfSent(live, ClientEntity.LayerOrder, layer.Order, sent.Layer(element, 4));
         }
 
+        // A player's is his items', never the wire's (`RecalculatePlayerBodygroups` zeroes it).
+        if (sent.Body && !entity.IsPlayer)
+        {
+            entity.BodyWritten();
+        }
+
         // `RecvProxy_Sequence` marks the sequence received (`c_baseanimating.cpp:6540-6543`), and runs only for a carried one,
         // so a client's own `SetSequence( 0 )` (`tf_weaponbase.cpp:3480`) stays until the server restates it.
         if (sent.Sequence && state.AnimationSequence() is { } sequence)
@@ -696,7 +710,13 @@ public sealed class ClientEntityPackets(
         entity.ResetEventsParity = state.ViewmodelResetEventsParity() ?? 0;
         entity.ViewModelSlot = state.ViewmodelSlot() ?? 0;
         entity.ViewModelOwner = state.ViewmodelOwner();
-        entity.ViewModelWeapon = state.ViewmodelWeapon();
+        int? shows = state.ViewmodelWeapon();
+        if (entity.ViewModelWeapon is { } leaving && leaving != shows)
+        {
+            list.Get(leaving)?.HandsReleased();
+        }
+
+        entity.ViewModelWeapon = shows;
     }
 
     /// <summary>One field of a layer, written only when the update carried it (<see cref="AnimationSent"/>'s field order).</summary>

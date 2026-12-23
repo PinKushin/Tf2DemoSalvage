@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Tf2DemoSalvage.Core.Primitives;
 
 namespace Tf2DemoSalvage.Core.Scene;
@@ -284,9 +285,76 @@ public sealed class ClientEntity
             float? barrel = IsMinigun ? Barrel.Angle : null;
             return new PlacedAt(
                 Origin[0], Origin[1], Origin[2], Angles[0], Angles[1], Angles[2],
-                IsAnimating ? (Sequence, Cycle[0], PlaybackRate, barrel) : null);
+                IsAnimating ? (Sequence, Cycle[0], PlaybackRate, barrel) : null,
+                BodyEdits);
         }
     }
+
+    /// <summary>
+    /// The body groups its animation events set in `m_nBody` (`c_baseanimating.cpp:4144-4196`) since it was last written whole:
+    /// by the server's own, or on a player by his items (`RecalculatePlayerBodygroups`, `tf_player_shared.cpp:13693`). Each
+    /// group once; a list replaced, never written.
+    /// </summary>
+    internal IReadOnlyList<(string Group, int Value)> BodyEdits { get; private set; } = [];
+
+    /// <summary>`SetBodygroup( FindBodygroupByName( group ), value )`.</summary>
+    /// <param name="group">The group's name.</param>
+    /// <param name="value">Which of its models.</param>
+    internal void EditBody(string group, int value) => BodyEdits = Edited(BodyEdits, group, value);
+
+    private static IReadOnlyList<(string Group, int Value)> Edited(IReadOnlyList<(string Group, int Value)> edits, string group, int value)
+    {
+        foreach ((string held, int at) in edits)
+        {
+            if (at == value && string.Equals(held, group, System.StringComparison.OrdinalIgnoreCase))
+            {
+                return edits;
+            }
+        }
+
+        return [.. edits.Where(edit => !string.Equals(edit.Group, group, System.StringComparison.OrdinalIgnoreCase)), (group, value)];
+    }
+
+    /// <summary>`m_nBody` written whole, which takes every edit with it.</summary>
+    internal void BodyWritten() => (BodyEdits, BodyDirty) = ([], false);
+
+    /// <summary>
+    /// `SetBodygroupsDirty()` (`c_tf_player.cpp:6903-6906`): his items build his body again when he is next drawn, or his
+    /// corpse made, whatever is set on it before then (<see cref="ClientEntityList.RecalcBodies"/>).
+    /// </summary>
+    internal bool BodyDirty { get; set; }
+
+    /// <summary>`m_Shared.m_hDisguiseTarget`, whom a spy is disguised as.</summary>
+    internal int? DisguiseTarget { get; set; }
+
+    /// <summary>
+    /// A weapon's: the groups set on its model on the hands, `m_hViewmodelAttachment`
+    /// (`AE_CL_BODYGROUP_SET_VALUE_CMODEL_WPN`, `econ_entity.cpp:1330-1345`), while a viewmodel shows it.
+    /// </summary>
+    internal IReadOnlyList<(string Group, int Value)> HandsBodyEdits { get; private set; } = [];
+
+    /// <inheritdoc cref="EditBody"/>
+    internal void EditHandsBody(string group, int value) => HandsBodyEdits = Edited(HandsBodyEdits, group, value);
+
+    /// <summary>The attachment released, as its weapon leaves the hands (`UpdateAttachmentModels`, `econ_entity.cpp:1203-1208`).</summary>
+    internal void HandsReleased() => HandsBodyEdits = [];
+
+    /// <summary>A sent body with the edits in it.</summary>
+    private int BodyOver(int body)
+    {
+        if (Model?.SetBodygroup is { } set)
+        {
+            foreach ((string group, int value) in BodyEdits)
+            {
+                body = set(group, value, body);
+            }
+        }
+
+        return body;
+    }
+
+    /// <summary>Whether its visibility was worked out since its owner's body was last asked about (<see cref="ClientEntityList"/>).</summary>
+    internal bool DirtiesOwnerBody { get; set; }
 
     /// <summary>An econ item's last update tick, so each update of one is a stamp (B69); null for anything else.</summary>
     internal int? ItemReceived { get; set; }
@@ -399,6 +467,7 @@ public sealed class ClientEntity
                 BoneControllers = EncodedControllers[..Math.Min(pose.BoneControllers.Count, MaxBoneControllers)],
                 PlaybackRate = PlaybackRate,
                 BarrelAngle = barrel,
+                Body = BodyOver(pose.Body),
             }
             : placed;
     }
@@ -429,6 +498,7 @@ public sealed class ClientEntity
             Bones = Transitions.Fading.Count == 0 && _duckJumpInterp is 0f
                 ? PlayerBoneState.None
                 : new PlayerBoneState([.. Transitions.Fading], _duckJumpInterp),
+            BodyEdits = BodyEdits,
         };
     }
 
@@ -579,6 +649,21 @@ public sealed class ClientEntity
 
     /// <summary>`m_bAllowMoveDuringTaunt`, false when unsent.</summary>
     public bool AllowMoveDuringTaunt { get; set; }
+
+    /// <summary>`m_Shared.GetTauntIndex()`, 0 (`TAUNT_BASE_WEAPON`) when unsent.</summary>
+    public int TauntIndex { get; set; }
+
+    /// <summary>`m_IsFootprintOnLeft`: whether his next print in snow is his left foot's (`c_tf_player.cpp:9085-9097`).</summary>
+    public bool IsFootprintOnLeft { get; set; }
+
+    /// <summary>`GetObserverMode()` and `GetObserverTarget()` as last received.</summary>
+    internal (int Mode, int? Target) Observing { get; set; }
+
+    /// <summary>`m_iOldObserverMode` and `m_hOldObserverTarget`, as `OnPreDataChanged` found them (`c_tf_player.cpp:4397-4398`).</summary>
+    internal (int Mode, int? Target) OldObserving { get; set; }
+
+    /// <summary>`m_Shared.GetAirDash()`, 0 when unsent.</summary>
+    public int AirDash { get; internal set; }
 
     /// <summary>`m_nActiveTauntSlot`, 0 when unsent.</summary>
     public int ActiveTauntSlot { get; set; }

@@ -210,15 +210,21 @@ public static class RagdollProps
         // either way lands where the emission does, through the second of fade as well (B409). Not bounded by the ragdoll
         // entity's end: a piece is its own client entity and outlives it (B746). The walk starts two ticks short of the
         // arithmetic end, so a long fade is a few steps; a fade that is no number lasts the entity, as no clock does.
-        if (!float.IsFinite(fadeTime))
-        {
-            return corpse.LastTick;
-        }
+        return float.IsFinite(fadeTime) ? LastTickOf(corpse.FirstTick, fadeTime, intervalPerTick, clock) : corpse.LastTick;
+    }
 
+    /// <summary>The last tick a client-side prop is there: where its fade runs out on the client's clock.</summary>
+    /// <param name="made">The tick it was made at.</param>
+    /// <param name="fadeTime">Its fade time, a number.</param>
+    /// <param name="intervalPerTick">Seconds per tick, above 0.</param>
+    /// <param name="clock">The client's clock.</param>
+    /// <returns>The tick; the largest for one held by a pause never lifted.</returns>
+    internal static int LastTickOf(int made, float fadeTime, float intervalPerTick, ClientClock clock)
+    {
         // Walked in client ticks since the death, then carried to the last demo tick at that age: a server pause holds the
         // fade's clock (B880 review 14, item 1), so the piece stays as many more demo ticks as the pause held.
         double ends = Math.Floor((fadeTime + FadeOutSeconds) / intervalPerTick) - 2d;
-        int age = (int)Math.Clamp(ends, 0d, int.MaxValue - (double)corpse.FirstTick - 1d);
+        int age = (int)Math.Clamp(ends, 0d, int.MaxValue - (double)made - 1d);
 
         while (Fading(fadeTime, (double)(age + 1) * intervalPerTick) > 0f)
         {
@@ -227,8 +233,8 @@ public static class RagdollProps
 
         // Released the first frame curtime reaches its death time (`physpropclientside.cpp:412-415`) and never back: a slam's
         // back-step after the death holds the piece longer, a fall ends it sooner (B880 review 14, item 5).
-        double born = clock.CurTickAt(corpse.FirstTick);
-        int last = corpse.FirstTick;
+        double born = clock.CurTickAt(made);
+        int last = made;
 
         while (clock.CurTickAt(last + 1) - born < age + 1)
         {
@@ -750,13 +756,12 @@ public static class RagdollProps
         // `m_pOuter->m_nBody = 0` opens `RecalculatePlayerBodygroups`. A viewer with no
         // `items_game.txt` draws every part's first alternative, which is what it drew before this
         // existed.
-        if (appearance is null || bodygroups is null ||
-            corpse.Carried is not { Count: > 0 } carried ||
-            (corpse.FeignDeath && !corpse.WasDisguised))
+        if (appearance is null || bodygroups is null || (corpse.FeignDeath && !corpse.WasDisguised))
         {
             return 0;
         }
 
+        IReadOnlyList<SceneCarriedItem> carried = corpse.Carried ?? [];
         int body = 0;
 
         // **Three passes in Valve's order, not one loop** (`tf_player_shared.cpp:13693-13709`):
@@ -799,6 +804,12 @@ public static class RagdollProps
                 body = PlayerProps.Bodygroup(
                     item.ItemDefinitionIndex, deployed: true, appearance, bodygroups, model, body, corpse.Team ?? 0);
             }
+        }
+
+        // What his animations set over that (B963): a soldier killed as he reloads keeps the rocket in his hand.
+        foreach ((string group, int value) in corpse.Died?.On(model)?.BodyEdits ?? [])
+        {
+            body = bodygroups.SetBodygroup(model, bodygroups.FindBodygroup(model, group), value, body);
         }
 
         return body;
@@ -1171,7 +1182,7 @@ public static class RagdollProps
 
     /// <summary>How much of a gib is left: 1 before its <c>fadetime</c>, falling to 0 over the second after — gone at or below 0.</summary>
     /// <remarks>The one rule both <see cref="Gibs"/> and <see cref="Recorded"/> read, so what is drawn and what is simulated end together.</remarks>
-    private static float Fading(float fadeTime, double since) =>
+    internal static float Fading(float fadeTime, double since) =>
         since > fadeTime ? (float)(fadeTime + FadeOutSeconds - since) : 1f;
 
     /// <summary><c>FADEOUT_TIME</c>: the second a client-side prop fades through after its <c>fadetime</c> (`physpropclientside.cpp:21`).</summary>

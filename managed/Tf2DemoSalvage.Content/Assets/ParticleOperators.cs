@@ -715,6 +715,13 @@ public sealed class AlphaFadeAndDecay : IParticleOperator
         float outFrom = (float)parameters.Number("start_fade_out_time", 0.5d);
         float outTo = (float)parameters.Number("end_fade_out_time", 1d);
 
+        // `C_OP_FadeAndKill::InitParams` (`particles.lib`, disassembled for B970): no window ends before it starts, then the
+        // two are put in order, their starts and their ends each on their own.
+        inTo = MathF.Max(inFrom, inTo);
+        outTo = MathF.Max(outFrom, outTo);
+        (inFrom, outFrom) = (MathF.Min(inFrom, outFrom), MathF.Max(inFrom, outFrom));
+        (inTo, outTo) = (MathF.Min(inTo, outTo), MathF.Max(inTo, outTo));
+
         float acrossIn = Reciprocal(inTo - inFrom);
         float acrossOut = Reciprocal(outTo - outFrom);
 

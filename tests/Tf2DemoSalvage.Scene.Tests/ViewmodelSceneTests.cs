@@ -443,6 +443,30 @@ public sealed class ViewmodelSceneTests
         scene.Props.Select(static prop => (prop.Pose.BarrelAngle, prop.Pose.Chamber)).ShouldBe([(null, null), (1.5f, (2, 3, 4d))]);
     }
 
+    /// <summary>B963: a reload's event turns the weapon on the hands, `m_hViewmodelAttachment`, and not the arms (`econ_entity.cpp:1330-1345`).</summary>
+    [Test]
+    public void Build_AHeldWeaponWithAnEditedBodygroup_SetsTheWeaponsBodyAndNotTheArms()
+    {
+        const string Arms = "models/weapons/c_models/c_demo_arms.mdl";
+        ViewmodelSceneResult scene = new ViewmodelScene().Build(
+            new FakeViewmodels { MainHand = Weapon(Arms) with { HandsBodyEdits = [("shell", 1), ("reload", 1)] } },
+            Player,
+            At,
+            hands: Arms,
+            heldWeapon: "models/weapons/c_models/c_grenadelauncher/c_grenadelauncher.mdl",
+            bodygroups: new ReloadGroup());
+
+        scene.Props.Select(static prop => prop.Pose.Body).ShouldBe([0, 4], "`reload` is the model's, `shell` is not");
+    }
+
+    /// <summary>A model whose one group is `reload`, at the place of 4.</summary>
+    private sealed class ReloadGroup : IModelBodygroups
+    {
+        public int FindBodygroup(string modelPath, string group) => group == "reload" ? 2 : -1;
+
+        public int SetBodygroup(string modelPath, int group, int value, int body) => group == 2 ? value * 4 : body;
+    }
+
     private static SceneViewmodel Weapon(string path, int sequence = 0) =>
         new(path, sequence, 1f, OwnerEntityIndex: Player, Slot: 0);
 

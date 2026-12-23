@@ -34,4 +34,16 @@ public sealed class WeaponScriptValueTests
 
         script.Value(key).ShouldBe(expected);
     }
+
+    /// <summary>`GetShootSound`'s script half, by the slot names `GetWeaponSoundFromString` reads (`weapon_parse.cpp:20-50`).</summary>
+    [TestCase("SINGLE_SHOT", 1, "Weapon_RPG.Single")]
+    [TestCase("TAUNT", 14, null)]
+    [TestCase("clip_size", -1, null)]
+    public void Sound_ASlot_IsTheSoundDatasOwn(string slot, int sound, string? expected)
+    {
+        WeaponScript script = WeaponScript.Read(path => path == "scripts/test.txt" ? Encoding.UTF8.GetBytes(Script) : null, "test")!;
+
+        ItemSchema.WeaponSoundOf(slot).ShouldBe(sound);
+        script.Sound(slot).ShouldBe(expected);
+    }
 }

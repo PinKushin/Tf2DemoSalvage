@@ -1691,6 +1691,8 @@ public sealed partial class ViewerPresenter : IDisposable
                         {
                             ExplosionSound = _demoSystems.ExplosionSound,
                             MedigunMode = _demoSystems.MedigunMode,
+                            WeaponSound = (item, weapon, holder, team, slot) => _game?.WeaponSound(item, weapon, holder, team, slot),
+                            Items = _game?.Weapons.Items,
                         }
                         : null),
 
@@ -1699,6 +1701,23 @@ public sealed partial class ViewerPresenter : IDisposable
                         ? new ClientDecalWorld(
                             map.DecalFaces, impacts, assets, _game?.Surfaces, map.Shots?.Bodies, _moment.Appearance,
                             _settings.Decals, _settings.MaxModelDecals)
+                        {
+                            Level = map.Level,
+                            Items = _game?.Weapons.Items,
+                        }
+                        : null),
+
+                    // The shells of the first-person guns (B963). Read per frame, as the decals are.
+                    ClientTempModels = new ClientShells(() => _loaded?.Shots is { Bodies: { } bodies } thrown && _game is { } install
+                        ? new ShellWorld(
+                            thrown.Level, bodies, install.Weapons, install.Brass,
+                            (_settings.DemoFovOverride, _settings.ViewmodelFieldOfView))
+                        {
+                            Appearance = _moment.Appearance,
+                            Pieces = (model, spawned) => spawned
+                                ? DemoModels.SpawnPiecesOf(model, install)
+                                : DemoModels.BreakPiecesOf(model, install),
+                        }
                         : null),
                 },
                 SnapshotSpacing.ForMachine(_demo.LastTick * preRead.IntervalPerTick),

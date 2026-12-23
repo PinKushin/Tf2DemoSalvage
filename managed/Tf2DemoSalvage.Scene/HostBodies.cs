@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
@@ -13,6 +14,21 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="Seconds">`gpGlobals->curtime`.</param>
 public sealed record ShotPoses(IReadOnlyList<ScenePlayer> Players, IPlayerAppearance Appearance, double Seconds)
 {
+    /// <summary>Everyone and what he carries, as a host's frame has them now.</summary>
+    /// <param name="host">The host.</param>
+    /// <param name="appearance">What the installed game says they look like.</param>
+    /// <returns>The poses.</returns>
+    public static ShotPoses Of(DemoHost host, IPlayerAppearance appearance)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+
+        List<ScenePlayer> players = [];
+        List<SceneProp> props = [];
+        host.PlayersInto(players);
+        host.PropsInto(props);
+        return new ShotPoses(players, appearance, host.CurTime) { Equipment = props };
+    }
+
     /// <summary>The props the host draws, whose worn items choose a player's body number; none for a trace, which reads no body.</summary>
     public IReadOnlyList<SceneProp> Equipment { get; init; } = [];
 }
@@ -108,6 +124,62 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
 
             return new DecalSkin(
                 vertices, bones, at => EntityModelSet.Shows(skin.Parts, corners[at].BodyPart, corners[at].BodyModel, skin.Body));
+        }
+    }
+
+    /// <summary>An attachment of a player as his animation event finds it: `LookupAttachment`, then `GetAttachment`.</summary>
+    /// <param name="shot">The frame asking.</param>
+    /// <param name="entity">The player.</param>
+    /// <param name="name">The attachment.</param>
+    /// <returns>The point; null for one with no model here, or whose model has none of that name.</returns>
+    public ParticleControlPoint? PlayerPoint(ShotPoses shot, int entity, string name)
+    {
+        ArgumentNullException.ThrowIfNull(shot);
+
+        lock (_gate)
+        {
+            Ask(shot, entity);
+
+            return _bodies.AttachmentPoint(entity, name);
+        }
+    }
+
+    /// <summary>
+    /// An attachment of a viewmodel as its event finds it (B963): by name on the weapon attached to the hands when there is
+    /// one, else on the viewmodel itself (`CBaseViewModel::GetAttachment`, `baseviewmodel_shared.cpp:638-677`), else by number.
+    /// </summary>
+    /// <param name="props">The viewmodel's props (<see cref="ViewmodelScene.Build"/>).</param>
+    /// <param name="view">The view they are seen in.</param>
+    /// <param name="name">The attachment.</param>
+    /// <param name="number">The one to take when the model has none of that name; 0 for none.</param>
+    /// <param name="seconds">`gpGlobals->curtime`.</param>
+    /// <returns>The point; null when it cannot be placed.</returns>
+    public ParticleControlPoint? HandsPoint(
+        IReadOnlyList<SceneProp> props, ViewmodelProjection view, string name, int number, double seconds)
+    {
+        ArgumentNullException.ThrowIfNull(props);
+
+        lock (_gate)
+        {
+            _posed = null;
+            _asked.Clear();
+            _bodies.BeginTracePoses();
+            _bodies.ViewmodelProjection = view;
+
+            try
+            {
+                if (props.Count == 0 || !_bodies.PoseForTrace(props, models, seconds))
+                {
+                    return null;
+                }
+
+                int entity = props[^1].EntityIndex;
+                return _bodies.AttachmentPoint(entity, name) ?? _bodies.AttachmentPoint(entity, number);
+            }
+            finally
+            {
+                _bodies.ViewmodelProjection = null;
+            }
         }
     }
 

@@ -19,8 +19,50 @@ public static class AnimationEventList
     /// <summary>`AE_CL_PLAYSOUND`.</summary>
     public const int PlaySound = 15;
 
+    /// <summary>`AE_CL_CREATE_PARTICLE_EFFECT`: "effect attachtype [attachment]".</summary>
+    public const int CreateParticleEffect = 32;
+
+    /// <summary>`AE_CL_REMOVE_PARTICLE_EFFECT`: "effect [attachment]".</summary>
+    public const int RemoveParticleEffect = 46;
+
+    /// <summary>`AE_CL_ENABLE_BODYGROUP`: the group its options name, to 1.</summary>
+    public const int EnableBodygroup = 34;
+
+    /// <summary>`AE_CL_DISABLE_BODYGROUP`: to 0.</summary>
+    public const int DisableBodygroup = 35;
+
+    /// <summary>`AE_CL_BODYGROUP_SET_VALUE`: a group and its value, as a soldier's reload puts a rocket in his hand.</summary>
+    public const int BodygroupSetValue = 36;
+
+    /// <summary>`AE_CL_BODYGROUP_SET_VALUE_CMODEL_WPN`: the same on the held weapon's model, as a grenade launcher's reload shows its shell.</summary>
+    public const int WeaponBodygroupSetValue = 37;
+
+    /// <summary>`AE_WPN_HIDE`: the player's weapon out of sight, as a taunt puts a prop in his hands.</summary>
+    public const int HideWeapon = 40;
+
+    /// <summary>`AE_WPN_UNHIDE`.</summary>
+    public const int UnhideWeapon = 41;
+
+    /// <summary>`AE_TAUNT_ENABLE_MOVE`.</summary>
+    public const int TauntEnableMove = 44;
+
+    /// <summary>`AE_TAUNT_DISABLE_MOVE`.</summary>
+    public const int TauntDisableMove = 45;
+
     /// <summary>`AE_CL_EXCLUDE_PLAYER_SOUND`: a sound for everyone but the player making the animation.</summary>
     public const int ExcludePlayerSound = 49;
+
+    /// <summary>`AE_WPN_PLAYWPNSOUND`: a sound of the weapon he holds, by its slot's name.</summary>
+    public const int PlayWeaponSound = 42;
+
+    /// <summary>`AE_RD_ROBOT_POP_PANELS_OFF`: a Robot Destruction robot's `spawn` pieces whose model's name holds the option.</summary>
+    public const int PopPanelsOff = 43;
+
+    /// <summary>`TF_AE_CIGARETTE_THROW` (`tf_shareddefs.h:1604`), by number: the attachment it leaves from.</summary>
+    public const int ThrowCigarette = 7000;
+
+    /// <summary>`TF_AE_HEAD_THROW` (`tf_shareddefs.h:1607`), by number: the attachment it leaves from.</summary>
+    public const int ThrowHead = 7003;
 
     private const int Server = 1 << 0;
     private const int Weapon = 1 << 3;

@@ -519,7 +519,10 @@ unless every pair of forward, right and up is within 0.1 of perpendicular (`part
 
 **`RandomInt` has no guard.** `(int)( r · ( nMax + 1 − nMin ) ) + nMin` (`particles.h:1779-1786`) gives 5 or 4 for an
 inverted 5..2. The burst emitter's count draw (`C_OP_InstantaneousEmitter::InitializeContextData`) likewise has no case
-for a minimum at or above `num_to_emit`.
+for a minimum at or above `num_to_emit`, **and needs none, which was missed here until B970**: `InitParams` has already
+swapped the two, and has made a negative `maximum emission per frame` `INT_MAX`. Read as the cap it says, that −1 kept
+1,323 of the 9,743 shipped systems from making one particle. An operator is what its `InitParams` leaves, not what its
+`.pcf` states: read both.
 
 ## The follow-ups: the step, the query stream and the unset point
 

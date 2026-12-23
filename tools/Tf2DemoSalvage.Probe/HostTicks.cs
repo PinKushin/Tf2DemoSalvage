@@ -17,7 +17,7 @@ public static class HostTicks
     /// <param name="path">The demo, read once.</param>
     /// <param name="game">The install, for the level's model facts.</param>
     /// <param name="clientConVars">The watcher's own cvars, as the viewer's list reads them; null for defaults.</param>
-    /// <returns>As <see cref="Frames(byte[], IModelFacts?, ClientInterp, ITempEntityReceiver?, Func{string, string?}?, IClientSounds?, ValueTuple{GameContent, IPlayerAppearance}?)"/>.</returns>
+    /// <returns>As <see cref="Frames(byte[], IModelFacts?, ClientInterp, ITempEntityReceiver?, Func{string, string?}?, IClientSounds?, ValueTuple{GameContent, IPlayerAppearance}?, IClientFrameStep?)"/>.</returns>
     public static IEnumerable<(DemoHost Host, HostFrame Frame)> Frames(string path, GameContent game, Func<string, string?>? clientConVars = null)
     {
         byte[] file = File.ReadAllBytes(path);
@@ -38,6 +38,7 @@ public static class HostTicks
     /// <param name="clientConVars">The watcher's own cvars, as the viewer's list reads them; null for defaults.</param>
     /// <param name="sounds">What makes the entities' own sounds, as the viewer's playback holds one; null for none.</param>
     /// <param name="players">What gives each player a model and his main sequence, as the viewer's list has it; null for players with none.</param>
+    /// <param name="thrown">The models the client throws (`ClientEntityList.ClientTempModels`); null for none.</param>
     /// <returns>The host and its frame state. The host is disposed when the walk ends.</returns>
     /// <exception cref="InvalidOperationException">
     /// A frame's tick is neither the one after the last nor the 0 a <c>dem_synctick</c> restarts at, so the walk skipped.
@@ -55,7 +56,8 @@ public static class HostTicks
         ITempEntityReceiver? effects = null,
         Func<string, string?>? clientConVars = null,
         IClientSounds? sounds = null,
-        (GameContent Game, IPlayerAppearance Appearance)? players = null)
+        (GameContent Game, IPlayerAppearance Appearance)? players = null,
+        IClientFrameStep? thrown = null)
     {
         DemoHeader header = DemoHeader.Parse(file);
 
@@ -66,6 +68,7 @@ public static class HostTicks
             {
                 TempEntities = effects,
                 ClientSounds = sounds,
+                ClientTempModels = thrown,
                 Install = () => facts,
                 ClientConVars = clientConVars,
                 ClassModel = playerClass => players?.Game.Classes?.Model(playerClass),

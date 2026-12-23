@@ -1045,6 +1045,16 @@ public sealed partial class EntityState
             return sent with { NextMeleeCrit = true };
         }
 
+        if (key.Equals(AllowMoveDuringTauntKey, StringComparison.Ordinal))
+        {
+            return sent with { AllowMoveDuringTaunt = true };
+        }
+
+        if (key.Equals($"{AnimatingTable}.{BodyProperty}", StringComparison.Ordinal))
+        {
+            return sent with { Body = true };
+        }
+
         if (key.Equals($"{AnimatingTable}.{SequenceProperty}", StringComparison.Ordinal))
         {
             return sent with { Sequence = true };
@@ -2197,7 +2207,9 @@ public sealed partial class EntityState
     public float? TauntYaw() => Number($"{TfPlayerTable}.m_flTauntYaw");
 
     /// <summary><c>m_bAllowMoveDuringTaunt</c>, which <c>CanMoveDuringTaunt</c> reads (<c>tf_player_shared.cpp:13097-13125</c>).</summary>
-    public bool AllowMoveDuringTaunt() => Integer($"{TfPlayerTable}.m_bAllowMoveDuringTaunt") is > 0;
+    public bool AllowMoveDuringTaunt() => Integer(AllowMoveDuringTauntKey) is > 0;
+
+    private const string AllowMoveDuringTauntKey = $"{TfPlayerTable}.m_bAllowMoveDuringTaunt";
 
     /// <summary><c>m_flCurrentTauntMoveSpeed</c>, a moving taunt's speed; null when unsent.</summary>
     public float? CurrentTauntMoveSpeed() => Number($"{TfPlayerTable}.m_flCurrentTauntMoveSpeed");
@@ -2946,6 +2958,9 @@ public sealed partial class EntityState
     /// turns "nobody" into entity 2047, a legal index.
     /// </remarks>
     public int? ObserverTarget() => Slot(Integer($"{BasePlayerTable}.m_hObserverTarget"));
+
+    /// <summary>`m_Shared.m_hDisguiseTarget` raw, serial included; null when unsent.</summary>
+    public int? DisguiseTargetHandle() => Integer($"{PlayerSharedTable}.m_hDisguiseTarget");
 
     /// <summary>`m_hObserverTarget` raw, serial included, for <see cref="EntityStateTable.Resolve"/> (B873 review 2).</summary>
     /// <remarks>`GetObserverTarget()` is an `EHANDLE`, which compares the serial against the slot's occupant.</remarks>

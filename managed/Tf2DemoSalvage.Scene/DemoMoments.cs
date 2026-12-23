@@ -267,6 +267,8 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
             BoltImpacts.Fill(arrows, _shown, IntervalPerTick, into, Clock);
         }
 
+        ClientShells.Of(host)?.Fill(into, host.CurTime, _shown, Playback.Walked?.Thrown as ClientShells);
+
         if (ClassModels?.Invoke() is { } classes)
         {
             RagdollProps.Fill(
@@ -309,6 +311,7 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
             [
                 .. RagdollProps.Recorded(
                         walked.Corpses, classes, Items?.Invoke(), Gibs, IntervalPerTick, Appearance?.Invoke(), Bodygroups?.Invoke(), walked.Clock)
+                    .Concat((walked.Thrown as ClientShells)?.Recorded(IntervalPerTick, walked.Clock) ?? [])
                     .Select(body => body with { LastTick = Math.Max(body.Corpse.FirstTick ?? 0, Math.Min(body.LastTick, StopTick)) }),
             ]
             : [];

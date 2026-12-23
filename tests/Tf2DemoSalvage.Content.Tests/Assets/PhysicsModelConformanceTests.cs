@@ -176,6 +176,35 @@ public sealed class PhysicsModelConformanceTests
         }
     }
 
+    /// <remarks>`BuildPropList( "spawn", … )` and `( "break", … )` read the one text by block name (`props_shared.cpp:634-660`).</remarks>
+    [Test]
+    public void Read_SpawnBlocks_AreApartFromTheBreakOnesWithTheirVelocity()
+    {
+        byte[] file =
+        [
+            .. BitConverter.GetBytes(16),
+            .. BitConverter.GetBytes(0),
+            .. BitConverter.GetBytes(0),
+            .. BitConverter.GetBytes(0),
+            .. System.Text.Encoding.ASCII.GetBytes("""
+                break {"model" "bots/body_gib.mdl" "health" "0" "fadetime" "10"  }
+                spawn {"model" "bots/head_gib_L.mdl" "health" "10" "fadetime" "30" "velocity" "7 -98 100.5"  }
+                spawn {"model" "bots/arm_gib.mdl" "offset" "1 2 3"  }
+                """),
+        ];
+
+        PhysicsModel physics = PhysicsModel.Read(file);
+
+        physics.BreakPieces.ShouldBe([new PhysicsBreakPiece("bots/body_gib.mdl", 0f, 10f)]);
+        physics.SpawnPieces.ShouldBe(
+        [
+            new PhysicsBreakPiece("bots/head_gib_l.mdl", 10f, 30f) { Velocity = (7f, -98f, 100.5f) },
+
+            // What it leaves out is `CBreakParser::SetDefaults`' (`props_shared.cpp:607-626`).
+            new PhysicsBreakPiece("bots/arm_gib.mdl", 1f, 20f) { Offset = (1f, 2f, 3f) },
+        ]);
+    }
+
     /// <remarks>
     /// **The case no shipped file supplies, authored because a sabotage found nothing to redden.**
     /// Removing the reader's final block-close changes no count on any of TF2's `.phy` files, since

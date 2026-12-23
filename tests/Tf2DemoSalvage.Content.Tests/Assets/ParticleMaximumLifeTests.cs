@@ -154,6 +154,67 @@ public sealed class ParticleMaximumLifeTests
         ParticleEffect.MaximumLife(parent, others).ShouldBe(1.25d + 4.5d + sleeps, 1e-6);
     }
 
+    private static ParticleFunction Operator(string function, string? key = null, double value = 0d)
+    {
+        Dictionary<string, DmxValue> parameters = new(StringComparer.Ordinal);
+        if (key is not null)
+        {
+            parameters[key] = new DmxValue(DmxAttributeType.Whole, value);
+        }
+
+        return new ParticleFunction(function, "it", parameters);
+    }
+
+    /// <remarks>
+    /// The engine kills no particle for its age (B557 row 3): only `C_OP_Decay` and `C_OP_FadeAndKill` take every one at its
+    /// lifetime. The other killers take those meeting a condition; none is built here, and the reap standing in for one takes
+    /// every particle at its lifetime, so the viewer's bound holds. Building one ends its stand-in, and these cases go red.
+    /// </remarks>
+    [TestCase("Lifespan Decay", true)]
+    [TestCase("Alpha Fade and Decay", true)]
+    [TestCase("lifespan_decay", true, TestName = "MaximumLife_AKillerNotImplemented_IsBoundedByTheReapStandingInForIt")]
+    [TestCase("Cull when crossing plane", true)]
+    [TestCase("Cull Random", true)]
+    [TestCase("Cull relative to model", true)]
+    [TestCase("Lifespan Minimum Velocity Decay", true)]
+    [TestCase(null, false, TestName = "MaximumLife_NoKiller_IsUnbounded")]
+    public void MaximumLife_ByWhatKills_IsBoundedOnlyWhereEveryParticleDies(string? killer, bool bounded)
+    {
+        double bound = bounded ? 2d + 0.5d + 8d : double.PositiveInfinity;
+        ParticleSystem system = Timed(2d) with { Operators = killer is null ? [] : [Operator(killer)] };
+
+        ParticleEffect.MaximumLife(system, null).ShouldBe(bound);
+
+        // A child's particles are no more bounded than its parent's, and a parent that makes none needs no killer.
+        ParticleSystem parent = Timed(2d) with { Emitters = [], Operators = [], Children = ["test_child"] };
+        ParticleEffect.MaximumLife(parent, new Dictionary<string, ParticleSystem>(StringComparer.Ordinal) { ["test_child"] = system })
+            .ShouldBe(bound + 8d);
+    }
+
+    [TestCase("Remap Scalar", "output field", 1d, false)]
+    [TestCase("Remap Scalar", "output field", 3d, true)]
+    [TestCase("Oscillate Scalar", "oscillation field", 1d, false)]
+    [TestCase("Oscillate Scalar", "oscillation field", 8d, false, TestName = "MaximumLife_AnOperatorWritingTheBirth_IsUnbounded")]
+    [TestCase("Oscillate Scalar", "oscillation field", 7d, true)]
+    public void MaximumLife_AnOperatorWritingTheLife_IsUnbounded(string function, string key, double field, bool bounded) =>
+        ParticleEffect.MaximumLife(Timed(2d) with { Operators = [Operator("Lifespan Decay"), Operator(function, key, field)] }, null)
+            .ShouldBe(bounded ? 2d + 0.5d + 8d : double.PositiveInfinity);
+
+    [TestCase(20d, 1d, false)]
+    [TestCase(20d, 20d, true)]
+    [TestCase(20d, -1d, true)]
+    [TestCase(null, 99d, false, TestName = "MaximumLife_ABurstOfTheDefaultHundred_IsCappedBelowIt")]
+    public void MaximumLife_ABurstCappedPerFrame_IsUnboundedWhereItTakesSeveral(double? count, double cap, bool bounded)
+    {
+        ParticleFunction burst = Operator("emit_instantaneously", "maximum emission per frame", cap);
+        if (count is { } stated)
+        {
+            ((Dictionary<string, DmxValue>)burst.Parameters)["num_to_emit"] = new DmxValue(DmxAttributeType.Whole, stated);
+        }
+
+        ParticleEffect.MaximumLife(Timed(2d) with { Emitters = [burst] }, null).ShouldBe(bounded ? 0.5d + 8d : double.PositiveInfinity);
+    }
+
     private static ParticleSystem Timed(double duration) => new(
         Name: "test_timed",
         Emitters:
@@ -172,7 +233,7 @@ public sealed class ParticleMaximumLifeTests
                 ["lifetime_max"] = new(DmxAttributeType.Real, 0.5d),
             }),
         ],
-        Operators: [],
+        Operators: [Operator("Lifespan Decay")],
         Renderers: [],
         Children: [],
         Parameters: new Dictionary<string, DmxValue>(StringComparer.Ordinal));

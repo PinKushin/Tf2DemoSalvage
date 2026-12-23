@@ -281,6 +281,21 @@ public sealed class PlayerBodygroupWiringTests
         Player(drawn).Pose.Body.ShouldBe(5);
     }
 
+    /// <remarks>
+    /// **An animation event's body group goes over his items'** (B963, `c_baseanimating.cpp:4168-4196`): the items built the
+    /// body before it, and it sets one digit. The hat stays hidden, at 1; the event's part is place 4.
+    /// </remarks>
+    [Test]
+    public void Add_ABodygroupHisAnimationSet_IsOverHisItems()
+    {
+        List<SceneProp> drawn = [Worn(Hat)];
+        HostPlayerPose pose = new("models/player/scout.mdl", 0, 0f, [], [], default) { BodyEdits = [("shoes_socks", 1), ("no_such", 1)] };
+
+        PlayerProps.Add([Scout() with { HostPose = pose }], drawn, new Wardrobe(), Bodygroup.Instance);
+
+        Player(drawn).Pose.Body.ShouldBe(5);
+    }
+
     private const int ScoutClass = 1;
     private const int SpyClass = 8;
 

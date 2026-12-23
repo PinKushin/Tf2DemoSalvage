@@ -154,8 +154,9 @@ public sealed class BurstEffects
     /// <summary>`PARTICLE_DISPATCH_FROM_ENTITY`.</summary>
     private const int DispatchFromEntity = 1 << 0;
 
-    /// <summary>`PATTACH_CUSTOMORIGIN`, `PATTACH_POINT` and `PATTACH_POINT_FOLLOW`.</summary>
-    private const int AttachCustomOrigin = 2, AttachPoint = 3, AttachPointFollow = 4;
+    /// <summary>`ParticleAttachment_t` (`particle_parse.h:20-34`).</summary>
+    private const int AttachAbsOrigin = 0, AttachAbsOriginFollow = 1, AttachCustomOrigin = 2, AttachPoint = 3, AttachPointFollow = 4,
+        AttachWorldOrigin = 5, AttachRootBoneFollow = 6;
 
     /// <summary>A decapitated corpse's `blood_decap` keys sit above the overheals', one per corpse.</summary>
     private const long DecapitationKeys = 10L << 32;
@@ -171,6 +172,9 @@ public sealed class BurstEffects
 
     /// <summary>Crit-boost glow keys sit above the overhead icons': start and player (B903).</summary>
     private const long CritBoostKeys = 12L << 32;
+
+    /// <summary>What the client created on an entity itself sits above the glows' (B963).</summary>
+    private const long CreatedKeys = 13L << 32;
 
     /// <summary>
     /// An econ item's attached effects sit above every other burst's, in a space wide enough for start, entry and entity
@@ -374,17 +378,61 @@ public sealed class BurstEffects
     /// <summary>Every `CTETFParticleEffect` in the particle window this tick, reused.</summary>
     private readonly List<(int Index, SceneEffectDispatch Dispatch)> _tfParticlesNow = [];
 
-    /// <summary>The host's dispatches <see cref="_owned"/> was read from; a seek's restored host is another.</summary>
+    /// <summary>The host's dispatches the owned walks were read from; a seek's restored host is another.</summary>
     private EffectDispatchFeed? _ownedOf;
 
-    /// <summary>How many of <see cref="_ownedOf"/>'s dispatches <see cref="_owned"/> has looked at.</summary>
-    private int _ownedScanned;
+    /// <summary>The `"ParticleEffect"` dispatches made from an entity.</summary>
+    private readonly OwnedWalk _dispatched = new(ParticleDispatchKeys);
 
-    /// <summary>Each owned dispatch's dormancy question by its index, made on first offer for <see cref="_ownedOf"/>.</summary>
-    private readonly Dictionary<int, Func<int, bool>> _dormantAt = [];
+    /// <summary>What the client created on an entity itself (<see cref="EffectDispatchFeed.Created"/>, B963).</summary>
+    private readonly OwnedWalk _created = new(CreatedKeys);
 
-    /// <summary>The `"ParticleEffect"` dispatches made from an entity, by index — each runs until Valve ends it.</summary>
-    private readonly List<int> _owned = [];
+    /// <summary>What an owned effect asks of its owner as it is stepped.</summary>
+    /// <param name="DormantAt"><see cref="ParticleBurst.DormantAt"/>.</param>
+    /// <param name="Model"><see cref="ParticleBurst.Model"/>: `SetControlPointEntity`, which every attach type but a custom origin makes.</param>
+    private readonly record struct OwnerAsked(
+        Func<int, bool> DormantAt, Func<(IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt)?>? Model);
+
+    /// <summary>One list of effects made from an entity, each of which runs until Valve ends it.</summary>
+    private sealed class OwnedWalk(long keys)
+    {
+        /// <summary>What its bursts' keys start from.</summary>
+        public long Keys => keys;
+
+        /// <summary>How many of the feed's effects <see cref="Owned"/> has looked at.</summary>
+        public int Scanned { get; set; }
+
+        /// <summary>The owned effects, by index.</summary>
+        public List<int> Owned { get; } = [];
+
+        /// <summary>
+        /// The owned effects fired and not yet let go, in fire order (B577): what the walk over <see cref="Owned"/> would
+        /// still offer. A played frame only appends what fired and drops what is gone or past its fade, both for good.
+        /// </summary>
+        public List<int> Live { get; } = [];
+
+        /// <summary>The next index into <see cref="Owned"/> not yet fired into <see cref="Live"/>.</summary>
+        public int Fired { get; set; }
+
+        /// <summary>Each owned effect's questions of its owner by its index, made on first offer.</summary>
+        public Dictionary<int, OwnerAsked> Asked { get; } = [];
+
+        /// <summary>Starts again on another feed.</summary>
+        public void Clear()
+        {
+            Scanned = 0;
+            Owned.Clear();
+            Asked.Clear();
+            Restart();
+        }
+
+        /// <summary>Meets every fired effect again.</summary>
+        public void Restart()
+        {
+            Live.Clear();
+            Fired = 0;
+        }
+    }
 
     /// <summary>The tick the bursts were last offered at, so a clock gone back offers the finished ones again.</summary>
     private int _offeredTick = int.MinValue;
@@ -449,15 +497,6 @@ public sealed class BurstEffects
         _burstsNow.Add(burst);
         _lastOffers[burst.Key] = burst;
     }
-
-    /// <summary>
-    /// The owned dispatches fired and not yet let go, in fire order (B577): what the walk over <see cref="_owned"/> would
-    /// still offer. A played frame only appends what fired and drops what is gone or past its fade, both for good.
-    /// </summary>
-    private readonly List<int> _liveOwned = [];
-
-    /// <summary>The next index into <see cref="_owned"/> not yet fired into <see cref="_liveOwned"/>.</summary>
-    private int _ownedFired;
 
     /// <summary>Walks every owned dispatch from the first each frame, as before B577: the reference a test compares with.</summary>
     internal bool WalkEveryOwnedDispatch { get; set; }
@@ -2459,8 +2498,7 @@ public sealed class BurstEffects
     /// </code>
     /// **A following effect is offered its attachment's pose every frame**, which is `PATTACH_POINT_FOLLOW`. An entity
     /// not posed here starts nothing, standing in for the dormancy refusal. **Not built**, and absent from f12's 1,309:
-    /// the origin and root-bone attach types, a following effect's `m_vStart` offset, `PARTICLE_DISPATCH_RESET_PARTICLES`,
-    /// custom colours, and the Pyrovision translation.
+    /// a following effect's `m_vStart` offset, custom colours, and the Pyrovision translation.
     /// </remarks>
     private void AddParticleDispatches(int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
     {
@@ -2480,30 +2518,22 @@ public sealed class BurstEffects
         if (!ReferenceEquals(_ownedOf, dispatches))
         {
             _ownedOf = dispatches;
-            _ownedScanned = 0;
-            _dormantAt.Clear();
-            _owned.Clear();
-            _liveOwned.Clear();
-            _ownedFired = 0;
-        }
+            _dispatched.Clear();
+            _created.Clear();
 
-        for (; _ownedScanned < dispatches.All.Count; _ownedScanned++)
-        {
-            SceneEffectDispatch dispatch = dispatches.All[_ownedScanned];
-
-            if ((dispatch.Flags & DispatchFromEntity) != 0 &&
-                string.Equals(dispatches.Names.Name(dispatch.Name), "ParticleEffect", StringComparison.Ordinal))
+            // An event's effect has no number of its own in the demo: another host's frames may fall elsewhere and number
+            // it otherwise, so a point fixed for the last host's is not this one's.
+            foreach (long key in _particleDispatchPoints.Keys)
             {
-                // The walk below stops at the first dispatch not yet fired, which is only right in fire order.
-                if (_owned.Count > 0 && dispatch.Tick < dispatches.All[_owned[^1]].Tick)
+                if (key >= CreatedKeys)
                 {
-                    throw new InvalidOperationException(
-                        string.Create(CultureInfo.InvariantCulture, $"dispatch {_ownedScanned} at tick {dispatch.Tick} is out of fire order"));
+                    _particleDispatchPoints.Remove(key);
                 }
-
-                _owned.Add(_ownedScanned);
             }
         }
+
+        ScanOwned(_dispatched, dispatches.All, dispatches);
+        ScanOwned(_created, dispatches.Created, dispatches);
 
         // **An effect from no entity ends by itself** (`CNewParticleEffect::Create( NULL, … )`): offered over the window,
         // which is only how far back a seek replays it.
@@ -2518,65 +2548,8 @@ public sealed class BurstEffects
             }
         }
 
-        // **An entity's effect runs until Valve ends it** — a `ParticleEffectStop`, a later RESET dispatch on it, or the
-        // owner's deletion (`EffectDispatchFeed.Stops`) — and is offered until its fade is past, so a seek into the fade builds it fading
-        // exactly as playing through does. **Dormancy stops its emission, and does not end it** (`OwnerSetDormantTo`,
-        // particle_property.cpp:465; `CParticleCollection::SetDormant`, particles.obj).
-        // In fire order, so the first not yet fired ends the walk.
-        //
-        // **A finished one is not offered while playing** (finding 86): `ProcessPSystem` flags an effect for removal once
-        // `IsFinished` (particlemgr.cpp:1581-1584) and nothing reads its owner again. Offered, it cost an attachment query
-        // and a burst every frame for the rest of the demo, to be skipped. A seek, or a clock gone back, offers it again,
-        // since that frame rebuilds from the offer (D221).
-        bool played = _played;
-
-        // **Each frame visits only what is live, not every owned dispatch since the first** (B577): the engine creates an
-        // effect once, when its dispatch arrives (`C_TEEffectDispatch::PostDataUpdate`, c_te_effect_dispatch.cpp:146-154),
-        // and updates only the effects it holds (`CParticleProperty::UpdateParticleEffect`, particle_property.cpp:507-519).
-        // Both drops are for good while playing: gone stays gone until a landed frame clears `_spent`, and a tick past the
-        // fade only grows. A landed frame — or a new demo, which cleared `_owned` — starts again from the first.
-        if (!played || WalkEveryOwnedDispatch)
-        {
-            _liveOwned.Clear();
-            _ownedFired = 0;
-        }
-
-        while (_ownedFired < _owned.Count && dispatches.All[_owned[_ownedFired]].Tick <= tick)
-        {
-            _liveOwned.Add(_owned[_ownedFired++]);
-        }
-
-        int kept = 0;
-
-        for (int live = 0; live < _liveOwned.Count; live++)
-        {
-            int index = _liveOwned[live];
-
-            if (played && _particles.IsGone(ParticleDispatchKeys + index))
-            {
-                continue;
-            }
-
-            int? stopped = dispatches.Stops[index];
-
-            if (stopped is { } stop && tick >= stop + ParticleDispatchWindowTicks)
-            {
-                continue;
-            }
-
-            _liveOwned[kept++] = index;
-
-            SceneEffectDispatch dispatch = dispatches.All[index];
-
-            if (!_dormantAt.TryGetValue(index, out Func<int, bool>? dormantAt))
-            {
-                _dormantAt[index] = dormantAt = DormantAt(_frame.Dormancy, dispatch.Entity);
-            }
-
-            AddParticleEffect(ParticleDispatchKeys + index, dispatch, dispatches.ParticleNames, systems, stopped, dormantAt);
-        }
-
-        _liveOwned.RemoveRange(kept, _liveOwned.Count - kept);
+        AddOwned(_dispatched, dispatches.All, dispatches.Stops, dispatches.ParticleNames, tick, systems);
+        AddOwned(_created, dispatches.Created, dispatches.CreatedStops, dispatches.ParticleNames, tick, systems);
 
         // `C_TETFParticleEffect::PostDataUpdate` is the same dispatch, built on the client as the host fires it.
         TickWindow.Between(
@@ -2597,8 +2570,145 @@ public sealed class BurstEffects
         }
     }
 
+    /// <summary>Finds the effects made from an entity among what the feed has gained.</summary>
+    private static void ScanOwned(OwnedWalk walk, IReadOnlyList<SceneEffectDispatch> all, EffectDispatchFeed feed)
+    {
+        for (; walk.Scanned < all.Count; walk.Scanned++)
+        {
+            SceneEffectDispatch dispatch = all[walk.Scanned];
+
+            if ((dispatch.Flags & DispatchFromEntity) != 0 &&
+                (dispatch.System is not null || string.Equals(feed.Names.Name(dispatch.Name), "ParticleEffect", StringComparison.Ordinal)))
+            {
+                // The walk stops at the first effect not yet fired, which is only right in fire order.
+                if (walk.Owned.Count > 0 && dispatch.Tick < all[walk.Owned[^1]].Tick)
+                {
+                    throw new InvalidOperationException(
+                        string.Create(CultureInfo.InvariantCulture, $"dispatch {walk.Scanned} at tick {dispatch.Tick} is out of fire order"));
+                }
+
+                walk.Owned.Add(walk.Scanned);
+            }
+        }
+    }
+
+    /// <summary>
+    /// **An entity's effect runs until Valve ends it** — a `ParticleEffectStop`, a later RESET dispatch on it, an animation
+    /// event naming it, or the owner's deletion (`EffectDispatchFeed.Stops`) — and is offered until its fade is past, so a
+    /// seek into the fade builds it fading exactly as playing through does. **Dormancy stops its emission, and does not end
+    /// it** (`OwnerSetDormantTo`, particle_property.cpp:465; `CParticleCollection::SetDormant`, particles.obj).
+    /// </summary>
+    /// <remarks>
+    /// In fire order, so the first not yet fired ends the walk.
+    ///
+    /// **A finished one is not offered while playing** (finding 86): `ProcessPSystem` flags an effect for removal once
+    /// `IsFinished` (particlemgr.cpp:1581-1584) and nothing reads its owner again. Offered, it cost an attachment query
+    /// and a burst every frame for the rest of the demo, to be skipped. A seek, or a clock gone back, offers it again,
+    /// since that frame rebuilds from the offer (D221).
+    ///
+    /// **Each frame visits only what is live, not every owned dispatch since the first** (B577): the engine creates an
+    /// effect once, when its dispatch arrives (`C_TEEffectDispatch::PostDataUpdate`, c_te_effect_dispatch.cpp:146-154),
+    /// and updates only the effects it holds (`CParticleProperty::UpdateParticleEffect`, particle_property.cpp:507-519).
+    /// Both drops are for good while playing: gone stays gone until a landed frame clears `_spent`, and a tick past the
+    /// fade only grows. A landed frame — or a new demo, which cleared the walk — starts again from the first.
+    /// </remarks>
+    private void AddOwned(
+        OwnedWalk walk,
+        IReadOnlyList<SceneEffectDispatch> all,
+        IReadOnlyList<int?> stops,
+        NameTable names,
+        int tick,
+        IReadOnlyDictionary<string, ParticleSystem> systems)
+    {
+        if (!_played || WalkEveryOwnedDispatch)
+        {
+            walk.Restart();
+        }
+
+        while (walk.Fired < walk.Owned.Count && all[walk.Owned[walk.Fired]].Tick <= tick)
+        {
+            walk.Live.Add(walk.Owned[walk.Fired++]);
+        }
+
+        int kept = 0;
+
+        for (int live = 0; live < walk.Live.Count; live++)
+        {
+            int index = walk.Live[live];
+
+            SceneEffectDispatch dispatch = all[index];
+            int? stopped = stops[index];
+
+            bool gone = _played
+                ? _particles.IsGone(walk.Keys + index)
+                : dispatch.System is not null && IsOver(dispatch, names, tick, systems);
+
+            if (gone || (stopped is { } stop && tick >= stop + ParticleDispatchWindowTicks))
+            {
+                walk.Asked.Remove(index);
+                continue;
+            }
+
+            walk.Live[kept++] = index;
+
+            if (!walk.Asked.TryGetValue(index, out OwnerAsked asked))
+            {
+                walk.Asked[index] = asked = new OwnerAsked(
+                    DormancyOf(_frame.Dormancy, dispatch.Entity),
+                    dispatch.DamageType == AttachCustomOrigin ? null : () => _models.PosedHitboxes(dispatch.Entity));
+            }
+
+            AddParticleEffect(walk.Keys + index, dispatch, names, systems, stopped, asked);
+        }
+
+        walk.Live.RemoveRange(kept, walk.Live.Count - kept);
+    }
+
+    /// <summary>
+    /// The system a created effect is of: its own, or for a view model's what its weapon's `ModifyEventParticles` makes of it
+    /// (`tf_viewmodel.cpp:406-414`); null for none.
+    /// </summary>
+    /// <remarks>
+    /// Mad Milk, Gas Passer and the Crit-a-Cola's drinks (`tf_weapon_jar.cpp:863`, `tf_weapon_jar_gas.cpp:214`,
+    /// `tf_weapon_lunchbox.cpp:545`) splash as their item's `custom_particlesystem`; of the drinks only a mini-crit one's
+    /// item names one, so its mode is not asked. The cleaver (`tf_weapon_jar.cpp:946`) and a throwable
+    /// (`tf_weapon_throwable.h:51`) make none.
+    /// </remarks>
+    private string? CreatedSystem(SceneEffectDispatch dispatch)
+    {
+        if (dispatch.OnViewModel is not { } held)
+        {
+            return dispatch.System;
+        }
+
+        return held.WeaponClass switch
+        {
+            "CTFCleaver" or "CTFThrowable" => null,
+            "CTFJarMilk" or "CTFJarGas" or "CTFLunchBox_Drink"
+                when string.Equals(dispatch.System, "energydrink_splash", StringComparison.OrdinalIgnoreCase) && held.Item is { } item =>
+                _world.Items?.CustomParticle(item, held.Team) ?? dispatch.System,
+            _ => dispatch.System,
+        };
+    }
+
+    /// <summary>
+    /// Where a view model's effect is while its owner's eyes are the view, by name on the weapon attached to the hands, else on
+    /// the view model (<see cref="FlashPoint"/>); null otherwise.
+    /// </summary>
+    private ParticleControlPoint? ViewModelPoint(ViewModelEffect held)
+    {
+        if (!_frame.FirstPerson || !_frame.DrawViewmodel || _frame.Followed != held.Owner)
+        {
+            return null;
+        }
+
+        return held.Attachment is { } name
+            ? _models.AttachmentPoint(ViewmodelScene.WeaponEntityIndex, name) ?? _models.AttachmentPoint(ViewmodelScene.ArmsEntityIndex, name)
+            : _models.AbsOrigin(ViewmodelScene.ArmsEntityIndex);
+    }
+
     /// <summary>An owned dispatch's dormancy question, made once per dispatch and demo rather than once a frame (B577).</summary>
-    private static Func<int, bool> DormantAt(EntityDormancy? dormancy, int owner) =>
+    private static Func<int, bool> DormancyOf(EntityDormancy? dormancy, int owner) =>
         dormancy is null ? static _ => false : at => dormancy.IsDormant(owner, at);
 
     /// <summary>One `"ParticleEffect"` dispatch's burst, under a key unique across both sources.</summary>
@@ -2608,12 +2718,18 @@ public sealed class BurstEffects
         NameTable particleNames,
         IReadOnlyDictionary<string, ParticleSystem> systems,
         int? stop = null,
-        Func<int, bool>? dormantAt = null,
+        OwnerAsked? owner = null,
         bool remember = false)
     {
-        string? name = particleNames.Name(dispatch.HitBox);
+        string? name = dispatch.System is null ? particleNames.Name(dispatch.HitBox) : CreatedSystem(dispatch);
         ParticleSystem? definition = name is null ? null : systems.GetValueOrDefault(name);
         ParticleControlPoint? point = definition is null ? null : DispatchedPoint(key, dispatch);
+
+        if (dispatch.OnViewModel?.Attachment is not null)
+        {
+            // Every point-attached point of a view-model effect (`particle_property.cpp:625-628`), one here by its definition.
+            point = ViewModelFormatted(point, definition is not null && ParticleEffects.IsViewModelEffect(definition));
+        }
 
         // Once unplaced and once placed: the first frame after a load or seek comes before any pose pass.
         if (_renderLog.IsEnabled(LogLevel.Debug) && _loggedDispatches.Add((key * 2) + (point is null ? 0 : 1)))
@@ -2634,7 +2750,7 @@ public sealed class BurstEffects
         // **An owned effect whose owner is not posed is offered undrawn** rather than not at all: unoffered, it would fade,
         // be retired, and be replayed from its dispatch tick when the owner is posed again — tens of thousands of steps for
         // a long-lived effect. Its point is a placeholder that an undrawn effect never reads.
-        bool undrawn = definition is not null && point is null && dormantAt is not null;
+        bool undrawn = definition is not null && point is null && owner is not null;
 
         if (undrawn)
         {
@@ -2645,7 +2761,8 @@ public sealed class BurstEffects
         {
             ParticleBurst burst = new(key, definition, at, dispatch.Tick, DispatchedEnd(dispatch), stop)
             {
-                DormantAt = dormantAt,
+                DormantAt = owner?.DormantAt,
+                Model = owner?.Model,
                 Undrawn = undrawn,
             };
 
@@ -2674,14 +2791,75 @@ public sealed class BurstEffects
             : null;
     }
 
+    /// <summary>A dispatch's own origin, turned by its angles.</summary>
+    private static ParticleControlPoint Turned(SceneEffectDispatch dispatch)
+    {
+        (float fx, float fy, float fz) = AngleVectors.Forward(dispatch.Angles.X, dispatch.Angles.Y);
+        (float rx, float ry, float rz) = AngleVectors.Right(dispatch.Angles.X, dispatch.Angles.Y, dispatch.Angles.Z);
+        (float ux, float uy, float uz) = AngleVectors.Up(dispatch.Angles.X, dispatch.Angles.Y, dispatch.Angles.Z);
+
+        return new ParticleControlPoint(
+            new Vector3(dispatch.Origin.X, dispatch.Origin.Y, dispatch.Origin.Z),
+            new Vector3(fx, fy, fz),
+            new Vector3(rx, ry, rz),
+            new Vector3(ux, uy, uz));
+    }
+
+    /// <summary>
+    /// Whether an effect is over by now, its owner's sleep left out of its age: a landed frame would build it only to run it to
+    /// its end, one for every step anyone ever took in snow.
+    /// </summary>
+    private bool IsOver(SceneEffectDispatch dispatch, NameTable names, int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
+    {
+        string? name = dispatch.System is null ? names.Name(dispatch.HitBox) : CreatedSystem(dispatch);
+        if (name is null || !systems.TryGetValue(name, out ParticleSystem? system) || _frame.Source is not { } source)
+        {
+            return false;
+        }
+
+        double age = _particles.Clock.ClientTickAt(tick) - _particles.Clock.ClientTickAt(dispatch.Tick) -
+            (_frame.Dormancy?.DormantTicks(dispatch.Entity, dispatch.Tick, tick) ?? 0);
+        return _particles.IsOver(system, systems, age * source.IntervalPerTick);
+    }
+
     /// <summary>Control point 0 of a dispatched effect, or null when the callback would create nothing here.</summary>
     private ParticleControlPoint? DispatchedPoint(long index, SceneEffectDispatch dispatch)
     {
         bool fromEntity = (dispatch.Flags & DispatchFromEntity) != 0;
 
-        if (fromEntity && dispatch.DamageType == AttachPointFollow)
+        if (dispatch.OnViewModel is { } held)
         {
-            return _models.AttachmentPoint(dispatch.Entity, dispatch.Attachment);
+            return ViewModelPoint(held);
+        }
+
+        // **What a player's animation makes is seen from outside him alone**: the view in his eyes takes his render handle, and
+        // `DoAnimationEvents` returns for one with none (`c_baseanimating.cpp:3567-3572`). The one made for his eyes is the
+        // other way about. By where the view is now, as the shells are, since nothing says where it was before a seek.
+        if (dispatch.System is not null &&
+            (_frame.FirstPerson && _frame.Followed == (dispatch.Bearer ?? dispatch.Entity)) != dispatch.InEyesOf is not null)
+        {
+            return null;
+        }
+
+        // One made by the client that stays where it was made knows where: no pose is asked, so a seek past it agrees.
+        if (dispatch is { System: not null, DamageType: AttachAbsOrigin or AttachCustomOrigin })
+        {
+            return Turned(dispatch);
+        }
+
+        switch (fromEntity ? dispatch.DamageType : AttachCustomOrigin)
+        {
+            case AttachPointFollow:
+                return _models.AttachmentPoint(dispatch.Entity, dispatch.Attachment);
+
+            // An event's `follow_rootbone` is this too: `GetAttachTypeFromString`'s list skips `PATTACH_WORLDORIGIN`, so the
+            // name gives its number (`particle_parse.cpp:43-51`), whose point is the switch's `default` and is kept up.
+            case AttachAbsOriginFollow or AttachWorldOrigin:
+                return _models.AbsOrigin(dispatch.Entity);
+            case AttachRootBoneFollow:
+                return _models.RootBone(dispatch.Entity);
+            default:
+                break;
         }
 
         if (_particleDispatchPoints.TryGetValue(index, out ParticleControlPoint fixedPoint))
@@ -2698,19 +2876,14 @@ public sealed class BurstEffects
                 return null;
             }
 
-            (float fx, float fy, float fz) = AngleVectors.Forward(dispatch.Angles.X, dispatch.Angles.Y);
-            (float rx, float ry, float rz) = AngleVectors.Right(dispatch.Angles.X, dispatch.Angles.Y, dispatch.Angles.Z);
-            (float ux, float uy, float uz) = AngleVectors.Up(dispatch.Angles.X, dispatch.Angles.Y, dispatch.Angles.Z);
-
-            point = new ParticleControlPoint(
-                new Vector3(dispatch.Origin.X, dispatch.Origin.Y, dispatch.Origin.Z),
-                new Vector3(fx, fy, fz),
-                new Vector3(rx, ry, rz),
-                new Vector3(ux, uy, uz));
+            point = Turned(dispatch);
         }
         else
         {
-            point = dispatch.DamageType == AttachPoint ? _models.AttachmentPoint(dispatch.Entity, dispatch.Attachment) : null;
+            // `PATTACH_ABSORIGIN`, and the switch's `default` (`particle_property.cpp:633-640`).
+            point = dispatch.DamageType == AttachPoint
+                ? _models.AttachmentPoint(dispatch.Entity, dispatch.Attachment)
+                : _models.AbsOrigin(dispatch.Entity);
         }
 
         if (point is { } found)

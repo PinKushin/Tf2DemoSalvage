@@ -62,7 +62,9 @@ public sealed class ClientFrameSoundsTests
     /// <param name="recorder">Whether he is the recording's own player.</param>
     /// <param name="flags">`m_fFlags` beside `FL_ONGROUND`.</param>
     /// <param name="classAnimations">`m_bUseClassAnimations`.</param>
-    private static byte[] Walking(int waterLevel, bool recorder = false, int flags = 0, bool classAnimations = true) => SyntheticPlayer.DemoOfGestures(
+    /// <param name="weaponItem">The item of the weapon he holds, or null for no weapon.</param>
+    private static byte[] Walking(
+        int waterLevel, bool recorder = false, int flags = 0, bool classAnimations = true, int? weaponItem = null) => SyntheticPlayer.DemoOfGestures(
         0.015f,
         SceneTeams.Red,
         SyntheticPlayer.ScoutClass,
@@ -75,6 +77,7 @@ public sealed class ClientFrameSoundsTests
                 WaterLevel = waterLevel,
                 CustomModel = "models/walker.mdl",
                 UsesClassAnimations = classAnimations,
+                WeaponItem = weaponItem,
                 RecorderSlot = recorder ? (byte)0 : (byte)5,
             }),
         ]);
@@ -83,7 +86,8 @@ public sealed class ClientFrameSoundsTests
     /// A host over a demo, every activity of its models one looping sequence, five cycles a second, firing one event half way.
     /// Sequence 0, which an unused gesture slot holds, fires nothing but where asked.
     /// </summary>
-    private static DemoHost Host(byte[] demo, int fires, string options = "", bool predictsLandings = false, bool onSequenceZero = false)
+    private static DemoHost Host(
+        byte[] demo, int fires, string options = "", bool predictsLandings = false, bool onSequenceZero = false, ClientSoundWorld? world = null)
     {
         ModelFacts facts = new([], StaticProp: false, SequenceLoops: static _ => true)
         {
@@ -104,7 +108,7 @@ public sealed class ClientFrameSoundsTests
             new ClientInterp(),
             _ => new ClientEntityList(static entity => entity.IsViewModel, _ => facts)
             {
-                ClientSounds = new ClientFrameSounds(static () => World),
+                ClientSounds = new ClientFrameSounds(() => world ?? World),
                 LocalPrediction = predictsLandings
                     ? (_, _, _) => new PredictedFrame([new PredictedCommand(0, (1f, 2f, 3f), ++sequence) { Landing = (0.85f, "water") }])
                     : null,
@@ -192,6 +196,39 @@ public sealed class ClientFrameSoundsTests
         made.Count.ShouldBe(fired);
         made.ShouldAllBe(static sound => sound.Name == "Test.Reload.wav" && sound.EntityIndex == Player && sound.FromAttachment);
         made.ShouldAllBe(static sound => WhereHeStood(sound));
+    }
+
+    /// <summary>`AE_WPN_PLAYWPNSOUND` with nothing in his hands is silent: `if ( GetActiveWeapon() )` (`c_tf_player.cpp:9156`).</summary>
+    [Test]
+    public void Frame_AWeaponSoundWithNoWeapon_IsSilent()
+    {
+        using DemoHost host = Host(Walking(waterLevel: 0), AnimationEventList.PlayWeaponSound, "TAUNT");
+
+        Walk(host).Made.ShouldBeEmpty();
+    }
+
+    /// <summary>`AE_WPN_PLAYWPNSOUND`: the held weapon's sound of the slot named, from its owner.</summary>
+    [Test]
+    public void Frame_AWeaponSound_IsTheHeldWeaponsFromHim()
+    {
+        List<(int? Item, string? Weapon, int Team, string Slot)> asked = [];
+        ClientSoundWorld world = World with
+        {
+            WeaponSound = (item, weapon, _, team, slot) =>
+            {
+                asked.Add((item, weapon, team, slot));
+                return "Test.Reload";
+            },
+        };
+        using DemoHost host = Host(Walking(waterLevel: 0, weaponItem: 35), AnimationEventList.PlayWeaponSound, "TAUNT", world: world);
+
+        (int fired, IReadOnlyList<SceneSound> made) = Walk(host);
+
+        made.Count.ShouldBe(fired);
+        made.ShouldAllBe(static sound => sound.Name == "Test.Reload.wav" && sound.EntityIndex == Player && !sound.FromAttachment);
+        ClientEntity weapon = host.Entities.ShouldNotBeNull().Get(host.Entities.Get(Player)?.ActiveWeapon ?? -1).ShouldNotBeNull();
+        weapon.ClassName.ShouldBe("CTFRocketLauncher", "the control");
+        asked.Distinct().ShouldBe([(weapon.Item?.DefinitionIndex, weapon.ClassName, weapon.Team, "TAUNT")]);
     }
 
     /// <summary>`if ( !IsLocalPlayer() ) EmitSound( options )` (`c_tf_player.cpp:9194-9200`).</summary>

@@ -118,6 +118,19 @@ public sealed class WeaponScript
         return _tree.Find(key) is { Children.Count: 0 } found ? found.Value : null;
     }
 
+    /// <summary>`GetWpnData().aShootSounds[ … ]`: the script's `SoundData` for a slot (`weapon_parse.cpp`).</summary>
+    /// <param name="slot">The slot's name, such as `taunt`.</param>
+    /// <returns>The sound script's name, or null for none.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="slot"/> is null.</exception>
+    public string? Sound(string slot)
+    {
+        ArgumentNullException.ThrowIfNull(slot);
+
+        _tree ??= KeyValuesTree.Load(_text, Name, _ => null);
+
+        return _tree.Find("SoundData")?.Find(slot) is { Children.Count: 0, Value.Length: > 0 } found ? found.Value : null;
+    }
+
     /// <summary>The parsed script, on first use.</summary>
     private KeyValuesTree? _tree;
 }

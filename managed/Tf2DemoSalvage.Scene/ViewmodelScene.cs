@@ -141,6 +141,7 @@ public sealed class ViewmodelScene
     /// The moment's viewmodel wearables that survived their own rules (B771); those hanging from this viewmodel are drawn
     /// on it. Null for none.
     /// </param>
+    /// <param name="bodygroups">The models' body groups, for what an animation set on the weapon (B963); null sets none.</param>
     public ViewmodelSceneResult Build(
         IViewmodelSource viewmodels,
         int follower,
@@ -151,7 +152,8 @@ public sealed class ViewmodelScene
         Func<int, int?>? teamOf = null,
         bool watcherFlips = false,
         Func<int, bool>? itemFlips = null,
-        IReadOnlyList<SceneProp>? wearables = null)
+        IReadOnlyList<SceneProp>? wearables = null,
+        IModelBodygroups? bodygroups = null)
     {
         ArgumentNullException.ThrowIfNull(viewmodels);
 
@@ -244,6 +246,14 @@ public sealed class ViewmodelScene
         // rather than inferring the hop from a memory and measuring afterwards.
         if (isHands && heldWeapon is { Length: > 0 } held)
         {
+            // Its body as made, 0, with what the reload's events set on it (B963).
+            int body = 0;
+            bodygroups ??= new NoBodygroups();
+            foreach ((string group, int value) in weapon.HandsBodyEdits ?? [])
+            {
+                body = bodygroups.SetBodygroup(held, bodygroups.FindBodygroup(held, group), value, body);
+            }
+
             // **The weapon does NOT take the arms' sequence, and TF2 is explicit about it** (B222).
             // A `c_` weapon is a `C_ViewmodelAttachmentModel` parented to the viewmodel, and nothing
             // in the engine ever calls `SetSequence` on it: it is created, parented, skinned, and
@@ -281,7 +291,7 @@ public sealed class ViewmodelScene
                 // Cycle 0 for good: nothing puts a `C_ViewmodelAttachmentModel` on the client-side animation list (its
                 // constructor leaves `m_bClientSideAnimation` false, `c_baseanimating.cpp:714`), so nothing advances it.
                 // The two `ViewModelAttachmentBlending` overrides, a minigun's barrel and a grenade launcher's chamber (B965).
-                at.PoseFor(AttachmentSequence, 1f, skin) with { BarrelAngle = weapon.BarrelAngle, Chamber = weapon.Chamber },
+                at.PoseFor(AttachmentSequence, 1f, skin) with { Body = body, BarrelAngle = weapon.BarrelAngle, Chamber = weapon.Chamber },
                 AttachedTo: ArmsEntityIndex,
 
                 // **Bone-merged onto the arms, and saying so is not optional** (B231). The comment

@@ -32,6 +32,9 @@ public sealed record HostPlayerPose(
     public HostPlayerPose? On(string model) =>
         string.Equals(ModelPath, model, StringComparison.OrdinalIgnoreCase) ? this : null;
 
+    /// <summary>The body groups his animation events set since his items last built his body (<see cref="ClientEntity.BodyEdits"/>).</summary>
+    public IReadOnlyList<(string Group, int Value)> BodyEdits { get; init; } = [];
+
     /// <summary>What bone setup keeps on him between frames.</summary>
     public PlayerBoneState Bones { get; init; } = PlayerBoneState.None;
 }

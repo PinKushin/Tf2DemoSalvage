@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 namespace Tf2DemoSalvage.Content.Assets;
@@ -348,32 +349,20 @@ public sealed class ParticleEffect
         _operators = ParticleOperators.All();
         _sheet = sheets?.Invoke(system);
 
-        bool killsUnimplemented = false;
-        bool killsImplemented = false;
-
-        foreach (ParticleFunction one in system.Operators)
-        {
-            if (Killers.Contains(one.Function))
-            {
-                killsImplemented |= _operators.ContainsKey(one.Function);
-                killsUnimplemented |= !_operators.ContainsKey(one.Function);
-            }
-
-            killsUnimplemented |= NotInTheSdkLibrary.Contains(one.Function);
-        }
-
-        _reapsForAKillerNotImplemented = killsUnimplemented && !killsImplemented;
+        _reapsForAKillerNotImplemented = ReapsInstead(system, _operators);
 
         // **`InitializeContextData`, at `Init`, before any particle** (B472, B495): a burst's count is drawn from the
         // collection's query stream when the collection is made. A minimum of −1 means the count is exact, and it is what
         // every emitter in the explosion path declares; any minimum of 0 or more draws `RandomInt` in
-        // `[minimum, num_to_emit]`, with no special case for a minimum at or above the count.
+        // `[minimum, num_to_emit]`. `InitParams` has swapped the two by then where the minimum is the greater (B970).
         foreach (ParticleFunction emitter in system.Emitters)
         {
             if (string.Equals(emitter.Function, BurstEmitter, StringComparison.Ordinal))
             {
-                int count = (int)emitter.Number("num_to_emit", 0d);
+                // 100 is the unpack table's; no shipped system leaves it out (`particles uncapped`).
+                int count = (int)emitter.Number("num_to_emit", 100d);
                 int least = (int)emitter.Number("num_to_emit_minimum", -1d);
+                (least, count) = least > count && least >= 0 ? (count, least) : (least, count);
 
                 _bursts[emitter] = least < 0 ? count : ParticleRandom.Whole(seed, Particles.Query(), 0, least, count);
                 _burstCounts[emitter] = _bursts[emitter];
@@ -570,7 +559,7 @@ public sealed class ParticleEffect
     private void SkipToTime(ParticleFunction emitter)
     {
         float rate = (float)emitter.Number("emission_rate", DefaultEmissionRate);
-        float duration = (float)emitter.Number("emission_duration", 0d);
+        float duration = MathF.Max(0f, (float)emitter.Number("emission_duration", 0d));
         float from = (float)emitter.Number("emission_start_time", 0d);
         float now = Particles.Age;
 
@@ -674,7 +663,7 @@ public sealed class ParticleEffect
         int depth,
         double waited)
     {
-        if (depth > DeepestChild)
+        if (depth > DeepestChild || !EndsWithItsLifetime(system))
         {
             return double.PositiveInfinity;
         }
@@ -698,6 +687,13 @@ public sealed class ParticleEffect
             }
             else if (string.Equals(emitter.Function, BurstEmitter, StringComparison.Ordinal))
             {
+                // A cap below the count spreads the burst over as many frames as it takes, which seconds cannot say.
+                double cap = emitter.Number("maximum emission per frame", -1d);
+                if (cap >= 0d && cap < Math.Max(emitter.Number("num_to_emit", 100d), emitter.Number("num_to_emit_minimum", -1d)))
+                {
+                    return double.PositiveInfinity;
+                }
+
                 emitted = Math.Max(emitted, start);
             }
             else
@@ -766,6 +762,9 @@ public sealed class ParticleEffect
 
     /// <summary>`PARTICLE_ATTRIBUTE_LIFE_DURATION`, the life's field number (`particles.h:63`), as a remap names it.</summary>
     private const int LifeDurationField = 1;
+
+    /// <summary>`PARTICLE_ATTRIBUTE_CREATION_TIME`, which an age is counted from.</summary>
+    private const int CreationTimeField = 8;
 
     /// <summary>The shortest step `CParticleCollection::Simulate` simulates — its <c>dt &gt;= 1e-22</c>.</summary>
     private const double ShortestStep = 1e-22;
@@ -996,6 +995,26 @@ public sealed class ParticleEffect
     /// <summary>Whether this system kills only through operators this project does not implement; see <see cref="SubStep"/>.</summary>
     private readonly bool _reapsForAKillerNotImplemented;
 
+    private static bool ReapsInstead(ParticleSystem system, IReadOnlyDictionary<string, IParticleOperator> operators) =>
+        !system.Operators.Any(one => Killers.Contains(one.Function) && operators.ContainsKey(one.Function)) &&
+        system.Operators.Any(static one => Killers.Contains(one.Function) || NotInTheSdkLibrary.Contains(one.Function));
+
+    /// <summary>
+    /// Whether every particle of this collection, its children's apart, is gone once its first lifetime has run out. The engine
+    /// has no age kill, so only `C_OP_Decay` and `C_OP_FadeAndKill` promise it, and here the reap standing in for a killer not
+    /// built; the other four kill the particles that meet their condition. An operator writing the life itself puts the end off.
+    /// </summary>
+    private static bool EndsWithItsLifetime(ParticleSystem system) =>
+        (system.Emitters.Count == 0 && ParticleSystems.Declared(system, "initial_particles", 0d) < 1d) ||
+        ((system.Operators.Any(static one => one.Function is "Lifespan Decay" or "Alpha Fade and Decay") ||
+            ReapsInstead(system, ParticleOperators.All())) &&
+        !system.Operators.Any(static one => one.Function switch
+        {
+            "Remap Scalar" => (int)one.Number("output field", 3d) == LifeDurationField,
+            "Oscillate Scalar" => (int)one.Number("oscillation field", 7d) is LifeDurationField or CreationTimeField,
+            _ => false,
+        }));
+
     /// <summary>`CParticleCollection::HasMoved` (`0x000e1410`): a control point away from its previous position, or a child's.</summary>
     /// <returns>Whether this effect or any child moved since its last simulation.</returns>
     /// <remarks>
@@ -1177,7 +1196,9 @@ public sealed class ParticleEffect
     private void EmitContinuously(ParticleFunction emitter, float seconds)
     {
         float rate = (float)emitter.Number("emission_rate", DefaultEmissionRate);
-        float duration = (float)emitter.Number("emission_duration", 0d);
+
+        // `C_OP_ContinuousEmitter::InitParams` leaves none below 0, so a negative duration is for ever too.
+        float duration = MathF.Max(0f, (float)emitter.Number("emission_duration", 0d));
         float from = (float)emitter.Number("emission_start_time", 0d);
         float now = Particles.Age;
 
@@ -1399,7 +1420,9 @@ public sealed class ParticleEffect
 
         // `C_OP_InstantaneousEmitter::Emit` (B493): the step's share is taken off what is owed whether or not it fits;
         // only the part of it the cap refuses is lost, and the rest stays owed.
-        int share = Math.Min(owed, (int)emitter.Number("maximum emission per frame", int.MaxValue));
+        // A negative cap is none: `C_OP_InstantaneousEmitter::InitParams` makes it `INT_MAX` (B970).
+        int cap = (int)emitter.Number("maximum emission per frame", -1d);
+        int share = Math.Min(owed, cap < 0 ? int.MaxValue : cap);
         int fits = Math.Min(share, ParticleSystems.MaxParticles(System) - Particles.Count);
         int first = Particles.Count;
 

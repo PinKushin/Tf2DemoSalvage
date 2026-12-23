@@ -612,23 +612,32 @@ public static class DemoModels
     /// text is a few hundred bytes beside
     /// the megabytes of geometry the same load already paid for.
     /// </remarks>
-    public static IReadOnlyList<PhysicsBreakPiece> BreakPiecesOf(string model, GameContent game)
+    public static IReadOnlyList<PhysicsBreakPiece> BreakPiecesOf(string model, GameContent game) => PhysicsOf(model, game)?.BreakPieces ?? [];
+
+    /// <summary>The pieces a model's <c>.phy</c> has it throw off while whole (<see cref="PhysicsModel.SpawnPieces"/>).</summary>
+    /// <param name="model">The model.</param>
+    /// <param name="game">The install the <c>.phy</c> is read from.</param>
+    /// <returns>The pieces, or nothing when the model declares none.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static IReadOnlyList<PhysicsBreakPiece> SpawnPiecesOf(string model, GameContent game) => PhysicsOf(model, game)?.SpawnPieces ?? [];
+
+    private static PhysicsModel? PhysicsOf(string model, GameContent game)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(game);
 
         if (game.Archives.Read(Path.ChangeExtension(model, ".phy")) is not { Length: > 0 } file)
         {
-            return [];
+            return null;
         }
 
         try
         {
-            return PhysicsModel.Read(file).BreakPieces;
+            return PhysicsModel.Read(file);
         }
         catch (InvalidDataException)
         {
-            return [];
+            return null;
         }
     }
 }

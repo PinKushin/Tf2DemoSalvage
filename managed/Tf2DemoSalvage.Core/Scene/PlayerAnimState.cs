@@ -261,7 +261,7 @@ public sealed class PlayerAnimState
 
         bool taunting = player.Conditions.Has(PlayerConditions.Taunting);
         bool inKart = player.Conditions.Has(PlayerConditions.HalloweenKart);
-        bool immobilized = taunting || IsControlStunned(player);
+        bool immobilized = taunting || ClientEntityList.IsControlStunned(player, player.Conditions);
 
         if (!immobilized)
         {
@@ -399,16 +399,6 @@ public sealed class PlayerAnimState
     /// <remarks>`m_bDying` is set by no client path ported yet, so a dead player is not updated.</remarks>
     private static bool ShouldUpdateAnimState(ClientEntity player) =>
         (player.Effects & NoDraw) == 0 && !player.IsDormant && player.LifeState == 0;
-
-    /// <summary>
-    /// `m_Shared.IsControlStunned()` (`tf_player_shared.cpp:9952-9961`): an active stun (`GetActiveStunInfo`, on the client
-    /// `m_iStunIndex &gt;= 0`, `:7474-7475`), `TF_COND_STUNNED`, and `TF_STUN_CONTROLS`.
-    /// </summary>
-    private static bool IsControlStunned(ClientEntity player) =>
-        player.StunIndex >= 0 && player.Conditions.Has(PlayerConditions.Stunned) && (player.StunFlags & StunControls) != 0;
-
-    /// <summary>`TF_STUN_CONTROLS` (`tf_shareddefs.h`).</summary>
-    private const int StunControls = 1 << 1;
 
     /// <summary>`ComputePoseParam_MoveYaw` for nine-way legs (`multiplayer_animstate.cpp:1566-1644`).</summary>
     private void ComputePoseParamMoveYaw(

@@ -66,7 +66,29 @@ public readonly record struct SceneEffectDispatch(
 
     /// <summary>The playback tick of the host frame that fired it (<see cref="SceneExplosion.FrameTick"/>).</summary>
     public int? FrameTick { get; init; }
+
+    /// <summary>The system's name, for one the client created itself (<see cref="EffectDispatchFeed.Created"/>); null for one sent.</summary>
+    public string? System { get; init; }
+
+    /// <summary>For one an animation event created on a view model, what places and renames it; null for any other entity.</summary>
+    public ViewModelEffect? OnViewModel { get; init; }
+
+    /// <summary>The player whose eyes the view must be in for the client to have made it at all; null for one made whoever watches.</summary>
+    public int? InEyesOf { get; init; }
+
+    /// <summary>For one an item's animation event created, the player it is on, whose eyes it is not drawn from either; else null.</summary>
+    public int? Bearer { get; init; }
 }
+
+/// <summary>What a view model's particle event needs that only the install and the view know (B963).</summary>
+/// <param name="Owner">`m_hOwner`: the player whose eyes see it.</param>
+/// <param name="WeaponClass">`GetOwningWeapon()`'s class, whose `ModifyEventParticles` names the system.</param>
+/// <param name="Item">That weapon's item, or null.</param>
+/// <param name="Team">Its `GetTeamNumber()`.</param>
+/// <param name="Attachment">
+/// The attachment by name: `CBaseViewModel::LookupAttachment` asks the weapon model on the hands (`baseviewmodel_shared.cpp:638-644`).
+/// </param>
+public readonly record struct ViewModelEffect(int Owner, string? WeaponClass, int? Item, int Team, string? Attachment);
 
 /// <summary>What `ImpactCallback` reads of the entity an `"Impact"` names, as it fires (`tf_fx_impacts.cpp:30-49`).</summary>
 /// <param name="Team">`GetTeamNumber()`.</param>
@@ -117,8 +139,24 @@ public sealed class EffectDispatchFeed
 
     private readonly ChunkedList<int?> _stops = [];
 
-    /// <summary>Each entity's owned `"ParticleEffect"` dispatches not yet stopped, by index: what its `ParticleProp()` holds.</summary>
-    private readonly Dictionary<int, List<int>> _running = [];
+    private readonly ChunkedList<SceneEffectDispatch> _created = [];
+
+    private readonly ChunkedList<int?> _createdStops = [];
+
+    /// <summary>
+    /// Each entity's effects not yet stopped, by index into <see cref="All"/> or <see cref="Created"/>: what its
+    /// `ParticleProp()` holds.
+    /// </summary>
+    private readonly Dictionary<int, List<(bool Created, int Index)>> _running = [];
+
+    /// <summary>
+    /// Every effect the client created on an entity itself (`ParticleProp()->Create`, B963), in tick order: apart from
+    /// <see cref="All"/> because a frame simulates before it fires the temp entities due inside it.
+    /// </summary>
+    public IReadOnlyList<SceneEffectDispatch> Created => _created;
+
+    /// <summary>Each created effect's stop tick, as <see cref="Stops"/> is a dispatch's.</summary>
+    public IReadOnlyList<int?> CreatedStops => _createdStops;
 
     /// <summary>Every dispatch, in tick order.</summary>
     public IReadOnlyList<SceneEffectDispatch> All => _effects;
@@ -193,16 +231,153 @@ public sealed class EffectDispatchFeed
 
         if (string.Equals(name, "ParticleEffect", StringComparison.Ordinal) && (dispatch.Flags & FromEntity) != 0)
         {
-            if (!_running.TryGetValue(dispatch.Entity, out List<int>? running))
-            {
-                _running[dispatch.Entity] = running = [];
-            }
-
-            running.Add(_effects.Count - 1);
+            Run(dispatch.Entity, created: false, _effects.Count - 1, ParticleNames.Name(dispatch.HitBox), tick);
         }
 
         return true;
     }
+
+    /// <summary>`ParticleProp()->Create( name, attachType, attachment )` on an entity.</summary>
+    /// <param name="entity">The entity's index.</param>
+    /// <param name="system">The system.</param>
+    /// <param name="attach">`ParticleAttachment_t`.</param>
+    /// <param name="attachment">The attachment, one-based; −1 for none.</param>
+    /// <param name="tick">The tick of the frame creating it.</param>
+    /// <param name="viewModel">What a view model's needs, else null.</param>
+    /// <param name="at">`GetAbsOrigin()` and the angles `GetVectors` turns by, where one that does not follow stays.</param>
+    /// <param name="bearer">The player an item is on, or null.</param>
+    internal void Create(
+        int entity,
+        string system,
+        int attach,
+        int attachment,
+        int tick,
+        ViewModelEffect? viewModel = null,
+        ((float X, float Y, float Z) Origin, (float X, float Y, float Z) Angles) at = default,
+        int? bearer = null)
+    {
+        Create(new SceneEffectDispatch(
+            tick, -1, at.Origin, default, default, at.Angles, FromEntity, 0f, attachment, -1, 0, attach, -1, entity, 0)
+        {
+            Bearer = bearer,
+            System = system,
+            OnViewModel = viewModel,
+        });
+        Run(entity, created: true, _created.Count - 1, system, tick);
+    }
+
+    /// <summary>What <see cref="Orphan"/> was told of this frame and will be updated: one update, then it is over and gone.</summary>
+    private readonly HashSet<(int Entity, string System)> _orphans = [];
+
+    /// <summary>The frame's update is done.</summary>
+    internal void ForgetOrphans() => _orphans.Clear();
+
+    /// <summary>
+    /// A creation whose control point has no attachment to be at. `UpdateControlPoint` stops every effect of its name as it is
+    /// made (`particle_property.cpp:155`, `:608-617`), and again at its one update (`particlemgr.cpp:1844-1848`), after the
+    /// frame's other events: those made between the two stop as well.
+    /// </summary>
+    /// <param name="entity">The entity's index.</param>
+    /// <param name="system">The system.</param>
+    /// <param name="tick">The tick of the frame making it.</param>
+    /// <param name="updates">Whether its control point is updated once made.</param>
+    internal void Orphan(int entity, string system, int tick, bool updates)
+    {
+        if (updates)
+        {
+            _orphans.Add((entity, system.ToUpperInvariant()));
+        }
+
+        StopParticles(entity, system, null, tick);
+    }
+
+    /// <summary>A step's effect at a player's feet, which stays where it was made (`c_tf_player.cpp:9079`, `:9230-9254`).</summary>
+    /// <param name="player">The player's index.</param>
+    /// <param name="system">The system.</param>
+    /// <param name="tick">The tick of the frame creating it.</param>
+    /// <param name="at">His `GetAbsOrigin()` and angles.</param>
+    /// <param name="colour">`SetControlPoint( 1, … )`, or null for none.</param>
+    /// <param name="inHisEyes">
+    /// Whether it is the one `OnEmitFootstepSound` makes while he is not drawn (`tf_player_shared.cpp:12160-12188`), rather
+    /// than his animation's own.
+    /// </param>
+    /// <remarks>
+    /// Not among his running effects, which would hold every step he ever took: each is over in a moment, no event names one to
+    /// stop, and what his deletion stops is an emission already done.
+    /// </remarks>
+    public void CreateStep(
+        int player,
+        string system,
+        int tick,
+        ((float X, float Y, float Z) Origin, (float X, float Y, float Z) Angles) at,
+        (float X, float Y, float Z)? colour = null,
+        bool inHisEyes = false) =>
+        Create(new SceneEffectDispatch(
+            tick, -1, at.Origin, default, default, at.Angles, FromEntity, 0f, -1, -1, 0,
+            inHisEyes ? CustomOrigin : AbsOrigin, -1, player, 0,
+            HasControlPoint1: colour is not null, ControlPoint1: colour ?? default)
+        {
+            System = system,
+            InEyesOf = inHisEyes ? player : null,
+        });
+
+    /// <summary>`PATTACH_ABSORIGIN` and `PATTACH_CUSTOMORIGIN`.</summary>
+    private const int AbsOrigin = 0, CustomOrigin = 2;
+
+    private void Create(SceneEffectDispatch created)
+    {
+        _created.Add(created);
+        _createdStops.Add(null);
+    }
+
+    private void Run(int entity, bool created, int index, string? system, int tick)
+    {
+        if (!_running.TryGetValue(entity, out List<(bool Created, int Index)>? running))
+        {
+            _running[entity] = running = [];
+        }
+
+        running.Add((created, index));
+
+        if (system is not null && _orphans.Contains((entity, system.ToUpperInvariant())))
+        {
+            StopParticles(entity, system, null, tick);
+        }
+    }
+
+    /// <summary>
+    /// `StopParticlesNamed( name )`, or `StopParticlesWithNameAndAttachment( name, attachment )` given one
+    /// (`particle_property.cpp:359-422`): stops the entity's running effects of that system.
+    /// </summary>
+    /// <param name="entity">The entity's index.</param>
+    /// <param name="system">The system.</param>
+    /// <param name="attachment">The attachment, or null for any.</param>
+    /// <param name="tick">The tick of the frame stopping them.</param>
+    /// <param name="named">For a view model, whose effects hold theirs by name: the attachment's, or null for any.</param>
+    internal void StopParticles(int entity, string system, int? attachment, int tick, string? named = null)
+    {
+        if (!_running.TryGetValue(entity, out List<(bool Created, int Index)>? running))
+        {
+            return;
+        }
+
+        running.RemoveAll(effect =>
+        {
+            SceneEffectDispatch held = effect.Created ? _created[effect.Index] : _effects[effect.Index];
+            bool stops = string.Equals(held.System ?? ParticleNames.Name(held.HitBox), system, StringComparison.OrdinalIgnoreCase) &&
+                (attachment is null || held.Attachment == attachment) &&
+                (named is null || string.Equals(held.OnViewModel?.Attachment, named, StringComparison.OrdinalIgnoreCase));
+            if (stops)
+            {
+                Stop(effect, tick);
+            }
+
+            return stops;
+        });
+    }
+
+    private void Stop((bool Created, int Index) effect, int tick) =>
+        (effect.Created ? _createdStops : _stops)[effect.Index] = tick;
 
     /// <summary>
     /// `ParticleProp()->StopEmission()`: stops every effect the entity at this index still runs, at this tick — a stop sent
@@ -212,11 +387,11 @@ public sealed class EffectDispatchFeed
     /// <param name="tick">The tick it stopped on.</param>
     public void StopEmission(int entity, int tick)
     {
-        if (_running.Remove(entity, out List<int>? running))
+        if (_running.Remove(entity, out List<(bool Created, int Index)>? running))
         {
-            foreach (int index in running)
+            foreach ((bool Created, int Index) effect in running)
             {
-                _stops[index] = tick;
+                Stop(effect, tick);
             }
         }
     }

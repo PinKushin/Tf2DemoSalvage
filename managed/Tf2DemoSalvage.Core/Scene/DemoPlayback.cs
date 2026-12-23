@@ -969,11 +969,12 @@ public sealed class DemoPlayback : IDisposable
 
     /// <summary>
     /// What the walk holds of the whole demo once it has read `dem_stop`: every corpse, the clock they were made on, and
-    /// everybody `userinfo` named. Null before that, or when the walk ended any other way.
+    /// everybody `userinfo` named, and what the client threw (<see cref="ClientEntityList.ClientTempModels"/>). Null before
+    /// that, or when the walk ended any other way.
     /// </summary>
-    public (IReadOnlyList<SceneRagdoll> Corpses, ClientClock Clock, IReadOnlyDictionary<int, PlayerInfo> Roster)? Walked =>
+    public (IReadOnlyList<SceneRagdoll> Corpses, ClientClock Clock, IReadOnlyDictionary<int, PlayerInfo> Roster, IClientFrameStep? Thrown)? Walked =>
         _walkEnded && !_disposed && _walker is { Stopped: true, Table: { } table } walker
-            ? (walker.Corpses.All, table.Clock, walker.Roster)
+            ? (walker.Corpses.All, table.Clock, walker.Roster, walker.Entities?.ClientTempModels)
             : null;
 
     /// <summary>Each player's earliest stated team and class, as far as the walk has played (D217, above the engine).</summary>

@@ -233,6 +233,47 @@ public sealed class ParticleProbe : IProbe
             return;
         }
 
+        // **Which bursts state no per-frame cap, by its −1** (B970): each made nothing while −1 was read as a cap.
+        if (filter.Equals("uncapped", StringComparison.OrdinalIgnoreCase))
+        {
+            GameArchives store = GameArchives.Open(game);
+            HashSet<string> all = new(StringComparer.OrdinalIgnoreCase);
+            SortedSet<string> uncapped = new(StringComparer.OrdinalIgnoreCase);
+            (int scaleStated, int countStated) = (0, 0);
+
+            foreach (string path in ParticleManifest.Files(store.Read))
+            {
+                foreach ((string one, ParticleSystem declared) in
+                    store.Read(path) is { Length: > 0 } raw ? ParticleSystems.Read(raw) : new Dictionary<string, ParticleSystem>())
+                {
+                    ParticleFunction[] bursts = [.. declared.Emitters.Where(static emitter => emitter.Function == "emit_instantaneously")];
+                    if (all.Add(one) && bursts.Any(static emitter => emitter.Number("maximum emission per frame", 0d) < 0d))
+                    {
+                        uncapped.Add(one);
+                    }
+
+                    // The control for the two absences below: how often each key is stated at all.
+                    scaleStated += bursts.Count(static emitter => emitter.Parameters.ContainsKey("emission count scale control point"));
+                    countStated += bursts.Count(static emitter => emitter.Parameters.ContainsKey("num_to_emit"));
+
+                    if (bursts.Any(static emitter => emitter.Number("emission count scale control point", -1d) >= 0d))
+                    {
+                        output.WriteLine($"  scaled by a control point: {one}");
+                    }
+
+                    if (bursts.Any(static emitter => !emitter.Parameters.ContainsKey("num_to_emit")))
+                    {
+                        output.WriteLine($"  no num_to_emit stated: {one}");
+                    }
+                }
+            }
+
+            output.WriteLine($"  bursts stating `emission count scale control point`: {scaleStated}, `num_to_emit`: {countStated}");
+            output.WriteLine($"  {uncapped.Count} of {all.Count} systems have a burst with a negative cap");
+            output.WriteLine("  " + string.Join(", ", uncapped));
+            return;
+        }
+
         // **Which systems can kill a particle at all** (B557 row 3). `CParticleCollection::Simulate` has no age kill: a
         // particle dies only through an operator that writes the kill list (+0x276c), and in `particles.lib` six do —
         // `C_OP_Decay`, `C_OP_VelocityDecay`, `C_OP_Cull`, `C_OP_PlaneCull`, `C_OP_ModelCull`, `C_OP_FadeAndKill`.

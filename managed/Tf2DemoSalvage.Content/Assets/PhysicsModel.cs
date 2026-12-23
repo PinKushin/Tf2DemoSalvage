@@ -50,7 +50,14 @@ public readonly record struct PhysicsSolid(
 /// <c>modelinfo->GetVCollide( modelindex )->pKeyValues</c> (`props_shared.cpp:634-657`, `:660`,
 /// `:1282`) — the `.phy`'s text section, which this reader was already walking and skipping.
 /// </remarks>
-public readonly record struct PhysicsBreakPiece(string Model, float Health, float FadeTime);
+public readonly record struct PhysicsBreakPiece(string Model, float Health, float FadeTime)
+{
+    /// <summary><c>velocity</c>: the piece's own throw in the model's space, zero where it takes its maker's.</summary>
+    public (float X, float Y, float Z) Velocity { get; init; }
+
+    /// <summary><c>offset</c>: where it starts from its maker's place, in the model's space.</summary>
+    public (float X, float Y, float Z) Offset { get; init; }
+}
 
 /// <summary>One ragdoll joint, limiting how two solids may turn relative to each other.</summary>
 /// <param name="Parent">The solid index this joint hangs from.</param>
@@ -304,6 +311,9 @@ public sealed class PhysicsModel
     /// </remarks>
     public IReadOnlyList<PhysicsBreakPiece> BreakPieces { get; }
 
+    /// <summary>The pieces it throws off while whole — its <c>spawn</c> blocks, <c>BuildPropList( "spawn", … )</c> (B963).</summary>
+    public IReadOnlyList<PhysicsBreakPiece> SpawnPieces { get; private init; } = [];
+
     /// <summary>Turns a <c>break</c> block's model into a path the content layer can open.</summary>
     /// <param name="declared">The name as the <c>.phy</c> writes it.</param>
     /// <returns>A forward-slashed <c>models/…/….mdl</c> path.</returns>
@@ -513,6 +523,7 @@ public sealed class PhysicsModel
         List<PhysicsSolid> solids = [];
         List<RagdollConstraint> constraints = [];
         List<PhysicsBreakPiece> pieces = [];
+        List<PhysicsBreakPiece> spawned = [];
         PhysicsCollisionRules? rules = null;
 
         // The block being read, and the keys gathered for it so far. A block's fields are flat, so
@@ -544,6 +555,10 @@ public sealed class PhysicsModel
             else if (block.Equals("break", StringComparison.OrdinalIgnoreCase))
             {
                 pieces.Add(BreakFrom(fields));
+            }
+            else if (block.Equals("spawn", StringComparison.OrdinalIgnoreCase))
+            {
+                spawned.Add(BreakFrom(fields));
             }
 
             block = string.Empty;
@@ -599,7 +614,7 @@ public sealed class PhysicsModel
         // (`docs/memory/author-the-specimen-the-corpus-lacks.md`).
         Close();
 
-        return new PhysicsModel(solids, constraints, solidCount, checksum, rules, hulls, pieces, masses);
+        return new PhysicsModel(solids, constraints, solidCount, checksum, rules, hulls, pieces, masses) { SpawnPieces = spawned };
     }
 
     /// <summary>Replays a <c>collisionrules</c> block the way the engine's handler consumes it.</summary>
@@ -699,11 +714,21 @@ public sealed class PhysicsModel
     private static PhysicsBreakPiece BreakFrom(Dictionary<string, string> fields) =>
         new(
             Text(fields, "model"),
-            Number(fields, "health"),
+            // `CBreakParser::SetDefaults` (`props_shared.cpp:607-626`).
+            Number(fields, "health", 1f),
+            Number(fields, "fadetime", 20f))
+        {
+            Velocity = Vector(fields, "velocity"),
+            Offset = Vector(fields, "offset"),
+        };
 
-            // The engine's own default when a piece does not say — `breakmodel_t` is memset and
-            // then given the parser's defaults, and a gib with no fade never leaves.
-            Number(fields, "fadetime"));
+    private static (float X, float Y, float Z) Vector(Dictionary<string, string> fields, string key) =>
+        Text(fields, key).Split(' ', StringSplitOptions.RemoveEmptyEntries) is [string x, string y, string z]
+            ? (Parsed(x), Parsed(y), Parsed(z))
+            : default;
+
+    private static float Parsed(string value) =>
+        float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float number) ? number : 0f;
 
     private static RagdollConstraint ConstraintFrom(Dictionary<string, string> fields) =>
         new(

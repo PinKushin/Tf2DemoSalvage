@@ -260,7 +260,7 @@ internal static partial class ClientReads
             Ammo = AmmoCounts(player),
             Items = items,
             OwnAttributes = player.EconAttributes(EconAttributeList.Local) is { Count: > 0 } own ? own : null,
-            DisguiseTarget = EntityState.Slot(player.Integer("DT_TFPlayerShared.m_hDisguiseTarget")),
+            DisguiseTarget = EntityState.Slot(player.DisguiseTargetHandle()),
             DisguiseHealth = player.Integer("DT_TFPlayerShared.m_iDisguiseHealth"),
             PlayerState = player.PlayerState(),
             DeadFlag = player.Integer("DT_PlayerState.deadflag") is > 0,

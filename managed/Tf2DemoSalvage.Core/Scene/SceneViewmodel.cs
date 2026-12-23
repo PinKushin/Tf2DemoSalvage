@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>
@@ -98,6 +100,9 @@ public readonly record struct SceneViewmodel(
 
     /// <summary>Seconds of curtime since `m_flAnimTime`, when its animation last restarted: what hangs from it runs from there.</summary>
     public float AgeSeconds { get; init; }
+
+    /// <summary>The body groups its animation set on the weapon model on the hands (<see cref="ClientEntity.HandsBodyEdits"/>, B963).</summary>
+    public IReadOnlyList<(string Group, int Value)>? HandsBodyEdits { get; init; }
 
     /// <summary>
     /// The held weapon's barrel or chamber, which its own hook puts on the attachment's bone in first person

@@ -49,6 +49,9 @@ public sealed class ClientEntityListClientStateConformanceTests
         "_landings", // the landing sounds this frame's prediction played, read the frame they were made
         "_landingsFrame",
         "_fired", // the frame's animation events, forgotten as the next frame begins
+        "_brokenGuitars", // the same frame's broken guitars
+        "_queuedInUpdate", // false again as each walk of the data change queue ends
+        "_acted", // how many of those have written what they write, 0 again with them
         "_crossed", // one walk's scratch
 
         // Given by the factory that builds every list.
@@ -61,6 +64,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<TempEntities>k__BackingField",
         "<ClientSounds>k__BackingField",
         "<ClientDecals>k__BackingField",
+        "<ClientTempModels>k__BackingField",
         "<LocalPrediction>k__BackingField",
         "<CommandSimulation>k__BackingField",
         "<ScenePlans>k__BackingField",
@@ -83,6 +87,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<FrameTick>k__BackingField", // the playback tick a frame's medigun sound acts are stamped with
         "<MedigunSounds>k__BackingField", // the host's feed, handed every list
         "<CritBoosts>k__BackingField", // the same
+        "<Particles>k__BackingField", // the same
         "<CritRules>k__BackingField", // the install's answers, given when the list is made
 
         // The local player's `pl.v_angle`, on his entity; and the game rules, from their proxy entity, which the new

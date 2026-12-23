@@ -36136,7 +36136,7 @@ to declare either; every reader of a drawn sequence already wraps it into its sh
 **Fix:** both as the engine computes them. `ParticleRandomConformanceTests.Whole_AnUpperBoundBelowTheLower_ComputesTheEnginesDraw`
 (5 and 2 give 5 below a half and 4 above; this test asserted 5 for both before) and
 `ParticleEffectConformanceTests.Step_ABurstMinimumAboveItsCount_EmitsTheEnginesDraw` (3 and 5 give 5). Both reddened
-when sabotaged back.
+when sabotaged back. **The burst half was wrong** (B970): `InitParams` swaps the two first, so 3 and 5 draw from 3 to 5.
 
 ## B466 — the round timer floated two `+m:ss` deltas where the engine floats ten — FIXED 2026-10-04
 
@@ -50651,7 +50651,39 @@ All *read* from the SDK.
   c_tf_player.cpp:7883-7927). Ours refuses the decal and draws nothing.
 - **A corpse fading under `cl_ragdoll_forcefade` drops its decals** (c_tf_player.cpp:1540). Not ported; the default is off.
 
-## B963 — the client's animation events that are not sounds are fired and not acted on (2026-12-21) — OPEN
+## B971 — particle operators that read their `.pcf` where the engine reads what `InitParams` made of it (2026-12-22) — OPEN
+
+B970's kind, looked for in every `InitParams` of `particles.lib` with a branch in it (41 of them, disassembled or listed by
+their compares). Ported with B970: the burst, the continuous emitter's negative duration, `Alpha Fade and Decay`'s windows put
+in order. **Left**: most of the rest clamp a control point number to 0..63, which ours reads raw and clamps late or not at
+all; `Velocity Random` swaps `speed_min` above `speed_max`; `Alpha Fade Out Random`, its fade in and `Radius Scale` take a
+bias of 0 as 0.5, and the first two are *interpolated* here and draw no random fade time at all, which is the visible part.
+*Not measured*: which shipped systems any of these reach.
+
+## B970 — 1,323 of TF2's particle systems had a burst that never made a particle (2026-12-22) — FIXED (branch `fix/b963-animation-events`)
+
+Found looking for B963's snow puff: placed, running, and holding no particle. `emit_instantaneously` reads `maximum emission
+per frame`, whose −1 means no cap, and ours took it as one, so the burst owed was never paid. **Read** in the disassembly of
+`particles.lib` (`builtin_particle_emitters.obj`): `C_OP_InstantaneousEmitter::InitParams` turns a negative cap into
+`INT_MAX`, and swaps `num_to_emit_minimum` with `num_to_emit` where the minimum is the greater. B493 read `Emit` and not
+`InitParams`, and its test held the unswapped rule. **Counted** (`particles uncapped`): 1,323 of 9,743 systems have such a
+burst, among them `healthgained_red`, `speech_mediccall`, `impact_concrete`, `muzzle_dragons_fury` and `Explosion_ShockWave_01`.
+Held by `Step_ABurstWithAPerFrameCap_EmitsUpToItAndANegativeOneIsNone` and `Step_ABurstMinimumAboveItsCount_EmitsTheEnginesDraw`.
+*Not built:* `emission count scale control point`: 1,707 shipped bursts state it and every one as none (−1); `num_to_emit` is
+left out by none of the 1,708 (`particles uncapped` prints both counts, so neither absence is a misspelled key).
+The snow puff seen at tick 13899 of `tf2-2011-build4604-stv-koth_viaduct`, absent before; the rest not looked at one by one.
+
+## B969 — no bullet hole or scorch on terrain was ever drawn (2026-12-22) — FIXED (branch `fix/b963-animation-events`)
+
+Found looking for B963's footprints: the prints were placed on a displacement and the picture did not change by one pixel,
+nor did it show a scorch the pool held on the same ground. `WorldDecals.Cut` wound a terrain fragment counter-clockwise
+about its normal; a map's own faces, and so a brush face's decal, are clockwise from the front, and the decal pass culls
+back faces. The build of 2026-12-17 is the same, so no recent change did it; whether terrain decals ever drew was not
+traced. Fixed by the other winding, held by `Shoot_OntoADisplacement_WindsItsFragmentsClockwiseFromAbove` (the test before
+asserted the wrong one, off a hand-made wall). Seen on `tf2-2011-build4604-stv-koth_viaduct` at tick 13884: a scorch and
+the footprints on the snow, both absent before. Finding 60.
+
+## B963 — the client's animation events that are not sounds are fired and not acted on (2026-12-21) — FIXED (branch `fix/b963-animation-events`)
 
 Found moving animation events onto the demo player (group G). The host walks every sequence's events as
 `C_BaseAnimating::DoAnimationEvents` does and now resolves new-system events by name, which the viewer never had, so it
@@ -50669,8 +50701,46 @@ fires events it has no handler for. **Read**, `C_TFPlayer::FireEvent` (`c_tf_pla
 
 And of the footstep's branch (7001) only the sound is made: the snow puffs and the Halloween footprints are not.
 `AE_CL_STOPSOUND` is not handled either; no model names it. The timeline had none of these, so none is a regression.
-*Not measured*: which of them a demo shows today without a handler; a hidden taunt weapon is the likely visible one,
-since `m_fEffects` may never be sent again to undo or repeat it.
+**Measured** on z1800 (57,551 ticks, `animevents`): players fire 1,229 body group events, all a soldier's reload putting a
+rocket in his hand and taking it away, and 191 `AE_CL_CREATE_PARTICLE_EFFECT`, a scout's `doublejump_puff`; other entities 236
+and 74 and 5 body group events (a sentry's rockets, a toolbox); view models 40 of 6002. No player there hides a weapon.
+
+**Done** (branch `fix/b963-animation-events`): the weapon hidden and shown, by the events and by the conditions that call
+`SetWeaponVisible` (`WeaponVisibleConformanceTests`); taunt movement; every body group event
+(`BodygroupEventConformanceTests`), the rocket seen in the hand of z1800's player 16 at tick 13892 and absent before; the
+particles created and stopped (`ParticleEventConformanceTests`), kept by the host beside the demo's own dispatches, so a
+`ParticleEffectStop` or a deletion ends both, but for a step's, whose emission is over by then. The puff seen under z1800's player 18 at tick 1243 and absent before. The
+taunts' own particles are tested and not looked at. A view model's `AE_CL_BODYGROUP_SET_VALUE_CMODEL_WPN` (55 on z1800, the
+shell of a reload), which `CEconEntity::InternalFireEvent` (`econ_entity.cpp:1330-1345`) hands to the weapon model on the
+hands: the flare seen in the hand of z1800's player 7 at tick 3914, in his eyes, and absent before.
+
+A first-person gun's shell, 6002 (`ClientShells`, `ClientShellsConformanceTests`): thrown and moved on the host as
+`tempents->Update()` moves it, so a seek finds it where it lay; 34 on z1800, one seen leaving player 14's shotgun at tick
+15818. It differs from the engine in that the hands' bob is not in where it starts, a unit at most (an attachment read off the
+drawn hands and the host's own stood within one unit), and that it lands on the world, its props and its doors only. 5001 is
+in no model TF2 plays: the 19 events there are belong to Half-Life 2's turrets and `_dx7` weapons (`seqevents all 5001`).
+
+The rest (`PlayerEventEffectsConformanceTests` and the suites beside each): a step in snow, its puff and print
+(`ClientDecals.StepInSnow`), the prints seen on `tf2-2011-build4604-stv-koth_viaduct` at tick 13884 and absent before
+(B969 had to be fixed first); a Halloween spell's footprints; the spy's cigarette; the thrown head, the Frontier
+Justice's guitar and a Robot Destruction robot's panels (`AE_RD_ROBOT_POP_PANELS_OFF`, 4 events, `bot_worker_a` alone),
+which are physics props the corpses' physics carries; `AE_WPN_PLAYWPNSOUND`; a corpse keeping what an animation set on
+the body; both bodies built again when the recorder changes whom he watches. No demo here was found with any but the
+snow, so those are tested and not looked at. `AE_CL_STOPSOUND` is named by Half-Life 2's models alone (`seqevents all
+17`), so there is nothing to do for it.
+
+**Not here, each stated where it would be:** the white footprints of a map's supporters, which come from Steam's record of
+each player and are in no demo; the body built again as a recorder's own camera leaves his eyes for a taunt and returns
+(`c_tf_player.cpp:9940-9962`); a view model's own body group event, which no shipped view model's was seen to fire;
+`burstScale`, 1 unit a second on a broken piece; a broken piece's pitch and roll, which only a recorder looking up or down
+would give one; `start_at_attachment` read from the pose of the first frame drawn, which a seek's own replay of the two
+seconds before it makes the frame it fired.
+
+**By the view as it is now, not as it was.** The engine decides as a thing is made whether the view is in its owner's eyes:
+a shell and a view model's particle only then, his animation's own puffs only when not. A seek has no record of where the
+view was, so each is shown by where it is now, as if it had been there all along: enter his eyes and the shells he threw
+in the last seconds lie there, leave them and they are gone (D270). Likewise a weapon model on the hands keeps the groups its
+reload set until another weapon is shown, where leaving his eyes would release the engine's (`econ_entity.cpp:1203-1208`).
 
 ## B962 — an update to a fixed user data table decoded nothing, so every cosmetic precached after signon had no model (2026-12-19) — FIXED
 
