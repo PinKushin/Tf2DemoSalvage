@@ -7866,6 +7866,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <param name="light">The cube the decals are lit by: the model's own, or a static prop's decal light (B642).</param>
     /// <param name="sun">The sun reaching them, or null.</param>
     /// <param name="locals">The lamps reaching them, or null.</param>
+    /// <param name="placement">Where a model with no bones stands, for decals held in its own space; null where bones or the world place them.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// **The world decal pass's state** — the decal depth bias, tested and never written, and each material's own blend
@@ -7879,7 +7880,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         int bones,
         AmbientCube? light = null,
         SunLight? sun = null,
-        IReadOnlyList<LocalLight>? locals = null)
+        IReadOnlyList<LocalLight>? locals = null,
+        float[]? placement = null)
     {
         ArgumentNullException.ThrowIfNull(vertices);
         ArgumentNullException.ThrowIfNull(batches);
@@ -7925,7 +7927,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // (`studiorender.dll` `0x18000a880`), or under the state the engine set for it (`engine.dll` `0x1800eb5e0`), and
         // its corners are white (`0x1800096c0`). Without a cube a VertexLitGeneric decal took the atlas's white texel.
         // DecalModulate ignores all of it: an unlit material's light is `combine.w`.
-        SetModel(context, ModelIdentity, light, sun, bones: bones, locals: locals);
+        SetModel(context, placement ?? ModelIdentity, light, sun, bones: bones, locals: locals);
 
         if (!_reportedModelDecals)
         {

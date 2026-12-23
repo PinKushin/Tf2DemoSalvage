@@ -99,7 +99,7 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
                 return (hit.Fraction, hit.Normal, hit.Box.SurfaceProp);
             }
 
-            return _bodies.IsPosed(entity) ? (1f, default, null) : null;
+            return _bodies.TestsHitboxes(entity) ? (1f, default, null) : null;
         }
     }
 
@@ -118,25 +118,25 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
         {
             Ask(shot, entity);
 
+            // A model baked in its one pose: one bone, where it stands, moves every corner of it.
+            if (_bodies.BakedOf(entity) is { } still && still.Frames.Geometry.Count > 0)
+            {
+                string path = still.ModelPath;
+                WorldVertex[] rigid = CornersOf(path, still.Frames, rigid: true);
+                IReadOnlyList<PropVertex> own = still.Frames.Geometry[0];
+
+                return new DecalSkin(
+                    rigid, [[.. still.Placement]],
+                    at => EntityModelSet.Shows(still.Frames.BodyParts, own[at].BodyPart, own[at].BodyModel, still.Body));
+            }
+
             if (_bodies.SkinningOf(entity) is not { } skin || models(skin.Model) is not { Geometry.Count: > 0 } frames)
             {
                 return null;
             }
 
             IReadOnlyList<PropVertex> corners = frames.Geometry[0];
-
-            if (!_corners.TryGetValue(skin.Model, out WorldVertex[]? vertices))
-            {
-                IReadOnlyList<PropVertex> onward = frames.NextOf(0);
-                vertices = new WorldVertex[corners.Count];
-
-                for (int at = 0; at < vertices.Length; at++)
-                {
-                    vertices[at] = EntityModelSet.Packed(corners[at], at < onward.Count ? onward[at] : corners[at]);
-                }
-
-                _corners[skin.Model] = vertices;
-            }
+            WorldVertex[] vertices = CornersOf(skin.Model, frames, rigid: false);
 
             float[][] bones = new float[skin.Bones.Count][];
 
@@ -148,6 +148,30 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
             return new DecalSkin(
                 vertices, bones, at => EntityModelSet.Shows(skin.Parts, corners[at].BodyPart, corners[at].BodyModel, skin.Body));
         }
+    }
+
+    /// <summary>A model's corners as a decal copies them, read once a model.</summary>
+    /// <param name="path">The model.</param>
+    /// <param name="frames">It.</param>
+    /// <param name="rigid">Whether it is baked, its corners naming no bone: each is then the first bone's whole.</param>
+    private WorldVertex[] CornersOf(string path, PropModels.ModelFrames frames, bool rigid)
+    {
+        if (_corners.TryGetValue(path, out WorldVertex[]? vertices))
+        {
+            return vertices;
+        }
+
+        IReadOnlyList<PropVertex> corners = frames.Geometry[0];
+        IReadOnlyList<PropVertex> onward = frames.NextOf(0);
+        vertices = new WorldVertex[corners.Count];
+
+        for (int at = 0; at < vertices.Length; at++)
+        {
+            WorldVertex packed = EntityModelSet.Packed(corners[at], at < onward.Count ? onward[at] : corners[at]);
+            vertices[at] = rigid ? packed with { BoneA = 0, BoneB = 0, BoneC = 0, WeightA = 1f, WeightB = 0f, WeightC = 0f } : packed;
+        }
+
+        return _corners[path] = vertices;
     }
 
     /// <summary>An attachment of a player as his animation event finds it: `LookupAttachment`, then `GetAttachment`.</summary>

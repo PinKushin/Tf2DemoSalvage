@@ -524,6 +524,12 @@ public sealed partial class EntityModelSet
     /// <returns>The hit; null for a miss, or an entity with no bones or hitboxes here.</returns>
     internal StudioHit? HitboxHit(int entity, System.Numerics.Vector3 start, System.Numerics.Vector3 delta, int mask)
     {
+        if (BakedOf(entity) is { } still)
+        {
+            return StudioHitboxes.Hit(
+                still.Frames.Hitboxes![0], bone => MatrixConvention.Concatenate(still.Placement, still.Frames.BakedBones![bone]), start, delta, mask);
+        }
+
         // Stryker disable all : a mutant that empties the guard body leaves the out variables unassigned
         // below (CS0165), and Safe Mode then drops every mutation in this method — B410.
         if (InScene(entity) is null ||
@@ -539,6 +545,23 @@ public sealed partial class EntityModelSet
         // Stryker restore all
         return StudioHitboxes.Hit(sets[0], bone => animating.Bones.Bone(bone).ToArray(), start, delta, mask);
     }
+
+    /// <summary>An entity of this pass whose model is baked in its one pose, hitboxes and all, and where it stands; null for any other.</summary>
+    /// <param name="entity">The entity.</param>
+    /// <returns>Its model and its placement, a 3×4 in Valve's layout.</returns>
+    internal (string ModelPath, PropModels.ModelFrames Frames, float[] Placement, int Body)? BakedOf(int entity) =>
+        InScene(entity) is { } prop && _frames.TryGetValue(prop.ModelPath, out PropModels.ModelFrames? frames) &&
+        frames is { Skinned: null, BakedBones: not null, Hitboxes.Count: > 0 }
+            ? (prop.ModelPath, frames, PlacementOf(prop), prop.Pose.Body)
+            : null;
+
+    /// <summary>Whether <see cref="HitboxHit"/> can test an entity, so its null is a miss: `TestHitboxes` returns true.</summary>
+    /// <param name="entity">The entity.</param>
+    /// <returns>True for one with a model here, its bones and a hitbox.</returns>
+    internal bool TestsHitboxes(int entity) =>
+        BakedOf(entity) is not null ||
+        (IsPosed(entity) && InScene(entity) is { } prop && _frames.TryGetValue(prop.ModelPath, out PropModels.ModelFrames? frames) &&
+            frames is { Skinned: not null, Hitboxes.Count: > 0 });
 
     /// <summary>The pass name of entities posed for a trace alone (`PoseForTrace`).</summary>
     private const string TracePass = "trace";

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene.Tests;
@@ -60,6 +61,37 @@ public sealed class BulletSolidsConformanceTests
     [TestCase(2, 0.27f)]
     public void First_ATurnedEntity_IsReachedByItsTurnedBounds(int type, float fraction) =>
         Struck(Entity(type, yaw: 90f, width: 100f), null, (0.2f, default)).ShouldNotBeNull().Fraction.ShouldBe(fraction, 0.0001f);
+
+    /// <remarks>
+    /// A model of one pose is baked with no skeleton kept, and the engine poses it like any other: its hitbox rides its bone,
+    /// ten up the model's own +x, and that turns a quarter with the entity to ten along the world's +y. A decal's one bone is
+    /// where it stands.
+    /// </remarks>
+    [Test]
+    public void Strike_AModelBakedInItsOnePose_IsItsHitboxOnItsBoneWhereItStands()
+    {
+        PropModels.ModelFrames baked = new(
+            [new PropVertex[] { new(1f, 0f, 0f, 0f, 0f, 3), new(0f, 1f, 0f, 1f, 0f, 3), new(0f, 0f, 1f, 0f, 1f, 3) }],
+            new Dictionary<int, (int Start, int Frames, float CyclesPerSecond)> { [0] = (0, 1, 0f) },
+            [0],
+            [true],
+            Hitboxes: [[new StudioHitbox(0, 0, new Vector3(-2f), new Vector3(2f), 0x1) { SurfaceProp = "metal" }]])
+        {
+            BakedBones = [[1f, 0f, 0f, 10f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f]],
+        };
+        HostBodies bodies = new(_ => baked);
+        ShotPoses shot = new([], new StubAppearance(), 0d) { Equipment = [Entity(yaw: 90f)] };
+
+        (float fraction, Vector3 normal, string? surface) =
+            bodies.Strike(shot, Thing, new Vector3(0f, 10f, 0f), new Vector3(1000f, 0f, 0f)).ShouldNotBeNull();
+        fraction.ShouldBe(0.298f, 0.0001f);
+        normal.X.ShouldBe(-1f, 0.0001f);
+        surface.ShouldBe("metal");
+        bodies.Strike(shot, Thing, Vector3.Zero, new Vector3(1000f, 0f, 0f)).ShouldNotBeNull().Fraction.ShouldBe(1f, "through where the bone is not");
+
+        DecalSkin skin = bodies.Skin(shot, Thing).ShouldNotBeNull();
+        (skin.Bones.ShouldHaveSingleItem()[3], skin.Vertices[0].WeightA).ShouldBe((300f, 1f));
+    }
 
     [Test]
     public void First_BehindTheWorld_IsNothing() =>

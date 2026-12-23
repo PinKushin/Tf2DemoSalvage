@@ -201,8 +201,18 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
     }
 
     /// <summary>A line against a `SOLID_VPHYSICS` entity's vcollide, placed where it stands, as a static prop's is.</summary>
-    private static (float Fraction, Vector3 Normal)? Against(ShotWorld at, SceneProp prop, Vector3 from, Vector3 to) =>
-        StaticPropCollision.From(
+    /// <param name="at">The world, which reads the collides.</param>
+    /// <param name="prop">The entity.</param>
+    /// <param name="from">The line's start.</param>
+    /// <param name="to">Its end.</param>
+    /// <returns>Where the collide stopped it, or null.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static (float Fraction, Vector3 Normal)? Against(ShotWorld at, SceneProp prop, Vector3 from, Vector3 to)
+    {
+        ArgumentNullException.ThrowIfNull(at);
+        ArgumentNullException.ThrowIfNull(prop);
+
+        return StaticPropCollision.From(
                 [new BspStaticProp(
                     prop.ModelPath, prop.Pose.X, prop.Pose.Y, prop.Pose.Z, prop.Pose.Pitch, prop.Pose.Yaw, prop.Pose.Roll, 1f, Solid: 6)],
                 at.Collide,
@@ -210,6 +220,7 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
             .Trace((from.X, from.Y, from.Z), (to.X, to.Y, to.Z)) is { } hit
                 ? (hit.Fraction, hit.Normal)
                 : null;
+    }
 
     private void Dispatch(DemoHost host, DecodedTempEntity effect, int place, int index)
     {
