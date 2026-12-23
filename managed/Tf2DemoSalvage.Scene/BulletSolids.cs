@@ -1,0 +1,173 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+using Tf2DemoSalvage.Core.Scene;
+
+namespace Tf2DemoSalvage.Scene;
+
+/// <summary>What stopped a client bullet that is neither the world nor a player (B964).</summary>
+/// <param name="Entity">Its entity index.</param>
+/// <param name="Team">`GetTeamNumber()` as it fired; 0 for none.</param>
+/// <param name="SurfaceProp">`trace.surface.surfaceProps`: the struck hitbox's bone's, −1 for none.</param>
+public readonly record struct StruckSolid(int Entity, int Team, int SurfaceProp)
+{
+    /// <summary>
+    /// Whether the bullet does anything to it: `FireBullet` impacts nothing on the shooter's team
+    /// (`tf_player_shared.cpp:10524`), and `ImpactCallback` has its own gate (<see cref="ServerImpacts.Impacts(int, int?, int?)"/>).
+    /// </summary>
+    /// <param name="bullet">The bullet.</param>
+    /// <returns>True when it is marked, sparks and sounds.</returns>
+    public bool Takes(ShotImpact bullet) => Team != bullet.Team && ServerImpacts.Impacts(bullet.DamageType, Team, disguiseTeam: null);
+}
+
+/// <summary>An entity that stopped a bullet before the world did.</summary>
+/// <param name="End">`trace.endpos`.</param>
+/// <param name="Player">The player struck, or null.</param>
+/// <param name="Solid">The other entity struck, or null.</param>
+/// <param name="Normal">`trace.plane.normal`; zero for a player, whose impact reads none.</param>
+public readonly record struct BulletStop(Vector3 End, int? Player, StruckSolid? Solid = null, Vector3 Normal = default);
+
+/// <summary>Where a bullet met a solid entity.</summary>
+/// <param name="Prop">The entity.</param>
+/// <param name="Fraction">How far along the bullet's whole range.</param>
+/// <param name="Normal">The struck side's.</param>
+/// <param name="SurfaceProp">The surface property's name; null for none.</param>
+public readonly record struct SolidStrike(SceneProp Prop, float Fraction, Vector3 Normal, string? SurfaceProp);
+
+/// <summary>
+/// The solid entities with a studio model a client's bullet can meet: buildings, projectiles, dropped weapons, props (B964).
+/// </summary>
+/// <remarks>
+/// <code>
+/// CTraceFilterSimple( shooter, COLLISION_GROUP_NONE ).ShouldHitEntity          util_shared.cpp:288-314
+///   StandardFilterRules        MASK_SOLID holds CONTENTS_MONSTER, WINDOW and MOVEABLE, so refuses none
+///   PassServerEntityFilter     the shooter, what he owns and what owns him
+///   ShouldCollide              COLLISION_GROUP_DEBRIS                          baseentity_shared.cpp:619
+///   GameRules()->ShouldCollide a respawn room, a door blocker, a vehicle clip, one in a vehicle   gamerules.cpp:676
+/// ClipRayToCollideable         engine.dll 0x18018f510: a line against a studio model is its hitboxes' to decide
+/// </code>
+/// **Whether one is solid is its own networked `m_Collision`**, never a list of classes. An entity is reached only where the
+/// ray meets its partition box, the collision bounds turned with it.
+/// </remarks>
+public static class BulletSolids
+{
+    /// <summary>`FSOLID_NOT_SOLID`.</summary>
+    private const int NotSolid = 4;
+
+    /// <summary>`SOLID_VPHYSICS`.</summary>
+    private const int Vphysics = 6;
+
+    /// <summary>
+    /// The groups a trace of `COLLISION_GROUP_NONE` passes: `DEBRIS`, `IN_VEHICLE`, `VEHICLE_CLIP`, `DOOR_BLOCKER`
+    /// (`const.h:398-424`) and `TFCOLLISION_GROUP_RESPAWNROOMS` (`tf_shareddefs.h:1322`).
+    /// </summary>
+    private static readonly HashSet<int> Passed = [1, 10, 12, 14, 25];
+
+    /// <summary>`IsCombatItem()`: the two classes that answer true (`tf_revive.h:47`, `tf_weapon_medigun.h:262`).</summary>
+    private static readonly HashSet<string> CombatItems = new(StringComparer.Ordinal) { "CTFReviveMarker", "CTFMedigunShield" };
+
+    /// <summary>Those of a frame's props a shooter's bullet can meet.</summary>
+    /// <param name="props">The props, as the host has them.</param>
+    /// <param name="shooter">The shooter's entity index.</param>
+    /// <param name="spared">
+    /// Under `GameModeUsesUpgrades()` his team, whose combat items `CTraceFilterIgnoreFriendlyCombatItems` passes; else null.
+    /// </param>
+    /// <returns>Them, each with its partition box.</returns>
+    public static IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> Of(IReadOnlyList<SceneProp> props, int shooter, int? spared)
+    {
+        ArgumentNullException.ThrowIfNull(props);
+
+        List<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids = [];
+
+        foreach (SceneProp prop in props)
+        {
+            if (prop is not { Kind: SceneModelKind.Studio, Collision: { SolidType: not 0 } box } || (box.SolidFlags & NotSolid) != 0 ||
+                Passed.Contains(box.CollisionGroup) || prop.EntityIndex == shooter || prop.OwnedBy == shooter ||
+                (spared is not null && prop.TeamNumber == spared && prop.ClassName is { } name && CombatItems.Contains(name)))
+            {
+                continue;
+            }
+
+            (Vector3 min, Vector3 max) = Bounds(prop, box);
+            solids.Add((prop, min, max));
+        }
+
+        return solids;
+    }
+
+    /// <summary>The first of them a bullet meets before the world stops it, or null.</summary>
+    /// <param name="solids">Those it can meet.</param>
+    /// <param name="start">`vecStart`.</param>
+    /// <param name="end">`vecEnd`, its whole range.</param>
+    /// <param name="worldFraction">How far the world lets it get.</param>
+    /// <param name="hitboxes">
+    /// An entity's hitboxes against a ray: the fraction, 1 for a miss, its normal and surface; null for one whose hitboxes could
+    /// not be tested, whose collision box then stands in as `ClipRayToBBox` does.
+    /// </param>
+    /// <param name="collide">A `SOLID_VPHYSICS` entity's vcollide against a line: the hit, or null for a miss or none.</param>
+    /// <returns>The strike.</returns>
+    public static SolidStrike? First(
+        IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids,
+        Vector3 start,
+        Vector3 end,
+        float worldFraction,
+        Func<int, Vector3, Vector3, (float Fraction, Vector3 Normal, string? SurfaceProp)?> hitboxes,
+        Func<SceneProp, Vector3, Vector3, (float Fraction, Vector3 Normal)?> collide)
+    {
+        ArgumentNullException.ThrowIfNull(solids);
+        ArgumentNullException.ThrowIfNull(hitboxes);
+        ArgumentNullException.ThrowIfNull(collide);
+
+        Vector3 delta = end - start;
+        Vector3 clipped = start + (delta * worldFraction);
+        SolidStrike? first = null;
+
+        foreach ((SceneProp prop, Vector3 min, Vector3 max) in solids)
+        {
+            if (PlayerBulletTrace.SegmentHitsBox(start, clipped, min, max) is not { })
+            {
+                continue;
+            }
+
+            (float Fraction, Vector3 Normal, string? SurfaceProp) hit = hitboxes(prop.EntityIndex, start, delta) ??
+                (PlayerBulletTrace.SegmentHitsBox(start, end, min, max) ?? 1f, -Vector3.Normalize(delta), null);
+
+            // The vcollide's own trace stands, with the hitbox's surface: a bullet through its gaps meets nothing.
+            if (hit.Fraction < 1f && prop.Collision is { SolidType: Vphysics })
+            {
+                (float fraction, Vector3 normal) = collide(prop, start, end) ?? (1f, default);
+                hit = (fraction, normal, hit.SurfaceProp);
+            }
+
+            if (hit.Fraction < 1f && hit.Fraction < (first?.Fraction ?? worldFraction))
+            {
+                first = new SolidStrike(prop, hit.Fraction, hit.Normal, hit.SurfaceProp);
+            }
+        }
+
+        return first;
+    }
+
+    /// <summary>`WorldSpaceAABB`: the collision bounds at the entity, turned with it where they are its own (`collisionproperty.cpp`).</summary>
+    private static (Vector3 Min, Vector3 Max) Bounds(SceneProp prop, SceneCollision box)
+    {
+        Vector3 origin = new(prop.Pose.X, prop.Pose.Y, prop.Pose.Z);
+        Vector3 min = new(box.Mins.X, box.Mins.Y, box.Mins.Z);
+        Vector3 max = new(box.Maxs.X, box.Maxs.Y, box.Maxs.Z);
+
+        if (!box.BoundsInEntitySpace)
+        {
+            return (origin + min, origin + max);
+        }
+
+        // `TransformAABB`: the centre transformed, the extents by the rotation's absolute values.
+        (Vector3 forward, Vector3 left, Vector3 up) = StaticPropCollision.AngleMatrix(prop.Pose.Pitch, prop.Pose.Yaw, prop.Pose.Roll);
+        Vector3 centre = (min + max) * 0.5f;
+        Vector3 half = max - centre;
+        Vector3 at = origin + (forward * centre.X) + (left * centre.Y) + (up * centre.Z);
+        Vector3 reach = (Vector3.Abs(forward) * half.X) + (Vector3.Abs(left) * half.Y) + (Vector3.Abs(up) * half.Z);
+
+        return (at - reach, at + reach);
+    }
+}

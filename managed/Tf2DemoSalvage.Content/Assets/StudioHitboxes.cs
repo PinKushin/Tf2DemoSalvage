@@ -11,7 +11,17 @@ namespace Tf2DemoSalvage.Content.Assets;
 /// <param name="Min">`bbmin`, in the bone's space.</param>
 /// <param name="Max">`bbmax`.</param>
 /// <param name="Contents">That bone's `contents`, which `TraceToStudio` tests against the trace's mask.</param>
-public readonly record struct StudioHitbox(int Bone, int Group, Vector3 Min, Vector3 Max, int Contents);
+public readonly record struct StudioHitbox(int Bone, int Group, Vector3 Min, Vector3 Max, int Contents)
+{
+    /// <summary>That bone's `pszSurfaceProp()`, the surface a trace stopped by the box reports; null for none.</summary>
+    public string? SurfaceProp { get; init; }
+}
+
+/// <summary>What `TraceToStudio` says of a ray a hitbox stopped.</summary>
+/// <param name="Fraction">How far along the ray.</param>
+/// <param name="Box">The hitbox.</param>
+/// <param name="Normal">`tr.plane.normal`: the struck side's, along the bone's axis; zero for a ray begun inside.</param>
+public readonly record struct StudioHit(float Fraction, StudioHitbox Box, Vector3 Normal);
 
 /// <summary>A model's hitbox sets, and a ray against them — <c>TraceToStudio</c> (B415).</summary>
 /// <remarks>
@@ -80,7 +90,10 @@ public static class StudioHitboxes
                     BinaryPrimitives.ReadInt32LittleEndian(model[(from + 4)..]),
                     Vector(model, from + StudioLayout.HitboxMinOffset),
                     Vector(model, from + StudioLayout.HitboxMinOffset + 12),
-                    contents));
+                    contents)
+                {
+                    SurfaceProp = bone >= 0 && bone < bones ? SurfaceProp(model, boneIndex + (bone * StudioLayout.BoneStride)) : null,
+                });
             }
 
             sets.Add(read);
@@ -98,13 +111,25 @@ public static class StudioHitboxes
     /// <returns>The fraction of the ray, or null when no box is hit.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public static float? Trace(
+        IReadOnlyList<StudioHitbox> set, Func<int, IReadOnlyList<float>> bone, Vector3 start, Vector3 delta, int mask) =>
+        Hit(set, bone, start, delta, mask)?.Fraction;
+
+    /// <summary>The same, with the hitbox struck and the side of it (`bone_setup.cpp:5320-5440`).</summary>
+    /// <param name="set">The boxes.</param>
+    /// <param name="bone">Each bone's world matrix, 3×4 in Valve's layout (translation in column 3).</param>
+    /// <param name="start">`ray.m_Start`.</param>
+    /// <param name="delta">`ray.m_Delta`.</param>
+    /// <param name="mask">The trace's contents mask.</param>
+    /// <returns>The hit, or null when no box is.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static StudioHit? Hit(
         IReadOnlyList<StudioHitbox> set, Func<int, IReadOnlyList<float>> bone, Vector3 start, Vector3 delta, int mask)
     {
         ArgumentNullException.ThrowIfNull(set);
         ArgumentNullException.ThrowIfNull(bone);
 
         float fraction = 1f;
-        bool hit = false;
+        StudioHit? hit = null;
 
         foreach (StudioHitbox box in set)
         {
@@ -113,15 +138,39 @@ public static class StudioHitboxes
                 continue;
             }
 
-            hit |= Clip(start, delta, box, bone(box.Bone), ref fraction);
+            IReadOnlyList<float> matrix = bone(box.Bone);
+
+            if (Clip(start, delta, box, matrix, ref fraction, out int side))
+            {
+                // Sides 0 to 2 are the box's minimum faces and 3 to 5 its maximum, each along its bone's axis.
+                Vector3 axis = side < 0 ? default : new Vector3(matrix[side % 3], matrix[4 + (side % 3)], matrix[8 + (side % 3)]);
+                hit = new StudioHit(fraction, box, side < 3 ? -axis : axis);
+            }
         }
 
-        return hit ? fraction : null;
+        return hit;
+    }
+
+    /// <summary>A bone's surface property's name, null where the file does not hold one.</summary>
+    private static string? SurfaceProp(ReadOnlySpan<byte> model, int bone)
+    {
+        if (bone < 0 || bone + StudioLayout.BoneSurfacePropOffset + 4 > model.Length)
+        {
+            return null;
+        }
+
+        int offset = BinaryPrimitives.ReadInt32LittleEndian(model[(bone + StudioLayout.BoneSurfacePropOffset)..]);
+        int at = offset > 0 && offset < model.Length - bone ? bone + offset : model.Length;
+        int length = model[at..].IndexOf((byte)0);
+
+        return length > 0 ? System.Text.Encoding.ASCII.GetString(model.Slice(at, length)) : null;
     }
 
     /// <summary>`ClipRayToHitbox` (`bone_setup.cpp:5153`): true when the ray, already shortened to <paramref name="fraction"/>, meets the box.</summary>
-    private static bool Clip(Vector3 start, Vector3 delta, StudioHitbox box, IReadOnlyList<float> m, ref float fraction)
+    private static bool Clip(Vector3 start, Vector3 delta, StudioHitbox box, IReadOnlyList<float> m, ref float fraction, out int side)
     {
+        side = -1;
+
         // "scale by current t so hits shorten the ray and increase the likelihood of early outs"
         Vector3 half = delta * (0.5f * fraction);
 
@@ -159,7 +208,7 @@ public static class StudioHitboxes
         // Hit: the ray start into bone space, and the (pre-scaled) delta back to its full shortened length.
         Vector3 local = InverseTransform(start, m);
 
-        if (!IntersectRayWithBox(local, extent * 2f, box.Min, box.Max, out float t))
+        if (!IntersectRayWithBox(local, extent * 2f, box.Min, box.Max, out float t, out side))
         {
             return false;
         }
@@ -178,8 +227,9 @@ public static class StudioHitboxes
     /// `IntersectRayWithBox` (`collisionutils.cpp:1130`) with a tolerance of zero, as `ClipRayToHitbox` calls it, and the
     /// `CBaseTrace` overload's reading of the result (`:1208`): the entry fraction, or zero from inside.
     /// </summary>
-    private static bool IntersectRayWithBox(Vector3 start, Vector3 delta, Vector3 mins, Vector3 maxs, out float fraction)
+    private static bool IntersectRayWithBox(Vector3 start, Vector3 delta, Vector3 mins, Vector3 maxs, out float fraction, out int side)
     {
+        side = -1;
         float t1 = -1f;
         float t2 = 1f;
         bool startSolid = true;
@@ -221,7 +271,11 @@ public static class StudioHitboxes
             {
                 float f = MathF.Max(d1, 0f) / (d1 - d2);
 
-                t1 = MathF.Max(t1, f);
+                if (f > t1)
+                {
+                    t1 = f;
+                    side = i;
+                }
             }
             else
             {
@@ -241,6 +295,7 @@ public static class StudioHitboxes
         }
 
         // Starting inside: `pTrace->fraction = 0`.
+        side = -1;
         fraction = 0f;
         return true;
     }

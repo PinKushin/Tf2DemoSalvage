@@ -823,12 +823,13 @@ public sealed class DemoHost : IDisposable
             glow.Bind(bound, frame.CurTime, Entities!.CritRules.WeaponCrits);
         }
 
+        // What this frame's data changes wiped and its events shot, in the order the events fired. Before the sounds, which play
+        // the ricochets it made.
+        Entities?.ClientDecals?.Frame(this);
+
         // What this frame's prediction, animation and `Simulate`s played (`ClientEntityList.FiredEvents`): sounds only, each
         // carrying the phase it falls in, so making them here moves none.
         Entities?.ClientSounds?.Frame(this);
-
-        // What this frame's data changes wiped and its events shot, in the order the events fired.
-        Entities?.ClientDecals?.Frame(this);
 
         // `tempents->Update()`, after the events (`cdll_client_int.cpp:2218`).
         Entities?.ClientTempModels?.Frame(this);

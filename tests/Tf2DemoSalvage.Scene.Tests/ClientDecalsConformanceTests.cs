@@ -275,7 +275,7 @@ public sealed class ClientDecalsConformanceTests
     [TestCase("DT_BaseEntity.m_iTeamNum", Red, "same team", TestName = "Frame_AnImpactFromHisOwnTeam_LeavesNothing")]
     [TestCase("m_nPlayerCond", 1 << PlayerConditions.Stealthed, Hidden, TestName = "Frame_AnImpactOnACloakedSpy_LeavesNothing")]
     [TestCase("m_nPlayerCond", 1 << PlayerConditions.Disguised, Hidden, TestName = "Frame_AnImpactOnADisguisedSpy_LeavesNothing")]
-    [TestCase("m_nPlayerCond", 1 << PlayerConditions.Invulnerable, Hidden, TestName = "Frame_AnImpactOnAnUberchargedPlayer_LeavesNothing")]
+    [TestCase("m_nPlayerCond", 1 << PlayerConditions.Invulnerable, "invulnerable", TestName = "Frame_AnImpactOnAnUberchargedPlayer_LeavesNothing")]
     [TestCase("m_bIsMiniBoss", 1, Hidden, TestName = "Frame_AnImpactOnAGiant_LeavesNothing")]
     public void Frame_AnImpactOnAPlayerTheEngineRefuses_LeavesNothing(string field, int value, string why)
     {
@@ -285,7 +285,62 @@ public sealed class ClientDecalsConformanceTests
         DecalsOf(host).Refusals.ShouldBe(new Dictionary<string, int> { [why] = 1 });
     }
 
-    private const string Hidden = "stealthed, disguised, a giant or invulnerable";
+    private const string Hidden = "stealthed, disguised or a giant";
+
+    /// <remarks>
+    /// B964: `g_pEffects->Ricochet` at the impact's end, back along the shot (`c_tf_player.cpp:7900-7906`), for a decal `Impact`
+    /// did not skip (`fx_impact.cpp:136-156`), as a truce skips flesh.
+    /// </remarks>
+    [TestCase(1 << PlayerConditions.Invulnerable, 0, 1)]
+    [TestCase(1 << PlayerConditions.Invulnerable, 1, 0, TestName = "Frame_AnImpactOnAnUberchargedPlayerInATruce_ThrowsNoRicochet")]
+    [TestCase(0, 0, 0, TestName = "Frame_AnImpactOnAPlayerWithNoUbercharge_ThrowsNoRicochet")]
+    public void Frame_AnImpactOnAnUberchargedPlayer_ThrowsARicochet(int condition, int truce, int sparks)
+    {
+        using DemoHost host = Played(
+            [Impact(100)],
+            more: [new SyntheticEffects.Placed(Rules, SyntheticEffects.RulesClass, Values(("m_bTruceActive", Int(truce))))],
+            victim: Standing(Victim, 0f, Blue, ("m_nPlayerCond", Int(condition))));
+
+        host.Effects.Sparks.All.ShouldBe(
+            Enumerable.Repeat(new SceneSpark(host.Effects.Dispatches.All[0].Tick, SparkKind.Ricochet, (10f, 0f, 40f), (1f, 0f, 0f), 0, 0), sparks));
+    }
+
+    private const int Building = 60;
+
+    /// <summary>A building beside the victim's line, before the wall: its hitbox and triangle are the players' model's.</summary>
+    private static SyntheticEffects.Placed Built(int team) => new(
+        Building,
+        SyntheticEffects.SolidClass,
+        Values(
+            ("m_nModelIndex", Int(2)), ("m_vecOrigin", PropertyValue.FromVector(20f, 200f, 0f)), ("DT_BaseEntity.m_iTeamNum", Int(team)),
+            ("m_vecMins", PropertyValue.FromVector(-30f, -30f, 0f)), ("m_vecMaxs", PropertyValue.FromVector(30f, 30f, 60f)),
+            ("m_nSolidType", Int(2)), ("m_iHealth", Int(100)), ("m_iMaxHealth", Int(150))));
+
+    /// <remarks>B964: `C_BaseEntity::AddDecal` puts it on the building's own model, and nothing on the wall behind; a teammate's takes none.</remarks>
+    [TestCase(Blue, 1)]
+    [TestCase(Red, 0, TestName = "Frame_AShotAtAFriendlyBuilding_LeavesNothing")]
+    public void Frame_AShotAtABuilding_IsOnTheBuildingsModelAlone(int team, int held)
+    {
+        using DemoHost host = Played([Shot(100, y: 200f)], more: [Built(team)]);
+
+        DecalsOf(host).Models.Holds(Building).ShouldBe(held == 1);
+        DecalsOf(host).Models.Count.ShouldBe(held);
+        (DecalsOf(host).World?.Count ?? 0).ShouldBe(0);
+    }
+
+    /// <remarks>"If we were just fully healed, remove all decals" (`c_baseobject.cpp:249-253`).</remarks>
+    [TestCase(150, 0)]
+    [TestCase(149, 1)]
+    [TestCase(50, 1)]
+    public void Frame_ABuildingRepaired_LosesItsDecalsOnlyAtFullHealth(int health, int held)
+    {
+        using DemoHost host = Played(
+            [Shot(100, y: 200f)],
+            [new SyntheticEffects.Change(130, Building, Values(("m_iHealth", Int(health))))],
+            [Built(Blue)]);
+
+        DecalsOf(host).Models.Count.ShouldBe(held);
+    }
 
     /// <remarks>`ClipRayToEntity` tests the hitboxes, thirty to fifty high: the collision box does not answer for them.</remarks>
     [Test]

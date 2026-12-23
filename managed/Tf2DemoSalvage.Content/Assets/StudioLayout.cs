@@ -202,6 +202,9 @@ internal static class StudioLayout
     /// </summary>
     public const int BoneContentsOffset = 180;
 
+    /// <summary>Byte offset of <c>surfacepropidx</c> in a bone: its surface property's name, from the bone's own start.</summary>
+    public const int BoneSurfacePropOffset = 176;
+
     /// <summary>Bytes per <c>mstudiobone_t</c>.</summary>
     public const int BoneStride = 216;
 

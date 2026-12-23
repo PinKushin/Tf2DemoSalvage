@@ -52,6 +52,25 @@ public sealed class StudioHitboxesConformanceTests
             .ShouldNotBeNull().ShouldBe(0.45f, 0.0001f);
     }
 
+    /// <remarks>
+    /// `TraceToStudio`'s plane (`bone_setup.cpp:5412-5428`): the struck side's axis of the bone, out of the box; the bone here is
+    /// turned a quarter about z, so its own +y is the world's −x. The nearer of two boxes is the one named.
+    /// </remarks>
+    [TestCase(-100f, 200f, -1f)]
+    [TestCase(100f, -200f, 1f)]
+    public void Hit_ARayAtATurnedBox_NamesItAndTheSideItMet(float from, float along, float normal)
+    {
+        float[] turned = [0f, -1f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 1f, 0f];
+        StudioHitbox near = new(0, 0, new Vector3(-10f), new Vector3(10f), 0x1) { SurfaceProp = "metal" };
+        StudioHitbox inside = near with { Min = new Vector3(-5f), Max = new Vector3(5f), SurfaceProp = "wood" };
+
+        StudioHit hit = StudioHitboxes.Hit([inside, near], _ => turned, new Vector3(from, 0f, 0f), new Vector3(along, 0f, 0f), BulletMask)
+            .ShouldNotBeNull();
+
+        hit.Box.SurfaceProp.ShouldBe("metal");
+        hit.Normal.ShouldBe(new Vector3(normal, 0f, 0f));
+    }
+
     [Test]
     public void Trace_ARayPastABox_Misses()
     {

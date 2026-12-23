@@ -149,6 +149,11 @@ public sealed class ImpactDecals
             return impact.SurfaceProp;
         }
 
+        if (impact.Solid is { } solid)
+        {
+            return solid.SurfaceProp;
+        }
+
         if (impact.StaticProp >= 0)
         {
             return impact.StudioSurfaceProp;
@@ -299,6 +304,12 @@ public sealed class ImpactDecals
     /// </remarks>
     public (char GameMaterial, SurfaceProperties Flags)? Surface(ShotImpact impact)
     {
+        // A solid entity's, by the struck hitbox's bone; `SURF_HITBOX` is no flag any reader here tests (B964).
+        if (impact.Solid is { } solid)
+        {
+            return (_surfacePropMaterial(solid.SurfaceProp), SurfaceProperties.None);
+        }
+
         // A static prop's `**studio**` surface: no flags, and the model's `$surfaceprop` — −1 for none, which reads as
         // surface zero (B421). The server's impact on one names its surfaceprop itself (B797).
         if (impact.StaticProp >= 0)

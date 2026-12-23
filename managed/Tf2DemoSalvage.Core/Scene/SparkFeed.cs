@@ -45,6 +45,13 @@ public sealed class SparkFeed
     /// <summary>Every spark, in fire order.</summary>
     public IReadOnlyList<SceneSpark> All => _sparks;
 
+    /// <summary>`g_pEffects->Ricochet( position, direction )`, which the client asks for itself: the armor ricochet's own (B964).</summary>
+    /// <param name="tick">The tick of the bullet it answers.</param>
+    /// <param name="position">Where.</param>
+    /// <param name="direction">Which way the sparks fly.</param>
+    public void Ricochet(int tick, (float X, float Y, float Z) position, (float X, float Y, float Z) direction) =>
+        _sparks.Add(new SceneSpark(tick, SparkKind.Ricochet, position, direction, 0, 0));
+
     /// <summary>Takes one decoded temp entity if it is a spark.</summary>
     /// <param name="className">The class the effect's id resolved to.</param>
     /// <param name="effect">The decoded effect.</param>

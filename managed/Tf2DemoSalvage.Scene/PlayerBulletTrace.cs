@@ -202,7 +202,7 @@ public static class PlayerBulletTrace
     }
 
     /// <summary>Where a segment enters an axis-aligned box, as a fraction of it; 0 from inside; null when it misses.</summary>
-    private static float? SegmentHitsBox(Vector3 from, Vector3 to, Vector3 min, Vector3 max)
+    internal static float? SegmentHitsBox(Vector3 from, Vector3 to, Vector3 min, Vector3 max)
     {
         Vector3 delta = to - from;
         float enter = 0f;

@@ -321,6 +321,7 @@ public sealed class ImpactParticles
                 // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
                 if (impact.WaterEntry is not null ||
                     impact.Struck is not null ||
+                    (impact.Solid is { } solid && !solid.Takes(impact)) ||
                     impacts.For(impact) is null ||
                     impacts.Surface(impact) is not { } surface)
                 {
@@ -339,10 +340,12 @@ public sealed class ImpactParticles
                     Vector3.Normalize(end - start),
                     () =>
                     {
-                        // `GetColorForSurface`: a static prop asks the prop manager, the world asks `R_LightVec`.
+                        // `GetColorForSurface`: a static prop asks the prop manager, an entity `GetModelMaterialColorAndLighting`
+                        // as that does, the world `R_LightVec`.
                         // The sun from the state's own slot (B170): asked apart, a sun refused its slot would be counted in the cube and again.
-                        PointLighting propLight = impact.StaticProp >= 0 ? loaded.Lighting.LightingAt(end.X, end.Y, end.Z) : PointLighting.None;
-                        (float r, float g, float b) = impact.StaticProp >= 0
+                        bool model = impact.StaticProp >= 0 || impact.Solid is not null;
+                        PointLighting propLight = model ? loaded.Lighting.LightingAt(end.X, end.Y, end.Z) : PointLighting.None;
+                        (float r, float g, float b) = model
                             ? SurfaceColour.OfStaticProp(propLight, LevelLighting.SunOf(propLight.State), end, normal)
                             : ColourOf(loaded, samples, thumbnail).At(start, end);
 
@@ -647,7 +650,7 @@ public sealed class ImpactParticles
     }
 
     /// <summary>Brings every spark's effect to this tick — `IEffects::Sparks`, `::MetalSparks` and `::Ricochet` (B415).</summary>
-    /// <remarks>*Not built:* `FX_RicochetSound` for an armor ricochet.</remarks>
+    /// <remarks>A ricochet's sound is <see cref="ClientFrameSounds"/>'s.</remarks>
     private void StepSparks(int tick)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410

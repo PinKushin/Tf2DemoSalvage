@@ -41,6 +41,7 @@ public sealed class ClientFrameSoundsEffectTests
     {
         Entry(FleshScript, "flesh1.wav", "flesh2.wav", "flesh3.wav"),
         Entry(BlastScript, "blast.wav"),
+        Entry(ImpactSounds.RicochetScript, "ricochet.wav"),
         Entry(DecapitationSounds.Name, "head.wav"),
         Entry("WeaponMedigun.HealingWorld", "heal.wav"),
         Entry("WeaponMedigun.HealingDetachWorld", "detach.wav"),
@@ -189,6 +190,64 @@ public sealed class ClientFrameSoundsEffectTests
         // His collision box, 24 units before his origin.
         SoundsOf(host).Made.Select(static sound => (sound.WaveDraw!.Script, sound.OriginX, sound.OriginZ))
             .ShouldBe(Enumerable.Repeat((FleshScript, 276f, 40f), expected));
+    }
+
+    /// <remarks>B964: on the building where its hitbox stopped the bullet, by that hitbox's bone's surface; a teammate's is silent.</remarks>
+    [TestCase(Blue, 1, TestName = "Frame_AClientBulletAnEnemyBuildingStopped_SoundsOnIt")]
+    [TestCase(Red, 0, TestName = "Frame_AClientBulletAFriendlyBuildingStopped_IsSilent")]
+    public void Frame_AClientBulletABuildingStopped_SoundsOnlyOnAnEnemys(int team, int expected)
+    {
+        PropModels.ModelFrames model = new(
+            [new PropVertex[] { new(1f, 0f, 0f, 0f, 0f, 3), new(0f, 1f, 0f, 1f, 0f, 3), new(0f, 0f, 1f, 0f, 1f, 3) }],
+            new Dictionary<int, (int Start, int Frames, float CyclesPerSecond)> { [0] = (0, 1, 0f) },
+            [0],
+            [true],
+            Skinned: Scene.Tests.SyntheticSkinnedModel.WithBones("root"),
+            Hitboxes: [[new StudioHitbox(0, 0, new(-10f, -10f, 30f), new(10f, 10f, 50f), 0x40000000) { SurfaceProp = "flesh" }]]);
+        ShotWorld world = new(Empty, Tracing(1), [])
+        {
+            Bodies = new HostBodies(_ => model),
+            SurfaceIndex = DecalEffectsTests.Surfaces.GetSurfaceIndex,
+        };
+
+        using DemoHost host = SyntheticEffects.Played(
+            SyntheticEffects.Demo(
+                [
+                    new(Shooter, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, Red)),
+                    new(Struck, SyntheticEffects.SolidClass, Values(
+                        ("m_nModelIndex", PropertyValue.FromInt(2)), ("m_vecOrigin", PropertyValue.FromVector(300f, 0f, 0f)),
+                        ("DT_BaseEntity.m_iTeamNum", PropertyValue.FromInt(team)), ("m_nSolidType", PropertyValue.FromInt(2)),
+                        ("m_vecMins", PropertyValue.FromVector(-30f, -30f, 0f)), ("m_vecMaxs", PropertyValue.FromVector(30f, 30f, 60f)))),
+                ],
+                [], [], [], Shot(100)),
+            list: () => new ClientEntityList(static _ => false)
+            {
+                TempEntities = new ClientShots(() => world, static () => DemoAppearance.None),
+                ClientSounds = new ClientFrameSounds(static () => World),
+            });
+
+        DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts.ShouldHaveSingleItem().Solid.ShouldNotBeNull("the control: it stopped it");
+        SoundsOf(host).Made.Select(static sound => (sound.WaveDraw!.Script, sound.OriginX, sound.OriginZ))
+            .ShouldBe(Enumerable.Repeat((FleshScript, 290f, 40f), expected));
+    }
+
+    /// <remarks>`FX_RicochetSound` (`fx.cpp:101-106`), for the client's own ricochet and `CTEArmorRicochet`; the other sparks are silent.</remarks>
+    [Test]
+    public void Frame_ARicochet_SoundsOnceWhereItIs()
+    {
+        bool thrown = false;
+        using DemoHost host = Played(ShotDemo(Red), eachFrame: at =>
+        {
+            if (!thrown && at.Frame is not null)
+            {
+                thrown = true;
+                at.Effects.Sparks.Ricochet(at.PlaybackTick, (1f, 2f, 3f), (1f, 0f, 0f));
+            }
+        });
+
+        SceneSound sound = SoundsOf(host).Made.ShouldHaveSingleItem();
+        (sound.WaveDraw!.Script, sound.OriginX, sound.OriginY, sound.OriginZ).ShouldBe((ImpactSounds.RicochetScript, 1f, 2f, 3f));
+        sound.AudibleWithin.ShouldBe(0f, "no camera gate");
     }
 
     /// <remarks>

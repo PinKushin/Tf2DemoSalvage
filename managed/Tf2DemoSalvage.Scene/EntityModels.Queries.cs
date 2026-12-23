@@ -513,7 +513,16 @@ public sealed partial class EntityModelSet
     /// Set 0, which is `m_nHitboxSet` for every TF2 player; the bones as the last pass posed them, which is
     /// `GetBoneCache` after `SetupBones( …, BONE_USED_BY_HITBOX, … )`.
     /// </remarks>
-    public float? TraceHitboxes(int entity, System.Numerics.Vector3 start, System.Numerics.Vector3 delta, int mask)
+    public float? TraceHitboxes(int entity, System.Numerics.Vector3 start, System.Numerics.Vector3 delta, int mask) =>
+        HitboxHit(entity, start, delta, mask)?.Fraction;
+
+    /// <summary>The same, with the hitbox struck and its side.</summary>
+    /// <param name="entity">The entity.</param>
+    /// <param name="start">The ray's start.</param>
+    /// <param name="delta">Its extent.</param>
+    /// <param name="mask">The trace's contents mask.</param>
+    /// <returns>The hit; null for a miss, or an entity with no bones or hitboxes here.</returns>
+    internal StudioHit? HitboxHit(int entity, System.Numerics.Vector3 start, System.Numerics.Vector3 delta, int mask)
     {
         // Stryker disable all : a mutant that empties the guard body leaves the out variables unassigned
         // below (CS0165), and Safe Mode then drops every mutation in this method — B410.
@@ -528,7 +537,7 @@ public sealed partial class EntityModelSet
         }
 
         // Stryker restore all
-        return StudioHitboxes.Trace(sets[0], bone => animating.Bones.Bone(bone).ToArray(), start, delta, mask);
+        return StudioHitboxes.Hit(sets[0], bone => animating.Bones.Bone(bone).ToArray(), start, delta, mask);
     }
 
     /// <summary>The pass name of entities posed for a trace alone (`PoseForTrace`).</summary>

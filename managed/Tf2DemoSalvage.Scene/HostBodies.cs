@@ -80,6 +80,29 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
         }
     }
 
+    /// <summary>Any solid entity's hitboxes against a ray, with what a trace says of the one struck (B964).</summary>
+    /// <param name="shot">The shot asking.</param>
+    /// <param name="entity">The entity.</param>
+    /// <param name="from">The ray's start.</param>
+    /// <param name="delta">Its extent.</param>
+    /// <returns>The fraction, 1 for a miss, the side struck and its surface; null for one whose hitboxes cannot be tested.</returns>
+    public (float Fraction, Vector3 Normal, string? SurfaceProp)? Strike(ShotPoses shot, int entity, Vector3 from, Vector3 delta)
+    {
+        ArgumentNullException.ThrowIfNull(shot);
+
+        lock (_gate)
+        {
+            Ask(shot, entity);
+
+            if (_bodies.HitboxHit(entity, from, delta, BulletStrikes.BulletMask) is { } hit)
+            {
+                return (hit.Fraction, hit.Normal, hit.Box.SurfaceProp);
+            }
+
+            return _bodies.IsPosed(entity) ? (1f, default, null) : null;
+        }
+    }
+
     /// <summary>
     /// A player's model for a decal: `CModelRender::AddDecal` sets up his bones itself, drawn or not, and hands
     /// `CStudioRender::AddDecal` his `m_nBody`.
@@ -226,6 +249,15 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
             }
 
             return;
+        }
+
+        foreach (SceneProp prop in shot.Equipment)
+        {
+            if (prop.EntityIndex == entity)
+            {
+                _bodies.PoseForTrace(prop, models, shot.Seconds);
+                return;
+            }
         }
     }
 }

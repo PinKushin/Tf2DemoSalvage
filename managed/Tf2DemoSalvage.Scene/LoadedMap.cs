@@ -257,7 +257,13 @@ public sealed class LoadedMap
 
         // **What the client's shots trace against as they fire** (D283 group G, `ClientShots`): the game's weapon scripts,
         // read once for every host, and the texinfo a bolt's sky test reads. Nothing is traced here any more.
-        ShotWorld shots = new(level, new HitscanTracers(game.Archives.Read), BspMaterials.ReadTexinfo(bytes));
+        // Each solid model's collide is read once, by whichever host's bullet first asks (B964).
+        System.Collections.Concurrent.ConcurrentDictionary<string, Tf2DemoSalvage.Animation.Animating.IvpStaticPropCollide?> collides = new(StringComparer.OrdinalIgnoreCase);
+        ShotWorld shots = new(level, new HitscanTracers(game.Archives.Read), BspMaterials.ReadTexinfo(bytes))
+        {
+            SurfaceIndex = name => game.Surfaces?.GetSurfaceIndex(name) ?? -1,
+            Collide = model => collides.GetOrAdd(model, path => IvpMapWorld.ModelCollide(path, game, assetLog)),
+        };
         ImpactDecals? impactDecals = null;
         BspLightSamples? lightSamples = null;
         HashSet<string> decalMaterials = new(StringComparer.OrdinalIgnoreCase);
