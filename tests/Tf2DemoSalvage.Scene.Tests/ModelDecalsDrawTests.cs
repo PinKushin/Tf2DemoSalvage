@@ -148,7 +148,8 @@ public sealed class ModelDecalsDrawTests
 
         // And no other field grew with it: at most one pointer over the size before the field (B642 review 3) — one more for
         // B725's `Face`, one for B754's `WeaponSkin`, one for B903's `Glow` and one for the decals it draws with (D283 group G),
-        // references for the same reason; and B974's color, kept as three bytes where three floats took three.
+        // references for the same reason; and B974's color, whose three bytes take one pointer's room and
+        // whose three floats took three.
         typeof(ModelInstance).GetProperty(nameof(ModelInstance.WeaponSkin))!.PropertyType.IsValueType.ShouldBeFalse();
         typeof(ModelInstance).GetProperty(nameof(ModelInstance.Glow))!.PropertyType.IsValueType.ShouldBeFalse();
         typeof(ModelInstance).GetProperty(nameof(ModelInstance.Decals))!.PropertyType.IsValueType.ShouldBeFalse();

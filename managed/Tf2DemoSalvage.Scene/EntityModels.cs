@@ -267,7 +267,7 @@ public readonly record struct ModelInstance(
     // players holding one weapon in different paints share its material. Null for an item without one.
     WeaponSkin? WeaponSkin = null)
 {
-    /// <summary>`m_clrRender`'s red, green and blue, kept as sent since this struct is copied on every sort; null for white.</summary>
+    /// <summary>`m_clrRender`'s red, green and blue, kept as sent since this struct is copied on every sort; null for none.</summary>
     public (byte Red, byte Green, byte Blue)? RenderColor { get; init; }
 
     /// <summary>
