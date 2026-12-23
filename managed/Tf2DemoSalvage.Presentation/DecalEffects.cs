@@ -33,7 +33,7 @@ public sealed class DecalEffects(ILogger render)
 
     private int _version;
 
-    /// <summary>The summed origins of the doors carrying decals when the mesh was last built.</summary>
+    /// <summary><see cref="DoorsAt"/> when the mesh was last built.</summary>
     private int _doorsAt;
 
     private readonly List<PlacedDecal> _placed = [];

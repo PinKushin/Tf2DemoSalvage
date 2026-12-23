@@ -50690,7 +50690,8 @@ All *read* from the SDK.
   face, 1,002 are drawn. Ours drew a door's bullet holes and sprays whether or not the door was; it asks now
   (`SolidBrush.Drawn`), and a face of `SURF_NODRAW` shows none either. A door's render mode picks its decal
   (`DamageDecal`, baseentity_shared.cpp:708-722). **And a pair of doors sliding apart left their decals behind**: whether any
-  had moved was asked of the sum of their origins, which stands still. *Interpolated:* that last, from no pass drawing such a face. *Not looked at.*
+  had moved was asked of the sum of their origins, which stands still. *Interpolated:* the
+  `SURF_NODRAW` face, from no pass drawing one. *Not looked at.*
 
 ## B976 — an additive material with alpha in its texture adds all of itself (2026-12-22) — OPEN
 
