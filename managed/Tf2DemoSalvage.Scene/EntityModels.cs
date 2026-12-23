@@ -267,6 +267,9 @@ public readonly record struct ModelInstance(
     // players holding one weapon in different paints share its material. Null for an item without one.
     WeaponSkin? WeaponSkin = null)
 {
+    /// <summary>What <c>InvulnLevel</c> and <c>ShieldFalloff</c> write for this entity (B991); null for both at 1.</summary>
+    public ConditionProxies? Conditions { get; init; }
+
     /// <summary>`m_clrRender`'s red, green and blue, kept as sent since this struct is copied on every sort; null for none.</summary>
     public (byte Red, byte Green, byte Blue)? RenderColor { get; init; }
 
@@ -579,6 +582,13 @@ public sealed partial class EntityModelSet : Hud.IMdlCache, IPosedEntities
     /// </summary>
     public Func<SceneProp, string?>? ItemMaterial { get; set; }
 
+    /// <summary>
+    /// The material an übercharge forces on an item, by VMT path, or null (B994): <see cref="Disguise.InvulnerableMaterial"/>. It wins
+    /// over the item's own ("Those are way more important than ours", `c_baseanimating.cpp:3421-3430`) and paints its attached
+    /// models too, which the item's own does not.
+    /// </summary>
+    public Func<SceneProp, string?>? InvulnerableMaterial { get; set; }
+
     /// <summary>The war paint each prop's `WeaponSkin` proxy binds, or null (B754); production supplies `WeaponModels.WeaponSkinFor`.</summary>
     public Func<SceneProp, WeaponSkin?>? WeaponSkin { get; set; }
 
@@ -603,6 +613,9 @@ public sealed partial class EntityModelSet : Hud.IMdlCache, IPosedEntities
     /// <summary>The crit, hype or buff tint for each prop, for <c>CProxyModelGlowColor</c> (B903).</summary>
     /// <remarks>White when nothing supplies it, the proxy's resting value.</remarks>
     public Func<SceneProp, GlowTint?>? GlowColor { get; set; }
+
+    /// <summary>What each prop's <c>InvulnLevel</c> and <c>ShieldFalloff</c> write (B991); null for both at 1.</summary>
+    public Func<SceneProp, ConditionProxies?>? Conditions { get; set; }
 
     /// <summary>What the invisibility proxies bind for each prop; production supplies `MomentScene.CloakOf`.</summary>
     /// <remarks>Null means nobody is cloaked, which is both proxies' value for an entity no spy owns.</remarks>

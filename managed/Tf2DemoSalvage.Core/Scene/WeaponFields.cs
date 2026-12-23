@@ -193,7 +193,9 @@ public readonly record struct WeaponUnpredicted(
 /// <param name="Exists">
 /// Whether a game rules proxy has been received: `TFGameRules()` is null without one, which `IsLoser` asks (`:13659`).
 /// </param>
-public readonly record struct GameRulesState(int RoundState, int WinningTeam, bool PowerupMode, int MatchGroup = -1, bool Exists = false);
+/// <param name="MannVsMachine">`m_bPlayingMannVsMachine` (`tf_gamerules.cpp:1517`).</param>
+public readonly record struct GameRulesState(
+    int RoundState, int WinningTeam, bool PowerupMode, int MatchGroup = -1, bool Exists = false, bool MannVsMachine = false);
 
 /// <summary>
 /// A TF weapon's crit roll state the client keeps for itself (B862): neither sent nor in the prediction data

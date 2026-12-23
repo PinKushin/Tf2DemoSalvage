@@ -285,6 +285,7 @@ public static class EngineConVars
         new("r_maxmodeldecal", "50", Replicated: false, Cheat: false),                       // matsys_controls/mdlpanel.cpp:276
         new("cl_ragdoll_fade_time", "15", Replicated: false, Cheat: false),                  // tf/c_tf_player.cpp:514
         new("cl_ragdoll_forcefade", "0", Replicated: false, Cheat: false),                   // tf/c_tf_player.cpp:515
+        new("tf_colorblindassist", "0", Replicated: false, Cheat: false),                    // tf/tf_player_shared.cpp:199
         new("tf_particles_disable_weather", "0", Replicated: false, Cheat: false),           // tf/tf_gamerules.cpp:866
         new("cl_spraydisable", "0", Replicated: false, Cheat: false),                        // c_te_playerdecal.cpp:28
         new("crosshair", "1", Replicated: false, Cheat: false),                              // hud_crosshair.cpp:32

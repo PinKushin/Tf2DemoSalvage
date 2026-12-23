@@ -229,7 +229,7 @@ public sealed class VmtMaterial
     /// <returns>Whether the material is blended at an <c>$alpha</c> of one.</returns>
     public bool IsTranslucentWhateverItsAlpha(bool textureHasAlpha, bool isBaseTexture = true, bool detailHasAlpha = false)
     {
-        bool kept = !Flag("$selfillum") && !Flag("$basealphaenvmapmask") && !Flag("$opaquetexture");
+        bool kept = !IsSelfIlluminated && !Flag("$basealphaenvmapmask") && !Flag("$opaquetexture");
         bool gates = !isBaseTexture || (Flag("$translucent") && kept && !TintIsTheBasesAlpha);
         bool textureClause = gates && !IsAlphaTested && textureHasAlpha;
 
@@ -712,7 +712,11 @@ public sealed class VmtMaterial
     /// Alpha one is fully unlit, alpha zero is normally lit — so flattening the channel to opaque
     /// makes the whole surface glow rather than just the lamp in the middle of it.
     /// </remarks>
-    public bool IsSelfIlluminated => Flag("$selfillum");
+    public bool IsSelfIlluminated =>
+        Flag("$selfillum") &&
+
+        // `if ( bVertexLitGeneric ) … else CLEAR_FLAGS( MATERIAL_VAR_SELFILLUM )` (`vertexlitgeneric_dx9_helper.cpp:141-148`, B991).
+        !Shader.StartsWith("UnlitGeneric", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The colour the self-illuminated part is tinted by.</summary>
     public (float Red, float Green, float Blue) SelfIllumTint => Colour("$selfillumtint");
@@ -1401,6 +1405,23 @@ public sealed class VmtMaterial
 
     /// <summary><c>$selfillumfresnel</c> set, as written; whether <c>$selfillum</c> survives the inits beside it is the caller's.</summary>
     public bool HasSelfIllumFresnel => Flag("$selfillumfresnel");
+
+    /// <summary><c>$selfillumfresnelminmaxexp</c>, whose default is 0, 1, 1 (`skin_dx9_helper.cpp:104-107`, B991).</summary>
+    public (float Min, float Max, float Exponent) SelfIllumFresnelMinMaxExp =>
+        Value("$selfillumfresnelminmaxexp") is null ? (0f, 1f, 1f) : Colour("$selfillumfresnelminmaxexp");
+
+    /// <summary>Whether <c>$selfillum</c> survives the shader's init over its base texture (B991).</summary>
+    /// <param name="baseHasAlpha">Whether the base texture carries alpha flags.</param>
+    /// <returns>False where the init clears it.</returns>
+    /// <remarks>
+    /// "No alpha channel in any of the textures? No self illum": the model shader keeps it over a base with none only for a
+    /// Fresnel or a mask of its own (`vertexlitgeneric_dx9_helper.cpp:290-303`, `skin_dx9_helper.cpp:146-160`), and
+    /// LightmappedGeneric never does (`lightmappedgeneric_dx9_helper.cpp:211-218`).
+    /// </remarks>
+    public bool SelfIlluminatesOver(bool baseHasAlpha) =>
+        IsSelfIlluminated &&
+        (baseHasAlpha ||
+            (Shader.StartsWith("VertexLitGeneric", StringComparison.OrdinalIgnoreCase) && (HasSelfIllumFresnel || SelfIllumMask is not null)));
 
     /// <summary>Whether this is a tool material the player never sees.</summary>
     /// <remarks>

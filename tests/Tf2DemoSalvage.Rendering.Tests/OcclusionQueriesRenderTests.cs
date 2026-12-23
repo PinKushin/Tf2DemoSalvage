@@ -64,8 +64,9 @@ public sealed class OcclusionQueriesRenderTests
             List<WorldBatch> batches = [];
             // The map's and its models' materials: the debug wireframe materials, the engine's (B803) then the studio
             // render's (B788), appended last, are not the map's, and counting them would move every pick below and the
-            // measured two-scene difference with them.
-            int materials = assets.Textures.Count - (assets.Wireframe is null ? 0 : 1) - assets.EngineWireframes.Count;
+            // measured two-scene difference with them. Nor are the two an übercharge forces (B994), added since that was measured.
+            const int Invulnerable = 2;
+            int materials = assets.Textures.Count - (assets.Wireframe is null ? 0 : 1) - assets.EngineWireframes.Count - Invulnerable;
 
             for (int cell = 0; cell < 64; cell++)
             {

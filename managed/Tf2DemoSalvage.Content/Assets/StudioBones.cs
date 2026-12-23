@@ -152,7 +152,27 @@ public sealed class StudioSkeleton
         (float First, float Second, float Third) weights,
         float x,
         float y,
-        float z)
+        float z) =>
+        Moved(bones, weights, x, y, z, place: 1f);
+
+    /// <summary>Turns a direction, a normal or a tangent, by the bones that hold its vertex (B992): <see cref="Skin"/> without the places.</summary>
+    /// <param name="bones">Which bones hold it.</param>
+    /// <param name="weights">How much each one does.</param>
+    /// <param name="x">East-west.</param>
+    /// <param name="y">North-south.</param>
+    /// <param name="z">Up-down.</param>
+    /// <returns>The direction, as long as the weighted turns leave it; whoever shades with it makes it one long, as after the engine's own skinning.</returns>
+    public (float X, float Y, float Z) Turn(
+        (byte First, byte Second, byte Third) bones, (float First, float Second, float Third) weights, float x, float y, float z) =>
+        Moved(bones, weights, x, y, z, place: 0f);
+
+    private (float X, float Y, float Z) Moved(
+        (byte First, byte Second, byte Third) bones,
+        (float First, float Second, float Third) weights,
+        float x,
+        float y,
+        float z,
+        float place)
     {
         if (_skinning.Length == 0)
         {
@@ -181,9 +201,9 @@ public sealed class StudioSkeleton
             float[] matrix = _skinning[indices[slot]];
             float share = amounts[slot] / total;
 
-            outX += share * ((matrix[0] * x) + (matrix[1] * y) + (matrix[2] * z) + matrix[3]);
-            outY += share * ((matrix[4] * x) + (matrix[5] * y) + (matrix[6] * z) + matrix[7]);
-            outZ += share * ((matrix[8] * x) + (matrix[9] * y) + (matrix[10] * z) + matrix[11]);
+            outX += share * ((matrix[0] * x) + (matrix[1] * y) + (matrix[2] * z) + (matrix[3] * place));
+            outY += share * ((matrix[4] * x) + (matrix[5] * y) + (matrix[6] * z) + (matrix[7] * place));
+            outZ += share * ((matrix[8] * x) + (matrix[9] * y) + (matrix[10] * z) + (matrix[11] * place));
         }
 
         return (outX, outY, outZ);

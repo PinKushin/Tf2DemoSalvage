@@ -87,6 +87,8 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<FrameTick>k__BackingField", // the playback tick a frame's medigun sound acts are stamped with
         "<MedigunSounds>k__BackingField", // the host's feed, handed every list
         "<CritBoosts>k__BackingField", // the same
+        "<Shields>k__BackingField", // the same
+        "<LocalPyrovision>k__BackingField", // the watcher's vision, which the host works out each frame
         "<Particles>k__BackingField", // the same
         "<CritRules>k__BackingField", // the install's answers, given when the list is made
 

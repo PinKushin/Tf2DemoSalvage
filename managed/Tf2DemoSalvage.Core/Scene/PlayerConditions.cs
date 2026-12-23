@@ -88,6 +88,9 @@ public readonly record struct PlayerConditions(int Cond, int Ex, int Ex2, int Ex
     /// <summary>`CTFPlayerShared::IsInvulnerable` — `INVULNERABLE`, `_HIDE_UNLESS_DAMAGED` (51), `_USER_BUFF` (52), `_CARD_EFFECT` (57).</summary>
     public bool IsInvulnerable => Has(Invulnerable) || Has(InvulnerableHideUnlessDamaged) || Has(52) || Has(57);
 
+    /// <summary>`TF_COND_INVULNERABLE_WEARINGOFF`, an übercharge flickering out (`tf_shareddefs.h:698`).</summary>
+    public const int InvulnerableWearingOff = 8;
+
     /// <summary>`TF_COND_INVULNERABLE_HIDE_UNLESS_DAMAGED`: invulnerable, but `GetSkin` shows it only after damage (B776).</summary>
     public const int InvulnerableHideUnlessDamaged = 51;
 

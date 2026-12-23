@@ -778,16 +778,45 @@ public sealed class MomentScene : IGameSystemPerFrame
         Func<ScenePlayer, bool> weaponCrits = WeaponCrits;
         _models.GlowColor = prop =>
         {
-            if (!prop.FirstPerson && prop.WeaponState is null)
-            {
-                return null;
-            }
-
-            int? owner = prop.FirstPerson ? viewmodelOwner : prop.OwnedBy ?? prop.AttachedTo;
+            int? owner = OwnerOf(prop);
 
             return MaterialProxies.ModelGlowColor(
                 PlayerOf(owner, players), isLocal: owner is not null && owner == localPlayer, localCooldown, weaponCrits);
         };
+
+        // **An übercharge wearing off, and a resist's bubble** (B991). `CProxyInvulnLevel` asks the player drawn or an
+        // `IHasOwner`'s owner, and stays 1 for a wearable (`c_tf_player.cpp:1776-1811`).
+        _models.Conditions = prop =>
+        {
+            if (prop.ShieldFalloff is { } falloff)
+            {
+                return new ConditionProxies(ShieldFalloff: falloff);
+            }
+
+            PlayerConditions? held = PlayerOf(OwnerOf(prop) ?? prop.EntityIndex, players)?.Conditions;
+
+            return held is { IsInvulnerable: true } worn && worn.Has(PlayerConditions.InvulnerableWearingOff) ? ConditionProxies.WearingOff : null;
+        };
+
+        // **An übercharged player's weapon, wearables and view model** (B994).
+        float curTime = info.ServerTime;
+        _models.InvulnerableMaterial = prop =>
+        {
+            int? holder = prop.TfWearable && !prop.FirstPerson ? prop.OwnedBy ?? prop.AttachedTo : OwnerOf(prop);
+
+            return PlayerOf(holder, players) is { } held ? Disguise.InvulnerableMaterial(held, curTime, prop is { FirstPerson: true, TfWearable: false }) : null;
+        };
+
+        // `IHasOwner::GetOwnerViaInterface`, or null for what is not one.
+        int? OwnerOf(SceneProp prop)
+        {
+            if (prop.FirstPerson)
+            {
+                return viewmodelOwner;
+            }
+
+            return prop.WeaponState is null ? null : prop.OwnedBy ?? prop.AttachedTo;
+        }
 
         // **The invisibility proxies, per entity** — `spy_invis` and `invis`, which write `$cloakfactor` on every player,
         // weapon and cosmetic material. Both find the player through the entity, its move parent or its owner.

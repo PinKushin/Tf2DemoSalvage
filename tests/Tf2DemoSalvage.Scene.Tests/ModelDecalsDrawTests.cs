@@ -147,13 +147,14 @@ public sealed class ModelDecalsDrawTests
         typeof(ModelInstance).GetProperty(nameof(ModelInstance.DecalLight))!.PropertyType.IsValueType.ShouldBeFalse();
 
         // And no other field grew with it: at most one pointer over the size before the field (B642 review 3) — one more for
-        // B725's `Face`, one for B754's `WeaponSkin`, one for B903's `Glow` and one for the decals it draws with (D283 group G),
+        // B725's `Face`, one for B754's `WeaponSkin`, one for B903's `Glow`, one for B991's `Conditions` and one for the decals it draws with (D283 group G),
         // references for the same reason; and B974's color, whose three bytes take one pointer's room and
         // whose three floats took three.
         typeof(ModelInstance).GetProperty(nameof(ModelInstance.WeaponSkin))!.PropertyType.IsValueType.ShouldBeFalse();
         typeof(ModelInstance).GetProperty(nameof(ModelInstance.Glow))!.PropertyType.IsValueType.ShouldBeFalse();
+        typeof(ModelInstance).GetProperty(nameof(ModelInstance.Conditions))!.PropertyType.IsValueType.ShouldBeFalse();
         typeof(ModelInstance).GetProperty(nameof(ModelInstance.Decals))!.PropertyType.IsValueType.ShouldBeFalse();
-        System.Runtime.CompilerServices.Unsafe.SizeOf<ModelInstance>().ShouldBeLessThanOrEqualTo(SizeBeforeDecalLight + (6 * System.IntPtr.Size));
+        System.Runtime.CompilerServices.Unsafe.SizeOf<ModelInstance>().ShouldBeLessThanOrEqualTo(SizeBeforeDecalLight + (7 * System.IntPtr.Size));
     }
 
     /// <summary><c>Unsafe.SizeOf&lt;ModelInstance&gt;()</c> at `56da2627`, before B642 added the field, on this runtime.</summary>

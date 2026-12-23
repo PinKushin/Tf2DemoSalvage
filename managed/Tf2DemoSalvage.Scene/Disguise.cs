@@ -154,6 +154,30 @@ public static class Disguise
     /// <summary>How long after damage a hidden-unless-damaged übercharge shows: `+ 2.0f` (c_tf_player.cpp:7829).</summary>
     private const float ShownAfterDamageSeconds = 2f;
 
+    /// <summary>`InitInvulnerableMaterial`'s two (c_tf_player.cpp:5034-5041), as an override names one.</summary>
+    public const string InvulnerableRed = "models/effects/invulnfx_red.vmt", InvulnerableBlue = "models/effects/invulnfx_blue.vmt";
+
+    /// <summary>The material an invulnerable player's weapon, wearables and view model are forced to, or null (B994).</summary>
+    /// <param name="owner">Whose they are.</param>
+    /// <param name="curTime">`gpGlobals->curtime`, as <see cref="VisibleSkin"/> takes it.</param>
+    /// <param name="viewModel">Whether a view model is drawn, which asks `IsInvulnerable()` alone (c_tf_player.cpp:8441-8447).</param>
+    /// <returns>The material of the team he is seen as.</returns>
+    /// <remarks>`CTFWeaponBase::InternalDrawModel` (tf_weaponbase.cpp:3284-3303), `CTFWearable::InternalDrawModel` (tf_item_wearable.cpp:298-311).</remarks>
+    public static string? InvulnerableMaterial(ScenePlayer owner, float curTime, bool viewModel)
+    {
+        if (!(viewModel ? owner.Conditions.IsInvulnerable : ShowsInvulnerable(owner, curTime)))
+        {
+            return null;
+        }
+
+        return (IsDisguisedToUs(owner) ? owner.DisguiseTeam : owner.Team) switch
+        {
+            SceneTeams.Red => InvulnerableRed,
+            SceneTeams.Blu => InvulnerableBlue,
+            _ => null,
+        };
+    }
+
     /// <summary>`GetSkin`'s invulnerable test (c_tf_player.cpp:7828-7829).</summary>
     /// <param name="player">The player drawn.</param>
     /// <param name="curTime">`gpGlobals->curtime`, on the server clock `m_flMvMLastDamageTime` is stamped with.</param>

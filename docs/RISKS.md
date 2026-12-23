@@ -50084,7 +50084,10 @@ frame's effects is `CParticleProperty::OwnerSetDormantTo` (`particle_property.cp
 the dispatch's check, cited for it before (Sonnet). The main merge (B874) builds and agrees with B880's cuts. *Not
 verified by looking.*
 
-## B904 — proxy outputs the renderer drops: `$phongboost`, `$selfillumfresnelminmaxexp`, `$envmaptint`, `$phongtint` (2026-12-04) — OPEN
+## B904 — proxy outputs the renderer drops: `$phongboost`, `$selfillumfresnelminmaxexp`, `$envmaptint`, `$phongtint` (2026-12-04) — FIXED 2026-12-23 (branch `fix/b987-condition-effects`)
+
+**Fixed with B991**: `Publish` writes all four into the material's constants, `$envmaptint` in the space the shader sends it. The `$invuln*` sources are
+`InvulnLevel`, `LessOrEqual` and `Sine`, built there. `$playerdistance` is `PlayerProximity`'s on 5 materials, not built: its declared value stands.
 
 Found in B903 part 3. *Read*: `WorldRenderer.Publish` writes a proxy's result into the variable table and pushes only
 `$color2` and (since B903) `$selfillumtint` into the material constants, so any other shader parameter a proxy writes is
@@ -50698,6 +50701,71 @@ All *read* from the SDK.
   (`DamageDecal`, baseentity_shared.cpp:708-722). **And a pair of doors sliding apart left their decals behind**: whether any
   had moved was asked of the sum of their origins, which stands still. *Interpolated:* the
   `SURF_NODRAW` face, from no pass drawing one. *Not looked at.*
+
+## B994 — an übercharged player's weapon and wearables kept their own look (2026-12-23) — FIXED (branch `fix/b987-condition-effects`)
+
+*Read*: `CTFWeaponBase::InternalDrawModel` (`tf_weaponbase.cpp:3284-3303`), `CTFWearable::InternalDrawModel` (`tf_item_wearable.cpp:298-311`) and
+`C_TFPlayer::DrawOverriddenViewmodel` (`c_tf_player.cpp:8429-8468`) force `models/effects/invulnfx_red` or `_blue` (`InitInvulnerableMaterial`,
+`:5019-5054`) round the draw, by the team he is seen as. It wins over an item's own forced material (`c_baseanimating.cpp:3421-3430`) and paints its
+attached models, since only the item's own raises `STUDIO_NO_OVERRIDE_FOR_ATTACH`. Ours drew the plain weapon. Built as
+`Disguise.InvulnerableMaterial`. *Observed*: same demo, tick and camera as TF2, the Minigun matches. *Not compared*: a wearable, a view model.
+
+## B993 — a reflection of eight bits was read with neither the sRGB curve nor its scale (2026-12-23) — FIXED (branch `fix/b987-condition-effects`)
+
+*Read*: every cube-sampling shader but EyeRefract reads its cube through sRGB when the HDR type is none (`skin_dx9_helper.cpp:350-353`,
+`vertexlitgeneric_dx9_helper.cpp:589-592`, `lightmappedgeneric_dx9_helper.cpp:443-446`) and multiplies it by `ENV_MAP_SCALE`, 16 in integer HDR. We read
+every cube raw. So **with HDR off, as the owner runs it, every reflection was too bright**, and an 8-bit `.hdr` file, which holds light over 16
+(`effects/cubemapper.hdr.vtf`: means 0.4, 1.0, 2.2 of 255 against its LDR twin's 11, 72, 98), would have been near black in HDR. A half-float bake is
+right as it was. A cube with no `.hdr` file is loaded unconverted, with the warning "This really should have a HDR version" (materialsystem.dll
+`0x18003acf0`), and so draws 16 times over in HDR in TF2, and now in ours. Built as `WorldRenderer.CubeReading`. A map without HDR lighting now asks for no
+`.hdr` name either. *Observed*: the übercharged Heavy at `mat_hdr_level 0` matches TF2; at 2 ours looks alike, not compared with TF2. *Not built*: the
+scale on WaterCheap's cube, which reads raw at any type (`water.cpp:399-401`), for an 8-bit cube in HDR.
+
+## B992 — a model baked frame by frame was lit as if it never turned (2026-12-23) — FIXED (branch `fix/b987-condition-effects`)
+
+A model not skinned on the device has its frames posed at load, and only the places were posed: the normals and tangents stayed as modelled. One whose
+bones turn in its animation, such as the resist bubble (a quarter turn, a loop of 4 frames), was lit and reflected from the wrong side. The engine
+skins both. Built as `StudioSkeleton.Turn`. *Observed*: the bubble was white on one side and is now TF2's.
+
+## B991 — a glow that depends on the angle was not drawn: an übercharge's skin and a resist's bubble (2026-12-23) — FIXED (branch `fix/b987-condition-effects`)
+
+*Read*: `$selfillumfresnel` (`skin_ps20b.fxc:331-343`, `vertexlit_and_unlit_generic_bump_ps2x.fxc:252-266`, constants `skin_dx9_helper.cpp:755-768`)
+fades the self-illumination by the vertex normal's angle to the eye. Ours ignored it, and `ShieldFalloff` (`c_tf_player.cpp:2389-2421`, the bubble's
+pulse on `damage_resisted`), `InvulnLevel` (`:1772-1819`), `LessOrEqual` (`mathproxy.cpp:859-952`), a `Sine` or `Clamp` bound that names a variable
+(`CFloatInput`) and an animated `$bumpmap` beside it. Also read and built: with no alpha in the base, `$selfillum` is cleared unless a Fresnel or a mask
+stands in (`vertexlitgeneric_dx9_helper.cpp:290-303`, `lightmappedgeneric_dx9_helper.cpp:211-218`); ours lit such a surface whole. UnlitGeneric clears it
+always (`:141-148`), and the skin shader adds a self-lit detail, a burning player's flames, after the glow (`skin_ps20b.fxc:330-348`). *Observed*: two demos
+recorded in TF2 with a bubble at rest and just struck, and an übercharge, against TF2 at the same camera. *Not observed*: an übercharge wearing off.
+`mat_bumpmap 0` is not read for whether the glow is by angle.
+
+## B990 — a map's dust, smoke stacks, smoke volumes, rain volumes, sparks and wind are not drawn (2026-12-23) — OPEN
+
+Counted in the entity lumps of the maps TF2 ships (*measured*, maps that place one / how many): `func_dustmotes` 87 / 680, `env_spark` 67 /
+303, `env_wind` 25 / 25, `env_smokestack` 11 / 369, `env_steam` 9 / 22, `func_smokevolume` 8 / 15, `func_precipitation` 4 / 41,
+`func_dustcloud` 2 / 3. No shipped assembly names `CFunc_Dust`, `CSmokeStack`, `CFuncSmokeVolume`, `CSteamJet`, `CPrecipitation` or
+`CEnvWind`. `env_shake` (95 / 190) and what `env_spark` sends were not traced. Ranked 10, 11 and 13 in finding 117, which filed nothing.
+
+## B989 — a sniper's dot is not drawn (2026-12-23) — OPEN
+
+`CSniperDot` (`tf_weapon_sniperrifle.cpp:1587-1661`): a team-colored sprite where his aim ends, its inner size by his charge. In 9 of finding
+117's 10 matches, 3rd in its ranking; no shipped assembly names it.
+
+## B988 — a map's light glows are not drawn (2026-12-23) — OPEN
+
+`env_lightglow` is `CLightGlow` (`c_lightglow.cpp:114-176`), a glow overlay with fade distances. 160 of the 245 maps TF2 ships place 6,141 of
+them, and 8 of finding 117's 10 matches carried them. No shipped assembly names it.
+
+## B987 — what a condition puts on a player is not drawn, the crit glow apart (2026-12-23) — FIXED (branch `fix/b987-condition-effects`)
+
+**Built** as `ConditionParticles` (the particles), `ResistShields` (the bubble) and `OverheadEffects`' resist and jarate icons, each run where the client's
+data changes, in the host. *Observed*: flames on burning players on Upward, not beside TF2's; the bubble and the icon over a resisted player beside
+TF2's, from one recording and one camera (B991 to B994 came of that comparison). The Amputator's taunt has its ring (`Heal_Radius`,
+`tf_player_shared.cpp:4001-4011`). **Not built**: a taunt's own item effect, Mann vs. Machine robots'
+radio waves, karts' models and particles, the bomb head, the Supernova's ready effect, and the respawn eye's end.
+
+`CTFPlayerShared::OnConditionAdded` creates these and nothing here does (finding 117, read there with their lines): flames on a burning
+player, `burningplayer_red`; the speed boost's trail; the teleporter's sparkle after a trip, `player_recent_teleport_red`; the healing
+taunt's ring; the Vaccinator's bubble; the banners' and the Soda Popper's. No shipped assembly holds any of the names.
 
 ## B986 — no effect a map places itself was ever drawn (2026-12-23) — FIXED (branch `fix/b984-particle-functions`)
 

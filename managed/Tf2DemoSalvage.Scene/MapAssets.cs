@@ -196,6 +196,9 @@ public readonly record struct MapTexture(
     /// <summary><c>$color2</c> alone where the material names a <c>$color</c>, which a model's draw writes over (B974); else null.</summary>
     public (float Red, float Green, float Blue)? SecondColourFactor { get; init; }
 
+    /// <summary><c>$selfillumfresnelminmaxexp</c> of a material whose glow is by the angle seen at (<c>$selfillumfresnel</c>, B991); else null.</summary>
+    public (float Min, float Max, float Exponent)? SelfIllumFresnel { get; init; }
+
     /// <summary>Whether <c>IsTranslucent</c>, where it is so, comes of the material's own <c>$alpha</c> alone, which a model's draw writes over (B974).</summary>
     public bool IsOpaqueAtFullAlpha { get; init; }
 
@@ -259,13 +262,14 @@ public readonly record struct MapDetail(
 /// <summary>A material's bump map and how to read it.</summary>
 /// <param name="Texture">The normal map, or the self-shadowing weights.</param>
 /// <param name="IsSelfShadowing">Whether it stores three light weights rather than a direction.</param>
+/// <param name="Animation">The path an <c>AnimatedTexture</c> on <c>$bumpmap</c> plays, a key of <c>AnimatedDetails</c>; null for a still one (B991).</param>
 /// <remarks>
 /// **The two are indistinguishable by looking and combine completely differently.** A normal map is
 /// decoded as <c>xyz * 2 - 1</c> and drives squared dot products against the bump basis; a
 /// self-shadowing one is sampled raw and its channels ARE the weights. On cp_process_final it is 14
 /// against 13, so neither can be treated as the special case.
 /// </remarks>
-public readonly record struct MapBump(MapTexture Texture, bool IsSelfShadowing);
+public readonly record struct MapBump(MapTexture Texture, bool IsSelfShadowing, string? Animation = null);
 
 /// <summary>How a material shades whatever cubemap it reflects.</summary>
 /// <param name="Tint">The colour the sample is multiplied by; white unless <c>$envmaptint</c>.</param>
@@ -663,6 +667,8 @@ public sealed class MapAssets
     /// <param name="animationFrames">Each material's <c>$basetexture</c> frames by the same index, or null for none (B788).</param>
     /// <param name="engineWireframes">The engine's debug wireframe materials among these, by path (B803); none when null.</param>
     /// <param name="particleMaterials">The particle materials, by name; none when null.</param>
+    /// <param name="variables">What each material declares for its proxies to read, by the same index (B904); none when null.</param>
+    /// <param name="details">Each material's <c>$detail</c> by the same index, or null for none (B991).</param>
     /// <returns>Assets whose every other per-material slot is empty, with an atlas holding only the reserved white texel.</returns>
     internal static MapAssets ForMaterials(
         IReadOnlyList<MapTexture?> textures,
@@ -681,7 +687,9 @@ public sealed class MapAssets
         IReadOnlyDictionary<string, int>? overrideMaterials = null,
         IReadOnlyList<IReadOnlyList<MapTexture>?>? animationFrames = null,
         IReadOnlyDictionary<string, WireframeMaterial>? engineWireframes = null,
-        IReadOnlyDictionary<string, ParticleMaterial>? particleMaterials = null)
+        IReadOnlyDictionary<string, ParticleMaterial>? particleMaterials = null,
+        IReadOnlyList<IReadOnlyDictionary<string, (float Red, float Green, float Blue)>?>? variables = null,
+        IReadOnlyList<MapDetail?>? details = null)
     {
         ArgumentNullException.ThrowIfNull(textures);
         ArgumentNullException.ThrowIfNull(shaders);
@@ -691,7 +699,7 @@ public sealed class MapAssets
         return new MapAssets(
             textures,
             new MapTexture?[count],
-            new MapDetail?[count],
+            details ?? new MapDetail?[count],
             bumps ?? new MapBump?[count],
             cubemaps ?? new MapCubemap?[count],
             proxies ?? [.. Enumerable.Repeat<IReadOnlyList<MaterialProxy>>([], count)],
@@ -713,6 +721,7 @@ public sealed class MapAssets
             EngineWireframes = engineWireframes ?? new Dictionary<string, WireframeMaterial>(StringComparer.OrdinalIgnoreCase),
             OverrideMaterials = overrideMaterials ?? new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase),
             AnimationFrames = animationFrames ?? [],
+            Variables = variables ?? [],
         };
     }
 
@@ -917,7 +926,7 @@ public sealed class MapAssets
 
     /// <summary>Every material the scene may ask for by name rather than by index.</summary>
     /// <remarks>
-    /// **A fixed list, because the engine's are fixed.** `CreateTFRagdoll` names exactly two paths
+    /// **A fixed list, because the engine's are fixed.** `CreateTFRagdoll` and `InitInvulnerableMaterial` name two paths each
     /// as string literals; nothing computes one. Keeping the list here rather than accepting an
     /// arbitrary path means a map load cannot be made to read whatever a demo asks for.
     /// </remarks>
@@ -925,6 +934,8 @@ public sealed class MapAssets
     [
         "models/player/shared/gold_player",
         "models/player/shared/ice_player",
+        "models/effects/invulnfx_red",
+        "models/effects/invulnfx_blue",
     ];
 
     /// <summary>One texture transform, composed, or null when the material states none.</summary>
@@ -1260,10 +1271,13 @@ public sealed class MapAssets
         GameArchives archives,
         MaterialTable table,
         int maximumTextureSize,
-        ConcurrentDictionary<string, IReadOnlyList<MapTexture>> animatedDetails)
+        ConcurrentDictionary<string, IReadOnlyList<MapTexture>> animatedDetails,
+        bool hdr)
     {
+        // Its own files for the one material: the map's HDR type is what they carry (B993).
         ResolvedMaterial? ResolveLate(string path) =>
-            Resolve(assets, path, pak, archives, maximumTextureSize, report: false, animatedDetails, model: true);
+            Resolve(
+                assets, path, pak, archives, maximumTextureSize, report: false, animatedDetails, model: true, textures: new TextureFiles { Hdr = hdr });
 
         return (path, mustSkin) => PropModels.LoadFrames(
             factory.CreateLogger("props"), path, pak, archives, table, ResolveLate, mustSkin);
@@ -1862,7 +1876,9 @@ public sealed class MapAssets
         ArgumentNullException.ThrowIfNull(archives);
 
         using IDisposable folders = archives.HoldFolders();
-        TextureFiles? textures = shareTextures ? new TextureFiles() : null;
+        TextureFiles? textures = shareTextures
+            ? new TextureFiles { Hdr = Content.Bsp.BspHdr.ForTf2(map.Span) != Content.Bsp.HdrType.None }
+            : null;
 
         // **A factory rather than a logger, because this reaches into PropModels and EntityModels**
         // and both report under their own areas (D83). Optional with a null-object default: most
@@ -2537,7 +2553,8 @@ public sealed class MapAssets
 
             // **A model asked for after the level loaded reads through the level's own table and readers** (D283 group
             // D): the engine's `GetModelForName` runs whenever a precache slot or a dynamic model first needs one.
-            LateModel = LateLoader(factory, assets, pak, archives, table, maximumTextureSize, animatedDetails),
+            LateModel = LateLoader(
+                factory, assets, pak, archives, table, maximumTextureSize, animatedDetails, hdr != Content.Bsp.HdrType.None),
             Table = table,
             LiveAnimatedDetails = animatedDetails,
             DynamicModelNames = new HashSet<string>(dynamicModels ?? [], StringComparer.OrdinalIgnoreCase),
@@ -3937,7 +3954,7 @@ public sealed class MapAssets
             // dictionary per material across a whole map is a real cost for a table nobody opens.
             material.Proxies.Count > 0 ? material.NumericValues() : null,
             ResolveAnimationFrames(),
-            ResolveDetailAnimation(),
+            AnimatedFile("$detail", material.Detail),
             ResolveWater(),
             ResolveBlendModulation(),
             MaterialSwitches.MarksOf(material.MarksModelBumpMappedUnder),
@@ -4036,7 +4053,8 @@ public sealed class MapAssets
             return MapWater.From(material, normalFrames);
         }
 
-        string? ResolveDetailAnimation()
+        // The path an `AnimatedTexture` on this variable plays, its frames in the shared table; null for a still texture.
+        string? AnimatedFile(string variable, string? named)
         {
             // **Keyed by texture PATH, and that is the whole design** (B342). 6,735 shipped
             // materials animate `$detail`, and they nearly all animate ONE file — 121 frames of
@@ -4044,7 +4062,7 @@ public sealed class MapAssets
             // thousands of decodes of the same bytes; the engine loads it once and every material
             // points at the same `ITexture`. So the material carries the KEY and the frames live
             // in one table.
-            if (animatedDetails is null || material.Detail is not { } detail)
+            if (animatedDetails is null || named is not { } detail)
             {
                 return null;
             }
@@ -4056,7 +4074,7 @@ public sealed class MapAssets
                 if (proxy.Name.Equals("AnimatedTexture", StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(
                         proxy.Argument("animatedTextureVar"),
-                        "$detail",
+                        variable,
                         StringComparison.OrdinalIgnoreCase))
                 {
                     animates = true;
@@ -4524,7 +4542,10 @@ public sealed class MapAssets
             // The HDR bake first, as TF2 loads it at its default HDR level (CubemapFile).
             try
             {
-                if (CubemapFile.Find(bare, path => textures is null ? CubeOf(path) : textures.Cube(path, CubeOf)) is not { } faces)
+                if (CubemapFile.Find(
+                    bare,
+                    path => textures is null ? CubeOf(path) : textures.Cube(path, CubeOf),
+                    textures?.Hdr ?? Content.Bsp.BspHdr.Enabled) is not { } faces)
                 {
                     assets.LogWarning(
                         "{Message}",
@@ -4581,7 +4602,8 @@ public sealed class MapAssets
             // materials that use one, but the flag is data and $ssbump is a statement about it.
             return new MapBump(
                 MapTexture.Of(decoded),
-                decoded.IsSelfShadowBump || material.IsSelfShadowingBump);
+                decoded.IsSelfShadowBump || material.IsSelfShadowingBump,
+                AnimatedFile("$bumpmap", name));
         }
 
         // **A texture a material names and that does not load is the error texture** (B714): `FindTexture` answers it, and
@@ -4871,7 +4893,7 @@ public sealed class MapAssets
                 additive,
 
                 translucent,
-                material.IsSelfIlluminated ? material.SelfIllumTint : null,
+                material.SelfIlluminatesOver(decoded.HasAlpha) ? material.SelfIllumTint : null,
                 material.IsModulate,
                 material.IsModulateTwice,
                 material.IsNoCull,
@@ -4922,6 +4944,7 @@ public sealed class MapAssets
                 IsSkinShader: material.UsesSkinShader)
             {
                 SecondColourFactor = material.SecondColourFactor,
+                SelfIllumFresnel = VertexLitGeneric() && material.HasSelfIllumFresnel ? material.SelfIllumFresnelMinMaxExp : null,
             };
         }
     }

@@ -347,15 +347,19 @@ internal static partial class ClientReads
     /// <param name="entities">The entity table as the client holds it.</param>
     /// <param name="recorderSlot">The local player's slot.</param>
     /// <param name="server">The server's convars.</param>
+    /// <param name="watcher">The watcher's own, or null for defaults.</param>
     /// <returns>The inputs.</returns>
     internal static OverheadInputs HostOverheadInputs(
-        EntityState player, EntityStateTable entities, int? recorderSlot, ServerConVars server)
+        EntityState player, EntityStateTable entities, int? recorderSlot, ServerConVars server, Func<string, string?>? watcher)
     {
         EntityState? resource = entities.OfClass(ResourceClass).FirstOrDefault();
         EntityState? rules = entities.OfClass(GameRulesClass).FirstOrDefault();
         return OverheadInputsFor(
             player, resource, recorderSlot, LocalTeam(entities, resource, recorderSlot),
-            OverheadFrameOf(entities, recorderSlot, rules, server));
+            OverheadFrameOf(entities, recorderSlot, rules, server)) with
+        {
+            ColorblindAssist = LocalVisionFlags.IsTrue(watcher?.Invoke("tf_colorblindassist")),
+        };
     }
 
     /// <summary>
@@ -989,6 +993,7 @@ internal static partial class ClientReads
             Connected: resource?.Integer(ResourceKey.Connected[slot]) is > 0,
             NemesisOfLocal: OverheadEffects.Dominates(frame.Nemeses, slot),
             IsIt: frame.It == slot,
-            HideDominationIcons: frame.HideDominationIcons);
+            HideDominationIcons: frame.HideDominationIcons,
+            IsSpy: player.PlayerClass() == LoserState.Spy);
     }
 }

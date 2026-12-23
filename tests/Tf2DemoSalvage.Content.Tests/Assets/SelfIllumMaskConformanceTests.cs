@@ -32,6 +32,33 @@ namespace Tf2DemoSalvage.Content.Tests.Assets;
 /// </remarks>
 public sealed class SelfIllumMaskConformanceTests
 {
+    /// <summary>"No alpha channel in any of the textures? No self illum", but for a model's Fresnel or mask (B991).</summary>
+    [TestCase("VertexLitGeneric", "", true, true)]
+    [TestCase("VertexLitGeneric", "", false, false)]
+    [TestCase("VertexLitGeneric", "\"$selfillumfresnel\" \"1\"", false, true)]
+    [TestCase("VertexLitGeneric", "\"$selfillummask\" \"a/mask\"", false, true)]
+    [TestCase("LightmappedGeneric", "\"$selfillumfresnel\" \"1\"", false, false)]
+    [TestCase("UnlitGeneric", "\"$selfillummask\" \"a/mask\"", true, false)]
+    public void SelfIlluminatesOver_ABase_AsksForItsAlpha(string shader, string more, bool alpha, bool lit) =>
+        Material($$"""
+            "{{shader}}" { "$selfillum" "1" {{more}} }
+            """).SelfIlluminatesOver(alpha).ShouldBe(lit);
+
+    /// <summary>A glow spends the base's alpha, so it does not blend; UnlitGeneric's is cleared, so it does (`vertexlitgeneric_dx9_helper.cpp:141-148`).</summary>
+    [TestCase("VertexLitGeneric", false)]
+    [TestCase("UnlitGeneric", true)]
+    public void IsTranslucentOver_ATranslucentGlow_BlendsWhereTheGlowIsCleared(string shader, bool blends) =>
+        Material($$"""
+            "{{shader}}" { "$translucent" "1" "$selfillum" "1" }
+            """).IsTranslucentOver(textureHasAlpha: true).ShouldBe(blends);
+
+    [TestCase("", 0f, 1f, 1f)]
+    [TestCase("\"$selfIllumFresnelMinMaxExp\" \"[0 18 13]\"", 0f, 18f, 13f)]
+    public void SelfIllumFresnelMinMaxExp_AMaterial_IsItsOwnOrTheDefault(string more, float min, float max, float exponent) =>
+        Material($$"""
+            "VertexLitGeneric" { {{more}} }
+            """).SelfIllumFresnelMinMaxExp.ShouldBe((min, max, exponent));
+
     [Test]
     public void SelfIllumMask_AMaterialThatNamesOne_ReportsThatTexture()
     {

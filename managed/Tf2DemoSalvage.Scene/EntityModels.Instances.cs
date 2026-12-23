@@ -855,6 +855,8 @@ public sealed partial class EntityModelSet
             float burn = BurnLevel?.Invoke(prop) ?? 0f;
             (float Red, float Green, float Blue) urine = UrineTint?.Invoke(prop) ?? (1f, 1f, 1f);
             GlowTint? glow = GlowColor?.Invoke(prop);
+            ConditionProxies? conditions = Conditions?.Invoke(prop);
+            string? invulnerable = InvulnerableMaterial?.Invoke(prop);
             long boundAt = System.Diagnostics.Stopwatch.GetTimestamp();
             PlaceBindsTicks += boundAt - buildingAt;
 
@@ -891,7 +893,7 @@ public sealed partial class EntityModelSet
             SunLight? rawSun = sun;
             IReadOnlyList<LocalLight> rawLocals = locals;
 
-            if (!isStatic && pass != UndrawnPass && lightAt is not null && !BoltImpacts.IsArrow(prop.EntityIndex) && !ClientShells.IsShell(prop.EntityIndex) && light is { } sampledCube && (lit.Sampled.State is not null || locals.Count == 0))
+            if (!isStatic && pass != UndrawnPass && lightAt is not null && !BoltImpacts.IsArrow(prop.EntityIndex) && !ClientShells.IsShell(prop.EntityIndex) && !ResistShields.IsShield(prop.EntityIndex) && light is { } sampledCube && (lit.Sampled.State is not null || locals.Count == 0))
             {
                 long averagedAt = System.Diagnostics.Stopwatch.GetTimestamp();
 
@@ -950,7 +952,7 @@ public sealed partial class EntityModelSet
                 // (`c_tf_player.cpp:1281-1290`), and each wearable applies its own copy through
                 // `GetEconWeaponMaterialOverride` (`econ_entity.cpp:1793`): the corpse's when it set one, else the
                 // paint kit's or definition's `CEconEntity::OnDataChanged` filled (`:1046-1056`).
-                MaterialOverride: prop.MaterialOverride ?? ItemMaterial?.Invoke(prop),
+                MaterialOverride: prop.MaterialOverride ?? invulnerable ?? ItemMaterial?.Invoke(prop),
 
                 // **TF2's paint, per entity** (B330). Asked here rather than carried on the prop
                 // because it needs the econ resolution and the item schema, which this layer
@@ -1003,6 +1005,7 @@ public sealed partial class EntityModelSet
                 WeaponSkin: weaponSkin)
             {
                 RenderColor = prop.Pose.RenderColor,
+                Conditions = conditions,
             });
 
             long instancedAt = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -1086,6 +1089,7 @@ public sealed partial class EntityModelSet
                     SkinSwap(attachment, skin),
                     attachedParts?.BodyParts,
                     prop.Pose.Body,
+                    MaterialOverride: prop.MaterialOverride is null ? invulnerable : null,
 
                     // Drawn from the item's `OnPostInternalDrawModel`, inside the cull its item set (B515).
                     Mirrored: prop.FlipViewModel,
@@ -1115,6 +1119,7 @@ public sealed partial class EntityModelSet
                     // Its proxies' entity is the item (`infoAttached.pRenderable = pEnt`, econ_entity.cpp:131), so its paint too.
                     WeaponSkin: weaponSkin)
                 {
+                    Conditions = conditions,
                     RenderColor = prop.Pose.RenderColor,
                 });
             }

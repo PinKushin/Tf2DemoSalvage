@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Numerics;
 
 using Microsoft.Extensions.Logging;
@@ -169,10 +170,10 @@ public sealed class BurstEffects
     /// <summary>`CTETFParticleEffect` keys sit above the weapon flashes'.</summary>
     private const long TfParticleKeys = 6L << 32;
 
-    /// <summary>Overhead icon keys sit above the decapitations': start, icon and player (B765).</summary>
-    private const long OverheadKeys = 11L << 32;
+    /// <summary>Overhead icon keys sit above all but the econ items': start, icon and player (B765), more than a block of 32 bits holds.</summary>
+    private const long OverheadKeys = 1L << 40;
 
-    /// <summary>Crit-boost glow keys sit above the overhead icons': start and player (B903).</summary>
+    /// <summary>Crit-boost glow keys sit above the decapitations': start and player (B903).</summary>
     private const long CritBoostKeys = 12L << 32;
 
     /// <summary>What the client created on an entity itself sits above the glows' (B963).</summary>
@@ -1997,7 +1998,7 @@ public sealed class BurstEffects
 
             _burstsNow.Add(
                 new ParticleBurst(
-                    OverheadKeys + ((long)run.From << 12) + ((long)OverheadIconKey(run.Name) << 7) + entity,
+                    OverheadKeys + ((long)run.From << 13) + ((long)OverheadIconKey(run.Name) << 7) + entity,
                     definition,
                     At(tick, asDrawn: !paused),
                     run.From,
@@ -2041,8 +2042,8 @@ public sealed class BurstEffects
     }
 
     /// <summary>
-    /// An icon's place in <see cref="OverheadEffects.Icons"/>, the key's five bits between the start's twenty and the
-    /// player's seven: <c>OverheadEffectsConformanceTests</c> holds the table under thirty-two.
+    /// An icon's place in <see cref="OverheadEffects.Icons"/>, the key's six bits between the start and the
+    /// player's seven: <c>OverheadEffectsConformanceTests</c> holds the table under sixty-four.
     /// </summary>
     internal static int OverheadIconKey(string name)
     {
@@ -2754,6 +2755,8 @@ public sealed class BurstEffects
         // a long-lived effect. Its point is a placeholder that an undrawn effect never reads.
         bool undrawn = definition is not null && point is null && owner is not null;
 
+        bool skipped = dispatch.WhoeverWatches && _frame.FirstPerson && _frame.Followed is { } eyes && SkipsAView(definition, dispatch, eyes);
+
         if (undrawn)
         {
             point = ParticleControlPoint.Unoriented(Vector3.Zero);
@@ -2765,10 +2768,17 @@ public sealed class BurstEffects
             {
                 DormantAt = owner?.DormantAt,
                 Model = owner?.Model,
-                Undrawn = undrawn,
+                Undrawn = undrawn || skipped,
                 Standing = dispatch.Standing,
                 Skip = dispatch.Skip,
                 Points = PointsOf(dispatch),
+
+                // What a condition puts on a player trails where he went, as the pluses do; anything else replays where it is now.
+                History = dispatch is { WhoeverWatches: true, DamageType: AttachAbsOriginFollow }
+                    ? then => (_drawn.PlayersAt(then).TryGetValue(dispatch.Entity, out ScenePlayer was)
+                        ? ParticleControlPoint.Facing(new Vector3(was.X, was.Y, was.Z), was.Yaw)
+                        : at, null)
+                    : null,
             };
 
             if (remember)
@@ -2780,6 +2790,19 @@ public sealed class BurstEffects
                 _burstsNow.Add(burst);
             }
         }
+    }
+
+    /// <summary>`m_nSkipRenderControlPoint` (particles_new.cpp:541-571): a view from the entity that point is on does not draw the effect.</summary>
+    private static bool SkipsAView(ParticleSystem? definition, SceneEffectDispatch dispatch, int eyes)
+    {
+        if (definition is null || !definition.Parameters.TryGetValue(SkipRenderControlPoint, out DmxValue skip))
+        {
+            return false;
+        }
+
+        int point = (int)skip.Number;
+
+        return point == 0 ? dispatch.Entity == eyes : dispatch.Points is { } points && points.Contains((point, eyes));
     }
 
     /// <summary>Where an entity with no model, so never posed, stands: its `GetAbsOrigin()` and the axes of its `GetAbsAngles()`.</summary>
@@ -2869,7 +2892,7 @@ public sealed class BurstEffects
         // **What a player's animation makes is seen from outside him alone**: the view in his eyes takes his render handle, and
         // `DoAnimationEvents` returns for one with none (`c_baseanimating.cpp:3567-3572`). The one made for his eyes is the
         // other way about. By where the view is now, as the shells are, since nothing says where it was before a seek.
-        if (dispatch.System is not null &&
+        if (dispatch is { System: not null, WhoeverWatches: false } &&
             (_frame.FirstPerson && _frame.Followed == (dispatch.Bearer ?? dispatch.Entity)) != dispatch.InEyesOf is not null)
         {
             return null;
@@ -2890,7 +2913,7 @@ public sealed class BurstEffects
             // name gives its number (`particle_parse.cpp:43-51`), whose point is the switch's `default` and is kept up.
             case AttachAbsOriginFollow or AttachWorldOrigin:
                 return _models.AbsOrigin(dispatch.Entity) ??
-                    (_frame.Entities?.Get(dispatch.Entity) is { ParticleSystem: not null } system ? StandsAt(system) : null);
+                    (_frame.Entities?.Get(dispatch.Entity) is { } stands && (stands.ParticleSystem is not null || dispatch.WhoeverWatches) ? StandsAt(stands) : null);
             case AttachRootBoneFollow:
                 return _models.RootBone(dispatch.Entity);
             default:

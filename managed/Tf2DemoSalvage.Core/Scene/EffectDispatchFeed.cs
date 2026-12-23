@@ -76,6 +76,12 @@ public readonly record struct SceneEffectDispatch(
     /// <summary>The player whose eyes the view must be in for the client to have made it at all; null for one made whoever watches.</summary>
     public int? InEyesOf { get; init; }
 
+    /// <summary>
+    /// Whether it is made however the view is, a condition's on a player (B987): drawn in his own eyes too, unless its definition says a view
+    /// from its point 0 does not draw it.
+    /// </summary>
+    public bool WhoeverWatches { get; init; }
+
     /// <summary>Whether a map's `C_ParticleSystem` made it (B986).</summary>
     public bool Standing { get; init; }
 
@@ -257,7 +263,9 @@ public sealed class EffectDispatchFeed
     /// <param name="bearer">The player an item is on, or null.</param>
     /// <param name="skip"><see cref="SceneEffectDispatch.Skip"/> for a map's own, which is then <see cref="SceneEffectDispatch.Standing"/>; else null.</param>
     /// <param name="points"><see cref="SceneEffectDispatch.Points"/>.</param>
-    internal void Create(
+    /// <param name="whoeverWatches"><see cref="SceneEffectDispatch.WhoeverWatches"/>.</param>
+    /// <returns>Its place in <see cref="Created"/>, for <see cref="StopCreated"/>.</returns>
+    internal int Create(
         int entity,
         string system,
         int attach,
@@ -267,7 +275,8 @@ public sealed class EffectDispatchFeed
         ((float X, float Y, float Z) Origin, (float X, float Y, float Z) Angles) at = default,
         int? bearer = null,
         float? skip = null,
-        IReadOnlyList<(int Point, int Entity)>? points = null)
+        IReadOnlyList<(int Point, int Entity)>? points = null,
+        bool whoeverWatches = false)
     {
         Create(new SceneEffectDispatch(
             tick, -1, at.Origin, default, default, at.Angles, FromEntity, 0f, attachment, -1, 0, attach, -1, entity, 0)
@@ -278,8 +287,24 @@ public sealed class EffectDispatchFeed
             Standing = skip is not null,
             Skip = skip ?? 0f,
             Points = points,
+            WhoeverWatches = whoeverWatches,
         });
-        Run(entity, created: true, _created.Count - 1, system, tick);
+        int index = _created.Count - 1;
+        Run(entity, created: true, index, system, tick);
+
+        return index;
+    }
+
+    /// <summary>`ParticleProp()->StopEmission( pEffect )`: stops one effect the entity still runs.</summary>
+    /// <param name="entity">The entity's index.</param>
+    /// <param name="index">Its place in <see cref="Created"/>, as its creation answered.</param>
+    /// <param name="tick">The tick it stopped on.</param>
+    internal void StopCreated(int entity, int index, int tick)
+    {
+        if (_running.TryGetValue(entity, out List<(bool Created, int Index)>? running) && running.Remove((true, index)))
+        {
+            Stop((true, index), tick);
+        }
     }
 
     /// <summary>What <see cref="Orphan"/> was told of this frame and will be updated: one update, then it is over and gone.</summary>

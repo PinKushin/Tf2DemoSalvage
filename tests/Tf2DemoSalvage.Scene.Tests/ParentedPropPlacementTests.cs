@@ -259,6 +259,10 @@ public sealed class ParentedPropPlacementTests
                 // targets a player), the viewmodel's are drawn through `ViewmodelScene`, and the synthetic prop has no
                 // entity — null, "no flag changes the model", is the right answer at each.
                 nameof(SceneProp.Vision),
+
+                // **`ShieldFalloff`, what the bubble's proxy writes** (B991): only `ResistShields` makes one, and null, "no
+                // bubble", is the right answer at every other site.
+                nameof(SceneProp.ShieldFalloff),
             ],
             ignoreOrder: true,
             "a defaulted field on SceneProp is a claim every construction site makes silently. "

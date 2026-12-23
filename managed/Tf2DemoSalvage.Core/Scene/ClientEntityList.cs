@@ -193,6 +193,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// </summary>
     public Func<string, string?>? ClientConVars { get; init; }
 
+    /// <summary>`IsLocalPlayerUsingVisionFilterFlags( TF_VISION_FILTER_PYRO )` as the last frame's render left it; set by the host.</summary>
+    internal bool LocalPyrovision { get; set; }
+
     /// <summary>The entities whose `OnDataChanged` this frame runs, in <see cref="ProcessOnDataChangedEvents"/>'s order.</summary>
     /// <returns>The queued entities.</returns>
     public IEnumerable<ClientEntity> QueuedDataChanges()
@@ -398,6 +401,12 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // `CWeaponMedigun::UpdateOnRemove` and its destructor (`tf_weapon_medigun.cpp:459-483`, `:232-256`).
             entity.Medigun?.Removed(this);
             CritBoostRemoved(entity);
+            if (entity.IsPlayer)
+            {
+                // `C_TFPlayer::UpdateOnRemove` → `RemoveAllCond` (`c_tf_player.cpp:4209-4212`).
+                Shields.Removed(this, entity);
+            }
+
             if (entity.Item is not null)
             {
                 // `CTFWearable::UnEquip` (`tf_item_wearable.cpp:758-771`).
@@ -482,6 +491,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.PrevTauntYaw = entity.TauntYaw;
             entity.PrevTauntItem = (entity.ActiveTauntSlot, entity.TauntItemDefIndex);
             entity.OldObserving = entity.Observing;
+            entity.OldWaterLevel = entity.WaterLevel;
 
             // `CTFPlayerShared::OnPreDataChanged` (`tf_player_shared.cpp:1424`).
             entity.OldMovementStunParity = entity.MovementStunParity;
@@ -719,7 +729,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     }
 
     /// <summary>`CALL_ATTRIB_HOOK_INT` on a weapon from 0: its item's own, then its owner's list; 0 without an install.</summary>
-    private int WeaponAttribute(ClientEntity weapon, string attributeClass)
+    internal int WeaponAttribute(ClientEntity weapon, string attributeClass)
     {
         if (Install?.Invoke() is not { } install)
         {
@@ -734,6 +744,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
         return (int)MathF.Round(install.AttributeHook(attributeClass, 0f, sources), MidpointRounding.ToEven);
     }
+    /// <summary>`CONTROL_STUN_ANIM_TIME` (`tf_player_shared.h:202`).</summary>
+    internal const float ControlStunAnimTime = 1.5f;
+
     /// <summary>
     /// `CTFPlayerShared::OnDataChanged`'s stun half (`tf_player_shared.cpp:1440-1450`): when the parity moved, the fade and
     /// the end are stamped from this curtime, a control stun's end 1.5 s later (`CONTROL_STUN_ANIM_TIME`,
@@ -748,8 +761,6 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// </remarks>
     internal static void StunDataChanged(ClientEntity player, float curtime)
     {
-        const float ControlStunAnimTime = 1.5f;
-
         // Unsent is the zeroed entity's 0.
         if ((player.OldMovementStunParity ?? 0) == (player.MovementStunParity ?? 0))
         {
@@ -825,6 +836,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             player.Overheal.Update(player.Index, OverhealEffects.ShownTeam(player, now, sameTeam), FrameTick);
         }
 
+        player.ConditionParticles ??= new ConditionParticles();
+        player.ConditionParticles.DataChanged(this, player, was, landed, now, disguise != player.SharedDisguise, curtime);
+
+        Shields.DataChanged(this, player, was, now, disguise != player.SharedDisguise);
+
         player.CritGlow ??= new CritBoostGlow();
         player.CritGlow.DataChanged(
             new CritBoostUpdate(
@@ -897,6 +913,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>What the crit boosts left outside any player (<see cref="CritBoostGlow"/>), handed by the host.</summary>
     public CritBoostFeed CritBoosts { get; set; } = new();
+
+    /// <summary>The bubbles round players whom a resist keeps (B987), handed by the host.</summary>
+    public ResistShields Shields { get; set; } = new();
 
     /// <summary>Where an entity's `ParticleProp()` keeps what its animation events create (B963), handed by the host.</summary>
     internal EffectDispatchFeed Particles { get; set; } = new();

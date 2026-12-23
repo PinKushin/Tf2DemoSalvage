@@ -1492,8 +1492,15 @@ public static class PropModels
             ? (vertex.X, vertex.Y, vertex.Z)
             : posed.Skin(vertex.Bones, vertex.Weights, vertex.X, vertex.Y, vertex.Z);
 
-        // **The normal comes along now.** A static prop is lit by baked vertex colours and never needed it; an entity is
-        // lit from its leaf's ambient cube, which is evaluated against the surface normal.
+        // **The normal and the tangent turn with the frame** (B992), as the engine's skinning turns them with the vertex; left
+        // where the artist modelled them, a model whose bones turn in its animation was lit as if it did not.
+        (float nx, float ny, float nz) = skin
+            ? (vertex.NormalX, vertex.NormalY, vertex.NormalZ)
+            : posed.Turn(vertex.Bones, vertex.Weights, vertex.NormalX, vertex.NormalY, vertex.NormalZ);
+        (float tx, float ty, float tz) = skin
+            ? (vertex.Tangent.X, vertex.Tangent.Y, vertex.Tangent.Z)
+            : posed.Turn(vertex.Bones, vertex.Weights, vertex.Tangent.X, vertex.Tangent.Y, vertex.Tangent.Z);
+
         return new PropVertex(
             x, y, z, vertex.U, vertex.V, material,
 
@@ -1501,9 +1508,9 @@ public static class PropModels
             // beside it is family zero's answer, kept because it is the default for a placement that names no other
             // family and because everything downstream already batches on it.
             MaterialSlot: mesh.MaterialIndex,
-            NormalX: vertex.NormalX,
-            NormalY: vertex.NormalY,
-            NormalZ: vertex.NormalZ,
+            NormalX: nx,
+            NormalY: ny,
+            NormalZ: nz,
 
             // **Carried whether or not this model is skinned.** A baked model ignores them; a skinned one is moved by
             // them in the shader, and the decision between the two is made after the vertices are built.
@@ -1517,10 +1524,9 @@ public static class PropModels
             BodyPart: mesh.BodyPart,
             BodyModel: mesh.BodyModel,
 
-            // Unskinned, like the normal beside it: the shader turns both by one matrix.
-            TangentX: vertex.Tangent.X,
-            TangentY: vertex.Tangent.Y,
-            TangentZ: vertex.Tangent.Z,
+            TangentX: tx,
+            TangentY: ty,
+            TangentZ: tz,
             TangentW: vertex.Tangent.W,
             Eyeball: mesh.Eyeball);
     }

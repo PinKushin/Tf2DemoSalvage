@@ -81,7 +81,9 @@ public sealed class EntityModelProxyTests
         // coming from the brushwork all along and the entity path proves nothing.
         MapAssets without = LoadTheMap(entityModels: null);
 
+        // Nor the forced materials every load brings, whose übercharge pair runs a Sine (B994).
         bool timeDriven = without.Proxies
+            .Where((_, material) => !without.OverrideMaterials.Values.Contains(material))
             .SelectMany(list => list)
             .Any(proxy =>
                 proxy.Name.Equals("Sine", StringComparison.OrdinalIgnoreCase) ||

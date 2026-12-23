@@ -377,7 +377,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // w: 1 when the material is ALPHA TESTED and its alpha is a cut-out
             float4 bump;
 
-            // The colour the self-illuminated part is tinted by.
+            // The colour the self-illuminated part is tinted by. w: how this draw's cube is read (`CubeReading`): 0 as it is,
+            // 1 through the sRGB curve, 2 times 16.
             float4 selfIllumTint;
 
             // **The two texture coordinate transforms, two rows each.** Uploaded exactly as the
@@ -502,6 +503,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // buffer had to grow with it. The comment on `SetMaterial`'s length check records what
             // happened the last time only two of three did.
             float4 tintControl;
+
+            // **`$selfillumfresnelminmaxexp`, as the material states it or a proxy left it** (B991): xyz min, max, exponent.
+            // w: 0 without `$selfillumfresnel`, 1 with it, 2 with it beside a `$detail`, which only the skin shader allows.
+            float4 selfIllumFresnel;
         };
 
         // **Valve's overbright, for the fullbright substitute only.** The lightmap itself is now stored as its light
@@ -672,6 +677,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             return combine.y > 2.5f || (combine.y > 1.5f ? surfaceColours.y > 0.5f : combine.y > 0.5f);
         }
 
+        // `WantsSkinShader` while `mat_phong` is on; `mat_bumpmap 0` lowers combine.y at the bind.
+        bool SkinShades()
+        {
+            return combine.y > 1.5f && surfaceColours.y > 0.5f;
+        }
+
         // **Whether the engine lights this material per pixel** (B722). VertexLitGeneric takes the bump shaders for
         // `bHasBump || bHasDiffuseWarp` (vertexlitgeneric_dx9_helper.cpp:611, :692, :1306) and the skin shader for
         // `WantsSkinShader` while `mat_phong` is on (combine.y 2 or 3); both light in the pixel shader. Every other model
@@ -680,7 +691,21 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // vertexlit_and_unlit_generic_ps2x.fxc:344-348). bump.x is already 0 under `mat_bumpmap 0` (`SetMaterial`).
         bool LightsPerPixel()
         {
-            return bump.x > 0.5f || phongFresnel.w > 0.5f || (combine.y > 1.5f && surfaceColours.y > 0.5f);
+            return bump.x > 0.5f || phongFresnel.w > 0.5f || SkinShades();
+        }
+
+        // **Whether the glow is by the angle seen at** (B991): in the skin shader always (`skin_dx9_helper.cpp:246`), in the bump
+        // shader without a detail (`vertexlitgeneric_dx9_helper.cpp:467`), and never in the shader that has neither a bump
+        // map nor a warp, whose combo is none (`vertexlit_and_unlit_generic_ps2x.fxc`).
+        bool SelfIllumByFresnel()
+        {
+            return selfIllumFresnel.w > 0.5f && (SkinShades() || (selfIllumFresnel.w < 1.5f && LightsPerPixel()));
+        }
+
+        // `bHasDiffuseWarp && !bHasSelfIllumFresnel` in the bump shader (`vertexlitgeneric_dx9_helper.cpp:714`); the skin shader has both.
+        bool WarpsDiffuse()
+        {
+            return phongFresnel.w > 0.5f && (SkinShades() || !SelfIllumByFresnel());
         }
 
         // **`CosineTermInternal`'s N·L and its wrap** (common_vs_fxc.h:819-831): clamped at zero, or half-Lambert's
@@ -987,7 +1012,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
             // The same DiffuseTerm the sun takes, so a half-Lambert material shades both the same
             // way — Valve applies it inside DoLightInternal for every light, warp included.
-            bool warping = phongFresnel.w > 0.5f;
+            bool warping = WarpsDiffuse();
             float wrapped = saturate(towards * 0.5f + 0.5f);
 
             float falloff = HalfLambert()
@@ -1675,7 +1700,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                     //
                     // Changing a path that was correct for a year is D46: where this project's code
                     // diverges from Valve's, this project's code changes.
-                    bool warping = phongFresnel.w > 0.5f;
+                    bool warping = WarpsDiffuse();
 
                     float falloff = HalfLambert()
                         ? (warping ? wrapped : wrapped * wrapped)
@@ -1907,7 +1932,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             //
             // The pre-lighting combine needs no guard: the substitution happens after it and
             // overwrites the result.
-            if (mode >= 0 && surfaceColours.x < 0.5f)
+            //
+            // The generic shader does it before the glow (`vertexlit_and_unlit_generic_ps2x.fxc:425-443`) and the skin shader after
+            // (`skin_ps20b.fxc:330-348`), so there a burning player's flames show on a surface that glows (B991 review).
+            if (mode >= 0 && surfaceColours.x < 0.5f && !SkinShades())
             {
                 lit = CombineDetailAfterLighting(lit, detailColour, mode, detail.y);
             }
@@ -1931,7 +1959,25 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // easy to lose: the mask is sampled on the BASE coordinates rather than a set of its
             // own, and it is a full RGB rather than one channel — a mask can tint which parts glow
             // per channel, so collapsing it to a scalar would be a different effect.
-            if (bump.z > 0.5f && surfaceColours.x < 0.5f)
+            if (bump.z > 0.5f && surfaceColours.x < 0.5f && SelfIllumByFresnel())
+            {
+                // **`$selfillumfresnel`: the glow by the angle seen at, on the vertex normal and not the bumped one**
+                // (`skin_ps20b.fxc:331-343`, `vertexlit_and_unlit_generic_bump_ps2x.fxc:252-259`, B991):
+                //
+                //   fresnel = pow( saturate( dot( vertexNormal, eyeDir ) ), exp ) * ( 1 - min / max ) + min / max;
+                //   diffuse = lerp( diffuse, tint * albedo * max, baseColor.a * saturate( fresnel ) );
+                //
+                // the constants from `skin_dx9_helper.cpp:755-768`. The mask texture is not read, and a tint below zero, which the
+                // resist bubble rests at, takes the lit color away: the skin shader ends at `max( 0, … )`, and the other leaves it
+                // to the target. The alpha is the base texture's own, before `$alpha` or a fade.
+                float bias = selfIllumFresnel.y != 0.0f ? selfIllumFresnel.x / selfIllumFresnel.y : 0.0f;
+                float facing = saturate(dot(normalize(input.nrm), normalize(eyePosition.xyz - input.wpos)));
+                float fresnel = pow(facing, selfIllumFresnel.z) * (1.0f - bias) + bias;
+
+                lit = lerp(lit, selfIllumTint.rgb * albedo.rgb * selfIllumFresnel.y, first.a * saturate(fresnel));
+                lit = SkinShades() ? max(0.0f, lit) : lit;
+            }
+            else if (bump.z > 0.5f && surfaceColours.x < 0.5f)
             {
                 float3 illumMask = lerp(
                     albedo.aaa,
@@ -1939,6 +1985,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                     phongTint.w);
 
                 lit = lerp(lit, selfIllumTint.rgb * albedo.rgb, illumMask);
+                lit = SkinShades() ? max(0.0f, lit) : lit;
             }
             else if (envmapControl.z > 3.5f && surfaceColours.x < 0.5f)
             {
@@ -1951,6 +1998,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 float glow = 8.0f * envmapMaskMap.Sample(wrapSampler, input.uv).a;
 
                 lit = max(0.0f, 1.0f - glow) * lit + glow * selfIllumTint.rgb * albedo.rgb;
+            }
+
+            if (mode >= 0 && surfaceColours.x < 0.5f && SkinShades())
+            {
+                lit = CombineDetailAfterLighting(lit, detailColour, mode, detail.y);
             }
 
             // **The specular highlight, added like the reflection and for the same reason.** Valve's
@@ -2154,6 +2206,17 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 float3 reflection = (2.0f * dot(envmapNormal, toEye) * envmapNormal) - (dot(envmapNormal, envmapNormal) * toEye);
 
                 float3 specular = envMap.Sample(wrapSampler, reflection).rgb;
+
+                // **`ENV_MAP_SCALE` and the sampler's sRGB read, for an 8-bit cube** (B993, `CubeReading`). A half-float bake is
+                // light as it stands: TF2 stores it over 16 in integer HDR and the scale gives it back.
+                if (selfIllumTint.w > 1.5f)
+                {
+                    specular *= 16.0f;
+                }
+                else if (selfIllumTint.w > 0.5f)
+                {
+                    specular = specular <= 0.04045f ? specular / 12.92f : pow((specular + 0.055f) / 1.055f, 2.4f);
+                }
 
                 // **The mask comes FIRST, before the tint and therefore before contrast.** Both of
                 // Valve's shaders order it `specularLighting *= specularFactor` and only then the
@@ -3006,6 +3069,13 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             return _errorTexture;
         }
 
+        // `BindTexture( SHADER_SAMPLER3, info.m_nBumpmap, info.m_nBumpFrame )`, on the frame the proxies left (B991).
+        if (material < _bumpAnimation.Count && _bumpAnimation[material] is { } path &&
+            _detailAnimations.TryGetValue(path, out ComPtr<ID3D11ShaderResourceView>[]? frames) && frames.Length > 0)
+        {
+            return frames[_boundFrames.Bump % frames.Length];
+        }
+
         return material < _bumps.Count && _bumps[material].Handle is not null ? _bumps[material] : _white;
     }
 
@@ -3135,7 +3205,13 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// Published here rather than returned because `SetMaterial` already runs the chain and the
     /// binds happen around it; the alternative was running the chain twice.
     /// </remarks>
-    private (int Base, int Detail) _boundFrames;
+    private (int Base, int Detail, int Bump) _boundFrames;
+
+    /// <summary>The path each material's <c>$bumpmap</c> plays, frames in <c>_detailAnimations</c>; null for a still one (B991).</summary>
+    private readonly List<string?> _bumpAnimation = [];
+
+    /// <summary>Each material's shader and whether it is the skin shader's, which decide the space of a proxy's <c>$envmaptint</c> (B904).</summary>
+    private readonly List<(string Shader, bool IsSkin)> _reflectsAs = [];
 
     /// <summary>Each material's <c>$color</c> alone, which <c>$color2</c> multiplies against.</summary>
     private readonly List<(float Red, float Green, float Blue)> _colourFactors = [];
@@ -4131,6 +4207,15 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             }
         }
 
+        // A bump map's frames are raw, as its still is (B991).
+        foreach (MapBump? bump in assets.Bumps)
+        {
+            if (bump?.Animation is { } played)
+            {
+                detailSrgb.TryAdd(played, SamplerSrgb.ReadsAsSrgb(MaterialSampler.Bump));
+            }
+        }
+
         foreach ((string path, IReadOnlyList<MapTexture> frames) in assets.AnimatedDetails)
         {
             // A late model's materials may name a file the level did not; one the device holds already stays.
@@ -4286,7 +4371,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // A face material (B725): its cornea raw, its occlusion map and Eyes' iris through the sRGB curve.
             if (texture is { Eye: { } eye })
             {
-                UploadEye(device, context, index, eye, index < assets.Cubemaps.Count ? assets.Cubemaps[index] : null);
+                UploadEye(device, context, index, eye);
             }
 
             if (index < assets.NeedsFrameBuffer.Count && assets.NeedsFrameBuffer[index])
@@ -4443,6 +4528,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 : default);
             // **Not sRGB**: an ssbump texel is three light weights and a normal map is a direction (SamplerSrgb).
             _bumps.Add(bump is { } mapped ? Upload(device, context, mapped.Texture, SamplerSrgb.ReadsAsSrgb(MaterialSampler.Bump)) : default);
+            _bumpAnimation.Add(bump?.Animation);
 
             // **`$bumpmap2`** (B514): raw like the first, and only where there is a first — `hasBump2 = hasBump && …`.
             MapTexture? bump2 = bump is not null && index < assets.Bumps2.Count ? assets.Bumps2[index] : null;
@@ -4471,6 +4557,13 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             float glowRed = glow?.Red ?? 1f;
             float glowGreen = glow?.Green ?? 1f;
             float glowBlue = glow?.Blue ?? 1f;
+            (float Min, float Max, float Exponent) glowRange = surface?.SelfIllumFresnel ?? (0f, 1f, 1f);
+            float glowByAngle = (surface?.SelfIllumFresnel, detail) switch
+            {
+                (null, _) => 0f,
+                (_, null) => 1f,
+                _ => 2f,
+            };
 
             // **Alpha testing is a material property, which is what the engine treats it as.**
             // A material keeps its alpha channel when it is transparent or self-illuminated; only
@@ -4552,6 +4645,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             float unlit = UnlitDiffuseOf(surface, shader);
 
             _convertsModulation.Add(ModelMaterialShading.ConvertsModulation(shader));
+            _reflectsAs.Add((shader, surface is { IsSkinShader: true }));
 
             // **The material's own $color and $alpha, which is the rest value of the same slot a
             // proxy animates.** White and opaque for a material naming neither, which is the great
@@ -4587,6 +4681,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             if (local is not null)
             {
                 _usesLocalCubemap.Add(index);
+            }
+
+            if (reflection is { } own && IsByteCube(own.Faces))
+            {
+                _ownByteCubes.Add(index);
             }
 
             (float Red, float Green, float Blue) envmapTint = shading?.Tint ?? (1f, 1f, 1f);
@@ -4864,7 +4963,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                     isSelfShadowing,
                     hasGlow,
                     alphaTested,
-                    glowRed, glowGreen, glowBlue, 1f,
+                    glowRed, glowGreen, glowBlue, 0f,
 
                     // The two texture transforms and the modulation colour, at rest. A material
                     // whose proxies move them has them overwritten per frame by SetMaterial; these
@@ -4916,6 +5015,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                     // tintControl: `$blendtintbybasealpha` and `$blendtintcoloroverbase` (B331), the fog mode and the
                     // tone-map type (B635).
                     tintByBaseAlpha, tintOverBase, fogMode, toneMapScaleNone,
+
+                    glowRange.Min, glowRange.Max, glowRange.Exponent, glowByAngle,
                 ]
                 :
                 [
@@ -4925,7 +5026,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                     isSelfShadowing,
                     hasGlow,
                     alphaTested,
-                    glowRed, glowGreen, glowBlue, 1f,
+                    glowRed, glowGreen, glowBlue, 0f,
 
                     // The two texture transforms and the modulation colour, at rest. A material
                     // whose proxies move them has them overwritten per frame by SetMaterial; these
@@ -4977,6 +5078,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                     // tintControl: `$blendtintbybasealpha` and `$blendtintcoloroverbase` (B331), the fog mode and the
                     // tone-map type (B635).
                     tintByBaseAlpha, tintOverBase, fogMode, toneMapScaleNone,
+
+                    glowRange.Min, glowRange.Max, glowRange.Exponent, glowByAngle,
                 ]);
         }
 
@@ -5442,9 +5545,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                     ? _details[batch.MaterialIndex]
                     : _white;
 
-            ComPtr<ID3D11ShaderResourceView> bump = BumpOf(batch.MaterialIndex);
-
             SetMaterial(context, batch.MaterialIndex, batch.Category);
+
+            ComPtr<ID3D11ShaderResourceView> bump = BumpOf(batch.MaterialIndex);
 
             // **After the chain has run, because the chain is what writes the frame** (B343).
             texture = AnimationFrame(batch.MaterialIndex, texture);
@@ -5698,7 +5801,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         0f, 0f, -1f, 0f,
         1f, 1f, 1f, 1f,
         0f, 0f, 0f, 0f,
-        1f, 1f, 1f, 1f,
+        1f, 1f, 1f, 0f,
 
         // baseTransform0, baseTransform1, secondTransform0, secondTransform1: identity.
         1f, 0f, 0f, 0f,
@@ -5753,6 +5856,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // tintControl: no `$blendtintbybasealpha`, so the modulation multiplies across the whole
         // surface — the branch every material but TF2's tintable items takes (B331).
         0f, 0f, 0f, 0f,
+
+        // selfIllumFresnel: the declared 0, 1, 1, and w = 0 for no `$selfillumfresnel` (B991).
+        0f, 1f, 1f, 0f,
     ];
 
     /// <summary>The model matrix for geometry already in world space.</summary>
@@ -6278,6 +6384,32 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// shader — and a silent disagreement between the two is a material borrowing another's scroll.
     /// </remarks>
     private const int SelfIllumTintRed = 12;
+    private const int CubeReadingSlot = 15;
+
+    /// <summary>How a shader but EyeRefract reads a cube, <c>selfIllumTint.w</c> (B993).</summary>
+    /// <param name="isByte">Whether the cube is 8-bit (<see cref="IsByteCube"/>).</param>
+    /// <param name="hdr">The map's HDR type.</param>
+    /// <returns>0 for the texel as it is, 1 for the sRGB curve, 2 for 16 times the texel.</returns>
+    /// <remarks>
+    /// `EnableSRGBRead` on the cube's sampler is for `HDR_TYPE_NONE` alone (`skin_dx9_helper.cpp:350-353`,
+    /// `vertexlitgeneric_dx9_helper.cpp:589-592`, `lightmappedgeneric_dx9_helper.cpp:443-446`), and `ENV_MAP_SCALE` is 16 in integer
+    /// HDR (finding 76). So an 8-bit `.hdr` file holds light over 16, and a cube with no `.hdr` file draws far too bright there: TF2
+    /// loads it unconverted, warning "This really should have a HDR version" (materialsystem.dll `0x18003acf0`).
+    /// </remarks>
+    internal static float CubeReading(bool isByte, Content.Bsp.HdrType hdr)
+    {
+        if (!isByte)
+        {
+            return 0f;
+        }
+
+        return hdr switch
+        {
+            Content.Bsp.HdrType.None => 1f,
+            Content.Bsp.HdrType.IntegerHdr => 2f,
+            _ => 0f,
+        };
+    }
     private const int BaseTransformRow0 = 16;
     private const int BaseTransformRow1 = 20;
     private const int SecondTransformRow0 = 24;
@@ -6295,8 +6427,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// Seventeenth float4 of eighteen, counted from the shader's own struct: four uninterpreted,
     /// four transform rows, modulation, combine, two envmap, three phong, rim, category, tint.
     /// </remarks>
-    private const int CategoryColourRed = 64;
+    private const int CategoryColourRed = SelfIllumFresnelMin - 8;
     private const int ModulationAlpha = 35;
+    private const int PhongTintRed = 56;
+
+    /// <summary>Where <c>selfIllumFresnel</c>, the struct's last float4, starts: min, max, exponent (B991).</summary>
+    private const int SelfIllumFresnelMin = 72;
 
     /// <summary>Runs a material's proxies for the current playback time.</summary>
     /// <param name="contents">The material's constants, already copied.</param>
@@ -6319,6 +6455,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// hit, which is a multiply by one.
     /// </param>
     /// <param name="glow">The crit, hype or buff multiplier for this entity, for <c>ModelGlowColor</c> (B903); white for none.</param>
+    /// <param name="conditions">What <c>InvulnLevel</c> and <c>ShieldFalloff</c> write for this entity (B991); null for both at 1.</param>
     /// <remarks>
     /// **In order, because last wins.** Two proxies writing the same variable is legal and the
     /// engine resolves it by running them in the order the file lists them.
@@ -6335,7 +6472,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         (float Red, float Green, float Blue)? paint,
         float burn,
         (float Red, float Green, float Blue) urine,
-        (float Red, float Green, float Blue) glow)
+        (float Red, float Green, float Blue) glow,
+        ConditionProxies? conditions)
     {
         // **A material variable table, because TF2's paint chain writes one proxy's output into
         // another's input** (B330). `ItemTintColor` produces `$colortint_tmp` and
@@ -6431,6 +6569,18 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                     Publish(contents, variables, glowing, glow, materialIndex);
                 }
             }
+            else if (proxy.Name.Equals("InvulnLevel", StringComparison.OrdinalIgnoreCase))
+            {
+                PublishResult(contents, variables, proxy, conditions?.InvulnLevel ?? 1f, materialIndex);
+            }
+            else if (proxy.Name.Equals("ShieldFalloff", StringComparison.OrdinalIgnoreCase))
+            {
+                PublishResult(contents, variables, proxy, conditions?.ShieldFalloff ?? 1f, materialIndex);
+            }
+            else if (proxy.Name.Equals("LessOrEqual", StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyLessOrEqual(contents, variables, proxy, materialIndex);
+            }
             else if (Arithmetic(proxy.Name) is { } operation)
             {
                 ApplyArithmetic(contents, variables, proxy, operation, materialIndex);
@@ -6443,8 +6593,53 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         // **The frame variables the chain produced, read once at the end** (B343). Whichever proxy
         // wrote them — `AnimatedTexture` on most materials, `Subtract` and `Clamp` on the ten that
-        // compute a frame themselves — the bind reads the same two variables the engine reads.
-        _boundFrames = (FrameOf(variables, "$frame"), FrameOf(variables, "$detailframe"));
+        // compute a frame themselves — the bind reads the same variables the engine reads.
+        _boundFrames = (FrameOf(variables, "$frame"), FrameOf(variables, "$detailframe"), FrameOf(variables, "$bumpframe"));
+    }
+
+    /// <summary>A value every component of a proxy's result takes.</summary>
+    private void PublishResult(
+        float[] contents, Dictionary<string, (float Red, float Green, float Blue)> variables, MaterialProxy proxy, float value, int materialIndex)
+    {
+        if (proxy.Argument("resultVar") is { Length: > 0 } result)
+        {
+            Publish(contents, variables, result, (value, value, value), materialIndex);
+        }
+    }
+
+    /// <summary><c>CLessOrEqualProxy</c> (`mathproxy.cpp:870-950`, B991): one variable or another, by two compared.</summary>
+    private void ApplyLessOrEqual(
+        float[] contents, Dictionary<string, (float Red, float Green, float Blue)> variables, MaterialProxy proxy, int materialIndex)
+    {
+        // A source the material does not declare fails `Init`, and the proxy never runs.
+        if (Read(variables, proxy.Argument("srcVar1") ?? string.Empty) is not { } first ||
+            Read(variables, proxy.Argument("srcVar2") ?? string.Empty) is not { } second ||
+            Read(variables, proxy.Argument("lessEqualVar") ?? string.Empty) is not { } less ||
+            Read(variables, proxy.Argument("greaterVar") ?? string.Empty) is not { } greater ||
+            proxy.Argument("resultVar") is not { Length: > 0 } result)
+        {
+            return;
+        }
+
+        Publish(contents, variables, result, first.Red <= second.Red ? less : greater, materialIndex);
+    }
+
+    /// <summary><c>CFloatInput</c>: a number, or the variable an argument names (`functionproxy.cpp`, B991).</summary>
+    /// <param name="variables">The table.</param>
+    /// <param name="argument">What the VMT wrote, or null for the default.</param>
+    /// <param name="fallback">The default.</param>
+    /// <returns>The value; null for a variable the material does not declare, which fails the proxy's `Init`.</returns>
+    private static float? FloatInput(
+        Dictionary<string, (float Red, float Green, float Blue)> variables, string? argument, float fallback)
+    {
+        if (argument is null)
+        {
+            return fallback;
+        }
+
+        float number = MaterialProxies.Number(argument, float.NaN);
+
+        return float.IsNaN(number) ? Read(variables, argument)?.Red : number;
     }
 
     /// <summary>One frame variable, truncated as an integer variable is (B343).</summary>
@@ -6530,6 +6725,15 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 _detailAnimation[materialIndex].Path is { } path &&
                 _detailAnimations.TryGetValue(path, out ComPtr<ID3D11ShaderResourceView>[]? detail)
                     ? detail.Length
+                    : 0;
+        }
+
+        if (string.Equals(variable, "$bumpmap", StringComparison.OrdinalIgnoreCase))
+        {
+            return materialIndex >= 0 && materialIndex < _bumpAnimation.Count &&
+                _bumpAnimation[materialIndex] is { } path &&
+                _detailAnimations.TryGetValue(path, out ComPtr<ID3D11ShaderResourceView>[]? bump)
+                    ? bump.Length
                     : 0;
         }
 
@@ -6619,20 +6823,14 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     {
         if (proxy.Argument("srcVar1") is not { Length: > 0 } source ||
             proxy.Argument("resultVar") is not { Length: > 0 } result ||
-            Read(variables, source) is not { } value)
+            Read(variables, source) is not { } value ||
+            FloatInput(variables, proxy.Argument("min"), 0f) is not { } least ||
+            FloatInput(variables, proxy.Argument("max"), 1f) is not { } most)
         {
             return;
         }
 
-        Publish(
-            contents,
-            variables,
-            result,
-            MaterialProxies.Clamp(
-                value,
-                MaterialProxies.Number(proxy.Argument("min"), 0f),
-                MaterialProxies.Number(proxy.Argument("max"), 1f)),
-            materialIndex);
+        Publish(contents, variables, result, MaterialProxies.Clamp(value, least, most), materialIndex);
     }
 
     /// <summary>One of a proxy's sources, or null when the material declares no such variable.</summary>
@@ -6664,7 +6862,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <param name="value">What it computed.</param>
     /// <param name="materialIndex">Which material, for the colour factor.</param>
     /// <remarks>
-    /// **<c>$color</c>, <c>$color2</c>, <c>$alpha</c> and <c>$selfillumtint</c> reach shader constants here**; the other
+    /// **<c>$color</c>, <c>$color2</c>, <c>$alpha</c>, <c>$selfillumtint</c> and the four of B904 reach shader constants here**; the other
     /// outputs this method sees are intermediates that another proxy reads, which is why the table exists.
     ///
     /// **Either colour is multiplied by the other as it stands**, since the constant is their product and a proxy replaces one.
@@ -6723,6 +6921,51 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         if (result.Equals("$alpha", StringComparison.OrdinalIgnoreCase))
         {
             contents[ModulationAlpha] = value.Red;
+            return;
+        }
+
+        // Min, max and exponent, one component at a time as the übercharge skins write them (B904).
+        if (result.Equals("$selfillumfresnelminmaxexp", StringComparison.OrdinalIgnoreCase))
+        {
+            if (component is >= 0 and < 3)
+            {
+                contents[SelfIllumFresnelMin + component] = MaterialProxies.ReadComponent(value, component).Red;
+            }
+            else if (component < 0)
+            {
+                (contents[SelfIllumFresnelMin], contents[SelfIllumFresnelMin + 1], contents[SelfIllumFresnelMin + 2]) = value;
+            }
+
+            return;
+        }
+
+        if (result.Equals("$phongboost", StringComparison.OrdinalIgnoreCase))
+        {
+            contents[PhongSlot - 1] = value.Red;
+            return;
+        }
+
+        // All zeros is no tint: the exponent map's where there is one to ask, else white (`skin_dx9_helper.cpp:864-876`).
+        if (result.Equals("$phongtint", StringComparison.OrdinalIgnoreCase))
+        {
+            if (value is not (0f, 0f, 0f))
+            {
+                (contents[PhongTintRed], contents[PhongTintRed + 1], contents[PhongTintRed + 2]) = value;
+            }
+            else if (contents[PhongTintRed] >= 0f)
+            {
+                (contents[PhongTintRed], contents[PhongTintRed + 1], contents[PhongTintRed + 2]) = (1f, 1f, 1f);
+            }
+
+            return;
+        }
+
+        if (result.Equals("$envmaptint", StringComparison.OrdinalIgnoreCase) && materialIndex >= 0 && materialIndex < _reflectsAs.Count)
+        {
+            (string shader, bool isSkin) = _reflectsAs[materialIndex];
+
+            (contents[EnvmapSlot], contents[EnvmapSlot + 1], contents[EnvmapSlot + 2]) =
+                ModelMaterialShading.EnvMapTint(shader, isSkin && !SkinOffAtBind, value);
             return;
         }
 
@@ -7010,11 +7253,15 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             return;
         }
 
-        float value = MaterialProxies.Sine(
-            Seconds - MaterialProxies.Number(proxy.Argument("timeOffset"), 0f),
-            MaterialProxies.Number(proxy.Argument("sinePeriod"), 1f),
-            MaterialProxies.Number(proxy.Argument("sineMin"), 0f),
-            MaterialProxies.Number(proxy.Argument("sineMax"), 1f));
+        if (FloatInput(variables, proxy.Argument("timeOffset"), 0f) is not { } offset ||
+            FloatInput(variables, proxy.Argument("sinePeriod"), 1f) is not { } period ||
+            FloatInput(variables, proxy.Argument("sineMin"), 0f) is not { } least ||
+            FloatInput(variables, proxy.Argument("sineMax"), 1f) is not { } most)
+        {
+            return;
+        }
+
+        float value = MaterialProxies.Sine(Seconds - offset, period, least, most);
 
         // `CResultProxy::SetFloatResult` (functionproxy.cpp:141-160): every component of a vector, or the one named.
         Publish(contents, variables, result, (value, value, value), materialIndex);
@@ -7096,7 +7343,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         (float Red, float Green, float Blue)? urine = null,
         float alpha = 1f,
         (float Red, float Green, float Blue)? glow = null,
-        (float Red, float Green, float Blue)? modulate = null)
+        (float Red, float Green, float Blue)? modulate = null,
+        ConditionProxies? conditions = null,
+        bool? byteCube = null)
     {
         SubmitSpans.Restart();
 
@@ -7284,6 +7533,14 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             contents[EnvmapPresenceSlot] = 0f;
         }
 
+        float cubeReading = CubeReading(byteCube ?? _ownByteCubes.Contains(materialIndex), HdrType);
+
+        if (cubeReading > 0f && contents[EnvmapPresenceSlot] > 0.5f)
+        {
+            contents = Scratch(contents);
+            contents[CubeReadingSlot] = cubeReading;
+        }
+
         // Bound only for a draw that reads it (presence 2): the shader samples t20 nowhere else, so a stale view in the slot
         // is never read, and the 122 shipped materials that sample one are all that pay the call.
         if (contents[EnvmapPresenceSlot] > 1.5f && materialIndex >= 0 && materialIndex < _envmapMasks.Count)
@@ -7334,7 +7591,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 // **White, not the default triple.** An unset multiplier of (0,0,0) would draw
                 // every player black — the neutral-default trap `_white` already sprang once.
                 urine ?? (1f, 1f, 1f),
-                glow ?? (1f, 1f, 1f));
+                glow ?? (1f, 1f, 1f),
+                conditions);
         }
 
         // **`SetModulationPixelShaderDynamicState_LinearColorSpace`** (B514, `BaseVSShader.cpp:652-661`): a model
@@ -7384,11 +7642,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         //
         // Cheap, and it is a comparison against the one array that IS the struct's shape rather
         // than a second hardcoded number that could drift the same way.
-        if (CategoryColourRed + 4 != NoDetail.Length - 4)
+        if (SelfIllumFresnelMin + 4 != NoDetail.Length)
         {
             throw new InvalidOperationException(
-                $"categoryColour is declared at float {CategoryColourRed} of {NoDetail.Length}, "
-                + "which is no longer the float4 before the last; the shader struct has changed "
+                $"categoryColour is declared at float {CategoryColourRed} and selfIllumFresnel at {SelfIllumFresnelMin} of {NoDetail.Length}, "
+                + "which are no longer the third float4 from the end and the last; the shader struct has changed "
                 + "and the named offsets have not");
         }
 
@@ -8695,6 +8953,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         _animationRates.Clear();
         _detailAnimations.Clear();
         _detailAnimation.Clear();
+        _bumpAnimation.Clear();
+        _reflectsAs.Clear();
         _colourFactors.Clear();
         _secondColourFactors.Clear();
         _sortedTranslucent = [];
@@ -9273,6 +9533,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <param name="weaponSkin">The entity's war paint, which a <c>WeaponSkin</c> material binds as its base, or null (B754).</param>
     /// <param name="alpha">`render->SetBlend`'s: the entity's `GetFxBlend() / 255` (B973).</param>
     /// <param name="modulate">`render->SetColorModulation`'s: the entity's own color, or null for white (B974).</param>
+    /// <param name="conditions">What <c>InvulnLevel</c> and <c>ShieldFalloff</c> write for this ENTITY (B991), or null for both at 1.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// **One matrix and one draw per entity, which is the engine's shape.** The vertices were
@@ -9312,7 +9573,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         MouthShading? mouth = null,
         WeaponSkin? weaponSkin = null,
         float alpha = 1f,
-        (float Red, float Green, float Blue)? modulate = null)
+        (float Red, float Green, float Blue)? modulate = null,
+        ConditionProxies? conditions = null)
     {
         SubmitSpans.Restart();
         ArgumentNullException.ThrowIfNull(matrix);
@@ -9655,8 +9917,6 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                     ? _details[material]
                     : _white;
 
-            ComPtr<ID3D11ShaderResourceView> bump = BumpOf(material);
-
             // **The reflection, which this path never bound at all.** t5 was set only by the world
             // pass, so a model material with a cubemap raised the shader's "there is one" flag and
             // then sampled whatever texture the last brush face happened to leave in the slot.
@@ -9679,7 +9939,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             else if (material >= 0 && material < _cubemaps.Count)
             {
                 reflection = _cubemaps[material];
-                reflectionByte = _eyeByteCubes.Contains(material);
+                reflectionByte = _ownByteCubes.Contains(material);
             }
 
             // **Which material each batch of a model actually DRAWS with, said once per model**
@@ -9758,7 +10018,6 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             context.PSSetShaderResources(0, 1, ref texture);
             context.PSSetShaderResources(2, 1, ref second);
             context.PSSetShaderResources(3, 1, ref detail);
-            context.PSSetShaderResources(4, 1, ref bump);
             context.PSSetShaderResources(5, 1, ref reflection);
 
             // Bound unconditionally, including the null handle, so a material with no ramp cannot
@@ -9798,7 +10057,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // A model's own batches carry their category too — `Prop`, or `Missing` where the
             // material did not resolve. A brush entity adds its class colour on top (B219).
             SubmitSpans.Lap(SubmitSpan.BatchState);
-            SetMaterial(context, material, batch.Category, tint, paint, burn, urine, modulated, glow, writes ? color : null);
+            SetMaterial(context, material, batch.Category, tint, paint, burn, urine, modulated, glow, writes ? color : null, conditions, reflectionByte);
+
+            ComPtr<ID3D11ShaderResourceView> bump = BumpOf(material);
+            context.PSSetShaderResources(4, 1, ref bump);
 
             // **The frame after the chain has run, because the chain is what writes `$frame`** (B343; B788 review 3: read
             // before it, the frame was the previous draw's). The frame of the material DRAWN — a skin's swap, a forced one or

@@ -137,6 +137,24 @@ public sealed class StudioAnimationTests
         skeleton.Skin((0, 0, 0), (0f, 0f, 0f), 3f, 4f, 5f).ShouldBe((3f, 4f, 5f));
     }
 
+    /// <summary>A bone a quarter turned about Z and moved takes a direction round with it and leaves it where it starts (B992).</summary>
+    [Test]
+    public void Turn_ATurnedAndMovedBone_TurnsADirectionAlone()
+    {
+        float half = MathF.Sqrt(0.5f);
+        StudioSkeleton skeleton = StudioBones.RestPose(
+        [
+            new StudioBone("root", -1, (10f, 20f, 30f), (0f, 0f, half, half), (float[])[1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f]),
+        ]);
+
+        (float x, float y, float z) = skeleton.Turn((0, 0, 0), (1f, 0f, 0f), 1f, 0f, 0.5f);
+
+        x.ShouldBe(0f, 1e-5f);
+        y.ShouldBe(1f, 1e-5f);
+        z.ShouldBe(0.5f, 1e-5f);
+        skeleton.Skin((0, 0, 0), (1f, 0f, 0f), 1f, 0f, 0.5f).X.ShouldBe(10f, 1e-5f);
+    }
+
     [Test]
     public void Skin_AnEmptySkeleton_LeavesEveryVertexAlone()
     {
