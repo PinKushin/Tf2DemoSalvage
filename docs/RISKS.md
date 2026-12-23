@@ -50646,6 +50646,19 @@ All *read* from the SDK.
   (c_baseentity.cpp:3640) serves every studio model; ours serves players and static props. A building drops its decals when
   healed to full (c_baseobject.cpp:252). The client's own bullets also pass through every entity that is not a player or a
   brush, so half of this is the trace.
+  **What the client's bullet meets, read 2026-12-22** (engine.dll of the September build, disassembled; SDK):
+  - *Which entities.* `CTraceFilterSimple( shooter, COLLISION_GROUP_NONE )` (util_shared.cpp:288-314): all that are solid but
+    the shooter and what he owns or is owned by (:212-235), `COLLISION_GROUP_DEBRIS` (baseentity_shared.cpp:619-627), and the
+    groups `CTFGameRules::ShouldCollide` refuses against none (tf_gamerules.cpp:18000, gamerules.cpp:676): respawn rooms,
+    door blockers, in a vehicle. So rockets, stickies and dropped weapons stop a bullet wherever their networked
+    `m_Collision` is solid; a hand-made list of classes would be wrong.
+  - *How one is hit.* `ClipRayToCollideable` (`0x18018f510`): a line with `CONTENTS_HITBOX` against a studio model is decided by
+    `ClipRayToHitboxes` (`0x180190a40`). A miss there is a miss, whatever the box or the vcollide said. A hit is the hitboxes'
+    trace, except on `SOLID_VPHYSICS`: the vcollide's own trace stands and takes the hitbox's contents, number and surface,
+    so both must be hit. `SOLID_CUSTOM` and `FSOLID_CUSTOMRAYTEST` go to `TestCollision`.
+  - *Its surface* is the struck hitbox's bone's `pszSurfaceProp`, flag `SURF_HITBOX` (c_baseanimating.cpp:5231-5237).
+  - *Then* `UTIL_ImpactTrace` for one not on the shooter's team (tf_player_shared.cpp:10524), so `ImpactCallback` gives it a
+    decal, the material's effect and the impact sound. Ours gives all three to the wall behind.
 - **A decal event on such an entity or on a static prop is dropped**, and so is a player's spray (`C_TEPlayerDecal`).
 - **An invulnerable player plays the `Ricochet` effect** where a bullet would have marked him (`C_TFPlayer::AddDecal`,
   c_tf_player.cpp:7883-7927). Ours refuses the decal and draws nothing.
