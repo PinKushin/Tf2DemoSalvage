@@ -397,7 +397,8 @@ public sealed class SpecularAndEnvMapMaskRenderTests
             return;
         }
 
-        MapEnvmapShading water = Plain with { Fresnel = 0f, MaskedByNormalMapAlpha = true, LightmappedNormalMapAlpha = true };
+        // Tinted by 4: an 8-bit cube is read through the sRGB curve (B993), so its light alone is too little for a step of the target.
+        MapEnvmapShading water = Plain with { Tint = (4f, 4f, 4f), Fresnel = 0f, MaskedByNormalMapAlpha = true, LightmappedNormalMapAlpha = true };
         (float X, float Y, float Z) eye = (424.264f, -424.264f, 0f);
 
         (int R, int G, int B) none = DrawCheckerFace(target, Plain with { Tint = (0f, 0f, 0f) }, (0f, -1f, 0f), bump: false, bumped: true, eye, 135f);
