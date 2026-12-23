@@ -50700,11 +50700,17 @@ the ragdoll from the bones of that frame and calls `StartFadeOut` again (c_tf_pl
 either: no code asks when a corpse's death sequence ends. About 1 corpse in 100 plays one (B316). *Not read here*: what ours
 does on screen when the animation is over.
 
-## B977 — a texture in a format `VtfFormat` does not name is drawn as the error texture (2026-12-23) — OPEN
+## B977 — a texture in a format `VtfFormat` does not name is drawn as the error texture (2026-12-23) — FIXED (branch `fix/b977-vtf-formats`)
 
 Found measuring B976: *"VTF pixel format 1 is not supported"*, ABGR8888, on 45 overlays of 13 materials in the installed maps'
-own pakfiles (`overlay-vertex-alpha`). The game's own materials name 12 textures of format 1, 15 of 16 and 2 of 22
-(`additive-census`). The engine reads every format of `imageformat.h`.
+own pakfiles (`overlay-vertex-alpha`). The engine reads every format of `imageformat.h`.
+
+- *Measured* (the `vtf-formats` probe, every texture of the game and its installed maps): ABGR8888 on 78, I8 on 16, BGRX8888
+  on 10 (the low-dynamic-range `sky_day01_08` and `sky_day03_01`), A8 and BGR565 on 1 each. All five are read now.
+- The byte orders are the formats' names, as `imageformat.h` lays out the ones it gives a struct; *observed*, a decoded
+  ABGR8888 map photograph and a BGRX8888 sky face have right colors. *Interpolated:* A8's color is black, as Direct3D 9
+  samples `D3DFMT_A8`.
+- *Not read*: UV88, 31 of the game's, a signed offset map. Only the DirectX 8 materials and `shadertest` name one.
 
 ## B976 — an additive material with alpha in its texture adds all of itself (2026-12-22) — FIXED (branch `fix/b974-model-colour`)
 

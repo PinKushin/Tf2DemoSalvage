@@ -44,6 +44,11 @@ public sealed class ImageFormatConformanceTests
         (string Name, VtfFormat Ours)[] claims =
         [
             ("IMAGE_FORMAT_RGBA8888", VtfFormat.Rgba8888),
+            ("IMAGE_FORMAT_ABGR8888", VtfFormat.Abgr8888),
+            ("IMAGE_FORMAT_I8", VtfFormat.I8),
+            ("IMAGE_FORMAT_A8", VtfFormat.A8),
+            ("IMAGE_FORMAT_BGRX8888", VtfFormat.Bgrx8888),
+            ("IMAGE_FORMAT_BGR565", VtfFormat.Bgr565),
             ("IMAGE_FORMAT_RGB888", VtfFormat.Rgb888),
             ("IMAGE_FORMAT_BGR888", VtfFormat.Bgr888),
             ("IMAGE_FORMAT_RGB888_BLUESCREEN", VtfFormat.Rgb888BlueScreen),
@@ -92,10 +97,9 @@ public sealed class ImageFormatConformanceTests
     [Test]
     public void ImageFormats_TheUndecodedOnes_AreTheMajority()
     {
-        // **A coverage statement, and an honest one.** Eleven of forty — RGBA16161616F joined for the HDR cubemap bakes, the two
-        // blue-screen formats for five TF2 sky faces (B461) — is what this reader handles,
-        // and the gap is deliberate: TF2's own content is overwhelmingly DXT1 and DXT5, so the rest
-        // are unimplemented rather than missing. Naming the count keeps that a decision.
+        // **A coverage statement, and an honest one.** Sixteen of forty: every format the installed game and its maps store a
+        // texture in (the `vtf-formats` probe, B977) but UV88, which only the DirectX 8 materials and `shadertest` name.
+        // The rest are unimplemented rather than missing. Naming the count keeps that a decision.
         //
         // The reader reports an unsupported format rather than guessing, which is why this is a
         // number and not a defect. If it ever silently fell back to a format, this test would be
@@ -105,7 +109,7 @@ public sealed class ImageFormatConformanceTests
 
         int declared = Declared().Values.Count(value => value >= 0);
 
-        handled.ShouldBe(11);
+        handled.ShouldBe(16);
         declared.ShouldBeGreaterThan(30);
     }
 

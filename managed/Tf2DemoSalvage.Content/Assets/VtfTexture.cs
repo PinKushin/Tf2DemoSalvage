@@ -22,11 +22,20 @@ public enum VtfFormat
     /// <summary>32-bit RGBA.</summary>
     Rgba8888 = 0,
 
+    /// <summary>32-bit ABGR: 78 of the installed textures, map signs and menu thumbnails among them (B977).</summary>
+    Abgr8888 = 1,
+
     /// <summary>24-bit RGB.</summary>
     Rgb888 = 2,
 
     /// <summary>24-bit BGR.</summary>
     Bgr888 = 3,
+
+    /// <summary>8 bits of luminance, opaque.</summary>
+    I8 = 5,
+
+    /// <summary>8 bits of alpha, black.</summary>
+    A8 = 8,
 
     /// <summary>24-bit RGB with pure blue as a transparency key — five of TF2's sky faces (B461).</summary>
     Rgb888BlueScreen = 9,
@@ -45,6 +54,12 @@ public enum VtfFormat
 
     /// <summary>Block compressed, 8 bits per pixel, interpolated alpha.</summary>
     Dxt5 = 15,
+
+    /// <summary>32-bit BGR whose fourth byte is nothing: two of TF2's own skies (B977).</summary>
+    Bgrx8888 = 16,
+
+    /// <summary>16-bit BGR, blue in the low five bits (`BGR565_t`, imageformat.h).</summary>
+    Bgr565 = 17,
 
     /// <summary>DXT1 with one bit of alpha.</summary>
     /// <remarks>
@@ -912,7 +927,9 @@ public sealed class VtfTexture
         VtfFormat.Dxt1 or VtfFormat.Dxt1OneBitAlpha => BlockCount(width, height) * 8,
         VtfFormat.Dxt3 or VtfFormat.Dxt5 => BlockCount(width, height) * 16,
         VtfFormat.Rgba16161616F => (long)width * height * 8,
-        VtfFormat.Rgba8888 or VtfFormat.Bgra8888 => (long)width * height * 4,
+        VtfFormat.Rgba8888 or VtfFormat.Bgra8888 or VtfFormat.Abgr8888 or VtfFormat.Bgrx8888 => (long)width * height * 4,
+        VtfFormat.Bgr565 => (long)width * height * 2,
+        VtfFormat.I8 or VtfFormat.A8 => (long)width * height,
         VtfFormat.Rgb888 or VtfFormat.Bgr888 or VtfFormat.Rgb888BlueScreen or VtfFormat.Bgr888BlueScreen => (long)width * height * 3,
         _ => throw new InvalidDataException($"VTF format {format} has no known size."),
     });
@@ -958,6 +975,14 @@ public sealed class VtfTexture
                     pixels[(index * 4) + 3] = source[(index * 4) + 3];
                 }
 
+                break;
+
+            case VtfFormat.Abgr8888:
+            case VtfFormat.Bgrx8888:
+            case VtfFormat.Bgr565:
+            case VtfFormat.I8:
+            case VtfFormat.A8:
+                ExpandUncommon(source, format, pixels);
                 break;
 
             case VtfFormat.Rgb888:
@@ -1162,6 +1187,31 @@ public sealed class VtfTexture
         }
     }
 
+    /// <summary>The formats few textures are stored in (B977), each texel's bytes in the order its name gives.</summary>
+    private static void ExpandUncommon(ReadOnlySpan<byte> source, VtfFormat format, byte[] pixels)
+    {
+        for (int index = 0; index < pixels.Length / 4; index++)
+        {
+            (byte red, byte green, byte blue, byte alpha) = format switch
+            {
+                VtfFormat.Abgr8888 => (source[(index * 4) + 3], source[(index * 4) + 2], source[(index * 4) + 1], source[index * 4]),
+                VtfFormat.Bgrx8888 => (source[(index * 4) + 2], source[(index * 4) + 1], source[index * 4], byte.MaxValue),
+                VtfFormat.I8 => (source[index], source[index], source[index], byte.MaxValue),
+                VtfFormat.A8 => ((byte)0, (byte)0, (byte)0, source[index]),
+                _ => Texel565(BinaryPrimitives.ReadUInt16LittleEndian(source[(index * 2)..])),
+            };
+
+            (pixels[index * 4], pixels[(index * 4) + 1], pixels[(index * 4) + 2], pixels[(index * 4) + 3]) = (red, green, blue, alpha);
+        }
+    }
+
+    private static (byte Red, byte Green, byte Blue, byte Alpha) Texel565(ushort color)
+    {
+        Unpack565(color, out int red, out int green, out int blue);
+
+        return ((byte)red, (byte)green, (byte)blue, byte.MaxValue);
+    }
+
     private static void Unpack565(ushort colour, out int red, out int green, out int blue)
     {
         // Five and six-bit channels expanded to eight by repeating the high bits, so full-scale
@@ -1175,8 +1225,13 @@ public sealed class VtfTexture
     {
         -1 => VtfFormat.None,
         0 => VtfFormat.Rgba8888,
+        (int)VtfFormat.Abgr8888 => VtfFormat.Abgr8888,
         2 => VtfFormat.Rgb888,
         3 => VtfFormat.Bgr888,
+        (int)VtfFormat.I8 => VtfFormat.I8,
+        (int)VtfFormat.A8 => VtfFormat.A8,
+        (int)VtfFormat.Bgrx8888 => VtfFormat.Bgrx8888,
+        (int)VtfFormat.Bgr565 => VtfFormat.Bgr565,
         (int)VtfFormat.Rgb888BlueScreen => VtfFormat.Rgb888BlueScreen,
         (int)VtfFormat.Bgr888BlueScreen => VtfFormat.Bgr888BlueScreen,
         12 => VtfFormat.Bgra8888,
