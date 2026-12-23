@@ -674,6 +674,12 @@ public sealed class ParticleEffect
         {
             double start = emitter.Number("emission_start_time", 0d);
 
+            // One with a window of its own emits when that opens, which its times do not say (B971): a burst's debt waits for it.
+            if (emitter.Window != default)
+            {
+                return double.PositiveInfinity;
+            }
+
             if (string.Equals(emitter.Function, ContinuousEmitter, StringComparison.Ordinal))
             {
                 double duration = emitter.Number("emission_duration", 0d);
@@ -1185,7 +1191,9 @@ public sealed class ParticleEffect
         foreach (ParticleFunction emitter in System.Emitters)
         {
             // An emitter has an operator's window too, tested the same way (`Simulate`, B971).
-            if (!(emitter.Window.Strength(Particles.Age) > 0f))
+            float strength = emitter.Window.Strength(Particles.Age);
+
+            if (!(strength > 0f))
             {
                 continue;
             }
@@ -1196,7 +1204,7 @@ public sealed class ParticleEffect
             }
             else if (string.Equals(emitter.Function, ContinuousEmitter, StringComparison.Ordinal))
             {
-                EmitContinuously(emitter, seconds);
+                EmitContinuously(emitter, seconds, strength);
             }
         }
     }
@@ -1214,9 +1222,10 @@ public sealed class ParticleEffect
     /// **Zero duration is FOREVER**, the sentinel this class's remarks name, and then the window is the whole step even
     /// in the step the start time falls in. **A particle the cap refuses is not owed**: `emitted` counts it anyway.
     /// </remarks>
-    private void EmitContinuously(ParticleFunction emitter, float seconds)
+    private void EmitContinuously(ParticleFunction emitter, float seconds, float strength)
     {
-        float rate = (float)emitter.Number("emission_rate", DefaultEmissionRate);
+        // The rate times the strength, `MULSS` at +0x3c (B971); a burst takes no notice of it.
+        float rate = (float)emitter.Number("emission_rate", DefaultEmissionRate) * strength;
 
         // `C_OP_ContinuousEmitter::InitParams` leaves none below 0, so a negative duration is for ever too.
         float duration = MathF.Max(0f, (float)emitter.Number("emission_duration", 0d));

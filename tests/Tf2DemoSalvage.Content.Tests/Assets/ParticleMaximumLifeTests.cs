@@ -154,6 +154,24 @@ public sealed class ParticleMaximumLifeTests
         ParticleEffect.MaximumLife(parent, others).ShouldBe(1.25d + 4.5d + sleeps, 1e-6);
     }
 
+    /// <summary>A function with a window of its own runs when that says, so neither a killer nor an emitter with one bounds the life (B971).</summary>
+    [Test]
+    public void MaximumLife_AKillerOrEmitterWithAWindow_IsUnbounded()
+    {
+        ParticleSystem system = Timed(2d);
+        ParticleFunction decay = Operator("Lifespan Decay", "operator start fadein", 5d);
+
+        ParticleEffect.MaximumLife(system with { Operators = [Operator("Lifespan Decay")] }, null).ShouldBeLessThan(double.PositiveInfinity, "the control");
+        ParticleEffect.MaximumLife(system with { Operators = [decay] }, null).ShouldBe(double.PositiveInfinity);
+        ParticleEffect.MaximumLife(
+            system with
+            {
+                Operators = [Operator("Lifespan Decay")],
+                Emitters = [Operator("emit_instantaneously", "operator start fadein", 5d)],
+            },
+            null).ShouldBe(double.PositiveInfinity);
+    }
+
     private static ParticleFunction Operator(string function, string? key = null, double value = 0d)
     {
         Dictionary<string, DmxValue> parameters = new(StringComparer.Ordinal);

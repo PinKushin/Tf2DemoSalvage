@@ -38,7 +38,9 @@ internal static class ParticleFunctionNames
     private static readonly string[] Unrenamed =
     [
         "Constrain distance to path between two control points", "Lifetime From Sequence", "Move Particles Between 2 Control Points",
-        "Remap Initial Scalar",
+        "Remap Initial Scalar", "emit_continuously", "emit_instantaneously", "render_animated_sprites", "render_sprite_trail", "render_rope",
+        "Lifespan Minimum Velocity Decay", "Cull when crossing plane", "Cull relative to model", "Remap CP Speed to CP",
+        "Set Control Point Positions", "Set Control Point To Particles' Center", "Set Control Point To Player",
     ];
 
     /// <summary>`s_RemapOperatorNameTable`, its 54 pairs in order.</summary>

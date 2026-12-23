@@ -50713,9 +50713,10 @@ said so; `ParticleOperators` said the tail was *"for unusual hats"*, which the c
   136, `Rotation Orient Relative to CP` 175, `Rotation Spin Yaw` 47.
 - **What else changes them**: `Oscillate Vector` 875, `Remap Control Point to Vector` 147, the remaps by distance, noise and speed.
 - **What stops them**: `Collision via traces` 351, `Constrain distance to control point` 260, `Prevent passing through a plane` 18.
-- **What sets a control point**, before the emitters run: `Set child control points from particle positions` 703, `Set Control Point
-  Positions` 292, `Set Control Point To Player` 56.
-- **`emit noise`** 138, and `Color Random`'s tint by the light at a control point, 92.
+- **What sets a control point**: `Set child control points from particle positions` 703; before the emitters run, `Set Control Point
+  Positions` 292, `Set Control Point To Player` 56, `Remap CP Speed to CP` 18, `Set Control Point To Particles' Center` 12.
+- **`emit noise`** 138, `emit_continuously`'s rate by the control points or the parent's particles, and `Color Random`'s tint by the
+  light at a control point, 92.
 
 ## B983 — a corpse on the ground parts from the DLL's (2026-12-23) — OPEN
 

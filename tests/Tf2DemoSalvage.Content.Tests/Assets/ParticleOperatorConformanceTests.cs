@@ -345,12 +345,14 @@ public sealed class ParticleOperatorConformanceTests
         effect.Particles.AlphaOf(0).ShouldBe(0.1f / time, 0.0002d);
     }
 
-    /// <summary>An emitter outside its window emits nothing (`Simulate`, B971).</summary>
+    /// <summary>An emitter outside its window emits nothing, and inside emits by its strength (`Simulate`, `C_OP_ContinuousEmitter::Emit`, B971).</summary>
     /// <param name="start">Its `operator start fadein`.</param>
+    /// <param name="end">Its `operator end fadein`.</param>
     /// <param name="made">The particles after a tenth of a second at 100 a second.</param>
-    [TestCase(0d, 10)]
-    [TestCase(1d, 0)]
-    public void Step_AnEmitterOutsideItsWindow_EmitsNothing(double start, int made)
+    [TestCase(0d, 0d, 10)]
+    [TestCase(1d, 1d, 0)]
+    [TestCase(0d, 0.2d, 5)]
+    public void Step_AnEmitterWithAWindow_EmitsByItsStrength(double start, double end, int made)
     {
         ParticleSystem system = Of([]) with
         {
@@ -360,6 +362,7 @@ public sealed class ParticleOperatorConformanceTests
                 {
                     ["emission_rate"] = new DmxValue(DmxAttributeType.Real, 100d),
                     ["operator start fadein"] = new DmxValue(DmxAttributeType.Real, start),
+                    ["operator end fadein"] = new DmxValue(DmxAttributeType.Real, end),
                 }),
             ],
         };
@@ -381,6 +384,8 @@ public sealed class ParticleOperatorConformanceTests
     [TestCase("lifetime from sequence", "Lifetime From Sequence")]
     [TestCase("move particles between 2 control points", "Move Particles Between 2 Control Points")]
     [TestCase("movement basic", "Movement Basic")]
+    [TestCase("Emit_Continuously", "emit_continuously")]
+    [TestCase("cull relative to model", "Cull relative to model")]
     [TestCase("not an operator", "not an operator")]
     public void Registered_AStatedName_IsTheOperatorsOwn(string stated, string registered) =>
         ParticleFunctionNames.Registered(stated).ShouldBe(registered);

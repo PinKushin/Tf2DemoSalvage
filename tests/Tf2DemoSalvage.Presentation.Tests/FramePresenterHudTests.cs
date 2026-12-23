@@ -861,7 +861,7 @@ public sealed class FramePresenterHudTests
     /// <remarks>
     /// **An opening seek near the demo's start waits for the HUD too** (B966): its HUD reach begins at the demo's first tick, so
     /// the ticks before its scene window are none, and unwaited its first batch was heard by nobody and reached the HUD as one
-    /// frame's. The second case is short enough to land in the call that began it.
+    /// frame's. The second case is short enough that it landed in the call that began it, and waits now.
     /// </remarks>
     /// <param name="ahead">How far past the first tick the seek lands.</param>
     [TestCase(100)]
