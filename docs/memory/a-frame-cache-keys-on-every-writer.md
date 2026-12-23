@@ -21,4 +21,8 @@ Three lessons from the D283 frame caches (2026-12-21, `ba856cb63`, `d17fac1b3`):
    about 280: 509,574 misses in 520,000 asks, and no speed gained. Downstream caches here (`DrawTally`) key on the
    `SceneProp` OBJECT, so an unchanged prop must be handed back as the same object.
 
+4. **A change key keeps each thing apart; a sum does not.** The decal mesh asked whether any door moved by summing their
+   origins, and a pair of doors sliding apart sums to the same, so their decals stayed behind (B964, 2026-12-23). Hash each
+   `(entity, value)`.
+
 Related: [[count-the-changes-before-caching-on-unchanged]], [[a-paused-frame-is-frozen]], [[a-lazy-cache-makes-reading-a-write]].
