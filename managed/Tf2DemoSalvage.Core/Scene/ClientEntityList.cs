@@ -366,6 +366,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     internal void ForgetFiredEvents()
     {
         _fired.Clear();
+        Particles.ForgetOrphans();
         _acted = 0;
         _brokenGuitars.Clear();
     }

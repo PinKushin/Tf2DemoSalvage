@@ -103,7 +103,7 @@ public sealed partial class ClientEntityList
         {
             // −1 stated is −1 left out: every one of the name (`:3976-3984`).
             attachment = attachment == -1 ? null : attachment;
-            Particles.StopParticles(entity.Index, system, attachment, FrameTick, entity.IsViewModel ? name : null);
+            Particles.StopParticles(entity.Index, system, attachment, FrameTick, entity.IsViewModel && name != "-1" ? name : null);
             return;
         }
 
@@ -112,7 +112,8 @@ public sealed partial class ClientEntityList
         if (attach is AttachPoint or AttachPointFollow &&
             (name is null || (viewModel is null && !(attachment >= 1 && attachment <= entity.Model?.AttachmentCount))))
         {
-            Particles.Orphan(entity.Index, system, FrameTick);
+            // One that stays is not updated after it is made, unless its entity is parented (`:544-547`).
+            Particles.Orphan(entity.Index, system, FrameTick, updates: attach == AttachPointFollow || entity.MoveParent is not null);
             return;
         }
 

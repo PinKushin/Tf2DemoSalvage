@@ -763,6 +763,9 @@ public sealed class ParticleEffect
     /// <summary>`PARTICLE_ATTRIBUTE_LIFE_DURATION`, the life's field number (`particles.h:63`), as a remap names it.</summary>
     private const int LifeDurationField = 1;
 
+    /// <summary>`PARTICLE_ATTRIBUTE_CREATION_TIME`, which an age is counted from.</summary>
+    private const int CreationTimeField = 8;
+
     /// <summary>The shortest step `CParticleCollection::Simulate` simulates — its <c>dt &gt;= 1e-22</c>.</summary>
     private const double ShortestStep = 1e-22;
 
@@ -1008,7 +1011,7 @@ public sealed class ParticleEffect
         !system.Operators.Any(static one => one.Function switch
         {
             "Remap Scalar" => (int)one.Number("output field", 3d) == LifeDurationField,
-            "Oscillate Scalar" => (int)one.Number("oscillation field", 7d) == LifeDurationField,
+            "Oscillate Scalar" => (int)one.Number("oscillation field", 7d) is LifeDurationField or CreationTimeField,
             _ => false,
         }));
 

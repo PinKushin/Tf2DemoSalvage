@@ -231,7 +231,7 @@ public sealed class EffectDispatchFeed
 
         if (string.Equals(name, "ParticleEffect", StringComparison.Ordinal) && (dispatch.Flags & FromEntity) != 0)
         {
-            Run(dispatch.Entity, created: false, _effects.Count - 1);
+            Run(dispatch.Entity, created: false, _effects.Count - 1, ParticleNames.Name(dispatch.HitBox), tick);
         }
 
         return true;
@@ -263,16 +263,14 @@ public sealed class EffectDispatchFeed
             System = system,
             OnViewModel = viewModel,
         });
-        Run(entity, created: true, _created.Count - 1);
-
-        if (_orphans.Contains((entity, system.ToUpperInvariant(), tick)))
-        {
-            StopParticles(entity, system, null, tick);
-        }
+        Run(entity, created: true, _created.Count - 1, system, tick);
     }
 
-    /// <summary>What <see cref="Orphan"/> was told of, of the last tick it was told anything.</summary>
-    private readonly HashSet<(int Entity, string System, int Tick)> _orphans = [];
+    /// <summary>What <see cref="Orphan"/> was told of this frame and will be updated: one update, then it is over and gone.</summary>
+    private readonly HashSet<(int Entity, string System)> _orphans = [];
+
+    /// <summary>The frame's update is done.</summary>
+    internal void ForgetOrphans() => _orphans.Clear();
 
     /// <summary>
     /// A creation whose control point has no attachment to be at. `UpdateControlPoint` stops every effect of its name as it is
@@ -282,10 +280,14 @@ public sealed class EffectDispatchFeed
     /// <param name="entity">The entity's index.</param>
     /// <param name="system">The system.</param>
     /// <param name="tick">The tick of the frame making it.</param>
-    internal void Orphan(int entity, string system, int tick)
+    /// <param name="updates">Whether its control point is updated once made.</param>
+    internal void Orphan(int entity, string system, int tick, bool updates)
     {
-        _orphans.RemoveWhere(orphan => orphan.Tick != tick);
-        _orphans.Add((entity, system.ToUpperInvariant(), tick));
+        if (updates)
+        {
+            _orphans.Add((entity, system.ToUpperInvariant()));
+        }
+
         StopParticles(entity, system, null, tick);
     }
 
@@ -328,7 +330,7 @@ public sealed class EffectDispatchFeed
         _createdStops.Add(null);
     }
 
-    private void Run(int entity, bool created, int index)
+    private void Run(int entity, bool created, int index, string? system, int tick)
     {
         if (!_running.TryGetValue(entity, out List<(bool Created, int Index)>? running))
         {
@@ -336,6 +338,11 @@ public sealed class EffectDispatchFeed
         }
 
         running.Add((created, index));
+
+        if (system is not null && _orphans.Contains((entity, system.ToUpperInvariant())))
+        {
+            StopParticles(entity, system, null, tick);
+        }
     }
 
     /// <summary>

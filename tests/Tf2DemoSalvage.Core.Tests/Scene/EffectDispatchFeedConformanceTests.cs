@@ -234,6 +234,22 @@ public sealed class EffectDispatchFeedConformanceTests
         feed.Stops[0].ShouldBe(200);
     }
 
+    /// <remarks>An unplaced effect's update stops every effect of its name (`particle_property.cpp:608-617`), a dispatch's of that frame too.</remarks>
+    [Test]
+    public void Stops_ADispatchInTheFrameOfAnUnplacedEffectOfItsName_IsStoppedByItsUpdate()
+    {
+        EffectDispatchFeed feed = Fed();
+        feed.ParticleNames.Apply([new StringTableEntry(0, "steam", [])]);
+
+        feed.Orphan(7, "Steam", 100, updates: true);
+        Feed(feed, 100, ParticleEffect, 8, 1);
+        Feed(feed, 100, ParticleEffect, 7, 1);
+        feed.ForgetOrphans();
+        Feed(feed, 100, ParticleEffect, 7, 1);
+
+        feed.Stops.ShouldBe([null, 100, null]);
+    }
+
     [Test]
     public void StopEmission_AnotherEntity_StopsNothingOfThisOne()
     {

@@ -194,6 +194,7 @@ public sealed class ParticleMaximumLifeTests
     [TestCase("Remap Scalar", "output field", 1d, false)]
     [TestCase("Remap Scalar", "output field", 3d, true)]
     [TestCase("Oscillate Scalar", "oscillation field", 1d, false)]
+    [TestCase("Oscillate Scalar", "oscillation field", 8d, false, TestName = "MaximumLife_AnOperatorWritingTheBirth_IsUnbounded")]
     [TestCase("Oscillate Scalar", "oscillation field", 7d, true)]
     public void MaximumLife_AnOperatorWritingTheLife_IsUnbounded(string function, string key, double field, bool bounded) =>
         ParticleEffect.MaximumLife(Timed(2d) with { Operators = [Operator("Lifespan Decay"), Operator(function, key, field)] }, null)

@@ -146,20 +146,36 @@ public sealed class ParticleEventConformanceTests
 
     /// <remarks>
     /// One that cannot be placed stops every effect of its name (`particle_property.cpp:608-617`) as it is made, and again at
-    /// its update after the frame's events (`particlemgr.cpp:1844-1848`), so one made after it in that frame stops too.
+    /// its update after the frame's events (`particlemgr.cpp:1844-1848`), so one made after it in that frame stops too. One
+    /// that stays has no such update unless its entity is parented (`particle_property.cpp:544-547`).
     /// </remarks>
-    [TestCase("steam follow_attachment")]
-    [TestCase("steam follow_attachment 0")]
-    [TestCase("steam start_at_attachment 8")]
-    [TestCase("steam follow_attachment -1")]
-    public void Simulate_AParticleEventFollowingNoAttachment_StopsTheOthersOfItsName(string orphan) =>
-        Fired(
-                ("AE_CL_CREATE_PARTICLE_EFFECT", "steam follow_attachment hand"),
-                ("AE_CL_CREATE_PARTICLE_EFFECT", "flies follow_attachment hand"),
-                ("AE_CL_CREATE_PARTICLE_EFFECT", orphan),
-                ("AE_CL_CREATE_PARTICLE_EFFECT", "Steam follow_attachment hand"),
-                ("AE_CL_CREATE_PARTICLE_EFFECT", "flies follow_attachment hand"))
-            .CreatedStops.ShouldBe([100, null, 100, null]);
+    [TestCase("steam follow_attachment", 100)]
+    [TestCase("steam follow_attachment 0", 100)]
+    [TestCase("steam follow_attachment -1", 100)]
+    [TestCase("steam start_at_attachment 8", null)]
+    [TestCase("steam start_at_attachment 8", 100, true)]
+    public void Simulate_AParticleEventFollowingNoAttachment_StopsTheOthersOfItsName(string orphan, int? later, bool parented = false)
+    {
+        ClientEntityList list = new(_ => true, _ => Firing(
+            ("AE_CL_CREATE_PARTICLE_EFFECT", "steam follow_attachment hand"),
+            ("AE_CL_CREATE_PARTICLE_EFFECT", "flies follow_attachment hand"),
+            ("AE_CL_CREATE_PARTICLE_EFFECT", orphan),
+            ("AE_CL_CREATE_PARTICLE_EFFECT", "Steam follow_attachment hand"),
+            ("AE_CL_CREATE_PARTICLE_EFFECT", "flies follow_attachment hand")));
+        ClientEntity thing = Placed(list, Thing);
+        if (parented)
+        {
+            thing.MoveParent = Placed(list, Thing + 1);
+        }
+
+        Cross(list, thing);
+        list.Particles.CreatedStops.ShouldBe([100, null, later, null]);
+
+        // Its one update is that frame's: another on the same tick makes the effect as ever.
+        list.ForgetFiredEvents();
+        list.Particles.Create(Thing, "steam", PointFollow, 2, 100);
+        list.Particles.CreatedStops[^1].ShouldBeNull();
+    }
 
     /// <remarks>His weapon is no more drawn from his eyes than he is, so its event's effect says whose it is.</remarks>
     [Test]
@@ -179,6 +195,7 @@ public sealed class ParticleEventConformanceTests
     }
 
     [TestCase("drink_spray", 1)]
+    [TestCase("-1", 1)]
     [TestCase("elsewhere", 0)]
     public void Simulate_AViewModelsRemoveEvent_StopsTheSystemOnThatAttachmentAlone(string attachment, int stopped)
     {
