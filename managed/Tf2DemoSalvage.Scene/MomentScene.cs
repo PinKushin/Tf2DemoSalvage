@@ -804,7 +804,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         {
             int? holder = prop.TfWearable && !prop.FirstPerson ? prop.OwnedBy ?? prop.AttachedTo : OwnerOf(prop);
 
-            return PlayerOf(holder, players) is { } held ? Disguise.InvulnerableMaterial(held, curTime, prop.FirstPerson) : null;
+            return PlayerOf(holder, players) is { } held ? Disguise.InvulnerableMaterial(held, curTime, prop is { FirstPerson: true, TfWearable: false }) : null;
         };
 
         // `IHasOwner::GetOwnerViaInterface`, or null for what is not one.

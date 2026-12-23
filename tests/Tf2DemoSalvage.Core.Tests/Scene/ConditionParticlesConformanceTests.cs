@@ -32,6 +32,8 @@ public sealed class ConditionParticlesConformanceTests
     private const int Blue = 3;
     private const int Scout = 1;
     private const int Demoman = 4;
+    private const int Medic = 5;
+    private const int Weapon = 40;
     private const int Heavy = 6;
     private const int Spy = 8;
     private const int Head = 7;
@@ -310,8 +312,32 @@ public sealed class ConditionParticlesConformanceTests
         Client client = new();
 
         client.Frame(100, Blue, [ConditionParticles.RadiusHealOnDamage]);
+        client.Running.ShouldBeEmpty("the pulse makes it, at the next update");
+        client.Frame(105, Blue, [ConditionParticles.RadiusHealOnDamage]);
         client.Running.ShouldBe(["medic_healradius_blue_buffed"]);
         client.Frame(110, Blue, []);
+        client.Running.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// The Amputator's taunt, `enables_aoe_heal` on the weapon in his hands: a Medic's alone, until he stops, and gone for good when he dies
+    /// (`tf_player_shared.cpp:4001-4011`, `:14293-14298`).
+    /// </summary>
+    [TestCase("enables_aoe_heal", Medic, false, 1)]
+    [TestCase("enables_aoe_heal", Medic, true, 0)]
+    [TestCase("enables_aoe_heal", Heavy, false, 0)]
+    [TestCase(null, Medic, false, 0)]
+    public void DataChanged_AHealingTaunt_HasTheRingUntilHeStopsOrDies(string? attribute, int playerClass, bool dies, int rings)
+    {
+        Client client = new() { Hooked = attribute };
+
+        client.Send(new DecodedEntity(Weapon, 1, 0, EntityUpdateType.Enter, []));
+        client.Frame(100, Red, [], playerClass);
+        client.Frame(110, Red, [PlayerConditions.Taunting], playerClass, weapon: Weapon);
+        client.Frame(120, Red, [PlayerConditions.Taunting], playerClass, weapon: Weapon, dead: dies);
+        client.Frame(130, Red, [PlayerConditions.Taunting], playerClass, weapon: Weapon);
+        client.Running.Count.ShouldBe(rings);
+        client.Frame(140, Red, [], playerClass, weapon: Weapon);
         client.Running.ShouldBeEmpty();
     }
 
@@ -364,7 +390,11 @@ public sealed class ConditionParticlesConformanceTests
             {
                 LookupAttachment = static name => name switch { "head" => Head, "eyeglow_L" => Eye, _ => 0 },
             };
-            List = new ClientEntityList(_ => true, _ => facts) { ClassModel = static playerClass => $"class{playerClass}.mdl" };
+            List = new ClientEntityList(_ => true, _ => facts)
+            {
+                ClassModel = static playerClass => $"class{playerClass}.mdl",
+                Install = () => new FixedFacts(new Dictionary<string, ModelFacts>()) { Hooked = Hooked },
+            };
             _packets = new ClientEntityPackets(List, _ => false, animating: _ => true, player: _ => true);
             List.LocalPlayer = Watcher;
             Send(new DecodedEntity(Watcher, 1, 5, EntityUpdateType.Enter, [Int(0, "DT_BaseEntity", "m_iTeamNum", Blue)]));
@@ -372,6 +402,9 @@ public sealed class ConditionParticlesConformanceTests
         }
 
         public ClientEntityList List { get; }
+
+        /// <summary>The attribute every weapon has at 1, or null.</summary>
+        public string? Hooked { get; init; }
 
         public IReadOnlyList<SceneEffectDispatch> Made => List.Particles.Created;
 
@@ -382,7 +415,8 @@ public sealed class ConditionParticlesConformanceTests
 
         public void Frame(
             int tick, int team, IReadOnlyCollection<int> conditions, int playerClass = Heavy, int disguiseTeam = 0, int teleporterTeam = 0, int water = 0,
-            int heads = 0, int stunFlags = 0, float stunSeconds = 0f, int stunParity = 0, float speed = 0f, bool buffing = false)
+            int heads = 0, int stunFlags = 0, float stunSeconds = 0f, int stunParity = 0, float speed = 0f, bool buffing = false,
+            int weapon = 0, bool dead = false)
         {
             int Word(int word) => conditions.Where(one => one / 32 == word).Aggregate(0, static (bits, one) => bits | (1 << (one % 32)));
 
@@ -410,13 +444,15 @@ public sealed class ConditionParticlesConformanceTests
                     Int(15, "DT_TFPlayerShared", "m_iMovementStunParity", stunParity),
                     Of(16, "DT_LocalPlayerExclusive", "m_vecVelocity[0]", PropertyValue.FromFloat(speed), SendPropType.Float),
                     Int(17, "DT_TFPlayerShared", "m_bKingRuneBuffActive", buffing ? 1 : 0),
+                    Int(18, "DT_BaseCombatCharacter", "m_hActiveWeapon", weapon),
+                    Int(19, "DT_PlayerState", "deadflag", dead ? 1 : 0),
                 ]));
             _made = true;
             List.FrameTick = tick;
             List.ProcessOnDataChangedEvents(tick * 0.015f);
         }
 
-        private void Send(DecodedEntity entity)
+        public void Send(DecodedEntity entity)
         {
             _table.Apply(entity);
             _packets.Apply([entity], _table, Clock);

@@ -668,6 +668,7 @@ public sealed class MapAssets
     /// <param name="engineWireframes">The engine's debug wireframe materials among these, by path (B803); none when null.</param>
     /// <param name="particleMaterials">The particle materials, by name; none when null.</param>
     /// <param name="variables">What each material declares for its proxies to read, by the same index (B904); none when null.</param>
+    /// <param name="details">Each material's <c>$detail</c> by the same index, or null for none (B991).</param>
     /// <returns>Assets whose every other per-material slot is empty, with an atlas holding only the reserved white texel.</returns>
     internal static MapAssets ForMaterials(
         IReadOnlyList<MapTexture?> textures,
@@ -687,7 +688,8 @@ public sealed class MapAssets
         IReadOnlyList<IReadOnlyList<MapTexture>?>? animationFrames = null,
         IReadOnlyDictionary<string, WireframeMaterial>? engineWireframes = null,
         IReadOnlyDictionary<string, ParticleMaterial>? particleMaterials = null,
-        IReadOnlyList<IReadOnlyDictionary<string, (float Red, float Green, float Blue)>?>? variables = null)
+        IReadOnlyList<IReadOnlyDictionary<string, (float Red, float Green, float Blue)>?>? variables = null,
+        IReadOnlyList<MapDetail?>? details = null)
     {
         ArgumentNullException.ThrowIfNull(textures);
         ArgumentNullException.ThrowIfNull(shaders);
@@ -697,7 +699,7 @@ public sealed class MapAssets
         return new MapAssets(
             textures,
             new MapTexture?[count],
-            new MapDetail?[count],
+            details ?? new MapDetail?[count],
             bumps ?? new MapBump?[count],
             cubemaps ?? new MapCubemap?[count],
             proxies ?? [.. Enumerable.Repeat<IReadOnlyList<MaterialProxy>>([], count)],
@@ -1269,10 +1271,13 @@ public sealed class MapAssets
         GameArchives archives,
         MaterialTable table,
         int maximumTextureSize,
-        ConcurrentDictionary<string, IReadOnlyList<MapTexture>> animatedDetails)
+        ConcurrentDictionary<string, IReadOnlyList<MapTexture>> animatedDetails,
+        bool hdr)
     {
+        // Its own files for the one material: the map's HDR type is what they carry (B993).
         ResolvedMaterial? ResolveLate(string path) =>
-            Resolve(assets, path, pak, archives, maximumTextureSize, report: false, animatedDetails, model: true);
+            Resolve(
+                assets, path, pak, archives, maximumTextureSize, report: false, animatedDetails, model: true, textures: new TextureFiles { Hdr = hdr });
 
         return (path, mustSkin) => PropModels.LoadFrames(
             factory.CreateLogger("props"), path, pak, archives, table, ResolveLate, mustSkin);
@@ -2548,7 +2553,8 @@ public sealed class MapAssets
 
             // **A model asked for after the level loaded reads through the level's own table and readers** (D283 group
             // D): the engine's `GetModelForName` runs whenever a precache slot or a dynamic model first needs one.
-            LateModel = LateLoader(factory, assets, pak, archives, table, maximumTextureSize, animatedDetails),
+            LateModel = LateLoader(
+                factory, assets, pak, archives, table, maximumTextureSize, animatedDetails, hdr != Content.Bsp.HdrType.None),
             Table = table,
             LiveAnimatedDetails = animatedDetails,
             DynamicModelNames = new HashSet<string>(dynamicModels ?? [], StringComparer.OrdinalIgnoreCase),

@@ -47,6 +47,18 @@ public sealed class SelfIllumFresnelRenderTests
     public void DrawModelPose_OffTheSkinShader_IsByAngleOnlyInTheBumpShader(bool warped, float light) =>
         Glow((0f, 1f, 2f), (1f, 1f, 1f), 0.5f, NoProxy, null, skin: false, warped: warped).ShouldBeByteOf(light);
 
+    /// <summary>The skin shader adds a self-lit detail (`$detailblendmode 5`, 6 for flames) to a glow; the generic one adds it first and the glow covers it.</summary>
+    [TestCase(true, 0.75f)]
+    [TestCase(false, 0.5f)]
+    public void DrawModelPose_AnAdditiveDetailOverAGlow_ShowsOnlyInTheSkinShader(bool skin, float light)
+    {
+        MapDetail flames = new(Flat(255, null), (1f, 1f), 0.25f, 5, (1f, 1f, 1f));
+        MapAssets assets = MapAssets.ForMaterials(
+            [Flat(255, (0.5f, 0.5f, 0.5f)) with { IsSkinShader = skin }], ["VertexLitGeneric"], details: [flames]);
+
+        new Stored(Draw(assets, 1f, null)).ShouldBeByteOf(light);
+    }
+
     /// <summary>What the bubble's proxy writes reaches the tint; with nobody's value it is 1.</summary>
     [Test]
     public void DrawModelPose_TheShieldsFalloff_IsItsResult()

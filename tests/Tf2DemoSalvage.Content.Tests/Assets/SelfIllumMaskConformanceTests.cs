@@ -38,6 +38,7 @@ public sealed class SelfIllumMaskConformanceTests
     [TestCase("VertexLitGeneric", "\"$selfillumfresnel\" \"1\"", false, true)]
     [TestCase("VertexLitGeneric", "\"$selfillummask\" \"a/mask\"", false, true)]
     [TestCase("LightmappedGeneric", "\"$selfillumfresnel\" \"1\"", false, false)]
+    [TestCase("UnlitGeneric", "\"$selfillummask\" \"a/mask\"", true, false)]
     public void SelfIlluminatesOver_ABase_AsksForItsAlpha(string shader, string more, bool alpha, bool lit) =>
         Material($$"""
             "{{shader}}" { "$selfillum" "1" {{more}} }

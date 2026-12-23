@@ -340,7 +340,7 @@ public sealed partial class ClientEntityList
     }
 
     /// <summary>`GetActiveWeapon()`.</summary>
-    private ClientEntity? ActiveWeaponOf(ClientEntity player) => player.ActiveWeapon is { } held ? Get(held) : null;
+    internal ClientEntity? ActiveWeaponOf(ClientEntity player) => player.ActiveWeapon is { } held ? Get(held) : null;
 
     /// <summary>
     /// `CTFWeaponBase::SetWeaponVisible` (`tf_weaponbase.cpp:2735-2755`): `EF_NODRAW` on the weapon, which stays until the

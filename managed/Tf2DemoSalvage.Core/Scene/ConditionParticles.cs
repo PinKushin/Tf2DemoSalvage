@@ -45,11 +45,17 @@ internal sealed class ConditionParticles
     /// <summary>`MAX_DECAPITATIONS`: the eye's brightest.</summary>
     private const int BrightestEye = 4;
 
+    /// <summary>`TF_CLASS_MEDIC`.</summary>
+    private const int Medic = 5;
+
     /// <summary>Each held effect's place in the client's created effects.</summary>
     private readonly Dictionary<Slot, int> _held = [];
 
     /// <summary>`m_iOldDecapitations`.</summary>
     private int _decapitations;
+
+    /// <summary>`m_bPulseRadiusHeal`.</summary>
+    private bool _healing;
 
     /// <summary>`CTFPlayerShared::OnDataChanged` as far as these effects go, with `C_TFPlayer::OnDataChanged`'s king before it.</summary>
     /// <param name="list">The client's entities.</param>
@@ -131,6 +137,16 @@ internal sealed class ConditionParticles
             // `:6343-6376`.
             case RadiusHeal:
                 AddRadiusHeal(him);
+                break;
+
+            // `OnAddRadiusHealOnDamage`, and the Amputator's taunt (`OnAddTaunting`, `:4540`, `:4001-4011`): the ring comes at the next pulse.
+            case RadiusHealOnDamage:
+                _healing = true;
+                break;
+
+            case PlayerConditions.Taunting:
+                _healing |= him.Entity.TauntIndex == 0 && him.List.ActiveWeaponOf(him.Entity) is { } weapon &&
+                    him.List.WeaponAttribute(weapon, "enables_aoe_heal") == 1;
                 break;
 
             // `:6410-6427`.
@@ -330,9 +346,9 @@ internal sealed class ConditionParticles
                 EndKing(him);
                 break;
 
-            // `:4543` → `:14265-14270`.
-            case RadiusHealOnDamage:
-                Stop(him, Slot.RadiusHeal);
+            // `OnRemoveRadiusHealOnDamage`, `OnRemoveTaunting` (`tf_player_shared.cpp:4545`, `:4050`).
+            case RadiusHealOnDamage or PlayerConditions.Taunting:
+                StopHealing(him);
                 break;
 
             // `:5456`: `ParticleProp()->StopEmission()`, everything on him. Each handle is null once its effect has faded.
@@ -520,8 +536,14 @@ internal sealed class ConditionParticles
     /// </summary>
     private void Pulse(in Player him)
     {
-        // One healed by the damage he does (`Heal_Radius`, `:14239`), in his own team's color.
-        if (him.Conditions.Has(RadiusHealOnDamage))
+        // "If we're set to heal, make sure it's still valid" (`:14293-14298`), for good once it is not.
+        if (_healing && (him.Entity.DeadFlag || (him.Entity.PlayerClass != Medic && !him.Conditions.Has(RadiusHealOnDamage))))
+        {
+            StopHealing(him);
+        }
+
+        // In his own team's color.
+        if (_healing)
         {
             Start(him, Slot.RadiusHeal, him.IsRed ? "medic_healradius_red_buffed" : "medic_healradius_blue_buffed");
         }
@@ -539,6 +561,13 @@ internal sealed class ConditionParticles
         {
             EndKing(him);
         }
+    }
+
+    /// <summary>`Heal_Radius( false )` (`:14245-14271`).</summary>
+    private void StopHealing(in Player him)
+    {
+        _healing = false;
+        Stop(him, Slot.RadiusHeal);
     }
 
     /// <summary>`ClientDemoBuffThink` (`:6507-6517`), and the recorder's shimmer when bonked, his alone (`:14096-14099`).</summary>

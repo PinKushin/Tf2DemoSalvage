@@ -729,7 +729,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     }
 
     /// <summary>`CALL_ATTRIB_HOOK_INT` on a weapon from 0: its item's own, then its owner's list; 0 without an install.</summary>
-    private int WeaponAttribute(ClientEntity weapon, string attributeClass)
+    internal int WeaponAttribute(ClientEntity weapon, string attributeClass)
     {
         if (Install?.Invoke() is not { } install)
         {

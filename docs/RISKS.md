@@ -50733,7 +50733,8 @@ skins both. Built as `StudioSkeleton.Turn`. *Observed*: the bubble was white on 
 fades the self-illumination by the vertex normal's angle to the eye. Ours ignored it, and `ShieldFalloff` (`c_tf_player.cpp:2389-2421`, the bubble's
 pulse on `damage_resisted`), `InvulnLevel` (`:1772-1819`), `LessOrEqual` (`mathproxy.cpp:859-952`), a `Sine` or `Clamp` bound that names a variable
 (`CFloatInput`) and an animated `$bumpmap` beside it. Also read and built: with no alpha in the base, `$selfillum` is cleared unless a Fresnel or a mask
-stands in (`vertexlitgeneric_dx9_helper.cpp:290-303`, `lightmappedgeneric_dx9_helper.cpp:211-218`); ours lit such a surface whole. *Observed*: two demos
+stands in (`vertexlitgeneric_dx9_helper.cpp:290-303`, `lightmappedgeneric_dx9_helper.cpp:211-218`); ours lit such a surface whole. UnlitGeneric clears it
+always (`:141-148`), and the skin shader adds a self-lit detail, a burning player's flames, after the glow (`skin_ps20b.fxc:330-348`). *Observed*: two demos
 recorded in TF2 with a bubble at rest and just struck, and an übercharge, against TF2 at the same camera. *Not observed*: an übercharge wearing off.
 `mat_bumpmap 0` is not read for whether the glow is by angle.
 
@@ -50758,7 +50759,8 @@ them, and 8 of finding 117's 10 matches carried them. No shipped assembly names 
 
 **Built** as `ConditionParticles` (the particles), `ResistShields` (the bubble) and `OverheadEffects`' resist and jarate icons, each run where the client's
 data changes, in the host. *Observed*: flames on burning players on Upward, not beside TF2's; the bubble and the icon over a resisted player beside
-TF2's, from one recording and one camera (B991 to B994 came of that comparison). **Not built**: a taunt's own item effect, Mann vs. Machine robots'
+TF2's, from one recording and one camera (B991 to B994 came of that comparison). The Amputator's taunt has its ring (`Heal_Radius`,
+`tf_player_shared.cpp:4001-4011`). **Not built**: a taunt's own item effect, Mann vs. Machine robots'
 radio waves, karts' models and particles, the bomb head, the Supernova's ready effect, and the respawn eye's end.
 
 `CTFPlayerShared::OnConditionAdded` creates these and nothing here does (finding 117, read there with their lines): flames on a burning

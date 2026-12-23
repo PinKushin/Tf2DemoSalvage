@@ -712,7 +712,11 @@ public sealed class VmtMaterial
     /// Alpha one is fully unlit, alpha zero is normally lit — so flattening the channel to opaque
     /// makes the whole surface glow rather than just the lamp in the middle of it.
     /// </remarks>
-    public bool IsSelfIlluminated => Flag("$selfillum");
+    public bool IsSelfIlluminated =>
+        Flag("$selfillum") &&
+
+        // `if ( bVertexLitGeneric ) … else CLEAR_FLAGS( MATERIAL_VAR_SELFILLUM )` (`vertexlitgeneric_dx9_helper.cpp:141-148`, B991).
+        !Shader.StartsWith("UnlitGeneric", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The colour the self-illuminated part is tinted by.</summary>
     public (float Red, float Green, float Blue) SelfIllumTint => Colour("$selfillumtint");

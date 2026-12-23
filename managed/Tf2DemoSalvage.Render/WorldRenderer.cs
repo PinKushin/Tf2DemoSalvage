@@ -1932,7 +1932,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             //
             // The pre-lighting combine needs no guard: the substitution happens after it and
             // overwrites the result.
-            if (mode >= 0 && surfaceColours.x < 0.5f)
+            //
+            // The generic shader does it before the glow (`vertexlit_and_unlit_generic_ps2x.fxc:425-443`) and the skin shader after
+            // (`skin_ps20b.fxc:330-348`), so there a burning player's flames show on a surface that glows (B991 review).
+            if (mode >= 0 && surfaceColours.x < 0.5f && !SkinShades())
             {
                 lit = CombineDetailAfterLighting(lit, detailColour, mode, detail.y);
             }
@@ -1995,6 +1998,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 float glow = 8.0f * envmapMaskMap.Sample(wrapSampler, input.uv).a;
 
                 lit = max(0.0f, 1.0f - glow) * lit + glow * selfIllumTint.rgb * albedo.rgb;
+            }
+
+            if (mode >= 0 && surfaceColours.x < 0.5f && SkinShades())
+            {
+                lit = CombineDetailAfterLighting(lit, detailColour, mode, detail.y);
             }
 
             // **The specular highlight, added like the reflection and for the same reason.** Valve's
@@ -6419,7 +6427,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// Seventeenth float4 of eighteen, counted from the shader's own struct: four uninterpreted,
     /// four transform rows, modulation, combine, two envmap, three phong, rim, category, tint.
     /// </remarks>
-    private const int CategoryColourRed = 64;
+    private const int CategoryColourRed = SelfIllumFresnelMin - 8;
     private const int ModulationAlpha = 35;
     private const int PhongTintRed = 56;
 
@@ -7637,8 +7645,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         if (SelfIllumFresnelMin + 4 != NoDetail.Length)
         {
             throw new InvalidOperationException(
-                $"selfIllumFresnel is declared at float {SelfIllumFresnelMin} of {NoDetail.Length}, "
-                + "which is no longer the last float4; the shader struct has changed "
+                $"categoryColour is declared at float {CategoryColourRed} and selfIllumFresnel at {SelfIllumFresnelMin} of {NoDetail.Length}, "
+                + "which are no longer the third float4 from the end and the last; the shader struct has changed "
                 + "and the named offsets have not");
         }
 
