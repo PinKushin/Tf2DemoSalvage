@@ -267,17 +267,17 @@ public readonly record struct ModelInstance(
     // players holding one weapon in different paints share its material. Null for an item without one.
     WeaponSkin? WeaponSkin = null)
 {
-    /// <summary>
-    /// `GetColorModulation` (`c_baseentity.cpp:3568-3573`): `m_clrRender`'s red, green and blue over 255, which every material of
-    /// the model is multiplied by (B974); null for white.
-    /// </summary>
-    public (float Red, float Green, float Blue)? Color { get; init; }
+    /// <summary>`m_clrRender`'s red, green and blue, kept as sent since this struct is copied on every sort; null for white.</summary>
+    public (byte Red, byte Green, byte Blue)? RenderColor { get; init; }
 
-    /// <summary>A color as <see cref="Color"/> holds it.</summary>
-    /// <param name="color">`m_clrRender`'s three.</param>
-    /// <returns>It over 255, or null for white.</returns>
-    internal static (float Red, float Green, float Blue)? ColorOf((byte Red, byte Green, byte Blue) color) =>
-        color == (byte.MaxValue, byte.MaxValue, byte.MaxValue) ? null : (color.Red / 255f, color.Green / 255f, color.Blue / 255f);
+    /// <summary>
+    /// `GetColorModulation` (`c_baseentity.cpp:3568-3573`): <see cref="RenderColor"/> over 255, what the draw writes into
+    /// `$color` (B974); null for white.
+    /// </summary>
+    public (float Red, float Green, float Blue)? Color =>
+        RenderColor is { } color and not (byte.MaxValue, byte.MaxValue, byte.MaxValue)
+            ? (color.Red / 255f, color.Green / 255f, color.Blue / 255f)
+            : null;
 }
 
 /// <summary>What the studio render writes into a model's face materials for one draw (B725).</summary>

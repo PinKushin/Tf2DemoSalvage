@@ -1001,7 +1001,7 @@ public sealed partial class EntityModelSet
                 Face: face,
                 WeaponSkin: weaponSkin)
             {
-                Color = ModelInstance.ColorOf(prop.Pose.RenderColor),
+                RenderColor = prop.Pose.RenderColor,
             });
 
             long instancedAt = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -1114,7 +1114,7 @@ public sealed partial class EntityModelSet
                     // Its proxies' entity is the item (`infoAttached.pRenderable = pEnt`, econ_entity.cpp:131), so its paint too.
                     WeaponSkin: weaponSkin)
                 {
-                    Color = ModelInstance.ColorOf(prop.Pose.RenderColor),
+                    RenderColor = prop.Pose.RenderColor,
                 });
             }
         }
