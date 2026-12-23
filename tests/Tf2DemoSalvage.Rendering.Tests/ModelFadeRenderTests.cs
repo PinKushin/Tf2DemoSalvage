@@ -134,6 +134,94 @@ public sealed class ModelFadeRenderTests
         target.PixelAt(32, 32).Red.ShouldBe(behind);
     }
 
+    /// <remarks>
+    /// `render->SetColorModulation( GetColorModulation )` (`viewrender.cpp:4344-4346`), B974: a gamma color, made linear as the model
+    /// shader takes it (`SetModulationPixelShaderDynamicState_LinearColorSpace`), so a half is `0.5^2.2` of white.
+    /// </remarks>
+    [Test]
+    public void DrawModelPose_AnEntityOfAColor_IsMultipliedByIt()
+    {
+        using OffscreenTarget? target = OffscreenTarget.TryCreate(64, 64);
+
+        if (target is null)
+        {
+            Assert.Ignore("no Direct3D on this machine");
+            return;
+        }
+
+        // Under a dim cube, so the white one is short of the target's own white and the ratio can be read.
+        (int Red, int Green, int Blue) Of((float Red, float Green, float Blue)? color)
+        {
+            target.Clear(0f, 0f, 0f);
+            Draw(target, White(255, Mask.None), y: 0f, alpha: 1f, clearDepth: true, modulate: color, cube: 0.2f);
+            return target.PixelAt(32, 32);
+        }
+
+        (int Red, int Green, int Blue) white = Of(null);
+        white.Red.ShouldBeInRange(100, 254, "the control: lit, and not saturated");
+        (int red, int green, int blue) = Of((0.5f, 1f, 0f));
+
+        int half = SrgbTarget.Encode(SrgbTarget.Decode(white.Red) * System.Math.Pow(0.5d, 2.2d));
+        red.ShouldBeInRange(half - 1, half + 1);
+        (green, blue).ShouldBe((white.Green, 0));
+        Of(null).ShouldBe(white, "the next model is its own color");
+    }
+
+    /// <remarks>
+    /// studiorender writes `$color` and `$alpha` on every draw (`R_StudioSetupSkinAndLighting`, 0x1800041c0), so what the
+    /// material says of either is never seen on a model, and `$color2` is what tints one (B974).
+    /// </remarks>
+    [Test]
+    public void DrawModelPose_AMaterialsOwnColorAndAlpha_AreWrittenOver()
+    {
+        using OffscreenTarget? target = OffscreenTarget.TryCreate(64, 64);
+
+        if (target is null)
+        {
+            Assert.Ignore("no Direct3D on this machine");
+            return;
+        }
+
+        target.Clear(0f, 0f, 0f);
+        Draw(target, White(255, Mask.None), y: 0f, alpha: 1f, clearDepth: true, cube: 0.2f);
+        int lit = target.PixelAt(32, 32).Red;
+        lit.ShouldBeInRange(100, 254, "the control: lit, and not saturated");
+
+        // `$color [0 1 1]`, `$color2 [1 1 0]`, `$alpha .5`, translucent by that alone. What is behind it is drawn after it.
+        (int Red, int Green, int Blue) Of((float Red, float Green, float Blue)? entity, string path = "models/a.mdl", string? sine = null, string at = "1")
+        {
+            MapTexture said = White(255, Mask.None).Textures[0]!.Value with
+            {
+                Modulation = (0f, 1f, 0f, 0.5f),
+                ColourFactor = (0f, 1f, 1f),
+                SecondColourFactor = (1f, 1f, 0f),
+                IsTranslucent = true,
+                IsOpaqueAtFullAlpha = true,
+            };
+            IReadOnlyList<MaterialProxy> proxies = VmtMaterial.Parse(System.Text.Encoding.ASCII.GetBytes(
+                $$"""
+                "VertexLitGeneric" { "Proxies" { "Sine" { "resultVar" "{{sine}}" "sineMin" "{{at}}" "sineMax" "{{at}}" } } }
+                """)).Proxies;
+            target.Clear(0f, 0f, 0f);
+            Draw(
+                target, MapAssets.ForMaterials([said], ["VertexLitGeneric"], proxies: [sine is null ? [] : proxies]),
+                y: 0f, alpha: 1f, clearDepth: true, modulate: entity, cube: 0.2f, path: path);
+            Draw(target, White(255, Mask.None), y: 50f, alpha: 1f, clearDepth: false, cube: 0.2f);
+            return target.PixelAt(32, 32);
+        }
+
+        Of(null).ShouldBe((lit, lit, 0), "white and whole, and in front");
+        Of((1f, 0f, 1f)).ShouldBe((lit, 0, 0));
+        Of((1f, 0f, 1f), sine: "$color[1]").ShouldBe((lit, lit, 0), "a proxy runs after the write, and here writes one component");
+        Of((1f, 0f, 1f), sine: "$color2[2]").ShouldBe((lit, 0, lit), "and here one of the other color's");
+        Of(null, sine: "$alpha", at: "0.5").Blue.ShouldBeGreaterThan(0, "a proxy's alpha below one blends");
+
+        // A brush entity's are its own until its blend or color is not one (engine.dll 0x18012e5b0).
+        (int _, int _, int blue) = Of(null, "*1");
+        blue.ShouldBeGreaterThan(0, "half of what is behind it");
+        Of((1f, 0f, 1f), "*1").ShouldBe((lit, 0, 0));
+    }
+
     private static MapAssets White(byte alpha, Mask mask, byte red = 255, bool additive = false, bool teeth = false)
     {
         byte[] texels = [.. Enumerable.Range(0, 16).SelectMany(_ => new byte[] { red, 255, 255, alpha })];
@@ -158,7 +246,9 @@ public sealed class ModelFadeRenderTests
             phong: mask is Mask.Phong or Mask.PhongOffTheSkinShader ? [new MapPhong(5f, 0f, (0f, 0f, 0f), (1f, 1f, 1f), MaskedByBaseAlpha: true)] : null);
     }
 
-    private static void Draw(OffscreenTarget target, MapAssets assets, float y, float alpha, bool clearDepth)
+    private static void Draw(
+        OffscreenTarget target, MapAssets assets, float y, float alpha, bool clearDepth,
+        (float Red, float Green, float Blue)? modulate = null, float? cube = null, string path = "models/a.mdl")
     {
         WorldVertex Corner(float x, float z, float u, float v) =>
             new(x, y, z, u, v, 0f, 0f, 0f) { NormalX = 0f, NormalY = -1f, NormalZ = 0f };
@@ -170,7 +260,9 @@ public sealed class ModelFadeRenderTests
         ];
 
         // `mat_fullbright 1` draws the albedo under the ambient cube ModelGlowColorRenderTests gives it.
-        (float, float, float) lit = (0.5f, 0.5f, 0.5f);
+        // A cube of the caller's own is lit by, instead.
+        float light = cube ?? 0.5f;
+        (float, float, float) lit = (light, light, light);
 
         target.DrawModelPose(
             vertices,
@@ -180,8 +272,10 @@ public sealed class ModelFadeRenderTests
             assets,
             light: new AmbientCube(lit, lit, lit, lit, lit, lit),
             bothSides: true,
-            fullbright: Fullbright.NoLighting,
+            fullbright: cube is null ? Fullbright.NoLighting : Fullbright.Off,
             clearDepth: clearDepth,
-            alpha: alpha);
+            alpha: alpha,
+            modulate: modulate,
+            modelPath: path);
     }
 }

@@ -1258,7 +1258,11 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 flexRange: instance.FlexRange,
                 eyes: instance.Face?.Eyes is { Length: > 0 } eyeShading ? eyeShading : null,
                 mouth: instance.Face?.Mouth,
-                weaponSkin: instance.WeaponSkin);
+                weaponSkin: instance.WeaponSkin,
+
+                // `C_BaseViewModel::DrawModel` sets both itself (c_baseviewmodel.cpp:306-321, B974).
+                alpha: instance.Alpha / (float)RenderGroups.FullyOpaque,
+                modulate: instance.Color);
         }
 
         // **Then the view-model effects, `DrawRenderablesInList( translucentViewModelList )`** (`viewrender.cpp:1150`,
@@ -1937,7 +1941,8 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 weaponSkin: instance.WeaponSkin,
 
                 // `render->SetBlend( GetFxBlend() / 255.0f )` (viewrender.cpp:4327-4342, B973).
-                alpha: instance.Alpha / (float)RenderGroups.FullyOpaque);
+                alpha: instance.Alpha / (float)RenderGroups.FullyOpaque,
+                modulate: instance.Color);
     }
 
     /// <summary>The frame's models, which the water views' entries index (B711).</summary>
@@ -5682,6 +5687,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             hash.Value(instance.Frame);
             hash.Value(instance.Body);
             hash.Value(instance.Alpha);
+            hash.Value(instance.Color?.Red ?? 1f);
+            hash.Value(instance.Color?.Green ?? 1f);
+            hash.Value(instance.Color?.Blue ?? 1f);
             hash.Floats(instance.Matrix);
             hash.Floats(instance.Flex);
             hash.Value(instance.FlexRange?.First ?? -1);

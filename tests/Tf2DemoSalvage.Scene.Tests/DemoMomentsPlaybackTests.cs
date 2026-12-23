@@ -253,6 +253,42 @@ public sealed class DemoMomentsPlaybackTests
     }
 
     /// <summary>
+    /// The watcher's own corpse cvars reach the corpses (B964, B975): `cl_ragdoll_fade_time` is the made corpse's, and with it 0 one
+    /// not in view is gone a frame after it is made; `cl_ragdoll_forcefade` begins its fade. The control: neither set.
+    /// </summary>
+    [TestCase(null, false, true, false)]
+    [TestCase("0", false, false, false)]
+    [TestCase(null, true, false, true)]
+    public void PropsInto_TheWatchersCorpseCvars_ReachTheCorpse(string? fadeTime, bool forced, bool lies, bool dropsDecals)
+    {
+        StudioModelFacts facts = new(_ => null);
+        DemoMoments moments = OpenedDemo.Moments(
+            SpectatedPyroHat(),
+            () => new ClientEntityList(_ => false)
+            {
+                Install = () => facts,
+                ClientConVars = name => name == SceneRagdoll.FadeTimeConVar ? fadeTime : null,
+            });
+        moments.ClassModels = () => playerClass => $"models/class{playerClass}.mdl";
+        moments.ForcesCorpseFade = () => forced;
+        using DemoPlayback playback = moments.Playback;
+
+        SceneProp? Body(int tick)
+        {
+            Show(moments, tick);
+            List<SceneProp> props = [];
+            moments.PropsInto(props);
+            return props.Find(static prop => prop.EntityIndex == RagdollProps.FirstCorpseEntityIndex + 1);
+        }
+
+        Play(moments, 0, SecondCorpseTick - 1);
+        Body(SecondCorpseTick).ShouldNotBeNull("it is drawn the frame it is made").Pose.DropsDecals.ShouldBe(dropsDecals);
+        moments.Corpses[1].FadeTime.ShouldBe(fadeTime is null ? 15f : 0f);
+
+        (Body(SecondCorpseTick + 1) is not null).ShouldBe(lies);
+    }
+
+    /// <summary>
     /// **Asked for the corpse's own creation**, whatever tick is drawn: <see cref="RagdollProps.Fill"/> resolves the gear with
     /// the flags of the corpse's creation, not of the frame.
     /// </summary>

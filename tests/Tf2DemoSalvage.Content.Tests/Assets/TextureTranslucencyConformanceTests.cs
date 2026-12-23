@@ -52,4 +52,28 @@ public sealed class TextureTranslucencyConformanceTests
     {
         Material(body).IsTranslucentOver(textureHasAlpha).ShouldBe(expected);
     }
+
+    /// <remarks>
+    /// The two routes of `DrawVertexLitGeneric_DX9_Internal` alone (`vertexlitgeneric_dx9_helper.cpp:423-443`): a detail whose
+    /// mode writes alpha is asked too, `$alphatest` or not, and a base whose alpha masks a tint is not asked, but for
+    /// UnlitGeneric, which never passes that parameter on. The skin shader (`$phong` with a bump map) blends by the base whatever
+    /// it masks (`skin_dx9_helper.cpp:344`), and the lightmapped one asks neither.
+    /// </remarks>
+    [TestCase("UnlitGeneric", "\"$translucent\" 1\n\"$detail\" d\n\"$detailblendmode\" 8", false, true)]
+    [TestCase("UnlitGeneric", "\"$alphatest\" 1\n\"$detail\" d\n\"$detailblendmode\" 3", true, true)]
+    [TestCase("UnlitGeneric", "\"$detail\" d\n\"$detailblendmode\" 8", false, false)]
+    [TestCase("UnlitGeneric", "\"$translucent\" 1\n\"$detail\" d\n\"$detailblendmode\" 1", false, false)]
+    [TestCase("LightmappedGeneric", "\"$translucent\" 1\n\"$detail\" d\n\"$detailblendmode\" 8", false, false)]
+    [TestCase("UnlitGeneric", "\"$translucent\" 1\n\"$detail\" d\n\"$detailblendmode\" 8\n\"$treesway\" 1", false, true)]
+    [TestCase("VertexLitGeneric", "\"$translucent\" 1\n\"$detail\" d\n\"$detailblendmode\" 8\n\"$treesway\" 1", false, false)]
+    [TestCase("VertexLitGeneric", "\"$translucent\" 1\n\"$detail\" d\n\"$detailblendmode\" 8", false, true)]
+    [TestCase("UnlitGeneric", "\"$translucent\" 1\n\"$blendtintbybasealpha\" 1", true, true)]
+    [TestCase("VertexLitGeneric", "\"$translucent\" 1\n\"$blendtintbybasealpha\" 1", true, false)]
+    [TestCase("VertexLitGeneric", "\"$translucent\" 1\n\"$blendtintbybasealpha\" 1\n\"$phong\" 1\n\"$bumpmap\" b", true, true)]
+    public void IsTranslucentOver_ADetailOrATint_IsTheGenericModelShadersAlone(string shader, string body, bool baseHasAlpha, bool expected)
+    {
+        VmtMaterial material = VmtMaterial.Parse(System.Text.Encoding.ASCII.GetBytes($"\"{shader}\"\n{{\n\"$basetexture\" t\n{body}\n}}"));
+
+        material.IsTranslucentOver(baseHasAlpha, detailHasAlpha: material.TranslucencyDetail is not null).ShouldBe(expected);
+    }
 }

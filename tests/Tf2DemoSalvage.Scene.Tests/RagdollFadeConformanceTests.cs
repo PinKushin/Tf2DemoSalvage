@@ -41,8 +41,33 @@ public sealed class RagdollFadeConformanceTests
     [Test]
     public void Seconds_ForTheTwoDelays_AreTheConvarAndAThirdOfIt()
     {
-        RagdollFade.NeverSeenSeconds.ShouldBe(15f);
-        RagdollFade.AfterLeavingViewSeconds.ShouldBe(4.95f, 1e-5d);
+        RagdollFade fade = OneSecondPerTick();
+        fade.FadeTime.ShouldBe(15f);
+
+        // As shipped: 4.95 after it was last seen, and there at 4.9.
+        fade.Gone(Corpse, seconds: 100d, visible: true).ShouldBeFalse();
+        fade.Gone(Corpse, seconds: 104.94d, visible: false).ShouldBeFalse();
+        fade.Gone(Corpse, seconds: 104.96d, visible: false).ShouldBeTrue();
+    }
+
+    /// <remarks>
+    /// `cl_ragdoll_fade_time 2` (B975): made to last 2 seconds unseen (`c_tf_player.cpp:863`), and 0.66 after it was last seen, the
+    /// value as each think reads it (`:1544`).
+    /// </remarks>
+    [Test]
+    public void Gone_UnderAnotherFadeTime_CountsByIt()
+    {
+        RagdollFade fade = OneSecondPerTick();
+        fade.FadeTime = 2f;
+        SceneRagdoll brief = Corpse with { FadeTime = 2f };
+
+        fade.Gone(brief, seconds: 101.9d, visible: false).ShouldBeFalse();
+        fade.Gone(brief, seconds: 102.1d, visible: false).ShouldBeTrue();
+
+        SceneRagdoll seen = brief with { Serial = 2 };
+        fade.Gone(seen, seconds: 101d, visible: true).ShouldBeFalse();
+        fade.Gone(seen, seconds: 101.6d, visible: false).ShouldBeFalse();
+        fade.Gone(seen, seconds: 101.7d, visible: false).ShouldBeTrue();
     }
 
     [Test]

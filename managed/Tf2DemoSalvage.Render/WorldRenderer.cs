@@ -1452,6 +1452,13 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 albedo *= modulation;
             }
 
+            // `float alpha = 1.0f` whatever its textures and `$alpha` say (unlittwotexture_ps2x.fxc:70), so a blended one
+            // is drawn whole (B976).
+            if (combine.x > 0.5f)
+            {
+                albedo.a = 1.0f;
+            }
+
             // **The detail goes in before the lighting, as Valve's shader does it.** It modifies
             // the albedo - the surface's own colour - and the lightmap then multiplies the result.
             // Applied after the light instead, the pattern would sit on top of the shading rather
@@ -2602,6 +2609,24 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// </remarks>
     private readonly HashSet<int> _additive = [];
 
+    /// <summary>The additive ones that are translucent too: <c>BT_BLENDADD</c>, weighed by their alpha (B976).</summary>
+    private readonly HashSet<int> _blendAdded = [];
+
+    /// <summary>Those translucent by their own <c>$alpha</c> alone, so opaque on a draw that writes it to one (B974).</summary>
+    private readonly HashSet<int> _opaqueAtFullAlpha = [];
+
+    /// <summary>Those with a proxy that writes <c>$alpha</c>, which it does after the draw has.</summary>
+    private readonly HashSet<int> _alphaDriven = [];
+
+    /// <summary><c>EvaluateBlendRequirements</c>' <c>isTranslucent</c> for one draw.</summary>
+    /// <param name="material">The material index.</param>
+    /// <param name="alpha">The draw's own alpha, `IsAlphaModulating()` below one.</param>
+    /// <param name="writes">Whether the draw writes `$alpha` with it, so the material's own is not read.</param>
+    /// <remarks>One a proxy drives is taken as below one throughout: at the moment it reaches one, only its depth write differs.</remarks>
+    private bool IsTranslucent(int material, float alpha, bool writes) =>
+        alpha < 1f || (writes && _alphaDriven.Contains(material)) ||
+        ((_translucent.Contains(material) || _blendAdded.Contains(material)) && !(writes && _opaqueAtFullAlpha.Contains(material)));
+
     /// <summary>Materials blended with what is behind them, drawn last and sorted.</summary>
     private readonly HashSet<int> _translucent = [];
 
@@ -2725,8 +2750,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>Blend state that ADDS a fragment to what is already there.</summary>
     private ComPtr<ID3D11BlendState> _addBlend;
 
-    /// <summary><c>BT_BLENDADD</c>, an additive material on an entity that is fading (B973).</summary>
-    private ComPtr<ID3D11BlendState> _fadingAddBlend;
+    /// <summary><c>BT_BLENDADD</c>: an additive material that is translucent (B976), or whose entity is fading (B973).</summary>
+    private ComPtr<ID3D11BlendState> _blendAddBlend;
     private readonly List<ComPtr<ID3D11ShaderResourceView>> _blendTextures = [];
     private ComPtr<ID3D11ShaderResourceView> _lightmap;
     private ComPtr<ID3D11ShaderResourceView> _white;
@@ -3114,6 +3139,15 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
     /// <summary>Each material's <c>$color</c> alone, which <c>$color2</c> multiplies against.</summary>
     private readonly List<(float Red, float Green, float Blue)> _colourFactors = [];
+
+    /// <summary>Each material's <c>$color2</c> alone, or null where its resting modulation already is that (B974).</summary>
+    private readonly List<(float Red, float Green, float Blue)?> _secondColourFactors = [];
+
+    /// <summary>What <c>$color</c> holds for the draw being set up, when the draw or a proxy wrote it; null when it is the material's.</summary>
+    private (float Red, float Green, float Blue)? _writtenColour;
+
+    /// <summary>What <c>$color2</c> holds for the draw being set up.</summary>
+    private (float Red, float Green, float Blue) _secondColour;
 
     /// <summary>The proxies each material runs, empty for the great majority.</summary>
     private IReadOnlyList<IReadOnlyList<MaterialProxy>> _proxies = [];
@@ -3940,8 +3974,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
             _addBlend = state;
 
-            BlendDesc fading = BlendStates.BlendAdd;
-            SilkMarshal.ThrowHResult(device.CreateBlendState(in fading, ref _fadingAddBlend));
+            BlendDesc blendAdd = BlendStates.BlendAdd;
+            SilkMarshal.ThrowHResult(device.CreateBlendState(in blendAdd, ref _blendAddBlend));
         }
 
         if (_alphaBlend.Handle is null)
@@ -4279,10 +4313,27 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             else if (texture is { IsAdditive: true })
             {
                 _additive.Add(index);
+
+                if (texture is { IsTranslucent: true })
+                {
+                    _blendAdded.Add(index);
+                }
             }
             else if (texture is { IsTranslucent: true })
             {
                 _translucent.Add(index);
+            }
+
+            if (texture is { IsTranslucent: true, IsOpaqueAtFullAlpha: true })
+            {
+                _opaqueAtFullAlpha.Add(index);
+            }
+
+            if (index < assets.Proxies.Count && assets.Proxies[index].Any(static proxy =>
+                    proxy.Argument("resultVar") is { Length: > 0 } result &&
+                    MaterialProxies.Reference(result).Name.Equals("$alpha", StringComparison.OrdinalIgnoreCase)))
+            {
+                _alphaDriven.Add(index);
             }
 
             if (texture is { IsTransparent: true })
@@ -4744,6 +4795,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 index < assets.DetailAnimations.Count ? assets.DetailAnimations[index] : null,
                 RateOf(index < assets.Proxies.Count ? assets.Proxies[index] : [], "$detail")));
             _colourFactors.Add(surface?.ColourFactor ?? (1f, 1f, 1f));
+            _secondColourFactors.Add(surface?.SecondColourFactor);
 
             float rimExponent = phong?.Rim?.Exponent ?? 4f;
             float rimBoost = phong?.Rim?.Boost ?? 1f;
@@ -6321,6 +6373,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             }
         }
 
+        // `$color` as the draw left it, which a proxy that reads it is given (B974).
+        if (_writtenColour is { } written)
+        {
+            variables["$color"] = written;
+        }
+
         if (Tintable(materialIndex) is { } tintBase)
         {
             // `$colortint_base` is what an UNPAINTED item wears. It is normally among the declared
@@ -6333,7 +6391,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         {
             if (proxy.Name.Equals("Sine", StringComparison.OrdinalIgnoreCase))
             {
-                ApplySine(contents, proxy);
+                ApplySine(contents, variables, proxy, materialIndex);
             }
             else if (proxy.Name.Equals("TextureScroll", StringComparison.OrdinalIgnoreCase))
             {
@@ -6606,11 +6664,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <param name="value">What it computed.</param>
     /// <param name="materialIndex">Which material, for the colour factor.</param>
     /// <remarks>
-    /// **<c>$color2</c> and <c>$selfillumtint</c> reach shader constants here**; the other outputs this method
-    /// sees are intermediates that another proxy reads, which is why the table exists.
+    /// **<c>$color</c>, <c>$color2</c>, <c>$alpha</c> and <c>$selfillumtint</c> reach shader constants here**; the other
+    /// outputs this method sees are intermediates that another proxy reads, which is why the table exists.
     ///
-    /// **The material's own <c>$color</c> multiplies it**, because `Modulation` is the resting
-    /// product of the two and a proxy replaces only the second.
+    /// **Either colour is multiplied by the other as it stands**, since the constant is their product and a proxy replaces one.
     /// </remarks>
     private void Publish(
         float[] contents,
@@ -6625,11 +6682,28 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // turns a reflection tint or a self-illumination ramp into a grey of itself.
         (string result, int component) = MaterialProxies.Reference(reference);
 
+        // `$color` as this draw holds it: what the draw or an earlier proxy wrote, else the material's.
+        bool isColour = result.Equals("$color", StringComparison.OrdinalIgnoreCase);
+        bool isSecond = result.Equals("$color2", StringComparison.OrdinalIgnoreCase);
+        (float Red, float Green, float Blue) colour =
+            _writtenColour ??
+            (materialIndex >= 0 && materialIndex < _colourFactors.Count ? _colourFactors[materialIndex] : (1f, 1f, 1f));
+
         if (component >= 0)
         {
             // The operation is float-typed when a component is named, so the value arrives
             // broadcast and any of its components is the scalar the engine computed.
             _ = variables.TryGetValue(result, out (float Red, float Green, float Blue) current);
+
+            // The two colours as this draw holds them, not as the file declares them.
+            if (isColour)
+            {
+                current = colour;
+            }
+            else if (isSecond)
+            {
+                current = _secondColour;
+            }
 
             value = MaterialProxies.WriteComponent(current, component, value.Red);
         }
@@ -6646,19 +6720,30 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             return;
         }
 
-        if (!result.Equals("$color2", StringComparison.OrdinalIgnoreCase))
+        if (result.Equals("$alpha", StringComparison.OrdinalIgnoreCase))
+        {
+            contents[ModulationAlpha] = value.Red;
+            return;
+        }
+
+        if (isColour)
+        {
+            _writtenColour = value;
+        }
+        else if (isSecond)
+        {
+            _secondColour = value;
+        }
+        else
         {
             return;
         }
 
-        (float Red, float Green, float Blue) factor =
-            materialIndex >= 0 && materialIndex < _colourFactors.Count
-                ? _colourFactors[materialIndex]
-                : (1f, 1f, 1f);
+        (float Red, float Green, float Blue) first = _writtenColour ?? colour;
 
-        contents[ModulationRed] = factor.Red * value.Red;
-        contents[ModulationRed + 1] = factor.Green * value.Green;
-        contents[ModulationRed + 2] = factor.Blue * value.Blue;
+        contents[ModulationRed] = first.Red * _secondColour.Red;
+        contents[ModulationRed + 1] = first.Green * _secondColour.Green;
+        contents[ModulationRed + 2] = first.Blue * _secondColour.Blue;
     }
 
     /// <summary>How alight the entity is, written where the proxy says (B336).</summary>
@@ -6913,32 +6998,26 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// Valve's defaults, from <c>CSineProxy::Init</c>: period 1, max 1, min 0. A period of zero
     /// becomes one rather than holding still — see <see cref="MaterialProxies.Sine"/>.
     /// </remarks>
-    private void ApplySine(float[] contents, MaterialProxy proxy)
+    /// <param name="contents">The material constants for this draw.</param>
+    /// <param name="variables">The table it writes.</param>
+    /// <param name="proxy">The proxy, naming its result, its period and its bounds.</param>
+    /// <param name="materialIndex">Which material, for the colour factor.</param>
+    private void ApplySine(
+        float[] contents, Dictionary<string, (float Red, float Green, float Blue)> variables, MaterialProxy proxy, int materialIndex)
     {
+        if (proxy.Argument("resultVar") is not { Length: > 0 } result)
+        {
+            return;
+        }
+
         float value = MaterialProxies.Sine(
-            Seconds,
+            Seconds - MaterialProxies.Number(proxy.Argument("timeOffset"), 0f),
             MaterialProxies.Number(proxy.Argument("sinePeriod"), 1f),
             MaterialProxies.Number(proxy.Argument("sineMin"), 0f),
             MaterialProxies.Number(proxy.Argument("sineMax"), 1f));
 
-        // A maths proxy names its destination with resultVar (CResultProxy::Init). The subscript
-        // form -- $color[1] for green alone -- is not handled here, and a name carrying one falls
-        // through to no write rather than being mistaken for the whole variable.
-        switch (proxy.Argument("resultVar"))
-        {
-            case { } alpha when alpha.Equals("$alpha", StringComparison.OrdinalIgnoreCase):
-                contents[ModulationAlpha] = value;
-                break;
-
-            case { } colour when colour.Equals("$color", StringComparison.OrdinalIgnoreCase):
-                contents[ModulationRed] = value;
-                contents[ModulationRed + 1] = value;
-                contents[ModulationRed + 2] = value;
-                break;
-
-            default:
-                break;
-        }
+        // `CResultProxy::SetFloatResult` (functionproxy.cpp:141-160): every component of a vector, or the one named.
+        Publish(contents, variables, result, (value, value, value), materialIndex);
     }
 
     /// <summary>Scrolls whichever texture transform the proxy names.</summary>
@@ -7016,7 +7095,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         float burn = 0f,
         (float Red, float Green, float Blue)? urine = null,
         float alpha = 1f,
-        (float Red, float Green, float Blue)? glow = null)
+        (float Red, float Green, float Blue)? glow = null,
+        (float Red, float Green, float Blue)? modulate = null)
     {
         SubmitSpans.Restart();
 
@@ -7095,7 +7175,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // `IsAlphaModulating()` makes any of them BT_BLEND (BaseVSShader.cpp, EvaluateBlendRequirements), B973.
         bool blends = Blends(
             marks,
-            _translucent.Contains(materialIndex) || alpha < 1f,
+            IsTranslucent(materialIndex, alpha, writes: modulate is not null),
             _additive.Contains(materialIndex),
             _modulate.ContainsKey(materialIndex));
 
@@ -7211,6 +7291,28 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             ComPtr<ID3D11ShaderResourceView> envmapMask = _envmapMasks[materialIndex];
 
             context.PSSetShaderResources(EnvmapMaskTextureSlot, 1, ref envmapMask);
+        }
+
+        // **`AlphaModulate` and `ColorModulate` write `$alpha` and `$color` before the bind** (B974; materialsystem.dll
+        // `0x1800059d0`, `0x180005e90`), so on such a draw the material's own values are not read: `$color2` is what tints a
+        // model, and a proxy below that writes either has the last word.
+        _writtenColour = modulate;
+
+        (float Red, float Green, float Blue) resting =
+            (contents[ModulationRed], contents[ModulationRed + 1], contents[ModulationRed + 2]);
+        _secondColour =
+            (materialIndex >= 0 && materialIndex < _secondColourFactors.Count ? _secondColourFactors[materialIndex] : null) ?? resting;
+
+        if (modulate is { } entityColor)
+        {
+            (float Red, float Green, float Blue, float Alpha) written = (
+                _secondColour.Red * entityColor.Red, _secondColour.Green * entityColor.Green, _secondColour.Blue * entityColor.Blue, alpha);
+
+            if (!written.Equals((resting.Red, resting.Green, resting.Blue, contents[ModulationAlpha])))
+            {
+                contents = Scratch(contents);
+                (contents[ModulationRed], contents[ModulationRed + 1], contents[ModulationRed + 2], contents[ModulationAlpha]) = written;
+            }
         }
 
         // **This is the engine's OnBind.** IMaterialProxy has Init, OnBind and Release and no tick,
@@ -7347,8 +7449,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         // **An overlay's distance fade, per draw** (lump 60). The engine writes it into the
         // fragment's vertex alpha; this multiplies it into the same `modulation.a` that `$alpha`
-        // drives, which the shader already folds into the output alpha.
-        ((float*)mapped.PData)[ModulationAlpha] *= alpha;
+        // drives, which the shader already folds into the output alpha. A draw that wrote `$alpha` did so above.
+        if (modulate is null)
+        {
+            ((float*)mapped.PData)[ModulationAlpha] *= alpha;
+        }
 
         context.Unmap(_material, 0);
         context.PSSetConstantBuffers(1, 1, ref _material);
@@ -8008,22 +8113,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         }
 
         // **Per material, as the shader declares it on bind**: a bullet hole is `DecalModulate`, whose
-        // `BlendFunc( DST_COLOR, SRC_COLOR )` doubles the product (`DecalModulate_dx9.cpp:67`); everything else here
-        // blends by its alpha.
+        // `BlendFunc( DST_COLOR, SRC_COLOR )` doubles the product (`DecalModulate_dx9.cpp:67`). **Nothing blends for being a
+        // decal** (B976): an additive one adds, and one that is not translucent is painted whole.
         float* factor = stackalloc float[4] { 1f, 1f, 1f, 1f };
-        ComPtr<ID3D11BlendState> blending = _alphaBlend;
-
-        if (_modulate.TryGetValue(batch.MaterialIndex, out bool twice))
-        {
-            blending = twice ? _modulateTwiceBlend : _modulateBlend;
-        }
 
         context.RSSetState(Raster(raster, batch.MaterialIndex));
-
-        if (blending.Handle is not null)
-        {
-            context.OMSetBlendState(blending, factor, 0xFFFFFFFF);
-        }
+        context.OMSetBlendState(BlendOf(batch.MaterialIndex), factor, 0xFFFFFFFF);
 
         ComPtr<ID3D11ShaderResourceView> still =
             _textures[batch.MaterialIndex].Handle is not null
@@ -8260,7 +8355,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         {
             // No water sort-group filter here: every uploaded world run has SortGroup -1, so it could never fire; the engine
             // does filter by group (0x1800e4fd0) and this fallback does not, B640.
-            context.OMSetBlendState(BlendFor(batch.MaterialIndex), factor, 0xFFFFFFFF);
+            context.OMSetBlendState(BlendOf(batch.MaterialIndex), factor, 0xFFFFFFFF);
             context.RSSetState(BlendedRaster(batch.MaterialIndex));
             DrawBlendedBatch(context, batch);
         }
@@ -8280,12 +8375,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         float* factor = stackalloc float[4] { 1f, 1f, 1f, 1f };
 
-        context.OMSetBlendState(_addBlend, factor, 0xFFFFFFFF);
-
         foreach (WorldBatch batch in _batches)
         {
             if (_additive.Contains(batch.MaterialIndex))
             {
+                context.OMSetBlendState(BlendOf(batch.MaterialIndex), factor, 0xFFFFFFFF);
                 DrawBlendedBatch(context, batch);
             }
         }
@@ -8378,17 +8472,29 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// </remarks>
     private ComPtr<ID3D11RasterizerState> BlendedRaster(int material) => Raster(WithDecalOffset(_bothSides, material), material);
 
-    /// <summary>The blend a non-additive translucent-world run draws with: its modulate blend, else alpha (B635).</summary>
+    /// <summary>The blend a material declares, on every path that draws one: world, model, overlay and decal (B976).</summary>
     /// <param name="material">The material index.</param>
-    /// <returns>`DST_COLOR, SRC_COLOR` for `$mod2x`, `DST_COLOR, ZERO` without (modulate_dx9.cpp:141-148), alpha otherwise.</returns>
-    private ComPtr<ID3D11BlendState> BlendFor(int material)
+    /// <param name="alpha">The entity's own alpha, `IsAlphaModulating()` below one.</param>
+    /// <param name="writes">Whether the draw writes `$alpha` with it, so the material's own is not read.</param>
+    /// <returns>
+    /// <c>DST_COLOR, SRC_COLOR</c> for `$mod2x` and <c>DST_COLOR, ZERO</c> without (modulate_dx9.cpp:141-148), whatever else it
+    /// says; else <c>EvaluateBlendRequirements</c>' answer (BaseVSShader.cpp:1580-1606), the default state for <c>BT_NONE</c>.
+    /// </returns>
+    private ComPtr<ID3D11BlendState> BlendOf(int material, float alpha = 1f, bool writes = false)
     {
-        if (!_modulate.TryGetValue(material, out bool twice))
+        bool translucent = IsTranslucent(material, alpha, writes);
+
+        if (_modulate.TryGetValue(material, out bool twice))
         {
-            return _alphaBlend;
+            return twice ? _modulateTwiceBlend : _modulateBlend;
         }
 
-        return twice ? _modulateTwiceBlend : _modulateBlend;
+        if (_additive.Contains(material))
+        {
+            return translucent ? _blendAddBlend : _addBlend;
+        }
+
+        return translucent ? _alphaBlend : default;
     }
 
     /// <summary>Whether a material is <c>$nocull</c> — the engine's NOCULL surface bit (0x1800fa3d0, B457).</summary>
@@ -8435,7 +8541,6 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         for (int at = first; at < first + count; at++)
         {
             WorldBatch batch = leaves.Runs[at];
-            bool additive = _additive.Contains(batch.MaterialIndex);
 
             // The translucent world draws group by group too, `1 << n` (0x1800e4fd0) — only the view's (B62).
             if (at < leaves.RunGroup.Count && !WaterViews.DrawsSortGroup(ViewDraws, leaves.RunGroup[at]))
@@ -8443,7 +8548,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 continue;
             }
 
-            context.OMSetBlendState(additive ? _addBlend : BlendFor(batch.MaterialIndex), factor, 0xFFFFFFFF);
+            context.OMSetBlendState(BlendOf(batch.MaterialIndex), factor, 0xFFFFFFFF);
             context.RSSetState(BlendedRaster(batch.MaterialIndex));
             DrawBlendedBatch(context, batch);
 
@@ -8473,7 +8578,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     public void Dispose()
     {
         _addBlend.Dispose();
-        _fadingAddBlend.Dispose();
+        _blendAddBlend.Dispose();
         _alphaBlend.Dispose();
         _depthReadOnly.Dispose();
         _decalDepth.Dispose();
@@ -8591,10 +8696,14 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         _detailAnimations.Clear();
         _detailAnimation.Clear();
         _colourFactors.Clear();
+        _secondColourFactors.Clear();
         _sortedTranslucent = [];
         Overlays = null;
         _detailParameters.Clear();
         _additive.Clear();
+        _blendAdded.Clear();
+        _opaqueAtFullAlpha.Clear();
+        _alphaDriven.Clear();
         _translucent.Clear();
         _alphaTested.Clear();
 
@@ -9163,6 +9272,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <param name="mouth">The teeth's <c>$forward</c> and <c>$illumfactor</c>, or null for the material's own (B725).</param>
     /// <param name="weaponSkin">The entity's war paint, which a <c>WeaponSkin</c> material binds as its base, or null (B754).</param>
     /// <param name="alpha">`render->SetBlend`'s: the entity's `GetFxBlend() / 255` (B973).</param>
+    /// <param name="modulate">`render->SetColorModulation`'s: the entity's own color, or null for white (B974).</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// **One matrix and one draw per entity, which is the engine's shape.** The vertices were
@@ -9201,7 +9311,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         IReadOnlyList<EyeShading>? eyes = null,
         MouthShading? mouth = null,
         WeaponSkin? weaponSkin = null,
-        float alpha = 1f)
+        float alpha = 1f,
+        (float Red, float Green, float Blue)? modulate = null)
     {
         SubmitSpans.Restart();
         ArgumentNullException.ThrowIfNull(matrix);
@@ -9388,10 +9499,23 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // point's hologram came out as a solid ribbed slab rather than something to see
             // through. The classification is already done, at upload, for the map's textures — a
             // model's materials live in the same table, so it is the same lookup.
-            bool wantsBlending = _additive.Contains(material) ||
-                alpha < 1f ||
-                _translucent.Contains(material) ||
-                _modulate.ContainsKey(material);
+            //
+            // **studiorender writes `$alpha` and `$color` on every draw, white and opaque included**
+            // (`R_StudioSetupSkinAndLighting`, studiorender.dll `0x1800041c0`), except on its own wireframe material. A brush
+            // entity's materials are written only where its blend or color is not one (engine.dll `0x18012e5b0`,
+            // `0x1800e13e0`, `0x1800dcaa0`).
+            (float Red, float Green, float Blue) color = modulate ?? (1f, 1f, 1f);
+            bool writes = modelPath.StartsWith('*')
+                ? alpha < 1f || !color.Equals((1f, 1f, 1f))
+                : Wireframe == 0 || overrideMaterial is not null || material != _modelWireframe?.Material;
+
+            // `render->SetBlend( GetFxBlend() / 255 )`: a fading entity's materials are `IsAlphaModulating()`, so BT_BLEND, and
+            // BT_BLENDADD where additive (`EvaluateBlendRequirements`, BaseVSShader.cpp:1580-1606). **Not a face's**: EyeRefract,
+            // Eyes and Teeth ask nothing of the kind, blend only under a flashlight, write depth and state their own alpha
+            // (eye_refract_helper.cpp:111-235, eyes_dx8_dx9_helper.cpp:320-340, teeth.cpp:93-201), so the eyes of a fading
+            // corpse stay whole (B973).
+            float modulated = _eyes.ContainsKey(material) ? 1f : alpha;
+            bool wantsBlending = _additive.Contains(material) || IsTranslucent(material, modulated, writes) || _modulate.ContainsKey(material);
 
             // **And which HALF is drawn is now the caller's to say, because most models have no
             // halves.** This used to filter unconditionally, which is `STUDIORENDER_DRAW_OPAQUE_ONLY`
@@ -9476,29 +9600,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             //
             // Per batch, because a model can carry every kind at once: additive ADDS light to what
             // is behind it, which is what a hologram does; modulate multiplies it; alpha blends.
-            ComPtr<ID3D11BlendState> blending = default;
-
-            // `render->SetBlend( GetFxBlend() / 255 )`: a fading entity's materials are `IsAlphaModulating()`, so BT_BLEND, and
-            // BT_BLENDADD where additive (`EvaluateBlendRequirements`, BaseVSShader.cpp:1580-1606). **Not a face's**: EyeRefract,
-            // Eyes and Teeth ask nothing of the kind, blend only under a flashlight, write depth and state their own alpha
-            // (eye_refract_helper.cpp:111-235, eyes_dx8_dx9_helper.cpp:320-340, teeth.cpp:93-201), so the eyes of a fading
-            // corpse stay whole (B973).
-            float modulated = _eyes.ContainsKey(material) ? 1f : alpha;
-
-            if (_modulate.TryGetValue(material, out bool twice))
-            {
-                blending = twice ? _modulateTwiceBlend : _modulateBlend;
-            }
-            else if (_additive.Contains(material))
-            {
-                blending = modulated < 1f ? _fadingAddBlend : _addBlend;
-            }
-            else if (modulated < 1f || _translucent.Contains(material))
-            {
-                blending = _alphaBlend;
-            }
-
-            context.OMSetBlendState(blending, blendFactor, 0xFFFFFFFF);
+            context.OMSetBlendState(BlendOf(material, modulated, writes), blendFactor, 0xFFFFFFFF);
 
 
             // Plain white for a shader that wants no texture, the chequer only for a missing one, as the world draws (B62).
@@ -9696,7 +9798,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // A model's own batches carry their category too — `Prop`, or `Missing` where the
             // material did not resolve. A brush entity adds its class colour on top (B219).
             SubmitSpans.Lap(SubmitSpan.BatchState);
-            SetMaterial(context, material, batch.Category, tint, paint, burn, urine, modulated, glow);
+            SetMaterial(context, material, batch.Category, tint, paint, burn, urine, modulated, glow, writes ? color : null);
 
             // **The frame after the chain has run, because the chain is what writes `$frame`** (B343; B788 review 3: read
             // before it, the frame was the previous draw's). The frame of the material DRAWN — a skin's swap, a forced one or

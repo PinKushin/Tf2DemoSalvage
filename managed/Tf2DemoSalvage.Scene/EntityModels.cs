@@ -265,7 +265,20 @@ public readonly record struct ModelInstance(
 
     // **The war paint a `WeaponSkin` proxy binds as `$basetexture`** (B754), per entity as every proxy's input is: two
     // players holding one weapon in different paints share its material. Null for an item without one.
-    WeaponSkin? WeaponSkin = null);
+    WeaponSkin? WeaponSkin = null)
+{
+    /// <summary>`m_clrRender`'s red, green and blue, kept as sent since this struct is copied on every sort; null for none.</summary>
+    public (byte Red, byte Green, byte Blue)? RenderColor { get; init; }
+
+    /// <summary>
+    /// `GetColorModulation` (`c_baseentity.cpp:3568-3573`): <see cref="RenderColor"/> over 255, what the draw writes into
+    /// `$color` (B974); null for white.
+    /// </summary>
+    public (float Red, float Green, float Blue)? Color =>
+        RenderColor is { } color and not (byte.MaxValue, byte.MaxValue, byte.MaxValue)
+            ? (color.Red / 255f, color.Green / 255f, color.Blue / 255f)
+            : null;
+}
 
 /// <summary>What the studio render writes into a model's face materials for one draw (B725).</summary>
 /// <remarks>

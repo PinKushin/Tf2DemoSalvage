@@ -999,7 +999,10 @@ public sealed partial class EntityModelSet
                 DecalLight: decalLight,
                 Decals: prop.Pose.DropsDecals ? null : Decals?.For(ModelDecals.KeyOf(prop.EntityIndex)),
                 Face: face,
-                WeaponSkin: weaponSkin));
+                WeaponSkin: weaponSkin)
+            {
+                RenderColor = prop.Pose.RenderColor,
+            });
 
             long instancedAt = System.Diagnostics.Stopwatch.GetTimestamp();
             PlaceBuildTicks += instancedAt - buildingAt;
@@ -1109,7 +1112,10 @@ public sealed partial class EntityModelSet
                     Cloak: cloak,
 
                     // Its proxies' entity is the item (`infoAttached.pRenderable = pEnt`, econ_entity.cpp:131), so its paint too.
-                    WeaponSkin: weaponSkin));
+                    WeaponSkin: weaponSkin)
+                {
+                    RenderColor = prop.Pose.RenderColor,
+                });
             }
         }
 

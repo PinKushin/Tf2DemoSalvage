@@ -193,6 +193,12 @@ public readonly record struct MapTexture(
     // **A face material, drawn by `EyeRefract`, `Eyes` or `Teeth`** (B725); null for every other.
     EyeMaterial? Eye = null)
 {
+    /// <summary><c>$color2</c> alone where the material names a <c>$color</c>, which a model's draw writes over (B974); else null.</summary>
+    public (float Red, float Green, float Blue)? SecondColourFactor { get; init; }
+
+    /// <summary>Whether <c>IsTranslucent</c>, where it is so, comes of the material's own <c>$alpha</c> alone, which a model's draw writes over (B974).</summary>
+    public bool IsOpaqueAtFullAlpha { get; init; }
+
     /// <summary>The render target <c>CTFRenderTargets</c> creates for monitors (`baseclientrendertargets.cpp:37-46`).</summary>
     public const string CameraTargetName = "_rt_Camera";
 
@@ -4002,7 +4008,7 @@ public sealed class MapAssets
                 : null;
 
             return RefractMaterial.Read(material, MapTexture.Of(normal), tint) is { } refract
-                ? MapTexture.Of(normal) with { IsTranslucent = !material.IsAdditive, IsAdditive = material.IsAdditive, Refract = refract }
+                ? MapTexture.Of(normal) with { IsTranslucent = normal.HasAlpha || !material.IsAdditive, IsAdditive = material.IsAdditive, Refract = refract }
                 : null;
         }
 
@@ -4699,7 +4705,10 @@ public sealed class MapAssets
                 "(standard)",
                 material.IsAlphaTested,
                 material.IsAdditive,
-                material.IsTranslucentOver(maskHasAlpha, isBaseTexture: false));
+                material.IsTranslucentOver(maskHasAlpha, isBaseTexture: false)) with
+            {
+                IsOpaqueAtFullAlpha = !material.IsTranslucentWhateverItsAlpha(maskHasAlpha, isBaseTexture: false),
+            };
         }
 
         // **`$phong` drawn at all**: only where the skin shader draws it, for VertexLitGeneric (B720). One that
@@ -4778,7 +4787,11 @@ public sealed class MapAssets
                     1, 1, 1, 1, TextureImage.Rgba(new byte[] { 0, 0, 0, 255 }), transparent, additive,
                     material.IsTranslucentOver(textureHasAlpha: false),
                     IsNoCull: material.IsNoCull, Modulation: material.IsModulated ? material.Modulation : null,
-                    IsCameraTarget: true);
+                    IsCameraTarget: true)
+                {
+                    SecondColourFactor = material.SecondColourFactor,
+                    IsOpaqueAtFullAlpha = !material.IsTranslucentWhateverItsAlpha(textureHasAlpha: false),
+                };
             }
 
             VtfTexture? decoded = null;
@@ -4804,7 +4817,13 @@ public sealed class MapAssets
             // that does not load. Its procedural flags carry alpha (`ErrorTexture.HasAlpha`).
             decoded ??= VtfTexture.Error();
 
-            return Compose(decoded, bare, transparent, additive, material.IsTranslucentOver(decoded.HasAlpha));
+            bool detailHasAlpha = material.TranslucencyDetail is { } detail && Load(detail, "detail texture").HasAlpha;
+
+            return Compose(
+                decoded, bare, transparent, additive, material.IsTranslucentOver(decoded.HasAlpha, detailHasAlpha: detailHasAlpha)) with
+            {
+                IsOpaqueAtFullAlpha = !material.IsTranslucentWhateverItsAlpha(decoded.HasAlpha, detailHasAlpha: detailHasAlpha),
+            };
         }
 
         // The material's own state over the texture its base slot binds: a decoded one, the error texture, or a standard
@@ -4899,7 +4918,10 @@ public sealed class MapAssets
                     : material.SecondTextureTransform),
                 material.TakesVertexAlpha,
                 IsErrorTexture: decoded.IsError,
-                IsSkinShader: material.UsesSkinShader);
+                IsSkinShader: material.UsesSkinShader)
+            {
+                SecondColourFactor = material.SecondColourFactor,
+            };
         }
     }
 }

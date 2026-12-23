@@ -48,23 +48,18 @@ namespace Tf2DemoSalvage.Scene;
 public sealed class RagdollFade(float intervalPerTick)
 {
     /// <summary>
-    /// How long a corpse nobody ever looks at lasts — <c>cl_ragdoll_fade_time</c>'s default.
+    /// How long a corpse nobody ever looks at lasts: `cl_ragdoll_fade_time`, the watcher's own, as each `StartFadeOut` reads it
+    /// (B975).
     /// </summary>
-    /// <remarks>
-    /// `ConVar cl_ragdoll_fade_time( "cl_ragdoll_fade_time", "15", FCVAR_CLIENTDLL );`,
-    /// `c_tf_player.cpp:514`. A default rather than a constant
-    /// (`docs/memory/a-default-is-not-a-constant.md`) — a player may set it, and a demo records
-    /// nothing about what theirs was, so the default is the only defensible value.
-    /// </remarks>
-    public const float NeverSeenSeconds = 15f;
+    public float FadeTime { get; set; } = SceneRagdoll.DefaultFadeTime;
 
     /// <summary>How long a corpse lasts after leaving view.</summary>
     /// <remarks>
-    /// **`* 0.33f`, carried rather than rounded to 5.** 15 × 0.33 is 4.95. Writing 5 would be
+    /// **`* 0.33f`, carried rather than rounded to a third.** 15 × 0.33 is 4.95. Writing 5 would be
     /// tidying up an engine constant, which is the same class of change as rounding a clamp — and
     /// the multiplication is what the engine writes, twice (`:1537` and `:1544`).
     /// </remarks>
-    public const float AfterLeavingViewSeconds = NeverSeenSeconds * 0.33f;
+    private float AfterLeavingViewSeconds => FadeTime * 0.33f;
 
     /// <summary>Seconds per tick, as the recording server ran.</summary>
     /// <remarks>
@@ -159,7 +154,7 @@ public sealed class RagdollFade(float intervalPerTick)
         // make a body's lifetime depend on where the viewer had been looking.
         if (!_deathTimes.TryGetValue(key, out double deathTime))
         {
-            deathTime = created + NeverSeenSeconds;
+            deathTime = created + corpse.FadeTime;
             _deathTimes[key] = deathTime;
         }
 

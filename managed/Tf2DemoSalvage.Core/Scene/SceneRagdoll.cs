@@ -200,7 +200,27 @@ public readonly record struct SceneRagdoll(
     bool GearRevalidated = false,
     (int Vision, int WeaponVision)? GearVision = null,
     int? BuiltTick = null,
-    HostPlayerPose? Died = null);
+    HostPlayerPose? Died = null)
+{
+    /// <summary>`cl_ragdoll_fade_time`, "15" (`c_tf_player.cpp:514`): the watcher's own.</summary>
+    public const string FadeTimeConVar = "cl_ragdoll_fade_time";
+
+    /// <summary>
+    /// <see cref="FadeTimeConVar"/> as it stood when the client made this corpse: at 5 or below no head comes off or is smashed
+    /// (`IsDecapitation`, `IsHeadSmash`, `c_tf_player.cpp:1300-1316`). *Interpolated:* the engine asks at each call; one changed
+    /// while a corpse lies there changes the next.
+    /// </summary>
+    public float FadeTime { get; init; } = DefaultFadeTime;
+
+    /// <summary>The shipped value of <see cref="FadeTimeConVar"/>.</summary>
+    public const float DefaultFadeTime = 15f;
+
+    /// <summary><see cref="FadeTimeConVar"/> now.</summary>
+    /// <param name="client">The watcher's cvars, null for one never set; null for no watcher.</param>
+    /// <returns>Seconds.</returns>
+    public static float FadeTimeOf(Func<string, string?>? client) =>
+        client?.Invoke(FadeTimeConVar) is { } set ? ConVarNumber.GetFloat(set) : DefaultFadeTime;
+}
 
 /// <summary>One thing a corpse was wearing when it died.</summary>
 /// <param name="Model">The model to draw, bone-merged onto the corpse, with no vision flag.</param>

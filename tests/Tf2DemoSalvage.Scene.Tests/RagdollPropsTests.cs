@@ -580,6 +580,17 @@ public sealed class RagdollPropsTests
         during.ShouldHaveSingleItem().ClassName.ShouldBe(RagdollProps.HeadGibClassName);
     }
 
+    /// <remarks>`cl_ragdoll_fade_time.GetFloat() > 5.f` (`c_tf_player.cpp:1300-1316`): at 5 no head comes off and no neck is smashed (B975).</remarks>
+    [TestCase(5f, false)]
+    [TestCase(5.5f, true)]
+    public void IsDecapitation_ByTheFadeTime_NeedsOverFive(float seconds, bool off)
+    {
+        SceneRagdoll corpse = Corpse(SceneTeams.Blu) with { DamageCustom = Decapitation, FadeTime = seconds };
+
+        RagdollProps.IsDecapitation(corpse).ShouldBe(off);
+        RagdollProps.IsHeadSmash(corpse with { DamageCustom = GuitarSmash }).ShouldBe(off);
+    }
+
     /// <remarks>
     /// **The head is not the body's to fade** (B746 review): a body expired by <c>RagdollFade</c> takes its wearables with
     /// it, not its head. Seen at tick 150 (2.25 s), the body leaves view and goes 4.95 s later, by tick 490 (7.35 s); the

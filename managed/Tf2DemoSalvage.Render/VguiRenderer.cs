@@ -132,7 +132,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
     /// <summary>The shader source, so a test can hold the cbuffer's declaration against <see cref="ConstantFloats"/>.</summary>
     internal static string ShaderSourceText => ShaderSource;
 
-    private readonly Dictionary<string, (ComPtr<ID3D11ShaderResourceView> View, bool Additive, ComPtr<ID3D11ShaderResourceView> Detail, VguiShading? Shading)> _textures =
+    private readonly Dictionary<string, (ComPtr<ID3D11ShaderResourceView> View, ComPtr<ID3D11BlendState> Blend, ComPtr<ID3D11ShaderResourceView> Detail, VguiShading? Shading)> _textures =
         new(StringComparer.OrdinalIgnoreCase);
 
     private ComPtr<ID3D11Buffer> _constants;
@@ -147,6 +147,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
     private ComPtr<ID3D11SamplerState> _sampler;
     private ComPtr<ID3D11BlendState> _translucent;
     private ComPtr<ID3D11BlendState> _additive;
+    private ComPtr<ID3D11BlendState> _blendAdd;
     private ComPtr<ID3D11ShaderResourceView> _white;
     private int _vertexCapacity;
 
@@ -229,6 +230,8 @@ internal sealed unsafe class VguiRenderer : IDisposable
 
         SilkMarshal.ThrowHResult(device.CreateBlendState(in translucent, ref renderer._translucent));
         SilkMarshal.ThrowHResult(device.CreateBlendState(in additive, ref renderer._additive));
+        BlendDesc blendAdd = BlendStates.BlendAdd;
+        SilkMarshal.ThrowHResult(device.CreateBlendState(in blendAdd, ref renderer._blendAdd));
 
         MapTexture white = new(1, 1, 1, 1, TextureImage.Rgba(new byte[] { 255, 255, 255, 255 }), IsTransparent: true);
 
@@ -329,10 +332,14 @@ internal sealed unsafe class VguiRenderer : IDisposable
                 bound = true;
             }
 
-            (ComPtr<ID3D11ShaderResourceView> view, bool additive, ComPtr<ID3D11ShaderResourceView> detail, VguiShading? shading) =
+            (ComPtr<ID3D11ShaderResourceView> view, ComPtr<ID3D11BlendState> blend, ComPtr<ID3D11ShaderResourceView> detail, VguiShading? shading) =
                 Source(device, context, quads[start].Texture, resolve);
 
-            additive |= quads[start].Additive;
+            // An additive font's page is `$additive` and `$translucent`: its coverage is its alpha, its color white all over.
+            if (quads[start].Additive)
+            {
+                blend = _blendAdd;
+            }
 
             if (view.Handle is not null)
             {
@@ -340,7 +347,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
 
                 fixed (float* blendFactor = factor)
                 {
-                    context.OMSetBlendState(additive ? _additive : _translucent, blendFactor, 0xFFFFFFFF);
+                    context.OMSetBlendState(blend, blendFactor, 0xFFFFFFFF);
                 }
 
                 UploadConstants(context, ShadingConstants(shading, viewportWidth, viewportHeight));
@@ -495,16 +502,16 @@ internal sealed unsafe class VguiRenderer : IDisposable
     }
 
     /// <summary>What a run samples: the white texel for a fill, a glyph page, or a material.</summary>
-    private (ComPtr<ID3D11ShaderResourceView> View, bool Additive, ComPtr<ID3D11ShaderResourceView> Detail, VguiShading? Shading) Source(
+    private (ComPtr<ID3D11ShaderResourceView> View, ComPtr<ID3D11BlendState> Blend, ComPtr<ID3D11ShaderResourceView> Detail, VguiShading? Shading) Source(
         ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, string? texture, Func<string, MapTexture?> resolve)
     {
         if (texture is null)
         {
-            return (_white, false, default, null);
+            return (_white, _translucent, default, null);
         }
 
         return _pages.TryGetValue(texture, out (ComPtr<ID3D11ShaderResourceView> View, int Version) page)
-            ? (page.View, false, default, null)
+            ? (page.View, _translucent, default, null)
             : Texture(device, context, texture, resolve);
     }
 
@@ -543,16 +550,17 @@ internal sealed unsafe class VguiRenderer : IDisposable
     }
 
     /// <summary>A material's view, uploaded once; an unresolved material is remembered as absent and draws nothing.</summary>
-    private (ComPtr<ID3D11ShaderResourceView> View, bool Additive, ComPtr<ID3D11ShaderResourceView> Detail, VguiShading? Shading) Texture(
+    private (ComPtr<ID3D11ShaderResourceView> View, ComPtr<ID3D11BlendState> Blend, ComPtr<ID3D11ShaderResourceView> Detail, VguiShading? Shading) Texture(
         ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, string name, Func<string, MapTexture?> resolve)
     {
-        if (_textures.TryGetValue(name, out (ComPtr<ID3D11ShaderResourceView> View, bool Additive, ComPtr<ID3D11ShaderResourceView> Detail, VguiShading? Shading) held))
+        if (_textures.TryGetValue(name, out (ComPtr<ID3D11ShaderResourceView> View, ComPtr<ID3D11BlendState> Blend, ComPtr<ID3D11ShaderResourceView> Detail, VguiShading? Shading) held))
         {
             return held;
         }
 
         // `$vertexalpha` blends and keeps the texture's alpha, so the upload must not force it opaque.
-        MapTexture? texture = resolve(name) is { } found ? found with { IsTransparent = true } : null;
+        MapTexture? resolved = resolve(name);
+        MapTexture? texture = resolved is { } found ? found with { IsTransparent = true } : null;
         VguiShading? shading = texture?.Vgui;
 
         // Read through the sRGB curve for every mode but mod2x (vertexlitgeneric_dx9_helper.cpp:607-608).
@@ -560,8 +568,18 @@ internal sealed unsafe class VguiRenderer : IDisposable
             ? WorldRenderer.UploadTexture(
                 device, context, combined.Texture with { IsTransparent = true }, SamplerSrgb.DetailReadsAsSrgb("UnlitGeneric", combined.Mode))
             : default;
-        (ComPtr<ID3D11ShaderResourceView>, bool, ComPtr<ID3D11ShaderResourceView>, VguiShading?) entry =
-            (texture is null ? default : WorldRenderer.UploadTexture(device, context, texture), texture?.IsAdditive ?? false, detail, shading);
+
+        // `EvaluateBlendRequirements` (B976): `BT_BLENDADD`, `BT_ADD`, `BT_NONE` or `BT_BLEND`. One cut out by `$alphatest`
+        // stays blended, since this shader has no alpha test; two shipped HUD materials are.
+        ComPtr<ID3D11BlendState> blend = resolved switch
+        {
+            { IsAdditive: true, IsTranslucent: true } => _blendAdd,
+            { IsAdditive: true } => _additive,
+            { IsTranslucent: false, IsTransparent: false, IsModulate: false } => default,
+            _ => _translucent,
+        };
+        (ComPtr<ID3D11ShaderResourceView>, ComPtr<ID3D11BlendState>, ComPtr<ID3D11ShaderResourceView>, VguiShading?) entry =
+            (texture is null ? default : WorldRenderer.UploadTexture(device, context, texture), blend, detail, shading);
 
         _textures[name] = entry;
 
@@ -651,6 +669,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
 
         _white.Dispose();
         _additive.Dispose();
+        _blendAdd.Dispose();
         _translucent.Dispose();
         _sampler.Dispose();
         _vertices.Dispose();
