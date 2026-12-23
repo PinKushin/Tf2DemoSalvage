@@ -439,7 +439,8 @@ public static class PlayerProps
                     PoseParameters = host?.PoseParameters ?? [],
                     Layers = host?.Layers ?? [],
                     HostBones = host?.Bones,
-                    Scale = 1f,
+                    // `m_flModelScale`: a giant's, or a shrunk player's (B972).
+                    Scale = player.ModelScale ?? 1f,
 
                     // **Carried through, because this pose is built field by field** (B312). A
                     // value with no assignment here is one the renderer never sees whatever the

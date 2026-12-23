@@ -50646,8 +50646,8 @@ All *read* from the SDK.
   (`BulletSolids`, `ClientDecals.ShootSolid`), its bone's material giving the sparks and the sound; a building drops its
   decals when healed to full. **Observed** on cp_process_f12 at tick 25846: holes and metal sparks on a sentry that had
   neither, the wall behind bare. `solidhits` counts 22 of 5,404 bullets to tick 40000, ten on sentries and twelve on stickies.
-  *Interpolated:* a `SOLID_VPHYSICS` entity's decal is cast down the shot, not into the struck face. **Found with it:** in Mann
-  vs. Machine a teammate stops a bullet too; the filter that seems to pass him passes only revive markers and shields.
+  One the server stopped sending stops nothing (c_baseentity.cpp:2116-2127), and one of no size, a rocket, never did. **Found
+  with it:** in Mann vs. Machine a teammate stops a bullet too; the filter that seems to pass him passes only revive markers and shields.
   **What the client's bullet meets, read 2026-12-22** (engine.dll of the September build, disassembled; SDK):
   - *Which entities.* `CTraceFilterSimple( shooter, COLLISION_GROUP_NONE )` (util_shared.cpp:288-314): all that are solid but
     the shooter and what he owns or is owned by (:212-235), `COLLISION_GROUP_DEBRIS` (baseentity_shared.cpp:619-627), and the
@@ -50669,6 +50669,12 @@ All *read* from the SDK.
 - **BUILT 2026-12-22: an invulnerable player throws a `Ricochet`** where a bullet would have marked him
   (`C_TFPlayer::AddDecal`, c_tf_player.cpp:7883-7927), and it and `CTEArmorRicochet` now sound. Tested, not looked at.
 - **A corpse fading under `cl_ragdoll_forcefade` drops its decals** (c_tf_player.cpp:1540). Not ported; the default is off.
+
+## B972 — a player of another size was drawn at the usual one (2026-12-22) — FIXED (branch `fix/b964-decals-on-entities`)
+
+Found by B964's review: `PlayerProps` built every player's pose with a scale of 1, though `m_flModelScale` was read. A Mann vs.
+Machine giant (1.75) or a shrunk player was drawn, and struck, as a man of the usual size. The pose takes his scale, and a
+bullet's boxes about him do (`collisionproperty.cpp:713-725`, `:1204-1215`). *Not looked at*: no demo here holds a giant.
 
 ## B971 — particle operators that read their `.pcf` where the engine reads what `InitParams` made of it (2026-12-22) — OPEN
 

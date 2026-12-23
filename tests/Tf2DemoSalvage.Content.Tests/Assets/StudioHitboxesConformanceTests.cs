@@ -71,6 +71,22 @@ public sealed class StudioHitboxesConformanceTests
         hit.Normal.ShouldBe(new Vector3(normal, 0f, 0f));
     }
 
+    /// <remarks>
+    /// Begun inside, the ray's plane is (1, 0, 0) of type 0 (`collisionutils.cpp:1247`), which `ClipRayToHitbox` calls side 3
+    /// (`bone_setup.cpp:5242-5246`): the bone's own +x, the world's +y under a quarter turn, whichever way the ray goes.
+    /// </remarks>
+    [Test]
+    public void Hit_ARayBegunInsideABox_IsAtItsStartWithTheBonesOwnX()
+    {
+        float[] turned = [0f, -1f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 1f, 0f];
+
+        StudioHit hit = StudioHitboxes.Hit(
+            [new StudioHitbox(0, 0, new Vector3(-10f), new Vector3(10f), 0x1)], _ => turned, Vector3.Zero, new Vector3(-200f, 0f, 0f), BulletMask)
+            .ShouldNotBeNull();
+
+        (hit.Fraction, hit.Normal).ShouldBe((0f, Vector3.UnitY));
+    }
+
     [Test]
     public void Trace_ARayPastABox_Misses()
     {

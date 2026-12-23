@@ -90,6 +90,22 @@ public sealed class BulletSolidsConformanceTests
         BulletSolids.Of([Entity() with { Collision = new SceneCollision(2, 0, group) { Maxs = (1f, 1f, 1f) } }], Shooter, spared: null)
             .Count.ShouldBe(met);
 
+    /// <remarks>`USE_SPECIFIED_BOUNDS` (`collisionproperty.cpp:1155-1158`): the box it is found by, not the one it collides by, and never turned.</remarks>
+    [TestCase(80f, true)]
+    [TestCase(82f, false)]
+    public void First_AnEntityOfSpecifiedBounds_IsReachedByThem(float aside, bool reached)
+    {
+        SceneProp boss = Entity(yaw: 90f) with
+        {
+            Collision = new SceneCollision(6, 1, 0) { Maxs = (1f, 1f, 1f), Surrounding = ((-10f, -80f, -10f), (10f, 80f, 10f)) },
+        };
+        Vector3 off = new(0f, aside, 0f);
+
+        (BulletSolids.First(
+            BulletSolids.Of([boss], Shooter, spared: null), off, End + off, 1f,
+            static (_, _, _) => (0.3f, default, null), static (_, _, _) => null) is not null).ShouldBe(reached);
+    }
+
     /// <remarks>`IsPointSized()` (`c_baseentity.cpp:3592-3596`): a rocket is sent with no size, so nothing meets it.</remarks>
     [Test]
     public void Of_AnEntityOfNoSize_IsNotMet() =>
@@ -121,6 +137,7 @@ public sealed class BulletSolidsConformanceTests
     /// <summary>An entity's boneless model carries its decals by its matrix; a skinned one's go by its bones, a static prop's stay put.</summary>
     [TestCase(Thing, false, true)]
     [TestCase(Thing, true, false)]
+    [TestCase(PropModels.FirstStaticPropEntityIndex + 4, false, false)]
     public void PlacementFor_AnInstance_IsItsMatrixOnlyWithoutBones(int entity, bool bones, bool placed)
     {
         float[] matrix = [1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 5f, 6f, 7f, 1f];

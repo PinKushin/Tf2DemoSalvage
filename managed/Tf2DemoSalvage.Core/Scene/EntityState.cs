@@ -2138,7 +2138,18 @@ public sealed partial class EntityState
             {
                 Mins = Vector("DT_CollisionProperty.m_vecMins") ?? default,
                 Maxs = Vector("DT_CollisionProperty.m_vecMaxs") ?? default,
+                Surrounding = SpecifiedSurrounding(),
             }
+            : null;
+
+    /// <summary>`USE_SPECIFIED_BOUNDS` (`SurroundingBoundsType_t`, `collisionproperty.h`).</summary>
+    private const int SpecifiedBounds = 3;
+
+    /// <summary>The box the spatial partition finds the entity by, where it states one; null for its collision bounds.</summary>
+    private ((float X, float Y, float Z) Mins, (float X, float Y, float Z) Maxs)? SpecifiedSurrounding() =>
+        Integer("DT_CollisionProperty.m_nSurroundType") == SpecifiedBounds
+            ? (Vector("DT_CollisionProperty.m_vecSpecifiedSurroundingMins") ?? default,
+                Vector("DT_CollisionProperty.m_vecSpecifiedSurroundingMaxs") ?? default)
             : null;
 
     /// <summary>The tables that declare `m_iTeamNum`, newest first.</summary>

@@ -35,6 +35,19 @@ public sealed class SparkFeedConformanceTests
         feed.All.ShouldHaveSingleItem().ShouldBe(new SceneSpark(7, kind, (4f, 5f, 6f), (1f, 0f, 0f), 0, 0));
     }
 
+    /// <summary>The feed is searched by tick, so the client's own, answered after the frame's events, never goes behind one.</summary>
+    [TestCase(9, 12)]
+    [TestCase(15, 15)]
+    public void Ricochet_AfterALaterSpark_IsFiledNoEarlierThanIt(int tick, int filed)
+    {
+        SparkFeed feed = new();
+        feed.Record("CTEMetalSparks", Effect(), 12);
+
+        feed.Ricochet(tick, (1f, 2f, 3f), (0f, 0f, 1f));
+
+        feed.All[1].ShouldBe(new SceneSpark(filed, SparkKind.Ricochet, (1f, 2f, 3f), (0f, 0f, 1f), 0, 0));
+    }
+
     [Test]
     public void Record_AnotherClass_IsNotOne()
     {

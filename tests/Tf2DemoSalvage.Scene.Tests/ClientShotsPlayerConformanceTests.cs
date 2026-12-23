@@ -193,6 +193,35 @@ public sealed class ClientShotsPlayerConformanceTests
     }
 
     /// <remarks>
+    /// "remove the entity from the KD tree so we won't collide against it" (`SHOULDTRANSMIT_END`, `c_baseentity.cpp:2116-2127`):
+    /// one the server stopped sending stops nothing, and the man behind is struck.
+    /// </remarks>
+    [Test]
+    public void Receive_AShotAtASolidEntityGoneDormant_StopsOnTheManBehind() =>
+        Fired(
+            bodies: true,
+            [Shot(150)],
+            [new(100, Dispenser, new Dictionary<string, PropertyValue>(StringComparer.Ordinal), EntityUpdateType.Leave)],
+            Standing(Shooter, 0f, Red),
+            Solid(300f, Blue),
+            Standing(Other, 500f, Blue)).ShouldHaveSingleItem().Struck.ShouldBe(Other);
+
+    /// <remarks>A chain that ends at a player places nothing here: without his place, the child's own offset would be a spot by the map's origin.</remarks>
+    [Test]
+    public void Receive_AShotPastWhatRidesAPlayersProp_StopsOnTheManBehind()
+    {
+        const int Carried = 51;
+        SyntheticEffects.Placed riding = Solid(300f, Blue);
+        Dictionary<string, PropertyValue> child = new(riding.Values, StringComparer.Ordinal) { ["moveparent"] = PropertyValue.FromInt(Carried | (Carried << 11)) };
+        SyntheticEffects.Placed worn = Solid(0f, Blue, type: 0) with { EntityIndex = Carried };
+        Dictionary<string, PropertyValue> onHim = new(worn.Values, StringComparer.Ordinal) { ["moveparent"] = PropertyValue.FromInt(Scout | (Scout << 11)) };
+
+        Fired(
+            bodies: true, Standing(Shooter, 0f, Red), riding with { Values = child }, worn with { Values = onHim },
+            Standing(Scout, -900f, Blue), Standing(Other, 500f, Blue)).ShouldHaveSingleItem().Struck.ShouldBe(Other);
+    }
+
+    /// <remarks>
     /// A child is sent in its parent's space (`CalcAbsolutePosition`, `c_baseentity.cpp:4387-4401`): fifty along its cart, which
     /// stands at 250 out of the bullet's way, is 300 in the world.
     /// </remarks>

@@ -155,7 +155,10 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
             if (player.EntityIndex != shot.Shooter && (player.LifeState ?? Alive) == Alive)
             {
                 targets.Add(new BulletTarget(
-                    player.EntityIndex, new Vector3(player.X, player.Y, player.Z), ((player.Flags ?? 0) & Ducking) != 0));
+                    player.EntityIndex, new Vector3(player.X, player.Y, player.Z), ((player.Flags ?? 0) & Ducking) != 0)
+                {
+                    Scale = player.ModelScale ?? 1f,
+                });
             }
         }
 

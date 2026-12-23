@@ -82,14 +82,46 @@ public static class BulletSolids
     {
         ArgumentNullException.ThrowIfNull(host);
 
-        SceneProp? prop = host.PropAt(entity);
-        return prop?.AttachedTo is { } parent ? Placed(host, prop, parent) : prop;
+        if (host.PropAt(entity) is not { } prop)
+        {
+            return null;
+        }
+
+        // Every parent up the chain must be a prop here, or the composed place is one of them's own offset.
+        SceneProp? above = prop;
+        int budget = Animation.Animating.AnimatingEntity.MaximumFollowDepth;
+
+        while (above?.AttachedTo is { } parent && budget-- > 0)
+        {
+            above = host.PropAt(parent);
+        }
+
+        if (above is null)
+        {
+            return null;
+        }
+
+        return prop.AttachedTo is null
+            ? prop
+            : prop with
+            {
+                // Its own scale, body and sequence, whatever a merge takes of its parent's place.
+                Pose = At(prop.Pose, ParentChain.Absolute(prop, host.PropAt)),
+                AttachedTo = null,
+                AttachmentPoint = null,
+                BoneMerged = false,
+            };
     }
 
-    private static SceneProp? Placed(DemoHost host, SceneProp prop, int parent) =>
-        host.PropAt(parent) is null
-            ? null
-            : prop with { Pose = ParentChain.Absolute(prop, host.PropAt), AttachedTo = null, AttachmentPoint = null, BoneMerged = false };
+    private static ScenePose At(ScenePose own, ScenePose place) => own with
+    {
+        X = place.X,
+        Y = place.Y,
+        Z = place.Z,
+        Pitch = place.Pitch,
+        Yaw = place.Yaw,
+        Roll = place.Roll,
+    };
 
     /// <summary>Every solid entity of a frame a shooter's bullet can meet.</summary>
     /// <param name="host">The host.</param>
@@ -202,6 +234,14 @@ public static class BulletSolids
         Vector3 origin = new(prop.Pose.X, prop.Pose.Y, prop.Pose.Z);
         Vector3 min = new(box.Mins.X, box.Mins.Y, box.Mins.Z);
         Vector3 max = new(box.Maxs.X, box.Maxs.Y, box.Maxs.Z);
+
+        // `USE_SPECIFIED_BOUNDS` (`collisionproperty.cpp:1155-1158`), which never turns: a boss's.
+        if (box.Surrounding is { } around)
+        {
+            return (
+                origin + new Vector3(around.Mins.X, around.Mins.Y, around.Mins.Z),
+                origin + new Vector3(around.Maxs.X, around.Maxs.Y, around.Maxs.Z));
+        }
 
         if (!box.BoundsInEntitySpace)
         {

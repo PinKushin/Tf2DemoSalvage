@@ -361,8 +361,35 @@ public sealed class ClientDecalsConformanceTests
             victim: Standing(Victim, 0f, Blue, ("m_nPlayerCond", Int(1 << PlayerConditions.Invulnerable))));
 
         SceneSpark spark = host.Effects.Sparks.All.ShouldHaveSingleItem();
-        (spark.Kind, spark.Position, spark.Direction.X).ShouldBe((SparkKind.Ricochet, (8f, 0f, 40f), 1f));
+        (spark.Tick, spark.Kind, spark.Position, spark.Direction.X)
+            .ShouldBe((host.Effects.Decals.All[0].Tick, SparkKind.Ricochet, (8f, 0f, 40f), 1f));
         DecalsOf(host).Models.Count.ShouldBe(0);
+    }
+
+    /// <remarks>His gates run before anything asks what the decal is: one the game does not list ricochets all the same.</remarks>
+    [Test]
+    public void Frame_AnUnlistedDecalEventOnAnUberchargedPlayer_ThrowsARicochet()
+    {
+        SyntheticEffects.Effect cast = CastDecal(Victim, 0, 0f, 0f, 40f);
+        Dictionary<string, PropertyValue> unlisted = new(cast.Values, StringComparer.Ordinal) { ["m_nIndex"] = Int(7) };
+        using DemoHost host = Played(
+            [cast with { Values = unlisted }],
+            victim: Standing(Victim, 0f, Blue, ("m_nPlayerCond", Int(1 << PlayerConditions.Invulnerable))));
+
+        host.Effects.Sparks.All.Count.ShouldBe(1);
+    }
+
+    /// <remarks>`C_TFPlayer::AddDecal`'s other gates (`c_tf_player.cpp:7886-7898`), for an event as for a bullet.</remarks>
+    [TestCase("m_nPlayerCond", 1 << PlayerConditions.Stealthed)]
+    [TestCase("m_nPlayerCond", 1 << PlayerConditions.Disguised)]
+    [TestCase("m_bIsMiniBoss", 1)]
+    public void Frame_ADecalEventOnAPlayerTheEngineRefuses_LeavesNothing(string field, int value)
+    {
+        using DemoHost host = Played([CastDecal(Victim, 0, 0f, 0f, 40f)], victim: Standing(Victim, 0f, Blue, (field, Int(value))));
+
+        DecalsOf(host).Models.Count.ShouldBe(0);
+        DecalsOf(host).Refusals.ShouldBe(new Dictionary<string, int> { [Hidden] = 1 });
+        host.Effects.Sparks.All.ShouldBeEmpty();
     }
 
     /// <remarks>`SetModelPointer` destroys the model instance (`c_baseentity.cpp:1782-1791`), as a sentry's upgrade does.</remarks>

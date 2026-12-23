@@ -64,6 +64,12 @@ public readonly record struct SceneCollision(int SolidType, int SolidFlags, int 
     public (float X, float Y, float Z) Maxs { get; init; }
 
     /// <summary>
+    /// <c>m_vecSpecifiedSurroundingMins</c> and <c>Maxs</c> where <c>m_nSurroundType</c> is <c>USE_SPECIFIED_BOUNDS</c> (3): the
+    /// box the spatial partition finds it by; null for one found by its collision bounds.
+    /// </summary>
+    public ((float X, float Y, float Z) Mins, (float X, float Y, float Z) Maxs)? Surrounding { get; init; }
+
+    /// <summary>
     /// <c>IsSolid()</c> and not <c>IsPointSized()</c> (<c>c_baseentity.cpp:3584-3596</c>): what a trace can meet. A rocket is
     /// sent with no size, so a bullet passes it.
     /// </summary>

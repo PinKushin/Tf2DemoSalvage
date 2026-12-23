@@ -100,6 +100,7 @@ public sealed class ModelDecals
     /// <param name="radius">Half the decal's larger side, scaled by `$decalScale`.</param>
     /// <param name="material">The drawn material's table index — the decal's `$modelmaterial`.</param>
     /// <param name="drawn">Whether a vertex belongs to a drawn body part, or null for all of them.</param>
+    /// <param name="noPokeThru">Whether a triangle farther from the ray's start than the radius is refused.</param>
     /// <returns>Whether any triangle took the decal.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public bool Add(
@@ -110,7 +111,8 @@ public sealed class ModelDecals
         Vector3 delta,
         float radius,
         int material,
-        Func<int, bool>? drawn = null)
+        Func<int, bool>? drawn = null,
+        bool noPokeThru = false)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(poseToWorld);
@@ -118,7 +120,7 @@ public sealed class ModelDecals
         RetireForOneMore(entity);
 
         IReadOnlyList<StudioDecalCorner> corners = StudioDecalProjection.Project(
-            model, poseToWorld, start, delta, Vector3.UnitZ, radius, noPokeThru: false, drawn);
+            model, poseToWorld, start, delta, Vector3.UnitZ, radius, noPokeThru, drawn);
 
         if (corners.Count == 0)
         {

@@ -2101,8 +2101,8 @@ public sealed class DemoHost : IDisposable
 
     /// <summary>
     /// Every entity in `PARTITION_CLIENT_SOLID_EDICTS`, what a client's trace can meet, players aside (B964): by
-    /// `C_BaseEntity::GetCollideType` (`c_baseentity.cpp:3579-3599`), a model, `IsSolid()` and a size. **Whether it is drawn or
-    /// dormant is not asked**, so one out of view stands where it was last seen.
+    /// `C_BaseEntity::GetCollideType` (`c_baseentity.cpp:3579-3599`), a model, `IsSolid()` and a size. **Whether it is drawn is
+    /// not asked**; one the server stopped sending is taken out, "so we won't collide against it" (`:2116-2127`).
     /// </summary>
     /// <param name="into">The props, cleared first, in entity order.</param>
     public void SolidsInto(ICollection<SceneProp> into)
@@ -2115,7 +2115,7 @@ public sealed class DemoHost : IDisposable
             return;
         }
 
-        foreach (ClientEntity entity in list.All.Where(static entity => entity is { IsPlayer: false, Collision.IsMet: true })
+        foreach (ClientEntity entity in list.All.Where(static entity => entity is { IsPlayer: false, IsDormant: false, Collision.IsMet: true })
             .OrderBy(static entity => entity.Index))
         {
             if (PropAt(entity.Index) is { ModelPath.Length: > 0 } prop)
