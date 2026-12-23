@@ -54,6 +54,7 @@ public static class ParticleOperators
             new AlphaFadeAndDecay(),
             new ColourFade(),
             new OscillateScalar(),
+            new OscillateVector(),
             new RemapScalar(),
             new RotationSpinRoll(),
             new RotationSpinRoll(yaw: true),
@@ -998,7 +999,7 @@ public sealed class OscillateScalar : IParticleOperator
                 ? (AlphaFadeAndDecay.Reciprocal(lifetime) * age * frequency * multiplier) + phase
                 : frequency * clock;
 
-            float value = (SinEst01(argument) * (rate * (particles.Strength * seconds))) + field[index];
+            float value = (Wave(argument) * (rate * (particles.Strength * seconds))) + field[index];
 
             field[index] = named == AlphaField ? MathF.Max(MathF.Min(value, 1f), 0f) : value;
         }
@@ -1010,7 +1011,7 @@ public sealed class OscillateScalar : IParticleOperator
     /// bit and subtracting 2²³ again (so the add rounds to an integer and the mask makes it even), stepping back by two
     /// when that rounded up.
     /// </remarks>
-    private static float SinEst01(float x)
+    internal static float Wave(float x)
     {
         const float TwoToThe23 = 8388608f;
 

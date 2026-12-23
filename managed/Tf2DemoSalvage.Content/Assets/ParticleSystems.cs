@@ -527,6 +527,14 @@ public static class ParticleSystems
                     ParticleBirths.Launch(one, into, index, ControlPoint(point, points, (int)one.Number(ControlPointNumber, 0d)), seconds);
                     break;
 
+                case "Velocity Noise":
+                    ParticleNoise.Launch(one, into, index, ControlPoint(point, points, (int)one.Number("Control Point Number", 0d)), seconds);
+                    break;
+
+                case "Remap Noise to Scalar":
+                    ParticleNoise.Remap(one, into, index);
+                    break;
+
                 case "Velocity Inherit from Control Point":
                     int inherited = Math.Clamp((int)one.Number("control point number", 0d), 0, 63);
                     ParticleBirths.Inherit(one, into, index, ControlPoint(point, points, inherited), sources.PreviousPoint(inherited));

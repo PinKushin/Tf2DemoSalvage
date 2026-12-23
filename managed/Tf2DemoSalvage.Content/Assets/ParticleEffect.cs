@@ -1191,9 +1191,15 @@ public sealed class ParticleEffect
     }
 
     /// <summary>One constraint's `EnforceConstraint`; false for one this project does not implement.</summary>
+    /// <remarks>One outside its window is not asked (`CheckIfOperatorShouldRun`, `C_OP_BasicMovement::Operate` +0x392).</remarks>
     private bool Enforce(ParticleFunction constraint, IReadOnlyList<ParticleControlPoint> points) =>
-        string.Equals(constraint.Function, PathConstraint.Named, StringComparison.Ordinal) &&
-        PathConstraint.Enforce(Particles, constraint, points);
+        constraint.Window.Strength(Particles.Age) > 0f && constraint.Function switch
+        {
+            PathConstraint.Named => PathConstraint.Enforce(Particles, constraint, points),
+            ParticleConstraints.Distance => ParticleConstraints.KeepWithin(Particles, constraint, ControlPoint),
+            ParticleConstraints.Plane => ParticleConstraints.KeepOutside(Particles, constraint, ControlPoint),
+            _ => false,
+        };
 
     /// <summary>Each declared `Movement Lock to Control Point` with its own context, as the engine gives each operator one.</summary>
     private readonly Dictionary<ParticleFunction, MovementLock> _locks = new(ReferenceEqualityComparer.Instance);

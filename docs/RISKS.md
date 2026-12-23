@@ -50706,7 +50706,8 @@ said so; `ParticleOperators` said the tail was *"for unusual hats"*, which the c
 Control Point`, `Position Within Box Random`, `Position From Parent Particles`, `Movement Max Velocity`, `Movement Rotate Particle Around
 Axis`, `Rotation Speed Random` and `Rotation Basic`; the yaw, its two initializers and `Rotation Spin Yaw`, `Rotation Orient Relative to
 CP`, and which way `render_animated_sprites` turns a card (`orientation_type`, not 0 in 1,196 of 8,296, never read here: every card
-faced the view). **Also missing**, found in review: `render_rope`, 272. The whole list as counted:
+faced the view); `Velocity Noise` and `Remap Noise to Scalar` over the SDK's own noise, `Oscillate Vector`, `Constrain distance to control
+point`, `Prevent passing through a plane`. **Also missing**, found in review: `render_rope`, 272. The whole list as counted:
 
 - **Where particles are born**: `Position From Parent Particles` 1,550 or so, `Position Within Box Random` 224, `Position Along Path
   Sequential` 89, `Position Modify Warp Random` 12. A system missing one bursts from its control point's center.

@@ -261,6 +261,135 @@ public sealed class ParticleMotionConformanceTests
         store.RotationOf(0).ShouldBe((1f + MathF.Tau) / 2f, 1e-5f);
     }
 
+    /// <summary>`NoiseSIMD` at lattice points, looked up by hand in `noisedata.h`, half way between two, and 256 cells on.</summary>
+    [TestCase(0f, 0f, 0f, 0.929412f)]
+    [TestCase(1f, 0f, 0f, 0.011764f)]
+    [TestCase(0.5f, 0f, 0f, 0.470588f)]
+    [TestCase(0f, 1f, 0f, -0.584314f)]
+    [TestCase(0f, 0f, 1f, -0.019608f)]
+    [TestCase(0f, 0f, 256f, 0.929412f)]
+    public void At_ALatticePoint_IsTheTablesValue(float x, float y, float z, float noise) =>
+        ValveNoise.At(new Vector3(x, y, z)).ShouldBe(noise, 1e-5f);
+
+    /// <remarks>
+    /// `C_INIT_InitialVelocityNoise`: each axis has its own noise and bounds; x is spread about the middle of −2..4, y is absolute and so
+    /// runs from its minimum by all of the span, z is that inverted. The particle is at (10, 20, 30), born at 0, and the time offset
+    /// is added to every axis.
+    /// </remarks>
+    [Test]
+    public void Spawn_VelocityNoise_LaunchesEachAxisByItsOwnNoise()
+    {
+        ParticleStore store = Born(
+            "Velocity Noise",
+            [
+                ("Spatial Noise Coordinate Scale", Of(0.1d)), ("Time Noise Coordinate Scale", Of(2d)), ("Time Coordinate Offset", Of(0.25d)),
+                ("Absolute Value", At(0f, 1f, 1f)), ("Invert Abs Value", At(0f, 0f, 1f)),
+                ("output minimum", At(-2f, 1f, 1f)), ("output maximum", At(4f, 3f, 3f)),
+            ]);
+        Vector3 first = (Turned.At * 0.1f) + new Vector3(0.5f);
+        Vector3 second = first + new Vector3(100000.5f, 300000.25f, 9000001f);
+        Vector3 third = second + new Vector3(110000.25f, 310000.75f, 9100000f);
+        Vector3 velocity = new(
+            1f + (3f * ValveNoise.At(first)),
+            1f + (2f * MathF.Abs(ValveNoise.At(second))),
+            1f + (2f * (1f - MathF.Abs(ValveNoise.At(third)))));
+
+        Near(store.Previous[0], store.Position[0] - (velocity * Tick));
+    }
+
+    /// <summary>`C_INIT_CreationNoise`: a radius as it is, a rotation in degrees, an alpha clamped.</summary>
+    /// <param name="field">The output field.</param>
+    /// <param name="scale">What the output is scaled by.</param>
+    /// <param name="most">The most it may be.</param>
+    [TestCase(3, 1f, 100f)]
+    [TestCase(4, MathF.PI / 180f, 100f)]
+    [TestCase(7, 1f, 1f)]
+    public void Spawn_RemapNoise_WritesTheField(int field, float scale, float most)
+    {
+        ParticleStore store = Born(
+            "Remap Noise to Scalar",
+            [
+                ("output field", new DmxValue(DmxAttributeType.Whole, field)), ("spatial noise coordinate scale", Of(0.1d)),
+                ("output minimum", Of(4d)), ("output maximum", Of(8d)),
+            ]);
+
+        float value = (6f + (2f * ValveNoise.At(Turned.At * 0.1f))) * scale;
+
+        RemapScalar.Written(store, field).ShouldNotBeNull()[0].ShouldBe(MathF.Min(value, most), 1e-4f);
+    }
+
+    /// <remarks>
+    /// `C_OP_OscillateVector`: at the wave's crest, ¼ of its turn from the phase ½ with a frequency and multiplier of 1, each axis moves by
+    /// its rate times the step. A color moves in 255ths and stops at white; a rotation spills into the next two blocks of four.
+    /// </remarks>
+    [Test]
+    public void OscillateVector_AtTheCrest_MovesEachAxisByItsRate()
+    {
+        (ParticleStore moved, ParticleStore tinted, ParticleStore turned) = (Waved(0), Waved(6), Waved(4));
+
+        Near(moved.Position[0], new Vector3(0.1f, 0.2f, -0.3f));
+        Near(tinted.Tint[0], new Vector3(125.5f, 151f, 23.5f));
+        (turned.Rotation[0], turned.Rotation[4], turned.Rotation[8], turned.Rotation[1]).ShouldBe((0.1f, 0.2f, -0.3f, 0f));
+
+        static ParticleStore Waved(int field)
+        {
+            ParticleStore store = new();
+
+            // One particle alive in its window; the rest are past it.
+            for (int made = 0; made < 9; made++)
+            {
+                store.Add(Vector3.Zero, made == 0 ? 10f : 0f);
+                store.Tint[made] = new Vector3(100f);
+            }
+
+            Run(
+                "Oscillate Vector",
+                store,
+                0.1f,
+                ("oscillation field", new DmxValue(DmxAttributeType.Whole, field)),
+                ("oscillation rate min", At(1f, 2f, -3f)),
+                ("oscillation rate max", At(1f, 2f, -3f)));
+
+            return store;
+        }
+    }
+
+    /// <summary>`C_OP_ConstrainDistance`: out to the least, in to the most, about the point offset in its own frame, x to its right.</summary>
+    /// <param name="from">How far along the world's x the particle is from the center.</param>
+    /// <param name="held">Where it is held.</param>
+    [TestCase(1f, 2f)]
+    [TestCase(3f, 3f)]
+    [TestCase(9f, 5f)]
+    public void KeepWithin_AParticle_IsHeldInTheShell(float from, float held)
+    {
+        Vector3 center = Turned.At + new Vector3(2f, 1f, 3f);
+        ParticleStore store = One(center + new Vector3(from, 0f, 0f));
+        ParticleFunction one = new(
+            ParticleConstraints.Distance, "it", Stated(("minimum distance", Of(2d)), ("maximum distance", Of(5d)), ("offset of center", At(2f, 1f, 3f))));
+
+        ParticleConstraints.KeepWithin(store, one, static _ => Turned).ShouldBe(from.CompareTo(held) != 0);
+
+        Near(store.PositionOf(0), center + new Vector3(held, 0f, 0f));
+    }
+
+    /// <summary>`C_OP_PlanarConstraint`: a sphere of radius 2 whose center is 1 above the plane is lifted to 2; one 3 above is left.</summary>
+    /// <param name="above">How far above the plane it is.</param>
+    /// <param name="held">Where it is held.</param>
+    [TestCase(1f, 2f)]
+    [TestCase(3f, 3f)]
+    public void KeepOutside_ASphere_RestsOnThePlane(float above, float held)
+    {
+        ParticleStore store = One(Turned.At + new Vector3(0f, above + 5f, 0f));
+        store.Radius[0] = 2f;
+
+        // The normal's y is the point's forward, which is the world's y; the plane is 5 along it.
+        ParticleFunction one = new(ParticleConstraints.Plane, "it", Stated(("plane normal", At(0f, 3f, 0f)), ("plane point", At(0f, 5f, 0f))));
+
+        ParticleConstraints.KeepOutside(store, one, static _ => Turned).ShouldBe(above.CompareTo(held) != 0);
+
+        Near(store.PositionOf(0), Turned.At + new Vector3(0f, held + 5f, 0f));
+    }
+
     private static ParticleEffect Moving(IReadOnlyList<ParticleFunction> forces, Vector3 at)
     {
         DmxValue corner = At(at.X, at.Y, at.Z);
