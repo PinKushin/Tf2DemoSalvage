@@ -53,7 +53,17 @@ public readonly record struct PlayerInfo(
     /// compares it with the held item's `m_iAccountID`.
     /// </remarks>
     public uint FriendsId { get; init; }
+
+    /// <summary>
+    /// `customFiles[0]`, the CRC of the player's spray, as `Q_binarytohex` writes its four bytes: the name its file is
+    /// downloaded under (`c_te_playerdecal.cpp:171-186`). Null for a player with none.
+    /// </summary>
+    public string? Logo { get; init; }
+
     private const int SourceTvOffset = 109;
+
+    /// <summary>After `ishltv`, aligned to the CRC's four bytes.</summary>
+    private const int CustomFilesOffset = 112;
 
     /// <summary>Where each field this reads sits, by the engine's name for it.</summary>
     /// <remarks>
@@ -63,8 +73,7 @@ public readonly record struct PlayerInfo(
     /// <c>PlayerInfoConformanceTests</c> computes the layout from <c>public/cdll_int.h</c> and
     /// checks these against it.
     ///
-    /// <c>friendsName</c> and <c>customFiles</c> are not read and so are not listed; they are not
-    /// gaps in the format, only in what this project needs.
+    /// <c>friendsName</c> is not read and so is not listed; it is no gap in the format, only in what this project needs.
     /// </remarks>
     internal static IReadOnlyList<(string Name, int Offset)> RecordFields =>
     [
@@ -74,6 +83,7 @@ public readonly record struct PlayerInfo(
         ("friendsID", FriendsIdOffset),
         ("fakeplayer", FakePlayerOffset),
         ("ishltv", SourceTvOffset),
+        ("customFiles", CustomFilesOffset),
     ];
 
     /// <summary>Reads one record.</summary>
@@ -98,6 +108,8 @@ public readonly record struct PlayerInfo(
             // Stryker restore all
         }
 
+        ReadOnlySpan<byte> logo = data.Slice(CustomFilesOffset, sizeof(uint));
+
         return new PlayerInfo(
             ReadFixedString(data.Slice(NameOffset, NameBytes)),
             (int)BinaryPrimitives.ReadUInt32LittleEndian(data[UserIdOffset..]),
@@ -107,6 +119,7 @@ public readonly record struct PlayerInfo(
             data[SourceTvOffset] != 0)
         {
             FriendsId = BinaryPrimitives.ReadUInt32LittleEndian(data[FriendsIdOffset..]),
+            Logo = logo.ContainsAnyExcept((byte)0) ? Convert.ToHexStringLower(logo) : null,
         };
     }
 

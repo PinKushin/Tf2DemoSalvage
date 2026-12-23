@@ -114,6 +114,19 @@ public sealed class PlayerPropsTests
         (drawn.ShouldHaveSingleItem().ModelPath, drawn[0].Pose.HeadScale).ShouldBe((model, headScale));
     }
 
+    /// <remarks>`m_flModelScale` (B972): a giant's 1.75 is applied as his bones are set up; one never sent is 1 (`c_baseanimating.cpp`).</remarks>
+    [TestCase(1.75f, 1.75f)]
+    [TestCase(null, 1f)]
+    public void Add_APlayerOfAModelScale_IsDrawnAtIt(float? sent, float drawnAt)
+    {
+        List<SceneProp> drawn = [];
+
+        PlayerProps.Add([Soldier() with { ModelScale = sent }], drawn, new Appearance(), NoParts);
+
+        drawn.ShouldHaveSingleItem().Pose.Scale.ShouldBe(drawnAt);
+        drawn[0].Collision.ShouldNotBeNull().Maxs.ShouldBe((24f * drawnAt, 24f * drawnAt, 82f * drawnAt), "his hull is scaled with him");
+    }
+
     /// <remarks>
     /// **A crouching dispenser-disguised enemy is drawn as the dispenser** (B767's first branch, unbuilt until B768
     /// measured it): `ValidateModelIndex` takes `models/buildables/dispenser_light.mdl` when

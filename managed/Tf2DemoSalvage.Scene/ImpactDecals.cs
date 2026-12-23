@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
 
@@ -149,6 +150,11 @@ public sealed class ImpactDecals
             return impact.SurfaceProp;
         }
 
+        if (impact.Solid is { } solid)
+        {
+            return solid.SurfaceProp;
+        }
+
         if (impact.StaticProp >= 0)
         {
             return impact.StudioSurfaceProp;
@@ -215,9 +221,9 @@ public sealed class ImpactDecals
             return null;
         }
 
-        // `CBaseEntity::DamageDecal` for the world: "ManhackCut" for exactly `DMG_SLASH`, else "Impact.Concrete".
-        string decal = impact.DamageType == SlashDamage ? "ManhackCut" : DecalEmitters.ImpactConcrete;
-        return Picked(_emitters.Translate(decal, surface.GameMaterial), random, bloodless);
+        return DamageDecal(impact.DamageType, impact.Brush?.RenderMode ?? RenderModes.Normal, surface.GameMaterial) is { } decal
+            ? Picked(_emitters.Translate(decal, surface.GameMaterial), random, bloodless)
+            : null;
     }
 
     /// <summary><see cref="For(ShotImpact, Func{float, float, float}, bool)"/> with a draw seeded by the bullet — <see cref="SeededDraw"/>.</summary>
@@ -235,6 +241,17 @@ public sealed class ImpactDecals
         ArgumentNullException.ThrowIfNull(group);
         return Picked(group, static (low, _) => low, bloodless: false);
     }
+
+    /// <summary>
+    /// `CBaseEntity::DamageDecal` (`baseentity_shared.cpp:708-722`): null for `kRenderTransAlpha`, `"BulletProof"` for glass of any
+    /// other mode but the normal, `"ManhackCut"` for exactly `DMG_SLASH`, else `"Impact.Concrete"`.
+    /// </summary>
+    private static string? DamageDecal(int damageType, int renderMode, char gameMaterial) => renderMode switch
+    {
+        RenderModes.TransAlpha => null,
+        not RenderModes.Normal when gameMaterial == 'G' => "BulletProof",
+        _ => damageType == SlashDamage ? "ManhackCut" : DecalEmitters.ImpactConcrete,
+    };
 
     /// <summary>One of a decal group's materials, or null for none.</summary>
     private DecalMaterial? Picked(string group, Func<float, float, float> random, bool bloodless) =>
@@ -257,36 +274,18 @@ public sealed class ImpactDecals
     /// <returns>The material, or null.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="random"/> is null.</exception>
     /// <remarks>
-    /// `CBaseEntity::DamageDecal` (`baseentity_shared.cpp:708`): nothing for `kRenderTransAlpha`, `"BulletProof"` for any
-    /// other non-normal render mode on glass, `"ManhackCut"` for exactly `DMG_SLASH`, else `"Impact.Concrete"` — then
-    /// `TranslateDecalForGameMaterial` by the surfaceprop's game material, as for the world.
+    /// <see cref="DamageDecal"/>, then `TranslateDecalForGameMaterial` by the surfaceprop's game material, as for the world.
     /// </remarks>
     public DecalMaterial? ForEntity(
         int surfaceProp, int damageType, int renderMode, Func<float, float, float> random, bool bloodless = false)
     {
         ArgumentNullException.ThrowIfNull(random);
 
-        const int TransAlpha = 4;
-        const int Normal = 0;
-
         char material = _surfacePropMaterial(surfaceProp);
-        string decal;
 
-        if (renderMode == TransAlpha)
-        {
-            return null;
-        }
-
-        if (renderMode != Normal && material == 'G')
-        {
-            decal = "BulletProof";
-        }
-        else
-        {
-            decal = damageType == SlashDamage ? "ManhackCut" : DecalEmitters.ImpactConcrete;
-        }
-
-        return Picked(_emitters.Translate(decal, material), random, bloodless);
+        return DamageDecal(damageType, renderMode, material) is { } decal
+            ? Picked(_emitters.Translate(decal, material), random, bloodless)
+            : null;
     }
 
     /// <summary>What `PerformCustomEffects` reads of the struck surface: its game material and its flags.</summary>
@@ -299,6 +298,12 @@ public sealed class ImpactDecals
     /// </remarks>
     public (char GameMaterial, SurfaceProperties Flags)? Surface(ShotImpact impact)
     {
+        // A solid entity's, by the struck hitbox's bone; `SURF_HITBOX` is no flag any reader here tests (B964).
+        if (impact.Solid is { } solid)
+        {
+            return (_surfacePropMaterial(solid.SurfaceProp), SurfaceProperties.None);
+        }
+
         // A static prop's `**studio**` surface: no flags, and the model's `$surfaceprop` — −1 for none, which reads as
         // surface zero (B421). The server's impact on one names its surfaceprop itself (B797).
         if (impact.StaticProp >= 0)

@@ -2290,9 +2290,15 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // (lightmappedgeneric_dx9_helper.cpp:907-918): only a fully opaque draw writes the factor. A modulating
             // material reaches the height fog since B637 and keeps its scale exemption through ToneMapScale.
             bool writesWaterFog = heightFog.x > 0.5f && Fogs(tintControl.z) && heightFog.z > 0.5f;
+
+            // **The base's alpha is no coverage where the material uses it as a mask** (B973): the output is then
+            // g_DiffuseModulation.a alone — self-illumination, $blendtintbybasealpha, $basealphaenvmapmask
+            // (vertexlit_and_unlit_generic_ps2x.fxc:374-378) and $basemapalphaphongmask (skin_ps20b.fxc:370-374).
+            bool alphaIsMask = bump.z > 0.5f || tintControl.x > 0.5f || (phongControl.z > 0.5f && phongControl.w > 0.5f) ||
+                (envmapControl.y > 0.5f && envmapControl.y < 1.5f);
             float4 result = float4(
                 ViewFog(lit, input.wpos, tintControl.z, tintControl.w),
-                writesWaterFog ? WaterFogAlpha(input.wpos) : albedo.a);
+                writesWaterFog ? WaterFogAlpha(input.wpos) : alphaIsMask ? modulation.a : albedo.a);
 
             // **A modulating material works in GAMMA values from sample to blend, on every path** (B641). Valve's
             // DecalModulate and Modulate read their texture and write the target with sRGB off
@@ -2718,6 +2724,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
     /// <summary>Blend state that ADDS a fragment to what is already there.</summary>
     private ComPtr<ID3D11BlendState> _addBlend;
+
+    /// <summary><c>BT_BLENDADD</c>, an additive material on an entity that is fading (B973).</summary>
+    private ComPtr<ID3D11BlendState> _fadingAddBlend;
     private readonly List<ComPtr<ID3D11ShaderResourceView>> _blendTextures = [];
     private ComPtr<ID3D11ShaderResourceView> _lightmap;
     private ComPtr<ID3D11ShaderResourceView> _white;
@@ -3930,6 +3939,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             SilkMarshal.ThrowHResult(device.CreateBlendState(in description, ref state));
 
             _addBlend = state;
+
+            BlendDesc fading = BlendStates.BlendAdd;
+            SilkMarshal.ThrowHResult(device.CreateBlendState(in fading, ref _fadingAddBlend));
         }
 
         if (_alphaBlend.Handle is null)
@@ -7080,9 +7092,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // DecalRenderStateConformanceTests.
         bool marks = _decalMaterials.Contains(materialIndex);
 
+        // `IsAlphaModulating()` makes any of them BT_BLEND (BaseVSShader.cpp, EvaluateBlendRequirements), B973.
         bool blends = Blends(
             marks,
-            _translucent.Contains(materialIndex),
+            _translucent.Contains(materialIndex) || alpha < 1f,
             _additive.Contains(materialIndex),
             _modulate.ContainsKey(materialIndex));
 
@@ -7866,6 +7879,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <param name="light">The cube the decals are lit by: the model's own, or a static prop's decal light (B642).</param>
     /// <param name="sun">The sun reaching them, or null.</param>
     /// <param name="locals">The lamps reaching them, or null.</param>
+    /// <param name="placement">Where a model with no bones stands, for decals held in its own space; null where bones or the world place them.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// **The world decal pass's state** — the decal depth bias, tested and never written, and each material's own blend
@@ -7879,7 +7893,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         int bones,
         AmbientCube? light = null,
         SunLight? sun = null,
-        IReadOnlyList<LocalLight>? locals = null)
+        IReadOnlyList<LocalLight>? locals = null,
+        float[]? placement = null)
     {
         ArgumentNullException.ThrowIfNull(vertices);
         ArgumentNullException.ThrowIfNull(batches);
@@ -7925,7 +7940,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // (`studiorender.dll` `0x18000a880`), or under the state the engine set for it (`engine.dll` `0x1800eb5e0`), and
         // its corners are white (`0x1800096c0`). Without a cube a VertexLitGeneric decal took the atlas's white texel.
         // DecalModulate ignores all of it: an unlit material's light is `combine.w`.
-        SetModel(context, ModelIdentity, light, sun, bones: bones, locals: locals);
+        SetModel(context, placement ?? ModelIdentity, light, sun, bones: bones, locals: locals);
 
         if (!_reportedModelDecals)
         {
@@ -8458,6 +8473,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     public void Dispose()
     {
         _addBlend.Dispose();
+        _fadingAddBlend.Dispose();
         _alphaBlend.Dispose();
         _depthReadOnly.Dispose();
         _decalDepth.Dispose();
@@ -9146,6 +9162,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <param name="eyes">Each eyeball's material values, by <see cref="WorldBatch.Eyeball"/>, or null (B725).</param>
     /// <param name="mouth">The teeth's <c>$forward</c> and <c>$illumfactor</c>, or null for the material's own (B725).</param>
     /// <param name="weaponSkin">The entity's war paint, which a <c>WeaponSkin</c> material binds as its base, or null (B754).</param>
+    /// <param name="alpha">`render->SetBlend`'s: the entity's `GetFxBlend() / 255` (B973).</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// **One matrix and one draw per entity, which is the engine's shape.** The vertices were
@@ -9183,7 +9200,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         FlexSlots? flexRange = null,
         IReadOnlyList<EyeShading>? eyes = null,
         MouthShading? mouth = null,
-        WeaponSkin? weaponSkin = null)
+        WeaponSkin? weaponSkin = null,
+        float alpha = 1f)
     {
         SubmitSpans.Restart();
         ArgumentNullException.ThrowIfNull(matrix);
@@ -9371,6 +9389,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // through. The classification is already done, at upload, for the map's textures — a
             // model's materials live in the same table, so it is the same lookup.
             bool wantsBlending = _additive.Contains(material) ||
+                alpha < 1f ||
                 _translucent.Contains(material) ||
                 _modulate.ContainsKey(material);
 
@@ -9459,15 +9478,22 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // is behind it, which is what a hologram does; modulate multiplies it; alpha blends.
             ComPtr<ID3D11BlendState> blending = default;
 
+            // `render->SetBlend( GetFxBlend() / 255 )`: a fading entity's materials are `IsAlphaModulating()`, so BT_BLEND, and
+            // BT_BLENDADD where additive (`EvaluateBlendRequirements`, BaseVSShader.cpp:1580-1606). **Not a face's**: EyeRefract,
+            // Eyes and Teeth ask nothing of the kind, blend only under a flashlight, write depth and state their own alpha
+            // (eye_refract_helper.cpp:111-235, eyes_dx8_dx9_helper.cpp:320-340, teeth.cpp:93-201), so the eyes of a fading
+            // corpse stay whole (B973).
+            float modulated = _eyes.ContainsKey(material) ? 1f : alpha;
+
             if (_modulate.TryGetValue(material, out bool twice))
             {
                 blending = twice ? _modulateTwiceBlend : _modulateBlend;
             }
             else if (_additive.Contains(material))
             {
-                blending = _addBlend;
+                blending = modulated < 1f ? _fadingAddBlend : _addBlend;
             }
-            else if (_translucent.Contains(material))
+            else if (modulated < 1f || _translucent.Contains(material))
             {
                 blending = _alphaBlend;
             }
@@ -9670,7 +9696,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // A model's own batches carry their category too — `Prop`, or `Missing` where the
             // material did not resolve. A brush entity adds its class colour on top (B219).
             SubmitSpans.Lap(SubmitSpan.BatchState);
-            SetMaterial(context, material, batch.Category, tint, paint, burn, urine, glow: glow);
+            SetMaterial(context, material, batch.Category, tint, paint, burn, urine, modulated, glow);
 
             // **The frame after the chain has run, because the chain is what writes `$frame`** (B343; B788 review 3: read
             // before it, the frame was the previous draw's). The frame of the material DRAWN — a skin's swap, a forced one or

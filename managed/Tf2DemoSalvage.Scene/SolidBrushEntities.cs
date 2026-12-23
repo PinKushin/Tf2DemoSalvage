@@ -13,7 +13,17 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="Origin">`m_vecOrigin` at the tick: the model's geometry is compiled about it.</param>
 /// <param name="Entity">Its entity index, which a decal on it rides.</param>
 /// <param name="Angles">`m_angRotation` as pitch, yaw, roll in degrees; zero for an unturned model (`CM_TransformedBoxTrace`).</param>
-public readonly record struct SolidBrush(int HeadNode, Vector3 Origin, int Entity = -1, Vector3 Angles = default);
+public readonly record struct SolidBrush(int HeadNode, Vector3 Origin, int Entity = -1, Vector3 Angles = default)
+{
+    /// <summary>
+    /// Whether it is drawn, and with it the decals it holds (`ShouldDraw`, `c_baseentity.cpp:1437-1451`): most of TF2's doors are
+    /// an unseen brush that stops what meets it, with a model of a door hung from it.
+    /// </summary>
+    public bool Drawn { get; init; } = true;
+
+    /// <summary>`m_nRenderMode`, which `DamageDecal` picks its decal by.</summary>
+    public int RenderMode { get; init; }
+}
 
 /// <summary>The brush entities a trace can meet, where each stands now on the client.</summary>
 /// <remarks>
@@ -61,7 +71,16 @@ public sealed class SolidBrushEntities
         {
             if (modelOf(door.EntityIndex) is { } path && HeadNode(path, models) is { } head && door.Origin() is { } at)
             {
-                standing.Add(new SolidBrush(head, new Vector3(at.X, at.Y, at.Z), door.EntityIndex));
+                int mode = door.RenderMode() ?? RenderModes.Normal;
+
+                standing.Add(new SolidBrush(head, new Vector3(at.X, at.Y, at.Z), door.EntityIndex)
+                {
+                    RenderMode = mode,
+
+                    // And one whose blend is nothing is skipped (`clientleafsystem.cpp:1630`), which `kRenderNormal`'s never is
+                    // (`ComputeFxBlend`). *Not carried:* a blend that `m_nRenderFX` or a fade distance takes to nothing.
+                    Drawn = door.IsDrawn && mode != RenderModes.None && (mode == RenderModes.Normal || door.RenderAlpha() != 0),
+                });
             }
         }
 

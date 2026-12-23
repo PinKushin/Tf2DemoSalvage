@@ -96,6 +96,36 @@ public static class ImpactSounds
         return sounds;
     }
 
+    /// <summary>`FX_RicochetSound`'s script (`fx.cpp:101-106`), heard from anywhere, as no camera gate stands before it.</summary>
+    public const string RicochetScript = "FX_RicochetSound.Ricochet";
+
+    /// <summary>The sound of every ricochet a frame made (`CEffectsClient::Ricochet`, `EffectsClient.cpp:204-216`).</summary>
+    /// <param name="sparks">The client's sparks.</param>
+    /// <param name="from">The first not yet sounded.</param>
+    /// <param name="scripts">Every soundscript entry the game loaded, by name.</param>
+    /// <returns>The sounds.</returns>
+    internal static IEnumerable<SceneSound> OfRicochets(
+        IReadOnlyList<SceneSpark> sparks, int from, IReadOnlyDictionary<string, SoundScriptEntry> scripts)
+    {
+        for (int index = from; index < sparks.Count; index++)
+        {
+            SceneSpark spark = sparks[index];
+
+            if (spark.Kind == SparkKind.Ricochet && scripts.TryGetValue(RicochetScript, out SoundScriptEntry entry) && entry.Waves.Count > 0)
+            {
+                UniformRandomStream random = new();
+                random.SetSeed(RicochetSeed + index);
+                yield return ExplosionSounds.FromWorldAt(entry, random, spark.Tick, spark.Position, emitted: true) with
+                {
+                    Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, int.MaxValue, index),
+                };
+            }
+        }
+    }
+
+    /// <summary>Where the ricochets' draws start, clear of the landings' seeds.</summary>
+    private const int RicochetSeed = 1 << 28;
+
     /// <summary>A bullet's landing on the world, or null where `UTIL_ImpactTrace` refuses it (sky, nodraw).</summary>
     /// <param name="impact">The bullet.</param>
     /// <param name="decals">The map's surfaces.</param>

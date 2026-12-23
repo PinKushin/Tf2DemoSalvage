@@ -24,7 +24,7 @@ public readonly record struct BulletScene(DemoHost? Host)
 public static class BulletStrikes
 {
     /// <summary>`MASK_SOLID | CONTENTS_HITBOX`, what `FireBullet` traces with.</summary>
-    private const int BulletMask = 0x0200400B | 0x40000000;
+    internal const int BulletMask = 0x0200400B | 0x40000000;
 
     /// <summary>
     /// Where a bullet's sounds fall on its tick's frame: its temp entity's place in the stream — a client shot's

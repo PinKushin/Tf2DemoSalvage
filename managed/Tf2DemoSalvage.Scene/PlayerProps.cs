@@ -439,7 +439,8 @@ public static class PlayerProps
                     PoseParameters = host?.PoseParameters ?? [],
                     Layers = host?.Layers ?? [],
                     HostBones = host?.Bones,
-                    Scale = 1f,
+                    // `m_flModelScale`: a giant's, or a shrunk player's (B972).
+                    Scale = player.ModelScale ?? 1f,
 
                     // **Carried through, because this pose is built field by field** (B312). A
                     // value with no assignment here is one the renderer never sees whatever the
@@ -494,7 +495,7 @@ public static class PlayerProps
                 },
 
                 // **His hull** (B69), which a fast-cull item's origin is the centre of (`c_baseanimating.cpp:5989-5993`).
-                Collision: PlayerHull.Collision(player.Flags),
+                Collision: PlayerHull.Collision(player.Flags, player.ModelScale ?? 1f),
 
                 // A newcomer in the player's slot is a new C_TFPlayer, with none of the last one's state (B727).
                 SerialNumber: player.SerialNumber));

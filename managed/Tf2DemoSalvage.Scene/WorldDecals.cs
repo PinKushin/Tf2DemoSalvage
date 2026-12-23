@@ -449,9 +449,7 @@ public sealed record DecalWorld(
 ///   the basis scaled by `$decalScale` over the mapping size; clipped v &lt; 1, u &gt; 0, u &lt; 1, v &gt; 0, each
 ///   strict; each corner pushed 0.1 along the plane's normal; a paged material's coordinates remapped into its page.
 ///
-/// **Not built, and each is filed in B415:** displacements (their own path, `0x800`), brush entities (a door's decals
-/// ride the door), static props and models (studio decals), decal fade (`$decalFadeDuration`), player sprays
-/// (`0x1000`, a different scale rule). **Interpolated:** that the <c>0x4000</c> face flag both passes test is the
+/// **Not built, and filed in B415:** decal fade (`$decalFadeDuration`). **Interpolated:** that the <c>0x4000</c> face flag both passes test is the
 /// BSP's <c>SURF_NODECALS</c>; the flag is set outside `Mod_LoadFaces`, and where was not found.
 /// </remarks>
 public sealed class WorldDecals
@@ -567,7 +565,37 @@ public sealed class WorldDecals
     /// `model->nodes + headnode` (`R_DecalNode`); the decal then draws with the entity. A door's faces are in the faces lump,
     /// compiled about its origin, and no world leaf lists them.
     /// </remarks>
-    public void Shoot(DecalMaterial material, Vector3 position, int headNode, int entity)
+    public void Shoot(DecalMaterial material, Vector3 position, int headNode, int entity) =>
+        Shoot(material, position, headNode, entity, spray: null);
+
+    /// <summary>
+    /// `R_PlayerDecalShoot`, engine.dll `0x18011d320`: the player's other sprays go, wherever this one lands, and his new one is
+    /// shot with the flag `0x1000`, which neither an overlap nor the pool's ring pushes out.
+    /// </summary>
+    /// <param name="material">His spray's material.</param>
+    /// <param name="position">Its centre, as <see cref="Shoot(DecalMaterial, Vector3, int, int)"/> takes it.</param>
+    /// <param name="player">The player.</param>
+    /// <param name="brush">
+    /// The model it is shot into, its head node and entity (0 and −1 for the world); null for one no decal is shot into, which
+    /// only takes the old ones away.
+    /// </param>
+    public void Spray(DecalMaterial material, Vector3 position, int player, (int HeadNode, int Entity)? brush)
+    {
+        foreach (Decal? decal in _slots)
+        {
+            if (decal is not null && decal.Spray == player)
+            {
+                Remove(decal);
+            }
+        }
+
+        if (brush is { } model)
+        {
+            Shoot(material, position, model.HeadNode, model.Entity, player);
+        }
+    }
+
+    private void Shoot(DecalMaterial material, Vector3 position, int headNode, int entity, int? spray)
     {
         if (_world.Nodes.Count == 0 || material.Width <= 0 || material.Height <= 0)
         {
@@ -587,6 +615,7 @@ public sealed class WorldDecals
         Shot shot = new(material, position, radius, inverse, (int)(material.Width / inverse), (int)(material.Height / inverse))
         {
             Entity = entity,
+            Spray = spray,
         };
 
         Walk(headNode, shot);
@@ -649,20 +678,7 @@ public sealed class WorldDecals
         }
 
         int slot = Slot();
-        float perS = shot.Inverse / shot.Material.Width;
-        float perT = shot.Inverse / shot.Material.Height;
-        Vector3 scaledS = s * perS;
-        Vector3 scaledT = t * perT;
-
-        Decal decal = new(
-            slot,
-            face,
-            shot.Material,
-            scaledS,
-            scaledT,
-            Vector3.Dot(scaledS, shot.Position),
-            Vector3.Dot(scaledT, shot.Position),
-            shot.Inverse);
+        Decal decal = Mapped(slot, face, shot, s, t);
 
         _slots[slot] = decal;
         _dynamic++;
@@ -862,6 +878,38 @@ public sealed class WorldDecals
         Create(face, shot, s, t);
     }
 
+    /// <summary>The most a spray spans, `MAX_PLAYERSPRAY_SIZE`: the `64` of `0x1800bd1c0`'s `0x1000` branch.</summary>
+    private const int SprayUnits = 64;
+
+    /// <summary>
+    /// `R_SetupDecalTextureSpaceBasis`, `0x1800bd1c0`: the basis scaled by m_scale over the mapping size, and the centre's own
+    /// projection kept as the offset. A spray's scale is 1, whatever its material says, and its larger side is brought down to
+    /// 64 units, by whole steps of 64 texels.
+    /// </summary>
+    private static Decal Mapped(int slot, DecalFace face, Shot shot, Vector3 s, Vector3 t)
+    {
+        float inverse = shot.Spray is null ? shot.Inverse : 1f;
+        float shrink = shot.Spray is null
+            ? 1f
+            : Math.Max(1, Math.Max(shot.Material.Width / SprayUnits, shot.Material.Height / SprayUnits));
+        Vector3 scaledS = s * (inverse / shot.Material.Width * shrink);
+        Vector3 scaledT = t * (inverse / shot.Material.Height * shrink);
+
+        return new Decal(
+            slot,
+            face,
+            shot.Material,
+            scaledS,
+            scaledT,
+            Vector3.Dot(scaledS, shot.Position),
+            Vector3.Dot(scaledT, shot.Position),
+            inverse)
+        {
+            Entity = shot.Entity,
+            Spray = shot.Spray,
+        };
+    }
+
     /// <summary>`R_DecalCreate`, `0x1801168b0`.</summary>
     private void Create(DecalFace face, Shot shot, Vector3 s, Vector3 t)
     {
@@ -871,26 +919,7 @@ public sealed class WorldDecals
         }
 
         int slot = Slot();
-
-        // `R_SetupDecalTextureSpaceBasis`, `0x1800bd1c0`: the basis scaled by m_scale over the mapping size, and the
-        // centre's own projection kept as the offset.
-        float perS = shot.Inverse / shot.Material.Width;
-        float perT = shot.Inverse / shot.Material.Height;
-        Vector3 scaledS = s * perS;
-        Vector3 scaledT = t * perT;
-
-        Decal decal = new(
-            slot,
-            face,
-            shot.Material,
-            scaledS,
-            scaledT,
-            Vector3.Dot(scaledS, shot.Position),
-            Vector3.Dot(scaledT, shot.Position),
-            shot.Inverse)
-        {
-            Entity = shot.Entity,
-        };
+        Decal decal = Mapped(slot, face, shot, s, t);
 
         _slots[slot] = decal;
         _dynamic++;
@@ -945,7 +974,7 @@ public sealed class WorldDecals
 
         do
         {
-            if (_slots[at] is not null)
+            if (_slots[at] is { Spray: null })
             {
                 taken = at;
                 break;
@@ -1018,6 +1047,11 @@ public sealed class WorldDecals
 
         foreach (Decal older in onFace)
         {
+            if (older.Spray is not null)
+            {
+                continue;
+            }
+
             Vector3 low = shot.Position - (s * halfWidth);
             Vector3 high = shot.Position + (s * halfWidth);
 
@@ -1179,6 +1213,9 @@ public sealed class WorldDecals
 
         /// <summary>The brush entity whose model is shot, −1 for the world.</summary>
         public int Entity { get; init; } = -1;
+
+        /// <summary>`userdata` under the flag `0x1000`: the player whose spray it is; null for any other decal.</summary>
+        public int? Spray { get; init; }
     }
 
     /// <summary>A live decal: where it sits and how it is mapped. Never written once placed.</summary>
@@ -1193,5 +1230,8 @@ public sealed class WorldDecals
 
         /// <summary>The brush entity it rides, −1 for the world; its polygon is then in that model's own frame.</summary>
         public int Entity { get; init; } = -1;
+
+        /// <summary>The player whose spray it is; null for any other decal.</summary>
+        public int? Spray { get; init; }
     }
 }

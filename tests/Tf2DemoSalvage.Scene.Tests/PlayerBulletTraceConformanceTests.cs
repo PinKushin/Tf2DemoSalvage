@@ -51,6 +51,22 @@ public sealed class PlayerBulletTraceConformanceTests
     }
 
     /// <remarks>
+    /// His boxes are scaled with him (`collisionproperty.cpp:713-725`, `:1204-1215`): a giant of 1.75 is 143.5 tall and 42 out, so a
+    /// bullet at 120 is his, and past the head of a man of the usual 82. No hitbox answers here, so it is his hull that stops it.
+    /// </remarks>
+    [TestCase(1.75f, 458f, 7)]
+    [TestCase(1f, 900f, null)]
+    public void Clip_OverAnUsualMansHead_StopsOnAGiant(float scale, float end, int? struck)
+    {
+        BulletTarget player = new(7, new Vector3(500f, 0f, 0f), Ducked: false) { Scale = scale };
+
+        (Vector3 at, int? who) = PlayerBulletTrace.Clip(
+            new Vector3(0f, 0f, 120f), new Vector3(1000f, 0f, 120f), worldFraction: 0.9f, [player], static (_, _, _) => null, Open);
+
+        (at.X, who).ShouldBe((end, struck));
+    }
+
+    /// <remarks>
     /// A player no pass posed has no hitboxes this viewer can test, where TF2 would set his bones up on demand; the
     /// collision box stands in. *Interpolated.* The hull here starts at x = 476.
     /// </remarks>

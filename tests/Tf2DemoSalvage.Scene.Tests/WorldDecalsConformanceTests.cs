@@ -118,6 +118,63 @@ public sealed class WorldDecalsConformanceTests
             .ShouldBeGreaterThan(90f, "slot 0 now holds the 65th decal, in the fifth row");
     }
 
+    private static readonly DecalMaterial Logo = new("decals/playerlogo01/f924c822", 256, 128, 1f);
+
+    /// <remarks>
+    /// `0x1800bd1c0` under the flag `0x1000`: the larger side comes down to 64 units by whole steps of 64 texels, so 256 by 128 is 64 by
+    /// 32, and 64 by 64 stays; `$decalScale` is not asked (`0x1801168b0` writes 1 over it).
+    /// </remarks>
+    [TestCase(256, 128, 1f, 64f, 32f)]
+    [TestCase(64, 64, 1f, 64f, 64f)]
+    [TestCase(100, 32, 1f, 100f, 32f)]
+    [TestCase(64, 64, 0.5f, 64f, 64f)]
+    public void Spray_ByItsSize_SpansSixtyFourUnits(int width, int height, float scale, float across, float up)
+    {
+        WorldDecals decals = new(Wall());
+
+        decals.Spray(Logo with { Width = width, Height = height, DecalScale = scale }, new Vector3(0f, 200f, 200f), 3, (0, -1));
+
+        IReadOnlyList<DecalVertex> polygon = Placed(decals).ShouldHaveSingleItem().Polygon;
+        (polygon.Max(v => v.Position.Y) - polygon.Min(v => v.Position.Y)).ShouldBe(across, 0.01f);
+        (polygon.Max(v => v.Position.Z) - polygon.Min(v => v.Position.Z)).ShouldBe(up, 0.01f);
+    }
+
+    /// <remarks>`R_PlayerDecalShoot` (`0x18011d320`): his older spray goes wherever the new one lands, on no wall at all too; another's stays.</remarks>
+    [Test]
+    public void Spray_ASecondByTheSamePlayer_TakesHisFirstAway()
+    {
+        WorldDecals decals = new(Wall());
+        decals.Spray(Logo, new Vector3(0f, 100f, 100f), 3, (0, -1));
+        decals.Spray(Logo, new Vector3(0f, 200f, 100f), 4, (0, -1));
+
+        decals.Spray(Logo, new Vector3(0f, 300f, 100f), 3, (0, -1));
+        Middles(decals).ShouldBe([200f, 300f]);
+
+        decals.Spray(Logo, new Vector3(0f, 300f, 100f), 3, brush: null);
+        Middles(decals).ShouldBe([200f]);
+
+        static float[] Middles(WorldDecals decals) =>
+            [.. Placed(decals).Select(static one => MathF.Round(one.Polygon.Average(static at => at.Position.Y))).Order()];
+    }
+
+    /// <remarks>Flag `0x1000` is passed over by the overlap test (`0x180116b90`) and the pool's ring (`0x1801168b0`): a hole on a spray leaves it, and so does a full pool.</remarks>
+    [Test]
+    public void Shoot_OverASprayAndPastTheCap_NeverTakesTheSpray()
+    {
+        WorldDecals decals = new(Wall(), maximum: 64);
+        decals.Spray(Logo with { Width = 64, Height = 64 }, new Vector3(0f, 40f, 40f), 3, (0, -1));
+        decals.Shoot(Logo with { Width = 64, Height = 64 }, new Vector3(0f, 40f, 40f));
+        decals.Count.ShouldBe(2, "the same spot, wholly covered");
+
+        for (int index = 0; index < 130; index++)
+        {
+            decals.Shoot(Hole, new Vector3(0f, 120f + ((index % 16) * 20f), 20f + ((index / 16) * 20f)));
+        }
+
+        Placed(decals).ShouldContain(static one => one.Slot == 0 && one.Material.Width == 64 && MathF.Abs(one.Polygon.Average(static at => at.Position.Y) - 40f) < 0.1f);
+        decals.Count.ShouldBe(64);
+    }
+
     /// <remarks>
     /// A Subrect's coordinates are remapped into its page. *Interpolated:* that `GetMaterialOffset`/`Scale` are the
     /// window's position and size over the atlas; the material system is closed and that pair was not read.

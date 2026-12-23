@@ -7,6 +7,7 @@ using System.Numerics;
 using Microsoft.Extensions.Logging;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Render;
 using Tf2DemoSalvage.Scene;
 
@@ -32,8 +33,8 @@ public sealed class DecalEffects(ILogger render)
 
     private int _version;
 
-    /// <summary>The summed origins of the doors carrying decals when the mesh was last built.</summary>
-    private Vector3 _doorsAt;
+    /// <summary><see cref="DoorsAt"/> when the mesh was last built.</summary>
+    private int _doorsAt;
 
     private readonly List<PlacedDecal> _placed = [];
     private readonly List<WorldVertex> _vertices = [];
@@ -95,6 +96,11 @@ public sealed class DecalEffects(ILogger render)
         _uploaded = pool;
         _version = pool.Version;
         pool.Placed(_placed);
+
+        // A face's decals are drawn with it, and no pass draws one of `SURF_NODRAW`: a spray lands on it all the same.
+        _placed.RemoveAll(placed =>
+            placed.Face >= 0 && placed.Face < map.Faces.Faces.Count && map.Faces.Faces[placed.Face] is { } face &&
+            (face.Flags & SurfaceProperties.NoDraw) != 0);
         _doorsAt = DoorsAt(map.Doors);
         ReportTerrain(map.Faces);
 
@@ -105,26 +111,29 @@ public sealed class DecalEffects(ILogger render)
             map.Assets.Lightmaps,
             _vertices,
             _batches,
-            entity => map.Doors.Of(entity)?.Origin,
+            entity => map.Doors.Of(entity) is { Drawn: true } door ? door.Origin : null,
             _entityBatches);
 
         device.UploadShotDecals(_vertices, _batches, _entityBatches);
     }
 
-    /// <summary>The origins of the doors the mesh's decals ride, summed.</summary>
-    private Vector3 DoorsAt(SolidBrushEntities doors)
+    /// <summary>
+    /// Where each drawn door a decal of the mesh rides stands, as one number. **Of each door by itself**: their origins summed said
+    /// nothing moved when a pair slid apart, one as far as the other.
+    /// </summary>
+    private int DoorsAt(SolidBrushEntities doors)
     {
-        Vector3 sum = Vector3.Zero;
+        HashCode at = default;
 
         foreach (PlacedDecal placed in _placed)
         {
-            if (placed.Entity >= 0 && doors.Of(placed.Entity) is { } door)
+            if (placed.Entity >= 0 && doors.Of(placed.Entity) is { Drawn: true } door)
             {
-                sum += door.Origin;
+                at.Add((door.Entity, door.Origin));
             }
         }
 
-        return sum;
+        return at.ToHashCode();
     }
 
     /// <summary>Once a map: how many models hold decals, and why hits placed none — the control that a missing one was refused.</summary>

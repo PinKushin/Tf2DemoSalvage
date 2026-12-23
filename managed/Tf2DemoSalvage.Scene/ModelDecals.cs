@@ -100,6 +100,7 @@ public sealed class ModelDecals
     /// <param name="radius">Half the decal's larger side, scaled by `$decalScale`.</param>
     /// <param name="material">The drawn material's table index — the decal's `$modelmaterial`.</param>
     /// <param name="drawn">Whether a vertex belongs to a drawn body part, or null for all of them.</param>
+    /// <param name="noPokeThru">Whether a triangle farther from the ray's start than the radius is refused.</param>
     /// <returns>Whether any triangle took the decal.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public bool Add(
@@ -110,7 +111,8 @@ public sealed class ModelDecals
         Vector3 delta,
         float radius,
         int material,
-        Func<int, bool>? drawn = null)
+        Func<int, bool>? drawn = null,
+        bool noPokeThru = false)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(poseToWorld);
@@ -118,7 +120,7 @@ public sealed class ModelDecals
         RetireForOneMore(entity);
 
         IReadOnlyList<StudioDecalCorner> corners = StudioDecalProjection.Project(
-            model, poseToWorld, start, delta, Vector3.UnitZ, radius, noPokeThru: false, drawn);
+            model, poseToWorld, start, delta, Vector3.UnitZ, radius, noPokeThru, drawn);
 
         if (corners.Count == 0)
         {
@@ -149,16 +151,18 @@ public sealed class ModelDecals
     /// <param name="delta">The ray's length and direction.</param>
     /// <param name="radius">Half the decal's larger side, scaled by `$decalScale`.</param>
     /// <param name="material">The drawn material's table index.</param>
+    /// <param name="noPokeThru">Whether a triangle farther from the ray's start than the radius is refused.</param>
     /// <returns>Whether any triangle took the decal.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="model"/> is null.</exception>
-    public bool AddClipped(int key, IReadOnlyList<WorldVertex> model, Vector3 start, Vector3 delta, float radius, int material)
+    public bool AddClipped(
+        int key, IReadOnlyList<WorldVertex> model, Vector3 start, Vector3 delta, float radius, int material, bool noPokeThru = true)
     {
         ArgumentNullException.ThrowIfNull(model);
 
         RetireForOneMore(key);
 
         IReadOnlyList<WorldVertex> corners = StudioDecalProjection.ProjectClipped(
-            model, start, delta, Vector3.UnitZ, radius, noPokeThru: true);
+            model, start, delta, Vector3.UnitZ, radius, noPokeThru);
 
         if (corners.Count == 0)
         {
@@ -222,6 +226,15 @@ public sealed class ModelDecals
     /// <param name="key">The model's key in this pool.</param>
     /// <returns>True when at least one decal is held under it.</returns>
     public bool Holds(int key) => _byEntity.TryGetValue(key, out List<Decal>? held) && held.Count > 0;
+
+    /// <summary>
+    /// Where a drawn model's decals are placed (B964): an entity's model with no bones carries them in its own space, so they
+    /// ride its matrix; a skinned one's ride its bones, and a static prop's are in the world already.
+    /// </summary>
+    /// <param name="instance">The model just drawn.</param>
+    /// <returns>The model's matrix, or null for the identity.</returns>
+    public static float[]? PlacementFor(in ModelInstance instance) =>
+        instance.Bones is null && !IsStaticPropKey(KeyOf(instance.EntityIndex)) ? instance.Matrix : null;
 
     /// <summary>
     /// The light a drawn model's decals take (B642): a colour-mesh static prop's decal light, from its pose; else the model's

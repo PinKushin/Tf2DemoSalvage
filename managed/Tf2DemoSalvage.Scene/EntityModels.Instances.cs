@@ -997,7 +997,7 @@ public sealed partial class EntityModelSet
                 Flex: flex,
                 FlexRange: flexRange,
                 DecalLight: decalLight,
-                Decals: Decals?.For(ModelDecals.KeyOf(prop.EntityIndex)),
+                Decals: prop.Pose.DropsDecals ? null : Decals?.For(ModelDecals.KeyOf(prop.EntityIndex)),
                 Face: face,
                 WeaponSkin: weaponSkin));
 

@@ -166,15 +166,17 @@ public sealed class ClientDecalsConformanceTests
         return props;
     }
 
-    private static readonly ImpactDecals Impacts = new(
+    private static readonly ImpactDecals Impacts = Decals(string.Empty);
+
+    private static ImpactDecals Decals(string more) => new(
         DecalEmitters.Parse(Encoding.UTF8.GetBytes("""
             "TranslationData" { "-" "" "C" "Impact.Concrete" "F" "Impact.Flesh" }
             "Impact.Concrete" { "decals/concrete/shot1" "1" }
             "Impact.Flesh" { "decals/flesh/blood1" "1" }
             """)),
         new DecalMaterials(
-            static path => path.StartsWith("materials/decals/", StringComparison.Ordinal)
-                ? Encoding.UTF8.GetBytes("\"LightmappedGeneric\" { \"$basetexture\" \"decals/any\" }")
+            path => path.StartsWith("materials/decals/", StringComparison.Ordinal)
+                ? Encoding.UTF8.GetBytes("\"LightmappedGeneric\" { \"$basetexture\" \"decals/any\" " + more + " }")
                 : null,
             static _ => (64, 64)),
         [new BspTexinfo(SurfaceProperties.None, 0)],
@@ -216,13 +218,16 @@ public sealed class ClientDecalsConformanceTests
         SyntheticEffects.Placed? victim = null,
         Func<ClientDecalWorld?>? world = null,
         MapLevel? level = null,
-        Action<DemoHost>? eachFrame = null)
+        Action<DemoHost>? eachFrame = null,
+        PropModels.ModelFrames? model = null,
+        IvpStaticPropCollide? collide = null)
     {
-        ClientDecalWorld at = World();
         ShotWorld shots = new(level ?? Level(), Tracing, [new BspTexinfo(SurfaceProperties.None, 0)])
         {
-            Bodies = new HostBodies(static _ => Model()),
+            Bodies = new HostBodies(_ => model ?? Model()),
+            Collide = _ => collide,
         };
+        ClientDecalWorld at = World(model: model) with { Shots = shots };
         StubAppearance appearance = new();
 
         return SyntheticEffects.Played(
@@ -275,7 +280,7 @@ public sealed class ClientDecalsConformanceTests
     [TestCase("DT_BaseEntity.m_iTeamNum", Red, "same team", TestName = "Frame_AnImpactFromHisOwnTeam_LeavesNothing")]
     [TestCase("m_nPlayerCond", 1 << PlayerConditions.Stealthed, Hidden, TestName = "Frame_AnImpactOnACloakedSpy_LeavesNothing")]
     [TestCase("m_nPlayerCond", 1 << PlayerConditions.Disguised, Hidden, TestName = "Frame_AnImpactOnADisguisedSpy_LeavesNothing")]
-    [TestCase("m_nPlayerCond", 1 << PlayerConditions.Invulnerable, Hidden, TestName = "Frame_AnImpactOnAnUberchargedPlayer_LeavesNothing")]
+    [TestCase("m_nPlayerCond", 1 << PlayerConditions.Invulnerable, "invulnerable", TestName = "Frame_AnImpactOnAnUberchargedPlayer_LeavesNothing")]
     [TestCase("m_bIsMiniBoss", 1, Hidden, TestName = "Frame_AnImpactOnAGiant_LeavesNothing")]
     public void Frame_AnImpactOnAPlayerTheEngineRefuses_LeavesNothing(string field, int value, string why)
     {
@@ -285,7 +290,360 @@ public sealed class ClientDecalsConformanceTests
         DecalsOf(host).Refusals.ShouldBe(new Dictionary<string, int> { [why] = 1 });
     }
 
-    private const string Hidden = "stealthed, disguised, a giant or invulnerable";
+    private const string Hidden = "stealthed, disguised or a giant";
+
+    /// <remarks>
+    /// B964: `g_pEffects->Ricochet` at the impact's end, back along the shot (`c_tf_player.cpp:7900-7906`), for a decal `Impact`
+    /// did not skip (`fx_impact.cpp:136-156`), as a truce skips flesh.
+    /// </remarks>
+    [TestCase(1 << PlayerConditions.Invulnerable, 0, 1)]
+    [TestCase(1 << PlayerConditions.Invulnerable, 1, 0, TestName = "Frame_AnImpactOnAnUberchargedPlayerInATruce_ThrowsNoRicochet")]
+    [TestCase(0, 0, 0, TestName = "Frame_AnImpactOnAPlayerWithNoUbercharge_ThrowsNoRicochet")]
+    public void Frame_AnImpactOnAnUberchargedPlayer_ThrowsARicochet(int condition, int truce, int sparks)
+    {
+        using DemoHost host = Played(
+            [Impact(100)],
+            more: [new SyntheticEffects.Placed(Rules, SyntheticEffects.RulesClass, Values(("m_bTruceActive", Int(truce))))],
+            victim: Standing(Victim, 0f, Blue, ("m_nPlayerCond", Int(condition))));
+
+        host.Effects.Sparks.All.ShouldBe(
+            Enumerable.Repeat(new SceneSpark(host.Effects.Dispatches.All[0].Tick, SparkKind.Ricochet, (10f, 0f, 40f), (1f, 0f, 0f), 0, 0), sparks));
+    }
+
+    private const int Building = 60;
+
+    /// <summary>A building beside the victim's line, before the wall: its hitbox and triangle are the players' model's.</summary>
+    private static SyntheticEffects.Placed Built(int team) => new(
+        Building,
+        SyntheticEffects.SolidClass,
+        Values(
+            ("m_nModelIndex", Int(2)), ("m_vecOrigin", PropertyValue.FromVector(20f, 200f, 0f)), ("DT_BaseEntity.m_iTeamNum", Int(team)),
+            ("m_vecMins", PropertyValue.FromVector(-30f, -30f, 0f)), ("m_vecMaxs", PropertyValue.FromVector(30f, 30f, 60f)),
+            ("m_nSolidType", Int(2)), ("m_iHealth", Int(100)), ("m_iMaxHealth", Int(150))));
+
+    /// <remarks>B964: `C_BaseEntity::AddDecal` puts it on the building's own model, and nothing on the wall behind; a teammate's takes none.</remarks>
+    [TestCase(Blue, 1)]
+    [TestCase(Red, 0, TestName = "Frame_AShotAtAFriendlyBuilding_LeavesNothing")]
+    public void Frame_AShotAtABuilding_IsOnTheBuildingsModelAlone(int team, int held)
+    {
+        using DemoHost host = Played([Shot(100, y: 200f)], more: [Built(team)]);
+
+        DecalsOf(host).Models.Holds(Building).ShouldBe(held == 1);
+        DecalsOf(host).Models.Count.ShouldBe(held);
+        (DecalsOf(host).World?.Count ?? 0).ShouldBe(0);
+    }
+
+    /// <summary>The players' model with its triangle again, <paramref name="depth"/> behind it.</summary>
+    private static PropModels.ModelFrames Layered(float depth)
+    {
+        PropModels.ModelFrames one = Model();
+        return one with { Geometry = [[.. one.Geometry[0], .. one.Geometry[0].Select(corner => corner with { X = corner.X - depth })]] };
+    }
+
+    /// <summary>A vcollide ten about an entity in x and y, between heights 30 and 50; its axes are the physics' own, in meters.</summary>
+    private static IvpStaticPropCollide Block(float aside = 0f)
+    {
+        const float Meter = 39.37008f;
+        List<Vector3> points = [];
+
+        foreach (float along in new[] { -10f, 10f })
+        {
+            foreach (float height in new[] { 30f, 50f })
+            {
+                foreach (float across in new[] { -10f, 10f })
+                {
+                    points.Add(new Vector3(along, -height, across + aside) / Meter);
+                }
+            }
+        }
+
+        (int, int, int)[] triangles =
+        [
+            (0, 1, 3), (0, 3, 2), (4, 5, 7), (4, 7, 6), (0, 1, 5), (0, 5, 4), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 3, 7), (1, 7, 5),
+        ];
+
+        return new IvpStaticPropCollide(
+            PhysicsLedgeTree.ForLedge(new PhysicsLedge(points, triangles, [], [], [], new Vector3(0f, -40f, aside) / Meter, 1.1f)), "metal");
+    }
+
+    /// <summary>A building as <see cref="Built"/>, of a solid type.</summary>
+    private static SyntheticEffects.Placed BuiltOf(int type)
+    {
+        SyntheticEffects.Placed built = Built(Blue);
+        return built with { Values = new Dictionary<string, PropertyValue>(built.Values, StringComparer.Ordinal) { ["m_nSolidType"] = Int(type) } };
+    }
+
+    /// <summary>The server's impact on the building, down the client's own bullet's line.</summary>
+    private static SyntheticEffects.Effect BuildingImpact(int tick)
+    {
+        SyntheticEffects.Effect impact = Impact(tick);
+        return impact with
+        {
+            Values = new Dictionary<string, PropertyValue>(impact.Values, StringComparer.Ordinal)
+            {
+                ["entindex"] = Int(Building), ["m_vOrigin[0]"] = PropertyValue.FromFloat(30f), ["m_vOrigin[1]"] = PropertyValue.FromFloat(200f),
+                ["m_vStart[1]"] = PropertyValue.FromFloat(200f), ["m_nDamageType"] = Int(Red),
+            },
+        };
+    }
+
+    /// <remarks>
+    /// `AddStudioDecal` (`c_baseentity.cpp:3640-3654`): on a `SOLID_VPHYSICS` entity the decal goes one unit into the face its
+    /// vcollide gives, and takes nothing deeper than its own radius, 32; on any other it goes down the shot's ray and marks what is
+    /// behind as well. The model has a second triangle 50 behind its first. The client's bullet and the server's impact alike.
+    /// </remarks>
+    [TestCase(6, false, 1)]
+    [TestCase(6, true, 1)]
+    [TestCase(2, false, 2)]
+    [TestCase(2, true, 2)]
+    public void Frame_AHitOnABuildingTwoLayersDeep_MarksTheSecondOnlyOffAVcollide(int type, bool server, int layers)
+    {
+        using DemoHost host = Played(
+            [server ? BuildingImpact(100) : Shot(100, y: 200f)], more: [BuiltOf(type)], model: Layered(50f), collide: Block());
+
+        int[] marked = [.. DecalsOf(host).Models.For(Building).ShouldNotBeNull().Vertices.Select(static at => (int)MathF.Round(at.X)).Distinct()];
+        marked.Length.ShouldBe(layers, string.Join(" ", marked));
+    }
+
+    /// <remarks>
+    /// `if ( tr.fraction == 1.0f ) return;`: a `SOLID_VPHYSICS` entity whose vcollide the ray misses takes none, its hitbox struck
+    /// or not. The vcollide is ten wide and moved forty aside; the test above, the same one in the way, is the control.
+    /// </remarks>
+    [Test]
+    public void Frame_AServerImpactPastABuildingsVcollide_LeavesNothing()
+    {
+        using DemoHost host = Played([BuildingImpact(100)], more: [BuiltOf(6)], collide: Block(aside: 40f));
+
+        DecalsOf(host).Models.Count.ShouldBe(0);
+        DecalsOf(host).Refusals.ShouldBe(new Dictionary<string, int> { ["the ray misses the entity"] = 1 });
+    }
+
+    /// <remarks>`DamageDecal` answers nothing for `kRenderTransAlpha` (`baseentity_shared.cpp:708`): a building placed so takes no mark.</remarks>
+    [TestCase(RenderModes.Normal, 1)]
+    [TestCase(RenderModes.TransAlpha, 0)]
+    public void Frame_AShotAtABuildingOfARenderMode_IsTheModesToTake(int mode, int held)
+    {
+        SyntheticEffects.Placed built = Built(Blue);
+        built = built with { Values = new Dictionary<string, PropertyValue>(built.Values, StringComparer.Ordinal) { ["m_nRenderMode"] = Int(mode) } };
+
+        using DemoHost host = Played([Shot(100, y: 200f)], more: [built]);
+
+        DecalsOf(host).Models.Count.ShouldBe(held);
+    }
+
+    /// <remarks>
+    /// `0x180202670`: a static prop an impact traced is marked from the face it was struck on and no deeper than the decal's radius,
+    /// and an event's decal, untraced, goes down its own ray through both of the prop's triangles, 50 apart.
+    /// </remarks>
+    [TestCase(false, 1)]
+    [TestCase(true, 2)]
+    public void Frame_AStaticPropTwoLayersDeep_IsMarkedThroughOnlyByAnEvent(bool cast, int layers)
+    {
+        PropShape two = new(
+            [
+                new(0f, 102f, 100f), new(0f, 100f, 102f), new(0f, 98f, 98f),
+                new(-50f, 102f, 100f), new(-50f, 100f, 102f), new(-50f, 98f, 98f),
+            ],
+            [.. Enumerable.Repeat(Vector3.UnitX, 6)]);
+        ClientDecalWorld at = World();
+        at = at with { Assets = at.Assets with { PlacedProps = new Dictionary<int, PlacedProp> { [Prop] = new PlacedProp(two, PropTransform.Identity) } } };
+        SyntheticEffects.Effect deep = CastDecal(0, Prop + 1, 0f, 100f, 100f);
+        deep = deep with
+        {
+            Values = new Dictionary<string, PropertyValue>(deep.Values, StringComparer.Ordinal) { ["m_vecOrigin"] = PropertyValue.FromVector(-55f, 100f, 100f) },
+        };
+
+        using DemoHost host = Played([cast ? deep : WallImpact(100, 100f, prop: true)], world: () => at);
+
+        DecalsOf(host).Models.For(ModelDecals.StaticPropKey(Prop)).ShouldNotBeNull().Vertices.Select(static one => MathF.Round(one.X)).Distinct().Count().ShouldBe(layers);
+    }
+
+    /// <remarks>`CModelRender::AddDecal` (`0x1800edc60`) puts no material with `$decalFadeDuration` on a model; the world takes it.</remarks>
+    [Test]
+    public void Frame_AFadingDecal_GoesOnNoModel()
+    {
+        ClientDecalWorld fading = World() with { Impacts = Decals("\"$decalFadeDuration\" \"1\"") };
+
+        using DemoHost host = Played(
+            [CastDecal(0, Prop + 1, 0f, 100f, 100f), CastDecal(Building, 0, 20f, 200f, 40f), WallImpact(110, 100f, prop: true), WorldDecal(120, 300f)],
+            more: [Built(Blue)], world: () => fading);
+
+        DecalsOf(host).Models.Count.ShouldBe(0);
+        WallHeld(DecalsOf(host)).ShouldBe([300f], "the control");
+    }
+
+    /// <remarks>`AddDecal` on a brush model is `AddBrushModelDecal`: a decal event on a door goes into the door's own model, in its own frame.</remarks>
+    [Test]
+    public void Frame_ADecalEventOnADoor_IsInItsOwnFrame()
+    {
+        const int door = 61;
+        BspModel whole = new(default, default, default, 0, 0, 0);
+        ClientDecalWorld at = World() with { Level = Level() with { BrushModels = [whole, whole] } };
+
+        using DemoHost host = Played(
+            [CastDecal(door, 0, 50f, 100f, 100f)],
+            more:
+            [
+                new SyntheticEffects.Placed(
+                    door, SyntheticEffects.DoorClass, Values(("m_nModelIndex", Int(1)), ("m_vecOrigin", PropertyValue.FromVector(50f, 20f, 0f)))),
+            ],
+            world: () => at);
+
+        List<PlacedDecal> placed = [];
+        DecalsOf(host).World.ShouldNotBeNull().Placed(placed);
+        PlacedDecal mark = placed.ShouldHaveSingleItem();
+        (mark.Entity, MathF.Round(mark.Polygon.Average(static one => one.Position.Y))).ShouldBe((door, 80f));
+    }
+
+    /// <remarks>
+    /// `TE_PlayerDecal` (`c_te_playerdecal.cpp:205-256`): the owner's picture on the wall, by his record's CRC; none for a player
+    /// with no CRC, with `cl_spraydisable`, or whose picture this machine has not got.
+    /// </remarks>
+    [TestCase(1, false, true, 2048, 0, 200f)]
+    [TestCase(1, false, true, 2048, 61, 180f, TestName = "Frame_ASprayOnADoor_IsInTheDoorsOwnFrame")]
+    [TestCase(1, false, true, 2048, Shooter, null, TestName = "Frame_ASprayOnAPlayer_LeavesNothing")]
+    [TestCase(2, false, true, 2048, 0, null, TestName = "Frame_ASprayOfAPlayerWithNone_LeavesNothing")]
+    [TestCase(1, true, true, 2048, 0, null, TestName = "Frame_ASprayWithSpraysOff_LeavesNothing")]
+    [TestCase(1, false, true, 0, 0, null, TestName = "Frame_ASprayWithDecalsOff_LeavesNothing")]
+    [TestCase(1, false, false, 2048, 0, null, TestName = "Frame_ASprayThisMachineHasNot_LeavesNothing")]
+    public void Frame_APlayersSpray_IsHisPictureOnTheWall(int player, bool disabled, bool held, int decalsHeld, int on, float? middle)
+    {
+        BspModel whole = new(default, default, default, 0, 0, 0);
+        byte[] named = new byte[PlayerInfo.RecordBytes];
+        new byte[] { 0xF9, 0x24, 0xC8, 0x22 }.CopyTo(named, 112);
+        ImpactDecals decals = new(
+            DecalEmitters.Parse([]),
+            new DecalMaterials(
+                path => held && path == "materials/decals/playerlogo01/f924c822.vmt" ? "\"LightmappedGeneric\" { \"$basetexture\" \"temp/f924c822\" }"u8.ToArray() : null,
+                static _ => (64, 64)),
+            [], []);
+        ClientDecalWorld at = World() with
+        {
+            Impacts = decals, SpraysDisabled = disabled, MaxDecals = decalsHeld, Level = Level() with { BrushModels = [whole, whole] },
+        };
+        StubAppearance appearance = new();
+
+        // The door is the whole wall again, twenty aside.
+        using DemoHost host = SyntheticEffects.Played(
+            SyntheticEffects.DemoWithRoster(
+                [
+                    Standing(Shooter, 100f, Red),
+                    Standing(Victim, 0f, Blue),
+                    new SyntheticEffects.Placed(
+                        61, SyntheticEffects.DoorClass, Values(("m_nModelIndex", Int(1)), ("m_vecOrigin", PropertyValue.FromVector(0f, 20f, 0f)))),
+                ],
+                [named, new byte[PlayerInfo.RecordBytes]],
+                new SyntheticEffects.Effect(100, DecalFeed.PlayerClassName, Values(
+                    ("m_vecOrigin", PropertyValue.FromVector(0f, 200f, 100f)), ("m_nPlayer", Int(player)), ("m_nEntity", Int(on))))),
+            list: () => new ClientEntityList(_ => false)
+            {
+                TempEntities = new ClientShots(static () => null, () => appearance), ClientDecals = new ClientDecals(() => at),
+            });
+
+        WallHeld(DecalsOf(host)).ShouldBe(middle is { } spray ? [spray] : []);
+    }
+
+    /// <summary>`C_TEDecal` on an entity, or on static prop <see cref="Prop"/>, cast from +x at the triangle it is given.</summary>
+    private static SyntheticEffects.Effect CastDecal(int entity, int hitbox, float x, float y, float z) =>
+        new(100, DecalFeed.EntityClassName, Values(
+            ("m_vecOrigin", PropertyValue.FromVector(x, y, z)), ("m_vecStart", PropertyValue.FromVector(x + 50f, y, z)), ("m_nIndex", Int(1)),
+            ("m_nEntity", Int(entity)), ("m_nHitbox", Int(hitbox))));
+
+    /// <remarks>
+    /// `TE_Decal` (`c_te_decal.cpp:119-147`): the world with a hitbox is a static prop, anything else its entity's `AddDecal`, cast
+    /// down the ray with no trace first. The wall behind takes none.
+    /// </remarks>
+    [TestCase(0, Prop + 1, 0f, 100f, 100f, TestName = "Frame_ADecalEventOnAStaticProp_IsOnThePropAlone")]
+    [TestCase(Victim, 0, 0f, 0f, 40f, TestName = "Frame_ADecalEventOnAPlayer_IsOnHisModelAlone")]
+    [TestCase(Building, 0, 20f, 200f, 40f, TestName = "Frame_ADecalEventOnABuilding_IsOnItsModelAlone")]
+    public void Frame_ADecalEventOnAModel_IsOnThatModelAlone(int entity, int hitbox, float x, float y, float z)
+    {
+        using DemoHost host = Played([CastDecal(entity, hitbox, x, y, z)], more: [Built(Blue)]);
+
+        ClientDecals decals = DecalsOf(host);
+        decals.Refusals.ShouldBeEmpty();
+        decals.Models.Holds(entity == 0 ? ModelDecals.StaticPropKey(Prop) : entity).ShouldBeTrue();
+        decals.Models.Count.ShouldBe(1);
+        decals.World.ShouldNotBeNull().Count.ShouldBe(0);
+    }
+
+    /// <remarks>`C_TFPlayer::AddDecal` again (`c_tf_player.cpp:7900-7906`), whose `rayEnd` is the event's own origin here: the sparks are 8 back from it.</remarks>
+    [Test]
+    public void Frame_ADecalEventOnAnUberchargedPlayer_ThrowsARicochetEightShortOfIt()
+    {
+        using DemoHost host = Played(
+            [CastDecal(Victim, 0, 0f, 0f, 40f)],
+            victim: Standing(Victim, 0f, Blue, ("m_nPlayerCond", Int(1 << PlayerConditions.Invulnerable))));
+
+        SceneSpark spark = host.Effects.Sparks.All.ShouldHaveSingleItem();
+        (spark.Tick, spark.Kind, spark.Position, spark.Direction.X)
+            .ShouldBe((host.Effects.Decals.All[0].Tick, SparkKind.Ricochet, (8f, 0f, 40f), 1f));
+        DecalsOf(host).Models.Count.ShouldBe(0);
+    }
+
+    /// <remarks>His gates run before anything asks what the decal is: one the game does not list ricochets all the same.</remarks>
+    [Test]
+    public void Frame_AnUnlistedDecalEventOnAnUberchargedPlayer_ThrowsARicochet()
+    {
+        SyntheticEffects.Effect cast = CastDecal(Victim, 0, 0f, 0f, 40f);
+        Dictionary<string, PropertyValue> unlisted = new(cast.Values, StringComparer.Ordinal) { ["m_nIndex"] = Int(7) };
+        using DemoHost host = Played(
+            [cast with { Values = unlisted }],
+            victim: Standing(Victim, 0f, Blue, ("m_nPlayerCond", Int(1 << PlayerConditions.Invulnerable))));
+
+        host.Effects.Sparks.All.Count.ShouldBe(1);
+    }
+
+    /// <remarks>`C_TFPlayer::AddDecal`'s other gates (`c_tf_player.cpp:7886-7898`), for an event as for a bullet.</remarks>
+    [TestCase("m_nPlayerCond", 1 << PlayerConditions.Stealthed)]
+    [TestCase("m_nPlayerCond", 1 << PlayerConditions.Disguised)]
+    [TestCase("m_bIsMiniBoss", 1)]
+    public void Frame_ADecalEventOnAPlayerTheEngineRefuses_LeavesNothing(string field, int value)
+    {
+        using DemoHost host = Played([CastDecal(Victim, 0, 0f, 0f, 40f)], victim: Standing(Victim, 0f, Blue, (field, Int(value))));
+
+        DecalsOf(host).Models.Count.ShouldBe(0);
+        DecalsOf(host).Refusals.ShouldBe(new Dictionary<string, int> { [Hidden] = 1 });
+        host.Effects.Sparks.All.ShouldBeEmpty();
+    }
+
+    /// <remarks>`SetModelPointer` destroys the model instance (`c_baseentity.cpp:1782-1791`), as a sentry's upgrade does.</remarks>
+    [Test]
+    public void Frame_ABuildingGivenAnotherModel_LosesItsDecals()
+    {
+        using DemoHost host = Played(
+            [Shot(100, y: 200f)],
+            [new SyntheticEffects.Change(130, Building, Values(("m_nModelIndex", Int(3))))],
+            [Built(Blue)]);
+
+        DecalsOf(host).Models.Count.ShouldBe(0);
+    }
+
+    /// <remarks>A shot at a building already at full health leaves its mark: nothing healed.</remarks>
+    [Test]
+    public void Frame_AShotAtABuildingAtFullHealth_KeepsItsDecal()
+    {
+        SyntheticEffects.Placed whole = Built(Blue);
+        Dictionary<string, PropertyValue> values = new(whole.Values, StringComparer.Ordinal) { ["m_iHealth"] = Int(150) };
+        using DemoHost host = Played(
+            [Shot(100, y: 200f)], [new SyntheticEffects.Change(130, Building, Values(("m_iMaxHealth", Int(150))))], [whole with { Values = values }]);
+
+        DecalsOf(host).Models.Count.ShouldBe(1);
+    }
+
+    /// <remarks>"If we were just fully healed, remove all decals" (`c_baseobject.cpp:249-253`).</remarks>
+    [TestCase(150, 0)]
+    [TestCase(149, 1)]
+    [TestCase(50, 1)]
+    public void Frame_ABuildingRepaired_LosesItsDecalsOnlyAtFullHealth(int health, int held)
+    {
+        using DemoHost host = Played(
+            [Shot(100, y: 200f)],
+            [new SyntheticEffects.Change(130, Building, Values(("m_iHealth", Int(health))))],
+            [Built(Blue)]);
+
+        DecalsOf(host).Models.Count.ShouldBe(held);
+    }
 
     /// <remarks>`ClipRayToEntity` tests the hitboxes, thirty to fifty high: the collision box does not answer for them.</remarks>
     [Test]
@@ -446,8 +804,10 @@ public sealed class ClientDecalsConformanceTests
     /// `Impact` on a brush entity is `AddBrushModelDecal`: `R_DecalShoot` into the door's own model, from its head node and in
     /// its own frame, so the mark rides it. The door is the whole wall again, 50 units nearer and 20 to the side.
     /// </remarks>
-    [Test]
-    public void Frame_AClientBulletIntoADoor_DecalsItInItsOwnFrame()
+    [TestCase(RenderModes.Normal, 1)]
+    [TestCase(RenderModes.TransTexture, 1)]
+    [TestCase(RenderModes.TransAlpha, 0, TestName = "Frame_AClientBulletIntoADoorOfTransAlpha_LeavesNothing")]
+    public void Frame_AClientBulletIntoADoor_DecalsItInItsOwnFrame(int mode, int marks)
     {
         const int door = 60;
         BspModel whole = new(default, default, default, 0, 0, 0);
@@ -458,16 +818,31 @@ public sealed class ClientDecalsConformanceTests
             [
                 new SyntheticEffects.Placed(
                     door, SyntheticEffects.DoorClass,
-                    Values(("m_nModelIndex", Int(1)), ("m_vecOrigin", PropertyValue.FromVector(50f, 20f, 0f)))),
+                    Values(("m_nModelIndex", Int(1)), ("m_nRenderMode", Int(mode)), ("m_vecOrigin", PropertyValue.FromVector(50f, 20f, 0f)))),
             ],
             level: Level() with { BrushModels = [whole, whole] });
 
         List<PlacedDecal> placed = [];
-        DecalsOf(host).World.ShouldNotBeNull().Placed(placed);
-        PlacedDecal mark = placed.ShouldHaveSingleItem();
-        (mark.Entity, MathF.Round(mark.Polygon.Average(static at => at.Position.Y))).ShouldBe((door, 80f));
+        DecalsOf(host).World?.Placed(placed);
+        placed.Select(static mark => (mark.Entity, MathF.Round(mark.Polygon.Average(static at => at.Position.Y))))
+            .ShouldBe(Enumerable.Repeat((door, 80f), marks));
+        DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts.ShouldHaveSingleItem().Brush.ShouldNotBeNull("the control: the door stopped it");
     }
 
+    /// <remarks>
+    /// `Impact` calls `AddDecal` for a decal it has (`fx_impact.cpp:129-156`), and `DamageDecal` has none for a player of
+    /// `kRenderTransAlpha`: his übercharge sparks nothing. The test of one of no render mode is the control.
+    /// </remarks>
+    [Test]
+    public void Frame_AnImpactOnAnUberchargedPlayerOfTransAlpha_ThrowsNoRicochet()
+    {
+        using DemoHost host = Played(
+            [Impact(100)],
+            victim: Standing(
+                Victim, 0f, Blue, ("m_nPlayerCond", Int(1 << PlayerConditions.Invulnerable)), ("m_nRenderMode", Int(RenderModes.TransAlpha))));
+
+        host.Effects.Sparks.All.ShouldBeEmpty();
+    }
 
     [Test]
     public void Frame_AClientBulletIntoTheWall_DecalsTheWall()
@@ -513,7 +888,7 @@ public sealed class ClientDecalsConformanceTests
         WallHeld(DecalsOf(host)).ShouldBe([200f, 100f]);
     }
 
-    /// <remarks>A static prop (the world with a hitbox) and another entity are each a path not built (finding 118).</remarks>
+    /// <remarks>A static prop the map does not draw, and a player the ray does not reach: neither is the wall's to take.</remarks>
     [Test]
     public void Frame_ADecalEventOffTheWorldsBrushes_IsNotPlaced()
     {

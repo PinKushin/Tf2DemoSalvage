@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 
+using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
@@ -16,6 +17,12 @@ public sealed record ShotWorld(MapLevel Level, HitscanTracers Tracing, IReadOnly
 {
     /// <summary>The players' hitboxes; null for a map with no models, where a player's collision box stands in.</summary>
     public HostBodies? Bodies { get; init; }
+
+    /// <summary>A surface property's index by its name, −1 for none.</summary>
+    public Func<string, int> SurfaceIndex { get; init; } = static _ => -1;
+
+    /// <summary>A model's first solid, which a `SOLID_VPHYSICS` entity is traced by; null for one with none.</summary>
+    public Func<string, IvpStaticPropCollide?> Collide { get; init; } = static _ => null;
 }
 
 /// <summary>
@@ -33,7 +40,7 @@ public sealed record ShotWorld(MapLevel Level, HitscanTracers Tracing, IReadOnly
 /// over it is a window over the playthrough's.
 ///
 /// *Not ported:* `FX_FireBullets`' client `DoAnimationEvent` for a non-local shooter, and `mult_bullets_per_shot`, which
-/// neither the load's trace nor this applies (filed in finding 118). A building and a projectile stop no bullet.
+/// neither the load's trace nor this applies (filed in finding 118).
 /// </remarks>
 /// <param name="world">The loaded map's, asked at each fire: null before a map, when nothing is traced.</param>
 /// <param name="appearance">What the installed game says a player looks like, asked at each fire, for his hitboxes.</param>
@@ -105,7 +112,7 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         List<ShotTracer> drawn = [];
         _tracerCount = at.Tracing.TraceShot(
             index, shot, (from, to) => at.Level.Trace(from, to, 0f, doors.Standing), fixedSpread, _tracerCount, stopped, drawn,
-            PlayersFor(host, at, shot));
+            EntitiesFor(host, at, shot));
 
         foreach (ShotTracer tracer in drawn)
         {
@@ -129,42 +136,91 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
 
     /// <summary>
     /// `FireBullet`'s `UTIL_PlayerBulletTrace` over the world's trace (`tf_player_shared.cpp:10289-10299`), against the players
-    /// as the host's frame left them; null with nobody to strike.
+    /// and the solid entities as the host's frame left them; null with nothing to strike.
     /// </summary>
     /// <remarks>
-    /// `CTraceFilterSimple( this, … )` passes over the shooter, and a dead player is not solid. Under
-    /// `GameModeUsesUpgrades()` `CTraceFilterIgnoreFriendlyCombatItems` passes over his teammates too.
+    /// `CTraceFilterSimple( this, … )` passes over the shooter, and a dead player is not solid. **A teammate stops a bullet in
+    /// Mann vs. Machine as anywhere** (B964): "Ignore teammates and their (physical) upgrade items" says the comment, but
+    /// `CTraceFilterIgnoreFriendlyCombatItems` passes only what `IsCombatItem()`, and its test of a player is commented out.
     /// </remarks>
-    private Func<Vector3, Vector3, BspTrace, (Vector3 End, int? Struck)>? PlayersFor(DemoHost host, ShotWorld at, SceneShot shot)
+    private Func<Vector3, Vector3, BspTrace, BulletStop?>? EntitiesFor(DemoHost host, ShotWorld at, SceneShot shot)
     {
         IReadOnlyList<ScenePlayer> players = host.PlayersNow();
-        int? spared = host.Frame?.Rules.UsesUpgrades is true ? shot.By?.Team : null;
         List<BulletTarget> targets = [];
+        IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids = BulletSolids.Of(
+            host, shot.Shooter, host.Frame?.Rules.UsesUpgrades is true ? shot.By?.Team : null);
 
         foreach (ScenePlayer player in players)
         {
-            if (player.EntityIndex != shot.Shooter && (player.LifeState ?? Alive) == Alive && (spared is null || player.Team != spared))
+            if (player.EntityIndex != shot.Shooter && (player.LifeState ?? Alive) == Alive)
             {
                 targets.Add(new BulletTarget(
-                    player.EntityIndex, new Vector3(player.X, player.Y, player.Z), ((player.Flags ?? 0) & Ducking) != 0));
+                    player.EntityIndex, new Vector3(player.X, player.Y, player.Z), ((player.Flags ?? 0) & Ducking) != 0)
+                {
+                    Scale = player.ModelScale ?? 1f,
+                });
             }
         }
 
-        if (targets.Count == 0)
+        if (targets.Count + solids.Count == 0)
         {
             return null;
         }
 
-        ShotPoses poses = new(players, appearance(), host.CurTime);
+        ShotPoses poses = new(players, appearance(), host.CurTime) { Entity = index => BulletSolids.Placed(host, index) };
 
-        return (start, end, stopped) => PlayerBulletTrace.Clip(
-            start,
-            end,
-            stopped.Fraction,
-            targets,
-            (entity, from, delta) => at.Bodies?.Hitboxes(poses, entity, from, delta),
-            (from, to) => at.Level.Sweep((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), 0f),
-            stopped.BrushEntity >= 0);
+        return (start, end, stopped) =>
+        {
+            SolidStrike? solid = BulletSolids.First(
+                solids, start, end, stopped.Fraction,
+                (entity, from, delta) => at.Bodies?.Strike(poses, entity, from, delta),
+                (prop, from, to) => Against(at, prop, from, to));
+
+            (Vector3 at1, int? struck) = PlayerBulletTrace.Clip(
+                start,
+                end,
+                solid?.Fraction ?? stopped.Fraction,
+                targets,
+                (entity, from, delta) => at.Bodies?.Hitboxes(poses, entity, from, delta),
+                (from, to) => at.Level.Sweep((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), 0f),
+                solid is not null || stopped.BrushEntity >= 0);
+
+            if (struck is not null)
+            {
+                return new BulletStop(at1, struck);
+            }
+
+            if (solid is not { } met)
+            {
+                return null;
+            }
+
+            int surface = met.SurfaceProp is { } name ? at.SurfaceIndex(name) : -1;
+            return new BulletStop(
+                at1, Player: null, new StruckSolid(met.Prop.EntityIndex, met.Prop.TeamNumber ?? 0, surface), met.Normal);
+        };
+    }
+
+    /// <summary>A line against a `SOLID_VPHYSICS` entity's vcollide, placed where it stands, as a static prop's is.</summary>
+    /// <param name="at">The world, which reads the collides.</param>
+    /// <param name="prop">The entity.</param>
+    /// <param name="from">The line's start.</param>
+    /// <param name="to">Its end.</param>
+    /// <returns>Where the collide stopped it, or null.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static (float Fraction, Vector3 Normal)? Against(ShotWorld at, SceneProp prop, Vector3 from, Vector3 to)
+    {
+        ArgumentNullException.ThrowIfNull(at);
+        ArgumentNullException.ThrowIfNull(prop);
+
+        return StaticPropCollision.From(
+                [new BspStaticProp(
+                    prop.ModelPath, prop.Pose.X, prop.Pose.Y, prop.Pose.Z, prop.Pose.Pitch, prop.Pose.Yaw, prop.Pose.Roll, 1f, Solid: 6)],
+                at.Collide,
+                static _ => -1)
+            .Trace((from.X, from.Y, from.Z), (to.X, to.Y, to.Z)) is { } hit
+                ? (hit.Fraction, hit.Normal)
+                : null;
     }
 
     private void Dispatch(DemoHost host, DecodedTempEntity effect, int place, int index)

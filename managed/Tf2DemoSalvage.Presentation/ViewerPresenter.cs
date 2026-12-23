@@ -1703,6 +1703,8 @@ public sealed partial class ViewerPresenter : IDisposable
                             _settings.Decals, _settings.MaxModelDecals)
                         {
                             Level = map.Level,
+                            Shots = map.Shots,
+                            SpraysDisabled = _settings.SpraysDisabled,
                             Items = _game?.Weapons.Items,
                         }
                         : null),
@@ -1732,7 +1734,9 @@ public sealed partial class ViewerPresenter : IDisposable
             TaskContinuationOptions.OnlyOnFaulted,
             TaskScheduler.Default);
 
-        _client = _playback is { } player && decoded.PreRead is { } opened ? new DemoMoments(player, opened) : null;
+        _client = _playback is { } player && decoded.PreRead is { } opened
+            ? new DemoMoments(player, opened) { ForcesCorpseFade = () => _settings.ForceCorpseFade }
+            : null;
         _camera.DemoOpening(_spectateWho());
 
         // **The transport's length is the tick the demo player reads `dem_stop` on, not the header's count** (B937): the

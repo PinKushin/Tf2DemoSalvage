@@ -167,6 +167,94 @@ public sealed class RagdollFadeConformanceTests
             .ShouldBeFalse("a new corpse in a reused slot starts its own timer");
     }
 
+    /// <remarks>
+    /// `cl_ragdoll_forcefade` (`c_tf_player.cpp:1510-1545`): seen once it is fading, whole that frame, and then 600 of 255 go a
+    /// second, truncated each frame, seen or not and whatever the convar says after; at nothing it is gone.
+    /// </remarks>
+    [Test]
+    public void Gone_AForcedCorpseSeenOnce_FadesOutAtSixHundredASecond()
+    {
+        RagdollFade fade = OneSecondPerTick();
+        fade.Forced = true;
+
+        fade.Gone(Corpse, seconds: 100d, visible: false).ShouldBeFalse("new, and not drawn yet");
+        fade.AlphaOf(Corpse).ShouldBe((byte)255);
+        fade.Gone(Corpse, seconds: 100d, visible: false).ShouldBeFalse("no time passed, so still not drawn");
+        fade.Gone(Corpse, seconds: 100.03125d, visible: true).ShouldBeFalse();
+        fade.AlphaOf(Corpse).ShouldBe((byte)236, "255 - 18.75, truncated");
+        fade.Forced = false;
+        fade.Gone(Corpse, seconds: 100.125d, visible: false).ShouldBeFalse("seen once is enough");
+        fade.AlphaOf(Corpse).ShouldBe((byte)179, "236 - 56.25, truncated");
+        fade.Gone(Corpse, seconds: 100.125d, visible: false).ShouldBeFalse();
+        fade.AlphaOf(Corpse).ShouldBe((byte)179, "no time passed");
+        fade.Gone(Corpse, seconds: 100.5d, visible: true).ShouldBeTrue();
+        fade.Gone(Corpse, seconds: 100.6d, visible: true).ShouldBeTrue();
+    }
+
+    /// <remarks>`gpGlobals->frametime` steps it, not `curtime`, which a slammed clock moves on its own.</remarks>
+    [Test]
+    public void Gone_AForcedFade_CountsByTheFrameClock()
+    {
+        RagdollFade fade = OneSecondPerTick();
+        fade.Forced = true;
+
+        fade.Gone(Corpse, seconds: 100d, visible: true, frameAge: 0d).ShouldBeFalse();
+        fade.Gone(Corpse, seconds: 130d, visible: true, frameAge: 0.125d).ShouldBeFalse();
+
+        fade.AlphaOf(Corpse).ShouldBe((byte)180);
+    }
+
+    /// <remarks>
+    /// D270: a corpse that fades began at its first think, so one a seek lands on part way is as faded as playing to there had
+    /// it, whatever the frame before the seek held in view, and one past its fade is not drawn at all.
+    /// </remarks>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Gone_AForcedCorpseASeekLandsOn_IsAsFadedAsPlayingToItWould(bool visible)
+    {
+        RagdollFade fade = OneSecondPerTick();
+        fade.Forced = true;
+        fade.Gone(Corpse, seconds: 100d, visible: false).ShouldBeFalse();
+        fade.Gone(Corpse, seconds: 100.375d, visible: true).ShouldBeFalse();
+        fade.AlphaOf(Corpse).ShouldBe((byte)30);
+
+        fade.Rewound();
+        fade.Gone(Corpse, seconds: 100.125d, visible).ShouldBeFalse();
+        fade.AlphaOf(Corpse).ShouldBe((byte)180);
+
+        fade.Rewound();
+        fade.Gone(Corpse, seconds: 110d, visible).ShouldBeTrue();
+    }
+
+    /// <remarks>The convar turned on over a corpse already lying there: it keeps its time until it is seen, and fades from whole then (`:1532-1545`).</remarks>
+    [Test]
+    public void Gone_TheConvarTurnedOnOverAnOldCorpse_FadesItFromWholeWhenSeen()
+    {
+        RagdollFade fade = OneSecondPerTick();
+        fade.Gone(Corpse, seconds: 100d, visible: false).ShouldBeFalse();
+        fade.Forced = true;
+
+        fade.Gone(Corpse, seconds: 110d, visible: false).ShouldBeFalse("its death time is 115");
+        fade.AlphaOf(Corpse).ShouldBeNull();
+        fade.Gone(Corpse, seconds: 111d, visible: true).ShouldBeFalse();
+        fade.AlphaOf(Corpse).ShouldBe((byte)255);
+    }
+
+    /// <remarks>
+    /// `StartFadeOut` sets no death time under the convar (`:1624-1631`), so it stays the constructor's −1 and a corpse out of
+    /// view goes at once: ours the frame after its first, and one a seek finds already old, never drawn at all (D270).
+    /// </remarks>
+    [Test]
+    public void Gone_AForcedCorpseOutOfView_IsTrueAtOnce()
+    {
+        RagdollFade fade = OneSecondPerTick();
+        fade.Forced = true;
+
+        fade.Gone(Corpse, seconds: 100d, visible: false).ShouldBeFalse();
+        fade.Gone(Corpse, seconds: 100.02d, visible: false).ShouldBeTrue();
+        fade.Gone(Corpse with { Serial = 2 }, seconds: 100.5d, visible: false).ShouldBeTrue("older than a whole fade when first asked of");
+    }
+
     /// <summary>A fade whose ticks are seconds, so every prediction below is plain arithmetic.</summary>
     /// <remarks>
     /// **One second per tick is not a real server rate and that is the point.** A TF2 server runs 66

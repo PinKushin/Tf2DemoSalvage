@@ -117,7 +117,7 @@ public sealed class HitscanTracersConformanceTests
 
         int count = Tracers(Rifle, "bullet_tracer01", range: 1000f).TraceShot(
             4, Shot(Rifle, tick: 1), Empty, fixedSpread: false, count: 0, impacts, tracers,
-            static (_, _, _) => (new System.Numerics.Vector3(290f, 0f, 0f), 7));
+            static (_, _, _) => new BulletStop(new System.Numerics.Vector3(290f, 0f, 0f), 7));
 
         count.ShouldBe(1);
         impacts.ShouldHaveSingleItem().Struck.ShouldBe(7);

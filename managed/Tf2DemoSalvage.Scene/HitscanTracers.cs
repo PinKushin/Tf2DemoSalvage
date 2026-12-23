@@ -80,6 +80,9 @@ public readonly record struct ShotImpact(
     /// </summary>
     public int? Struck { get; init; }
 
+    /// <summary>The solid entity, a building or a projectile, that stopped a client bullet (B964); null when none did.</summary>
+    public StruckSolid? Solid { get; init; }
+
     /// <summary>Whether the server sent this impact rather than the client tracing it.</summary>
     public bool FromServer => Shot < 0 && !BrushOnly;
 
@@ -247,9 +250,9 @@ public sealed class HitscanTracers
     /// <param name="count">The client's `tracerCount` before this shot.</param>
     /// <param name="impacts">When given, added to: every bullet the world or a player stopped.</param>
     /// <param name="tracers">Added to: every tracer drawn.</param>
-    /// <param name="players">
-    /// A bullet's start, its whole range and the world's trace of it, answered with where it ends and whom it struck
-    /// (<see cref="PlayerBulletTrace.Clip"/>); null with no players.
+    /// <param name="entities">
+    /// A bullet's start, its whole range and the world's trace of it, answered with the entity that stopped it before the world
+    /// did, or null (<see cref="PlayerBulletTrace.Clip"/>, <see cref="BulletSolids.First"/>); null with nothing to strike.
     /// </param>
     /// <returns>The `tracerCount` after this shot.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
@@ -261,7 +264,7 @@ public sealed class HitscanTracers
         int count,
         ICollection<ShotImpact>? impacts,
         ICollection<ShotTracer> tracers,
-        Func<Vector3, Vector3, BspTrace, (Vector3 End, int? Struck)>? players = null)
+        Func<Vector3, Vector3, BspTrace, BulletStop?>? entities = null)
     {
         ArgumentNullException.ThrowIfNull(sweep);
         ArgumentNullException.ThrowIfNull(tracers);
@@ -301,25 +304,28 @@ public sealed class HitscanTracers
 
             BspTrace hit = sweep(shot.Origin, end);
             float fraction = hit.Fraction;
-            (Vector3 at, int? struck) = players?.Invoke(
-                new Vector3(shot.Origin.X, shot.Origin.Y, shot.Origin.Z), new Vector3(end.X, end.Y, end.Z), hit) ?? default;
+            BulletStop? met = entities?.Invoke(
+                new Vector3(shot.Origin.X, shot.Origin.Y, shot.Origin.Z), new Vector3(end.X, end.Y, end.Z), hit);
 
-            if (struck is null && fraction >= 1f)
+            if (met is null && fraction >= 1f)
             {
                 continue;
             }
 
-            (float X, float Y, float Z) stopped = struck is not null
-                ? (at.X, at.Y, at.Z)
+            (float X, float Y, float Z) stopped = met is { } by1
+                ? (by1.End.X, by1.End.Y, by1.End.Z)
                 : (shot.Origin.X + ((end.X - shot.Origin.X) * fraction),
                    shot.Origin.Y + ((end.Y - shot.Origin.Y) * fraction),
                    shot.Origin.Z + ((end.Z - shot.Origin.Z) * fraction));
 
-            // A player's impact is on him, so nothing of the world's surface goes with it.
-            impacts?.Add(struck is not null
-                ? new ShotImpact(index, bullet, shot.Tick, shot.Shooter, by.Team, shot.Origin, stopped, end, -1)
+            // An entity's impact is on it, so nothing of the world's surface goes with it.
+            impacts?.Add(met is { } entity
+                ? new ShotImpact(
+                    index, bullet, shot.Tick, shot.Shooter, by.Team, shot.Origin, stopped, end, -1,
+                    (entity.Normal.X, entity.Normal.Y, entity.Normal.Z))
                 {
-                    Struck = struck,
+                    Struck = entity.Player,
+                    Solid = entity.Solid,
                     Place = shot.TempEntity,
                 }
                 : new ShotImpact(index, bullet, shot.Tick, shot.Shooter, by.Team, shot.Origin, stopped, end, hit.Texinfo, hit.Normal)

@@ -128,7 +128,7 @@ public sealed class DecalMaterials
             path += ".vmt";
         }
 
-        return _read(path) is { Length: > 0 } bytes ? VmtMaterial.Parse(bytes) : null;
+        return _read(path) is { Length: > 0 } bytes ? VmtMaterial.Load(bytes, _read) : null;
     }
 
     private static float Number(string? text, float otherwise) =>

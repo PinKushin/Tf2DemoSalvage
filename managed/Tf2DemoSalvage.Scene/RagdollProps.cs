@@ -332,10 +332,14 @@ public static class RagdollProps
         // expire each one on the long timer, a fade that looks plausible and is never right.
         if (fade is not null &&
             fade.Gone(corpse, clock.CurTickAt(tick) * fade.IntervalPerTick,
-                visible?.Contains(drawnAs) ?? false, clock.CurTickAt(corpse.FirstTick) * fade.IntervalPerTick))
+                visible?.Contains(drawnAs) ?? false, clock.CurTickAt(corpse.FirstTick) * fade.IntervalPerTick,
+                age * fade.IntervalPerTick))
         {
             return Pieces();
         }
+
+        // A forced fade's alpha, the body's alone: what it wears stays whole until `EndFadeOut` destroys it.
+        byte? forced = fade?.AlphaOf(corpse);
 
         HostPlayerPose? died = corpse.Died?.On(model);
 
@@ -382,6 +386,14 @@ public static class RagdollProps
                 // And a guitar smash's neck compressed there (`BuildNeckScaleTransformations( …, GetClass() )`, B762).
                 // A corpse of no known class never gets here: it has no model to draw.
                 HeadSmashClass = IsHeadSmash(corpse) && corpse.PlayerClass is { } smashed ? smashed : null,
+
+                // `SetRenderMode( kRenderTransAlpha )` with the first alpha it takes off (`c_tf_player.cpp:1520-1521`).
+                RenderMode = forced < byte.MaxValue ? RenderModes.TransAlpha : RenderModes.Normal,
+                RenderAlpha = forced ?? byte.MaxValue,
+
+                // `RemoveAllDecals()` as it begins (`:1540`). *Interpolated:* hidden rather than freed, since what is in view is
+                // the watcher's and the pool the host's, so they count against the pool until the corpse's entity goes.
+                DropsDecals = forced is not null,
             },
             ClassName: RagdollClassName,
 

@@ -50637,19 +50637,96 @@ Found by Fable's review of group G. Both are D270 divergences of the HUD only, e
 The same review found a held seek that a HUD reset replaced leaving the corpses held for the session; that one is fixed
 (`HudPreRollBefore_WhileASeekIsHeld_LandsWithTheCorpsesAsTheyWere`).
 
-## B964 — impacts leave no decal on buildings and other entities, and none ricochet off an übercharge (2026-12-21) — OPEN
+## B964 — impacts leave no decal on buildings and other entities, and none ricochet off an übercharge (2026-12-21) — FIXED (branch `fix/b964-decals-on-entities`)
 
 Found moving decals onto the demo player (group G, finding 118). None is a regression: the old replay had none of them.
 All *read* from the SDK.
 
-- **A building, or any other entity with a model, takes no decal.** `C_BaseEntity::AddDecal` → `AddStudioDecal`
-  (c_baseentity.cpp:3640) serves every studio model; ours serves players and static props. A building drops its decals when
-  healed to full (c_baseobject.cpp:252). The client's own bullets also pass through every entity that is not a player or a
-  brush, so half of this is the trace.
-- **A decal event on such an entity or on a static prop is dropped**, and so is a player's spray (`C_TEPlayerDecal`).
-- **An invulnerable player plays the `Ricochet` effect** where a bullet would have marked him (`C_TFPlayer::AddDecal`,
-  c_tf_player.cpp:7883-7927). Ours refuses the decal and draws nothing.
-- **A corpse fading under `cl_ragdoll_forcefade` drops its decals** (c_tf_player.cpp:1540). Not ported; the default is off.
+- **BUILT 2026-12-22: a building, or any other solid entity with a model, stops a bullet and takes its decal**
+  (`BulletSolids`, `ClientDecals.ShootSolid`), its bone's material giving the sparks and the sound; a building drops its
+  decals when healed to full. **Observed** on cp_process_f12 at tick 25846: holes and metal sparks on a sentry that had
+  neither, the wall behind bare. `solidhits` counts 22 of 5,404 bullets to tick 40000, ten on sentries and twelve on stickies.
+  One the server stopped sending stops nothing (c_baseentity.cpp:2116-2127), and one of no size, a rocket, never did. **Found
+  with it:** in Mann vs. Machine a teammate stops a bullet too; the filter that seems to pass him passes only revive markers and shields.
+  **What the client's bullet meets, read 2026-12-22** (engine.dll of the September build, disassembled; SDK):
+  - *Which entities.* `CTraceFilterSimple( shooter, COLLISION_GROUP_NONE )` (util_shared.cpp:288-314): all that are solid but
+    the shooter and what he owns or is owned by (:212-235), `COLLISION_GROUP_DEBRIS` (baseentity_shared.cpp:619-627), and the
+    groups `CTFGameRules::ShouldCollide` refuses against none (tf_gamerules.cpp:18000, gamerules.cpp:676): respawn rooms,
+    door blockers, in a vehicle. So rockets, stickies and dropped weapons stop a bullet wherever their networked
+    `m_Collision` is solid; a hand-made list of classes would be wrong.
+  - *How one is hit.* `ClipRayToCollideable` (`0x18018f510`): a line with `CONTENTS_HITBOX` against a studio model is decided by
+    `ClipRayToHitboxes` (`0x180190a40`). A miss there is a miss, whatever the box or the vcollide said. A hit is the hitboxes'
+    trace, except on `SOLID_VPHYSICS`: the vcollide's own trace stands and takes the hitbox's contents, number and surface,
+    so both must be hit. `SOLID_CUSTOM` and `FSOLID_CUSTOMRAYTEST` go to `TestCollision`.
+  - *Its surface* is the struck hitbox's bone's `pszSurfaceProp`, flag `SURF_HITBOX` (c_baseanimating.cpp:5231-5237).
+  - *Then* `UTIL_ImpactTrace` for one not on the shooter's team (tf_player_shared.cpp:10524), so `ImpactCallback` gives it a
+    decal, the material's effect and the impact sound. Ours gives all three to the wall behind.
+- **BUILT 2026-12-22: a decal event on an entity or a static prop** (`TE_Decal`, c_te_decal.cpp:119-147) is cast down its own
+  ray with no trace first.
+- **BUILT 2026-12-22: a player's spray** (`C_TEPlayerDecal`, c_te_playerdecal.cpp:137-260; `PlayerSprays`,
+  `WorldDecals.Spray`). Its picture is no part of a demo: the client draws `materials/temp/<crc>.vtf`, copied from
+  `download/user_custom`, by `player_info_t.customFiles[0]`, and nothing without that file. So one shows only where the
+  watcher's own TF2 has downloaded it, which is what the owner asked of sprays on 2026-09-22 (above, "Sprays are CLOSED").
+  engine.dll, September build, disassembled: `R_PlayerDecalShoot` (`0x18011d320`) takes the player's other sprays away and
+  shoots with the flag `0x1000`; `0x1800bd1c0` brings one down to 64 units by whole steps of 64 texels; neither the overlap
+  test (`0x180116b90`) nor the pool's ring (`0x1801168b0`) pushes one out, short of a pool of nothing but sprays. `cl_spraydisable` is honored. **Observed** on
+  `demostf-pass_coastal_rc8-1491292` at tick 8700, a real spray event with another picture put in its place: on the wall, lit
+  by its lightmap (texture 192 red, drawn 117, the wall beside it dark). The `sprays` probe lists a demo's. *Not looked at:* one
+  with several frames, which `AnimatedTexture` plays at 5 a second.
+- **BUILT 2026-12-22: an invulnerable player throws a `Ricochet`** where a bullet would have marked him
+  (`C_TFPlayer::AddDecal`, c_tf_player.cpp:7883-7927), and it and `CTEArmorRicochet` now sound. Tested, not looked at.
+- **BUILT 2026-12-22: `cl_ragdoll_forcefade`** (c_tf_player.cpp:1510-1545, :1624-1631; `RagdollFade.Forced`), off as shipped: a
+  corpse seen once drops its decals and loses 600 of 255 alpha a second, what it wears staying whole till it is gone; one out
+  of view goes at once. **Observed** on cp_process_f12, the medic who dies at tick 17063: fading at 17078 and 17084, gone at
+  17092, whole without the setting. *Interpolated:* a new corpse is given the one frame it takes to learn whether it is in
+  view, as every corpse here is (B385), so an unseen one is gone a frame late; its decals are hidden and not freed, so they
+  count against `r_maxmodeldecal`'s pool until its entity goes.
+
+- **FIXED with it: a decal on a door nobody sees was drawn in the air.** The owner, 2026-12-22: *"a spray on a moving door may
+  not work in real tf2 im not sure"*. It lands: the server sprays on any brushwork and names what it hit (`CSprayCan::Think`,
+  player.cpp:5777-5796, `MASK_SOLID_BRUSHONLY`; util.cpp:1396), and the client puts it in that door's model. But most of TF2's
+  doors are not drawn, a model hung from them being what is seen, and a decal is drawn with what holds it, so there it never
+  shows. *Measured* (the `doors` probe, 244 installed maps): of 3,553 `func_door`s 1,994 are `kRenderNone` and 557 have no
+  face, 1,002 are drawn. Ours drew a door's bullet holes and sprays whether or not the door was; it asks now
+  (`SolidBrush.Drawn`), and a face of `SURF_NODRAW` shows none either. A door's render mode picks its decal
+  (`DamageDecal`, baseentity_shared.cpp:708-722). **And a pair of doors sliding apart left their decals behind**: whether any
+  had moved was asked of the sum of their origins, which stands still. *Interpolated:* the
+  `SURF_NODRAW` face, from no pass drawing one. *Not looked at.*
+
+## B976 — an additive material with alpha in its texture adds all of itself (2026-12-22) — OPEN
+
+Found by B973's review (Fable). `EvaluateBlendRequirements` makes `$additive` over a translucent texture `BT_BLENDADD`,
+`src * srcAlpha + dst` (BaseVSShader.cpp:1580-1606); ours draws every additive world and model material `BT_ADD`, but for an
+entity that is fading. *Not measured*: which shipped materials it is.
+
+## B975 — `cl_ragdoll_fade_time` is a constant, not the watcher's setting (2026-12-22) — OPEN
+
+Found building `cl_ragdoll_forcefade`. TF2 reads it for how long a corpse lasts (c_tf_player.cpp:869, :1537, :1544) and to
+allow a decapitation or a smashed head at all, above 5 (:1300-1316). `RagdollFade.NeverSeenSeconds` is its default of 15,
+so a config that sets it, as many do, is not followed. The corpses simulated ahead (`RecordedCorpses`) read the same constant.
+
+## B974 — a model's own color is not drawn (2026-12-22) — OPEN
+
+Found with B973. `DrawTranslucentRenderable` and its opaque twin call `render->SetColorModulation( pEnt->GetColorModulation )`
+(viewrender.cpp:4344-4346), so an entity's `m_clrRender` red, green and blue tint its model. `ScenePose.RenderColor` is
+decoded and read by sprites, beams and trails only. *Not measured*: which entities of a real demo carry a color.
+
+## B973 — an entity that fades popped instead (2026-12-22) — FIXED (branch `fix/b964-decals-on-entities`)
+
+Found looking at B964's corpse fade: its shadow faded and its body stayed whole. `ComputeFxBlend`'s answer reached the
+instance and chose its render list (B221), and nothing handed it to the draw, so gibs, shells, props past their fade
+distance and every entity sent with an alpha were drawn solid until they were gone. The draw now takes it as the engine's
+`SetBlend` (viewrender.cpp:4327-4342): `IsAlphaModulating()` makes a material `BT_BLEND`, or `BT_BLENDADD` where additive
+(BaseVSShader.cpp:1580-1606), with no depth write. Eyes and teeth do not fade: their shaders never ask, so a fading corpse's
+stay whole (eye_refract_helper.cpp:111-235, teeth.cpp:93-201). The output alpha is the modulation's times the base's, or the modulation's alone where the base's alpha is a mask
+(vertexlit_and_unlit_generic_ps2x.fxc:374-378, skin_ps20b.fxc:368-374). That last rule holds for every draw of the shader, a
+translucent material with `$selfillum` among them. **Observed**: the corpse above. *Not looked at*: a prop at its fade distance.
+
+## B972 — a player of another size was drawn at the usual one (2026-12-22) — FIXED (branch `fix/b964-decals-on-entities`)
+
+Found by B964's review: `PlayerProps` built every player's pose with a scale of 1, though `m_flModelScale` was read. A Mann vs.
+Machine giant (1.75) or a shrunk player was drawn, and struck, as a man of the usual size. The pose takes his scale, and a
+bullet's boxes about him do (`collisionproperty.cpp:713-725`, `:1204-1215`). *Not looked at*: no demo here holds a giant.
 
 ## B971 — particle operators that read their `.pcf` where the engine reads what `InitParams` made of it (2026-12-22) — OPEN
 

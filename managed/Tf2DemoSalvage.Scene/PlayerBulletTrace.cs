@@ -8,7 +8,11 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="Entity">Their entity index.</param>
 /// <param name="Origin">`GetAbsOrigin()`, at their feet.</param>
 /// <param name="Ducked">`FL_DUCKING`, which lowers their collision hull and so their `WorldSpaceCenter`.</param>
-public readonly record struct BulletTarget(int Entity, Vector3 Origin, bool Ducked);
+public readonly record struct BulletTarget(int Entity, Vector3 Origin, bool Ducked)
+{
+    /// <summary>`GetModelScale()`, by which every one of his boxes is scaled (`collisionproperty.cpp:713-725`, `:1204-1215`).</summary>
+    public float Scale { get; init; } = 1f;
+}
 
 /// <summary>Where a bullet stops once players are counted — TF2's <c>UTIL_PlayerBulletTrace</c> (B415).</summary>
 /// <remarks>
@@ -87,7 +91,10 @@ public static class PlayerBulletTrace
         // The main trace: players whose partition box the world-clipped ray reaches, by their hitboxes.
         foreach (BulletTarget player in players)
         {
-            if (SegmentHitsBox(start, clipped, player.Origin + HullMin, player.Origin + HullMax) is not null &&
+            // "Bloat a little bit" (`collisionproperty.cpp:1424-1431`): the partition holds the box a unit wider all round.
+            if (SegmentHitsBox(
+                    start, clipped, player.Origin + Bottom(player) - BulletSolids.Bloat,
+                    player.Origin + (HullMax * player.Scale) + BulletSolids.Bloat) is not null &&
                 ClipRayToEntity(player, start, delta, hitboxes) is { } fraction && fraction < best)
             {
                 best = fraction;
@@ -137,7 +144,7 @@ public static class PlayerBulletTrace
         Vector3 hit = start + (extended * smallest);
         Vector3 towards = new(target.Origin.X, target.Origin.Y, hit.Z);
 
-        float reachesPlayer = SegmentHitsBox(hit, towards, target.Origin + HullMin, target.Origin + Top(target)) ?? 1f;
+        float reachesPlayer = SegmentHitsBox(hit, towards, target.Origin + Bottom(target), target.Origin + Top(target)) ?? 1f;
 
         return world(hit, towards) >= reachesPlayer ? (hit, target.Entity) : (clipped, null);
     }
@@ -160,7 +167,7 @@ public static class PlayerBulletTrace
         ArgumentNullException.ThrowIfNull(hitboxes);
 
         return hitboxes(player.Entity, start, delta) ??
-               SegmentHitsBox(start, start + delta, player.Origin + HullMin, player.Origin + Top(player));
+               SegmentHitsBox(start, start + delta, player.Origin + Bottom(player), player.Origin + Top(player));
     }
 
     /// <summary>A segment against a player's collision hull — what `MASK_SOLID` stops on for a player.</summary>
@@ -169,13 +176,16 @@ public static class PlayerBulletTrace
     /// <param name="end">The segment's end.</param>
     /// <returns>The fraction the segment enters the hull at, 0 from inside, or null when it misses.</returns>
     public static float? ClipRayToHull(BulletTarget player, Vector3 start, Vector3 end) =>
-        SegmentHitsBox(start, end, player.Origin + HullMin, player.Origin + Top(player));
+        SegmentHitsBox(start, end, player.Origin + Bottom(player), player.Origin + Top(player));
 
     /// <summary>The top of a player's collision hull, ducked or not.</summary>
-    private static Vector3 Top(BulletTarget player) => player.Ducked ? DuckHullMax : HullMax;
+    private static Vector3 Top(BulletTarget player) => (player.Ducked ? DuckHullMax : HullMax) * player.Scale;
+
+    /// <summary>Its bottom.</summary>
+    private static Vector3 Bottom(BulletTarget player) => HullMin * player.Scale;
 
     /// <summary>`WorldSpaceCenter()`: the middle of the collision hull.</summary>
-    private static Vector3 Centre(BulletTarget player) => player.Origin + ((HullMin + Top(player)) * 0.5f);
+    private static Vector3 Centre(BulletTarget player) => player.Origin + ((Bottom(player) + Top(player)) * 0.5f);
 
     /// <summary>`DistanceToRay` (`util_shared.h:399`): the distance to the segment, negated past either end.</summary>
     private static float DistanceToRay(Vector3 position, Vector3 rayStart, Vector3 rayEnd)
@@ -202,7 +212,7 @@ public static class PlayerBulletTrace
     }
 
     /// <summary>Where a segment enters an axis-aligned box, as a fraction of it; 0 from inside; null when it misses.</summary>
-    private static float? SegmentHitsBox(Vector3 from, Vector3 to, Vector3 min, Vector3 max)
+    internal static float? SegmentHitsBox(Vector3 from, Vector3 to, Vector3 min, Vector3 max)
     {
         Vector3 delta = to - from;
         float enter = 0f;

@@ -77,7 +77,10 @@ public sealed class ClientShotsPlayerConformanceTests
             [0],
             [true],
             Skinned: SyntheticSkinnedModel.WithBones("root"),
-            Hitboxes: [[new StudioHitbox(0, 0, new Vector3(-10f, -10f, 30f), new Vector3(10f, 10f, 50f), 0x40000000)]]);
+            Hitboxes: [[new StudioHitbox(0, 0, new Vector3(-10f, -10f, 30f), new Vector3(10f, 10f, 50f), 0x40000000) { SurfaceProp = "metal" }]]);
+
+    /// <summary>The index <see cref="Fired(bool, SyntheticEffects.Effect[], SyntheticEffects.Change[], SyntheticEffects.Placed[])"/>'s world gives `metal`.</summary>
+    private const int MetalSurface = 7;
 
     /// <summary>What one shot at tick 100 left, over these entities.</summary>
     private static IReadOnlyList<ShotImpact> Fired(bool bodies, params SyntheticEffects.Placed[] entities) =>
@@ -86,7 +89,11 @@ public sealed class ClientShotsPlayerConformanceTests
     private static IReadOnlyList<ShotImpact> Fired(
         bool bodies, SyntheticEffects.Effect[] shots, SyntheticEffects.Change[] changes, params SyntheticEffects.Placed[] entities)
     {
-        ShotWorld world = new(Empty, Tracing, []) { Bodies = bodies ? new HostBodies(static _ => Model()) : null };
+        ShotWorld world = new(Empty, Tracing, [])
+        {
+            Bodies = bodies ? new HostBodies(static _ => Model()) : null,
+            SurfaceIndex = static name => name == "metal" ? MetalSurface : -1,
+        };
         StubAppearance appearance = new();
         DemoHost host = SyntheticEffects.Played(
             SyntheticEffects.Demo([.. entities, Scouts], [], [], changes, shots),
@@ -112,11 +119,11 @@ public sealed class ClientShotsPlayerConformanceTests
         Fired(bodies: true, Standing(Shooter, 0f, Red), Standing(Scout, 300f, Red)).ShouldHaveSingleItem().Struck.ShouldBe(Scout);
 
     /// <remarks>
-    /// `GameModeUsesUpgrades()`: `CTraceFilterIgnoreFriendlyCombatItems` passes the teammate over, and the robot behind him
-    /// is struck.
+    /// `GameModeUsesUpgrades()`: `CTraceFilterIgnoreFriendlyCombatItems` passes what `IsCombatItem()` alone, a revive marker and
+    /// a medigun's shield; its test of a teammate is commented out, whatever the caller's comment says (B964).
     /// </remarks>
     [Test]
-    public void Receive_AShotPastATeammateInMannVsMachine_StopsOnTheEnemyBehindHim() =>
+    public void Receive_AShotAtATeammateInMannVsMachine_StopsOnHim() =>
         Fired(
             bodies: true,
             Standing(Shooter, 0f, Red),
@@ -126,7 +133,138 @@ public sealed class ClientShotsPlayerConformanceTests
                 Rules,
                 SyntheticEffects.RulesClass,
                 new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { ["m_bPlayingMannVsMachine"] = PropertyValue.FromInt(1) }))
+            .ShouldHaveSingleItem().Struck.ShouldBe(Scout);
+
+    /// <summary>A solid entity at x, its collision box 30 about it and its hitbox 10 (<see cref="Model"/>).</summary>
+    private static SyntheticEffects.Placed Solid(float x, int team, int type = 2, int flags = 0, int group = 21, int owner = -1) =>
+        new(
+            Dispenser,
+            SyntheticEffects.SolidClass,
+            new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+            {
+                ["m_nModelIndex"] = PropertyValue.FromInt(2),
+                ["m_vecOrigin"] = PropertyValue.FromVector(x, 0f, 0f),
+                ["m_vecMins"] = PropertyValue.FromVector(-30f, -30f, 0f),
+                ["m_vecMaxs"] = PropertyValue.FromVector(30f, 30f, 60f),
+                ["m_nSolidType"] = PropertyValue.FromInt(type),
+                ["m_usSolidFlags"] = PropertyValue.FromInt(flags),
+                ["m_CollisionGroup"] = PropertyValue.FromInt(group),
+                ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(team),
+                ["m_hOwnerEntity"] = PropertyValue.FromInt(owner),
+            });
+
+    private const int Dispenser = 50;
+
+    /// <remarks>
+    /// B964: `ClipRayToCollideable` (engine.dll `0x18018f510`) leaves a studio model to its hitboxes, so the bullet stops at 290
+    /// and not at the box's 270, on the near side, and with the struck bone's surface.
+    /// </remarks>
+    [Test]
+    public void Receive_AShotAtABuilding_StopsOnItsHitboxWithItsBonesSurface()
+    {
+        ShotImpact impact = Fired(bodies: true, Standing(Shooter, 0f, Red), Solid(300f, Blue)).ShouldHaveSingleItem();
+
+        impact.Struck.ShouldBeNull();
+        impact.Solid.ShouldBe(new StruckSolid(Dispenser, Blue, MetalSurface));
+        impact.End.X.ShouldBe(290f, 0.01f);
+        impact.Normal.X.ShouldBe(-1f, 0.001f);
+    }
+
+    /// <remarks>What `CTraceFilterSimple` passes over (`util_shared.cpp:212-314`), or was never solid: the man behind is struck.</remarks>
+    [TestCase(0, 0, 21, -1, TestName = "Receive_AShotPastAnEntityOfNoSolidType_StopsOnTheManBehind")]
+    [TestCase(2, 4, 21, -1, TestName = "Receive_AShotPastAnUnsolidBlueprint_StopsOnTheManBehind")]
+    [TestCase(2, 0, 1, -1, TestName = "Receive_AShotPastDebris_StopsOnTheManBehind")]
+    [TestCase(2, 0, 21, Shooter, TestName = "Receive_AShotPastWhatTheShooterOwns_StopsOnTheManBehind")]
+    [TestCase(6, 0, 21, -1, TestName = "Receive_AShotThroughAVphysicsEntityWithNoCollide_StopsOnTheManBehind")]
+    public void Receive_AShotPastWhatTheFilterPasses_StopsOnTheManBehind(int type, int flags, int group, int owner) =>
+        Fired(bodies: true, Standing(Shooter, 0f, Red), Solid(300f, Blue, type, flags, group, owner), Standing(Other, 500f, Blue))
             .ShouldHaveSingleItem().Struck.ShouldBe(Other);
+
+    /// <remarks>`GetCollideType` asks for a model, solidity and a size, never whether it is drawn (`c_baseentity.cpp:3579-3599`): `EF_NODRAW` here.</remarks>
+    [Test]
+    public void Receive_AShotAtASolidEntityNotDrawn_StopsOnIt()
+    {
+        SyntheticEffects.Placed hidden = Solid(300f, Blue);
+        Dictionary<string, PropertyValue> values = new(hidden.Values, StringComparer.Ordinal) { ["m_fEffects"] = PropertyValue.FromInt(0x20) };
+
+        ShotImpact impact = Fired(bodies: true, Standing(Shooter, 0f, Red), hidden with { Values = values }).ShouldHaveSingleItem();
+        impact.Solid.ShouldNotBeNull().Entity.ShouldBe(Dispenser);
+        impact.End.X.ShouldBe(290f, 0.01f);
+    }
+
+    /// <remarks>
+    /// "remove the entity from the KD tree so we won't collide against it" (`SHOULDTRANSMIT_END`, `c_baseentity.cpp:2116-2127`):
+    /// one the server stopped sending stops nothing, and the man behind is struck.
+    /// </remarks>
+    [Test]
+    public void Receive_AShotAtASolidEntityGoneDormant_StopsOnTheManBehind() =>
+        Fired(
+            bodies: true,
+            [Shot(150)],
+            [new(100, Dispenser, new Dictionary<string, PropertyValue>(StringComparer.Ordinal), EntityUpdateType.Leave)],
+            Standing(Shooter, 0f, Red),
+            Solid(300f, Blue),
+            Standing(Other, 500f, Blue)).ShouldHaveSingleItem().Struck.ShouldBe(Other);
+
+    /// <remarks>A chain that ends at a player places nothing here: without his place, the child's own offset would be a spot by the map's origin.</remarks>
+    [Test]
+    public void Receive_AShotPastWhatRidesAPlayersProp_StopsOnTheManBehind()
+    {
+        const int Carried = 51;
+        SyntheticEffects.Placed riding = Solid(300f, Blue);
+        Dictionary<string, PropertyValue> child = new(riding.Values, StringComparer.Ordinal) { ["moveparent"] = PropertyValue.FromInt(Carried | (Carried << 11)) };
+        SyntheticEffects.Placed worn = Solid(0f, Blue, type: 0) with { EntityIndex = Carried };
+        Dictionary<string, PropertyValue> onHim = new(worn.Values, StringComparer.Ordinal) { ["moveparent"] = PropertyValue.FromInt(Scout | (Scout << 11)) };
+
+        Fired(
+            bodies: true, Standing(Shooter, 0f, Red), riding with { Values = child }, worn with { Values = onHim },
+            Standing(Scout, -900f, Blue), Standing(Other, 500f, Blue)).ShouldHaveSingleItem().Struck.ShouldBe(Other);
+    }
+
+    /// <remarks>
+    /// A child is sent in its parent's space (`CalcAbsolutePosition`, `c_baseentity.cpp:4387-4401`): fifty along its cart, which
+    /// stands at 250 out of the bullet's way, is 300 in the world.
+    /// </remarks>
+    [Test]
+    public void Receive_AShotAtASolidEntityOnACart_StopsWhereTheCartHasIt()
+    {
+        const int Cart = 51;
+        SyntheticEffects.Placed riding = Solid(50f, Blue);
+        Dictionary<string, PropertyValue> child = new(riding.Values, StringComparer.Ordinal) { ["moveparent"] = PropertyValue.FromInt(Cart | (Cart << 11)) };
+        SyntheticEffects.Placed cart = Solid(250f, Blue, type: 0) with { EntityIndex = Cart };
+
+        ShotImpact impact = Fired(bodies: true, Standing(Shooter, 0f, Red), riding with { Values = child }, cart).ShouldHaveSingleItem();
+        impact.Solid.ShouldNotBeNull().Entity.ShouldBe(Dispenser);
+        impact.End.X.ShouldBe(290f, 0.01f);
+    }
+
+    /// <remarks>
+    /// `UnlinkFromHierarchy` as the cart goes dormant (`c_baseentity.cpp:2113-2119`): its child has its own offset for a place, and
+    /// the bullet flies on to the man behind. The test above, its cart still sent, is the control.
+    /// </remarks>
+    [Test]
+    public void Receive_AShotWhereADormantCartsRiderWas_StopsOnTheManBehind()
+    {
+        const int Cart = 51;
+        SyntheticEffects.Placed riding = Solid(50f, Blue);
+        Dictionary<string, PropertyValue> child = new(riding.Values, StringComparer.Ordinal) { ["moveparent"] = PropertyValue.FromInt(Cart | (Cart << 11)) };
+
+        Fired(
+            bodies: true,
+            [Shot(150)],
+            [new(100, Cart, new Dictionary<string, PropertyValue>(StringComparer.Ordinal), EntityUpdateType.Leave)],
+            Standing(Shooter, 0f, Red),
+            riding with { Values = child },
+            Solid(250f, Blue, type: 0) with { EntityIndex = Cart },
+            Standing(Other, 500f, Blue)).ShouldHaveSingleItem().Struck.ShouldBe(Other);
+    }
+
+    /// <remarks>The nearest of a man and a building, either way about.</remarks>
+    [TestCase(200f, 300f, null)]
+    [TestCase(300f, 200f, Scout)]
+    public void Receive_AShotAtAManAndABuilding_StopsOnTheNearer(float building, float man, int? struck) =>
+        Fired(bodies: true, Standing(Shooter, 0f, Red), Solid(building, Blue), Standing(Scout, man, Blue))
+            .ShouldHaveSingleItem().Struck.ShouldBe(struck);
 
     /// <remarks>A dead player is not solid; the living one behind him is the control.</remarks>
     [Test]

@@ -820,7 +820,7 @@ public sealed class VtfTexture
                 }
             }
 
-            at += smallerBytes * frames * faces;
+            at = Fits(at + ((long)smallerBytes * frames * faces));
         }
 
         int levelWidth = MipSize(width, level);
@@ -830,7 +830,7 @@ public sealed class VtfTexture
         // **Within one mip: frame, then face** — so a frame's stride is every face of it (B338).
         // This carried the arithmetic with the frame term hardcoded to zero and said so; the
         // 7,027 shipped materials running `AnimatedTexture` are why it is now a parameter.
-        at += ((frame * faces) + face) * bytes;
+        at = Fits(at + ((((long)frame * faces) + face) * bytes));
 
         if (at < 0 || (long)at + bytes > head.Length)
         {
@@ -907,19 +907,26 @@ public sealed class VtfTexture
     /// <summary>Size of one dimension at a mip level, never below one.</summary>
     private static int MipSize(int size, int level) => Math.Max(1, size >> level);
 
-    private static int SizeOf(VtfFormat format, int width, int height) => format switch
+    private static int SizeOf(VtfFormat format, int width, int height) => Fits(format switch
     {
         VtfFormat.Dxt1 or VtfFormat.Dxt1OneBitAlpha => BlockCount(width, height) * 8,
         VtfFormat.Dxt3 or VtfFormat.Dxt5 => BlockCount(width, height) * 16,
-        VtfFormat.Rgba16161616F => width * height * 8,
-        VtfFormat.Rgba8888 or VtfFormat.Bgra8888 => width * height * 4,
-        VtfFormat.Rgb888 or VtfFormat.Bgr888 or VtfFormat.Rgb888BlueScreen or VtfFormat.Bgr888BlueScreen => width * height * 3,
+        VtfFormat.Rgba16161616F => (long)width * height * 8,
+        VtfFormat.Rgba8888 or VtfFormat.Bgra8888 => (long)width * height * 4,
+        VtfFormat.Rgb888 or VtfFormat.Bgr888 or VtfFormat.Rgb888BlueScreen or VtfFormat.Bgr888BlueScreen => (long)width * height * 3,
         _ => throw new InvalidDataException($"VTF format {format} has no known size."),
-    };
+    });
+
+    /// <summary>
+    /// A size or an offset as an index into a file, or the error for a header that states one no file reaches: 32768 by 32768 at
+    /// four bytes is 2³², which wrapped to 0 and let a file of a few bytes pass for it.
+    /// </summary>
+    private static int Fits(long bytes) =>
+        bytes <= int.MaxValue ? (int)bytes : throw new InvalidDataException($"A VTF states {bytes} bytes of image.");
 
     /// <summary>Blocks in a DXT image; a 1x1 image still costs one whole 4x4 block.</summary>
-    private static int BlockCount(int width, int height) =>
-        Math.Max(1, (width + 3) / 4) * Math.Max(1, (height + 3) / 4);
+    private static long BlockCount(int width, int height) =>
+        (long)Math.Max(1, (width + 3) / 4) * Math.Max(1, (height + 3) / 4);
 
     /// <summary>Expands one level of image data to RGBA.</summary>
     /// <param name="source">The stored bytes for one mip level.</param>

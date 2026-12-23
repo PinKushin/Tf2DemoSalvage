@@ -240,6 +240,13 @@ public sealed class GameArchives
         return new GameArchives([.. sources, .. _sources]);
     }
 
+    /// <summary>This search path with files above it that are held in memory: what the engine writes under `materials/temp` (B964).</summary>
+    /// <param name="files">Their bytes by path, forward slashes.</param>
+    /// <returns>The view.</returns>
+    public GameArchives With(IReadOnlyDictionary<string, byte[]> files) => new(_sources) { _held = files };
+
+    private IReadOnlyDictionary<string, byte[]>? _held;
+
     /// <summary>A loose file's full path, or null when <paramref name="path"/> is rooted or resolves outside <paramref name="folder"/> (D32).</summary>
     /// <remarks>
     /// The prefix compared ends in a separator: without it `tf_custom/x` passed as inside `tf`. A rooted path is
@@ -488,6 +495,12 @@ public sealed class GameArchives
         }
 
         path = fixedPath;
+
+        if (_held is { } held && held.TryGetValue(path.Replace('\\', '/'), out byte[]? inMemory))
+        {
+            length = inMemory.Length;
+            return inMemory;
+        }
 
         foreach ((string folder, VpkArchive? archive) in _sources)
         {

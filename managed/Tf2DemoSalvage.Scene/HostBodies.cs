@@ -26,8 +26,11 @@ public sealed record ShotPoses(IReadOnlyList<ScenePlayer> Players, IPlayerAppear
         List<SceneProp> props = [];
         host.PlayersInto(players);
         host.PropsInto(props);
-        return new ShotPoses(players, appearance, host.CurTime) { Equipment = props };
+        return new ShotPoses(players, appearance, host.CurTime) { Equipment = props, Entity = index => BulletSolids.Placed(host, index) };
     }
+
+    /// <summary>Any other entity where it stands in the world, drawn or not (<see cref="BulletSolids.Placed(DemoHost, int)"/>).</summary>
+    public Func<int, SceneProp?> Entity { get; init; } = static _ => null;
 
     /// <summary>The props the host draws, whose worn items choose a player's body number; none for a trace, which reads no body.</summary>
     public IReadOnlyList<SceneProp> Equipment { get; init; } = [];
@@ -80,6 +83,29 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
         }
     }
 
+    /// <summary>Any solid entity's hitboxes against a ray, with what a trace says of the one struck (B964).</summary>
+    /// <param name="shot">The shot asking.</param>
+    /// <param name="entity">The entity.</param>
+    /// <param name="from">The ray's start.</param>
+    /// <param name="delta">Its extent.</param>
+    /// <returns>The fraction, 1 for a miss, the side struck and its surface; null for one whose hitboxes cannot be tested.</returns>
+    public (float Fraction, Vector3 Normal, string? SurfaceProp)? Strike(ShotPoses shot, int entity, Vector3 from, Vector3 delta)
+    {
+        ArgumentNullException.ThrowIfNull(shot);
+
+        lock (_gate)
+        {
+            Ask(shot, entity);
+
+            if (_bodies.HitboxHit(entity, from, delta, BulletStrikes.BulletMask) is { } hit)
+            {
+                return (hit.Fraction, hit.Normal, hit.Box.SurfaceProp);
+            }
+
+            return _bodies.TestsHitboxes(entity) ? (1f, default, null) : null;
+        }
+    }
+
     /// <summary>
     /// A player's model for a decal: `CModelRender::AddDecal` sets up his bones itself, drawn or not, and hands
     /// `CStudioRender::AddDecal` his `m_nBody`.
@@ -95,25 +121,25 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
         {
             Ask(shot, entity);
 
+            // A model baked in its one pose: one bone, where it stands, moves every corner of it.
+            if (_bodies.BakedOf(entity) is { } still && still.Frames.Geometry.Count > 0)
+            {
+                string path = still.ModelPath;
+                WorldVertex[] rigid = CornersOf(path, still.Frames, rigid: true);
+                IReadOnlyList<PropVertex> own = still.Frames.Geometry[0];
+
+                return new DecalSkin(
+                    rigid, [[.. still.Placement]],
+                    at => EntityModelSet.Shows(still.Frames.BodyParts, own[at].BodyPart, own[at].BodyModel, still.Body));
+            }
+
             if (_bodies.SkinningOf(entity) is not { } skin || models(skin.Model) is not { Geometry.Count: > 0 } frames)
             {
                 return null;
             }
 
             IReadOnlyList<PropVertex> corners = frames.Geometry[0];
-
-            if (!_corners.TryGetValue(skin.Model, out WorldVertex[]? vertices))
-            {
-                IReadOnlyList<PropVertex> onward = frames.NextOf(0);
-                vertices = new WorldVertex[corners.Count];
-
-                for (int at = 0; at < vertices.Length; at++)
-                {
-                    vertices[at] = EntityModelSet.Packed(corners[at], at < onward.Count ? onward[at] : corners[at]);
-                }
-
-                _corners[skin.Model] = vertices;
-            }
+            WorldVertex[] vertices = CornersOf(skin.Model, frames, rigid: false);
 
             float[][] bones = new float[skin.Bones.Count][];
 
@@ -125,6 +151,30 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
             return new DecalSkin(
                 vertices, bones, at => EntityModelSet.Shows(skin.Parts, corners[at].BodyPart, corners[at].BodyModel, skin.Body));
         }
+    }
+
+    /// <summary>A model's corners as a decal copies them, read once a model.</summary>
+    /// <param name="path">The model.</param>
+    /// <param name="frames">It.</param>
+    /// <param name="rigid">Whether it is baked, its corners naming no bone: each is then the first bone's whole.</param>
+    private WorldVertex[] CornersOf(string path, PropModels.ModelFrames frames, bool rigid)
+    {
+        if (_corners.TryGetValue(path, out WorldVertex[]? vertices))
+        {
+            return vertices;
+        }
+
+        IReadOnlyList<PropVertex> corners = frames.Geometry[0];
+        IReadOnlyList<PropVertex> onward = frames.NextOf(0);
+        vertices = new WorldVertex[corners.Count];
+
+        for (int at = 0; at < vertices.Length; at++)
+        {
+            WorldVertex packed = EntityModelSet.Packed(corners[at], at < onward.Count ? onward[at] : corners[at]);
+            vertices[at] = rigid ? packed with { BoneA = 0, BoneB = 0, BoneC = 0, WeightA = 1f, WeightB = 0f, WeightC = 0f } : packed;
+        }
+
+        return _corners[path] = vertices;
     }
 
     /// <summary>An attachment of a player as his animation event finds it: `LookupAttachment`, then `GetAttachment`.</summary>
@@ -226,6 +276,11 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
             }
 
             return;
+        }
+
+        if (shot.Entity(entity) is { } prop)
+        {
+            _bodies.PoseForTrace(prop, models, shot.Seconds);
         }
     }
 }

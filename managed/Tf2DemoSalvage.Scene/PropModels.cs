@@ -1456,6 +1456,7 @@ public static class PropModels
                     // texture a skin family paints a mesh with; the engine walks the model's whole texture list, which
                     // differs only for a texture no family references.
                     StudioFlags = model.Flags,
+                    BakedBones = !skin && skeletons.Count > 0 ? skeletons[0].BoneToWorld : null,
                     BumpMarks = bumpMarks,
                     ConstantDirectionalLightDot = model.ConstantDirectionalLightDot,
                     DeclaresNoMeshes = model.DeclaresNoMeshes,
@@ -3196,6 +3197,12 @@ public static class PropModels
         /// (B720), so whoever asks about it asks <see cref="StudioFlagsUnder"/>.
         /// </summary>
         public int StudioFlags { get; init; }
+
+        /// <summary>
+        /// For a model baked in its one pose, that pose's bones in the model's space, which its hitboxes ride as the engine's
+        /// `SetupBones` would put them (B964); null for one posed by its bones, or with no hitbox.
+        /// </summary>
+        public IReadOnlyList<float[]>? BakedBones { get; init; }
 
         /// <summary>The switch states under which the model is flagged bump mapped, a <see cref="MaterialSwitches.Bit"/> mask; null where not read.</summary>
         public int? BumpMarks { get; init; }

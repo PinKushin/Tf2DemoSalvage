@@ -26,6 +26,19 @@ public sealed class DecalsCvarConformanceTests
         ViewerSettings.Parse("r_maxmodeldecal 10\n").MaxModelDecals.ShouldBe(10);
     }
 
+    /// <remarks>`cl_ragdoll_forcefade "0"` (`c_tf_player.cpp:515`) and `cl_spraydisable "0"` (`c_te_playerdecal.cpp:28`), off as shipped and written back.</remarks>
+    [Test]
+    public void Parse_TheTwoSwitches_AreOffUntilSetAndKept()
+    {
+        ViewerSettings shipped = ViewerSettings.Parse(string.Empty);
+        (shipped.ForceCorpseFade, shipped.SpraysDisabled).ShouldBe((false, false));
+
+        ViewerSettings fading = ViewerSettings.Parse(ViewerSettings.Parse("cl_ragdoll_forcefade 1\n").Write());
+        (fading.ForceCorpseFade, fading.SpraysDisabled).ShouldBe((true, false));
+        ViewerSettings sprayless = ViewerSettings.Parse(ViewerSettings.Parse("cl_spraydisable 1\n").Write());
+        (sprayless.ForceCorpseFade, sprayless.SpraysDisabled).ShouldBe((false, true));
+    }
+
     /// <remarks>A pool told `r_maxmodeldecal 2` holds three decals in all, 1.5 times the cap, and retires the oldest.</remarks>
     [Test]
     public void AddClipped_PastAPoolOfTwoPerModel_HoldsThree()

@@ -823,12 +823,13 @@ public sealed class DemoHost : IDisposable
             glow.Bind(bound, frame.CurTime, Entities!.CritRules.WeaponCrits);
         }
 
+        // What this frame's data changes wiped and its events shot, in the order the events fired. Before the sounds, which play
+        // the ricochets it made.
+        Entities?.ClientDecals?.Frame(this);
+
         // What this frame's prediction, animation and `Simulate`s played (`ClientEntityList.FiredEvents`): sounds only, each
         // carrying the phase it falls in, so making them here moves none.
         Entities?.ClientSounds?.Frame(this);
-
-        // What this frame's data changes wiped and its events shot, in the order the events fired.
-        Entities?.ClientDecals?.Frame(this);
 
         // `tempents->Update()`, after the events (`cdll_client_int.cpp:2218`).
         Entities?.ClientTempModels?.Frame(this);
@@ -2082,15 +2083,46 @@ public sealed class DemoHost : IDisposable
     /// </summary>
     /// <param name="index">The entity's slot.</param>
     /// <returns>The prop, or null.</returns>
-    public SceneProp? HiddenProp(int index)
+    public SceneProp? HiddenProp(int index) => Entities?.Get(index) is { HasRenderHandle: false } ? PropAt(index) : null;
+
+    /// <summary>Any entity as a prop, drawn or not, in view or not; null for a player, a viewmodel, or one with no place.</summary>
+    /// <param name="index">The entity's slot.</param>
+    /// <returns>The prop, or null.</returns>
+    public SceneProp? PropAt(int index)
     {
-        if (Entities?.Get(index) is not { HasRenderHandle: false, IsPlayer: false } entity || _table is not { } table ||
+        if (Entities?.Get(index) is not { IsPlayer: false } entity || _table is not { } table ||
             Props is not { } feed || !table.TryGet(index, out EntityState? state) || state.ViewmodelModelIndex() is not null)
         {
             return null;
         }
 
         return Prop(entity, state, table, feed, _precache, _state.NetworkProtocol, Frame?.RecorderTeam);
+    }
+
+    /// <summary>
+    /// Every entity in `PARTITION_CLIENT_SOLID_EDICTS`, what a client's trace can meet, players aside (B964): by
+    /// `C_BaseEntity::GetCollideType` (`c_baseentity.cpp:3579-3599`), a model, `IsSolid()` and a size. **Whether it is drawn is
+    /// not asked**; one the server stopped sending is taken out, "so we won't collide against it" (`:2116-2127`).
+    /// </summary>
+    /// <param name="into">The props, cleared first, in entity order.</param>
+    public void SolidsInto(ICollection<SceneProp> into)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        into.Clear();
+
+        if (Entities is not { } list)
+        {
+            return;
+        }
+
+        foreach (ClientEntity entity in list.All.Where(static entity => entity is { IsPlayer: false, IsDormant: false, Collision.IsMet: true })
+            .OrderBy(static entity => entity.Index))
+        {
+            if (PropAt(entity.Index) is { ModelPath.Length: > 0 } prop)
+            {
+                into.Add(prop);
+            }
+        }
     }
 
     /// <summary>`DT_TFPlayer.m_bFlipViewModels`, the player's `cl_flipviewmodels` as the server copied it (B515).</summary>

@@ -130,6 +130,18 @@ public sealed class PlayerInfoTests
         PlayerInfo.Parse(Record(), entityIndex: 1).FriendsId.ShouldBe(0u, "a bot's is zero, and GetSteamID then fails");
     }
 
+    /// <remarks>`Q_binarytohex( &amp;info->customFiles[0], 4 )` (`c_te_playerdecal.cpp:172`): the CRC's bytes as they lie, no CRC no spray.</remarks>
+    [TestCase((byte)0xF9, "f924c822")]
+    [TestCase((byte)0, "0024c822")]
+    public void Parse_ACustomFile_IsItsBytesInHex(byte first, string logo)
+    {
+        byte[] data = new byte[PlayerInfo.RecordBytes];
+        new byte[] { first, 0x24, 0xC8, 0x22, 0xFF }.CopyTo(data, 112);
+
+        PlayerInfo.Parse(data, entityIndex: 1).Logo.ShouldBe(logo);
+        PlayerInfo.Parse(new byte[PlayerInfo.RecordBytes], entityIndex: 1).Logo.ShouldBeNull();
+    }
+
     [Test]
     public void Parse_ShortRecord_IsRejected()
     {

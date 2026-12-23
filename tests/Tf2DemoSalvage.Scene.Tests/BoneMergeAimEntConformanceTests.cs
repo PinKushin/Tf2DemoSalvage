@@ -47,6 +47,23 @@ public sealed class BoneMergeAimEntConformanceTests
         (at.X, at.Y, at.Z, at.Pitch, at.Yaw, at.Roll).ShouldBe((100f, 200f, 341f, 0f, 90f, 0f));
     }
 
+    /// <remarks>
+    /// A bone the merge does not write is scaled by the item's own `GetModelScale()` (`c_baseanimating.cpp:1653-1668`), and a
+    /// giant's hull is scaled with him (`SetCollisionBounds`, `collisionproperty.cpp:664-698`): its centre is 41 · 1.75 up (B972).
+    /// </remarks>
+    [Test]
+    public void Absolute_AnItemOnAGiant_KeepsItsOwnScaleAtHisScaledCentre()
+    {
+        SceneProp giant = Player(flags: 0) with
+        {
+            Pose = new ScenePose { X = 100f, Y = 200f, Z = 300f, Scale = 1.75f }, Collision = PlayerHull.Collision(0, 1.75f),
+        };
+
+        ScenePose at = ParentChain.Absolute(Item(fastCull: true), entity => entity == 1 ? giant : null);
+
+        (at.Scale, at.Z).ShouldBe((1f, 371.75f));
+    }
+
     [Test]
     public void Absolute_AFastCullItemOnADuckedPlayer_IsAtHisDuckedHullCentre()
     {

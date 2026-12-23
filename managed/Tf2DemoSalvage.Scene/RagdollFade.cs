@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 using Tf2DemoSalvage.Core.Scene;
@@ -73,6 +74,25 @@ public sealed class RagdollFade(float intervalPerTick)
     /// </remarks>
     public float IntervalPerTick => intervalPerTick;
 
+    /// <summary>`iFadeSpeed` (`c_tf_player.cpp:1516`): the alpha a forced fade takes off a second.</summary>
+    private const float ForcedPerSecond = 600f;
+
+    /// <summary>
+    /// `cl_ragdoll_forcefade`, off as shipped: a corpse drops its decals and fades out as soon as it is seen
+    /// (`c_tf_player.cpp:1510-1545`).
+    /// </summary>
+    public bool Forced { get; set; }
+
+    /// <summary>`GetRenderColor().a` of a corpse a forced fade has begun on; null for any other.</summary>
+    /// <param name="corpse">The corpse, already asked of <see cref="Gone"/> this frame.</param>
+    /// <returns>Its alpha.</returns>
+    public byte? AlphaOf(SceneRagdoll corpse) =>
+        _fading.TryGetValue((corpse.EntityIndex, corpse.Serial), out (int Alpha, double At, bool Seen) fading) ? (byte)fading.Alpha : null;
+
+    /// <summary>`iAlpha = MAX( iAlpha - ( iFadeSpeed * gpGlobals->frametime ), 0 )` into an int (`c_tf_player.cpp:1518`).</summary>
+    private static int Faded(int alpha, double seconds) =>
+        Math.Clamp((int)(alpha - (ForcedPerSecond * (float)seconds)), 0, byte.MaxValue);
+
     /// <summary>Whether this corpse has expired and must not be drawn.</summary>
     /// <param name="corpse">The corpse.</param>
     /// <param name="seconds">Playback time now.</param>
@@ -89,13 +109,47 @@ public sealed class RagdollFade(float intervalPerTick)
     /// across a spot where somebody had died. Only <see cref="Rewound"/> brings one back, and only
     /// because this project can seek where the client could not (D131).
     /// </remarks>
-    public bool Gone(SceneRagdoll corpse, double seconds, bool visible, double? createdSeconds = null)
+    /// <param name="frameAge">
+    /// How long it has been there by the clock `gpGlobals->frametime` steps, which a forced fade counts by; null for its age on
+    /// <paramref name="seconds"/>.
+    /// </param>
+    public bool Gone(SceneRagdoll corpse, double seconds, bool visible, double? createdSeconds = null, double? frameAge = null)
     {
         (int, int) key = (corpse.EntityIndex, corpse.Serial);
+        double created = createdSeconds ?? (corpse.FirstTick * intervalPerTick);
+        double age = frameAge ?? (seconds - created);
 
         if (_expired.Contains(key))
         {
             return true;
+        }
+
+        // `if ( m_bFadingOut == true )`, before it asks whether it is seen, and whatever the convar says by now.
+        if (_fading.TryGetValue(key, out (int Alpha, double At, bool Seen) fading))
+        {
+            int alpha = age > fading.At ? Faded(fading.Alpha, age - fading.At) : fading.Alpha;
+            bool drawn = age > fading.At;
+            _fading[key] = (alpha, age, fading.Seen || (drawn && visible));
+
+            return (alpha == 0 || (drawn && !fading.Seen && !visible)) && _expired.Add(key);
+        }
+
+        // **One the convar was on for from the start has been fading since it was made**, whenever it is first asked of: seen at
+        // its first think it began there, and unseen it went there, as `StartFadeOut` sets no time under the convar and
+        // `m_fDeathTime` is still the constructor's −1. So a seek finds it as faded as playing to there would (D270).
+        // **Whether a new one is in view is known only once it has been drawn** (B385), so an unseen one goes a frame late.
+        if (Forced && !_deathTimes.ContainsKey(key))
+        {
+            int alpha = Faded(byte.MaxValue, age);
+            _fading[key] = (alpha, age, Seen: false);
+
+            return alpha == 0 && _expired.Add(key);
+        }
+
+        if (Forced && visible)
+        {
+            _fading[key] = (byte.MaxValue, age, Seen: true);
+            return false;
         }
 
         // **`StartFadeOut( cl_ragdoll_fade_time.GetFloat() )` at the end of `CreateTFRagdoll`, so
@@ -105,7 +159,7 @@ public sealed class RagdollFade(float intervalPerTick)
         // make a body's lifetime depend on where the viewer had been looking.
         if (!_deathTimes.TryGetValue(key, out double deathTime))
         {
-            deathTime = (createdSeconds ?? (corpse.FirstTick * intervalPerTick)) + NeverSeenSeconds;
+            deathTime = created + NeverSeenSeconds;
             _deathTimes[key] = deathTime;
         }
 
@@ -142,6 +196,7 @@ public sealed class RagdollFade(float intervalPerTick)
     {
         _deathTimes.Clear();
         _expired.Clear();
+        _fading.Clear();
     }
 
     /// <summary>
@@ -155,4 +210,7 @@ public sealed class RagdollFade(float intervalPerTick)
     private readonly Dictionary<(int Index, int Serial), double> _deathTimes = [];
 
     private readonly HashSet<(int Index, int Serial)> _expired = [];
+
+    /// <summary>`m_bFadingOut` and the alpha it has fallen to, its age when last stepped, and whether it has been seen in view.</summary>
+    private readonly Dictionary<(int Index, int Serial), (int Alpha, double At, bool Seen)> _fading = [];
 }

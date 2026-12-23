@@ -286,16 +286,14 @@ public sealed class ShadowEntities
     }
 
     /// <summary>
-    /// A player's collision box — <c>CollisionProp()-&gt;OBBMins/OBBMaxs</c>, his hull (<see cref="PlayerHull.Collision"/>), scaled
-    /// by the model scale.
+    /// A player's collision box — <c>CollisionProp()-&gt;OBBMins/OBBMaxs</c>, his hull (<see cref="PlayerHull.Collision"/>), which
+    /// carries the model scale already.
     /// </summary>
     private static (Vector3 Min, Vector3 Max) CollisionBox(SceneProp prop)
     {
-        SceneCollision box = prop.Collision ?? PlayerHull.Collision(null);
+        SceneCollision box = prop.Collision ?? PlayerHull.Collision(null, prop.Pose.Scale);
 
-        return (
-            new Vector3(box.Mins.X, box.Mins.Y, box.Mins.Z) * prop.Pose.Scale,
-            new Vector3(box.Maxs.X, box.Maxs.Y, box.Maxs.Z) * prop.Pose.Scale);
+        return (new Vector3(box.Mins.X, box.Mins.Y, box.Mins.Z), new Vector3(box.Maxs.X, box.Maxs.Y, box.Maxs.Z));
     }
 
     /// <summary>

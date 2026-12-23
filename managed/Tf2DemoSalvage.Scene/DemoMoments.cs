@@ -70,6 +70,9 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
     /// </remarks>
     public Func<IReadOnlySet<int>?>? InView { get; set; }
 
+    /// <summary>`cl_ragdoll_forcefade`, the watcher's own; null is off, as shipped.</summary>
+    public Func<bool>? ForcesCorpseFade { get; set; }
+
     /// <summary>Where a model's <c>break</c> pieces come from: its gib list (B371). Null draws a gibbed corpse as nothing.</summary>
     public Func<string, IReadOnlyList<PhysicsBreakPiece>>? Gibs { get; set; }
 
@@ -271,6 +274,7 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
 
         if (ClassModels?.Invoke() is { } classes)
         {
+            _fade.Forced = ForcesCorpseFade?.Invoke() is true;
             RagdollProps.Fill(
                 host.Corpses.All, _shown, classes, into, _fade, InView?.Invoke(), Items?.Invoke(), Gibs, IntervalPerTick,
                 Appearance?.Invoke(), Bodygroups?.Invoke(), Recorder, Clock, CorpseGearVision);

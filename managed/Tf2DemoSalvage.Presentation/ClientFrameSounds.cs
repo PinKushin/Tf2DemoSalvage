@@ -76,6 +76,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
     private int _corpses;
     private int _impacts;
     private int _dispatches;
+    private int _sparks;
 
     /// <inheritdoc />
     public IReadOnlyList<SceneSound> Made => _made;
@@ -107,8 +108,12 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         (int blast, int act, int corpse, int impact, int dispatch) = (_blasts, _acts, _corpses, _impacts, _dispatches);
         (_blasts, _acts, _corpses, _impacts, _dispatches) = (blasts.Count, acts.Count, corpses.Count, impacts.Count, dispatches.All.Count);
 
+        IReadOnlyList<SceneSpark> sparks = host.Effects.Sparks.All;
+        int spark = _sparks;
+        _sparks = sparks.Count;
+
         // A silent frame, the usual one, asks nothing and allocates nothing.
-        bool silent = blast == _blasts && act == _acts && corpse == _corpses && impact == _impacts && dispatch == _dispatches &&
+        bool silent = spark == _sparks && blast == _blasts && act == _acts && corpse == _corpses && impact == _impacts && dispatch == _dispatches &&
             list.Landings.Count == 0 && list.FiredEvents.Count == 0;
         if (silent || world() is not { } at)
         {
@@ -124,6 +129,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         _frame.AddRange(DecapitationSounds.For(corpses, at.Scripts, corpse));
         Simulated(host, list, at);
         Landed(host, list, at, impacts, impact, dispatches, dispatch);
+        _frame.AddRange(ImpactSounds.OfRicochets(sparks, spark, at.Scripts));
 
         // The order the frame makes them in: its phases, then — for the packets a long frame read — the tick, and for the temp
         // entities the queue's own order, which no tick of theirs outranks. Stable, so a tie keeps the order above.
@@ -309,6 +315,11 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
     private static BulletLanding? LandingOf(
         DemoHost host, ClientEntityList list, ClientSoundWorld at, ImpactDecals surfaces, ShotImpact bullet)
     {
+        if (bullet.Solid is { } solid && !solid.Takes(bullet))
+        {
+            return null;
+        }
+
         if (bullet.Struck is not { } who)
         {
             return at.Surfaces is { } props ? ImpactSounds.OnWorld(bullet, surfaces, props) : null;
