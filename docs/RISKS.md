@@ -50712,7 +50712,7 @@ his interpolated path and his layers, not his run. A corpse whose death animatio
 
 Every corpse, since corpses had joints. Found when B978 let a death animation end: the body it left was thrown across the map.
 A whole corpse was then run in TF2's own `vphysics.dll` beside ours (`vphysics-drop corpse`), and not one of a heavy's 15 joints
-answered as the DLL's did. Five faults, what was read and what was measured: finding 51, *A whole corpse in the shipped DLL*.
+answered as the DLL's did. Six faults, what was read and what was measured: finding 51, *A whole corpse in the shipped DLL*.
 
 - **What it looked like**: a joint of uneven range was open on the side it should be shut, the cone pushed at any bend unless its
   range was wide, and a knee or elbow fought every pose that was not straight. B306's *"thats contorted as hell"* had one cause
@@ -50742,7 +50742,8 @@ the ragdoll from the bones of that frame, at rest, and calls `StartFadeOut` agai
 
 - **The animation never played at all**: the ragdoll was made on the corpse's first tick and drew over it. B323 says it was built
   and showing; it was built.
-- The corpse is animated now until its sequence ends by the client's clock, then goes limp from its last frame with no blow and no
+- The corpse is animated now until its sequence ends, by the highest the client's clock has reached (a clock
+  slammed back holds the pose and does not unwind it, c_baseanimating.cpp:5480-5485), then goes limp from its last frame with no blow and no
   velocity, and its fade starts over. *Observed* on `pl_upward`: a heavy, a sniper, a scout, a soldier and a demoman fall to their knees,
   drop, and settle.
 - *Not covered*: a corpse that dissolves or freezes.

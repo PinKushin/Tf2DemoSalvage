@@ -149,7 +149,8 @@ public sealed class IvpRagdollConstraint
             angle = (MathF.PI / 2f) - angle;
         }
 
-        angle = (y < 0f) != (x < 0f) ? -angle : angle;
+        // The sign BITS exclusive-ored, where the half turn below asks a comparison: x = −0 turns the sign and adds no half turn.
+        angle = float.IsNegative(y) != float.IsNegative(x) ? -angle : angle;
 
         return x < 0f ? angle + MathF.CopySign(MathF.PI, y) : angle;
     }

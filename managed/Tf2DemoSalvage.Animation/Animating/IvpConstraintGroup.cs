@@ -281,9 +281,8 @@ public sealed class IvpConstraintGroup
     /// impulse = (double)(the group's masses summed in float, last object to first; 0 for a core flagged 0x12) · ((|g| + |g|) · (float)step)
     /// each pair (A, B):  B pushed +impulse along A→B at A's center, spun +step about x;  then A pushed back at its own, spun −step
     /// </code>
-    /// **Sized by the WHOLE corpse's mass**, not the two parts', so a light limb leaves a heavy ragdoll hard. *Interpolated:* the order
-    /// the objects are summed in, each joint's attached body before its reference one, from the order the list is filled in
-    /// (<c>FUN_18003c5d0</c>).
+    /// **Sized by the WHOLE corpse's mass**, not the two parts', so a light limb leaves a heavy ragdoll hard. The objects
+    /// are summed over <see cref="Cores"/>.
     /// </remarks>
     private void PartPenetrations()
     {

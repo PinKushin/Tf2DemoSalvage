@@ -572,6 +572,25 @@ public sealed class CorpsePhysicsWiringTests
         ((now - before) * 66f).ShouldBe(1700f, 40f, "a little is lost to the air");
     }
 
+    [Test]
+    public void Blows_ForALaterCorpseOnTheSameIndexWithNoBlow_ForgetTheEarlierOnes()
+    {
+        SceneProp corpse = Corpse() with { FirstTick = 66, Force = (4000f, 0f, 0f), ForceBone = 0 };
+        EntityModelSet models = new() { Geometry = _ => Frames() };
+        models.Corpses.CreateWorld = interval => new IvpRagdollWorld(interval, Vector3.Zero, new VphysicsSurfaceProps([]));
+        models.Add([corpse], _ => Frames());
+
+        models.CurrentTick = 67;
+        models.Instances([corpse], [], seconds: 67 / 66d);
+        models.Corpses.Blows.ShouldContainKey(corpse.EntityIndex, "the control");
+
+        models.CurrentTick = 71;
+        models.Instances([corpse with { FirstTick = 70, Force = null }], [], seconds: 71 / 66d);
+
+        models.Corpses.Born[corpse.EntityIndex].ShouldBe(70);
+        models.Corpses.Blows.ShouldNotContainKey(corpse.EntityIndex);
+    }
+
     /// <remarks>
     /// **Bounds first, then the settle check, in the one update** (`ragdoll.cpp:194-218`). A corpse drifting thirty inches a second
     /// moves less than an inch a step, so `CheckSettleStationaryRagdoll` forces it to sleep five seconds after its death — and

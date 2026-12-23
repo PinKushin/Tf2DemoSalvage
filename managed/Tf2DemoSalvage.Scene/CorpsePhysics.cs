@@ -674,6 +674,9 @@ public sealed class CorpsePhysics
                 continue;
             }
 
+            // The one this index had before is not this one's.
+            _blows.Remove(corpse.EntityIndex);
+
             // Stryker disable once : a mutant that empties the guard body leaves 'start'
             // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
             // Seeded at the birth's `curtime`: the span back to it is on the client's clock, as `seconds` is (B880 review 14).
@@ -707,8 +710,6 @@ public sealed class CorpsePhysics
 
                 // **The killing blow, applied at creation exactly as `RagdollCreate` does** (B58), staged so it lands on the first
                 // step — and before the inherited velocity, `CRagdoll::Init`'s order (`ragdoll.cpp:115`, `:121`): each push ends in a limit.
-                _blows.Remove(corpse.EntityIndex);
-
                 if (corpse.Force is { } blow)
                 {
                     ragdoll.Kill(new Vector3(blow.X, blow.Y, blow.Z), corpse.ForceBone ?? -1);

@@ -393,11 +393,12 @@ public sealed class IvpRagdollTests
     /// (`FUN_18003c5d0`, `FUN_180074a30`): one joint gives the child, then the root. *Joint by joint, child first, gave the same two
     /// the same way for one joint*, so there are two here: root–child and child–tip would then read child, root, tip.
     /// </remarks>
-    [Test]
-    public void Add_AGroupOfTwoJoints_UnitesTheBodiesFromTheLastNamed()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Add_AGroupOfTwoJoints_UnitesTheMovableBodiesFromTheLastNamed(bool rootHeld)
     {
         IvpRagdollWorld world = new(Step, Vector3.Zero, new VphysicsSurfaceProps([]));
-        IvpRigidBody[] bodies = [new(), new(), new()];
+        IvpRigidBody[] bodies = [new() { Immovable = rootHeld }, new(), new()];
 
         foreach (IvpRigidBody body in bodies)
         {
@@ -408,7 +409,7 @@ public sealed class IvpRagdollTests
         group.Joints.Add(Hung(bodies[1], bodies[0]));
         group.Joints.Add(Hung(bodies[2], bodies[1]));
 
-        world.Simulation.Add(group).Cores.ShouldBe([bodies[2], bodies[1], bodies[0]]);
+        world.Simulation.Add(group).Cores.ShouldBe(rootHeld ? [bodies[2], bodies[1]] : [bodies[2], bodies[1], bodies[0]]);
 
         static IvpRagdollJoint Hung(IvpRigidBody child, IvpRigidBody parent) => new()
         {

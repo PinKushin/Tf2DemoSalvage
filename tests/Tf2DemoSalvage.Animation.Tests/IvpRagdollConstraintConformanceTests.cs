@@ -151,6 +151,7 @@ public sealed class IvpRagdollConstraintConformanceTests
     [TestCase(0.5f, 1f, 0.46364985f, 0.46364761f)]
     [TestCase(1f, 0.5f, 1.10714648f, 1.10714872f)]
     [TestCase(0.1f, 1f, 0.09966616f, 0.09966865f)]
+    [TestCase(1f, 0.1f, 1.47113017f, 1.47112767f)]
     [TestCase(-0.5f, 1f, -0.46364985f, -0.46364761f)]
     [TestCase(0.5f, -1f, 2.67794281f, 2.67794504f)]
     [TestCase(-0.5f, -1f, -2.67794281f, -2.67794504f)]
@@ -159,6 +160,19 @@ public sealed class IvpRagdollConstraintConformanceTests
         IvpRagdollConstraint.Atan2(y, x).ShouldBe(engine, 1e-6f);
         MathF.Abs(engine - exact).ShouldBeGreaterThan(2e-6f, "the control");
     }
+
+    /// <remarks>
+    /// **Two lengths under the engine's epsilon have no angle**, where the true one here is an eighth of a turn; and **the sign is the
+    /// two sign bits exclusive-ored** (`XORPS` at `180036c8d`) while the half turn is a comparison (`CMPLTPS` at `180036ca1`), so a
+    /// denominator of minus zero turns a quarter turn over.
+    /// </remarks>
+    [TestCase(1e-8f, 1e-8f, 0f)]
+    [TestCase(0f, 0f, 0f)]
+    [TestCase(1f, 0f, 1.57079633f)]
+    [TestCase(1f, -0f, -1.57079633f)]
+    [TestCase(-1f, -0f, 1.57079633f)]
+    public void Atan2_AtNoLengthOrAMinusZero_IsTheEnginesBits(float y, float x, float engine) =>
+        IvpRagdollConstraint.Atan2(y, x).ShouldBe(engine, 1e-6f);
 
     /// <remarks>
     /// **An axis whose range covers a full turn is disabled rather than clamped**, and the test uses
