@@ -184,7 +184,7 @@ internal static class SyntheticEffects
                 .. players.Tables.Select(table => table.Name switch
                 {
                     "DT_BaseEntity" =>
-                        new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_hOwnerEntity"), Int("m_CollisionGroup")]),
+                        new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_hOwnerEntity"), Int("m_CollisionGroup"), Int("moveparent")]),
                     "DT_BaseAnimating" =>
                         new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_nMuzzleFlashParity")]),
                     "DT_BasePlayer" =>
@@ -368,7 +368,7 @@ internal static class SyntheticEffects
 
         if (entities.Any(static entity => entity.ClassName is DoorClass or SolidClass))
         {
-            signon.Add(SyntheticDemo.StringTable("modelprecache", [string.Empty, "*1", "models/solid.mdl"], maxEntries: 64));
+            signon.Add(SyntheticDemo.StringTable("modelprecache", [string.Empty, "*1", "models/solid.mdl", "models/other.mdl"], maxEntries: 64));
         }
 
         if (lightStyles.Count > 0)

@@ -20,7 +20,7 @@ public readonly record struct StudioHitbox(int Bone, int Group, Vector3 Min, Vec
 /// <summary>What `TraceToStudio` says of a ray a hitbox stopped.</summary>
 /// <param name="Fraction">How far along the ray.</param>
 /// <param name="Box">The hitbox.</param>
-/// <param name="Normal">`tr.plane.normal`: the struck side's, along the bone's axis; zero for a ray begun inside.</param>
+/// <param name="Normal">`tr.plane.normal`: the struck side's, along the bone's axis; the bone's +x for a ray begun inside.</param>
 public readonly record struct StudioHit(float Fraction, StudioHitbox Box, Vector3 Normal);
 
 /// <summary>A model's hitbox sets, and a ray against them — <c>TraceToStudio</c> (B415).</summary>
@@ -30,8 +30,6 @@ public readonly record struct StudioHit(float Fraction, StudioHitbox Box, Vector
 /// which every TF2 player leaves at 0.
 ///
 /// **A ray only.** `TraceToStudio` hands a swept box to `SweepBoxToStudio`, which a bullet never is.
-/// **Model scale is not applied** — `TraceToStudio` rescales the bones and the ray when `GetModelScale()` is not 1,
-/// which a player's is unless a spell or an attribute has shrunk them.
 /// </remarks>
 public static class StudioHitboxes
 {
@@ -120,13 +118,30 @@ public static class StudioHitboxes
     /// <param name="start">`ray.m_Start`.</param>
     /// <param name="delta">`ray.m_Delta`.</param>
     /// <param name="mask">The trace's contents mask.</param>
+    /// <param name="scale">`GetModelScale()`, which the bones carry.</param>
+    /// <param name="origin">`GetRenderOrigin()`, the point the model is scaled about.</param>
     /// <returns>The hit, or null when no box is.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <remarks>
+    /// **A scaled model is tested unscaled** (`bone_setup.cpp:5348-5385`): its bones and the ray are brought down by the scale
+    /// about its origin, because the box test's inverse expects a rotation. The fraction is the same; the plane is read off
+    /// the bones as they are.
+    /// </remarks>
     public static StudioHit? Hit(
-        IReadOnlyList<StudioHitbox> set, Func<int, IReadOnlyList<float>> bone, Vector3 start, Vector3 delta, int mask)
+        IReadOnlyList<StudioHitbox> set, Func<int, IReadOnlyList<float>> bone, Vector3 start, Vector3 delta, int mask,
+        float scale = 1f, Vector3 origin = default)
     {
         ArgumentNullException.ThrowIfNull(set);
         ArgumentNullException.ThrowIfNull(bone);
+
+        bool scaled = MathF.Abs(scale - 1f) > MathF.BitIncrement(1f) - 1f && scale > 0f;
+        float inverse = scaled ? 1f / scale : 1f;
+
+        if (scaled)
+        {
+            start = ((start - origin) * inverse) + origin;
+            delta *= inverse;
+        }
 
         float fraction = 1f;
         StudioHit? hit = null;
@@ -140,16 +155,24 @@ public static class StudioHitboxes
 
             IReadOnlyList<float> matrix = bone(box.Bone);
 
-            if (Clip(start, delta, box, matrix, ref fraction, out int side))
+            if (Clip(start, delta, box, scaled ? Unscaled(matrix, inverse, origin) : matrix, ref fraction, out int side))
             {
                 // Sides 0 to 2 are the box's minimum faces and 3 to 5 its maximum, each along its bone's axis.
-                Vector3 axis = side < 0 ? default : new Vector3(matrix[side % 3], matrix[4 + (side % 3)], matrix[8 + (side % 3)]);
+                Vector3 axis = new(matrix[side % 3], matrix[4 + (side % 3)], matrix[8 + (side % 3)]);
                 hit = new StudioHit(fraction, box, side < 3 ? -axis : axis);
             }
         }
 
         return hit;
     }
+
+    /// <summary>A bone's matrix with the model's scale about an origin taken out.</summary>
+    private static float[] Unscaled(IReadOnlyList<float> m, float inverse, Vector3 origin) =>
+    [
+        m[0] * inverse, m[1] * inverse, m[2] * inverse, ((m[3] - origin.X) * inverse) + origin.X,
+        m[4] * inverse, m[5] * inverse, m[6] * inverse, ((m[7] - origin.Y) * inverse) + origin.Y,
+        m[8] * inverse, m[9] * inverse, m[10] * inverse, ((m[11] - origin.Z) * inverse) + origin.Z,
+    ];
 
     /// <summary>A bone's surface property's name, null where the file does not hold one.</summary>
     private static string? SurfaceProp(ReadOnlySpan<byte> model, int bone)
@@ -294,8 +317,9 @@ public static class StudioHitboxes
             return true;
         }
 
-        // Starting inside: `pTrace->fraction = 0`.
-        side = -1;
+        // Starting inside: `pTrace->fraction = 0`, with the plane (1, 0, 0) of type 0, which `ClipRayToHitbox` reads as side 3
+        // (`collisionutils.cpp:1247`, `bone_setup.cpp:5242-5246`).
+        side = 3;
         fraction = 0f;
         return true;
     }

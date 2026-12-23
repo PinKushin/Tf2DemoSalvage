@@ -52,8 +52,11 @@ public readonly record struct SolidStrike(SceneProp Prop, float Fraction, Vector
 /// </remarks>
 public static class BulletSolids
 {
-    /// <summary>`FSOLID_NOT_SOLID`.</summary>
-    private const int NotSolid = 4;
+    /// <summary>`FSOLID_CUSTOMRAYTEST`: `C_BaseAnimating::TestCollision` asks the hitboxes alone.</summary>
+    private const int CustomRayTest = 1;
+
+    /// <summary>`UpdatePartition`'s "Bloat a little bit" (`collisionproperty.cpp:1424-1431`).</summary>
+    internal static readonly Vector3 Bloat = Vector3.One;
 
     /// <summary>`SOLID_VPHYSICS`.</summary>
     private const int Vphysics = 6;
@@ -67,8 +70,53 @@ public static class BulletSolids
     /// <summary>`IsCombatItem()`: the two classes that answer true (`tf_revive.h:47`, `tf_weapon_medigun.h:262`).</summary>
     private static readonly HashSet<string> CombatItems = new(StringComparer.Ordinal) { "CTFReviveMarker", "CTFMedigunShield" };
 
-    /// <summary>Those of a frame's props a shooter's bullet can meet.</summary>
-    /// <param name="props">The props, as the host has them.</param>
+    /// <summary>An entity where it stands in the world, its parents' places composed; null for none, or one whose parent is no prop.</summary>
+    /// <param name="host">The host.</param>
+    /// <param name="entity">Its index.</param>
+    /// <returns>It, naming no parent.</returns>
+    /// <remarks>
+    /// *Interpolated:* a child hung from an attachment takes its parent's own place, as no skeleton is posed for one here. One
+    /// on a player is left out: what a player wears is not solid.
+    /// </remarks>
+    public static SceneProp? Placed(DemoHost host, int entity)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+
+        SceneProp? prop = host.PropAt(entity);
+        return prop?.AttachedTo is { } parent ? Placed(host, prop, parent) : prop;
+    }
+
+    private static SceneProp? Placed(DemoHost host, SceneProp prop, int parent) =>
+        host.PropAt(parent) is null
+            ? null
+            : prop with { Pose = ParentChain.Absolute(prop, host.PropAt), AttachedTo = null, AttachmentPoint = null, BoneMerged = false };
+
+    /// <summary>Every solid entity of a frame a shooter's bullet can meet.</summary>
+    /// <param name="host">The host.</param>
+    /// <param name="shooter">The shooter's entity index.</param>
+    /// <param name="spared">As <see cref="Of(IReadOnlyList{SceneProp}, int, int?)"/>.</param>
+    /// <returns>Them, each with its partition box.</returns>
+    public static IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> Of(DemoHost host, int shooter, int? spared)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+
+        List<SceneProp> met = [];
+        host.SolidsInto(met);
+        List<SceneProp> placed = new(met.Count);
+
+        foreach (SceneProp prop in met)
+        {
+            if (Placed(host, prop.EntityIndex) is { } standing)
+            {
+                placed.Add(standing);
+            }
+        }
+
+        return Of(placed, shooter, spared);
+    }
+
+    /// <summary>Those of a frame's solid entities a shooter's bullet can meet.</summary>
+    /// <param name="props">The entities, each where it stands in the world.</param>
     /// <param name="shooter">The shooter's entity index.</param>
     /// <param name="spared">
     /// Under `GameModeUsesUpgrades()` his team, whose combat items `CTraceFilterIgnoreFriendlyCombatItems` passes; else null.
@@ -82,8 +130,7 @@ public static class BulletSolids
 
         foreach (SceneProp prop in props)
         {
-            if (prop is not { Kind: SceneModelKind.Studio, Collision: { SolidType: not 0 } box } || (box.SolidFlags & NotSolid) != 0 ||
-                Passed.Contains(box.CollisionGroup) || prop.EntityIndex == shooter || prop.OwnedBy == shooter ||
+            if (prop is not { Kind: SceneModelKind.Studio, Collision: { IsMet: true } box } || Passed.Contains(box.CollisionGroup) || prop.EntityIndex == shooter || prop.OwnedBy == shooter ||
                 (spared is not null && prop.TeamNumber == spared && prop.ClassName is { } name && CombatItems.Contains(name)))
             {
                 continue;
@@ -125,7 +172,7 @@ public static class BulletSolids
 
         foreach ((SceneProp prop, Vector3 min, Vector3 max) in solids)
         {
-            if (PlayerBulletTrace.SegmentHitsBox(start, clipped, min, max) is not { })
+            if (PlayerBulletTrace.SegmentHitsBox(start, clipped, min - Bloat, max + Bloat) is null)
             {
                 continue;
             }
@@ -134,7 +181,7 @@ public static class BulletSolids
                 (PlayerBulletTrace.SegmentHitsBox(start, end, min, max) ?? 1f, -Vector3.Normalize(delta), null);
 
             // The vcollide's own trace stands, with the hitbox's surface: a bullet through its gaps meets nothing.
-            if (hit.Fraction < 1f && prop.Collision is { SolidType: Vphysics })
+            if (hit.Fraction < 1f && prop.Collision is { SolidType: Vphysics } box && (box.SolidFlags & CustomRayTest) == 0)
             {
                 (float fraction, Vector3 normal) = collide(prop, start, end) ?? (1f, default);
                 hit = (fraction, normal, hit.SurfaceProp);

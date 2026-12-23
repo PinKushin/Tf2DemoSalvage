@@ -87,7 +87,9 @@ public static class PlayerBulletTrace
         // The main trace: players whose partition box the world-clipped ray reaches, by their hitboxes.
         foreach (BulletTarget player in players)
         {
-            if (SegmentHitsBox(start, clipped, player.Origin + HullMin, player.Origin + HullMax) is not null &&
+            // "Bloat a little bit" (`collisionproperty.cpp:1424-1431`): the partition holds the box a unit wider all round.
+            if (SegmentHitsBox(
+                    start, clipped, player.Origin + HullMin - BulletSolids.Bloat, player.Origin + HullMax + BulletSolids.Bloat) is not null &&
                 ClipRayToEntity(player, start, delta, hitboxes) is { } fraction && fraction < best)
             {
                 best = fraction;

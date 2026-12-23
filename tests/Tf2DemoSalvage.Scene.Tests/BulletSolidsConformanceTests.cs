@@ -54,13 +54,80 @@ public sealed class BulletSolidsConformanceTests
     }
 
     /// <remarks>
-    /// The partition box is the bounds turned with an entity whose bounds are its own: 100 wide in y, a quarter turn puts that
-    /// width along the bullet, which then meets it 100 sooner. A `SOLID_BBOX` entity's never turns.
+    /// The partition box is the bounds turned with an entity whose bounds are its own, and a unit wider all round
+    /// (`collisionproperty.cpp:1424-1431`): 100 wide in y and 30 in x, a quarter turn leaves 30 in y. A `SOLID_BBOX` entity's
+    /// never turns. The bullet passes the entity's middle by y.
     /// </remarks>
-    [TestCase(6, 0.2f)]
-    [TestCase(2, 0.27f)]
-    public void First_ATurnedEntity_IsReachedByItsTurnedBounds(int type, float fraction) =>
-        Struck(Entity(type, yaw: 90f, width: 100f), null, (0.2f, default)).ShouldNotBeNull().Fraction.ShouldBe(fraction, 0.0001f);
+    [TestCase(6, 60f, false)]
+    [TestCase(6, 31.5f, false)]
+    [TestCase(6, 30.5f, true)]
+    [TestCase(2, 60f, true)]
+    [TestCase(2, 101.5f, false)]
+    [TestCase(2, 100.5f, true)]
+    public void First_ATurnedEntity_IsReachedByItsTurnedBounds(int type, float aside, bool reached)
+    {
+        Vector3 off = new(0f, aside, 0f);
+
+        SolidStrike? struck = BulletSolids.First(
+            BulletSolids.Of([Entity(type, yaw: 90f, width: 100f)], Shooter, spared: null), off, End + off, 1f,
+            static (_, _, _) => (0.29f, default, "metal"), static (_, _, _) => (0.29f, default));
+
+        (struck is not null).ShouldBe(reached);
+    }
+
+    /// <remarks>The groups a trace of `COLLISION_GROUP_NONE` passes, and their neighbours it does not (`gamerules.cpp:676`, `tf_gamerules.cpp:18061`).</remarks>
+    [TestCase(1, 0)]
+    [TestCase(10, 0)]
+    [TestCase(12, 0)]
+    [TestCase(14, 0)]
+    [TestCase(25, 0)]
+    [TestCase(2, 1)]
+    [TestCase(11, 1)]
+    [TestCase(13, 1)]
+    [TestCase(24, 1)]
+    [TestCase(26, 1)]
+    public void Of_ACollisionGroup_IsMetByATraceOfNone(int group, int met) =>
+        BulletSolids.Of([Entity() with { Collision = new SceneCollision(2, 0, group) { Maxs = (1f, 1f, 1f) } }], Shooter, spared: null)
+            .Count.ShouldBe(met);
+
+    /// <remarks>`IsPointSized()` (`c_baseentity.cpp:3592-3596`): a rocket is sent with no size, so nothing meets it.</remarks>
+    [Test]
+    public void Of_AnEntityOfNoSize_IsNotMet() =>
+        BulletSolids.Of([Entity() with { Collision = new SceneCollision(2, 0, 24) }], Shooter, spared: null).ShouldBeEmpty();
+
+    /// <remarks>
+    /// `TraceToStudio` tests a scaled model unscaled (`bone_setup.cpp:5348-5385`): ten about its bone, half size, the hitbox
+    /// stops a bullet five short of its middle and lets one six aside by.
+    /// </remarks>
+    [TestCase(0f, 0.295f)]
+    [TestCase(6f, 1f)]
+    public void Strike_AModelAtHalfScale_IsStruckOnItsHalfSizedHitbox(float aside, float fraction)
+    {
+        PropModels.ModelFrames model = new(
+            [new PropVertex[] { new(1f, 0f, 0f, 0f, 0f, 3), new(0f, 1f, 0f, 1f, 0f, 3), new(0f, 0f, 1f, 0f, 1f, 3) }],
+            new Dictionary<int, (int Start, int Frames, float CyclesPerSecond)> { [0] = (0, 1, 0f) },
+            [0],
+            [true],
+            Skinned: SyntheticSkinnedModel.WithBones("root"),
+            Hitboxes: [[new StudioHitbox(0, 0, new Vector3(-10f), new Vector3(10f), 0x1)]]);
+        HostBodies bodies = new(_ => model);
+        SceneProp half = Entity() with { Pose = new ScenePose { X = 300f, Scale = 0.5f } };
+
+        bodies.Strike(
+                new ShotPoses([], new StubAppearance(), 0d) { Entity = _ => half }, Thing, new Vector3(0f, aside, 0f), new Vector3(1000f, 0f, 0f))
+            .ShouldNotBeNull().Fraction.ShouldBe(fraction, 0.0001f);
+    }
+
+    /// <summary>An entity's boneless model carries its decals by its matrix; a skinned one's go by its bones, a static prop's stay put.</summary>
+    [TestCase(Thing, false, true)]
+    [TestCase(Thing, true, false)]
+    public void PlacementFor_AnInstance_IsItsMatrixOnlyWithoutBones(int entity, bool bones, bool placed)
+    {
+        float[] matrix = [1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 5f, 6f, 7f, 1f];
+        ModelInstance instance = new("models/solid.mdl", matrix, null, null, Bones: bones ? [new float[12]] : null) { EntityIndex = entity };
+
+        ModelDecals.PlacementFor(instance).ShouldBe(placed ? matrix : null);
+    }
 
     /// <remarks>
     /// A model of one pose is baked with no skeleton kept, and the engine poses it like any other: its hitbox rides its bone,
@@ -80,7 +147,7 @@ public sealed class BulletSolidsConformanceTests
             BakedBones = [[1f, 0f, 0f, 10f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f]],
         };
         HostBodies bodies = new(_ => baked);
-        ShotPoses shot = new([], new StubAppearance(), 0d) { Equipment = [Entity(yaw: 90f)] };
+        ShotPoses shot = new([], new StubAppearance(), 0d) { Entity = static _ => Entity(yaw: 90f) };
 
         (float fraction, Vector3 normal, string? surface) =
             bodies.Strike(shot, Thing, new Vector3(0f, 10f, 0f), new Vector3(1000f, 0f, 0f)).ShouldNotBeNull();

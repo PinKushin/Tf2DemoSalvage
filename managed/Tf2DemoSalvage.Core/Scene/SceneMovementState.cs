@@ -64,6 +64,12 @@ public readonly record struct SceneCollision(int SolidType, int SolidFlags, int 
     public (float X, float Y, float Z) Maxs { get; init; }
 
     /// <summary>
+    /// <c>IsSolid()</c> and not <c>IsPointSized()</c> (<c>c_baseentity.cpp:3584-3596</c>): what a trace can meet. A rocket is
+    /// sent with no size, so a bullet passes it.
+    /// </summary>
+    public bool IsMet => SolidType != 0 && (SolidFlags & 4) == 0 && Mins != Maxs;
+
+    /// <summary>
     /// <c>IsBoundsDefinedInEntitySpace</c> (<c>collisionproperty.h:340-344</c>): not <c>FSOLID_FORCE_WORLD_ALIGNED</c> (64),
     /// and neither <c>SOLID_BBOX</c> (2) nor <c>SOLID_NONE</c> (0) — the OBB turns with the entity.
     /// </summary>

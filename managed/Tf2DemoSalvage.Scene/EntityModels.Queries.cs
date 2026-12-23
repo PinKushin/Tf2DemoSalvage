@@ -527,12 +527,13 @@ public sealed partial class EntityModelSet
         if (BakedOf(entity) is { } still)
         {
             return StudioHitboxes.Hit(
-                still.Frames.Hitboxes![0], bone => MatrixConvention.Concatenate(still.Placement, still.Frames.BakedBones![bone]), start, delta, mask);
+                still.Frames.Hitboxes![0], bone => MatrixConvention.Concatenate(still.Placement, still.Frames.BakedBones![bone]), start, delta, mask,
+                still.Scale, Origin(still.Placement));
         }
 
         // Stryker disable all : a mutant that empties the guard body leaves the out variables unassigned
         // below (CS0165), and Safe Mode then drops every mutation in this method — B410.
-        if (InScene(entity) is null ||
+        if (InScene(entity) is not { } prop ||
             !_entities.TryGetValue(entity, out AnimatingEntity? animating) ||
             !_entityModels.TryGetValue(entity, out string? model) ||
             !_frames.TryGetValue(model, out PropModels.ModelFrames? frames) ||
@@ -543,16 +544,20 @@ public sealed partial class EntityModelSet
         }
 
         // Stryker restore all
-        return StudioHitboxes.Hit(sets[0], bone => animating.Bones.Bone(bone).ToArray(), start, delta, mask);
+        return StudioHitboxes.Hit(
+            sets[0], bone => animating.Bones.Bone(bone).ToArray(), start, delta, mask, prop.Pose.Scale, Origin(PlacementOf(prop)));
     }
+
+    /// <summary>A placement's translation.</summary>
+    private static System.Numerics.Vector3 Origin(float[] placement) => new(placement[3], placement[7], placement[11]);
 
     /// <summary>An entity of this pass whose model is baked in its one pose, hitboxes and all, and where it stands; null for any other.</summary>
     /// <param name="entity">The entity.</param>
     /// <returns>Its model and its placement, a 3×4 in Valve's layout.</returns>
-    internal (string ModelPath, PropModels.ModelFrames Frames, float[] Placement, int Body)? BakedOf(int entity) =>
+    internal (string ModelPath, PropModels.ModelFrames Frames, float[] Placement, int Body, float Scale)? BakedOf(int entity) =>
         InScene(entity) is { } prop && _frames.TryGetValue(prop.ModelPath, out PropModels.ModelFrames? frames) &&
         frames is { Skinned: null, BakedBones: not null, Hitboxes.Count: > 0 }
-            ? (prop.ModelPath, frames, PlacementOf(prop), prop.Pose.Body)
+            ? (prop.ModelPath, frames, PlacementOf(prop), prop.Pose.Body, prop.Pose.Scale)
             : null;
 
     /// <summary>Whether <see cref="HitboxHit"/> can test an entity, so its null is a miss: `TestHitboxes` returns true.</summary>

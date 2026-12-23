@@ -7419,9 +7419,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         _world.DrawModelDecals(
             _device, _context, decals.Vertices, decals.Batches, instance.Bones?.Count ?? 0, light, sun, locals,
-
-            // An entity's model with no bones carries its decals in its own space; a static prop's are placed already (B964).
-            instance.Bones is null && !ModelDecals.IsStaticPropKey(ModelDecals.KeyOf(instance.EntityIndex)) ? instance.Matrix : null);
+            ModelDecals.PlacementFor(instance));
         _context.OMSetDepthStencilState(depth, 0);
 
         ReportFirstDecalLight(ModelDecals.SourceOf(instance, decalLit), instance.EntityIndex, decals.Batches[0].MaterialIndex, light);

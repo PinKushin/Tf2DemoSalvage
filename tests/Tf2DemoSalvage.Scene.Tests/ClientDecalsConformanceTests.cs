@@ -328,6 +328,30 @@ public sealed class ClientDecalsConformanceTests
         (DecalsOf(host).World?.Count ?? 0).ShouldBe(0);
     }
 
+    /// <remarks>`SetModelPointer` destroys the model instance (`c_baseentity.cpp:1782-1791`), as a sentry's upgrade does.</remarks>
+    [Test]
+    public void Frame_ABuildingGivenAnotherModel_LosesItsDecals()
+    {
+        using DemoHost host = Played(
+            [Shot(100, y: 200f)],
+            [new SyntheticEffects.Change(130, Building, Values(("m_nModelIndex", Int(3))))],
+            [Built(Blue)]);
+
+        DecalsOf(host).Models.Count.ShouldBe(0);
+    }
+
+    /// <remarks>A shot at a building already at full health leaves its mark: nothing healed.</remarks>
+    [Test]
+    public void Frame_AShotAtABuildingAtFullHealth_KeepsItsDecal()
+    {
+        SyntheticEffects.Placed whole = Built(Blue);
+        Dictionary<string, PropertyValue> values = new(whole.Values, StringComparer.Ordinal) { ["m_iHealth"] = Int(150) };
+        using DemoHost host = Played(
+            [Shot(100, y: 200f)], [new SyntheticEffects.Change(130, Building, Values(("m_iMaxHealth", Int(150))))], [whole with { Values = values }]);
+
+        DecalsOf(host).Models.Count.ShouldBe(1);
+    }
+
     /// <remarks>"If we were just fully healed, remove all decals" (`c_baseobject.cpp:249-253`).</remarks>
     [TestCase(150, 0)]
     [TestCase(149, 1)]

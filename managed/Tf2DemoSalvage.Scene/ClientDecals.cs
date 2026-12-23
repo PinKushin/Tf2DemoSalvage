@@ -258,7 +258,10 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
     {
         if (!holder.Entity.IsPlayer)
         {
-            return HealedToFull(host, holder);
+            // `SetModelPointer` destroys the instance, decals and all (`c_baseentity.cpp:1782-1791`): a sentry upgraded, say.
+            // Not of a corpse, which came by its decals under the player's model it is drawn with.
+            return holder.Model is { } held && !string.Equals(held, holder.Entity.ModelPath, StringComparison.OrdinalIgnoreCase)
+                || HealedToFull(host, holder);
         }
 
         if (host.Table is not { } table || !table.TryGet(holder.Entity.Index, out EntityState? state) ||
@@ -532,7 +535,7 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
 
         if (refused is null && !_holders.ContainsKey(impact.Entity) && frame.List.Get(impact.Entity) is { } entity)
         {
-            Holder holder = new(entity);
+            Holder holder = new(entity) { Model = entity.ModelPath };
             _ = HealedToFull(frame.Host, holder);
             _holders[impact.Entity] = holder;
         }

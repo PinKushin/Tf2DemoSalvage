@@ -79,10 +79,8 @@ public sealed class SolidHitProbe : IProbe
 
             if (host.PlaybackTick % 66 == 0)
             {
-                List<SceneProp> props = [];
-                host.PropsInto(props);
                 ShotPoses poses = ShotPoses.Of(host, appearance);
-                foreach ((SceneProp prop, System.Numerics.Vector3 min, System.Numerics.Vector3 max) in BulletSolids.Of(props, shooter: -1, spared: null))
+                foreach ((SceneProp prop, System.Numerics.Vector3 min, System.Numerics.Vector3 max) in BulletSolids.Of(host, shooter: -1, spared: null))
                 {
                     string key = $"{prop.ClassName} type {prop.Collision?.SolidType} flags {prop.Collision?.SolidFlags} group {prop.Collision?.CollisionGroup} {Path.GetFileName(prop.ModelPath)}";
                     if (!solid.ContainsKey(key))
@@ -156,9 +154,7 @@ public sealed class SolidHitProbe : IProbe
 
     private static void Inside(DemoHost host, ShotImpact impact, SortedDictionary<string, int> within, TextWriter output)
     {
-        List<SceneProp> props = [];
-        host.PropsInto(props);
-        foreach ((SceneProp prop, System.Numerics.Vector3 min, System.Numerics.Vector3 max) in BulletSolids.Of(props, impact.Shooter, spared: null))
+        foreach ((SceneProp prop, System.Numerics.Vector3 min, System.Numerics.Vector3 max) in BulletSolids.Of(host, impact.Shooter, spared: null))
         {
 
             if (impact.End.X >= min.X && impact.End.X <= max.X && impact.End.Y >= min.Y && impact.End.Y <= max.Y &&

@@ -26,8 +26,11 @@ public sealed record ShotPoses(IReadOnlyList<ScenePlayer> Players, IPlayerAppear
         List<SceneProp> props = [];
         host.PlayersInto(players);
         host.PropsInto(props);
-        return new ShotPoses(players, appearance, host.CurTime) { Equipment = props };
+        return new ShotPoses(players, appearance, host.CurTime) { Equipment = props, Entity = index => BulletSolids.Placed(host, index) };
     }
+
+    /// <summary>Any other entity where it stands in the world, drawn or not (<see cref="BulletSolids.Placed(DemoHost, int)"/>).</summary>
+    public Func<int, SceneProp?> Entity { get; init; } = static _ => null;
 
     /// <summary>The props the host draws, whose worn items choose a player's body number; none for a trace, which reads no body.</summary>
     public IReadOnlyList<SceneProp> Equipment { get; init; } = [];
@@ -275,13 +278,9 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
             return;
         }
 
-        foreach (SceneProp prop in shot.Equipment)
+        if (shot.Entity(entity) is { } prop)
         {
-            if (prop.EntityIndex == entity)
-            {
-                _bodies.PoseForTrace(prop, models, shot.Seconds);
-                return;
-            }
+            _bodies.PoseForTrace(prop, models, shot.Seconds);
         }
     }
 }

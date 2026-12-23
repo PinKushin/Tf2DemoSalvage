@@ -49,8 +49,13 @@ public sealed class SparkFeed
     /// <param name="tick">The tick of the bullet it answers.</param>
     /// <param name="position">Where.</param>
     /// <param name="direction">Which way the sparks fly.</param>
+    /// <remarks>
+    /// Never before the last spark: a frame's own bullets are answered after every temp entity it fired, and a reader of the
+    /// feed searches it by tick.
+    /// </remarks>
     public void Ricochet(int tick, (float X, float Y, float Z) position, (float X, float Y, float Z) direction) =>
-        _sparks.Add(new SceneSpark(tick, SparkKind.Ricochet, position, direction, 0, 0));
+        _sparks.Add(new SceneSpark(
+            _sparks.Count > 0 ? Math.Max(tick, _sparks[^1].Tick) : tick, SparkKind.Ricochet, position, direction, 0, 0));
 
     /// <summary>Takes one decoded temp entity if it is a spark.</summary>
     /// <param name="className">The class the effect's id resolved to.</param>

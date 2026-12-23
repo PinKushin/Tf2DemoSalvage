@@ -224,6 +224,15 @@ public sealed class ModelDecals
     public bool Holds(int key) => _byEntity.TryGetValue(key, out List<Decal>? held) && held.Count > 0;
 
     /// <summary>
+    /// Where a drawn model's decals are placed (B964): an entity's model with no bones carries them in its own space, so they
+    /// ride its matrix; a skinned one's ride its bones, and a static prop's are in the world already.
+    /// </summary>
+    /// <param name="instance">The model just drawn.</param>
+    /// <returns>The model's matrix, or null for the identity.</returns>
+    public static float[]? PlacementFor(in ModelInstance instance) =>
+        instance.Bones is null && !IsStaticPropKey(KeyOf(instance.EntityIndex)) ? instance.Matrix : null;
+
+    /// <summary>
     /// The light a drawn model's decals take (B642): a colour-mesh static prop's decal light, from its pose; else the model's
     /// own cube, sun and lamps — the lighting state studiorender leaves standing.
     /// </summary>

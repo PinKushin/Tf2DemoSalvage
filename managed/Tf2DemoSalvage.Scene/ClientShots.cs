@@ -147,10 +147,8 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
     {
         IReadOnlyList<ScenePlayer> players = host.PlayersNow();
         List<BulletTarget> targets = [];
-        List<SceneProp> props = [];
-        host.PropsInto(props);
         IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids = BulletSolids.Of(
-            props, shot.Shooter, host.Frame?.Rules.UsesUpgrades is true ? shot.By?.Team : null);
+            host, shot.Shooter, host.Frame?.Rules.UsesUpgrades is true ? shot.By?.Team : null);
 
         foreach (ScenePlayer player in players)
         {
@@ -166,7 +164,7 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
             return null;
         }
 
-        ShotPoses poses = new(players, appearance(), host.CurTime) { Equipment = props };
+        ShotPoses poses = new(players, appearance(), host.CurTime) { Entity = index => BulletSolids.Placed(host, index) };
 
         return (start, end, stopped) =>
         {

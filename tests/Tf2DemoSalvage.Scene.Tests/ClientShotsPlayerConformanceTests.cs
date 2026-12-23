@@ -180,6 +180,35 @@ public sealed class ClientShotsPlayerConformanceTests
         Fired(bodies: true, Standing(Shooter, 0f, Red), Solid(300f, Blue, type, flags, group, owner), Standing(Other, 500f, Blue))
             .ShouldHaveSingleItem().Struck.ShouldBe(Other);
 
+    /// <remarks>`GetCollideType` asks for a model, solidity and a size, never whether it is drawn (`c_baseentity.cpp:3579-3599`): `EF_NODRAW` here.</remarks>
+    [Test]
+    public void Receive_AShotAtASolidEntityNotDrawn_StopsOnIt()
+    {
+        SyntheticEffects.Placed hidden = Solid(300f, Blue);
+        Dictionary<string, PropertyValue> values = new(hidden.Values, StringComparer.Ordinal) { ["m_fEffects"] = PropertyValue.FromInt(0x20) };
+
+        ShotImpact impact = Fired(bodies: true, Standing(Shooter, 0f, Red), hidden with { Values = values }).ShouldHaveSingleItem();
+        impact.Solid.ShouldNotBeNull().Entity.ShouldBe(Dispenser);
+        impact.End.X.ShouldBe(290f, 0.01f);
+    }
+
+    /// <remarks>
+    /// A child is sent in its parent's space (`CalcAbsolutePosition`, `c_baseentity.cpp:4387-4401`): fifty along its cart, which
+    /// stands at 250 out of the bullet's way, is 300 in the world.
+    /// </remarks>
+    [Test]
+    public void Receive_AShotAtASolidEntityOnACart_StopsWhereTheCartHasIt()
+    {
+        const int Cart = 51;
+        SyntheticEffects.Placed riding = Solid(50f, Blue);
+        Dictionary<string, PropertyValue> child = new(riding.Values, StringComparer.Ordinal) { ["moveparent"] = PropertyValue.FromInt(Cart | (Cart << 11)) };
+        SyntheticEffects.Placed cart = Solid(250f, Blue, type: 0) with { EntityIndex = Cart };
+
+        ShotImpact impact = Fired(bodies: true, Standing(Shooter, 0f, Red), riding with { Values = child }, cart).ShouldHaveSingleItem();
+        impact.Solid.ShouldNotBeNull().Entity.ShouldBe(Dispenser);
+        impact.End.X.ShouldBe(290f, 0.01f);
+    }
+
     /// <remarks>The nearest of a man and a building, either way about.</remarks>
     [TestCase(200f, 300f, null)]
     [TestCase(300f, 200f, Scout)]
