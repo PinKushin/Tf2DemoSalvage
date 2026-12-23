@@ -50685,9 +50685,12 @@ All *read* from the SDK.
 - **FIXED with it: a decal on a door nobody sees was drawn in the air.** The owner, 2026-12-22: *"a spray on a moving door may
   not work in real tf2 im not sure"*. It lands: the server sprays on any brushwork and names what it hit (`CSprayCan::Think`,
   player.cpp:5777-5796, `MASK_SOLID_BRUSHONLY`; util.cpp:1396), and the client puts it in that door's model. But most of TF2's
-  doors are a brush set `kRenderNone` with a model hung from it, and a decal is drawn with what holds it, so there it never
-  shows. Ours drew a door's bullet holes and sprays whether or not the door was; it asks now (`SolidBrush.Drawn`), and a face
-  of `SURF_NODRAW` shows none either. *Interpolated:* that last, from no pass drawing such a face. *Not looked at.*
+  doors are not drawn, a model hung from them being what is seen, and a decal is drawn with what holds it, so there it never
+  shows. *Measured* (the `doors` probe, 244 installed maps): of 3,553 `func_door`s 1,994 are `kRenderNone` and 557 have no
+  face, 1,002 are drawn. Ours drew a door's bullet holes and sprays whether or not the door was; it asks now
+  (`SolidBrush.Drawn`), and a face of `SURF_NODRAW` shows none either. A door's render mode picks its decal
+  (`DamageDecal`, baseentity_shared.cpp:708-722). **And a pair of doors sliding apart left their decals behind**: whether any
+  had moved was asked of the sum of their origins, which stands still. *Interpolated:* that last, from no pass drawing such a face. *Not looked at.*
 
 ## B976 — an additive material with alpha in its texture adds all of itself (2026-12-22) — OPEN
 

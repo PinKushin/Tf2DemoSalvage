@@ -34,7 +34,7 @@ public sealed class DecalEffects(ILogger render)
     private int _version;
 
     /// <summary>The summed origins of the doors carrying decals when the mesh was last built.</summary>
-    private Vector4 _doorsAt;
+    private int _doorsAt;
 
     private readonly List<PlacedDecal> _placed = [];
     private readonly List<WorldVertex> _vertices = [];
@@ -117,20 +117,23 @@ public sealed class DecalEffects(ILogger render)
         device.UploadShotDecals(_vertices, _batches, _entityBatches);
     }
 
-    /// <summary>The origins of the drawn doors the mesh's decals ride, summed, and how many decals that is.</summary>
-    private Vector4 DoorsAt(SolidBrushEntities doors)
+    /// <summary>
+    /// Where each drawn door a decal of the mesh rides stands, as one number. **Of each door by itself**: their origins summed said
+    /// nothing moved when a pair slid apart, one as far as the other.
+    /// </summary>
+    private int DoorsAt(SolidBrushEntities doors)
     {
-        Vector4 sum = Vector4.Zero;
+        HashCode at = default;
 
         foreach (PlacedDecal placed in _placed)
         {
             if (placed.Entity >= 0 && doors.Of(placed.Entity) is { Drawn: true } door)
             {
-                sum += new Vector4(door.Origin, 1f);
+                at.Add((door.Entity, door.Origin));
             }
         }
 
-        return sum;
+        return at.ToHashCode();
     }
 
     /// <summary>Once a map: how many models hold decals, and why hits placed none — the control that a missing one was refused.</summary>

@@ -920,7 +920,8 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
         // did not skip, and with an end 8 past the bullet's (`fx_impact.cpp:107-156`).
         Vector3 end = new(impact.Origin.X, impact.Origin.Y, impact.Origin.Z);
         bool given = !struck.Conditions.IsInvulnerable ||
-            frame.At.Impacts.ForEntity(impact.SurfaceProp, impact.DamageType, 0, draw, frame.Bloodless) is not null;
+            frame.At.Impacts.ForEntity(
+                impact.SurfaceProp, impact.DamageType, frame.List.Get(impact.Entity)?.RenderMode ?? RenderModes.Normal, draw, frame.Bloodless) is not null;
 
         if (Gate(frame.Host, struck, ray.Start, end + (Vector3.Normalize(end - ray.Start) * RicochetBack), impact.Tick, given) is { } gated)
         {

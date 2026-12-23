@@ -254,30 +254,75 @@ public sealed class DecalEffectsTests
         DecalMap hidden = Map with { Faces = wall with { Faces = [.. wall.Faces.Select(static face => face! with { Flags = SurfaceProperties.NoDraw })] } };
         FakeDecalUpload device = new();
 
+        new DecalEffects(new RecordingLogger()).Step(ClientDecals.Of(host), Map, device);
         new DecalEffects(new RecordingLogger()).Step(ClientDecals.Of(host), hidden, device);
 
-        device.Uploads.ShouldHaveSingleItem().Vertices.ShouldBeEmpty();
+        device.Uploads.Select(static one => one.Vertices.Length).ShouldBe([6, 0], "the control first: the same decal on the same face, drawn");
+    }
+
+    /// <remarks>`m_clrRender`'s alpha, its high byte: nothing under any mode but the normal, which draws whatever it says.</remarks>
+    [TestCase(RenderModes.Normal, 0x00FFFFFF, 1)]
+    [TestCase(RenderModes.TransTexture, 0x00FFFFFF, 0)]
+    [TestCase(RenderModes.TransTexture, 0x01FFFFFF, 1)]
+    public void Step_ADoorOfNoAlpha_DrawsNoDecalOfItsUnlessNormal(int mode, int color, int runs)
+    {
+        using DemoHost host = Played([20]);
+        WorldDecals pool = ClientDecals.Of(host).ShouldNotBeNull().World.ShouldNotBeNull();
+        pool.Shoot(Decals().Materials.Resolve(SyntheticEffects.DecalName).ShouldNotBeNull(), new Vector3(0f, 300f, 300f), 0, Door);
+        FakeDecalUpload device = new();
+
+        new DecalEffects(new RecordingLogger()).Step(
+            ClientDecals.Of(host), Map with { Doors = DoorAt(0f, ("m_nRenderMode", mode), ("m_clrRender", color)) }, device);
+
+        device.Uploads.ShouldHaveSingleItem().EntityBatches.Length.ShouldBe(runs);
+    }
+
+    /// <remarks>A pair of doors slides apart, one as far as the other: their origins' sum stands still and both their decals move.</remarks>
+    [Test]
+    public void Step_APairOfDoorsSlidingApart_UploadsBothWhereTheyStand()
+    {
+        using DemoHost host = Played([20]);
+        WorldDecals pool = ClientDecals.Of(host).ShouldNotBeNull().World.ShouldNotBeNull();
+        DecalMaterial hole = Decals().Materials.Resolve(SyntheticEffects.DecalName).ShouldNotBeNull();
+        pool.Shoot(hole, new Vector3(0f, 200f, 300f), 0, Door);
+        pool.Shoot(hole, new Vector3(0f, 400f, 300f), 0, Door + 1);
+        DecalEffects decals = new(new RecordingLogger());
+        FakeDecalUpload device = new();
+
+        foreach (float height in new[] { 0f, 40f })
+        {
+            decals.Step(ClientDecals.Of(host), Map with { Doors = DoorsAt((Door, height, []), (Door + 1, -height, [])) }, device);
+        }
+
+        device.Uploads.Select(static one => one.Vertices.Skip(one.EntityBatches[0].FirstVertex).Chunk(6)
+            .Select(static each => MathF.Round(each.Average(static at => at.Depth))).ToArray()).ShouldBe([[300f, 300f], [340f, 260f]]);
     }
 
     private static DecodedProperty Entity(string name, int value) => new(
         0, new FlatProperty(new SendProperty(SendPropType.Int, name, 0, string.Empty, 0f, 0f, 32, 0), "DT_BaseEntity", null), PropertyValue.FromInt(value));
 
-    private static SolidBrushEntities DoorAt(float height, params (string Name, int Value)[] more)
+    private static SolidBrushEntities DoorAt(float height, params (string Name, int Value)[] more) => DoorsAt((Door, height, more));
+
+    private static SolidBrushEntities DoorsAt(params (int Entity, float Height, (string Name, int Value)[] More)[] doors)
     {
         EntityStateTable table = new(EntityBaselines.None);
         table.SetClassName(1, "CBaseDoor");
-        table.Apply(new DecodedEntity(
-            Door,
-            1,
-            Door,
-            EntityUpdateType.Enter,
-            [
-                new DecodedProperty(
-                    0,
-                    new FlatProperty(new SendProperty(SendPropType.Vector, "m_vecOrigin", 0, string.Empty, 0f, 0f, 32, 0), "DT_BaseEntity", null),
-                    PropertyValue.FromVector(0f, 0f, height)),
-                .. more.Select(static one => Entity(one.Name, one.Value)),
-            ]));
+
+        foreach ((int entity, float height, (string Name, int Value)[] more) in doors)
+        {
+            table.Apply(new DecodedEntity(
+                entity,
+                1,
+                entity,
+                EntityUpdateType.Enter,
+                [
+                    new DecodedProperty(
+                        0,
+                        new FlatProperty(new SendProperty(SendPropType.Vector, "m_vecOrigin", 0, string.Empty, 0f, 0f, 32, 0), "DT_BaseEntity", null),
+                        PropertyValue.FromVector(0f, 0f, height)),
+                    .. more.Select(static one => Entity(one.Name, one.Value)),
+                ]));
+        }
 
         return SolidBrushEntities.From(
             table, static _ => "*1", [new BspModel(default, default, default, 0, 0, 0), new BspModel(default, default, default, 7, 0, 0)]);

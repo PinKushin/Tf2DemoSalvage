@@ -20,6 +20,9 @@ public readonly record struct SolidBrush(int HeadNode, Vector3 Origin, int Entit
     /// an unseen brush that stops what meets it, with a model of a door hung from it.
     /// </summary>
     public bool Drawn { get; init; } = true;
+
+    /// <summary>`m_nRenderMode`, which `DamageDecal` picks its decal by.</summary>
+    public int RenderMode { get; init; }
 }
 
 /// <summary>The brush entities a trace can meet, where each stands now on the client.</summary>
@@ -68,9 +71,15 @@ public sealed class SolidBrushEntities
         {
             if (modelOf(door.EntityIndex) is { } path && HeadNode(path, models) is { } head && door.Origin() is { } at)
             {
+                int mode = door.RenderMode() ?? RenderModes.Normal;
+
                 standing.Add(new SolidBrush(head, new Vector3(at.X, at.Y, at.Z), door.EntityIndex)
                 {
-                    Drawn = door.IsDrawn && door.RenderMode() != RenderModes.None,
+                    RenderMode = mode,
+
+                    // And one whose blend is nothing is skipped (`clientleafsystem.cpp:1630`), which `kRenderNormal`'s never is
+                    // (`ComputeFxBlend`). *Not carried:* a blend that `m_nRenderFX` or a fade distance takes to nothing.
+                    Drawn = door.IsDrawn && mode != RenderModes.None && (mode == RenderModes.Normal || door.RenderAlpha() != 0),
                 });
             }
         }

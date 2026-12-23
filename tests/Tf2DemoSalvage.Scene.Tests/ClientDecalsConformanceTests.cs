@@ -804,8 +804,10 @@ public sealed class ClientDecalsConformanceTests
     /// `Impact` on a brush entity is `AddBrushModelDecal`: `R_DecalShoot` into the door's own model, from its head node and in
     /// its own frame, so the mark rides it. The door is the whole wall again, 50 units nearer and 20 to the side.
     /// </remarks>
-    [Test]
-    public void Frame_AClientBulletIntoADoor_DecalsItInItsOwnFrame()
+    [TestCase(RenderModes.Normal, 1)]
+    [TestCase(RenderModes.TransTexture, 1)]
+    [TestCase(RenderModes.TransAlpha, 0, TestName = "Frame_AClientBulletIntoADoorOfTransAlpha_LeavesNothing")]
+    public void Frame_AClientBulletIntoADoor_DecalsItInItsOwnFrame(int mode, int marks)
     {
         const int door = 60;
         BspModel whole = new(default, default, default, 0, 0, 0);
@@ -816,16 +818,31 @@ public sealed class ClientDecalsConformanceTests
             [
                 new SyntheticEffects.Placed(
                     door, SyntheticEffects.DoorClass,
-                    Values(("m_nModelIndex", Int(1)), ("m_vecOrigin", PropertyValue.FromVector(50f, 20f, 0f)))),
+                    Values(("m_nModelIndex", Int(1)), ("m_nRenderMode", Int(mode)), ("m_vecOrigin", PropertyValue.FromVector(50f, 20f, 0f)))),
             ],
             level: Level() with { BrushModels = [whole, whole] });
 
         List<PlacedDecal> placed = [];
-        DecalsOf(host).World.ShouldNotBeNull().Placed(placed);
-        PlacedDecal mark = placed.ShouldHaveSingleItem();
-        (mark.Entity, MathF.Round(mark.Polygon.Average(static at => at.Position.Y))).ShouldBe((door, 80f));
+        DecalsOf(host).World?.Placed(placed);
+        placed.Select(static mark => (mark.Entity, MathF.Round(mark.Polygon.Average(static at => at.Position.Y))))
+            .ShouldBe(Enumerable.Repeat((door, 80f), marks));
+        DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts.ShouldHaveSingleItem().Brush.ShouldNotBeNull("the control: the door stopped it");
     }
 
+    /// <remarks>
+    /// `Impact` calls `AddDecal` for a decal it has (`fx_impact.cpp:129-156`), and `DamageDecal` has none for a player of
+    /// `kRenderTransAlpha`: his übercharge sparks nothing. The test of one of no render mode is the control.
+    /// </remarks>
+    [Test]
+    public void Frame_AnImpactOnAnUberchargedPlayerOfTransAlpha_ThrowsNoRicochet()
+    {
+        using DemoHost host = Played(
+            [Impact(100)],
+            victim: Standing(
+                Victim, 0f, Blue, ("m_nPlayerCond", Int(1 << PlayerConditions.Invulnerable)), ("m_nRenderMode", Int(RenderModes.TransAlpha))));
+
+        host.Effects.Sparks.All.ShouldBeEmpty();
+    }
 
     [Test]
     public void Frame_AClientBulletIntoTheWall_DecalsTheWall()
