@@ -50642,10 +50642,12 @@ The same review found a held seek that a HUD reset replaced leaving the corpses 
 Found moving decals onto the demo player (group G, finding 118). None is a regression: the old replay had none of them.
 All *read* from the SDK.
 
-- **A building, or any other entity with a model, takes no decal.** `C_BaseEntity::AddDecal` → `AddStudioDecal`
-  (c_baseentity.cpp:3640) serves every studio model; ours serves players and static props. A building drops its decals when
-  healed to full (c_baseobject.cpp:252). The client's own bullets also pass through every entity that is not a player or a
-  brush, so half of this is the trace.
+- **BUILT 2026-12-22: a building, or any other solid entity with a model, stops a bullet and takes its decal**
+  (`BulletSolids`, `ClientDecals.ShootSolid`), its bone's material giving the sparks and the sound; a building drops its
+  decals when healed to full. **Observed** on cp_process_f12 at tick 25846: holes and metal sparks on a sentry that had
+  neither, the wall behind bare. `solidhits` counts 22 of 5,404 bullets to tick 40000, ten on sentries and twelve on stickies.
+  *Interpolated:* a `SOLID_VPHYSICS` entity's decal is cast down the shot, not into the struck face. **Found with it:** in Mann
+  vs. Machine a teammate stops a bullet too; the filter that seems to pass him passes only revive markers and shields.
   **What the client's bullet meets, read 2026-12-22** (engine.dll of the September build, disassembled; SDK):
   - *Which entities.* `CTraceFilterSimple( shooter, COLLISION_GROUP_NONE )` (util_shared.cpp:288-314): all that are solid but
     the shooter and what he owns or is owned by (:212-235), `COLLISION_GROUP_DEBRIS` (baseentity_shared.cpp:619-627), and the
@@ -50660,8 +50662,8 @@ All *read* from the SDK.
   - *Then* `UTIL_ImpactTrace` for one not on the shooter's team (tf_player_shared.cpp:10524), so `ImpactCallback` gives it a
     decal, the material's effect and the impact sound. Ours gives all three to the wall behind.
 - **A decal event on such an entity or on a static prop is dropped**, and so is a player's spray (`C_TEPlayerDecal`).
-- **An invulnerable player plays the `Ricochet` effect** where a bullet would have marked him (`C_TFPlayer::AddDecal`,
-  c_tf_player.cpp:7883-7927). Ours refuses the decal and draws nothing.
+- **BUILT 2026-12-22: an invulnerable player throws a `Ricochet`** where a bullet would have marked him
+  (`C_TFPlayer::AddDecal`, c_tf_player.cpp:7883-7927), and it and `CTEArmorRicochet` now sound. Tested, not looked at.
 - **A corpse fading under `cl_ragdoll_forcefade` drops its decals** (c_tf_player.cpp:1540). Not ported; the default is off.
 
 ## B971 — particle operators that read their `.pcf` where the engine reads what `InitParams` made of it (2026-12-22) — OPEN
