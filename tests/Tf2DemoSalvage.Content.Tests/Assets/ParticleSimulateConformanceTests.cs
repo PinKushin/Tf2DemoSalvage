@@ -154,7 +154,7 @@ public sealed class ParticleSimulateConformanceTests
     [Test]
     public void Step_ATracerOnTheFirstCall_ScalesByTheTwentiethNotTheStep()
     {
-        ParticleEffect effect = new(Launched("move particles between 2 control points", startTime: 0d));
+        ParticleEffect effect = new(Launched("Move Particles Between 2 Control Points", startTime: 0d));
 
         effect.SetControlPoint(1, Oriented(new Vector3(1000f, 0f, 0f)));
         effect.Step(Oriented(Vector3.Zero), 1f / 66f);

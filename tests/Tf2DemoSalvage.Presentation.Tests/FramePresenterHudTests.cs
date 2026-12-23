@@ -137,17 +137,29 @@ public sealed class FramePresenterHudTests
         /// <summary>Whether the frames the window hands over are played ones, covering a tick of demo time; false is paused.</summary>
         public bool PlaysFrames { get; set; }
 
+        /// <summary>Every moment <see cref="Play"/>'s frames showed, in order.</summary>
+        public List<double> Shown { get; } = [];
+
+        /// <summary>Whether a frame's HUD is to be exact: false while reverse play runs under D276's default.</summary>
+        public bool HudExact { get; set; } = true;
+
+        /// <summary>The start of a host frame at the moment shown: what a seek under way, or a HUD owed, does in it.</summary>
+        /// <param name="shown">The moment the frame before showed.</param>
+        /// <returns>Whether it took the frame.</returns>
+        public bool Begin(double shown) => Frames.StepSkip(Frame(shown));
+
         /// <summary>Whether the viewer itself is paused (D279): false by default.</summary>
         public bool ViewerPaused { get; set; }
 
         /// <summary>A played frame at a tick, the transport not jumping: one frame of a playthrough.</summary>
         /// <param name="tick">The tick.</param>
-        public void Play(int tick) => Frames.ShowMoment(
+        public void Play(double tick) => Frames.ShowMoment(
             Frame(tick),
             tick,
             null,
             shown =>
             {
+                Shown.Add(shown);
                 Moments.Show(shown, new MomentView(CurrentTick: (int)shown, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f) { Playing = PlaysFrames });
                 return Frame(shown);
             },
@@ -261,7 +273,7 @@ public sealed class FramePresenterHudTests
         private readonly ItemSchema? _items;
 
         private ViewFrame Frame(double shown) =>
-            new(Demo, null, null, (int)shown, shown, PlaysFrames, false, null, 1280, 720, 0.016f, PlaysFrames ? _timeline.IntervalPerTick : 0d, true, true, true) { ViewerPaused = ViewerPaused, TransportPaused = !PlaysFrames };
+            new(Demo, null, null, (int)shown, shown, PlaysFrames, false, null, 1280, 720, 0.016f, PlaysFrames ? _timeline.IntervalPerTick : 0d, true, true, true) { ViewerPaused = ViewerPaused, TransportPaused = !PlaysFrames, HudExact = HudExact };
     }
 
     /// <remarks>
@@ -844,6 +856,82 @@ public sealed class FramePresenterHudTests
         mostInAFrame.ShouldBeLessThanOrEqualTo(FramePresenter.RewindTicksPerFrame);
         // The last frame's overlay, after its landing, asks at the target once more.
         spread.Asked.ShouldBe([.. once.Asked, target]);
+    }
+
+    /// <remarks>
+    /// **An opening seek near the demo's start waits for the HUD too** (B966): its HUD reach begins at the demo's first tick, so
+    /// the ticks before its scene window are none, and unwaited its first batch was heard by nobody and reached the HUD as one
+    /// frame's. The second case is short enough that it landed in the call that began it, and waits now.
+    /// </remarks>
+    /// <param name="ahead">How far past the first tick the seek lands.</param>
+    [TestCase(100)]
+    [TestCase(5)]
+    public void StepSkip_AnOpeningSeekNearTheStartBeforeTheHud_HearsEveryTick(int ahead)
+    {
+        int target = Timeline.FirstTick + ahead;
+        Window window = new(hud: SchemeHud()) { PlaysFrames = true };
+
+        window.Frames.SkipsAcrossFrames = true;
+        window.Seek(target, showsMoments: true);
+
+        while (window.Frames.Skipping)
+        {
+            window.Step(0.016f, () => window.Overlay(target));
+        }
+
+        window.Overlay(target);
+
+        window.Asked.Distinct().ShouldBe(Enumerable.Range(Timeline.FirstTick, ahead + 1));
+        window.Frames.HudPreRolls.ShouldBe(1, "heard by the seek's own walk, not by a second one the overlay ran");
+    }
+
+    /// <remarks>
+    /// **The frame after reverse play is the exact moment, shown before the frame is posed** (B966): the HUD it owes was run by the
+    /// overlay, after the camera and the pose, and landed on the overlay's whole tick, so that frame's scene was a whole tick's
+    /// and had no pose. It is owed at the frame's start, whichever way reverse stopped.
+    /// </remarks>
+    [Test]
+    public void StepSkip_AfterReversePlayStopsAtAFraction_LandsTheHudOnTheFraction()
+    {
+        int target = Timeline.FirstTick + 800;
+        Window window = new(hud: SchemeHud()) { PlaysFrames = true };
+
+        window.Play(target + 1);
+        window.Overlay(target + 1);
+        window.HudExact = false;
+        window.Play(target + 0.5d);
+        window.Overlay(target, reversing: true);
+        window.Begin(target + 0.5d).ShouldBeFalse("the control: nothing is owed while reverse play runs");
+        window.HudExact = true;
+
+        int preRolls = window.Frames.HudPreRolls;
+
+        window.Begin(target + 0.5d).ShouldBeTrue();
+        window.Shown[^1].ShouldBe(target + 0.5d);
+        window.Overlay(target);
+
+        window.Shown[^1].ShouldBe(target + 0.5d, "the overlay shows nothing again");
+        window.Frames.HudPreRolls.ShouldBe(preRolls + 1);
+        window.Begin(target + 0.5d).ShouldBeFalse("once");
+    }
+
+    /// <summary>A step back whose HUD is to be exact lands on its own fraction, not on the overlay's whole tick (B966).</summary>
+    [Test]
+    public void ShowMoment_AStepBackWithAnExactHud_LandsOnTheFraction()
+    {
+        int target = Timeline.FirstTick + 800;
+        Window window = new(hud: SchemeHud()) { PlaysFrames = true };
+
+        window.Play(target + 1);
+        window.Overlay(target + 1);
+
+        int preRolls = window.Frames.HudPreRolls;
+
+        window.Play(target + 0.5d);
+        window.Overlay(target, reversing: true, AlwaysExact.Instance);
+
+        window.Shown[^1].ShouldBe(target + 0.5d);
+        window.Frames.HudPreRolls.ShouldBe(preRolls + 1);
     }
 
     /// <summary>

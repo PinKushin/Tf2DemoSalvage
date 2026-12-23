@@ -50,9 +50,10 @@ public static class PathConstraint
     /// <param name="parameters">The constraint (or initializer) declaring the path.</param>
     /// <param name="points">The effect's control points by number; a missing one is the origin.</param>
     /// <param name="seed">The collection's <c>m_nRandomSeed</c>, where a random bulge's three draws start.</param>
+    /// <param name="bulgeNamed">The bulge's attribute: the constraint's "random bulge", or the initializer's "bulge" (B971).</param>
     /// <returns>The three points.</returns>
     public static (Vector3 Start, Vector3 Mid, Vector3 End) PathValues(
-        ParticleFunction parameters, IReadOnlyList<ParticleControlPoint> points, int seed)
+        ParticleFunction parameters, IReadOnlyList<ParticleControlPoint> points, int seed, string bulgeNamed = "random bulge")
     {
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(points);
@@ -60,7 +61,7 @@ public static class PathConstraint
         int startNumber = (int)parameters.Number("start control point number", 0d);
         int endNumber = (int)parameters.Number("end control point number", 0d);
         int bulgeControl = (int)parameters.Number("bulge control 0=random 1=orientation of start pnt 2=orientation of end point", 0d);
-        float bulge = (float)parameters.Number("random bulge", 0d);
+        float bulge = (float)parameters.Number(bulgeNamed, 0d);
         float midPoint = (float)parameters.Number("mid point position", 0.5d);
 
         ParticleControlPoint first = Point(points, startNumber);
@@ -172,5 +173,5 @@ public static class PathConstraint
     }
 
     private static ParticleControlPoint Point(IReadOnlyList<ParticleControlPoint> points, int number) =>
-        number >= 0 && number < points.Count ? points[number] : ParticleControlPoint.Unset;
+        Math.Max(number, 0) < points.Count ? points[Math.Max(number, 0)] : ParticleControlPoint.Unset;
 }

@@ -50623,10 +50623,12 @@ the demo.
 **Why no suite saw it.** Every record test states its own end tick, and no component test runs the walk's corpses into a
 record. `RecordedCorpses_ACorpseThereWhenTheDemoStops_EndsWithTheDemo` does, and was red at 2,147,483,647.
 
-## B966 — two HUD pre-roll edges where a seek's HUD is not the playthrough's (2026-12-21) — OPEN
+## B966 — two HUD pre-roll edges where a seek's HUD is not the playthrough's (2026-12-21) — FIXED (branch `fix/b966-hud-preroll`)
 
 Found by Fable's review of group G. Both are D270 divergences of the HUD only, each for at most a few ticks or one frame.
-*Read from our code, not measured.*
+Both were reproduced by a test before the fix. The first edge now waits for the HUD as a longer opening seek does. The second
+now runs at the frame's start, before the camera and the pose, and lands on the moment shown; so does each step back under
+`demo_reverse_hud_exact`, which had the same fault on every frame. What was wrong:
 
 - **An opening seek near the demo's start, before the HUD exists.** The HUD's wait frame needs `First < WindowFirst`
   (`FramePresenter.Seek.cs`, the batch loop). A `--tick` target less than 133 ticks after the first tick leaves the first
@@ -50694,6 +50696,27 @@ All *read* from the SDK.
   (`DamageDecal`, baseentity_shared.cpp:708-722). **And a pair of doors sliding apart left their decals behind**: whether any
   had moved was asked of the sum of their origins, which stands still. *Interpolated:* the
   `SURF_NODRAW` face, from no pass drawing one. *Not looked at.*
+
+## B984 — thirty-odd particle functions TF2's systems use are not built (2026-12-23) — OPEN
+
+Counted while closing B971 (`particles functions`, 9,743 systems): what the files name and nothing here runs, by uses. No entry
+said so; `ParticleOperators` said the tail was *"for unusual hats"*, which the counts deny.
+
+- **Where particles are born**: `Position From Parent Particles` 1,550 or so, `Position Within Box Random` 224, `Position Along Path
+  Sequential` 89, `Position Modify Warp Random` 12. A system missing one bursts from its control point's center.
+- **How they start moving**: `Velocity Random` 1,355 (its `InitParams` puts the two speeds in order), `Velocity Noise` 800,
+  `Velocity Inherit from Control Point` 111. A system missing one stands still.
+- **What moves them**: the forces, whose array was not even read: `Pull towards control point` 654, `random force` 646, `twist around
+  axis` 512; then `Movement Rotate Particle Around Axis` 1,310, `Movement Max Velocity` 247, `Movement Dampen Relative to Control
+  Point` 51.
+- **How they turn**: `Rotation Yaw Flip Random` 1,963, `Rotation Yaw Random` 641, `Rotation Basic` 640 with `Rotation Speed Random`
+  136, `Rotation Orient Relative to CP` 175, `Rotation Spin Yaw` 47.
+- **What else changes them**: `Oscillate Vector` 875, `Remap Control Point to Vector` 147, the remaps by distance, noise and speed.
+- **What stops them**: `Collision via traces` 351, `Constrain distance to control point` 260, `Prevent passing through a plane` 18.
+- **What sets a control point**: `Set child control points from particle positions` 703; before the emitters run, `Set Control Point
+  Positions` 292, `Set Control Point To Player` 56, `Remap CP Speed to CP` 18, `Set Control Point To Particles' Center` 12.
+- **`emit noise`** 138, `emit_continuously`'s rate by the control points or the parent's particles, and `Color Random`'s tint by the
+  light at a control point, 92.
 
 ## B983 — a corpse on the ground parts from the DLL's (2026-12-23) — OPEN
 
@@ -50840,7 +50863,13 @@ Found by B964's review: `PlayerProps` built every player's pose with a scale of 
 Machine giant (1.75) or a shrunk player was drawn, and struck, as a man of the usual size. The pose takes his scale, and a
 bullet's boxes about him do (`collisionproperty.cpp:713-725`, `:1204-1215`). *Not looked at*: no demo here holds a giant.
 
-## B971 — particle operators that read their `.pcf` where the engine reads what `InitParams` made of it (2026-12-22) — OPEN
+## B971 — particle operators that read their `.pcf` where the engine reads what `InitParams` made of it (2026-12-22) — FIXED (branch `fix/b966-hud-preroll`)
+
+**What the look found was worse than what was filed**: the two commonest fades in the game read parameter names no file states, so
+every such particle faded over its whole life, from full strength. Finding 58, *Two fades read names no file states*. Closed
+with it: the clamps, the bias of 0, the defaults, old and differently cased names, a function's own window, the definition's own
+color. No shipped system reaches the clamps (*measured*: the largest control point named is 11). `Velocity Random` is not built at
+all, which is B984's. As filed:
 
 B970's kind, looked for in every `InitParams` of `particles.lib` with a branch in it (41 of them, disassembled or listed by
 their compares). Ported with B970: the burst, the continuous emitter's negative duration, `Alpha Fade and Decay`'s windows put

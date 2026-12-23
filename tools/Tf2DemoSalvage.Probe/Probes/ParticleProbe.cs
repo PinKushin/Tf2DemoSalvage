@@ -69,6 +69,64 @@ public sealed class ParticleProbe : IProbe
         }
     }
 
+    /// <summary>`particles functions`: every function with its uses; with a name, or `*` for all, each parameter it states, how often, and its commonest values.</summary>
+    private static void PrintFunctions(TextWriter output, GameArchives store, string? named)
+    {
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        List<(string Kind, ParticleFunction Function)> all = [];
+
+        foreach (string path in ParticleManifest.Files(store.Read))
+        {
+            foreach ((string one, ParticleSystem system) in
+                store.Read(path) is { Length: > 0 } raw ? ParticleSystems.Read(raw) : new Dictionary<string, ParticleSystem>())
+            {
+                if (!seen.Add(one))
+                {
+                    continue;
+                }
+
+                all.AddRange(system.Emitters.Select(static function => ("emitter", function)));
+                all.AddRange(system.Initializers.Select(static function => ("initializer", function)));
+                all.AddRange(system.Operators.Select(static function => ("operator", function)));
+                all.AddRange(system.Forces.Select(static function => ("force", function)));
+                all.AddRange(system.Constraints.Select(static function => ("constraint", function)));
+                all.AddRange(system.Renderers.Select(static function => ("renderer", function)));
+            }
+        }
+
+        output.WriteLine($"  {seen.Count} systems, {all.Count} functions");
+
+        foreach (IGrouping<(string Kind, string Function), ParticleFunction> uses in all
+            .GroupBy(static one => (one.Kind, one.Function.Function), static one => one.Function)
+            .Where(group => named is null or "*" || string.Equals(group.Key.Function, named, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(static group => group.Key.Kind, StringComparer.Ordinal).ThenByDescending(static group => group.Count()))
+        {
+            output.WriteLine($"  {uses.Count(),5} {uses.Key.Kind} {uses.Key.Function}");
+
+            if (named is null)
+            {
+                continue;
+            }
+
+            foreach (IGrouping<string, DmxValue> stated in uses
+                .SelectMany(static function => function.Parameters)
+                .Where(static one => one.Key is not ("functionName" or "name") && one.Value.Elements is null)
+                .GroupBy(static one => one.Key, static one => one.Value, StringComparer.Ordinal)
+                .OrderBy(static group => group.Key, StringComparer.Ordinal))
+            {
+                IEnumerable<string> commonest = stated
+                    .GroupBy(static value => value.Type is DmxAttributeType.Real or DmxAttributeType.Whole or DmxAttributeType.Boolean
+                        ? value.Number.ToString("0.####", CultureInfo.InvariantCulture)
+                        : value.Vector.ToString("0.##", CultureInfo.InvariantCulture))
+                    .OrderByDescending(static group => group.Count())
+                    .Take(7)
+                    .Select(static group => $"{group.Key} x{group.Count()}");
+
+                output.WriteLine($"        {stated.Count(),5} '{stated.Key}': {string.Join(", ", commonest)}");
+            }
+        }
+    }
+
     /// <summary>Every scalar, vector or text attribute, sorted; element arrays are skipped.</summary>
     private static void PrintParameters(TextWriter output, IReadOnlyDictionary<string, DmxValue> parameters, string indent)
     {
@@ -233,6 +291,14 @@ public sealed class ParticleProbe : IProbe
             return;
         }
 
+        // **Every function the manifest's systems use, and what each states** (B971): a name an operator reads and no file states
+        // is a name misread, which no unit test that writes the same name can see.
+        if (filter.Equals("functions", StringComparison.OrdinalIgnoreCase))
+        {
+            PrintFunctions(output, GameArchives.Open(game), arguments.Count > 1 ? arguments[1] : null);
+            return;
+        }
+
         // **Which bursts state no per-frame cap, by its −1** (B970): each made nothing while −1 was read as a cap.
         if (filter.Equals("uncapped", StringComparison.OrdinalIgnoreCase))
         {
@@ -298,7 +364,6 @@ public sealed class ParticleProbe : IProbe
             int implemented = 0;
             int unimplemented = 0;
             int noneThatMake = 0;
-            int unread = 0;
             List<string>? makers = null;
             Dictionary<string, int> makerOperators = new(StringComparer.Ordinal);
             Dictionary<string, int> uses = new(StringComparer.Ordinal);
@@ -328,11 +393,6 @@ public sealed class ParticleProbe : IProbe
                         noneThatMake++;
                         (makers ??= []).Add(system.Name);
 
-                        if (system.Operators.Any(one => ParticleEffect.NotInTheSdkLibrary.Contains(one.Function)))
-                        {
-                            unread++;
-                        }
-
                         foreach (string one in system.Operators.Select(function => function.Function))
                         {
                             makerOperators[one] = makerOperators.GetValueOrDefault(one) + 1;
@@ -352,8 +412,7 @@ public sealed class ParticleProbe : IProbe
             output.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
                 $"  {loaded.Count} systems: {none} declare no killer, {implemented} an implemented one, " +
-                $"{unimplemented} only unimplemented ones; of the {none}, {noneThatMake} make particles, " +
-                $"{unread} of those declaring an operator the SDK library does not define (kept on the stand-in reap)"));
+                $"{unimplemented} only unimplemented ones; of the {none}, {noneThatMake} make particles"));
 
             output.WriteLine($"    e.g. {string.Join(", ", (makers ?? []).Order(StringComparer.Ordinal).Take(25))}");
 

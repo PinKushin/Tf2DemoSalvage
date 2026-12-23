@@ -613,6 +613,31 @@ control points and stores every vector — position, previous position, forward,
 port filled an unset point with the identity basis, a fallback written for callers without angles, so an initializer
 rotating by an unset point's frame moved its particle along the world's axes where the engine moves it nowhere (B496).
 
+## Two fades read names no file states (B971)
+
+Looking for one thing found another. B971 was filed for parameters that `InitParams` changes before they are used. To see which
+shipped systems reach any of them, the unpack tables were dumped (`DmxElementUnpackInit<…>` in each object: name, default, type,
+offset) beside a census of what the manifest's 9,743 systems state (`particles functions "*"`). *Read from the binary* on one
+side, *measured on the shipped files* on the other, and they agree with each other to the letter. We did not agree with either:
+
+- **`fade_out_time_max` and `fade_in_time_max` do not exist.** They are `fade out time max` and `fade in time max`, with spaces, where
+  `Alpha Fade and Decay` beside them has underscores. The two commonest fades in the game, 4,348 and 4,075 uses, ran on their
+  defaults: every fade out lasted the particle's whole life, and each set the alpha from 1 and not from the particle's own.
+- **Why five months of tests passed**: the unit test wrote the same wrong name. It proved the operator reads what the test
+  writes. The two were labelled *interpolated* the whole time, and the label was about the arithmetic, so nobody asked the name.
+- **Names are matched without case, and old ones are renamed** (`ParseOperators`, `s_RemapOperatorNameTable`, 54 pairs). `lifetime from
+  sequence` in 125 systems and `Remap Initial Scalar` in 153 did nothing here for a capital letter. The eleven names this project
+  had listed as *"in TF2's client and not in the SDK's library"* are old names in that table; the search had been in one object
+  of the library and the table is in another.
+- **A definition's own `color` paints blue with its green** (`CParticleCollection::Init`: byte `+0x1e9` stored at `+0x130` and `+0x140`).
+  We ignored the attribute, with `rotation` and `sequence_number`.
+- **Every function has a window** (`operator start fadein` and four more), which answers two of the items below. A shut operator does
+  not run and does not count: each one that runs moves the next one's random entry 17 on.
+- **Absent means the table's default**, which for a maximum is a number and not its minimum. No shipped system leaves one out.
+
+*Not checked*: TF2's own `client.dll` for these routines. The library is the SDK's; `color cp override`, stated by 914 functions, is in
+the files and not in the library, so the client's is newer in at least that.
+
 ## What is not established
 
 - **How a stop matches layered static sounds** — B416. The layering itself is settled below.
@@ -628,9 +653,7 @@ rotating by an unset point's frame moved its particle along the world's axes whe
   Every explosion child declares proxy control point −1, which should mean "off" — *interpolated*, not read.
 - ~~Whether `m_nRandomSeed` is fixed or varies per effect instance~~ — **answered 2026-10-04**, below: it varies, a
   pointer plus a clock (B469).
-- **Operator strength** — each operator's own fade in and out (`operator start fadein` and its siblings), which
-  scales what it does. Every explosion child declares zeros, which should mean full strength throughout;
-  *interpolated*, and nothing here evaluates it.
+- ~~Operator strength~~ — **read and applied** (B971), above.
 - **The debris chunks' size and tint.** They draw, and they dominate the picture in a way TF2's do not.
 - **Which `.pcf` the engine actually loads.** `ExplosionCore_` appears in five files —
   `explosion.pcf`, `explosion_high.pcf`, `explosion_dx90_slow.pcf`, `explosion_dx80.pcf` and `bigboom.pcf` — and

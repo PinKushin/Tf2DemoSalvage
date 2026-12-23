@@ -641,7 +641,7 @@ public sealed class ParticleInitializerConformanceTests
     /// <summary>`move particles between 2 control points`, ending at control point 1.</summary>
     private static ParticleFunction MoveBetween(double least, double most, double spread = 0d, double offset = 0d) =>
         new(
-            "move particles between 2 control points",
+            "Move Particles Between 2 Control Points",
             "tracer",
             new Dictionary<string, DmxValue>(System.StringComparer.Ordinal)
             {

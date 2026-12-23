@@ -2136,12 +2136,61 @@ public sealed class ViewerSessionTests
         rig.Session.ClientConVarsAt(last).ShouldBeNull("the next frame's ticks all come after the run");
     }
 
+    /// <remarks>**A pause is not a seek** (B966): the paused frame's HUD reads on from the played frame before it, and runs no pre-roll — but the one reverse play owes.</remarks>
+    /// <param name="autoexec">The watcher's autoexec.</param>
+    /// <param name="speed">The speed played at before the pause.</param>
+    /// <param name="owed">The pre-rolls the paused frames run.</param>
+    [TestCase("", 1f, 0)]
+    [TestCase("", -1f, 1)]
+    [TestCase("demo_reverse_hud_exact 1\n", -1f, 0)]
+    public async Task RenderFrame_APauseAfterPlaying_RunsOnlyTheHudPreRollOwed(string autoexec, float speed, int owed)
+    {
+        using Rig rig = BuildWithAutoexec(autoexec).WithDevice();
+        string scout = await WriteScoutDemo("pausehud-scout", 1000).ConfigureAwait(false);
+        string demo = await WriteDemoBesideTheMap("pausehud", await File.ReadAllBytesAsync(scout).ConfigureAwait(false), 1000).ConfigureAwait(false);
+
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Session.Presenter.FinishSkip();
+
+        for (int frame = 0; frame < 5; frame++)
+        {
+            Frame();
+            rig.Session.Presenter.FinishSkip();
+        }
+
+        rig.Transport.Scrub(500);
+        rig.Session.Presenter.FinishSkip();
+        rig.Transport.PressPlayPause(true);
+        rig.Transport.ChooseSpeed(speed);
+
+        for (int frame = 0; frame < 5; frame++)
+        {
+            Frame();
+        }
+
+        int preRolls = rig.Session.Presenter.Effects.HudPreRolls;
+
+        preRolls.ShouldBeGreaterThan(0, "the control: the session's overlays reach the HUD");
+        rig.Transport.PressPlayPause(false);
+        Frame();
+        Frame();
+
+        rig.Session.Presenter.Effects.HudPreRolls.ShouldBe(preRolls + owed);
+
+        void Frame()
+        {
+            rig.Session.RenderFrame();
+            rig.Transport.CurrentTick = rig.Transport.LastShownTick;
+            _ = rig.Session.BuildOverlay();
+        }
+    }
+
     /// <remarks>
     /// **The session's reverse play reaches the HUD's policy, and `demo_reverse_hud_exact` picks it** (D276, B876 fix 17): playing
     /// backwards through the real transport, three frames each a step back run no HUD pre-roll under the default and the
     /// first frame playing forwards again runs one; with `demo_reverse_hud_exact 1` in the autoexec each of the three runs one
-    /// and the forward frame none (nothing is owed). Stopped by playing forwards, not by a pause: a pause frame runs a pre-roll
-    /// of its own under either policy (measured here, not traced), which would hide the owed one. The controls: the frames
+    /// and the forward frame none (nothing is owed). Stopped by playing forwards; a pause is
+    /// `RenderFrame_APauseAfterPlaying_RunsOnlyTheHudPreRollOwed`'s. The controls: the frames
     /// stepped back, and the autoexec reached the watcher's store. Red with the overlay not told it is reversing, or the
     /// ConVar not read.
     /// </remarks>
@@ -4049,7 +4098,7 @@ public sealed class ViewerSessionTests
     /// pose carry a scrub to 700 across frames; a frame that ends with the seek still under way must not pose the moment (it
     /// showed the batch's last tick again, and its bone setup advanced a barrel, B878's setups and what the next checkpoint
     /// keeps), and the landing frame does. The controls: several frames were between batches, and the landing posed. Showing
-    /// the batch's last tick between batches again reddens it (3837 stopwatch ticks of simulation between batches).
+    /// the batch's last tick between batches again reddens it.
     /// </summary>
     [Test]
     public async Task RenderFrame_BetweenASeeksBatches_PosesNothing()
@@ -4060,9 +4109,9 @@ public sealed class ViewerSessionTests
         (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
         rig.Session.Presenter.FinishSkip();
 
-        long posed = 0;
+        int posed = 0;
         int between = 0;
-        long posedBetween = 0;
+        int posedBetween = 0;
 
         rig.Transport.Scrub(700);
         rig.Session.Presenter.Skipping.ShouldBeTrue("the control: the seek is under way across frames");
@@ -4072,16 +4121,16 @@ public sealed class ViewerSessionTests
         for (int frame = 0; frame < 1_000_000 && rig.Session.Presenter.Skipping; frame++)
         {
             // The frame's step, then its pose (`FrameSequence`: `Simulate`, then the camera stage's and `ProjectWorld`'s),
-            // the pose's simulation time carried out of the model set: zero when nothing was posed. Each a render frame, as
-            // `RenderFrame` opens one (`OnRenderStart`).
+            // the pose's simulations counted in the model set. They were timed, and the landing's one pose of an empty scene
+            // could take less than the clock's tick. Each a render frame, as `RenderFrame` opens one (`OnRenderStart`).
             rig.Session.Presenter.NextFrame();
             rig.Session.Simulate();
 
-            long before = rig.Session.Presenter.Models.SimulateTicks;
+            int before = rig.Session.Presenter.Models.Simulations;
 
             rig.Session.Presenter.PoseNow();
 
-            long spent = rig.Session.Presenter.Models.SimulateTicks - before;
+            int spent = rig.Session.Presenter.Models.Simulations - before;
 
             posed += spent;
 

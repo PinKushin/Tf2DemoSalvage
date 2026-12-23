@@ -360,18 +360,19 @@ public sealed partial class FramePresenter
     private int HudReachOf(DemoMoments demo) => WindowReach.HudTicks(_hudEvents.Settings, HudEventFeed.Interval(demo.IntervalPerTick));
 
     /// <summary>
-    /// **A reset frame no seek's pre-roll led to runs one first** (D275): the first overlay of a session whose opening seek
-    /// ran before the HUD existed, or a step back with no seek. It is a seek to the frame's own tick, run here to its landing:
+    /// **A reset frame no seek's pre-roll led to runs one first** (D275): a step back with no seek and the frame after reverse play,
+    /// both before the frame is posed (B966), or the first overlay of a session whose opening seek ran before the HUD existed. It
+    /// is a seek to the frame's own moment, run here to its landing:
     /// the one walk from the host's snapshot before the HUD's reach (D283 group G), whose every tick the HUD hears on the host
     /// standing on it, unpainted, so the frame reads on from the tick before as a seek's landing does.
     /// </summary>
-    internal void HudPreRollBefore(DemoMoments demo, int tick)
+    internal void HudPreRollBefore(DemoMoments demo, double tick)
     {
         bool finished = false;
 
         try
         {
-            BeginRebuild(demo, tick, tick);
+            BeginRebuild(demo, (int)tick, tick);
             FinishSkip();
             finished = true;
         }

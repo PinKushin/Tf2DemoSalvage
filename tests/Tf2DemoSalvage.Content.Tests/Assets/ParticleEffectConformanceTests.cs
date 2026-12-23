@@ -497,7 +497,7 @@ public sealed class ParticleEffectConformanceTests
                     }),
             ],
             [
-                new ParticleFunction("move particles between 2 control points", "move",
+                new ParticleFunction("Move Particles Between 2 Control Points", "move",
                     new Dictionary<string, DmxValue>(StringComparer.Ordinal)
                     {
                         ["minimum speed"] = new DmxValue(DmxAttributeType.Real, 5000d),

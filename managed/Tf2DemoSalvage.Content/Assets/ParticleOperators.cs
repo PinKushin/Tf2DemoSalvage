@@ -30,25 +30,11 @@ public interface IParticleOperator
 /// The operators this project implements, and what each one's behaviour is grounded in (B373).
 /// </summary>
 /// <remarks>
-/// **The ranking decided which ones exist here.** `particles operators` counted what TF2's 134
-/// `.pcf` files actually instantiate — 10,456 systems, 110 distinct operators — and the head of
-/// that distribution is what a rocket trail uses. Implementing the tail first would be building
-/// for unusual hats.
+/// **The ranking decided which ones exist here**, and what is missing is B984: `particles functions` counts every function the
+/// shipped systems use.
 ///
-/// **Evidence, stated per operator, because it is NOT uniform.** `src/particles/*.cpp` is absent
-/// from the SDK, so nothing here is transcribed from an implementation:
-///
-/// | grounding | which |
-/// |---|---|
-/// | **read-from-source** | the particle attributes themselves, and that movement is VERLET — `PREV_XYZ` is documented "for verlet integration" (`particles.h:68`) |
-/// | **read-from-data** | every parameter name and its declared value, out of the shipped `.pcf` files through this project's own reader |
-/// | **interpolated** | how a named parameter combines — that `lifetime_min`/`lifetime_max` bound a uniform draw, that a fade runs over the 0..1 life fraction |
-///
-/// **The interpolated half is not verified and must not be reported as parity.** It produces
-/// plausible motion from Valve's own numbers, which is worth having and is not the same claim. What
-/// would settle it is a capture of the same effect in TF2 beside ours
-/// (`docs/findings/24-reference-capture.md`), and until that exists this is a simulation of the
-/// declared parameters rather than a reproduction of the engine.
+/// **Each is read out of `particles.lib`**, which the SDK ships compiled with its symbols; each class says from which routine.
+/// Parameter names and defaults are its unpack tables' (`DmxElementUnpackInit`), checked against the files (B971).
 /// </remarks>
 public static class ParticleOperators
 {
@@ -173,10 +159,20 @@ public sealed class LifespanDecay : IParticleOperator
 /// <c>Alpha Fade Out Random</c> — takes alpha to zero over the end of a particle's life.
 /// </summary>
 /// <remarks>
-/// *Interpolated*, and the inference is named rather than hidden: the parameters are
-/// `fade_out_time_min` and `fade_out_time_max`, expressed as a FRACTION of the life rather than in
-/// seconds — which is why <see cref="ParticleStore.Through"/> exists. A particle fades from
-/// full alpha at `1 - fade` to zero at death.
+/// **`C_OP_FadeOut::InitParams` and `Operate`, read out of `particles.lib`** (`builtin_particle_ops.obj`, B971), the defaults from its
+/// unpack table:
+///
+/// <code>
+/// "fade out time min" .25, "fade out time max" .25, "fade out time exponent" 1, "proportional 0/1" 1, "ease in and out" 1, "fade bias" .5
+/// InitParams: a bias of 0 is ½;  both times 0 are FLT_EPSILON
+/// r = pow( rand[ seed + id + operator offset ], exponent ) · ( max − min ) + min       -- the same every frame
+/// life, t = proportional ? 1, age · rcp( lifetime ) : lifetime, age;   start = life − r
+/// if ( start &lt; t ):  s = clamp( ( t − start ) · rcp( life − start ) )
+///     ease:  alpha = max( 0, ( 0 − initial ) · ( 3s² − 2s³ ) + initial )      else:  alpha = ( 1 − bias( s ) ) · initial
+/// </code>
+///
+/// **It was carried from B373 as *interpolated* and read two names no file states**, `fade_out_time_max` with underscores, so its
+/// default stood for all 4,348 shipped uses: every one faded over its whole life, from 1 and not from the particle's own alpha.
 /// </remarks>
 public sealed class AlphaFadeOut : IParticleOperator
 {
@@ -191,27 +187,38 @@ public sealed class AlphaFadeOut : IParticleOperator
 
         _ = seconds;
 
-        // **The default is 1 and not 0**, because a fade operator carrying no time still fades:
-        // absent means "over the whole life", and zero would mean "never", which is the sentinel
-        // trap this codebase keeps meeting.
-        float over = (float)parameters.Number("fade_out_time_max", 1d);
+        float least = (float)parameters.Number("fade out time min", 0.25d);
+        float most = (float)parameters.Number("fade out time max", 0.25d);
+        int exponent = ParticleMath.Quarters((float)parameters.Number("fade out time exponent", 1d));
+        bool proportional = parameters.Number(ParticleMath.Proportional, 1d) != 0d;
+        bool ease = parameters.Number("ease in and out", 1d) != 0d;
+        float bias = ParticleMath.BiasParameter((float)parameters.Number("fade bias", 0.5d));
 
-        if (over <= 0f)
+        if (least == 0f && most == 0f)
         {
-            return;
+            (least, most) = (Tf2DemoSalvage.Core.ValveFloat.FltEpsilon, Tf2DemoSalvage.Core.ValveFloat.FltEpsilon);
         }
 
         for (int index = 0; index < particles.Count; index++)
         {
-            float through = particles.Through(index);
-            float from = 1f - over;
+            float time = (ParticleMath.Power(particles.OperatorDraw(index), exponent) * (most - least)) + least;
+            float life = proportional ? 1f : particles.Lifetime[index];
+            float age = particles.AgeOf(index);
+            float now = proportional ? AlphaFadeAndDecay.Reciprocal(particles.Lifetime[index]) * age : age;
+            float start = life - time;
 
-            if (through <= from)
+            // Outside the fade the alpha is not written: it keeps what the last write left.
+            if (!(start < now))
             {
                 continue;
             }
 
-            particles.Alpha[index] = Math.Clamp(1f - ((through - from) / over), 0f, 1f);
+            float through = (now - start) * AlphaFadeAndDecay.Reciprocal(life - start);
+            float born = particles.AlphaAtBirth[index];
+
+            particles.Alpha[index] = ease
+                ? MathF.Max(0f, (-born * AlphaFadeAndDecay.Smooth(through)) + born)
+                : (1f - ParticleMath.Bias(Math.Clamp(through, 0f, 1f), bias)) * born;
         }
     }
 }
@@ -220,8 +227,17 @@ public sealed class AlphaFadeOut : IParticleOperator
 /// <c>Alpha Fade In Random</c> — brings alpha up from zero over the start of a life.
 /// </summary>
 /// <remarks>
-/// *Interpolated*, the mirror of <see cref="AlphaFadeOut"/>: `fade_in_time_max` as a fraction of
-/// the life, alpha rising from zero at birth to full at that point.
+/// **`C_OP_FadeIn::Operate`, read out of `particles.lib`** (B971; it has no `InitParams`), the defaults from its unpack table:
+///
+/// <code>
+/// "fade in time min" .25, "fade in time max" .25, "fade in time exponent" 1, "proportional 0/1" 1, "fade in curve exponent" 0
+/// r = pow( rand[ seed + id + operator offset ], exponent ) · ( max − min ) + min
+/// t = proportional ? clamp( age · rcp( lifetime ) ) : age
+/// if ( t &lt; r ):  s = t · rcp( r )
+///     curve exponent 0:  alpha = ( 3s² − 2s³ ) · initial      else:  alpha = pow( min( 1, s ), curve exponent ) · initial
+/// </code>
+///
+/// It had <see cref="AlphaFadeOut"/>'s misread names, for all 4,075 shipped uses.
 /// </remarks>
 public sealed class AlphaFadeIn : IParticleOperator
 {
@@ -236,25 +252,52 @@ public sealed class AlphaFadeIn : IParticleOperator
 
         _ = seconds;
 
-        float over = (float)parameters.Number("fade_in_time_max", 0.25d);
+        float least = (float)parameters.Number("fade in time min", 0.25d);
+        float most = (float)parameters.Number("fade in time max", 0.25d);
+        int exponent = ParticleMath.Quarters((float)parameters.Number("fade in time exponent", 1d));
+        bool proportional = parameters.Number(ParticleMath.Proportional, 1d) != 0d;
 
-        if (over <= 0f)
-        {
-            return;
-        }
+        // `CVTSS2SI`, to the nearest quarter, where every other exponent is cut to one.
+        float curve = (float)parameters.Number("fade in curve exponent", 0d);
+        int curveQuarters = (int)MathF.Round(curve * 4f, MidpointRounding.ToEven);
 
         for (int index = 0; index < particles.Count; index++)
         {
-            float through = particles.Through(index);
+            float time = (ParticleMath.Power(particles.OperatorDraw(index), exponent) * (most - least)) + least;
+            float age = particles.AgeOf(index);
+            float now = proportional ? Math.Clamp(AlphaFadeAndDecay.Reciprocal(particles.Lifetime[index]) * age, 0f, 1f) : age;
 
-            if (through >= over)
+            // Past the fade the alpha is not written: it keeps what the last write left.
+            if (!(now < time))
             {
                 continue;
             }
 
-            particles.Alpha[index] = Math.Clamp(through / over, 0f, 1f);
+            float through = AlphaFadeAndDecay.Reciprocal(time) * now;
+
+            particles.Alpha[index] = particles.AlphaAtBirth[index] *
+                (curve == 0f ? AlphaFadeAndDecay.Smooth(through) : ParticleMath.Power(MathF.Min(1f, through), curveQuarters));
         }
     }
+}
+
+/// <summary>The arithmetic several particle operators share (B971).</summary>
+internal static class ParticleMath
+{
+    /// <summary>The flag that says a fade's times are fractions of the life and not seconds.</summary>
+    public const string Proportional = "proportional 0/1";
+
+    /// <summary>An exponent as `Pow_FixedPoint_Exponent_SIMD` takes it: in quarters, cut (<c>CVTTSS2SI</c>).</summary>
+    public static int Quarters(float exponent) => (int)(exponent * 4f);
+
+    /// <summary>`Pow_FixedPoint_Exponent_SIMD`: <paramref name="value"/> to the power of a quarter-unit exponent.</summary>
+    public static float Power(float value, int quarters) => MathF.Pow(value, quarters / 4f);
+
+    /// <summary>`PreCalcBiasParameter`, `1 / bias − 2` (ssemath.h:3155-3159), and the `InitParams` that hand it a bias of 0 as ½.</summary>
+    public static float BiasParameter(float bias) => (1f / (bias == 0f ? 0.5f : bias)) - 2f;
+
+    /// <summary>`BiasSIMD` (ssemath.h:3153-3165).</summary>
+    public static float Bias(float value, float parameter) => value / ((parameter * (1f - value)) + 1f);
 }
 
 /// <summary>
@@ -275,8 +318,8 @@ public sealed class AlphaFadeIn : IParticleOperator
 /// *interpolated* since B373, with the window, the ease and the bias unread: the medigun beam's glow on its patient
 /// (bias 0.05) shrank from the start where the engine holds it near five times for most of its life.
 /// **Both scales default to 1**, so an operator declaring neither leaves the radius alone — absent must
-/// not mean zero here, or every particle it touches would vanish. *Interpolated*: the defaults of the window (0 to 1)
-/// and of the bias (½), taken from every shipped definition stating them so; the unpack table was not read.
+/// not mean zero here, or every particle it touches would vanish. The window's defaults (0 to 1) and the bias's (½) are the
+/// unpack table's too, and `InitParams` takes a bias of 0 as ½ (B971).
 ///
 /// **It scales the SPAWN radius and not the current one, and that is read from source.**
 /// `particles.h:602` declares `GetReadInitialAttributes`, *"Used when an operator needs to read the
@@ -314,8 +357,7 @@ public sealed class RadiusScale : IParticleOperator
         bool biased = bias != 0.5f;
 #pragma warning restore S1244
 
-        // `PreCalcBiasParameter`: 1 / bias − 2 (ssemath.h:3155-3159).
-        float precalculated = (1f / bias) - 2f;
+        float precalculated = ParticleMath.BiasParameter(bias);
 
         for (int index = 0; index < particles.Count; index++)
         {
@@ -335,7 +377,7 @@ public sealed class RadiusScale : IParticleOperator
             }
             else if (biased)
             {
-                way /= (precalculated * (1f - way)) + 1f;
+                way = ParticleMath.Bias(way, precalculated);
             }
 
             particles.Radius[index] = particles.RadiusAtBirth[index] * (from + ((to - from) * way));
@@ -358,9 +400,8 @@ public sealed class RadiusScale : IParticleOperator
 ///                out = ( target − out ) · strength + out
 /// </code>
 ///
-/// **The float `Operate` is given is the operator's fade STRENGTH, not the step** — and this project's runner does
-/// not compute an operator fade, so it is taken as 1, which is what every `operator start/end fade` left at zero
-/// gives. **`CREATION_TIME` is relative to the system**, which is <see cref="ParticleStore.Born"/>, so
+/// **The float `Operate` is given is the operator's fade STRENGTH, not the step** (<see cref="OperatorWindow"/>).
+/// **`CREATION_TIME` is relative to the system**, which is <see cref="ParticleStore.Born"/>, so
 /// `rocketjump_smoke`'s born-0-to-2-seconds is a radius falling from 11 to 5 along the trail.
 ///
 /// **Only the attributes the store holds are mapped**: input from lifetime, radius, rotation, alpha, creation time
@@ -411,7 +452,7 @@ public sealed class RemapScalar : IParticleOperator
                 return;
             }
 
-            into[index] = Target(value, inputMinimum, inputMaximum, outputMinimum, outputMaximum);
+            into[index] = ((Target(value, inputMinimum, inputMaximum, outputMinimum, outputMaximum) - into[index]) * particles.Strength) + into[index];
         }
     }
 
@@ -469,8 +510,7 @@ public sealed class RemapScalar : IParticleOperator
 /// </code>
 ///
 /// **The rate is converted to radians and then used as revolutions** — multiplied by 2π a second time. That is the
-/// engine's arithmetic and it is reproduced: 36° a second turns a card 3.95 radians a second. Strength is 1, as for
-/// <see cref="RemapScalar"/>.
+/// engine's arithmetic and it is reproduced: 36° a second turns a card 3.95 radians a second.
 /// </remarks>
 public sealed class RotationSpinRoll : IParticleOperator
 {
@@ -483,7 +523,7 @@ public sealed class RotationSpinRoll : IParticleOperator
         ArgumentNullException.ThrowIfNull(particles);
         ArgumentNullException.ThrowIfNull(parameters);
 
-        float rate = (int)parameters.Number("spin_rate_degrees", 0d) * (MathF.PI / 180f);
+        float rate = (int)parameters.Number("spin_rate_degrees", 0d) * (MathF.PI / 180f) * particles.Strength;
         float minimum = (int)parameters.Number("spin_rate_min", 0d) * (MathF.PI / 180f);
         float stop = (float)parameters.Number("spin_stop_time", 0d);
 
@@ -584,14 +624,14 @@ public sealed class MovementLock
 
         float startLeast = (float)parameters.Number("start_fadeout_min", 1d);
         float startMost = (float)parameters.Number("start_fadeout_max", 1d);
-        int startExponent = (int)((float)parameters.Number("start_fadeout_exponent", 1d) * 4f);
+        int startExponent = ParticleMath.Quarters((float)parameters.Number("start_fadeout_exponent", 1d));
         float endLeast = (float)parameters.Number("end_fadeout_min", 1d);
         float endMost = (float)parameters.Number("end_fadeout_max", 1d);
-        int endExponent = (int)((float)parameters.Number("end_fadeout_exponent", 1d) * 4f);
+        int endExponent = ParticleMath.Quarters((float)parameters.Number("end_fadeout_exponent", 1d));
         float range = (float)parameters.Number("distance fade range", 0d);
         bool rotate = parameters.Number("lock rotation", 0d) != 0d;
 
-        Vector3 delta = point.At - _previous.At;
+        Vector3 delta = (point.At - _previous.At) * particles.Strength;
         bool window = startLeast < 1f;
 
         for (int index = 0; index < particles.Count; index++)
@@ -603,8 +643,8 @@ public sealed class MovementLock
             {
                 float life = Math.Clamp((particles.Age - particles.Born[index]) / particles.Lifetime[index], 0f, 1f);
                 int id = particles.Id[index] + (particles.Steps * 2);
-                float start = (Power(ParticleRandom.Sample(particles.Seed, id, StartDraw), startExponent) * (startMost - startLeast)) + startLeast;
-                float end = (Power(ParticleRandom.Sample(particles.Seed, id, EndDraw), endExponent) * (endMost - endLeast)) + endLeast;
+                float start = (ParticleMath.Power(ParticleRandom.Sample(particles.Seed, id, StartDraw), startExponent) * (startMost - startLeast)) + startLeast;
+                float end = (ParticleMath.Power(ParticleRandom.Sample(particles.Seed, id, EndDraw), endExponent) * (endMost - endLeast)) + endLeast;
 
                 weight = 1f - Math.Clamp((life - start) / (end - start), 0f, 1f);
 
@@ -615,6 +655,11 @@ public sealed class MovementLock
             }
 
             Vector3 moved = delta * share * weight;
+
+            if (!window)
+            {
+                weight = particles.Strength;
+            }
 
             if (range != 0f)
             {
@@ -639,9 +684,6 @@ public sealed class MovementLock
 
         _previous = point;
     }
-
-    /// <summary>`Pow_FixedPoint_Exponent_SIMD`: <paramref name="value"/> to the power of a quarter-unit exponent.</summary>
-    private static float Power(float value, int quarters) => MathF.Pow(value, quarters / 4f);
 
     /// <summary>A point lerped by <paramref name="weight"/> toward where `cur · prev⁻¹` puts it.</summary>
     private Vector3 Toward(Vector3 at, ParticleControlPoint now, float weight)
@@ -765,21 +807,12 @@ public sealed class AlphaFadeAndDecay : IParticleOperator
             : 1f / value;
 
     /// <summary>The engine's smoothstep, <c>3t² − 2t³</c>, on <c>t</c> clamped to [0, 1] — in its own operand order.</summary>
-    private static float Smooth(float raw)
+    internal static float Smooth(float raw)
     {
         float t = MathF.Min(1f, MathF.Max(0f, raw));
 
         return (t * t * 3f) - (t * 2f * t * t);
     }
-
-    /// <summary>Where a value sits between two bounds, clamped — 0 before, 1 after.</summary>
-    /// <remarks>
-    /// **A zero-width window is 1 rather than a division by zero**, which is the case a definition
-    /// carrying `start_fade_in_time` equal to `end_fade_in_time` produces — and it means "already
-    /// finished", not "never".
-    /// </remarks>
-    internal static float Ramp(float at, float from, float to) =>
-        to - from <= float.Epsilon ? 1f : Math.Clamp((at - from) / (to - from), 0f, 1f);
 }
 
 /// <summary>
@@ -794,6 +827,10 @@ public sealed class AlphaFadeAndDecay : IParticleOperator
 /// reads a spawn radius (`GetReadInitialAttributes`, `particles.h:602`). Reading the current tint
 /// would make every step a fresh interpolation from wherever the last one landed, which converges
 /// on the target far too quickly and cannot be seen in a single-step test.
+///
+/// **`C_OP_ColorInterpolate::Operate`, read out of `particles.lib`** (B971): nothing at all when the two times are equal, else for a
+/// lifetime above zero <c>t = clamp( ( age / life − start ) / ( end − start ) )</c>, smoothstepped with `ease_in_and_out`, which is
+/// ON when absent, as the color is white. *Before that read* equal times jumped to the target.
 /// </remarks>
 public sealed class ColourFade : IParticleOperator
 {
@@ -808,21 +845,29 @@ public sealed class ColourFade : IParticleOperator
 
         _ = seconds;
 
-        Vector4 target = parameters.Vector("color_fade", default);
+        Vector4 target = parameters.Vector("color_fade", new Vector4(255f, 255f, 255f, 255f));
         float from = (float)parameters.Number("fade_start_time", 0d);
         float to = (float)parameters.Number("fade_end_time", 1d);
-        bool eased = parameters.Number("ease_in_and_out", 0d) != 0d;
+        bool eased = parameters.Number("ease_in_and_out", 1d) != 0d;
+
+        if (from.CompareTo(to) == 0)
+        {
+            return;
+        }
 
         Vector3 fade = new(target.X, target.Y, target.Z);
+        float across = 1f / (to - from);
 
         for (int index = 0; index < particles.Count; index++)
         {
-            float at = AlphaFadeAndDecay.Ramp(particles.Through(index), from, to);
+            if (!(particles.Lifetime[index] > 0f))
+            {
+                continue;
+            }
 
-            // Smoothstep, which is what "ease in and out" means: 3t² − 2t³.
-            float mixed = eased ? at * at * (3f - (2f * at)) : at;
+            float at = Math.Clamp(((particles.AgeOf(index) / particles.Lifetime[index]) - from) * across, 0f, 1f);
 
-            particles.Tint[index] = Vector3.Lerp(particles.TintAtBirth[index], fade, mixed);
+            particles.Tint[index] = Vector3.Lerp(particles.TintAtBirth[index], fade, eased ? AlphaFadeAndDecay.Smooth(at) : at);
         }
     }
 }
@@ -845,8 +890,8 @@ public sealed class ColourFade : IParticleOperator
 /// **`SinEst01SIMD` is a parabola, not a sine** (`ssemath.h:3129`): <c>x(4 − 4x)</c> on each half of a period of 2,
 /// with the sign put back from the half and the argument's own sign. The constants are the SDK's, checked in the binary.
 ///
-/// **Not reproduced:** the operator's strength (its fade-in and fade-out as an OPERATOR), which is 1 for every effect
-/// this project draws; and fields this store does not hold, which are left alone.
+/// The operator's strength multiplies `dt`, and its draws are offset by <see cref="ParticleStore.OperatorDraws"/> (B971).
+/// **Not reproduced:** fields this store does not hold, which are left alone.
 /// </remarks>
 public sealed class OscillateScalar : IParticleOperator
 {
@@ -861,9 +906,6 @@ public sealed class OscillateScalar : IParticleOperator
 
     /// <summary>The end time's draw.</summary>
     private const int EndDraw = 12;
-
-    /// <summary>Where this operator's draws sit in <see cref="ParticleRandom"/>, clear of every initializer's.</summary>
-    private const int Draws = 3840;
 
     /// <summary>The attribute index of <c>ALPHA</c>, the one field clamped.</summary>
     private const int AlphaField = 7;
@@ -915,26 +957,25 @@ public sealed class OscillateScalar : IParticleOperator
         {
             float lifetime = particles.Lifetime[index];
             float age = particles.AgeOf(index);
-            int id = particles.Id[index];
 
             float t = windowProportional ? AlphaFadeAndDecay.Reciprocal(lifetime) * age : age;
 
-            float start = (ParticleRandom.Sample(particles.Seed, id, Draws + StartDraw) * startWidth) + startLeast;
-            float end = (ParticleRandom.Sample(particles.Seed, id, Draws + EndDraw) * endWidth) + endLeast;
+            float start = (particles.OperatorDraw(index, StartDraw) * startWidth) + startLeast;
+            float end = (particles.OperatorDraw(index, EndDraw) * endWidth) + endLeast;
 
             if (!(lifetime > 0f && start <= t && t < end))
             {
                 continue;
             }
 
-            float frequency = (ParticleRandom.Sample(particles.Seed, id, Draws + FrequencyDraw) * frequencyWidth) + frequencyLeast;
-            float rate = (ParticleRandom.Sample(particles.Seed, id, Draws + RateDraw) * rateWidth) + rateLeast;
+            float frequency = (particles.OperatorDraw(index, FrequencyDraw) * frequencyWidth) + frequencyLeast;
+            float rate = (particles.OperatorDraw(index, RateDraw) * rateWidth) + rateLeast;
 
             float argument = proportional
                 ? (AlphaFadeAndDecay.Reciprocal(lifetime) * age * frequency * multiplier) + phase
                 : frequency * clock;
 
-            float value = (SinEst01(argument) * (rate * seconds)) + field[index];
+            float value = (SinEst01(argument) * (rate * (particles.Strength * seconds))) + field[index];
 
             field[index] = named == AlphaField ? MathF.Max(MathF.Min(value, 1f), 0f) : value;
         }

@@ -111,6 +111,99 @@ public sealed class ParticleDefinitionSweepConformanceTests
         Hash(store).ShouldBe(before);
     }
 
+    /// <remarks>
+    /// **Every attribute a function here asks for is one the shipped files state** (B971). Two fades asked for `fade_out_time_max` where
+    /// every file says `fade out time max`, and their own tests wrote the name they read. So each function the files use is run
+    /// once over parameters that note what is asked of them. *The control* is that the fade is among those asked.
+    /// </remarks>
+    [Test]
+    public void Step_EveryFunctionTheFilesUse_AsksOnlyForAttributesTheyState()
+    {
+        GameArchives archives = GameArchives.Open(GameInstall.Require());
+        Dictionary<string, HashSet<string>> stated = new(StringComparer.Ordinal);
+        Dictionary<string, Asked> asked = new(StringComparer.Ordinal);
+        List<ParticleSystem> systems = [];
+
+        foreach (string path in ParticleManifest.Files(archives.Read))
+        {
+            systems.AddRange(archives.Read(path) is { Length: > 0 } file ? ParticleSystems.Read(file).Values : []);
+        }
+
+        foreach (ParticleSystem system in systems)
+        {
+            foreach (ParticleFunction one in system.Emitters.Concat(system.Initializers).Concat(system.Operators).Concat(system.Constraints))
+            {
+                if (!stated.TryGetValue(one.Function, out HashSet<string>? names))
+                {
+                    stated[one.Function] = names = new HashSet<string>(StringComparer.Ordinal);
+                }
+
+                names.UnionWith(one.Parameters.Keys);
+            }
+        }
+
+        ParticleEffect effect = new(new ParticleSystem(
+            "all",
+            Noted(systems.SelectMany(static one => one.Emitters)),
+            Noted(systems.SelectMany(static one => one.Initializers)),
+            Noted(systems.SelectMany(static one => one.Operators)),
+            [],
+            [],
+            new Dictionary<string, DmxValue>(StringComparer.Ordinal) { ["initial_particles"] = new(DmxAttributeType.Whole, 1d) })
+        {
+            Constraints = Noted(systems.SelectMany(static one => one.Constraints)),
+        });
+
+        effect.Step(ParticleControlPoint.Unset, 1f / 66f);
+
+        asked["Alpha Fade Out Random"].Names.ShouldContain("fade out time max", "the control: the operators ran");
+        asked.SelectMany(static one => one.Value.Names, static (one, name) => (Function: one.Key, Name: name))
+            .Where(one => !stated[one.Function].Contains(one.Name))
+            .ShouldBeEmpty();
+
+        List<ParticleFunction> Noted(IEnumerable<ParticleFunction> functions)
+        {
+            List<ParticleFunction> noted = [];
+
+            foreach (string name in functions.Select(static one => one.Function).Distinct(StringComparer.Ordinal))
+            {
+                Asked parameters = new();
+                asked.Add(name, parameters);
+                noted.Add(new ParticleFunction(name, name, parameters));
+            }
+
+            return noted;
+        }
+    }
+
+    /// <summary>Parameters that state nothing and note each name asked for.</summary>
+    private sealed class Asked : IReadOnlyDictionary<string, DmxValue>
+    {
+        public HashSet<string> Names { get; } = new(StringComparer.Ordinal);
+
+        public int Count => 0;
+
+        public IEnumerable<string> Keys => [];
+
+        public IEnumerable<DmxValue> Values => [];
+
+        public DmxValue this[string key] => throw new KeyNotFoundException(key);
+
+        public bool ContainsKey(string key) => TryGetValue(key, out _);
+
+        public bool TryGetValue(string key, out DmxValue value)
+        {
+            Names.Add(key);
+            value = default;
+
+            return false;
+        }
+
+        public IEnumerator<KeyValuePair<string, DmxValue>> GetEnumerator() => Enumerable.Empty<KeyValuePair<string, DmxValue>>().GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
     private static int Same(IReadOnlyDictionary<string, DmxValue> compact, IReadOnlyDictionary<string, DmxValue> oracle, string where)
     {
         compact.Count.ShouldBe(oracle.Count, where);

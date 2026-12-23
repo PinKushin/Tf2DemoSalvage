@@ -134,6 +134,8 @@ public sealed partial class ViewerPresenter
             window.ViewerPaused)
         {
             TransportPaused = window.TransportPaused,
+            // Either policy's HUD is exact while reverse play is not running, so the ConVar is read only while it is.
+            HudExact = !_jumps.Reversing || ReverseHudPolicies.For(Window.ClientConVars).PreRolls(_jumps.Reversing),
         };
 
     /// <summary>
@@ -203,7 +205,7 @@ public sealed partial class ViewerPresenter
     /// <summary>Whether a seek waits to begin while its jump waits on the walk, so the frame is the tick shown last, paused (D292).</summary>
     public bool Holding => _effects.Holding;
 
-    /// <summary>Runs this frame's part of a skip under way, or begins an approximate seek's owed exact rebuild (D271).</summary>
+    /// <summary>Runs this frame's part of a skip under way, or the exact HUD reverse play owes once it stops (D276, B966).</summary>
     /// <returns>Whether a skip took this frame, the one it lands on included.</returns>
     /// <remarks>
     /// Not gated on <see cref="Skipping"/>: the owed rebuild is due with no skip under way (review 7, Fable H1). The frame's

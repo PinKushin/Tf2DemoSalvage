@@ -63,7 +63,7 @@ public sealed class LifetimeFromSequenceConformanceTests
                 "test",
                 [],
                 [
-                    new ParticleFunction("remap initial scalar", "remap", new Dictionary<string, DmxValue>(StringComparer.Ordinal)
+                    new ParticleFunction("Remap Initial Scalar", "remap", new Dictionary<string, DmxValue>(StringComparer.Ordinal)
                     {
                         ["input field"] = new DmxValue(DmxAttributeType.Whole, Number: 8d),
                         ["input maximum"] = new DmxValue(DmxAttributeType.Real, Number: 1000d),
@@ -120,7 +120,7 @@ public sealed class LifetimeFromSequenceConformanceTests
                     ["radius_min"] = new DmxValue(DmxAttributeType.Real, Number: 32d),
                     ["radius_max"] = new DmxValue(DmxAttributeType.Real, Number: 32d),
                 }),
-                new ParticleFunction("remap initial scalar", "remap", new Dictionary<string, DmxValue>(StringComparer.Ordinal)
+                new ParticleFunction("Remap Initial Scalar", "remap", new Dictionary<string, DmxValue>(StringComparer.Ordinal)
                 {
                     ["input field"] = new DmxValue(DmxAttributeType.Whole, Number: 8d),
                     ["input maximum"] = new DmxValue(DmxAttributeType.Real, Number: inputMaximum),

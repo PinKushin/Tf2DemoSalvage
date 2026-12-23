@@ -665,6 +665,9 @@ public sealed partial class EntityModelSet
     /// <summary>How many props the simulate loop visited in the last <see cref="Instances"/> call — counted in the loop (B243).</summary>
     public int Simulated { get; private set; }
 
+    /// <summary>How many times the simulate loop has run, for a test: its time can be under the clock's own tick.</summary>
+    public int Simulations { get; private set; }
+
     /// <summary>How many static props were ever filed with the leaf system — counted at <c>AddRenderable</c> (B243).</summary>
     public int StaticPropsFiled { get; private set; }
 

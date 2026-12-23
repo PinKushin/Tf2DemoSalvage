@@ -674,6 +674,12 @@ public sealed class ParticleEffect
         {
             double start = emitter.Number("emission_start_time", 0d);
 
+            // One with a window of its own emits when that opens, which its times do not say (B971): a burst's debt waits for it.
+            if (emitter.Window != default)
+            {
+                return double.PositiveInfinity;
+            }
+
             if (string.Equals(emitter.Function, ContinuousEmitter, StringComparison.Ordinal))
             {
                 double duration = emitter.Number("emission_duration", 0d);
@@ -710,14 +716,12 @@ public sealed class ParticleEffect
         {
             if (string.Equals(initializer.Function, "Lifetime Random", StringComparison.Ordinal))
             {
-                // `C_INIT_RandomLifeTime` as ParticleSystems reads it: `lifetime_min` defaults to the life as it stands,
-                // `lifetime_max` to `lifetime_min`, and the draw lies between them either way round.
-                double least = initializer.Number("lifetime_min", lifetime);
-
-                lifetime = Math.Max(least, initializer.Number("lifetime_max", least));
+                // `C_INIT_RandomLifeTime` as ParticleSystems reads it: both bounds default to 0, and the draw lies between them
+                // either way round.
+                lifetime = Math.Max(initializer.Number("lifetime_min", 0d), initializer.Number("lifetime_max", 0d));
             }
-            else if (string.Equals(initializer.Function, "move particles between 2 control points", StringComparison.Ordinal) ||
-                (string.Equals(initializer.Function, "remap initial scalar", StringComparison.Ordinal) &&
+            else if (string.Equals(initializer.Function, "Move Particles Between 2 Control Points", StringComparison.Ordinal) ||
+                (string.Equals(initializer.Function, "Remap Initial Scalar", StringComparison.Ordinal) &&
                     (int)initializer.Number("output field", 3d) == LifeDurationField))
             {
                 // Distance over speed, and a remap onto the life: neither has a bound in the definition.
@@ -901,6 +905,18 @@ public sealed class ParticleEffect
             : seconds;
     }
 
+    /// <summary>`0x11`: how far `m_nOperatorRandomSampleOffset` moves for each operator run.</summary>
+    private const int OperatorDrawStride = 17;
+
+    /// <summary>
+    /// The operators that run before the emitters and in a count of their own (`ShouldRunBeforeEmitters`, `builtin_particle_ops.obj`):
+    /// each sets a control point, and none is built yet (B984).
+    /// </summary>
+    private static readonly HashSet<string> BeforeEmitters = new(StringComparer.Ordinal)
+    {
+        "Remap CP Speed to CP", "Set Control Point Positions", "Set Control Point To Particles' Center", "Set Control Point To Player",
+    };
+
     /// <summary>One sub-step: the clock, emission, every operator, the reap.</summary>
     private void SubStep(float seconds, bool emit)
     {
@@ -911,8 +927,20 @@ public sealed class ParticleEffect
             Emit(seconds);
         }
 
+        Particles.OperatorDraws = 0;
+
         foreach (ParticleFunction one in System.Operators)
         {
+            // `CheckIfOperatorShouldRun`: one outside its window neither runs nor counts (B971).
+            float strength = one.Window.Strength(Particles.Age);
+
+            if (!(strength > 0f) || BeforeEmitters.Contains(one.Function))
+            {
+                continue;
+            }
+
+            Particles.Strength = strength;
+
             if (_operators.TryGetValue(one.Function, out IParticleOperator? run))
             {
                 run.Operate(Particles, one, seconds);
@@ -940,9 +968,14 @@ public sealed class ParticleEffect
                 (IReadOnlyList<ModelHitbox> now, IReadOnlyList<ModelHitbox> before) =
                     HitboxesOf(Math.Clamp((int)one.Number("control_point_number", 0d), 0, 63));
 
-                LockToBone.Operate(Particles, one, now, before);
+                LockToBone.Operate(Particles, one, now, before, strength);
             }
+
+            // Counted whether or not this project runs it: the engine does, so every later operator draws where it would there.
+            Particles.OperatorDraws += OperatorDrawStride;
         }
+
+        Particles.Strength = 1f;
 
         // The next simulation's `UpdateHitBoxInfo` finds this one's boxes as its previous ones, so a second sub-step, or
         // a step nobody posed the model for, moves nothing twice.
@@ -980,24 +1013,12 @@ public sealed class ParticleEffect
         "Cull relative to model", "Alpha Fade and Decay",
     };
 
-    /// <summary>
-    /// Operator names shipped `.pcf` files declare that the SDK's 2013 `particles.lib` does not define, though TF2's own
-    /// `client.dll` carries them — so whether they kill is unread, and a system declaring one keeps the stand-in reap.
-    /// </summary>
-    /// <remarks>Found by `particles killers` over the systems with no known killer; absent from `builtin_particle_ops.obj`'s strings.</remarks>
-    public static IReadOnlySet<string> NotInTheSdkLibrary { get; } = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "alpha_fade", "alpha_fade_in_random", "alpha_fade_out_random", "basic_movement", "radius_scale",
-        "oscillate_vector", "oscillate_scalar", "postion_lock_to_controlpoint", "rotation_spin", "rotation_spin yaw",
-        "lifespan_decay",
-    };
-
     /// <summary>Whether this system kills only through operators this project does not implement; see <see cref="SubStep"/>.</summary>
     private readonly bool _reapsForAKillerNotImplemented;
 
     private static bool ReapsInstead(ParticleSystem system, IReadOnlyDictionary<string, IParticleOperator> operators) =>
         !system.Operators.Any(one => Killers.Contains(one.Function) && operators.ContainsKey(one.Function)) &&
-        system.Operators.Any(static one => Killers.Contains(one.Function) || NotInTheSdkLibrary.Contains(one.Function));
+        system.Operators.Any(static one => Killers.Contains(one.Function));
 
     /// <summary>
     /// Whether every particle of this collection, its children's apart, is gone once its first lifetime has run out. The engine
@@ -1006,7 +1027,7 @@ public sealed class ParticleEffect
     /// </summary>
     private static bool EndsWithItsLifetime(ParticleSystem system) =>
         (system.Emitters.Count == 0 && ParticleSystems.Declared(system, "initial_particles", 0d) < 1d) ||
-        ((system.Operators.Any(static one => one.Function is "Lifespan Decay" or "Alpha Fade and Decay") ||
+        ((system.Operators.Any(static one => one.Function is "Lifespan Decay" or "Alpha Fade and Decay" && one.Window == default) ||
             ReapsInstead(system, ParticleOperators.All())) &&
         !system.Operators.Any(static one => one.Function switch
         {
@@ -1169,13 +1190,21 @@ public sealed class ParticleEffect
     {
         foreach (ParticleFunction emitter in System.Emitters)
         {
+            // An emitter has an operator's window too, tested the same way (`Simulate`, B971).
+            float strength = emitter.Window.Strength(Particles.Age);
+
+            if (!(strength > 0f))
+            {
+                continue;
+            }
+
             if (string.Equals(emitter.Function, BurstEmitter, StringComparison.Ordinal))
             {
                 EmitBurst(emitter);
             }
             else if (string.Equals(emitter.Function, ContinuousEmitter, StringComparison.Ordinal))
             {
-                EmitContinuously(emitter, seconds);
+                EmitContinuously(emitter, seconds, strength);
             }
         }
     }
@@ -1193,9 +1222,10 @@ public sealed class ParticleEffect
     /// **Zero duration is FOREVER**, the sentinel this class's remarks name, and then the window is the whole step even
     /// in the step the start time falls in. **A particle the cap refuses is not owed**: `emitted` counts it anyway.
     /// </remarks>
-    private void EmitContinuously(ParticleFunction emitter, float seconds)
+    private void EmitContinuously(ParticleFunction emitter, float seconds, float strength)
     {
-        float rate = (float)emitter.Number("emission_rate", DefaultEmissionRate);
+        // The rate times the strength, `MULSS` at +0x3c (B971); a burst takes no notice of it.
+        float rate = (float)emitter.Number("emission_rate", DefaultEmissionRate) * strength;
 
         // `C_OP_ContinuousEmitter::InitParams` leaves none below 0, so a negative duration is for ever too.
         float duration = MathF.Max(0f, (float)emitter.Number("emission_duration", 0d));
