@@ -25638,6 +25638,8 @@ carry one solid and zero constraints each, as expected.
 
 ### B323 FIXED 2026-09-04: the death animation, which was filed as OPEN instead of built
 
+*It was built and never seen: the ragdoll drew over it from its first tick (B978, 2026-12-23).*
+
 **The owner's correction: filing a divergence is not fixing it.** B316 measured this branch at about
 one corpse in a hundred and left it open. Measurement decides PRIORITY, not whether parity is owed —
 and a frag video is made of exactly these deaths.
@@ -50693,12 +50695,44 @@ All *read* from the SDK.
   had moved was asked of the sum of their origins, which stands still. *Interpolated:* the
   `SURF_NODRAW` face, from no pass drawing one. *Not looked at.*
 
-## B978 — a corpse's death animation never hands over to the ragdoll (2026-12-23) — OPEN
+## B981 — a ragdoll's joints bent the wrong way, and its knees were not hinges (2026-12-23) — FIXED (branch `fix/b977-vtf-formats`)
+
+Every corpse, since corpses had joints. Found when B978 let a death animation end: the body it left was thrown across the map.
+A whole corpse was then run in TF2's own `vphysics.dll` beside ours (`vphysics-drop corpse`), and not one of a heavy's 15 joints
+answered as the DLL's did. Five faults, what was read and what was measured: finding 51, *A whole corpse in the shipped DLL*.
+
+- **What it looked like**: a joint of uneven range was open on the side it should be shut, the cone pushed at any bend unless its
+  range was wide, and a knee or elbow fought every pose that was not straight. B306's *"thats contorted as hell"* had one cause
+  found then, which axis is the twist; these are the rest.
+- Every joint now moves as the DLL's does, and a settled corpse lies within 0.7 inch of it.
+- *Gone with it*: a second joint solver that nothing but tests ran, and that carried the misreadings.
+- *Left over*: about 0.003 inch a step on one spine body, seen only with the whole corpse.
+
+## B980 — the killing blow spun a body about the wrong axis (2026-12-23) — FIXED (branch `fix/b977-vtf-formats`)
+
+`ApplyForceOffset` turns the spin into the body's own axes and the port did not, so a body lying down when it was shot spun as if
+it stood; and every push ends in the 2,000 in/s limit, which a blow and an inherited velocity skipped here, in the wrong order.
+Finding 51, *The killing blow*.
+
+## B979 — a body that starts inside something is never pushed out (2026-12-23) — FIXED (branch `fix/b977-vtf-formats`)
+
+`vphysics.dll` parts two bodies it finds inside each other at four steps of gravity; the port saw the case and dropped it, so a limb
+in the floor fell through it. Finding 51, *Two bodies inside each other*. *Measured*: a crate inside a crate moves as the DLL's does.
+The client's collision solver was also missing from the corpse world; it answers as the default did, except that a friction system over
+its contact limit would have thrown.
+
+## B978 — a corpse's death animation never hands over to the ragdoll (2026-12-23) — FIXED (branch `fix/b977-vtf-formats`)
 
 Found by B975's review (Fable). `C_TFRagdoll::FrameAdvance` waits for `IsSequenceFinished()` with `m_bDeathAnim`, then starts
-the ragdoll from the bones of that frame and calls `StartFadeOut` again (c_tf_player.cpp:1035-1058). Nothing here does
-either: no code asks when a corpse's death sequence ends. About 1 corpse in 100 plays one (B316). *Not read here*: what ours
-does on screen when the animation is over.
+the ragdoll from the bones of that frame, at rest, and calls `StartFadeOut` again (c_tf_player.cpp:1035-1058). About 1 corpse in
+100 plays one (B316).
+
+- **The animation never played at all**: the ragdoll was made on the corpse's first tick and drew over it. B323 says it was built
+  and showing; it was built.
+- The corpse is animated now until its sequence ends by the client's clock, then goes limp from its last frame with no blow and no
+  velocity, and its fade starts over. *Observed* on `pl_upward`: a heavy, a sniper, a scout, a soldier and a demoman fall to their knees,
+  drop, and settle.
+- *Not covered*: a corpse that dissolves or freezes.
 
 ## B977 — a texture in a format `VtfFormat` does not name is drawn as the error texture (2026-12-23) — FIXED (branch `fix/b977-vtf-formats`)
 

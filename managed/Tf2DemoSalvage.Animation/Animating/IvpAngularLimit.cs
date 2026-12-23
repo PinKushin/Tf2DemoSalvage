@@ -101,63 +101,6 @@ public readonly struct IvpJacobian : IEquatable<IvpJacobian>
     /// <summary>One over the effective mass — <c>cache[0x14]</c>, or zero when degenerate.</summary>
     public float InverseEffectiveMass { get; private init; }
 
-    /// <summary>Builds the cached rows for one axis.</summary>
-    /// <param name="a">The first body.</param>
-    /// <param name="b">The second.</param>
-    /// <param name="axis">The constraint axis, in world space.</param>
-    /// <returns>The cache the sweeps read.</returns>
-    /// <exception cref="ArgumentNullException">Either body is null.</exception>
-    /// <remarks>
-    /// **The effective mass has no lever arm**, which is the reading that established all three axes
-    /// are rotational: it is `Σ r·(invI ⊙ r)` with a plain rotated vector and no cross product. A
-    /// point constraint would need `1/mA + 1/mB + (r × n)·I⁻¹·(r × n)`, and none of those terms
-    /// appear.
-    ///
-    /// **The inverse inertia is a DIAGONAL, not a tensor.** IVP keeps each body in its own principal
-    /// frame, so the axis is rotated into that frame rather than the tensor into the world.
-    ///
-    /// **A degenerate joint yields zero rather than infinity.** The engine reciprocates with
-    /// `rcpps` plus one Newton-Raphson step and then selects `0.0` when `K` is not above
-    /// `FLT_EPSILON`, so every impulse for that axis multiplies out to nothing — a behaviour, not a
-    /// guard, and a corpse whose joint goes singular simply stops being corrected there.
-    ///
-    /// **The reciprocal is a plain divide here, and that is a stated departure rather than an
-    /// oversight.** `rcpps`'s result is not architecturally specified — the seed is about 12 bits
-    /// and its exact value differs between CPU vendors — so the engine does not agree with itself
-    /// across machines and bit-parity is unattainable on principle. One Newton step from a 12-bit
-    /// seed reaches float precision, which is where a correctly-rounded divide already is.
-    /// </remarks>
-    public static IvpJacobian Build(IvpRigidBody a, IvpRigidBody b, (float X, float Y, float Z) axis)
-    {
-        ArgumentNullException.ThrowIfNull(a);
-        ArgumentNullException.ThrowIfNull(b);
-
-        (float X, float Y, float Z) axisA = a.Immovable ? default : IvpQuaternion.Rotate(a.Orientation, axis);
-
-        (float X, float Y, float Z) axisB = b.Immovable
-            ? default
-            : IvpQuaternion.Rotate(b.Orientation, (-axis.X, -axis.Y, -axis.Z));
-
-        (float X, float Y, float Z) responseA = (
-            axisA.X * a.InverseInertia.X, axisA.Y * a.InverseInertia.Y, axisA.Z * a.InverseInertia.Z);
-
-        (float X, float Y, float Z) responseB = (
-            axisB.X * b.InverseInertia.X, axisB.Y * b.InverseInertia.Y, axisB.Z * b.InverseInertia.Z);
-
-        float mass =
-            (axisA.X * responseA.X) + (axisA.Y * responseA.Y) + (axisA.Z * responseA.Z) +
-            (axisB.X * responseB.X) + (axisB.Y * responseB.Y) + (axisB.Z * responseB.Z);
-
-        return new IvpJacobian
-        {
-            AxisA = axisA,
-            AxisB = axisB,
-            ResponseA = responseA,
-            ResponseB = responseB,
-            InverseEffectiveMass = mass > FloatEpsilon ? 1f / mass : 0f,
-        };
-    }
-
     /// <summary>Builds the cached rows as the engine does, in each core's own frame — <c>FUN_180037bd0</c>.</summary>
     /// <param name="a">The first body.</param>
     /// <param name="b">The second.</param>
@@ -167,8 +110,10 @@ public readonly struct IvpJacobian : IEquatable<IvpJacobian>
     /// <remarks>
     /// **The axis goes world→core, through each core's matrix at <c>+0x90</c> narrowed to float**: lane <c>k</c> is
     /// <c>(V.y·m[1,k] + V.z·m[2,k]) + V.x·m[0,k]</c>, body B's from <c>−V</c>. A core's spin at <c>+0x130</c> is in its own
-    /// frame, so this is the only direction a rate and an impulse can be taken along. *<see cref="Build"/> turned the axis
-    /// core→world by the quaternion, which a world-frame spin could carry and IVP's cannot.*
+    /// frame, so this is the only direction a rate and an impulse can be taken along.
+    ///
+    /// **A degenerate joint yields zero rather than infinity**, the engine's own select below `FLT_EPSILON`. *The reciprocal is a plain
+    /// divide*: `rcpps`'s seed differs between processors, so the engine does not agree with itself to the last bit.
     /// </remarks>
     public static IvpJacobian BuildInCore(IvpRigidBody a, IvpRigidBody b, (float X, float Y, float Z) axis)
     {
@@ -297,19 +242,10 @@ public readonly struct IvpJacobian : IEquatable<IvpJacobian>
 ///
 /// **The two engine routines have opposite sign conventions and they do NOT cancel**, which took a
 /// sabotage to establish. `FUN_180036f80` builds `θ = rate·gain + angle` and SUBTRACTS the
-/// overshoot; `FUN_1800372c0` builds `θ = angle − rate·gain` and ADDS it. An earlier version of
-/// this file recorded those as cancelling and transcribed one routine — but the two differences
-/// cancel only while the rate term is non-zero and equal, and the rate gain's provenance is not
-/// read, so it is currently zero. With it zero the two `θ` are identical and only the impulse sign
-/// differs, which is a joint driven the wrong way.
+/// overshoot; `FUN_1800372c0` builds `θ = angle − rate·gain` and ADDS it.
 ///
 /// **So the routine is named at every call site** rather than defaulted. A default is exactly how
 /// the wrong one gets chosen silently, and nothing about a corpse's pose reports it.
-///
-/// **Two sweeps, forwards then backwards, at 0.4 each.** The group runs
-/// `additionalIterations + 2` iterations and `ragdoll_shared.cpp:274-276` leaves that at zero, so a
-/// corpse gets exactly two; each walks the constraint list descending and then ascending, which is
-/// what stops a chain of joints biasing toward whichever end is solved first.
 /// </remarks>
 public static class IvpAngularLimit
 {
@@ -328,120 +264,7 @@ public static class IvpAngularLimit
         Swing,
     }
 
-    /// <summary>The relaxation weight both of a ragdoll's sweeps carry.</summary>
-    /// <remarks>
-    /// **Dumped from the table at `0x1800eeb70`** — `0.4, 0.4, 0.4, 0.4, 1.0, 1.0, 0.8, 0.6, …` —
-    /// indexed by iteration, and at the stock two iterations both entries are `0.4`.
-    ///
-    /// **It is NOT the `0.8` that also appears in this solve.** That one is an error-reduction term
-    /// inside the dead spring branch, from a different table at `0x1800ee9b0`. Reading either as the
-    /// other would be easy and wrong, so both are named where they are used.
-    ///
-    /// **It reaches <see cref="Solve"/> inside the per-sweep gain vector rather than on its own.**
-    /// The driver hands each constraint a four-lane vector built from the weight; the composition
-    /// is not read, so this constant is carried for callers to fold in rather than applied here.
-    /// </remarks>
-    public const float StockPassWeight = 0.4f;
-
-    /// <summary>Solves one axis for one sweep.</summary>
-    /// <param name="a">The first body.</param>
-    /// <param name="b">The second.</param>
-    /// <param name="axis">The limit.</param>
-    /// <param name="jacobian">The cached rows, from <see cref="IvpJacobian.Build"/>.</param>
-    /// <param name="rateGain">
-    /// How far ahead the angle is predicted — <c>param_1[0]</c>, from the constraint descriptor at
-    /// <c>+0x2d0</c> scaled by its own fourth lane. Its provenance is NOT established; the shape is
-    /// a timestep, which is an inference.
-    /// </param>
-    /// <param name="impulseGain">
-    /// <c>param_1[1]</c>, the second lane of the same per-sweep vector. **The relaxation weight
-    /// reaches the solve through this vector**, which the group driver builds before calling the
-    /// constraint's cheap slot; exactly how it composes the weight with the timestep is NOT
-    /// established, so the two lanes are passed in rather than derived here.
-    /// </param>
-    /// <param name="damping">
-    /// The constraint descriptor's first lane — <c>constraint+0x2d0</c>, which
-    /// <c>SetAxisFriction</c>'s <c>torque</c> feeds. The twist axis receives it scaled by the
-    /// descriptor's own fourth lane and the two swing axes receive it unscaled.
-    /// </param>
-    /// <param name="routine">
-    /// Which of the engine's two axis routines solves this axis. **Required rather than defaulted**
-    /// — the two differ by the sign of the impulse, and with <paramref name="rateGain"/> at zero
-    /// that is the ONLY difference, so a default drives two of a joint's three axes backwards.
-    /// </param>
-    /// <exception cref="ArgumentNullException">Any argument is null.</exception>
-    /// <remarks>
-    /// **The angle solved against is PREDICTED, not current.** Without the rate term a joint only
-    /// ever resists a limit it has already broken, and that is visible: a limb overshoots and is
-    /// dragged back rather than stopping.
-    ///
-    /// **The clamp is arithmetic, not a branch**, which is why a search for an "is it outside" test
-    /// found nothing:
-    ///
-    /// <code>
-    /// auVar19._0_4_ = (fVar34 - fVar16) * fVar23;   // predicted - lower
-    /// auVar14._0_4_ = (fVar34 - fVar2 ) * fVar23;   // predicted - upper
-    /// auVar15 = minps(auVar19, zero);
-    /// auVar18 = maxps(auVar14, zero);
-    /// fVar29 = fVar29 - ((auVar18._0_4_ + auVar15._0_4_) &amp; param_2[0x18]);
-    /// </code>
-    ///
-    /// **All four factors multiply the SCALE the overshoot is measured in**, on the live path
-    /// outside the dead branch:
-    ///
-    /// <code>
-    /// fVar23 = fVar24 * *param_8 * fVar23 * param_2[0x14];
-    /// //       └ +0xc ┘ └ +0x2d0 ┘ └ p1[1] ┘ └ 1/K ┘
-    /// </code>
-    ///
-    /// **An earlier reading put this inside the dead branch**, which would have made a corpse snap
-    /// to its limits in one step rather than relax into them over two sweeps.
-    ///
-    /// **Both bodies are accumulated with a `+`.** The opposition comes out of
-    /// <see cref="IvpJacobian.ResponseB"/>, which is built from the negated axis.
-    /// </remarks>
-    public static void Solve(
-        IvpRigidBody a,
-        IvpRigidBody b,
-        IvpJointAxis axis,
-        in IvpJacobian jacobian,
-        float rateGain,
-        float impulseGain,
-        float damping,
-        Routine routine)
-    {
-        ArgumentNullException.ThrowIfNull(a);
-        ArgumentNullException.ThrowIfNull(b);
-        ArgumentNullException.ThrowIfNull(axis);
-
-        float rate = jacobian.Rate(a, b) * rateGain;
-
-        float predicted = routine == Routine.Bisector ? rate + axis.Angle : axis.Angle - rate;
-
-        float scale = axis.Scale * damping * impulseGain * jacobian.InverseEffectiveMass;
-
-        float overshoot =
-            Math.Min(0f, (predicted - axis.Lower) * scale) +
-            Math.Max(0f, (predicted - axis.Upper) * scale);
-
-        // The enable is a mask against a dumped all-zero or all-ones tuple rather than a test, so an
-        // unlimited axis reaches this line and multiplies out to nothing.
-        float signed = routine == Routine.Bisector ? -overshoot : overshoot;
-
-        float impulse = axis.Limited ? signed : 0f;
-
-        a.AngularVelocity = (
-            a.AngularVelocity.X + (impulse * jacobian.ResponseA.X),
-            a.AngularVelocity.Y + (impulse * jacobian.ResponseA.Y),
-            a.AngularVelocity.Z + (impulse * jacobian.ResponseA.Z));
-
-        b.AngularVelocity = (
-            b.AngularVelocity.X + (impulse * jacobian.ResponseB.X),
-            b.AngularVelocity.Y + (impulse * jacobian.ResponseB.Y),
-            b.AngularVelocity.Z + (impulse * jacobian.ResponseB.Z));
-    }
-
-    /// <summary>Solves one axis with the gains the PSI event and the driver actually hand it — <c>FUN_180036f80</c> and <c>FUN_1800372c0</c>.</summary>
+    /// <summary>Solves one axis with the gains the PSI event and the driver hand it — <c>FUN_180036f80</c> and <c>FUN_1800372c0</c>.</summary>
     /// <param name="a">The first body.</param>
     /// <param name="b">The second.</param>
     /// <param name="axis">The limit.</param>
@@ -462,8 +285,6 @@ public static class IvpAngularLimit
     /// swing:  θ = angle − rate   s = (+0xc·x)·k       o = MAX((θ − hi)·s, 0) + MIN((θ − lo)·s, 0)   impulse = o + 0
     /// ω_A += impulse·+0x20;  ω_B += impulse·+0x30
     /// </code>
-    /// *The port's first overload took a rate gain of zero and no inverse step, which a Source-unit solver could carry and IVP's
-    /// cannot.*
     /// </remarks>
     public static void SolveOverStep(
         IvpRigidBody a,

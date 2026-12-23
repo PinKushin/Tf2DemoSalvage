@@ -70,6 +70,20 @@ public sealed class RagdollFadeConformanceTests
         fade.Gone(seen, seconds: 101.7d, visible: false).ShouldBeTrue();
     }
 
+    /// <remarks>
+    /// `StartFadeOut` again as the death animation hands over to the ragdoll (`c_tf_player.cpp:1056`, B978): made at 100 and
+    /// limp at 103, it goes unseen at 118 and not at 115.
+    /// </remarks>
+    [Test]
+    public void Gone_ForACorpseWhoseDeathAnimationEnded_CountsAgainFromThere()
+    {
+        RagdollFade fade = OneSecondPerTick();
+
+        fade.Gone(Corpse, seconds: 102d, visible: false).ShouldBeFalse();
+        fade.Gone(Corpse, seconds: 117.9d, visible: false, limpSeconds: 103d).ShouldBeFalse();
+        fade.Gone(Corpse, seconds: 118.1d, visible: false, limpSeconds: 103d).ShouldBeTrue();
+    }
+
     [Test]
     public void Gone_ForACorpseNeverSeen_IsTrueAfterFifteenSeconds()
     {

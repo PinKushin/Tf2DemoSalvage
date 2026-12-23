@@ -12,20 +12,16 @@ namespace Tf2DemoSalvage.Animation.Animating;
 /// **The Jacobian rows are cached once per tick and reused by every sweep**, which is the whole
 /// reason the engine splits the constraint vtable into an expensive slot 3 and a cheap slot 4:
 /// `FUN_18003c780` calls slot 3 once with a weight of `1.0` and then slot 4 twice per iteration
-/// with the relaxation weight. <see cref="Rebuild"/> is slot 3's rebuild; <see cref="Sweep(float)"/> is slot 4. The ported driver's pair is <see cref="Prepare"/> and <see cref="Relax"/>.
+/// with the relaxation weight. The pair is <see cref="Prepare"/> and <see cref="Relax"/>.
+///
+/// **Two or three free axes**: a joint with one is a hinge, <see cref="IvpHingeJoint"/>.
 /// </remarks>
-public sealed class IvpRagdollJoint
+public sealed class IvpRagdollJoint : IvpJoint
 {
-    /// <summary>The reference body.</summary>
-    public required IvpRigidBody BodyA { get; init; }
-
-    /// <summary>The attached body.</summary>
-    public required IvpRigidBody BodyB { get; init; }
-
     /// <summary>The joint's frames and its three limits.</summary>
     public required IvpRagdollConstraint Constraint { get; init; }
 
-    /// <summary>Where the joint sits in <see cref="BodyA"/>'s own space.</summary>
+    /// <summary>Where the joint sits in <see cref="IvpJoint.BodyA"/>'s own space.</summary>
     /// <remarks>
     /// **The origin, because the reference body IS the child and the constraint is built at its
     /// own position.** `CreateRagdollConstraint( childElement.pObject, ragdoll.list[parentIndex]
@@ -34,7 +30,7 @@ public sealed class IvpRagdollJoint
     /// </remarks>
     public (float X, float Y, float Z) AnchorA { get; init; }
 
-    /// <summary>And where it sits in <see cref="BodyB"/>'s.</summary>
+    /// <summary>And where it sits in <see cref="IvpJoint.BodyB"/>'s.</summary>
     /// <remarks>
     /// **`RagdollElement.OriginParentSpace`** — the child's origin expressed in the parent's space,
     /// which is the same point from the other end. A scout's knee sits 20.52 units along its hip's
@@ -51,67 +47,8 @@ public sealed class IvpRagdollJoint
     /// </remarks>
     public Action? Solved { get; init; }
 
-    /// <summary>Rebuilds the cached rows — the constraint vtable's slot 3.</summary>
-    /// <remarks>
-    /// **Each axis's Jacobian is built around a different vector**, all three read out of
-    /// `FUN_180036e10`'s dispatch: the twist solves about the bisector cached at `geom+0x110`, and
-    /// each swing about the cross of the shared basis with its own axis — `cross(B[primary],
-    /// A[k])`, which `FUN_1800372c0` builds and then retires when it goes degenerate.
-    /// </remarks>
-    public void Rebuild()
-    {
-        Constraint.Measure(BodyA, BodyB);
-
-        (float X, float Y, float Z) primaryA = Rotate(BodyA, Constraint.FrameA.Primary);
-        (float X, float Y, float Z) widerA = Rotate(BodyA, Constraint.FrameA.Wider);
-        (float X, float Y, float Z) primaryB = Rotate(BodyB, Constraint.FrameB.Primary);
-
-        (float X, float Y, float Z) bisector = (
-            primaryA.X + primaryB.X, primaryA.Y + primaryB.Y, primaryA.Z + primaryB.Z);
-
-        _twist = IvpJacobian.Build(BodyA, BodyB, bisector);
-        _cone = IvpJacobian.Build(BodyA, BodyB, Cross(primaryB, primaryA));
-        _swing = IvpJacobian.Build(BodyA, BodyB, Cross(primaryB, widerA));
-    }
-
-    /// <summary>Runs one relaxation sweep — the constraint vtable's slot 4.</summary>
-    /// <param name="weight">This pass's relaxation weight.</param>
-    /// <remarks>
-    /// **The deflections are re-measured every sweep and the rows are not.** That is the split the
-    /// engine makes, and it is what makes two sweeps mean something rather than two identical
-    /// corrections: the other axes have changed these velocities since the row was built.
-    /// </remarks>
-    public void Sweep(float weight)
-    {
-        Constraint.Measure(BodyA, BodyB);
-
-        // **The twist takes a different routine from the other two, and the difference is live.**
-        // `FUN_180036e10` dispatches the bisector axis to `FUN_180036f80` and both swings to
-        // `FUN_1800372c0`, which adds the overshoot where the first subtracts it. Passing the same
-        // routine for all three drives two of the joint's axes backwards.
-        IvpAngularLimit.Solve(
-            BodyA, BodyB, Constraint.Twist, _twist,
-            RateGain, weight, AxisScale, IvpAngularLimit.Routine.Bisector);
-
-        IvpAngularLimit.Solve(
-            BodyA, BodyB, Constraint.Cone, _cone,
-            RateGain, weight, AxisScale, IvpAngularLimit.Routine.Swing);
-
-        IvpAngularLimit.Solve(
-            BodyA, BodyB, Constraint.Swing, _swing,
-            RateGain, weight, AxisScale, IvpAngularLimit.Routine.Swing);
-
-        // **And then the translation, which is what holds the two bodies together.** The engine
-        // does it here, in the same order — `FUN_180036e10` dispatches the three axes and returns,
-        // and `FUN_180038620` runs the ball-and-socket immediately after, behind a flag its own
-        // template sets. See `IvpBallSocket`.
-        IvpBallSocket.Solve(BodyA, BodyB, AnchorA, AnchorB, weight);
-
-        Solved?.Invoke();
-    }
-
     /// <summary>Measures the joint, builds its rows in each core's frame and solves once — slot 3, <c>FUN_180038620</c>.</summary>
-    /// <param name="step">The PSI event's step.</param>
+    /// <param name="psiStep">The PSI event's step.</param>
     /// <param name="inverseStep">Its inverse.</param>
     /// <remarks>
     /// **Everything a sweep needs is measured HERE and only here**: the three deflections at <c>+0x100</c>, the axes at
@@ -120,9 +57,9 @@ public sealed class IvpRagdollJoint
     /// one of A's axes, lengthened to at least 0.1 (<c>max(rsqrt·0.1, 1)</c>) and retired below <c>FLT_EPSILON</c> squared length
     /// (`FUN_1800372c0` writes type 2).
     /// </remarks>
-    public void Prepare(float step, float inverseStep)
+    public override void Prepare(float psiStep, float inverseStep)
     {
-        Constraint.MeasureWorking(BodyA, BodyB);
+        Constraint.Measure(BodyA, BodyB);
 
         (float X, float Y, float Z) primaryA = IvpQuaternion.Rotate(BodyA.WorkingOrientation, Constraint.FrameA.Primary);
         (float X, float Y, float Z) widerA = IvpQuaternion.Rotate(BodyA.WorkingOrientation, Constraint.FrameA.Wider);
@@ -141,31 +78,32 @@ public sealed class IvpRagdollJoint
         _coreSwing = SwingRows(Cross(primaryB, widerA));
         _socket.Build(BodyA, BodyB, AnchorA, AnchorB);
 
-        Relax(1f, 1f, step, inverseStep);
+        Relax(1f, 1f, psiStep, inverseStep);
     }
 
     /// <summary>One sweep against slot 3's measurements — slot 4, <c>FUN_180038d10</c>.</summary>
     /// <param name="errorWeight">Lane <c>x</c> of <c>+0x2d0</c>.</param>
     /// <param name="velocityWeight">Lane <c>y</c>.</param>
-    /// <param name="step">The PSI event's step.</param>
+    /// <param name="psiStep">The PSI event's step.</param>
     /// <param name="inverseStep">Its inverse.</param>
     /// <remarks>
     /// The twist's scale takes <c>x·w</c>, the swings' <c>x</c> alone (`FUN_180036e10` hands the first `+0x2d0·w` and the others the
     /// raw lanes); the ball-and-socket takes <c>x·invStep</c> on the error and <c>y</c> on the velocity.
     /// </remarks>
-    public void Relax(float errorWeight, float velocityWeight, float step, float inverseStep)
+    public override void Relax(float errorWeight, float velocityWeight, float psiStep, float inverseStep)
     {
         IvpAngularLimit.SolveOverStep(
-            BodyA, BodyB, Constraint.Twist, _coreTwist, step, inverseStep, errorWeight * _halfBisector, IvpAngularLimit.Routine.Bisector);
+            BodyA, BodyB, Constraint.Twist, _coreTwist, psiStep, inverseStep, errorWeight * _halfBisector, IvpAngularLimit.Routine.Bisector);
+
+        // The swing before the cone: `FUN_180036e10` hands over `constraint+0xe8`, then `+0xcc`.
+        if (_coreSwing is { } swing)
+        {
+            IvpAngularLimit.SolveOverStep(BodyA, BodyB, Constraint.Swing, swing, psiStep, inverseStep, errorWeight, IvpAngularLimit.Routine.Swing);
+        }
 
         if (_coreCone is { } cone)
         {
-            IvpAngularLimit.SolveOverStep(BodyA, BodyB, Constraint.Cone, cone, step, inverseStep, errorWeight, IvpAngularLimit.Routine.Swing);
-        }
-
-        if (_coreSwing is { } swing)
-        {
-            IvpAngularLimit.SolveOverStep(BodyA, BodyB, Constraint.Swing, swing, step, inverseStep, errorWeight, IvpAngularLimit.Routine.Swing);
+            IvpAngularLimit.SolveOverStep(BodyA, BodyB, Constraint.Cone, cone, psiStep, inverseStep, errorWeight, IvpAngularLimit.Routine.Swing);
         }
 
         _socket.Solve(BodyA, BodyB, errorWeight * inverseStep, velocityWeight);
@@ -200,28 +138,6 @@ public sealed class IvpRagdollJoint
     /// <summary><c>FLT_EPSILON</c>, below which a swing's cross is retired.</summary>
     private const float FloatEpsilon = Tf2DemoSalvage.Core.ValveFloat.FltEpsilon;
 
-    /// <summary>How far ahead the deflection is predicted — <c>param_1[0]</c>.</summary>
-    /// <remarks>
-    /// **Zero until its provenance is read.** It arrives in the per-sweep vector the driver builds,
-    /// and what the driver puts there is not established. At zero the solve clamps the CURRENT
-    /// deflection rather than the predicted one, which is a joint that resists a limit it has
-    /// already broken instead of stopping short of it — a real difference, and a smaller one than
-    /// inventing a number would be.
-    /// </remarks>
-    private const float RateGain = 0f;
-
-    /// <summary>The per-axis scale at flag-block <c>+0xc</c>, which the writer sets to 1.</summary>
-    /// <remarks><c>local_ec = 0x3f800000</c> in `FUN_18000eac0`, once per axis.</remarks>
-    private const float AxisScale = 1f;
-
-    private IvpJacobian _twist;
-    private IvpJacobian _cone;
-    private IvpJacobian _swing;
-
-    private static (float X, float Y, float Z) Rotate(
-        IvpRigidBody body, (float X, float Y, float Z) axis) =>
-        IvpQuaternion.Rotate(body.Orientation, axis);
-
     private static (float X, float Y, float Z) Cross(
         (float X, float Y, float Z) left, (float X, float Y, float Z) right) =>
         (
@@ -251,7 +167,7 @@ public sealed class IvpRagdollJoint
 public sealed class IvpConstraintGroup
 {
     /// <summary>The joints this group solves, in order.</summary>
-    public IList<IvpRagdollJoint> Joints { get; } = [];
+    public IList<IvpJoint> Joints { get; } = [];
 
     /// <summary>Iterations beyond the base two — zero for every TF2 ragdoll.</summary>
     public int AdditionalIterations { get; init; }
@@ -259,67 +175,8 @@ public sealed class IvpConstraintGroup
     /// <summary>How many relaxation iterations run.</summary>
     public int Iterations => AdditionalIterations + BaseIterations;
 
-    /// <summary>The weight a warm-started solve carries its previous answer forward with.</summary>
-    /// <remarks>
-    /// **The first entry of the dumped table**, which is what a two-iteration group uses for both
-    /// of its passes. The friction solve reads the same kind of weight — `param_2[1]` in
-    /// `FUN_1800857c0`, multiplying the stored tangential impulse — so it is taken from here rather
-    /// than given a second constant of its own.
-    /// </remarks>
-    public static float Relaxation => Weight(0);
-
-    /// <summary>Rebuilds every joint's rows and runs the relaxation.</summary>
-    /// <remarks>
-    /// **The rebuild happens once, before any sweep**, and the driver passes it a weight of `1.0`
-    /// rather than the relaxation weight — visible at its call site, where slot 3 is handed `XMM12`
-    /// and the two slot-4 calls are handed the table entry.
-    ///
-    /// **A weight of zero ends the loop early.** The engine breaks out of its iteration loop on
-    /// `fVar23 == 0.0`, so a table shorter than the iteration count stops the relaxation instead of
-    /// reading past it.
-    /// </remarks>
-    public void Solve()
-    {
-        for (int index = 0; index < Joints.Count; index++)
-        {
-            Joints[index].Rebuild();
-        }
-
-        for (int iteration = 0; iteration < Iterations; iteration++)
-        {
-            float weight = Weight(iteration);
-
-            if (weight == 0f)
-            {
-                break;
-            }
-
-            for (int index = Joints.Count - 1; index >= 0; index--)
-            {
-                Joints[index].Sweep(weight);
-            }
-
-            for (int index = 0; index < Joints.Count; index++)
-            {
-                Joints[index].Sweep(weight);
-            }
-        }
-    }
-
-    /// <summary>This iteration's relaxation weight, from the table at <c>0x1800eeb70</c>.</summary>
-    /// <remarks>
-    /// **Dumped verbatim**: `0.4, 0.4, 0.4, 0.4, 1.0, 1.0, 0.8, 0.6, 0.8, 0.8, 0.8, 0.8`. At the
-    /// stock two iterations both entries are `0.4`; the rest are carried because the engine has
-    /// them and `additionalIterations` is a public field on the group parameters.
-    ///
-    /// **Past the table the weight is zero**, which the driver treats as "stop", so a group asking
-    /// for more iterations than the table holds simply stops relaxing rather than reading past it.
-    /// </remarks>
-    private static float Weight(int iteration) =>
-        iteration >= 0 && iteration < Weights.Length ? Weights[iteration] : 0f;
-
     /// <summary>Solves the group as the engine's driver does, with the PSI event's step — <c>FUN_18003c780</c>.</summary>
-    /// <param name="step">The event's <c>+0x0</c>.</param>
+    /// <param name="psiStep">The event's <c>+0x0</c>.</param>
     /// <param name="inverseStep">The event's <c>+0x4</c>.</param>
     /// <remarks>
     /// **Read from the disassembly** (2026-09-16):
@@ -330,14 +187,14 @@ public sealed class IvpConstraintGroup
     /// A = {1, 1, 0.8, 0.6, 0.4, 0.4, 0.4, 0.4, 0.4, 0}    -- DAT_1800eeb80, DAT_1800eeb70, then 0.4f and 0 on the stack
     /// B = {1, 1, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0}    -- DAT_1800eeba0, DAT_1800eeb90, then 0.8f and 0
     /// </code>
-    /// **The stock two iterations run at full weight.** *<see cref="Solve()"/> read the table from <c>0x1800eeb70</c>, the second
-    /// block the driver lays down, took 0.4 for both passes and skipped slot 3's solve* — it stays as the invented solver's.
+    /// **The stock two iterations run at full weight.** *An earlier solver read the table from <c>0x1800eeb70</c>, the second
+    /// block the driver lays down, took 0.4 for both passes and skipped slot 3's solve*; nothing ran it, and B981 took it out.
     /// </remarks>
-    public void SolveOverStep(float step, float inverseStep)
+    public void SolveOverStep(float psiStep, float inverseStep)
     {
         for (int index = 0; index < Joints.Count; index++)
         {
-            Joints[index].Prepare(step, inverseStep);
+            Joints[index].Prepare(psiStep, inverseStep);
         }
 
         for (int iteration = 0; iteration < Iterations && iteration < ErrorWeights.Length; iteration++)
@@ -353,14 +210,116 @@ public sealed class IvpConstraintGroup
 
             for (int index = Joints.Count - 1; index >= 0; index--)
             {
-                Joints[index].Relax(errorWeight, velocityWeight, step, inverseStep);
+                Joints[index].Relax(errorWeight, velocityWeight, psiStep, inverseStep);
             }
 
             for (int index = 0; index < Joints.Count; index++)
             {
-                Joints[index].Relax(errorWeight, velocityWeight, step, inverseStep);
+                Joints[index].Relax(errorWeight, velocityWeight, psiStep, inverseStep);
             }
         }
+
+        PartPenetrations();
+    }
+
+    /// <summary>The environment the group is in — <c>+0x8</c>, set when it is filed.</summary>
+    internal IvpImpactEnvironment? Environment { get; set; }
+
+    /// <summary>The most pairs a group keeps between solves.</summary>
+    private const int MostPenetrations = 4;
+
+    /// <summary>The pairs to part after the next solve — count <c>+0x50</c>, indices from <c>+0x54</c>.</summary>
+    private readonly List<(IvpCollisionObject First, IvpCollisionObject Second)> _penetrations = [];
+
+    /// <summary>Two of the group's objects are inside each other — <c>IPhysicsConstraintGroup::SolvePenetration</c>, <c>FUN_18003cff0</c> (B979).</summary>
+    /// <param name="first">The first object.</param>
+    /// <param name="second">The second.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <remarks>**Only remembered**, and parted after the next solve. A fifth pair, or one the group does not hold both of, is dropped.</remarks>
+    public void SolvePenetration(IvpCollisionObject first, IvpCollisionObject second)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+
+        if (_penetrations.Count < MostPenetrations && Holds(first.Core) && Holds(second.Core))
+        {
+            _penetrations.Add((first, second));
+        }
+    }
+
+    private bool Holds(IvpRigidBody? core)
+    {
+        foreach (IvpJoint joint in Joints)
+        {
+            if (ReferenceEquals(joint.BodyA, core) || ReferenceEquals(joint.BodyB, core))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The remembered pairs pushed apart — the tail of <c>FUN_18003c780</c> (B979).</summary>
+    /// <remarks>
+    /// <code>
+    /// impulse = (double)(the group's masses summed in float, last object to first; 0 for a core flagged 0x12) · ((|g| + |g|) · (float)step)
+    /// each pair (A, B):  B pushed +impulse along A→B at A's center, spun +step about x;  then A pushed back at its own, spun −step
+    /// </code>
+    /// **Sized by the WHOLE corpse's mass**, not the two parts', so a light limb leaves a heavy ragdoll hard. *Interpolated:* the order
+    /// the objects are summed in, each joint's attached body before its reference one, from the order the list is filled in
+    /// (<c>FUN_18003c5d0</c>).
+    /// </remarks>
+    private void PartPenetrations()
+    {
+        if (_penetrations.Count == 0 || Environment is not { } environment)
+        {
+            return;
+        }
+
+        List<IvpRigidBody> cores = [];
+
+        foreach (IvpJoint joint in Joints)
+        {
+            if (!cores.Contains(joint.BodyB))
+            {
+                cores.Add(joint.BodyB);
+            }
+
+            if (!cores.Contains(joint.BodyA))
+            {
+                cores.Add(joint.BodyA);
+            }
+        }
+
+        float mass = 0f;
+
+        for (int index = cores.Count - 1; index >= 0; index--)
+        {
+            mass += cores[index].Immovable || cores[index].SkipsGravity ? 0f : cores[index].Mass;
+        }
+
+        float turn = (float)environment.Step;
+        double size = mass * ((environment.GravityMagnitude + environment.GravityMagnitude) * turn);
+
+        foreach ((IvpCollisionObject first, IvpCollisionObject second) in _penetrations)
+        {
+            (IvpRigidBody from, IvpRigidBody to) = (first.Core!, second.Core!);
+            (float X, float Y, float Z) impulse = IvpPenetration.Scaled(IvpPenetration.Between(from, to), size);
+            (double X, double Y, double Z) at = from.CoreMatrix.Translation;
+
+            if (IvpPenetration.IsPushed(to))
+            {
+                IvpPenetration.PushAt(environment, second, to, at, impulse, turn);
+            }
+
+            if (IvpPenetration.IsPushed(from))
+            {
+                IvpPenetration.PushAt(environment, first, from, at, (-impulse.X, -impulse.Y, -impulse.Z), -turn);
+            }
+        }
+
+        _penetrations.Clear();
     }
 
     /// <summary>The driver's error weights, as its stack holds them.</summary>
@@ -371,10 +330,6 @@ public sealed class IvpConstraintGroup
 
     /// <summary>The base every group starts from, before <c>additionalIterations</c>.</summary>
     private const int BaseIterations = 2;
-
-    /// <summary><c>0x1800eeb70</c>, dumped.</summary>
-    private static readonly float[] Weights =
-        [0.4f, 0.4f, 0.4f, 0.4f, 1f, 1f, 0.8f, 0.6f, 0.8f, 0.8f, 0.8f, 0.8f];
 }
 
 /// <summary>

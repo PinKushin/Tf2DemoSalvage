@@ -56,7 +56,7 @@ public sealed class IvpAngularLimitConformanceTests
         IvpJointAxis axis = Axis();
         axis.Angle = 0.02f;
 
-        IvpAngularLimit.Solve(a, b, axis, IvpJacobian.Build(a, b, axis.Direction), 0f, 1f, 1f, Bisector);
+        IvpAngularLimit.SolveOverStep(a, b, axis, IvpJacobian.BuildInCore(a, b, axis.Direction), 0f, 1f, 1f, Bisector);
 
         a.AngularVelocity.X.ShouldBe(0.5f, Close, "the angle is inside, so no correction");
         b.AngularVelocity.X.ShouldBe(0f, Close);
@@ -78,7 +78,7 @@ public sealed class IvpAngularLimitConformanceTests
         IvpJointAxis axis = Axis();
         axis.Angle = 0.3f;
 
-        IvpAngularLimit.Solve(a, b, axis, IvpJacobian.Build(a, b, axis.Direction), 0f, 1f, 1f, Bisector);
+        IvpAngularLimit.SolveOverStep(a, b, axis, IvpJacobian.BuildInCore(a, b, axis.Direction), 0f, 1f, 1f, Bisector);
 
         a.AngularVelocity.X.ShouldBe(-0.1f, Close);
         b.AngularVelocity.X.ShouldBe(0.1f, Close, "equal and opposite, from the negated row");
@@ -96,7 +96,7 @@ public sealed class IvpAngularLimitConformanceTests
         IvpJointAxis axis = Axis();
         axis.Angle = -0.3f;
 
-        IvpAngularLimit.Solve(a, b, axis, IvpJacobian.Build(a, b, axis.Direction), 0f, 1f, 1f, Bisector);
+        IvpAngularLimit.SolveOverStep(a, b, axis, IvpJacobian.BuildInCore(a, b, axis.Direction), 0f, 1f, 1f, Bisector);
 
         a.AngularVelocity.X.ShouldBe(0.1f, Close);
         b.AngularVelocity.X.ShouldBe(-0.1f, Close);
@@ -121,7 +121,7 @@ public sealed class IvpAngularLimitConformanceTests
         axis.Angle = 3f;
         axis.Limited = false;
 
-        IvpAngularLimit.Solve(a, b, axis, IvpJacobian.Build(a, b, axis.Direction), 0f, 1f, 1f, Bisector);
+        IvpAngularLimit.SolveOverStep(a, b, axis, IvpJacobian.BuildInCore(a, b, axis.Direction), 0f, 1f, 1f, Bisector);
 
         a.AngularVelocity.X.ShouldBe(0f, Close);
         b.AngularVelocity.X.ShouldBe(0f, Close);
@@ -134,21 +134,20 @@ public sealed class IvpAngularLimitConformanceTests
     /// factors multiplies the scale the overshoot is measured in, every sweep. Reported dead, a
     /// corpse would snap to its limits in one step instead of relaxing into them over two.
     ///
-    /// **The weight rides in the per-sweep gain vector** — `param_1[1]`, the `impulseGain` argument
-    /// — rather than arriving on its own, so it is passed there. Same setup as the upper-bound test
-    /// with `0.4` instead of `1`, giving 40% of that impulse.
+    /// Same setup as the upper-bound test with `0.4` instead of `1`, giving 40% of that impulse. *No stock ragdoll is solved at 0.4:
+    /// its two iterations run at 1*, and the driver's table reaches 0.4 from the fifth.
     /// </remarks>
     [Test]
-    public void Solve_WithTheStockRelaxationWeight_AppliesFourTenthsOfTheCorrection()
+    public void SolveOverStep_WithALaneFactor_AppliesThatShareOfTheCorrection()
     {
         (IvpRigidBody a, IvpRigidBody b) = Pair();
 
         IvpJointAxis axis = Axis();
         axis.Angle = 0.3f;
 
-        IvpAngularLimit.Solve(
-            a, b, axis, IvpJacobian.Build(a, b, axis.Direction),
-            0f, IvpAngularLimit.StockPassWeight, 1f, Bisector);
+        IvpAngularLimit.SolveOverStep(
+            a, b, axis, IvpJacobian.BuildInCore(a, b, axis.Direction),
+            0f, 1f, 0.4f, Bisector);
 
         a.AngularVelocity.X.ShouldBe(-0.04f, Close);
         b.AngularVelocity.X.ShouldBe(0.04f, Close);
@@ -174,8 +173,8 @@ public sealed class IvpAngularLimitConformanceTests
         IvpJointAxis axis = Axis();
         axis.Angle = 0.05f;
 
-        IvpAngularLimit.Solve(
-            a, b, axis, IvpJacobian.Build(a, b, axis.Direction), 0.5f, 1f, 1f, Bisector);
+        IvpAngularLimit.SolveOverStep(
+            a, b, axis, IvpJacobian.BuildInCore(a, b, axis.Direction), 0.5f, 1f, 1f, Bisector);
 
         // rate 1 × gain 0.5 + 0.05 = 0.55; overshoot (0.55 − 0.1) × 0.5 = 0.225.
         a.AngularVelocity.X.ShouldBe(1f - 0.225f, Close);
@@ -202,7 +201,7 @@ public sealed class IvpAngularLimitConformanceTests
         IvpJointAxis axis = Axis();
         axis.Angle = 0.3f;
 
-        IvpAngularLimit.Solve(a, b, axis, IvpJacobian.Build(a, b, axis.Direction), 0f, 1f, 1f, Bisector);
+        IvpAngularLimit.SolveOverStep(a, b, axis, IvpJacobian.BuildInCore(a, b, axis.Direction), 0f, 1f, 1f, Bisector);
 
         a.AngularVelocity.X.ShouldBe(-0.2f, Close, "1/K is 1 rather than 0.5");
         b.AngularVelocity.ShouldBe((0f, 0f, 0f), "and the static body is never pushed");
@@ -226,14 +225,14 @@ public sealed class IvpAngularLimitConformanceTests
         a.InverseInertia = (0f, 0f, 0f);
         b.InverseInertia = (0f, 0f, 0f);
 
-        IvpJacobian jacobian = IvpJacobian.Build(a, b, (1f, 0f, 0f));
+        IvpJacobian jacobian = IvpJacobian.BuildInCore(a, b, (1f, 0f, 0f));
 
         jacobian.InverseEffectiveMass.ShouldBe(0f);
 
         IvpJointAxis axis = Axis();
         axis.Angle = 3f;
 
-        IvpAngularLimit.Solve(a, b, axis, jacobian, 0f, 1f, 1f, Bisector);
+        IvpAngularLimit.SolveOverStep(a, b, axis, jacobian, 0f, 1f, 1f, Bisector);
 
         a.AngularVelocity.ShouldBe((0f, 0f, 0f));
         b.AngularVelocity.ShouldBe((0f, 0f, 0f));
@@ -258,12 +257,12 @@ public sealed class IvpAngularLimitConformanceTests
         // `FLT_EPSILON` itself — 2^-23, not `float.Epsilon`, which is the smallest subnormal.
         a.InverseInertia = (1.1920929e-07f, 0f, 0f);
 
-        IvpJacobian.Build(a, b, (1f, 0f, 0f)).InverseEffectiveMass
+        IvpJacobian.BuildInCore(a, b, (1f, 0f, 0f)).InverseEffectiveMass
             .ShouldBe(0f, "exactly at the cutoff is not above it");
 
         a.InverseInertia = (1.1920930e-07f, 0f, 0f);
 
-        IvpJacobian.Build(a, b, (1f, 0f, 0f)).InverseEffectiveMass
+        IvpJacobian.BuildInCore(a, b, (1f, 0f, 0f)).InverseEffectiveMass
             .ShouldBeGreaterThan(8_000_000f, "and one ulp above it the joint is solved");
     }
 }

@@ -38,9 +38,11 @@ internal static class RagdollJointAxes
     /// **Read from the disassembly** (`docs/findings/51`, *The joint's twist axis*). For each candidate axis the engine scores
     ///
     /// <code>
-    ///   invMass_A · |r_A × a_A|²  +  (Σ a_A,k² · invInertia_A,k  +  Σ a_B,k² · invInertia_B,k)  +  invMass_B · |r_B × a_B|²
+    ///   invMass_A · |r_A × a_A|²  +  (Σ a_A,k² · invInertia_A,k  +  Σ a_B,k² · invInertia_A,k)  +  invMass_B · |r_B × a_B|²
     /// </code>
     ///
+    /// **Both sums are weighed by the REFERENCE body's inertia**: the engine hands `FUN_18003d320` the same core twice, where a second
+    /// body's was plainly meant. It is carried (B981); the attached body's own picked another twist for a heavy's hands.
     /// with `a_A` the reference frame's axis — the identity for a TF2 ragdoll — `a_B` the attached frame's, and each `r` its anchor
     /// from its own core; the best starts at −1 and an axis wins only by scoring strictly higher (`CMOVBE`). The bracketed sums are
     /// `FUN_18003d320` accumulating a purely angular row.
@@ -65,11 +67,12 @@ internal static class RagdollJointAxes
         for (int axis = 0; axis < 3; axis++)
         {
             Vector3 referenceAxis = RagdollAxes.Identity[axis];
-            Vector3 attachedAxis = attached[axis];
+            (double X, double Y, double Z) seen = attachedBody.CoreMatrix.RotateInverse(
+                reference.CoreMatrix.Rotate((referenceAxis.X, referenceAxis.Y, referenceAxis.Z)));
 
             float score = (ArmSquared(referenceAnchor, referenceAxis) * reference.InverseMass)
-                + (Turn(referenceAxis, reference.InverseInertia) + Turn(attachedAxis, attachedBody.InverseInertia))
-                + (ArmSquared(attachedAnchor, attachedAxis) * attachedBody.InverseMass);
+                + (Turn(referenceAxis, reference.InverseInertia) + Turn(new Vector3((float)seen.X, (float)seen.Y, (float)seen.Z), reference.InverseInertia))
+                + (ArmSquared(attachedAnchor, attached[axis]) * attachedBody.InverseMass);
 
             if (score > best)
             {
@@ -81,30 +84,45 @@ internal static class RagdollJointAxes
         return turning;
     }
 
-    /// <summary>The widest range not already taken.</summary>
-    /// <param name="axes">Each axis's range.</param>
-    /// <param name="first">An index already taken.</param>
-    /// <param name="second">Another, or −1 for none.</param>
-    /// <returns>The index of the widest remaining range.</returns>
-    internal static int Widest((float Minimum, float Maximum)[] axes, int first, int second)
+    /// <summary>The two swings of a joint whose twist is chosen: the narrower range, then the wider.</summary>
+    /// <param name="limits">Each axis's limit.</param>
+    /// <param name="primary">The twist axis.</param>
+    /// <returns>The two indices.</returns>
+    /// <remarks>
+    /// The axis after the twist, cyclically, is the wider only when its range is strictly greater: `FUN_1800393d0` gives a tie to the
+    /// one after that.
+    /// </remarks>
+    internal static (int Narrower, int Wider) Swings(IvpAxisLimit[] limits, int primary)
     {
-        int widest = -1;
+        int next = (primary + 1) % 3;
+        int last = (primary + 2) % 3;
 
-        for (int index = 0; index < axes.Length; index++)
-        {
-            if (index == first || index == second)
-            {
-                continue;
-            }
+        return limits[next].Maximum - limits[next].Minimum <= limits[last].Maximum - limits[last].Minimum ? (next, last) : (last, next);
+    }
 
-            if (widest < 0 ||
-                axes[index].Maximum - axes[index].Minimum > axes[widest].Maximum - axes[widest].Minimum)
-            {
-                widest = index;
-            }
-        }
+    /// <summary>A frame turned about one of its own axes — <c>FUN_18003dde0</c>.</summary>
+    /// <param name="axes">The frame.</param>
+    /// <param name="axis">The axis it turns about.</param>
+    /// <param name="angle">How far, in radians.</param>
+    /// <returns>The turned frame.</returns>
+    /// <remarks>
+    /// What puts the middle of the wider swing's range into the reference frame, so its limit can be one symmetric cone. *Never applied
+    /// until B981*, so a joint that bends 79 degrees one way and 35 the other was centered on straight. *Interpolated:* the binary
+    /// takes both sines from its vector library, `sin( x )` and `sin( x + 1.5707964f )`, whose last bit can differ from the runtime's.
+    /// </remarks>
+    internal static RagdollAxes Turned(RagdollAxes axes, int axis, float angle)
+    {
+        Vector3 first = axes[(axis + 1) % 3];
+        Vector3 second = axes[(axis + 2) % 3];
+        float sine = System.MathF.Sin(angle);
+        float cosine = System.MathF.Sin(angle + 1.5707964f);
+        Vector3[] turned = new Vector3[3];
 
-        return widest;
+        turned[axis] = axes[axis];
+        turned[(axis + 1) % 3] = (first * cosine) + (second * sine);
+        turned[(axis + 2) % 3] = (second * cosine) - (first * sine);
+
+        return new RagdollAxes(turned[0], turned[1], turned[2]);
     }
 
     /// <summary>A frame axis, in the tuple the constraint's own arithmetic uses.</summary>

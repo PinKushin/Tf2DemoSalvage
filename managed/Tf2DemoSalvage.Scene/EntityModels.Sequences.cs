@@ -180,10 +180,9 @@ public sealed partial class EntityModelSet
 
         // `ResetSequence( iDeathSeq )` (`c_tf_player.cpp:851`); the label comes from
         // `LookupSequence`, so it is matched by label and never by activity.
-        if (prop.DeathSequence is { Length: > 0 } wanted &&
-            corpse.SequenceByLabel(wanted) is >= 0 and int death)
+        if (DeathOf(prop) is { } death)
         {
-            return death;
+            return death.Sequence;
         }
 
         // **The player's own sequence, as his last frame left it** (`SetSequence( pPlayer->GetSequence() )`,
@@ -199,6 +198,51 @@ public sealed partial class EntityModelSet
 
         return resting >= 0 ? resting : prop.Pose.Sequence;
     }
+
+    /// <summary>The death animation a corpse plays before it is a ragdoll, and how long it lasts; null for one that plays none.</summary>
+    private (int Sequence, float Seconds)? DeathOf(SceneProp prop) =>
+        prop.DeathSequence is { Length: > 0 } wanted && Labelled(prop.ModelPath, wanted) is { } found ? found : null;
+
+    /// <summary>A loaded model's sequence by label, with its duration.</summary>
+    private (int Sequence, float Seconds)? Labelled(string modelPath, string label)
+    {
+        // Stryker disable once : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
+        if (!_frames.TryGetValue(modelPath, out PropModels.ModelFrames? bodies) || bodies.Skinned is not { } model ||
+            model.SequenceByLabel(label) is not (>= 0 and int sequence))
+        {
+            return null;
+        }
+
+        // A duration of 0 is a cycle rate of 0 (`GetSequenceCycleRate`, `c_baseanimating.cpp:5258-5267`): it never finishes.
+        float seconds = model.SequenceDuration(sequence, PoseValues(model, UnposedCorpse));
+        return (sequence, seconds > 0f ? seconds : float.PositiveInfinity);
+    }
+
+    private static readonly ScenePose UnposedCorpse = new();
+
+    /// <inheritdoc/>
+    public float? SequenceSeconds(string modelPath, string label)
+    {
+        ArgumentNullException.ThrowIfNull(modelPath);
+        ArgumentNullException.ThrowIfNull(label);
+
+        return Labelled(modelPath, label)?.Seconds;
+    }
+
+    /// <summary>
+    /// The tick a corpse's death animation ends at, or null while it plays (<see cref="RagdollDeath.EndsAt"/>); its death for one
+    /// whose death is not known, which cannot be aged.
+    /// </summary>
+    private int? DeathEnds(SceneProp prop, float lasts) =>
+        prop.FirstTick is { } died
+            ? RagdollDeath.EndsAt(died, lasts, IntervalPerTick, Corpses.Clock, CurrentTick)
+            : (int)CurrentTick;
+
+    /// <summary>`m_flCycle` of a corpse playing its death animation (`FrameAdvance`, `c_baseanimating.cpp:5492-5546`): one once it is over.</summary>
+    private float DeathCycle(SceneProp prop, float lasts) =>
+        prop.FirstTick is { } died && DeathEnds(prop, lasts) is null
+            ? Math.Clamp((float)((Corpses.Clock.CurTickAt(CurrentTick) - Corpses.Clock.CurTickAt(died)) * IntervalPerTick / lasts), 0f, 1f)
+            : 1f;
 
     /// <summary>The frame's first per-entity pass: forgets what an earlier occupant left, and sets each corpse's sequence.</summary>
     /// <param name="drawn">The draw list, updated in place.</param>
@@ -227,11 +271,23 @@ public sealed partial class EntityModelSet
             // whole-prop copy every tick was the corpse worker's second-largest allocation (B574).
             int sequence = CorpseSequence(prop);
 
-            if (sequence != prop.Pose.Sequence)
+            // The death animation plays at its own rate from the death on (B978); any other corpse's cycle stands.
+            float? playing = DeathOf(prop) is { } death ? DeathCycle(prop, death.Seconds) : null;
+
+            if (sequence != prop.Pose.Sequence || (playing is { } cycle && cycle.CompareTo(prop.Pose.Cycle) != 0))
             {
                 // `ResetSequence( iDeathSeq )` starts the new sequence (`c_tf_player.cpp:851`): the player's cycle and
-                // layers belong to the one it replaces.
-                ReplaceProp(drawn, index, prop with { Pose = prop.Pose with { Sequence = sequence, Cycle = 0f, Layers = [] } });
+                // layers belong to the one it replaces, and so do the sequences his own bones were fading from.
+                ReplaceProp(drawn, index, prop with
+                {
+                    Pose = prop.Pose with
+                    {
+                        Sequence = sequence,
+                        Cycle = playing ?? 0f,
+                        Layers = [],
+                        HostBones = playing is null ? prop.Pose.HostBones : null,
+                    },
+                });
             }
         }
     }

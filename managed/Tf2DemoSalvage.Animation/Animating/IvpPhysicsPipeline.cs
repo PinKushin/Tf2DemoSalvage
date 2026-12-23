@@ -161,6 +161,26 @@ public sealed class IvpUnitManager
         core.ReviveQueued = true;
     }
 
+    /// <summary><c>IPhysicsObject::Wake</c>'s body, <c>FUN_180073a30</c>.</summary>
+    /// <param name="subject">The object woken.</param>
+    /// <param name="core">Its core.</param>
+    /// <param name="environment">The environment.</param>
+    /// <remarks>
+    /// An object whose movement state is <c>8</c> takes <c>FUN_180087e00</c> and only JOINS the environment's revive list, for
+    /// the next PSI to drain; any other state takes <c>FUN_180078820</c>, which resets the core's two anchor times to now.
+    /// </remarks>
+    internal static void WakeObject(IvpCollisionObject subject, IvpRigidBody core, IvpImpactEnvironment environment)
+    {
+        if (subject.MovementState != IvpSimulationUnit.AsleepState)
+        {
+            core.RestAnchorTime = environment.Now;
+            core.SettleAnchorTime = environment.Now;
+            return;
+        }
+
+        QueueRevive(core, environment);
+    }
+
     /// <summary>Revives every queued core — <c>FUN_180089210(env)</c>, the PSI's first act.</summary>
     /// <param name="environment">The environment whose list is drained.</param>
     /// <param name="wake">The unit wake, <c>FUN_1800758e0(unit, env)</c>.</param>

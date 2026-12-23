@@ -300,7 +300,7 @@ public sealed class IvpRagdollTests
     {
         IvpRagdoll ragdoll = Ragdoll(out _, out _, Straight());
 
-        IvpRagdollJoint joint = ragdoll.Joints!.Joints[0];
+        IvpRagdollJoint joint = ragdoll.Joints!.Joints[0].ShouldBeOfType<IvpRagdollJoint>();
 
         joint.BodyA.ShouldBeSameAs(ragdoll.Bodies[1], "the child is the reference");
         joint.BodyB.ShouldBeSameAs(ragdoll.Bodies[0], "the parent is the attached");
@@ -348,12 +348,154 @@ public sealed class IvpRagdollTests
         IvpRagdollWorld world = new(Step, Vector3.Zero, new VphysicsSurfaceProps([]));
         IvpRagdoll ragdoll = IvpRagdoll.Create(world, RagdollBody.Build(PhysicsWith(constraint), RagdollSkeletons.Straight())!, Straight());
 
-        IvpRagdollJoint joint = ragdoll.Joints!.Joints[0];
+        IvpRagdollJoint joint = ragdoll.Joints!.Joints[0].ShouldBeOfType<IvpRagdollJoint>();
 
         const float Radian = 0.017453292f;
 
         joint.Constraint.Twist.Lower.ShouldBe(-20f * Radian, Tolerance, "the axis the anchor turns about, unchanged by the IVP permutation");
         joint.Constraint.Twist.Upper.ShouldBe(20f * Radian, Tolerance);
+    }
+
+    /// <remarks>
+    /// **One free axis is a hinge** (`FUN_18000cc20`, B981): the pivot is the child's origin where it was made and the axis its own, so
+    /// a child made 90 degrees off about another axis is left where it is. The range is the file's own, the one the parser marks
+    /// clockwise. *The control*: the two turned bodies are not aligned about the hinge.
+    /// </remarks>
+    [Test]
+    public void Create_WithOneFreeAxis_MakesAHingeWhereTheBodiesStand()
+    {
+        ConstraintAxis shut = new(0f, 0f, 0f);
+        RagdollConstraint knee = new(0, 1, shut, shut, new ConstraintAxis(-10f, 116f, 0f));
+        IvpRagdollWorld world = new(Step, Vector3.Zero, new VphysicsSurfaceProps([]));
+        (Vector3, Quaternion)[] start =
+            [(Vector3.Zero, Quaternion.Identity), (new Vector3(3f, 4f, 0f), Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2f))];
+
+        IvpRagdoll ragdoll = IvpRagdoll.Create(world, RagdollBody.Build(PhysicsWith(knee), RagdollSkeletons.Straight())!, start);
+        IvpHingeJoint hinge = ragdoll.Joints!.Joints[0].ShouldBeOfType<IvpHingeJoint>();
+
+        hinge.Limit.Lower.ShouldBe(-10f * 0.017453292f, 1e-6f);
+        hinge.Limit.Upper.ShouldBe(116f * 0.017453292f, 1e-6f);
+
+        // Source z is IVP −y, in the child's frame; the child turned a quarter about x, so its z stands along Source −y, IVP −z.
+        hinge.Axis.A.Y.ShouldBe(-1f, 1e-5f);
+        hinge.Axis.B.Z.ShouldBe(-1f, 1e-5f, "the same world axis, in the parent's frame");
+        hinge.Pivot.B.X.ShouldBe(3f * Metre, 1e-5f);
+        hinge.Pivot.B.Z.ShouldBe(4f * Metre, 1e-5f, "the child's origin, seen from the parent");
+
+        world.SimulateFrames(0.5d);
+
+        ragdoll.State()[1].Orientation.X.ShouldBe(start[1].Item2.X, 1e-4f, "a hinge holds the pose it was made in");
+        ragdoll.State()[0].Orientation.W.ShouldBe(1f, 1e-4f);
+    }
+
+    /// <remarks>
+    /// **A hinge past its limit turns back into it and takes nothing else with it**: 30 degrees past the stop, with the bodies' other
+    /// axes and their pivot left alone. *The control*: inside the limit nothing moves, the test above.
+    /// </remarks>
+    [Test]
+    public void Simulate_AHingePastItsLimit_ComesBackToIt()
+    {
+        ConstraintAxis shut = new(0f, 0f, 0f);
+        RagdollConstraint knee = new(0, 1, shut, shut, new ConstraintAxis(0f, 116f, 0f));
+        IvpRagdollWorld world = new(Step, Vector3.Zero, new VphysicsSurfaceProps([]));
+        const float Bent = -30f * MathF.PI / 180f;
+        IvpRagdoll ragdoll = IvpRagdoll.Create(
+            world,
+            RagdollBody.Build(PhysicsWith(knee), RagdollSkeletons.Straight())!,
+            [(Vector3.Zero, Quaternion.Identity), (new Vector3(3f, 4f, 0f), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, Bent))]);
+
+        world.SimulateFrames(0.5d);
+
+        (Vector3 Position, Quaternion Orientation)[] state = ragdoll.State();
+        Quaternion between = Quaternion.Conjugate(state[0].Orientation) * state[1].Orientation;
+        float angle = 2f * MathF.Atan2(between.Z, between.W);
+
+        angle.ShouldBeGreaterThan(-0.02f, "back at the stop, and free past it");
+        between.X.ShouldBe(0f, 1e-3f);
+        between.Y.ShouldBe(0f, 1e-3f);
+        Vector3.Distance(state[1].Position, Vector3.Transform(new Vector3(3f, 4f, 0f), state[0].Orientation) + state[0].Position)
+            .ShouldBeLessThan(0.05f, "the pivot holds");
+    }
+
+    /// <remarks>
+    /// **The three-axis joint's limits are what they are compared with** (B981), in the direction the parser's clockwise flag gives
+    /// them: y −35..12 lets a child turn 20 degrees back about its own y and not 20 forward. *The control* is the first half: the same
+    /// joint, the same size of turn, the other way, left alone — before B981 it was the other way round.
+    ///
+    /// **The order of the axes is part of the fixture.** The engine measures the narrower swing against the wider axis without asking
+    /// which way round the three stand, so a joint whose wider swing is the axis AFTER the twist has its narrower range mirrored.
+    /// Here the narrower is the one after, and reads as the file states it.
+    /// </remarks>
+    [Test]
+    public void Simulate_AJointWithAnUnevenRange_StopsOnlyTheSideTheFileShuts()
+    {
+        Turned(-20f).ShouldBe(-20f, 0.05f, "inside −35..12");
+        Turned(20f).ShouldBeLessThan(13f, "brought back to 12");
+
+        static float Turned(float degrees)
+        {
+            RagdollConstraint hip = new(
+                0, 1, new ConstraintAxis(-40f, 40f, 0f), new ConstraintAxis(-35f, 12f, 0f), new ConstraintAxis(-79f, 35f, 0f));
+            IvpRagdollWorld world = new(Step, Vector3.Zero, new VphysicsSurfaceProps([]));
+            IvpRagdoll ragdoll = IvpRagdoll.Create(
+                world,
+                RagdollBody.Build(PhysicsWith(hip), RagdollSkeletons.Straight())!,
+                [
+                    (Vector3.Zero, Quaternion.Identity),
+                    (new Vector3(3f, 4f, 0f), Quaternion.CreateFromAxisAngle(Vector3.UnitY, degrees * MathF.PI / 180f)),
+                ]);
+
+            // One step stages the correction, the next turns the bodies by it.
+            world.Simulate(Step);
+            world.Simulate(Step);
+            world.Simulate(Step);
+
+            (Vector3, Quaternion Orientation)[] state = ragdoll.State();
+            Quaternion between = Quaternion.Conjugate(state[0].Orientation) * state[1].Orientation;
+
+            return 2f * MathF.Atan2(between.Y, between.W) * 180f / MathF.PI;
+        }
+    }
+
+    /// <remarks>
+    /// **The push off the killing blow spins each body in its own frame** (`FUN_180076a90`, B980). The child lies a quarter turn about
+    /// Source z, so a force up at the struck root, 10 inches behind it along x, turns it about its own x and not its y. *The control*:
+    /// upright, the same blow turns it about y, IVP z.
+    /// </remarks>
+    [Test]
+    public void Kill_ABodyLyingAtAnAngle_SpinsAboutItsOwnAxis()
+    {
+        (float X, float Y, float Z) upright = Spin(Quaternion.Identity);
+        (float X, float Y, float Z) turned = Spin(Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2f));
+
+        MathF.Abs(upright.Z).ShouldBeGreaterThan(1f, "the control: about Source y");
+        MathF.Abs(upright.X).ShouldBeLessThan(1e-3f);
+        MathF.Abs(turned.X).ShouldBe(MathF.Abs(upright.Z), 1e-2f);
+        MathF.Abs(turned.Z).ShouldBeLessThan(1e-3f);
+
+        static (float X, float Y, float Z) Spin(Quaternion lying)
+        {
+            IvpRagdollWorld world = new(Step, Vector3.Zero, new VphysicsSurfaceProps([]));
+            IvpRagdoll ragdoll = IvpRagdoll.Create(
+                world,
+                RagdollBody.Build(PhysicsWith(new RagdollConstraint(1, 1, JointAxis, JointAxis, JointAxis)), RagdollSkeletons.Straight())!,
+                [(Vector3.Zero, Quaternion.Identity), (new Vector3(10f, 0f, 0f), lying)]);
+
+            ragdoll.Kill(new Vector3(0f, 0f, 1200f), forceBone: 0);
+
+            return ragdoll.Bodies[1].PendingAngularVelocity;
+        }
+    }
+
+    /// <remarks>**Every push ends in the limit**, 2000 in/s (`FUN_18001a7f0`, B980): 40,000 through ten kilos asks for 4,000.</remarks>
+    [Test]
+    public void Kill_ABlowPastTheSpeedLimit_IsHeldBeforeTheVelocityIsAdded()
+    {
+        IvpRagdoll ragdoll = KillRagdoll(out _, out _);
+
+        ragdoll.Kill(new Vector3(40000f, 0f, 0f), forceBone: 0);
+
+        ragdoll.Bodies[0].PendingVelocity.X.ShouldBe(2000f * Metre, 1e-2f);
     }
 
     /// <remarks>
@@ -395,7 +537,7 @@ public sealed class IvpRagdollTests
         IvpRagdollWorld world = new(Step, Vector3.Zero, new VphysicsSurfaceProps([]));
         IvpRagdoll ragdoll = IvpRagdoll.Create(world, RagdollBody.Build(WithMassProperties(), RagdollSkeletons.Straight())!, TurnedChild());
 
-        IvpRagdollJoint joint = ragdoll.Joints!.Joints[0];
+        IvpRagdollJoint joint = ragdoll.Joints!.Joints[0].ShouldBeOfType<IvpRagdollJoint>();
 
         joint.AnchorA.X.ShouldBe(-Metre, 1e-4f);
         joint.AnchorA.Y.ShouldBe(0f, 1e-4f);
@@ -443,7 +585,7 @@ public sealed class IvpRagdollTests
         IvpRagdollWorld world = new(Step, Vector3.Zero, new VphysicsSurfaceProps([]));
         IvpRagdoll ragdoll = IvpRagdoll.Create(world, RagdollBody.Build(physics, RagdollSkeletons.Straight())!, Straight());
 
-        IvpRagdollJoint joint = ragdoll.Joints!.Joints[0];
+        IvpRagdollJoint joint = ragdoll.Joints!.Joints[0].ShouldBeOfType<IvpRagdollJoint>();
 
         const float Radian = 0.017453292f;
 
@@ -490,7 +632,7 @@ public sealed class IvpRagdollTests
         IvpRagdollWorld world = new(Step, Vector3.Zero, new VphysicsSurfaceProps([]));
         IvpRagdoll ragdoll = IvpRagdoll.Create(world, RagdollBody.Build(physics, RagdollSkeletons.Straight())!, Straight());
 
-        IvpRagdollJoint joint = ragdoll.Joints!.Joints[0];
+        IvpRagdollJoint joint = ragdoll.Joints!.Joints[0].ShouldBeOfType<IvpRagdollJoint>();
 
         // The anchors this score is taken over, so a wrong answer below cannot be blamed on the fixture.
         joint.AnchorA.X.ShouldBe(3f * Metre, 1e-3f);

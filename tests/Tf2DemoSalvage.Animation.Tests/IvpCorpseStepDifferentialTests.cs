@@ -53,7 +53,8 @@ public sealed class IvpCorpseStepDifferentialTests
         // The hook a corpse's entity is handed every step is one delegate, not one per step (52 MB per 20 s on f12).
         ragdoll.PoseHook.ShouldBeSameAs(ragdoll.PoseHook);
         world.Simulation.Environment.Impacts.ShouldBeGreaterThan(0, $"the control: the corpse struck the floor; root at {ragdoll.State()[0].Position}");
-        hash.ShouldBe(1606571577950495611UL,"the poses' bits as they were before the allocation work");
+        // Taken again for B979-B981, which changed what a corpse's joints and its killing blow do on purpose; 1606571577950495611 before.
+        hash.ShouldBe(16521099015046389662UL, "the poses' bits as they were before the allocation work");
     }
 
     /// <summary>The bytes the loop's non-physics work allocates over <paramref name="ticks"/> ticks: State() and the hash.</summary>

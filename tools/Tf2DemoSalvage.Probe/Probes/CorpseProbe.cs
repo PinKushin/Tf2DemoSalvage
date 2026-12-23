@@ -165,9 +165,12 @@ public sealed class CorpseProbe : IProbe
                 grounded++;
             }
 
-            if (RagdollDeath.SequenceFor(corpse) is not null)
+            if (RagdollDeath.SequenceFor(corpse) is { } plays)
             {
                 animated++;
+                output.WriteLine(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"  {plays}: entity {corpse.EntityIndex} class {corpse.PlayerClass} at ({corpse.X:0} {corpse.Y:0} {corpse.Z:0}) yaw {corpse.Yaw:0} ticks {corpse.FirstTick}-{corpse.LastTick}"));
             }
         }
 

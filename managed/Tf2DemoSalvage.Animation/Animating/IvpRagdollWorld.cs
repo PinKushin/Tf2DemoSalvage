@@ -57,6 +57,7 @@ public sealed class IvpRagdollWorld
     private readonly IvpRandom _random = new();
 
     /// <summary>The fixed-step byte <c>+0xcf</c>, set by the constructor and cleared by the first frame of another length.</summary>
+    private readonly VphysicsAnomalyManager _anomalies;
     private bool _fixedStep = true;
     private readonly Dictionary<IvpRigidBody, (IvpRagdoll Ragdoll, int Element)> _owners = [];
     private readonly Dictionary<IvpCollisionObject, int> _contents = [];
@@ -72,12 +73,18 @@ public sealed class IvpRagdollWorld
 
         (float X, float Y, float Z) ivpGravity = IvpTransform.Position(gravity.X, gravity.Y, gravity.Z);
 
+        // `physenv->SetCollisionSolver( &g_Collisions )` (`game/client/physics.cpp:182`). *Null until B979*, which froze the same
+        // things and would have thrown on a friction system over its contact limit, where vphysics asks without checking.
+        _anomalies = new VphysicsAnomalyManager(new ClientCollisionEvent(
+            core => _owners.TryGetValue(core, out (IvpRagdoll Ragdoll, int Element) owner) ? owner.Ragdoll : null));
+
         IvpImpactEnvironment environment = new()
         {
             Step = step,
             InverseStep = 1d / step,
             Limits = IvpAnomalyLimits.FromPerformanceSettings(IvpPerformanceSettings.Defaults, ConstructorStep),
-            Anomalies = new VphysicsAnomalyManager(null),
+            Anomalies = _anomalies,
+            GravityMagnitude = IvpVector.Length(ivpGravity),
             Materials = surfaces,
             GravityLength = MathF.Sqrt((ivpGravity.X * ivpGravity.X) + (ivpGravity.Y * ivpGravity.Y) + (ivpGravity.Z * ivpGravity.Z)),
             RestDelay = RestDelay,
@@ -393,6 +400,7 @@ public sealed class IvpRagdollWorld
         }
 
         IvpImpactEnvironment environment = Simulation.Environment;
+        _anomalies.BeginSimulate();
 
 #pragma warning disable S1244 // Valve's own exact comparison: UCOMISS against the step, the frame is the step or it is not.
         if (_fixedStep && deltaTime == (float)environment.Step)
@@ -894,7 +902,7 @@ public sealed class IvpRagdoll
         foreach (IvpRigidBody body in _bodies)
         {
             IvpPush.AddVelocity(body, linear, spin);
-            IvpPush.Limit(body, _world.Simulation.Environment.Limits, _world.Simulation.Environment.InverseStep);
+            Hold(body);
         }
     }
 
@@ -1008,14 +1016,7 @@ public sealed class IvpRagdoll
                 childElement.OriginParentSpace.X, childElement.OriginParentSpace.Y, childElement.OriginParentSpace.Z);
             (float X, float Y, float Z) parentAnchor = (ox + parent.ObjectOffset.X, oy + parent.ObjectOffset.Y, oz + parent.ObjectOffset.Z);
 
-            group.Joints.Add(new IvpRagdollJoint
-            {
-                BodyA = child,
-                BodyB = parent,
-                Constraint = Joint(constraint, Conjugated(childElement.AxesParentSpace), child, parent, childAnchor, parentAnchor),
-                AnchorA = childAnchor,
-                AnchorB = parentAnchor,
-            });
+            group.Joints.Add(Joint(constraint, Conjugated(childElement.AxesParentSpace), child, parent, childAnchor, parentAnchor));
         }
 
         made.Joints = group;
@@ -1095,9 +1096,10 @@ public sealed class IvpRagdoll
 
         (float X, float Y, float Z) impulse = IvpTransform.Position(force.X, force.Y, force.Z);
         IvpPush.ApplyForceCenter(_bodies[forceBone], impulse);
+        Hold(_bodies[forceBone]);
 
         (double X, double Y, double Z) struck = _bodies[forceBone].ObjectOrigin();
-        (float X, float Y, float Z) at = ((float)struck.X, (float)struck.Y, (float)struck.Z);
+        (double X, double Y, double Z) at = ((float)struck.X, (float)struck.Y, (float)struck.Z);
 
         for (int index = 0; index < _bodies.Length; index++)
         {
@@ -1109,8 +1111,13 @@ public sealed class IvpRagdoll
             float share = (_bodies[index].InverseMass > 0f ? 1f / _bodies[index].InverseMass : 0f) / total;
 
             IvpPush.ApplyForceOffset(_bodies[index], (impulse.X * share, impulse.Y * share, impulse.Z * share), at);
+            Hold(_bodies[index]);
         }
     }
+
+    /// <summary>The limit every one of vphysics' push calls ends with, for an object with no shadow controller — <c>FUN_180076710</c> (B980).</summary>
+    private void Hold(IvpRigidBody body) =>
+        IvpPush.Limit(body, _world.Simulation.Environment.Limits, _world.Simulation.Environment.InverseStep);
 
     /// <summary>Gives every body the corpse's inherited velocity — <c>AddVelocity</c>, in Source in/s.</summary>
     /// <param name="velocity">The wire's <c>m_vecRagdollVelocity</c>.</param>
@@ -1128,6 +1135,7 @@ public sealed class IvpRagdoll
         foreach (IvpRigidBody body in _bodies)
         {
             IvpPush.AddVelocity(body, ivp, (0f, 0f, 0f));
+            Hold(body);
         }
     }
 
@@ -1308,8 +1316,11 @@ public sealed class IvpRagdoll
 
     private static Vector3 Turned(Vector3 v) => new(v.X, -v.Z, v.Y);
 
-    /// <summary>A joint in IVP space: limits through the engine's remap, the twist axis chosen as <c>FUN_1800393d0</c> chooses it.</summary>
-    private static IvpRagdollConstraint Joint(
+    /// <summary>
+    /// A joint in IVP space — <c>FUN_18000eac0</c>: a hinge for one free axis, else limits through the engine's remap with the twist axis
+    /// chosen as <c>FUN_1800393d0</c> chooses it.
+    /// </summary>
+    private static IvpJoint Joint(
         RagdollConstraint constraint,
         RagdollAxes attached,
         IvpRigidBody reference,
@@ -1324,27 +1335,64 @@ public sealed class IvpRagdoll
             (constraint.Z.Minimum, constraint.Z.Maximum),
         ];
 
+        int free = 0;
+        int hinge = 0;
+
         for (int axis = 0; axis < 3; axis++)
         {
-            (int slot, IvpAxisLimit limit) = RagdollJointLimits.Convert(axis, source[axis].Minimum, source[axis].Maximum);
+            // `ParseRagdollConstraint` (`FUN_18002e750`) sets `useClockwiseRotations` on every joint it reads from a `.phy` (B981).
+            (int slot, IvpAxisLimit limit) = RagdollJointLimits.Convert(axis, source[axis].Minimum, source[axis].Maximum, clockwise: true);
             limits[slot] = limit;
+
+            if (source[axis].Minimum.CompareTo(source[axis].Maximum) != 0)
+            {
+                free++;
+                hinge = axis;
+            }
         }
 
-        (float Minimum, float Maximum)[] ranges = [
-            (limits[0].Minimum, limits[0].Maximum),
-            (limits[1].Minimum, limits[1].Maximum),
-            (limits[2].Minimum, limits[2].Maximum),
-        ];
+        // `FUN_18000cc20`: one free axis is a hinge about it.
+        if (free == 1)
+        {
+            Vector3 across = Turned(RagdollAxes.Identity[(hinge + 1) % 3]);
+
+            return IvpHingeJoint.Make(
+                reference,
+                attachedBody,
+                Tuple(Turned(RagdollAxes.Identity[hinge])),
+                Tuple(across),
+                Tuple((attached.X * across.X) + (attached.Y * across.Y) + (attached.Z * across.Z)),
+                new IvpAxisLimit(source[hinge].Minimum * RagdollJointLimits.DegreesToRadians, source[hinge].Maximum * RagdollJointLimits.DegreesToRadians));
+        }
 
         int primary = RagdollJointAxes.Turning(attached, reference, attachedBody, referenceAnchor, attachedAnchor);
-        int wider = RagdollJointAxes.Widest(ranges, primary, -1);
-        int narrower = RagdollJointAxes.Widest(ranges, primary, wider);
+        (int narrower, int wider) = RagdollJointAxes.Swings(limits, primary);
 
-        return IvpRagdollConstraint.FromLimits(
-            limits[primary],
-            limits[narrower],
-            limits[wider],
-            RagdollJointAxes.Frame(RagdollAxes.Identity, primary, narrower, wider),
-            RagdollJointAxes.Frame(attached, primary, narrower, wider));
+        if (free == 0)
+        {
+            // No free axis: the axes in their own order, and a cone of a tenth of a radian (`FUN_1800393d0`'s first branch).
+            (primary, narrower, wider) = (0, 1, 2);
+            limits[wider] = new IvpAxisLimit(-WeldedCone, WeldedCone);
+        }
+
+        return new IvpRagdollJoint
+        {
+            BodyA = reference,
+            BodyB = attachedBody,
+            Constraint = IvpRagdollConstraint.FromLimits(
+                limits[primary],
+                limits[narrower],
+                limits[wider],
+                RagdollJointAxes.Frame(
+                    RagdollJointAxes.Turned(RagdollAxes.Identity, wider, (limits[wider].Maximum + limits[wider].Minimum) * 0.5f), primary, narrower, wider),
+                RagdollJointAxes.Frame(attached, primary, narrower, wider)),
+            AnchorA = referenceAnchor,
+            AnchorB = attachedAnchor,
+        };
     }
+
+    /// <summary><c>0x3dcccccd</c>: the cone a joint shut on every axis is left.</summary>
+    private const float WeldedCone = 0.1f;
+
+    private static (float X, float Y, float Z) Tuple(Vector3 v) => (v.X, v.Y, v.Z);
 }

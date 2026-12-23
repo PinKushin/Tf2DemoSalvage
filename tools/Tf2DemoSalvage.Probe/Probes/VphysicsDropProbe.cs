@@ -106,7 +106,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// through the ported one, so both sides of the B369 differential resolve the same name against the same numbers.
 /// </para>
 /// </remarks>
-public sealed class VphysicsDropProbe : IProbe
+public sealed partial class VphysicsDropProbe : IProbe
 {
     private const string PhysicsVersion = "VPhysics031";
     private const string CollisionVersion = "VPhysicsCollision007";
@@ -280,7 +280,8 @@ public sealed class VphysicsDropProbe : IProbe
     public string Summary =>
         "drives the shipped vphysics.dll through CreateInterface/IPhysics/IPhysicsCollision/IPhysicsSurfaceProps as the " +
         "engine does, drops an 8x8x8 box on a static slab and prints its trajectory: vphysics-drop " +
-        "| vphysics-drop phy <dynamicModel.mdl> <staticModel.mdl> [z] [every]  -- the same rig, using each model's own .phy solid 0";
+        "| vphysics-drop phy <dynamicModel.mdl> <staticModel.mdl> [z] [every]  -- the same rig, using each model's own .phy solid 0 " +
+        "| vphysics-drop corpse <demo> <deathTick> [ticks] [every]  -- a demo's own corpse as a whole ragdoll on the map's brushes, in the DLL beside the port";
 
     /// <inheritdoc />
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -291,6 +292,10 @@ public sealed class VphysicsDropProbe : IProbe
         if (arguments.Count > 0 && string.Equals(arguments[0], "phy", StringComparison.OrdinalIgnoreCase))
         {
             RunPhy(output, arguments);
+        }
+        else if (arguments.Count > 2 && string.Equals(arguments[0], "corpse", StringComparison.OrdinalIgnoreCase))
+        {
+            RunCorpse(output, arguments);
         }
         else
         {

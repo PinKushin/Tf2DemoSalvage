@@ -5,46 +5,23 @@ using Tf2DemoSalvage.Animation.Animating;
 namespace Tf2DemoSalvage.Animation.Tests;
 
 /// <summary>
-/// The relaxation a ragdoll's joints are solved with (B58, D146).
+/// The relaxation a ragdoll's joints are solved with — <c>FUN_18003c780</c> (B58, D146, B981).
 /// </summary>
 /// <remarks>
-/// **Two iterations, each walking the list forwards and then backwards.** The count is
+/// **Every joint once, then two iterations, each walking the list backwards and then forwards.** The count is
 /// `additionalIterations + 2`, established by an exact inverse pair — `FUN_18003c330` stores
 /// `+ 2` and `FUN_18003d240` reads back `- 2` — and `ragdoll_shared.cpp:274-276` leaves
 /// `additionalIterations` at zero for every ragdoll. So a TF2 corpse gets exactly two.
 ///
-/// **The weight comes off a dumped table** at `0x1800eeb70`, whose first four entries are all
-/// `0.4`, and reaches the solve as `FUN_180038620`'s fourth argument — read from the driver's own
-/// call sites:
-///
-/// <code>
-/// 18003c815  MOVAPS XMM0,[0x1800eeb70]   ; {0.4, 0.4, 0.4, 0.4}
-/// 18003c864  MOVAPS XMM3,XMM12           ; the REBUILD gets 1.0
-/// 18003c881  CALL   [RAX + 0x18]         ; slot 3, expensive
-/// 18003c8e5  MOVAPS XMM3,XMM6            ; each SWEEP gets the weight
-/// 18003c8fd  CALL   [RAX + 0x20]         ; slot 4, descending
-/// 18003c93c  CALL   [RAX + 0x20]         ; slot 4, ascending
-/// </code>
+/// *These tests used to run a second solver beside the engine's, which took 0.4 for its weight and nothing in production called.*
 /// </remarks>
 public sealed class IvpConstraintGroupConformanceTests
 {
-    private const float Close = 1e-5f;
+    private const float Step = 1f / 66f;
+    private const float Close = 1e-4f;
 
-    /// <summary>A joint holding two bodies, limited hard on its swing.</summary>
-    private static IvpRagdollJoint Joint(IvpRigidBody a, IvpRigidBody b)
-    {
-        IvpRagdollConstraint constraint = IvpRagdollConstraint.FromDegrees(
-            primary: (-30f, 15f),
-            narrower: (-25f, 25f),
-            wider: (-79f, 57f),
-
-            // Two bodies whose bind frames agree, which is what identity on both sides means —
-            // these tests are about the relaxation and the sweep order, not about the frames.
-            reference: IvpConstraintFrame.Identity,
-            attached: IvpConstraintFrame.Identity);
-
-        return new IvpRagdollJoint { BodyA = a, BodyB = b, Constraint = constraint };
-    }
+    /// <summary>Forty degrees about y, the narrower swing's axis.</summary>
+    private static readonly (double X, double Y, double Z, double W) Tipped = (0d, 0.34202014332566873d, 0d, 0.93969262078590838d);
 
     /// <remarks>
     /// **The stock count is two, and it is a floor rather than a setting** — the getter subtracts
@@ -60,16 +37,13 @@ public sealed class IvpConstraintGroupConformanceTests
     }
 
     /// <remarks>
-    /// **Each iteration walks the list forwards and then backwards**, which is what stops a chain
-    /// of joints biasing toward whichever end is solved first. Two iterations is therefore FOUR
-    /// passes over the list, and the order is recorded so a change to it fails here rather than
-    /// showing up as a corpse that leans.
+    /// **Slot 3 walks the list forwards and solves; each iteration then walks it backwards and forwards**, which is what stops a
+    /// chain of joints biasing toward whichever end is solved first.
     /// </remarks>
     [Test]
-    public void Solve_OverTheStockTwoIterations_WalksTheListDescendingThenAscendingEachTime()
+    public void SolveOverStep_OverTheStockTwoIterations_WalksTheListForwardsThenBothWaysTwice()
     {
         List<int> order = [];
-
         IvpConstraintGroup group = new();
 
         for (int index = 0; index < 3; index++)
@@ -80,106 +54,60 @@ public sealed class IvpConstraintGroupConformanceTests
             {
                 BodyA = new IvpRigidBody(),
                 BodyB = new IvpRigidBody(),
-                Constraint = IvpRagdollConstraint.FromDegrees(
-                    (0f, 0f),
-                    (0f, 0f),
-                    (0f, 0f),
-                    IvpConstraintFrame.Identity,
-                    IvpConstraintFrame.Identity),
+                Constraint = Limits((0f, 0f), (0f, 0f), (0f, 0f)),
                 Solved = () => order.Add(captured),
             });
         }
 
-        group.Solve();
+        group.SolveOverStep(Step, 1f / Step);
 
-        order.ShouldBe([2, 1, 0, 0, 1, 2, 2, 1, 0, 0, 1, 2]);
+        order.ShouldBe([0, 1, 2, 2, 1, 0, 0, 1, 2, 2, 1, 0, 0, 1, 2]);
     }
 
     /// <remarks>
-    /// **A body inside its limits is left alone.** The control for everything below — without it,
-    /// "the solver corrected the joint" and "the solver perturbs everything it touches" are the
-    /// same observation.
+    /// **A joint inside its limits is left alone**, whatever its ranges: the control for everything below, and what B981's cone
+    /// failed. Its bound was half the range in radians against a cosine, so every joint narrower than 115 degrees pushed once bent.
+    /// </remarks>
+    [TestCase(0d)]
+    [TestCase(10d)]
+    public void SolveOverStep_WithAJointInsideItsLimits_LeavesBothBodiesAlone(double degrees)
+    {
+        double half = degrees * System.Math.PI / 360d;
+        (IvpRigidBody a, IvpRigidBody b) = Solved((0d, System.Math.Sin(half), 0d, System.Math.Cos(half)), (-30f, 30f), (-25f, 25f), (-20f, 20f));
+
+        Length(a.AngularVelocity).ShouldBe(0f, Close);
+        Length(b.AngularVelocity).ShouldBe(0f, Close);
+    }
+
+    /// <remarks>
+    /// **A swing past its limit is given the rate that puts it back in one step, shared between the two bodies.** The swing is a sine:
+    /// `sin 40° − sin 25°` = 0.2202 over a step of 1/66, about a rate of `cos 40°` a radian, is 18.97 radians a second of closing
+    /// speed, half to each of two equal bodies.
     /// </remarks>
     [Test]
-    public void Solve_WithAJointAtItsBindPose_LeavesBothBodiesAlone()
+    public void SolveOverStep_WithASwingPastItsLimit_ClosesItOverOneStep()
     {
-        IvpRigidBody a = new();
-        IvpRigidBody b = new();
+        (IvpRigidBody a, IvpRigidBody b) = Solved(Tipped, (-30f, 15f), (-25f, 25f), (-79f, 57f));
 
-        IvpConstraintGroup group = new();
+        float expected = (0.6427876f - 0.4226183f) / Step / 0.7660444f / 2f;
 
-        group.Joints.Add(Joint(a, b));
-        group.Solve();
-
+        a.AngularVelocity.Y.ShouldBe(expected, 0.02f);
+        b.AngularVelocity.Y.ShouldBe(-expected, 0.02f, "equal and opposite");
         a.AngularVelocity.X.ShouldBe(0f, Close);
-        b.AngularVelocity.X.ShouldBe(0f, Close);
+        a.AngularVelocity.Z.ShouldBe(0f, Close);
     }
 
     /// <remarks>
-    /// **A joint swung past its limit is pushed back, and the two bodies move oppositely.** The
-    /// exact magnitude depends on the whole chain — deflection, effective mass, the 0.4 weight,
-    /// four passes — so this asserts the DIRECTION and the antisymmetry, which is what a wrong sign
-    /// anywhere in that chain breaks.
-    ///
-    /// **The swing is the axis used** because it is the one measured as a sine, so its deflection
-    /// grows monotonically from zero and the sign of the correction is unambiguous.
+    /// **The cone is `cos` of the angle between the two primary axes, no less than `cos` of half the wider range**: tipped 40 degrees
+    /// against a cone of 20, it is brought back like the swing, and by the cone alone when the swing is open.
     /// </remarks>
     [Test]
-    public void Solve_WithASwingPastItsLimit_PushesTheTwoBodiesOppositeWays()
+    public void SolveOverStep_WithAConeExceeded_BringsThePrimaryAxesTogether()
     {
-        IvpRigidBody a = new();
+        (IvpRigidBody a, IvpRigidBody b) = Solved(Tipped, (-30f, 15f), (-89f, 89f), (-20f, 20f));
 
-        // 40 degrees about the narrower swing axis, against a limit of 25.
-        IvpRigidBody b = new() { Orientation = (0f, 0.34202015f, 0f, 0.9396926f) };
-
-        IvpConstraintGroup group = new();
-
-        group.Joints.Add(Joint(a, b));
-        group.Solve();
-
-        a.AngularVelocity.ShouldNotBe((0f, 0f, 0f), "the limit was exceeded, so it was corrected");
-
-        b.AngularVelocity.X.ShouldBe(-a.AngularVelocity.X, Close, "equal and opposite");
+        a.AngularVelocity.Y.ShouldBeGreaterThan(5f, "A turns after B");
         b.AngularVelocity.Y.ShouldBe(-a.AngularVelocity.Y, Close);
-        b.AngularVelocity.Z.ShouldBe(-a.AngularVelocity.Z, Close);
-    }
-
-    /// <remarks>
-    /// **This test exists because a sabotage reddened NOTHING.** Reversing the cone axis from
-    /// `cross(B[primary], A[primary])` to its opposite left every test green, which says the suite
-    /// could not see the cone's sign at all — the swing test's antisymmetry survives a flip that
-    /// negates both bodies together, and the bind-pose test has a zero cross either way.
-    ///
-    /// **The demoman's own joints hide it too, which is worth knowing.** His wider swing is 136°,
-    /// so the cone bound is `±1.187` and a cosine can never leave it — the cone limit never fires
-    /// on that joint at all. A joint with a narrow wider-swing is needed to reach the clamp.
-    ///
-    /// **The direction asserted here is READ, not guessed.** `FUN_1800372c0` builds its axis as
-    /// `param_5 × param_6` — basis crossed with axis, so `B[primary] × A[primary]`. Tipping body B
-    /// by 40° about Y makes that `(0, −sin 40°, 0)`, and the impulse is added, so body A's
-    /// correction must be NEGATIVE about Y. What is still open is whether a limit in that sense is
-    /// physically sensible; that is `docs/findings/51`'s business, and this test pins the
-    /// transcription either way.
-    /// </remarks>
-    [Test]
-    public void Solve_WithANarrowConeExceeded_CorrectsAlongTheCrossOfTheTwoPrimaryAxes()
-    {
-        IvpRigidBody a = new();
-        IvpRigidBody b = new() { Orientation = (0f, 0.34202015f, 0f, 0.9396926f) };
-
-        IvpRagdollConstraint constraint = IvpRagdollConstraint.FromDegrees(
-            primary: (-30f, 15f),
-            narrower: (-25f, 25f),
-            wider: (-20f, 20f),
-            reference: IvpConstraintFrame.Identity,
-            attached: IvpConstraintFrame.Identity);
-
-        IvpConstraintGroup group = new();
-
-        group.Joints.Add(new IvpRagdollJoint { BodyA = a, BodyB = b, Constraint = constraint });
-        group.Solve();
-
-        a.AngularVelocity.Y.ShouldBeLessThan(0f, "the cone axis is B × A, which points along −Y here");
     }
 
     /// <remarks>
@@ -187,22 +115,34 @@ public sealed class IvpConstraintGroupConformanceTests
     /// a corpse's limb behaves against the world rather than against another limb.
     /// </remarks>
     [Test]
-    public void Solve_AgainstAnImmovableBody_MovesOnlyTheOther()
+    public void SolveOverStep_AgainstAnImmovableBody_MovesOnlyTheOther()
+    {
+        (IvpRigidBody a, IvpRigidBody b) = Solved(Tipped, (-30f, 15f), (-25f, 25f), (-79f, 57f), immovable: true);
+
+        a.AngularVelocity.Y.ShouldBeGreaterThan(5f);
+        b.AngularVelocity.ShouldBe((0f, 0f, 0f), "static bodies are never pushed");
+    }
+
+    private static float Length((float X, float Y, float Z) v) => System.MathF.Sqrt((v.X * v.X) + (v.Y * v.Y) + (v.Z * v.Z));
+
+    private static IvpRagdollConstraint Limits((float, float) primary, (float, float) narrower, (float, float) wider) =>
+        IvpRagdollConstraint.FromDegrees(primary, narrower, wider, IvpConstraintFrame.Identity, IvpConstraintFrame.Identity);
+
+    private static (IvpRigidBody A, IvpRigidBody B) Solved(
+        (double X, double Y, double Z, double W) turned, (float, float) primary, (float, float) narrower, (float, float) wider, bool immovable = false)
     {
         IvpRigidBody a = new();
-
         IvpRigidBody b = new()
         {
-            Immovable = true,
-            Orientation = (0f, 0.34202015f, 0f, 0.9396926f),
+            Immovable = immovable,
+            Orientation = turned,
+            WorkingOrientation = turned,
+            CoreMatrix = IvpMatrix.FromRotation(turned, (0d, 0d, 0d)),
         };
-
         IvpConstraintGroup group = new();
+        group.Joints.Add(new IvpRagdollJoint { BodyA = a, BodyB = b, Constraint = Limits(primary, narrower, wider) });
+        group.SolveOverStep(Step, 1f / Step);
 
-        group.Joints.Add(Joint(a, b));
-        group.Solve();
-
-        a.AngularVelocity.ShouldNotBe((0f, 0f, 0f));
-        b.AngularVelocity.ShouldBe((0f, 0f, 0f), "static bodies are never pushed");
+        return (a, b);
     }
 }

@@ -78,12 +78,41 @@ public sealed partial class EntityModelSet
                 continue;
             }
 
+            if (DeathOf(prop) is { } death)
+            {
+                // **No ragdoll until the death animation is over, and then one from its last frame, at rest**
+                // (`C_TFRagdoll::FrameAdvance`, `c_tf_player.cpp:1035-1058`, B978): the killing blow and the velocity were
+                // zeroed when the animation was chosen (`:847-848`).
+                if (DeathEnds(prop, death.Seconds) is not { } ends)
+                {
+                    Unhook(animating);
+                    continue;
+                }
+
+                _corpseRequests.Add(new CorpseRequest(prop.EntityIndex, corpse, animating, ends, null, null, null, Died: prop.FirstTick));
+                continue;
+            }
+
             _corpseRequests.Add(new CorpseRequest(
                 prop.EntityIndex, corpse, animating, prop.FirstTick, prop.Force, prop.ForceBone, prop.RagdollVelocity));
         }
 
         // **One environment for every corpse, stepped once** (D179): each corpse joins it at its death tick as it steps forward.
         Corpses.Advance(_corpseRequests, (int)CurrentTick, IntervalPerTick, seconds);
+    }
+
+    /// <summary>Gives a corpse back to its animation, one a rewind took from its ragdoll into its death animation.</summary>
+    private static void Unhook(AnimatingEntity corpse)
+    {
+        if (corpse.Ragdoll is null)
+        {
+            return;
+        }
+
+        corpse.Ragdoll = null;
+        corpse.RagdollOrigin = null;
+        corpse.LastBoneChangedTime = double.MaxValue;
+        corpse.InvalidateBoneCache();
     }
 
     /// <summary>Runs the corpse path alone over these corpses at a moment — what <see cref="CorpseRecord"/> drives in the background (D181).</summary>
