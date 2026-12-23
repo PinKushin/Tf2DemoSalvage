@@ -12,8 +12,8 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// **One geometry throughout, chosen so every answer is a round number.** The head moves along +X on the ground and
 /// the camera looks down from (50, 0, 500), so each strip's side vector is exactly −Y and a segment's corners sit at
 /// y = ∓width/2. The material is <c>UnlitGeneric</c> with <c>$vertexcolor</c> and <c>$vertexalpha</c> and a white
-/// modulation, the shape of every baseball and arrow trail, so a corner's colour is exactly the vertex colour
-/// <see cref="BeamSegDraw"/> packed. Times are quarters of a second, exact in a float.
+/// modulation, the shape of every baseball and arrow trail, so a corner's colour is the vertex colour
+/// <see cref="BeamSegDraw"/> packed, from gamma to linear (B995). Times are quarters of a second, exact in a float.
 /// </remarks>
 public sealed class EntityTrailsConformanceTests
 {
@@ -149,7 +149,7 @@ public sealed class EntityTrailsConformanceTests
         Frame(trails, 10f, 0f, colour: (255, 128, 0), brightness: 128);
         DetailSpriteVertex newest = Corners(Frame(trails, 10.25f, 100f, colour: (255, 128, 0), brightness: 128))[2];
 
-        (newest.Red, newest.Green, newest.Blue).ShouldBe((1f, 128f / 255f, 0f));
+        (newest.Red, newest.Green, newest.Blue).ShouldBe((1f, ModelMaterialShading.GammaToLinear(128f / 255f), 0f), "a gamma colour to UnlitGeneric (B995)");
         newest.Alpha.ShouldBe(BeamSegDraw.Packed(128f / 255f));
     }
 

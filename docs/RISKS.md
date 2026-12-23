@@ -50702,6 +50702,19 @@ All *read* from the SDK.
   had moved was asked of the sum of their origins, which stands still. *Interpolated:* the
   `SURF_NODRAW` face, from no pass drawing one. *Not looked at.*
 
+## B996 — a triangle of the 3D sky's fog color hangs beside the sun on koth_lakeside (2026-12-23) — OPEN
+
+*Observed*: `golden_koth_lakeside.dem` tick 2000, camera `0 -150 900 -35 235`: a gray triangle up and right of the sun, in main's build and the branch's.
+TF2 from the same place has none. It stays put when the camera moves 100 units, so it is far off or in the 3D sky. No brush face lies on that ray, by the
+`pixel-face` probe, which does not search terrain. Cause unknown.
+
+## B995 — a sprite of the UnlitGeneric shader was drawn too bright: suns, trails (2026-12-23) — FIXED (branch `fix/b988-light-glows`)
+
+*Read*: UnlitGeneric takes its vertex color as a gamma color, `GammaToLinear` in its vertex shader (`vertexlit_and_unlit_generic_vs20.fxc:238`), and its
+modulation too (`SetModulationPixelShaderDynamicState_LinearColorSpace`, `BaseVSShader.cpp:663-672`). Ours multiplied both in as linear, so any color below full
+was too bright. `EntitySprites.ShaderInput` converts them now, for every sprite, beam, trail and rope of that shader. A glow's `HDRColorScale` is applied
+while HDR is on. *Observed*: lakeside's sun against TF2 at 14 points: within 3 of 255 at each, where main was up to 26 over. A trail was not compared.
+
 ## B994 — an übercharged player's weapon and wearables kept their own look (2026-12-23) — FIXED (branch `fix/b987-condition-effects`)
 
 *Read*: `CTFWeaponBase::InternalDrawModel` (`tf_weaponbase.cpp:3284-3303`), `CTFWearable::InternalDrawModel` (`tf_item_wearable.cpp:298-311`) and
@@ -50750,7 +50763,11 @@ Counted in the entity lumps of the maps TF2 ships (*measured*, maps that place o
 `CSniperDot` (`tf_weapon_sniperrifle.cpp:1587-1661`): a team-colored sprite where his aim ends, its inner size by his charge. In 9 of finding
 117's 10 matches, 3rd in its ranking; no shipped assembly names it.
 
-## B988 — a map's light glows are not drawn (2026-12-23) — OPEN
+## B988 — a map's light glows are not drawn (2026-12-23) — FIXED (branch `fix/b988-light-glows`)
+
+**Built** as `ClientLightGlow` (the receive) and `LightGlows` (the think, the fade and the overlay's draw, shared with the sun's in `SunGlow.Add`). *Observed*:
+one lamp on `koth_product_final` from two cameras, against TF2 with `r_drawsprites` on and off: peaks 55 and 22 beside TF2's 45 and 22, of 255. The first is
+read at the lamp's middle, where TF2's spectator view is narrower. **Not built**: a glow in a monitor's picture (`viewrender.cpp:3224`).
 
 `env_lightglow` is `CLightGlow` (`c_lightglow.cpp:114-176`), a glow overlay with fade distances. 160 of the 245 maps TF2 ships place 6,141 of
 them, and 8 of finding 117's 10 matches carried them. No shipped assembly names it.

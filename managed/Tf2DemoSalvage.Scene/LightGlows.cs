@@ -1,0 +1,158 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+using Tf2DemoSalvage.Core.Scene;
+
+namespace Tf2DemoSalvage.Scene;
+
+/// <summary>Every `env_lightglow`'s overlay, drawn by `CGlowOverlay::Draw` as `C_LightGlowOverlay` sizes and colors it (B988).</summary>
+/// <remarks>
+/// <code>
+/// CalcSpriteColorAndSize (c_lightglow.cpp:18-54):  size = its own;  one-sided and seen from behind → black
+///   outer > max, distance > max:  fade = RemapValClamped( distance, max, outer, 1, 0 )
+///   else:                         fade = RemapValClamped( distance, min, max, 0, 1 )
+///   color = m_vColor * fade * m_flGlowObstructionScale
+/// ClientThink (:240-255):  IsBoxVisible( origin ) → Activate, else Deactivate;  next at 1 to 3 s, the first 0 to 3 s from its creation
+/// </code>
+/// **The think is the watcher's and not the demo's**, since it asks the view: each glow's times are drawn from its index and how many it has
+/// had, and one first seen, or met again after a jump, thinks at once, so a landing draws the glows of the place it lands in.
+/// *Not built*: a monitor's view, which draws overlays too (`ViewDrawScene`, `viewrender.cpp:3224`).
+/// </remarks>
+public sealed class LightGlows
+{
+    /// <summary>`CGlowOverlay::Draw`'s default material (`glow_overlay.cpp:393`), by the path the sprites are kept under.</summary>
+    public const string Material = "materials/sprites/light_glow02_add_noz.vmt";
+
+    /// <summary>The longest a glow goes without a think, so a longer step is a jump.</summary>
+    private const double LongestWait = 3d;
+
+    private readonly List<ParticleBatch> _batches = [];
+    private readonly Dictionary<int, (double Last, double Next, int Thinks, bool Active)> _thinks = [];
+
+    /// <summary>`C_LightGlowOverlay::CalcSpriteColorAndSize`'s fade.</summary>
+    /// <param name="distance">From the view to where the glow was made.</param>
+    /// <param name="distances">`m_nMinDist`, `m_nMaxDist` and `m_nOuterMaxDist`.</param>
+    /// <returns>0 to 1.</returns>
+    public static float Fade(float distance, (int Min, int Max, int OuterMax) distances) =>
+        distances.OuterMax > distances.Max && distance > distances.Max
+            ? 1f - Through(distance, distances.Max, distances.OuterMax)
+            : Through(distance, distances.Min, distances.Max);
+
+    /// <summary>`CGlowOverlay::DrawOverlays` for every light glow.</summary>
+    /// <param name="entities">The client's entities.</param>
+    /// <param name="seconds">The client's clock, `gpGlobals->curtime`.</param>
+    /// <param name="eye">The view origin.</param>
+    /// <param name="sprite">`light_glow02_add_noz`, or null where the game is not installed.</param>
+    /// <param name="inPvs">`engine->IsBoxVisible` of a point.</param>
+    /// <param name="visible">`PixelVisibility_FractionVisible`.</param>
+    /// <param name="hdr">`IsHDREnabled()`.</param>
+    /// <returns>A batch for each drawn; the list is reused.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public IReadOnlyList<ParticleBatch> Build(
+        IEnumerable<ClientEntity> entities, double seconds, Vector3 eye, EngineSprite? sprite, Func<Vector3, bool> inPvs, Func<GlowQuery, float> visible,
+        bool hdr = false)
+    {
+        ArgumentNullException.ThrowIfNull(entities);
+        ArgumentNullException.ThrowIfNull(inPvs);
+        ArgumentNullException.ThrowIfNull(visible);
+
+        _batches.Clear();
+
+        if (sprite is not { } material)
+        {
+            return _batches;
+        }
+
+        foreach (ClientEntity entity in entities)
+        {
+            if (entity.LightGlow is not { Origin: (float x, float y, float z) } glow)
+            {
+                continue;
+            }
+
+            (float px, float py, float pz) = entity.AbsOrigin;
+            Vector3 place = new(px, py, pz);
+
+            if (!Thinks(entity.Index, seconds, place, inPvs))
+            {
+                continue;
+            }
+
+            // `CalcGlowAspect`: one for a sprite with no size either way.
+            float aspect = glow.Size is { Horizontal: not 0f, Vertical: not 0f } ? glow.Size.Horizontal / glow.Size.Vertical : 1f;
+            float obstruction = visible(new GlowQuery(entity.Index, place, glow.ProxyRadius, aspect));
+
+            if (obstruction <= 0f)
+            {
+                continue;
+            }
+
+            Vector3 toViewer = eye - new Vector3(x, y, z);
+            float distance = toViewer.Length();
+            (float fx, float fy, float fz) = AngleVectors.Forward(entity.AbsAngles.Pitch, entity.AbsAngles.Yaw);
+
+            if (glow.OneSided && Vector3.Dot(SunGlow.Normalize(toViewer), new Vector3(fx, fy, fz)) < 0f)
+            {
+                continue;
+            }
+
+            Vector3 color = new Vector3(glow.Color.Red, glow.Color.Green, glow.Color.Blue) / 255f;
+
+            SunGlow.Add(
+                _batches, eye, SunGlow.Normalize(place - eye), glow.Size, color * Fade(distance, glow.Distances) * obstruction, material,
+                hdr ? glow.HdrColorScale : 1f);
+        }
+
+        return _batches;
+    }
+
+    /// <summary>`ClientThink`: whether the glow is active, asked again when its time has come.</summary>
+    private bool Thinks(int entity, double seconds, Vector3 place, Func<Vector3, bool> inPvs)
+    {
+        bool known = _thinks.TryGetValue(entity, out (double Last, double Next, int Thinks, bool Active) was) &&
+            seconds >= was.Last && seconds - was.Last <= LongestWait;
+
+        if (known && seconds < was.Next)
+        {
+            _thinks[entity] = was with { Last = seconds };
+
+            return was.Active;
+        }
+
+        int thinks = known ? was.Thinks + 1 : 0;
+
+        // `RandomFloat( 1.0, 3.0 )`, from the glow and its think so a replay draws the same.
+        double wait = 1d + (2d * ((uint)HashOf(entity, thinks) / (double)uint.MaxValue));
+        bool active = inPvs(place);
+
+        _thinks[entity] = (seconds, seconds + wait, thinks, active);
+
+        return active;
+    }
+
+    /// <summary>A number that looks drawn at random and is the same for the same glow and think.</summary>
+    private static int HashOf(int entity, int thinks)
+    {
+        unchecked
+        {
+            uint mixed = ((uint)entity * 2654435761u) ^ ((uint)thinks * 2246822519u);
+
+            mixed ^= mixed >> 15;
+            mixed *= 3266489917u;
+
+            return (int)(mixed ^ (mixed >> 16));
+        }
+    }
+
+    /// <summary>`RemapValClamped( value, a, b, 0, 1 )` (`mathlib.h`): with one bound for both, 1 from it on.</summary>
+    private static float Through(float value, int a, int b)
+    {
+        if (b == a)
+        {
+            return value >= b ? 1f : 0f;
+        }
+
+        return Math.Clamp((value - a) / (b - a), 0f, 1f);
+    }
+}

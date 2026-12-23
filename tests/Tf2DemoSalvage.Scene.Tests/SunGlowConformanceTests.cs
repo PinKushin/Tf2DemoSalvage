@@ -122,7 +122,7 @@ public sealed class SunGlowConformanceTests
 
     /// <remarks>
     /// Looking straight at it (<c>flDot = 1</c>), fully seen: the core at its colour and the overlay at 0.75 of it, both
-    /// additive and <c>$ignorez</c> — `light_glow02_add_noz` as shipped.
+    /// additive and <c>$ignorez</c> — `light_glow02_add_noz` as shipped. UnlitGeneric takes the colour as gamma (B995).
     /// </remarks>
     [Test]
     public void Build_ASunStraightAhead_DrawsTheCoreAndTheGlowUntestedAndAdditive()
@@ -138,8 +138,8 @@ public sealed class SunGlowConformanceTests
         DetailSpriteVertex glow = batches[1].Corners[0];
 
         core.Red.ShouldBe(1f, 1e-5f);
-        core.Blue.ShouldBe(186f / 228f, 1e-5f);
-        glow.Red.ShouldBe(0.75f, 1e-5f);
+        core.Blue.ShouldBe(ModelMaterialShading.GammaToLinear(186f / 228f), 1e-5f);
+        glow.Red.ShouldBe(ModelMaterialShading.GammaToLinear(0.75f), 1e-5f);
 
         // The core's quad: 100 out, ±32 across and up.
         core.X.ShouldBe(100f, 1e-3f);
@@ -163,10 +163,21 @@ public sealed class SunGlowConformanceTests
     {
         IReadOnlyList<ParticleBatch> batches = Build([Sun()], _ => 0.5f);
 
-        batches[0].Corners[0].Red.ShouldBe(0.5f, 1e-5f);
+        batches[0].Corners[0].Red.ShouldBe(ModelMaterialShading.GammaToLinear(0.5f), 1e-5f);
     }
 
-    private static IReadOnlyList<ParticleBatch> Build(IReadOnlyList<SceneSun> suns, System.Func<GlowQuery, float> visible)
+    /// <summary>`$hdrcolorscale` scales both overlays' linear colour, in HDR alone (`vertexlitgeneric_dx9_helper.cpp:1450-1457`).</summary>
+    [TestCase(false, 1f)]
+    [TestCase(true, 0.25f)]
+    public void Build_WithAnHdrColorScale_ScalesBothInHdrAlone(bool hdr, float scale)
+    {
+        IReadOnlyList<ParticleBatch> batches = Build([Sun() with { HdrColorScale = 0.25f }], _ => 1f, hdr);
+
+        batches[0].Corners[0].Red.ShouldBe(scale, 1e-5f);
+        batches[1].Corners[0].Red.ShouldBe(ModelMaterialShading.GammaToLinear(0.75f) * scale, 1e-5f);
+    }
+
+    private static IReadOnlyList<ParticleBatch> Build(IReadOnlyList<SceneSun> suns, System.Func<GlowQuery, float> visible, bool hdr = false)
     {
         EngineSprite noz = new(
             new ParticleMaterial(
@@ -187,6 +198,7 @@ public sealed class SunGlowConformanceTests
             Vector3.UnitX,
             10000f,
             new Dictionary<string, EngineSprite>(System.StringComparer.OrdinalIgnoreCase) { [Material] = noz },
-            visible);
+            visible,
+            hdr);
     }
 }
