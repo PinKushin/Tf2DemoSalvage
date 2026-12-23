@@ -60,6 +60,9 @@ public static class ParticleOperators
             new RotationSpinRoll(yaw: true),
             new MovementMaxVelocity(),
             new RotationBasic(),
+            new OrientToDirection(),
+            new NoiseScalar(),
+            new NoiseVector(),
         ])
         {
             all[one.Named] = one;
@@ -422,7 +425,7 @@ public sealed class RadiusScale : IParticleOperator
 public sealed class RemapScalar : IParticleOperator
 {
     /// <summary>The attributes this reads and writes, by Valve's number (`particles.h:63`).</summary>
-    private const int LifeDuration = 1, Radius = 3, Rotation = 4, RotationSpeed = 5, Alpha = 7, CreationTime = 8, TrailLength = 10, Yaw = 12;
+    private const int LifeDuration = 1, Radius = 3, Rotation = 4, RotationSpeed = 5, Alpha = 7, CreationTime = 8, SequenceNumber = 9, TrailLength = 10, Yaw = 12;
 
     /// <summary>`ALPHA` and `ALPHA2` — the output fields whose bounds are clamped to [0, 1].</summary>
     private const int ClampedOutputs = 0x10080;
@@ -494,8 +497,20 @@ public sealed class RemapScalar : IParticleOperator
         Rotation => particles.Rotation,
         RotationSpeed => particles.RotationSpeed,
         Alpha => particles.Alpha,
+        SequenceNumber => particles.Sequence,
         TrailLength => particles.TrailLength,
         Yaw => particles.Yaw,
+        _ => null,
+    };
+
+    /// <summary>The stream of an output field's values at spawn — `m_pParticleInitialAttributes` (B984) — or null for one not kept.</summary>
+    internal static float[]? AtBirth(ParticleStore particles, int field) => field switch
+    {
+        LifeDuration => particles.LifetimeAtBirth,
+        Radius => particles.RadiusAtBirth,
+        RotationSpeed => particles.RotationSpeedAtBirth,
+        Alpha => particles.AlphaAtBirth,
+        TrailLength => particles.TrailLengthAtBirth,
         _ => null,
     };
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 
 namespace Tf2DemoSalvage.Content.Assets;
@@ -106,9 +107,9 @@ public sealed class ParticleStore
     /// `sequence_min = 0` and `sequence_max = 3`, and `smokelit`'s sheet declares four sequences
     /// that are DIFFERENT PERMUTATIONS of the same five tiles — so neighbouring puffs of one trail
     /// animate out of step. Holding this on the system instead would put every particle on the same
-    /// frame and make a trail pulse in unison.
+    /// frame and make a trail pulse in unison. **A float, as the engine keeps it**: a remap writes it (B984).
     /// </remarks>
-    internal int[] Sequence = new int[Initial];
+    internal float[] Sequence = new float[Initial];
 
     /// <summary>Each particle's own id — <c>PARTICLE_ID</c>.</summary>
     /// <remarks>
@@ -176,6 +177,18 @@ public sealed class ParticleStore
 
     /// <summary>Each particle's card turned about its own upright, in radians — <c>YAW</c>, attribute 12 (B984).</summary>
     internal float[] Yaw = new float[Initial];
+
+    /// <summary>Which control point `Color Random` last asked the light at (+0x6c), −1 for none, and what it was, 0..255 (+0x70) (B984).</summary>
+    internal int LitPoint { get; set; } = -1;
+
+    /// <summary>The light <see cref="LitPoint"/> was asked for; a child asking at the same point takes its parent's.</summary>
+    internal Vector3 LitColor { get; set; }
+
+    /// <summary>The planes `Collision via traces` keeps for a collection and its children, by mode (+0x2290) (B984).</summary>
+    internal Dictionary<int, CollisionPlanes> CollisionCache { get; } = [];
+
+    /// <summary>The life, turning speed and trail length each had at spawn, for a remap that scales them (B984).</summary>
+    internal float[] LifetimeAtBirth = new float[Initial], RotationSpeedAtBirth = new float[Initial], TrailLengthAtBirth = new float[Initial];
 
     /// <summary>What the definition's forces add to each particle this step, for `Movement Basic` (<see cref="ParticleForces"/>); no attribute.</summary>
     internal Vector3[] Force = [];
@@ -339,11 +352,8 @@ public sealed class ParticleStore
         Lifetime[Count] = lives;
         Born[Count] = born ?? Age;
         Radius[Count] = 1f;
-        RadiusAtBirth[Count] = 1f;
         Tint[Count] = new Vector3(255f, 255f, 255f);
-        TintAtBirth[Count] = Tint[Count];
         Alpha[Count] = 1f;
-        AlphaAtBirth[Count] = 1f;
         Rotation[Count] = 0f;
         RotationSpeed[Count] = 0f;
         Yaw[Count] = 0f;
@@ -352,6 +362,7 @@ public sealed class ParticleStore
         HitboxIndex[Count] = 0;
         HitboxRelative[Count] = Vector3.Zero;
         Id[Count] = _next++;
+        KeepBirth(Count);
 
         return Count++;
     }
@@ -359,12 +370,26 @@ public sealed class ParticleStore
     /// <summary>Which sheet sequence a particle plays.</summary>
     /// <param name="index">Which particle.</param>
     /// <returns>Its sequence number.</returns>
-    public int SequenceOf(int index) => Sequence[index];
+    public int SequenceOf(int index) => (int)Sequence[index];
 
     /// <summary>How far one particle's card is turned, in radians.</summary>
     /// <param name="index">Which particle.</param>
     /// <returns>Its rotation.</returns>
     public float RotationOf(int index) => Rotation[index];
+
+    /// <summary>`C_OP_RenderScreenVelocityRotate::Render`: sets every rotation to the way the particle crossed the screen this step (B984).</summary>
+    /// <param name="right">The view's right.</param>
+    /// <param name="up">The view's up.</param>
+    /// <param name="offset">"forward_angle", in radians, added to `atan2` of the two.</param>
+    public void TurnAcrossTheScreen(Vector3 right, Vector3 up, float offset)
+    {
+        for (int index = 0; index < Count; index++)
+        {
+            Vector3 moved = Position[index] - Previous[index];
+
+            Rotation[index] = MathF.Atan2(Vector3.Dot(moved, up), Vector3.Dot(moved, right)) + offset;
+        }
+    }
 
     /// <summary>How far one particle's card is turned about its own upright, in radians.</summary>
     /// <param name="index">Which particle.</param>
@@ -432,46 +457,129 @@ public sealed class ParticleStore
 
     /// <summary>Removes every particle that has outlived its duration.</summary>
     /// <returns>How many were removed.</returns>
-    /// <remarks>
-    /// **Swap-and-drop, because nothing depends on the order of the streams**: an operator walks
-    /// all of them and a renderer sorts by depth regardless.
-    /// </remarks>
     public int Reap()
     {
-        int removed = 0;
-
-        for (int index = Count - 1; index >= 0; index--)
+        for (int index = 0; index < Count; index++)
         {
-            if (Age - Born[index] < Lifetime[index])
+            if (Age - Born[index] >= Lifetime[index])
             {
-                continue;
+                Kill(index);
             }
-
-            int last = --Count;
-
-            Position[index] = Position[last];
-            Previous[index] = Previous[last];
-            Lifetime[index] = Lifetime[last];
-            Born[index] = Born[last];
-            Radius[index] = Radius[last];
-            RadiusAtBirth[index] = RadiusAtBirth[last];
-            Tint[index] = Tint[last];
-            TintAtBirth[index] = TintAtBirth[last];
-            Alpha[index] = Alpha[last];
-            AlphaAtBirth[index] = AlphaAtBirth[last];
-            Rotation[index] = Rotation[last];
-            RotationSpeed[index] = RotationSpeed[last];
-            Yaw[index] = Yaw[last];
-            Sequence[index] = Sequence[last];
-            TrailLength[index] = TrailLength[last];
-            HitboxIndex[index] = HitboxIndex[last];
-            HitboxRelative[index] = HitboxRelative[last];
-            Id[index] = Id[last];
-
-            removed++;
         }
 
+        return ApplyKills();
+    }
+
+    /// <summary>`m_nNumParticlesToKill`'s list: the particles this operator ends, in rising order.</summary>
+    private readonly List<int> _kills = [];
+
+    /// <summary>
+    /// Whether removing keeps the others in the order they were born, which a rope is strung in —
+    /// `C_OP_RenderRope::RequiresOrderInvariance`, the collection's +0x6a.
+    /// </summary>
+    internal bool KeepsOrder { get; init; }
+
+    /// <summary>Puts one particle on the kill list; call in rising order, then <see cref="ApplyKills"/>.</summary>
+    /// <param name="index">Which particle.</param>
+    internal void Kill(int index) => _kills.Add(index);
+
+    /// <summary>`CParticleCollection::ApplyKillList` (`particles.obj`, B984).</summary>
+    /// <returns>How many were removed.</returns>
+    /// <remarks>
+    /// Ordered, the living close up. Otherwise each dead one, from the first, takes the last LIVING particle: the dead at the
+    /// end are dropped before one is moved.
+    /// </remarks>
+    internal int ApplyKills()
+    {
+        int removed = _kills.Count;
+
+        if (removed == 0)
+        {
+            return 0;
+        }
+
+        if (KeepsOrder)
+        {
+            int next = 0;
+            int to = 0;
+
+            for (int from = 0; from < Count; from++)
+            {
+                if (next < removed && _kills[next] == from)
+                {
+                    next++;
+                }
+                else
+                {
+                    Copy(from, to++);
+                }
+            }
+
+            Count = to;
+        }
+        else
+        {
+            int left = removed;
+
+            for (int at = 0; at < left; at++)
+            {
+                while (left - 1 > at && _kills[left - 1] == Count - 1)
+                {
+                    left--;
+                    Count--;
+                }
+
+                Count--;
+                Copy(Count, _kills[at]);
+            }
+        }
+
+        _kills.Clear();
+
         return removed;
+    }
+
+    /// <summary>`MoveParticle`: one particle's every attribute, over another's.</summary>
+    private void Copy(int from, int to)
+    {
+        if (from == to)
+        {
+            return;
+        }
+
+        Position[to] = Position[from];
+        Previous[to] = Previous[from];
+        Lifetime[to] = Lifetime[from];
+        LifetimeAtBirth[to] = LifetimeAtBirth[from];
+        Born[to] = Born[from];
+        Radius[to] = Radius[from];
+        RadiusAtBirth[to] = RadiusAtBirth[from];
+        Tint[to] = Tint[from];
+        TintAtBirth[to] = TintAtBirth[from];
+        Alpha[to] = Alpha[from];
+        AlphaAtBirth[to] = AlphaAtBirth[from];
+        Rotation[to] = Rotation[from];
+        RotationSpeed[to] = RotationSpeed[from];
+        RotationSpeedAtBirth[to] = RotationSpeedAtBirth[from];
+        Yaw[to] = Yaw[from];
+        Sequence[to] = Sequence[from];
+        TrailLength[to] = TrailLength[from];
+        TrailLengthAtBirth[to] = TrailLengthAtBirth[from];
+        HitboxIndex[to] = HitboxIndex[from];
+        HitboxRelative[to] = HitboxRelative[from];
+        Id[to] = Id[from];
+    }
+
+    /// <summary>`CopyInitialAttributeValues`: the values an operator scales from, once every initializer has run (`particles.h:1265`).</summary>
+    /// <param name="index">Which particle.</param>
+    internal void KeepBirth(int index)
+    {
+        LifetimeAtBirth[index] = Lifetime[index];
+        RadiusAtBirth[index] = Radius[index];
+        TintAtBirth[index] = Tint[index];
+        AlphaAtBirth[index] = Alpha[index];
+        RotationSpeedAtBirth[index] = RotationSpeed[index];
+        TrailLengthAtBirth[index] = TrailLength[index];
     }
 
     /// <summary>Doubles every stream, keeping them the same length.</summary>
@@ -482,6 +590,9 @@ public sealed class ParticleStore
         Array.Resize(ref Position, size);
         Array.Resize(ref Previous, size);
         Array.Resize(ref Lifetime, size);
+        Array.Resize(ref LifetimeAtBirth, size);
+        Array.Resize(ref RotationSpeedAtBirth, size);
+        Array.Resize(ref TrailLengthAtBirth, size);
         Array.Resize(ref Born, size);
         Array.Resize(ref Radius, size);
         Array.Resize(ref RadiusAtBirth, size);

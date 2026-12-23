@@ -46,20 +46,44 @@ public static class PathConstraint
     /// <summary>`1e−6`, below which a length is treated as none.</summary>
     private const double Tiny = 1e-6d;
 
+    /// <summary>The attributes naming a path's two control points.</summary>
+    internal const string StartPoint = "start control point number", EndPoint = "end control point number";
+
+    /// <summary>The bulge as every function but the constraint names it.</summary>
+    internal const string InitialBulge = "bulge";
+
+    /// <summary>A place on the quadratic Bézier through three points.</summary>
+    /// <param name="start">Its start.</param>
+    /// <param name="mid">Its middle.</param>
+    /// <param name="end">Its end.</param>
+    /// <param name="along">How far along, 0..1.</param>
+    /// <returns>The place.</returns>
+    internal static Vector3 On(Vector3 start, Vector3 mid, Vector3 end, float along)
+    {
+        Vector3 a = start + ((mid - start) * along);
+
+        return a + ((mid + ((end - mid) * along) - a) * along);
+    }
+
     /// <summary>`CalculatePathValues`: the path's start, middle and end at this moment.</summary>
     /// <param name="parameters">The constraint (or initializer) declaring the path.</param>
     /// <param name="points">The effect's control points by number; a missing one is the origin.</param>
     /// <param name="seed">The collection's <c>m_nRandomSeed</c>, where a random bulge's three draws start.</param>
     /// <param name="bulgeNamed">The bulge's attribute: the constraint's "random bulge", or the initializer's "bulge" (B971).</param>
+    /// <param name="between">The two control points, for a path that is one link of a chain (B984); null for the declared two.</param>
     /// <returns>The three points.</returns>
     public static (Vector3 Start, Vector3 Mid, Vector3 End) PathValues(
-        ParticleFunction parameters, IReadOnlyList<ParticleControlPoint> points, int seed, string bulgeNamed = "random bulge")
+        ParticleFunction parameters,
+        IReadOnlyList<ParticleControlPoint> points,
+        int seed,
+        string bulgeNamed = "random bulge",
+        (int Start, int End)? between = null)
     {
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(points);
 
-        int startNumber = (int)parameters.Number("start control point number", 0d);
-        int endNumber = (int)parameters.Number("end control point number", 0d);
+        (int startNumber, int endNumber) = between ??
+            ((int)parameters.Number(StartPoint, 0d), (int)parameters.Number(EndPoint, 0d));
         int bulgeControl = (int)parameters.Number("bulge control 0=random 1=orientation of start pnt 2=orientation of end point", 0d);
         float bulge = (float)parameters.Number(bulgeNamed, 0d);
         float midPoint = (float)parameters.Number("mid point position", 0.5d);
@@ -130,11 +154,9 @@ public static class PathConstraint
             {
                 int index = group + lane;
                 float t = MathF.Min(1f, (particles.Age - particles.Born[index]) * perSecond);
-                Vector3 a = start + ((mid - start) * t);
-                Vector3 b = mid + ((end - mid) * t);
 
                 along[lane] = t;
-                towards[lane] = a + ((b - a) * t);
+                towards[lane] = On(start, mid, end, t);
                 anyPast |= Vector3.DistanceSquared(particles.Position[index], towards[lane]) > largest * largest;
             }
 

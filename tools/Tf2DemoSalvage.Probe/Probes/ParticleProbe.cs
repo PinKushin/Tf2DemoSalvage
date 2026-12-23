@@ -69,6 +69,13 @@ public sealed class ParticleProbe : IProbe
         }
     }
 
+    /// <summary>The operators that write the kill list (+0x276c, `builtin_particle_ops.obj`): the only ways a particle ends.</summary>
+    private static readonly HashSet<string> Killers = new(StringComparer.Ordinal)
+    {
+        "Lifespan Decay", "Lifespan Minimum Velocity Decay", "Cull Random", "Cull when crossing plane",
+        "Cull relative to model", "Alpha Fade and Decay",
+    };
+
     /// <summary>`particles functions`: every function with its uses; with a name, or `*` for all, each parameter it states, how often, and its commonest values.</summary>
     private static void PrintFunctions(TextWriter output, GameArchives store, string? named)
     {
@@ -83,6 +90,14 @@ public sealed class ParticleProbe : IProbe
                 if (!seen.Add(one))
                 {
                     continue;
+                }
+
+                if (named is not (null or "*") &&
+                    system.Emitters.Concat(system.Initializers).Concat(system.Operators).Concat(system.Forces)
+                        .Concat(system.Constraints).Concat(system.Renderers)
+                        .Any(function => string.Equals(function.Function, named, StringComparison.OrdinalIgnoreCase)))
+                {
+                    output.WriteLine($"    {path}: {one}");
                 }
 
                 all.AddRange(system.Emitters.Select(static function => ("emitter", function)));
@@ -368,14 +383,14 @@ public sealed class ParticleProbe : IProbe
             Dictionary<string, int> makerOperators = new(StringComparer.Ordinal);
             Dictionary<string, int> uses = new(StringComparer.Ordinal);
 
-            foreach (string killer in ParticleEffect.Killers)
+            foreach (string killer in Killers)
             {
                 uses[killer] = 0;
             }
 
             foreach (ParticleSystem system in loaded.Values)
             {
-                List<string> declared = [.. system.Operators.Select(one => one.Function).Where(ParticleEffect.Killers.Contains)];
+                List<string> declared = [.. system.Operators.Select(one => one.Function).Where(Killers.Contains)];
 
                 foreach (string one in declared)
                 {

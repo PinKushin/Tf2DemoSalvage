@@ -43,6 +43,10 @@ internal static class ParticleFunctionNames
         "random force", "Pull towards control point", "twist around axis", "Movement Rotate Particle Around Axis",
         "Rotation Orient Relative to CP",
         "Set Control Point Positions", "Set Control Point To Particles' Center", "Set Control Point To Player",
+        "Set child control points from particle positions", ParticleConstraints.Collision, ParticleFollows.Follow,
+        ParticleRemaps.DistanceToTint, ParticleRemaps.Facing, ParticleRemaps.InitialDistance, ParticleRemaps.PointToScalar,
+        ParticleRemaps.PointToTint, ParticleRemaps.ScalarToVector, "Lifetime From Control Point Life Time",
+        "Random position within a curved cylinder", "emit noise", "render_screen_velocity_rotate",
     ];
 
     /// <summary>`s_RemapOperatorNameTable`, its 54 pairs in order.</summary>

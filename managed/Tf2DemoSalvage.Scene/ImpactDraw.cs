@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 
+using Tf2DemoSalvage.Content.Assets;
+
 namespace Tf2DemoSalvage.Scene;
 
 /// <summary>What the legacy emitters' `RenderParticles` build, as sprite corners per material (B415).</summary>
@@ -268,7 +270,7 @@ public static class ImpactDraw
             return;
         }
 
-        (Vector3 across, Vector3 upward) = Perpendiculars(quad.Normal);
+        (Vector3 across, Vector3 upward) = ParticleControlPoint.AxesOf(quad.Normal);
         float yaw = float.DegreesToRadians(quad.Yaw);
         float yaw90 = float.DegreesToRadians(quad.Yaw + 90f);
         Vector3 right = ((across * MathF.Cos(yaw)) - (upward * MathF.Sin(yaw))) * (scale * 0.5f);
@@ -283,21 +285,6 @@ public static class ImpactDraw
         into.AddRange((ReadOnlySpan<DetailSpriteVertex>)[v0, v1, v2, v0, v2, v3]);
 
         DetailSpriteVertex Vertex(Vector3 at, float u, float v) => new(at.X, at.Y, at.Z, u, v, 1f, 1f, 1f, a, u, v, 0f);
-    }
-
-    /// <summary>`VectorVectors( forward, right, up )` (`mathlib_base.cpp`).</summary>
-    private static (Vector3 Right, Vector3 Up) Perpendiculars(Vector3 forward)
-    {
-        // `forward[0] == 0 && forward[1] == 0`: pointing straight up or down.
-        if (forward is { X: 0f, Y: 0f })
-        {
-            return (new Vector3(0f, -1f, 0f), new Vector3(-forward.Z, 0f, 0f));
-        }
-
-        Vector3 right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitZ));
-        Vector3 up = Vector3.Normalize(Vector3.Cross(right, forward));
-
-        return (right, up);
     }
 
     /// <summary>`CDustParticle::UpdateAlpha`: `1 − t`, squared once it falls below 0.75.</summary>

@@ -612,6 +612,9 @@ division here; the difference is in the twelfth bit. **The window's two draws co
 control points and stores every vector — position, previous position, forward, up, right — from `vec3_origin`. This
 port filled an unset point with the identity basis, a fallback written for callers without angles, so an initializer
 rotating by an unset point's frame moved its particle along the world's axes where the engine moves it nowhere (B496).
+**Half read, and so wrong** (B985): the listing was closed once the first loop had said its piece, and 0x2000 bytes on a second one
+writes forward (0, 1, 0), up (0, 0, 1) and right (1, 0, 0) over the zeroes. It turned up two months later, in a search of the
+constructor for something else. A constructor is read to its end.
 
 ## Two fades read names no file states (B971)
 
@@ -634,6 +637,23 @@ side, *measured on the shipped files* on the other, and they agree with each oth
 - **Every function has a window** (`operator start fadein` and four more), which answers two of the items below. A shut operator does
   not run and does not count: each one that runs moves the next one's random entry 17 on.
 - **Absent means the table's default**, which for a maximum is a number and not its minimum. No shipped system leaves one out.
+
+### What the other thirty functions do wrong (B984)
+
+*Read from the binary*, `particles.lib`, while building what the files name. TF2's effects are authored against all of these:
+
+- **`Collision via traces` bounces a UNIT direction.** What leaves a wall goes one unit a step times "amount of bounce", whatever it
+  came in at. It also takes the fraction of a line a radius longer than the step, and applies it to the step.
+- **Its "per frame" mode 2 looks along −x.** The −1000 meant for z is written to the first component, once in the effect's life.
+- **`render_rope` on a sprite card is the first particle's color from end to end**: the alpha's pointer is moved on and the tint's is not.
+- **`Position Along Path Sequential` between pairs wraps by the count of pairs**, not the last point, which is only the same from 0.
+- **`Remap Scalar to Vector` on a rotation writes y and z onto particles four and eight on**, whose own turn then hides it.
+- **`emit noise` tests a rate no attribute sets and no constructor clears**, so whether it emits is whatever the heap held. 138
+  systems are authored against it emitting.
+- **`Color Light From Control Point` adds to the present color**, every step, where "initial" is in its own parameter's name.
+- **`Assign target CP` reads a field nothing writes**, `m_nTargetCP`, so its particles all follow point 0; and
+  `Lifetime From Control Point Life Time` reads another, so the seventeen systems made for the pair give their particles no life.
+- **`ALPHA2` is written by 42 functions and read by no renderer.**
 
 *Not checked*: TF2's own `client.dll` for these routines. The library is the SDK's; `color cp override`, stated by 914 functions, is in
 the files and not in the library, so the client's is newer in at least that.

@@ -30,8 +30,8 @@ internal static class ParticleNoise
         Vector4 inverted = one.Vector("Invert Abs Value", default);
         Vector4 least = one.Vector("output minimum", default);
         Vector4 most = one.Vector("output maximum", new Vector4(1f, 1f, 1f, 0f));
-        Vector3 second = at + new Vector3(100000.5f, 300000.25f, 9000001f);
-        Vector3 third = second + new Vector3(110000.25f, 310000.75f, 9100000f);
+        Vector3 second = at + SecondAxis;
+        Vector3 third = second + ThirdAxis;
         Vector3 velocity = new(
             Spread(ValveNoise.At(at), absolute.X != 0f, inverted.X != 0f, least.X, most.X),
             Spread(ValveNoise.At(second), absolute.Y != 0f, inverted.Y != 0f, least.Y, most.Y),
@@ -80,6 +80,43 @@ internal static class ParticleNoise
         written[index] = RemapScalar.ClampsOutput(field) ? Math.Clamp(value, 0f, 1f) : value;
     }
 
+    /// <summary>`Lifetime Pre-Age Noise` — `C_INIT_AgeNoise`: a new particle is made older by a share of its life.</summary>
+    /// <remarks><code>CREATION_TIME −= clamp( value ) · LIFE_DURATION</code>, the value `Remap Noise to Scalar`'s with bounds of its own.</remarks>
+    public static void Age(ParticleFunction one, ParticleStore into, int index)
+    {
+        float share = Spread(
+            ValveNoise.At(Where(
+                into,
+                index,
+                one.Axes("spatial coordinate offset", Vector3.Zero),
+                (float)one.Number("spatial noise coordinate scale", 1d),
+                (float)one.Number("time coordinate offset", 0d),
+                (float)one.Number("time noise coordinate scale", 1d))),
+            one.Number("absolute value", 0d) != 0d,
+            one.Number("invert absolute value", 0d) != 0d,
+            (float)one.Number("start age minimum", 0d),
+            (float)one.Number("start age maximum", 1d));
+
+        into.Born[index] -= Math.Clamp(share, 0f, 1f) * into.Lifetime[index];
+    }
+
+    /// <summary>`emit noise`'s rate — the head of `C_OP_NoiseEmitter::Emit` (`builtin_particle_emitters.obj`): a noise of the clock alone.</summary>
+    /// <param name="one">The declared emitter.</param>
+    /// <param name="now">`m_flCurTime`.</param>
+    /// <returns>Particles a second, not below 0.</returns>
+    /// <remarks>*Not reproduced*: "world time noise coordinate scale", which reads the machine's clock and is 0 in every shipped system.</remarks>
+    public static float Rate(ParticleFunction one, float now) => MathF.Max(
+        0f,
+        Spread(
+            ValveNoise.At(new Vector3((now + (float)one.Number("time coordinate offset", 0d)) * (float)one.Number("time noise coordinate scale", 0.1d))),
+            one.Number("absolute value", 0d) != 0d,
+            one.Number("invert absolute value", 0d) != 0d,
+            (float)one.Number("emission minimum", 0d),
+            (float)one.Number("emission maximum", 100d)));
+
+    /// <summary>The second and third axes' noises are the first's place moved by constants, added in single precision as the engine adds them.</summary>
+    internal static readonly Vector3 SecondAxis = new(100000.5f, 300000.25f, 9000001f), ThirdAxis = new(110000.25f, 310000.75f, 9100000f);
+
     private static Vector3 Where(ParticleStore into, int index, Vector3 offset, float scale, float timeOffset, float timeScale) =>
         ((into.Position[index] + offset) * scale) + new Vector3((into.Born[index] + timeOffset) * timeScale);
 
@@ -92,6 +129,73 @@ internal static class ParticleNoise
     }
 
     private static Vector3 Xyz(Vector4 value) => new(value.X, value.Y, value.Z);
+}
+
+/// <summary><c>Noise Scalar</c> — an attribute set from the noise where each particle is (B984).</summary>
+/// <remarks>
+/// `C_OP_Noise::Operate` (`builtin_particle_ops.obj`): <c>field = noise( XYZ · scale ) · ( max − min ) / 2 + ( max + min ) / 2</c>, a rotation's
+/// or a yaw's bounds in degrees. No clamp, and no operator strength.
+/// </remarks>
+public sealed class NoiseScalar : IParticleOperator
+{
+    /// <inheritdoc/>
+    public string Named => "Noise Scalar";
+
+    /// <inheritdoc/>
+    public void Operate(ParticleStore particles, ParticleFunction parameters, float seconds)
+    {
+        ArgumentNullException.ThrowIfNull(particles);
+        ArgumentNullException.ThrowIfNull(parameters);
+
+        int field = (int)parameters.Number("output field", 3d);
+
+        if (RemapScalar.Written(particles, field) is not { } written)
+        {
+            return;
+        }
+
+        float unit = field is 4 or 12 ? MathF.PI / 180f : 1f;
+        float least = (float)parameters.Number("output minimum", 0d) * unit;
+        float half = (((float)parameters.Number("output maximum", 1d) * unit) - least) * 0.5f;
+        float scale = (float)parameters.Number("noise coordinate scale", 0.1d);
+
+        for (int index = 0; index < particles.Count; index++)
+        {
+            written[index] = (ValveNoise.At(particles.Position[index] * scale) * half) + half + least;
+        }
+    }
+}
+
+/// <summary><c>Noise Vector</c> — `C_OP_VectorNoise`, <see cref="NoiseScalar"/>'s line for each axis; one shipped use, a tint (B984).</summary>
+public sealed class NoiseVector : IParticleOperator
+{
+    /// <inheritdoc/>
+    public string Named => "Noise Vector";
+
+    /// <inheritdoc/>
+    public void Operate(ParticleStore particles, ParticleFunction parameters, float seconds)
+    {
+        ArgumentNullException.ThrowIfNull(particles);
+        ArgumentNullException.ThrowIfNull(parameters);
+
+        if ((int)parameters.Number("output field", 6d) != 6)
+        {
+            return;
+        }
+
+        Vector3 least = parameters.Axes("output minimum", Vector3.Zero);
+        Vector3 half = (parameters.Axes("output maximum", Vector3.One) - least) * 0.5f;
+        float scale = (float)parameters.Number("noise coordinate scale", 0.1d);
+
+        for (int index = 0; index < particles.Count; index++)
+        {
+            Vector3 at = particles.Position[index] * scale;
+            Vector3 second = at + ParticleNoise.SecondAxis;
+            Vector3 noise = new(ValveNoise.At(at), ValveNoise.At(second), ValveNoise.At(second + ParticleNoise.ThirdAxis));
+
+            particles.Tint[index] = ((noise * half) + half + least) * 255f;
+        }
+    }
 }
 
 /// <summary><c>Oscillate Vector</c> — nudges each axis of an attribute along its own wave (B984).</summary>

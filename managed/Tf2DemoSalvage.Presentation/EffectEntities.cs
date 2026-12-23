@@ -797,6 +797,15 @@ public sealed class EffectEntities
             return Vector3.One;
         }
 
+        return LightAt(lighting, at);
+    }
+
+    /// <summary>`engine-&gt;ComputeLighting( at, NULL, true, … )` with the cube's faces averaged — `GetLightForPoint` too (B984).</summary>
+    /// <param name="lighting">The map's light.</param>
+    /// <param name="at">Where.</param>
+    /// <returns>The light, 0..1 a channel.</returns>
+    internal static Vector3 LightAt(LevelLighting lighting, Vector3 at)
+    {
         AmbientCube cube = lighting.ComputeLighting(at.X, at.Y, at.Z);
         Vector3 sum = Face(cube.PositiveX) + Face(cube.NegativeX) + Face(cube.PositiveY) +
             Face(cube.NegativeY) + Face(cube.PositiveZ) + Face(cube.NegativeZ);

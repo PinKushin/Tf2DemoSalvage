@@ -559,11 +559,11 @@ public sealed class ParticleInitializerConformanceTests
     }
 
     /// <remarks>
-    /// An unset control point's axes are ZERO, as `CParticleCollection`'s constructor leaves every one (B496), so a
-    /// local-space offset rotated by it vanishes rather than landing along the world's axes.
+    /// An unset control point faces +Y, as `CParticleCollection`'s constructor leaves every one (B985), so a local-space offset
+    /// along x lands along the world's y.
     /// </remarks>
     [Test]
-    public void Spawn_PositionModifyOffsetRandomInLocalSpaceOnAnUnsetPoint_OffsetsNothing()
+    public void Spawn_PositionModifyOffsetRandomInLocalSpaceOnAnUnsetPoint_OffsetsAlongY()
     {
         Vector4 out50 = new(50f, 0f, 0f, 0f);
 
@@ -576,9 +576,9 @@ public sealed class ParticleInitializerConformanceTests
         ParticleStore store = new();
 
         int index = ParticleSystems.Spawn(
-            Declaring(offset with { Parameters = onOne }), store, FacingPlusY(Vector3.Zero), lives: 1f, seconds: 1f / 66f);
+            Declaring(offset with { Parameters = onOne }), store, ParticleControlPoint.Unoriented(Vector3.Zero), lives: 1f, seconds: 1f / 66f);
 
-        store.PositionOf(index).ShouldBe(Vector3.Zero);
+        store.PositionOf(index).ShouldBe(new Vector3(0f, 50f, 0f));
     }
 
     [Test]

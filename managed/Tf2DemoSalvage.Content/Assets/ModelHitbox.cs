@@ -43,6 +43,20 @@ public readonly record struct ModelHitbox(Vector3 Min, Vector3 Max, Vector4 Row0
         return new Vector3(Vector4.Dot(Row0, point), Vector4.Dot(Row1, point), Vector4.Dot(Row2, point));
     }
 
+    /// <summary>Whether a world place is in the box: `VectorITransform` by the bone, whose columns are units.</summary>
+    /// <param name="world">The place.</param>
+    /// <returns>Whether it is inside or on it.</returns>
+    public bool Holds(Vector3 world)
+    {
+        Vector3 from = world - new Vector3(Row0.W, Row1.W, Row2.W);
+        Vector3 local = new(
+            (from.X * Row0.X) + (from.Y * Row1.X) + (from.Z * Row2.X),
+            (from.X * Row0.Y) + (from.Y * Row1.Y) + (from.Z * Row2.Y),
+            (from.X * Row0.Z) + (from.Y * Row1.Z) + (from.Z * Row2.Z));
+
+        return local.X >= Min.X && local.Y >= Min.Y && local.Z >= Min.Z && local.X <= Max.X && local.Y <= Max.Y && local.Z <= Max.Z;
+    }
+
     /// <summary>The same box with its bone somewhere else, unturned.</summary>
     /// <param name="by">How far it moved.</param>
     /// <returns>The moved box.</returns>

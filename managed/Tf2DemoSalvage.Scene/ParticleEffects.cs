@@ -119,6 +119,10 @@ public sealed class ParticleEffects
     /// <summary>Effects with particles handed to the draw by the scene's <see cref="Build(Vector3, Vector3, Vector3, IReadOnlyDictionary{string, ParticleMaterial}, CollationView)"/>.</summary>
     public long Gathered { get; private set; }
 
+    /// <summary>What every effect asks of the game (B984); set by the caller before each frame's steps.</summary>
+    /// <remarks>*Interpolated*: a replay's earlier ticks are answered as the frame stands, the local player and the doors where they are now.</remarks>
+    public ParticleQuery Query { get; } = new();
+
     /// <summary>What a finished burst keeps in place of its effect: nothing to draw, nothing to hold.</summary>
     private static readonly ParticleEffect Spent = SpentMarker();
 
@@ -471,7 +475,7 @@ public sealed class ParticleEffects
             if (!_running.TryGetValue(entity, out ParticleEffect? effect))
             {
                 // Entity indices are reused, so the trail is identified by its entity AND the tick its track began.
-                effect = new ParticleEffect(definition, others, Sheets, SeedFor(((long)(tick - ticks) << 32) | (uint)entity));
+                effect = new ParticleEffect(definition, others, Sheets, SeedFor(((long)(tick - ticks) << 32) | (uint)entity), Query);
                 _running[entity] = effect;
 
                 // `StartEmission` at creation: asleep at now plus the no-draw time unless a draw pushes it on (finding 84).
@@ -785,7 +789,7 @@ public sealed class ParticleEffects
                 // the same ticks under the same rules; the replay stops early only once the effect can change no more.
                 // `StartEmission` at creation sets the sleep time to now plus the no-draw time (particles.obj, Ghidra).
                 // Its fire tick from creation: `Advance` asks curtime's age from it before `Commit` (B880 review 17, item 1).
-                running = new RunningBurst(new ParticleEffect(burst.Definition, others, Sheets, SeedFor(burst.Key)), 0, 0d, false)
+                running = new RunningBurst(new ParticleEffect(burst.Definition, others, Sheets, SeedFor(burst.Key), Query), 0, 0d, false)
                 {
                     NextSleep = noDraw, LastAt = burst.At, Tick = burst.Tick,
                 };
@@ -2427,6 +2431,21 @@ public sealed class ParticleEffects
                         (float)renderer.Number("length fade in time", 0d));
                     break;
 
+                case Rope:
+                    ParticleRopes.Build(
+                        effect.Particles,
+                        renderer,
+                        string.Equals(material.Shader, SpriteCard, StringComparison.OrdinalIgnoreCase),
+                        material.Sheet?.MappingHeight ?? 1,
+                        eye,
+                        corners);
+                    break;
+
+                // `C_OP_RenderScreenVelocityRotate` draws nothing: it turns every card the way it crosses the screen, for the renderers after it.
+                case VelocityRotate:
+                    effect.Particles.TurnAcrossTheScreen(right, up, float.DegreesToRadians((float)renderer.Number("forward_angle", -90d)));
+                    break;
+
                 default:
                     break;
             }
@@ -2435,6 +2454,9 @@ public sealed class ParticleEffects
 
     /// <summary>The velocity-stretched renderer — <c>C_OP_RenderSpriteTrail</c>'s own name.</summary>
     private const string SpriteTrail = "render_sprite_trail";
+
+    /// <summary>`C_OP_RenderRope` and `C_OP_RenderScreenVelocityRotate` (B984).</summary>
+    private const string Rope = "render_rope", VelocityRotate = "render_screen_velocity_rotate";
 
     /// <summary>The material a definition names, normalised the way a lookup key must be.</summary>
     /// <remarks>

@@ -36841,6 +36841,8 @@ values.
 
 ## B496 — an unset particle control point had the identity basis; the engine's constructor leaves its axes zero — FIXED 2026-10-04
 
+**Wrong, and corrected by B985**: a second loop of the same constructor writes the axes again, and not as zero.
+
 **Read, disassembly of `particles.lib`:** `CParticleCollection`'s constructor (`??0CParticleCollection`, `particles.obj`)
 loops the 64 control points and stores position, previous position, forward, up and right from `vec3_origin`. B471
 saw this in passing. `ParticleEffect` filled unset points, and both `ParticleSystems` and `PathConstraint` fell back for
@@ -50697,6 +50699,14 @@ All *read* from the SDK.
   had moved was asked of the sum of their origins, which stands still. *Interpolated:* the
   `SURF_NODRAW` face, from no pass drawing one. *Not looked at.*
 
+## B985 — an unset particle control point has axes after all: it faces +Y (2026-12-23) — FIXED (branch `fix/b984-particle-functions`)
+
+**B496 read half of the constructor.** `??0CParticleCollection` (`particles.obj`) loops the 64 points storing `vec3_origin` into every
+vector, and then, at +0x2110, loops them again: forward (0, 1, 0), up (0, 0, 1), right (1, 0, 0), eight points a turn. So a function
+that turns by a point nothing set turns by that frame, and B496 made it turn everything to nothing.
+
+**Fixed:** `ParticleControlPoint.Unset`; B496's four tests now ask for these axes. *Not looked at.*
+
 ## B984 — thirty-odd particle functions TF2's systems use are not built (2026-12-23) — OPEN
 
 Counted while closing B971 (`particles functions`, 9,743 systems): what the files name and nothing here runs, by uses. No entry
@@ -50707,7 +50717,19 @@ Control Point`, `Position Within Box Random`, `Position From Parent Particles`, 
 Axis`, `Rotation Speed Random` and `Rotation Basic`; the yaw, its two initializers and `Rotation Spin Yaw`, `Rotation Orient Relative to
 CP`, and which way `render_animated_sprites` turns a card (`orientation_type`, not 0 in 1,196 of 8,296, never read here: every card
 faced the view); `Velocity Noise` and `Remap Noise to Scalar` over the SDK's own noise, `Oscillate Vector`, `Constrain distance to control
-point`, `Prevent passing through a plane`. **Also missing**, found in review: `render_rope`, 272. The whole list as counted:
+point`, `Prevent passing through a plane`; then everything below, with `render_rope` 272 and `render_screen_velocity_rotate` 23, found
+missing in review, the three culls, the three path functions, `Movement Match Particle Velocities` 25, `Movement Follow CP` 17,
+`Position Modify Warp Random`, `Lifetime Pre-Age Noise` 12, `Lifetime From Control Point Life Time` 15, the two noise operators,
+`Rotation Orient to 2D Direction` 9, `Color Light From Control Point` 4 and the curved cylinder's 1. A name-by-name search of the
+9,743 systems' functions now finds one not compared with in code, `Assign target CP`: its value is always 0 (`ParticleFollows.Chase`).
+
+**Left**: `Sequence Two Random` 7, which only a `$dualsequence` material shows, and no material here plays a second sequence.
+
+**What each leaves out is said on its class**, and is in no shipped system unless marked *interpolated*: a replay's earlier ticks are
+answered with the local player and the doors where they are now; a building's `$contents` is taken as solid; a HUD panel's effect is
+told of no player, map or light. `ALPHA2` (16), which 26 remaps and 16 waves write, is read by no renderer in the library.
+
+The whole list as counted:
 
 - **Where particles are born**: `Position From Parent Particles` 1,550 or so, `Position Within Box Random` 224, `Position Along Path
   Sequential` 89, `Position Modify Warp Random` 12. A system missing one bursts from its control point's center.

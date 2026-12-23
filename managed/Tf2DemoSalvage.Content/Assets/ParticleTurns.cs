@@ -56,6 +56,29 @@ public sealed class RotationBasic : IParticleOperator
     }
 }
 
+/// <summary><c>Rotation Orient to 2D Direction</c> — turns each card the way it flies, seen from above (B984).</summary>
+/// <remarks>
+/// `C_OP_OrientTo2dDirection::Operate` (`builtin_particle_ops.obj`): <c>want = atan2( dy, dx ) + π + "Rotation Offset"</c>, of
+/// XYZ − PREV_XYZ, and <c>ROTATION += ( want − ROTATION ) · "Spin Strength"</c>. No step and no operator strength.
+/// </remarks>
+public sealed class OrientToDirection : IParticleOperator
+{
+    /// <inheritdoc/>
+    public string Named => "Rotation Orient to 2D Direction";
+
+    /// <inheritdoc/>
+    public void Operate(ParticleStore particles, ParticleFunction parameters, float seconds)
+    {
+        ArgumentNullException.ThrowIfNull(particles);
+        ArgumentNullException.ThrowIfNull(parameters);
+
+        for (int index = 0; index < particles.Count; index++)
+        {
+            OrientToPoint.Turn(particles, parameters, index, particles.Position[index] - particles.Previous[index]);
+        }
+    }
+}
+
 /// <summary><c>Rotation Orient Relative to CP</c> — turns each card to point away from a control point, seen from above (B984).</summary>
 /// <remarks>
 /// `C_OP_Orient2DRelToCP::Operate` (`builtin_particle_ops.obj`): <c>want = atan2( dy, dx ) + π + "Rotation Offset"</c>, of the particle from
@@ -72,16 +95,23 @@ internal static class OrientToPoint
     /// <param name="point">The control point it names, where it is now.</param>
     public static void Operate(ParticleStore particles, ParticleFunction parameters, ParticleControlPoint point)
     {
-        float offset = float.DegreesToRadians((float)parameters.Number("Rotation Offset", 0d));
-        float share = (float)parameters.Number("Spin Strength", 1d);
-
         for (int index = 0; index < particles.Count; index++)
         {
-            Vector3 from = particles.Position[index] - point.At;
-            float want = MathF.Atan2(from.Y, from.X) + MathF.PI + offset;
-
-            particles.Rotation[index] += (want - particles.Rotation[index]) * share;
+            Turn(particles, parameters, index, particles.Position[index] - point.At);
         }
+    }
+
+    /// <summary>One particle's turn toward half a turn past a direction, which <see cref="OrientToDirection"/> shares.</summary>
+    /// <param name="particles">The live collection.</param>
+    /// <param name="parameters">The declared function.</param>
+    /// <param name="index">Which particle.</param>
+    /// <param name="from">The direction, whose z is not read.</param>
+    internal static void Turn(ParticleStore particles, ParticleFunction parameters, int index, Vector3 from)
+    {
+        float offset = float.DegreesToRadians((float)parameters.Number("Rotation Offset", 0d));
+        float want = MathF.Atan2(from.Y, from.X) + MathF.PI + offset;
+
+        particles.Rotation[index] += (want - particles.Rotation[index]) * (float)parameters.Number("Spin Strength", 1d);
     }
 }
 
