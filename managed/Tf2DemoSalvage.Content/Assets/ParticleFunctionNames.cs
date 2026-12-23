@@ -37,10 +37,16 @@ internal static class ParticleFunctionNames
     /// <summary>The registered names this project compares with that no old name maps to.</summary>
     private static readonly string[] Unrenamed =
     [
-        "Constrain distance to path between two control points", "Lifetime From Sequence", "Move Particles Between 2 Control Points",
+        ParticleConstraints.Distance, ParticleConstraints.Plane, "Constrain distance to path between two control points", "Lifetime From Sequence", "Move Particles Between 2 Control Points",
         "Remap Initial Scalar", "emit_continuously", "emit_instantaneously", "render_animated_sprites", "render_sprite_trail", "render_rope",
         "Lifespan Minimum Velocity Decay", "Cull when crossing plane", "Cull relative to model", "Remap CP Speed to CP",
+        "random force", "Pull towards control point", "twist around axis", "Movement Rotate Particle Around Axis",
+        "Rotation Orient Relative to CP",
         "Set Control Point Positions", "Set Control Point To Particles' Center", "Set Control Point To Player",
+        "Set child control points from particle positions", ParticleConstraints.Collision, ParticleFollows.Follow,
+        ParticleRemaps.DistanceToTint, ParticleRemaps.Facing, ParticleRemaps.InitialDistance, ParticleRemaps.PointToScalar,
+        ParticleRemaps.PointToTint, ParticleRemaps.ScalarToVector, "Lifetime From Control Point Life Time",
+        "Random position within a curved cylinder", "emit noise", "render_screen_velocity_rotate",
     ];
 
     /// <summary>`s_RemapOperatorNameTable`, its 54 pairs in order.</summary>

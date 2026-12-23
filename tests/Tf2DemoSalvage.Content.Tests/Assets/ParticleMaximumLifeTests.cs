@@ -185,15 +185,13 @@ public sealed class ParticleMaximumLifeTests
 
     /// <remarks>
     /// The engine kills no particle for its age (B557 row 3): only `C_OP_Decay` and `C_OP_FadeAndKill` take every one at its
-    /// lifetime. The other killers take those meeting a condition; none is built here, and the reap standing in for one takes
-    /// every particle at its lifetime, so the viewer's bound holds. Building one ends its stand-in, and these cases go red.
+    /// lifetime. The other killers take those meeting a condition, so nothing bounds a particle that never does.
     /// </remarks>
     [TestCase("Lifespan Decay", true)]
     [TestCase("Alpha Fade and Decay", true)]
-    [TestCase("Cull when crossing plane", true)]
-    [TestCase("Cull Random", true)]
-    [TestCase("Cull relative to model", true)]
-    [TestCase("Lifespan Minimum Velocity Decay", true)]
+    [TestCase("Cull when crossing plane", false)]
+    [TestCase("Cull Random", false)]
+    [TestCase("Cull relative to model", false)]
     [TestCase(null, false, TestName = "MaximumLife_NoKiller_IsUnbounded")]
     public void MaximumLife_ByWhatKills_IsBoundedOnlyWhereEveryParticleDies(string? killer, bool bounded)
     {

@@ -212,11 +212,20 @@ public static class PlayerBulletTrace
     }
 
     /// <summary>Where a segment enters an axis-aligned box, as a fraction of it; 0 from inside; null when it misses.</summary>
-    internal static float? SegmentHitsBox(Vector3 from, Vector3 to, Vector3 min, Vector3 max)
+    internal static float? SegmentHitsBox(Vector3 from, Vector3 to, Vector3 min, Vector3 max) => EnterBox(from, to, min, max)?.Fraction;
+
+    /// <summary>Where a segment enters an axis-aligned box, and by which face.</summary>
+    /// <param name="from">The segment's start.</param>
+    /// <param name="to">Its end.</param>
+    /// <param name="min">The box's low corner.</param>
+    /// <param name="max">Its high corner.</param>
+    /// <returns>The fraction and the face's normal, 0 and zero from inside; null when it misses.</returns>
+    public static (float Fraction, Vector3 Normal)? EnterBox(Vector3 from, Vector3 to, Vector3 min, Vector3 max)
     {
         Vector3 delta = to - from;
         float enter = 0f;
         float leave = 1f;
+        Vector3 normal = Vector3.Zero;
 
         for (int axis = 0; axis < 3; axis++)
         {
@@ -238,11 +247,17 @@ public static class PlayerBulletTrace
             float first = (low - origin) / step;
             float second = (high - origin) / step;
 
-            enter = MathF.Max(enter, MathF.Min(first, second));
+            if (MathF.Min(first, second) > enter)
+            {
+                enter = MathF.Min(first, second);
+                normal = Vector3.Zero;
+                normal[axis] = step > 0f ? -1f : 1f;
+            }
+
             leave = MathF.Min(leave, MathF.Max(first, second));
         }
 
-        return enter <= leave ? enter : null;
+        return enter <= leave ? (enter, normal) : null;
     }
 
     private static float At(Vector3 v, int axis) => axis switch { 0 => v.X, 1 => v.Y, _ => v.Z };

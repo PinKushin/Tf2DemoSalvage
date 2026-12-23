@@ -70,6 +70,29 @@ public readonly record struct ParticleMaterial(
     /// </summary>
     public bool TintIsGamma { get; init; }
 
+    /// <summary>
+    /// A `$dualsequence` card's `$zoomanimateseq2` — 0 for none (`spritecard.cpp:116`) — or null for a card that plays one sequence
+    /// (B984). Six shipped materials play two, all smoke, and all with `$sequence_blend_mode` 1 and `$maxlumframeblend2` 1.
+    /// </summary>
+    public float? SecondSequenceZoom { get; init; }
+
+    /// <summary>What a material states of a second sequence.</summary>
+    /// <param name="shader">The material's shader name, or null when it did not resolve.</param>
+    /// <param name="value">What the material declares for a parameter, or null.</param>
+    /// <returns>Its zoom, or null for one sequence.</returns>
+    public static float? SecondSequenceZoomOf(string? shader, System.Func<string, string?> value)
+    {
+        System.ArgumentNullException.ThrowIfNull(value);
+
+        return TintIsGammaOf(shader) && Stated("$dualsequence") != 0f ? Stated("$zoomanimateseq2") : null;
+
+        float Stated(string named) =>
+            float.TryParse(
+                value(named), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float stated)
+                ? stated
+                : 0f;
+    }
+
     /// <summary>Whether a shader converts a particle's tint from gamma — <c>SpriteCard</c> alone.</summary>
     /// <param name="shader">The material's shader name, or null when it did not resolve.</param>
     /// <returns>True for <c>SpriteCard</c>, in any case.</returns>

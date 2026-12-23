@@ -33,9 +33,9 @@ namespace Tf2DemoSalvage.Render;
 public sealed unsafe class DetailSpriteRenderer : IDisposable
 {
     /// <summary>
-    /// Position, texture coordinate, colour with alpha, and the frame being animated toward.
+    /// Position, texture coordinate, colour with alpha, the frame being animated toward, and the second sequence's two frames.
     /// </summary>
-    private const int Floats = 12;
+    private const int Floats = 16;
 
     /// <summary>How many bytes one corner takes, which the layout offsets must agree with.</summary>
     private const int VertexStride = sizeof(float) * Floats;
@@ -66,6 +66,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             float2 uv : TEXCOORD0;
             float4 col : COLOR;
             float3 next : TEXCOORD1;
+            float4 second : TEXCOORD2;
         };
 
         struct VsOut
@@ -76,6 +77,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             float3 next : TEXCOORD1;
             float3 refract : TEXCOORD2;
             float4 wpos : TEXCOORD3;
+            float4 second : TEXCOORD4;
         };
 
         VsOut VsMain(VsIn input)
@@ -85,6 +87,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             output.uv = input.uv;
             output.col = input.col * colourScale;
             output.next = input.next;
+            output.second = input.second;
 
             // Refract_vs20.fxc: "Map projected position to the refraction texture", y inverted, divided per pixel.
             output.refract = float3(
@@ -180,7 +183,32 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         {
             float4 first = sheet.Sample(linearWrap, input.uv);
             float4 second = sheet.Sample(linearWrap, input.next.xy);
-            float4 texel = lerp(first, second, input.next.z);
+
+            // spritecard_ps2x.fxc's DUALSEQUENCE (B984), for what every shipped material asks of it: SEQUENCE_BLEND_MODE 1, the
+            // first sequence's alpha over the second's color, and MAXLUMFRAMEBLEND2, whichever of its two frames is the brighter,
+            // each weighed by the FIRST sequence's blend, as Valve's writes it. A blend past 2 says so (DetailSpriteVertex.Dual).
+            float blend = input.next.z;
+            float4 across = ddx(input.second);
+            float4 down = ddy(input.second);
+            float4 texel;
+
+            [branch]
+            if (blend < 1.5f)
+            {
+                texel = lerp(first, second, blend);
+            }
+            else
+            {
+                blend -= 2.0f;
+                texel = lerp(first, second, blend);
+
+                float3 frame = sheet.SampleGrad(linearWrap, input.second.xy, across.xy, down.xy).rgb;
+                float3 later = sheet.SampleGrad(linearWrap, input.second.zw, across.zw, down.zw).rgb;
+                float3 weight = float3(0.3f, 0.59f, 0.11f);
+
+                texel.rgb = dot(weight, frame * (1.0f - blend)) > dot(weight, later * blend) ? frame : later;
+            }
+
             return float4(texel.rgb * input.col.rgb, texel.a * input.col.a);
         }
 
@@ -478,6 +506,14 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
                 AlignedByteOffset = sizeof(float) * 9,
                 InputSlotClass = InputClassification.PerVertexData,
             },
+            new()
+            {
+                SemanticName = texture,
+                SemanticIndex = 2,
+                Format = Silk.NET.DXGI.Format.FormatR32G32B32A32Float,
+                AlignedByteOffset = sizeof(float) * 12,
+                InputSlotClass = InputClassification.PerVertexData,
+            },
         ];
 
         ComPtr<ID3D11InputLayout> layout = default;
@@ -603,6 +639,10 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             into[9] = corner.NextU;
             into[10] = corner.NextV;
             into[11] = corner.Blend;
+            into[12] = corner.SecondU;
+            into[13] = corner.SecondV;
+            into[14] = corner.SecondNextU;
+            into[15] = corner.SecondNextV;
 
             into += Floats;
         }

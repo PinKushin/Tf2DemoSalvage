@@ -35,6 +35,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Dormancy">When each entity was dormant or deleted, as the drawn host received it (D283 group G); null for none.</param>
 /// <param name="Overheals">The overheal pluses the drawn host's players carry (D283 group G); null draws none.</param>
 /// <param name="Crits">Their crit boosts (D283 group G); null draws and plays none.</param>
+/// <param name="Entities">The drawn host's entities, for where one with no model stands (B986); null for none.</param>
 public readonly record struct BurstFrame(
     LoadedMap? Loaded,
     GameContent? Game,
@@ -56,7 +57,8 @@ public readonly record struct BurstFrame(
     MuzzleFlashFeed? MuzzleFlashes = null,
     EntityDormancy? Dormancy = null,
     IReadOnlyList<OverhealRun>? Overheals = null,
-    CritBoosts? Crits = null);
+    CritBoosts? Crits = null,
+    ClientEntityList? Entities = null);
 
 /// <summary>What the drawn host's crit-boosted players carry (<see cref="CritBoostGlow"/>).</summary>
 /// <param name="Glows">Every glow that still has particles.</param>
@@ -2764,6 +2766,9 @@ public sealed class BurstEffects
                 DormantAt = owner?.DormantAt,
                 Model = owner?.Model,
                 Undrawn = undrawn,
+                Standing = dispatch.Standing,
+                Skip = dispatch.Skip,
+                Points = PointsOf(dispatch),
             };
 
             if (remember)
@@ -2775,6 +2780,35 @@ public sealed class BurstEffects
                 _burstsNow.Add(burst);
             }
         }
+    }
+
+    /// <summary>Where an entity with no model, so never posed, stands: its `GetAbsOrigin()` and the axes of its `GetAbsAngles()`.</summary>
+    private static ParticleControlPoint StandsAt(ClientEntity entity) =>
+        Turned(default(SceneEffectDispatch) with { Origin = entity.AbsOrigin, Angles = entity.AbsAngles });
+
+    /// <summary>The further control points, each where its entity is now (`AddControlPoint`); one whose entity is gone is left out.</summary>
+    private List<(int Point, ParticleControlPoint At)>? PointsOf(SceneEffectDispatch dispatch)
+    {
+        if (dispatch.Points is not { } points)
+        {
+            return null;
+        }
+
+        List<(int Point, ParticleControlPoint At)> placed = [];
+
+        foreach ((int number, int entity) in points)
+        {
+            if (_models.AbsOrigin(entity) is { } posed)
+            {
+                placed.Add((number, posed));
+            }
+            else if (_frame.Entities?.Get(entity) is { } unposed)
+            {
+                placed.Add((number, StandsAt(unposed)));
+            }
+        }
+
+        return placed;
     }
 
     /// <summary>Control point 1 of a dispatched effect: `m_ControlPoint1` when sent, else `m_vStart` where the callback sets it.</summary>
@@ -2855,7 +2889,8 @@ public sealed class BurstEffects
             // An event's `follow_rootbone` is this too: `GetAttachTypeFromString`'s list skips `PATTACH_WORLDORIGIN`, so the
             // name gives its number (`particle_parse.cpp:43-51`), whose point is the switch's `default` and is kept up.
             case AttachAbsOriginFollow or AttachWorldOrigin:
-                return _models.AbsOrigin(dispatch.Entity);
+                return _models.AbsOrigin(dispatch.Entity) ??
+                    (_frame.Entities?.Get(dispatch.Entity) is { ParticleSystem: not null } system ? StandsAt(system) : null);
             case AttachRootBoneFollow:
                 return _models.RootBone(dispatch.Entity);
             default:

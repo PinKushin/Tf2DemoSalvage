@@ -54,7 +54,7 @@ public sealed class ParticleDefinitionSweepConformanceTests
                 foreach ((string array, IReadOnlyList<ParticleFunction> functions) in new[]
                 {
                     ("emitters", system.Emitters), ("initializers", system.Initializers), ("operators", system.Operators),
-                    ("renderers", system.Renderers), ("constraints", system.Constraints),
+                    ("renderers", system.Renderers), ("constraints", system.Constraints), ("forces", system.Forces),
                 })
                 {
                     List<DmxElement> declared = definition.Attributes.TryGetValue(array, out DmxValue value) && value.Elements is { } references
@@ -131,7 +131,8 @@ public sealed class ParticleDefinitionSweepConformanceTests
 
         foreach (ParticleSystem system in systems)
         {
-            foreach (ParticleFunction one in system.Emitters.Concat(system.Initializers).Concat(system.Operators).Concat(system.Constraints))
+            foreach (ParticleFunction one in system.Emitters.Concat(system.Initializers).Concat(system.Operators).Concat(system.Constraints)
+                .Concat(system.Forces))
             {
                 if (!stated.TryGetValue(one.Function, out HashSet<string>? names))
                 {
@@ -142,21 +143,30 @@ public sealed class ParticleDefinitionSweepConformanceTests
             }
         }
 
-        ParticleEffect effect = new(new ParticleSystem(
+        ParticleSystem all = new(
             "all",
             Noted(systems.SelectMany(static one => one.Emitters)),
             Noted(systems.SelectMany(static one => one.Initializers)),
-            Noted(systems.SelectMany(static one => one.Operators)),
+            [],
             [],
             [],
             new Dictionary<string, DmxValue>(StringComparer.Ordinal) { ["initial_particles"] = new(DmxAttributeType.Whole, 1d) })
         {
             Constraints = Noted(systems.SelectMany(static one => one.Constraints)),
-        });
+            Forces = Noted(systems.SelectMany(static one => one.Forces)),
+        };
 
-        effect.Step(ParticleControlPoint.Unset, 1f / 66f);
+        new ParticleEffect(all).Step(ParticleControlPoint.Unset, 1f / 66f);
+
+        // Each operator alone, since none runs once another has ended the last particle; `Movement Basic` is what runs the constraints.
+        foreach (ParticleFunction one in Noted(systems.SelectMany(static one => one.Operators)))
+        {
+            new ParticleEffect(all with { Emitters = [], Initializers = [], Operators = [one] })
+                .Step(ParticleControlPoint.Unset, 1f / 66f);
+        }
 
         asked["Alpha Fade Out Random"].Names.ShouldContain("fade out time max", "the control: the operators ran");
+        asked["Constrain distance to control point"].Names.ShouldContain("maximum distance", "the control: the constraints ran");
         asked.SelectMany(static one => one.Value.Names, static (one, name) => (Function: one.Key, Name: name))
             .Where(one => !stated[one.Function].Contains(one.Name))
             .ShouldBeEmpty();

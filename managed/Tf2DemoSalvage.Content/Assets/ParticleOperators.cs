@@ -54,8 +54,15 @@ public static class ParticleOperators
             new AlphaFadeAndDecay(),
             new ColourFade(),
             new OscillateScalar(),
+            new OscillateVector(),
             new RemapScalar(),
             new RotationSpinRoll(),
+            new RotationSpinRoll(yaw: true),
+            new MovementMaxVelocity(),
+            new RotationBasic(),
+            new OrientToDirection(),
+            new NoiseScalar(),
+            new NoiseVector(),
         ])
         {
             all[one.Named] = one;
@@ -90,7 +97,8 @@ public static class ParticleOperators
 /// `exp( ln( 1 − drag ) · 29.999998 · dt ) · dt / prevDt`: drag is lost per thirtieth of a second, whatever the step,
 /// so at 66 ticks a second and drag 0.1 a particle keeps 0.953 of its step, not 0.9. Drag 0, which is the rocket
 /// trail's, is unchanged. **The same operator then applies the system's constraints**, which
-/// <see cref="ParticleEffect"/> does after it. *Not built:* force generators (`C_OP_*Force`).
+/// <see cref="ParticleEffect"/> does after it, and adds the system's forces (<see cref="ParticleForces"/>) to the gravity, which it has
+/// summed before.
 /// </remarks>
 public sealed class MovementBasic : IParticleOperator
 {
@@ -122,8 +130,14 @@ public sealed class MovementBasic : IParticleOperator
             Vector3 position = particles.Position[index];
             Vector3 carried = (position - particles.Previous[index]) * carry;
 
-            Vector3 next = position + carried +
-                (new Vector3(gravity.X, gravity.Y, gravity.Z) * seconds * seconds);
+            Vector3 pushed = new(gravity.X, gravity.Y, gravity.Z);
+
+            if (particles.Forced)
+            {
+                pushed += particles.Force[index];
+            }
+
+            Vector3 next = position + carried + (pushed * seconds * seconds);
 
             particles.Previous[index] = position;
             particles.Position[index] = next;
@@ -287,6 +301,9 @@ internal static class ParticleMath
     /// <summary>The flag that says a fade's times are fractions of the life and not seconds.</summary>
     public const string Proportional = "proportional 0/1";
 
+    /// <summary>A unit as the library makes one: 1e−10 added to the square, so nothing stays nothing.</summary>
+    public static Vector3 Unit(Vector3 of) => of / MathF.Sqrt(of.LengthSquared() + 1e-10f);
+
     /// <summary>An exponent as `Pow_FixedPoint_Exponent_SIMD` takes it: in quarters, cut (<c>CVTTSS2SI</c>).</summary>
     public static int Quarters(float exponent) => (int)(exponent * 4f);
 
@@ -411,7 +428,7 @@ public sealed class RadiusScale : IParticleOperator
 public sealed class RemapScalar : IParticleOperator
 {
     /// <summary>The attributes this reads and writes, by Valve's number (`particles.h:63`).</summary>
-    private const int LifeDuration = 1, Radius = 3, Rotation = 4, Alpha = 7, CreationTime = 8, TrailLength = 10;
+    private const int LifeDuration = 1, Radius = 3, Rotation = 4, RotationSpeed = 5, Alpha = 7, CreationTime = 8, SequenceNumber = 9, TrailLength = 10, Yaw = 12;
 
     /// <summary>`ALPHA` and `ALPHA2` — the output fields whose bounds are clamped to [0, 1].</summary>
     private const int ClampedOutputs = 0x10080;
@@ -481,8 +498,22 @@ public sealed class RemapScalar : IParticleOperator
         LifeDuration => particles.Lifetime,
         Radius => particles.Radius,
         Rotation => particles.Rotation,
+        RotationSpeed => particles.RotationSpeed,
         Alpha => particles.Alpha,
+        SequenceNumber => particles.Sequence,
         TrailLength => particles.TrailLength,
+        Yaw => particles.Yaw,
+        _ => null,
+    };
+
+    /// <summary>The stream of an output field's values at spawn — `m_pParticleInitialAttributes` (B984) — or null for one not kept.</summary>
+    internal static float[]? AtBirth(ParticleStore particles, int field) => field switch
+    {
+        LifeDuration => particles.LifetimeAtBirth,
+        Radius => particles.RadiusAtBirth,
+        RotationSpeed => particles.RotationSpeedAtBirth,
+        Alpha => particles.AlphaAtBirth,
+        TrailLength => particles.TrailLengthAtBirth,
         _ => null,
     };
 
@@ -511,11 +542,19 @@ public sealed class RemapScalar : IParticleOperator
 ///
 /// **The rate is converted to radians and then used as revolutions** — multiplied by 2π a second time. That is the
 /// engine's arithmetic and it is reproduced: 36° a second turns a card 3.95 radians a second.
+///
+/// **`C_OP_SpinYaw` is the same class on attribute 12**, its parameters named `yaw_rate_degrees`, `yaw_rate_min` and
+/// `yaw_stop_time` (B984).
 /// </remarks>
-public sealed class RotationSpinRoll : IParticleOperator
+/// <param name="yaw">Whether it turns the yaw — `Rotation Spin Yaw` — and not the roll.</param>
+public sealed class RotationSpinRoll(bool yaw = false) : IParticleOperator
 {
+    private readonly (string Rate, string Least, string Stop) _named = yaw
+        ? ("yaw_rate_degrees", "yaw_rate_min", "yaw_stop_time")
+        : ("spin_rate_degrees", "spin_rate_min", "spin_stop_time");
+
     /// <inheritdoc/>
-    public string Named => "Rotation Spin Roll";
+    public string Named => yaw ? "Rotation Spin Yaw" : "Rotation Spin Roll";
 
     /// <inheritdoc/>
     public void Operate(ParticleStore particles, ParticleFunction parameters, float seconds)
@@ -523,9 +562,10 @@ public sealed class RotationSpinRoll : IParticleOperator
         ArgumentNullException.ThrowIfNull(particles);
         ArgumentNullException.ThrowIfNull(parameters);
 
-        float rate = (int)parameters.Number("spin_rate_degrees", 0d) * (MathF.PI / 180f) * particles.Strength;
-        float minimum = (int)parameters.Number("spin_rate_min", 0d) * (MathF.PI / 180f);
-        float stop = (float)parameters.Number("spin_stop_time", 0d);
+        float rate = (int)parameters.Number(_named.Rate, 0d) * (MathF.PI / 180f) * particles.Strength;
+        float minimum = (int)parameters.Number(_named.Least, 0d) * (MathF.PI / 180f);
+        float stop = (float)parameters.Number(_named.Stop, 0d);
+        float[] turned = yaw ? particles.Yaw : particles.Rotation;
 
         if (rate == 0f)
         {
@@ -550,7 +590,7 @@ public sealed class RotationSpinRoll : IParticleOperator
         {
             float scale = stop == 0f ? 0f : 1f / (stop * particles.Lifetime[index]);
             float factor = MathF.Max(0f, 1f - ((particles.Age - particles.Born[index]) * scale));
-            float rotation = particles.Rotation[index] + MathF.Max(factor * turn, least);
+            float rotation = turned[index] + MathF.Max(factor * turn, least);
 
             if (rotation >= MathF.Tau)
             {
@@ -561,7 +601,7 @@ public sealed class RotationSpinRoll : IParticleOperator
                 rotation += MathF.Tau;
             }
 
-            particles.Rotation[index] = rotation;
+            turned[index] = rotation;
         }
     }
 }
@@ -926,9 +966,11 @@ public sealed class OscillateScalar : IParticleOperator
             1 => particles.Lifetime,
             3 => particles.Radius,
             4 => particles.Rotation,
+            5 => particles.RotationSpeed,
             AlphaField => particles.Alpha,
             8 => particles.Born,
             10 => particles.TrailLength,
+            12 => particles.Yaw,
             _ => null,
         };
 
@@ -975,7 +1017,7 @@ public sealed class OscillateScalar : IParticleOperator
                 ? (AlphaFadeAndDecay.Reciprocal(lifetime) * age * frequency * multiplier) + phase
                 : frequency * clock;
 
-            float value = (SinEst01(argument) * (rate * (particles.Strength * seconds))) + field[index];
+            float value = (Wave(argument) * (rate * (particles.Strength * seconds))) + field[index];
 
             field[index] = named == AlphaField ? MathF.Max(MathF.Min(value, 1f), 0f) : value;
         }
@@ -987,7 +1029,7 @@ public sealed class OscillateScalar : IParticleOperator
     /// bit and subtracting 2²³ again (so the add rounds to an integer and the mask makes it even), stepping back by two
     /// when that rounded up.
     /// </remarks>
-    private static float SinEst01(float x)
+    internal static float Wave(float x)
     {
         const float TwoToThe23 = 8388608f;
 

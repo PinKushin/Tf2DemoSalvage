@@ -655,6 +655,8 @@ public sealed partial class FramePresenter
             _moment.FrameClock,
             Host);
 
+        ParticleWorld.Take(_particles.Query, _frame.Loaded?.Level, _frame.Loaded?.Lighting, Host, _moments.Players);
+
         bool trails = _frameParticles.Trails(particles);
 
         partAt = Part("camera particles/trails", partAt);
@@ -689,6 +691,7 @@ public sealed partial class FramePresenter
                          Host?.MuzzleFlashes,
                          Host?.Dormancy,
                          Overheals: _overheals,
+                         Entities: Host?.Entities,
                          Crits: Host is { } crits ? new CritBoosts(_critGlows, _critLoops, crits.CritBoosts.ChargeCrits) : null)))
             {
                 _sound.Emit(whiz);

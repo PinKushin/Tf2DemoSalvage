@@ -2,6 +2,16 @@ using System.Numerics;
 
 namespace Tf2DemoSalvage.Content.Assets;
 
+/// <summary>A control point's fields beside its place and axes, which only a parent's particles set (B984).</summary>
+/// <param name="Velocity">`m_flVelocity`-like, +0xb4 of the collection's point: units a second.</param>
+/// <param name="Radius">+0xc0.</param>
+/// <param name="Density">+0xc4.</param>
+internal readonly record struct CarriedPoint(Vector3 Velocity, float Radius, float Density)
+{
+    /// <summary>What the constructor leaves: no speed, no radius, a density of 1.</summary>
+    public static CarriedPoint Unset => new(Vector3.Zero, 0f, 1f);
+}
+
 /// <summary>
 /// Where a particle system is attached, and which way it faces (B373).
 /// </summary>
@@ -49,12 +59,47 @@ public readonly record struct ParticleControlPoint(
         return new(at, new Vector3(cosine, sine, 0f), new Vector3(sine, -cosine, 0f), Vector3.UnitZ);
     }
 
-    /// <summary>A control point nothing has set: the origin, with ZERO axes.</summary>
+    /// <summary>A control point nothing has set: the origin, facing +Y.</summary>
     /// <remarks>
-    /// **`CParticleCollection`'s constructor stores every vector of all 64 points from `vec3_origin`** — position,
-    /// previous position, forward, up and right (`??0CParticleCollection` in `particles.lib`'s `particles.obj`, B496). So
-    /// an initializer that rotates by an unset point's frame rotates by nothing. Not <see cref="Unoriented"/>, whose
-    /// identity is a caller's fallback and not the engine's.
+    /// **`CParticleCollection`'s constructor writes the axes twice** (`??0CParticleCollection`, `particles.obj`): a first loop
+    /// stores every vector of all 64 points from `vec3_origin`, which is all B496 read, and a second, at +0x2110, then stores
+    /// forward (0, 1, 0), up (0, 0, 1) and right (1, 0, 0) (B985). So "right" is world X and "forward" world Y.
     /// </remarks>
-    public static ParticleControlPoint Unset => default;
+    public static ParticleControlPoint Unset => new(Vector3.Zero, Vector3.UnitY, Vector3.UnitX, Vector3.UnitZ);
+
+    /// <summary>`VectorVectors( forward, right, up )` (`mathlib_base.cpp`): the two axes that go with a unit forward.</summary>
+    /// <param name="forward">The forward, a unit.</param>
+    /// <returns>The right and the up.</returns>
+    public static (Vector3 Right, Vector3 Up) AxesOf(Vector3 forward)
+    {
+        // `forward[0] == 0 && forward[1] == 0`: pointing straight up or down.
+        if (forward is { X: 0f, Y: 0f })
+        {
+            return (new Vector3(0f, -1f, 0f), new Vector3(-forward.Z, 0f, 0f));
+        }
+
+        Vector3 right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitZ));
+
+        return (right, Vector3.Normalize(Vector3.Cross(right, forward)));
+    }
+
+    /// <summary>A direction in the point's `GetControlPointTransformAtTime` matrix, whose columns are forward, LEFT and up.</summary>
+    /// <param name="local">The direction in the point's frame.</param>
+    /// <returns>The direction in the world.</returns>
+    internal Vector3 Turned(Vector3 local) => (Forward * local.X) - (Right * local.Y) + (Up * local.Z);
+
+    /// <summary>A direction by `TransformAxis` (`particles.h:1642-1654`), whose x is the point's RIGHT and y its forward.</summary>
+    /// <param name="local">The direction in the point's frame.</param>
+    /// <returns>The direction in the world.</returns>
+    internal Vector3 Framed(Vector3 local) => (Right * local.X) + (Forward * local.Y) + (Up * local.Z);
+
+    /// <summary>`VectorITransform` by the same matrix: a world place in the point's frame.</summary>
+    /// <param name="world">The place.</param>
+    /// <returns>The place in the frame.</returns>
+    internal Vector3 Within(Vector3 world)
+    {
+        Vector3 from = world - At;
+
+        return new Vector3(Vector3.Dot(from, Forward), -Vector3.Dot(from, Right), Vector3.Dot(from, Up));
+    }
 }

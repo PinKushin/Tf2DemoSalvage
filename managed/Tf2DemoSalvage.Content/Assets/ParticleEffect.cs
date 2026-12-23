@@ -36,7 +36,7 @@ namespace Tf2DemoSalvage.Content.Assets;
 /// zero is a sentinel rather than a quantity, and reading it the other way emits nothing at all
 /// (`docs/memory/sentinels-conflate-unknown-with-answer.md`).
 /// </remarks>
-public sealed class ParticleEffect
+public sealed partial class ParticleEffect
 {
     /// <summary>How long a particle lives when its system declares no <c>Lifetime Random</c>.</summary>
     /// <remarks>
@@ -195,12 +195,13 @@ public sealed class ParticleEffect
 
             foreach (ParticleFunction emitter in System.Emitters)
             {
-                if (!string.Equals(emitter.Function, ContinuousEmitter, StringComparison.Ordinal))
+                if (emitter.Function is not (ContinuousEmitter or NoiseEmitter))
                 {
                     continue;
                 }
 
-                // `C_OP_ContinuousEmitter::MayCreateMoreParticles` (`0x00067430`): a rate not above 0 makes no more.
+                // `C_OP_ContinuousEmitter::MayCreateMoreParticles` (`0x00067430`): a rate not above 0 makes no more. `C_OP_NoiseEmitter`'s
+                // is the same test of a rate it has no attribute for.
                 if (emitter.Number("emission_rate", DefaultEmissionRate) <= 0d)
                 {
                     continue;
@@ -232,6 +233,9 @@ public sealed class ParticleEffect
 
     /// <summary>The steady emitter, named once.</summary>
     private const string ContinuousEmitter = "emit_continuously";
+
+    /// <summary>The steady emitter whose rate is a noise of the clock (B984).</summary>
+    private const string NoiseEmitter = "emit noise";
 
     /// <summary>The one-shot emitter — what an explosion is made of.</summary>
     private const string BurstEmitter = "emit_instantaneously";
@@ -295,6 +299,7 @@ public sealed class ParticleEffect
     /// The collection's <c>m_nRandomSeed</c> (B469) — every random draw's index starts from it. Non-zero is the engine's
     /// seeded ("scrubbable") collection, which a caller that can seek must use; see the remarks.
     /// </param>
+    /// <param name="query">What it asks of the game (B984); null for a collection in no game.</param>
     /// <exception cref="ArgumentNullException"><paramref name="system"/> is null.</exception>
     /// <remarks>
     /// **A child that cannot be resolved is skipped rather than throwing**, because a `.pcf` names
@@ -318,10 +323,23 @@ public sealed class ParticleEffect
         ParticleSystem system,
         IReadOnlyDictionary<string, ParticleSystem>? others = null,
         Func<ParticleSystem, IReadOnlyList<SheetSequence>?>? sheets = null,
-        int seed = 0)
-        : this(system, others, sheets, seed, ancestors: null)
+        int seed = 0,
+        ParticleQuery? query = null)
+        : this(system, others, sheets, seed, query, ancestors: null)
     {
     }
+
+    /// <summary>The control points the definition reads, a bit each.</summary>
+    private readonly ulong _reads;
+
+    /// <summary>The lookups the functions are handed, made once: a step runs them every frame.</summary>
+    private readonly Func<int, ParticleControlPoint> _pointOf;
+
+    private readonly Func<int, Vector3> _previousOf;
+    private readonly Func<int, CarriedPoint> _carriedOf;
+
+    /// <summary>What this collection asks of the game, its children's too.</summary>
+    private readonly ParticleQuery _query;
 
     /// <summary>The names above this collection, nearest first: a child naming one of them is the cycle the guard ends.</summary>
     private sealed record Ancestry(string Name, Ancestry? Parent)
@@ -335,21 +353,26 @@ public sealed class ParticleEffect
         IReadOnlyDictionary<string, ParticleSystem>? others,
         Func<ParticleSystem, IReadOnlyList<SheetSequence>?>? sheets,
         int seed,
+        ParticleQuery? query,
         Ancestry? ancestors,
         float delay = 0f)
     {
         ArgumentNullException.ThrowIfNull(system);
 
         System = system;
-        Particles = new ParticleStore { Seed = seed };
+        _query = query ?? new ParticleQuery();
+        _reads = ParticlePointsRead.Of(system);
+        (_pointOf, _previousOf, _carriedOf) = (ControlPoint, PreviousPoint, CarriedBy);
+
+        // `RequiresOrderInvariance`: the rope alone answers yes (B984).
+        Particles = new ParticleStore { Seed = seed, KeepsOrder = system.Renderers.Any(static one => one.Function is "render_rope") };
         _counted = !t_uncounted;
 
         // `Init( pDef, flDelay, seed )` stores `-flDelay` as every one of the collection's times (B564).
         Particles.RewindTo(-delay);
+        _delay = delay;
         _operators = ParticleOperators.All();
         _sheet = sheets?.Invoke(system);
-
-        _reapsForAKillerNotImplemented = ReapsInstead(system, _operators);
 
         // **`InitializeContextData`, at `Init`, before any particle** (B472, B495): a burst's count is drawn from the
         // collection's query stream when the collection is made. A minimum of −1 means the count is exact, and it is what
@@ -386,11 +409,16 @@ public sealed class ParticleEffect
                 others.TryGetValue(named.Name, out ParticleSystem? child))
             {
                 // `m_Children[i].m_flDelay - m_flCurTime`: the child's own delay plus this collection's (B564).
-                children.Add(new ParticleEffect(child, others, sheets, running, path, named.Delay - Particles.Age));
+                children.Add(new ParticleEffect(child, others, sheets, running, _query, path, named.Delay - Particles.Age) { Parent = Particles });
             }
         }
 
         Children = children;
+
+        if (system.Operators.Any(static one => one.Function is PointToCenter))
+        {
+            AskForBounds();
+        }
     }
 
     /// <summary>What each entry of a seeded definition's `children` adds to the seed — the <c>0x81</c> in its <c>lea</c>.</summary>
@@ -435,8 +463,8 @@ public sealed class ParticleEffect
     /// <param name="point">Where it is, and which way it faces.</param>
     /// <remarks>
     /// **Passed down to every child**, as the engine's own walks `m_Children` (`particles.h:1595`). Points between
-    /// the last one set and this one are <see cref="ParticleControlPoint.Unset"/> — the origin with zero axes, previous
-    /// position the origin too — as `CParticleCollection`'s constructor leaves every one (B496).
+    /// the last one set and this one are <see cref="ParticleControlPoint.Unset"/> — the origin facing +Y, previous
+    /// position the origin too — as `CParticleCollection`'s constructor leaves every one (B985).
     ///
     /// **The position always lands; the orientation only when it is a frame** (B471). The engine sets them in two
     /// calls, and <c>SetControlPointOrientation</c> applies forward, right and up only when <c>|forward·up|</c>,
@@ -448,11 +476,7 @@ public sealed class ParticleEffect
     {
         ArgumentOutOfRangeException.ThrowIfNegative(number);
 
-        while (_points.Count <= number)
-        {
-            _points.Add(ParticleControlPoint.Unset);
-            _previous.Add(Vector3.Zero);
-        }
+        Reach(number);
 
         _points[number] = IsFrame(point) ? point : _points[number] with { At = point.At };
 
@@ -534,6 +558,12 @@ public sealed class ParticleEffect
             {
                 SkipToTime(emitter);
             }
+            else if (string.Equals(emitter.Function, NoiseEmitter, StringComparison.Ordinal))
+            {
+                // `C_OP_NoiseEmitter::SkipToTime`: emitted = 0 and total = 1 + ( curtime − start time ) · a rate nothing sets, taken as
+                // nothing here: it owes one again.
+                _continuous[emitter] = (1f, 0);
+            }
             else if (string.Equals(emitter.Function, BurstEmitter, StringComparison.Ordinal))
             {
                 // `C_OP_InstantaneousEmitter::StartEmission` (`0x00066af0`): owed = the drawn count again, then its own
@@ -552,13 +582,66 @@ public sealed class ParticleEffect
         }
     }
 
+    /// <summary>
+    /// `CParticleCollection::SkipToTime` (`particles.obj`): the clock set to a time, and each emitter's own `SkipToTime` to it.
+    /// </summary>
+    /// <param name="to">The time; one not past the clock changes nothing.</param>
+    /// <remarks>
+    /// <code>
+    /// if to > curtime:  UpdatePrevControlPoints( to − curtime );  clear the first-frame flag;  curtime = to
+    ///     each emitter: SkipToTime( to );   each child: SkipToTime( to − its delay )
+    /// </code>
+    /// **So an effect skipped before its first frame never has one**: no initial particles, and no control point set before it. A
+    /// burst more than two seconds past its start is owed nothing; a noise emitter's as <see cref="StartEmission"/> has it.
+    /// </remarks>
+    public void SkipToTime(float to)
+    {
+        if (!(to > Particles.Age))
+        {
+            return;
+        }
+
+        Particles.EndCall(to - Particles.Age);
+        RememberPoints();
+        _previousSet = true;
+        Particles.RewindTo(to);
+
+        foreach (ParticleFunction emitter in System.Emitters)
+        {
+            if (string.Equals(emitter.Function, ContinuousEmitter, StringComparison.Ordinal))
+            {
+                SkipToTime(emitter);
+            }
+            else if (string.Equals(emitter.Function, NoiseEmitter, StringComparison.Ordinal))
+            {
+                _continuous[emitter] = (1f, 0);
+            }
+            else if (string.Equals(emitter.Function, BurstEmitter, StringComparison.Ordinal) &&
+                to > (float)emitter.Number("emission_start_time", 0d) + BurstRefireWindow)
+            {
+                _bursts[emitter] = 0;
+            }
+        }
+
+        foreach (ParticleEffect child in Children)
+        {
+            child.SkipToTime(to - child._delay);
+        }
+    }
+
+    /// <summary>`m_Children[i].m_flDelay`: how long after its parent it starts.</summary>
+    private readonly float _delay;
+
     /// <summary>`C_OP_InstantaneousEmitter::SkipToTime`'s window past the start time, 2.0 (`0x000658a8`).</summary>
     private const float BurstRefireWindow = 2f;
 
     /// <summary>`C_OP_ContinuousEmitter::SkipToTime( curtime )`; see <see cref="StartEmission"/>.</summary>
     private void SkipToTime(ParticleFunction emitter)
     {
-        float rate = (float)emitter.Number("emission_rate", DefaultEmissionRate);
+        // The strength when its window is open and its own rate when not; the control points used, but never the parent's particles.
+        float strength = emitter.Window.Strength(Particles.Age);
+        float used = Math.Max(0, _points.Count - 1) * (float)emitter.Number("scale emission to used control points", 0d);
+        float rate = (float)emitter.Number("emission_rate", DefaultEmissionRate) * (strength > 0f ? strength : 1f) * (used != 0f ? used : 1f);
         float duration = MathF.Max(0f, (float)emitter.Number("emission_duration", 0d));
         float from = (float)emitter.Number("emission_start_time", 0d);
         float now = Particles.Age;
@@ -680,7 +763,7 @@ public sealed class ParticleEffect
                 return double.PositiveInfinity;
             }
 
-            if (string.Equals(emitter.Function, ContinuousEmitter, StringComparison.Ordinal))
+            if (emitter.Function is ContinuousEmitter or NoiseEmitter)
             {
                 double duration = emitter.Number("emission_duration", 0d);
 
@@ -708,6 +791,65 @@ public sealed class ParticleEffect
             }
         }
 
+        double life = emitted + LongestLifetime(system, sheets);
+
+        foreach (ParticleChild named in system.Children)
+        {
+            if (others is null || !others.TryGetValue(named.Name, out ParticleSystem? child))
+            {
+                return double.PositiveInfinity;
+            }
+
+            double starts = named.Delay + waited;
+
+            life = Math.Max(life, starts + Lived(child, others, sheets, depth + 1, starts) + SleepAfter(child));
+        }
+
+        return life;
+    }
+
+    /// <summary>The longest any one particle of this definition lives, its children's too: how long until all it shows was born since.</summary>
+    /// <param name="system">The definition.</param>
+    /// <param name="others">Every system that could be a child, by name; null for none.</param>
+    /// <param name="sheets">As <see cref="MaximumLife"/> takes it.</param>
+    /// <returns>Seconds; <see cref="double.PositiveInfinity"/> when it has no bound here.</returns>
+    public static double LongestParticle(
+        ParticleSystem system,
+        IReadOnlyDictionary<string, ParticleSystem>? others,
+        Func<ParticleSystem, IReadOnlyList<SheetSequence>?>? sheets = null)
+    {
+        ArgumentNullException.ThrowIfNull(system);
+
+        return Longest(system, others, sheets, depth: 0);
+    }
+
+    private static double Longest(
+        ParticleSystem system,
+        IReadOnlyDictionary<string, ParticleSystem>? others,
+        Func<ParticleSystem, IReadOnlyList<SheetSequence>?>? sheets,
+        int depth)
+    {
+        if (depth > DeepestChild || !EndsWithItsLifetime(system))
+        {
+            return double.PositiveInfinity;
+        }
+
+        double longest = LongestLifetime(system, sheets);
+
+        foreach (ParticleChild named in system.Children)
+        {
+            if (others?.GetValueOrDefault(named.Name) is { } child)
+            {
+                longest = Math.Max(longest, Longest(child, others, sheets, depth + 1));
+            }
+        }
+
+        return longest;
+    }
+
+    /// <summary>The longest lifetime this definition's own initializers write.</summary>
+    private static double LongestLifetime(ParticleSystem system, Func<ParticleSystem, IReadOnlyList<SheetSequence>?>? sheets)
+    {
         double lifetime = DefaultLifetime;
 
         // **Every lifetime writer ParticleSystems runs, and no other** (review): an initializer the viewer does not run writes
@@ -721,8 +863,7 @@ public sealed class ParticleEffect
                 lifetime = Math.Max(initializer.Number("lifetime_min", 0d), initializer.Number("lifetime_max", 0d));
             }
             else if (string.Equals(initializer.Function, "Move Particles Between 2 Control Points", StringComparison.Ordinal) ||
-                (string.Equals(initializer.Function, "Remap Initial Scalar", StringComparison.Ordinal) &&
-                    (int)initializer.Number("output field", 3d) == LifeDurationField))
+                (int)initializer.Number("output field", 3d) == LifeDurationField)
             {
                 // Distance over speed, and a remap onto the life: neither has a bound in the definition.
                 return double.PositiveInfinity;
@@ -747,21 +888,7 @@ public sealed class ParticleEffect
             }
         }
 
-        double life = emitted + lifetime;
-
-        foreach (ParticleChild named in system.Children)
-        {
-            if (others is null || !others.TryGetValue(named.Name, out ParticleSystem? child))
-            {
-                return double.PositiveInfinity;
-            }
-
-            double starts = named.Delay + waited;
-
-            life = Math.Max(life, starts + Lived(child, others, sheets, depth + 1, starts) + SleepAfter(child));
-        }
-
-        return life;
+        return lifetime;
     }
 
     /// <summary>`PARTICLE_ATTRIBUTE_LIFE_DURATION`, the life's field number (`particles.h:63`), as a remap names it.</summary>
@@ -811,6 +938,8 @@ public sealed class ParticleEffect
             return;
         }
 
+        _calls++;
+
         float step = ParticleSystems.Declared(System, "maximum time step", 0d) is double declared and > 0d
             ? (float)declared
             : DefaultMaximumStep;
@@ -832,6 +961,7 @@ public sealed class ParticleEffect
 
         Particles.EndCall(seconds);
         RememberPoints();
+        KeepBounds();
     }
 
     /// <summary>`Simulate`'s `SimulateFirstFrame`, once, before any step — run by a bounds-only call too.</summary>
@@ -852,14 +982,15 @@ public sealed class ParticleEffect
         }
 
         _previousSet = true;
+        OperateBeforeEmitters(first: true);
         CreateInitial();
     }
 
     /// <summary>`SimulateFirstFrame`'s particles: `min( initial_particles, m_nMaxAllowedParticles )`, every initializer run (B491).</summary>
     /// <remarks>
     /// Created before the first step with `m_flDt` still 0, so `GetControlPointAtTime` gives each the point's present
-    /// position, and dated to the collection's present, 0. *Not built:* the operators `SimulateFirstFrame` runs first,
-    /// those that ask to run before the emitters (`ShouldRunBeforeEmitters`); no operator this project implements does.
+    /// position, and dated to the collection's present, 0. The operators that run before the emitters have run
+    /// (<see cref="OperateBeforeEmitters"/>), as `SimulateFirstFrame` runs them first.
     /// </remarks>
     private void CreateInitial()
     {
@@ -908,19 +1039,11 @@ public sealed class ParticleEffect
     /// <summary>`0x11`: how far `m_nOperatorRandomSampleOffset` moves for each operator run.</summary>
     private const int OperatorDrawStride = 17;
 
-    /// <summary>
-    /// The operators that run before the emitters and in a count of their own (`ShouldRunBeforeEmitters`, `builtin_particle_ops.obj`):
-    /// each sets a control point, and none is built yet (B984).
-    /// </summary>
-    private static readonly HashSet<string> BeforeEmitters = new(StringComparer.Ordinal)
-    {
-        "Remap CP Speed to CP", "Set Control Point Positions", "Set Control Point To Particles' Center", "Set Control Point To Player",
-    };
-
-    /// <summary>One sub-step: the clock, emission, every operator, the reap.</summary>
+    /// <summary>One sub-step: the clock, the operators that set control points, emission, every other operator.</summary>
     private void SubStep(float seconds, bool emit)
     {
         Particles.Tick(seconds);
+        OperateBeforeEmitters(first: false);
 
         if (emit)
         {
@@ -931,10 +1054,16 @@ public sealed class ParticleEffect
 
         foreach (ParticleFunction one in System.Operators)
         {
+            // `Simulate` +0x52a and +0x658: no particle, no operator, from the start or once one has ended the last of them.
+            if (Particles.Count == 0)
+            {
+                break;
+            }
+
             // `CheckIfOperatorShouldRun`: one outside its window neither runs nor counts (B971).
             float strength = one.Window.Strength(Particles.Age);
 
-            if (!(strength > 0f) || BeforeEmitters.Contains(one.Function))
+            if (!(strength > 0f) || RunsBeforeEmitters(one))
             {
                 continue;
             }
@@ -943,6 +1072,11 @@ public sealed class ParticleEffect
 
             if (_operators.TryGetValue(one.Function, out IParticleOperator? run))
             {
+                if (run is MovementBasic)
+                {
+                    ParticleForces.Sum(System.Forces, Particles, _pointOf);
+                }
+
                 run.Operate(Particles, one, seconds);
 
                 if (run is MovementBasic)
@@ -950,25 +1084,9 @@ public sealed class ParticleEffect
                     ApplyConstraints(one);
                 }
             }
-            else if (string.Equals(one.Function, MovementLock.Named, StringComparison.Ordinal))
+            else
             {
-                if (!_locks.TryGetValue(one, out MovementLock? locked))
-                {
-                    locked = new MovementLock();
-                    _locks[one] = locked;
-                }
-
-                int number = (int)one.Number("control_point_number", 0d);
-
-                locked.Operate(Particles, one, seconds, ControlPoint(number));
-            }
-            else if (string.Equals(one.Function, LockToBone.Named, StringComparison.Ordinal))
-            {
-                // `InitParams` clamps the number to the control points there are, 0..63.
-                (IReadOnlyList<ModelHitbox> now, IReadOnlyList<ModelHitbox> before) =
-                    HitboxesOf(Math.Clamp((int)one.Number("control_point_number", 0d), 0, 63));
-
-                LockToBone.Operate(Particles, one, now, before, strength);
+                OperateWithPoints(one, seconds, strength);
             }
 
             // Counted whether or not this project runs it: the engine does, so every later operator draws where it would there.
@@ -995,58 +1113,146 @@ public sealed class ParticleEffect
         }
 
         // **No age kill of our own** (B557 row 3): `CParticleCollection::Simulate` has none, and a particle dies only by an
-        // operator that writes the kill list — the implemented ones reap inside `Operate`. A system whose only killers are
-        // ones not implemented here is reaped at the lifetime instead, a STAND-IN so our gap does not make them immortal.
-        if (_reapsForAKillerNotImplemented)
+        // operator that writes the kill list, each of which reaps inside its own call.
+    }
+
+    /// <summary>The operators that read a control point, or this collection's parent or children, and so take more than the store.</summary>
+    private void OperateWithPoints(ParticleFunction one, float seconds, float strength)
+    {
+        switch (one.Function)
         {
-            Particles.Reap();
+            case MovementLock.Named:
+                if (!_locks.TryGetValue(one, out MovementLock? locked))
+                {
+                    locked = new MovementLock();
+                    _locks[one] = locked;
+                }
+
+                locked.Operate(Particles, one, seconds, ControlPoint((int)one.Number("control_point_number", 0d)));
+                break;
+
+            case OrientToPoint.Named:
+                OrientToPoint.Operate(Particles, one, ControlPoint((int)one.Number("Control Point", 0d)));
+                break;
+
+            case RotateAroundAxis.Named:
+                RotateAroundAxis.Operate(Particles, one, seconds, ControlPoint((int)one.Number("Control Point", 0d)));
+                break;
+
+            case LockToBone.Named:
+                (IReadOnlyList<ModelHitbox> now, IReadOnlyList<ModelHitbox> before) = HitboxesOf(one.PointNumber("control_point_number"));
+
+                LockToBone.Operate(Particles, one, now, before, strength);
+                break;
+
+            case ParticleCulls.Model:
+                (IReadOnlyList<ModelHitbox> posed, IReadOnlyList<ModelHitbox> last) = HitboxesOf(one.PointNumber("control_point_number"));
+
+                ParticleCulls.ByModel(Particles, one, posed, last);
+                break;
+
+            case ParticleCulls.Plane:
+                ParticleCulls.ByPlane(Particles, one, ControlPoint((int)one.Number("Control Point for point on plane", 0d)));
+                break;
+
+            case ParticleCulls.Chance:
+                ParticleCulls.ByChance(Particles, one);
+                break;
+
+            case ChildPoints:
+                PlaceChildren(one);
+                break;
+
+            case ParticleFollows.Dampen:
+                ParticleFollows.Slow(Particles, one, ControlPoint(one.PointNumber("control_point_number")));
+                break;
+
+            case ParticleFollows.Matching:
+                MatchVelocities(one);
+                break;
+
+            case ParticleFollows.Follow:
+                ParticleFollows.Chase(Particles, one, ControlPoint(0), CarriedBy(0));
+                break;
+
+            case ParticleRemaps.Distance:
+                ParticleRemaps.ByDistance(Particles, one, ControlPoint(one.PointNumber("control point")));
+                break;
+
+            case ParticleRemaps.DistanceToTint:
+                ParticleRemaps.TintByDistance(Particles, one, ControlPoint(one.PointNumber("control point")));
+                break;
+
+            case ParticleRemaps.Between:
+                ParticleRemaps.BySpan(
+                    Particles, one, ControlPoint(one.PointNumber("starting control point")), ControlPoint(one.PointNumber("ending control point", 1)));
+                break;
+
+            case ParticleRemaps.Facing:
+                ParticleRemaps.ByFacing(
+                    Particles,
+                    one,
+                    ControlPoint((int)one.Number("first input control point", 0d)),
+                    ControlPoint((int)one.Number("second input control point", 0d)));
+                break;
+
+            case ParticleLights.Named:
+                ParticleLights.Operate(Particles, one, ControlPoint);
+                break;
+
+            case ParticlePaths.Maintain:
+                _held[one] = ParticlePaths.Hold(Particles, one, _points, _held.GetValueOrDefault(one, (0, 1)));
+                break;
+
+            case ParticlePaths.Lock:
+                CarryAlongPath(one);
+                break;
+
+            default:
+                break;
         }
     }
 
-    /// <summary>
-    /// The operators that can end a particle — the six in `builtin_particle_ops.obj` that write the kill list (+0x276c):
-    /// `C_OP_Decay`, `C_OP_VelocityDecay`, `C_OP_Cull`, `C_OP_PlaneCull`, `C_OP_ModelCull`, `C_OP_FadeAndKill`.
-    /// </summary>
-    public static IReadOnlySet<string> Killers { get; } = new HashSet<string>(StringComparer.Ordinal)
+    /// <summary>Where each `Movement Maintain Position Along Path` stopped, its context.</summary>
+    private readonly Dictionary<ParticleFunction, (int Place, int Way)> _held = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The paths each `Movement Lock to Saved Position Along Path` last read, its context.</summary>
+    private readonly Dictionary<ParticleFunction, List<(Vector3 Start, Vector3 Mid, Vector3 End)>> _pathsBefore = new(ReferenceEqualityComparer.Instance);
+
+    private void CarryAlongPath(ParticleFunction one)
     {
-        "Lifespan Decay", "Lifespan Minimum Velocity Decay", "Cull Random", "Cull when crossing plane",
-        "Cull relative to model", "Alpha Fade and Decay",
-    };
+        if (!_pathsBefore.TryGetValue(one, out List<(Vector3 Start, Vector3 Mid, Vector3 End)>? saved))
+        {
+            _pathsBefore[one] = saved = [];
+        }
 
-    /// <summary>Whether this system kills only through operators this project does not implement; see <see cref="SubStep"/>.</summary>
-    private readonly bool _reapsForAKillerNotImplemented;
-
-    private static bool ReapsInstead(ParticleSystem system, IReadOnlyDictionary<string, IParticleOperator> operators) =>
-        !system.Operators.Any(one => Killers.Contains(one.Function) && operators.ContainsKey(one.Function)) &&
-        system.Operators.Any(static one => Killers.Contains(one.Function));
+        // `GetControlPointAtTime( curtime − dt )` is the previous point, under the present axes.
+        ParticlePaths.Carry(
+            Particles, one, _points, saved.Count == 0 ? [.. _points.Select((point, number) => point with { At = _previous[number] })] : [], saved);
+    }
 
     /// <summary>
     /// Whether every particle of this collection, its children's apart, is gone once its first lifetime has run out. The engine
-    /// has no age kill, so only `C_OP_Decay` and `C_OP_FadeAndKill` promise it, and here the reap standing in for a killer not
-    /// built; the other four kill the particles that meet their condition. An operator writing the life itself puts the end off.
+    /// has no age kill, so only `C_OP_Decay` and `C_OP_FadeAndKill` promise it; the others that write the kill list end the particles
+    /// that meet their condition (<see cref="ParticleCulls"/>). An operator writing the life itself puts the end off.
     /// </summary>
     private static bool EndsWithItsLifetime(ParticleSystem system) =>
         (system.Emitters.Count == 0 && ParticleSystems.Declared(system, "initial_particles", 0d) < 1d) ||
-        ((system.Operators.Any(static one => one.Function is "Lifespan Decay" or "Alpha Fade and Decay" && one.Window == default) ||
-            ReapsInstead(system, ParticleOperators.All())) &&
-        !system.Operators.Any(static one => one.Function switch
-        {
-            "Remap Scalar" => (int)one.Number("output field", 3d) == LifeDurationField,
-            "Oscillate Scalar" => (int)one.Number("oscillation field", 7d) is LifeDurationField or CreationTimeField,
-            _ => false,
-        }));
+        (system.Operators.Any(static one => one.Function is "Lifespan Decay" or "Alpha Fade and Decay" && one.Window == default) &&
+        !system.Operators.Any(static one =>
+            (int)one.Number("output field", 3d) == LifeDurationField ||
+            (one.Function is "Oscillate Scalar" && (int)one.Number("oscillation field", 7d) is LifeDurationField or CreationTimeField)));
 
     /// <summary>`CParticleCollection::HasMoved` (`0x000e1410`): a control point away from its previous position, or a child's.</summary>
     /// <returns>Whether this effect or any child moved since its last simulation.</returns>
     /// <remarks>
-    /// The engine asks only the points the definition reads (its mask at definition +0x20); this project keeps no such
-    /// mask, so every point set is asked — an APPROXIMATION, wider than the engine's.
+    /// The engine asks only the points the definition reads (its mask at definition +0x20, <see cref="ParticlePointsRead"/>).
     /// </remarks>
     public bool HasMoved()
     {
         for (int number = 0; number < _points.Count; number++)
         {
-            if (_points[number].At != _previous[number])
+            if ((_reads & (1UL << number)) != 0 && _points[number].At != _previous[number])
             {
                 return true;
             }
@@ -1067,8 +1273,7 @@ public sealed class ParticleEffect
     /// <param name="seconds">The frame's time.</param>
     /// <remarks>
     /// Read in `particles.obj`: with `updateBboxOnly` the sub-step loop is skipped, and still every child is given the
-    /// same call, `m_flPreviousDt` is set to `dt` and the previous control points to the present ones. The bounds are not
-    /// kept here.
+    /// same call, `m_flPreviousDt` is set to `dt` and the previous control points to the present ones, and the bounds are kept.
     /// </remarks>
     public void SimulateBoundsOnly(float seconds)
     {
@@ -1093,6 +1298,7 @@ public sealed class ParticleEffect
 
         Particles.EndCall(seconds);
         RememberPoints();
+        KeepBounds();
     }
 
     /// <summary>`Simulate`'s branch for a collection whose clock is still negative: a delayed child not yet started (B564).</summary>
@@ -1143,7 +1349,7 @@ public sealed class ParticleEffect
     /// for pass in 0 .. "max constraint passes" (3):
     ///     for each constraint not yet satisfied this round:  mark it;  if it moved anything, un-mark every other
     /// </code>
-    /// *Not built:* the "final" constraints the engine runs once after the passes, and every constraint but the path's.
+    /// then each FINAL one, once — a collision that bounces or slides (<see cref="ParticleConstraints.IsFinal"/>, B984)
     /// </remarks>
     private void ApplyConstraints(ParticleFunction movement)
     {
@@ -1168,19 +1374,35 @@ public sealed class ParticleEffect
 
                 satisfied[index] = true;
 
-                if (Enforce(constraints[index], _points))
+                if (!ParticleConstraints.IsFinal(constraints[index]) && Enforce(constraints[index], _points))
                 {
                     satisfied.Clear();
                     satisfied[index] = true;
                 }
             }
         }
+
+        foreach (ParticleFunction one in constraints)
+        {
+            if (ParticleConstraints.IsFinal(one))
+            {
+                Enforce(one, _points);
+            }
+        }
     }
 
     /// <summary>One constraint's `EnforceConstraint`; false for one this project does not implement.</summary>
+    /// <remarks>One outside its window is not asked (`CheckIfOperatorShouldRun`, `C_OP_BasicMovement::Operate` +0x392).</remarks>
     private bool Enforce(ParticleFunction constraint, IReadOnlyList<ParticleControlPoint> points) =>
-        string.Equals(constraint.Function, PathConstraint.Named, StringComparison.Ordinal) &&
-        PathConstraint.Enforce(Particles, constraint, points);
+        constraint.Window.Strength(Particles.Age) > 0f && constraint.Function switch
+        {
+            PathConstraint.Named => PathConstraint.Enforce(Particles, constraint, points),
+            ParticleConstraints.Distance => ParticleConstraints.KeepWithin(Particles, constraint, _pointOf),
+            ParticleConstraints.Plane => ParticleConstraints.KeepOutside(Particles, constraint, _pointOf),
+            ParticleConstraints.Collision => ParticleConstraints.Collide(
+                Particles, constraint, (Parent ?? Particles).CollisionCache, ControlPoint(0).At, _query.Trace),
+            _ => false,
+        };
 
     /// <summary>Each declared `Movement Lock to Control Point` with its own context, as the engine gives each operator one.</summary>
     private readonly Dictionary<ParticleFunction, MovementLock> _locks = new(ReferenceEqualityComparer.Instance);
@@ -1204,9 +1426,40 @@ public sealed class ParticleEffect
             }
             else if (string.Equals(emitter.Function, ContinuousEmitter, StringComparison.Ordinal))
             {
-                EmitContinuously(emitter, seconds, strength);
+                // The rate times the strength, `MULSS` at +0x3c (B971); a burst takes no notice of it.
+                EmitContinuously(emitter, seconds, (float)emitter.Number("emission_rate", DefaultEmissionRate) * strength * Share(emitter));
+            }
+            else if (string.Equals(emitter.Function, NoiseEmitter, StringComparison.Ordinal))
+            {
+                // `C_OP_NoiseEmitter::InitializeContextData` starts the total at 1, so one is owed at once. **Its `Emit` also refuses at a
+                // rate (+0x40) that no attribute sets and no constructor clears**: whatever the allocation held. 138 systems are authored
+                // against it emitting, so it is taken as above 0.
+                _continuous.TryAdd(emitter, (1f, 0));
+                EmitContinuously(emitter, seconds, ParticleNoise.Rate(emitter, Particles.Age) * strength * Share(emitter));
             }
         }
+    }
+
+    /// <summary>What an emitter's rate is multiplied by for "scale emission to used control points", its `Emit`'s head (B984).</summary>
+    /// <remarks>
+    /// <code>
+    /// use parent particles for emission scaling:   the parent's particles · scale, or scale with no parent
+    /// else:   the highest control point set · scale, when that is not 0;   else 1
+    /// </code>
+    /// </remarks>
+    private float Share(ParticleFunction emitter)
+    {
+        float scale = (float)emitter.Number("scale emission to used control points", 0d);
+
+        // `C_OP_NoiseEmitter` has no such attribute.
+        if (emitter.Function is ContinuousEmitter && emitter.Number("use parent particles for emission scaling", 0d) != 0d)
+        {
+            return Parent is { } parent ? parent.Count * scale : scale;
+        }
+
+        float used = Math.Max(0, _points.Count - 1) * scale;
+
+        return used != 0f ? used : 1f;
     }
 
     /// <summary>`C_OP_ContinuousEmitter::Emit`, read in the disassembly of `builtin_particle_emitters.obj` (B470).</summary>
@@ -1222,11 +1475,8 @@ public sealed class ParticleEffect
     /// **Zero duration is FOREVER**, the sentinel this class's remarks name, and then the window is the whole step even
     /// in the step the start time falls in. **A particle the cap refuses is not owed**: `emitted` counts it anyway.
     /// </remarks>
-    private void EmitContinuously(ParticleFunction emitter, float seconds, float strength)
+    private void EmitContinuously(ParticleFunction emitter, float seconds, float rate)
     {
-        // The rate times the strength, `MULSS` at +0x3c (B971); a burst takes no notice of it.
-        float rate = (float)emitter.Number("emission_rate", DefaultEmissionRate) * strength;
-
         // `C_OP_ContinuousEmitter::InitParams` leaves none below 0, so a negative duration is for ever too.
         float duration = MathF.Max(0f, (float)emitter.Number("emission_duration", 0d));
         float from = (float)emitter.Number("emission_start_time", 0d);
@@ -1374,8 +1624,32 @@ public sealed class ParticleEffect
             },
             Particles.PreviousStep,
             _sheet,
-            number => (ControlPoint(number), HitboxesOf(number).Now));
+            number => (ControlPoint(number), HitboxesOf(number).Now),
+            new BirthSources(_previousOf, Parent, Particles.LastStep, _parentCursors)
+            {
+                Now = _pointOf,
+                Carried = _carriedOf,
+                Highest = Math.Max(0, _points.Count - 1),
+                Paths = _paths,
+                Lit = _lit,
+                Light = _query.Light,
+            });
     }
+
+    /// <summary>Each `Position Along Path Sequential`'s place along its path, its context.</summary>
+    private readonly Dictionary<ParticleFunction, SequentialPath> _paths = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>Where each tinted `Color Random` last asked for the light, its context.</summary>
+    private readonly Dictionary<ParticleFunction, Vector3> _lit = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The parent collection's particles — `m_pParent` — or null for a collection nothing spawned.</summary>
+    private ParticleStore? Parent { get; init; }
+
+    /// <summary>Which of the parent's particles each `Position From Parent Particles` takes next.</summary>
+    private readonly Dictionary<ParticleFunction, int> _parentCursors = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>`GetControlPointAtPrevTime`: a point where the last call left it, the origin for one nothing has set.</summary>
+    private Vector3 PreviousPoint(int number) => number < _previous.Count ? _previous[number] : Vector3.Zero;
 
     /// <summary>Each control point's entity's posed hitboxes, this step's and the last one's — <c>m_ControlPointHitBoxes</c>.</summary>
     private readonly Dictionary<int, (IReadOnlyList<ModelHitbox> Now, IReadOnlyList<ModelHitbox> Before)> _hitboxes = [];

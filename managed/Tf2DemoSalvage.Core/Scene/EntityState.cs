@@ -106,6 +106,11 @@ public sealed partial class EntityState
                 "m_flLifeTime", "m_flStartWidth", "m_flEndWidth", "m_flStartWidthVariance", "m_flTextureRes",
                 "m_flMinFadeLength", "m_vecSkyboxOrigin", "m_flSkyboxScale",
             ],
+            ["DT_ParticleSystem"] =
+            [
+                "m_iEffectIndex", "m_bActive", "m_flStartTime", "m_hControlPointEnts", "m_bWeatherEffect", "m_iParentAttachment",
+                OriginProperty, AnglesProperty, ParentProperty,
+            ],
             ["DT_Sprite"] = ["m_hAttachedToEntity", "m_nAttachment", "m_flScaleTime", "m_flBrightnessTime"],
             ["DT_RopeKeyframe"] =
             [
@@ -2655,7 +2660,8 @@ public sealed partial class EntityState
     /// the corpus from the 2007 build onward.
     /// </remarks>
     public int? ParentAttachment() =>
-        (Integer($"{BaseEntityTable}.m_iParentAttachment") ?? Integer($"{RopeTable}.m_iParentAttachment"))
+        (Integer($"{BaseEntityTable}.m_iParentAttachment") ?? Integer($"{RopeTable}.m_iParentAttachment") ??
+            Integer("DT_ParticleSystem.m_iParentAttachment"))
             is { } attachment && attachment > 0
             ? attachment
             : null;

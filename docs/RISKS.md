@@ -36841,6 +36841,8 @@ values.
 
 ## B496 — an unset particle control point had the identity basis; the engine's constructor leaves its axes zero — FIXED 2026-10-04
 
+**Wrong, and corrected by B985**: a second loop of the same constructor writes the axes again, and not as zero.
+
 **Read, disassembly of `particles.lib`:** `CParticleCollection`'s constructor (`??0CParticleCollection`, `particles.obj`)
 loops the 64 control points and stores position, previous position, forward, up and right from `vec3_origin`. B471
 saw this in passing. `ParticleEffect` filled unset points, and both `ParticleSystems` and `PathConstraint` fell back for
@@ -50697,10 +50699,64 @@ All *read* from the SDK.
   had moved was asked of the sum of their origins, which stands still. *Interpolated:* the
   `SURF_NODRAW` face, from no pass drawing one. *Not looked at.*
 
-## B984 — thirty-odd particle functions TF2's systems use are not built (2026-12-23) — OPEN
+## B986 — no effect a map places itself was ever drawn (2026-12-23) — FIXED (branch `fix/b984-particle-functions`)
+
+**Found by the picture B984 asked for**: the cart's explosion at the end of Upward (`demostf-pl_upward_f12-1491354.dem`, tick 45217, entity
+470) drew nothing, with every function it uses built. `info_particle_system` is `C_ParticleSystem` (`c_particle_system.cpp`), whose table
+inherits nothing, and nothing here read it: an ignored test said so and no entry did. In the maps TF2 ships, 0 to 467 a map: 411 start
+active on `cp_cowerhouse`, 27 on `cp_gullywash_final1` (its waterfalls, its gutters, the smoke in its sky), 5 on `cp_granary`, 2 that wait on
+`pl_upward`.
+
+**Built** (branch `fix/b984-particle-functions`): `ClientParticleSystem`, the class branch by branch, and `CParticleCollection::SkipToTime`
+(`ParticleEffect.SkipToTime`), which it calls on one whose start is past. Its effect is one the client created on an entity (B963), so its
+stop, its deletion and its owner are that path's. Weather goes by `tf_particles_disable_weather`.
+
+**A landing does not replay one that never ends from where it was made**: it is as a client has it that came its longest particle's life
+earlier (`ParticleEffects.Stood`), the engine's own call for exactly that; one whose particles never die is replayed whole. Of
+the 304 systems of TF2's own that its maps place, 10 never end and never die, 7 at most on a map; the 484 a map brings itself were not
+counted, nor a landing among hundreds timed. Gullywash's 27 cost 86 ms at a landing, most of it the sky's smoke.
+
+**Observed against TF2** from the same cameras (the tf2 MCP, a listen server, 2026-12-23): the cart's explosion, its black hexagons and green
+trails with it; the waterfall's splash; the smoke over the roofs, from the same stack the same way. TF2's smoke came in clumps, some thrown
+far: *interpolated*, its frames longer than a tenth of a second while it was moved and photographed, which `Simulate`'s sub-steps multiply.
+
+*Not built*: the control points' parents (`m_iControlPointParents`), read by one function that one shipped system uses.
+
+## B985 — an unset particle control point has axes after all: it faces +Y (2026-12-23) — FIXED (branch `fix/b984-particle-functions`)
+
+**B496 read half of the constructor.** `??0CParticleCollection` (`particles.obj`) loops the 64 points storing `vec3_origin` into every
+vector, and then, at +0x2110, loops them again: forward (0, 1, 0), up (0, 0, 1), right (1, 0, 0), eight points a turn. So a function
+that turns by a point nothing set turns by that frame, and B496 made it turn everything to nothing.
+
+**Fixed:** `ParticleControlPoint.Unset`; B496's four tests now ask for these axes. *Not looked at.*
+
+## B984 — thirty-odd particle functions TF2's systems use are not built (2026-12-23) — FIXED (branch `fix/b984-particle-functions`)
 
 Counted while closing B971 (`particles functions`, 9,743 systems): what the files name and nothing here runs, by uses. No entry
 said so; `ParticleOperators` said the tail was *"for unusual hats"*, which the counts deny.
+
+**Built so far** (branch `fix/b984-particle-functions`), each from `particles.lib`: the three forces, `Velocity Random`, `Velocity Inherit from
+Control Point`, `Position Within Box Random`, `Position From Parent Particles`, `Movement Max Velocity`, `Movement Rotate Particle Around
+Axis`, `Rotation Speed Random` and `Rotation Basic`; the yaw, its two initializers and `Rotation Spin Yaw`, `Rotation Orient Relative to
+CP`, and which way `render_animated_sprites` turns a card (`orientation_type`, not 0 in 1,196 of 8,296, never read here: every card
+faced the view); `Velocity Noise` and `Remap Noise to Scalar` over the SDK's own noise, `Oscillate Vector`, `Constrain distance to control
+point`, `Prevent passing through a plane`; then everything below, with `render_rope` 272 and `render_screen_velocity_rotate` 23, found
+missing in review, the three culls, the three path functions, `Movement Match Particle Velocities` 25, `Movement Follow CP` 17,
+`Position Modify Warp Random`, `Lifetime Pre-Age Noise` 12, `Lifetime From Control Point Life Time` 15, the two noise operators,
+`Rotation Orient to 2D Direction` 9, `Color Light From Control Point` 4 and the curved cylinder's 1. A name-by-name search of the
+9,743 systems' functions now finds one not compared with in code, `Assign target CP`: its value is always 0 (`ParticleFollows.Chase`).
+
+`Sequence Two Random` 7 came with what shows it, `SpriteCard`'s `$dualsequence`: six materials now and not the one counted before, all
+smoke and all blended one way, which is the way built (`DetailSpriteVertex.Dual`, `ParticleSprites.Build`). Their smoke drew its first
+sequence's own color, where TF2 takes the shape from the first and the color from the second.
+
+**What each leaves out is said on its class**, and is in no shipped system unless marked *interpolated*: a replay's earlier ticks are
+answered with the local player and the doors where they are now; a building's `$contents` is taken as solid; a HUD panel's effect is
+told of no player, map or light. `Set Control Point Positions` moving point 0 by an offset from itself would add up between frames for an
+effect whose owner sets that point once, where ours is given it every step: about 60 systems do it, all worn, held or taunted, whose
+point the game sets every frame. `ALPHA2` (16), which 26 remaps and 16 waves write, is read by no renderer in the library.
+
+The whole list as counted:
 
 - **Where particles are born**: `Position From Parent Particles` 1,550 or so, `Position Within Box Random` 224, `Position Along Path
   Sequential` 89, `Position Modify Warp Random` 12. A system missing one bursts from its control point's center.

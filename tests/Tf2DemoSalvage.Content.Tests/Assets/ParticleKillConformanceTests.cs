@@ -49,23 +49,6 @@ public sealed class ParticleKillConformanceTests
     }
 
     /// <remarks>
-    /// **A stand-in, not parity**: `Cull Random` kills in the engine and is not implemented here, so its particles are
-    /// ended at their lifetime rather than left immortal by our gap.
-    /// </remarks>
-    [TestCase("Cull Random")]
-    public void Step_OnlyAKillerNotImplemented_EndsParticlesAtTheirLifetime(string killer)
-    {
-        ParticleEffect effect = new(System(killer));
-
-        for (int step = 0; step < 200; step++)
-        {
-            effect.Step(Origin, seconds: 1f / 66f);
-        }
-
-        effect.Particles.Count.ShouldBeInRange(65, 67);
-    }
-
-    /// <remarks>
     /// `C_OP_ContinuousEmitter::MayCreateMoreParticles` (`0x00067430`, `builtin_particle_emitters.obj`): false when the
     /// context's stopped flag (+0x10) is set or the rate (+0x40) is not above 0; true for a zero duration; otherwise
     /// <c>curtime − dt &lt;= start + duration</c>. So an empty system whose only emitter has rate 0 is finished

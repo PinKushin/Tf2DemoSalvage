@@ -3185,6 +3185,7 @@ public sealed class MapAssets
                 Overbright = OverbrightOf(stated),
                 Size = SizeOf(stated),
                 TintIsGamma = ParticleMaterial.TintIsGammaOf(stated?.Shader),
+                SecondSequenceZoom = stated is null ? null : ParticleMaterial.SecondSequenceZoomOf(stated.Shader, stated.Value),
                 Shader = stated?.Shader,
 
                 // Whether an effect on it is a translucent renderable (B734).

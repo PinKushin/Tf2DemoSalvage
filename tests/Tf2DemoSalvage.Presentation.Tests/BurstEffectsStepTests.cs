@@ -739,6 +739,41 @@ public sealed class BurstEffectsStepTests
     }
 
     /// <remarks>
+    /// B986: a map's particle system has no model and is never posed, so it is where the client's entity is, turned by its angles, and so
+    /// is each control point entity. Any other entity not posed still draws nothing.
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void StepOver_AMapsParticleSystem_StandsWhereItsEntityDoes(bool system)
+    {
+        const int Smoke = 300;
+        const int Point = 301;
+        EffectFeeds feeds = new();
+        ClientEntityList entities = new(_ => true);
+        ClientEntity smoke = entities.Create(Smoke);
+        ClientEntity point = entities.Create(Point);
+
+        smoke.ParticleSystem = system ? new ClientParticleSystem() : null;
+        (smoke.Origin[0], smoke.Origin[1], smoke.Angles[1]) = (512f, -384f, 90f);
+        point.Origin[2] = 7f;
+        feeds.Dispatches.Create(Smoke, "rocketjump_smoke", 1, -1, 100, skip: 2f, points: [(2, Point), (3, 302)]);
+        (BurstEffects bursts, _, _) = Presenter();
+
+        bursts.StepOver(Frame(Timeline(), 100) with { Effects = feeds, Entities = entities }, World());
+
+        ParticleBurst burst = bursts.Bursts.ShouldHaveSingleItem();
+        burst.Undrawn.ShouldBe(!system);
+        (burst.Standing, burst.Skip).ShouldBe((true, 2f));
+        burst.At.At.ShouldBe(system ? new Vector3(512f, -384f, 0f) : Vector3.Zero);
+        burst.Points.ShouldNotBeNull().Select(static one => (one.Point, one.At.At)).ShouldBe([(2, new Vector3(0f, 0f, 7f))]);
+
+        if (system)
+        {
+            Vector3.Distance(burst.At.Forward, Vector3.UnitY).ShouldBeLessThan(1e-6f);
+        }
+    }
+
+    /// <remarks>
     /// B963: a step's print stays where it was made, its colour in control point 1 (`c_tf_player.cpp:9230-9254`). The one made
     /// for a player not drawn (`tf_player_shared.cpp:12157-12190`) is seen in his eyes alone, and his animation's from anywhere
     /// else: undrawn, he walks no event (`c_baseanimating.cpp:3567-3572`). Neither asks a pose of him.

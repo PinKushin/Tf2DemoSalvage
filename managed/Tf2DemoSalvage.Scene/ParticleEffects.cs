@@ -49,6 +49,9 @@ public sealed class ParticleEffects
     /// </summary>
     private const string AnimatedSprites = "render_animated_sprites";
 
+    /// <summary>The shader that turns a card itself (<see cref="SpriteFacing"/>).</summary>
+    private const string SpriteCard = "SpriteCard";
+
     /// <summary>The demo tick this last advanced to, so a still advances nothing.</summary>
     private double _tick = double.NaN;
 
@@ -115,6 +118,10 @@ public sealed class ParticleEffects
 
     /// <summary>Effects with particles handed to the draw by the scene's <see cref="Build(Vector3, Vector3, Vector3, IReadOnlyDictionary{string, ParticleMaterial}, CollationView)"/>.</summary>
     public long Gathered { get; private set; }
+
+    /// <summary>What every effect asks of the game (B984); set by the caller before each frame's steps.</summary>
+    /// <remarks>*Interpolated*: a replay's earlier ticks are answered as the frame stands, the local player and the doors where they are now.</remarks>
+    public ParticleQuery Query { get; } = new();
 
     /// <summary>What a finished burst keeps in place of its effect: nothing to draw, nothing to hold.</summary>
     private static readonly ParticleEffect Spent = SpentMarker();
@@ -468,7 +475,7 @@ public sealed class ParticleEffects
             if (!_running.TryGetValue(entity, out ParticleEffect? effect))
             {
                 // Entity indices are reused, so the trail is identified by its entity AND the tick its track began.
-                effect = new ParticleEffect(definition, others, Sheets, SeedFor(((long)(tick - ticks) << 32) | (uint)entity));
+                effect = new ParticleEffect(definition, others, Sheets, SeedFor(((long)(tick - ticks) << 32) | (uint)entity), Query);
                 _running[entity] = effect;
 
                 // `StartEmission` at creation: asleep at now plus the no-draw time unless a draw pushes it on (finding 84).
@@ -782,7 +789,7 @@ public sealed class ParticleEffects
                 // the same ticks under the same rules; the replay stops early only once the effect can change no more.
                 // `StartEmission` at creation sets the sleep time to now plus the no-draw time (particles.obj, Ghidra).
                 // Its fire tick from creation: `Advance` asks curtime's age from it before `Commit` (B880 review 17, item 1).
-                running = new RunningBurst(new ParticleEffect(burst.Definition, others, Sheets, SeedFor(burst.Key)), 0, 0d, false)
+                running = new RunningBurst(new ParticleEffect(burst.Definition, others, Sheets, SeedFor(burst.Key), Query), 0, 0d, false)
                 {
                     NextSleep = noDraw, LastAt = burst.At, Tick = burst.Tick,
                 };
@@ -805,6 +812,11 @@ public sealed class ParticleEffects
             // Once per offer: every step this frame — a replay's too — takes them as they are now.
             SetPoints(running.Effect, burst.Points);
             running.Effect.MarkedViewModel = burst.ViewModel;
+
+            if (rebuild && burst.Standing)
+            {
+                running = Stood(running, burst, wanted, noDraw, seconds, now: burst.Tick > previousShown && !seeked, others);
+            }
 
             BurstSlot slot = NextSlot(each);
 
@@ -863,6 +875,34 @@ public sealed class ParticleEffects
         FadeUnoffered(now, seconds, seeked);
         Retire();
         Alive += _bursts.Count;
+    }
+
+    /// <summary>A map's own effect, moved on as `C_ParticleSystem::ClientThink` moves it (`c_particle_system.cpp:157-172`, B986).</summary>
+    /// <remarks>
+    /// Its points set, then `SkipToTime`, which moves the collection's clock and not the game's, which the sleep time is on.
+    ///
+    /// **Met later than it was made, one that never ends is as a client has it that came to the server a while ago**, which is this same
+    /// skip to how long it had run by then: a map holds hundreds from its start, and a landing would replay each from there. The while is
+    /// its longest particle's life, so everything it shows was born since, or its no-draw time if that is longer. What playing through
+    /// shows differs in the draw of each particle alone.
+    /// </remarks>
+    private RunningBurst Stood(
+        RunningBurst made, in ParticleBurst burst, double wanted, double noDraw, float seconds, bool now, IReadOnlyDictionary<string, ParticleSystem>? others)
+    {
+        double late = 0d;
+
+        if (!now && burst.StopTick is null && double.IsPositiveInfinity(LifeOf(burst.Definition, others)))
+        {
+            double longest = ParticleEffect.LongestParticle(burst.Definition, others, Sheets) / seconds;
+
+            // 0 for one whose particles never die: all it ever made is still there to see.
+            late = Math.Max(0d, wanted - Math.Max(noDraw, longest));
+        }
+
+        made.Effect.SetControlPoint(0, burst.At);
+        made.Effect.SkipToTime(burst.Skip + (float)(late * seconds));
+
+        return made with { SimulatedTo = late, NextSleep = CurAge(Clock, made.Tick, late) + noDraw };
     }
 
     /// <summary>This frame's offers, by reference: the caller's own list or array, or a copy of anything else.</summary>
@@ -2405,7 +2445,11 @@ public sealed class ParticleEffects
                         renderer.Number("animation_fit_lifetime", 0d) != 0d,
                         eye,
                         material.Size,
-                        material.TintIsGamma);
+                        material.TintIsGamma,
+                        SpriteFacing.Of(renderer, string.Equals(material.Shader, SpriteCard, StringComparison.OrdinalIgnoreCase), effect.ControlPoint),
+                        material.SecondSequenceZoom is { } zoom
+                            ? ((float)renderer.Number("second sequence animation rate", 0d), zoom)
+                            : null);
                     break;
 
                 // `C_OP_RenderSpriteTrail`, read out of `client.dll` — see `ParticleSpriteTrails`. Its defaults are
@@ -2423,6 +2467,21 @@ public sealed class ParticleEffects
                         (float)renderer.Number("length fade in time", 0d));
                     break;
 
+                case Rope:
+                    ParticleRopes.Build(
+                        effect.Particles,
+                        renderer,
+                        string.Equals(material.Shader, SpriteCard, StringComparison.OrdinalIgnoreCase),
+                        material.Sheet?.MappingHeight ?? 1,
+                        eye,
+                        corners);
+                    break;
+
+                // `C_OP_RenderScreenVelocityRotate` draws nothing: it turns every card the way it crosses the screen, for the renderers after it.
+                case VelocityRotate:
+                    effect.Particles.TurnAcrossTheScreen(right, up, float.DegreesToRadians((float)renderer.Number("forward_angle", -90d)));
+                    break;
+
                 default:
                     break;
             }
@@ -2431,6 +2490,9 @@ public sealed class ParticleEffects
 
     /// <summary>The velocity-stretched renderer — <c>C_OP_RenderSpriteTrail</c>'s own name.</summary>
     private const string SpriteTrail = "render_sprite_trail";
+
+    /// <summary>`C_OP_RenderRope` and `C_OP_RenderScreenVelocityRotate` (B984).</summary>
+    private const string Rope = "render_rope", VelocityRotate = "render_screen_velocity_rotate";
 
     /// <summary>The material a definition names, normalised the way a lookup key must be.</summary>
     /// <remarks>
@@ -2565,6 +2627,12 @@ public readonly record struct ParticleBurst(
     /// </summary>
     /// <remarks>*Interpolated:* a replay's earlier ticks take these as they are now; <see cref="History"/> carries only 0 and 1.</remarks>
     public IReadOnlyList<(int Point, ParticleControlPoint At)>? Points { get; init; }
+
+    /// <summary>Whether a map's `info_particle_system` made it, which moves it on by <see cref="Skip"/> as it does (B986).</summary>
+    public bool Standing { get; init; }
+
+    /// <summary>How many seconds its maker's `SkipToTime` moves it on; 0 for none.</summary>
+    public float Skip { get; init; }
 
     /// <summary>
     /// Whether its creator marked it a view-model effect — <c>SetIsViewModelEffect( true )</c> and

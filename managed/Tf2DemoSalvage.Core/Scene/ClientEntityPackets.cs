@@ -224,6 +224,10 @@ public sealed class ClientEntityPackets(
                     ? new ClientScene()
                     : null;
 
+                entity.ParticleSystem = string.Equals(state.ClassName, ClientParticleSystem.ClassName, StringComparison.Ordinal)
+                    ? new ClientParticleSystem()
+                    : null;
+
                 // Client `Spawn` runs inside `PreDataUpdate` on creation (`c_baseentity.cpp:2171-2173`) and stamps the
                 // class's own `m_flSpawnTime` with curtime (`tf_weaponbase_rocket.cpp:144`, `tf_projectile_base.cpp:102`).
                 if (entity.Projectile is ProjectileKind.Rocket or ProjectileKind.BaseProjectile)
@@ -332,6 +336,8 @@ public sealed class ClientEntityPackets(
             scene.Paused = state.ScenePaused() ?? false;
             scene.Actors = state.SceneActors();
         }
+
+        entity.ParticleSystem?.Receive(state);
 
         (float x, float y, float z) = state.Origin() ?? default;
         entity.NetworkOrigin[0] = x;

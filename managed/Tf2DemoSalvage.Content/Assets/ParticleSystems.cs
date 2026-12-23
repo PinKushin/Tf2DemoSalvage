@@ -46,6 +46,23 @@ public sealed record ParticleFunction(
             ? value.Vector
             : otherwise;
 
+    /// <summary>A declared vector's three axes, or a default when the operator does not carry it.</summary>
+    /// <param name="named">The attribute name.</param>
+    /// <param name="otherwise">What an absent attribute means.</param>
+    /// <returns>The value.</returns>
+    internal Vector3 Axes(string named, Vector3 otherwise)
+    {
+        Vector4 stated = Vector(named, new Vector4(otherwise, 0f));
+
+        return new Vector3(stated.X, stated.Y, stated.Z);
+    }
+
+    /// <summary>A control point an `InitParams` clamps to the 64 there are.</summary>
+    /// <param name="named">The attribute name.</param>
+    /// <param name="otherwise">What an absent attribute means.</param>
+    /// <returns>The number, 0..63.</returns>
+    internal int PointNumber(string named, int otherwise = 0) => Math.Clamp((int)Number(named, otherwise), 0, 63);
+
     /// <summary>When it runs (B971), read once: every step asks.</summary>
     public OperatorWindow Window { get; } = OperatorWindow.Of(Parameters);
 
@@ -261,7 +278,7 @@ public static class ParticleSystems
     /// <returns>Its index, or -1 at <c>max_particles</c>.</returns>
     /// <remarks>
     /// `CParticleCollection::Init` (`particles.obj`) fills each attribute's constant from the definition: `radius` "5", `rotation` "0"
-    /// as it stands, unconverted, `sequence_number` "0", and `color` "255 255 255 255", its alpha the particle's. **Blue is given
+    /// and `rotation_speed` "0" as they stand, unconverted, `sequence_number` "0", and `color` "255 255 255 255", its alpha the particle's. **Blue is given
     /// GREEN's byte**: <c>+0x1e9</c> is stored at both <c>+0x130</c> and <c>+0x140</c>. A Valve bug, reproduced (B971).
     /// </remarks>
     internal static int Birth(ParticleSystem system, ParticleStore into, Vector3 at, float lives, float? born)
@@ -282,7 +299,9 @@ public static class ParticleSystems
         into.Tint[index] = new Vector3(color.X, color.Y, color.Y);
         into.Alpha[index] = color.W / 255f;
         into.Rotation[index] = (float)Number(system, "rotation", 0d);
+        into.RotationSpeed[index] = (float)Number(system, "rotation_speed", 0d);
         into.Sequence[index] = (int)Number(system, "sequence_number", 0d);
+        into.SecondSequence[index] = (int)Number(system, "sequence_number 1", 0d);
 
         return index;
     }
@@ -299,6 +318,7 @@ public static class ParticleSystems
     /// <param name="seconds">`m_flPreviousDt`, which the velocity initializers scale by (B494).</param>
     /// <param name="sheet">The material's sheet, or null.</param>
     /// <param name="modelOf">A control point as it stands now, with its entity's posed hitboxes (B538); null for none.</param>
+    /// <param name="sources">What else of the collection an initializer reads (B984); null for a collection with no parent, before its first step.</param>
     /// <remarks>
     /// **Initializer by initializer, each over the whole batch.** A seeded ("scrubbable") collection runs every
     /// initializer that is not scrub-safe through `InitNewParticlesScalar( i, 1 )` for each new particle in turn
@@ -319,8 +339,11 @@ public static class ParticleSystems
         Func<int, (ParticleControlPoint Point, IReadOnlyList<ParticleControlPoint>? Points)> pointsOf,
         float seconds,
         IReadOnlyList<SheetSequence>? sheet,
-        Func<int, (ParticleControlPoint Point, IReadOnlyList<ModelHitbox> Boxes)>? modelOf = null)
+        Func<int, (ParticleControlPoint Point, IReadOnlyList<ModelHitbox> Boxes)>? modelOf = null,
+        BirthSources? sources = null)
     {
+        sources ??= new BirthSources(static _ => Vector3.Zero, Parent: null, Step: 0f, []);
+
         foreach (ParticleFunction one in system.Initializers)
         {
             for (int index = first; index < first + count; index++)
@@ -338,7 +361,7 @@ public static class ParticleSystems
 
                 (ParticleControlPoint point, IReadOnlyList<ParticleControlPoint>? points) = pointsOf(index);
 
-                InitializeOne(one, into, index, point, points, seconds, sheet);
+                InitializeOne(one, into, index, point, points, seconds, sheet, sources);
             }
         }
 
@@ -347,9 +370,7 @@ public static class ParticleSystems
         // inside that initializer kept 32 while the particle was 8.
         for (int index = first; index < first + count; index++)
         {
-            into.RadiusAtBirth[index] = into.Radius[index];
-            into.TintAtBirth[index] = into.Tint[index];
-            into.AlphaAtBirth[index] = into.Alpha[index];
+            into.KeepBirth(index);
         }
     }
 
@@ -361,7 +382,8 @@ public static class ParticleSystems
         ParticleControlPoint point,
         IReadOnlyList<ParticleControlPoint>? points,
         float seconds,
-        IReadOnlyList<SheetSequence>? sheet)
+        IReadOnlyList<SheetSequence>? sheet,
+        BirthSources sources)
     {
         int seed = into.Seed;
 
@@ -375,6 +397,13 @@ public static class ParticleSystems
                         0,
                         (int)one.Number("sequence_min", 0d),
                         (int)one.Number("sequence_max", 0d));
+
+                    break;
+
+                // `C_INIT_RandomSecondSequence`, the same on attribute 13 (B984).
+                case "Sequence Two Random":
+                    into.SecondSequence[index] = ParticleRandom.Whole(
+                        seed, into.Query(), 0, (int)one.Number("sequence_min", 0d), (int)one.Number("sequence_max", 0d));
 
                     break;
 
@@ -399,17 +428,17 @@ public static class ParticleSystems
                 //
                 // **ONE draw lerps the whole colour**, read in `C_INIT_RandomColor::InitNewParticlesScalar`
                 // (`builtin_initializers.obj`, B495): a single `m_nRandomQueryCount++` entry multiplies all three channel
-                // spans. This was carried as *interpolated* until that read. Its tint-from-lighting blend is not built.
+                // spans. This was carried as *interpolated* until that read. Then the tint from the light (B984).
                 case "Color Random":
                     Vector4 from = one.Vector("color1", White);
                     Vector4 to = one.Vector("color2", White);
 
                     float along = ParticleRandom.Sample(seed, into.Query(), 0);
 
-                    into.Tint[index] = new Vector3(
+                    into.Tint[index] = ParticleBirths.Lit(one, into, sources, new Vector3(
                         from.X + ((to.X - from.X) * along),
                         from.Y + ((to.Y - from.Y) * along),
-                        from.Z + ((to.Z - from.Z) * along));
+                        from.Z + ((to.Z - from.Z) * along)));
 
                     into.TintAtBirth[index] = into.Tint[index];
 
@@ -498,7 +527,7 @@ public static class ParticleSystems
 
                     if (rate != 0f && sheet is not null)
                     {
-                        float span = SpanOf(sheet, into.Sequence[index]);
+                        float span = SpanOf(sheet, (int)into.Sequence[index]);
 
                         into.Lifetime[index] = span != 0f ? span / rate : 1f;
                     }
@@ -509,12 +538,99 @@ public static class ParticleSystems
                     RemapInitial(one, into, index);
                     break;
 
+                // The point these three read is where it stands now; the ones after read it where it was at the birth (B984).
+                case ParticleRemaps.InitialDistance:
+                    ParticleRemaps.BirthDistance(one, into, index, sources.Now(one.PointNumber("control point")));
+                    break;
+
+                case ParticleRemaps.PointToTint:
+                    ParticleRemaps.BirthTint(one, into, index, sources.Now((int)one.Number("input control point number", 0d)));
+                    break;
+
+                case "Random position within a curved cylinder":
+                    ParticleBirths.WithinCylinder(one, into, index, sources, seconds);
+                    break;
+
+                case ParticleRemaps.PointToScalar:
+                    ParticleRemaps.BirthPoint(one, into, index, ControlPoint(point, points, (int)one.Number("input control point number", 0d)));
+                    break;
+
+                case ParticleRemaps.ScalarToVector:
+                    ParticleRemaps.BirthVector(one, into, index, ControlPoint(point, points, (int)one.Number(ControlPointNumber, 0d)));
+                    break;
+
+                case "Position Modify Warp Random":
+                    ParticleBirths.Warp(one, into, index, ControlPoint(point, points, one.PointNumber("control point number")));
+                    break;
+
+                case SequentialPath.Named:
+                    if (!sources.Paths.TryGetValue(one, out SequentialPath? path))
+                    {
+                        sources.Paths[one] = path = new SequentialPath(one);
+                    }
+
+                    path.Place(one, into, index, points is { Count: > 0 } ? points : [point]);
+                    break;
+
+                case "Lifetime Pre-Age Noise":
+                    ParticleNoise.Age(one, into, index);
+                    break;
+
+                // `C_INIT_ControlPointLifeTime`: the point's own life (+0xc8), which nothing in the library or the client sets, so 0.
+                case "Lifetime From Control Point Life Time":
+                    into.Lifetime[index] = 0f;
+                    break;
+
                 case "Position Along Path Random":
                     AlongPath(one, into, index, points is { Count: > 0 } ? points : [point]);
                     break;
 
                 case "Move Particles Between 2 Control Points":
                     MoveBetween(one, into, index, ControlPoint(point, points, (int)one.Number("end control point", 1d)), seconds);
+                    break;
+
+                case "Velocity Random":
+                    ParticleBirths.Launch(one, into, index, ControlPoint(point, points, (int)one.Number(ControlPointNumber, 0d)), seconds);
+                    break;
+
+                case "Velocity Noise":
+                    ParticleNoise.Launch(one, into, index, ControlPoint(point, points, (int)one.Number("Control Point Number", 0d)), seconds);
+                    break;
+
+                case "Remap Noise to Scalar":
+                    ParticleNoise.Remap(one, into, index);
+                    break;
+
+                case "Velocity Inherit from Control Point":
+                    int inherited = Math.Clamp((int)one.Number("control point number", 0d), 0, 63);
+                    ParticleBirths.Inherit(one, into, index, ControlPoint(point, points, inherited), sources.PreviousPoint(inherited));
+                    break;
+
+                case "Position Within Box Random":
+                    ParticleBirths.WithinBox(one, into, index, ControlPoint(point, points, (int)one.Number("control point number", 0d)));
+                    break;
+
+                case "Position From Parent Particles":
+                    ParticleBirths.FromParent(one, into, index, sources);
+                    break;
+
+                // `C_INIT_RandomYaw` is `CGeneralRandomRotation` on attribute 12: `Rotation Random`'s line, with its own names.
+                case "Rotation Yaw Random":
+                    into.Yaw[index] = float.DegreesToRadians(
+                        DrawExp(
+                            into,
+                            (float)one.Number("yaw_offset_min", 0d),
+                            (float)one.Number("yaw_offset_max", 360d),
+                            (float)one.Number("yaw_random_exponent", 1d)) + (float)one.Number("yaw_initial", 0d));
+                    break;
+
+                // `C_INIT_RandomYawFlip`: half a turn more when the draw is below the share, which mirrors the card.
+                case "Rotation Yaw Flip Random":
+                    into.Yaw[index] += ParticleRandom.Sample(seed, into.Query(), 0) < (float)one.Number("Flip Percentage", 0.5d) ? MathF.PI : 0f;
+                    break;
+
+                case "Rotation Speed Random":
+                    ParticleBirths.Spin(one, into, index);
                     break;
 
                 default:
@@ -818,7 +934,7 @@ public static class ParticleSystems
         ParticleFunction one, ParticleStore into, int index, IReadOnlyList<ParticleControlPoint> points)
     {
         int seed = into.Seed;
-        (Vector3 start, Vector3 mid, Vector3 end) = PathConstraint.PathValues(one, points, seed, "bulge");
+        (Vector3 start, Vector3 mid, Vector3 end) = PathConstraint.PathValues(one, points, seed, PathConstraint.InitialBulge);
 
         // **Four entries for two queries** (B495): `t` reads the first query; the jitter is a `RandomVector` on the second,
         // which reads that entry and the two after it — the second jitter entry is the third query's, and so on.
@@ -826,15 +942,12 @@ public static class ParticleSystems
         int jitterQuery = into.Query();
         float t = ParticleRandom.Sample(seed, query, 0);
         float spread = (float)one.Number("maximum distance", 0d);
-
-        Vector3 a = start + ((mid - start) * t);
-        Vector3 b = mid + ((end - mid) * t);
         Vector3 jitter = new(
             (2f * spread * ParticleRandom.Sample(seed, jitterQuery, 0)) - spread,
             (2f * spread * ParticleRandom.Sample(seed, jitterQuery, 1)) - spread,
             (2f * spread * ParticleRandom.Sample(seed, jitterQuery, 2)) - spread);
 
-        into.Position[index] = a + ((b - a) * t) + jitter;
+        into.Position[index] = PathConstraint.On(start, mid, end, t) + jitter;
         into.Previous[index] = into.Position[index];
     }
 

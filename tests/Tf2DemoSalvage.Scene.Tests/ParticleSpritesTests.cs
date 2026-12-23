@@ -52,6 +52,35 @@ public sealed class ParticleSpritesTests
         }
     }
 
+    /// <remarks>
+    /// `spritecard_vsxx.fxc`'s `ZOOM_ANIMATE_SEQ2` at a zoom of 2, half way between the second sequence's two frames: the one going out
+    /// is between 3/4 and 1/2 of its window, the one coming in between all of it and 3/4 (B984). The blend is the first sequence's, past 2.
+    /// </remarks>
+    [Test]
+    public void Build_ADualSequenceCard_ZoomsTheSecondOnesTwoFrames()
+    {
+        ParticleStore particles = new();
+        List<DetailSpriteVertex> corners = [];
+
+        particles.Add(Vector3.Zero, lives: 4f);
+        particles.Tick(1f);
+        ParticleSprites.Build(particles, Vector3.UnitX, Vector3.UnitY, corners, TwoFrames, 0f, false, false, second: (0.25f, 2f));
+
+        (corners[0].U, corners[0].V, corners[0].Blend).ShouldBe((0f, 0f, 2f));
+        corners[0].SecondU.ShouldBe(0.5f * 0.1875f, 1e-5f);
+        corners[0].SecondV.ShouldBe(0.1875f, 1e-5f);
+        corners[0].SecondNextU.ShouldBe(0.5f + (0.5f * 0.0625f), 1e-5f);
+        corners[0].SecondNextV.ShouldBe(0.0625f, 1e-5f);
+    }
+
+    /// <summary>`$dualsequence` is a sprite card's alone, and 0 is none; a zoom left out is 0.</summary>
+    [TestCase("SpriteCard", "1", "4", 4f)]
+    [TestCase("SpriteCard", "1", null, 0f)]
+    [TestCase("SpriteCard", "0", "4", null)]
+    [TestCase("UnlitGeneric", "1", "4", null)]
+    public void SecondSequenceZoomOf_AMaterial_IsItsZoomOrNone(string shader, string dual, string? zoom, float? expected) =>
+        ParticleMaterial.SecondSequenceZoomOf(shader, named => named == "$dualsequence" ? dual : zoom).ShouldBe(expected);
+
     /// <remarks>The card's own material sizes it by its distance from the eye — <see cref="SpriteCardSize"/> (B529).</remarks>
     [Test]
     public void Build_ACardNearTheEye_IsShrunkAndFadedByItsMaterialAndPastTheEndIsNotDrawn()
