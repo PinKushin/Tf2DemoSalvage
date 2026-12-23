@@ -75,8 +75,8 @@ public sealed class AdditiveCensusProbe : IProbe
             }
 
             // `nDetailTranslucencyTexture`: the detail's alpha, asked where the base's says nothing.
-            if (material.Value("$detail") is { } detail && material.Value("$detailblendmode")?.Trim() is "3" or "8" or "9" &&
-                !material.IsTranslucentOver(alpha ?? false) && material.IsTranslucentOver(textureHasAlpha: true) && Alpha(detail) is true)
+            if (material.TranslucencyDetail is { } detail && !material.IsTranslucentOver(alpha ?? false) &&
+                material.IsTranslucentOver(alpha ?? false, detailHasAlpha: true) && Alpha(detail) is true)
             {
                 output.WriteLine($"translucent by its detail: {material.Shader} {path}");
             }

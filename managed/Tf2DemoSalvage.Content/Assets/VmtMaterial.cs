@@ -216,7 +216,18 @@ public sealed class VmtMaterial
     /// alone, with none of the base texture's flag gates.
     /// </param>
     /// <param name="detailHasAlpha">Whether <see cref="TranslucencyDetail"/> has alpha.</param>
-    public bool IsTranslucentOver(bool textureHasAlpha, bool isBaseTexture = true, bool detailHasAlpha = false)
+    public bool IsTranslucentOver(bool textureHasAlpha, bool isBaseTexture = true, bool detailHasAlpha = false) =>
+
+        // $alpha is a constant multiplier, so anything short of fully opaque blends. A missing value is not
+        // translucency; any other is read as the engine's var reads it (`Number`, B728).
+        IsTranslucentWhateverItsAlpha(textureHasAlpha, isBaseTexture, detailHasAlpha) || Number("$alpha", 1f) < 1f;
+
+    /// <summary><see cref="IsTranslucentOver"/> without the <c>$alpha</c> clause, for a draw that writes the variable (B974).</summary>
+    /// <param name="textureHasAlpha">Whether the texture bound has alpha.</param>
+    /// <param name="isBaseTexture">Whether that is the base texture.</param>
+    /// <param name="detailHasAlpha">Whether <see cref="TranslucencyDetail"/> has alpha.</param>
+    /// <returns>Whether the material is blended at an <c>$alpha</c> of one.</returns>
+    public bool IsTranslucentWhateverItsAlpha(bool textureHasAlpha, bool isBaseTexture = true, bool detailHasAlpha = false)
     {
         bool kept = !Flag("$selfillum") && !Flag("$basealphaenvmapmask") && !Flag("$opaquetexture");
         bool gates = !isBaseTexture || (Flag("$translucent") && kept && !TintIsTheBasesAlpha);
@@ -225,29 +236,32 @@ public sealed class VmtMaterial
         // The detail is asked as a base texture is, and `$alphatest` does not cancel it (BaseVSShader.cpp:1593-1596).
         bool detailClause = detailHasAlpha && kept && (Flag("$translucent") || IsAlphaTested);
 
-        if (Flag("$vertexalpha") || textureClause || detailClause)
-        {
-            return true;
-        }
-
-        // $alpha is a constant multiplier, so anything short of fully opaque blends. A missing value is not
-        // translucency; any other is read as the engine's var reads it (`Number`, B728).
-        return Number("$alpha", 1f) < 1f;
+        return Flag("$vertexalpha") || textureClause || detailClause;
     }
 
-    /// <summary>Whether <c>DrawVertexLitGeneric_DX9_Internal</c> draws it: the generic model shaders, off the skin shader.</summary>
-    private bool IsVertexLitHelper =>
-        Shader.Equals("UnlitGeneric", StringComparison.OrdinalIgnoreCase) ||
-        (Shader.Equals("VertexLitGeneric", StringComparison.OrdinalIgnoreCase) && !UsesSkinShader);
-
-    /// <summary>"if base alpha is used for tinting, ignore the base texture for computing translucency" (vertexlitgeneric_dx9_helper.cpp:442-443).</summary>
-    private bool TintIsTheBasesAlpha => IsVertexLitHelper && Flag("$blendtintbybasealpha");
+    /// <summary>Whether it is a VertexLitGeneric the skin shader does not draw, so <c>DrawVertexLitGeneric_DX9_Internal</c> does.</summary>
+    private bool IsVertexLitOffTheSkinShader =>
+        Shader.Equals("VertexLitGeneric", StringComparison.OrdinalIgnoreCase) && !UsesSkinShader;
 
     /// <summary>
-    /// <c>nDetailTranslucencyTexture</c> (vertexlitgeneric_dx9_helper.cpp:423-433): the detail whose alpha makes the material
-    /// translucent too, that of a mode which writes it; null for any other.
+    /// "if base alpha is used for tinting, ignore the base texture for computing translucency"
+    /// (vertexlitgeneric_dx9_helper.cpp:442-443).
     /// </summary>
-    public string? TranslucencyDetail => IsVertexLitHelper && DetailBlendMode is 3 or 8 or 9 ? Detail : null;
+    /// <remarks>
+    /// Not UnlitGeneric's, which never names the parameter to the helper (unlitgeneric_dx9.cpp:83-160), nor the skin shader's:
+    /// that one asks the same question for its alpha writes alone and blends by the base (skin_dx9_helper.cpp:276, :344).
+    /// </remarks>
+    private bool TintIsTheBasesAlpha => IsVertexLitOffTheSkinShader && Flag("$blendtintbybasealpha");
+
+    /// <summary>
+    /// <c>nDetailTranslucencyTexture</c> (vertexlitgeneric_dx9_helper.cpp:419-433): the detail whose alpha makes the material
+    /// translucent too, that of a mode which writes it; null for any other, and under <c>$treesway</c>, which drops the detail.
+    /// </summary>
+    public string? TranslucencyDetail =>
+        (IsVertexLitOffTheSkinShader || Shader.Equals("UnlitGeneric", StringComparison.OrdinalIgnoreCase)) &&
+        DetailBlendMode is 3 or 8 or 9 && !Flag("$treesway")
+            ? Detail
+            : null;
 
     /// <summary>Whether the material is drawn by ADDING its colour to what is behind it.</summary>
     /// <remarks>

@@ -575,7 +575,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
         {
             { IsAdditive: true, IsTranslucent: true } => _blendAdd,
             { IsAdditive: true } => _additive,
-            { IsTranslucent: false, IsTransparent: false } => default,
+            { IsTranslucent: false, IsTransparent: false, IsModulate: false } => default,
             _ => _translucent,
         };
         (ComPtr<ID3D11ShaderResourceView>, ComPtr<ID3D11BlendState>, ComPtr<ID3D11ShaderResourceView>, VguiShading?) entry =

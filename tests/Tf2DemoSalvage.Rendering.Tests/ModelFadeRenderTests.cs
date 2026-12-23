@@ -182,24 +182,42 @@ public sealed class ModelFadeRenderTests
             return;
         }
 
-        (int Red, int Green, int Blue) Of(
-            (float Red, float Green, float Blue, float Alpha)? resting, (float Red, float Green, float Blue)? second,
-            (float Red, float Green, float Blue)? entity)
+        target.Clear(0f, 0f, 0f);
+        Draw(target, White(255, Mask.None), y: 0f, alpha: 1f, clearDepth: true, cube: 0.2f);
+        int lit = target.PixelAt(32, 32).Red;
+        lit.ShouldBeInRange(100, 254, "the control: lit, and not saturated");
+
+        // `$color [0 1 1]`, `$color2 [1 1 0]`, `$alpha .5`, translucent by that alone. What is behind it is drawn after it.
+        (int Red, int Green, int Blue) Of((float Red, float Green, float Blue)? entity, string path = "models/a.mdl", string? sine = null)
         {
-            MapAssets white = White(255, Mask.None);
-            MapTexture said = white.Textures[0]!.Value with { Modulation = resting, SecondColourFactor = second, IsTranslucent = true };
+            MapTexture said = White(255, Mask.None).Textures[0]!.Value with
+            {
+                Modulation = (0f, 1f, 0f, 0.5f),
+                ColourFactor = (0f, 1f, 1f),
+                SecondColourFactor = (1f, 1f, 0f),
+                IsTranslucent = true,
+                IsOpaqueAtFullAlpha = true,
+            };
+            IReadOnlyList<MaterialProxy> proxies = VmtMaterial.Parse(System.Text.Encoding.ASCII.GetBytes(
+                $$"""
+                "VertexLitGeneric" { "Proxies" { "Sine" { "resultVar" "{{sine}}" "sineMin" "1" "sineMax" "1" } } }
+                """)).Proxies;
             target.Clear(0f, 0f, 0f);
-            Draw(target, MapAssets.ForMaterials([said], ["VertexLitGeneric"]), y: 0f, alpha: 1f, clearDepth: true, modulate: entity, cube: 0.2f);
+            Draw(
+                target, MapAssets.ForMaterials([said], ["VertexLitGeneric"], proxies: [sine is null ? [] : proxies]),
+                y: 0f, alpha: 1f, clearDepth: true, modulate: entity, cube: 0.2f, path: path);
+            Draw(target, White(255, Mask.None), y: 50f, alpha: 1f, clearDepth: false, cube: 0.2f);
             return target.PixelAt(32, 32);
         }
 
-        (int Red, int Green, int Blue) plain = Of(null, null, null);
-        plain.Red.ShouldBeInRange(100, 254, "the control: lit, and not saturated");
+        Of(null).ShouldBe((lit, lit, 0), "white and whole, and in front");
+        Of((1f, 0f, 1f)).ShouldBe((lit, 0, 0));
+        Of((1f, 0f, 1f), sine: "$color[1]").ShouldBe((lit, lit, 0), "a proxy runs after the write, and here writes one component");
 
-        // `$color [.5 0 1]`, `$color2 [1 1 0]`, `$alpha .5`.
-        (int red, int green, int blue) = Of((0.5f, 0f, 0f, 0.5f), (1f, 1f, 0f), null);
-        (red, green, blue).ShouldBe((plain.Red, plain.Green, 0));
-        Of((0.5f, 0f, 0f, 0.5f), (1f, 1f, 0f), (1f, 0f, 1f)).ShouldBe((plain.Red, 0, 0));
+        // A brush entity's are its own until its blend or color is not one (engine.dll 0x18012e5b0).
+        (int _, int _, int blue) = Of(null, "*1");
+        blue.ShouldBeGreaterThan(0, "half of what is behind it");
+        Of((1f, 0f, 1f), "*1").ShouldBe((lit, 0, 0));
     }
 
     private static MapAssets White(byte alpha, Mask mask, byte red = 255, bool additive = false, bool teeth = false)
@@ -228,7 +246,7 @@ public sealed class ModelFadeRenderTests
 
     private static void Draw(
         OffscreenTarget target, MapAssets assets, float y, float alpha, bool clearDepth,
-        (float Red, float Green, float Blue)? modulate = null, float? cube = null)
+        (float Red, float Green, float Blue)? modulate = null, float? cube = null, string path = "models/a.mdl")
     {
         WorldVertex Corner(float x, float z, float u, float v) =>
             new(x, y, z, u, v, 0f, 0f, 0f) { NormalX = 0f, NormalY = -1f, NormalZ = 0f };
@@ -255,6 +273,7 @@ public sealed class ModelFadeRenderTests
             fullbright: cube is null ? Fullbright.NoLighting : Fullbright.Off,
             clearDepth: clearDepth,
             alpha: alpha,
-            modulate: modulate);
+            modulate: modulate,
+            modelPath: path);
     }
 }

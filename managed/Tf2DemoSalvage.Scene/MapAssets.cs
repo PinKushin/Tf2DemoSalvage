@@ -196,6 +196,9 @@ public readonly record struct MapTexture(
     /// <summary><c>$color2</c> alone where the material names a <c>$color</c>, which a model's draw writes over (B974); else null.</summary>
     public (float Red, float Green, float Blue)? SecondColourFactor { get; init; }
 
+    /// <summary>Whether <c>IsTranslucent</c>, where it is so, comes of the material's own <c>$alpha</c> alone, which a model's draw writes over (B974).</summary>
+    public bool IsOpaqueAtFullAlpha { get; init; }
+
     /// <summary>The render target <c>CTFRenderTargets</c> creates for monitors (`baseclientrendertargets.cpp:37-46`).</summary>
     public const string CameraTargetName = "_rt_Camera";
 
@@ -4781,7 +4784,10 @@ public sealed class MapAssets
                     1, 1, 1, 1, TextureImage.Rgba(new byte[] { 0, 0, 0, 255 }), transparent, additive,
                     material.IsTranslucentOver(textureHasAlpha: false),
                     IsNoCull: material.IsNoCull, Modulation: material.IsModulated ? material.Modulation : null,
-                    IsCameraTarget: true);
+                    IsCameraTarget: true)
+                {
+                    SecondColourFactor = material.SecondColourFactor,
+                };
             }
 
             VtfTexture? decoded = null;
@@ -4810,7 +4816,10 @@ public sealed class MapAssets
             bool detailHasAlpha = material.TranslucencyDetail is { } detail && Load(detail, "detail texture").HasAlpha;
 
             return Compose(
-                decoded, bare, transparent, additive, material.IsTranslucentOver(decoded.HasAlpha, detailHasAlpha: detailHasAlpha));
+                decoded, bare, transparent, additive, material.IsTranslucentOver(decoded.HasAlpha, detailHasAlpha: detailHasAlpha)) with
+            {
+                IsOpaqueAtFullAlpha = !material.IsTranslucentWhateverItsAlpha(decoded.HasAlpha, detailHasAlpha: detailHasAlpha),
+            };
         }
 
         // The material's own state over the texture its base slot binds: a decoded one, the error texture, or a standard

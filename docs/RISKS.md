@@ -50714,7 +50714,7 @@ an entity that is fading. One function answers now, `WorldRenderer.BlendOf`, for
 the HUD's renderer asks the same two flags.
 
 - *Measured* (the `additive-census` probe, installed game): 201 of 331 additive `UnlitGeneric` materials are translucent too,
-  and 68 of 305 `VertexLitGeneric`, among them the syringe gun's glass, goggles and glass on hats, and league medals. On the
+  and 67 of 305 `VertexLitGeneric`, among them the syringe gun's glass, goggles and glass on hats, and league medals. On the
   HUD, `icon_obj_white`, the pulse over a point being captured: it was solid white throughout.
 - **UnlitTwoTexture's alpha is 1** whatever its textures hold (unlittwotexture_ps2x.fxc:70), so its translucent materials are
   painted or added whole: 3 additive, 3 not. Ours gave it the product of its textures' alphas.
@@ -50725,8 +50725,8 @@ the HUD's renderer asks the same two flags.
   alpha are, the class portraits and achievement icons most of them; the 2 cut out by `$alphatest` stay blended, that shader
   having no alpha test.
 - **A detail texture can be what makes a material translucent**, one whose blend mode writes alpha
-  (vertexlitgeneric_dx9_helper.cpp:423-443): 9 shipped, the win panel's and objective panel's backgrounds. A base whose
-  alpha masks a tint is not asked (`:442`). An additive Refract is weighed by its normal map's alpha
+  (vertexlitgeneric_dx9_helper.cpp:423-443): 9 shipped, the win panel's and objective panel's backgrounds. A
+  VertexLitGeneric base whose alpha masks a tint is not asked (`:442`), but by the skin shader (skin_dx9_helper.cpp:344). An additive Refract is weighed by its normal map's alpha
   (refract_dx9_helper.cpp:124-129): 1 shipped.
 - *Not reproduced*: `LightmappedGeneric_Decal` never adds, whatever it says (lightmappedgeneric_decal.cpp:87); none shipped
   says so.
@@ -50761,8 +50761,12 @@ decoded and read by sprites, beams and trails only; the draw takes it now, view 
 - *Measured* (the `model-modulation` probe, 12,299 model materials): 14 state a `$color`, the StatTrak digits among them,
   drawn at 0.8 of their brightness until now, and 2 an `$alpha`.
 - *Measured*, `moment-dump` at tick 20000 of four demos: no model carried a color, only sprites did. *Not looked at.*
-- *Not reproduced*: a `$alpha` a proxy takes below one makes the engine blend a material that is not translucent. No shipped
-  model material outside `shadertest` that does so was checked.
+- A material translucent by its own `$alpha` alone is therefore opaque on such a draw, and writes depth.
+- **A `Sine` proxy writes whatever it names now**, one component or all (`CResultProxy::SetFloatResult`,
+  functionproxy.cpp:141-160), and `$color` times `$color2` stays the product: only `$alpha` and a whole `$color` were
+  written, and the latter dropped `$color2`. `props_badlands/beam` and `props_soho/sign002_skin2` pulse by component.
+- *Not reproduced*: a `$alpha` a proxy takes below one makes the engine blend a material that is not translucent (the probe
+  lists the 17 that a `Sine` drives); and `StatTrakIllum`, which writes `$color` on 27 StatTrak materials, is not ported.
 
 ## B973 — an entity that fades popped instead (2026-12-22) — FIXED (branch `fix/b964-decals-on-entities`)
 
