@@ -579,6 +579,52 @@ public sealed class ParticleFunctionConformanceTests
     }
 
     /// <summary>A system that makes one particle at once.</summary>
+    /// <summary>
+    /// `CParticleCollection::SkipToTime` (`particles.obj`) clears the first-frame flag, so an effect skipped as it is made has no initial
+    /// particles; a burst more than two seconds past its start is owed nothing, and one less is owed all it was (B986).
+    /// </summary>
+    [TestCase(0f, 8, 0.05f)]
+    [TestCase(1f, 5, 1.05f)]
+    [TestCase(3f, 0, 3.05f)]
+    public void SkipToTime_BeforeItsFirstFrame_HasNoFirstFrame(float to, int particles, float age)
+    {
+        ParticleEffect effect = new(new ParticleSystem(
+            "test", [Fn("emit_instantaneously", ("num_to_emit", Of(5d)))], [], [], [], [], Stated(("initial_particles", Of(3d)))));
+
+        effect.SkipToTime(to);
+        effect.Step(ParticleControlPoint.Unset, 0.05f);
+
+        effect.Particles.Count.ShouldBe(particles);
+        effect.Particles.Age.ShouldBe(age, 1e-5f);
+    }
+
+    /// <summary>The longest life among a system's particles and its children's, a child not supplied left out.</summary>
+    [Test]
+    public void LongestParticle_AChildThatOutlivesItsParent_IsTheChilds()
+    {
+        static ParticleFunction[] Living(double seconds) => [Fn("Lifetime Random", ("lifetime_min", Of(0.2d)), ("lifetime_max", Of(seconds)))];
+        ParticleSystem kid = Declaring(Living(27d), [Fn("Lifespan Decay")]);
+        ParticleSystem parent = Declaring(Living(3d), [Fn("Lifespan Decay")]) with { Children = [new ParticleChild("kid", 0f)] };
+
+        (ParticleEffect.LongestParticle(parent, new Dictionary<string, ParticleSystem>(StringComparer.Ordinal) { ["kid"] = kid }),
+            ParticleEffect.LongestParticle(parent, null)).ShouldBe((27d, 3d));
+    }
+
+    /// <summary>A child is skipped to the time less its delay, and one that would still wait is left waiting.</summary>
+    [TestCase(3f, 2f)]
+    [TestCase(0.25f, -0.75f)]
+    public void SkipToTime_AChildWithADelay_IsThatMuchBehind(float to, float age)
+    {
+        ParticleSystem kid = new("kid", [], [], [], [], [], Stated());
+        ParticleEffect effect = new(
+            new ParticleSystem("test", [], [], [], [], [new ParticleChild("kid", 1f)], Stated()),
+            new Dictionary<string, ParticleSystem>(StringComparer.OrdinalIgnoreCase) { ["kid"] = kid });
+
+        effect.SkipToTime(to);
+
+        effect.Children[0].Particles.Age.ShouldBe(age, 1e-5f);
+    }
+
     private static ParticleSystem Declaring(IReadOnlyList<ParticleFunction>? initializers = null, IReadOnlyList<ParticleFunction>? operators = null) =>
         new("test", [Fn("emit_instantaneously", ("num_to_emit", Of(1d)))], initializers ?? [], operators ?? [], [], [], Stated());
 

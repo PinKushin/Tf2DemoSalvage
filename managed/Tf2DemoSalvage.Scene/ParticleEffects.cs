@@ -813,6 +813,11 @@ public sealed class ParticleEffects
             SetPoints(running.Effect, burst.Points);
             running.Effect.MarkedViewModel = burst.ViewModel;
 
+            if (rebuild && burst.Standing)
+            {
+                running = Stood(running, burst, wanted, noDraw, seconds, now: burst.Tick > previousShown && !seeked, others);
+            }
+
             BurstSlot slot = NextSlot(each);
 
             slot.Running = running;
@@ -870,6 +875,37 @@ public sealed class ParticleEffects
         FadeUnoffered(now, seconds, seeked);
         Retire();
         Alive += _bursts.Count;
+    }
+
+    /// <summary>A map's own effect, moved on as `C_ParticleSystem::ClientThink` moves it (`c_particle_system.cpp:157-172`, B986).</summary>
+    /// <remarks>
+    /// Its points set, then `SkipToTime`: the sleep time was set as it was made, on a clock that then moved.
+    ///
+    /// **Met later than it was made, one that never ends is as a client has it that came to the server a while ago**, which is this same
+    /// skip to how long it had run by then: a map holds hundreds from its start, and a landing would replay each from there. The while is
+    /// its longest particle's life, so everything it shows was born since, or its no-draw time if that is longer. What playing through
+    /// shows differs in the draw of each particle alone.
+    /// </remarks>
+    private RunningBurst Stood(
+        RunningBurst made, in ParticleBurst burst, double wanted, double noDraw, float seconds, bool now, IReadOnlyDictionary<string, ParticleSystem>? others)
+    {
+        double late = 0d;
+
+        if (!now && burst.StopTick is null && double.IsPositiveInfinity(LifeOf(burst.Definition, others)))
+        {
+            double longest = ParticleEffect.LongestParticle(burst.Definition, others, Sheets) / seconds;
+
+            late = Math.Max(0d, wanted - (double.IsPositiveInfinity(longest) ? noDraw : Math.Max(noDraw, longest)));
+        }
+
+        made.Effect.SetControlPoint(0, burst.At);
+        made.Effect.SkipToTime(burst.Skip + (float)(late * seconds));
+
+        return made with
+        {
+            SimulatedTo = late,
+            NextSleep = now ? noDraw - (burst.Skip / seconds) : CurAge(Clock, made.Tick, late) + noDraw,
+        };
     }
 
     /// <summary>This frame's offers, by reference: the caller's own list or array, or a copy of anything else.</summary>
@@ -2594,6 +2630,12 @@ public readonly record struct ParticleBurst(
     /// </summary>
     /// <remarks>*Interpolated:* a replay's earlier ticks take these as they are now; <see cref="History"/> carries only 0 and 1.</remarks>
     public IReadOnlyList<(int Point, ParticleControlPoint At)>? Points { get; init; }
+
+    /// <summary>Whether a map's `info_particle_system` made it, which moves it on by <see cref="Skip"/> as it does (B986).</summary>
+    public bool Standing { get; init; }
+
+    /// <summary>How many seconds its maker's `SkipToTime` moves it on; 0 for none.</summary>
+    public float Skip { get; init; }
 
     /// <summary>
     /// Whether its creator marked it a view-model effect — <c>SetIsViewModelEffect( true )</c> and

@@ -996,6 +996,9 @@ public sealed class ClientEntity
     /// <summary>A `C_WeaponMedigun`'s sound half, set on creation; null for every other class.</summary>
     public ClientMedigun? Medigun { get; internal set; }
 
+    /// <summary>What a `C_ParticleSystem` starts and stops, set on creation; null for every other class (B986).</summary>
+    public ClientParticleSystem? ParticleSystem { get; internal set; }
+
     /// <summary>`C_BaseFlex::m_SceneEvents`: each scene event started on this actor, by scene and event.</summary>
     internal List<(ClientScene Scene, int Event)> SceneEvents { get; } = [];
 
@@ -1169,6 +1172,9 @@ public sealed class ClientEntity
     /// looping chain ends.
     /// </summary>
     public (float X, float Y, float Z) AbsOrigin => AbsOriginWithin(MaximumParents);
+
+    /// <summary>`GetAbsAngles()`, as <see cref="EntityToWorld"/> answers it.</summary>
+    public (float Pitch, float Yaw, float Roll) AbsAngles => EntityToWorld(stackalloc float[ValveMatrix.Length]);
 
     private (float X, float Y, float Z) AbsOriginWithin(int parents)
     {

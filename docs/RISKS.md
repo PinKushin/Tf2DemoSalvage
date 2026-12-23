@@ -50699,6 +50699,27 @@ All *read* from the SDK.
   had moved was asked of the sum of their origins, which stands still. *Interpolated:* the
   `SURF_NODRAW` face, from no pass drawing one. *Not looked at.*
 
+## B986 — no effect a map places itself was ever drawn (2026-12-23) — OPEN
+
+**Found by the picture B984 asked for**: the cart's explosion at the end of Upward (`demostf-pl_upward_f12-1491354.dem`, tick 45217, entity
+470) drew nothing, with every function it uses built. `info_particle_system` is `C_ParticleSystem` (`c_particle_system.cpp`), whose table
+inherits nothing, and nothing here read it: an ignored test said so and no entry did. In the maps TF2 ships, 0 to 467 a map: 411 start
+active on `cp_cowerhouse`, 27 on `cp_gullywash_final1` (its waterfalls, its gutters, the smoke in its sky), 5 on `cp_granary`, 2 that wait on
+`pl_upward`.
+
+**Built** (branch `fix/b984-particle-functions`): `ClientParticleSystem`, the class branch by branch, and `CParticleCollection::SkipToTime`
+(`ParticleEffect.SkipToTime`), which it calls on one whose start is past. Its effect is one the client created on an entity (B963), so its
+stop, its deletion and its owner are that path's. Weather goes by `tf_particles_disable_weather`.
+
+**A landing does not replay one that never ends from where it was made**: it is as a client has it that came its longest particle's life
+earlier (`ParticleEffects.Stood`), the engine's own call for exactly that. Gullywash's 27 cost 86 ms at a landing, most of it the sky's smoke.
+
+**Observed against TF2** from the same cameras (the tf2 MCP, a listen server, 2026-12-23): the cart's explosion, its black hexagons and green
+trails with it; the waterfall's splash; the smoke over the roofs, from the same stack the same way. TF2's smoke came in clumps, some thrown
+far: *interpolated*, its frames longer than a tenth of a second while it was moved and photographed, which `Simulate`'s sub-steps multiply.
+
+*Not built*: the control points' parents (`m_iControlPointParents`), read by one function that one shipped system uses.
+
 ## B985 — an unset particle control point has axes after all: it faces +Y (2026-12-23) — FIXED (branch `fix/b984-particle-functions`)
 
 **B496 read half of the constructor.** `??0CParticleCollection` (`particles.obj`) loops the 64 points storing `vec3_origin` into every

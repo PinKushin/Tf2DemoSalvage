@@ -81,28 +81,6 @@ public sealed class UnimplementedEntityConformanceTests
     }
 
     [Test]
-    public void Entities_AParticleSystem_NamesAnEffectByIndex()
-    {
-        // C_ParticleSystem (c_particle_system.cpp:20) networks m_iEffectIndex — an index into the
-        // particle manifest — plus a start flag and control points. So the demo says WHICH effect
-        // and WHERE, and the definition lives in the game's particle files.
-        //
-        // Unimplemented, every explosion, muzzle flash, jarate cloud and übercharge glow is absent.
-        // Combined with temp entities being unhandled, a demo of a fight currently shows movement
-        // and nothing else.
-        //
-        // Worth separating from temp entities in the record: those are one-shot engine effects, this
-        // is a persistent entity with its own lifetime, and implementing one gains nothing from the
-        // other.
-        SourceFiles("src/game/client", "c_particle_system.cpp").ShouldNotBeEmpty();
-
-        Assert.Ignore(
-            "particle systems are not implemented. C_ParticleSystem networks m_iEffectIndex and " +
-            "control points, so the demo says which effect and where — the definitions are in the " +
-            "game's particle files.");
-    }
-
-    [Test]
     public void Entities_AProjectedTexture_IsADynamicLightWithAFrustum()
     {
         // c_env_projectedtexture.cpp. A projected texture is a spotlight with a real frustum and,

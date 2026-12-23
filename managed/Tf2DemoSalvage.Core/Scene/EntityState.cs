@@ -2655,7 +2655,8 @@ public sealed partial class EntityState
     /// the corpus from the 2007 build onward.
     /// </remarks>
     public int? ParentAttachment() =>
-        (Integer($"{BaseEntityTable}.m_iParentAttachment") ?? Integer($"{RopeTable}.m_iParentAttachment"))
+        (Integer($"{BaseEntityTable}.m_iParentAttachment") ?? Integer($"{RopeTable}.m_iParentAttachment") ??
+            Integer("DT_ParticleSystem.m_iParentAttachment"))
             is { } attachment && attachment > 0
             ? attachment
             : null;

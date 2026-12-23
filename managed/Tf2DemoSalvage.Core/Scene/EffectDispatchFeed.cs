@@ -76,6 +76,15 @@ public readonly record struct SceneEffectDispatch(
     /// <summary>The player whose eyes the view must be in for the client to have made it at all; null for one made whoever watches.</summary>
     public int? InEyesOf { get; init; }
 
+    /// <summary>Whether a map's `C_ParticleSystem` made it (B986).</summary>
+    public bool Standing { get; init; }
+
+    /// <summary>How many seconds that one's `SkipToTime` moves it on as it is made; 0 for none.</summary>
+    public float Skip { get; init; }
+
+    /// <summary>Its further control points, each following an entity's `GetAbsOrigin()` and angles; null for none (B986).</summary>
+    public IReadOnlyList<(int Point, int Entity)>? Points { get; init; }
+
     /// <summary>For one an item's animation event created, the player it is on, whose eyes it is not drawn from either; else null.</summary>
     public int? Bearer { get; init; }
 }
@@ -237,7 +246,7 @@ public sealed class EffectDispatchFeed
         return true;
     }
 
-    /// <summary>`ParticleProp()->Create( name, attachType, attachment )` on an entity.</summary>
+    /// <summary>`ParticleProp()->Create( name, attachType, attachment )` on an entity, with what its maker does to it at once.</summary>
     /// <param name="entity">The entity's index.</param>
     /// <param name="system">The system.</param>
     /// <param name="attach">`ParticleAttachment_t`.</param>
@@ -246,6 +255,8 @@ public sealed class EffectDispatchFeed
     /// <param name="viewModel">What a view model's needs, else null.</param>
     /// <param name="at">`GetAbsOrigin()` and the angles `GetVectors` turns by, where one that does not follow stays.</param>
     /// <param name="bearer">The player an item is on, or null.</param>
+    /// <param name="skip"><see cref="SceneEffectDispatch.Skip"/> for a map's own, which is then <see cref="SceneEffectDispatch.Standing"/>; else null.</param>
+    /// <param name="points"><see cref="SceneEffectDispatch.Points"/>.</param>
     internal void Create(
         int entity,
         string system,
@@ -254,7 +265,9 @@ public sealed class EffectDispatchFeed
         int tick,
         ViewModelEffect? viewModel = null,
         ((float X, float Y, float Z) Origin, (float X, float Y, float Z) Angles) at = default,
-        int? bearer = null)
+        int? bearer = null,
+        float? skip = null,
+        IReadOnlyList<(int Point, int Entity)>? points = null)
     {
         Create(new SceneEffectDispatch(
             tick, -1, at.Origin, default, default, at.Angles, FromEntity, 0f, attachment, -1, 0, attach, -1, entity, 0)
@@ -262,6 +275,9 @@ public sealed class EffectDispatchFeed
             Bearer = bearer,
             System = system,
             OnViewModel = viewModel,
+            Standing = skip is not null,
+            Skip = skip ?? 0f,
+            Points = points,
         });
         Run(entity, created: true, _created.Count - 1, system, tick);
     }

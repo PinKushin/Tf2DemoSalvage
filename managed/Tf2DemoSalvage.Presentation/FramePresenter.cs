@@ -691,6 +691,7 @@ public sealed partial class FramePresenter
                          Host?.MuzzleFlashes,
                          Host?.Dormancy,
                          Overheals: _overheals,
+                         Entities: Host?.Entities,
                          Crits: Host is { } crits ? new CritBoosts(_critGlows, _critLoops, crits.CritBoosts.ChargeCrits) : null)))
             {
                 _sound.Emit(whiz);

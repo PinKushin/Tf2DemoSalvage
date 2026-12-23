@@ -885,6 +885,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // `CWeaponMedigun::ClientThink` (`tf_weapon_medigun.cpp:2274-2349`), at `CLIENT_THINK_ALWAYS` while its
             // `OnDataChanged` keeps it there.
             entity.Medigun?.Think(this);
+
+            // `C_ParticleSystem::ClientThink`, where its `PostDataUpdate` asked for one (`c_particle_system.cpp:119-176`).
+            entity.ParticleSystem?.Think(this, entity, curtime);
         }
     }
 
@@ -1175,6 +1178,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
         // `C_SceneEntity::PostDataUpdate`, after the base (`c_sceneentity.cpp:260-361`).
         entity.Scene?.PostDataUpdate(this, created, ScenePlans, clock.CurTime);
+
+        // `C_ParticleSystem::PostDataUpdate`, after the base (`c_particle_system.cpp:84-114`).
+        entity.ParticleSystem?.PostDataUpdate(this, entity, created);
     }
 
     /// <summary>

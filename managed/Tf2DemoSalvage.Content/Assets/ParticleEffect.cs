@@ -370,6 +370,7 @@ public sealed partial class ParticleEffect
 
         // `Init( pDef, flDelay, seed )` stores `-flDelay` as every one of the collection's times (B564).
         Particles.RewindTo(-delay);
+        _delay = delay;
         _operators = ParticleOperators.All();
         _sheet = sheets?.Invoke(system);
 
@@ -581,6 +582,56 @@ public sealed partial class ParticleEffect
         }
     }
 
+    /// <summary>
+    /// `CParticleCollection::SkipToTime` (`particles.obj`): the clock set to a time, and each emitter's own `SkipToTime` to it.
+    /// </summary>
+    /// <param name="to">The time; one not past the clock changes nothing.</param>
+    /// <remarks>
+    /// <code>
+    /// if to > curtime:  UpdatePrevControlPoints( to − curtime );  clear the first-frame flag;  curtime = to
+    ///     each emitter: SkipToTime( to );   each child: SkipToTime( to − its delay )
+    /// </code>
+    /// **So an effect skipped before its first frame never has one**: no initial particles, and no control point set before it. A
+    /// burst more than two seconds past its start is owed nothing; a noise emitter's as <see cref="StartEmission"/> has it.
+    /// </remarks>
+    public void SkipToTime(float to)
+    {
+        if (!(to > Particles.Age))
+        {
+            return;
+        }
+
+        Particles.EndCall(to - Particles.Age);
+        RememberPoints();
+        _previousSet = true;
+        Particles.RewindTo(to);
+
+        foreach (ParticleFunction emitter in System.Emitters)
+        {
+            if (string.Equals(emitter.Function, ContinuousEmitter, StringComparison.Ordinal))
+            {
+                SkipToTime(emitter);
+            }
+            else if (string.Equals(emitter.Function, NoiseEmitter, StringComparison.Ordinal))
+            {
+                _continuous[emitter] = (1f, 0);
+            }
+            else if (string.Equals(emitter.Function, BurstEmitter, StringComparison.Ordinal) &&
+                to > (float)emitter.Number("emission_start_time", 0d) + BurstRefireWindow)
+            {
+                _bursts[emitter] = 0;
+            }
+        }
+
+        foreach (ParticleEffect child in Children)
+        {
+            child.SkipToTime(to - child._delay);
+        }
+    }
+
+    /// <summary>`m_Children[i].m_flDelay`: how long after its parent it starts.</summary>
+    private readonly float _delay;
+
     /// <summary>`C_OP_InstantaneousEmitter::SkipToTime`'s window past the start time, 2.0 (`0x000658a8`).</summary>
     private const float BurstRefireWindow = 2f;
 
@@ -740,6 +791,65 @@ public sealed partial class ParticleEffect
             }
         }
 
+        double life = emitted + LongestLifetime(system, sheets);
+
+        foreach (ParticleChild named in system.Children)
+        {
+            if (others is null || !others.TryGetValue(named.Name, out ParticleSystem? child))
+            {
+                return double.PositiveInfinity;
+            }
+
+            double starts = named.Delay + waited;
+
+            life = Math.Max(life, starts + Lived(child, others, sheets, depth + 1, starts) + SleepAfter(child));
+        }
+
+        return life;
+    }
+
+    /// <summary>The longest any one particle of this definition lives, its children's too: how long until all it shows was born since.</summary>
+    /// <param name="system">The definition.</param>
+    /// <param name="others">Every system that could be a child, by name; null for none.</param>
+    /// <param name="sheets">As <see cref="MaximumLife"/> takes it.</param>
+    /// <returns>Seconds; <see cref="double.PositiveInfinity"/> when it has no bound here.</returns>
+    public static double LongestParticle(
+        ParticleSystem system,
+        IReadOnlyDictionary<string, ParticleSystem>? others,
+        Func<ParticleSystem, IReadOnlyList<SheetSequence>?>? sheets = null)
+    {
+        ArgumentNullException.ThrowIfNull(system);
+
+        return Longest(system, others, sheets, depth: 0);
+    }
+
+    private static double Longest(
+        ParticleSystem system,
+        IReadOnlyDictionary<string, ParticleSystem>? others,
+        Func<ParticleSystem, IReadOnlyList<SheetSequence>?>? sheets,
+        int depth)
+    {
+        if (depth > DeepestChild || !EndsWithItsLifetime(system))
+        {
+            return double.PositiveInfinity;
+        }
+
+        double longest = LongestLifetime(system, sheets);
+
+        foreach (ParticleChild named in system.Children)
+        {
+            if (others?.GetValueOrDefault(named.Name) is { } child)
+            {
+                longest = Math.Max(longest, Longest(child, others, sheets, depth + 1));
+            }
+        }
+
+        return longest;
+    }
+
+    /// <summary>The longest lifetime this definition's own initializers write.</summary>
+    private static double LongestLifetime(ParticleSystem system, Func<ParticleSystem, IReadOnlyList<SheetSequence>?>? sheets)
+    {
         double lifetime = DefaultLifetime;
 
         // **Every lifetime writer ParticleSystems runs, and no other** (review): an initializer the viewer does not run writes
@@ -778,21 +888,7 @@ public sealed partial class ParticleEffect
             }
         }
 
-        double life = emitted + lifetime;
-
-        foreach (ParticleChild named in system.Children)
-        {
-            if (others is null || !others.TryGetValue(named.Name, out ParticleSystem? child))
-            {
-                return double.PositiveInfinity;
-            }
-
-            double starts = named.Delay + waited;
-
-            life = Math.Max(life, starts + Lived(child, others, sheets, depth + 1, starts) + SleepAfter(child));
-        }
-
-        return life;
+        return lifetime;
     }
 
     /// <summary>`PARTICLE_ATTRIBUTE_LIFE_DURATION`, the life's field number (`particles.h:63`), as a remap names it.</summary>
