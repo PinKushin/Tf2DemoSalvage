@@ -79,14 +79,16 @@ public sealed class ParticleFunctionConformanceTests
             ],
             [], [], Stated()));
 
+        // Point 2 is read by nothing.
+        effect.SetControlPoint(2, ParticleControlPoint.Unset with { At = new Vector3(100f, 0f, 0f) });
         effect.SetControlPoint(3, ParticleControlPoint.Unset with { At = new Vector3(8f, 0f, 0f) });
 
-        for (int call = 0; call < 3; call++)
-        {
-            effect.Step(ParticleControlPoint.Unset, 0.05f);
-        }
+        effect.Step(ParticleControlPoint.Unset, 0.05f);
+        effect.Step(ParticleControlPoint.Unset, 0.05f);
+        Vector3 second = effect.ControlPoint(1).At;
+        effect.Step(ParticleControlPoint.Unset, 0.05f);
 
-        effect.ControlPoint(1).At.ShouldBe(new Vector3(4f, 0f, 0f));
+        (second, effect.ControlPoint(1).At).ShouldBe((Vector3.Zero, new Vector3(4f, 0f, 0f)), "the first call's box takes in no point");
     }
 
     /// <summary>`Simulate` +0x52a: with no particle no operator after the emitters runs, so the flock's point stays where it was put.</summary>

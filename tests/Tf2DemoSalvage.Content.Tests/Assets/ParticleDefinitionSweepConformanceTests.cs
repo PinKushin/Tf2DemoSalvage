@@ -158,14 +158,15 @@ public sealed class ParticleDefinitionSweepConformanceTests
 
         new ParticleEffect(all).Step(ParticleControlPoint.Unset, 1f / 66f);
 
-        // Each operator alone, since none runs once another has ended the last particle.
+        // Each operator alone, since none runs once another has ended the last particle; `Movement Basic` is what runs the constraints.
         foreach (ParticleFunction one in Noted(systems.SelectMany(static one => one.Operators)))
         {
-            new ParticleEffect(all with { Emitters = [], Initializers = [], Constraints = [], Operators = [one] })
+            new ParticleEffect(all with { Emitters = [], Initializers = [], Operators = [one] })
                 .Step(ParticleControlPoint.Unset, 1f / 66f);
         }
 
         asked["Alpha Fade Out Random"].Names.ShouldContain("fade out time max", "the control: the operators ran");
+        asked["Constrain distance to control point"].Names.ShouldContain("maximum distance", "the control: the constraints ran");
         asked.SelectMany(static one => one.Value.Names, static (one, name) => (Function: one.Key, Name: name))
             .Where(one => !stated[one.Function].Contains(one.Name))
             .ShouldBeEmpty();
