@@ -106,6 +106,16 @@ public sealed class BulletSolidsConformanceTests
             static (_, _, _) => (0.3f, default, null), static (_, _, _) => null) is not null).ShouldBe(reached);
     }
 
+    /// <remarks>Found by the box it specifies, met by the one it collides by: `ClipRayToBBox` reads `OBBMins`, 30 short of 300.</remarks>
+    [Test]
+    public void First_AnEntityOfSpecifiedBoundsWithNoHitboxes_StopsTheBulletAtItsCollisionBox()
+    {
+        SceneProp boss = Entity();
+        boss = boss with { Collision = boss.Collision!.Value with { Surrounding = ((-100f, -100f, -100f), (100f, 100f, 100f)) } };
+
+        Struck(boss, null).ShouldNotBeNull().Fraction.ShouldBe(0.27f, 0.0001f);
+    }
+
     /// <remarks>`IsPointSized()` (`c_baseentity.cpp:3592-3596`): a rocket is sent with no size, so nothing meets it.</remarks>
     [Test]
     public void Of_AnEntityOfNoSize_IsNotMet() =>

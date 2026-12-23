@@ -238,6 +238,27 @@ public sealed class ClientShotsPlayerConformanceTests
         impact.End.X.ShouldBe(290f, 0.01f);
     }
 
+    /// <remarks>
+    /// `UnlinkFromHierarchy` as the cart goes dormant (`c_baseentity.cpp:2113-2119`): its child has its own offset for a place, and
+    /// the bullet flies on to the man behind. The test above, its cart still sent, is the control.
+    /// </remarks>
+    [Test]
+    public void Receive_AShotWhereADormantCartsRiderWas_StopsOnTheManBehind()
+    {
+        const int Cart = 51;
+        SyntheticEffects.Placed riding = Solid(50f, Blue);
+        Dictionary<string, PropertyValue> child = new(riding.Values, StringComparer.Ordinal) { ["moveparent"] = PropertyValue.FromInt(Cart | (Cart << 11)) };
+
+        Fired(
+            bodies: true,
+            [Shot(150)],
+            [new(100, Cart, new Dictionary<string, PropertyValue>(StringComparer.Ordinal), EntityUpdateType.Leave)],
+            Standing(Shooter, 0f, Red),
+            riding with { Values = child },
+            Solid(250f, Blue, type: 0) with { EntityIndex = Cart },
+            Standing(Other, 500f, Blue)).ShouldHaveSingleItem().Struck.ShouldBe(Other);
+    }
+
     /// <remarks>The nearest of a man and a building, either way about.</remarks>
     [TestCase(200f, 300f, null)]
     [TestCase(300f, 200f, Scout)]

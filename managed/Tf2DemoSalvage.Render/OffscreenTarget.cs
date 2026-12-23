@@ -932,6 +932,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// <param name="indices">The vertex each corner of the runs draws (<see cref="PackedModel.Indices"/>), or none.</param>
     /// <param name="facePlanes">A brush entity's stored face planes, as the upload hands them (B803 review 6), or null.</param>
     /// <param name="glow">The entity's <c>ModelGlowColor</c> multiplier (B903), or null for white.</param>
+    /// <param name="alpha">The entity's `GetFxBlend() / 255` (B973).</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// **The model path is not the world path and the difference has hidden a defect.** Every
@@ -974,7 +975,8 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         string modelPath = "offscreen/posed.mdl",
         ReadOnlyMemory<int> indices = default,
         IReadOnlyList<StoredPlane>? facePlanes = null,
-        (float Red, float Green, float Blue)? glow = null)
+        (float Red, float Green, float Blue)? glow = null,
+        float alpha = 1f)
     {
         ArgumentNullException.ThrowIfNull(vertices);
         ArgumentNullException.ThrowIfNull(batches);
@@ -1072,7 +1074,8 @@ internal sealed unsafe class OffscreenTarget : IDisposable
             _world.DrawModel(
                 _context, Posed, model, _world.ModelBatches(Posed), light, sun, bones: bones?.Count ?? 0, bothSides: bothSides,
                 origin: origin, locals: locals, overrideMaterial: overrideMaterial, bakedColours: bakedColours, cloak: cloak,
-                flex: flex, flexRange: flexRange, eyes: eyes, mouth: mouth, weaponSkin: weaponSkin, glow: glow);
+                flex: flex, flexRange: flexRange, eyes: eyes, mouth: mouth, weaponSkin: weaponSkin, glow: glow,
+                alpha: alpha);
         }
         finally
         {

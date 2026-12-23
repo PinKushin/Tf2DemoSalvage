@@ -203,6 +203,12 @@ public readonly record struct ScenePose
     /// <summary><c>EF_NORECEIVESHADOW</c>: the entity takes no shadow (`c_baseentity.cpp:1583`).</summary>
     public bool NoReceiveShadow { get; init; }
 
+    /// <summary>
+    /// Whether the marks its model took are gone: a corpse `cl_ragdoll_forcefade` has begun to fade
+    /// (`RemoveAllDecals`, `c_tf_player.cpp:1540`).
+    /// </summary>
+    public bool DropsDecals { get; init; }
+
     /// <summary><c>m_nRenderMode</c>, the blend mode; <c>kRenderNormal</c> by default.</summary>
     /// <remarks>
     /// **The default is load-bearing.** `ComputeFxBlend`'s last branch answers 255 for

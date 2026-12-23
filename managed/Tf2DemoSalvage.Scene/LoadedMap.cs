@@ -267,6 +267,7 @@ public sealed class LoadedMap
         ImpactDecals? impactDecals = null;
         BspLightSamples? lightSamples = null;
         HashSet<string> decalMaterials = new(StringComparer.OrdinalIgnoreCase);
+        GameArchives content = game.Archives;
 
         if (precached is not null)
         {
@@ -274,7 +275,13 @@ public sealed class LoadedMap
             // impact groups a bullet can draw from, and the names the decalprecache table carries for decal events.
             using (renderLog.Time("reading the decal system"))
             {
-                impactDecals = ImpactDecals.Load(bytes, game.Archives, game.Surfaces);
+                // The sprays this machine holds, over the game's files; the same archives when it holds none.
+                if (PlayerSprays.Files(precached, content.Read, decalMaterials) is { Count: > 0 } sprays)
+                {
+                    content = content.With(sprays);
+                }
+
+                impactDecals = ImpactDecals.Load(bytes, content, game.Surfaces);
                 lightSamples = BspLightmaps.ReadSamples(bytes);
                 decalMaterials.UnionWith(impactDecals.Drawn());
 
@@ -324,7 +331,7 @@ public sealed class LoadedMap
                 // Loading during playback would grow that table and force a re-upload mid-match.
                 assets = MapAssets.Load(
                     bytes,
-                    game.Archives,
+                    content,
                     textureQuality,
                     // The tables are the pre-read's (D283 group G 3c).
                     DemoModels.Needed(precached, items, game),

@@ -167,6 +167,57 @@ public sealed class RagdollFadeConformanceTests
             .ShouldBeFalse("a new corpse in a reused slot starts its own timer");
     }
 
+    /// <remarks>
+    /// `cl_ragdoll_forcefade` (`c_tf_player.cpp:1510-1545`): seen once it is fading, whole that frame, and then 600 of 255 go a
+    /// second, truncated each frame, seen or not and whatever the convar says after; at nothing it is gone.
+    /// </remarks>
+    [Test]
+    public void Gone_AForcedCorpseSeenOnce_FadesOutAtSixHundredASecond()
+    {
+        RagdollFade fade = OneSecondPerTick();
+        fade.Forced = true;
+
+        fade.Gone(Corpse, seconds: 100d, visible: false).ShouldBeFalse("new, and not drawn yet");
+        fade.AlphaOf(Corpse).ShouldBeNull();
+        fade.Gone(Corpse, seconds: 100.02d, visible: true).ShouldBeFalse();
+        fade.AlphaOf(Corpse).ShouldBe((byte)255);
+        fade.Forced = false;
+        fade.Gone(Corpse, seconds: 100.12d, visible: false).ShouldBeFalse();
+        fade.AlphaOf(Corpse).ShouldBe((byte)195);
+        fade.Gone(Corpse, seconds: 100.12d, visible: false).ShouldBeFalse();
+        fade.AlphaOf(Corpse).ShouldBe((byte)195, "no time passed");
+        fade.Gone(Corpse, seconds: 100.5d, visible: true).ShouldBeTrue();
+        fade.Gone(Corpse, seconds: 100.6d, visible: true).ShouldBeTrue();
+    }
+
+    /// <remarks>`gpGlobals->frametime` steps it, not `curtime`, which a slammed clock moves on its own.</remarks>
+    [Test]
+    public void Gone_AForcedFade_CountsByTheFrameClock()
+    {
+        RagdollFade fade = OneSecondPerTick();
+        fade.Forced = true;
+
+        fade.Gone(Corpse, seconds: 100d, visible: true, frameSeconds: 50d).ShouldBeFalse();
+        fade.Gone(Corpse, seconds: 130d, visible: true, frameSeconds: 50.1d).ShouldBeFalse();
+
+        fade.AlphaOf(Corpse).ShouldBe((byte)195);
+    }
+
+    /// <remarks>
+    /// `StartFadeOut` sets no death time under the convar (`:1624-1631`), so it stays the constructor's −1 and a corpse out of
+    /// view goes at once: ours the frame after its first, and one a seek finds already old, never drawn at all (D270).
+    /// </remarks>
+    [Test]
+    public void Gone_AForcedCorpseOutOfView_IsTrueAtOnce()
+    {
+        RagdollFade fade = OneSecondPerTick();
+        fade.Forced = true;
+
+        fade.Gone(Corpse, seconds: 100d, visible: false).ShouldBeFalse();
+        fade.Gone(Corpse, seconds: 100.02d, visible: false).ShouldBeTrue();
+        fade.Gone(Corpse with { Serial = 2 }, seconds: 100.5d, visible: false).ShouldBeTrue("older than a whole fade when first asked of");
+    }
+
     /// <summary>A fade whose ticks are seconds, so every prediction below is plain arithmetic.</summary>
     /// <remarks>
     /// **One second per tick is not a real server rate and that is the point.** A TF2 server runs 66

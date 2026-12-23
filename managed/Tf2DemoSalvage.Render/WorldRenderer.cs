@@ -2290,9 +2290,15 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // (lightmappedgeneric_dx9_helper.cpp:907-918): only a fully opaque draw writes the factor. A modulating
             // material reaches the height fog since B637 and keeps its scale exemption through ToneMapScale.
             bool writesWaterFog = heightFog.x > 0.5f && Fogs(tintControl.z) && heightFog.z > 0.5f;
+
+            // **The base's alpha is no coverage where the material uses it as a mask** (B973): the output is then
+            // g_DiffuseModulation.a alone — self-illumination, $blendtintbybasealpha, $basealphaenvmapmask
+            // (vertexlit_and_unlit_generic_ps2x.fxc:374-378) and $basemapalphaphongmask (skin_ps20b.fxc:370-374).
+            bool alphaIsMask = bump.z > 0.5f || tintControl.x > 0.5f || phongControl.w > 0.5f ||
+                (envmapControl.y > 0.5f && envmapControl.y < 1.5f);
             float4 result = float4(
                 ViewFog(lit, input.wpos, tintControl.z, tintControl.w),
-                writesWaterFog ? WaterFogAlpha(input.wpos) : albedo.a);
+                writesWaterFog ? WaterFogAlpha(input.wpos) : alphaIsMask ? modulation.a : albedo.a);
 
             // **A modulating material works in GAMMA values from sample to blend, on every path** (B641). Valve's
             // DecalModulate and Modulate read their texture and write the target with sRGB off
@@ -7080,9 +7086,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // DecalRenderStateConformanceTests.
         bool marks = _decalMaterials.Contains(materialIndex);
 
+        // `IsAlphaModulating()` makes any of them BT_BLEND (BaseVSShader.cpp, EvaluateBlendRequirements), B973.
         bool blends = Blends(
             marks,
-            _translucent.Contains(materialIndex),
+            _translucent.Contains(materialIndex) || alpha < 1f,
             _additive.Contains(materialIndex),
             _modulate.ContainsKey(materialIndex));
 
@@ -9148,6 +9155,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <param name="eyes">Each eyeball's material values, by <see cref="WorldBatch.Eyeball"/>, or null (B725).</param>
     /// <param name="mouth">The teeth's <c>$forward</c> and <c>$illumfactor</c>, or null for the material's own (B725).</param>
     /// <param name="weaponSkin">The entity's war paint, which a <c>WeaponSkin</c> material binds as its base, or null (B754).</param>
+    /// <param name="alpha">`render->SetBlend`'s: the entity's `GetFxBlend() / 255` (B973).</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// **One matrix and one draw per entity, which is the engine's shape.** The vertices were
@@ -9185,7 +9193,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         FlexSlots? flexRange = null,
         IReadOnlyList<EyeShading>? eyes = null,
         MouthShading? mouth = null,
-        WeaponSkin? weaponSkin = null)
+        WeaponSkin? weaponSkin = null,
+        float alpha = 1f)
     {
         SubmitSpans.Restart();
         ArgumentNullException.ThrowIfNull(matrix);
@@ -9373,6 +9382,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // through. The classification is already done, at upload, for the map's textures — a
             // model's materials live in the same table, so it is the same lookup.
             bool wantsBlending = _additive.Contains(material) ||
+                alpha < 1f ||
                 _translucent.Contains(material) ||
                 _modulate.ContainsKey(material);
 
@@ -9469,8 +9479,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             {
                 blending = _addBlend;
             }
-            else if (_translucent.Contains(material))
+            else if (alpha < 1f || _translucent.Contains(material))
             {
+                // `render->SetBlend( GetFxBlend() / 255 )`: an entity fading makes every material of its `IsAlphaModulating()`,
+                // and that is BT_BLEND (`EvaluateBlendRequirements`, BaseVSShader.cpp), B973.
                 blending = _alphaBlend;
             }
 
@@ -9672,7 +9684,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // A model's own batches carry their category too — `Prop`, or `Missing` where the
             // material did not resolve. A brush entity adds its class colour on top (B219).
             SubmitSpans.Lap(SubmitSpan.BatchState);
-            SetMaterial(context, material, batch.Category, tint, paint, burn, urine, glow: glow);
+            SetMaterial(context, material, batch.Category, tint, paint, burn, urine, alpha, glow);
 
             // **The frame after the chain has run, because the chain is what writes `$frame`** (B343; B788 review 3: read
             // before it, the frame was the previous draw's). The frame of the material DRAWN — a skin's swap, a forced one or

@@ -94,6 +94,8 @@ internal static class SyntheticEffects
         [
             Vector("m_vecOrigin"), Vector("m_vecStart"), Int("m_nEntity"), Int("m_nHitbox"), Int("m_nIndex"),
         ])),
+        (DecalFeed.PlayerClassName, new SendTable("DT_TEPlayerDecal", NeedsDecoder: true,
+            [Vector("m_vecOrigin"), Int("m_nEntity"), Int("m_nPlayer")])),
     ];
 
     /// <summary>A brush door, drawn with the map's model <c>*1</c>: the `modelprecache` a demo with one of these carries, at index 1.</summary>
@@ -333,6 +335,14 @@ internal static class SyntheticEffects
     public static byte[] PointOfViewDemo(IReadOnlyList<Placed> entities, IReadOnlyList<Change> changes, params Effect[] effects) =>
         Built(entities, [], [], [], changes, sourceTv: false, effects);
 
+    /// <summary>A demo of these entities and effects with a `userinfo` table: each slot's `player_info_t`, from slot 0.</summary>
+    /// <param name="entities">Each entity's slot, class and properties.</param>
+    /// <param name="roster">Each slot's record.</param>
+    /// <param name="effects">The temp entities, each at its tick.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] DemoWithRoster(IReadOnlyList<Placed> entities, IReadOnlyList<byte[]> roster, params Effect[] effects) =>
+        Built(entities, [string.Empty, "Impact"], [], [], [], sourceTv: true, effects, roster);
+
     private static byte[] Built(
         IReadOnlyList<Placed> entities,
         IReadOnlyList<string> effectNames,
@@ -340,7 +350,8 @@ internal static class SyntheticEffects
         IReadOnlyList<string> lightStyles,
         IReadOnlyList<Change> changes,
         bool sourceTv,
-        Effect[] effects)
+        Effect[] effects,
+        IReadOnlyList<byte[]>? roster = null)
     {
         ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(effectNames);
@@ -369,6 +380,14 @@ internal static class SyntheticEffects
         if (entities.Any(static entity => entity.ClassName is DoorClass or SolidClass))
         {
             signon.Add(SyntheticDemo.StringTable("modelprecache", [string.Empty, "*1", "models/solid.mdl", "models/other.mdl"], maxEntries: 64));
+        }
+
+        if (roster is not null)
+        {
+            signon.Add(SyntheticDemo.StringTable(
+                RosterBuilder.TableName,
+                [.. roster.Select((record, index) => (index.ToString(System.Globalization.CultureInfo.InvariantCulture), (IReadOnlyList<byte>)record))],
+                maxEntries: 64));
         }
 
         if (lightStyles.Count > 0)

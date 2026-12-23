@@ -50637,7 +50637,7 @@ Found by Fable's review of group G. Both are D270 divergences of the HUD only, e
 The same review found a held seek that a HUD reset replaced leaving the corpses held for the session; that one is fixed
 (`HudPreRollBefore_WhileASeekIsHeld_LandsWithTheCorpsesAsTheyWere`).
 
-## B964 — impacts leave no decal on buildings and other entities, and none ricochet off an übercharge (2026-12-21) — OPEN
+## B964 — impacts leave no decal on buildings and other entities, and none ricochet off an übercharge (2026-12-21) — FIXED (branch `fix/b964-decals-on-entities`)
 
 Found moving decals onto the demo player (group G, finding 118). None is a regression: the old replay had none of them.
 All *read* from the SDK.
@@ -50663,12 +50663,45 @@ All *read* from the SDK.
     decal, the material's effect and the impact sound. Ours gives all three to the wall behind.
 - **BUILT 2026-12-22: a decal event on an entity or a static prop** (`TE_Decal`, c_te_decal.cpp:119-147) is cast down its own
   ray with no trace first.
-- **A player's spray is dropped** (`C_TEPlayerDecal`, c_te_playerdecal.cpp:137-260). Its picture is no part of a demo: the
-  client draws `materials/temp/<crc>.vtf`, copied from `download/user_custom`, by `player_info_t.customFiles[0]`, and
-  nothing without that file. So one can show only where the watcher's own TF2 has downloaded it.
+- **BUILT 2026-12-22: a player's spray** (`C_TEPlayerDecal`, c_te_playerdecal.cpp:137-260; `PlayerSprays`,
+  `WorldDecals.Spray`). Its picture is no part of a demo: the client draws `materials/temp/<crc>.vtf`, copied from
+  `download/user_custom`, by `player_info_t.customFiles[0]`, and nothing without that file. So one shows only where the
+  watcher's own TF2 has downloaded it, which is what the owner asked of sprays on 2026-09-22 (above, "Sprays are CLOSED").
+  engine.dll, September build, disassembled: `R_PlayerDecalShoot` (`0x18011d320`) takes the player's other sprays away and
+  shoots with the flag `0x1000`; `0x1800bd1c0` brings one down to 64 units by whole steps of 64 texels; neither the overlap
+  test (`0x180116b90`) nor the pool's ring (`0x1801168b0`) pushes one out. `cl_spraydisable` is honored. **Observed** on
+  `demostf-pass_coastal_rc8-1491292` at tick 8700, a real spray event with another picture put in its place: on the wall, lit
+  by its lightmap (texture 192 red, drawn 117, the wall beside it dark). The `sprays` probe lists a demo's. *Not looked at:* one
+  with several frames, which `AnimatedTexture` plays at 5 a second.
 - **BUILT 2026-12-22: an invulnerable player throws a `Ricochet`** where a bullet would have marked him
   (`C_TFPlayer::AddDecal`, c_tf_player.cpp:7883-7927), and it and `CTEArmorRicochet` now sound. Tested, not looked at.
-- **A corpse fading under `cl_ragdoll_forcefade` drops its decals** (c_tf_player.cpp:1540). Not ported; the default is off.
+- **BUILT 2026-12-22: `cl_ragdoll_forcefade`** (c_tf_player.cpp:1510-1545, :1624-1631; `RagdollFade.Forced`), off as shipped: a
+  corpse seen once drops its decals and loses 600 of 255 alpha a second, what it wears staying whole till it is gone; one out
+  of view goes at once. **Observed** on cp_process_f12, the medic who dies at tick 17063: fading at 17078 and 17084, gone at
+  17092, whole without the setting. *Interpolated:* a new corpse is given the one frame it takes to learn whether it is in
+  view, as every corpse here is (B385), so an unseen one is gone a frame late.
+
+## B975 — `cl_ragdoll_fade_time` is a constant, not the watcher's setting (2026-12-22) — OPEN
+
+Found building `cl_ragdoll_forcefade`. TF2 reads it for how long a corpse lasts (c_tf_player.cpp:869, :1537, :1544) and to
+allow a decapitation or a smashed head at all, above 5 (:1300-1316). `RagdollFade.NeverSeenSeconds` is its default of 15,
+so a config that sets it, as many do, is not followed. The corpses simulated ahead (`RecordedCorpses`) read the same constant.
+
+## B974 — a model's own color is not drawn (2026-12-22) — OPEN
+
+Found with B973. `DrawTranslucentRenderable` and its opaque twin call `render->SetColorModulation( pEnt->GetColorModulation )`
+(viewrender.cpp:4344-4346), so an entity's `m_clrRender` red, green and blue tint its model. `ScenePose.RenderColor` is
+decoded and read by sprites, beams and trails only. *Not measured*: which entities of a real demo carry a color.
+
+## B973 — an entity that fades popped instead (2026-12-22) — FIXED (branch `fix/b964-decals-on-entities`)
+
+Found looking at B964's corpse fade: its shadow faded and its body stayed whole. `ComputeFxBlend`'s answer reached the
+instance and chose its render list (B221), and nothing handed it to the draw, so gibs, shells, props past their fade
+distance and every entity sent with an alpha were drawn solid until they were gone. The draw now takes it as the engine's
+`SetBlend` (viewrender.cpp:4327-4342): `IsAlphaModulating()` makes each material `BT_BLEND` with no depth write, and the
+output alpha is the modulation's times the base's, or the modulation's alone where the base's alpha is a mask
+(vertexlit_and_unlit_generic_ps2x.fxc:374-378, skin_ps20b.fxc:368-374). That last rule holds for every draw of the shader, a
+translucent material with `$selfillum` among them. **Observed**: the corpse above. *Not looked at*: a prop at its fade distance.
 
 ## B972 — a player of another size was drawn at the usual one (2026-12-22) — FIXED (branch `fix/b964-decals-on-entities`)
 

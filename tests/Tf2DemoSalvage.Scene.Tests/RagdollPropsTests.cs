@@ -169,6 +169,31 @@ public sealed class RagdollPropsTests
     }
 
     /// <remarks>
+    /// A forced fade takes the body's decals as it begins and its alpha from the frame after, under `kRenderTransAlpha`; what it
+    /// wears stays whole until `EndFadeOut` destroys it (`c_tf_player.cpp:1510-1545`).
+    /// </remarks>
+    [Test]
+    public void Fill_AForcedFade_DropsTheBodysDecalsThenFadesTheBodyAlone()
+    {
+        RagdollFade fade = new(0.01f) { Forced = true };
+        HashSet<int> seen = [RagdollProps.FirstCorpseEntityIndex];
+        SceneRagdoll dressed = Corpse(SceneTeams.Red) with { Worn = [new SceneWornItem("models/hat.mdl", 1)] };
+
+        (byte, int, bool) Body(double tick, IReadOnlySet<int>? visible)
+        {
+            List<SceneProp> scene = [];
+            RagdollProps.Fill([dressed], tick, Classes, scene, fade, visible, intervalPerTick: 0.01f).ShouldBe(2);
+            (scene[1].Pose.RenderAlpha, scene[1].Pose.RenderMode).ShouldBe(((byte)255, RenderModes.Normal), "the hat");
+            return (scene[0].Pose.RenderAlpha, scene[0].Pose.RenderMode, scene[0].Pose.DropsDecals);
+        }
+
+        Body(100d, null).ShouldBe(((byte)255, RenderModes.Normal, false), "the control: not seen yet");
+        Body(100d, seen).ShouldBe(((byte)255, RenderModes.Normal, true));
+        Body(110d, seen).ShouldBe(((byte)195, RenderModes.TransAlpha, true));
+        RagdollProps.Fill([dressed], 150d, Classes, [], fade, seen, intervalPerTick: 0.01f).ShouldBe(0);
+    }
+
+    /// <remarks>
     /// **No corpse may draw under an index the demo can also use** (B318). `EntityModelSet` keys
     /// its pose, its skinning buffers and its visible set by entity index, and sharing one with a
     /// networked entity crashed the viewer on the first frame a corpse came into view — through two

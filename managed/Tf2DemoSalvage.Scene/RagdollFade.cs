@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 using Tf2DemoSalvage.Core.Scene;
@@ -73,6 +74,21 @@ public sealed class RagdollFade(float intervalPerTick)
     /// </remarks>
     public float IntervalPerTick => intervalPerTick;
 
+    /// <summary>`iFadeSpeed` (`c_tf_player.cpp:1516`): the alpha a forced fade takes off a second.</summary>
+    private const float ForcedPerSecond = 600f;
+
+    /// <summary>
+    /// `cl_ragdoll_forcefade`, off as shipped: a corpse drops its decals and fades out as soon as it is seen
+    /// (`c_tf_player.cpp:1510-1545`).
+    /// </summary>
+    public bool Forced { get; set; }
+
+    /// <summary>`GetRenderColor().a` of a corpse a forced fade has begun on; null for any other.</summary>
+    /// <param name="corpse">The corpse, already asked of <see cref="Gone"/> this frame.</param>
+    /// <returns>Its alpha.</returns>
+    public byte? AlphaOf(SceneRagdoll corpse) =>
+        _fading.TryGetValue((corpse.EntityIndex, corpse.Serial), out (int Alpha, double At) fading) ? (byte)fading.Alpha : null;
+
     /// <summary>Whether this corpse has expired and must not be drawn.</summary>
     /// <param name="corpse">The corpse.</param>
     /// <param name="seconds">Playback time now.</param>
@@ -89,13 +105,42 @@ public sealed class RagdollFade(float intervalPerTick)
     /// across a spot where somebody had died. Only <see cref="Rewound"/> brings one back, and only
     /// because this project can seek where the client could not (D131).
     /// </remarks>
-    public bool Gone(SceneRagdoll corpse, double seconds, bool visible, double? createdSeconds = null)
+    /// <param name="frameSeconds">
+    /// The clock `gpGlobals->frametime` steps, which a forced fade counts by; null for <paramref name="seconds"/>.
+    /// </param>
+    public bool Gone(SceneRagdoll corpse, double seconds, bool visible, double? createdSeconds = null, double? frameSeconds = null)
     {
         (int, int) key = (corpse.EntityIndex, corpse.Serial);
+        double frame = frameSeconds ?? seconds;
 
         if (_expired.Contains(key))
         {
             return true;
+        }
+
+        // `if ( m_bFadingOut == true )`, before it asks whether it is seen, and whatever the convar says by now.
+        if (_fading.TryGetValue(key, out (int Alpha, double At) fading))
+        {
+            int alpha = Math.Max((int)(fading.Alpha - (ForcedPerSecond * (float)(frame - fading.At))), 0);
+            _fading[key] = (alpha, frame);
+
+            return alpha == 0 && _expired.Add(key);
+        }
+
+        if (Forced && visible)
+        {
+            _fading[key] = (byte.MaxValue, frame);
+            return false;
+        }
+
+        // `StartFadeOut` sets no time under the convar, so `m_fDeathTime` is still the constructor's −1 and one out of view goes
+        // at its first think. **Whether a new one is in view is known only once it has been drawn** (B385), so it is given that
+        // one frame, unless it is old enough to have faded had it been seen: a seek must not bring back what playing to there
+        // had taken (D270).
+        if (Forced && !_deathTimes.ContainsKey(key))
+        {
+            double created = createdSeconds ?? (corpse.FirstTick * intervalPerTick);
+            _deathTimes[key] = seconds - created > byte.MaxValue / ForcedPerSecond ? double.NegativeInfinity : seconds;
         }
 
         // **`StartFadeOut( cl_ragdoll_fade_time.GetFloat() )` at the end of `CreateTFRagdoll`, so
@@ -142,6 +187,7 @@ public sealed class RagdollFade(float intervalPerTick)
     {
         _deathTimes.Clear();
         _expired.Clear();
+        _fading.Clear();
     }
 
     /// <summary>
@@ -155,4 +201,7 @@ public sealed class RagdollFade(float intervalPerTick)
     private readonly Dictionary<(int Index, int Serial), double> _deathTimes = [];
 
     private readonly HashSet<(int Index, int Serial)> _expired = [];
+
+    /// <summary>`m_bFadingOut` and the alpha it has fallen to, with the frame clock it was last stepped at.</summary>
+    private readonly Dictionary<(int Index, int Serial), (int Alpha, double At)> _fading = [];
 }

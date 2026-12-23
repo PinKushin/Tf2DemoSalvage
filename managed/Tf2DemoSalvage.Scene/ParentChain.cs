@@ -145,7 +145,9 @@ public static class ParentChain
         // `GetRenderAngles` is the parent's pose angles: a player prop's are `m_angRender` (`PlayerProps`).
         Vector3 offset = AimEntOffset(prop, parent, above);
 
-        return above with { X = above.X + offset.X, Y = above.Y + offset.Y, Z = above.Z + offset.Z };
+        // Its own scale: a bone the merge does not write is scaled by the item's `GetModelScale()` (`c_baseanimating.cpp:1653-1668`),
+        // never by a giant wearer's (B972).
+        return above with { X = above.X + offset.X, Y = above.Y + offset.Y, Z = above.Z + offset.Z, Scale = prop.Pose.Scale };
     }
 
     /// <summary>How far a bone-merged entity's origin sits from its parent's: <see cref="AimEntOrigin"/>'s, in world space.</summary>

@@ -61,6 +61,12 @@ public static class BulletSolids
     /// <summary>`SOLID_VPHYSICS`.</summary>
     private const int Vphysics = 6;
 
+    /// <summary>Whether a trace that struck an entity's hitboxes is its vcollide's to place, `SOLID_VPHYSICS` with no ray test of its own.</summary>
+    /// <param name="collision">Its solidity.</param>
+    /// <returns>True for one whose decal goes into the face the vcollide gives.</returns>
+    internal static bool ByItsCollide(SceneCollision? collision) =>
+        collision is { SolidType: Vphysics } box && (box.SolidFlags & CustomRayTest) == 0;
+
     /// <summary>
     /// The groups a trace of `COLLISION_GROUP_NONE` passes: `DEBRIS`, `IN_VEHICLE`, `VEHICLE_CLIP`, `DOOR_BLOCKER`
     /// (`const.h:398-424`) and `TFCOLLISION_GROUP_RESPAWNROOMS` (`tf_shareddefs.h:1322`).
@@ -93,10 +99,12 @@ public static class BulletSolids
 
         while (above?.AttachedTo is { } parent && budget-- > 0)
         {
-            above = host.PropAt(parent);
+            // One the server stopped sending has let its children go (`UnlinkFromHierarchy`, `c_baseentity.cpp:2113-2119`), which
+            // leaves each its own offset for a place, by the map's origin.
+            above = host.Entities?.Get(parent) is { IsDormant: false } ? host.PropAt(parent) : null;
         }
 
-        if (above is null)
+        if (above is not { AttachedTo: null })
         {
             return null;
         }
@@ -168,7 +176,7 @@ public static class BulletSolids
                 continue;
             }
 
-            (Vector3 min, Vector3 max) = Bounds(prop, box);
+            (Vector3 min, Vector3 max) = Surrounding(prop, box);
             solids.Add((prop, min, max));
         }
 
@@ -210,10 +218,10 @@ public static class BulletSolids
             }
 
             (float Fraction, Vector3 Normal, string? SurfaceProp) hit = hitboxes(prop.EntityIndex, start, delta) ??
-                (PlayerBulletTrace.SegmentHitsBox(start, end, min, max) ?? 1f, -Vector3.Normalize(delta), null);
+                (OnBox(prop, start, end), -Vector3.Normalize(delta), null);
 
             // The vcollide's own trace stands, with the hitbox's surface: a bullet through its gaps meets nothing.
-            if (hit.Fraction < 1f && prop.Collision is { SolidType: Vphysics } box && (box.SolidFlags & CustomRayTest) == 0)
+            if (hit.Fraction < 1f && ByItsCollide(prop.Collision))
             {
                 (float fraction, Vector3 normal) = collide(prop, start, end) ?? (1f, default);
                 hit = (fraction, normal, hit.SurfaceProp);
@@ -228,20 +236,36 @@ public static class BulletSolids
         return first;
     }
 
+    /// <summary>`ClipRayToBBox`: how far a line gets before an entity's collision box, 1 past it.</summary>
+    private static float OnBox(SceneProp prop, Vector3 start, Vector3 end)
+    {
+        (Vector3 min, Vector3 max) = Bounds(prop, prop.Collision!.Value);
+        return PlayerBulletTrace.SegmentHitsBox(start, end, min, max) ?? 1f;
+    }
+
+    /// <summary>
+    /// `WorldSpaceSurroundingBounds`, what the partition finds it by: the box it specifies, which never turns
+    /// (`USE_SPECIFIED_BOUNDS`, `collisionproperty.cpp:1155-1158`), a boss's; else its collision bounds.
+    /// </summary>
+    private static (Vector3 Min, Vector3 Max) Surrounding(SceneProp prop, SceneCollision box)
+    {
+        if (box.Surrounding is not { } around)
+        {
+            return Bounds(prop, box);
+        }
+
+        Vector3 origin = new(prop.Pose.X, prop.Pose.Y, prop.Pose.Z);
+        return (
+            origin + new Vector3(around.Mins.X, around.Mins.Y, around.Mins.Z),
+            origin + new Vector3(around.Maxs.X, around.Maxs.Y, around.Maxs.Z));
+    }
+
     /// <summary>`WorldSpaceAABB`: the collision bounds at the entity, turned with it where they are its own (`collisionproperty.cpp`).</summary>
     private static (Vector3 Min, Vector3 Max) Bounds(SceneProp prop, SceneCollision box)
     {
         Vector3 origin = new(prop.Pose.X, prop.Pose.Y, prop.Pose.Z);
         Vector3 min = new(box.Mins.X, box.Mins.Y, box.Mins.Z);
         Vector3 max = new(box.Maxs.X, box.Maxs.Y, box.Maxs.Z);
-
-        // `USE_SPECIFIED_BOUNDS` (`collisionproperty.cpp:1155-1158`), which never turns: a boss's.
-        if (box.Surrounding is { } around)
-        {
-            return (
-                origin + new Vector3(around.Mins.X, around.Mins.Y, around.Mins.Z),
-                origin + new Vector3(around.Maxs.X, around.Maxs.Y, around.Maxs.Z));
-        }
 
         if (!box.BoundsInEntitySpace)
         {

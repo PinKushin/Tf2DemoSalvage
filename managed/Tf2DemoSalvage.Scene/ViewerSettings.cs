@@ -755,6 +755,18 @@ public sealed record ViewerSettings
     /// <summary>Command name for the model decal cap.</summary>
     public const string MaxModelDecalCommand = "r_maxmodeldecal";
 
+    /// <summary>`cl_ragdoll_forcefade`: a corpse drops its decals and fades as soon as it is seen (`c_tf_player.cpp:515`).</summary>
+    public bool ForceCorpseFade { get; init; }
+
+    /// <summary>Command name for the forced corpse fade.</summary>
+    public const string ForceCorpseFadeCommand = "cl_ragdoll_forcefade";
+
+    /// <summary>`cl_spraydisable`: whether other players' sprays are left off the walls (`c_te_playerdecal.cpp:28`).</summary>
+    public bool SpraysDisabled { get; init; }
+
+    /// <summary>Command name for leaving sprays off.</summary>
+    public const string SprayDisableCommand = "cl_spraydisable";
+
     /// <summary>Valve's <c>cl_detaildist</c> default.</summary>
     public const float DefaultDetailDistance = 1200f;
 
@@ -1651,6 +1663,16 @@ public sealed record ViewerSettings
             settings = settings with { MaxModelDecals = modelDecals };
         }
 
+        if (Read(values, ForceCorpseFadeCommand) is { } forceFade)
+        {
+            settings = settings with { ForceCorpseFade = forceFade != 0 };
+        }
+
+        if (Read(values, SprayDisableCommand) is { } noSprays)
+        {
+            settings = settings with { SpraysDisabled = noSprays != 0 };
+        }
+
         // Bounded later, against the recording server's limits, exactly as the engine bounds them.
         settings = settings with
         {
@@ -1842,6 +1864,8 @@ public sealed record ViewerSettings
         (DemoFieldOfViewCommand, s => EngineFloat(s.DemoFovOverride)),
         (DecalsCommand, s => Int(s.Decals)),
         (MaxModelDecalCommand, s => Int(s.MaxModelDecals)),
+        (ForceCorpseFadeCommand, s => Switch(s.ForceCorpseFade)),
+        (SprayDisableCommand, s => Switch(s.SpraysDisabled)),
         ("crosshair", s => Int(s.Crosshair.Enabled)),
         ("cl_observercrosshair", s => Int(s.Crosshair.Observer)),
         ("cl_crosshair_red", s => Int(s.Crosshair.Red)),
@@ -2001,6 +2025,11 @@ public sealed record ViewerSettings
             MaxModelDecalCommand,
             MaxModelDecals.ToString(CultureInfo.InvariantCulture),
             MaxModelDecals == Defaults.MaxModelDecals);
+        text.AppendLine("// 1 leaves players' sprays off, as in TF2. A spray shows only where this machine's own");
+        text.AppendLine("// TF2 has downloaded it.");
+        Setting(text, SprayDisableCommand, SpraysDisabled ? "1" : "0", SpraysDisabled == Defaults.SpraysDisabled);
+        text.AppendLine("// 1 fades a corpse out as soon as it is seen, as in TF2.");
+        Setting(text, ForceCorpseFadeCommand, ForceCorpseFade ? "1" : "0", ForceCorpseFade == Defaults.ForceCorpseFade);
         text.AppendLine();
         text.AppendLine("// How far behind the present entities and effects are drawn, as in TF2:");
         text.AppendLine("// max( cl_interp, cl_interp_ratio / cl_updaterate ). Competitive configs");

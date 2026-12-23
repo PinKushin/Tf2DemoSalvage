@@ -31,6 +31,20 @@ public sealed class DemoPreReadConformanceTests
         read.ViewCommands.Where(static command => command.IsPacket).Select(static command => command.View.Origin.X).ShouldBe([6f, 60f, 7f]);
     }
 
+    /// <summary>Each player's spray joins the arrivals under `userinfo`, by his entity index; one with none does not (B964).</summary>
+    [Test]
+    public void Read_AUserInfoTable_GivesEachPlayersSpray()
+    {
+        byte[] sprayed = new byte[PlayerInfo.RecordBytes];
+        new byte[] { 0xF9, 0x24, 0xC8, 0x22 }.CopyTo(sprayed, 112);
+
+        DemoPreRead read = DemoPreRead.Read(Demo(
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, SyntheticDemo.StringTable(RosterBuilder.TableName, [("0", new byte[PlayerInfo.RecordBytes]), ("1", sprayed)]))));
+
+        PrecacheArrival spray = read.Precached.ShouldHaveSingleItem();
+        (spray.Table, spray.Index, spray.Name).ShouldBe((RosterBuilder.TableName, 2, "f924c822"));
+    }
+
     /// <summary>A signon's block tick is the server's when recording began, not where playback starts.</summary>
     [Test]
     public void FirstTick_ASignonStampedWithTheServersTick_IsTheFirstPacketsReadTick()

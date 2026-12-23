@@ -495,7 +495,7 @@ public static class PlayerProps
                 },
 
                 // **His hull** (B69), which a fast-cull item's origin is the centre of (`c_baseanimating.cpp:5989-5993`).
-                Collision: PlayerHull.Collision(player.Flags),
+                Collision: PlayerHull.Collision(player.Flags, player.ModelScale ?? 1f),
 
                 // A newcomer in the player's slot is a new C_TFPlayer, with none of the last one's state (B727).
                 SerialNumber: player.SerialNumber));

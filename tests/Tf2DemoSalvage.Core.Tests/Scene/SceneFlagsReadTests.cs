@@ -391,6 +391,23 @@ public sealed class SceneFlagsReadTests
         Read(world)!.Zones.ShouldHaveSingleItem().Center.ShouldBe((1f, 0f, 0f));
     }
 
+    /// <remarks>`USE_SPECIFIED_BOUNDS` is 3 (`collisionproperty.h`), and only it makes the specified box the partition's (`collisionproperty.cpp:1155-1158`).</remarks>
+    [TestCase(3, true)]
+    [TestCase(2, false)]
+    public void Collision_ASurroundType_StatesTheSpecifiedBoxOnlyAtThree(int type, bool stated)
+    {
+        EntityState boss = new EntityWorld().Add(
+            "CHeadlessHatman",
+            9,
+            1,
+            Int("DT_CollisionProperty.m_nSolidType", SolidBbox),
+            Int("DT_CollisionProperty.m_nSurroundType", type),
+            Vector("DT_CollisionProperty.m_vecSpecifiedSurroundingMins", -1f, -2f, -3f),
+            Vector("DT_CollisionProperty.m_vecSpecifiedSurroundingMaxs", 4f, 5f, 6f));
+
+        boss.Collision().ShouldNotBeNull().Surrounding.ShouldBe(stated ? ((-1f, -2f, -3f), (4f, 5f, 6f)) : null);
+    }
+
     [Test]
     public void Center_AParentedEntitySpaceZone_IsNotTurned()
     {

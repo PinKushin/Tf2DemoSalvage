@@ -124,6 +124,7 @@ public sealed class PlayerPropsTests
         PlayerProps.Add([Soldier() with { ModelScale = sent }], drawn, new Appearance(), NoParts);
 
         drawn.ShouldHaveSingleItem().Pose.Scale.ShouldBe(drawnAt);
+        drawn[0].Collision.ShouldNotBeNull().Maxs.ShouldBe((24f * drawnAt, 24f * drawnAt, 82f * drawnAt), "his hull is scaled with him");
     }
 
     /// <remarks>

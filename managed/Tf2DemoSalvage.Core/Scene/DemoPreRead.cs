@@ -49,7 +49,8 @@ public sealed class DemoPreRead
     /// Each entry of a table with a callback (<see cref="PrecacheArrivals"/>: models, dynamic models, sounds, generic,
     /// decals, particle system names, materials) as the engine's callback fires on it, at the tick it is read: what the
     /// level loads, as the engine loads it (D286, `SetModel` <c>0x1800a3d10</c>), and what D287's look-ahead holds above it.
-    /// Each reader picks its table by <see cref="PrecacheArrival.Table"/>.
+    /// Each reader picks its table by <see cref="PrecacheArrival.Table"/>. With them, under <see cref="RosterBuilder.TableName"/>,
+    /// each player's spray (<see cref="PlayerInfo.Logo"/>) by his entity index.
     /// </summary>
     /// <remarks>
     /// Read from every command whose messages carry a table: a signon's, a packet's, and the <c>dem_stringtables</c> block
@@ -167,10 +168,12 @@ public sealed class DemoPreRead
                     // decal's, the client's `ParticleEffectNames` and `Materials`); a table with none reads nothing.
                     case CreateStringTableMessage created:
                         precached.AddRange(arrivals.Read(created.Name, created.Entries, replace: true, stamp, levelLoad));
+                        Logos(created.Name, created.Entries, stamp, levelLoad);
                         break;
 
                     case UpdateStringTableMessage updated when state.StringTableName(updated.TableId) is { } table:
                         precached.AddRange(arrivals.Read(table, updated.Entries, replace: false, stamp, levelLoad));
+                        Logos(table, updated.Entries, stamp, levelLoad);
                         break;
 
                     case NetTickMessage netTick:
@@ -214,5 +217,25 @@ public sealed class DemoPreRead
             IntervalPerTick = interval, IsSourceTv = sourceTv, MaxClients = maxClients, Precached = precached,
             StopTick = stopTick, ReadAFullSnapshot = ticks.SignonFull,
         };
+
+        // Each player's spray, under the table that names it, so what the watcher's own TF2 holds of them loads with the map.
+        void Logos(string table, IReadOnlyList<StringTableEntry> entries, int stamp, bool levelLoad)
+        {
+            if (!string.Equals(table, RosterBuilder.TableName, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            Dictionary<int, PlayerInfo> named = [];
+            RosterBuilder.Apply(entries, named);
+
+            foreach (PlayerInfo player in named.Values)
+            {
+                if (player.Logo is { } logo)
+                {
+                    precached.Add(new PrecacheArrival(RosterBuilder.TableName, player.EntityIndex, logo, Preload: false, stamp, levelLoad));
+                }
+            }
+        }
     }
 }

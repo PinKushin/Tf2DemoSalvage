@@ -52,6 +52,9 @@ public sealed class ShadowEntitiesConformanceTests
         SceneProp standing = Prop(1);
         SceneProp ducked = Prop(2) with { Collision = PlayerHull.Collision(PlayerHull.DuckingFlag) };
 
+        // The hull carries his scale already, so a pose's is not put on it again.
+        ducked = ducked with { Pose = ducked.Pose with { Scale = 1.75f } };
+
         List<ShadowEntity> Run(ShadowGatherContext context)
         {
             List<ShadowEntity> into = [];

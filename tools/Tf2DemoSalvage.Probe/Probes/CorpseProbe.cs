@@ -38,7 +38,7 @@ public sealed class CorpseProbe : IProbe
     public string Name => "corpses";
 
     /// <inheritdoc/>
-    public string Summary => "what each CTFRagdoll says about itself: corpses <demo>";
+    public string Summary => "what each CTFRagdoll says about itself, and the first few in full: corpses <demo> [howMany]";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -106,7 +106,7 @@ public sealed class CorpseProbe : IProbe
                 burning++;
             }
 
-            if (examples.Count < 4)
+            if (examples.Count < (arguments.Count > 1 ? int.Parse(arguments[1], CultureInfo.InvariantCulture) : 4))
             {
                 examples.Add(string.Create(
                     CultureInfo.InvariantCulture,
