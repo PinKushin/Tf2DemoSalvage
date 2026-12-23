@@ -588,6 +588,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             }
 
             CheckInitPredictable(entity);
+            entity.LightGlow?.DataChanged(entity);
 
             // `CTFWeaponBase::OnDataChanged`, after the base: `if ( GetPredictable() && !ShouldPredict() )
             // ShutdownPredictable()` (`tf_weaponbase.cpp:3509-3512`, `c_baseentity.cpp:4547-4556`), an owner no longer his.
@@ -905,9 +906,6 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             // `C_ParticleSystem::ClientThink`, where its `PostDataUpdate` asked for one (`c_particle_system.cpp:119-176`).
             entity.ParticleSystem?.Think(this, entity, curtime, resolve ?? (static _ => null));
-
-            // `C_LightGlow::OnDataChanged`'s place, which the frame's packets settled before this (`c_lightglow.cpp:170`).
-            entity.LightGlow?.Placed(entity);
         }
     }
 

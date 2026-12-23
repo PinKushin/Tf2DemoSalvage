@@ -576,6 +576,24 @@ public sealed class FrameParticles
     /// <summary>Every <c>env_lightglow</c> (B988).</summary>
     private readonly LightGlows _lightGlows = new();
 
+    /// <summary>The main view's eye, for <see cref="GlowInPvs"/>, and that method held once.</summary>
+    private Vector3 _glowEye;
+
+    private Func<Vector3, bool>? _glowInPvs;
+
+    /// <summary>`engine->IsBoxVisible` of a point; a view outside the level, or a map without visibility, sees everything.</summary>
+    private bool GlowInPvs(Vector3 place)
+    {
+        if (_map?.Level is not { Leaves: { } leaves, Visibility: { } visibility })
+        {
+            return true;
+        }
+
+        int eye = leaves.ClusterAt(_glowEye.X, _glowEye.Y, _glowEye.Z);
+
+        return eye < 0 || visibility.Visible(eye, leaves.ClusterAt(place.X, place.Y, place.Z));
+    }
+
     /// <summary>What the frame's map holds.</summary>
     private ParticleMap? _map;
 
@@ -926,14 +944,14 @@ public sealed class FrameParticles
         partAt = FrameParts.Lap(Parts, "camera particles/build/sun", partAt);
 
         // And every `env_lightglow`'s, from the same list (B988).
-        int eyeCluster = map?.Level.Leaves?.ClusterAt(viewing.Origin.X, viewing.Origin.Y, viewing.Origin.Z) ?? -1;
+        _glowEye = mainEye;
+
         IReadOnlyList<ParticleBatch> lightGlow = _lightGlows.Build(
             frame.Host?.Entities?.All ?? [],
             frame.Host?.CurTime ?? 0f,
             mainEye,
             map?.SpriteMaterials?.TryGetValue(LightGlows.Material, out EngineSprite glowSprite) is true ? glowSprite : null,
-            place => eyeCluster < 0 || map?.Level is not { Leaves: { } leaves, Visibility: { } visibility } ||
-                visibility.Visible(eyeCluster, leaves.ClusterAt(place.X, place.Y, place.Z)),
+            _glowInPvs ??= GlowInPvs,
             Sees,
             map?.Hdr is true);
 

@@ -27,10 +27,10 @@ public sealed partial class EntityState
     /// The handle this entity moves with — <c>moveparent</c>, from whichever table declares it.
     /// </summary>
     /// <remarks>
-    /// **Four tables, because four classes declare it** (`DT_ParticleSystem` is the last, B986). <c>DT_BaseEntity</c> for everything that inherits it,
+    /// **Five tables, because five classes declare it** (`DT_ParticleSystem`, B986, and `DT_LightGlow`, B988, are the last). <c>DT_BaseEntity</c> for everything that inherits it,
     /// and <c>RecvPropInt( RECVINFO_NAME(m_hNetworkMoveParent, moveparent), 0, RecvProxy_IntToMoveParent )</c>
     /// again inside the two NOBASE tables (`beam_shared.cpp:226`, `c_rope.cpp:61`), so the same member is written
-    /// by a different key on a beam and on a rope. A class declares one of the four and never two, so the order
+    /// by a different key on a beam and on a rope. A class declares one of the five and never two, so the order
     /// is not a priority — it is the explicit list rather than a scan of every key, because a scan would also
     /// find <c>DT_BaseViewModel</c>'s own fields and change what a viewmodel answers.
     /// </remarks>
@@ -38,7 +38,8 @@ public sealed partial class EntityState
         Integer($"{BaseEntityTable}.{ParentProperty}") ??
         Integer($"{BeamTable}.{ParentProperty}") ??
         Integer($"{RopeTable}.{ParentProperty}") ??
-        Integer($"DT_ParticleSystem.{ParentProperty}");
+        Integer($"DT_ParticleSystem.{ParentProperty}") ??
+        Integer($"{ClientLightGlow.Table}.{ParentProperty}");
 
     /// <summary>A beam's own fields, or null for anything that is not a <c>CBeam</c>.</summary>
     /// <returns>The beam as <c>C_Beam</c> holds it after receive.</returns>

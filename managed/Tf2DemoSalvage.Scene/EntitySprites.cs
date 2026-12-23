@@ -281,16 +281,12 @@ public static class EntitySprites
             (float red, float green, float blue, float alpha) = sprite.Modulation ?? (1f, 1f, 1f, 1f);
             Vector3 vertex = sprite.VertexColour ? vertexColour : Vector3.One;
 
-            // UnlitGeneric takes both as gamma colours: the vertex shader's `GammaToLinear( v.vColor.rgb )`
-            // (`vertexlit_and_unlit_generic_vs20.fxc:238`), and `SetModulationPixelShaderDynamicState_LinearColorSpace` (B995).
-            if (sprite.Shader.StartsWith("UnlitGeneric", StringComparison.OrdinalIgnoreCase))
+            // UnlitGeneric's vertex shader takes it as a gamma colour: `GammaToLinear( v.vColor.rgb )`, a plain `pow( gamma, 2.2f )`
+            // (`vertexlit_and_unlit_generic_vs20.fxc:238`, `common_fxc.h:189-202`, B995). *Not built*: `$linearwrite`, which no
+            // shipped sprite sets (the `vmt-param` probe: 16 UnlitGeneric materials, all menu or screen effects).
+            if (sprite.VertexColour && sprite.Shader.StartsWith("UnlitGeneric", StringComparison.OrdinalIgnoreCase))
             {
-                vertex = new Vector3(
-                    ModelMaterialShading.GammaToLinear(vertex.X), ModelMaterialShading.GammaToLinear(vertex.Y), ModelMaterialShading.GammaToLinear(vertex.Z));
-                (red, green, blue) = (
-                    ModelMaterialShading.ModulationToLinear(red),
-                    ModelMaterialShading.ModulationToLinear(green),
-                    ModelMaterialShading.ModulationToLinear(blue));
+                vertex = new Vector3(MathF.Pow(vertex.X, 2.2f), MathF.Pow(vertex.Y, 2.2f), MathF.Pow(vertex.Z, 2.2f));
             }
 
             return (vertex * new Vector3(red, green, blue), (sprite.VertexAlpha ? vertexAlpha : 1f) * alpha);

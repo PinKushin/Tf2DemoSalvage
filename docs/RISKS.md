@@ -50702,18 +50702,19 @@ All *read* from the SDK.
   had moved was asked of the sum of their origins, which stands still. *Interpolated:* the
   `SURF_NODRAW` face, from no pass drawing one. *Not looked at.*
 
-## B996 — a triangle of the 3D sky's fog color hangs beside the sun on koth_lakeside (2026-12-23) — OPEN
+## B996 — the 2D sky had holes at its corners where a map's fog cuts the view short (2026-12-23) — FIXED (branch `fix/b988-light-glows`)
 
-*Observed*: `golden_koth_lakeside.dem` tick 2000, camera `0 -150 900 -35 235`: a gray triangle up and right of the sun, in main's build and the branch's.
-TF2 from the same place has none. It stays put when the camera moves 100 units, so it is far off or in the 3D sky. No brush face lies on that ray, by the
-`pixel-face` probe, which does not search terrain. Cause unknown.
+*Observed*: a gray triangle hung beside the sun on koth_lakeside, whose `env_fog_controller` sets `farz` 6500. Our sky box reached 4,000 units, so its
+corners, 6,928 away, were past that. *Read from the engine's code*: `R_DrawSkyBox` sizes the box by the view's far plane, times 0.57735, and keeps every
+texture coordinate half a texel of a 256-wide face from the edge (engine.dll `0x1800e91f0`). Built as `SkyboxGeometry.ReachOfFarPlane` and `TexelInset`.
+*Observed* after: the triangle is gone, and a sky drawn straight at a corner has no hole (`SkyRenderTests`).
 
 ## B995 — a sprite of the UnlitGeneric shader was drawn too bright: suns, trails (2026-12-23) — FIXED (branch `fix/b988-light-glows`)
 
-*Read*: UnlitGeneric takes its vertex color as a gamma color, `GammaToLinear` in its vertex shader (`vertexlit_and_unlit_generic_vs20.fxc:238`), and its
-modulation too (`SetModulationPixelShaderDynamicState_LinearColorSpace`, `BaseVSShader.cpp:663-672`). Ours multiplied both in as linear, so any color below full
-was too bright. `EntitySprites.ShaderInput` converts them now, for every sprite, beam, trail and rope of that shader. A glow's `HDRColorScale` is applied
-while HDR is on. *Observed*: lakeside's sun against TF2 at 14 points: within 3 of 255 at each, where main was up to 26 over. A trail was not compared.
+*Read*: UnlitGeneric takes its vertex color as a gamma color, `pow( gamma, 2.2 )` in its vertex shader (`vertexlit_and_unlit_generic_vs20.fxc:238`), and its
+modulation too, as UnlitTwoTexture does (`SetModulationPixelShaderDynamicState_LinearColorSpace`, `BaseVSShader.cpp:652-661`). Ours multiplied both in as
+linear, so any color below full was too bright. `EntitySprites.ShaderInput` and `EngineSprite.Init` convert them now, for every sprite, beam, trail and rope.
+A glow's `HDRColorScale` is applied while HDR is on, which was not looked at. *Not built*: `$linearwrite`, which no shipped sprite sets. *Observed*: lakeside's sun against TF2 at 14 points: within 3 of 255 at each, where main was up to 26 over. A trail was not compared.
 
 ## B994 — an übercharged player's weapon and wearables kept their own look (2026-12-23) — FIXED (branch `fix/b987-condition-effects`)
 
@@ -50766,8 +50767,11 @@ Counted in the entity lumps of the maps TF2 ships (*measured*, maps that place o
 ## B988 — a map's light glows are not drawn (2026-12-23) — FIXED (branch `fix/b988-light-glows`)
 
 **Built** as `ClientLightGlow` (the receive) and `LightGlows` (the think, the fade and the overlay's draw, shared with the sun's in `SunGlow.Add`). *Observed*:
-one lamp on `koth_product_final` from two cameras, against TF2 with `r_drawsprites` on and off: peaks 55 and 22 beside TF2's 45 and 22, of 255. The first is
-read at the lamp's middle, where TF2's spectator view is narrower. **Not built**: a glow in a monitor's picture (`viewrender.cpp:3224`).
+one lamp on `koth_product_final` from two cameras, against TF2 with `r_drawsprites` on and off: peaks 55 and 22 beside TF2's 45 and 22, of 255. The first pair
+is not explained: the two views differ in width, and it was not measured at one. A glow is dark until its first think, 0 to 3 seconds from its creation, as in
+TF2; after a jump past that it asks the view at once, where TF2 has no jump to compare. *Read, not observed*: a glow the server stops sending without deleting,
+as a round restart on `koth_product_final` does, keeps its light, so that lamp is twice as bright after it. **Not built**: a glow in a monitor's picture
+(`viewrender.cpp:3224`).
 
 `env_lightglow` is `CLightGlow` (`c_lightglow.cpp:114-176`), a glow overlay with fade distances. 160 of the 245 maps TF2 ships place 6,141 of
 them, and 8 of finding 117's 10 matches carried them. No shipped assembly names it.

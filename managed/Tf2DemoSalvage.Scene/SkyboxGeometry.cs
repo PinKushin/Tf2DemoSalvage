@@ -38,6 +38,16 @@ public static class SkyboxGeometry
     /// <summary>Corners per face.</summary>
     public const int CornersPerFace = 6;
 
+    /// <summary>
+    /// The box's half width as a share of the far plane, a little under one over root three, so its corners stay inside it
+    /// (B996). *Read from the engine's code*: the one use of the constant, in what `R_DrawSkyBox` (`gl_warp.cpp`) calls for a
+    /// corner (engine.dll `0x1800e91f0`).
+    /// </summary>
+    public const float ReachOfFarPlane = 0.57735f;
+
+    /// <summary>Half a texel of a 256-wide face, which the engine keeps every coordinate inside (the same function).</summary>
+    public const float TexelInset = 1f / 512f;
+
     /// <summary>One corner of the box: a direction from the eye, and where it samples.</summary>
     /// <param name="X">Direction from the eye, in Source axes.</param>
     /// <param name="Y">Direction from the eye.</param>
@@ -123,8 +133,8 @@ public static class SkyboxGeometry
                 (origin.X + (alongU.X * u) + (alongV.X * v)) * reach,
                 (origin.Y + (alongU.Y * u) + (alongV.Y * v)) * reach,
                 (origin.Z + (alongU.Z * u) + (alongV.Z * v)) * reach,
-                u,
-                v);
+                Math.Clamp(u, TexelInset, 1f - TexelInset),
+                Math.Clamp(v, TexelInset, 1f - TexelInset));
 
         // **Two triangles, wound so the face is front-facing from INSIDE the box.** Written the
         // other way round first, which is the winding a solid box wants — and the symptom of that

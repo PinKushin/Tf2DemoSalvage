@@ -303,7 +303,7 @@ public sealed unsafe class SkyboxRenderer : IDisposable
     /// <param name="context">The device context.</param>
     /// <param name="eye">Where the camera is; the box is centred here.</param>
     /// <param name="viewProjection">The camera, row major, sixteen floats.</param>
-    /// <param name="reach">How far from the eye to put the box.</param>
+    /// <param name="farZ">The view's far plane, which sizes the box (`R_DrawSkyBox( zFar )`).</param>
     /// <param name="linearLightScale"><c>LINEAR_LIGHT_SCALE</c>: a quarter in an integer-HDR reflection view, else one (B62).</param>
     /// <exception cref="ArgumentNullException"><paramref name="viewProjection"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="viewProjection"/> is not sixteen floats.</exception>
@@ -318,7 +318,7 @@ public sealed unsafe class SkyboxRenderer : IDisposable
         ComPtr<ID3D11DeviceContext> context,
         (float X, float Y, float Z) eye,
         float[] viewProjection,
-        float reach,
+        float farZ,
         float linearLightScale)
     {
         ArgumentNullException.ThrowIfNull(viewProjection);
@@ -339,7 +339,7 @@ public sealed unsafe class SkyboxRenderer : IDisposable
 
         for (int face = 0; face < SkyboxGeometry.Faces; face++)
         {
-            foreach (SkyboxGeometry.Corner corner in SkyboxGeometry.Face(face, reach))
+            foreach (SkyboxGeometry.Corner corner in SkyboxGeometry.Face(face, farZ * SkyboxGeometry.ReachOfFarPlane))
             {
                 (float u, float v) = SkySurface.Coordinate((corner.U, corner.V), _transforms[face]);
 

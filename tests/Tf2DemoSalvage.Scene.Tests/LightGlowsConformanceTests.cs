@@ -49,9 +49,40 @@ public sealed class LightGlowsConformanceTests
         drawn.Corners.Max(static corner => corner.X).ShouldBe(-36f, 0.001f);
         drawn.Corners.Max(static corner => corner.Y).ShouldBe(30f, 0.001f);
         drawn.Corners.Max(static corner => corner.Z).ShouldBe(15f, 0.001f);
-        drawn.Corners[0].Red.ShouldBe(ModelMaterialShading.GammaToLinear(0.25f), 0.0001f);
-        drawn.Corners[0].Green.ShouldBe(ModelMaterialShading.GammaToLinear(0.25f * 51f / 255f), 0.0001f);
+        drawn.Corners[0].Red.ShouldBe(0.047366f, 0.00001f, "0.25 to the power 2.2");
+        drawn.Corners[0].Green.ShouldBe(0.0013731f, 0.00001f, "0.05 to the power 2.2");
     }
+
+    /// <summary>`pow( gamma, 2.2f )` of the vertex shader (`common_fxc.h:189-202`), not the processor's table, which answers 1 from 0.95.</summary>
+    [Test]
+    public void Build_NearlyWhole_IsNotRoundedToWhole() =>
+        Built(Entities(), new Vector3(-256f, 0f, 0f), static _ => 0.96f).Single().Corners[0].Red.ShouldBe(0.914106f, 0.0001f);
+
+    /// <summary>
+    /// After creation the color alone follows a packet (`c_lightglow.cpp:156-190`): the size, and the place its distances are measured from, stay.
+    /// </summary>
+    [Test]
+    public void Build_AfterAnotherPacket_KeepsWhatCreationFixed()
+    {
+        ClientEntityList list = Entities(later:
+        [
+            Int(0, "m_clrRender", unchecked((int)0xFF0000FF)),
+            Int(1, "m_nHorizontalSize", 90),
+            Int(4, "m_nMaxDist", 2000),
+            Of(9, "m_vecOrigin", PropertyValue.FromVector(0f, 0f, 50f), SendPropType.Vector),
+        ]);
+        ParticleBatch drawn = Built(list, new Vector3(-256f, 0f, 50f), static _ => 1f).Single();
+
+        list.Get(Lamp)!.AbsOrigin.ShouldBe((0f, 0f, 50f), "the control: it moved");
+        drawn.Corners[0].Green.ShouldBe(0f, "its new color");
+        drawn.Corners.Max(static corner => corner.Y).ShouldBe(30f, 0.001f, "its first size");
+        drawn.Corners[0].Red.ShouldBe(MathF.Pow(1f - ((MathF.Sqrt((256f * 256f) + (50f * 50f)) - 256f) / 544f), 2.2f), 0.0001f, "its first place and distances");
+    }
+
+    /// <summary>`moveparent` is `DT_LightGlow`'s own (`c_lightglow.cpp:128`): its place is its parent's by it.</summary>
+    [Test]
+    public void Build_OnAParent_IsWhereTheParentPutsIt() =>
+        Entities(parent: true).Get(Lamp)!.AbsOrigin.ShouldBe((0f, 200f, 0f));
 
     /// <summary>`SF_LIGHTGLOW_DIRECTIONAL`: none from behind the way it faces.</summary>
     [TestCase(0, -136f, 1)]
@@ -83,19 +114,37 @@ public sealed class LightGlowsConformanceTests
         At(13d).ShouldBe(1, "and one within three");
         inPvs = false;
         At(13.9d).ShouldBe(1);
-        At(3d).ShouldBe(0, "a jump back asks at once");
+        At(5d).ShouldBe(0, "a jump back asks at once");
+    }
+
+    /// <summary>`SetNextClientThink( curtime + RandomFloat(0,3.0) )` on creation, the overlay not active before (`glow_overlay.cpp:90`); another glow in the slot starts over.</summary>
+    [Test]
+    public void Build_JustMade_IsDarkUntilItsFirstThink()
+    {
+        LightGlows glows = new();
+
+        int At(ClientEntityList entities, double seconds) =>
+            glows.Build(entities.All, seconds, new Vector3(-256f, 0f, 0f), Sprite(), static _ => true, static _ => 1f).Count;
+
+        ClientEntityList first = Entities();
+
+        At(first, 1d).ShouldBe(0);
+        At(first, 4d).ShouldBe(1);
+        At(Entities(made: 4.5f), 4.5d).ShouldBe(0, "another in its slot");
+        At(Entities(made: 4.5f), 7.5d).ShouldBe(1);
     }
 
     private static IReadOnlyList<ParticleBatch> Built(ClientEntityList entities, Vector3 eye, Func<GlowQuery, float> visible, bool hdr = false) =>
-        new LightGlows().Build(entities.All, 1d, eye, Sprite(), static _ => true, visible, hdr);
+        new LightGlows().Build(entities.All, 10d, eye, Sprite(), static _ => true, visible, hdr);
 
     private static EngineSprite Sprite() => EngineSprite.Init(
         new MapTexture(4, 4, 4, 4, TextureImage.Rgba(new byte[64]), IsTransparent: false), [], SpriteBlend.Additive, SpriteOrientation.ParallelUpright, null,
         (1f, 1f, 1f, 1f), ignoresVertexColors: false, shader: "UnlitGeneric", vertexColour: true);
 
-    /// <summary>A lamp at the map's origin facing +X, 30 by 15, from 16 to 256 units and out by 800.</summary>
-    private static ClientEntityList Entities(int flags = 0)
+    /// <summary>A lamp at the map's origin facing +X, 30 by 15, from 16 to 256 units and out by 800; on a parent 200 along Y where asked.</summary>
+    private static ClientEntityList Entities(int flags = 0, DecodedProperty[]? later = null, bool parent = false, float made = 1f)
     {
+        const int Holder = 40;
         ClientEntityList list = new(_ => true);
         ClientEntityPackets packets = new(list, _ => false, animating: _ => false, player: _ => false);
         EntityStateTable table = new(EntityBaselines.None);
@@ -110,14 +159,35 @@ public sealed class LightGlowsConformanceTests
             Int(6, "m_spawnflags", flags),
             Of(7, "m_flGlowProxySize", PropertyValue.FromFloat(8f), SendPropType.Float),
             Of(8, "HDRColorScale", PropertyValue.FromFloat(0.5f), SendPropType.Float),
+            .. parent ? new[] { Int(10, "moveparent", Holder | (1 << 11)) } : [],
+        ]);
+        DecodedEntity holder = new(Holder, 80, 1, EntityUpdateType.Enter,
+        [
+            new DecodedProperty(0, new FlatProperty(new SendProperty(SendPropType.Vector, "m_vecOrigin", 0, string.Empty, 0f, 0f, 32, 0), "DT_BaseEntity", null),
+                PropertyValue.FromVector(0f, 200f, 0f)),
         ]);
 
         table.SetClassName(79, ClientLightGlow.ClassName);
-        table.Apply(lamp);
-        packets.Apply([lamp], table, Clock);
-        list.PerformThinkFunctions(1f);
+        table.SetClassName(80, "CFuncMoveLinear");
+        Receive(holder, lamp);
+
+        if (later is not null)
+        {
+            Receive(new DecodedEntity(Lamp, 79, 0, EntityUpdateType.Delta, later));
+        }
 
         return list;
+
+        void Receive(params DecodedEntity[] entities)
+        {
+            foreach (DecodedEntity entity in entities)
+            {
+                table.Apply(entity);
+            }
+
+            packets.Apply(entities, table, Clock);
+            list.ProcessOnDataChangedEvents(made);
+        }
     }
 
     private static DecodedProperty Int(int index, string name, int value) => Of(index, name, PropertyValue.FromInt(value), SendPropType.Int);

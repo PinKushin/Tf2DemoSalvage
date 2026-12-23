@@ -149,7 +149,8 @@ public sealed class EntityTrailsConformanceTests
         Frame(trails, 10f, 0f, colour: (255, 128, 0), brightness: 128);
         DetailSpriteVertex newest = Corners(Frame(trails, 10.25f, 100f, colour: (255, 128, 0), brightness: 128))[2];
 
-        (newest.Red, newest.Green, newest.Blue).ShouldBe((1f, ModelMaterialShading.GammaToLinear(128f / 255f), 0f), "a gamma colour to UnlitGeneric (B995)");
+        (newest.Red, newest.Blue).ShouldBe((1f, 0f));
+        newest.Green.ShouldBe(0.21952f, 0.00001f, "128 / 255 to the power 2.2, a gamma colour to UnlitGeneric (B995)");
         newest.Alpha.ShouldBe(BeamSegDraw.Packed(128f / 255f));
     }
 

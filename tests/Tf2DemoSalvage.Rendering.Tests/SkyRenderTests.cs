@@ -80,6 +80,30 @@ public sealed class SkyRenderTests
         Near(drawn.B, Srgb(expected.b));
     }
 
+    /// <summary>Straight at a corner of the box on a map whose fog cuts the view short (koth_lakeside_final's `farz` 6500), every pixel is sky (B996).</summary>
+    [Test]
+    [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
+    public void DrawSky_AtACornerWithAShortFarPlane_LeavesNoHole()
+    {
+        if (Load("ctf_2fort") is not { } assets)
+        {
+            return;
+        }
+
+        using OffscreenTarget target = OffscreenTarget.TryCreate(Size, Size)!;
+
+        target.Clear(1f, 0f, 1f);
+        target.DrawSky(assets, new FreeCamera { Origin = (0f, 0f, 0f), Angles = (-35.264f, 45f, 0f), Aspect = 1f, FarZ = 6500f }).ShouldBeTrue();
+
+        for (int y = 0; y < Size; y++)
+        {
+            for (int x = 0; x < Size; x++)
+            {
+                target.PixelAt(x, y).ShouldNotBe((255, 0, 255), $"at {x}, {y}");
+            }
+        }
+    }
+
     /// <summary>Within three levels: the GPU's filter and sRGB encode round where this arithmetic does not.</summary>
     private static void Near(int drawn, int expected) =>
         Math.Abs(drawn - expected).ShouldBeLessThanOrEqualTo(3, $"drew {drawn}, expected {expected}");

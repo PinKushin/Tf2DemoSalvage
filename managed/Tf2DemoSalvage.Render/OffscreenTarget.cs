@@ -449,7 +449,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
 
         _context.RSSetViewports(1, in viewport);
         _context.OMSetRenderTarget(_view, _depthView);
-        sky.Draw(_device, _context, camera.Origin, camera.ToMatrix(), 1000f, linearLightScale);
+        sky.Draw(_device, _context, camera.Origin, camera.ToMatrix(), camera.FarZ, linearLightScale);
 
         foreach (ComPtr<ID3D11ShaderResourceView> view in held)
         {

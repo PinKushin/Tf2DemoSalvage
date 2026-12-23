@@ -1,6 +1,6 @@
 namespace Tf2DemoSalvage.Core.Scene;
 
-/// <summary>`C_LightGlow` (`c_lightglow.cpp:72-255`): a map's `env_lightglow`, one glow overlay whose sprite is its own size at any distance (B988).</summary>
+/// <summary>`C_LightGlow` (`c_lightglow.cpp:79-215`): a map's `env_lightglow`, one glow overlay whose sprite is its own size at any distance (B988).</summary>
 /// <remarks>
 /// <code>
 /// OnDataChanged:  m_Glow.m_vPos = GetAbsOrigin()
@@ -41,8 +41,11 @@ public sealed class ClientLightGlow
     /// <summary>`m_flHDRColorScale`, received straight into the overlay (`RecvProxy_HDRColorScale`).</summary>
     public float HdrColorScale { get; private set; } = 1f;
 
-    /// <summary>`m_vecOrigin` of the overlay, where the entity stood as it was made: what its distances are measured from. Null until its first frame.</summary>
+    /// <summary>`m_vecOrigin` of the overlay, where the entity stood as it was made: what its distances are measured from. Null until `OnDataChanged`.</summary>
     public (float X, float Y, float Z)? Origin { get; private set; }
+
+    /// <summary>The angles `m_vDirection` is the forward of, as they stood at its last data change.</summary>
+    public (float Pitch, float Yaw) Facing { get; private set; }
 
     /// <summary>The receive, and `OnDataChanged` but for where it is.</summary>
     /// <param name="state">The entity as the packet left it.</param>
@@ -64,7 +67,13 @@ public sealed class ClientLightGlow
         ProxyRadius = state.Number($"{Table}.m_flGlowProxySize") ?? 0f;
     }
 
-    /// <summary>`SetOrigin( GetAbsOrigin() )`, once the frame's packets have placed it and its parent.</summary>
+    /// <summary>The rest of `OnDataChanged`: `SetOrigin( GetAbsOrigin() )` on creation, `SetDirection( forward )` on every one.</summary>
     /// <param name="entity">The entity this is.</param>
-    internal void Placed(ClientEntity entity) => Origin ??= entity.AbsOrigin;
+    internal void DataChanged(ClientEntity entity)
+    {
+        (float pitch, float yaw, _) = entity.AbsAngles;
+
+        Origin ??= entity.AbsOrigin;
+        Facing = (pitch, yaw);
+    }
 }

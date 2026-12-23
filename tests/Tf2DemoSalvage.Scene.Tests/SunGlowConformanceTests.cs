@@ -138,8 +138,8 @@ public sealed class SunGlowConformanceTests
         DetailSpriteVertex glow = batches[1].Corners[0];
 
         core.Red.ShouldBe(1f, 1e-5f);
-        core.Blue.ShouldBe(ModelMaterialShading.GammaToLinear(186f / 228f), 1e-5f);
-        glow.Red.ShouldBe(ModelMaterialShading.GammaToLinear(0.75f), 1e-5f);
+        core.Blue.ShouldBe(0.638957f, 1e-5f, "186 / 228 to the power 2.2");
+        glow.Red.ShouldBe(0.531049f, 1e-5f, "0.75 to the power 2.2");
 
         // The core's quad: 100 out, ±32 across and up.
         core.X.ShouldBe(100f, 1e-3f);
@@ -163,7 +163,7 @@ public sealed class SunGlowConformanceTests
     {
         IReadOnlyList<ParticleBatch> batches = Build([Sun()], _ => 0.5f);
 
-        batches[0].Corners[0].Red.ShouldBe(ModelMaterialShading.GammaToLinear(0.5f), 1e-5f);
+        batches[0].Corners[0].Red.ShouldBe(0.217638f, 1e-5f, "0.5 to the power 2.2");
     }
 
     /// <summary>`$hdrcolorscale` scales both overlays' linear colour, in HDR alone (`vertexlitgeneric_dx9_helper.cpp:1450-1457`).</summary>
@@ -174,7 +174,7 @@ public sealed class SunGlowConformanceTests
         IReadOnlyList<ParticleBatch> batches = Build([Sun() with { HdrColorScale = 0.25f }], _ => 1f, hdr);
 
         batches[0].Corners[0].Red.ShouldBe(scale, 1e-5f);
-        batches[1].Corners[0].Red.ShouldBe(ModelMaterialShading.GammaToLinear(0.75f) * scale, 1e-5f);
+        batches[1].Corners[0].Red.ShouldBe(0.531049f * scale, 1e-5f);
     }
 
     private static IReadOnlyList<ParticleBatch> Build(IReadOnlyList<SceneSun> suns, System.Func<GlowQuery, float> visible, bool hdr = false)

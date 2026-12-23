@@ -1650,7 +1650,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             {
                 if (DrawSkybox && _skybox is { HasSky: true } sky)
                 {
-                    sky.Draw(_device, _context, view.Origin, through, SkyReach, world.LinearLightScale);
+                    sky.Draw(_device, _context, view.Origin, through, view.FarZ, world.LinearLightScale);
                 }
             },
             () =>
@@ -2633,7 +2633,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                     view.SkyVisible != SkyboxVisibility.None && view.WorldCamera is { } through)
                 {
                     // `sky_ps2x.fxc` ends in `FinalOutput( ..., TONEMAP_SCALE_LINEAR, ... )`: the sky takes the scale like any surface (B519).
-                    flatSky.Draw(_device, _context, view.Eye, through.Matrix, SkyReach, _world.LinearLightScale);
+                    flatSky.Draw(_device, _context, view.Eye, through.Matrix, view.FarZ, _world.LinearLightScale);
                 }
 
                 _context.OMSetDepthStencilState(_depthOn, 0);
@@ -3619,6 +3619,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         // **The camera's eye, not the device's**: the closure runs while this half draws, by when the other half may hold the
         // next frame's (finding 98 §9 step 1). The 2D sky is centred on it, as the half's eye is the main camera's.
         (float X, float Y, float Z) eye = camera.Origin;
+        float farZ = camera.FarZ;
 
         plan.WaterDraw = new WaterDraw(
             views, material, fog.WaterHeight, camera.ToMatrix(), reflected.ToMatrix(), Fog: null,
@@ -3626,7 +3627,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             {
                 if (DrawSkybox && _skybox is { HasSky: true } sky)
                 {
-                    sky.Draw(_device, _context, eye, through, SkyReach, _world?.LinearLightScale ?? 1f);
+                    sky.Draw(_device, _context, eye, through, farZ, _world?.LinearLightScale ?? 1f);
                 }
             },
             view => DrawWaterViewRenderables(plan, view))
@@ -3928,16 +3929,6 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// would measure every distance from the corner of the world.
     /// </remarks>
     public (float X, float Y, float Z)? Eye => Half.Placed ? Half.Eye : null;
-
-    /// <summary>How far from the eye the sky box sits.</summary>
-    /// <remarks>
-    /// **Any distance inside the far plane draws the same picture**, because the sky writes no
-    /// depth and nothing is ever behind it — the box's size cancels out of the projection. It is a
-    /// specific number only so it cannot be clipped: the world's far plane is 28,000 units
-    /// (`FreeCamera.FarZ`), and a box beyond it vanishes in a way that looks exactly like a sky
-    /// that failed to load.
-    /// </remarks>
-    private const float SkyReach = 4_000f;
 
     /// <summary>Whether the 2D skybox draws — Valve's <c>r_skybox</c>.</summary>
     /// <remarks>
@@ -5781,6 +5772,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         ViewHalf half = Half;
 
         half.Frustum = camera.Frustum();
+        half.FarZ = camera.FarZ;
 
         // The main view the static props' screen fades measure through (B432), from the same camera.
         half.ScreenView = camera.ScreenView(_height);
