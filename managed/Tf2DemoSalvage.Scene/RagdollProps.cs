@@ -1062,7 +1062,7 @@ public static class RagdollProps
     /// <param name="corpse">The corpse.</param>
     /// <returns>Whether its head comes off.</returns>
     public static bool IsDecapitation(SceneRagdoll corpse) =>
-        RagdollFade.NeverSeenSeconds > 5f && corpse.DamageCustom is Decapitation or BarbarianSwing or DecapitationBoss
+        corpse.FadeTime > 5f && corpse.DamageCustom is Decapitation or BarbarianSwing or DecapitationBoss
             or HeadshotDecapitation or MerasmusDecapitation;
 
     /// <summary>
@@ -1072,7 +1072,7 @@ public static class RagdollProps
     /// <param name="corpse">The corpse.</param>
     /// <returns>Whether its neck is compressed.</returns>
     public static bool IsHeadSmash(SceneRagdoll corpse) =>
-        RagdollFade.NeverSeenSeconds > 5f && corpse.DamageCustom == GuitarSmash;
+        corpse.FadeTime > 5f && corpse.DamageCustom == GuitarSmash;
 
     /// <summary>
     /// Whether a decapitated corpse's head is its player's <c>m_hHeadGib</c>, the death cam's eye: every decapitation but the

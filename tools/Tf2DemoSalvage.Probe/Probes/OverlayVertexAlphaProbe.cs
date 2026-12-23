@@ -52,6 +52,7 @@ public sealed class OverlayVertexAlphaProbe : IProbe
 
         int overlays = 0, reads = 0, fadingReads = 0, fading = 0, patches = 0, unreadable = 0;
         SortedSet<string> patchNames = new(StringComparer.OrdinalIgnoreCase);
+        SortedDictionary<string, (int Count, SortedSet<string> Names)> blends = new(StringComparer.Ordinal);
 
         foreach (string path in maps)
         {
@@ -92,7 +93,15 @@ public sealed class OverlayVertexAlphaProbe : IProbe
                     patchNames.Add(name);
                 }
 
-                if (VmtMaterial.Load(vmt, Find).TakesVertexAlpha)
+                VmtMaterial material = VmtMaterial.Load(vmt, Find);
+                string how = Blend(material, Find);
+                (int count, SortedSet<string> named) = blends.TryGetValue(how, out (int, SortedSet<string>) held)
+                    ? held
+                    : (0, new SortedSet<string>(StringComparer.OrdinalIgnoreCase));
+                named.Add(name);
+                blends[how] = (count + 1, named);
+
+                if (material.TakesVertexAlpha)
                 {
                     reads++;
                     fadingReads += overlay.FadeMaxSquared > 0f ? 1 : 0;
@@ -109,5 +118,43 @@ public sealed class OverlayVertexAlphaProbe : IProbe
         {
             output.WriteLine($"  patch {name}");
         }
+
+        foreach ((string how, (int count, SortedSet<string> named)) in blends)
+        {
+            output.WriteLine($"{how}: {count} overlays of {named.Count} materials, {string.Join(", ", named.Take(12))}");
+        }
+    }
+
+    /// <summary>How a material blends, <c>EvaluateBlendRequirements</c> over its own texture (B976).</summary>
+    private static string Blend(VmtMaterial material, Func<string, byte[]?> find)
+    {
+        if (material.IsModulate)
+        {
+            return "modulate";
+        }
+
+        bool alpha;
+
+        try
+        {
+            alpha = material.PrimaryTexture is { } texture &&
+                find($"materials/{texture.Replace('\\', '/')}.vtf") is { } vtf &&
+                VtfTexture.Read(vtf, 1).HasAlpha;
+        }
+        catch (InvalidDataException failure)
+        {
+            return "texture not decoded, " + failure.Message;
+        }
+
+        bool translucent = material.IsTranslucentOver(alpha);
+
+        return (material.IsAdditive, translucent) switch
+        {
+            (true, true) => "additive by its alpha",
+            (true, false) => "additive",
+            (false, true) => "translucent",
+            _ when material.IsAlphaTested => "alpha tested",
+            _ => alpha ? "opaque over a texture with alpha" : "opaque",
+        };
     }
 }

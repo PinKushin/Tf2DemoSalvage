@@ -134,6 +134,39 @@ public sealed class ModelFadeRenderTests
         target.PixelAt(32, 32).Red.ShouldBe(behind);
     }
 
+    /// <remarks>
+    /// `render->SetColorModulation( GetColorModulation )` (`viewrender.cpp:4344-4346`), B974: a gamma color, made linear as the model
+    /// shader takes it (`SetModulationPixelShaderDynamicState_LinearColorSpace`), so a half is `0.5^2.2` of white.
+    /// </remarks>
+    [Test]
+    public void DrawModelPose_AnEntityOfAColor_IsMultipliedByIt()
+    {
+        using OffscreenTarget? target = OffscreenTarget.TryCreate(64, 64);
+
+        if (target is null)
+        {
+            Assert.Ignore("no Direct3D on this machine");
+            return;
+        }
+
+        // Under a dim cube, so the white one is short of the target's own white and the ratio can be read.
+        (int Red, int Green, int Blue) Of((float Red, float Green, float Blue)? color)
+        {
+            target.Clear(0f, 0f, 0f);
+            Draw(target, White(255, Mask.None), y: 0f, alpha: 1f, clearDepth: true, modulate: color, cube: 0.2f);
+            return target.PixelAt(32, 32);
+        }
+
+        (int Red, int Green, int Blue) white = Of(null);
+        white.Red.ShouldBeInRange(100, 254, "the control: lit, and not saturated");
+        (int red, int green, int blue) = Of((0.5f, 1f, 0f));
+
+        int half = SrgbTarget.Encode(SrgbTarget.Decode(white.Red) * System.Math.Pow(0.5d, 2.2d));
+        red.ShouldBeInRange(half - 1, half + 1);
+        (green, blue).ShouldBe((white.Green, 0));
+        Of(null).ShouldBe(white, "the next model is its own color");
+    }
+
     private static MapAssets White(byte alpha, Mask mask, byte red = 255, bool additive = false, bool teeth = false)
     {
         byte[] texels = [.. Enumerable.Range(0, 16).SelectMany(_ => new byte[] { red, 255, 255, alpha })];
@@ -158,7 +191,9 @@ public sealed class ModelFadeRenderTests
             phong: mask is Mask.Phong or Mask.PhongOffTheSkinShader ? [new MapPhong(5f, 0f, (0f, 0f, 0f), (1f, 1f, 1f), MaskedByBaseAlpha: true)] : null);
     }
 
-    private static void Draw(OffscreenTarget target, MapAssets assets, float y, float alpha, bool clearDepth)
+    private static void Draw(
+        OffscreenTarget target, MapAssets assets, float y, float alpha, bool clearDepth,
+        (float Red, float Green, float Blue)? modulate = null, float? cube = null)
     {
         WorldVertex Corner(float x, float z, float u, float v) =>
             new(x, y, z, u, v, 0f, 0f, 0f) { NormalX = 0f, NormalY = -1f, NormalZ = 0f };
@@ -170,7 +205,9 @@ public sealed class ModelFadeRenderTests
         ];
 
         // `mat_fullbright 1` draws the albedo under the ambient cube ModelGlowColorRenderTests gives it.
-        (float, float, float) lit = (0.5f, 0.5f, 0.5f);
+        // A cube of the caller's own is lit by, instead.
+        float light = cube ?? 0.5f;
+        (float, float, float) lit = (light, light, light);
 
         target.DrawModelPose(
             vertices,
@@ -180,8 +217,9 @@ public sealed class ModelFadeRenderTests
             assets,
             light: new AmbientCube(lit, lit, lit, lit, lit, lit),
             bothSides: true,
-            fullbright: Fullbright.NoLighting,
+            fullbright: cube is null ? Fullbright.NoLighting : Fullbright.Off,
             clearDepth: clearDepth,
-            alpha: alpha);
+            alpha: alpha,
+            modulate: modulate);
     }
 }

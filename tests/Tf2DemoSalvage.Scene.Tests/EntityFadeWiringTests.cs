@@ -317,6 +317,21 @@ public sealed class EntityFadeWiringTests
             null);
 
     /// <summary>The same prop with no band, for the control.</summary>
+    /// <remarks>`GetColorModulation` (`c_baseentity.cpp:3568-3573`), B974: each over 255, and white as none.</remarks>
+    [Test]
+    public void Instances_AnEntityWithAColor_CarryItOverTwoFiftyFive()
+    {
+        EntityModelSet models = new() { ViewOrigin = (0f, 0f, 0f) };
+        List<ModelInstance> instances = [];
+        SceneProp plain = Prop(x: 50f);
+        SceneProp[] props = [plain with { Pose = plain.Pose with { RenderColor = (51, 255, 0) } }, plain with { EntityIndex = 2 }];
+
+        models.Add(props, OneTriangle);
+        models.Instances(props, instances);
+
+        instances.ConvertAll(static one => one.Color).ShouldBe([(0.2f, 1f, 0f), null]);
+    }
+
     private static SceneProp Prop(float x) =>
         new(
             1,

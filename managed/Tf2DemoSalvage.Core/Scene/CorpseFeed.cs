@@ -383,18 +383,20 @@ public sealed class CorpseFeed
     /// </param>
     /// <param name="frameTick">The host frame's playback tick (<see cref="SceneRagdoll.BuiltTick"/>).</param>
     /// <param name="posed">A player as his last frame posed him (<see cref="SceneRagdoll.Died"/>).</param>
+    /// <param name="fadeTime"><see cref="SceneRagdoll.FadeTime"/> of those built.</param>
     internal void DataChanged(
         EntityStateTable table,
         int? recorderSlot,
         Func<EntityState, PlayerChild>? child,
         ((int Vision, int WeaponVision) Before, (int Vision, int WeaponVision) Now)? renders = null,
         int? frameTick = null,
-        Func<int, HostPlayerPose?>? posed = null)
+        Func<int, HostPlayerPose?>? posed = null,
+        float fadeTime = SceneRagdoll.DefaultFadeTime)
     {
         // The caller names no child when there is nothing to build: most frames, which skip the build's closures.
         if (child is not null)
         {
-            Build(table, recorderSlot, child, renders, frameTick, posed);
+            Build(table, recorderSlot, child, renders, frameTick, posed, fadeTime);
         }
 
         _created.Clear();
@@ -411,7 +413,8 @@ public sealed class CorpseFeed
         Func<EntityState, PlayerChild> child,
         ((int Vision, int WeaponVision) Before, (int Vision, int WeaponVision) Now)? renders,
         int? frameTick,
-        Func<int, HostPlayerPose?>? posed)
+        Func<int, HostPlayerPose?>? posed,
+        float fadeTime)
     {
         // Built in creation order, so each is appended in place (a frame's ticks follow the frames before); a slot's released
         // corpse before the one made in it after, the order being stable.
@@ -452,7 +455,7 @@ public sealed class CorpseFeed
                 gearVision = built.GearRevalidated ? flags.Now : flags.Before;
             }
 
-            _all.Add(built with { LastTick = last, GearVision = gearVision, BuiltTick = frameTick });
+            _all.Add(built with { LastTick = last, GearVision = gearVision, BuiltTick = frameTick, FadeTime = fadeTime });
         }
     }
 

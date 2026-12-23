@@ -283,6 +283,7 @@ public static class EngineConVars
         new("demo_fov_override", "0", Replicated: false, Cheat: false),                      // c_baseplayer.cpp:120
         new("r_decals", "2048", Replicated: false, Cheat: false),                            // EffectsClient.cpp:77
         new("r_maxmodeldecal", "50", Replicated: false, Cheat: false),                       // matsys_controls/mdlpanel.cpp:276
+        new("cl_ragdoll_fade_time", "15", Replicated: false, Cheat: false),                  // tf/c_tf_player.cpp:514
         new("cl_ragdoll_forcefade", "0", Replicated: false, Cheat: false),                   // tf/c_tf_player.cpp:515
         new("cl_spraydisable", "0", Replicated: false, Cheat: false),                        // c_te_playerdecal.cpp:28
         new("crosshair", "1", Replicated: false, Cheat: false),                              // hud_crosshair.cpp:32

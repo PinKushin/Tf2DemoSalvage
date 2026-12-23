@@ -794,7 +794,8 @@ public sealed class DemoHost : IDisposable
                 Corpses.Building ? Child : null,
                 (renderBefore, RenderVision),
                 PlaybackTick,
-                Corpses.Building ? player => Entities?.PoseOfTheDead(player) : null);
+                Corpses.Building ? player => Entities?.PoseOfTheDead(player) : null,
+                Corpses.Building ? SceneRagdoll.FadeTimeOf(Entities?.ClientConVars) : SceneRagdoll.DefaultFadeTime);
         }
 
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`), the local

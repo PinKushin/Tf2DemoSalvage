@@ -1452,6 +1452,13 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 albedo *= modulation;
             }
 
+            // `float alpha = 1.0f` whatever its textures and `$alpha` say (unlittwotexture_ps2x.fxc:70), so a blended one
+            // is drawn whole (B976).
+            if (combine.x > 0.5f)
+            {
+                albedo.a = 1.0f;
+            }
+
             // **The detail goes in before the lighting, as Valve's shader does it.** It modifies
             // the albedo - the surface's own colour - and the lightmap then multiplies the result.
             // Applied after the light instead, the pattern would sit on top of the shading rather
@@ -2602,6 +2609,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// </remarks>
     private readonly HashSet<int> _additive = [];
 
+    /// <summary>The additive ones that are translucent too: <c>BT_BLENDADD</c>, weighed by their alpha (B976).</summary>
+    private readonly HashSet<int> _blendAdded = [];
+
     /// <summary>Materials blended with what is behind them, drawn last and sorted.</summary>
     private readonly HashSet<int> _translucent = [];
 
@@ -2725,8 +2735,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>Blend state that ADDS a fragment to what is already there.</summary>
     private ComPtr<ID3D11BlendState> _addBlend;
 
-    /// <summary><c>BT_BLENDADD</c>, an additive material on an entity that is fading (B973).</summary>
-    private ComPtr<ID3D11BlendState> _fadingAddBlend;
+    /// <summary><c>BT_BLENDADD</c>: an additive material that is translucent (B976), or whose entity is fading (B973).</summary>
+    private ComPtr<ID3D11BlendState> _blendAddBlend;
     private readonly List<ComPtr<ID3D11ShaderResourceView>> _blendTextures = [];
     private ComPtr<ID3D11ShaderResourceView> _lightmap;
     private ComPtr<ID3D11ShaderResourceView> _white;
@@ -3940,8 +3950,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
             _addBlend = state;
 
-            BlendDesc fading = BlendStates.BlendAdd;
-            SilkMarshal.ThrowHResult(device.CreateBlendState(in fading, ref _fadingAddBlend));
+            BlendDesc blendAdd = BlendStates.BlendAdd;
+            SilkMarshal.ThrowHResult(device.CreateBlendState(in blendAdd, ref _blendAddBlend));
         }
 
         if (_alphaBlend.Handle is null)
@@ -4279,6 +4289,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             else if (texture is { IsAdditive: true })
             {
                 _additive.Add(index);
+
+                if (texture is { IsTranslucent: true })
+                {
+                    _blendAdded.Add(index);
+                }
             }
             else if (texture is { IsTranslucent: true })
             {
@@ -7016,7 +7031,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         float burn = 0f,
         (float Red, float Green, float Blue)? urine = null,
         float alpha = 1f,
-        (float Red, float Green, float Blue)? glow = null)
+        (float Red, float Green, float Blue)? glow = null,
+        (float Red, float Green, float Blue)? modulate = null)
     {
         SubmitSpans.Restart();
 
@@ -7233,6 +7249,16 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 // every player black — the neutral-default trap `_white` already sprang once.
                 urine ?? (1f, 1f, 1f),
                 glow ?? (1f, 1f, 1f));
+        }
+
+        // `ComputeModulationColor` (`BaseVSShader.cpp`): `$color` and `$color2` times the entity's own, as `SetColorModulation`
+        // left it, all three gamma colours (B974).
+        if (modulate is { } entityColor && materialIndex >= 0)
+        {
+            contents = Scratch(contents);
+            contents[ModulationRed] *= entityColor.Red;
+            contents[ModulationRed + 1] *= entityColor.Green;
+            contents[ModulationRed + 2] *= entityColor.Blue;
         }
 
         // **`SetModulationPixelShaderDynamicState_LinearColorSpace`** (B514, `BaseVSShader.cpp:652-661`): a model
@@ -8008,22 +8034,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         }
 
         // **Per material, as the shader declares it on bind**: a bullet hole is `DecalModulate`, whose
-        // `BlendFunc( DST_COLOR, SRC_COLOR )` doubles the product (`DecalModulate_dx9.cpp:67`); everything else here
-        // blends by its alpha.
+        // `BlendFunc( DST_COLOR, SRC_COLOR )` doubles the product (`DecalModulate_dx9.cpp:67`). **Nothing blends for being a
+        // decal** (B976): an additive one adds, and one that is not translucent is painted whole.
         float* factor = stackalloc float[4] { 1f, 1f, 1f, 1f };
-        ComPtr<ID3D11BlendState> blending = _alphaBlend;
-
-        if (_modulate.TryGetValue(batch.MaterialIndex, out bool twice))
-        {
-            blending = twice ? _modulateTwiceBlend : _modulateBlend;
-        }
 
         context.RSSetState(Raster(raster, batch.MaterialIndex));
-
-        if (blending.Handle is not null)
-        {
-            context.OMSetBlendState(blending, factor, 0xFFFFFFFF);
-        }
+        context.OMSetBlendState(BlendOf(batch.MaterialIndex), factor, 0xFFFFFFFF);
 
         ComPtr<ID3D11ShaderResourceView> still =
             _textures[batch.MaterialIndex].Handle is not null
@@ -8260,7 +8276,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         {
             // No water sort-group filter here: every uploaded world run has SortGroup -1, so it could never fire; the engine
             // does filter by group (0x1800e4fd0) and this fallback does not, B640.
-            context.OMSetBlendState(BlendFor(batch.MaterialIndex), factor, 0xFFFFFFFF);
+            context.OMSetBlendState(BlendOf(batch.MaterialIndex), factor, 0xFFFFFFFF);
             context.RSSetState(BlendedRaster(batch.MaterialIndex));
             DrawBlendedBatch(context, batch);
         }
@@ -8280,12 +8296,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         float* factor = stackalloc float[4] { 1f, 1f, 1f, 1f };
 
-        context.OMSetBlendState(_addBlend, factor, 0xFFFFFFFF);
-
         foreach (WorldBatch batch in _batches)
         {
             if (_additive.Contains(batch.MaterialIndex))
             {
+                context.OMSetBlendState(BlendOf(batch.MaterialIndex), factor, 0xFFFFFFFF);
                 DrawBlendedBatch(context, batch);
             }
         }
@@ -8378,17 +8393,26 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// </remarks>
     private ComPtr<ID3D11RasterizerState> BlendedRaster(int material) => Raster(WithDecalOffset(_bothSides, material), material);
 
-    /// <summary>The blend a non-additive translucent-world run draws with: its modulate blend, else alpha (B635).</summary>
+    /// <summary>The blend a material declares, on every path that draws one: world, model, overlay and decal (B976).</summary>
     /// <param name="material">The material index.</param>
-    /// <returns>`DST_COLOR, SRC_COLOR` for `$mod2x`, `DST_COLOR, ZERO` without (modulate_dx9.cpp:141-148), alpha otherwise.</returns>
-    private ComPtr<ID3D11BlendState> BlendFor(int material)
+    /// <param name="alpha">The entity's own alpha, `IsAlphaModulating()` below one.</param>
+    /// <returns>
+    /// <c>DST_COLOR, SRC_COLOR</c> for `$mod2x` and <c>DST_COLOR, ZERO</c> without (modulate_dx9.cpp:141-148), whatever else it
+    /// says; else <c>EvaluateBlendRequirements</c>' answer (BaseVSShader.cpp:1580-1606), the default state for <c>BT_NONE</c>.
+    /// </returns>
+    private ComPtr<ID3D11BlendState> BlendOf(int material, float alpha = 1f)
     {
-        if (!_modulate.TryGetValue(material, out bool twice))
+        if (_modulate.TryGetValue(material, out bool twice))
         {
-            return _alphaBlend;
+            return twice ? _modulateTwiceBlend : _modulateBlend;
         }
 
-        return twice ? _modulateTwiceBlend : _modulateBlend;
+        if (_additive.Contains(material))
+        {
+            return alpha < 1f || _blendAdded.Contains(material) ? _blendAddBlend : _addBlend;
+        }
+
+        return alpha < 1f || _translucent.Contains(material) ? _alphaBlend : default;
     }
 
     /// <summary>Whether a material is <c>$nocull</c> — the engine's NOCULL surface bit (0x1800fa3d0, B457).</summary>
@@ -8435,7 +8459,6 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         for (int at = first; at < first + count; at++)
         {
             WorldBatch batch = leaves.Runs[at];
-            bool additive = _additive.Contains(batch.MaterialIndex);
 
             // The translucent world draws group by group too, `1 << n` (0x1800e4fd0) — only the view's (B62).
             if (at < leaves.RunGroup.Count && !WaterViews.DrawsSortGroup(ViewDraws, leaves.RunGroup[at]))
@@ -8443,7 +8466,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 continue;
             }
 
-            context.OMSetBlendState(additive ? _addBlend : BlendFor(batch.MaterialIndex), factor, 0xFFFFFFFF);
+            context.OMSetBlendState(BlendOf(batch.MaterialIndex), factor, 0xFFFFFFFF);
             context.RSSetState(BlendedRaster(batch.MaterialIndex));
             DrawBlendedBatch(context, batch);
 
@@ -8473,7 +8496,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     public void Dispose()
     {
         _addBlend.Dispose();
-        _fadingAddBlend.Dispose();
+        _blendAddBlend.Dispose();
         _alphaBlend.Dispose();
         _depthReadOnly.Dispose();
         _decalDepth.Dispose();
@@ -8595,6 +8618,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         Overlays = null;
         _detailParameters.Clear();
         _additive.Clear();
+        _blendAdded.Clear();
         _translucent.Clear();
         _alphaTested.Clear();
 
@@ -9163,6 +9187,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <param name="mouth">The teeth's <c>$forward</c> and <c>$illumfactor</c>, or null for the material's own (B725).</param>
     /// <param name="weaponSkin">The entity's war paint, which a <c>WeaponSkin</c> material binds as its base, or null (B754).</param>
     /// <param name="alpha">`render->SetBlend`'s: the entity's `GetFxBlend() / 255` (B973).</param>
+    /// <param name="modulate">`render->SetColorModulation`'s: the entity's own color, or null for white (B974).</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// **One matrix and one draw per entity, which is the engine's shape.** The vertices were
@@ -9201,7 +9226,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         IReadOnlyList<EyeShading>? eyes = null,
         MouthShading? mouth = null,
         WeaponSkin? weaponSkin = null,
-        float alpha = 1f)
+        float alpha = 1f,
+        (float Red, float Green, float Blue)? modulate = null)
     {
         SubmitSpans.Restart();
         ArgumentNullException.ThrowIfNull(matrix);
@@ -9476,8 +9502,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             //
             // Per batch, because a model can carry every kind at once: additive ADDS light to what
             // is behind it, which is what a hologram does; modulate multiplies it; alpha blends.
-            ComPtr<ID3D11BlendState> blending = default;
-
+            //
             // `render->SetBlend( GetFxBlend() / 255 )`: a fading entity's materials are `IsAlphaModulating()`, so BT_BLEND, and
             // BT_BLENDADD where additive (`EvaluateBlendRequirements`, BaseVSShader.cpp:1580-1606). **Not a face's**: EyeRefract,
             // Eyes and Teeth ask nothing of the kind, blend only under a flashlight, write depth and state their own alpha
@@ -9485,20 +9510,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // corpse stay whole (B973).
             float modulated = _eyes.ContainsKey(material) ? 1f : alpha;
 
-            if (_modulate.TryGetValue(material, out bool twice))
-            {
-                blending = twice ? _modulateTwiceBlend : _modulateBlend;
-            }
-            else if (_additive.Contains(material))
-            {
-                blending = modulated < 1f ? _fadingAddBlend : _addBlend;
-            }
-            else if (modulated < 1f || _translucent.Contains(material))
-            {
-                blending = _alphaBlend;
-            }
-
-            context.OMSetBlendState(blending, blendFactor, 0xFFFFFFFF);
+            context.OMSetBlendState(BlendOf(material, modulated), blendFactor, 0xFFFFFFFF);
 
 
             // Plain white for a shader that wants no texture, the chequer only for a missing one, as the world draws (B62).
@@ -9696,7 +9708,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // A model's own batches carry their category too — `Prop`, or `Missing` where the
             // material did not resolve. A brush entity adds its class colour on top (B219).
             SubmitSpans.Lap(SubmitSpan.BatchState);
-            SetMaterial(context, material, batch.Category, tint, paint, burn, urine, modulated, glow);
+            SetMaterial(context, material, batch.Category, tint, paint, burn, urine, modulated, glow, modulate);
 
             // **The frame after the chain has run, because the chain is what writes `$frame`** (B343; B788 review 3: read
             // before it, the frame was the previous draw's). The frame of the material DRAWN — a skin's swap, a forced one or

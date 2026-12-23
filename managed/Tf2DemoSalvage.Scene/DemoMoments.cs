@@ -275,6 +275,7 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
         if (ClassModels?.Invoke() is { } classes)
         {
             _fade.Forced = ForcesCorpseFade?.Invoke() is true;
+            _fade.FadeTime = SceneRagdoll.FadeTimeOf(host.Entities?.ClientConVars);
             RagdollProps.Fill(
                 host.Corpses.All, _shown, classes, into, _fade, InView?.Invoke(), Items?.Invoke(), Gibs, IntervalPerTick,
                 Appearance?.Invoke(), Bodygroups?.Invoke(), Recorder, Clock, CorpseGearVision);

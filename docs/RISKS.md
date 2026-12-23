@@ -50693,23 +50693,47 @@ All *read* from the SDK.
   had moved was asked of the sum of their origins, which stands still. *Interpolated:* the
   `SURF_NODRAW` face, from no pass drawing one. *Not looked at.*
 
-## B976 — an additive material with alpha in its texture adds all of itself (2026-12-22) — OPEN
+## B977 — a texture stored as ABGR8888 is drawn as the error texture (2026-12-23) — OPEN
+
+Found measuring B976: *"VTF pixel format 1 is not supported"* on 45 overlays of 13 materials in the installed maps' own
+pakfiles (`overlay-vertex-alpha`). The engine reads every format of `imageformat.h`. *Not measured*: which other formats the
+installed game and its maps hold that `VtfFormat` does not name.
+
+## B976 — an additive material with alpha in its texture adds all of itself (2026-12-22) — FIXED (branch `fix/b974-model-colour`)
 
 Found by B973's review (Fable). `EvaluateBlendRequirements` makes `$additive` over a translucent texture `BT_BLENDADD`,
-`src * srcAlpha + dst` (BaseVSShader.cpp:1580-1606); ours draws every additive world and model material `BT_ADD`, but for an
-entity that is fading. *Not measured*: which shipped materials it is.
+`src * srcAlpha + dst` (BaseVSShader.cpp:1580-1606); ours drew every additive world, model and HUD material `BT_ADD`, but for
+an entity that is fading. One function answers now, `WorldRenderer.BlendOf`, for every path that draws a world material, and
+the HUD's renderer asks the same two flags.
 
-## B975 — `cl_ragdoll_fade_time` is a constant, not the watcher's setting (2026-12-22) — OPEN
+- *Measured* (the `additive-census` probe, installed game): 201 of 331 additive `UnlitGeneric` materials are translucent too,
+  and 68 of 305 `VertexLitGeneric`, among them the syringe gun's glass, goggles and glass on hats, and league medals. On the
+  HUD, `icon_obj_white`, the pulse over a point being captured: it was solid white throughout.
+- **UnlitTwoTexture's alpha is 1** whatever its textures hold (unlittwotexture_ps2x.fxc:70), so its translucent materials are
+  painted or added whole: 3 additive, 3 not. Ours gave it the product of its textures' alphas.
+- **An overlay or decal was blended by its alpha whatever its material said**, and an additive one never added. *Measured*
+  (`overlay-vertex-alpha`, 48,929 overlays of the installed maps): 753 are additive, the burning edges of event maps most of
+  them, and 35 are opaque over a texture that has alpha, so they were seen through.
+- **An additive font's glyphs** were solid white boxes, its page being white all over with the shape in its alpha
+  (`fontpage_additive`, `$translucent` and `$vertexalpha`, strings of vguimatsurface.dll). *No font of the stock HUD's was
+  checked for being additive.*
+- *Observed*, before and after, cp_snakewater tick 40000: a soldier's eyes show through his goggles where the lens hid them,
+  and the capture pulse is a wash over the icon instead of a white square. *Not looked at*: an additive overlay; no local
+  demo's map has one.
+
+## B975 — `cl_ragdoll_fade_time` is a constant, not the watcher's setting (2026-12-22) — FIXED (branch `fix/b974-model-colour`)
 
 Found building `cl_ragdoll_forcefade`. TF2 reads it for how long a corpse lasts (c_tf_player.cpp:869, :1537, :1544) and to
-allow a decapitation or a smashed head at all, above 5 (:1300-1316). `RagdollFade.NeverSeenSeconds` is its default of 15,
-so a config that sets it, as many do, is not followed. The corpses simulated ahead (`RecordedCorpses`) read the same constant.
+allow a decapitation or a smashed head at all, above 5 (:1300-1316). Both follow the watcher's setting now
+(`SceneRagdoll.FadeTimeOf`), its default 15. *Not looked at.*
 
-## B974 — a model's own color is not drawn (2026-12-22) — OPEN
+## B974 — a model's own color is not drawn (2026-12-22) — FIXED (branch `fix/b974-model-colour`)
 
 Found with B973. `DrawTranslucentRenderable` and its opaque twin call `render->SetColorModulation( pEnt->GetColorModulation )`
-(viewrender.cpp:4344-4346), so an entity's `m_clrRender` red, green and blue tint its model. `ScenePose.RenderColor` is
-decoded and read by sprites, beams and trails only. *Not measured*: which entities of a real demo carry a color.
+(viewrender.cpp:4344-4346), so an entity's `m_clrRender` red, green and blue tint its model. `ScenePose.RenderColor` was
+decoded and read by sprites, beams and trails only; the draw takes it now, multiplied into `$color` in gamma and made linear
+with it. *Measured*, `moment-dump` at tick 20000 of four demos: no model carried a color, only sprites did, so nothing on
+those screens changes. *Not looked at.*
 
 ## B973 — an entity that fades popped instead (2026-12-22) — FIXED (branch `fix/b964-decals-on-entities`)
 
