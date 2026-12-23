@@ -328,6 +328,43 @@ public sealed class ClientDecalsConformanceTests
         (DecalsOf(host).World?.Count ?? 0).ShouldBe(0);
     }
 
+    /// <summary>`C_TEDecal` on an entity, or on static prop <see cref="Prop"/>, cast from +x at the triangle it is given.</summary>
+    private static SyntheticEffects.Effect CastDecal(int entity, int hitbox, float x, float y, float z) =>
+        new(100, DecalFeed.EntityClassName, Values(
+            ("m_vecOrigin", PropertyValue.FromVector(x, y, z)), ("m_vecStart", PropertyValue.FromVector(x + 50f, y, z)), ("m_nIndex", Int(1)),
+            ("m_nEntity", Int(entity)), ("m_nHitbox", Int(hitbox))));
+
+    /// <remarks>
+    /// `TE_Decal` (`c_te_decal.cpp:119-147`): the world with a hitbox is a static prop, anything else its entity's `AddDecal`, cast
+    /// down the ray with no trace first. The wall behind takes none.
+    /// </remarks>
+    [TestCase(0, Prop + 1, 0f, 100f, 100f, TestName = "Frame_ADecalEventOnAStaticProp_IsOnThePropAlone")]
+    [TestCase(Victim, 0, 0f, 0f, 40f, TestName = "Frame_ADecalEventOnAPlayer_IsOnHisModelAlone")]
+    [TestCase(Building, 0, 20f, 200f, 40f, TestName = "Frame_ADecalEventOnABuilding_IsOnItsModelAlone")]
+    public void Frame_ADecalEventOnAModel_IsOnThatModelAlone(int entity, int hitbox, float x, float y, float z)
+    {
+        using DemoHost host = Played([CastDecal(entity, hitbox, x, y, z)], more: [Built(Blue)]);
+
+        ClientDecals decals = DecalsOf(host);
+        decals.Refusals.ShouldBeEmpty();
+        decals.Models.Holds(entity == 0 ? ModelDecals.StaticPropKey(Prop) : entity).ShouldBeTrue();
+        decals.Models.Count.ShouldBe(1);
+        decals.World.ShouldNotBeNull().Count.ShouldBe(0);
+    }
+
+    /// <remarks>`C_TFPlayer::AddDecal` again (`c_tf_player.cpp:7900-7906`), whose `rayEnd` is the event's own origin here: the sparks are 8 back from it.</remarks>
+    [Test]
+    public void Frame_ADecalEventOnAnUberchargedPlayer_ThrowsARicochetEightShortOfIt()
+    {
+        using DemoHost host = Played(
+            [CastDecal(Victim, 0, 0f, 0f, 40f)],
+            victim: Standing(Victim, 0f, Blue, ("m_nPlayerCond", Int(1 << PlayerConditions.Invulnerable))));
+
+        SceneSpark spark = host.Effects.Sparks.All.ShouldHaveSingleItem();
+        (spark.Kind, spark.Position, spark.Direction.X).ShouldBe((SparkKind.Ricochet, (8f, 0f, 40f), 1f));
+        DecalsOf(host).Models.Count.ShouldBe(0);
+    }
+
     /// <remarks>`SetModelPointer` destroys the model instance (`c_baseentity.cpp:1782-1791`), as a sentry's upgrade does.</remarks>
     [Test]
     public void Frame_ABuildingGivenAnotherModel_LosesItsDecals()
@@ -592,7 +629,7 @@ public sealed class ClientDecalsConformanceTests
         WallHeld(DecalsOf(host)).ShouldBe([200f, 100f]);
     }
 
-    /// <remarks>A static prop (the world with a hitbox) and another entity are each a path not built (finding 118).</remarks>
+    /// <remarks>A static prop the map does not draw, and a player the ray does not reach: neither is the wall's to take.</remarks>
     [Test]
     public void Frame_ADecalEventOffTheWorldsBrushes_IsNotPlaced()
     {

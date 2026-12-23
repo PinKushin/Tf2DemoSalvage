@@ -149,16 +149,18 @@ public sealed class ModelDecals
     /// <param name="delta">The ray's length and direction.</param>
     /// <param name="radius">Half the decal's larger side, scaled by `$decalScale`.</param>
     /// <param name="material">The drawn material's table index.</param>
+    /// <param name="noPokeThru">Whether a triangle farther from the ray's start than the radius is refused.</param>
     /// <returns>Whether any triangle took the decal.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="model"/> is null.</exception>
-    public bool AddClipped(int key, IReadOnlyList<WorldVertex> model, Vector3 start, Vector3 delta, float radius, int material)
+    public bool AddClipped(
+        int key, IReadOnlyList<WorldVertex> model, Vector3 start, Vector3 delta, float radius, int material, bool noPokeThru = true)
     {
         ArgumentNullException.ThrowIfNull(model);
 
         RetireForOneMore(key);
 
         IReadOnlyList<WorldVertex> corners = StudioDecalProjection.ProjectClipped(
-            model, start, delta, Vector3.UnitZ, radius, noPokeThru: true);
+            model, start, delta, Vector3.UnitZ, radius, noPokeThru);
 
         if (corners.Count == 0)
         {

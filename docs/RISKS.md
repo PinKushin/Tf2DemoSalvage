@@ -50661,7 +50661,11 @@ All *read* from the SDK.
   - *Its surface* is the struck hitbox's bone's `pszSurfaceProp`, flag `SURF_HITBOX` (c_baseanimating.cpp:5231-5237).
   - *Then* `UTIL_ImpactTrace` for one not on the shooter's team (tf_player_shared.cpp:10524), so `ImpactCallback` gives it a
     decal, the material's effect and the impact sound. Ours gives all three to the wall behind.
-- **A decal event on such an entity or on a static prop is dropped**, and so is a player's spray (`C_TEPlayerDecal`).
+- **BUILT 2026-12-22: a decal event on an entity or a static prop** (`TE_Decal`, c_te_decal.cpp:119-147) is cast down its own
+  ray with no trace first.
+- **A player's spray is dropped** (`C_TEPlayerDecal`, c_te_playerdecal.cpp:137-260). Its picture is no part of a demo: the
+  client draws `materials/temp/<crc>.vtf`, copied from `download/user_custom`, by `player_info_t.customFiles[0]`, and
+  nothing without that file. So one can show only where the watcher's own TF2 has downloaded it.
 - **BUILT 2026-12-22: an invulnerable player throws a `Ricochet`** where a bullet would have marked him
   (`C_TFPlayer::AddDecal`, c_tf_player.cpp:7883-7927), and it and `CTEArmorRicochet` now sound. Tested, not looked at.
 - **A corpse fading under `cl_ragdoll_forcefade` drops its decals** (c_tf_player.cpp:1540). Not ported; the default is off.
