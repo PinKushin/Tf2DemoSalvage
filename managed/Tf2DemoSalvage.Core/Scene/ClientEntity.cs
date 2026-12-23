@@ -581,6 +581,9 @@ public sealed class ClientEntity
     /// <summary>`m_bKingRuneBuffActive` (`DT_TFPlayerShared`).</summary>
     internal bool KingRuneBuffActive { get; set; }
 
+    /// <summary>`GetModelScale()`, a player's.</summary>
+    internal float ModelScale { get; set; } = 1f;
+
     /// <summary>What his conditions put on him, made at his first update (B987).</summary>
     internal ConditionParticles? ConditionParticles { get; set; }
 

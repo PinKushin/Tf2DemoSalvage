@@ -540,6 +540,7 @@ public sealed class ClientEntityPackets(
         entity.EyeAngles[1] = eyeYaw;
         entity.Flags = state.Flags() ?? 0;
         entity.WaterLevel = state.WaterLevel() ?? 0;
+        entity.ModelScale = state.ModelScale() ?? 1f;
         entity.TeleporterTeam = state.Integer("DT_TFPlayerShared.m_nTeamTeleporterUsed") ?? 0;
         entity.EnergyDrinkMeter = state.Number("DT_TFPlayerShared.m_flEnergyDrinkMeter") ?? 0f;
         entity.KingRuneBuffActive = state.Integer("DT_TFPlayerShared.m_bKingRuneBuffActive") is > 0;

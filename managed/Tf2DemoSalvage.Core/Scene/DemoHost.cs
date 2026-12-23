@@ -532,6 +532,9 @@ public sealed class DemoHost : IDisposable
     /// <summary>What the crit boosts left outside any player: every demo charge's crit, and the effects fading (D283).</summary>
     public CritBoostFeed CritBoosts { get; } = new();
 
+    /// <summary>The bubbles round players whom a resist keeps (B987).</summary>
+    public ResistShields Shields { get; } = new();
+
     /// <summary>An entity as a corpse's gear is walked (<see cref="PlayerChild.Describe"/>).</summary>
     private PlayerChild Child(EntityState state) => PlayerChild.Describe(
         _table!,
@@ -1730,7 +1733,7 @@ public sealed class DemoHost : IDisposable
         PlayerConditions conditions = state.Conditions();
         player.BurnStartSeconds = conditions.Has(PlayerConditions.Burning) ? player.BurnStartSeconds ?? seconds : null;
 
-        player.OverheadInputs = ClientReads.HostOverheadInputs(state, _table!, _playerSlot, ConVars);
+        player.OverheadInputs = ClientReads.HostOverheadInputs(state, _table!, _playerSlot, ConVars, Entities?.ClientConVars);
         player.Overhead ??= new OverheadEffects();
         if (left)
         {
@@ -2548,6 +2551,7 @@ public sealed class DemoHost : IDisposable
         Entities.LocalPlayer = _playerSlot + 1;
         Entities.MedigunSounds = MedigunSounds;
         Entities.CritBoosts = CritBoosts;
+        Entities.Shields = Shields;
         Entities.Particles = Effects.Dispatches;
         Entities.IntervalPerTick = IntervalPerTick;
         Entities.MaxClients = _maxClients;

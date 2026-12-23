@@ -14,6 +14,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="NemesisOfLocal">`IsNemesisOfLocalPlayer()`: the recorder's `m_bPlayerDominatingMe` for him.</param>
 /// <param name="IsIt">`TFGameRules()-&gt;IsIT( this )`: the game rules' `m_itHandle`.</param>
 /// <param name="HideDominationIcons">`IsInTournamentMode() &amp;&amp; tf_tournament_hide_domination_icons`.</param>
+/// <param name="IsSpy">`IsPlayerClass( TF_CLASS_SPY )`, whom a fire immunity puts nothing over (B987).</param>
+/// <param name="ColorblindAssist">The watcher's `tf_colorblindassist`: a jarated player has an icon (B987).</param>
 public readonly record struct OverheadInputs(
     bool IsLocal,
     int? Team,
@@ -25,7 +27,9 @@ public readonly record struct OverheadInputs(
     bool Connected,
     bool NemesisOfLocal,
     bool IsIt,
-    bool HideDominationIcons);
+    bool HideDominationIcons,
+    bool IsSpy = false,
+    bool ColorblindAssist = false);
 
 /// <summary>
 /// One player's `m_mapOverheadEffects`: the icons over his head, in the order `UpdateOverheadEffects` spaces them (B765).
@@ -69,9 +73,28 @@ public sealed class OverheadEffects
         [.. System.Linq.Enumerable.Select(RuneNames, name => $"powerup_icon_{name}_blue")],
     ];
 
-    /// <summary>Every icon this can carry: IT, the two nemesis icons, the mark, then the runes, RED's then BLU's.</summary>
+    /// <summary>`OnAddUrine`'s icon, for a watcher who asked for it (tf_player_shared.cpp:3585-3588).</summary>
+    private const string JarateIcon = "peejar_icon";
+
+    /// <summary>`s_pszRedResistOverheadEffectName` and its twin, by `medigun_resist_types_t`: bullet, blast, fire (tf_player_shared.cpp:4727-4738).</summary>
+    private static readonly string[][] ResistIcons =
+    [
+        ["vaccinator_red_buff1", "vaccinator_red_buff2", "vaccinator_red_buff3"],
+        ["vaccinator_blue_buff1", "vaccinator_blue_buff2", "vaccinator_blue_buff3"],
+    ];
+
+    /// <summary>`TF_COND_MEDIGUN_UBER_BULLET_RESIST`, `_SMALL_BULLET_RESIST` and `TF_COND_BULLET_IMMUNE`; blast and fire follow each (tf_shareddefs.h:748-759).</summary>
+    private const int UberResist = 58, SmallResist = 61, Immune = 67;
+
+    /// <summary>`MEDIGUN_FIRE_RESIST`, and how many resists there are.</summary>
+    private const int FireResist = 2, Resists = 3;
+
+    /// <summary>Every icon this can carry: IT, the two nemesis icons, the mark, jarate's, the resists', then the runes, RED's then BLU's.</summary>
     public static readonly IReadOnlyList<string> Icons =
-        [ItIcon, NemesisRed, NemesisBlue, MarkIcon, .. RuneIcons[0], .. RuneIcons[1]];
+        [ItIcon, NemesisRed, NemesisBlue, MarkIcon, JarateIcon, .. ResistIcons[0], .. ResistIcons[1], .. RuneIcons[0], .. RuneIcons[1]];
+
+    /// <summary>His conditions at the update before.</summary>
+    private PlayerConditions _was;
 
     /// <summary>The map's nodes by index; null for a freed one.</summary>
     private readonly List<string?> _nodes = [];
@@ -195,6 +218,77 @@ public sealed class OverheadEffects
         {
             ShowNemesis(nemesis, inputs.Team);
         }
+
+        SyncConditions(inputs);
+    }
+
+    /// <summary>`SyncConditions`' icons, each condition that changed in its order (tf_player_shared.cpp:1504-1538; B987).</summary>
+    private void SyncConditions(in OverheadInputs inputs)
+    {
+        PlayerConditions was = _was;
+        PlayerConditions now = inputs.Conditions;
+
+        _was = now;
+
+        if (was.Has(PlayerConditions.Urine) != now.Has(PlayerConditions.Urine))
+        {
+            // `:3582-3588`, `:3617-3621`. The recorder's own is made and never placed, so never seen.
+            Toggle(JarateIcon, now.Has(PlayerConditions.Urine) && inputs.ColorblindAssist && !inputs.IsLocal);
+        }
+
+        if (inputs.IsLocal)
+        {
+            return;
+        }
+
+        for (int condition = UberResist; condition < Immune + Resists; condition++)
+        {
+            bool has = now.Has(condition);
+
+            if (has == was.Has(condition) || condition is >= SmallResist + Resists and < Immune)
+            {
+                continue;
+            }
+
+            bool uber = condition < SmallResist;
+            bool small = !uber && condition < Immune;
+            int kind = (condition - UberResist) % Resists;
+
+            if (condition == Immune + FireResist && inputs.IsSpy)
+            {
+                continue;
+            }
+
+            if (has && !(small && now.Has(UberResist + kind)))
+            {
+                AddResist(inputs, kind);
+            }
+            else if (!has && !now.Has(UberResist + kind))
+            {
+                // `RemoveResistParticle`: "don't remove overhead effect if the uber's still active"; either team's (`:4797-4798`).
+                Remove(ResistIcons[0][kind]);
+                Remove(ResistIcons[1][kind]);
+
+                // `OnRemoveMedEffectUber…Resist` ends in `OnAddMedEffectSmall…Resist` (`:4920`).
+                if (uber && now.Has(SmallResist + kind))
+                {
+                    AddResist(inputs, kind);
+                }
+            }
+        }
+    }
+
+    /// <summary>`AddResistParticle` (tf_player_shared.cpp:4740-4760): none on one cloaked, in the color he is dressed in to an enemy.</summary>
+    private void AddResist(in OverheadInputs inputs, int kind)
+    {
+        if (inputs.Conditions.IsStealthed)
+        {
+            return;
+        }
+
+        int? team = inputs.IsEnemy && inputs.Conditions.Has(PlayerConditions.Disguised) ? inputs.DisguiseTeam : inputs.Team;
+
+        Add(ResistIcons[team == SceneTeams.Red ? 0 : 1][kind]);
     }
 
     /// <summary>

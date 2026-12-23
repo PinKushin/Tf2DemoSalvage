@@ -177,13 +177,81 @@ public sealed class OverheadEffectsConformanceTests
     }
 
     /// <remarks>
-    /// **Every icon this can carry fits a particle key's five bits** (`BurstEffects.OverheadIconKey`): IT, two nemesis
-    /// icons, the mark and twelve runes in two colours, 28, each once.
+    /// **Every icon this can carry fits a particle key's six bits** (`BurstEffects.OverheadIconKey`): IT, two nemesis
+    /// icons, the mark, jarate's, three resists and twelve runes in two colors, 35, each once.
     /// </remarks>
     [Test]
-    public void Icons_EveryOneThisCanCarry_AreTwentyEightDistinctNames()
+    public void Icons_EveryOneThisCanCarry_AreThirtyFiveDistinctNames()
     {
-        OverheadEffects.Icons.Distinct().Count().ShouldBe(28);
+        OverheadEffects.Icons.Distinct().Count().ShouldBe(35);
+        OverheadEffects.Icons.Count.ShouldBeLessThanOrEqualTo(64);
+    }
+
+    /// <remarks>
+    /// `AddResistParticle` and `RemoveResistParticle` (tf_player_shared.cpp:4740-4798, B987): a patient's resist over his head, by kind and
+    /// team; the uber's and the lasting one's share an icon, which stays while either does.
+    /// </remarks>
+    [TestCase(61, Red, "vaccinator_red_buff1")]
+    [TestCase(62, Red, "vaccinator_red_buff2")]
+    [TestCase(63, Blu, "vaccinator_blue_buff3")]
+    [TestCase(58, Blu, "vaccinator_blue_buff1")]
+    [TestCase(60, Red, "vaccinator_red_buff3")]
+    [TestCase(68, Red, "vaccinator_red_buff2")]
+    public void Step_AResist_CarriesItsIconUntilItGoes(int condition, int team, string icon)
+    {
+        OverheadEffects effects = new();
+
+        effects.Step(Plain() with { Team = team, Conditions = Conditions(condition) });
+        effects.Names.ShouldBe([icon]);
+        effects.Step(Plain() with { Team = team });
+        effects.Names.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void Step_AnUberResistEndsOverALastingOne_KeepsTheIcon()
+    {
+        OverheadEffects effects = new();
+
+        effects.Step(Plain() with { Conditions = Conditions(61) });
+        effects.Step(Plain() with { Conditions = Conditions(61, 58) });
+        effects.Step(Plain() with { Conditions = Conditions(58) });
+        effects.Names.ShouldBe(["vaccinator_red_buff1"], "the lasting one's end leaves the uber's");
+        effects.Step(Plain() with { Conditions = Conditions(61) });
+        effects.Names.ShouldBe(["vaccinator_red_buff1"], "the uber's end puts the lasting one's back");
+    }
+
+    /// <remarks>None over the recorder, over one cloaked, nor over a spy for fire alone; a disguised enemy's is his disguise's.</remarks>
+    [TestCase("local", 61, null)]
+    [TestCase("cloaked", 61, null)]
+    [TestCase("spy", 69, null)]
+    [TestCase("spy", 67, "vaccinator_red_buff1")]
+    [TestCase("disguised", 61, "vaccinator_blue_buff1")]
+    public void Step_AResistOnOneItIsNotFor_CarriesWhatTheEngineDoes(string who, int condition, string? icon)
+    {
+        OverheadEffects effects = new();
+        OverheadInputs plain = Plain() with { Conditions = Conditions(condition) };
+
+        effects.Step(who switch
+        {
+            "local" => plain with { IsLocal = true },
+            "cloaked" => plain with { Conditions = Conditions(condition, PlayerConditions.Stealthed) },
+            "spy" => plain with { IsSpy = true },
+            _ => plain with { IsEnemy = true, DisguiseTeam = Blu, Conditions = Conditions(condition, PlayerConditions.Disguised) },
+        });
+
+        effects.Names.ShouldBe(icon is null ? [] : [icon]);
+    }
+
+    /// <remarks>`OnAddUrine` (tf_player_shared.cpp:3585): under `tf_colorblindassist` alone.</remarks>
+    [TestCase(true, 1)]
+    [TestCase(false, 0)]
+    public void Step_Jarated_HasAnIconForTheColorblindAssist(bool assist, int icons)
+    {
+        OverheadEffects effects = new();
+
+        effects.Step(Plain() with { ColorblindAssist = assist, Conditions = Conditions(PlayerConditions.Urine) });
+
+        effects.Names.Count.ShouldBe(icons);
     }
 
     /// <remarks>

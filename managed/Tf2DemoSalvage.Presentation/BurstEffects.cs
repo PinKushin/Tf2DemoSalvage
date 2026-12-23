@@ -169,8 +169,8 @@ public sealed class BurstEffects
     /// <summary>`CTETFParticleEffect` keys sit above the weapon flashes'.</summary>
     private const long TfParticleKeys = 6L << 32;
 
-    /// <summary>Overhead icon keys sit above the decapitations': start, icon and player (B765).</summary>
-    private const long OverheadKeys = 11L << 32;
+    /// <summary>Overhead icon keys sit above all but the econ items': start, icon and player (B765), more than a block of 32 bits holds.</summary>
+    private const long OverheadKeys = 1L << 40;
 
     /// <summary>Crit-boost glow keys sit above the overhead icons': start and player (B903).</summary>
     private const long CritBoostKeys = 12L << 32;
@@ -1997,7 +1997,7 @@ public sealed class BurstEffects
 
             _burstsNow.Add(
                 new ParticleBurst(
-                    OverheadKeys + ((long)run.From << 12) + ((long)OverheadIconKey(run.Name) << 7) + entity,
+                    OverheadKeys + ((long)run.From << 13) + ((long)OverheadIconKey(run.Name) << 7) + entity,
                     definition,
                     At(tick, asDrawn: !paused),
                     run.From,
@@ -2041,8 +2041,8 @@ public sealed class BurstEffects
     }
 
     /// <summary>
-    /// An icon's place in <see cref="OverheadEffects.Icons"/>, the key's five bits between the start's twenty and the
-    /// player's seven: <c>OverheadEffectsConformanceTests</c> holds the table under thirty-two.
+    /// An icon's place in <see cref="OverheadEffects.Icons"/>, the key's six bits between the start and the
+    /// player's seven: <c>OverheadEffectsConformanceTests</c> holds the table under sixty-four.
     /// </summary>
     internal static int OverheadIconKey(string name)
     {

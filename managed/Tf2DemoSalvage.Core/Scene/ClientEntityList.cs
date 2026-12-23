@@ -401,6 +401,12 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // `CWeaponMedigun::UpdateOnRemove` and its destructor (`tf_weapon_medigun.cpp:459-483`, `:232-256`).
             entity.Medigun?.Removed(this);
             CritBoostRemoved(entity);
+            if (entity.IsPlayer)
+            {
+                // `C_TFPlayer::UpdateOnRemove` → `RemoveAllCond` (`c_tf_player.cpp:4209-4212`).
+                Shields.Removed(this, entity);
+            }
+
             if (entity.Item is not null)
             {
                 // `CTFWearable::UnEquip` (`tf_item_wearable.cpp:758-771`).
@@ -832,6 +838,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         player.ConditionParticles ??= new ConditionParticles();
         player.ConditionParticles.DataChanged(this, player, was, landed, now, disguise != player.SharedDisguise, curtime);
 
+        Shields.DataChanged(this, player, was, now);
+
         player.CritGlow ??= new CritBoostGlow();
         player.CritGlow.DataChanged(
             new CritBoostUpdate(
@@ -904,6 +912,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>What the crit boosts left outside any player (<see cref="CritBoostGlow"/>), handed by the host.</summary>
     public CritBoostFeed CritBoosts { get; set; } = new();
+
+    /// <summary>The bubbles round players whom a resist keeps (B987), handed by the host.</summary>
+    public ResistShields Shields { get; set; } = new();
 
     /// <summary>Where an entity's `ParticleProp()` keeps what its animation events create (B963), handed by the host.</summary>
     internal EffectDispatchFeed Particles { get; set; } = new();
