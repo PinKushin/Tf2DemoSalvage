@@ -8634,7 +8634,9 @@ the edge of a drop falls its own way (B983).
    other, showed it as 0.003 inch a step on a spine.
 
 The swing is also solved before the cone (`FUN_180036e10` hands over `+0xe8`, then `+0xcc`). The twist's `atan2` is a three-term
-polynomial, a few millionths of a radian out and not the *"about seven digits"* said above; it is ported as it is.
+polynomial, a few millionths of a radian out and not the *"about seven digits"* said above; it is ported as it is. Its sign is the two sign
+bits exclusive-ored (`180036c8d`) while the half turn asks `x < 0` (`180036ca1`), so an x of −0 turns a quarter turn over; two zeros
+answer 0, their diagonal being no number and the select a comparison (`180036c2f`).
 
 ### The hinge — `FUN_18003a270`, slots 3 and 4 `FUN_18003a740` and `FUN_18003b570`
 
