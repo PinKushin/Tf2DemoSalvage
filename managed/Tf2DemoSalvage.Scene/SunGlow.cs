@@ -23,8 +23,7 @@ namespace Tf2DemoSalvage.Scene;
 /// **Not modeled, each named:** <c>m_skyObstructionScale</c> is 1 — the engine updates it from a SECOND query issued
 /// in the 3D skybox's own view (<c>UpdateSkyOverlays</c>, `viewrender.cpp:4937`), so scenery in the 3D skybox does
 /// not hide the sun here; the main view's query sees the main world only, as the engine's does. <c>R_CullSphere</c>
-/// is not run: it only saves the draw of a quad the rasteriser clips anyway. <c>$hdrcolorscale</c> is carried and not
-/// applied, as for every entity sprite. And the depth state is <c>light_glow02_add_noz</c>'s <c>$ignorez</c>, taken
+/// is not run: it only saves the draw of a quad the rasteriser clips anyway. And the depth state is <c>light_glow02_add_noz</c>'s <c>$ignorez</c>, taken
 /// for every sun: no shipped map names another material
 /// (ponytail: a custom sun material without $ignorez would draw untested here; read the flag when one appears).
 /// </remarks>
@@ -122,6 +121,7 @@ public sealed class SunGlow
     /// <param name="farZ">The view's far plane.</param>
     /// <param name="sprites">The loaded sprite materials, by model path.</param>
     /// <param name="visible"><c>PixelVisibility_FractionVisible</c>.</param>
+    /// <param name="hdr"><c>IsHDREnabled()</c>.</param>
     /// <returns>One batch per drawn overlay; the list is reused.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public IReadOnlyList<ParticleBatch> Build(
@@ -130,7 +130,8 @@ public sealed class SunGlow
         Vector3 forward,
         float farZ,
         IReadOnlyDictionary<string, EngineSprite> sprites,
-        Func<GlowQuery, float> visible)
+        Func<GlowQuery, float> visible,
+        bool hdr = false)
     {
         ArgumentNullException.ThrowIfNull(suns);
         ArgumentNullException.ThrowIfNull(sprites);
@@ -167,31 +168,46 @@ public sealed class SunGlow
                 (float horizontal, float vertical, Vector3 drawn) =
                     CalcSpriteColorAndSize(modulateByDot, dot, size, colour, obstruction);
 
-                // "If we're alpha'd out, then don't bother".
-                if (drawn.LengthSquared() < 0.00001f)
-                {
-                    return;
-                }
-
-                (Vector3 at, Vector3 right, Vector3 up) = CalcBasis(eye, toGlow, horizontal, vertical);
-
-                // `builder.Color4f( VectorExpand(vColor), 1 )`, through the material's own shader.
-                (Vector3 shaded, float alpha) = EntitySprites.ShaderInput(sprite, RenderModes.Normal, drawn, 1f);
-
-                List<DetailSpriteVertex> corners = new(6);
-
-                // Unit extents: the corners are `vBasePt ± vRight ± vUp`, texture (0,0) at `- vRight + vUp`.
-                EntitySprites.Corners(at, right, up, new SpriteExtents(-1f, 1f, 1f, -1f), 1f, shaded, alpha, corners);
-
-                _batches.Add(new ParticleBatch(corners, sprite.Material with { Depth = SpriteDepth.Off }));
+                Add(_batches, eye, toGlow, (horizontal, vertical), drawn, sprite, hdr ? sun.HdrColorScale : 1f);
             }
         }
 
         return _batches;
     }
 
+    /// <summary>The rest of <c>CGlowOverlay::Draw</c> for one sprite whose size and colour are known (`glow_overlay.cpp:376-440`).</summary>
+    /// <param name="into">The batches.</param>
+    /// <param name="eye">The view origin.</param>
+    /// <param name="toGlow">The unit direction to the glow.</param>
+    /// <param name="size">Its drawn sizes.</param>
+    /// <param name="drawn">Its colour, the obstruction in it.</param>
+    /// <param name="sprite">Its material.</param>
+    /// <param name="hdrScale"><c>m_flHDRColorScale</c>, which scales the linear colour while HDR is on (`vertexlitgeneric_dx9_helper.cpp:1450-1457`); 1 with it off.</param>
+    internal static void Add(
+        List<ParticleBatch> into, Vector3 eye, Vector3 toGlow, (float Horizontal, float Vertical) size, Vector3 drawn, EngineSprite sprite,
+        float hdrScale)
+    {
+        // "If we're alpha'd out, then don't bother".
+        if (drawn.LengthSquared() < 0.00001f)
+        {
+            return;
+        }
+
+        (Vector3 at, Vector3 right, Vector3 up) = CalcBasis(eye, toGlow, size.Horizontal, size.Vertical);
+
+        // `builder.Color4f( VectorExpand(vColor), 1 )`, through the material's own shader.
+        (Vector3 shaded, float alpha) = EntitySprites.ShaderInput(sprite, RenderModes.Normal, drawn, 1f);
+
+        List<DetailSpriteVertex> corners = new(6);
+
+        // Unit extents: the corners are `vBasePt ± vRight ± vUp`, texture (0,0) at `- vRight + vUp`.
+        EntitySprites.Corners(at, right, up, new SpriteExtents(-1f, 1f, 1f, -1f), 1f, shaded * hdrScale, alpha, corners);
+
+        into.Add(new ParticleBatch(corners, sprite.Material with { Depth = SpriteDepth.Off }));
+    }
+
     /// <summary><c>VectorNormalize</c>: a zero vector stays zero.</summary>
-    private static Vector3 Normalize(Vector3 vector)
+    internal static Vector3 Normalize(Vector3 vector)
     {
         float length = vector.Length();
 

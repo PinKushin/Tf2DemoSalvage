@@ -588,6 +588,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             }
 
             CheckInitPredictable(entity);
+            entity.LightGlow?.DataChanged(entity);
 
             // `CTFWeaponBase::OnDataChanged`, after the base: `if ( GetPredictable() && !ShouldPredict() )
             // ShutdownPredictable()` (`tf_weaponbase.cpp:3509-3512`, `c_baseentity.cpp:4547-4556`), an owner no longer his.

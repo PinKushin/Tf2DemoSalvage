@@ -491,6 +491,9 @@ public static class DemoModels
         paths.Add(HeadLabels.RedMaterial);
         paths.Add(HeadLabels.BlueMaterial);
 
+        // `CLIENTEFFECT_MATERIAL( "sprites/light_glow02_add_noz" )`: the client's own precache, for every map (`glow_overlay.cpp:26`, B988).
+        paths.Add(LightGlows.Material);
+
         return paths;
     }
 

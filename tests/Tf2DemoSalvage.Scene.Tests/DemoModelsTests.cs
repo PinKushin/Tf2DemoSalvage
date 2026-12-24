@@ -84,9 +84,9 @@ public sealed class DemoModelsTests
         Core.Scene.PrecacheArrival[] none = [];
 
         DemoModels.Needed(arrivals, [], game, lookAhead: false).ShouldBe(["models/props/unused.mdl"]);
-        DemoModels.Sprites(arrivals, []).ShouldBe(["sprites/glow.vmt", "sprites/midmatch.vmt", .. HeadLabelMaterials], ignoreOrder: true);
+        DemoModels.Sprites(arrivals, []).ShouldBe(["sprites/glow.vmt", "sprites/midmatch.vmt", .. ClientMaterials], ignoreOrder: true);
         DemoModels.Needed(none, [], game, lookAhead: false).ShouldBeEmpty("the control: no arrivals");
-        DemoModels.Sprites(none, []).ShouldBe(HeadLabelMaterials, ignoreOrder: true, "the control: no arrivals, only the client's own");
+        DemoModels.Sprites(none, []).ShouldBe(ClientMaterials, ignoreOrder: true, "the control: no arrivals, only the client's own");
     }
 
     /// <remarks>
@@ -181,8 +181,8 @@ public sealed class DemoModelsTests
 
     private const string StyledHat = "models/workshop/player/items/all_class/fall2013_the_special_eyes_style1/fall2013_the_special_eyes_style1_pyro.mdl";
 
-    /// <summary>The two speaking head labels, which every demo loads (<c>SetupHeadLabelMaterials</c>).</summary>
-    private static readonly string[] HeadLabelMaterials = [HeadLabels.RedMaterial, HeadLabels.BlueMaterial];
+    /// <summary>What every demo loads: the two speaking head labels (<c>SetupHeadLabelMaterials</c>) and a light's glow (`glow_overlay.cpp:26`).</summary>
+    private static readonly string[] ClientMaterials = [HeadLabels.RedMaterial, HeadLabels.BlueMaterial, LightGlows.Material];
 
     /// <remarks>
     /// **The head labels load when the local player is created, not when somebody speaks**: <c>C_TFPlayer::OnDataChanged</c>
@@ -192,7 +192,7 @@ public sealed class DemoModelsTests
     [Test]
     public void Sprites_ADemoWithoutVoice_ListsBothHeadLabels()
     {
-        DemoModels.Sprites([], []).ShouldBe(HeadLabelMaterials, ignoreOrder: true);
+        DemoModels.Sprites([], []).ShouldBe(ClientMaterials, ignoreOrder: true);
     }
 
     [Test]

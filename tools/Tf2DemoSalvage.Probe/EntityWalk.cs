@@ -95,6 +95,8 @@ public static class EntityWalk
             return [];
         }
 
-        return [.. table.ApplySnapshot(decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits), snapshot.IsDelta)];
+        IReadOnlyList<DecodedEntity> listed = decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
+
+        return [.. table.ApplySnapshot(listed, decoder.RemovedEntities, snapshot.IsDelta)];
     }
 }

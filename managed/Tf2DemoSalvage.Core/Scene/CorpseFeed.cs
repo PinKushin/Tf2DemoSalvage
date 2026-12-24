@@ -329,10 +329,9 @@ public sealed class CorpseFeed
                 continue;
             }
 
-            // **Dormant at a `Leave`, back at anything else**: nothing dormant is drawn, and a SourceTV recording almost never
-            // deletes a ragdoll, so ending only at deletes piled corpses up across a match — 36 alive at a quarter, 56 at
-            // three quarters, against a twelve-player roster (`corpses` probe). One that re-enters spans the gap, which the
-            // demo says nothing about.
+            // **Dormant at a `Leave`, back at anything else**: nothing dormant is drawn. One that re-enters spans the gap, which the
+            // demo says nothing about. This was once put down to a SourceTV recording "almost never" deleting a ragdoll, 56 alive at
+            // three quarters of a match; it deletes them in the packet's deletion list, which was not read (B997).
             int last = entity.UpdateType == EntityUpdateType.Leave ? tick : Open;
             if (state.JustCreated)
             {

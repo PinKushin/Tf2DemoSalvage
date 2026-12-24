@@ -115,7 +115,13 @@ public readonly record struct EngineSprite(
             constantColor,
             ignoresVertexColors,
             shader,
-            modulation,
+            // Linear, as the shader's constant holds it (`BaseVSShader.cpp:652-661`, B995).
+            modulation is { } gamma && ModelMaterialShading.ConvertsModulation(shader)
+                ? (ModelMaterialShading.ModulationToLinear(gamma.Red),
+                    ModelMaterialShading.ModulationToLinear(gamma.Green),
+                    ModelMaterialShading.ModulationToLinear(gamma.Blue),
+                    gamma.Alpha)
+                : modulation,
             vertexColour,
             vertexAlpha);
 }

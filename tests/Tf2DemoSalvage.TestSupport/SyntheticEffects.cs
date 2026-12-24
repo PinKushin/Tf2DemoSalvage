@@ -123,8 +123,10 @@ internal static class SyntheticEffects
     /// <param name="EntityIndex">The entity.</param>
     /// <param name="Values">The properties that changed.</param>
     /// <param name="Update">How it arrives: a delta, or <see cref="EntityUpdateType.Delete"/>, which sends no properties.</param>
+    /// <param name="OnDeletionList">Whether the packet's deletion list names it, after its update.</param>
     internal sealed record Change(
-        int Tick, int EntityIndex, IReadOnlyDictionary<string, PropertyValue> Values, EntityUpdateType Update = EntityUpdateType.Delta);
+        int Tick, int EntityIndex, IReadOnlyDictionary<string, PropertyValue> Values, EntityUpdateType Update = EntityUpdateType.Delta,
+        bool OnDeletionList = false);
 
     /// <summary>One temp entity: the tick its message arrives on, its class, and its fields by name.</summary>
     /// <param name="Tick">The tick the message arrives on.</param>
@@ -452,9 +454,9 @@ internal static class SyntheticEffects
                 classId,
                 SerialNumber: change.EntityIndex,
                 change.Update,
-                change.Update == EntityUpdateType.Delete ? [] : Properties(decoder, classId, change.Values));
+                change.Update is EntityUpdateType.Delete or EntityUpdateType.Leave ? [] : Properties(decoder, classId, change.Values));
 
-            byte[] body = decoder.EncodeEntities([changed], [], isDelta: true, 0, out int bits);
+            byte[] body = decoder.EncodeEntities([changed], change.OnDeletionList ? [change.EntityIndex] : [], isDelta: true, 0, out int bits);
 
             later.Add((change.Tick, 0, SyntheticDemo.PacketAfter(
                 serverInfo,

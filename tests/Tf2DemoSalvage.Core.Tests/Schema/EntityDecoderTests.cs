@@ -404,6 +404,33 @@ public sealed class EntityDecoderTests
         decoder.RemovedEntities.ShouldBe([11, 1500]);
     }
 
+    /// <summary>A removal names what the slot held, once: a slot listed again while empty, or deleted by its own update, held nothing (B997).</summary>
+    [Test]
+    public void RemovedClass_ASlotListedAgain_NamesNothing()
+    {
+        EntityDecoder decoder = Decoder();
+
+        Decode(EntityUpdateType.Enter, listed: false).ShouldBeNull();
+        Decode(EntityUpdateType.Leave, listed: true).ShouldBe(1, "entered as class 1");
+        Decode(EntityUpdateType.Leave, listed: true).ShouldBeNull("empty since");
+        Decode(EntityUpdateType.Enter, listed: true).ShouldBe(1, "entered and removed in one packet");
+        Decode(EntityUpdateType.Enter, listed: false).ShouldBeNull();
+        Decode(EntityUpdateType.Delete, listed: true).ShouldBeNull("its own update deleted it");
+        Decode(EntityUpdateType.Enter, listed: false).ShouldBeNull();
+        decoder.Decode(decoder.EncodeEntities([], [], isDelta: false, 0, out int fullBits), Header(0), fullBits);
+        Decode(EntityUpdateType.Leave, listed: true).ShouldBeNull("a full packet that omits it destroyed it");
+
+        int? Decode(EntityUpdateType update, bool listed)
+        {
+            byte[] body = decoder.EncodeEntities(
+                [new DecodedEntity(3, 1, update == EntityUpdateType.Enter ? 5 : 0, update, [])], listed ? [3] : [], isDelta: true, 0, out int bits);
+
+            decoder.Decode(body, Header(1, delta: true), bits);
+
+            return decoder.RemovedClass(3);
+        }
+    }
+
     [Test]
     public void Decode_AFullSnapshot_DoesNotReadARemovedEntityList()
     {

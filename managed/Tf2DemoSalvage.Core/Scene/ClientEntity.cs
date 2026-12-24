@@ -1017,6 +1017,9 @@ public sealed class ClientEntity
     /// <summary>What a `C_ParticleSystem` starts and stops, set on creation; null for every other class (B986).</summary>
     public ClientParticleSystem? ParticleSystem { get; internal set; }
 
+    /// <summary>A `C_LightGlow`'s overlay, set on creation; null for every other class (B988).</summary>
+    public ClientLightGlow? LightGlow { get; internal set; }
+
     /// <summary>`C_BaseFlex::m_SceneEvents`: each scene event started on this actor, by scene and event.</summary>
     internal List<(ClientScene Scene, int Event)> SceneEvents { get; } = [];
 

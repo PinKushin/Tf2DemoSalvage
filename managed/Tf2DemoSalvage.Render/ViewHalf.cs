@@ -96,6 +96,9 @@ internal sealed class ViewHalf
     /// <summary>The main view's frustum.</summary>
     public ViewFrustum Frustum { get; set; }
 
+    /// <summary>The main view's far plane, which sizes its 2D sky (B996); the camera's default until one is set, never 0, a box of no size.</summary>
+    public float FarZ { get; set; } = new FreeCamera().FarZ;
+
     /// <summary>The main view the static props' screen fades measure through (B432).</summary>
     public Core.Scene.ScreenFadeView? ScreenView { get; set; }
 

@@ -279,10 +279,17 @@ public static class EntitySprites
         if (!sprite.IsSpriteShader)
         {
             (float red, float green, float blue, float alpha) = sprite.Modulation ?? (1f, 1f, 1f, 1f);
+            Vector3 vertex = sprite.VertexColour ? vertexColour : Vector3.One;
 
-            return (
-                (sprite.VertexColour ? vertexColour : Vector3.One) * new Vector3(red, green, blue),
-                (sprite.VertexAlpha ? vertexAlpha : 1f) * alpha);
+            // UnlitGeneric's vertex shader takes it as a gamma colour: `GammaToLinear( v.vColor.rgb )`, a plain `pow( gamma, 2.2f )`
+            // (`vertexlit_and_unlit_generic_vs20.fxc:238`, `common_fxc.h:189-202`, B995). *Not built*: `$linearwrite`, which no
+            // shipped sprite sets (the `vmt-param` probe: 16 UnlitGeneric materials, all menu or screen effects).
+            if (sprite.VertexColour && sprite.Shader.StartsWith("UnlitGeneric", StringComparison.OrdinalIgnoreCase))
+            {
+                vertex = new Vector3(MathF.Pow(vertex.X, 2.2f), MathF.Pow(vertex.Y, 2.2f), MathF.Pow(vertex.Z, 2.2f));
+            }
+
+            return (vertex * new Vector3(red, green, blue), (sprite.VertexAlpha ? vertexAlpha : 1f) * alpha);
         }
 
         return renderMode switch

@@ -1740,10 +1740,13 @@ public sealed class DemoHostConformanceTests
     /// <summary>
     /// **The owner's deletion stops its particle effects** (finding 118): an entity's own `"ParticleEffect"` lives in its
     /// `ParticleProp()`, which goes with it, so the host writes the stop when it deletes the owner. The control: an effect
-    /// on an entity never deleted is never stopped.
+    /// on an entity never deleted is never stopped. The packet's deletion list deletes the same (`ReadDeletions`, engine.dll x64
+    /// `0x1800a3620`, B997), and the client's entity goes; one that only leaves stays.
     /// </summary>
-    [Test]
-    public void RunFrame_AnOwnedEffectsOwnerDeleted_StopsItAtTheDelete()
+    [TestCase(EntityUpdateType.Delete, false, true)]
+    [TestCase(EntityUpdateType.Leave, true, true)]
+    [TestCase(EntityUpdateType.Leave, false, false)]
+    public void RunFrame_AnOwnedEffectsOwner_StopsItOnlyWhenDeleted(EntityUpdateType update, bool listed, bool gone)
     {
         const int Owner = 40;
         const int Kept = 41;
@@ -1752,13 +1755,15 @@ public sealed class DemoHostConformanceTests
             [new(Owner, SyntheticEffects.WeaponClass, none), new(Kept, SyntheticEffects.WeaponClass, none)],
             ["ParticleEffect"],
             [],
-            [new(50, Owner, none, EntityUpdateType.Delete)],
+            [new(50, Owner, none, update, listed)],
             Owned(20, Owner),
             Owned(21, Kept));
 
         using DemoHost host = SyntheticEffects.Played(built);
 
-        host.Effects.Dispatches.Stops.ShouldBe([50, null]);
+        host.Effects.Dispatches.Stops.ShouldBe([gone ? 50 : null, null]);
+        (host.Entities!.Get(Owner) is null).ShouldBe(gone);
+        host.Entities.Get(Kept).ShouldNotBeNull();
 
         static SyntheticEffects.Effect Owned(int tick, int entity) => new(
             tick,

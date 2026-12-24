@@ -1567,7 +1567,7 @@ public sealed class DemoHost : IDisposable
             Props!.Weapons.ReleasedAll();
         }
 
-        List<DecodedEntity> applied = _table.ApplySnapshot(wire, snapshot.IsDelta).ToList();
+        List<DecodedEntity> applied = _table.ApplySnapshot(wire, _decoder.RemovedEntities, snapshot.IsDelta).ToList();
         foreach (DecodedEntity released in applied)
         {
             if (released.UpdateType == EntityUpdateType.Delete

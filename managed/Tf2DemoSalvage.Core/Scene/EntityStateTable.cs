@@ -218,17 +218,22 @@ public sealed class EntityStateTable
     /// <summary>
     /// One snapshot applied: <see cref="WithFullPacketReleases"/>, then <see cref="Apply(DecodedEntity, bool)"/>
     /// each in order (B880 review 12b, item 7) — the route every walker shares, in one place (B880
-    /// review 13, item 3).
+    /// review 13, item 3). Then a delete for each slot of the packet's deletion list that holds one: `ReadDeletions` runs once
+    /// the entities are read, before any `PostDataUpdate`, and an empty slot is passed over (engine.dll x64 `0x1800a3620`,
+    /// `CL_DeleteDLLEntity` `0x1800880b0`; B997). It is how a slot the server freed and gave to an entity it does not send is ended.
     /// </summary>
     /// <param name="decoded">What the snapshot listed, in wire order.</param>
+    /// <param name="removed">The snapshot's deletion list, <see cref="EntityDecoder.RemovedEntities"/>, read as the result is walked: before the next decode.</param>
     /// <param name="isDelta">Whether the snapshot was a delta.</param>
     /// <returns>
     /// The entities applied, refused ones left out, with any releases. **Lazy**: each is applied as the enumeration reaches
     /// it, so a caller observing the table per entity sees it as that entity left it — a release's delete before the
     /// `Enter` that follows it in the same slot.
     /// </returns>
-    public IEnumerable<DecodedEntity> ApplySnapshot(IReadOnlyList<DecodedEntity> decoded, bool isDelta) =>
-        WithFullPacketReleases(decoded, isDelta).Where(entity => Apply(entity, inFullPacket: !isDelta));
+    public IEnumerable<DecodedEntity> ApplySnapshot(IReadOnlyList<DecodedEntity> decoded, IReadOnlyList<int> removed, bool isDelta) =>
+        WithFullPacketReleases(decoded, isDelta)
+            .Concat(removed.Where(_entities.ContainsKey).Select(index => Release(_entities[index])))
+            .Where(entity => Apply(entity, inFullPacket: !isDelta));
 
     /// <summary>A <c>svc_SetPause</c> read: the client tick holds while the server is paused (<see cref="ClientClock.Pause"/>).</summary>
     /// <param name="paused">The message's <c>m_bPaused</c>.</param>

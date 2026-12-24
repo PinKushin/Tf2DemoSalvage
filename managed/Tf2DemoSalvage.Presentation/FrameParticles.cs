@@ -48,12 +48,14 @@ public readonly record struct ParticleFrame(
 /// <param name="ParticleMaterials">The particle materials by name.</param>
 /// <param name="SpriteMaterials">The entity sprites by material.</param>
 /// <param name="Level">The map's geometry, for a glow's line of sight.</param>
+/// <param name="Hdr">Whether the map runs HDR, for a glow's <c>$hdrcolorscale</c> (B988).</param>
 internal sealed record ParticleMap(
     ParticleSystem? RocketTrail,
     IReadOnlyDictionary<string, ParticleSystem>? Systems,
     IReadOnlyDictionary<string, ParticleMaterial>? ParticleMaterials,
     IReadOnlyDictionary<string, EngineSprite>? SpriteMaterials,
-    MapLevel Level);
+    MapLevel Level,
+    bool Hdr = false);
 
 /// <summary>
 /// A frame's particles in the order they are made: the rocket trails stepped, the effects' quads built against the
@@ -571,6 +573,27 @@ public sealed class FrameParticles
     /// <summary>Every <c>env_sun</c>'s core and glow (B378).</summary>
     private readonly SunGlow _sun = new();
 
+    /// <summary>Every <c>env_lightglow</c> (B988).</summary>
+    private readonly LightGlows _lightGlows = new();
+
+    /// <summary>The main view's eye, for <see cref="GlowInPvs"/>, and that method held once.</summary>
+    private Vector3 _glowEye;
+
+    private Func<Vector3, bool>? _glowInPvs;
+
+    /// <summary>`engine->IsBoxVisible` of a point; a view outside the level, or a map without visibility, sees everything.</summary>
+    private bool GlowInPvs(Vector3 place)
+    {
+        if (_map?.Level is not { Leaves: { } leaves, Visibility: { } visibility })
+        {
+            return true;
+        }
+
+        int eye = leaves.ClusterAt(_glowEye.X, _glowEye.Y, _glowEye.Z);
+
+        return eye < 0 || visibility.Visible(eye, leaves.ClusterAt(place.X, place.Y, place.Z));
+    }
+
     /// <summary>What the frame's map holds.</summary>
     private ParticleMap? _map;
 
@@ -915,13 +938,26 @@ public sealed class FrameParticles
             new Vector3(ahead, across, above),
             viewing.FarZ,
             map?.SpriteMaterials ?? NoEngineSprites,
-            Sees);
+            Sees,
+            map?.Hdr is true);
 
         partAt = FrameParts.Lap(Parts, "camera particles/build/sun", partAt);
 
-        if (sunGlow.Count > 0)
+        // And every `env_lightglow`'s, from the same list (B988).
+        _glowEye = mainEye;
+
+        IReadOnlyList<ParticleBatch> lightGlow = _lightGlows.Build(
+            frame.Host?.Entities?.All ?? [],
+            frame.Host?.CurTime ?? 0f,
+            mainEye,
+            map?.SpriteMaterials?.TryGetValue(LightGlows.Material, out EngineSprite glowSprite) is true ? glowSprite : null,
+            _glowInPvs ??= GlowInPvs,
+            Sees,
+            map?.Hdr is true);
+
+        if (sunGlow.Count + lightGlow.Count > 0)
         {
-            drawnByClass = [.. drawnByClass, .. sunGlow];
+            drawnByClass = [.. drawnByClass, .. sunGlow, .. lightGlow];
         }
 
         // `PixelVisibility_EndCurrentView`: the proxies this frame's view counts, read back by the next.
@@ -971,7 +1007,8 @@ public sealed class FrameParticles
                     loaded.Assets?.ParticleSystemsByName,
                     loaded.Assets?.ParticleMaterials,
                     loaded.Assets?.SpriteMaterials,
-                    loaded.Level)
+                    loaded.Level,
+                    loaded.Assets is { Hdr: not Content.Bsp.HdrType.None })
                 : null;
         }
 

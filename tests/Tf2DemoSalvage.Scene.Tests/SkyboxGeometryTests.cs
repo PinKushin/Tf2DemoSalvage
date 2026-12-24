@@ -110,10 +110,9 @@ public sealed class SkyboxGeometryTests
     }
 
     [Test]
-    public void Face_EveryFace_UsesTheWholeTexture()
+    public void Face_EveryFace_UsesTheTextureToHalfATexelOfItsEdge()
     {
-        // A face that sampled a sub-rectangle would tile or crop the sky, which on a 512-wide
-        // side is a visible seam rather than a subtle one.
+        // But for half a texel of a 256-wide face at each edge, which the engine clamps to (engine.dll `0x1800e91f0`, B996).
         for (int face = 0; face < SkyboxGeometry.Faces; face++)
         {
             SkyboxGeometry.Corner[] corners = SkyboxGeometry.Face(face, Reach);
@@ -129,11 +128,21 @@ public sealed class SkyboxGeometryTests
                 highV = MathF.Max(highV, corner.V);
             }
 
-            lowU.ShouldBe(0f, Tolerance);
-            highU.ShouldBe(1f, Tolerance);
-            lowV.ShouldBe(0f, Tolerance);
-            highV.ShouldBe(1f, Tolerance);
+            lowU.ShouldBe(0.001953125f);
+            highU.ShouldBe(0.998046875f);
+            lowV.ShouldBe(0.001953125f);
+            highV.ShouldBe(0.998046875f);
         }
+    }
+
+    /// <summary>`width = zFar * 0.57735`: a corner, the box's farthest point, is still inside the far plane (B996).</summary>
+    [Test]
+    public void ReachOfFarPlane_AtACorner_IsInsideTheFarPlane()
+    {
+        SkyboxGeometry.Corner corner = SkyboxGeometry.Face(4, 6500f * SkyboxGeometry.ReachOfFarPlane)[0];
+
+        MathF.Abs(corner.X).ShouldBe(3752.775f, 0.001f);
+        MathF.Sqrt((corner.X * corner.X) + (corner.Y * corner.Y) + (corner.Z * corner.Z)).ShouldBeInRange(6499.9f, 6500f);
     }
 
     /// <remarks>
@@ -197,7 +206,7 @@ public sealed class SkyboxGeometryTests
             {
                 foreach (SkyboxGeometry.Corner corner in SkyboxGeometry.Face(side, Reach))
                 {
-                    if (MathF.Abs(corner.V - sideV) < 1e-4f)
+                    if (MathF.Abs(corner.V - sideV) < 0.01f)
                     {
                         sideEdges.Add(Key(corner));
                     }
@@ -218,7 +227,7 @@ public sealed class SkyboxGeometryTests
     {
         foreach (SkyboxGeometry.Corner corner in SkyboxGeometry.Face(face, Reach))
         {
-            if (MathF.Abs(corner.U - u) < 1e-4f && MathF.Abs(corner.V - v) < 1e-4f)
+            if (MathF.Abs(corner.U - u) < 0.01f && MathF.Abs(corner.V - v) < 0.01f)
             {
                 return corner;
             }

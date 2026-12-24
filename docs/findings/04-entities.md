@@ -48,6 +48,18 @@ Two consequences:
 - A faithful **re-encoder must reproduce the giving-up**, not politely finish the list. Writing the
   terminator Valve omitted produces bytes Valve never wrote.
 
+### The list was decoded for months and nothing deleted what it named (B997)
+
+It was read, checked bit for bit by the round trip, and used only to write the bytes back. A decoder test proved the list right; nothing asked
+whether playback read it. What it left behind stayed dormant and so mostly unseen, until a map's lamp, whose light does not go out with
+its entity, burned twice as bright after a round restart.
+
+**A wrong conclusion hung on it**: corpses piled up over a SourceTV match, 56 at three quarters of one, and that was read as "a SourceTV recording almost
+never deletes a ragdoll". It deletes them here. The list is how the server ends an entity whose slot it has already given to another it does not send,
+which its per-entity update can only call a leave.
+
+What settled it (*measured*) was TF2 itself: `cl_showents` during playback, against the slots our decode held. Counts and addresses: `docs/RISKS.md` B997.
+
 ## Numeric encodings fail as plausible numbers, never as errors
 
 The recurring hazard in this layer. Every one of these produces a number rather than an exception

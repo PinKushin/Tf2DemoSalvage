@@ -401,6 +401,18 @@ internal static class DemoScan
                 classNames.TryGetValue(entity.ClassId, out string? name) ? name : string.Empty,
                 entity.SerialNumber));
         }
+
+        // The packet's deletion list, which names slots alone (B997).
+        foreach (int removed in decoder.RemovedEntities)
+        {
+            if (decoder.RemovedClass(removed) is not { } classId)
+            {
+                // An empty slot: nothing is in it, so nothing ends.
+                continue;
+            }
+
+            into.Add(new EntityEvent(tick, removed, EntityUpdateType.Delete, classId, classNames.GetValueOrDefault(classId, string.Empty), 0));
+        }
     }
 
 }

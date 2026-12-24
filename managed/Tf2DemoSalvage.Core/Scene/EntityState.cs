@@ -111,6 +111,11 @@ public sealed partial class EntityState
                 "m_iEffectIndex", "m_bActive", "m_flStartTime", "m_hControlPointEnts", "m_bWeatherEffect", "m_iParentAttachment",
                 OriginProperty, AnglesProperty, ParentProperty,
             ],
+            [ClientLightGlow.Table] =
+            [
+                "m_clrRender", "m_nHorizontalSize", "m_nVerticalSize", "m_nMinDist", "m_nMaxDist", "m_nOuterMaxDist", "m_spawnflags",
+                "m_flGlowProxySize", "HDRColorScale", OriginProperty, AnglesProperty, ParentProperty,
+            ],
             ["DT_Sprite"] = ["m_hAttachedToEntity", "m_nAttachment", "m_flScaleTime", "m_flBrightnessTime"],
             ["DT_RopeKeyframe"] =
             [

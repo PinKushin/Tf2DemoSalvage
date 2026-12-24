@@ -632,6 +632,19 @@ public static class DemoTraceWriter
             writer.WriteLine("        }");
         }
 
+        // The packet's deletion list, after its entities as on the wire (B997).
+        foreach (int removed in entities.RemovedEntities)
+        {
+            string named = entities.RemovedClass(removed) is { } classId ? $" class {Named(entities, classId)}" : string.Empty;
+
+            // Stryker disable all : the String mutator wraps the interpolated literal in a ternary that cannot bind to
+            // string.Create's interpolated-string handler (CS1620), and Safe Mode then drops every mutation in this method — B410.
+            writer.WriteLine(string.Create(
+                CultureInfo.InvariantCulture, $"        removed {removed}{named};"));
+
+            // Stryker restore all
+        }
+
         writer.WriteLine("    }");
     }
 
