@@ -133,7 +133,8 @@ public sealed class CompositorRenderTests
     /// <remarks>
     /// `CTexture::SetFilteringAndClampingMode`, `materialsystem.dll` `0x18003ef90`. White beside black, moved half a width along: the
     /// right half of the composite is past the texture's edge, so white again, the black last texel, or the border's clear black. The
-    /// left half is the black texel in all three. The second input is white and repeats, a sampler each.
+    /// left half is the black texel in all three. The first input is white and repeats, so the second is read by no
+    /// sampler but its own.
     /// </remarks>
     [TestCase(0u, 255, 255)]
     [TestCase(0xCu, 0, 255)]
@@ -144,7 +145,7 @@ public sealed class CompositorRenderTests
         MapTexture halves = Source(flags, 255, 0);
         MapTexture white = Source(0u, 255, 255);
         CompositorPlan plan = TextureCompositor.Create(
-            Recipe(Multiply(Lookup("a", ("translate_u", "0.5 0.5")), Lookup("w", ("translate_u", "0.5 0.5")))), 8, 8, 2, 0x1234ul)
+            Recipe(Multiply(Lookup("w", ("translate_u", "0.5 0.5")), Lookup("a", ("translate_u", "0.5 0.5")))), 8, 8, 2, 0x1234ul)
             .ShouldNotBeNull().Plan().ShouldNotBeNull();
 
         byte[] drawn = target.Composite(plan, name => name == "a" ? halves : white).ShouldNotBeNull();

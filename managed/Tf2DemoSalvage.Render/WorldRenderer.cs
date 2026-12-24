@@ -9731,12 +9731,6 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         ArgumentNullException.ThrowIfNull(modelPath);
 
-        // **A war paint composited before any of this draw's state is set** (B754), since a composite is passes of its own.
-        if (weaponSkin is not null)
-        {
-            PrepareWeaponSkins(context, batches, weaponSkin, skin, overrideMaterial);
-        }
-
         // **UpdateRefractTexture() once, before the renderable** (`viewrender.cpp:4609-4635`): a cloaking material's
         // `NeedsPowerOfTwoFrameBufferTexture` answers true for the frame, so the copy is of the frame WITHOUT this model,
         // and every cloaking batch of it warps that same copy.
@@ -9766,6 +9760,13 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // packed set is older than the caller's, which draws nothing and reports nothing.
             DecodeLog.Lost("render", "a model was posed but the renderer has no geometry for it");
             return;
+        }
+
+        // **A war paint composited before any of this draw's state is set** (B754), since a composite is passes of its own, and
+        // after the returns above, which would leave its shaders and samplers bound.
+        if (weaponSkin is not null)
+        {
+            PrepareWeaponSkins(context, batches, weaponSkin, skin, overrideMaterial);
         }
 
         // Hoisted out of the batch loop: one blend factor serves every batch, and allocating it
