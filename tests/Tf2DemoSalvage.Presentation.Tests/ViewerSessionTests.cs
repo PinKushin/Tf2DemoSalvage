@@ -4245,7 +4245,7 @@ public sealed class ViewerSessionTests
 
         rig.Session.Idle(host);
 
-        host.Sleeps.ShouldBe([1, 1, 1, 1, 1, 1, 1, 1], "ten frames, of which the fifth and the tenth were drawn");
+        host.Sleeps.ShouldBe([1, 1, 1, 1, 1, 1, 1, 1], "ten frames in a second, two of them drawn");
 
         for (int frame = 0; frame < 2000 && rig.Session.Presenter.Effects.AwaitsWalk; frame++)
         {
@@ -4253,8 +4253,26 @@ public sealed class ViewerSessionTests
             walked.WalkFrame().ShouldBeTrue("the walk reaches the seek before dem_stop");
         }
 
+        rig.Session.Presenter.Effects.AwaitsWalk.ShouldBeFalse("the control: the walk arrived");
         rig.Session.RenderFrame().ShouldBeTrue("the walk is there: the frame is drawn");
         rig.Session.RenderFrame().ShouldBeTrue("and the next, which no half second explains");
+    }
+
+    /// <summary>**A demo set playing stands the same** (B1000 review 3): the jump of a playthrough at eight times speed is the case CI runs.</summary>
+    [Test]
+    public async Task RenderFrame_PlayingWhileASeekWaits_Stands()
+    {
+        using Rig rig = Build(new ViewerSettings { FrameRateLimit = 0 }, frameSeconds: 0.001).WithDevice();
+        using Core.Scene.DemoPlayback walked = await HoldASeek(rig).ConfigureAwait(false);
+        rig.Transport.PressPlayPause(true);
+        rig.Transport.ChooseSpeed(8f);
+        rig.Session.RenderFrame();
+
+        bool[] drawn = [rig.Session.RenderFrame(), rig.Session.RenderFrame(), rig.Session.RenderFrame()];
+
+        rig.Transport.Playing.ShouldBeTrue("the control: playing");
+        rig.Session.Presenter.Effects.AwaitsWalk.ShouldBeTrue("the control: the seek still waits");
+        drawn.ShouldBe([false, false, false]);
     }
 
     /// <summary>
@@ -4265,6 +4283,7 @@ public sealed class ViewerSessionTests
     [TestCase("wheel")]
     [TestCase("reset")]
     [TestCase("resize")]
+    [TestCase("director")]
     public async Task RenderFrame_TheViewChangedWhileASeekWaits_DrawsTheNextFrameAndNotTheOneAfter(string what)
     {
         using Rig rig = Build(new ViewerSettings { FrameRateLimit = 0 }, frameSeconds: 0.001).WithDevice();
@@ -4287,6 +4306,9 @@ public sealed class ViewerSessionTests
                 break;
             case "reset":
                 rig.Session.Presenter.Camera.ResetCamera().ShouldBeTrue();
+                break;
+            case "director":
+                rig.Session.Presenter.Camera.UseAutoDirector(false);
                 break;
             default:
                 rig.Window.Viewport = (640, 480);

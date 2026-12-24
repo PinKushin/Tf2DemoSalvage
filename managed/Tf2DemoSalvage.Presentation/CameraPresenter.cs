@@ -23,8 +23,11 @@ public readonly record struct CameraWindow(int Tick, double ShownTick, int Width
 /// <param name="Angles">The free camera's angles.</param>
 /// <param name="Fov">The field of view.</param>
 /// <param name="Window">The window's tick and shape.</param>
+/// <param name="AutoDirector">Whether the chase camera takes the director's angles.</param>
+/// <param name="Interpolating">Whether the bodies the camera follows are sampled as a playing frame's.</param>
 public readonly record struct CameraAsked(
-    CameraMode Mode, int? Followed, (float X, float Y, float Z)? Origin, (float Pitch, float Yaw) Angles, ViewFov Fov, CameraWindow Window);
+    CameraMode Mode, int? Followed, (float X, float Y, float Z)? Origin, (float Pitch, float Yaw) Angles, ViewFov Fov, CameraWindow Window,
+    bool AutoDirector, bool Interpolating);
 
 /// <summary>What the demo says of a tick that the device is set with beside the camera: the fog, the monitor's camera, the tonemap.</summary>
 /// <param name="WorldFog">The fog in force (B139): `EnableWorldFog` runs in every view setup.</param>
@@ -286,9 +289,10 @@ public sealed class CameraPresenter
     public float[] ViewMatrix() => ViewCameraNow(0d).ToMatrix();
 
     /// <summary>What the camera is asked for now. Builds no camera: the chase camera's sweep and its wall recovery are a drawn frame's.</summary>
-    /// <returns>The mode, the subject, the free camera's place and angles, the field of view and the window.</returns>
+    /// <returns>Everything that picks the view but the map, whose arrival is not the user's doing.</returns>
     public CameraAsked Asked() =>
-        new(_effectiveMode, FollowedEntity(), _freeCamera.Origin, _freeCamera.Angles, ViewFovNow(), _window());
+        new(_effectiveMode, FollowedEntity(), _freeCamera.Origin, _freeCamera.Angles, ViewFovNow(), _window(),
+            _spectator.AutoDirector, _spectator.Interpolating?.Invoke() ?? true);
 
     /// <summary>The camera this frame is seen through, whichever mode is on.</summary>
     /// <returns>The first-person camera when there is one and the mode asks for it, else the free one.</returns>

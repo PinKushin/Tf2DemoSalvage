@@ -912,8 +912,9 @@ public sealed partial class ViewerSession
         FlyCamera();
 
         _stoodSeconds += _clock.LastFrameSeconds;
+        _askedView = _camera.Asked();
         _pictureStands = _presenter.Effects.AwaitsWalk
-            && _camera.Asked() == _drawnView
+            && _askedView == _drawnView
             && _stoodSeconds < StandingPictureSeconds;
 
         if (_pictureStands)
@@ -934,6 +935,9 @@ public sealed partial class ViewerSession
     /// frame runs on: the console, the flight and the sound.
     /// </remarks>
     private bool _pictureStands;
+
+    /// <summary>What this frame asked of the camera when it was placed.</summary>
+    private CameraAsked _askedView;
 
     /// <summary>What the picture on the screen asked of the camera.</summary>
     private CameraAsked _drawnView;
@@ -1031,7 +1035,7 @@ public sealed partial class ViewerSession
             return;
         }
 
-        _drawnView = _camera.Asked();
+        _drawnView = _askedView;
         _stoodSeconds = 0d;
 
         // **B431's output-level check.** The tick CARRIED from the camera placement, never re-read:
