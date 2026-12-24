@@ -453,6 +453,12 @@ public sealed partial class FramePresenter
     /// </remarks>
     public Func<double, FreeCamera>? CameraAt { get; set; }
 
+    /// <summary>
+    /// The client stands on a tick only the HUD hears: whom `--spectate` names is looked up in its roster, as a drawn frame's
+    /// show does, before the HUD asks whom the watcher follows (B1010).
+    /// </summary>
+    public Action? ClientStands { get; set; }
+
     /// <summary>The level's main-view walk a pre-roll's window collates over, or null with no map (B876); a test's seam.</summary>
     internal ViewLeaves? ViewLeaves { get; set; }
 
@@ -644,6 +650,8 @@ public sealed partial class FramePresenter
                         {
                             Jumps = _models.JiggleJumps,
                         });
+                    ClientStands?.Invoke();
+
                     if (rebuild.Next >= rebuild.Target - CameraTicks)
                     {
                         _ = CameraAt?.Invoke(rebuild.Next);

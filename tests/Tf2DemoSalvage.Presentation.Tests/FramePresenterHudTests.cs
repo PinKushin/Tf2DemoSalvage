@@ -1664,6 +1664,40 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>
+    /// **A player `--spectate` names is found before the HUD's first tick of the opening's seek** (B1010, D270): the client's
+    /// roster knows him once it stands there, and the item panel is that player's, 202, and not whom the camera follows
+    /// unasked, 300 (<see cref="Seek_OnSourceTvWithItemsShownBeforeTheHudsReach_DrawsThePlaythroughsItemPanel"/>).
+    /// </summary>
+    [Test]
+    public void Seek_WithTheWatchedPlayerFoundOnTheWay_DrawsTheirItemPanel()
+    {
+        const int target = 1300;
+        DemoMoments items = Hosted.Build(HudCarryTests.ItemDemo());
+        Window window = new(items, hud: VguiHudSpectatorGuiTests.WriteItemPanelFiles(SchemeHud("named")), items: VguiHudSpectatorGuiTests.Schema)
+        {
+            PlaysFrames = true,
+            Wall = 0d,
+            Mode = CameraMode.FirstPerson,
+            FollowedAt = static _ => 1,
+        };
+
+        window.Overlay(items.FirstTick + 50);
+        window.Frames.Hud.ShouldNotBeNull().Viewport.Items = VguiHudSpectatorGuiTests.Schema;
+        window.Frames.ClientStands = () =>
+        {
+            window.Spectating = 2;
+            window.FollowedAt = static _ => 2;
+        };
+
+        window.Seek(target, showsMoments: true);
+        window.Frames.FinishSkip();
+        window.Overlay(target);
+
+        TfItemModelPanel panel = window.Frames.Hud.ShouldNotBeNull().SpectatorGui.ItemPanel;
+        (panel.Visible, panel.ModelPanel?.Item?.DefinitionIndex).ShouldBe((true, 202));
+    }
+
+    /// <summary>
     /// **A seek dropped before it lands leaves the HUD's clock alone** (B876 review 10, Fable L4): a seek to 800 ticks in is
     /// dropped while its window is heard (`DropSkip`, what a demo switch does), and the next frame, at the wall clock's 50 s,
     /// reads 50 s — the clock the window was given until then. Red with `DropRebuild` keeping `_hudLanding`: that frame took
