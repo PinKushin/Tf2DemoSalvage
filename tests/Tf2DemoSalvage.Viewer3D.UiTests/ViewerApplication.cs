@@ -1156,6 +1156,9 @@ internal sealed partial class ViewerApplication : IDisposable
     /// </remarks>
     public bool HasFocus() => Owns(ForegroundWindow.Read());
 
+    /// <summary>Whether the viewer's process has ended.</summary>
+    public bool HasExited => _application.HasExited;
+
     /// <summary>Writes a diagnostic line, flushed so a CI log keeps it on a crash.</summary>
     /// <param name="message">What happened.</param>
     /// <remarks>

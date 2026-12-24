@@ -50710,9 +50710,9 @@ itself to its text adds its own height to itself on every layout when its base h
 once, `:2003-2006`), so it never settles. TF2's panel would do the same and is never asked to: `CEngineVGui::Simulate` (engine.dll `0x180227700`) sizes the
 root panel by the video mode while `IsIconic( window )`, else by the client rectangle (decompiled, the x64 build in `tf2enginex64`). `ViewerSession.Viewport`
 now answers the last size the view had (`Viewport_OfAMinimizedWindow_IsTheLastSizeItHad`, `Minimize_WhilePausedOnAHud_KeepsTheViewersSizeAndPicture`,
-`Minimize_WhilePlaying_PlaysOn`). Two more ways in, both found in review by reading: a window that starts minimized was refused a device and never asked again,
-so it now starts at 640x480; and a view dragged to a few pixels scales a panel's height to zero as well, so nothing is drawn or laid out under 320x240, which
-is ours (a TF2 window is a video mode). beta.71 was not checked.
+`Minimize_WhilePlaying_PlaysOn`). Two more ways in, both found in review by reading and never reproduced on a real window: one that starts minimized was refused a device and never asked again,
+so it now starts at 640x480; and a view dragged to a few pixels scales a panel's height to zero as well, so the least size drawn and laid out at is 320x240, stretched
+into the view, which is ours (a TF2 window is a video mode). beta.71 was not checked.
 
 ## B998 — a sniper's scope is not drawn (2026-12-23) — OPEN
 

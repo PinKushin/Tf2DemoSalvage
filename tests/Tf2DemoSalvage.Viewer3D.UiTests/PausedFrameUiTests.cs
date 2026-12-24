@@ -1,3 +1,4 @@
+using System;
 using System.Drawing;
 using FlaUI.Core.Definitions;
 using FlaUI.Core.Patterns;
@@ -97,9 +98,11 @@ public sealed class PausedFrameUiTests
             PausedSoundUiTests.SetPlaying(viewer, playing: true);
 
             // The rate report counts drawn frames and arrives only while they are drawn, so a dead or stuck viewer times out here.
+            string before = viewer.Find(TransportBar.TickLabelId).Name;
             MinimizeForTwoReports(viewer, viewer.Window.Patterns.Window.Pattern);
             PausedSoundUiTests.AfterTwoReports(viewer);
 
+            viewer.Find(TransportBar.TickLabelId).Name.ShouldNotBe(before, "the demo played on");
             viewer.Count("for a 0x0 viewport").ShouldBe(0, "a minimized window keeps its last size");
         }
         finally
@@ -116,8 +119,17 @@ public sealed class PausedFrameUiTests
 
         window.SetWindowVisualState(WindowVisualState.Minimized);
 
-        // Not in a `finally`: the wait fails only when the viewer is gone, and restoring that throws over the real failure.
-        PausedSoundUiTests.AfterTwoReports(viewer);
+        try
+        {
+            PausedSoundUiTests.AfterTwoReports(viewer);
+        }
+        catch (TimeoutException) when (!viewer.HasExited)
+        {
+            // Alive and not drawing: later fixtures share this window. A dead one is left, or the restore throws over the real failure.
+            window.SetWindowVisualState(found);
+            throw;
+        }
+
         WindowVisualState during = window.WindowVisualState.Value;
 
         window.SetWindowVisualState(found);
