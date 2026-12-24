@@ -50719,13 +50719,15 @@ into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindow
 
 *Observed*: `cp_process_f12`, `--spectate flick --first-person` at ticks 61000 and 40000: the panel reads "Verpluxis is carrying" and shows his frying pan, where
 the same commands showed flick's scattergun before B1001 was in the build. *Cause*, printed at the HUD's reset: nobody was asked for yet. A name is looked up in the client's
-roster when a frame is drawn, and the opening's seek has the HUD hear the ticks before its first drawn one (D275; 534 of them for tick 61000). Until B1001 the camera was
+roster when a moment is posed, and the opening's seek has the HUD hear ticks before its first posed one (D275; 534 of them for tick 61000, the log's line). Until B1001 the camera was
 free there and no panel was up; since, it is in the first person, following whom it would unasked. The panel changes on an eight-second clock
 (`UpdateItemPanel`), which a paused viewer's does not run, so it stayed.
 
 *Fix*: the name is looked up as soon as the client stands on such a tick (`FramePresenter.ClientStands`;
-`Seek_WithTheWatchedPlayerFoundOnTheWay_DrawsTheirItemPanel`). Both pictures now have no panel, as playing there does (D270): it shows a player's items once and
-no more, and flick's two were done by tick 1068 (at 800 the panel has his second, the Three-Rune Blade). The scattergun before B1001 was the walk begun again at the landing, wrong too. The "[unknown]" over an item's name in the same pictures is TF2's own (B756).
+`Seek_WithTheWatchedPlayerFoundOnTheWay_DrawsTheirItemPanel`, `ClientStands_WithAPlayerNamed_FindsThem`). *Observed* at tick 800: the panel has flick's Three-Rune
+Blade. *Observed*, printed as the host plays the file through: a watcher who follows him from the start is shown item 449 at tick 0 and 452, that blade, at 534, and
+nothing from 1068 on, since a player's items are shown once; so the two pictures now have no panel. The scattergun before B1001 was his walk begun again
+at the landing (*inferred*: the item is the one a new walk starts at). The "[unknown]" over an item's name in the same pictures is TF2's own (B756).
 
 ## B1007 — a bullet hole on a door is drawn by the sprites' shader (2026-12-24) — FIXED (branch `fix/b1003-clamped-textures`)
 

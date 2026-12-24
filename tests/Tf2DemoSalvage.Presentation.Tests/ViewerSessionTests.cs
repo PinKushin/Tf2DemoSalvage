@@ -2240,6 +2240,27 @@ public sealed class ViewerSessionTests
         }
     }
 
+    /// <summary>A tick only the HUD hears looks `--spectate`'s name up through the session's own camera (B1010).</summary>
+    [Test]
+    public async Task ClientStands_WithAPlayerNamed_FindsThem()
+    {
+        using Rig rig = Build().WithDevice();
+        string demo = await WriteDemoBesideTheMap(
+            "named", Core.Tests.SyntheticPlayer.DemoOfPlayersOverTicks(0.015f, (10, [(1, 100f, 0), (2, 400f, 0)]), (40, [(1, 100f, 0), (2, 400f, 0)])), 80).ConfigureAwait(false);
+
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Session.Presenter.FinishSkip();
+        rig.Transport.Scrub(30);
+        rig.Session.Presenter.FinishSkip();
+        rig.Session.RenderFrame();
+        rig.Session.Presenter.Camera.DemoOpening("2");
+        rig.Session.Presenter.Camera.Spectating.ShouldBeNull("the control: nobody yet");
+
+        rig.Session.Presenter.Effects.ClientStands.ShouldNotBeNull()();
+
+        rig.Session.Presenter.Camera.Spectating.ShouldBe(2);
+    }
+
     /// <remarks>
     /// **The session's reverse play reaches the HUD's policy, and `demo_reverse_hud_exact` picks it** (D276, B876 fix 17): playing
     /// backwards through the real transport, three frames each a step back run no HUD pre-roll under the default and the
