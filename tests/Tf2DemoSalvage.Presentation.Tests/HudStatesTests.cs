@@ -140,7 +140,7 @@ public sealed class HudStatesTests
         Charge().ShouldBe(expected);
 
         // A recorder who watches from death: in eye the watched player's, in the chase camera their own.
-        HudState watching = new(true, true, 0, 0, false, LocalIndex: 1, ObserverMode: ObserverModes.InEye, ObserverTarget: 2);
+        HudState watching = HudStates.From(Player() with { LifeState = 2, ObserverMode = ObserverModes.InEye, ObserverTarget = 2 }, 0) with { LocalIndex = 1 };
         HudStates.WithViewedCharge(watching, host).ChargedDamage.ShouldBe(40f);
         HudStates.WithViewedCharge(watching with { ObserverMode = ObserverModes.Chase }, host).ChargedDamage.ShouldBe(75f);
     }

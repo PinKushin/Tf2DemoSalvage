@@ -50715,6 +50715,13 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
+## B1003 — the world's textures all repeat, whatever their VTF says (2026-12-24) — OPEN
+
+*Read*: `WorldRenderer` samples a base, normal, detail or tint texture through one repeating sampler (`wrapSampler`), and only the HUD's renderer asks
+`MapTexture.Wraps`. The engine sets each texture's address mode from its own flags (`TEXTUREFLAGS_CLAMPS`, `CLAMPT`, `vtf.h:37-38`), so one that says clamp
+and is read past its edge draws its other side here. How many shipped world textures say so and are read there was not counted, and none was looked at.
+Found by two reviewers of B998, at the refracting models' tint.
+
 ## B1002 — an Australium rifle in a watched player's hands is not gold (2026-12-24) — OPEN
 
 *Observed*: `demostf-cp_process_f12-2026-08-08-2207.dem`, tick 69650, through flick's eyes, `demo_fov_override 0`, `viewmodel_fov_demo 54`: TF2 draws the

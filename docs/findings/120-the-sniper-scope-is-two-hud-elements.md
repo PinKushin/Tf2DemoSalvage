@@ -6,9 +6,9 @@ picture settled it.
 
 ## What draws it
 
-`CHudScope` paints one texture four times, a quarter each, and fills the rest of the screen black (`tf_hud_scope.cpp`).
-Its material is a world shader, `Refract`, on a panel: `Paint` first asks for a copy of the frame (`:398`). The four
-quarters are mirrored by a `TextureTransform` proxy on `$bumptransform`, not by their coordinates. `CHudScopeCharge` is a
+`CHudScope` paints four materials, a quarter each, and fills the rest of the screen black (`tf_hud_scope.cpp:395-523`).
+They are of a world shader, `Refract`, on a panel: `Paint` first asks for a copy of the frame (`:398`). All four hold one
+texture, mirrored by a `TextureTransform` proxy on `$bumptransform` and not by coordinates (the shipped `hud/scope_sniper_*.vmt`). `CHudScopeCharge` is a
 strip behind a window: the proxy `SniperRifleCharge` moves the window down the texture (`tf_weapon_sniperrifle.cpp:1317-1373`),
 and an empty charge puts it past the texture's end, which is drawn only because the texture repeats.
 
@@ -20,6 +20,7 @@ and an empty charge puts it past the texture's end, which is drawn only because 
   (`:69`) binds a player's client. A SourceTV recording holds every rifle's, and TF2 draws it.
 - **"TF2 hides a watched sniper's rifle and we do not."** `ShouldDrawViewModel` asks the local player only
   (`clientmode_tf.cpp:584-599`), so nothing hides a watched player's rifle, and yet TF2 shows none. The view model's field of
-  view follows the zoom: `54 - ( 75 - 20 )` is -1 (`view.cpp:725-729`), a camera that sees nothing. With `demo_fov_override 90`
-  the view does not zoom, and TF2 draws the rifle across the scope as ours does. The two pictures disagreed because the two
-  programs were set differently.
+  view follows the zoom (`view.cpp:725-729`): `viewmodel_fov_demo` 54 less `default_fov` 75 (`clientmode_tf.cpp:113`, `:570-575`)
+  less the zoom's 20 (`tf_shareddefs.h:399`) is -1, and in the picture nothing is drawn. With `demo_fov_override 90` the view does
+  not zoom (`c_baseplayer.cpp:2438-2445`), and TF2 draws the rifle across the scope as ours does. The two pictures disagreed
+  because the two programs were set differently.
