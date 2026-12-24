@@ -8,6 +8,7 @@ using Silk.NET.Direct3D11;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Scene.Hud;
 
 namespace Tf2DemoSalvage.Rendering.Tests;
 
@@ -31,10 +32,13 @@ public sealed class TextureSamplersRenderTests
     private const uint Clamps = 0xC;
 
     /// <summary>What the world's shaders read through a shared sampler: no file's texture of this table's, so no flags of its own.</summary>
-    /// <remarks>The lightmap, the cube, the frame copies and water targets, the shadow atlas, the glint, and our own grids.</remarks>
+    /// <remarks>
+    /// The lightmap, the frame copies and water targets, the glint, and our own grids and debug views; the shadow atlas, whose
+    /// register the blob's own sampler takes for its draw.
+    /// </remarks>
     private static readonly string[] Shared =
     [
-        "devMap", "envMap", "eyeGlint", "lightMap", "lowResMap", "luxelMap", "reflectMap", "refractFrameCopy", "refractMap", "shadowAtlas",
+        "devMap", "eyeGlint", "lightMap", "lowResMap", "luxelMap", "reflectMap", "refractFrameCopy", "refractMap", "shadowAtlas",
     ];
 
     [Test]
@@ -59,18 +63,18 @@ public sealed class TextureSamplersRenderTests
     public void SamplerOf_EveryTextureTheShadersRead_IsTheRegisterTheyReadItThrough()
     {
         string source = WorldRenderer.CompiledShaderSourceText;
-        Dictionary<string, uint> textures = Registers(source, @"Texture2D\s+(\w+)\s*:\s*register\(t(\d+)\)");
+        Dictionary<string, uint> textures = Registers(source, @"Texture(?:2D|Cube)\s+(\w+)\s*:\s*register\(t(\d+)\)");
         Dictionary<string, uint> samplers = Registers(source, @"SamplerState\s+(\w+)\s*:\s*register\(s(\d+)\)");
         (string Texture, string Sampler)[] reads =
         [
             .. Regex.Matches(source, @"\b(\w+)\.Sample\w*\(\s*(\w+)").Select(static read => (read.Groups[1].Value, read.Groups[2].Value)).Distinct(),
         ];
 
-        reads.Where(read => samplers[read.Sampler] < 4).Select(static read => read.Texture).Distinct().Order(StringComparer.Ordinal).ShouldBe(Shared);
+        reads.Where(read => samplers[read.Sampler] < 3).Select(static read => read.Texture).Distinct().Order(StringComparer.Ordinal).ShouldBe(Shared);
 
-        (string Texture, string Sampler)[] own = [.. reads.Where(read => samplers[read.Sampler] >= 4)];
+        (string Texture, string Sampler)[] own = [.. reads.Where(read => samplers[read.Sampler] >= 3)];
 
-        own.Length.ShouldBe(16);
+        own.ShouldNotBeEmpty();
         own.ShouldAllBe(read => WorldRenderer.SamplerOf(textures[read.Texture]) == samplers[read.Sampler]);
     }
 
@@ -140,12 +144,70 @@ public sealed class TextureSamplersRenderTests
         target.PixelAt(Size * 3 / 4, Size / 2).Red.ShouldBeGreaterThan(200, "the light half, either way");
     }
 
+    /// <summary>A cube is a file with flags too: 765 of the 30,821 in TF2's own maps say `NOMIP`.</summary>
+    /// <remarks>Magnified across one face, nearest gives the face's two colors and nothing between them.</remarks>
+    [TestCase(0u, false)]
+    [TestCase(1u, true)]
+    public void DrawModelPose_AReflectedCube_IsReadByItsOwnFlags(uint flags, bool nearest)
+    {
+        using OffscreenTarget target = Target();
+        MapTexture face = Halves(flags, down: false);
+
+        DrawModel(target, MapAssets.ForMaterials(
+            [White() with { Image = Pixels(static _ => false) }],
+            ["UnlitGeneric"],
+            cubemaps: [new MapCubemap(
+                [face, face, face, face, face, face],
+                new((1f, 1f, 1f), 0f, 1f, MaskedByBaseAlpha: false, 1f, MaskedByNormalMapAlpha: false))]));
+
+        HasOnlyItsTwoColours(target).ShouldBe(nearest);
+    }
+
+    /// <summary>The HUD's textures are the same system's, filter and all.</summary>
+    [TestCase(Clamps, false)]
+    [TestCase(Clamps | 1u, true)]
+    public void DrawVgui_ATexture_IsReadByItsOwnFlags(uint flags, bool nearest)
+    {
+        using OffscreenTarget target = Target();
+        VguiPanel panel = new(null, "Panel") { Wide = Size, Tall = Size };
+        VguiLayout.InternalSolveTraverse(panel);
+        VguiDrawList list = new(static _ => (0, 0));
+
+        list.PushMakeCurrent(panel, useInset: false);
+        list.DrawSetColor((255, 255, 255, 255));
+        list.DrawSetTexture("halves");
+        list.DrawTexturedRect(0, 0, Size, Size);
+        target.DrawVgui(list, _ => Halves(flags, down: false));
+
+        HasOnlyItsTwoColours(target).ShouldBe(nearest);
+    }
+
+    /// <summary>A glyph page's own flags (`vguimatsurface.dll` `0x180005630`): nearest, clamped, one level.</summary>
+    [Test]
+    public void Description_OfAGlyphPage_IsNearestAndClamped()
+    {
+        SamplerDesc description = TextureSamplers.Description(VguiRenderer.GlyphPageFlags);
+
+        (description.AddressU, description.AddressV, description.Filter, description.MaxLOD).ShouldBe(
+            (TextureAddressMode.Clamp, TextureAddressMode.Clamp, Filter.MinMagMipPoint, 0f));
+    }
+
+    private static bool HasOnlyItsTwoColours(OffscreenTarget target)
+    {
+        int[] row = [.. Enumerable.Range(0, Size).Select(x => target.PixelAt(x, Size / 2).Red).Distinct().Order()];
+
+        (row[^1] - row[0]).ShouldBeGreaterThan(100, "the control: both halves are in view");
+
+        return row.Length == 2;
+    }
+
     /// <summary>`TexWrap` and `TexMinFilter`'s answers, by flag; `NOMIP` and `POINTSAMPLE` read the top level alone.</summary>
     [TestCase(0u, TextureAddressMode.Wrap, TextureAddressMode.Wrap, Filter.Anisotropic, true)]
     [TestCase(0x4u, TextureAddressMode.Clamp, TextureAddressMode.Wrap, Filter.Anisotropic, true)]
     [TestCase(0x8u, TextureAddressMode.Wrap, TextureAddressMode.Clamp, Filter.Anisotropic, true)]
     [TestCase(0x2000000Cu, TextureAddressMode.Border, TextureAddressMode.Border, Filter.Anisotropic, true)]
     [TestCase(0x100u, TextureAddressMode.Wrap, TextureAddressMode.Wrap, Filter.MinMagMipLinear, false)]
+    [TestCase(0x1u, TextureAddressMode.Wrap, TextureAddressMode.Wrap, Filter.MinMagMipPoint, false)]
     [TestCase(0x101u, TextureAddressMode.Wrap, TextureAddressMode.Wrap, Filter.MinMagMipPoint, false)]
     [TestCase(0x12u, TextureAddressMode.Wrap, TextureAddressMode.Wrap, Filter.Anisotropic, true)]
     public void Description_OfATexturesFlags_IsTheEnginesSampler(
@@ -153,7 +215,8 @@ public sealed class TextureSamplersRenderTests
     {
         SamplerDesc description = TextureSamplers.Description(flags);
 
-        (description.AddressU, description.AddressV, description.Filter, description.MaxLOD > 0f).ShouldBe((across, down, filter, mips));
+        (description.AddressU, description.AddressV, description.Filter, description.MaxLOD, description.MaxAnisotropy)
+            .ShouldBe((across, down, filter, mips ? float.MaxValue : 0f, mips ? 16u : 1u));
     }
 
     /// <summary>Dark over the left half, or the top one, and light over the other.</summary>

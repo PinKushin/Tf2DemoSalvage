@@ -580,6 +580,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         // **Each file's texture through the sampler its own flags chose** (B1003, `TextureSamplers`): one register a texture,
         // since a draw's base may clamp where its detail repeats. `BindTexture` sets the pair, by `SamplerOf`.
+        SamplerState cubeSampler : register(s3);
         SamplerState baseSampler : register(s4);
         SamplerState blendSampler : register(s5);
         SamplerState detailSampler : register(s6);
@@ -2238,7 +2239,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 // normal, and a finite zero for mode 5's zero normal, where a normalize would give NaN.
                 float3 reflection = (2.0f * dot(envmapNormal, toEye) * envmapNormal) - (dot(envmapNormal, envmapNormal) * toEye);
 
-                float3 specular = envMap.Sample(wrapSampler, reflection).rgb;
+                float3 specular = envMap.Sample(cubeSampler, reflection).rgb;
 
                 // **`ENV_MAP_SCALE` and the sampler's sRGB read, for an 8-bit cube** (B993, `CubeReading`). A half-float bake is
                 // light as it stands: TF2 stores it over 16 in integer HDR and the scale gives it back.
@@ -2443,15 +2444,19 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     private ComPtr<ID3D11SamplerState> _clampSampler;
 
     /// <summary>The first and the last of the registers <see cref="SamplerOf"/> gives out; below them are the shared ones.</summary>
-    private const uint FirstTextureSampler = 4;
+    private const uint FirstTextureSampler = 3;
     private const uint LastTextureSampler = 15;
+
+    /// <summary>`envMap`'s register.</summary>
+    private const uint CubeSlot = 5;
 
     /// <summary>The sampler register the shader reads a texture register through, for each one that holds a file's texture.</summary>
     /// <param name="slot">The texture's register.</param>
     /// <returns>Its sampler's.</returns>
     internal static uint SamplerOf(uint slot) => slot switch
     {
-        0 => FirstTextureSampler,
+        CubeSlot => FirstTextureSampler,
+        0 => 4,
         2 => 5,
         3 => 6,
         4 => 7,
@@ -2629,15 +2634,26 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         ComPtr<ID3D11ShaderResourceView> view = Shared(
             present.Image.Levels, srgb ? UploadedAs.Srgb : UploadedAs.Raw, () => UploadTexture(device, context, present, srgb));
-        uint flags = TextureSamplers.Key(present.Flags);
 
         // From the texture rather than its view's tag: one read ahead (`ShareAhead`) carries none.
-        if (flags != 0 && view.Handle is not null)
-        {
-            _samplingFlags[(nint)view.Handle] = flags;
-        }
+        NoteSampling(view, present.Flags);
 
         return view;
+    }
+
+    /// <summary>Files a view's flags for <see cref="BindTexture"/>, over whatever a released view at the same address left.</summary>
+    private void NoteSampling(ComPtr<ID3D11ShaderResourceView> view, uint flags)
+    {
+        uint key = TextureSamplers.Key(flags);
+
+        if (key == 0)
+        {
+            _samplingFlags.Remove((nint)view.Handle);
+        }
+        else if (view.Handle is not null)
+        {
+            _samplingFlags[(nint)view.Handle] = key;
+        }
     }
 
     /// <summary>
@@ -4396,6 +4412,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 continue;
             }
 
+            NoteSampling(uploadedCube, placed.Faces[0].Flags);
             _placedCubemaps.Add(uploadedCube);
             _placedByteCubes.Add(IsByteCube(placed.Faces));
             _placements.Add(placed.Placement);
@@ -5066,9 +5083,15 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 _normalAlphaMaskedModels.Add(index);
             }
 
-            _cubemaps.Add(reflection is { Faces: [{ } front, ..] faces }
-                ? Shared(front.Image.Levels, UploadedAs.Cube, () => UploadCube(_assets, device, faces))
-                : default);
+            ComPtr<ID3D11ShaderResourceView> ownCube = default;
+
+            if (reflection is { Faces: [{ } front, ..] faces })
+            {
+                ownCube = Shared(front.Image.Levels, UploadedAs.Cube, () => UploadCube(_assets, device, faces));
+                NoteSampling(ownCube, front.Flags);
+            }
+
+            _cubemaps.Add(ownCube);
 
             _detailParameters.Add(detail is { } values
                 ?
@@ -8693,7 +8716,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         ComPtr<ID3D11ShaderResourceView> reflection =
             material >= 0 && material < _cubemaps.Count ? _cubemaps[material] : default;
 
-        context.PSSetShaderResources(5, 1, ref reflection);
+        BindTexture(context, CubeSlot, reflection);
     }
 
     /// <summary>Binds a material's <c>$blendmodulatetexture</c> to slot 15, null handle included.</summary>
@@ -10140,7 +10163,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
             BindTexture(context, 2, second);
             BindTexture(context, 3, detail);
-            context.PSSetShaderResources(5, 1, ref reflection);
+            BindTexture(context, CubeSlot, reflection);
 
             // Bound unconditionally, including the null handle, so a material with no ramp cannot
             // inherit the previous draw's. The shader reads it only when phongFresnel.w says so.

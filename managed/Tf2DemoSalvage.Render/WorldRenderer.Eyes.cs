@@ -448,7 +448,7 @@ internal sealed unsafe partial class WorldRenderer
             // (`EnableSRGBRead( SHADER_SAMPLER2, true )`, eye_refract_helper.cpp:217). This renderer uploads every cube
             // linear (`UploadCube`, for the generic paths' bakes), so an 8-bit one is decoded here; TF2's eye cube is 8-bit
             // only (`eye-reflection-cubemap-` ships no `.hdr`), and sRGB reading does not apply to a float one.
-            float3 cubeSample = envMap.Sample(wrapSampler, reflected).rgb;
+            float3 cubeSample = envMap.Sample(cubeSampler, reflected).rgb;
             float3 reflection = eyeScalars.y * (eyeScalars.z > 0.5f ? EyeSrgbToLinear(cubeSample) : cubeSample);
 
             // Combine (:430-445).

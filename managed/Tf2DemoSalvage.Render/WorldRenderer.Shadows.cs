@@ -610,6 +610,10 @@ internal sealed unsafe partial class WorldRenderer
         // No blob texture (no install): the blob material has nothing to draw with, so nothing is drawn.
         if (blobs > 0 && _shadowBlobView.Handle is not null)
         {
+            // The atlas is a render target of ours; the blob is a file, and reads as its flags say (B1003).
+            ComPtr<ID3D11SamplerState> blob = _samplers.Of(_device, TextureSamplers.TagOf(_shadowBlobView));
+
+            context.PSSetSamplers(ShadowSamplerSlot, 1, ref blob);
             DrawShadowList(context, _shadowBlobView, _shadowBlobSize, first + cells, blobs);
         }
 

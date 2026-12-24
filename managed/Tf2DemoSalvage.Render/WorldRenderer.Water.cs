@@ -286,7 +286,7 @@ internal sealed unsafe partial class WorldRenderer
             // CalcReflectionVectorUnnormalized: 2 * N * dot(N, E) - E * dot(N, N).
             float3 reflectVect = 2.0f * worldSpaceNormal * dot(worldSpaceNormal, worldSpaceEye) -
                 worldSpaceEye * dot(worldSpaceNormal, worldSpaceNormal);
-            float3 specularLighting = envMap.Sample(wrapSampler, reflectVect).rgb * cheapReflectTint.rgb;
+            float3 specularLighting = envMap.Sample(cubeSampler, reflectVect).rgb * cheapReflectTint.rgb;
 
             float flFresnelFactor;
 
@@ -1078,7 +1078,7 @@ internal sealed unsafe partial class WorldRenderer
             : default;
 
         BindTexture(context, 4, normal);
-        context.PSSetShaderResources(5, 1, ref cube);
+        BindTexture(context, CubeSlot, cube);
         context.PSSetShaderResources(12, 1, ref refract);
         context.PSSetShaderResources(13, 1, ref reflect);
 

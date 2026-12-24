@@ -140,14 +140,20 @@ internal sealed unsafe class VguiRenderer : IDisposable
     /// <summary>The shader source, so a test can hold the cbuffer's declaration against <see cref="ConstantFloats"/>.</summary>
     internal static string ShaderSourceText => ShaderSource;
 
-    /// <summary>What a run binds. The samplers index <see cref="_samplers"/>; 0 clamps both ways, as a glyph page's does.</summary>
+    /// <summary>What a run binds, and the two textures' VTF flags, which choose their samplers.</summary>
     private readonly record struct Bindings(
         ComPtr<ID3D11ShaderResourceView> View,
         ComPtr<ID3D11BlendState> Blend,
         ComPtr<ID3D11ShaderResourceView> Detail = default,
         VguiShading? Shading = null,
-        int Sampler = 0,
-        int DetailSampler = 0);
+        uint Flags = 0,
+        uint DetailFlags = 0);
+
+    /// <summary>
+    /// What a glyph page is created with (`__font_page_%d`, <c>vguimatsurface.dll</c> <c>0x180005630</c>): <c>POINTSAMPLE</c>, both
+    /// clamps, <c>NOMIP</c>, <c>NOLOD</c>, <c>PROCEDURAL</c> and <c>SINGLECOPY</c>. So it is read nearest.
+    /// </summary>
+    internal const uint GlyphPageFlags = 0x40b0d;
 
     private readonly Dictionary<string, Bindings> _textures = new(StringComparer.OrdinalIgnoreCase);
 
@@ -161,8 +167,8 @@ internal sealed unsafe class VguiRenderer : IDisposable
     private ComPtr<ID3D11InputLayout> _layout;
     private ComPtr<ID3D11Buffer> _vertices;
 
-    /// <summary>Clamped both ways, wrapped across, wrapped down, wrapped both ways: a texture's own flags choose (B998).</summary>
-    private readonly ComPtr<ID3D11SamplerState>[] _samplers = new ComPtr<ID3D11SamplerState>[4];
+    /// <summary>A texture's own flags choose, as they do in the world (B1003).</summary>
+    private readonly TextureSamplers _samplers = new();
     private ComPtr<ID3D11BlendState> _translucent;
     private ComPtr<ID3D11BlendState> _additive;
     private ComPtr<ID3D11BlendState> _blendAdd;
@@ -230,21 +236,6 @@ internal sealed unsafe class VguiRenderer : IDisposable
         SilkMarshal.Free((nint)colour);
         vertexBytecode.Dispose();
         pixelBytecode.Dispose();
-
-        for (int index = 0; index < renderer._samplers.Length; index++)
-        {
-            SamplerDesc samplerDescription = new()
-            {
-                Filter = Filter.MinMagMipLinear,
-                AddressU = (index & 1) != 0 ? TextureAddressMode.Wrap : TextureAddressMode.Clamp,
-                AddressV = (index & 2) != 0 ? TextureAddressMode.Wrap : TextureAddressMode.Clamp,
-                AddressW = TextureAddressMode.Clamp,
-                ComparisonFunc = ComparisonFunc.Never,
-                MaxLOD = float.MaxValue,
-            };
-
-            SilkMarshal.ThrowHResult(device.CreateSamplerState(in samplerDescription, ref renderer._samplers[index]));
-        }
 
         BlendDesc translucent = BlendStates.Translucent;
         BlendDesc additive = BlendStates.Additive;
@@ -364,7 +355,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
             }
 
             (ComPtr<ID3D11ShaderResourceView> view, ComPtr<ID3D11BlendState> blend, ComPtr<ID3D11ShaderResourceView> detail,
-                VguiShading? shading, int sampler, int detailSampler) = Source(device, context, quads[start].Texture, resolve);
+                VguiShading? shading, uint flags, uint detailFlags) = Source(device, context, quads[start].Texture, resolve);
 
             // An additive font's page is `$additive` and `$translucent`: its coverage is its alpha, its color white all over.
             if (quads[start].Additive)
@@ -388,8 +379,12 @@ internal sealed unsafe class VguiRenderer : IDisposable
 
                 context.PSSetShaderResources(1, 1, ref detailView);
                 context.PSSetShaderResources(0, 1, ref view);
-                context.PSSetSamplers(0, 1, ref _samplers[sampler]);
-                context.PSSetSamplers(1, 1, ref _samplers[detailSampler]);
+
+                ComPtr<ID3D11SamplerState> sampler = _samplers.Of(device, flags);
+                ComPtr<ID3D11SamplerState> detailSampler = _samplers.Of(device, detailFlags);
+
+                context.PSSetSamplers(0, 1, ref sampler);
+                context.PSSetSamplers(1, 1, ref detailSampler);
 
                 if (shading?.Refract is { } refract)
                 {
@@ -564,7 +559,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
         }
 
         return _pages.TryGetValue(texture, out (ComPtr<ID3D11ShaderResourceView> View, int Version) page)
-            ? new Bindings(page.View, _translucent)
+            ? new Bindings(page.View, _translucent, Flags: GlyphPageFlags)
             : Texture(device, context, texture, resolve);
     }
 
@@ -644,25 +639,12 @@ internal sealed unsafe class VguiRenderer : IDisposable
             blend,
             detail,
             shading,
-            SamplerFor(texture),
-            SamplerFor(shading?.Detail?.Texture ?? shading?.SecondTexture ?? shading?.Refract?.RefractTintTexture));
+            texture?.Flags ?? 0,
+            (shading?.Detail?.Texture ?? shading?.SecondTexture ?? shading?.Refract?.RefractTintTexture)?.Flags ?? 0);
 
         _textures[name] = entry;
 
         return entry;
-    }
-
-    private static int SamplerFor(MapTexture? texture)
-    {
-        if (texture is not { } present)
-        {
-            return 0;
-        }
-
-        int across = (present.Flags & TextureSamplers.ClampS) == 0 ? 1 : 0;
-        int down = (present.Flags & TextureSamplers.ClampT) == 0 ? 2 : 0;
-
-        return across | down;
     }
 
     /// <summary>Writes the quads' vertices straight into the mapped buffer, as the engine's mesh builder writes into its locked one (B574).</summary>
@@ -751,11 +733,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
         _blendAdd.Dispose();
         _translucent.Dispose();
 
-        foreach (ComPtr<ID3D11SamplerState> sampler in _samplers)
-        {
-            sampler.Dispose();
-        }
-
+        _samplers.Dispose();
         _vertices.Dispose();
         _layout.Dispose();
         _pixelShader.Dispose();
