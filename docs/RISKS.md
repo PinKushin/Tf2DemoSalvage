@@ -50718,7 +50718,8 @@ an index, where the engine reads slot 0.
 *Observed*: a gray triangle hung beside the sun on koth_lakeside, whose `env_fog_controller` sets `farz` 6500. Our sky box reached 4,000 units, so its
 corners, 6,928 away, were past that. *Read from the engine's code*: `R_DrawSkyBox` sizes the box by the view's far plane, times 0.57735, and keeps every
 texture coordinate half a texel of a 256-wide face from the edge (engine.dll `0x1800e91f0`). Built as `SkyboxGeometry.ReachOfFarPlane` and `TexelInset`.
-*Observed* after: the triangle is gone, and a sky drawn straight at a corner has no hole (`SkyRenderTests`).
+*Observed* after: the triangle is gone, and a sky drawn straight at a corner has no hole (`SkyRenderTests`). The box is centered on the view's own eye, so a
+water reflection's now sits round the mirrored one; that has no test and was not looked at.
 
 ## B995 — a sprite of the UnlitGeneric shader was drawn too bright: suns, trails (2026-12-23) — FIXED (branch `fix/b988-light-glows`)
 

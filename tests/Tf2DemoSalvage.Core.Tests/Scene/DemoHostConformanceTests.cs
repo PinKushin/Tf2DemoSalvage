@@ -1746,7 +1746,7 @@ public sealed class DemoHostConformanceTests
     [TestCase(EntityUpdateType.Delete, false, true)]
     [TestCase(EntityUpdateType.Leave, true, true)]
     [TestCase(EntityUpdateType.Leave, false, false)]
-    public void RunFrame_AnOwnedEffectsOwnerDeleted_StopsItAtTheDelete(EntityUpdateType update, bool listed, bool gone)
+    public void RunFrame_AnOwnedEffectsOwner_StopsItOnlyWhenDeleted(EntityUpdateType update, bool listed, bool gone)
     {
         const int Owner = 40;
         const int Kept = 41;

@@ -405,9 +405,9 @@ internal static class DemoScan
         // The packet's deletion list, which names slots alone (B997).
         foreach (int removed in decoder.RemovedEntities)
         {
-            if (decoder.ClassLastEntered(removed) is not { } classId)
+            if (decoder.RemovedClass(removed) is not { } classId)
             {
-                // A slot this client was never sent: nothing of it began, so nothing ends.
+                // An empty slot: nothing is in it, so nothing ends.
                 continue;
             }
 

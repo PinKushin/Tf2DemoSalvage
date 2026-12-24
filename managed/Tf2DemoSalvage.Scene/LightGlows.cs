@@ -67,6 +67,7 @@ public sealed class LightGlows
 
         foreach (ClientEntity entity in entities)
         {
+            // Dormant or not: the overlay is in `CGlowOverlay`'s own list and `ClientThink` runs on.
             if (entity.LightGlow is not { Origin: (float x, float y, float z) } glow)
             {
                 continue;

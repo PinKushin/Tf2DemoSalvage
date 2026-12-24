@@ -234,10 +234,16 @@ public sealed class EntityDecoder : IEntityBaselines
     /// </summary>
     public IReadOnlyList<int> RemovedEntities => _removed;
 
-    /// <summary>The class a slot last entered as, which its removal does not state.</summary>
+    /// <summary>What each slot of <see cref="RemovedEntities"/> held, by slot; an empty one, which a server lists all the same, is not in it.</summary>
+    private readonly Dictionary<int, int> _removedClasses = [];
+
+    /// <summary>The slots an entity is in: entered, and neither deleted nor removed since.</summary>
+    private readonly HashSet<int> _occupied = [];
+
+    /// <summary>The class of what the last snapshot's removal list took out of a slot, which the list does not state.</summary>
     /// <param name="entityIndex">The slot.</param>
-    /// <returns>Its class id; null for one that never entered, which a server may list all the same.</returns>
-    public int? ClassLastEntered(int entityIndex) => _entityClasses.TryGetValue(entityIndex, out int known) ? known : null;
+    /// <returns>Its class id; null for a slot that was empty.</returns>
+    public int? RemovedClass(int entityIndex) => _removedClasses.TryGetValue(entityIndex, out int known) ? known : null;
 
     /// <summary>Bits a class id occupies, given how many classes the server declared.</summary>
     /// <param name="classCount">Number of networked classes.</param>
@@ -272,6 +278,14 @@ public sealed class EntityDecoder : IEntityBaselines
         BitReader reader = new(body);
         List<DecodedEntity> entities = new(header.UpdatedEntries);
         _removed.Clear();
+        _removedClasses.Clear();
+
+        // A full snapshot destroys every entity before it lists its own.
+        if (!header.IsDelta)
+        {
+            _occupied.Clear();
+        }
+
         _entityEndBits.Clear();
         _snapshotBaselines.Clear();
 
@@ -592,6 +606,7 @@ public sealed class EntityDecoder : IEntityBaselines
             int classId = (int)reader.ReadUInt32(_classBits);
             int serial = (int)reader.ReadUInt32(SerialNumberBits);
             _entityClasses[entityIndex] = classId;
+            _occupied.Add(entityIndex);
 
             return new DecodedEntity(
                 entityIndex, classId, serial, updateType,
@@ -602,6 +617,11 @@ public sealed class EntityDecoder : IEntityBaselines
         {
             // Leave and Delete carry nothing beyond the update type itself.
             _entityClasses.TryGetValue(entityIndex, out int knownClass);
+            if (updateType == EntityUpdateType.Delete)
+            {
+                _occupied.Remove(entityIndex);
+            }
+
             return new DecodedEntity(
                 entityIndex, knownClass, 0, updateType, [], indexPayloadBits);
         }
@@ -986,7 +1006,13 @@ public sealed class EntityDecoder : IEntityBaselines
                 break;
             }
 
-            _removed.Add((int)reader.ReadUInt32(RemovedIndexBits));
+            int removed = (int)reader.ReadUInt32(RemovedIndexBits);
+
+            _removed.Add(removed);
+            if (_occupied.Remove(removed))
+            {
+                _removedClasses[removed] = _entityClasses[removed];
+            }
         }
     }
 

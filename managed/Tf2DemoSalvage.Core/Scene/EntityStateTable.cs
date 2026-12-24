@@ -223,7 +223,7 @@ public sealed class EntityStateTable
     /// `CL_DeleteDLLEntity` `0x1800880b0`; B997). It is how a slot the server freed and gave to an entity it does not send is ended.
     /// </summary>
     /// <param name="decoded">What the snapshot listed, in wire order.</param>
-    /// <param name="removed">The snapshot's deletion list, <see cref="EntityDecoder.RemovedEntities"/>.</param>
+    /// <param name="removed">The snapshot's deletion list, <see cref="EntityDecoder.RemovedEntities"/>, read as the result is walked: before the next decode.</param>
     /// <param name="isDelta">Whether the snapshot was a delta.</param>
     /// <returns>
     /// The entities applied, refused ones left out, with any releases. **Lazy**: each is applied as the enumeration reaches
