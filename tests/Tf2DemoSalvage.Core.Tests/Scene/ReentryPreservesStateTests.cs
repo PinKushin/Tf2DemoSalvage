@@ -324,11 +324,27 @@ public sealed class ReentryPreservesStateTests
             states.Apply(Enter(serial: 91)).ShouldBeTrue();
             source.Holds = holds;
 
-            states.ApplySnapshot([Enter(serial: 92)], isDelta: true)
+            states.ApplySnapshot([Enter(serial: 92)], [], isDelta: true)
                 .Select(entity => (entity.UpdateType, entity.SerialNumber))
                 .ShouldBe(holds ? [(EntityUpdateType.Enter, 92)] : [(EntityUpdateType.Delete, 91)], $"buffer {holds}");
             states.TryGet(1, out _).ShouldBe(holds);
         }
+    }
+
+    /// <summary>
+    /// The packet's deletion list ends what it names, one that leaves in the same packet included, after the entities, and passes over an empty
+    /// slot (`ReadDeletions`, engine.dll x64 `0x1800a3620`; B997).
+    /// </summary>
+    [Test]
+    public void ApplySnapshot_ASlotOnTheDeletionList_IsDeletedAfterTheEntities()
+    {
+        EntityStateTable states = new(new LackingBaselines { Holds = true });
+        states.Apply(Enter(serial: 91)).ShouldBeTrue();
+
+        states.ApplySnapshot([Leave(serial: 0)], [1, 7], isDelta: true)
+            .Select(entity => (entity.UpdateType, entity.EntityIndex))
+            .ShouldBe([(EntityUpdateType.Leave, 1), (EntityUpdateType.Delete, 1)]);
+        states.TryGet(1, out _).ShouldBeFalse();
     }
 
     /// <summary>

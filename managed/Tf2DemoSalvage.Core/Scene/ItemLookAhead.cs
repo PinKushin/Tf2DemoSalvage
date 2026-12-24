@@ -275,7 +275,7 @@ public static class ItemLookAhead
                 }
 
                 IReadOnlyList<DecodedEntity> wire = decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
-                foreach (DecodedEntity applied in table.ApplySnapshot(wire, snapshot.IsDelta))
+                foreach (DecodedEntity applied in table.ApplySnapshot(wire, decoder.RemovedEntities, snapshot.IsDelta))
                 {
                     if (!table.TryGet(applied.EntityIndex, out EntityState? entity))
                     {

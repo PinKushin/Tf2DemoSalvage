@@ -50702,12 +50702,16 @@ All *read* from the SDK.
   had moved was asked of the sum of their origins, which stands still. *Interpolated:* the
   `SURF_NODRAW` face, from no pass drawing one. *Not looked at.*
 
-## B997 — a delta packet's list of deleted entities is read and never applied (2026-12-23) — OPEN
+## B997 — a delta packet's list of deleted entities was read and never applied (2026-12-23) — FIXED (branch `fix/b988-light-glows`)
 
-After its entities a delta packet lists the slots the server freed that it says nothing else of, and the client deletes each. Ours decodes the list
-(`EntityDecoder.RemovedEntities`) and only the text assembly reads it, so such an entity stays held, dormant, until its slot is used again. *Observed*: TF2
-playing `demostf-koth_product_final-2026-08-07.dem` past the round restart at tick 334 has no entity 299 by its own `cl_showents`; ours keeps it, a light glow,
-and with it slots 144, 145, 221 and 264 among others. Seen as a lamp twice as bright. What else it keeps on screen was not looked at.
+After its entities a delta packet lists the slots the server freed, and the client deletes each that holds one (*read from the engine's code*:
+`ReadDeletions`, engine.dll `0x1800a3620`, `CL_DeleteDLLEntity`, `0x1800880b0`). Ours decoded the list (`EntityDecoder.RemovedEntities`) and only the text
+assembly read it, so an entity freed whose slot went to one not sent stayed held, dormant, until its slot was sent again. *Measured* on
+`demostf-koth_product_final-2026-08-07.dem`: 3,948 deletions, among them 1,597 scenes, 1,108 stickies and pipes, 200 ammo packs, 149 rockets, 115 corpses.
+*Observed*: TF2 playing it past the round restart at tick 334 lacks, by its own `cl_showents`, the slots that packet lists (144, 145, 221, 264, 299, 300) and
+has the dormant ones it does not (44, 46, 340). Seen as a lamp lit twice. Built in `EntityStateTable.ApplySnapshot`, which takes the list; the trace and the
+JSON lines now carry it. It also undoes a reading in `CorpseFeed`, that a SourceTV recording almost never deletes a corpse. *Not built*: a list cut off inside
+an index, where the engine reads slot 0.
 
 ## B996 — the 2D sky had holes at its corners where a map's fog cuts the view short (2026-12-23) — FIXED (branch `fix/b988-light-glows`)
 
@@ -50775,8 +50779,8 @@ Counted in the entity lumps of the maps TF2 ships (*measured*, maps that place o
 
 **Built** as `ClientLightGlow` (the receive) and `LightGlows` (the think, the fade and the overlay's draw, shared with the sun's in `SunGlow.Add`). *Observed*:
 one lamp on `koth_product_final`, against TF2 with `r_drawsprites` on and off at the same view: the light it adds sums to 30.5 beside TF2's 30.6. A glow is dark
-until its first think, 0 to 3 seconds from its creation, as in TF2; after a jump past that it asks the view at once, where TF2 has no jump to compare. After a
-round restart that lamp is twice as bright, from B997. **Not built**: a glow in a monitor's picture (`viewrender.cpp:3224`).
+until its first think, 0 to 3 seconds from its creation, as in TF2; after a jump past that it asks the view at once, where TF2 has no jump to compare.
+**Not built**: a glow in a monitor's picture (`viewrender.cpp:3224`).
 
 `env_lightglow` is `CLightGlow` (`c_lightglow.cpp:114-176`), a glow overlay with fade distances. 160 of the 245 maps TF2 ships place 6,141 of
 them, and 8 of finding 117's 10 matches carried them. No shipped assembly names it.

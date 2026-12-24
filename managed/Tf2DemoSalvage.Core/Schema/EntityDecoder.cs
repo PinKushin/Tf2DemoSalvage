@@ -234,6 +234,11 @@ public sealed class EntityDecoder : IEntityBaselines
     /// </summary>
     public IReadOnlyList<int> RemovedEntities => _removed;
 
+    /// <summary>The class a slot last entered as, which its removal does not state.</summary>
+    /// <param name="entityIndex">The slot.</param>
+    /// <returns>Its class id; null for one that never entered, which a server may list all the same.</returns>
+    public int? ClassLastEntered(int entityIndex) => _entityClasses.TryGetValue(entityIndex, out int known) ? known : null;
+
     /// <summary>Bits a class id occupies, given how many classes the server declared.</summary>
     /// <param name="classCount">Number of networked classes.</param>
     /// <returns>The width used for class ids on the wire.</returns>

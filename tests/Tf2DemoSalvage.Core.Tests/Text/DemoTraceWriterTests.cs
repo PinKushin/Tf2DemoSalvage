@@ -96,6 +96,10 @@ public sealed class DemoTraceWriterTests
         // Leave and Delete name their class too, from the id remembered when the entity entered.
         trace.ShouldContain("entity 1 LEAVE class ");
         trace.ShouldContain("entity 2 DELETE class ");
+
+        // The packet's deletion list, by the same memory; a slot that never entered has no class to name (B997).
+        trace.ShouldContain($"removed {DemoFixtures.EnteringEntity} class {DemoFixtures.EnteringClassName}({DemoFixtures.EnteringClassId});");
+        trace.ShouldContain("removed 1500;");
     }
 
     private static byte[] TickPacket(uint tick)

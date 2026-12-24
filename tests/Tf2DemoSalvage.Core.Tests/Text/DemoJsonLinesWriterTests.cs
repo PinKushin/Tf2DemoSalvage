@@ -114,7 +114,7 @@ public sealed class DemoJsonLinesWriterTests
                 .Where(e => e.GetProperty("type").GetString() == "entity")
         ];
 
-        entities.Length.ShouldBe(3);
+        entities.Length.ShouldBe(4, "the slot on the deletion list that never entered ends nothing");
 
         entities[0].GetProperty("event").GetString().ShouldBe("enter");
         entities[0].GetProperty("entity").GetInt32().ShouldBe(DemoFixtures.EnteringEntity);
@@ -127,6 +127,11 @@ public sealed class DemoJsonLinesWriterTests
 
         entities[2].GetProperty("event").GetString().ShouldBe("delete");
         entities[2].GetProperty("entity").GetInt32().ShouldBe(2);
+
+        // The packet's deletion list, which names slots alone (B997).
+        entities[3].GetProperty("event").GetString().ShouldBe("delete");
+        entities[3].GetProperty("entity").GetInt32().ShouldBe(DemoFixtures.EnteringEntity);
+        entities[3].GetProperty("class").GetString().ShouldBe(DemoFixtures.EnteringClassName);
 
         // Serial is written only on entry, where it is what distinguishes a reused index from
         // the entity that held it before. On a leave it would be a fabricated zero.

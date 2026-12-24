@@ -120,6 +120,9 @@ internal static class DemoFixtures
         body.UBitVar(0).Write((uint)EntityUpdateType.Leave, 2);    // entity 1
         body.UBitVar(0).Write((uint)EntityUpdateType.Delete, 2);   // entity 2
 
+        // The deletion list: the one that entered, and a slot never sent.
+        body.Write(1, 1).Write(EnteringEntity, 11).Write(1, 1).Write(1500, 11).Write(0, 1);
+
         int bodyBits = body.BitCount;
 
         BitWriter packet = new();
