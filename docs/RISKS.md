@@ -50728,7 +50728,19 @@ Found by two reviewers of B998, at the refracting models' tint.
 rifle's barrel, mounts and bolt in gold, ours in the stock gray and green. The item panel beside it shows the same rifle in gold in both. The cause was not
 traced, nor whether the rifle is gold in other players' hands, seen from outside.
 
-## B1001 — a moving model's averaged light after a seek differs from run to run (2026-12-24) — OPEN
+## B1001 — a moving model's averaged light after a seek differs from run to run (2026-12-24) — FIXED (branch `fix/b1001-light-average`)
+
+*Cause*: `--first-person` and `--third-person` were entered when the opening's seek landed, so its 133-tick window was culled by the free camera and lit
+none of the players those eyes see. All were first drawn in the landing's one frame, where `lightcache_maxmiss` builds two entries and every other model takes
+the nearest one's light, a neighbour's; and a paused clock never moves the average on from it. *Fix*: the camera asked for is on before the seek
+(`CameraPresenter.OpenIn`) and entered at the landing as before (`OpeningLanded`), which D270 asks: the window is what a playthrough's viewer would have drawn.
+`--spectate` alone already did so, and was right. *Observed* at tick 60998 with every averaged draw logged: before, a soldier whose own light is 0.132 was
+drawn at 0.330 on one run, as were two players whose own is 0.41 and 0.40, and at 0.186 on another; after, at 0.127, with the window's draws of him behind it.
+
+*Left as it is*: a camera switched while paused just after a landing meets its players in one frame in the same way. TF2's cache, average and clock are the same
+code, so it should do the same; read, and not compared with TF2.
+
+The report, as filed:
 
 *Observed* on `991f86d1b`, `demostf-cp_process_f12-2026-08-08-2207.dem`, first person: a jumping soldier in the sun is bright at tick 60998, dark at 60999, and at
 61000 bright on two runs and half dark on a third. With `r_lightaverage 0` he is bright on six runs of six, so the light itself is found alike and it is

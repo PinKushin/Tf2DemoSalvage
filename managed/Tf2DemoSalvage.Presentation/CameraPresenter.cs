@@ -696,7 +696,8 @@ public sealed class CameraPresenter
             // *"allow the input of a player name or id to first person cam a specific player on
             // boot"*. Setting the target and leaving the camera overhead answers half of it and
             // shows the map from above, which is what it did.
-            _cameraMode = CameraMode.FirstPerson;
+            // A mode the launch asked for beside the name stands.
+            _cameraMode = _openedIn ?? CameraMode.FirstPerson;
             return;
         }
 
@@ -715,6 +716,32 @@ public sealed class CameraPresenter
             // **A capture of the wrong subject is not a capture** (2026-10-11): headless, this ends the run —
             // stderr, exit 1 — as a demo that will not open does. A person's window keeps the warning.
             _view.FailHeadless($"--spectate {who} matches nobody in this demo (`roster <demo>` lists who is in it)");
+        }
+    }
+
+    /// <summary>The mode <see cref="OpenIn"/> put on, until the opening's seek lands; null with none.</summary>
+    private CameraMode? _openedIn;
+
+    /// <summary>
+    /// The mode the launch asks for, on before the opening's seek (B1001): its window is lit and posed through the camera on
+    /// now (<see cref="ViewCameraAt"/>, D270), and one put on at the landing first meets every player there.
+    /// </summary>
+    /// <param name="mode">The mode, which is entered at the landing: nothing is said here, as nobody can be followed yet.</param>
+    public void OpenIn(CameraMode mode)
+    {
+        if (_cameraMode == CameraMode.Free && _spectator.Refuses(mode) is null)
+        {
+            _openedIn = _cameraMode = mode;
+        }
+    }
+
+    /// <summary>The opening's seek has landed: <see cref="OpenIn"/>'s mode is let go, to be entered at the tick shown.</summary>
+    public void OpeningLanded()
+    {
+        if (_openedIn is not null)
+        {
+            _openedIn = null;
+            _cameraMode = CameraMode.Free;
         }
     }
 

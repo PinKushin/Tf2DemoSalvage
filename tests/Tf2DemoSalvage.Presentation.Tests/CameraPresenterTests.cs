@@ -208,6 +208,55 @@ public sealed class CameraPresenterTests
         window.Names.ShouldBeEmpty();
     }
 
+    /// <summary>B1001: the launch's camera is the one the opening's window is seen through, and is entered at its landing.</summary>
+    [TestCase(CameraMode.FirstPerson)]
+    [TestCase(CameraMode.ThirdPerson)]
+    public void OpenIn_AModeTheLaunchAsksFor_IsTheWindowsCameraUntilTheLanding(CameraMode mode)
+    {
+        (CameraPresenter camera, FakeLoadView window, _) = Camera(SourceTv());
+        System.Numerics.Vector3 free = Origin(camera);
+
+        camera.OpenIn(mode);
+
+        camera.EffectiveMode.ShouldBe(mode);
+        Origin(camera).ShouldNotBe(free, "the window is seen from a player and not from the free camera");
+        window.Names.ShouldBeEmpty("entered at the landing, which says so");
+
+        camera.OpeningLanded();
+
+        camera.Mode.ShouldBe(CameraMode.Free);
+    }
+
+    [Test]
+    public void OpenIn_ThirdPersonWithAPlayerNamed_ChasesThem()
+    {
+        (CameraPresenter camera, _, SpectatorView spectator) = Camera(SourceTv());
+        camera.DemoOpening(spectateWho: "2");
+
+        camera.OpenIn(CameraMode.ThirdPerson);
+        camera.FindSpectated();
+
+        (spectator.Spectating, camera.Mode).ShouldBe((Second, CameraMode.ThirdPerson));
+    }
+
+    [Test]
+    public void OpeningLanded_OnADemoThatOpenedInItsRecordersEyes_StaysThere()
+    {
+        (CameraPresenter camera, _, _) = Camera(Pov());
+        camera.DemoOpening(spectateWho: null);
+
+        camera.OpenIn(CameraMode.FirstPerson);
+        camera.OpeningLanded();
+
+        camera.Mode.ShouldBe(CameraMode.FirstPerson);
+    }
+
+    private static System.Numerics.Vector3 Origin(CameraPresenter camera)
+    {
+        (float x, float y, float z) = camera.ViewCameraAt(BothAlive).Origin;
+        return new System.Numerics.Vector3(x, y, z);
+    }
+
     [Test]
     public void DemoOpening_WithANameNobodyHas_EndsAHeadlessRunAndChoosesNormally()
     {

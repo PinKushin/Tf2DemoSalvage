@@ -230,6 +230,12 @@ public sealed partial class ViewerSession
         // success and never offer again.
         _opening.MarkApplied();
 
+        // The camera asked for is on while the seek plays its window, and entered when it lands (B1001).
+        if (_launch.FirstPerson || _launch.ThirdPerson)
+        {
+            _camera.OpenIn(_launch.ThirdPerson ? CameraMode.ThirdPerson : CameraMode.FirstPerson);
+        }
+
         // **The clock too, not just the transport.** Moving the camera marks the world stale, and
         // the reprojection that follows re-reads the moment from the clock - so a capture that only
         // told the transport photographed tick zero while every log line said otherwise.
@@ -266,6 +272,7 @@ public sealed partial class ViewerSession
     {
         _openingLanding = false;
 
+        _camera.OpeningLanded();
         _camera.FindSpectated(opening: true);
 
         _log.LogInformation("{Message}", $"opening state applied at tick {_launch.ShotTick}");
