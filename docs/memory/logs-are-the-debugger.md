@@ -148,6 +148,13 @@ file is the culprit.
 way down, and any still-attached handler runs against what's already released. **Unhook a control's
 own events before releasing anything.**
 
+## `a-stack-overflow-leaves-no-log-line` — ask Windows before blaming the desktop (B999, 2026-12-23)
+
+A UI run lost its viewer and I blamed a mouse moved during the run. It was a stack overflow: no handler runs, so the
+viewer's own log ends mid-frame and says nothing. **When a viewer dies, read Windows' Application event log (Ids 1000,
+1001, 1026) and look for `Stack overflow` in the test output first.** And run an edited UI test before committing it: one
+only compiled left the shared window minimized and failed 17 others.
+
 Related: [[instrument-bugs-outnumber-decoder-bugs]],
 [[ci-is-the-machine-without-tf2]]#read-ci-before-pushing-onto-it,
 [[port-the-engines-bottom-layer-first]]#retaining-what-the-engine-deletes-breaks-its-invariants.

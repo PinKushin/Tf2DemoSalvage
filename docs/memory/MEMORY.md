@@ -7,7 +7,7 @@
 - [[the-timeline-is-coming-out]] — timeline-only gaps close by D283, not fixed in place; every review brief says so.
 - [[playback-at-100-before-anything-else]] (D277) — no new front ends or features until playback matches TF2 completely.
 - [[never-release-a-worse-product]] (D285) — no release of any kind till D283 done (main carries step 5, no cage); nothing worse than beta.71; release talk = work longer.
-- [[handoff-2026-12-21]] — group G merged locally (`8d502f0ae`); B963 to B981, B984 to B988, B991 to B997 on main; open B989, B990, B982, B983.
+- [[handoff-2026-12-21]] — group G merged locally (`8d502f0ae`); B963 to B981, B984 to B988, B989, B991 to B997, B999 on main; open B998, B990, B982, B983.
 - [[tf2-lists-its-own-client-entities]] (B997) — `cl_showents` in playback = oracle for what the host holds.
 - [[photograph-what-the-change-is-for]] (B986) — ordinary shots and six reviews missed a whole entity class.
 - [[a-stuck-core-stalls-every-server-gc-process]] — tests crawl on an idle machine: `DOTNET_GCNoAffinitize=1`.
