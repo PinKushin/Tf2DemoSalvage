@@ -1173,6 +1173,9 @@ public sealed class ViewerPresenterTests
     {
         WriteMap();
 
+        // Once for both: a file just written can be held by a scanner, and a second write over it was refused.
+        string demo = WriteDemo("launch");
+
         foreach ((string[] arguments, string expected) in (ValueTuple<string[], string>[])
             [(["a.dem", "--hud", "custom/flag"], "custom/flag"), (["a.dem"], "custom/remembered")])
         {
@@ -1181,7 +1184,7 @@ public sealed class ViewerPresenterTests
             using (loader)
             {
                 loader.ReadLaunch(arguments);
-                loader.LoadDemo(WriteDemo("launch")).Loaded.ShouldBeTrue();
+                loader.LoadDemo(demo).Loaded.ShouldBeTrue();
 
                 loader.Game.ShouldNotBeNull().ChosenHud.ShouldBe(expected, string.Join(' ', arguments));
             }
