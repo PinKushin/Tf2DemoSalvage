@@ -10,6 +10,21 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="DistanceAlpha">The `$distancealpha` parameters, or null.</param>
 public sealed record VguiShading(MapDetail? Detail, VguiDistanceAlpha? DistanceAlpha)
 {
+    /// <summary>The material when its shader is `Refract`, which warps the frame behind the panel, else null (B998).</summary>
+    public RefractMaterial? Refract { get; init; }
+
+    /// <summary>
+    /// A `Refract` material's `$bumptransform` once its proxies have run: the scope's four quarters are one texture, each
+    /// mirrored by its own `TextureTransform` (hud/scope_sniper_*.vmt; B998). No shipped one runs on the clock.
+    /// </summary>
+    public TextureTransform BumpTransform { get; init; } = TextureTransform.Identity;
+
+    /// <summary>
+    /// `$texture2` when its shader is `UnlitTwoTexture`: the base times this, at full alpha, whatever the vertex color
+    /// (unlittwotexture_ps2x.fxc:67-73); else null (B998).
+    /// </summary>
+    public MapTexture? SecondTexture { get; init; }
+
     /// <summary>The shading a VMT asks for, or null when it names neither a detail nor distance alpha.</summary>
     /// <param name="material">The parsed VMT.</param>
     /// <param name="detail">The material's resolved `$detail` texture, or null.</param>

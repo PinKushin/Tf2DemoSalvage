@@ -681,7 +681,7 @@ public sealed partial class FramePresenter
                          _frame.Playing,
                          _frame.FirstPerson,
                          _frame.Followed,
-                         _frame.DrawViewmodel,
+                         _frame.DrawViewmodel && _moments.DrawsViewmodel,
                          _frame.HealTargetMarker,
                          _sound.Scripts,
                          seeked,

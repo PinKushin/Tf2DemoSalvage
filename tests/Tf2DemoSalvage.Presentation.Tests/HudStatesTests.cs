@@ -103,6 +103,49 @@ public sealed class HudStatesTests
     }
 
     /// <remarks>
+    /// `CProxySniperRifleCharge` reads `m_flChargedDamage` off the client's own weapon (tf_weapon_sniperrifle.cpp:1329-1346), so
+    /// the HUD reads the held entity's and not the packet's, since prediction charges a recorder's between packets: the local
+    /// player's, or on SourceTV that of whom the camera looks through the eyes of (B998). The other cameras pin the engine's
+    /// fallback to the local player; a real SourceTV client holds no weapon.
+    /// </remarks>
+    [TestCase(false, CameraMode.FirstPerson, 75f)]
+    [TestCase(true, CameraMode.FirstPerson, 40f)]
+    [TestCase(true, CameraMode.ThirdPerson, 75f)]
+    [TestCase(true, CameraMode.Free, 75f)]
+    public void At_AHeldRifle_IsTheViewedPlayersChargeAsTheClientHoldsIt(bool sourceTv, CameraMode mode, float expected)
+    {
+        System.Collections.Generic.Dictionary<string, Core.Schema.PropertyValue> none = [];
+        SyntheticEffects.Placed[] placed =
+        [
+            new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2)),
+            new(2, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2)),
+            new(30, SyntheticEffects.RifleClass, none),
+            new(31, SyntheticEffects.RifleClass, none),
+        ];
+        DemoHost host = SyntheticEffects.Played(
+            sourceTv ? SyntheticEffects.Demo(placed, [], [], []) : SyntheticEffects.PointOfViewDemo(placed, []));
+        ClientEntity Held(int index) => host.Entities!.Get(index)!;
+        float Charge() =>
+            HudStates.At(new HudView(null, 0, null, null, null, null, 1f, 90f, mode, Followed: 2, Host: host), null, new float[16]).ChargedDamage;
+
+        host.IsHltv.ShouldBe(sourceTv, "the control");
+        Charge().ShouldBe(0f);
+
+        Held(30).Weapon = Held(30).Weapon with { ChargedDamage = 75f };
+        Held(31).Weapon = Held(31).Weapon with { ChargedDamage = 40f };
+        Held(1).ActiveWeapon = 30;
+        Held(2).ActiveWeapon = 31;
+
+        // Slot 1 is SourceTV's own client here, the local player, whose weapon is asked for out of anyone's eyes.
+        Charge().ShouldBe(expected);
+
+        // A recorder who watches from death: in eye the watched player's, in the chase camera their own.
+        HudState watching = HudStates.From(Player() with { LifeState = 2, ObserverMode = ObserverModes.InEye, ObserverTarget = 2 }, 0) with { LocalIndex = 1 };
+        HudStates.WithViewedCharge(watching, host).ChargedDamage.ShouldBe(40f);
+        HudStates.WithViewedCharge(watching with { ObserverMode = ObserverModes.Chase }, host).ChargedDamage.ShouldBe(75f);
+    }
+
+    /// <remarks>
     /// **The HUD reads the server's ConVars as the host's packets left them** (B843, D283): the last `net_SetConVar` read,
     /// not the first. When each is read is the host's; the default with none read is the control that the lookup is the
     /// host's.

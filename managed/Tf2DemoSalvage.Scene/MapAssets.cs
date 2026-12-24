@@ -202,6 +202,9 @@ public readonly record struct MapTexture(
     /// <summary>Whether <c>IsTranslucent</c>, where it is so, comes of the material's own <c>$alpha</c> alone, which a model's draw writes over (B974).</summary>
     public bool IsOpaqueAtFullAlpha { get; init; }
 
+    /// <summary>Whether the texture repeats past its edges, across and down (<see cref="VtfTexture.Wraps"/>), which the HUD's draws follow (B998).</summary>
+    public (bool Across, bool Down) Wraps { get; init; }
+
     /// <summary>The render target <c>CTFRenderTargets</c> creates for monitors (`baseclientrendertargets.cpp:37-46`).</summary>
     public const string CameraTargetName = "_rt_Camera";
 
@@ -225,7 +228,10 @@ public readonly record struct MapTexture(
             decoded.MappingHeight,
             decoded.Image,
             IsTransparent: false,
-            IsErrorTexture: decoded.IsError);
+            IsErrorTexture: decoded.IsError)
+        {
+            Wraps = decoded.Wraps,
+        };
     }
 }
 
@@ -3715,6 +3721,24 @@ public sealed class MapAssets
         ArgumentNullException.ThrowIfNull(pak);
         ArgumentNullException.ThrowIfNull(archives);
 
+        // Read here and again by `Resolve`, which gives out textures, not values; a VGUI material is resolved once per name.
+        string path = "materials/" + (material.EndsWith(".vmt", StringComparison.OrdinalIgnoreCase) ? material[..^4] : material) + ".vmt";
+        byte[]? Find(string name) => pak.ReadFile(name) ?? archives.Read(name);
+        VmtMaterial? read = Find(path) is { } vmt ? VmtMaterial.Load(vmt, Find) : null;
+
+        // A `Refract` material names no base texture; it draws blended by its normal map's alpha (refract_dx9_helper.cpp, B998).
+        if (read is not null && ReadRefract(assets, material, read, pak, archives, maximumTextureSize) is { } refract)
+        {
+            TextureTransform bump = MapWater.BumpTransformAt(
+                read.Proxies, read.NumericValues(), MaterialProxies.TextureTransformFrom(read.Value("$bumptransform")), seconds: 0d);
+
+            return refract.NormalMap with
+            {
+                IsTranslucent = true,
+                Vgui = new VguiShading(null, null) { Refract = refract, BumpTransform = bump },
+            };
+        }
+
         ResolvedMaterial resolved = Resolve(assets, material, pak, archives, maximumTextureSize);
 
         if (resolved.Texture is not { } texture)
@@ -3722,13 +3746,16 @@ public sealed class MapAssets
             return null;
         }
 
-        // A `$detail` or `$distancealpha` material — the HUD's backgrounds — carries how it combines and its shape, edge,
-        // outline and glow. Read again here, because `Resolve` gives out textures, not values, and a VGUI material is
-        // resolved once per name.
-        string path = "materials/" + (material.EndsWith(".vmt", StringComparison.OrdinalIgnoreCase) ? material[..^4] : material) + ".vmt";
-        byte[]? Find(string name) => pak.ReadFile(name) ?? archives.Read(name);
+        if (read is not null && read.Shader.Equals("UnlitTwoTexture", StringComparison.OrdinalIgnoreCase) && read.SecondTexture is { } second)
+        {
+            MapTexture? other = LoadPackedTexture(assets, archives, pak, maximumTextureSize, "materials/" + second.Replace('\\', '/') + ".vtf");
 
-        return Find(path) is { } vmt && VguiShading.Read(VmtMaterial.Load(vmt, Find), resolved.Detail?.Texture) is { } shading
+            return texture with { Vgui = new VguiShading(null, null) { SecondTexture = other } };
+        }
+
+        // A `$detail` or `$distancealpha` material — the HUD's backgrounds — carries how it combines and its shape, edge,
+        // outline and glow.
+        return read is not null && VguiShading.Read(read, resolved.Detail?.Texture) is { } shading
             ? texture with { Vgui = shading }
             : texture;
     }
@@ -4943,6 +4970,7 @@ public sealed class MapAssets
                 IsErrorTexture: decoded.IsError,
                 IsSkinShader: material.UsesSkinShader)
             {
+                Wraps = decoded.Wraps,
                 SecondColourFactor = material.SecondColourFactor,
                 SelfIllumFresnel = VertexLitGeneric() && material.HasSelfIllumFresnel ? material.SelfIllumFresnelMinMaxExp : null,
             };

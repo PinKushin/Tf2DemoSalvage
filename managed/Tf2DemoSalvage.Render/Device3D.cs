@@ -3146,7 +3146,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             _context.OMSetDepthStencilState(_depthOff, 0);
 
             _vgui ??= VguiRenderer.Create(_device, _context);
-            _vgui.Draw(_device, _context, vgui, _vguiResolve, _width, _height, DrawPanelModels);
+            _vgui.Draw(_device, _context, vgui, _vguiResolve, _width, _height, DrawPanelModels, _world);
 
             // VGUI sets an alpha blend and the world expects none, so it is put back rather than
             // left for whatever draws first next frame to discover.

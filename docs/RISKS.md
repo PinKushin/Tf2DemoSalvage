@@ -50715,7 +50715,54 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
-## B998 — a sniper's scope is not drawn (2026-12-23) — OPEN
+## B1003 — the world's textures all repeat, whatever their VTF says (2026-12-24) — OPEN
+
+*Read*: `WorldRenderer` samples a base, normal, detail or tint texture through one repeating sampler (`wrapSampler`), and only the HUD's renderer asks
+`MapTexture.Wraps`. The engine sets each texture's address mode from its own flags (`TEXTUREFLAGS_CLAMPS`, `CLAMPT`, `vtf.h:37-38`), so one that says clamp
+and is read past its edge draws its other side here. How many shipped world textures say so and are read there was not counted, and none was looked at.
+Found by two reviewers of B998, at the refracting models' tint.
+
+## B1002 — an Australium rifle in a watched player's hands is not gold (2026-12-24) — OPEN
+
+*Observed*: `demostf-cp_process_f12-2026-08-08-2207.dem`, tick 69650, through flick's eyes, `demo_fov_override 0`, `viewmodel_fov_demo 54`: TF2 draws the
+rifle's barrel, mounts and bolt in gold, ours in the stock gray and green. The item panel beside it shows the same rifle in gold in both. The cause was not
+traced, nor whether the rifle is gold in other players' hands, seen from outside.
+
+## B1001 — a moving model's averaged light after a seek differs from run to run (2026-12-24) — OPEN
+
+*Observed* on `991f86d1b`, `demostf-cp_process_f12-2026-08-08-2207.dem`, first person: a jumping soldier in the sun is bright at tick 60998, dark at 60999, and at
+61000 bright on two runs and half dark on a third. With `r_lightaverage 0` he is bright on six runs of six, so the light itself is found alike and it is
+`ModelLightAverage`'s history that is not: what it holds at a landing depends on which frames were drawn on the way. Against D270. On
+`fix/b998-sniper-scope` he was dark on every run of eight, which touches nothing of it; which value a playthrough has was not measured.
+
+## B1000 — CI: the playback UI test ran past its 420 s, and two voice tests need `celt.dll` on Linux (2026-12-24) — OPEN
+
+*Observed*: Test run 51535464996 on `991f86d1b`. `Play_AtEightTimesSpeedFromTheOpeningTick_…` was still running after 420 s with nothing printed, on the
+Windows runner's software rasterizer; at `4b081f1e3` the whole UI suite took 8 m 33 s and passed. Slower or hung is not established. On Linux
+`SpeakingAt_AHostLandedByASeek_IsWhomPlayingThereHeard` and `Seek_WithPlayersTalkingSinceBeforeTheHudsReach_DrawsThePlaythroughsSpeakerList` fail because
+`celt.dll` is not built there; `CorpusCeltSpeexVoiceTests` ignores itself on `CeltVoiceDecoder.IsAvailable`, and these two do not.
+
+## B998 — a sniper's scope is not drawn (2026-12-23) — FIXED (branch `fix/b998-sniper-scope`)
+
+*Read*: `CHudScope` and `CHudScopeCharge` (`tf_hud_scope.cpp`), `CProxySniperRifleCharge` (`tf_weapon_sniperrifle.cpp:1317-1373`),
+`ClientModeTFNormal::ShouldDrawViewModel` (`clientmode_tf.cpp:584-599`), `refract_ps2x.fxc`, `unlittwotexture_ps2x.fxc:67-73`. Built as `TfHudScope` and
+`TfHudScopeCharge`, the `Refract` and `UnlitTwoTexture` shaders in the HUD's renderer, and `LocalPlayerVisibility.DrawsViewmodel`. *Observed*: same demo and
+tick as TF2 (`dot989own`, tick 60): the warp, fringes, hairlines and charge strip stand where TF2's do, and the picture agrees best with no offset at all,
+which settles that the refracted frame needs no half-pixel correction of its own. **Two faults only the picture showed**, both with every test green:
+the four quarters are one texture mirrored by a `TextureTransform` proxy on `$bumptransform`, which was not run; and the strip's window at no charge lies
+past the texture's end, where our HUD clamped every texture and TF2 clamps only one whose VTF says so (`TEXTUREFLAGS_CLAMPS`, `CLAMPT`, `vtf.h:37-38`).
+Each HUD texture now follows its own flags; two frames of `cp_process_f12`'s HUD are unchanged by it. The scope and its charge
+are made before the other elements, since the helper list runs from the greatest depth down (`hud_element_helper.cpp:23-49`).
+The strip reads the watched player's own rifle (`tf_weapon_sniperrifle.cpp:1329-1339`): first built as empty for anyone but the local player, on the
+reading that a charge is sent to its owner alone, which a SourceTV recording is not bound by. *Measured* (`property-census`):
+`demostf-cp_process_f12-2026-08-08-2207`, a SourceTV recording, holds 4,525 changes of `m_flChargedDamage` on 8 of its 11 rifles.
+*Observed* (that recording, flick watched through their eyes at 2:57 and 3:06 on the round clock, TF2 and ours at like settings): the scope, the
+strip at full charge and the picture through it agree. **A watched player's rifle over the scope is TF2's too, and depends on a setting**:
+`ShouldDrawViewModel` asks the local player alone, and what hides it is `fovViewmodel = 54 - ( 75 - 20 )`, below zero (`view.cpp:725-729`). With
+`demo_fov_override 90`, this viewer's default (D91), nothing zooms, and both draw the rifle. *Not compared with TF2*: the Classic's scope, the jar's
+strip. *Not built*: the virtual reality arms.
+
+The report, as filed:
 
 *Observed*: the recorder zoomed, `demo_fov_override 0`: TF2 draws the scope round his view, its charge and the health and ammunition inside it; ours draws the
 plain HUD. `CHudScope` and `CHudScopeCharge` (`tf_hud_scope.cpp`) are named nowhere here, and both also show for a player watched through his eyes. With our

@@ -108,6 +108,10 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// <param name="EnginePaused">
 /// `engine->IsPaused()`: the recorded server pause, `cl.m_bPaused` (B949). Not the viewer's own pause (D279).
 /// </param>
+/// <param name="ChargedDamage">
+/// `m_flChargedDamage` of the active sniper rifle of <see cref="TfHudScope.ViewedIndex"/>'s player, as the client holds it, 0
+/// to 150 (tf_weapon_sniperrifle.cpp:1329-1339); 0 for any other weapon, and where the recording holds none (B998).
+/// </param>
 public readonly record struct HudState(
     bool InGame,
     bool HasLocalPlayer,
@@ -168,7 +172,8 @@ public readonly record struct HudState(
     float? TickTime = null,
     bool AnimationHeld = false,
     int AnimationPauses = 0,
-    bool EnginePaused = false)
+    bool EnginePaused = false,
+    float ChargedDamage = 0f)
 {
     /// <summary>
     /// The clock a panel tells a seek by: the client's run time (<c>ClientClock.ClientTickAt</c>, <see cref="RunTime"/>),

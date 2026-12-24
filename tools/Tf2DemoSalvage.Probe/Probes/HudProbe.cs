@@ -58,20 +58,23 @@ public sealed class HudProbe : IProbe
             {
                 Tf2DemoSalvage.Core.Scene.DemoHost? landed = HostTicks.WalkTo(walk, tick);
                 state = HudStates.For(landed, new TfWeaponData(archives.Read), hooks);
+
+                // `spectate <entity>`: SourceTV's in-eye camera on that player, as the viewer's first-person camera sets it.
+                int spectate = arguments.ToList().IndexOf("spectate");
+
+                if (spectate >= 0 && spectate + 1 < arguments.Count)
+                {
+                    state = state with
+                    {
+                        ObserverMode = Tf2DemoSalvage.Core.Scene.ObserverModes.InEye,
+                        ObserverTarget = int.Parse(arguments[spectate + 1], CultureInfo.InvariantCulture),
+                    };
+                }
+
+                state = HudStates.WithViewedCharge(state, landed);
                 (reset, crossed, messages) = new HudEventFeed().Advance(played.IntervalPerTick, landed, tick);
             }
 
-            // `spectate <entity>`: SourceTV's in-eye camera on that player, as the viewer's first-person camera sets it.
-            int spectate = arguments.ToList().IndexOf("spectate");
-
-            if (spectate >= 0 && spectate + 1 < arguments.Count)
-            {
-                state = state with
-                {
-                    ObserverMode = Tf2DemoSalvage.Core.Scene.ObserverModes.InEye,
-                    ObserverTarget = int.Parse(arguments[spectate + 1], CultureInfo.InvariantCulture),
-                };
-            }
             // The flags production resolves with, by production's route (B873 review 10, item 9): each event's host stamp.
             events = HudEventFeed.ResolveFrame(crossed, Path.GetFileNameWithoutExtension(arguments[0]));
             output.WriteLine($"events replayed: {events.Count} (reset {reset}); chat messages replayed: {messages.Count}");
