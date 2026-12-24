@@ -1,5 +1,5 @@
-using System;
 using System.Drawing;
+using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
 using FlaUI.Core.Patterns;
 
@@ -118,23 +118,28 @@ public sealed class PausedFrameUiTests
     {
         WindowVisualState found = window.WindowVisualState.Value;
 
+        // Found before: a minimized window shows automation no controls, but one already held still answers.
+        AutomationElement readout = viewer.Find(TransportBar.TickLabelId);
+        string tick;
+        WindowVisualState during;
+
         window.SetWindowVisualState(WindowVisualState.Minimized);
 
         try
         {
             PausedSoundUiTests.AfterTwoReports(viewer);
+            tick = readout.Name;
+            during = window.WindowVisualState.Value;
         }
-        catch (TimeoutException) when (!viewer.HasExited)
+        finally
         {
-            // Alive and not drawing: later fixtures share this window. A dead one is left, or the restore throws over the real failure.
-            window.SetWindowVisualState(found);
-            throw;
+            // Later fixtures share this window. A dead viewer's is left alone: its restore would throw over the real failure.
+            if (!viewer.HasExited)
+            {
+                window.SetWindowVisualState(found);
+            }
         }
 
-        string tick = viewer.Find(TransportBar.TickLabelId).Name;
-        WindowVisualState during = window.WindowVisualState.Value;
-
-        window.SetWindowVisualState(found);
         during.ShouldBe(WindowVisualState.Minimized, "the control: the window was minimized");
 
         return tick;
