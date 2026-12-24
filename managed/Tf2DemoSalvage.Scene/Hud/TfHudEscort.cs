@@ -332,6 +332,9 @@ public sealed class TfHudEscort : VguiEditablePanel, IVguiTickSignal
     // A resource with no track reads as no hills, no alarm and no distances.
     private static readonly SceneTrack NoTrack = new([], [0, 0, 0, 0], [], [false, false, false, false], []);
     private (int Speed, int Players) _speed;
+
+    /// <summary>The seek (<see cref="HudViewport.Seeks"/>) in which a tick last found the layout right for the map's trains and hills.</summary>
+    private int _settledSeek;
     private float _swoopSeen;
     private float _swoopFrom;
 
@@ -454,9 +457,9 @@ public sealed class TfHudEscort : VguiEditablePanel, IVguiTickSignal
         _itemImage.Visible = !_multipleTrains || TopPanel;
         _alarm = false;
 
-        // Playing there, the bar was laid out long before (B1016): what the `.res` just put back is said again. In TF2, and
-        // playing, it stays back until the next change.
-        if (HudViewport.Of(this) is { PreRolls: true })
+        // A layout a seek itself caused, before the bar's first settled tick (B1016): playing there it came long before, so
+        // what the `.res` just put back is said again. Any other stays back until the next change, as in TF2.
+        if (HudViewport.Of(this) is { PreRolls: true } sought && sought.Seeks != _settledSeek)
         {
             _speed = default;
             _capHudParity = null;
@@ -609,6 +612,10 @@ public sealed class TfHudEscort : VguiEditablePanel, IVguiTickSignal
         if (reload)
         {
             InvalidateLayout(reloadScheme: true);
+        }
+        else if (HudViewport.Of(this) is { } settled)
+        {
+            _settledSeek = settled.Seeks;
         }
 
         bool alarm = track.TrackAlarm(Team);

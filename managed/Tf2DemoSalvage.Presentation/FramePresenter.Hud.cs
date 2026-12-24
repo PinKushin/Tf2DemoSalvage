@@ -622,8 +622,11 @@ public sealed partial class FramePresenter
 
         _hudReplaying = hudReset;
 
-        // A seek to the demo's first tick has no pre-roll: this frame is the reset, and an exact one (B1012).
-        _vguiHud.Viewport.PreRolls = hudReset && !_hudApproximate;
+        // An exact reset here had no pre-roll, so it is the demo's first tick, before which nothing was said (B1012).
+        if (hudReset && !_hudApproximate)
+        {
+            _vguiHud.Chat.History.SetText(null);
+        }
 
         try
         {
@@ -636,7 +639,6 @@ public sealed partial class FramePresenter
         }
         finally
         {
-            _vguiHud.Viewport.PreRolls = false;
             _hudReplaying = false;
         }
 

@@ -81,6 +81,11 @@ public sealed class TfTeamStatusConformanceTests
         panel.ClassImage.DrawColor = (9, 9, 9, 255);
         panel.Update(state);
         panel.ClassImage.DrawColor.ShouldBe(((byte)9, (byte)9, (byte)9, (byte)255), "once");
+
+        // The bar sizes its panels and lays them out again (:476-483), which puts the flag away.
+        panel.ApplySchemeSettings(context);
+        panel.Update(state);
+        (panel.ClassImage.DrawColor == ((byte)9, (byte)9, (byte)9, (byte)255)).ShouldBe(!preRolls, "marked again");
     }
 
     private static HudState TwoPlayers(float realTime) =>

@@ -172,27 +172,48 @@ public sealed class TfHudEscortConformanceTests
 
     /// <summary>
     /// **A bar laid out in a seek's pre-roll still says the cart rolls back** (D270, above Valve; B1016): the layout's `.res`
-    /// puts the arrow back to hidden, and playing there it was laid out long before the cart turned. The control, playing: it
-    /// stays hidden until the speed next changes, as in TF2 (tf_hud_escort.cpp:895-900).
+    /// puts the arrow and the blocked mark back to hidden, and playing there it was laid out long before the cart turned. The
+    /// controls, playing and a layout after a tick that found the bar settled: they stay hidden until the next change, as in
+    /// TF2 (tf_hud_escort.cpp:895-900).
     /// </summary>
-    [Test]
-    public void Update_TheBarLaidOutAgainWhileTheCartRollsBack_ShowsTheArrowInAPreRoll([Values] bool preRolls)
+    [TestCase(true, false, true)]
+    [TestCase(true, true, false)]
+    [TestCase(false, false, false)]
+    public void Update_TheBarLaidOutAgainWhileTheCartRollsBack_ShowsTheArrowInAPreRoll(bool preRolls, bool settled, bool shows)
     {
         (HudViewport viewport, TfHudEscort escort) = Track(static path => path == "resource/UI/ObjectiveStatusEscort.res"
-            ? "e { EscortItemPanel { ControlName EditablePanel fieldName EscortItemPanel Speed_Backwards { ControlName ImagePanel fieldName Speed_Backwards visible 0 } } }"u8.ToArray()
+            ? "e { EscortItemPanel { ControlName EditablePanel fieldName EscortItemPanel Speed_Backwards { ControlName ImagePanel fieldName Speed_Backwards visible 0 } Blocked { ControlName ImagePanel fieldName Blocked visible 0 } } }"u8.ToArray()
             : null);
         VguiPanel arrow = escort.ItemPanel.FindChildByName("Speed_Backwards")!;
         HudState rolling = OnTrack(parity: 1, blocked: false) with { EscortBlue = new SceneEscort { Speed = -1 } };
 
+        VguiPanel mark = escort.ItemPanel.FindChildByName("Blocked")!;
+        HudState blocked = OnTrack(parity: 1, blocked: true);
+
         viewport.PreRolls = preRolls;
+        viewport.Seeks = 1;
         Frame(viewport, escort, 0.01f, rolling);
         bool shown = arrow.Visible;
+
+        if (settled)
+        {
+            Frame(viewport, escort, 0.2f, rolling);
+        }
+
         escort.InvalidateLayout(reloadScheme: true);
         VguiLayout.SolveTraverse(viewport, viewport.Context!);
         bool reloaded = arrow.Visible;
-        Frame(viewport, escort, 0.02f, rolling);
+        Frame(viewport, escort, 0.21f, rolling);
 
-        (shown, reloaded, arrow.Visible).ShouldBe((true, false, preRolls));
+        (shown, reloaded, arrow.Visible).ShouldBe((true, false, shows));
+
+        // The blocked mark too, the parity it was said at unchanged.
+        viewport.Seeks = 2;
+        escort.InvalidateLayout(reloadScheme: true);
+        VguiLayout.SolveTraverse(viewport, viewport.Context!);
+        Frame(viewport, escort, 0.22f, blocked);
+
+        mark.Visible.ShouldBe(preRolls);
     }
 
     private static (HudViewport Viewport, TfHudEscort Escort) Track(System.Func<string, byte[]?>? read = null)

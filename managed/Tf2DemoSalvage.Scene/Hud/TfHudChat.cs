@@ -192,14 +192,18 @@ public sealed class TfHudChat : VguiEditablePanel, IHudElement
         ArgumentNullException.ThrowIfNull(events);
 
         (HudSoundEmitter? sounds, Func<double> clock) = (SoundEmitter, History.Clock);
-        double faded = clock() - HudViewport.ConVarsOf(this).GetFloat("hud_saytext_time") - 1d;
+        float hold = HudViewport.ConVarsOf(this).GetFloat("hud_saytext_time");
+        double faded = clock() - hold - 1d;
 
-        SoundEmitter = null;
-        History.Clock = () => faded;
         History.SetText(null);
 
         try
         {
+            SoundEmitter = null;
+
+            // Held for ever, a line never fades.
+            History.Clock = float.IsFinite(hold) ? () => faded : clock;
+
             foreach (SceneGameEvent fired in events)
             {
                 HandleGameEvent(fired, state);

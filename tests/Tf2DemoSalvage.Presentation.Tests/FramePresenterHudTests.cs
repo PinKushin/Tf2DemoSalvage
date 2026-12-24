@@ -1251,7 +1251,6 @@ public sealed class FramePresenterHudTests
 
         before.ShouldBe([("\nhi", 255)], "the control: drawn before the seek");
         window.Frames.Hud.ShouldNotBeNull().Chat.History.FadedRuns().ShouldBeEmpty();
-        window.Frames.Hud.ShouldNotBeNull().Viewport.PreRolls.ShouldBeFalse("the frame gives it back");
     }
 
     /// <summary>
@@ -1310,6 +1309,9 @@ public sealed class FramePresenterHudTests
         FadedRuns(played).ShouldBe([("\na", 0), ("\nb", 0), ("\nfirst heard", 0), ("\nc", 255)], "the control: the playthrough keeps its faded lines");
         FadedRuns(sought).ShouldBe(FadedRuns(played));
         ((double)sought.Frames.Hud.ShouldNotBeNull().Viewport.State.RealTime).ShouldBe(2d * reach, 0.01d);
+
+        // What the team bar and the payload bar tell a seek by (B1015, B1016); opening at the first tick is none.
+        (sought.Frames.Hud.Viewport.Seeks, sought.Frames.Hud.Viewport.PreRolls).ShouldBe((2, false));
 
         static List<(string Text, int Alpha)> FadedRuns(Window window) => window.Frames.Hud.ShouldNotBeNull().Chat.History.FadedRuns();
     }
