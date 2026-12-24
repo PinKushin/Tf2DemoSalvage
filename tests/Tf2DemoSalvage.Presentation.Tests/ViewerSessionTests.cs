@@ -3138,7 +3138,8 @@ public sealed class ViewerSessionTests
         rig.Session.AddToLibrary(string.Empty, _folder);
         string? status = rig.Window.Status;
 
-        rig.Session.FilterLibrary("bet");
+        // The whole name: the filter searches the folder too, whose name here is random and has held "bet".
+        rig.Session.FilterLibrary("beta.dem");
 
         rig.Window.Told[^1].ShouldBe("ShowPlaylist 1");
         rig.Session.PlaylistRow(0).ShouldNotBeNull().Name.ShouldBe("beta.dem");
