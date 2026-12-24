@@ -543,6 +543,10 @@ public sealed partial class FramePresenter
     /// <summary>Whether a seek waits to begin while its jump waits on the walk: the frame draws the tick shown last, paused (D292).</summary>
     public bool Holding => _heldSeek is not null;
 
+    /// <summary>Whether a seek, begun or not, can do nothing until the walk reaches its jump: a frame now draws what is on the screen (B1000).</summary>
+    public bool AwaitsWalk =>
+        (_heldSeek is { } held && JumpWaits(PreRollFirst(held.Demo, held.Target))) || (_rebuild is { } rebuilding && JumpWaits(rebuilding.First));
+
     /// <summary>Begins a seek held while its jump waited, if one is.</summary>
     private void BeginHeld()
     {

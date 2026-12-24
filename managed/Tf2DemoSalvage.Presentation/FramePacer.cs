@@ -120,7 +120,29 @@ public static class FramePacer
     /// something this decides.
     /// </remarks>
     public static bool AwaitsTraffic(uint endedBy, bool automation) =>
-        automation && endedBy is not (0 or (>= 0x0100 and <= 0x0109) or (>= 0x0200 and <= 0x020E));
+        automation && endedBy != 0 && !IsInput(endedBy);
+
+    /// <summary>Whether a message is the keyboard's or the mouse's.</summary>
+    private static bool IsInput(uint message) => message is (>= 0x0100 and <= 0x0109) or (>= 0x0200 and <= 0x020E);
+
+    /// <summary>
+    /// The frame limit in force: the setting, but <see cref="WaitingSeekRate"/> while a seek waits on the walk, unless the
+    /// person at the window has just pressed or moved something.
+    /// </summary>
+    /// <param name="setting">`fps_max`; zero or below means no limit.</param>
+    /// <param name="seekWaits">Whether a seek under way waits for the walk to reach its jump.</param>
+    /// <param name="endedBy">The message that ended the last burst, or <c>0</c> once a frame has answered it.</param>
+    /// <returns>The limit, in frames a second.</returns>
+    /// <remarks>
+    /// TF2's skip draws nothing until it lands (D292), and the picture held here is on the screen already: drawing it again
+    /// only takes the processor from the walk being waited for. With no video card and two cores it took nearly all of it,
+    /// and a seek on CI did not land in 400 seconds (B1000). A paint is not input: the transport bar's own ends every burst.
+    /// </remarks>
+    public static int Limit(int setting, bool seekWaits, uint endedBy) =>
+        seekWaits && !IsInput(endedBy) ? WaitingSeekRate : setting;
+
+    /// <summary>Frames a second while a seek waits: enough to cover a window resized meanwhile.</summary>
+    public const int WaitingSeekRate = 2;
 
     /// <summary>How long to wait for the next cross-thread message before drawing.</summary>
     public const double TrafficWaitSeconds = 0.001;

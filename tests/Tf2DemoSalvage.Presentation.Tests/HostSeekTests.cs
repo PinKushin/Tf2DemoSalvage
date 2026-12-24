@@ -283,6 +283,8 @@ public sealed partial class HostSeekTests
 
             bool waits = moments.JumpWaits(windowFirst);
 
+            // What the idle loop paces by (B1000): it must end with the wait, or the landing would wait for a slow frame.
+            seek.Frames.AwaitsWalk.ShouldBe(waits);
             seek.Frames.StepSkip(seek.Window(450d));
 
             if (windowTicks.Count == 0)
