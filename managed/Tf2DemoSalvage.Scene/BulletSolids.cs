@@ -131,12 +131,11 @@ public static class BulletSolids
         Roll = place.Roll,
     };
 
-    /// <summary>Every solid entity of a frame a shooter's bullet can meet.</summary>
+    /// <summary>Every solid entity of a frame, each where it stands in the world.</summary>
     /// <param name="host">The host.</param>
-    /// <param name="shooter">The shooter's entity index.</param>
-    /// <param name="spared">As <see cref="Of(IReadOnlyList{SceneProp}, int, int?)"/>.</param>
-    /// <returns>Them, each with its partition box.</returns>
-    public static IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> Of(DemoHost host, int shooter, int? spared)
+    /// <returns>Them, for <see cref="Of"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="host"/> is null.</exception>
+    public static IReadOnlyList<SceneProp> Standing(DemoHost host)
     {
         ArgumentNullException.ThrowIfNull(host);
 
@@ -152,7 +151,7 @@ public static class BulletSolids
             }
         }
 
-        return Of(placed, shooter, spared);
+        return placed;
     }
 
     /// <summary>Those of a frame's solid entities a shooter's bullet can meet.</summary>

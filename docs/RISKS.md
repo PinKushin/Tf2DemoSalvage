@@ -50702,6 +50702,13 @@ All *read* from the SDK.
   had moved was asked of the sum of their origins, which stands still. *Interpolated:* the
   `SURF_NODRAW` face, from no pass drawing one. *Not looked at.*
 
+## B998 — a sniper's scope is not drawn (2026-12-23) — OPEN
+
+*Observed*: the recorder zoomed, `demo_fov_override 0`: TF2 draws the scope round his view, its charge and the health and ammunition inside it; ours draws the
+plain HUD. `CHudScope` and `CHudScopeCharge` (`tf_hud_scope.cpp`) are named nowhere here, and both also show for a player watched through his eyes. With our
+default `demo_fov_override 90` his rifle was drawn as well at tick 130 of that recording, where `ShouldDrawViewModel` is false while zoomed
+(`clientmode_tf.cpp:584-591`); the cause was not traced.
+
 ## B997 — a delta packet's list of deleted entities was read and never applied (2026-12-23) — FIXED (branch `fix/b988-light-glows`)
 
 After its entities a delta packet lists the slots the server freed, and the client deletes each that holds one (*read from the engine's code*:
@@ -50771,7 +50778,13 @@ Counted in the entity lumps of the maps TF2 ships (*measured*, maps that place o
 `func_dustcloud` 2 / 3. No shipped assembly names `CFunc_Dust`, `CSmokeStack`, `CFuncSmokeVolume`, `CSteamJet`, `CPrecipitation` or
 `CEnvWind`. `env_shake` (95 / 190) and what `env_spark` sends were not traced. Ranked 10, 11 and 13 in finding 117, which filed nothing.
 
-## B989 — a sniper's dot is not drawn (2026-12-23) — OPEN
+## B989 — a sniper's dot is not drawn (2026-12-23) — FIXED (branch `fix/b989-sniper-dot`)
+
+**Built** as `ClientSniperDot` (the receive) and `SniperDots` (where it lands and its two sprites), traced by the bullets' own trace (`ClientShots.LinesOf`)
+without a bullet's look past the world. *Observed*: a bot's dot on a wall of `koth_product_final` and the recorder's own through his scope, each in TF2 and in
+ours from the recording of it: the same place and size, the bot's within 3 of 255 at its middle. *Measured* on two dots in a Debug build: 0.28 ms a frame, and
+nothing with none. *Not built*: `CAM_IsThirdPerson()`, a taunt's camera in the recorder's own demo, and the Mann vs. Machine laser. *Not looked at*: blue's, one on
+a player, one in water or a monitor.
 
 `CSniperDot` (`tf_weapon_sniperrifle.cpp:1587-1661`): a team-colored sprite where his aim ends, its inner size by his charge. In 9 of finding
 117's 10 matches, 3rd in its ranking; no shipped assembly names it.

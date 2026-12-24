@@ -708,7 +708,10 @@ public sealed partial class FramePresenter
             partAt = Part("camera particles/bursts", partAt);
 
             EffectEntityFrame strips = new(
-                _frame.Loaded, tick, viewing, _moment.Drawn, _frame.ViewportWidth, _moment.ViewerVisionFlags, Host);
+                _frame.Loaded, tick, viewing, _moment.Drawn, _frame.ViewportWidth, _moment.ViewerVisionFlags, Host)
+            {
+                OwnEyes = _frame.FirstPerson && _frame.Followed is { } followed && followed == Host?.LocalPlayer ? followed : null,
+            };
 
             _frameParticles.Parts = Parts;
             _effectEntities.Parts = Parts;

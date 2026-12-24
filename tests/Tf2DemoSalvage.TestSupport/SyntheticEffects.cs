@@ -104,6 +104,9 @@ internal static class SyntheticEffects
     /// <summary>A solid entity with a studio model, `models/solid.mdl` at index 2 of the `modelprecache` a demo with one carries.</summary>
     public const string SolidClass = "CObjectDispenser";
 
+    /// <summary>A sniper rifle, by its class's name alone: its table is <see cref="WeaponClass"/>'s.</summary>
+    public const string RifleClass = "CTFSniperRifle";
+
     /// <summary>The corpses' class (<see cref="SyntheticPlayer.DemoOfACorpse"/> has every field of it).</summary>
     public const string RagdollClass = "CTFRagdoll";
 
@@ -181,6 +184,8 @@ internal static class SyntheticEffects
                 Vector("m_angRotation"), Int("m_iHealth"), Int("m_iMaxHealth"),
             ]),
             new("DT_ObjectDispenser", NeedsDecoder: true, [Table("baseclass", "DT_BaseObject")]),
+            new(ClientSniperDot.Table, NeedsDecoder: true, [Table("baseclass", "DT_BaseEntity"), Vector("m_vecOrigin"), Float("m_flChargeStartTime")]),
+            new("DT_LocalPlayerExclusive", NeedsDecoder: true, [Float("m_vecViewOffset[2]")]),
         ];
 
         return new DemoSchema(
@@ -192,7 +197,7 @@ internal static class SyntheticEffects
                     "DT_BaseAnimating" =>
                         new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_nMuzzleFlashParity")]),
                     "DT_BasePlayer" =>
-                        new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_iHealth")]),
+                        new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_iHealth"), Table("localdata", "DT_LocalPlayerExclusive")]),
                     "DT_TFPlayer" =>
                         new SendTable(
                             table.Name, table.NeedsDecoder,
@@ -215,6 +220,8 @@ internal static class SyntheticEffects
                 new ServerClass(players.ServerClasses.Count + 6 + EffectTables.Length, RagdollClass, "DT_TFRagdoll"),
                 new ServerClass(players.ServerClasses.Count + 7 + EffectTables.Length, DoorClass, "DT_BaseDoor"),
                 new ServerClass(players.ServerClasses.Count + 8 + EffectTables.Length, SolidClass, "DT_ObjectDispenser"),
+                new ServerClass(players.ServerClasses.Count + 9 + EffectTables.Length, ClientSniperDot.ClassName, ClientSniperDot.Table),
+                new ServerClass(players.ServerClasses.Count + 10 + EffectTables.Length, RifleClass, "DT_TFScattergun"),
             ]);
     }
 

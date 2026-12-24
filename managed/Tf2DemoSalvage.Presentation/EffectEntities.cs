@@ -30,7 +30,11 @@ public readonly record struct EffectEntityFrame(
     IReadOnlyList<SceneProp> Drawn,
     int ViewportWidth,
     int ViewerVisionFlags,
-    DemoHost? Host = null);
+    DemoHost? Host = null)
+{
+    /// <summary>The local player while the view is through his eyes, whose sniper's dot is then the view's own (B989); null otherwise.</summary>
+    public int? OwnEyes { get; init; }
+}
 
 /// <summary>What a loaded map holds that the effect entities read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="SpriteMaterials">The entity sprite materials by path; null when the map's assets would not load.</param>
@@ -98,7 +102,13 @@ public sealed class EffectEntities
         _beamSees = box => _boxes.Sees(_models.WorldView!, box.Min, box.Max);
         _trailPlace = box => _boxes.Place(_models.WorldView!, box.Min, box.Max);
         _beamBox = BeamBox;
+        _sniperLines = () => _frame.Host is { } host ? DemoMoments.ShotsOf(host)?.LinesOf(host) : null;
     }
+
+    /// <summary>Each sniper's dot (B989).</summary>
+    private readonly SniperDots _sniperDots = new();
+
+    private readonly Func<Func<int, int, Func<Vector3, Vector3, Vector3>>?> _sniperLines;
 
     private readonly BoxCollation _boxes = new();
 
@@ -277,6 +287,7 @@ public sealed class EffectEntities
         RopeView ropeView = new(view.Origin, forward, Math.Max(1, _frame.ViewportWidth));
 
         _ropes.Think(_frame.Drawn, ropeView, _ropeEnd, _ropeLight, _ropeCollide, elapsed);
+        _sniperDots.Place(_frame.Host, _sniperLines, _frame.OwnEyes);
         Lap("think");
 
         // **The monitor's water views and its strips, then the 3D sky's, then each water view's, then the main view's** (B711):
@@ -307,6 +318,8 @@ public sealed class EffectEntities
         // Each trail a translucent renderable in the main view's walk (B734).
         IReadOnlyList<ParticleBatch> trails = _trails.Draw(
             view.Origin, spriteMaterials, seconds, collated ? _beamSees : null, placeOf: collated ? _trailPlace : null);
+        IReadOnlyList<ParticleBatch> dots = _sniperDots.Draw(
+            view, spriteMaterials, collated ? _beamSees : null, placeOf: collated ? _trailPlace : null);
         Lap("trails");
 
         IReadOnlyList<ParticleBatch> ropes = _ropes.Draw(
@@ -338,6 +351,7 @@ public sealed class EffectEntities
         _built.AddRange(ropes);
         _built.AddRange(beams);
         _built.AddRange(trails);
+        _built.AddRange(dots);
         _built.AddRange(holidayLights);
         Lap("end");
 
@@ -596,6 +610,7 @@ public sealed class EffectEntities
             place));
         // Each trail a translucent renderable in this view's own walk (B734).
         joined.AddRange(_trails.Draw(view.Origin, frame.Sprites, frame.Seconds, cull, slot, place));
+        joined.AddRange(_sniperDots.Draw(view, frame.Sprites, cull, slot, place));
 
         // The holiday lights, temp-entity sprites collated by this view as points at their origins.
         joined.AddRange(_ropeLights.Batches(frame.Sprites, view.Forward, view.Right, view.Up, cull, slot));
