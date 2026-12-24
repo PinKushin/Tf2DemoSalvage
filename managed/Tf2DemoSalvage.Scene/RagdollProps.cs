@@ -84,6 +84,7 @@ public static class RagdollProps
     /// The vision flags a corpse took its gear's models with (<see cref="SceneRagdoll.GearVision"/>);
     /// null for none.
     /// </param>
+    /// <param name="skins">What each worn item's own `GetSkin()` says (B1002); null draws the corpse's team's.</param>
     /// <returns>How many were appended.</returns>
     /// <remarks>
     /// **Appended rather than cleared, because this runs after the props.** The scene's buffer is
@@ -110,7 +111,8 @@ public static class RagdollProps
         IModelBodygroups? bodygroups = null,
         int? recorder = null,
         ClientClock? clock = null,
-        Func<SceneRagdoll, (int Vision, int WeaponVision)>? gearVision = null)
+        Func<SceneRagdoll, (int Vision, int WeaponVision)>? gearVision = null,
+        ItemSkin? skins = null)
     {
         ArgumentNullException.ThrowIfNull(corpses);
         ArgumentNullException.ThrowIfNull(modelForClass);
@@ -122,7 +124,7 @@ public static class RagdollProps
         {
             drawn += Emit(
                 corpses, at, tick, modelForClass, into, fade, visible, items, gibsOf, intervalPerTick, appearance, bodygroups,
-                recorder, clock ?? ClientClock.None, gearVision);
+                recorder, clock ?? ClientClock.None, gearVision, skins);
         }
 
         return drawn;
@@ -266,7 +268,8 @@ public static class RagdollProps
         IModelBodygroups? bodygroups,
         int? recorder,
         ClientClock clock,
-        Func<SceneRagdoll, (int Vision, int WeaponVision)>? gearVision = null)
+        Func<SceneRagdoll, (int Vision, int WeaponVision)>? gearVision = null,
+        ItemSkin? skins = null)
     {
         SceneRagdoll corpse = corpses[at];
 
@@ -432,7 +435,7 @@ public static class RagdollProps
             // **The dead player's face** (B513, `C_TFRagdoll::SetupWeights`).
             FaceOf: corpse.PlayerIndex));
 
-        int worn = Worn(corpse, drawnAs, at, into, items, look.Material, gearVision);
+        int worn = Worn(corpse, drawnAs, at, into, items, look.Material, gearVision, skins);
 
         return 1 + worn + Pieces();
     }
@@ -622,6 +625,7 @@ public static class RagdollProps
     /// an item cannot disagree with the body it hangs on (B243).
     /// </param>
     /// <param name="gearVision">The flags a corpse took its gear with (<see cref="Fill"/>), or null.</param>
+    /// <param name="skins">What each item's own `GetSkin()` says (<see cref="Fill"/>), or null.</param>
     /// <returns>How many were added.</returns>
     /// <remarks>
     /// **Bone-merged onto the corpse, which is how they were worn in life.** The engine builds a
@@ -658,7 +662,8 @@ public static class RagdollProps
         ICollection<SceneProp> into,
         ItemSchema? items,
         string? material,
-        Func<SceneRagdoll, (int Vision, int WeaponVision)>? gearVision)
+        Func<SceneRagdoll, (int Vision, int WeaponVision)>? gearVision,
+        ItemSkin? skins)
     {
         if (corpse.Worn is not { Count: > 0 } worn)
         {
@@ -709,7 +714,8 @@ public static class RagdollProps
                 // `EF_BONEMERGE` and then zeroes the local origin and angles
                 // (`baseentity_shared.cpp:2360-2371`), so a worn item never carries one — the
                 // corpse's bones place it.
-                new ScenePose { Skin = corpse.Team == SceneTeams.Red ? 0 : 1 },
+                // `pAttachment->m_nSkin = pItem->GetSkin()` (`c_tf_player.cpp:10239`).
+                new ScenePose { Skin = skins?.Corpse(wearing, corpse.Team ?? 0) ?? (corpse.Team == SceneTeams.Red ? 0 : 1) },
                 AttachedTo: drawnAs,
                 BoneMerged: true,
                 OwnedBy: drawnAs,

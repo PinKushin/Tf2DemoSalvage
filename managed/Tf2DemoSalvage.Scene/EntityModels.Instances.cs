@@ -312,7 +312,7 @@ public sealed partial class EntityModelSet
 
             (int frame, int _, float blend) = SelectWith(frames, prop);
 
-            int skin = prop.Pose.Skin;
+            int skin = Skin?.Invoke(prop) ?? prop.Pose.Skin;
 
             // **Recorded HERE, where the main view's collation answered, and not at bone setup** (B385). The
             // corpse fade asks `IsBoxInViewCluster` and then `CullBox` (`c_tf_player.cpp:1350`).

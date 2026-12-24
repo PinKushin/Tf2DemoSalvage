@@ -132,6 +132,8 @@ public sealed class CarriedProbe : IProbe
         HashSet<int> withWeapon =
             [.. WeaponWearableVisibility.Visible(survivors, props, players).Select(prop => prop.EntityIndex)];
 
+        ItemSkin skins = new(game.Weapons);
+
         foreach (ScenePlayer player in players
             .Where(player => only is not { } wanted || player.PlayerClass == wanted)
             .OrderBy(player => player.EntityIndex))
@@ -170,6 +172,7 @@ public sealed class CarriedProbe : IProbe
                     + $"{verdict}  {prop.ClassName ?? "?",-26} "
                     + $"item {prop.ItemDefinitionIndex?.ToString(CultureInfo.InvariantCulture) ?? "-",-6} "
                     + $"state {prop.WeaponState?.ToString(CultureInfo.InvariantCulture) ?? "-"}  "
+                    + $"skin {skins.Of(prop, props, players).ToString(CultureInfo.InvariantCulture)}  "
                     + $"merged {(prop.BoneMerged ? "y" : "n")}  "
                     + $"serial {prop.SerialNumber.ToString(CultureInfo.InvariantCulture)}  "
                     + $"'{prop.ModelPath}'{tied}");

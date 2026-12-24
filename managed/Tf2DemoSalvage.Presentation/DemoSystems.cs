@@ -271,6 +271,7 @@ public sealed class DemoSystems
             // are read per call rather than given a table now (B315).
             demo.ClassModels = CorpseModels;
             demo.Items = CorpseItems;
+            demo.Skins = () => _appearances.Game?.Weapons.Skins;
             demo.Gibs = Gibs;
 
             // **The corpse's own bodygroups** (B395). The moment's appearance is replaced when the archives open: the level's

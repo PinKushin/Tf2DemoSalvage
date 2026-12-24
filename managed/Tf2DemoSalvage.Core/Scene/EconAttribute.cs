@@ -179,6 +179,12 @@ public sealed record SceneItem(int EntityIndex, string? ClassName, int? Definiti
     /// <summary>A powerup bottle's `m_usNumCharges` (tf_item_powerup_bottle.cpp:33): `GetNumCharges()`.</summary>
     public int NumCharges { get; init; }
 
+    /// <summary>A katana's `m_bIsBloody` (tf_weapon_sword.cpp:41): it has killed since it was drawn (B1002).</summary>
+    public bool IsBloody { get; init; }
+
+    /// <summary>A campaign item's `m_nState` (tf_wearable_campaign_item.cpp:23), `WEARABLE_STATE_OFF` (1), the constructor's (:66), when unsent (B1002).</summary>
+    public int CampaignState { get; init; } = 1;
+
     /// <summary>
     /// A flamethrower's `m_iWeaponState` (tf_weapon_flamethrower.cpp:206), `FlameThrowerState_t`: 0 idle, 1 starting, 2
     /// firing, 3 secondary (tf_weapon_flamethrower.h:31-38); 0 when unsent.

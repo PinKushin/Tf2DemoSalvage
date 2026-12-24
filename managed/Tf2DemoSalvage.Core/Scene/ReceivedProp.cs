@@ -66,7 +66,7 @@ internal sealed record ReceivedProp(
                 state.IsBoneMerged || feed.MergesItself.Contains(classId),
                 state.Owner(),
                 state.ParentAttachment(),
-                econ is { Local.Count: > 0 } or { NetworkedForDemos.Count: > 0 } ? econ : null,
+                econ is { Local.Count: > 0 } or { NetworkedForDemos.Count: > 0 } ? ItemFields.Kept(entity.Received?.Facts.Econ, econ) : null,
                 ItemTeam: state.Integer(ItemFields.ItemTeamProperty),
                 RepurposedForTaunt: state.RepurposedForTaunt(),
                 BoneMergeFastCull: state.IsBoneMergeFastCull || feed.MergesItself.Contains(classId),

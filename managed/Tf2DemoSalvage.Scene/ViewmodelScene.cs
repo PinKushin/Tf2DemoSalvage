@@ -124,16 +124,9 @@ public sealed class ViewmodelScene
     /// valve does it"*. The engine agrees; nothing in its viewmodel path picks an idle.
     /// </remarks>
     /// <param name="seconds">Demo time now, which the attached weapon's own clock is measured back from.</param>
-    /// <param name="teamOf">
-    /// The team of an entity, asked about the WEAPON'S OWNER — `GetSkin( pOwner->GetTeamNumber() )`.
-    /// Null leaves the skin at family 0, which is what a viewer that cannot say should draw.
-    /// <para>
-    /// **Asked about the owner rather than handed the followed player's team, and the difference is
-    /// the whole bug** (B242). In first person the viewer follows *the recording's own camera* and
-    /// `MomentInfo.Followed` is null, so a caller passing the followed player's team passed nothing
-    /// — while the arms still drew, because they are the networked viewmodel's own model rather
-    /// than the `hands` lookup that needs a followed player. Green tests, correct rule, no effect.
-    /// </para>
+    /// <param name="skinOf">
+    /// The skin of a view model (<see cref="ItemSkin.ViewModel"/>), or with true of the weapon attached to it
+    /// (<see cref="ItemSkin.Attachment"/>). Null leaves each its networked one.
     /// </param>
     /// <param name="watcherFlips">The watcher's own <c>cl_flipviewmodels</c> (B515).</param>
     /// <param name="itemFlips">Whether an item's viewmodel is built left-handed — <c>flip_viewmodel</c>.</param>
@@ -149,7 +142,7 @@ public sealed class ViewmodelScene
         string? hands,
         string? heldWeapon,
         double seconds = 0d,
-        Func<int, int?>? teamOf = null,
+        Func<SceneViewmodel, bool, int>? skinOf = null,
         bool watcherFlips = false,
         Func<int, bool>? itemFlips = null,
         IReadOnlyList<SceneProp>? wearables = null,
@@ -166,41 +159,13 @@ public sealed class ViewmodelScene
             held.OwnerFlipsViewModels,
             watcherFlips);
 
-        // **The team's skin family, which nothing here set** (B242). `CEconItemView::GetSkin`
-        // (`econ_item_view.cpp:975`) takes the owner's team and returns the per-team visual's skin;
-        // family 0 is RED on every `c_` model that has two. Measured on the shipped models:
-        //
-        //   c_medigun.mdl     skin0 'c_medigun'       skin1 'c_medigun_blue'
-        //   c_medic_arms.mdl  skin0 'medic_red'       skin1 'medic_blue'
-        //                     skin0 'medic_hands_red' skin1 'medic_hands_blue'
-        //
-        // So a BLU player in first person saw red sleeves, red hands and a red medigun — the owner:
-        // *"the 1st person pov always showing a red player viewmodel"*. The player's own BODY has
-        // taken its skin from its team since `PlayerProps` was written; the viewmodel never did.
-        //
-        // **The divergence that remains, named rather than hidden:** Valve reads
-        // `pVisData->iSkin` out of the item's per-team `visuals` block, which can name ANY family
-        // and which a styled item overrides again. This takes RED 0 / BLU 1, which is what every
-        // two-family `c_` model uses and what `PlayerSkin.ForTeam` already encodes for the body.
-        // An item whose visuals name a third family draws its red one here.
+        // Each view model's own skin, the hands' included, and the attached weapon's (B242, B1002).
+        int SkinOf(SceneViewmodel held, bool attached) => skinOf?.Invoke(held, attached) ?? held.Skin;
 
         if (viewmodels.MainHandAt(follower) is not { } weapon)
         {
             return new ViewmodelSceneResult([], Changed(string.Empty, -1, -1));
         }
-
-        // **The skin family, from the WEAPON'S OWNER** — `CEconItemView::GetSkin( iTeam, … )` takes
-        // `pOwner->GetTeamNumber()`. Family 0 is RED on every two-family `c_` model, measured:
-        // `c_medigun` skin0 `c_medigun` skin1 `c_medigun_blue`, `c_medic_arms` skin0 `medic_red`
-        // skin1 `medic_blue`. Nothing set it, so every viewmodel drew red (B242).
-        //
-        // **Below the viewmodel lookup deliberately**, because the owner comes from it. A first
-        // draft took the FOLLOWED player's team from the caller and had no effect at all: in first
-        // person the viewer follows the recording's own camera and `MomentInfo.Followed` is null.
-        // **Null when the viewmodel names no owner**, which era demos do — `_viewmodelsNameOwners`
-        // exists because `m_hOwner` is not always sent. Family 0 is the honest answer there.
-        int skin = PlayerSkin.ForTeam(
-            weapon.OwnerEntityIndex is { } owner ? teamOf?.Invoke(owner) : null);
 
         // **Whether the networked viewmodel IS the weapon** decides where the item lives. Under
         // attach-to-hands the first prop is the ARMS — no item, no attributes — and the weapon is
@@ -214,7 +179,7 @@ public sealed class ViewmodelScene
                 ArmsEntityIndex,
                 weapon.ModelPath,
                 SceneModelKind.Studio,
-                at.PoseFor(weapon.Sequence, weapon.PlaybackRate, skin, weapon.NewSequenceParity) with { Cycle = weapon.Cycle },
+                at.PoseFor(weapon.Sequence, weapon.PlaybackRate, SkinOf(weapon, false), weapon.NewSequenceParity) with { Cycle = weapon.Cycle },
                 ItemDefinitionIndex: isHands ? null : weapon.WeaponItem,
                 Econ: isHands ? null : weapon.WeaponEcon,
                 ItemTeam: isHands ? null : weapon.WeaponItemTeam,
@@ -291,7 +256,7 @@ public sealed class ViewmodelScene
                 // Cycle 0 for good: nothing puts a `C_ViewmodelAttachmentModel` on the client-side animation list (its
                 // constructor leaves `m_bClientSideAnimation` false, `c_baseanimating.cpp:714`), so nothing advances it.
                 // The two `ViewModelAttachmentBlending` overrides, a minigun's barrel and a grenade launcher's chamber (B965).
-                at.PoseFor(AttachmentSequence, 1f, skin) with { Body = body, BarrelAngle = weapon.BarrelAngle, Chamber = weapon.Chamber },
+                at.PoseFor(AttachmentSequence, 1f, SkinOf(weapon, true)) with { Body = body, BarrelAngle = weapon.BarrelAngle, Chamber = weapon.Chamber },
                 AttachedTo: ArmsEntityIndex,
 
                 // **Bone-merged onto the arms, and saying so is not optional** (B231). The comment
@@ -331,7 +296,7 @@ public sealed class ViewmodelScene
                 OffHandEntityIndex,
                 offHand.ModelPath,
                 SceneModelKind.Studio,
-                at.PoseFor(offHand.Sequence, offHand.PlaybackRate, skin, offHand.NewSequenceParity) with { Cycle = offHand.Cycle },
+                at.PoseFor(offHand.Sequence, offHand.PlaybackRate, SkinOf(offHand, false), offHand.NewSequenceParity) with { Cycle = offHand.Cycle },
                 ItemDefinitionIndex: offHand.WeaponItem,
                 Econ: offHand.WeaponEcon,
                 ItemTeam: offHand.WeaponItemTeam,

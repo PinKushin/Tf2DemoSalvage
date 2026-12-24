@@ -2191,9 +2191,11 @@ public sealed class DemoHost : IDisposable
         return new SceneViewmodel(entity.ModelPath ?? string.Empty, entity.Sequence, entity.PlaybackRate, entity.ViewModelOwner, entity.ViewModelSlot)
         {
             Drawn = state.IsDrawn,
+            Skin = state.Integer($"{EntityState.ViewModelTable}.m_nSkin") ?? 0,
+            WeaponIsBloody = carried is not null && ItemFields.IsBloody(carried),
             WeaponItem = carried?.ItemDefinitionIndex(),
             WeaponClassName = carried?.ClassName,
-            WeaponEcon = carried is null ? null : TfWeaponModels.EconWireOf(carried),
+            WeaponEcon = carried is null ? null : ItemFields.Kept(gun?.Received?.Facts.Econ, TfWeaponModels.EconWireOf(carried)),
             WeaponItemTeam = carried is null ? null : ItemFields.ItemTeamOf(carried),
             OwnerFlipsViewModels = ownerFlips,
             EntityIndex = entity.Index,

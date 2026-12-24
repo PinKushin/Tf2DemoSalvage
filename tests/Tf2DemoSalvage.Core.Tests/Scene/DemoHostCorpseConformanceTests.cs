@@ -273,6 +273,10 @@ public sealed class DemoHostCorpseConformanceTests
         string pyro = Gear([SyntheticPlayer.CorpseSecondHat, SyntheticPlayer.CorpsePyroHat], [200, 199, 30, 31]);
         (Gear(actual, 0), Gear(actual, VisionModels.PyroFlag)).ShouldBe((wire, pyro));
         actual.Yaw.ShouldBe(90f, 0.05f);
+
+        // What each worn item's `GetSkin()` asks (B1002): itself, and the weapon its handle resolves to, slot and serial.
+        actual.Worn.ShouldNotBeNull().Select(static item => (item.Item?.DefinitionIndex, item.AssociatedWeapon?.DefinitionIndex))
+            .ShouldBe([(31, null), (30, 199)]);
     }
 
     /// <summary>

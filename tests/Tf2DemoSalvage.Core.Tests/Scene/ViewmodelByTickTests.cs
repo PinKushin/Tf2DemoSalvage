@@ -41,14 +41,33 @@ public sealed class ViewmodelByTickTests
 
     /// <summary>
     /// **The wire's `m_nNewSequenceParity` reaches the viewmodel record** (B880 review 2, Fable and Sonnet): the
-    /// transitioner keys a restart on it at the viewmodel's setup (`c_baseanimating.cpp:1831`). The fixture sends 5.
+    /// transitioner keys a restart on it at the viewmodel's setup (`c_baseanimating.cpp:1831`). The fixture sends 5, and 6 for
+    /// `m_nSkin`, what `CTFViewModel::GetSkin` falls to (B1002).
     /// </summary>
     [Test]
-    public void ViewmodelAt_AViewmodelsSequenceParity_IsTheWires()
+    public void ViewmodelAt_AViewmodelsSequenceParityAndSkin_AreTheWires()
     {
         PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithViewmodel(owner: Follower));
 
-        played.ViewmodelAt(66, Follower).ShouldNotBeNull().NewSequenceParity.ShouldBe(5);
+        SceneViewmodel held = played.ViewmodelAt(66, Follower).ShouldNotBeNull();
+
+        (held.NewSequenceParity, held.Skin).ShouldBe((5, 6));
+    }
+
+    /// <summary>An item's attributes keep their object while they say the same: the scene remembers its answers by it (B1002).</summary>
+    [Test]
+    public void Kept_AWireSayingTheSame_IsTheOneHeldAndAnotherIsTheNew()
+    {
+        static EconAttributeWire Wire(int style, bool valid = true) => new([new(542, style)], [new(1, 2)], valid);
+        EconAttributeWire held = Wire(1);
+        EconAttributeWire styled = Wire(2);
+        EconAttributeWire invalid = Wire(1, valid: false);
+
+        ItemFields.Kept(held, Wire(1)).ShouldBeSameAs(held);
+        ItemFields.Kept(held, styled).ShouldBeSameAs(styled);
+        ItemFields.Kept(held, invalid).ShouldBeSameAs(invalid);
+        ItemFields.Kept(null, styled).ShouldBeSameAs(styled);
+        ItemFields.Kept(held, null).ShouldBeNull();
     }
 
     /// <remarks>

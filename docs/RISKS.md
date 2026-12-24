@@ -38287,9 +38287,8 @@ two skins are EMPTY and FILLED. The server still writes the team into `m_nSkin` 
 drew that: every BLU canteen filled, every RED one empty. Outside Mann vs. Machine no canteen holds a charge, so
 TF2 draws them all empty — the grey one.
 
-**Fix.** `PowerupBottle.Skin` is the function; `PowerupBottle.Apply` gives each `CTFPowerupBottle` in the draw list
-its skin from its wearer's item (`SceneItem.NumCharges`, and the hook through `AttributeHooks.OnWeapon`), in
-`MomentScene.Build`. `PowerupBottleConformanceTests` (six; red first as a compile failure). *Not built:* the base
+**Fix.** The rule is `ItemSkin`'s since B1002, with every other item's: a `CTFPowerupBottle` takes
+its skin from its wearer's item (`SceneItem.NumCharges`, and `set_weapon_mode`). *Not built:* the base
 canteen's model swap to its powerup's flask while charged (`GetWorldModelIndex`, `:647-674`), Mann vs. Machine alone.
 
 **On screen:** `b521d/belt-cmp.png`, TF2 left, ours right after — grey box, white caps. Before: `pause/g-tp.png`.
@@ -50715,6 +50714,12 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
+## B1004 — a corpse's hats lose their paint, war paint and class shape (2026-12-24) — OPEN
+
+*Read*: a corpse's copy of each wearable carries the item itself (`GetAttributeContainer()->SetItem( pEconItemView )`), so its paint and any material the item
+forces are drawn as in life, and an item with `use_per_class_bodygroups` gets `SetBodygroup( 1, class - 1 )` (`c_tf_player.cpp:10226-10252`). Ours
+(`RagdollProps.Worn`) gives the drawn copy the model and, since B1002, the skin, and neither the item nor a body. Not looked at in a picture.
+
 ## B1003 — the world's textures all repeat, whatever their VTF says (2026-12-24) — OPEN
 
 *Read*: `WorldRenderer` samples a base, normal, detail or tint texture through one repeating sampler (`wrapSampler`), and only the HUD's renderer asks
@@ -50722,11 +50727,23 @@ into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindow
 and is read past its edge draws its other side here. How many shipped world textures say so and are read there was not counted, and none was looked at.
 Found by two reviewers of B998, at the refracting models' tint.
 
-## B1002 — an Australium rifle in a watched player's hands is not gold (2026-12-24) — OPEN
+## B1002 — an Australium rifle in a watched player's hands is not gold (2026-12-24) — FIXED (branch `fix/b1002-item-skins`)
 
 *Observed*: `demostf-cp_process_f12-2026-08-08-2207.dem`, tick 69650, through flick's eyes, `demo_fov_override 0`, `viewmodel_fov_demo 54`: TF2 draws the
-rifle's barrel, mounts and bolt in gold, ours in the stock gray and green. The item panel beside it shows the same rifle in gold in both. The cause was not
-traced, nor whether the rifle is gold in other players' hands, seen from outside.
+rifle's barrel, mounts and bolt in gold, ours in the stock gray and green. The item panel beside it shows the same rifle in gold in both.
+
+*Cause*, read: the engine asks the ITEM for its skin and ours drew the one on the wire, or the team's. `CEconItemView::GetSkin` (`econ_item_view.cpp:975`)
+answers from the item's style, 8 or 9 for an Australium and 2 or 3 for a Botkiller's, and the wire says 0. Every class that draws an item goes through it:
+weapon (`tf_weaponbase.cpp:4882`), view model and the hands under it (`tf_viewmodel.cpp:362`), the weapon in the hands (`econ_entity.cpp:910`), wearable
+(`tf_item_wearable.cpp:627`), and a corpse's gear (`c_tf_player.cpp:10239`). So it was not the view model's alone.
+
+*Fix*: one rule for all of them, `ItemSkin`, which each drawn item is asked through; the canteen's (B523) moved into it. A dropped weapon keeps the wire's,
+which the server set from the same rule (`tf_dropped_weapon.cpp:566`).
+
+*Looked at* beside TF2, moments near each other and not the same frame: flick's RED rifle in hand; a BLU medic's Carbonado Botkiller medigun
+(`demostf-koth_product_final-2026-08-08-2256.dem`, about tick 60000, Rhino), gun, head and blue hands. A BLU Australium rifle from outside
+(`demostf-koth_product_final-2026-08-07.dem`, tick 20000, simonn) is gold in both; in the hands it was seen in TF2 only, ours being zoomed at that tick.
+*Not looked at*: a bloody katana, a campaign coin, a corpse's gear.
 
 ## B1001 — a moving model's averaged light after a seek differs from run to run (2026-12-24) — OPEN
 

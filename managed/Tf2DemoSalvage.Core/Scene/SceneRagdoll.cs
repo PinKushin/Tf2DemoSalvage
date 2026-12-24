@@ -237,8 +237,15 @@ public readonly record struct SceneRagdoll(
 /// and misc slots. Both need `items_game.txt`, which the decode layer has no access to — so the
 /// index travels and the Scene layer, which can open the install, does the filtering.
 /// </param>
+/// <param name="Item">The wearable as it stood then, for the skin its `GetSkin()` gave the corpse's copy (`c_tf_player.cpp:10239`, B1002).</param>
+/// <param name="AssociatedWeapon">The weapon it was associated with, which that skin asks first; null for none.</param>
 public readonly record struct SceneWornItem(
-    string Model, int? ItemDefinitionIndex, VisionModels? Vision = null, bool ParachuteActive = false);
+    string Model,
+    int? ItemDefinitionIndex,
+    VisionModels? Vision = null,
+    bool ParachuteActive = false,
+    SceneItem? Item = null,
+    SceneItem? AssociatedWeapon = null);
 
 /// <summary>One item a player had equipped when he died, for the corpse's body (B395).</summary>
 /// <param name="ItemDefinitionIndex">Which item, so the schema can say what it hides.</param>

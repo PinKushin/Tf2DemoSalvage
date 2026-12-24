@@ -156,7 +156,15 @@ internal static partial class ClientReads
                 && gear.PackOpen(track.EntityIndex, chosen, updated || revalidated, revalidated, entities);
 
             worn ??= [];
-            worn.Add(new SceneWornItem(track.ModelPath, track.ItemDefinitionIndex, vision, parachute));
+            worn.Add(new SceneWornItem(
+                track.ModelPath,
+                track.ItemDefinitionIndex,
+                vision,
+                parachute,
+                wearing is null ? null : ItemFields.ItemOf(track.EntityIndex, wearing, isWeapon: false),
+                wearing?.WeaponAssociatedWith() is { } weapon && entities.TryGet(weapon.Entity, out EntityState? held) && held.SerialNumber == weapon.Serial
+                    ? ItemFields.ItemOf(weapon.Entity, held, isWeapon: true)
+                    : null));
         }
 
         return worn;

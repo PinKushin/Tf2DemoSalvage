@@ -298,13 +298,36 @@ public sealed class ItemSchema
         /// <summary>`bodygroup/submodel_index` (:2874), -1 unset.</summary>
         public int BodygroupSubmodelIndex { get; set; } = -1;
 
-        /// <summary>`CEconStyleInfo::GetSkin( iTeam, false )` (econ_item_schema.h:994).</summary>
-        public int Skin(int team) => CommonSkin ?? team switch
+        /// <summary>`v_skin`, or null: it sets every team's view model skin (econ_item_schema.cpp:2843).</summary>
+        public int? CommonViewmodelSkin { get; set; }
+
+        /// <summary>`v_skin_red`, default -1 (tf_item_schema.cpp:1157).</summary>
+        public int ViewmodelSkinRed { get; set; } = -1;
+
+        /// <summary>`v_skin_blu`, default -1 (:1158).</summary>
+        public int ViewmodelSkinBlu { get; set; } = -1;
+
+        /// <summary>`CEconStyleInfo::GetSkin( iTeam, bViewmodel )` (econ_item_schema.h:994): a view model skin of -1 is the world's.</summary>
+        public int Skin(int team, bool viewModel)
         {
-            RedTeam => SkinRed,
-            BluTeam => SkinBlu,
-            _ => 0,
-        };
+            int held = !viewModel
+                ? -1
+                : CommonViewmodelSkin ?? team switch
+                {
+                    RedTeam => ViewmodelSkinRed,
+                    BluTeam => ViewmodelSkinBlu,
+                    _ => -1,
+                };
+
+            return held != -1
+                ? held
+                : CommonSkin ?? team switch
+                {
+                    RedTeam => SkinRed,
+                    BluTeam => SkinBlu,
+                    _ => 0,
+                };
+        }
     }
 
     /// <summary>`pWeaponSoundCategories` (`weapon_parse.cpp:20`), indexed by `WeaponSound_t`.</summary>
@@ -2883,14 +2906,15 @@ public sealed class ItemSchema
     }
 
     /// <summary>
-    /// `CEconItemView::GetSkin( iTeam )` (econ_item_view.cpp:975): 0 outside the five visuals sections; with styles the
+    /// `CEconItemView::GetSkin( iTeam, bViewmodel )` (econ_item_view.cpp:975): 0 outside the five visuals sections; with styles the
     /// style's skin or `default_skin`; else the best visuals block's `skin` (-1 unset), else `default_skin` (-1).
     /// </summary>
     /// <param name="definitionIndex">The item.</param>
     /// <param name="team">The team.</param>
     /// <param name="style">`GetItemStyle()`, or null for `INVALID_STYLE_INDEX`.</param>
+    /// <param name="viewModel">`bViewmodel`: a style's own view model skin wins, when it has one.</param>
     /// <returns>The skin, or -1 for "use the team skin".</returns>
-    public int Skin(int definitionIndex, int team, int? style)
+    public int Skin(int definitionIndex, int team, int? style, bool viewModel = false)
     {
         if (team is < 0 or >= TeamVisualSections)
         {
@@ -2901,7 +2925,7 @@ public sealed class ItemSchema
 
         if (StyleCount(definitionIndex) > 0)
         {
-            return StyleAt(definitionIndex, style) is { } picked ? picked.Skin(team) : defaultSkin;
+            return StyleAt(definitionIndex, style) is { } picked ? picked.Skin(team, viewModel) : defaultSkin;
         }
 
         if (!_items.TryGetValue(definitionIndex, out Entry? item) || BestVisualSection(item, team) is not { } section)
@@ -3627,6 +3651,15 @@ public sealed class ItemSchema
                 break;
             case "SKIN_BLU":
                 style.SkinBlu = number;
+                break;
+            case "V_SKIN":
+                style.CommonViewmodelSkin = number == -1 ? null : number;
+                break;
+            case "V_SKIN_RED":
+                style.ViewmodelSkinRed = number;
+                break;
+            case "V_SKIN_BLU":
+                style.ViewmodelSkinBlu = number;
                 break;
             case "MODEL_PLAYER":
                 style.ModelPlayer = value;

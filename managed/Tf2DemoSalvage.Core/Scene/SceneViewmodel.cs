@@ -113,6 +113,12 @@ public readonly record struct SceneViewmodel(
     /// <inheritdoc cref="BarrelAngle"/>
     public (int Current, int Goal, double StartedSeconds)? Chamber { get; init; }
 
+    /// <summary>`m_nSkin` (`baseviewmodel_shared.cpp:561`), 0 when unsent: drawn when neither the item nor its script has one (B1002).</summary>
+    public int Skin { get; init; }
+
+    /// <summary>Whether the held weapon is a bloody katana (<see cref="SceneItem.IsBloody"/>).</summary>
+    public bool WeaponIsBloody { get; init; }
+
     /// <summary>The slot TF2 puts the weapon in the player's hands in.</summary>
     public const int MainHand = 0;
 
