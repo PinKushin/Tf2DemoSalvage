@@ -499,7 +499,7 @@ public sealed class DemoPlaybackConformanceTests
 
     /// <summary>
     /// B1000: the walk's own thread takes <see cref="DemoPlayback.WalkPriority"/>, before its first frame and as it changes.
-    /// Its priority is read as it reads each of the demo's commands. Windows only: elsewhere .NET keeps no thread priority.
+    /// Its priority is read as it reads each of the demo's commands. Windows only, where the viewer runs.
     /// </summary>
     [Test]
     [Platform("Win")]
@@ -534,7 +534,8 @@ public sealed class DemoPlaybackConformanceTests
             snapshotSeconds: 0);
         Opening(sought, new Random(2));
         Task walk = sought.WalkAhead();
-        started.Wait();
+        WaitHandle.WaitAny([started.WaitHandle, ((IAsyncResult)walk).AsyncWaitHandle]);
+        started.IsSet.ShouldBeTrue("the walk read a command and did not end before one");
         int target = (sought.Host.PlaybackTick + LastTick(demo)) / 2;
         bool waits = sought.WaitsFor(target);
         asked.Set();

@@ -50753,15 +50753,17 @@ lands after 60 s, one run on this machine; what the rest of the wait is was not 
 than the suite's shared one at the same steps, with the shared one still drawing on the software rasterizer beside it. The walk a jump waits on
 (`DemoPlayback.Walk`) ran below normal priority, so any busy program held a jump up. *Fix*: it runs at normal priority until it has passed the tick
 a jump waits for (`WaitsFor_AJumpPastTheWalksReach_…`). With a second viewer busy on the same two cores the jump landed after 127 s and not 317 s, one run
-each; the runner's own failure was not reproduced here (`docs/measurements/2026-12-24-b1000-walk-priority.md`).
+each; the runner's own failure was not reproduced here (`docs/measurements/2026-12-24-b1000-walk-priority.md`). On the runner the UI suite then passed, the
+playback test with it (run 51585090713 on `99d6176af`).
 
 Two Linux tests of B998's scope failed in the same run: the fixture made its folder in one case and asked for it in another.
 
 **A third Linux failure, in run 51585090713**: `Seek_AChatLineInsideTheWindow_IsDrawnAtThePlaythroughsFadeStage(False,True)` found a fresh chat line where
 the playthrough fades it, having passed there before. *Cause*: the chat faded on `VguiRichText.HudClock`, one static for the process, and the tests run on
 every core, so another test's HUD moved it. *Fix*: each HUD keeps its own (`HudViewport.CurrentTime`), held by
-`Frame_AnotherHudThinkingAtAnotherTime_LeavesThisChatsClock`, which before it read 0.33 s for a HUD standing at 15 s. The viewer has one HUD, so nothing
-it draws changes.
+`Frame_AnotherHudThinkingAtAnotherTime_LeavesThisChatsClock`. The viewer has one HUD, so nothing it draws changes. The exponent `Bias` keeps in a static
+(`VguiAnimationController`) was read back after it was written, so two HUDs could swap theirs; it is not read back now. Two statics are left as the
+engine's own: the flicker's random stream and the model panels' `bAlternate`.
 
 ## B998 — a sniper's scope is not drawn (2026-12-23) — FIXED (branch `fix/b998-sniper-scope`)
 

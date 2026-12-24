@@ -324,12 +324,15 @@ public sealed class VguiAnimationController : VguiPanel
     private static float Bias(float x, float amount)
     {
         // `lastAmt != biasAmt` against a `lastAmt` stuck at -1: an exact comparison, as the engine makes it.
+        // Raised with the exponent just worked out, not the static read back: another HUD's thread may have written it since.
+        float exponent = _lastBiasExponent;
         if (BitConverter.SingleToInt32Bits(amount) != BitConverter.SingleToInt32Bits(-1f))
         {
-            _lastBiasExponent = MathF.Log(amount) * -1.4427f;
+            exponent = MathF.Log(amount) * -1.4427f;
+            _lastBiasExponent = exponent;
         }
 
-        return MathF.Pow(x, _lastBiasExponent);
+        return MathF.Pow(x, exponent);
     }
 
     private static float Bounce(float pos)
