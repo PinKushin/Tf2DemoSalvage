@@ -307,6 +307,15 @@ it, so a second overhealed player on the same card does not restart the pulse th
 same; only the loop's phase differs. Nor are the Engineer and Spy building panels that `ShowPanel` moves under the top
 bar (tf_spectatorgui.cpp:815-829, :874-882), which this viewer does not draw.
 
+## vgui has no guard against a layout that never settles (B999)
+
+`Panel::InvalidateLayout( true )` lays a panel out at once, and nothing stops it from being called inside its own layout: `IN_PERFORM_LAYOUT` is set and
+cleared (`Panel.cpp:3894-3898`) and read only by an assert (`:1487`). An item panel that sizes itself to its text adds the model's height to its own, and with
+no base height the model's height is the panel's (`item_model_panel.cpp:1726-1730`, `:1838-1844`), so every layout is taller than the last. What keeps TF2 off
+that path is one branch elsewhere: `CEngineVGui::Simulate` sizes the root panel by the video mode while `IsIconic( window )`, and by the client rectangle
+otherwise. *Read from published source; `Simulate` decompiled (engine.dll `0x180227700`).* **The wrong turn**: 55 UI tests failed behind one dead viewer, and the
+first explanation was a hand on the mouse, because the viewer's own log stops without a word when the stack runs out. Windows' event log had it.
+
 ## Custom HUDs are ordinary `.res` files
 
 The owner's custom HUD draws its crosshair as a `CExLabel` created from `ControlName` in `hudlayout.res`, with a font

@@ -1450,7 +1450,7 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
         // Creating the device, handing it its settings, saying so and projecting a map already read are the
         // session's (`ViewerSession.CreateDevice`), which answers false when the machine has no device to give: the
         // rest of the application - opening files, reading a trace - still works without one.
-        if (!_session.CreateDevice(_viewport.Handle, _viewport.ClientSize.Width, _viewport.ClientSize.Height))
+        if (!_session.CreateDevice(_viewport.Handle))
         {
             return;
         }

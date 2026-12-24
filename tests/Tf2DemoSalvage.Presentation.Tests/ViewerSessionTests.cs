@@ -1353,7 +1353,7 @@ public sealed class ViewerSessionTests
         rig.Session.Presenter.WorldNeedsProjecting.ShouldBeTrue("a new size is a new projection");
     }
 
-    /// <summary>`CEngineVGui::Simulate` (engine.dll `0x180227700`): a minimized window keeps the video mode's size (B999).</summary>
+    /// <summary>`CEngineVGui::Simulate` (engine.dll `0x180227700`) never sizes the HUD by a minimized window; ours keeps its last size (B999).</summary>
     [Test]
     public void Viewport_OfAMinimizedWindow_IsTheLastSizeItHad()
     {
@@ -1367,6 +1367,38 @@ public sealed class ViewerSessionTests
 
         rig.Window.Viewport = (800, 600);
         rig.Session.Viewport.ShouldBe((800, 600));
+
+        rig.Window.Viewport = (900, 0);
+        rig.Session.Viewport.ShouldBe((800, 600));
+        rig.Window.Viewport = (0, 900);
+        rig.Session.Viewport.ShouldBe((800, 600));
+    }
+
+    [Test]
+    public void Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize()
+    {
+        using Rig rig = Build();
+
+        rig.Window.Viewport = (0, 0);
+
+        rig.Session.Viewport.ShouldBe((640, 480));
+    }
+
+    /// <summary>A view a few pixels high scales an item panel's height to zero, as a minimized one does (B999).</summary>
+    [Test]
+    public void ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize()
+    {
+        using Rig rig = Build().WithDevice();
+
+        rig.Window.Viewport = (500, 3);
+        rig.Session.ViewportResized();
+
+        rig.Device.Sizes.ShouldBe([(500, 240)]);
+        rig.Session.Viewport.ShouldBe((500, 240));
+
+        rig.Window.Viewport = (5, 400);
+        rig.Session.ViewportResized();
+        rig.Session.Viewport.ShouldBe((320, 400));
     }
 
     // ---- keys and the pointer ----

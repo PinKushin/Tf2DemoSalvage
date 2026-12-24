@@ -614,17 +614,20 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
 
     /// <summary>Creates the Direct3D device for the viewport, hands it its settings and projects a map already read.</summary>
     /// <param name="handle">The viewport's window handle.</param>
-    /// <param name="width">Its width in pixels.</param>
-    /// <param name="height">Its height in pixels.</param>
     /// <returns>Whether there is a device, so frames can be drawn.</returns>
-    public bool CreateDevice(nint handle, int width, int height) =>
-        OpenDevice(
+    /// <remarks>At <see cref="Viewport"/>: a window that starts minimized is 0x0, and a device refused then is never asked for again.</remarks>
+    public bool CreateDevice(nint handle)
+    {
+        (int width, int height) = Viewport;
+
+        return OpenDevice(
             () => _ownedDevice = Device3D.Create(handle, width, height, _loggers),
             // The hand-over (D214): the presenter gives the device every setting a new one takes, and tells the scene
             // where packed geometry goes (B193).
             (device, specularOff, setFullbright) => _presenter.AttachDevice((Device3D)device, specularOff, setFullbright),
             width,
             height);
+    }
 
     /// <summary>The device's creation with the creating itself handed in, so its failure can be met without a GPU.</summary>
     /// <param name="create">Creates the device.</param>
@@ -701,10 +704,12 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         }
     }
 
-    /// <summary>The size a frame is laid out and drawn at: the view's own, or the last it had while the window is minimized.</summary>
+    /// <summary>The size a frame is laid out and drawn at: the view's own, or the last it had while the view is empty.</summary>
     /// <remarks>
     /// `CEngineVGui::Simulate` (engine.dll `0x180227700`): `IsIconic( window )` sizes the root panel by the video mode's width and
     /// height, else by the client rectangle. A minimized view is 0x0, and at that size an item panel's layout never settles (B999).
+    /// **Never under <see cref="LeastViewport"/>, which is ours**: a TF2 window is a video mode, and this one can be dragged to a
+    /// few pixels, where a panel's scaled height is zero too. The back buffer has this size as well, stretched over the view.
     /// </remarks>
     public (int Width, int Height) Viewport
     {
@@ -714,14 +719,18 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
 
             if (width > 0 && height > 0)
             {
-                _lastViewport = (width, height);
+                _lastViewport = (Math.Max(width, LeastViewport.Width), Math.Max(height, LeastViewport.Height));
             }
 
             return _lastViewport;
         }
     }
 
-    private (int Width, int Height) _lastViewport;
+    /// <summary>The smallest size anything is drawn at.</summary>
+    private static readonly (int Width, int Height) LeastViewport = (320, 240);
+
+    /// <summary>Before the view has ever had a size: vgui's own base, which every proportional number is stated at.</summary>
+    private (int Width, int Height) _lastViewport = (640, 480);
 
     /// <summary>The viewport changed size: the projected world is stale and the device's buffers follow.</summary>
     public void ViewportResized()
@@ -735,6 +744,7 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
             return;
         }
 
+        (width, height) = Viewport;
         _device.Resize(width, height);
     }
 

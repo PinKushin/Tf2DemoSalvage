@@ -74,17 +74,7 @@ public sealed class PausedFrameUiTests
 
         using Bitmap before = new(ViewportPictureUiTests.TakeShot());
 
-        try
-        {
-            window.SetWindowVisualState(WindowVisualState.Minimized);
-            PausedSoundUiTests.AfterTwoReports(viewer);
-            window.WindowVisualState.Value.ShouldBe(WindowVisualState.Minimized, "the control: the window was minimized");
-        }
-        finally
-        {
-            window.SetWindowVisualState(WindowVisualState.Normal);
-        }
-
+        MinimizeForTwoReports(viewer, window);
         PausedSoundUiTests.AfterTwoReports(viewer);
 
         using Bitmap after = new(ViewportPictureUiTests.TakeShot());
@@ -92,6 +82,46 @@ public sealed class PausedFrameUiTests
         viewer.Count("for a 0x0 viewport").ShouldBe(0, "a minimized window keeps its last size");
         after.Size.ShouldBe(before.Size);
         FrameStructure.Differing(before, after).ShouldBe(0);
+    }
+
+    /// <summary>The same while the demo plays, as a watcher would do it: the playback goes on and nothing ends (B999).</summary>
+    [Test]
+    public void Minimize_WhilePlaying_PlaysOn()
+    {
+        ViewerSession.RequireTheGame();
+
+        ViewerApplication viewer = ViewerSession.App;
+
+        try
+        {
+            PausedSoundUiTests.SetPlaying(viewer, playing: true);
+
+            // The rate report counts drawn frames and arrives only while they are drawn, so a dead or stuck viewer times out here.
+            MinimizeForTwoReports(viewer, viewer.Window.Patterns.Window.Pattern);
+            PausedSoundUiTests.AfterTwoReports(viewer);
+
+            viewer.Count("for a 0x0 viewport").ShouldBe(0, "a minimized window keeps its last size");
+        }
+        finally
+        {
+            PausedSoundUiTests.SetPlaying(viewer, playing: false);
+            TransportUiTests.StepTo(1d);
+        }
+    }
+
+    /// <summary>Minimizes the window, lets two seconds of frames draw, and puts it back as it was found.</summary>
+    private static void MinimizeForTwoReports(ViewerApplication viewer, IWindowPattern window)
+    {
+        WindowVisualState found = window.WindowVisualState.Value;
+
+        window.SetWindowVisualState(WindowVisualState.Minimized);
+
+        // Not in a `finally`: the wait fails only when the viewer is gone, and restoring that throws over the real failure.
+        PausedSoundUiTests.AfterTwoReports(viewer);
+        WindowVisualState during = window.WindowVisualState.Value;
+
+        window.SetWindowVisualState(found);
+        during.ShouldBe(WindowVisualState.Minimized, "the control: the window was minimized");
     }
 
     /// <summary>Captures, waits two frame-rate reports (two seconds of frames), captures again, and counts the changed pixels.</summary>
