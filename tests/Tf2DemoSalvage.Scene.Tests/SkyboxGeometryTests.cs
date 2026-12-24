@@ -110,7 +110,7 @@ public sealed class SkyboxGeometryTests
     }
 
     [Test]
-    public void Face_EveryFace_UsesTheWholeTexture()
+    public void Face_EveryFace_UsesTheTextureToHalfATexelOfItsEdge()
     {
         // But for half a texel of a 256-wide face at each edge, which the engine clamps to (engine.dll `0x1800e91f0`, B996).
         for (int face = 0; face < SkyboxGeometry.Faces; face++)

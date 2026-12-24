@@ -67,8 +67,6 @@ public sealed class LightGlows
 
         foreach (ClientEntity entity in entities)
         {
-            // Dormant or not: the overlay is in its own list and `ClientThink` runs on. A server that lets a glow go without deleting it, as a
-            // round restart can, leaves its light behind in TF2 too.
             if (entity.LightGlow is not { Origin: (float x, float y, float z) } glow)
             {
                 continue;

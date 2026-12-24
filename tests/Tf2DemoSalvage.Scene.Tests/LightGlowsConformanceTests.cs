@@ -79,9 +79,28 @@ public sealed class LightGlowsConformanceTests
         drawn.Corners[0].Red.ShouldBe(MathF.Pow(1f - ((MathF.Sqrt((256f * 256f) + (50f * 50f)) - 256f) / 544f), 2.2f), 0.0001f, "its first place and distances");
     }
 
+    /// <summary>
+    /// `$color` reaches UnlitGeneric's pixel shader linear, once (`BaseVSShader.cpp:652-661`), its alpha as it is; a shader that sends it raw keeps
+    /// it (B995).
+    /// </summary>
+    [TestCase("UnlitGeneric", 0.133208f)]
+    [TestCase("UnlitTwoTexture", 0.133208f)]
+    [TestCase("SpriteCard", 0.4f)]
+    public void ShaderInput_AMaterialsColor_IsLinearWhereItsShaderConverts(string shader, float red)
+    {
+        EngineSprite sprite = EngineSprite.Init(
+            new MapTexture(4, 4, 4, 4, TextureImage.Rgba(new byte[64]), IsTransparent: false), [], SpriteBlend.Additive, SpriteOrientation.ParallelUpright, null,
+            (1f, 1f, 1f, 1f), ignoresVertexColors: false, shader, modulation: (0.4f, 0f, 1f, 0.4f));
+
+        (Vector3 color, float alpha) = EntitySprites.ShaderInput(sprite, 0, Vector3.One, 1f);
+
+        color.X.ShouldBe(red, 0.00001f);
+        (color.Y, color.Z, alpha).ShouldBe((0f, 1f, 0.4f));
+    }
+
     /// <summary>`moveparent` is `DT_LightGlow`'s own (`c_lightglow.cpp:128`): its place is its parent's by it.</summary>
     [Test]
-    public void Build_OnAParent_IsWhereTheParentPutsIt() =>
+    public void AbsOrigin_OnAParent_IsWhereTheParentPutsIt() =>
         Entities(parent: true).Get(Lamp)!.AbsOrigin.ShouldBe((0f, 200f, 0f));
 
     /// <summary>`SF_LIGHTGLOW_DIRECTIONAL`: none from behind the way it faces.</summary>

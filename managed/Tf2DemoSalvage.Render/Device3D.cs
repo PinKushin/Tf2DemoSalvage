@@ -3621,13 +3621,16 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         (float X, float Y, float Z) eye = camera.Origin;
         float farZ = camera.FarZ;
 
+        // Its own eye for the reflection, whose view origin is the mirrored one: the box's corners just reach the far plane.
+        float[] mirrored = reflected.ToMatrix();
+
         plan.WaterDraw = new WaterDraw(
-            views, material, fog.WaterHeight, camera.ToMatrix(), reflected.ToMatrix(), Fog: null,
+            views, material, fog.WaterHeight, camera.ToMatrix(), mirrored, Fog: null,
             through =>
             {
                 if (DrawSkybox && _skybox is { HasSky: true } sky)
                 {
-                    sky.Draw(_device, _context, eye, through, farZ, _world?.LinearLightScale ?? 1f);
+                    sky.Draw(_device, _context, ReferenceEquals(through, mirrored) ? origin : eye, through, farZ, _world?.LinearLightScale ?? 1f);
                 }
             },
             view => DrawWaterViewRenderables(plan, view))
