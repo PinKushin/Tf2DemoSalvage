@@ -99,10 +99,10 @@ public sealed class PausedFrameUiTests
 
             // The rate report counts drawn frames and arrives only while they are drawn, so a dead or stuck viewer times out here.
             string before = viewer.Find(TransportBar.TickLabelId).Name;
-            MinimizeForTwoReports(viewer, viewer.Window.Patterns.Window.Pattern);
+            string minimized = MinimizeForTwoReports(viewer, viewer.Window.Patterns.Window.Pattern);
             PausedSoundUiTests.AfterTwoReports(viewer);
 
-            viewer.Find(TransportBar.TickLabelId).Name.ShouldNotBe(before, "the demo played on");
+            minimized.ShouldNotBe(before, "the demo played on while the window was minimized");
             viewer.Count("for a 0x0 viewport").ShouldBe(0, "a minimized window keeps its last size");
         }
         finally
@@ -113,7 +113,8 @@ public sealed class PausedFrameUiTests
     }
 
     /// <summary>Minimizes the window, lets two seconds of frames draw, and puts it back as it was found.</summary>
-    private static void MinimizeForTwoReports(ViewerApplication viewer, IWindowPattern window)
+    /// <returns>What the tick readout said while it was minimized.</returns>
+    private static string MinimizeForTwoReports(ViewerApplication viewer, IWindowPattern window)
     {
         WindowVisualState found = window.WindowVisualState.Value;
 
@@ -130,10 +131,13 @@ public sealed class PausedFrameUiTests
             throw;
         }
 
+        string tick = viewer.Find(TransportBar.TickLabelId).Name;
         WindowVisualState during = window.WindowVisualState.Value;
 
         window.SetWindowVisualState(found);
         during.ShouldBe(WindowVisualState.Minimized, "the control: the window was minimized");
+
+        return tick;
     }
 
     /// <summary>Captures, waits two frame-rate reports (two seconds of frames), captures again, and counts the changed pixels.</summary>

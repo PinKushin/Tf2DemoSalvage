@@ -50712,7 +50712,8 @@ root panel by the video mode while `IsIconic( window )`, else by the client rect
 now answers the last size the view had (`Viewport_OfAMinimizedWindow_IsTheLastSizeItHad`, `Minimize_WhilePausedOnAHud_KeepsTheViewersSizeAndPicture`,
 `Minimize_WhilePlaying_PlaysOn`). Two more ways in, both found in review by reading and never reproduced on a real window: one that starts minimized was refused a device and never asked again,
 so it now starts at 640x480; and a view dragged to a few pixels scales a panel's height to zero as well, so the least size drawn and laid out at is 320x240, stretched
-into the view, which is ours (a TF2 window is a video mode). beta.71 was not checked.
+into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
+`ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
 ## B998 — a sniper's scope is not drawn (2026-12-23) — OPEN
 
