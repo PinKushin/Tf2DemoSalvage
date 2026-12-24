@@ -36468,9 +36468,9 @@ account is in `docs/findings/73`.
    cycle, the blink, and the never-dying temp entity. The new game rules fields are `m_bRopesHolidayLightsAllowed`
    and `m_bPowerupMode`.
 4. **The `Cable` bump term.** `PsCable` multiplies by `b²` from the material's `$bumpmap`, which defaults to
-   `cable/cablenormalmap` (`cable_dx9.cpp:26`). B478 expected a cylinder's profile; the measurement does not show
-   one. At eight pixels the edge-to-middle ratio is 1 with and without the term, and the column's total is 1,760
-   against 2,056. So the term darkens the strip rather than rounding it (`EntityRopeRenderTests`).
+   `cable/cablenormalmap` (`cable_dx9.cpp:26`). B478 expected a cylinder's profile and measured none: at eight pixels
+   the map was minified by a sampler without anisotropy, which flattened it across the strip. Read as its flags say
+   (B1003), the edges are darker than the middle (`EntityRopeRenderTests`).
 5. **Dormant ends.** `EntityDormancy` keeps `LeavePVS` until the next enter or delete. The refusal needs both ends
    dormant and both with a model. An end on an ordinary entity now hangs from `WorldSpaceCenter`: the OBB centre
    from `m_vecMins` and `m_vecMaxs`, turned with the entity when its bounds are in entity space
@@ -50715,6 +50715,15 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
+## B1007 — a bullet hole on a door is drawn by the sprites' shader (2026-12-24) — FIXED (branch `fix/b1003-clamped-textures`)
+
+The decals on brush entities are drawn after the opaque models, and since B734 the frame's ropes and opaque sprites are drawn between the two, by a renderer
+that binds its own shaders, vertex layout and buffers. `WorldRenderer.DrawEntityDecals` bound none, so in a frame with a rope or an opaque sprite in it a hole
+was drawn by the sprites' shader, which takes the corner's normal for its color. beta.71 has it. Found by a reviewer of B1003.
+
+*Fix*: `DrawEntityDecals` binds the world's pipeline first. (`DrawModelDecals` binds none and needs none: the model it decorates is drawn just before it.)
+`DrawEntityDecals_AfterAnOpaqueSprite_StillDrawsTheDecal` draws one offscreen after a sprite: black before, the decal's own green after. *Not looked at* in a demo.
+
 ## B1009 — a Halloween paint spell does not show (2026-12-24) — OPEN
 
 *Read*: while the holiday is Halloween or a full moon, an item with the attribute `SPELL: set item tint RGB` is tinted by the spell's own table instead of its paint
@@ -50748,12 +50757,34 @@ neither (a gold or iced corpse sets its own over the hats, B325), nor the item's
 *Fixed*: `RagdollProps.Worn` sets the body and carries the item as `SceneProp.GibItem`, which `WeaponModels.PaintFor` alone reads (`CorpseGearConformanceTests`).
 Not looked at in a picture.
 
-## B1003 — the world's textures all repeat, whatever their VTF says (2026-12-24) — OPEN
+## B1003 — the world's textures all repeat, whatever their VTF says (2026-12-24) — FIXED (branch `fix/b1003-clamped-textures`)
 
-*Read*: `WorldRenderer` samples a base, normal, detail or tint texture through one repeating sampler (`wrapSampler`), and only the HUD's renderer asks
-`MapTexture.Wraps`. The engine sets each texture's address mode from its own flags (`TEXTUREFLAGS_CLAMPS`, `CLAMPT`, `vtf.h:37-38`), so one that says clamp
-and is read past its edge draws its other side here. How many shipped world textures say so and are read there was not counted, and none was looked at.
-Found by two reviewers of B998, at the refracting models' tint.
+`WorldRenderer` sampled a base, normal, detail or tint texture through one repeating sampler, and the sprites' renderer the same; a light warp and an eye's
+iris and cornea through one clamped one. Only the HUD's renderer asked the file, and for its clamps alone. Found by two reviewers of B998, at the refracting
+models' tint.
+
+*The engine, read* (`materialsystem.dll`, `CTexture::SetFilteringAndClampingMode` `0x18003ef90` and the filter half it calls, `0x18003ee10`), for each texture
+by its own VTF flags (`vtf.h:35-64`): `BORDER` is border both ways, else `CLAMPS` and `CLAMPT` each clamp their own direction, else it repeats. The filter is
+the first that holds of `POINTSAMPLE`, nearest; `NOMIP`, linear, the top level alone; and the rest anisotropic (dxlevel 80 or more, force-aniso above 1).
+
+A glyph page is made with flags `0x40b0d` (`__font_page_%d`, `vguimatsurface.dll` `0x180005630`), so it clamps and is read nearest.
+
+*Fix*: `TextureSamplers` is that rule, for the world, the sprites, trails and cables, and the HUD. The world's shader has a sampler register for each texture that
+comes from a file, reflection cubes included, chosen as the texture is bound (`WorldRenderer.BindTexture`, `SamplerOf`); Direct3D 11 has sixteen, so the refract,
+eye and teeth shaders, which never run together, share the last two. The blob shadow's texture takes the shadow register for its own draw. The sky's faces and
+the war paint compositor's sources had samplers of their own, clamped and repeating whatever the file said, and take the file's too (`DrawSky_AFace_IsReadByItsOwnFlags`,
+`Composite_ASourceReadPastItsEdge_IsWhatItsOwnFlagsSay`): of 1,186 pattern textures shipped 154 clamp or have a border, which a sticker needs to show once, and
+161 of 468 sky textures are nearest, 159 of them HDR ones, whose compressed kind's shader blends four taps itself (*exploratory count, 2026-12-24, no record kept*). So a `NOMIP` texture is
+no longer read anisotropically, a sprite sheet with mips now is, and a light warp whose file does not clamp repeats.
+
+*Looked at*, `cp_process_f12`: the HUD's crosses, portraits and panel borders are sharp, as TF2's are, where a smaller mip level blurred them; the world differs
+in distant grass and single pixels. Beside TF2's two HUD captures (`HudGoldenImageUiTests`), exploratory, 2026-12-24: the class portrait's box is off by a mean of
+5.45 a pixel where it was 6.29 (soldier) and 10.28 where it was 11.24 (medic), and the medic's case, parked as red, now passes. What is left there is B559's.
+
+*Counted*, exploratory, 2026-12-24, no record kept: of 30,821 cubes in the pakfiles of the 244 stock maps, 765 are `NOMIP`.
+
+*Not carried*: the lightmap, frame copies, water targets, shadow atlas, the eye's glint and this viewer's own grids and debug views keep a shared sampler, being
+render targets or ours; the thumbnail view reads a file's low-res image through one. *Not read*: what color the engine's border is; ours is clear black.
 
 ## B1002 — an Australium rifle in a watched player's hands is not gold (2026-12-24) — FIXED (branch `fix/b1002-item-skins`)
 

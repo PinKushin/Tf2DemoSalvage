@@ -114,7 +114,8 @@ public sealed class VguiDetailRenderTests
     /// inset included (B553): inside a four-texel detail's first texel at scale 1, between its second and third (both black)
     /// at scale 4. White, black, black, black multiplied into white shows which.
     /// Sixteen pixels square keep the scaled detail under one texel per pixel both ways, so neither scale is minified into
-    /// a mip — a one-row quad spans the whole texture in V per pixel and samples the last one.
+    /// a mip — a one-row quad spans the whole texture in V per pixel and samples the last one. It clamps (flags 12):
+    /// repeating, the first texel would take a little of the black last one (B1003).
     /// </remarks>
     [TestCase(1f, 255)]
     [TestCase(4f, 0)]
@@ -129,7 +130,8 @@ public sealed class VguiDetailRenderTests
         }
 
         byte[] strip = [255, 255, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255];
-        MapDetail detail = new(new MapTexture(4, 1, 4, 1, TextureImage.Rgba(strip), IsTransparent: true), (scale, scale), 1f, DetailCombine.Multiply, (1f, 1f, 1f));
+        MapTexture clamped = new(4, 1, 4, 1, TextureImage.Rgba(strip), IsTransparent: true) { Flags = 12 };
+        MapDetail detail = new(clamped, (scale, scale), 1f, DetailCombine.Multiply, (1f, 1f, 1f));
 
         Draw(target, detail, null, [255, 255, 255, 255], (255, 255, 255, 255), width: 16, height: 16, x: 1, baseSize: 16).Red.ShouldBe(red);
     }

@@ -72,6 +72,8 @@ internal sealed unsafe partial class WorldRenderer
             width, height, 0f, 0f, FrameCopySize - 1, FrameCopySize - 1, FrameCopySize, FrameCopySize);
         ComPtr<ID3D11BlendState> blend = _overlayBlend;
 
+        ResetSampling(context);
+
         if (overlay.Refract is { } refract)
         {
             if (!_overlayTextures.TryGetValue(overlay.Name, out (ComPtr<ID3D11ShaderResourceView>[] Normal, ComPtr<ID3D11ShaderResourceView> Tint) textures))
@@ -107,7 +109,7 @@ internal sealed unsafe partial class WorldRenderer
             ComPtr<ID3D11ShaderResourceView> fade = textures.Normal[0];
 
             context.PSSetShader(_overlayFadeShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
-            context.PSSetShaderResources(0, 1, ref fade);
+            BindTexture(context, 0, fade);
 
             if (underwater)
             {
@@ -183,14 +185,12 @@ internal sealed unsafe partial class WorldRenderer
     /// <param name="bump">Its `$bumptransform`, which its tint texture takes too.</param>
     /// <param name="normal">Its normal map.</param>
     /// <param name="tint">Its tint texture, or an empty one.</param>
-    /// <param name="tintSampler">The sampler the tint's own flags chose.</param>
     internal void BindVguiRefract(
         ComPtr<ID3D11DeviceContext> context,
         RefractMaterial refract,
         TextureTransform bump,
         ComPtr<ID3D11ShaderResourceView> normal,
-        ComPtr<ID3D11ShaderResourceView> tint,
-        ComPtr<ID3D11SamplerState> tintSampler)
+        ComPtr<ID3D11ShaderResourceView> tint)
     {
         EnsureOverlayPipeline();
         BindOverlayConstants(context, bump, default);
@@ -207,12 +207,14 @@ internal sealed unsafe partial class WorldRenderer
 
         context.VSSetShader(_vguiRefractVertex, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
 
-        // The normal map keeps the sampler its own flags chose; the frame copy clamps.
+        // The frame copy clamps; the two textures are the HUD's, not this renderer's table's, so their flags are on the views.
         context.PSSetSamplers(1, 1, ref _clampSampler);
+        ResetSampling(context);
 
         // No fog over the HUD.
         BindRefractModel(context, (refract with { Fogged = false }, normal, tint));
-        context.PSSetSamplers(RefractTintSamplerSlot, 1, ref tintSampler);
+        SetSampling(context, RefractNormalSlot, TextureSamplers.TagOf(normal));
+        SetSampling(context, RefractTintSlot, TextureSamplers.TagOf(tint));
     }
 
     /// <summary>The power-of-two frame copy's edge, which the refract rectangle counts its texels against.</summary>

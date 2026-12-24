@@ -448,11 +448,14 @@ public sealed class EyeShaderTermsRenderTests
             ? new byte[] { 0, 0, 0, alpha }
             : new byte[] { 128, 128, 128, alpha }).ToArray()), IsTransparent: false);
 
-    /// <summary>Rows 0-1 black, 2-3 grey 128, alpha 0.</summary>
+    /// <summary>Rows 0-1 black, 2-3 grey 128, alpha 0; clamped, since the case without the ray cast reads above it.</summary>
     private static MapTexture IrisRows() =>
         new(4, 4, 4, 4, TextureImage.Rgba(Enumerable.Range(0, 16).SelectMany(texel => texel / 4 < 2
             ? new byte[] { 0, 0, 0, 0 }
-            : new byte[] { 128, 128, 128, 0 }).ToArray()), IsTransparent: false);
+            : new byte[] { 128, 128, 128, 0 }).ToArray()), IsTransparent: false)
+        {
+            Flags = 12,
+        };
 
     private static MapAssets EyeRefract(
         bool warp = false,

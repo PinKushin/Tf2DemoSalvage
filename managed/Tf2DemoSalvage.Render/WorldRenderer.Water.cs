@@ -133,7 +133,7 @@ internal sealed unsafe partial class WorldRenderer
         // The extra coordinates are water_vs20.fxc's: the RAW texcoord rotated 45 degrees and scaled, plus TexOffsets.
         float4 WaterNormal(float2 bumpUv, float2 raw)
         {
-            float4 normal = bumpMap.Sample(wrapSampler, bumpUv);
+            float4 normal = bumpMap.Sample(bumpSampler, bumpUv);
 
             if (waterFlags.w > 0.5f)
             {
@@ -143,7 +143,7 @@ internal sealed unsafe partial class WorldRenderer
                     f45x * 0.1f + texOffsets.x, f45y * 0.1f + texOffsets.y,
                     raw.y * 0.45f + texOffsets.z, raw.x * 0.45f + texOffsets.w);
 
-                normal = 0.33f * (normal + bumpMap.Sample(wrapSampler, extra.xy) + bumpMap.Sample(wrapSampler, extra.zw));
+                normal = 0.33f * (normal + bumpMap.Sample(bumpSampler, extra.xy) + bumpMap.Sample(bumpSampler, extra.zw));
             }
 
             normal.xyz = 2.0f * normal.xyz - 1.0f;
@@ -286,7 +286,7 @@ internal sealed unsafe partial class WorldRenderer
             // CalcReflectionVectorUnnormalized: 2 * N * dot(N, E) - E * dot(N, N).
             float3 reflectVect = 2.0f * worldSpaceNormal * dot(worldSpaceNormal, worldSpaceEye) -
                 worldSpaceEye * dot(worldSpaceNormal, worldSpaceNormal);
-            float3 specularLighting = envMap.Sample(wrapSampler, reflectVect).rgb * cheapReflectTint.rgb;
+            float3 specularLighting = envMap.Sample(cubeSampler, reflectVect).rgb * cheapReflectTint.rgb;
 
             float flFresnelFactor;
 
@@ -1077,8 +1077,8 @@ internal sealed unsafe partial class WorldRenderer
             ? WaterSlot(context, WaterSampleWhileDrawing(WaterViewTarget.Reflection, _drawingInto), _reflectionView)
             : default;
 
-        context.PSSetShaderResources(4, 1, ref normal);
-        context.PSSetShaderResources(5, 1, ref cube);
+        BindTexture(context, 4, normal);
+        BindTexture(context, CubeSlot, cube);
         context.PSSetShaderResources(12, 1, ref refract);
         context.PSSetShaderResources(13, 1, ref reflect);
 
@@ -1498,19 +1498,20 @@ internal sealed unsafe partial class WorldRenderer
 
         context.Unmap(_refractModelConstants, 0);
 
-        ComPtr<ID3D11ShaderResourceView> normal = refract.Normal;
-        ComPtr<ID3D11ShaderResourceView> tint = refract.Tint;
-
         context.PSSetShader(_refractModelShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
         context.PSSetConstantBuffers(5, 1, ref _refractModelConstants);
-        context.PSSetShaderResources(12, 1, ref normal);
+        BindTexture(context, RefractNormalSlot, refract.Normal);
         context.PSSetShaderResources(13, 1, ref _refractModelFrame);
-        context.PSSetShaderResources(14, 1, ref tint);
-        context.PSSetSamplers(RefractTintSamplerSlot, 1, ref _wrapSampler);
+
+        // The tint is a texture of its own, with its own flags (`SHADER_SAMPLER5`, refract_dx9_helper.cpp:249).
+        BindTexture(context, RefractTintSlot, refract.Tint);
     }
 
-    /// <summary>`refractTintSampler`'s register: the tint is a texture of its own, with its own flags (`SHADER_SAMPLER5`, refract_dx9_helper.cpp:249).</summary>
-    private const int RefractTintSamplerSlot = 3;
+    /// <summary>`refractNormalMap`'s register, the water shaders' refraction target's too, which has no file's flags.</summary>
+    private const uint RefractNormalSlot = 12;
+
+    /// <summary>`refractTintMap`'s register.</summary>
+    private const uint RefractTintSlot = 14;
 
     /// <summary>The constant buffer the model refract and cloak shaders share (register b5).</summary>
     private void EnsureRefractModelConstants()

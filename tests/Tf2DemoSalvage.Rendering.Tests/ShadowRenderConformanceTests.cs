@@ -333,7 +333,29 @@ public sealed class ShadowRenderConformanceTests
     }
 
     /// <remarks>
-    /// **A cell shadow and a blob in one frame**: the box at the origin is nearer the camera's line, so on a budget of one it
+    /// **The blob is a file, read as its flags say** (B1003). One texel under `BORDER` and `POINTSAMPLE`: the four outer taps
+    /// fall a whole texture away, on the border, and only the middle one of the five covers.
+    /// </remarks>
+    [Test]
+    public void Draw_ABlobTextureWithABorder_TakesNothingFromPastItsEdge()
+    {
+        MapTexture texel = new(1, 1, 1, 1, TextureImage.Rgba(new byte[] { 255, 255, 255, 255 }), IsTransparent: true) { Flags = 0x20000001 };
+        (int R, int G, int B)[]? drawn = DrawAt(withShadow: true, blob: texel);
+        (int R, int G, int B)[]? bare = DrawAt(withShadow: false);
+
+        if (drawn is null || bare is null)
+        {
+            Assert.Ignore("no Direct3D device on this machine");
+            return;
+        }
+
+        int expected = Encode(Decode(bare[0].G) * (1f + (0.2f * (ShadowColour - 1f))));
+
+        drawn[0].G.ShouldBeInRange(expected - 2, expected + 2, $"one tap of five; the floor drew {drawn[0]}");
+    }
+
+    /// <remarks>
+    /// **A cell shadow and a blob in one frame**:the box at the origin is nearer the camera's line, so on a budget of one it
     /// takes the cell and a second box 100 units along x falls to the blob — two lists, each over its own texture. The
     /// floor under the first is the full `$color`; under the second, the blob texture's alpha of 128.
     /// </remarks>

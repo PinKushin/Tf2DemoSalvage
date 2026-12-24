@@ -87,7 +87,7 @@ public sealed unsafe class SkyboxRenderer : IDisposable
         };
 
         Texture2D face : register(t0);
-        SamplerState linearClamp : register(s0);
+        SamplerState own : register(s0);
 
         struct VsIn  { float3 pos : POSITION; float2 uv : TEXCOORD0; };
 
@@ -125,15 +125,15 @@ public sealed unsafe class SkyboxRenderer : IDisposable
             if (shading.x < 0.5f)
             {
                 // sky_ps2x.fxc: one tap at TEXCOORD0, times InputScale.
-                result = face.Sample(linearClamp, input.t00).rgb * inputScale.rgb;
+                result = face.Sample(own, input.t00).rgb * inputScale.rgb;
             }
             else if (shading.x < 1.5f)
             {
                 // sky_hdr_compressed_rgbs_ps2x.fxc, the PC branch verbatim: each tap rgb *= a, then a bilinear lerp.
-                float4 s00 = face.Sample(linearClamp, input.t00);
-                float4 s10 = face.Sample(linearClamp, input.t10);
-                float4 s01 = face.Sample(linearClamp, input.t01);
-                float4 s11 = face.Sample(linearClamp, input.t11);
+                float4 s00 = face.Sample(own, input.t00);
+                float4 s10 = face.Sample(own, input.t10);
+                float4 s01 = face.Sample(own, input.t01);
+                float4 s11 = face.Sample(own, input.t11);
                 float2 fracCoord = frac(input.inPixels);
 
                 s00.rgb *= s00.a;
@@ -160,7 +160,7 @@ public sealed unsafe class SkyboxRenderer : IDisposable
     private ComPtr<ID3D11InputLayout> _layout;
     private ComPtr<ID3D11Buffer> _vertices;
     private ComPtr<ID3D11Buffer> _camera;
-    private ComPtr<ID3D11SamplerState> _sampler;
+    private readonly TextureSamplers _samplers = new();
     private ComPtr<ID3D11DepthStencilState> _ignoreZ;
     private ComPtr<ID3D11RasterizerState> _noCull;
 
@@ -362,7 +362,6 @@ public sealed unsafe class SkyboxRenderer : IDisposable
         context.IASetVertexBuffers(0, 1, ref _vertices, in stride, in offset);
         context.VSSetShader(_vertexShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
         context.PSSetShader(_pixelShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
-        context.PSSetSamplers(0, 1, ref _sampler);
 
         // **`MATERIAL_VAR_IGNOREZ`, which the shader sets rather than the material** — no depth
         // test and no depth write, so the sky is behind everything by DRAW ORDER and the world
@@ -391,6 +390,11 @@ public sealed unsafe class SkyboxRenderer : IDisposable
             context.VSSetConstantBuffers(CameraSlot, 1, ref _camera);
             context.PSSetConstantBuffers(CameraSlot, 1, ref _camera);
             context.PSSetShaderResources(0, 1, ref bound);
+
+            // The face's own flags (B1003): the shipped ones clamp, and the RGBS shader's, which blends its own four taps, are nearest.
+            ComPtr<ID3D11SamplerState> own = _samplers.Of(device, TextureSamplers.TagOf(bound));
+
+            context.PSSetSamplers(0, 1, ref own);
             SubmitCounters.Draw(); context.Draw(SkyboxGeometry.CornersPerFace, (uint)(face * SkyboxGeometry.CornersPerFace));
         }
     }
@@ -400,7 +404,7 @@ public sealed unsafe class SkyboxRenderer : IDisposable
     {
         _vertices.Dispose();
         _camera.Dispose();
-        _sampler.Dispose();
+        _samplers.Dispose();
         _ignoreZ.Dispose();
         _noCull.Dispose();
         _layout.Dispose();
@@ -448,14 +452,10 @@ public sealed unsafe class SkyboxRenderer : IDisposable
         return bytecode;
     }
 
-    /// <summary>Creates the vertex buffer, sampler and depth state on first use.</summary>
+    /// <summary>Creates the vertex buffer and depth state on first use.</summary>
     /// <remarks>
     /// **The box never changes size, so the vertex buffer never grows** — unlike the line
     /// renderer's, which is why this has no capacity to track. Thirty-six corners, always.
-    ///
-    /// **CLAMP rather than wrap, which is the whole reason the sampler is here.** A sky face
-    /// samples right to its own edge, and a wrapping sampler bleeds the opposite edge across the
-    /// seam — a bright line along every join, brightest where the sky is brightest.
     /// </remarks>
     private void EnsureBuffers(ComPtr<ID3D11Device> device)
     {
@@ -474,24 +474,6 @@ public sealed unsafe class SkyboxRenderer : IDisposable
                 in description, ref Unsafe.NullRef<SubresourceData>(), ref buffer));
 
             _vertices = buffer;
-        }
-
-        if (_sampler.Handle is null)
-        {
-            SamplerDesc sampler = new()
-            {
-                Filter = Filter.MinMagMipLinear,
-                AddressU = TextureAddressMode.Clamp,
-                AddressV = TextureAddressMode.Clamp,
-                AddressW = TextureAddressMode.Clamp,
-                ComparisonFunc = ComparisonFunc.Never,
-                MaxLOD = float.MaxValue,
-            };
-
-            ComPtr<ID3D11SamplerState> state = default;
-            SilkMarshal.ThrowHResult(device.CreateSamplerState(in sampler, ref state));
-
-            _sampler = state;
         }
 
         if (_ignoreZ.Handle is null)
