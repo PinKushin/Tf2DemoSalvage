@@ -697,7 +697,8 @@ public sealed class DemoPlayback : IDisposable
     /// <summary>
     /// Whether a jump to <paramref name="tick"/> would wait on the walk now (D284): what <see cref="AdvanceTo(double, bool)"/> answers
     /// false for, asked without running or restoring anything. The seek path holds the frame drawn while it is true, as
-    /// TF2's skip freezes the screen (D292).
+    /// TF2's skip freezes the screen (D292). The answer is kept: the walk runs at normal priority up to a tick last
+    /// answered true for (<see cref="WalkPriority"/>), and a jump that does not wait takes its place.
     /// </summary>
     /// <param name="tick">The jump's target.</param>
     /// <returns>Whether the jump would wait.</returns>
@@ -706,20 +707,16 @@ public sealed class DemoPlayback : IDisposable
         bool waits = double.IsFinite(tick) && !Holds(tick) &&
             PlanReplay(tick, (_, drawn) => drawn < tick, (_, drawn) => (drawn - tick) * Host.IntervalPerTick < SameFrameSeconds).Waits;
 
-        if (waits)
-        {
-            Volatile.Write(ref _awaited, tick);
-        }
-
+        Volatile.Write(ref _awaited, waits ? tick : double.NegativeInfinity);
         return waits;
     }
 
-    /// <summary>The tick a jump last waited on the walk for (<see cref="WaitsFor"/>).</summary>
+    /// <summary>The tick the last jump asked about waits on the walk for (<see cref="WaitsFor"/>); negative infinity when it does not wait.</summary>
     private double _awaited = double.NegativeInfinity;
 
     /// <summary>
     /// The walk's priority now: below normal, but normal until it passes a tick a jump waits for (B1000). TF2's skip is read
-    /// on the main thread, and below normal any other program that keeps the processor busy holds the jump up without end.
+    /// on the main thread, and below normal the walk waits behind any program that keeps the processors busy.
     /// </summary>
     internal ThreadPriority WalkPriority =>
         _walked.Drawn < Volatile.Read(ref _awaited) ? ThreadPriority.Normal : ThreadPriority.BelowNormal;

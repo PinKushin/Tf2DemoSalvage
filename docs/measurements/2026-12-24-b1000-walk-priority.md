@@ -48,4 +48,9 @@ One run of each, `fa4d2c402` first, then `7d4c2ff4c`. Times are from the viewers
 **The jump lands in 127 s and not 317 s with the walk at normal priority while it waits**, one run of each, beside another busy viewer.
 
 **The control that the first run must fail as CI's did was not met**: it landed, 61 s under the limit, so this machine's condition is lighter than the
-runner's, and "never lands" was not reproduced. Whether the fix is enough on the runner is for a CI run to say.
+runner's, and "never lands" was not reproduced.
+
+**From the landing to the end of the run is 42 s on the first and 96 s on the second** (whole run less landing), and why was not measured. In both the
+walk is below normal again by then, with more of the demo left for it on the second.
+
+Whether the fix is enough on the runner is for a CI run to say.

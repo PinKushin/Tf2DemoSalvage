@@ -480,6 +480,73 @@ public sealed class DemoPlaybackConformanceTests
         sought.WalkPriority.ShouldBe(ThreadPriority.BelowNormal, "it has passed what the jump waited for");
     }
 
+    /// <summary>B1000: a waiting jump that another takes the place of leaves the walk below normal, short of its target.</summary>
+    [Test]
+    public void WaitsFor_AJumpThatDoesNotWaitAfterOneThatDid_LetsTheWalkGoBelowNormalAgain()
+    {
+        byte[] demo = Demo(2);
+        using DemoPlayback sought = Playback(demo, snapshotSeconds: 0);
+        Opening(sought, new Random(2));
+        sought.WalkFrame().ShouldBeTrue();
+        int target = (sought.Host.PlaybackTick + LastTick(demo)) / 2;
+        sought.WaitsFor(target).ShouldBeTrue();
+        sought.WalkPriority.ShouldBe(ThreadPriority.Normal, "the control: the first jump waits on it");
+
+        sought.WaitsFor(sought.Host.DrawnTick + 1).ShouldBeFalse();
+
+        sought.WalkPriority.ShouldBe(ThreadPriority.BelowNormal);
+    }
+
+    /// <summary>
+    /// B1000: the walk's own thread takes <see cref="DemoPlayback.WalkPriority"/>, before its first frame and as it changes.
+    /// Its priority is read as it reads each of the demo's commands. Windows only: elsewhere .NET keeps no thread priority.
+    /// </summary>
+    [Test]
+    [Platform("Win")]
+    public async Task WalkAhead_WhileAJumpWaitsOnIt_RunsAtNormalPriorityUntilItPassesTheTarget()
+    {
+        byte[] demo = Demo(2);
+        int playing = Environment.CurrentManagedThreadId;
+        using ManualResetEventSlim started = new();
+        using ManualResetEventSlim asked = new();
+        List<ThreadPriority> walked = [];
+
+        IEnumerable<DemoCommand> Watched()
+        {
+            foreach (DemoCommand command in SyntheticDemo.Synced(demo))
+            {
+                if (Environment.CurrentManagedThreadId != playing)
+                {
+                    walked.Add(Thread.CurrentThread.Priority);
+                    started.Set();
+                    asked.Wait();
+                }
+
+                yield return command;
+            }
+        }
+
+        using DemoPlayback sought = new(
+            Watched(),
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(),
+            _ => new ClientEntityList(_ => false, SweptTrack.Facts.FactsOf),
+            snapshotSeconds: 0);
+        Opening(sought, new Random(2));
+        Task walk = sought.WalkAhead();
+        started.Wait();
+        int target = (sought.Host.PlaybackTick + LastTick(demo)) / 2;
+        bool waits = sought.WaitsFor(target);
+        asked.Set();
+        waits.ShouldBeTrue("the control: a jump waits on it");
+
+        await walk.ConfigureAwait(false);
+
+        walked[0].ShouldBe(ThreadPriority.BelowNormal, "no jump waited when it started");
+        walked.ShouldContain(ThreadPriority.Normal, "a jump waited on it");
+        walked[^1].ShouldBe(ThreadPriority.BelowNormal, "it passed the target");
+    }
+
     /// <summary>
     /// D284: a jump before any frame is played lands from the walk too, after one frame of the playback's own: the
     /// opening frame, which a landing at frame 0 would share with the start snapshot.

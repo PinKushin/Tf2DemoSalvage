@@ -50757,6 +50757,12 @@ each; the runner's own failure was not reproduced here (`docs/measurements/2026-
 
 Two Linux tests of B998's scope failed in the same run: the fixture made its folder in one case and asked for it in another.
 
+**A third Linux failure, in run 51585090713**: `Seek_AChatLineInsideTheWindow_IsDrawnAtThePlaythroughsFadeStage(False,True)` found a fresh chat line where
+the playthrough fades it, having passed there before. *Cause*: the chat faded on `VguiRichText.HudClock`, one static for the process, and the tests run on
+every core, so another test's HUD moved it. *Fix*: each HUD keeps its own (`HudViewport.CurrentTime`), held by
+`Frame_AnotherHudThinkingAtAnotherTime_LeavesThisChatsClock`, which before it read 0.33 s for a HUD standing at 15 s. The viewer has one HUD, so nothing
+it draws changes.
+
 ## B998 — a sniper's scope is not drawn (2026-12-23) — FIXED (branch `fix/b998-sniper-scope`)
 
 *Read*: `CHudScope` and `CHudScopeCharge` (`tf_hud_scope.cpp`), `CProxySniperRifleCharge` (`tf_weapon_sniperrifle.cpp:1317-1373`),
