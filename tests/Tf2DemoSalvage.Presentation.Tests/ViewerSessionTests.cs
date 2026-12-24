@@ -4230,6 +4230,57 @@ public sealed class ViewerSessionTests
         host.Sleeps.ShouldBe(slept);
     }
 
+    /// <summary>
+    /// **A held picture is not drawn over and over while its seek waits on the walk** (B1000): at a tenth of a second a frame
+    /// the picture stands four frames and is drawn on the fifth, each standing frame giving the processor away once. The
+    /// frame the walk arrives on is drawn. The controls: a frame before the seek draws, and the seek is held by a walk that
+    /// moves only when stepped here.
+    /// </summary>
+    [Test]
+    public async Task Idle_WhileASeekWaitsOnTheWalk_DrawsTwiceASecondAndSleepsBetween()
+    {
+        using Rig rig = Build(new ViewerSettings { FrameRateLimit = 0 }, frameSeconds: 0.1);
+        string demo = await WriteScoutDemo("still", 1200).ConfigureAwait(false);
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Session.Presenter.FinishSkip();
+        rig.Session.RenderFrame().ShouldBeTrue("the control: drawn with no seek under way");
+
+        byte[] bytes = await File.ReadAllBytesAsync(demo).ConfigureAwait(false);
+        using Core.Scene.DemoPlayback walked = new(
+            Core.Tests.SyntheticDemo.Synced(bytes), Core.Tests.SyntheticDemo.DefaultProtocol, new Core.Net.ClientInterp(), _ => new Core.Scene.ClientEntityList(_ => false), 0);
+        int jumps = 0;
+        DemoMoments moments = Hosted.On(bytes, walked);
+        moments.Jumps = () => jumps;
+        rig.Session.Presenter.Moments.Source = moments;
+        walked.WalkFrame().ShouldBeTrue("the control: the walk is under way");
+        jumps = 1;
+
+        // The seek's pre-roll starts the HUD's reach before it, 800 ticks: past what the walk has read.
+        rig.Transport.Scrub(1150);
+        rig.Session.Presenter.Holding.ShouldBeTrue("the control: held");
+
+        FakeIdleHost host = new();
+
+        for (int pass = 0; pass < 9; pass++)
+        {
+            host.Queue.Enqueue(null);
+        }
+
+        host.Queue.Enqueue(0x0200);
+
+        rig.Session.Idle(host);
+
+        host.Sleeps.ShouldBe([1, 1, 1, 1, 1, 1, 1, 1], "ten frames, of which the fifth and the tenth were drawn");
+
+        for (int frame = 0; frame < 2000 && rig.Session.Presenter.Effects.AwaitsWalk; frame++)
+        {
+            rig.Session.RenderFrame();
+            walked.WalkFrame().ShouldBeTrue("the walk reaches the seek before dem_stop");
+        }
+
+        rig.Session.RenderFrame().ShouldBeTrue("the walk is there: the frame is drawn");
+    }
+
     /// <summary>The close path: a load that fails during a walk leaves nothing skipping, or every frame after it would wait for the landing.</summary>
     [Test]
     public async Task LoadDemo_AFailureDuringASkip_LeavesNothingSkipping()

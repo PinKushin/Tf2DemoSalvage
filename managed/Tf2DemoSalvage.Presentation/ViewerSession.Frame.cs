@@ -178,7 +178,7 @@ public sealed partial class ViewerSession
     /// <summary>This frame's VGUI: the client's HUD, then the tools panel and `CFPSPanel` on it above.</summary>
     /// <returns>The draw list.</returns>
     /// <remarks>What is built, and in which order, is the presenter's (D214); this is what a window knows of it.</remarks>
-    public FrameOverlay BuildOverlay() => _presenter.BuildOverlay();
+    public FrameOverlay BuildOverlay() => _pictureStands ? default : _presenter.BuildOverlay();
 
     /// <summary>Writes the frame rate to the log once a second.</summary>
     private readonly FrameRateLog _frameRateLog = new();
@@ -573,6 +573,14 @@ public sealed partial class ViewerSession
         FramePhases phases = FrameSequence.Run(this);
         long sequenceEnded = Stopwatch.GetTimestamp();
 
+        if (_pictureStands)
+        {
+            _wasOnScreen = false;
+            _lastSequenceEnded = sequenceEnded;
+
+            return false;
+        }
+
         // The render thread's drawing time since the last frame, carried from the queue (B581); zero in mode 0, whose draw
         // is timed as the `draw` phase itself.
         long rendered = _ownedDevice?.Queue.TakeRenderTicks() ?? 0;
@@ -902,10 +910,42 @@ public sealed partial class ViewerSession
 
         FlyCamera();
 
+        // Flown or looked round since the draw, the view is a new one: every upload makes its own.
+        _stoodSeconds += _clock.LastFrameSeconds;
+        _pictureStands = _presenter.Effects.AwaitsWalk
+            && ReferenceEquals(_presenter.LastViewing, _drawnView)
+            && _stoodSeconds < StandingPictureSeconds;
+
+        if (_pictureStands)
+        {
+            return;
+        }
+
         UploadCamera(Stopwatch.GetTimestamp() - flyAt);
 
         _cameraPlacedAtTick = _shownTick;
     }
+
+    /// <summary>Whether this frame leaves the picture on the screen: a seek waits on the walk and the camera has not moved (B1000).</summary>
+    /// <remarks>
+    /// TF2's skip draws nothing until it lands (D292), and drawing the held picture again only takes the processor from the
+    /// walk being waited for: a machine with no video card draws on every core it has. The rest of the frame runs on, so the
+    /// console, the sound and the keys keep their pace.
+    /// </remarks>
+    private bool _pictureStands;
+
+    /// <summary>The camera of the picture on the screen.</summary>
+    private Scene.FreeCamera? _drawnView;
+
+    /// <summary>Seconds since the picture on the screen was drawn.</summary>
+    private double _stoodSeconds;
+
+    /// <summary>How long a picture stands before it is drawn again, for what changes with no word to this frame.</summary>
+    /// <remarks>
+    /// Ours, not the engine's: a window resized, the scoreboard key and a menu's setting all show within this while a seek
+    /// waits. TF2 draws none of them until its skip lands.
+    /// </remarks>
+    private const double StandingPictureSeconds = 0.5;
 
     /// <summary>The tick shown when this frame's camera was placed, carried to the draw (B431).</summary>
     private double _cameraPlacedAtTick;
@@ -938,6 +978,11 @@ public sealed partial class ViewerSession
     /// </remarks>
     public void ProjectWorld()
     {
+        if (_pictureStands)
+        {
+            return;
+        }
+
         // **The pose, here and not in `Simulate`** (B255). The engine's order is `SetUpView`, then
         // `BuildWorldLists`, then `BuildRenderablesList` — which is where `SetupBones` becomes
         // reachable — so posing belongs after the view exists and beside the world lists, not before
@@ -980,6 +1025,14 @@ public sealed partial class ViewerSession
     /// <param name="overlay">The VGUI built for this frame.</param>
     public void Draw(FrameOverlay overlay)
     {
+        if (_pictureStands)
+        {
+            return;
+        }
+
+        _drawnView = _presenter.LastViewing;
+        _stoodSeconds = 0d;
+
         // **B431's output-level check.** The tick CARRIED from the camera placement, never re-read:
         // the UI suite asserts this names the opening tick.
         if (_reportFirstDrawAfterOpening)

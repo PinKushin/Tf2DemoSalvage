@@ -18,15 +18,6 @@ public sealed class FramePacerTests
         // one call after each reply. Rendering a slow frame between them timed CI's FindFirst out.
         FramePacer.AwaitsTraffic(0x0400, automation: true).ShouldBeTrue();
 
-    /// <summary>A seek waiting on the walk draws at 2 a second, but answers a key or the mouse at once (B1000).</summary>
-    [TestCase(false, 0u, 300)]
-    [TestCase(true, 0u, 2)]
-    [TestCase(true, 0x000Fu, 2, Description = "WM_PAINT: the transport bar's own, after every frame")]
-    [TestCase(true, 0x0100u, 300, Description = "WM_KEYDOWN")]
-    [TestCase(true, 0x0200u, 300, Description = "WM_MOUSEMOVE")]
-    public void Limit_WhileASeekWaits_IsTwoASecondUnlessInputCame(bool seekWaits, uint endedBy, int limit) =>
-        FramePacer.Limit(300, seekWaits, endedBy).ShouldBe(limit);
-
     [Test]
     public void AwaitsTraffic_AfterInputOrNothing_DoesNotWait()
     {

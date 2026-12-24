@@ -82,9 +82,6 @@ public sealed partial class ViewerSession
             return;
         }
 
-        // Whether a frame has been drawn since the message that ended the last burst.
-        bool answered = false;
-
         do
         {
             // **`engine_no_focus_sleep`, before the frame decision rather than inside the wait**
@@ -103,12 +100,12 @@ public sealed partial class ViewerSession
                 host.Sleep(idle);
             }
 
-            int limit = FramePacer.Limit(_settingsOwner.FrameRateLimit, _presenter.Effects.AwaitsWalk, answered ? 0 : _idleEndedBy);
+            // While a seek waits on the walk its frames mostly leave the picture standing (`_pictureStands`), and this thread
+            // gives the processor away between them rather than spinning to the next one (B1000).
+            bool awaitsWalk = _presenter.Effects.AwaitsWalk;
 
-            if (_clock.IsDue(limit))
+            if (_clock.IsDue(_settingsOwner.FrameRateLimit))
             {
-                answered = true;
-
                 // **Counted only when something was drawn.** RenderFrame declines during a map
                 // read, and counting those turned the per-second report into a measurement of how
                 // fast an empty loop spins — 186 "frames a second" with every duration at zero.
@@ -124,10 +121,18 @@ public sealed partial class ViewerSession
                             // Windows message id, named by the window that received it.
                             MessageName(_idleEndedBy)));
                 }
+                else if (awaitsWalk)
+                {
+                    host.Sleep(1);
+                }
+            }
+            else if (awaitsWalk)
+            {
+                host.Sleep(1);
             }
             else
             {
-                WaitForTheNextFrame(host, limit);
+                WaitForTheNextFrame(host);
             }
 
             // The id of whatever ended this burst, kept for the per-second report. See B148: the
@@ -209,12 +214,12 @@ public sealed partial class ViewerSession
     /// This is a wait on a CLOCK, which is the one thing a frame limiter can legitimately do:
     /// there is no condition to synchronise on, because the condition is the passage of time.
     /// </remarks>
-    private void WaitForTheNextFrame(IIdleHost host, int limit)
+    private void WaitForTheNextFrame(IIdleHost host)
     {
         // **`FramePacer` decides, this acts** (B208). The threading primitive stays beside the
         // message pump; the policy — including the granularity threshold — is testable without any
         // test ever sleeping.
-        switch (_clock.WaitFor(limit))
+        switch (_clock.WaitFor(_settingsOwner.FrameRateLimit))
         {
             case FrameWait.Sleep:
                 host.Sleep(1);
