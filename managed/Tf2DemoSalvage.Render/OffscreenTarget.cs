@@ -438,9 +438,21 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     internal bool DrawSky(MapAssets assets, FreeCamera camera, float linearLightScale = 1f)
     {
         ArgumentNullException.ThrowIfNull(assets);
+
+        return DrawSky(assets.SkyFaces, camera, linearLightScale);
+    }
+
+    /// <summary><see cref="DrawSky(MapAssets, FreeCamera, float)"/> over six faces of the caller's.</summary>
+    /// <param name="faces">The faces, in the sky's order.</param>
+    /// <param name="camera">The view.</param>
+    /// <param name="linearLightScale"><c>LINEAR_LIGHT_SCALE</c>.</param>
+    /// <returns>False when there are not six.</returns>
+    internal bool DrawSky(IReadOnlyList<MapTexture?> faces, FreeCamera camera, float linearLightScale = 1f)
+    {
+        ArgumentNullException.ThrowIfNull(faces);
         ArgumentNullException.ThrowIfNull(camera);
 
-        if (assets.SkyFaces.Count != SkyboxGeometry.Faces)
+        if (faces.Count != SkyboxGeometry.Faces)
         {
             return false;
         }
@@ -448,7 +460,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         using SkyboxRenderer sky = SkyboxRenderer.Create(_device);
         List<ComPtr<ID3D11ShaderResourceView>> held = [];
 
-        sky.UploadFaces(_device, _context, assets.SkyFaces, held);
+        sky.UploadFaces(_device, _context, faces, held);
 
         Viewport viewport = PixelCentre.Scene(0f, 0f, _width, _height);
 

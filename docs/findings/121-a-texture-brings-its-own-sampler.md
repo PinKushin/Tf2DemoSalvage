@@ -13,8 +13,8 @@ Source has no sampler states in its shaders. Each time a texture is bound, `CTex
 - **Filter** (`0x18003ee10`), the first that holds: `POINTSAMPLE` is nearest; `NOMIP` is linear on the top level; everything else is
   anisotropic at 16 when `mat_forceaniso` is above 1, whatever `TRILINEAR` and `ANISOTROPIC` say.
 
-A material cannot override it, and neither can a shader. One table serves the world, sprites, reflection cubes, the blob shadow and
-the HUD. A glyph page is made in code, with flags `0x40b0d` (`vguimatsurface.dll` `0x180005630`): nearest, clamped, no mips.
+That function reads the texture alone, no material and no shader. One table serves the world, sprites, reflection cubes, the blob
+shadow, the sky, the war paint compositor and the HUD. A glyph page is made in code, with flags `0x40b0d` (`vguimatsurface.dll` `0x180005630`): nearest, clamped, no mips.
 
 ## What was believed
 

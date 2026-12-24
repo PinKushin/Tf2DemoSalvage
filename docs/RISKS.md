@@ -50721,7 +50721,7 @@ The decals on brush entities are drawn after the opaque models, and since B734 t
 that binds its own shaders, vertex layout and buffers. `WorldRenderer.DrawEntityDecals` bound none, so in a frame with a rope or an opaque sprite in it a hole
 was drawn by the sprites' shader, which takes the corner's normal for its color. beta.71 has it. Found by a reviewer of B1003.
 
-*Fix*: `DrawEntityDecals` binds the world's pipeline first, as every other pass of that renderer does.
+*Fix*: `DrawEntityDecals` binds the world's pipeline first. (`DrawModelDecals` binds none and needs none: the model it decorates is drawn just before it.)
 `DrawEntityDecals_AfterAnOpaqueSprite_StillDrawsTheDecal` draws one offscreen after a sprite: black before, the decal's own green after. *Not looked at* in a demo.
 
 ## B1005 — a spy who dies disguised leaves a corpse in his disguise's gear, where TF2 dresses it in none (2026-12-24) — OPEN
@@ -50751,7 +50751,10 @@ A glyph page is made with flags `0x40b0d` (`__font_page_%d`, `vguimatsurface.dll
 
 *Fix*: `TextureSamplers` is that rule, for the world, the sprites, trails and cables, and the HUD. The world's shader has a sampler register for each texture that
 comes from a file, reflection cubes included, chosen as the texture is bound (`WorldRenderer.BindTexture`, `SamplerOf`); Direct3D 11 has sixteen, so the refract,
-eye and teeth shaders, which never run together, share the last two. The blob shadow's texture takes the shadow register for its own draw. So a `NOMIP` texture is
+eye and teeth shaders, which never run together, share the last two. The blob shadow's texture takes the shadow register for its own draw. The sky's faces and
+the war paint compositor's sources had samplers of their own, clamped and repeating whatever the file said, and take the file's too (`DrawSky_AFace_IsReadByItsOwnFlags`,
+`Composite_ASourceReadPastItsEdge_IsWhatItsOwnFlagsSay`): of 1,186 pattern textures shipped 154 clamp or have a border, which a sticker needs to show once, and
+161 of 468 sky textures are nearest, 159 of them HDR ones, whose compressed kind's shader blends four taps itself (*exploratory count, 2026-12-24, no record kept*). So a `NOMIP` texture is
 no longer read anisotropically, a sprite sheet with mips now is, and a light warp whose file does not clamp repeats.
 
 *Looked at*, `cp_process_f12`: the HUD's crosses, portraits and panel borders are sharp, as TF2's are, where a smaller mip level blurred them; the world differs

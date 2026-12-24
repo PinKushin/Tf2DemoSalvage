@@ -182,6 +182,41 @@ public sealed class TextureSamplersRenderTests
         HasOnlyItsTwoColours(target).ShouldBe(nearest);
     }
 
+    /// <summary>A sky face too: 161 of the shipped ones say `POINTSAMPLE` (*exploratory count*), whose shader blends its own taps.</summary>
+    [TestCase(Clamps, false)]
+    [TestCase(Clamps | 1u, true)]
+    public void DrawSky_AFace_IsReadByItsOwnFlags(uint flags, bool nearest)
+    {
+        using OffscreenTarget target = Target();
+        MapTexture? face = Halves(flags, down: false);
+
+        target.DrawSky(
+            [face, face, face, face, face, face], new FreeCamera { Origin = (0f, 0f, 0f), Angles = (0f, 0f, 0f), Aspect = 1f }).ShouldBeTrue();
+
+        HasOnlyItsTwoColours(target).ShouldBe(nearest);
+    }
+
+    /// <summary>The world's own surfaces, drawn by another path than a model's.</summary>
+    [TestCase(0u, true)]
+    [TestCase(Clamps, false)]
+    public void DrawWorld_ASurfaceReadPastItsEdge_RepeatsUnlessItsOwnFlagsClampIt(uint flags, bool repeats)
+    {
+        using OffscreenTarget target = Target();
+        MapAssets assets = MapAssets.ForMaterials([Halves(flags, down: false)], ["UnlitGeneric"]);
+
+        WorldVertex Corner(float x, float y) => new(x, y, 0f, 1.5f + (x / 20f), 0.5f, 0f, 0f, 1f);
+
+        WorldVertex[] face = [Corner(-10f, -10f), Corner(10f, 10f), Corner(10f, -10f), Corner(-10f, -10f), Corner(-10f, 10f), Corner(10f, 10f)];
+
+        target.Clear(0.4f, 0.4f, 0.4f);
+        target.DrawWorld(face, [new WorldBatch(0, 0, face.Length)], [0.1f, 0f, 0f, 0f, 0f, 0.1f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0.5f, 1f], assets);
+
+        int read = target.PixelAt(Size / 4, Size / 2).Red;
+
+        target.PixelAt(Size * 3 / 4, Size / 2).Red.ShouldBeGreaterThan(200, "the light half, either way");
+        (read < 60).ShouldBe(repeats, $"read {read}");
+    }
+
     /// <summary>A glyph page's own flags (`vguimatsurface.dll` `0x180005630`): nearest, clamped, one level.</summary>
     [Test]
     public void Description_OfAGlyphPage_IsNearestAndClamped()
