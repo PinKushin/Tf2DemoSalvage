@@ -1173,7 +1173,8 @@ public sealed class ViewerPresenterTests
     {
         WriteMap();
 
-        // Once for both: a file just written can be held by a scanner, and a second write over it was refused.
+        // Once for both: a closed demo's walk still reads its file until its next frame (`DemoPlayback.Dispose`), so writing
+        // over it for the second was refused once in the gate.
         string demo = WriteDemo("launch");
 
         foreach ((string[] arguments, string expected) in (ValueTuple<string[], string>[])
