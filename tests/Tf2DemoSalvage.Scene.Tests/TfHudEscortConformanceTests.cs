@@ -207,13 +207,13 @@ public sealed class TfHudEscortConformanceTests
 
         (shown, reloaded, arrow.Visible).ShouldBe((true, false, shows));
 
-        // The blocked mark too, the parity it was said at unchanged.
-        viewport.Seeks = 2;
+        // The blocked mark too, the parity it was said at unchanged, by the same rule.
+        viewport.Seeks = settled ? 1 : 2;
         escort.InvalidateLayout(reloadScheme: true);
         VguiLayout.SolveTraverse(viewport, viewport.Context!);
         Frame(viewport, escort, 0.22f, blocked);
 
-        mark.Visible.ShouldBe(preRolls);
+        mark.Visible.ShouldBe(shows);
     }
 
     private static (HudViewport Viewport, TfHudEscort Escort) Track(System.Func<string, byte[]?>? read = null)

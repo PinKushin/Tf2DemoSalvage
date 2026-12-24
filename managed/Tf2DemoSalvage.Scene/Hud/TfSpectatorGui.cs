@@ -928,6 +928,13 @@ public sealed class TfSpectatorGui : VguiEditablePanel
 
         if (!needsLayout)
         {
+            int seek = HudViewport.Of(this)?.Seeks ?? 0;
+
+            foreach (TfPlayerPanel panel in _playerPanels)
+            {
+                panel.SettledSeek = seek;
+            }
+
             return;
         }
 
@@ -1093,9 +1100,16 @@ public class TfPlayerPanel : VguiEditablePanel
         _classImage = FindChildByName("classimage") as TfClassImage;
         Reset();
 
-        // The layout has put away what a look had shown: a bar made by a seek lays its panels out again as it sizes them.
-        _lookedAtSeek = 0;
+        // The layout has put away what a look had shown, and a bar made by a seek lays its panels out again as it sizes them:
+        // looked at afresh until the bar settles. Any later layout puts a mark away for good, as in TF2.
+        if (HudViewport.Of(this)?.Seeks != SettledSeek)
+        {
+            _lookedAtSeek = 0;
+        }
     }
+
+    /// <summary>The seek (<see cref="HudViewport.Seeks"/>) in which the bar that holds this panel last had nothing to lay out.</summary>
+    internal int SettledSeek { get; set; }
 
     /// <summary>`Reset` (:64).</summary>
     public virtual void Reset()
@@ -1108,8 +1122,8 @@ public class TfPlayerPanel : VguiEditablePanel
     }
 
     /// <summary>
-    /// Whether a panel's first look at anyone since a seek reset the HUD or its own layout, in the pre-roll, finds a player dead where one that
-    /// played there saw them die (D270, above Valve; B1015). A reset panel takes everyone for dead (:69), so it marks only a
+    /// Whether a panel's first look at anyone since a seek reset the HUD, in the pre-roll and its bar laid out, finds a player
+    /// dead where one that played there saw them die (D270, above Valve; B1015). A reset panel takes everyone for dead (:69), so it marks only a
     /// death it sees; the server names the class killed at the death and clears it at the spawn (tf_player.cpp:12631, :3912).
     /// Asked at every update that draws the portrait, and before any test that could skip it, since asking is the look: a panel
     /// handed another player later in the pre-roll marks nothing, as in TF2.

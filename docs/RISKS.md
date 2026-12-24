@@ -50730,7 +50730,7 @@ ticks, both have it. *Cause*, read: the panels mark a death only when they see i
 takes everyone for dead (tf_playerpanel.cpp:69), so one made in a seek's pre-roll never sees a death from before it. The spectator bar's gray portrait has the same rule.
 *Fix*: a pre-roll's first look at a dead player the server names a killed class for (`m_iPlayerClassWhenKilled`, set at the death and cleared at the spawn, tf_player.cpp:12631,
 :3912) counts as a death seen (`TfPlayerPanel.SawThemDie`; `Update_APlayerDeadBeforeASeeksPreRoll_IsMarkedOnce`, `Update_APlayerDeadBeforeASeeksPreRoll_IsGreyAsOneSeenToDie`). A bar lays its panels
-out again as it sizes them, which puts the flag away, so the look is taken again after a layout; the first fix missed that and only a picture showed it. *Observed* after
+out again as it sizes them, which puts the flag away, so the look is taken again after a layout until the bar has settled (a later one, a capture's on a king of the hill map, puts the flags away in TF2 too); the first fix missed that and only a picture showed it. *Observed* after
 both: that moment opened directly has the played one's flags. The gun's sway in the same pictures is at
 another point of its swing by each route: its phase is a sum since the view model was made, in TF2 too (B525), and is left so.
 

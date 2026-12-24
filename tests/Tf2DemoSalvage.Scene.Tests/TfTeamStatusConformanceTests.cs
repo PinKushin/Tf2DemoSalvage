@@ -45,8 +45,18 @@ public sealed class TfTeamStatusConformanceTests
         status.PlayerPanels.Count.ShouldBe(0);
 
         viewport.SetState(TwoPlayers(1.1f));
+        viewport.Seeks = 3;
         status.Tick();
         status.PlayerPanels.Count.ShouldBe(2);
+        status.PlayerPanels.ShouldAllBe(static panel => panel.SettledSeek == 0, "made on this tick, so still to be laid out");
+
+        // Two more: the first reads the panels' teams, which is a change to lay out.
+        SceneGameRules rules = new(false, 0, false) { Present = true };
+        viewport.SetState(TwoPlayers(1.3f) with { Rules = rules });
+        status.Tick();
+        viewport.SetState(TwoPlayers(1.5f) with { Rules = rules });
+        status.Tick();
+        status.PlayerPanels.ShouldAllBe(static panel => panel.SettledSeek == 3);
     }
 
     /// <summary>
@@ -86,6 +96,13 @@ public sealed class TfTeamStatusConformanceTests
         panel.ApplySchemeSettings(context);
         panel.Update(state);
         (panel.ClassImage.DrawColor == ((byte)9, (byte)9, (byte)9, (byte)255)).ShouldBe(!preRolls, "marked again");
+
+        // Once the bar has settled, a layout puts the flag away for good: a capture's, on a king of the hill map.
+        panel.SettledSeek = viewport.Seeks;
+        panel.ClassImage.DrawColor = (9, 9, 9, 255);
+        panel.ApplySchemeSettings(context);
+        panel.Update(state);
+        panel.ClassImage.DrawColor.ShouldBe(((byte)9, (byte)9, (byte)9, (byte)255), "settled");
     }
 
     private static HudState TwoPlayers(float realTime) =>
