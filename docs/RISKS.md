@@ -50719,7 +50719,7 @@ into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindow
 
 *Read*: `CreateBoneAttachmentsFromWearables` returns at once for a corpse with `m_bWasDisguised` whose player `ShouldDrawSpyAsDisguised()` is false of
 (`c_tf_player.cpp:10169-10175`), and a death clears every condition in the tick that makes the ragdoll (`tf_player.cpp:12759`, `:12764`). So the gear is copied
-only while the disguise lasts, a feigned death's, and to the enemy alone. `ClientReads.WornAtDeath` pairs the gear with the flag and has no such return. Found while
+only while the disguise lasts, a feigned death's (`CreateFeignDeathRagdoll` clears no condition, `tf_player.cpp:15795-15820`), and to the enemy alone. `ClientReads.WornAtDeath` pairs the gear with the flag and has no such return. Found while
 fixing B1002; not looked at in a picture, and not counted.
 
 ## B1004 — a corpse's hats lose their paint, war paint and class shape (2026-12-24) — OPEN

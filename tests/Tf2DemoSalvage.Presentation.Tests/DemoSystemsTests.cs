@@ -217,7 +217,7 @@ public sealed class DemoSystemsTests
 
         try
         {
-            File.WriteAllText(Path.Combine(folder, "scripts", "items", "items_game.txt"), """"items_game" { "items" { "1" { "name" "x" } } }"""");
+            File.WriteAllText(Path.Combine(folder, "scripts", "items", "items_game.txt"), """  "items_game" { "items" { "1" { "name" "x" } } }  """);
             using DemoPlayback playback = new(
                 SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => false), 0.25);
 

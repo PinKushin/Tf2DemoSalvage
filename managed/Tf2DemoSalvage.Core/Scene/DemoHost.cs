@@ -2230,16 +2230,18 @@ public sealed class DemoHost : IDisposable
             return null;
         }
 
+        // `CBaseHandle::Get`: a handle whose slot holds another serial names nothing (B770).
+        EntityState? weapon = received.Associated is { } handle && table.TryGet(handle.Entity, out EntityState? held) &&
+            held.SerialNumber == handle.Serial
+            ? held
+            : null;
         int classId = state.ClassId;
         ScenePropFacts facts = received.Facts with
         {
             ModelPath = entity.ModelPath ?? string.Empty,
             AttachedTo = attachedTo,
-            // `CBaseHandle::Get`: a handle whose slot holds another serial names nothing (B770).
-            WeaponAssociatedWith = received.Associated is { } handle && table.TryGet(handle.Entity, out EntityState? weapon) &&
-                weapon.SerialNumber == handle.Serial
-                ? handle
-                : null,
+            WeaponAssociatedWith = weapon is null ? null : received.Associated,
+            AssociatedItem = weapon is null ? null : (weapon.ItemDefinitionIndex(), ItemFields.EconWire(weapon)),
             Collision = entity.Collision,
             Received = received.Facts.ItemDefinitionIndex is null ? null : entity.ItemReceived,
             EffectsReceived = entity.EffectsReceived,

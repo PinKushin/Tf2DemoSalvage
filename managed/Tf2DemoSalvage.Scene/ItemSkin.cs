@@ -33,17 +33,15 @@ public sealed class ItemSkin(WeaponModels weapons)
 
     /// <summary>The skin a prop is drawn with.</summary>
     /// <param name="prop">The prop.</param>
-    /// <param name="props">The moment's props, for the weapon a wearable is associated with.</param>
     /// <param name="players">The moment's players, for its owner.</param>
     /// <returns>A skin family. A model without it draws its first.</returns>
     /// <remarks>
     /// Anything but a weapon or a wearable keeps its own: a player, a corpse's gear (<see cref="Corpse"/>) and a view model
     /// (<see cref="ViewModel"/>) were asked when they were made. So does an item whose owner this moment does not hold.
     /// </remarks>
-    public int Of(SceneProp prop, IReadOnlyList<SceneProp> props, IReadOnlyList<ScenePlayer> players)
+    public int Of(SceneProp prop, IReadOnlyList<ScenePlayer> players)
     {
         ArgumentNullException.ThrowIfNull(prop);
-        ArgumentNullException.ThrowIfNull(props);
         ArgumentNullException.ThrowIfNull(players);
 
         if (prop.FirstPerson || (prop.WeaponState is null && !prop.TfWearable))
@@ -65,7 +63,7 @@ public sealed class ItemSkin(WeaponModels weapons)
         // "We only show disguise weapon to the enemy team when owner is disguised", in both.
         int team = (Disguise.IsDisguisedToUs(owner) ? owner.DisguiseTeam : owner.Team) ?? 0;
 
-        return prop.WeaponState is null ? Wearable(prop, props, owner, team) : Weapon(prop, owner, team);
+        return prop.WeaponState is null ? Wearable(prop, owner, team) : Weapon(prop, owner, team);
     }
 
     /// <summary>`CTFWeaponBase::GetSkin` (`tf_weaponbase.cpp:4882-4958`).</summary>
@@ -86,27 +84,16 @@ public sealed class ItemSkin(WeaponModels weapons)
     private static int BloodyKatana(int? team) => team == SceneTeams.Red ? 2 : 3;
 
     /// <summary>`CTFWearable::GetSkin` (`tf_item_wearable.cpp:627-674`), under its two classes that override it.</summary>
-    private int Wearable(SceneProp prop, IReadOnlyList<SceneProp> props, ScenePlayer owner, int team)
+    private int Wearable(SceneProp prop, ScenePlayer owner, int team)
     {
         if (ItemOf(prop, owner) is { } item && ByClass(prop.ClassName, item, owner.OwnAttributes) is { } own)
         {
             return own;
         }
 
-        // The weapon it is associated with, first.
-        if (prop.WeaponAssociatedWith is { } weapon)
-        {
-            for (int index = 0; index < props.Count; index++)
-            {
-                if (props[index] is { } held && held.EntityIndex == weapon.Entity
-                    && weapons.ItemSkin(held.ItemDefinitionIndex, held.Econ, team, viewModel: false) is { } skin)
-                {
-                    return skin;
-                }
-            }
-        }
-
-        return Worn(prop.ItemDefinitionIndex, prop.Econ, prop.TeamNumber ?? team);
+        // The weapon it is associated with, first; a team never sent is 0 (`econ_wearable.cpp:161`).
+        return (prop.AssociatedItem is { } weapon ? weapons.ItemSkin(weapon.DefinitionIndex, weapon.Econ, team, viewModel: false) : null)
+            ?? Worn(prop.ItemDefinitionIndex, prop.Econ, prop.TeamNumber ?? 0);
     }
 
     /// <summary>The two wearables that answer for themselves; null for any other, and for the base canteen.</summary>
@@ -139,16 +126,16 @@ public sealed class ItemSkin(WeaponModels weapons)
     public int Corpse(SceneWornItem worn, int corpseTeam)
     {
         int team = worn.WearerTeam ?? corpseTeam;
-        int own = worn.OwnTeam ?? team;
 
+        // Not held, so nothing it sent is known: its wearer's team, which the server gives it.
         if (worn.Item is not { } item)
         {
-            return Worn(worn.ItemDefinitionIndex, null, own);
+            return Worn(worn.ItemDefinitionIndex, null, team);
         }
 
         return ByClass(item.ClassName, item, worn.WearerAttributes)
             ?? (worn.AssociatedWeapon is { } weapon ? weapons.ItemSkin(weapon.DefinitionIndex, weapon.Wire, team, viewModel: false) : null)
-            ?? Worn(item.DefinitionIndex, item.Wire, own);
+            ?? Worn(item.DefinitionIndex, item.Wire, worn.OwnTeam ?? 0);
     }
 
     /// <summary>`CTFViewModel::GetSkin` (`tf_viewmodel.cpp:362-398`), a player's hands included.</summary>

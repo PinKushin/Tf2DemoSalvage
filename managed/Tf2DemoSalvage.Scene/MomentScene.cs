@@ -844,9 +844,8 @@ public sealed class MomentScene : IGameSystemPerFrame
         int halloweenScenario = info.HalloweenScenario;
 
         // **An item's skin is its class's `GetSkin()`, not the wire's** (B1002, a canteen's B523). Without the item schema
-        // nothing can say it, and the demo's own skin stands. **Over every prop of the moment and not the drawn ones**: a
-        // wearable asks its weapon through its handle (`tf_item_wearable.cpp:654`), holstered or not.
-        _models.Skin = Weapons.Skins is { } skins ? prop => skins.Of(prop, props, players) : null;
+        // nothing can say it, and the demo's own skin stands.
+        _models.Skin = Weapons.Skins is { } skins ? prop => skins.Of(prop, players) : null;
 
         _models.Cloak = prop => CloakOf(prop, players, recorder, serverTime, followed, motionCloak, halloweenScenario);
 

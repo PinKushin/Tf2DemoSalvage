@@ -248,12 +248,12 @@ public readonly record struct SceneWornItem(
     SceneItem? AssociatedWeapon = null)
 {
     /// <summary>
-    /// The team `CTFWearable::GetSkin` asked with (`tf_item_wearable.cpp:633-650`): the wearer's, or his disguise's to an
+    /// The team `CTFWearable::GetSkin` asked with (`tf_item_wearable.cpp:633-653`): the wearer's, or his disguise's to an
     /// enemy; null when no wearer was held.
     /// </summary>
     public int? WearerTeam { get; init; }
 
-    /// <summary>The wearable's own `GetTeamNumber()`, which `CEconWearable::GetSkin` asks with (`econ_wearable.cpp:161`); null when unsent.</summary>
+    /// <summary>The wearable's own `GetTeamNumber()`, which `CEconWearable::GetSkin` asks with (`econ_wearable.cpp:161`); null when unsent, which it reads as 0.</summary>
     public int? OwnTeam { get; init; }
 
     /// <summary>The wearer's own `m_AttributeList`, which a canteen's `set_weapon_mode` hook reads too; null for none.</summary>

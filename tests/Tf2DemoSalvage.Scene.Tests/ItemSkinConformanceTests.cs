@@ -44,7 +44,7 @@ public sealed class ItemSkinConformanceTests
     [TestCase(999, Blu, ExpectedResult = 1)]
     [TestCase(Plain, 0, ExpectedResult = 0)]
     public int Of_AWeapon_IsItsItemsSkinElseItsOwnersTeam(int item, int team) =>
-        Skins().Of(Weapon(item), [], [Player(team)]);
+        Skins().Of(Weapon(item), [Player(team)]);
 
     [Test]
     public void Of_AWeaponOfADisguisedEnemySpy_IsHisDisguiseTeams()
@@ -57,8 +57,8 @@ public sealed class ItemSkinConformanceTests
             IsEnemy = true,
         };
 
-        Skins().Of(Weapon(Golden), [], [spy]).ShouldBe(9);
-        Skins().Of(Weapon(Golden), [], [spy with { IsEnemy = false }]).ShouldBe(8, "his own team sees his own");
+        Skins().Of(Weapon(Golden), [spy]).ShouldBe(9);
+        Skins().Of(Weapon(Golden), [spy with { IsEnemy = false }]).ShouldBe(8, "his own team sees his own");
     }
 
     [TestCase(Red, true, ExpectedResult = 2)]
@@ -67,7 +67,6 @@ public sealed class ItemSkinConformanceTests
     public int Of_AKatana_IsBloodyBeforeItsItem(int team, bool bloody) =>
         Skins().Of(
             Weapon(Golden) with { ClassName = ItemSkin.KatanaClass },
-            [],
             [Player(team, Record(ItemSkin.KatanaClass, Golden) with { IsBloody = bloody, IsWeapon = true })]);
 
     [Test]
@@ -75,7 +74,7 @@ public sealed class ItemSkinConformanceTests
     {
         ItemSkin skins = Skins();
 
-        (skins.Of(Weapon(Golden) with { OwnedBy = null }, [], [Player(Blu)]), skins.Of(Weapon(Golden), [], [])).ShouldBe((0, Wire));
+        (skins.Of(Weapon(Golden) with { OwnedBy = null }, [Player(Blu)]), skins.Of(Weapon(Golden), [])).ShouldBe((0, Wire));
     }
 
     [Test]
@@ -83,8 +82,8 @@ public sealed class ItemSkinConformanceTests
     {
         ItemSkin skins = Skins();
 
-        skins.Of(Weapon(Golden) with { WeaponState = null }, [], [Player(Blu)]).ShouldBe(Wire, "no weapon and no wearable");
-        skins.Of(Weapon(Golden) with { FirstPerson = true }, [], [Player(Blu)]).ShouldBe(Wire, "asked as a view model");
+        skins.Of(Weapon(Golden) with { WeaponState = null }, [Player(Blu)]).ShouldBe(Wire, "no weapon and no wearable");
+        skins.Of(Weapon(Golden) with { FirstPerson = true },[Player(Blu)]).ShouldBe(Wire, "asked as a view model");
     }
 
     [Test]
@@ -92,15 +91,15 @@ public sealed class ItemSkinConformanceTests
     {
         ItemSkin skins = Skins();
         List<ScenePlayer> players = [Player(Blu)];
-        SceneProp gun = Weapon(Golden) with { EntityIndex = 40 };
 
-        skins.Of(Wearable(Plain) with { WeaponAssociatedWith = (40, 1), TeamNumber = Red }, [gun], players)
+        skins.Of(Wearable(Plain) with { AssociatedItem = (Golden, Styled(1)), TeamNumber = Red }, players)
             .ShouldBe(9, "the weapon's item, for the owner's team");
-        skins.Of(Wearable(Golden) with { WeaponAssociatedWith = (40, 1) }, [gun with { ItemDefinitionIndex = Plain }], players)
+        skins.Of(Wearable(Golden) with { AssociatedItem = (Plain, Styled(1)), TeamNumber = Blu }, players)
             .ShouldBe(9, "a weapon that says -1: its own item");
-        skins.Of(Wearable(Golden) with { TeamNumber = Red }, [], players).ShouldBe(8, "for its own team, not its owner's");
-        skins.Of(Wearable(Plain) with { TeamNumber = Red }, [], players).ShouldBe(0, "no item skin, red");
-        skins.Of(Wearable(Plain) with { TeamNumber = Blu }, [], [Player(Red)]).ShouldBe(1, "no item skin, blue");
+        skins.Of(Wearable(Golden) with { TeamNumber = Red }, players).ShouldBe(8, "for its own team, not its owner's");
+        skins.Of(Wearable(Plain) with { TeamNumber = Red }, players).ShouldBe(0, "no item skin, red");
+        skins.Of(Wearable(Plain) with { TeamNumber = Blu }, [Player(Red)]).ShouldBe(1, "no item skin, blue");
+        skins.Of(Wearable(Plain) with { TeamNumber = null }, [Player(Red)]).ShouldBe(1, "a team never sent is 0, which is not red");
     }
 
     /// <summary>A cosmetic canteen's skins are empty and filled; the base one, `set_weapon_mode` 1, is any wearable (B523).</summary>
@@ -111,7 +110,6 @@ public sealed class ItemSkinConformanceTests
     public int Of_ACanteen_IsEmptyOrFilledUnlessTheBaseOne(int item, int charges, int team) =>
         Skins().Of(
             Wearable(item) with { ClassName = ItemSkin.PowerupBottleClass, TeamNumber = team },
-            [],
             [Player(team, Record(ItemSkin.PowerupBottleClass, item) with { NumCharges = charges })]);
 
     /// <summary>`s_WearableStateInfos[ m_nState ].m_nSkinOffset` into its style's four families, whatever the team.</summary>
@@ -124,7 +122,6 @@ public sealed class ItemSkinConformanceTests
     public int Of_ACampaignBadge_IsItsStateWithinItsStyle(int state, int? style) =>
         Skins().Of(
             Wearable(Plain) with { ClassName = ItemSkin.CampaignItemClass },
-            [],
             [Player(Blu, Record(ItemSkin.CampaignItemClass, Plain, style) with { CampaignState = state })]);
 
     /// <summary>The hands and the weapon alike; blue's style names no view model skin, so its world one stands.</summary>
@@ -162,7 +159,7 @@ public sealed class ItemSkinConformanceTests
         {
             Worn =
             [
-                new SceneWornItem("models/golden.mdl", Golden, Item: golden),
+                new SceneWornItem("models/golden.mdl", Golden, Item: golden) { OwnTeam = Blu },
                 new SceneWornItem("models/plain.mdl", Plain, Item: Record("CTFWearable", Plain)),
                 new SceneWornItem("models/shell.mdl", Plain, Item: Record("CTFWearable", Plain), AssociatedWeapon: golden),
                 new SceneWornItem("models/canteen.mdl", Plain, Item: Record(ItemSkin.PowerupBottleClass, Plain)),

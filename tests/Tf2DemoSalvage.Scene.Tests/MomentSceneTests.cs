@@ -2654,20 +2654,25 @@ public sealed class MomentSceneTests
     }
 
     /// <remarks>
-    /// `CTFWearable::GetSkin` asks its weapon through the handle (B1002, `tf_item_wearable.cpp:654`), and a holstered weapon
-    /// is in no draw list.
+    /// `CTFWearable::GetSkin` asks its weapon through the handle (B1002, `tf_item_wearable.cpp:659`), and a holstered weapon
+    /// is in no list of props, so the wearable's prop brings the weapon's item itself.
     /// </remarks>
     [Test]
-    public void Build_AWearableOfAHolsteredWeapon_StillTakesThatWeaponsSkin()
+    public void Build_AWearableOfAWeaponInNoPropList_StillTakesThatWeaponsSkin()
     {
         EntityModelSet models = new();
         MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger()) { Weapons = ItemSkinConformanceTests.Weapons() };
-        SceneProp gun = ItemSkinConformanceTests.Weapon(ItemSkinConformanceTests.Golden) with { EntityIndex = 40, WeaponState = 1, BoneMerged = true, AttachedTo = 3 };
-        SceneProp shell = ItemSkinConformanceTests.Wearable(ItemSkinConformanceTests.Plain) with { WeaponAssociatedWith = (40, 0), BoneMerged = true, AttachedTo = 3 };
+        SceneProp gun = ItemSkinConformanceTests.Weapon(ItemSkinConformanceTests.Golden);
+        SceneProp shell = ItemSkinConformanceTests.Wearable(ItemSkinConformanceTests.Plain) with
+        {
+            WeaponAssociatedWith = (40, 0),
+            AssociatedItem = (gun.ItemDefinitionIndex, gun.Econ.ShouldNotBeNull()),
+            BoneMerged = true,
+            AttachedTo = 3,
+        };
 
-        scene.Build([Soldier(entity: 3)], [gun, shell], Info());
+        scene.Build([Soldier(entity: 3)], [shell], Info());
 
-        scene.Drawn.ShouldNotContain(static prop => prop.EntityIndex == 40, "the control: the weapon is holstered");
         models.Skin.ShouldNotBeNull()(shell).ShouldBe(8);
     }
 
