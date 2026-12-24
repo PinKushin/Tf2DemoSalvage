@@ -50749,6 +50749,14 @@ seek waits and what the camera is asked for is unchanged (`ViewerSession._pictur
 between frames. The two voice tests ignore themselves where the decoder is missing. The jump
 lands after 60 s, one run on this machine; what the rest of the wait is was not measured (`docs/measurements/2026-12-24-b1000-held-seek-redraw.md`).
 
+**That was not all of it**: the runner was killed at 420 s again (run 51574845473 on `fa4d2c402`). Its viewer logs show the playback viewer several times slower
+than the suite's shared one at the same steps, with the shared one still drawing on the software rasterizer beside it. The walk a jump waits on
+(`DemoPlayback.Walk`) ran below normal priority, so any busy program held a jump up. *Fix*: it runs at normal priority until it has passed the tick
+a jump waits for (`WaitsFor_AJumpPastTheWalksReach_…`). With a second viewer busy on the same two cores the jump landed after 127 s and not 317 s, one run
+each; the runner's own failure was not reproduced here (`docs/measurements/2026-12-24-b1000-walk-priority.md`).
+
+Two Linux tests of B998's scope failed in the same run: the fixture made its folder in one case and asked for it in another.
+
 ## B998 — a sniper's scope is not drawn (2026-12-23) — FIXED (branch `fix/b998-sniper-scope`)
 
 *Read*: `CHudScope` and `CHudScopeCharge` (`tf_hud_scope.cpp`), `CProxySniperRifleCharge` (`tf_weapon_sniperrifle.cpp:1317-1373`),

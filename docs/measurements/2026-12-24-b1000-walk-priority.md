@@ -31,4 +31,21 @@ The owner's machine, Windows 11.
 
 ## Result
 
+One run of each, `fa4d2c402` first, then `7d4c2ff4c`. Times are from the viewers' logs.
+
+| | `fa4d2c402`, walk below normal | `7d4c2ff4c`, walk normal while a jump waits |
+|---|---|---|
+| second viewer landed before the first started | yes | yes |
+| second viewer's processor time during the run | 380 s | 284 s |
+| the picture at the opening tick | 07:17:08 | 07:23:40 |
+| the walk's last snapshot before tick 19650 or so | 07:21:15, at 19289 | 07:24:51, at 19651 |
+| the jump landed on tick 20000 | 07:21:59 | 07:25:19 |
+| from the first viewer's start to landing | 317 s | 127 s |
+| whole run | 359 s | 223 s |
+
 ## Verdict
+
+**The jump lands in 127 s and not 317 s with the walk at normal priority while it waits**, one run of each, beside another busy viewer.
+
+**The control that the first run must fail as CI's did was not met**: it landed, 61 s under the limit, so this machine's condition is lighter than the
+runner's, and "never lands" was not reproduced. Whether the fix is enough on the runner is for a CI run to say.
