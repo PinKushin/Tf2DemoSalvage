@@ -249,6 +249,10 @@ public sealed class ParentedPropPlacementTests
                 nameof(SceneProp.EffectsReceived),
                 nameof(SceneProp.TeamNumber),
 
+                // **`GibItem`, the item a corpse's copy of a hat was given** (B1004), and that copy's `TeamNumber`:
+                // `RagdollProps`' worn items alone. Every other prop with an item carries it as `ItemDefinitionIndex` and `Econ`.
+                nameof(SceneProp.GibItem),
+
                 // **A weapon's extra-wearable handles** (B69 part 4): only `DemoHost` has the entity that networks
                 // `m_hExtraWearable`/`m_hExtraWearableViewModel`. A player's prop is no weapon; `ViewmodelScene`'s three are
                 // not the items `EconParticleItems` reads; null is "names none", which is what each of them is.
