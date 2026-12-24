@@ -345,8 +345,9 @@ public sealed class DemoHostCorpseConformanceTests
 
     /// <summary>
     /// **A corpse that <c>m_bWasDisguised</c> wears the disguise's hats only while the player is still drawn as it**
-    /// (`CreateBoneAttachmentsFromWearables`, `c_tf_player.cpp:10171-10175`): his death ends the disguise
-    /// (`tf_player.cpp:12764`), so he wears none, and none to his own team or to one he posed to as its own spy. His body is
+    /// (`CreateBoneAttachmentsFromWearables`, `c_tf_player.cpp:10171-10175`): none once the disguise is over,
+    /// none to his own team, and none to one he posed to as its own spy. The server says so of a feigned death alone
+    /// (`tf_player.cpp:15820`), under a teammate's disguise (`:15713`), which the cases here do not hold to. His body is
     /// `GetBody()`'s, the disguise's by the same test (`c_tf_player.cpp:10681-10692`, B1005).
     /// </summary>
     /// <param name="disguised">Whether he still is when the corpse is made, as in a feigned death.</param>

@@ -21,6 +21,8 @@ public sealed class CorpseGearConformanceTests
 {
     private const int Hat = 486;
 
+    private const int Wearer = 3;
+
     private const string HatModel = "models/hat.mdl";
 
     /// <summary>`GetTeam()->GetTeamNumber() == TF_TEAM_BLUE` of the gib's own `m_iTeamNum`, the ragdoll's (`:10238`).</summary>
@@ -41,11 +43,8 @@ public sealed class CorpseGearConformanceTests
 
         Drawn(living).MaterialOverride.ShouldBe("models/forced.vmt", "the control: the hat in life");
         Drawn(gib).MaterialOverride.ShouldBeNull();
-        Extras(living).ShouldBe(["models/extra.mdl"], "the control");
-        Extras(gib).ShouldBeEmpty();
-
-        static IReadOnlyList<string> Extras(SceneProp prop) =>
-            Weapons().AttachmentsFor(prop.ItemDefinitionIndex, SceneTeams.Red, festivized: false, AttachedModel.WorldModel);
+        DrawnAll(living with { OwnedBy = Wearer }).Count.ShouldBe(2, "the control: the hat and its extra");
+        DrawnAll(gib with { OwnedBy = Wearer }).Count.ShouldBe(1);
     }
 
     /// <summary>`SetBodygroup( 1, pRagdoll->GetClass() - 1 )` when `UsesPerClassBodygroups( GetTeamNumber() )` (`:10245-10249`).</summary>
@@ -76,7 +75,10 @@ public sealed class CorpseGearConformanceTests
     }
 
     /// <summary>The prop as the scene's own delegates draw it, stood on its own: the body it hangs on is not the subject.</summary>
-    private static ModelInstance Drawn(SceneProp prop)
+    private static ModelInstance Drawn(SceneProp prop) => DrawnAll(prop)[0];
+
+    /// <summary>With a red player for an owner to be, whose team chooses the extra models.</summary>
+    private static List<ModelInstance> DrawnAll(SceneProp prop)
     {
         PropModels.ModelFrames frames = WeaponModelsPaintKitsConformanceTests.Frames();
         EntityModelSet models = new() { Geometry = _ => frames };
@@ -84,11 +86,11 @@ public sealed class CorpseGearConformanceTests
         SceneProp alone = prop with { AttachedTo = null, BoneMerged = false };
         List<ModelInstance> instances = [];
 
-        scene.Build([], [], default);
-        models.Add([alone], _ => frames);
+        scene.Build([new ScenePlayer(Wearer, 0f, 0f, 0f, Team: SceneTeams.Red, Health: 125, PlayerClass: 5)], [], default);
+        models.Add([alone, alone with { ModelPath = "models/extra.mdl" }], _ => frames);
         models.Instances([alone], instances);
 
-        return instances[0];
+        return instances;
     }
 
     private static WeaponModels Weapons() => new(

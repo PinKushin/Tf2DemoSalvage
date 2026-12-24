@@ -351,8 +351,8 @@ internal static partial class ClientReads
         // The disguise's body only while he is drawn as it (`C_TFPlayer::GetBody`, `c_tf_player.cpp:10681-10692`).
         IReadOnlyList<SceneCarriedItem>? carried = CarriedAtDeath(walked, deadIndex, drawnAsDisguise, held);
 
-        // `if ( bDisguised && !ShouldDrawSpyAsDisguised() ) return;` (`:10171-10175`): a death ends the disguise in the tick it
-        // makes the corpse (`tf_player.cpp:12759`, `:12764`), so only a feigned one leaves its hats, and to the enemy alone (B1005).
+        // `if ( bDisguised && !ShouldDrawSpyAsDisguised() ) return;` (`:10171-10175`). Only a feigned death says the corpse was
+        // disguised (`tf_player.cpp:15820`), so only one of those leaves the disguise's hats, and to the enemy alone (B1005).
         IReadOnlyList<SceneWornItem>? worn = disguised && !drawnAsDisguise
             ? null
             : WornAtDeath(
