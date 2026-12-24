@@ -72,13 +72,13 @@ public sealed class MaterialFallbackConformanceTests
     }
 
     /// <remarks>
-    /// `TEXTUREFLAGS_CLAMPS` 4 and `CLAMPT` 8 (vtf.h:37-38), each its own way: a texture with neither repeats, as
-    /// hud/sniperscope_numbers does (B998). A base texture and a normal map come by different routes.
+    /// `TEXTUREFLAGS_CLAMPS` 4 and `CLAMPT` 8 (vtf.h:37-38), which choose the sampler (B998, B1003). A base texture and a
+    /// normal map come by different routes.
     /// </remarks>
     [Test]
-    public void ResolveVguiMaterial_ATexturesClampFlags_AreItsWrapsAcrossAndDown(
+    public void ResolveVguiMaterial_ATexturesFlags_ReachItsSlot(
         [Values(0u, 4u, 8u, 12u)] uint flags, [Values("\"UnlitGeneric\" { \"$basetexture\"", "\"Refract\" { \"$normalmap\"")] string material) =>
-        Resolve(material + " \"test/colour\" }", Vtf(flags)).ShouldNotBeNull().Wraps.ShouldBe(((flags & 4) == 0, (flags & 8) == 0));
+        Resolve(material + " \"test/colour\" }", Vtf(flags)).ShouldNotBeNull().Flags.ShouldBe(flags);
 
     /// <remarks>
     /// **A base texture that does not load is the error texture, with the material's own flags** (`FindTexture`): it is

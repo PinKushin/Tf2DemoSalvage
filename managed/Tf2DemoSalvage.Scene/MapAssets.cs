@@ -202,8 +202,11 @@ public readonly record struct MapTexture(
     /// <summary>Whether <c>IsTranslucent</c>, where it is so, comes of the material's own <c>$alpha</c> alone, which a model's draw writes over (B974).</summary>
     public bool IsOpaqueAtFullAlpha { get; init; }
 
-    /// <summary>Whether the texture repeats past its edges, across and down (<see cref="VtfTexture.Wraps"/>), which the HUD's draws follow (B998).</summary>
-    public (bool Across, bool Down) Wraps { get; init; }
+    /// <summary>
+    /// The VTF's flags word (<see cref="VtfTexture.Flags"/>), whose clamp, border, point and no-mip bits choose the sampler the
+    /// texture is read through (<c>CTexture::SetFilteringAndClampingMode</c>, B1003). 0, a texture no file states: it repeats.
+    /// </summary>
+    public uint Flags { get; init; }
 
     /// <summary>The render target <c>CTFRenderTargets</c> creates for monitors (`baseclientrendertargets.cpp:37-46`).</summary>
     public const string CameraTargetName = "_rt_Camera";
@@ -230,7 +233,7 @@ public readonly record struct MapTexture(
             IsTransparent: false,
             IsErrorTexture: decoded.IsError)
         {
-            Wraps = decoded.Wraps,
+            Flags = decoded.Flags,
         };
     }
 }
@@ -4970,7 +4973,7 @@ public sealed class MapAssets
                 IsErrorTexture: decoded.IsError,
                 IsSkinShader: material.UsesSkinShader)
             {
-                Wraps = decoded.Wraps,
+                Flags = decoded.Flags,
                 SecondColourFactor = material.SecondColourFactor,
                 SelfIllumFresnel = VertexLitGeneric() && material.HasSelfIllumFresnel ? material.SelfIllumFresnelMinMaxExp : null,
             };

@@ -356,7 +356,7 @@ internal sealed unsafe partial class WorldRenderer
                 {
                     if (light < count)
                     {
-                        float3 warped = 2.0f * lightWarp.Sample(clampSampler, float2(EyeCosine(input, light), 0.5f)).rgb;
+                        float3 warped = 2.0f * lightWarp.Sample(lightWarpSampler, float2(EyeCosine(input, light), 0.5f)).rgb;
                         vertexLight += EyeFalloff(input, light) * EyeLightColour(light) * warped;
                     }
                 }
@@ -382,14 +382,14 @@ internal sealed unsafe partial class WorldRenderer
             // Sphere and cornea coordinates, the parallax and the cornea's normal (:201-252).
             float2 corneaUv = float2(dot(eyeIrisU, float4(wpos, 1.0f)), dot(eyeIrisV, float4(wpos, 1.0f)));
             float2 sphereUv = corneaUv * 0.5f + 0.25f;
-            float4 corneaSample = eyeCornea.Sample(clampSampler, corneaUv);
+            float4 corneaSample = eyeCornea.Sample(firstOwnSampler, corneaUv);
             float irisOffset = corneaSample.b;
 
             float2 parallax = (tangentView.xy * irisOffset * eyeScalars2.w) / (1.0f - tangentView.z);
             parallax.x = -parallax.x;
 
             float2 irisUv = sphereUv - parallax;
-            float corneaNoise = albedoMap.Sample(clampSampler, sphereUv + parallax * 0.5f).a;
+            float corneaNoise = albedoMap.Sample(baseSampler, sphereUv + parallax * 0.5f).a;
 
             float3 corneaTangentNormal = float3(corneaSample.rg - 0.5f, 1.0f);
             corneaTangentNormal.xy *= eyeScalars.w;
@@ -405,7 +405,7 @@ internal sealed unsafe partial class WorldRenderer
             irisUv *= lerp(1.0f, centreToBorder, saturate(eyeScalars.x) * 2.5f - 1.25f);
             irisUv += 0.5f;
 
-            float4 irisColour = albedoMap.Sample(clampSampler, irisUv);
+            float4 irisColour = albedoMap.Sample(baseSampler, irisUv);
 
             // The iris's highlights per light, and its view-dependent ambient term (:324-377).
             float highlightMask = corneaSample.a;
@@ -441,7 +441,7 @@ internal sealed unsafe partial class WorldRenderer
             irisLighting += saturate(dot(irisTangentNormal, -tangentView)) * EyeAverageAmbient() * highlightMask * 0.5f;
 
             // The occlusion colours the light (:386-388).
-            float3 occlusion = eyeOcclusion.Sample(wrapSampler, input.uv).rgb;
+            float3 occlusion = eyeOcclusion.Sample(secondOwnSampler, input.uv).rgb;
             vertexLight *= lerp(eyeOcclusionColour.rgb, float3(1.0f, 1.0f, 1.0f), occlusion);
 
             // **No `ENV_MAP_SCALE`** (:395-396 — the scaled line is the commented one), and **read through sRGB**
@@ -476,8 +476,8 @@ internal sealed unsafe partial class WorldRenderer
         // draw rendered (linear: no sRGB read on its sampler) times the damping (B725 item 3).
         float4 PsEyes(EyeVsOut input) : SV_TARGET
         {
-            float4 baseSample = albedoMap.Sample(wrapSampler, input.uv);
-            float4 irisSample = eyeIris.Sample(clampSampler, input.irisUv);
+            float4 baseSample = albedoMap.Sample(baseSampler, input.uv);
+            float4 irisSample = eyeIris.Sample(firstOwnSampler, input.irisUv);
             float3 result = lerp(baseSample.rgb, irisSample.rgb, irisSample.a) * input.vertexLight;
             result += eyeGlint.Sample(clampSampler, input.glintUv).rgb * EyeGlintDamping();
 
@@ -491,8 +491,8 @@ internal sealed unsafe partial class WorldRenderer
         // (:69-71); `( specular · base.a + base.rgb · diffuse ) · darkening`, alpha 1 (:93, :100).
         float4 PsTeethBump(EyeVsOut input) : SV_TARGET
         {
-            float4 baseSample = albedoMap.Sample(wrapSampler, input.uv);
-            float4 normalTexel = teethBumpMap.Sample(wrapSampler, input.uv);
+            float4 baseSample = albedoMap.Sample(baseSampler, input.uv);
+            float4 normalTexel = teethBumpMap.Sample(secondOwnSampler, input.uv);
             float3 tangentNormal = 2.0f * normalTexel.xyz - 1.0f;
             float3 normal = normalize(tangentNormal.x * input.tangent + tangentNormal.y * input.binormal + tangentNormal.z * input.nrm);
 
@@ -531,7 +531,7 @@ internal sealed unsafe partial class WorldRenderer
         // **`teeth_ps2x.fxc:37-48`**: the base times the vertex's light.
         float4 PsTeeth(EyeVsOut input) : SV_TARGET
         {
-            float4 baseSample = albedoMap.Sample(wrapSampler, input.uv);
+            float4 baseSample = albedoMap.Sample(baseSampler, input.uv);
 
             return float4(ViewFog(baseSample.rgb * input.vertexLight, input.wpos, tintControl.z, tintControl.w), baseSample.a);
         }
@@ -740,10 +740,12 @@ internal sealed unsafe partial class WorldRenderer
         context.PSSetShader(pixel, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
         context.VSSetConstantBuffers(EyeConstantsSlot, 1, ref _eyeConstants);
         context.PSSetConstantBuffers(EyeConstantsSlot, 1, ref _eyeConstants);
-        context.PSSetShaderResources(EyeCorneaSlot, 1, ref eye.Cornea);
-        context.PSSetShaderResources(EyeOcclusionSlot, 1, ref eye.Occlusion);
-        context.PSSetShaderResources(EyeIrisSlot, 1, ref eye.Iris);
-        context.PSSetShaderResources(EyeBumpSlot, 1, ref eye.Bump);
+
+        // A material has only its own shader's (`MapAssets`' ResolveEye), so the samplers they share are asked for once.
+        BindTexture(context, EyeCorneaSlot, eye.Cornea);
+        BindTexture(context, EyeOcclusionSlot, eye.Occlusion);
+        BindTexture(context, EyeIrisSlot, eye.Iris);
+        BindTexture(context, EyeBumpSlot, eye.Bump);
         context.PSSetShaderResources(EyeGlintSlot, 1, ref glintTexture);
 
         return true;

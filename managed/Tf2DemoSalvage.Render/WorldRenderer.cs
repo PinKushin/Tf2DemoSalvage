@@ -577,6 +577,24 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         SamplerState wrapSampler : register(s0);
         SamplerState clampSampler: register(s1);
+
+        // **Each file's texture through the sampler its own flags chose** (B1003, `TextureSamplers`): one register a texture,
+        // since a draw's base may clamp where its detail repeats. `BindTexture` sets the pair, by `SamplerOf`.
+        SamplerState baseSampler : register(s4);
+        SamplerState blendSampler : register(s5);
+        SamplerState detailSampler : register(s6);
+        SamplerState bumpSampler : register(s7);
+        SamplerState selfIllumSampler : register(s8);
+        SamplerState phongExponentSampler : register(s9);
+        SamplerState blendModulationSampler : register(s10);
+        SamplerState bump2Sampler : register(s11);
+        SamplerState envmapMaskSampler : register(s12);
+        SamplerState lightWarpSampler : register(s13);
+
+        // Direct3D 11 has sixteen, so the shaders that read none of the others' share the last two: the refract's normal map
+        // and tint, EyeRefract's cornea and occlusion, Eyes' iris, Teeth's bump map.
+        SamplerState firstOwnSampler : register(s14);
+        SamplerState secondOwnSampler : register(s15);
         """ + DetailCombineShader.Source + """
 
         // **Bone matrices, which is Valve's own arrangement.** IMaterialSystem::LoadBoneMatrix
@@ -1020,7 +1038,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 : saturate(towards);
 
             float3 direct = warping
-                ? 2.0f * lightWarp.Sample(clampSampler, float2(falloff, 0.5f)).rgb
+                ? 2.0f * lightWarp.Sample(lightWarpSampler, float2(falloff, 0.5f)).rgb
                 : float3(falloff, falloff, falloff);
 
             return localLightColour[lamp].rgb * attenuation * direct;
@@ -1163,15 +1181,14 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         Texture2D refractNormalMap : register(t12);
         Texture2D refractFrameCopy : register(t13);
         Texture2D refractTintMap   : register(t14);
-        SamplerState refractTintSampler : register(s3);
 
         float4 PsRefractModel(VsOut input) : SV_TARGET
         {
-            float4 vNormal = refractNormalMap.Sample(wrapSampler, input.uv);
+            float4 vNormal = refractNormalMap.Sample(firstOwnSampler, input.uv);
             vNormal.xyz = vNormal.xyz * 2.0f - 1.0f;
 
             float3 refractTintColor = refractModelFlags.y > 0.5f
-                ? 2.0f * refractModelTint.rgb * refractTintMap.Sample(refractTintSampler, input.uv).rgb
+                ? 2.0f * refractModelTint.rgb * refractTintMap.Sample(secondOwnSampler, input.uv).rgb
                 : refractModelTint.rgb;
 
             float2 vRefractTexCoordNoWarp = (input.pos.xy - refractModelFrame.zw) / refractModelFrame.xy;
@@ -1265,7 +1282,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // base texture over the screen, its blend set by the draw; the error material is one (materialsystem.dll 0x180012b00).
         float4 PsScreenFade(VsOut input) : SV_TARGET
         {
-            return albedoMap.Sample(wrapSampler, input.uv);
+            return albedoMap.Sample(baseSampler, input.uv);
         }
 
         // **`cloak_blended_pass_ps2x.fxc`**, VertexLitGeneric's cloak pass, over the model vertex shader. It shares the
@@ -1291,12 +1308,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             if (refractModelFlags.y > 0.5f && input.tangent.w != 0.0f)
             {
                 // Unnormalised, as Valve's: the frame's T, B, N are unit and the texel decodes to roughly unit.
-                float3 vTangentNormal = bumpMap.Sample(wrapSampler, input.uv).xyz * 2.0f - 1.0f;
+                float3 vTangentNormal = bumpMap.Sample(bumpSampler, input.uv).xyz * 2.0f - 1.0f;
                 vWorldNormal = TangentToWorld(vTangentNormal, vWorldNormal, input.tangent);
             }
             else if (refractModelFlags.y > 0.5f)
             {
-                float3 vTangentNormal = bumpMap.Sample(wrapSampler, input.uv).xyz * 2.0f - 1.0f;
+                float3 vTangentNormal = bumpMap.Sample(bumpSampler, input.uv).xyz * 2.0f - 1.0f;
                 float3 dp1 = ddx(input.wpos);
                 float3 dp2 = ddy(input.wpos);
                 float2 duv1 = ddx(input.uv);
@@ -1359,7 +1376,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 return input.nrm;
             }
 
-            float3 tangentSpace = bumpMap.Sample(wrapSampler, input.uv).xyz * 2.0f - 1.0f;
+            float3 tangentSpace = bumpMap.Sample(bumpSampler, input.uv).xyz * 2.0f - 1.0f;
             return normalize(TangentToWorld(tangentSpace, normalize(input.nrm), input.tangent));
         }
 
@@ -1369,11 +1386,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // `if ( FANCY_BLENDING && bNormalMapAlphaEnvmapMask ) vNormal = lerp( vNormal, vNormal2, blendfactor);` (:376-383).
         float4 BumpTexel(float2 uv, float blendfactor)
         {
-            float4 texel = bumpMap.Sample(wrapSampler, uv);
+            float4 texel = bumpMap.Sample(bumpSampler, uv);
 
             if (bump.x > 1.5f)
             {
-                float4 second = bumpMap2.Sample(wrapSampler, uv);
+                float4 second = bumpMap2.Sample(bump2Sampler, uv);
 
                 texel.rgb = lerp(texel.rgb, second.rgb, blendfactor);
 
@@ -1392,11 +1409,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // WorldVertexTransition material carries dirt and grass, and a displacement's vertices
             // say how much of each. Where a material has only one texture the second is bound to
             // the same image, so the mix is an identity and costs a sample.
-            float4 first = albedoMap.Sample(wrapSampler, input.uv);
+            float4 first = albedoMap.Sample(baseSampler, input.uv);
 
             // Sampled with its OWN coordinate, which is the point of carrying two: the beam's
             // stripes scroll across a colour that stays put.
-            float4 second = blendMap.Sample(wrapSampler, input.uv2);
+            float4 second = blendMap.Sample(blendSampler, input.uv2);
             // **The height cut was clipped here until 2026-08-26** (B213). Its own comment said
             // "the cut is on depth, which is height" — an equivalence that holds ONLY under the
             // orthographic top-down projection D98 deleted. Under a perspective camera `pos.z` is
@@ -1437,7 +1454,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // and the mix is the raw vertex blend -- `BlendModulation.Applies`'s fourth guard, which is the draw's.
             if (combine.z > 0.5f && heightFog.x < 0.5f)
             {
-                float4 modt = blendModulationMap.Sample(wrapSampler, input.uv);
+                float4 modt = blendModulationMap.Sample(blendModulationSampler, input.uv);
                 float minb = saturate(modt.g - modt.r);
                 float maxb = saturate(modt.g + modt.r);
                 blendfactor = smoothstep(minb, maxb, input.a);
@@ -1506,7 +1523,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // than in it, and would be as bright in shadow as in sun.
             int mode = (int)detail.z;
             float4 detailColour =
-                detailTint * detailMap.Sample(wrapSampler, input.uv * float2(detail.x, detail.w));
+                detailTint * detailMap.Sample(detailSampler, input.uv * float2(detail.x, detail.w));
 
             if (mode >= 0)
             {
@@ -1727,7 +1744,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                     // factor of two halves every model's diffuse — uniformly, so nothing looks
                     // wrong, only dim.
                     float3 direct = warping
-                        ? 2.0f * lightWarp.Sample(clampSampler, float2(falloff, 0.5f)).rgb
+                        ? 2.0f * lightWarp.Sample(lightWarpSampler, float2(falloff, 0.5f)).rgb
                         : float3(falloff, falloff, falloff);
 
                     light += sunColour.rgb * direct;
@@ -1886,7 +1903,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 // ssbump holds three light weights rather than a direction, so decoding it would
                 // send a flat 128 to zero and read as black. Neither wants the signed decode the
                 // lighting path applies, which is the point of looking at it.
-                return float4(bumpMap.Sample(wrapSampler, input.uv).rgb, 1.0f);
+                return float4(bumpMap.Sample(bumpSampler, input.uv).rgb, 1.0f);
             }
 
             // **mat_luxels: Valve's grid at the LIGHTMAP coordinate, so a square is a sample.**
@@ -1997,7 +2014,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             {
                 float3 illumMask = lerp(
                     albedo.aaa,
-                    selfIllumMask.Sample(wrapSampler, input.uv).rgb,
+                    selfIllumMask.Sample(selfIllumSampler, input.uv).rgb,
                     phongTint.w);
 
                 lit = lerp(lit, selfIllumTint.rgb * albedo.rgb, illumMask);
@@ -2011,7 +2028,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 //   diffuseComponent = ( max( 0, 1 - Adj_Alpha ) * diffuseComponent ) + Adj_Alpha * selfIllumComponent;
                 // (`vertexlit_and_unlit_generic_ps2x.fxc:431-437`), the mask read where the base is (`:335`). Not beside
                 // `$selfillum`, which the shader SKIPs (`:46`).
-                float glow = 8.0f * envmapMaskMap.Sample(wrapSampler, input.uv).a;
+                float glow = 8.0f * envmapMaskMap.Sample(envmapMaskSampler, input.uv).a;
 
                 lit = max(0.0f, 1.0f - glow) * lit + glow * selfIllumTint.rgb * albedo.rgb;
             }
@@ -2047,7 +2064,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
                 // **The exponent map, and its three sentinels** (B334). Sampled once on the base
                 // coordinates and read three ways, exactly as `skin_ps20b.fxc:253-276` does.
-                float4 specExp = specExpMap.Sample(wrapSampler, input.uv);
+                float4 specExp = specExpMap.Sample(phongExponentSampler, input.uv);
 
                 // A NEGATIVE constant is the request to read the map, and its magnitude is the
                 // scale — 149 ordinarily, or `$phongexponentfactor` where the material states one:
@@ -2115,7 +2132,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 // has no normal map. Valve selects both the mask and the normal with one lerp.
                 float phongMask = phongControl.w > 0.5f
                     ? albedo.a
-                    : bumpMap.Sample(wrapSampler, input.uv).a;
+                    : bumpMap.Sample(bumpSampler, input.uv).a;
 
                 // $phongfresnelranges, whose triple arrives pre-encoded. The expression is Valve's:
                 //     f = saturate(1 - dot(N, V)); f = f*f - 0.5;
@@ -2210,7 +2227,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
                 if (envmapControl.y > 4.5f)
                 {
-                    checker = bumpMap.Sample(wrapSampler, input.uv);
+                    checker = bumpMap.Sample(bumpSampler, input.uv);
                     envmapNormal = TangentToWorld(checker.rgb, normalize(input.nrm), input.tangent);
                 }
 
@@ -2254,7 +2271,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 }
                 else if (envmapControl.y > 3.5f)
                 {
-                    specular *= 1.0f - bumpMap.Sample(wrapSampler, input.uv).a;
+                    specular *= 1.0f - bumpMap.Sample(bumpSampler, input.uv).a;
                 }
                 else if (envmapControl.y > 2.5f)
                 {
@@ -2289,11 +2306,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                     // **A world material's mask, at its own coordinate** (B720): `specularFactor *= tex2D( EnvmapMaskSampler,
                     // envmapMaskTexCoord ).xyz` (`lightmappedgeneric_ps2_3_x.h:402-405`), the coordinate the incoming one run
                     // through `$envmapmasktransform` (`lightmappedgeneric_vs20.fxc:196-205`), carried in the second set.
-                    specular *= envmapMaskMap.Sample(wrapSampler, input.uv2).rgb;
+                    specular *= envmapMaskMap.Sample(envmapMaskSampler, input.uv2).rgb;
                 }
                 else if (envmapControl.z > 1.5f)
                 {
-                    specular *= envmapMaskMap.Sample(wrapSampler, input.uv).rgb;
+                    specular *= envmapMaskMap.Sample(envmapMaskSampler, input.uv).rgb;
                 }
 
                 specular *= envmapTint.rgb;
@@ -2419,9 +2436,84 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
     private Dictionary<string, IReadOnlyList<IReadOnlyList<WorldBatch>>> _modelBatches =
         new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What every sampler here comes from, and what releases them.</summary>
+    private readonly TextureSamplers _samplers;
     private ComPtr<ID3D11SamplerState> _wrapSampler;
     private ComPtr<ID3D11SamplerState> _clampSampler;
 
+    /// <summary>The first and the last of the registers <see cref="SamplerOf"/> gives out; below them are the shared ones.</summary>
+    private const uint FirstTextureSampler = 4;
+    private const uint LastTextureSampler = 15;
+
+    /// <summary>The sampler register the shader reads a texture register through, for each one that holds a file's texture.</summary>
+    /// <param name="slot">The texture's register.</param>
+    /// <returns>Its sampler's.</returns>
+    internal static uint SamplerOf(uint slot) => slot switch
+    {
+        0 => FirstTextureSampler,
+        2 => 5,
+        3 => 6,
+        4 => 7,
+        10 => 8,
+        11 => 9,
+        15 => 10,
+        16 => 11,
+        EnvmapMaskTextureSlot => 12,
+        6 => 13,
+        RefractNormalSlot or EyeCorneaSlot or EyeIrisSlot => 14,
+        RefractTintSlot or EyeOcclusionSlot or EyeBumpSlot => LastTextureSampler,
+        _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, "no file's texture is read there"),
+    };
+
+    /// <summary>The flags of each of the table's textures that has any a sampler reads, by its view (B1003).</summary>
+    /// <remarks>Beside <see cref="TextureSamplers.TagOf"/>, which asks the driver: this is read some eight times a draw.</remarks>
+    private readonly Dictionary<nint, uint> _samplingFlags = [];
+
+    /// <summary>What each register holds, so a run of textures alike sets none again; true only between two <see cref="ResetSampling"/>.</summary>
+    private readonly uint[] _boundSampling = new uint[LastTextureSampler + 1];
+
+    /// <summary>Binds one of the table's textures and the sampler its flags chose: `BindTexture` and the `SetFilteringAndClampingMode` it runs.</summary>
+    /// <param name="context">The context.</param>
+    /// <param name="slot">The texture's register.</param>
+    /// <param name="view">The texture; a null one empties the slot and leaves the sampler.</param>
+    private void BindTexture(ComPtr<ID3D11DeviceContext> context, uint slot, ComPtr<ID3D11ShaderResourceView> view)
+    {
+        context.PSSetShaderResources(slot, 1, ref view);
+
+        if (view.Handle is not null)
+        {
+            SetSampling(context, slot, _samplingFlags.GetValueOrDefault((nint)view.Handle));
+        }
+    }
+
+    private void SetSampling(ComPtr<ID3D11DeviceContext> context, uint slot, uint flags)
+    {
+        uint sampler = SamplerOf(slot);
+
+        if (_boundSampling[sampler] == flags)
+        {
+            return;
+        }
+
+        ComPtr<ID3D11SamplerState> chosen = _samplers.Of(_device, flags);
+
+        context.PSSetSamplers(sampler, 1, ref chosen);
+        _boundSampling[sampler] = flags;
+    }
+
+    /// <summary>Every texture's register back to the plain sampler, at each way into this renderer: others share the context.</summary>
+    /// <param name="context">The context.</param>
+    private void ResetSampling(ComPtr<ID3D11DeviceContext> context)
+    {
+        const uint Count = LastTextureSampler - FirstTextureSampler + 1;
+
+        ID3D11SamplerState** plain = stackalloc ID3D11SamplerState*[(int)Count];
+
+        new Span<nint>(plain, (int)Count).Fill((nint)_wrapSampler.Handle);
+        context.PSSetSamplers(FirstTextureSampler, Count, plain);
+        Array.Clear(_boundSampling);
+    }
 
     /// <summary>
     /// Uploads one texture, forcing an opaque material to be opaque.
@@ -2464,8 +2556,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // protects nothing and costs the alpha that decals and translucent materials need to blend
         // with. A decal drawn against a flattened alpha paints its whole quad as solid colour,
         // which is what made the patch under a health pack look like a placeholder marker.
-        return CreateTexture(
+        ComPtr<ID3D11ShaderResourceView> view = CreateTexture(
             device, context, present.Width, present.Height, present.Image, srgb);
+
+        TextureSamplers.Tag(view, present.Flags);
+
+        return view;
     }
 
     /// <summary>What one upload of the material table has put on the device, by its levels and what reads them.</summary>
@@ -2526,11 +2622,22 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     private ComPtr<ID3D11ShaderResourceView> Upload(
         ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, MapTexture? texture, bool srgb = true)
     {
-        UploadedAs read = srgb ? UploadedAs.Srgb : UploadedAs.Raw;
+        if (texture is not { } present)
+        {
+            return default;
+        }
 
-        return texture is { } present
-            ? Shared(present.Image.Levels, read, () => UploadTexture(device, context, present, srgb))
-            : default;
+        ComPtr<ID3D11ShaderResourceView> view = Shared(
+            present.Image.Levels, srgb ? UploadedAs.Srgb : UploadedAs.Raw, () => UploadTexture(device, context, present, srgb));
+        uint flags = TextureSamplers.Key(present.Flags);
+
+        // From the texture rather than its view's tag: one read ahead (`ShareAhead`) carries none.
+        if (flags != 0 && view.Handle is not null)
+        {
+            _samplingFlags[(nint)view.Handle] = flags;
+        }
+
+        return view;
     }
 
     /// <summary>
@@ -3323,8 +3430,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         ComPtr<ID3D11VertexShader> vertexShader,
         ComPtr<ID3D11PixelShader> pixelShader,
         ComPtr<ID3D11InputLayout> layout,
-        ComPtr<ID3D11SamplerState> wrapSampler,
-        ComPtr<ID3D11SamplerState> clampSampler)
+        ComPtr<ID3D11Device> device)
     {
         ArgumentNullException.ThrowIfNull(loggers);
 
@@ -3333,8 +3439,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         _vertexShader = vertexShader;
         _pixelShader = pixelShader;
         _layout = layout;
-        _wrapSampler = wrapSampler;
-        _clampSampler = clampSampler;
+        _device = device;
+        _samplers = new TextureSamplers();
+        _wrapSampler = _samplers.Of(device, 0);
+        _clampSampler = _samplers.Of(device, TextureSamplers.ClampS | TextureSamplers.ClampT);
     }
 
     /// <summary>Whether a map has been uploaded.</summary>
@@ -3672,8 +3780,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             vertexShader,
             pixelShader,
             layout,
-            Sampler(device, TextureAddressMode.Wrap),
-            Sampler(device, TextureAddressMode.Clamp))
+            device)
         {
             _bothSides = bothSides,
             _modelCull = culled,
@@ -3683,7 +3790,6 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             _decalPolyOffset = decalPolyOffset,
             _polyOffsetFor = polyOffsetFor,
             _wireframeFor = wireframe,
-            _device = device,
             _whiteColour = ColourStream(device, [1f, 1f, 1f]),
             _noFlex = ColourStream(device, new float[FlexFloats]),
         };
@@ -5253,6 +5359,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         context.PSSetShader(_pixelShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
         context.PSSetSamplers(0, 1, ref _wrapSampler);
         context.PSSetSamplers(1, 1, ref _clampSampler);
+        ResetSampling(context);
 
         // **Bound to BOTH stages, because both read it.** The vertex shader takes the matrix and
         // the pixel shader takes the category switch and the height cut. Binding it to the vertex
@@ -5571,10 +5678,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             ComPtr<ID3D11ShaderResourceView> detail =
                 DetailFrame(batch.MaterialIndex, stillDetail);
 
-            context.PSSetShaderResources(0, 1, ref texture);
-            context.PSSetShaderResources(2, 1, ref blend);
-            context.PSSetShaderResources(3, 1, ref detail);
-            context.PSSetShaderResources(4, 1, ref bump);
+            BindTexture(context, 0, texture);
+            BindTexture(context, 2, blend);
+            BindTexture(context, 3, detail);
+            BindTexture(context, 4, bump);
             BindOwnCube(context, batch.MaterialIndex);
             BindBlendModulation(context, batch.MaterialIndex);
 
@@ -7561,9 +7668,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // is never read, and the 122 shipped materials that sample one are all that pay the call.
         if (contents[EnvmapPresenceSlot] > 1.5f && materialIndex >= 0 && materialIndex < _envmapMasks.Count)
         {
-            ComPtr<ID3D11ShaderResourceView> envmapMask = _envmapMasks[materialIndex];
-
-            context.PSSetShaderResources(EnvmapMaskTextureSlot, 1, ref envmapMask);
+            BindTexture(context, EnvmapMaskTextureSlot, _envmapMasks[materialIndex]);
         }
 
         // **`AlphaModulate` and `ColorModulate` write `$alpha` and `$color` before the bind** (B974; materialsystem.dll
@@ -8431,10 +8536,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         texture = AnimationFrame(batch.MaterialIndex, texture);
 
-        context.PSSetShaderResources(0, 1, ref texture);
-        context.PSSetShaderResources(2, 1, ref second);
-        context.PSSetShaderResources(3, 1, ref detail);
-        context.PSSetShaderResources(4, 1, ref bump);
+        BindTexture(context, 0, texture);
+        BindTexture(context, 2, second);
+        BindTexture(context, 3, detail);
+        BindTexture(context, 4, bump);
         BindOwnCube(context, batch.MaterialIndex);
         BindBlendModulation(context, batch.MaterialIndex);
 
@@ -8601,13 +8706,13 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         ComPtr<ID3D11ShaderResourceView> mask =
             material >= 0 && material < _blendModulations.Count ? _blendModulations[material] : default;
 
-        context.PSSetShaderResources(15, 1, ref mask);
+        BindTexture(context, 15, mask);
 
         // `$bumpmap2` rides with it, to slot 16, for the same reason: the three world draws that bind one bind the other.
         ComPtr<ID3D11ShaderResourceView> second =
             material >= 0 && material < _bumps2.Count ? _bumps2[material] : default;
 
-        context.PSSetShaderResources(16, 1, ref second);
+        BindTexture(context, 16, second);
     }
 
     private void DrawTranslucent(ComPtr<ID3D11DeviceContext> context)
@@ -8701,15 +8806,15 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         texture = AnimationFrame(batch.MaterialIndex, texture);
 
-        context.PSSetShaderResources(0, 1, ref texture);
-        context.PSSetShaderResources(2, 1, ref texture);
-        context.PSSetShaderResources(3, 1, ref detail);
+        BindTexture(context, 0, texture);
+        BindTexture(context, 2, texture);
+        BindTexture(context, 3, detail);
 
         // **Every run, additive too**: a brush face's frame now has `tangent.w != 0` (B669), so the shader reads slot 4, and an additive run
         // that skipped this read the last run's bump: the same fault as the cube.
         ComPtr<ID3D11ShaderResourceView> bump = BumpOf(batch.MaterialIndex);
 
-        context.PSSetShaderResources(4, 1, ref bump);
+        BindTexture(context, 4, bump);
 
         BindOwnCube(context, batch.MaterialIndex);
 
@@ -8893,8 +8998,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         _wireframeFor.Clear();
         _viewmodelCull.Dispose();
-        _clampSampler.Dispose();
-        _wrapSampler.Dispose();
+        _samplers.Dispose();
         _layout.Dispose();
         _pixelShader.Dispose();
         _vertexShader.Dispose();
@@ -8941,6 +9045,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         _errorTexture.Dispose();
         _errorTexture = default;
         _normalAlphaMaskedWorld.Clear();
+
+        // Each names a view let go of here, and a later one can be given its address.
+        _samplingFlags.Clear();
 
         _textures.Clear();
         _genericReflections.Clear();
@@ -10031,9 +10138,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                             .Distinct()));
             }
 
-            context.PSSetShaderResources(0, 1, ref texture);
-            context.PSSetShaderResources(2, 1, ref second);
-            context.PSSetShaderResources(3, 1, ref detail);
+            BindTexture(context, 2, second);
+            BindTexture(context, 3, detail);
             context.PSSetShaderResources(5, 1, ref reflection);
 
             // Bound unconditionally, including the null handle, so a material with no ramp cannot
@@ -10041,7 +10147,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             ComPtr<ID3D11ShaderResourceView> ramp =
                 material >= 0 && material < _lightWarps.Count ? _lightWarps[material] : default;
 
-            context.PSSetShaderResources(6, 1, ref ramp);
+            BindTexture(context, 6, ramp);
             BindBlendModulation(context, material);
 
             // **`$selfillummask`, bound the same way and for the same reason** (B327): every draw
@@ -10054,7 +10160,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                     ? _selfIllumMasks[material]
                     : default;
 
-            context.PSSetShaderResources(10, 1, ref illumMask);
+            BindTexture(context, 10, illumMask);
 
             // **The exponent map, or flat white — never nothing** (B334). The engine's own
             // substitution is `BindStandardTexture( SHADER_SAMPLER7, TEXTURE_WHITE )`
@@ -10068,7 +10174,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                     ? _phongExponentMaps[material]
                     : _flatWhite;
 
-            context.PSSetShaderResources(11, 1, ref exponents);
+            BindTexture(context, 11, exponents);
 
             // A model's own batches carry their category too — `Prop`, or `Missing` where the
             // material did not resolve. A brush entity adds its class colour on top (B219).
@@ -10076,13 +10182,13 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             SetMaterial(context, material, batch.Category, tint, paint, burn, urine, modulated, glow, writes ? color : null, conditions, reflectionByte);
 
             ComPtr<ID3D11ShaderResourceView> bump = BumpOf(material);
-            context.PSSetShaderResources(4, 1, ref bump);
+            BindTexture(context, 4, bump);
 
             // **The frame after the chain has run, because the chain is what writes `$frame`** (B343; B788 review 3: read
             // before it, the frame was the previous draw's). The frame of the material DRAWN — a skin's swap, a forced one or
             // the wireframe — not the batch's own (B788).
             texture = AnimationFrame(material, texture);
-            context.PSSetShaderResources(0, 1, ref texture);
+            BindTexture(context, 0, texture);
 
             if (refracting)
             {
@@ -11011,49 +11117,6 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
             return resource;
         }
-    }
-
-    /// <summary>Anisotropy asked of the sampler, matching the reference capture config.</summary>
-    /// <remarks>
-    /// <c>mat_forceaniso 16</c> in the owner's ultra profile, which is what the screenshots this
-    /// project compares against were taken with. D3D11's maximum is 16, so this is both the game's
-    /// setting and the hardware ceiling.
-    /// </remarks>
-    private const uint MaxAnisotropy = 16;
-
-    private static ComPtr<ID3D11SamplerState> Sampler(
-        ComPtr<ID3D11Device> device, TextureAddressMode address)
-    {
-        // **Anisotropic, because the reference captures are.** The owner's ultra config sets
-        // `mat_forceaniso 16`, and this was `MinMagMipLinear` with no anisotropy — so every surface
-        // seen at an angle, which is most of a floor or a wall from a free camera, was blurrier here
-        // than in the screenshots this project compares itself against. A parity gap in our own
-        // disfavour, and cheap.
-        //
-        // **Sixteen is the ceiling worth asking for**, and matching the config exactly is the point:
-        // a comparison is only meaningful when the two sides were told to do the same thing.
-        //
-        // No `MipLODBias`. A negative bias sharpens distant surfaces and aliases them, and TF2 does
-        // not apply one — sharper than the game is as wrong as blurrier when the goal is parity.
-        //
-        // The related question of going BELOW `mat_picmip -1` has an answer and it is no: a VTF's
-        // LOD resource caps size at `(1 << m_ResolutionClamp)` and picmip subtracts from that
-        // exponent, while the texture's own mip 0 is a hard ceiling. There is no detail past mip 0
-        // to ask for.
-        SamplerDesc description = new()
-        {
-            Filter = Filter.Anisotropic,
-            MaxAnisotropy = MaxAnisotropy,
-            AddressU = address,
-            AddressV = address,
-            AddressW = address,
-            MaxLOD = float.MaxValue,
-        };
-
-        ComPtr<ID3D11SamplerState> sampler = default;
-        SilkMarshal.ThrowHResult(device.CreateSamplerState(in description, ref sampler));
-
-        return sampler;
     }
 
     /// <summary>Compiles one entry point of the world shader.</summary>

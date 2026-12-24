@@ -81,7 +81,7 @@ internal sealed unsafe partial class WorldRenderer
         // translucent material's base texture, else the fullbright lightmap; the modulation is (1, 1, 1, 1).
         float4 PsShadowBuild(ShadowBuildOut input) : SV_TARGET
         {
-            return float4(1.0f, 1.0f, 1.0f, albedoMap.Sample(wrapSampler, input.uv).a);
+            return float4(1.0f, 1.0f, 1.0f, albedoMap.Sample(baseSampler, input.uv).a);
         }
 
         struct ShadowIn
@@ -401,7 +401,7 @@ internal sealed unsafe partial class WorldRenderer
                 uploaded = true;
             }
 
-            context.PSSetShaderResources(0, 1, ref texture);
+            BindTexture(context, 0, texture);
             DrawCorners(context, batch.VertexCount, batch.FirstVertex);
         }
     }

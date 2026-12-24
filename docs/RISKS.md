@@ -50728,12 +50728,24 @@ fixing B1002; not looked at in a picture, and not counted.
 forces should be drawn as in life (*interpolated* from that call: what draws them on a `C_EconWearableGib` was not read), and an item with `use_per_class_bodygroups` gets `SetBodygroup( 1, class - 1 )` (`c_tf_player.cpp:10226-10252`). Ours
 (`RagdollProps.Worn`) gives the drawn copy the model and, since B1002, the skin, and neither the item nor a body. Not looked at in a picture.
 
-## B1003 — the world's textures all repeat, whatever their VTF says (2026-12-24) — OPEN
+## B1003 — the world's textures all repeat, whatever their VTF says (2026-12-24) — FIXED (branch `fix/b1003-clamped-textures`)
 
-*Read*: `WorldRenderer` samples a base, normal, detail or tint texture through one repeating sampler (`wrapSampler`), and only the HUD's renderer asks
-`MapTexture.Wraps`. The engine sets each texture's address mode from its own flags (`TEXTUREFLAGS_CLAMPS`, `CLAMPT`, `vtf.h:37-38`), so one that says clamp
-and is read past its edge draws its other side here. How many shipped world textures say so and are read there was not counted, and none was looked at.
-Found by two reviewers of B998, at the refracting models' tint.
+`WorldRenderer` sampled a base, normal, detail or tint texture through one repeating sampler, and the sprites' renderer the same; a light warp and an eye's
+iris and cornea through one clamped one. Only the HUD's renderer asked the file. Found by two reviewers of B998, at the refracting models' tint.
+
+*The engine, read* (`materialsystem.dll`, `CTexture::SetFilteringAndClampingMode` `0x18003ef90` and the filter half it calls, `0x18003ee10`), for each texture
+by its own VTF flags (`vtf.h:35-64`): `BORDER` is border both ways, else `CLAMPS` and `CLAMPT` each clamp their own direction, else it repeats. The filter is
+the first that holds of `POINTSAMPLE`, nearest; `NOMIP`, linear, the top level alone; and the rest anisotropic (dxlevel 80 or more, force-aniso above 1).
+
+*Fix*: `TextureSamplers` is that rule. The world's shader has a sampler register for each texture that comes from a file, chosen as the texture is bound
+(`WorldRenderer.BindTexture`, `SamplerOf`); Direct3D 11 has sixteen, so the refract, eye and teeth shaders, which never run together, share the last two. The
+sprites, trails and cables read the flags off the view they are handed. So a `NOMIP` texture is no longer read anisotropically, a sprite sheet with mips now is,
+and a light warp whose file does not clamp repeats, as in TF2.
+
+*Counted* over the stock VPKs, an exploratory run with no record kept: about eleven hundred materials' base textures clamp both ways, none of their bump maps do,
+and a few hundred light warps do not clamp.
+
+*Not carried*: the lightmap, cubes, frame copies, water targets and this viewer's own grids keep a shared sampler, since none is a file of the table's.
 
 ## B1002 — an Australium rifle in a watched player's hands is not gold (2026-12-24) — FIXED (branch `fix/b1002-item-skins`)
 

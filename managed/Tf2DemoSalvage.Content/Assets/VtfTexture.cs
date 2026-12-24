@@ -307,10 +307,8 @@ public sealed class VtfTexture
 
     /// <summary>The header's flags word, as written.</summary>
     /// <remarks>
-    /// Kept whole rather than unpacked into properties. Most of the bits describe how the texture
-    /// was compiled — clamping, point sampling, no mipmaps — and matter to the engine rather than
-    /// to a viewer; the one that changes what is drawn is exposed as
-    /// <see cref="IsSelfShadowBump"/>.
+    /// Kept whole rather than unpacked into properties. The clamp, border, point and no-mip bits choose the sampler the
+    /// texture is read through, and the renderer reads them from here (B1003).
     /// </remarks>
     public uint Flags { get; }
 
@@ -323,9 +321,6 @@ public sealed class VtfTexture
     /// <c>0x18003acd0</c> is <c>( m_nFlags &amp; 0x3000 ) != 0</c>.
     /// </summary>
     public bool HasAlpha => (Flags & AlphaFlags) != 0;
-
-    /// <summary>Whether a coordinate past the edge repeats the texture, across and down: no `TEXTUREFLAGS_CLAMPS`, no `CLAMPT` (`vtf.h:37-38`).</summary>
-    public (bool Across, bool Down) Wraps => ((Flags & 0x4) == 0, (Flags & 0x8) == 0);
 
     /// <summary><c>TEXTUREFLAGS_ONEBITALPHA | TEXTUREFLAGS_EIGHTBITALPHA</c>.</summary>
     internal const uint AlphaFlags = 0x00001000 | 0x00002000;

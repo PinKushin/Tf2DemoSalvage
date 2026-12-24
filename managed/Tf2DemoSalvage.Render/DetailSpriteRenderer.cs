@@ -58,7 +58,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         };
 
         Texture2D sheet : register(t0);
-        SamplerState linearWrap : register(s0);
+        SamplerState sheetSampler : register(s0);
 
         struct VsIn
         {
@@ -113,17 +113,21 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         Texture2D tintMap : register(t3);
         SamplerState clampLinear : register(s1);
 
+        // Each file's own, by its flags (B1003).
+        SamplerState normalSampler : register(s2);
+        SamplerState tintSampler : register(s3);
+
         static const float g_BlurFraction = 1.0f / 512.0f;
         static const float g_HalfBlurFraction = 0.5f * g_BlurFraction;
 
         float4 PsRefract(VsOut input) : SV_TARGET
         {
             // DecompressNormal( NORMAL_DECODE_NONE ).
-            float4 vNormal = normalMap.Sample(linearWrap, input.uv);
+            float4 vNormal = normalMap.Sample(normalSampler, input.uv);
             vNormal.xyz = vNormal.xyz * 2.0f - 1.0f;
 
             float3 refractTintColor = refractFlags.z > 0.5f
-                ? 2.0f * refractTintAmount.rgb * tintMap.Sample(linearWrap, input.uv).rgb
+                ? 2.0f * refractTintAmount.rgb * tintMap.Sample(tintSampler, input.uv).rgb
                 : refractTintAmount.rgb;
 
             float4 colorModulate = refractFlags.y > 0.5f ? input.col : float4(1.0f, 1.0f, 1.0f, 1.0f);
@@ -181,8 +185,8 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
 
         float4 PsMain(VsOut input) : SV_TARGET
         {
-            float4 first = sheet.Sample(linearWrap, input.uv);
-            float4 second = sheet.Sample(linearWrap, input.next.xy);
+            float4 first = sheet.Sample(sheetSampler, input.uv);
+            float4 second = sheet.Sample(sheetSampler, input.next.xy);
 
             // spritecard_ps2x.fxc's DUALSEQUENCE (B984), for what every shipped material asks of it: SEQUENCE_BLEND_MODE 1, the
             // first sequence's alpha over the second's color, and MAXLUMFRAMEBLEND2, whichever of its two frames is the brighter,
@@ -202,8 +206,8 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
                 blend -= 2.0f;
                 texel = lerp(first, second, blend);
 
-                float3 frame = sheet.SampleGrad(linearWrap, input.second.xy, across.xy, down.xy).rgb;
-                float3 later = sheet.SampleGrad(linearWrap, input.second.zw, across.zw, down.zw).rgb;
+                float3 frame = sheet.SampleGrad(sheetSampler, input.second.xy, across.xy, down.xy).rgb;
+                float3 later = sheet.SampleGrad(sheetSampler, input.second.zw, across.zw, down.zw).rgb;
                 float3 weight = float3(0.3f, 0.59f, 0.11f);
 
                 texel.rgb = dot(weight, frame * (1.0f - blend)) > dot(weight, later * blend) ? frame : later;
@@ -217,8 +221,8 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         // coordinates are the strip's one (BeamSegDraw writes one set).
         float4 PsCable(VsOut input) : SV_TARGET
         {
-            float4 texel = sheet.Sample(linearWrap, input.uv);
-            float3 normal = normalMap.Sample(linearWrap, input.uv).xyz * 2.0f - 1.0f;
+            float4 texel = sheet.Sample(sheetSampler, input.uv);
+            float3 normal = normalMap.Sample(normalSampler, input.uv).xyz * 2.0f - 1.0f;
             float lambert = dot(normal, float3(0.0f, 0.0f, 1.0f)) * 0.5f + 0.5f;
             return float4(lambert * lambert * (texel.rgb * input.col.rgb), texel.a * input.col.a);
         }
@@ -229,7 +233,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
     private ComPtr<ID3D11InputLayout> _layout;
     private ComPtr<ID3D11Buffer> _vertices;
     private ComPtr<ID3D11Buffer> _camera;
-    private ComPtr<ID3D11SamplerState> _sampler;
+    private readonly TextureSamplers _samplers = new();
     private ComPtr<ID3D11BlendState> _blend;
     private ComPtr<ID3D11BlendState> _additiveBlend;
     private ComPtr<ID3D11BlendState> _addOverBlend;
@@ -419,9 +423,19 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         context.PSSetShader(_refractShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
         context.PSSetConstantBuffers(5, 1, ref _refractConstants);
         context.PSSetSamplers(1, 1, ref _clampSampler);
-        context.PSSetShaderResources(1, 1, ref _refractNormal);
+        BindTexture(device, context, 1, 2, _refractNormal);
         context.PSSetShaderResources(2, 1, ref _refractFrame);
-        context.PSSetShaderResources(3, 1, ref _refractTint);
+        BindTexture(device, context, 3, 3, _refractTint);
+    }
+
+    /// <summary>Binds a texture and the sampler its own flags chose, which its upload filed on the view (B1003).</summary>
+    private void BindTexture(
+        ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, uint slot, uint sampler, ComPtr<ID3D11ShaderResourceView> view)
+    {
+        ComPtr<ID3D11SamplerState> chosen = _samplers.Of(device, TextureSamplers.TagOf(view));
+
+        context.PSSetShaderResources(slot, 1, ref view);
+        context.PSSetSamplers(sampler, 1, ref chosen);
     }
 
     /// <summary>Compiles the shaders and builds the input layout.</summary>
@@ -719,8 +733,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         context.VSSetShader(_vertexShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
         context.VSSetConstantBuffers(CameraSlot, 1, ref _camera);
         context.PSSetShader(_pixelShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
-        context.PSSetSamplers(0, 1, ref _sampler);
-        context.PSSetShaderResources(0, 1, ref _sheet);
+        BindTexture(device, context, 0, 0, _sheet);
 
         if (_refract is { } refract)
         {
@@ -729,7 +742,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         else if (_cableBump.Handle is not null)
         {
             context.PSSetShader(_cableShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
-            context.PSSetShaderResources(1, 1, ref _cableBump);
+            BindTexture(device, context, 1, 2, _cableBump);
         }
 
         context.OMSetBlendState(
@@ -788,7 +801,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
     {
         _vertices.Dispose();
         _camera.Dispose();
-        _sampler.Dispose();
+        _samplers.Dispose();
         _blend.Dispose();
         _additiveBlend.Dispose();
         _addOverBlend.Dispose();
@@ -850,28 +863,6 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
                 in description, ref Unsafe.NullRef<SubresourceData>(), ref buffer));
 
             _camera = buffer;
-        }
-
-        if (_sampler.Handle is null)
-        {
-            // **Wrapped, which is the material system's default and therefore the sheet's.** Every
-            // rectangle in the dictionary lies inside the sheet, so no sample reaches the edge in
-            // practice; the mode matters only for what a coordinate outside [0, 1] would do, and
-            // inventing a clamp here would be a departure with no reason behind it.
-            SamplerDesc description = new()
-            {
-                Filter = Filter.MinMagMipLinear,
-                AddressU = TextureAddressMode.Wrap,
-                AddressV = TextureAddressMode.Wrap,
-                AddressW = TextureAddressMode.Wrap,
-                ComparisonFunc = ComparisonFunc.Never,
-                MaxLOD = float.MaxValue,
-            };
-
-            ComPtr<ID3D11SamplerState> sampler = default;
-            SilkMarshal.ThrowHResult(device.CreateSamplerState(in description, ref sampler));
-
-            _sampler = sampler;
         }
 
         if (_blend.Handle is null)

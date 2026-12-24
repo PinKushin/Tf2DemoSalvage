@@ -394,7 +394,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
                 if (shading?.Refract is { } refract)
                 {
                     // The view is the normal map and the second one the tint; the world's shaders go over this one's.
-                    world!.BindVguiRefract(context, refract, shading.BumpTransform, view, detail, _samplers[detailSampler]);
+                    world!.BindVguiRefract(context, refract, shading.BumpTransform, view, detail);
                     bound = false;
                 }
 
@@ -652,13 +652,18 @@ internal sealed unsafe class VguiRenderer : IDisposable
         return entry;
     }
 
-    private static int SamplerFor(MapTexture? texture) => texture?.Wraps switch
+    private static int SamplerFor(MapTexture? texture)
     {
-        (true, true) => 3,
-        (false, true) => 2,
-        (true, false) => 1,
-        _ => 0,
-    };
+        if (texture is not { } present)
+        {
+            return 0;
+        }
+
+        int across = (present.Flags & TextureSamplers.ClampS) == 0 ? 1 : 0;
+        int down = (present.Flags & TextureSamplers.ClampT) == 0 ? 2 : 0;
+
+        return across | down;
+    }
 
     /// <summary>Writes the quads' vertices straight into the mapped buffer, as the engine's mesh builder writes into its locked one (B574).</summary>
     private void Upload(ComPtr<ID3D11DeviceContext> context, IReadOnlyList<VguiQuad> quads, int viewportWidth, int viewportHeight)

@@ -79,9 +79,9 @@ public sealed class VguiScopeRenderTests
         using OffscreenTarget target = Skip.Unless(OffscreenTarget.TryCreate(Size, Size), "no Direct3D on this machine");
         MapTexture halves = new(2, 1, 2, 1, TextureImage.Rgba(new byte[] { 0, 0, 0, 255, 255, 255, 255, 255 }), IsTransparent: true)
         {
-            Wraps = (wraps, wraps),
+            Flags = wraps ? 0u : 12u,
         };
-        MapTexture plain = Refracting(Texel(128, 128, 255, 255) with { Wraps = (false, false) }, amount: 0f, halves);
+        MapTexture plain = Refracting(Texel(128, 128, 255, 255) with { Flags = 12 }, amount: 0f, halves);
 
         target.Clear(0.4f, 0.4f, 0.4f);
         Draw(
@@ -101,8 +101,8 @@ public sealed class VguiScopeRenderTests
     public void Draw_AnUnlitTwoTextureQuad_AddsTheProductThroughTheBasesTransformAlone()
     {
         using OffscreenTarget target = Skip.Unless(OffscreenTarget.TryCreate(Size, Size), "no Direct3D on this machine");
-        MapTexture strip = new(1, 2, 1, 2, TextureImage.Rgba(new byte[] { 0, 0, 0, 255, 200, 200, 200, 255 }), IsTransparent: true);
-        MapTexture halves = new(1, 2, 1, 2, TextureImage.Rgba(new byte[] { 0, 255, 0, 255, 150, 0, 0, 0 }), IsTransparent: true);
+        MapTexture strip = new(1, 2, 1, 2, TextureImage.Rgba(new byte[] { 0, 0, 0, 255, 200, 200, 200, 255 }), IsTransparent: true) { Flags = 12 };
+        MapTexture halves = new(1, 2, 1, 2, TextureImage.Rgba(new byte[] { 0, 255, 0, 255, 150, 0, 0, 0 }), IsTransparent: true) { Flags = 12 };
         MapTexture numbers = strip with { IsAdditive = true, IsTranslucent = true, Vgui = new VguiShading(null, null) { SecondTexture = halves } };
 
         target.Clear(0.1f, 0.1f, 0.1f);
@@ -126,7 +126,7 @@ public sealed class VguiScopeRenderTests
         using OffscreenTarget target = Skip.Unless(OffscreenTarget.TryCreate(Size, Size), "no Direct3D on this machine");
         MapTexture strip = new(1, 2, 1, 2, TextureImage.Rgba(new byte[] { 0, 0, 0, 255, 200, 200, 200, 255 }), IsTransparent: true)
         {
-            Wraps = (wraps, wraps),
+            Flags = wraps ? 0u : 12u,
             Vgui = new VguiShading(null, null) { SecondTexture = Texel(255, 255, 255, 255) },
         };
 
