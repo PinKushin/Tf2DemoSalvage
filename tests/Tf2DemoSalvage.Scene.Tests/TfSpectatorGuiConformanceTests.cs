@@ -164,6 +164,34 @@ public sealed class TfSpectatorGuiConformanceTests
         medic.ClassImage.DrawColor.ShouldBe(((byte)255, (byte)255, (byte)255, (byte)255));
     }
 
+    /// <summary>
+    /// **A seek's pre-roll greys a player dead since before it** (D270, above Valve; B1015): playing there, the card saw him die.
+    /// The controls: one the server names no killed class for has not lived, and the engine's own first look, in the test
+    /// above, greys nobody.
+    /// </summary>
+    /// <param name="preRolls">Whether the frame is a pre-roll's.</param>
+    /// <param name="classWhenKilled">`m_iPlayerClassWhenKilled`.</param>
+    /// <param name="shade">The portrait's color, each channel.</param>
+    [TestCase(true, Soldier, 96)]
+    [TestCase(true, 0, 255)]
+    [TestCase(false, Soldier, 255)]
+    public void Update_APlayerDeadBeforeASeeksPreRoll_IsGreyAsOneSeenToDie(bool preRolls, int classWhenKilled, int shade)
+    {
+        (TfSpectatorGui gui, HudState state) = Built();
+        HudState dead = state with
+        {
+            ScoreboardPlayers = [.. state.ScoreboardPlayers!.Select(player => player.EntityIndex == 3 ? player with { PlayerClassWhenKilled = classWhenKilled } : player)],
+        };
+
+        HudViewport viewport = HudViewport.Of(gui).ShouldNotBeNull();
+        viewport.PreRolls = preRolls;
+        viewport.SetState(dead);
+        Frame(gui, dead);
+
+        gui.PlayerPanels.Single(static panel => panel.PlayerIndex == 3).ClassImage!.DrawColor
+            .ShouldBe(((byte)shade, (byte)shade, (byte)shade, (byte)255));
+    }
+
     [Test]
     public void Update_WithTheSpecGuiConVarOff_MakesNoPlayerPanels()
     {

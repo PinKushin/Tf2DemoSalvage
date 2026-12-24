@@ -676,6 +676,12 @@ public sealed class HudViewport : VguiEditablePanel
     /// </summary>
     public double CurrentTime { get; set; }
 
+    /// <summary>
+    /// Whether the frame is one of a seek's pre-roll (D275), whose panels end where playing there leaves them: false for the
+    /// cheap reset reverse play takes (D276).
+    /// </summary>
+    public bool PreRolls { get; set; }
+
     /// <summary>`system()->GetTimeMillis()` for a frame.</summary>
     /// <param name="state">The frame's state.</param>
     /// <returns>Milliseconds.</returns>

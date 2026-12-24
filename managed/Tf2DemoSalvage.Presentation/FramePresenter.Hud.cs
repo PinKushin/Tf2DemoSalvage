@@ -315,7 +315,7 @@ public sealed partial class FramePresenter
         HudEventsHeard = HudEventFeed.ResolveFrame(crossed, _window?.MapName() ?? string.Empty);
         _preRollHud = window;
         _hudReplaying = reset || !window;
-        hud.RestoresChat = true;
+        hud.Viewport.PreRolls = true;
 
         try
         {
@@ -325,7 +325,7 @@ public sealed partial class FramePresenter
         {
             _preRollHud = false;
             _hudReplaying = false;
-            hud.RestoresChat = false;
+            hud.Viewport.PreRolls = false;
         }
     }
 

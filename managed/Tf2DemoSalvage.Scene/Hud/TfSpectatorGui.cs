@@ -1104,6 +1104,19 @@ public class TfPlayerPanel : VguiEditablePanel
         _prevCharge = -1;
     }
 
+    /// <summary>
+    /// Whether a panel's first look at a player, in a seek's pre-roll, finds them dead where one that played there saw them die
+    /// (D270, above Valve; B1015). A reset panel takes everyone for dead (:69), so it marks only a death it sees; the server names
+    /// the class killed at the death and clears it at the spawn (tf_player.cpp:12631, :3912).
+    /// ponytail: a recorder who joined while they lay dead saw no death either; carry who was seen alive if that ever shows.
+    /// </summary>
+    /// <param name="alive">Whether the player lives.</param>
+    /// <param name="previousClass">The class last shown, -999 since the reset.</param>
+    /// <param name="slot">The player's resource slot, or null.</param>
+    /// <returns>Whether it did.</returns>
+    protected bool SawThemDie(bool alive, int previousClass, SceneScoreboardPlayer? slot) =>
+        !alive && previousClass == -999 && slot is { PlayerClassWhenKilled: > 0 } && HudViewport.Of(this) is { PreRolls: true };
+
     /// <summary>`SetPlayerIndex` (:316), through `Setup` (:331): a new player resets the panel and names it.</summary>
     /// <param name="index">The entity index, or 0 for none.</param>
     /// <param name="state">The game state, for the name and team.</param>
@@ -1205,7 +1218,7 @@ public class TfPlayerPanel : VguiEditablePanel
 
         if (_classImage is { } image)
         {
-            if (_prevAlive != alive)
+            if (_prevAlive != alive || SawThemDie(alive, _prevClass, slot))
             {
                 changed = true;
                 _prevAlive = alive;

@@ -169,9 +169,6 @@ public sealed class VguiHud
     /// </summary>
     public Func<HudCarry?>? CarryBefore { get; set; }
 
-    /// <summary>Whether a reset frame puts the chat back too: a seek's pre-roll does, a cheap reset does not (D276; B1012).</summary>
-    public bool RestoresChat { get; set; }
-
     /// <summary>Whom the watcher asked a SourceTV camera to follow, which picks the carry's item walk (<see cref="HudCarry.ItemWalk"/>).</summary>
     public Func<int?>? Spectating { get; set; }
 
@@ -384,7 +381,7 @@ public sealed class VguiHud
 
             // The chat as the playthrough left it (B1012): its older lines, faded, still hold the rows above the newest. A
             // cheap reset leaves the lines fading on as drawn (D276). The carry stands on this tick, whose own lines are said below.
-            if (RestoresChat)
+            if (Viewport.PreRolls)
             {
                 Chat.Restore(
                     (carry?.ChatMessages ?? []).SkipLast((userMessages ?? []).Count(TfHudChat.Prints)),
