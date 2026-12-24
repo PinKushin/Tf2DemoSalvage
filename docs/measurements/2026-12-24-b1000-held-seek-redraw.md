@@ -40,6 +40,6 @@ took more than ten times that. One run of each.
 
 ## Verdict
 
-Yes: the landing comes in about half the time, and the run takes 118 s less of the processor. That is the drawing's share. On two cores the jump is
-still six times the walk's own time at full width, and what the rest is was not measured. The machine is not the runner: main landed here and never
-did there, so the CI run after the merge is what shows the test passes.
+Yes, for about half of the wait: the landing comes in 60 s where it took 116 s. Both runs kept the two cores nearly full (1.93 and 1.87 of them), so the
+processor time fell with the length of the run. The jump is still six times the walk's own time at full width, and what the rest is was not measured.
+The machine is not the runner: main landed here and never did there, so this does not tell slow from hung on the runner. A CI run of the branch does.

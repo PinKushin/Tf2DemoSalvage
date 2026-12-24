@@ -50738,15 +50738,16 @@ traced, nor whether the rifle is gold in other players' hands, seen from outside
 ## B1000 — CI: the playback UI test ran past its 420 s, and two voice tests need `celt.dll` on Linux (2026-12-24) — FIXED (branch `fix/b1000-held-seek-redraw`)
 
 *Observed*: Test run 51535464996 on `991f86d1b`. `Play_AtEightTimesSpeedFromTheOpeningTick_…` was still running after 420 s with nothing printed, on the
-Windows runner's software rasterizer; at `4b081f1e3` the whole UI suite took 8 m 33 s and passed. On Linux
+Windows runner's software rasterizer; at `4b081f1e3` the whole UI suite took 8 m 33 s and passed. Slower or hung is not established there. On Linux
 `SpeakingAt_AHostLandedByASeek_IsWhomPlayingThereHeard` and `Seek_WithPlayersTalkingSinceBeforeTheHudsReach_DrawsThePlaythroughsSpeakerList` fail because
 `celt.dll` is not built there; `CorpusCeltSpeexVoiceTests` ignores itself on `CeltVoiceDecoder.IsAvailable`, and these two do not.
 
-*Cause*: slower, not hung: this machine made like the runner lands on the same build, after 116 s. While a jump waited on the walk (D292) the idle loop drew the held picture again as fast as it could, and the
+*Cause*, found on this machine made like the runner, where the same build lands after 116 s:
+while a jump waited on the walk (D292) the idle loop drew the held picture again as fast as it could, and the
 software rasterizer draws on every core, so on two cores the walk being waited for got little of either. *Fix*: the picture stands while the
 seek waits and what the camera is asked for is unchanged (`ViewerSession._pictureStands`), drawn twice a second otherwise, and the loop sleeps
-between frames. The two voice tests ignore themselves where the decoder is missing. The jump lands after 60 s:
-`docs/measurements/2026-12-24-b1000-held-seek-redraw.md`.
+between frames. The two voice tests ignore themselves where the decoder is missing. The jump
+lands after 60 s, one run on this machine; what the rest of the wait is was not measured (`docs/measurements/2026-12-24-b1000-held-seek-redraw.md`).
 
 ## B998 — a sniper's scope is not drawn (2026-12-23) — FIXED (branch `fix/b998-sniper-scope`)
 

@@ -415,4 +415,22 @@ public sealed class CameraPresenterTests
         spectator.AutoDirector.ShouldBeFalse();
         spectator.Spectating.ShouldBe(Second);
     }
+
+    /// <summary>What the camera is asked for changes with the mode and with how the bodies are sampled (B1000 review 4); the control: nothing changed.</summary>
+    [Test]
+    public void Asked_AfterTheModeOrTheSamplingChanges_IsAnother()
+    {
+        (CameraPresenter camera, _, SpectatorView spectator) = Camera(SourceTv());
+        bool playing = true;
+        spectator.Interpolating = () => playing;
+        CameraAsked first = camera.Asked();
+
+        camera.Asked().ShouldBe(first, "the control");
+        camera.EnterThirdPerson().ShouldBeTrue();
+        CameraAsked chasing = camera.Asked();
+        playing = false;
+
+        chasing.ShouldNotBe(first);
+        camera.Asked().ShouldNotBe(chasing);
+    }
 }
