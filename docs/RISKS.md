@@ -50735,12 +50735,18 @@ traced, nor whether the rifle is gold in other players' hands, seen from outside
 `ModelLightAverage`'s history that is not: what it holds at a landing depends on which frames were drawn on the way. Against D270. On
 `fix/b998-sniper-scope` he was dark on every run of eight, which touches nothing of it; which value a playthrough has was not measured.
 
-## B1000 — CI: the playback UI test ran past its 420 s, and two voice tests need `celt.dll` on Linux (2026-12-24) — OPEN
+## B1000 — CI: the playback UI test ran past its 420 s, and two voice tests need `celt.dll` on Linux (2026-12-24) — FIXED (branch `fix/b1000-held-seek-redraw`)
 
 *Observed*: Test run 51535464996 on `991f86d1b`. `Play_AtEightTimesSpeedFromTheOpeningTick_…` was still running after 420 s with nothing printed, on the
 Windows runner's software rasterizer; at `4b081f1e3` the whole UI suite took 8 m 33 s and passed. Slower or hung is not established. On Linux
 `SpeakingAt_AHostLandedByASeek_IsWhomPlayingThereHeard` and `Seek_WithPlayersTalkingSinceBeforeTheHudsReach_DrawsThePlaythroughsSpeakerList` fail because
 `celt.dll` is not built there; `CorpusCeltSpeexVoiceTests` ignores itself on `CeltVoiceDecoder.IsAvailable`, and these two do not.
+
+*Cause*: slower, not hung. While a jump waited on the walk (D292) the idle loop drew the held picture again as fast as it could, and the
+software rasterizer draws on every core, so on two cores the walk being waited for got little of either. *Fix*: the picture stands while the
+seek waits and what the camera is asked for is unchanged (`ViewerSession._pictureStands`), drawn twice a second otherwise, and the loop sleeps
+between frames. The two voice tests ignore themselves where the decoder is missing. How much sooner the jump lands:
+`docs/measurements/2026-12-24-b1000-held-seek-redraw.md`.
 
 ## B998 — a sniper's scope is not drawn (2026-12-23) — FIXED (branch `fix/b998-sniper-scope`)
 
