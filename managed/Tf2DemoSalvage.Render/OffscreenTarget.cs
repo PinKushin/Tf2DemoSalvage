@@ -1272,7 +1272,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         _vgui ??= VguiRenderer.Create(_device, _context);
 
         // Only a list that marks a refract update has a use for the world's shaders.
-        bool refracts = list.Models.Count > 0;
+        bool refracts = System.Linq.Enumerable.Any(list.Models, static model => model.UpdatesRefract);
 
         if (refracts)
         {

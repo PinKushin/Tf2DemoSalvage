@@ -109,8 +109,8 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// `engine->IsPaused()`: the recorded server pause, `cl.m_bPaused` (B949). Not the viewer's own pause (D279).
 /// </param>
 /// <param name="ChargedDamage">
-/// The local player's active sniper rifle's `m_flChargedDamage` as the client holds it, 0 to 150, predicted and sent to its
-/// owner alone (`DT_SniperRifleLocalData`, tf_weapon_sniperrifle.cpp:59-82); 0 for any other weapon (B998).
+/// `m_flChargedDamage` of the active sniper rifle of <see cref="TfHudScope.ViewedIndex"/>'s player, as the client holds it, 0
+/// to 150 (tf_weapon_sniperrifle.cpp:1329-1339); 0 for any other weapon, and where the recording holds none (B998).
 /// </param>
 public readonly record struct HudState(
     bool InGame,

@@ -37,8 +37,13 @@ public sealed class TfHudScope : VguiPanel, IHudElement
     /// </summary>
     /// <param name="state">The game state.</param>
     /// <returns>The player, or null.</returns>
-    internal static ScenePlayer? Viewed(HudState state) =>
-        state.Player(state.ObserverTarget != 0 && state.ObserverMode == ObserverModes.InEye ? state.ObserverTarget : state.LocalIndex);
+    internal static ScenePlayer? Viewed(HudState state) => state.Player(ViewedIndex(state));
+
+    /// <summary><see cref="Viewed"/>'s entity index, found as `CProxySniperRifleCharge::OnBind` finds it too.</summary>
+    /// <param name="state">The game state.</param>
+    /// <returns>The index.</returns>
+    public static int ViewedIndex(HudState state) =>
+        state.ObserverTarget != 0 && state.ObserverMode == ObserverModes.InEye ? state.ObserverTarget : state.LocalIndex;
 
     /// <summary>`CHudScope::ShouldDraw`: while that player is zoomed, with the Classic's own scope for the Classic.</summary>
     /// <param name="state">The game state.</param>
@@ -135,7 +140,8 @@ public sealed class TfHudScope : VguiPanel, IHudElement
 /// <summary>`CHudScopeCharge` (game/client/tf/tf_hud_scope.cpp): the rifle's charge, beside the crosshair (B998).</summary>
 /// <remarks>
 /// The charge is a material proxy's: `SniperRifleCharge` slides the base texture's window along its strip
-/// (tf_weapon_sniperrifle.cpp:1317-1373). A watched player's charge is never sent, so his reads empty, as it does in TF2.
+/// (tf_weapon_sniperrifle.cpp:1317-1373). A player is sent only his own rifle's
+/// (`SendProxy_SendLocalWeaponDataTable`, :71), but a SourceTV recording holds every rifle's, so a watched player's shows.
 /// </remarks>
 public sealed class TfHudScopeCharge : VguiPanel, IHudElement
 {
@@ -188,7 +194,6 @@ public sealed class TfHudScopeCharge : VguiPanel, IHudElement
 
         surface.DrawSetColor((255, 255, 255, 255));
         surface.DrawSetTexture(jarate ? "HUD/sniperscope_numbers_jar" : "HUD/sniperscope_numbers");
-        surface.DrawTexturedRect(
-            0, 0, Wide, Tall, ChargeTransform(player.EntityIndex == viewport.State.LocalIndex ? viewport.State.ChargedDamage : 0f));
+        surface.DrawTexturedRect(0, 0, Wide, Tall, ChargeTransform(viewport.State.ChargedDamage));
     }
 }

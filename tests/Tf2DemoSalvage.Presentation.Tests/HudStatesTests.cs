@@ -103,27 +103,39 @@ public sealed class HudStatesTests
     }
 
     /// <remarks>
-    /// `CProxySniperRifleCharge` reads `m_flChargedDamage` off the client's own weapon (tf_weapon_sniperrifle.cpp:1346), which
-    /// prediction charges between packets, so the HUD reads the held entity's and not the packet's (B998).
+    /// `CProxySniperRifleCharge` reads `m_flChargedDamage` off the client's own weapon (tf_weapon_sniperrifle.cpp:1329-1346),
+    /// which prediction charges between packets, so the HUD reads the held entity's and not the packet's: the local player's,
+    /// or on SourceTV that of whom the camera looks through the eyes of (B998).
     /// </remarks>
-    [Test]
-    public void For_ARecordersHeldRifle_IsItsChargeAsTheClientHoldsIt()
+    [TestCase(false, CameraMode.FirstPerson, 75f)]
+    [TestCase(true, CameraMode.FirstPerson, 40f)]
+    [TestCase(true, CameraMode.ThirdPerson, 75f)]
+    public void At_AHeldRifle_IsTheViewedPlayersChargeAsTheClientHoldsIt(bool sourceTv, CameraMode mode, float expected)
     {
-        DemoHost host = SyntheticEffects.Played(SyntheticEffects.PointOfViewDemo(
-            [
-                new SyntheticEffects.Placed(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2)),
-                new SyntheticEffects.Placed(30, SyntheticEffects.RifleClass, new System.Collections.Generic.Dictionary<string, Core.Schema.PropertyValue>()),
-            ],
-            []));
-        ClientEntity rifle = host.Entities!.Get(30)!;
+        System.Collections.Generic.Dictionary<string, Core.Schema.PropertyValue> none = [];
+        SyntheticEffects.Placed[] placed =
+        [
+            new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2)),
+            new(2, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2)),
+            new(30, SyntheticEffects.RifleClass, none),
+            new(31, SyntheticEffects.RifleClass, none),
+        ];
+        DemoHost host = SyntheticEffects.Played(
+            sourceTv ? SyntheticEffects.Demo(placed, [], [], []) : SyntheticEffects.PointOfViewDemo(placed, []));
+        ClientEntity Held(int index) => host.Entities!.Get(index)!;
+        float Charge() =>
+            HudStates.At(new HudView(null, 0, null, null, null, null, 1f, 90f, mode, Followed: 2, Host: host), null, new float[16]).ChargedDamage;
 
-        host.LocalPlayer.ShouldBe(1, "the control");
-        HudStates.For(host).ChargedDamage.ShouldBe(0f);
+        host.IsHltv.ShouldBe(sourceTv, "the control");
+        Charge().ShouldBe(0f);
 
-        rifle.Weapon = rifle.Weapon with { ChargedDamage = 75f };
-        host.Entities.Get(1)!.ActiveWeapon = 30;
+        Held(30).Weapon = Held(30).Weapon with { ChargedDamage = 75f };
+        Held(31).Weapon = Held(31).Weapon with { ChargedDamage = 40f };
+        Held(1).ActiveWeapon = 30;
+        Held(2).ActiveWeapon = 31;
 
-        HudStates.For(host).ChargedDamage.ShouldBe(75f);
+        // Slot 1 is SourceTV's own client here, the local player, whose weapon is asked for out of anyone's eyes.
+        Charge().ShouldBe(expected);
     }
 
     /// <remarks>

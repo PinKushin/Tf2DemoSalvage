@@ -115,10 +115,10 @@ public sealed class TfHudScopeConformanceTests
         (transform.Apply(0f, 1f).T - transform.Apply(0f, 0f).T).ShouldBe(0.25f, 0.0001f);
     }
 
-    [TestCase(1, 0f, "HUD/sniperscope_numbers", 75f)]
-    [TestCase(1, 8f, "HUD/sniperscope_numbers_jar", 75f)]
-    [TestCase(2, 0f, "HUD/sniperscope_numbers", 0f, Description = "another's charge is never sent")]
-    public void PaintCharge_OfAZoomedRifle_DrawsItsNumbers(int viewed, float jarate, string texture, float charge)
+    [TestCase(1, 0f, "HUD/sniperscope_numbers")]
+    [TestCase(1, 8f, "HUD/sniperscope_numbers_jar")]
+    [TestCase(2, 0f, "HUD/sniperscope_numbers")]
+    public void PaintCharge_OfAZoomedRifle_DrawsItsNumbers(int viewed, float jarate, string texture)
     {
         VguiQuad quad = Charge(
             State(Sniper(1, zoomed: true), Sniper(2, zoomed: true)) with
@@ -128,7 +128,7 @@ public sealed class TfHudScopeConformanceTests
             jarate).Quads.ShouldHaveSingleItem();
 
         (quad.Texture, quad.X1 - quad.X0, quad.Y1 - quad.Y0).ShouldBe((texture, 64f, 128f));
-        quad.BaseTransform.ShouldBe(TfHudScopeCharge.ChargeTransform(charge));
+        quad.BaseTransform.ShouldBe(TfHudScopeCharge.ChargeTransform(75f));
     }
 
     [Test]
@@ -146,6 +146,29 @@ public sealed class TfHudScopeConformanceTests
     [TestCase(true, true, null, 1, true)]
     public void DrawsViewmodel_BySettingAndZoom_IsTheClientModes(bool setting, bool zoomed, int? recorder, int followed, bool drawn) =>
         LocalPlayerVisibility.DrawsViewmodel(setting, [Sniper(1, zoomed)], recorder, followed).ShouldBe(drawn);
+
+    /// <remarks>A recorder his custom model hides from himself is not zoomed, and keeps his hands.</remarks>
+    [Test]
+    public void DrawsViewmodel_ARecorderHiddenByHisCustomModel_KeepsHisHands()
+    {
+        ScenePlayer hidden = Sniper(1, zoomed: false) with { CustomModelHiddenFromSelf = true };
+
+        LocalPlayerVisibility.Hidden([hidden], 1).ShouldBe((1, true), "the control");
+        LocalPlayerVisibility.DrawsViewmodel(true, [hidden], 1, 1).ShouldBeTrue();
+    }
+
+    /// <remarks>`UnregisterForRenderGroup( "global" )` is the scope's alone; both hide with a dead player.</remarks>
+    [Test]
+    public void Constructors_OfTheTwo_SetTheirGroupsAndHiddenBits()
+    {
+        HudViewport viewport = new();
+        IHudElement scope = new TfHudScope(viewport);
+        IHudElement charge = new TfHudScopeCharge(viewport);
+
+        scope.RenderGroups.ShouldBeEmpty();
+        charge.RenderGroups.ShouldBe(["global"]);
+        (scope.HiddenBits, charge.HiddenBits).ShouldBe((HudVisibility.HidePlayerDead, HudVisibility.HidePlayerDead));
+    }
 
     [Test]
     public void ResolveVguiMaterial_ARefractMaterial_IsItsNormalMapBlendedWithItsTint()

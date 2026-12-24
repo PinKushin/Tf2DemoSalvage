@@ -59,11 +59,6 @@ public static class HudStates
 
             // `engine->IsPaused()`, which the crosshair reads (hud_crosshair.cpp:125; B949).
             EnginePaused = host.Entities?.EnginePaused ?? false,
-
-            // The client's own weapon, which prediction charges between packets, as the sniper dot reads it (B998).
-            ChargedDamage = host.LocalPlayer is { } local && host.Entities?.Get(local)?.ActiveWeapon is { } held
-                ? host.Entities.Get(held)?.Weapon.ChargedDamage ?? 0f
-                : 0f,
             Players = players,
             Names = Names(host.Roster),
             AccountIds = AccountIds(host.Roster),
@@ -298,7 +293,10 @@ public static class HudStates
             };
         }
 
-        return hudState;
+        // Asked last, of whom the scope is shown for: the client's own weapon, which prediction charges between packets (B998).
+        return view.Host?.Entities is { } entities && entities.Get(TfHudScope.ViewedIndex(hudState))?.ActiveWeapon is { } held
+            ? hudState with { ChargedDamage = entities.Get(held)?.Weapon.ChargedDamage ?? 0f }
+            : hudState;
     }
 }
 

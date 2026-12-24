@@ -174,6 +174,10 @@ internal sealed unsafe partial class WorldRenderer
     }
 
     /// <summary>Binds the `Refract` shader over a VGUI quad's own pipeline (B998).</summary>
+    /// <remarks>
+    /// Not carried, since the scope's materials set none: a `Refract`'s `$basetexture`, and in this renderer's
+    /// `UnlitTwoTexture` a `$color` and a `$texture2transform`.
+    /// </remarks>
     /// <param name="context">The context, with the quads' layout and vertices bound.</param>
     /// <param name="refract">The material.</param>
     /// <param name="bump">Its `$bumptransform`, which its tint texture takes too.</param>
@@ -200,7 +204,8 @@ internal sealed unsafe partial class WorldRenderer
         }
 
         context.VSSetShader(_vguiRefractVertex, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
-        context.PSSetSamplers(0, 1, ref _wrapSampler);
+
+        // The normal map keeps the sampler its own flags chose; the frame copy clamps.
         context.PSSetSamplers(1, 1, ref _clampSampler);
 
         // No fog over the HUD.

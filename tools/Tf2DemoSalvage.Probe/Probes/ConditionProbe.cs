@@ -82,6 +82,10 @@ public sealed class ConditionProbe : IProbe
         Dictionary<int, int> episodes = [];
         Dictionary<(int Condition, int Entity), bool> holding = [];
 
+        // Each condition's longest episode, so a tick and a player can be looked at.
+        Dictionary<(int Condition, int Entity), int> began = [];
+        Dictionary<int, (int Entity, int From, int To)> longest = [];
+
         // Every burn duration seen, so the clock's SPREAD is visible rather than its maximum alone.
         List<float> burnClocks = [];
 
@@ -113,6 +117,14 @@ public sealed class ConditionProbe : IProbe
                         if (!before)
                         {
                             episodes[index] = episodes.GetValueOrDefault(index) + 1;
+                            began[(index, player.EntityIndex)] = tick;
+                        }
+
+                        int from = began[(index, player.EntityIndex)];
+
+                        if (tick - from > longest.GetValueOrDefault(index).To - longest.GetValueOrDefault(index).From)
+                        {
+                            longest[index] = (player.EntityIndex, from, tick);
                         }
                     }
 
@@ -147,6 +159,12 @@ public sealed class ConditionProbe : IProbe
                 CultureInfo.InvariantCulture,
                 $"  {frames.GetValueOrDefault(index),7} frames  " +
                 $"{episodes.GetValueOrDefault(index),5} episodes  {name}"));
+
+            if (longest.TryGetValue(index, out (int Entity, int From, int To) most))
+            {
+                output.WriteLine(string.Create(
+                    CultureInfo.InvariantCulture, $"          longest: player {most.Entity}, ticks {most.From} to {most.To}"));
+            }
         }
 
         output.WriteLine();

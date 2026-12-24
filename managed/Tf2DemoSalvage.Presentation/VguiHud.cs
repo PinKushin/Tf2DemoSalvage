@@ -40,13 +40,11 @@ public sealed class VguiHud
         Viewport.MdlCache = mdlCache;
 
         // `DECLARE_HUDELEMENT_DEPTH( …, 100 )` (tf_hud_scope.cpp): the helper list runs from the greatest depth down
-        // (hud_element_helper.cpp), so these are made, and at an equal z-position painted, before every element of depth 0.
-        // Of the two, the later registered is first.
+        // (hud_element_helper.cpp), so these are made, and at an equal z-position painted, before every plain
+        // `DECLARE_HUDELEMENT`, whose depth is 50 (hud_element_helper.h:51). Of the two, the later registered is first.
         Scope = new TfHudScope(Viewport);
         ScopeCharge = new TfHudScopeCharge(Viewport);
 
-        // `DECLARE_HUDELEMENT_DEPTH( CTFFreezePanel, 1 )` (tf_hud_freezepanel.cpp:44): next in the same order.
-        FreezePanel = new TfFreezePanel(Viewport);
         PlayerStatus = new TfHudPlayerStatus(Viewport, mdlCache);
         WeaponAmmo = new TfHudWeaponAmmo(Viewport);
         MedicCharge = new TfHudMedicChargeMeter(Viewport);
@@ -69,6 +67,9 @@ public sealed class VguiHud
         Chat = new TfHudChat(Viewport);
 
         VoiceStatus = new TfHudVoiceStatus(Viewport);
+
+        // `DECLARE_HUDELEMENT_DEPTH( CTFFreezePanel, 1 )` (tf_hud_freezepanel.cpp:44): after every element of depth 50.
+        FreezePanel = new TfFreezePanel(Viewport);
 
         // `CTFClientScoreBoardDialog` is a viewport panel added by `CBaseViewport::CreatePanelByName`, not a
         // `CHudElement` — `ShowPanel( PANEL_SCOREBOARD, ... )` drives its visibility directly rather than
