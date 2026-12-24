@@ -266,6 +266,22 @@ public sealed class CameraPresenterTests
         camera.Mode.ShouldBe(CameraMode.ThirdPerson);
     }
 
+    /// <summary>A demo opened over one still seeking to its opening starts on its own camera, and the old landing leaves it alone.</summary>
+    [Test]
+    public void DemoOpening_BeforeTheLastDemosOpeningLanded_StartsOnItsOwnCamera()
+    {
+        (CameraPresenter camera, _, _) = Camera(SourceTv());
+        camera.OpenIn(CameraMode.ThirdPerson).ShouldBeTrue();
+
+        camera.DemoOpening(spectateWho: "2");
+
+        camera.Mode.ShouldBe(CameraMode.Free);
+
+        camera.FindSpectated();
+
+        (camera.Mode, camera.OpeningLanded()).ShouldBe((CameraMode.FirstPerson, false));
+    }
+
     [Test]
     public void OpenIn_AModeTheDemoRefuses_LeavesTheRecordersEyes()
     {

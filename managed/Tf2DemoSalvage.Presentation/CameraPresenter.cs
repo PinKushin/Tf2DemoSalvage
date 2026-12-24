@@ -651,6 +651,12 @@ public sealed class CameraPresenter
     /// <remarks>Called by the load, after it holds the demo and before the demo's systems open.</remarks>
     public void DemoOpening(string? spectateWho)
     {
+        // The last demo's opening, left before it landed, is not this one's.
+        if (_beforeOpening is { } before)
+        {
+            _cameraMode = before;
+        }
+
         // **A point-of-view demo HAS one camera, so it opens on it** (D153). The recorder's own
         // view is in the file — `democmdinfo_t` on every packet — and it is what that player saw
         // alive and dead alike, because a POV recording keeps rolling through the deathcam and
