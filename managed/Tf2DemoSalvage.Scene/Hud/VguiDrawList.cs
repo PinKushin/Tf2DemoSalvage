@@ -23,6 +23,7 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// <param name="Additive">Whether it blends additively whatever its texture's material says — an additive font's glyph.</param>
 /// <param name="Triangle">Set for one triangle of a polygon's fan: its three corners replace the rectangle, at <paramref name="AlphaTopLeft"/>.</param>
 /// <param name="SeparateDetailUvs">Whether the detail's coordinate spans the quad 0 to 1 while the base's is the one given (`$separatedetailuvs`).</param>
+/// <param name="BaseTransform">`$basetexturetransform` where a proxy moved it, for the base's coordinate and not the second's; null for none.</param>
 public readonly record struct VguiQuad(
     string? Texture,
     float X0,
@@ -42,7 +43,8 @@ public readonly record struct VguiQuad(
     byte AlphaBottomLeft,
     bool Additive = false,
     (VguiVertex A, VguiVertex B, VguiVertex C)? Triangle = null,
-    bool SeparateDetailUvs = false);
+    bool SeparateDetailUvs = false,
+    TextureTransform? BaseTransform = null);
 
 /// <summary>
 /// A panel's 3D paint: `Begin3DPaint` … `End3DPaint` (vguimatsurface `CMatSystemSurface_Begin3DPaint`, 0x180008db0) with
@@ -57,9 +59,10 @@ public readonly record struct VguiQuad(
 /// <param name="Camera">The panel's view-projection, row-major with the translation in the last row.</param>
 /// <param name="Models">The posed, lit models to draw.</param>
 /// <param name="Particles">The panel's particles, drawn after the models under the same camera (basemodel_panel.cpp:904-912); null for none.</param>
+/// <param name="UpdatesRefract">Not a 3D paint: `UpdateRefractTexture()` was called here, and only <paramref name="Before"/> means anything.</param>
 public readonly record struct VguiModelDraw(
     int Before, int X, int Y, int Wide, int Tall, float[] Camera, IReadOnlyList<ModelInstance> Models,
-    IReadOnlyList<ParticleBatch>? Particles = null);
+    IReadOnlyList<ParticleBatch>? Particles = null, bool UpdatesRefract = false);
 
 /// <summary>`vgui::Vertex_t`: a position and a texture coordinate.</summary>
 /// <param name="X">X.</param>
@@ -211,6 +214,22 @@ public sealed class VguiDrawList(Func<string, (int Wide, int Tall)> textureSize,
             Add(_texture, x0, y0, x1, y1, s0, t0, s1, t1, (_color.Alpha, _color.Alpha, _color.Alpha, _color.Alpha), interpolate: true);
         }
     }
+
+    /// <inheritdoc/>
+    public void DrawTexturedRect(int x0, int y0, int x1, int y1, TextureTransform baseTransform)
+    {
+        int before = _quads.Count;
+
+        DrawTexturedRect(x0, y0, x1, y1);
+
+        if (_quads.Count > before)
+        {
+            _quads[^1] = _quads[^1] with { BaseTransform = baseTransform };
+        }
+    }
+
+    /// <inheritdoc/>
+    public void UpdateRefractTexture() => _models.Add(new VguiModelDraw(_quads.Count, 0, 0, 0, 0, [], [], UpdatesRefract: true));
 
     /// <inheritdoc/>
     /// <remarks>Nothing at zero draw alpha; the corners at the offset plus the float positions; clipped like the rest.</remarks>

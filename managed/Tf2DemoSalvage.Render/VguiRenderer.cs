@@ -26,6 +26,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
     private const string ShaderSource = """
         Texture2D Base : register(t0);
         SamplerState Sampler : register(s0);
+        SamplerState DetailSampler : register(s1);
 
         // `detailUv`: the mesh's second coordinate, which `$separatedetailuvs` reads; the first everywhere else.
         struct VsIn  { float2 pos : POSITION; float2 uv : TEXCOORD0; float4 col : COLOR; float2 detailUv : TEXCOORD1; };
@@ -53,12 +54,19 @@ internal sealed unsafe class VguiRenderer : IDisposable
             float4 OutlineParams;  // g_OutlineParams
             float4 Switches;       // DISTANCEALPHA, SOFT_MASK, OUTLINE, OUTER_GLOW
             float4 DetailSwitches; // DETAILTEXTURE, DISTANCEALPHAFROMDETAIL, DETAIL_BLEND_MODE, g_DetailBlendFactor
-            float4 DetailScale;    // $detailscale, which scales the detail's coordinates (vertexlitgeneric_dx9_helper.cpp:983-986)
+            float4 DetailScale;    // xy $detailscale, which scales the detail's coordinates (vertexlitgeneric_dx9_helper.cpp:983-986); z UnlitTwoTexture
         };
         """ + DetailCombineShader.Source + """
         float4 PsMain(VsOut input) : SV_TARGET
         {
             float4 baseColor = Base.Sample(Sampler, input.uv);
+
+            // UnlitTwoTexture (unlittwotexture_ps2x.fxc:67-73): the two textures' product at full alpha, no vertex color.
+            if (DetailScale.z > 0.5)
+            {
+                return float4(baseColor.rgb * DetailTexture.Sample(DetailSampler, input.detailUv).rgb, 1.0);
+            }
+
             float2 detailUv = input.detailUv * DetailScale.xy;
             int detailMode = (int)round(DetailSwitches.z);
 
@@ -68,7 +76,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
             float distAlphaMask = baseColor.a;
 
             // `g_DetailTint` is c10, which UnlitGeneric always sets to white (vertexlitgeneric_dx9_helper.cpp:988-993).
-            float4 detailColor = DetailTexture.Sample(Sampler, detailUv);
+            float4 detailColor = DetailTexture.Sample(DetailSampler, detailUv);
 
             if (DetailSwitches.y > 0.5)
             {
@@ -107,7 +115,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
                 if (Switches.w > 0.5)
                 {
                     float4 glowTexel = DetailSwitches.y > 0.5
-                        ? DetailTexture.Sample(Sampler, detailUv + GlowParams.xy)
+                        ? DetailTexture.Sample(DetailSampler, detailUv + GlowParams.xy)
                         : Base.Sample(Sampler, input.uv + GlowParams.xy);
                     float4 glowc = GlowColour * smoothstep(GlowParams.z, GlowParams.w, glowTexel.a);
                     baseColor = lerp(glowc, baseColor, mskUsed);
@@ -132,8 +140,16 @@ internal sealed unsafe class VguiRenderer : IDisposable
     /// <summary>The shader source, so a test can hold the cbuffer's declaration against <see cref="ConstantFloats"/>.</summary>
     internal static string ShaderSourceText => ShaderSource;
 
-    private readonly Dictionary<string, (ComPtr<ID3D11ShaderResourceView> View, ComPtr<ID3D11BlendState> Blend, ComPtr<ID3D11ShaderResourceView> Detail, VguiShading? Shading)> _textures =
-        new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>What a run binds. The samplers index <see cref="_samplers"/>; 0 clamps both ways, as a glyph page's does.</summary>
+    private readonly record struct Bindings(
+        ComPtr<ID3D11ShaderResourceView> View,
+        ComPtr<ID3D11BlendState> Blend,
+        ComPtr<ID3D11ShaderResourceView> Detail = default,
+        VguiShading? Shading = null,
+        int Sampler = 0,
+        int DetailSampler = 0);
+
+    private readonly Dictionary<string, Bindings> _textures = new(StringComparer.OrdinalIgnoreCase);
 
     private ComPtr<ID3D11Buffer> _constants;
 
@@ -144,7 +160,9 @@ internal sealed unsafe class VguiRenderer : IDisposable
     private ComPtr<ID3D11PixelShader> _pixelShader;
     private ComPtr<ID3D11InputLayout> _layout;
     private ComPtr<ID3D11Buffer> _vertices;
-    private ComPtr<ID3D11SamplerState> _sampler;
+
+    /// <summary>Clamped both ways, wrapped across, wrapped down, wrapped both ways: a texture's own flags choose (B998).</summary>
+    private readonly ComPtr<ID3D11SamplerState>[] _samplers = new ComPtr<ID3D11SamplerState>[4];
     private ComPtr<ID3D11BlendState> _translucent;
     private ComPtr<ID3D11BlendState> _additive;
     private ComPtr<ID3D11BlendState> _blendAdd;
@@ -213,17 +231,20 @@ internal sealed unsafe class VguiRenderer : IDisposable
         vertexBytecode.Dispose();
         pixelBytecode.Dispose();
 
-        SamplerDesc samplerDescription = new()
+        for (int index = 0; index < renderer._samplers.Length; index++)
         {
-            Filter = Filter.MinMagMipLinear,
-            AddressU = TextureAddressMode.Clamp,
-            AddressV = TextureAddressMode.Clamp,
-            AddressW = TextureAddressMode.Clamp,
-            ComparisonFunc = ComparisonFunc.Never,
-            MaxLOD = float.MaxValue,
-        };
+            SamplerDesc samplerDescription = new()
+            {
+                Filter = Filter.MinMagMipLinear,
+                AddressU = (index & 1) != 0 ? TextureAddressMode.Wrap : TextureAddressMode.Clamp,
+                AddressV = (index & 2) != 0 ? TextureAddressMode.Wrap : TextureAddressMode.Clamp,
+                AddressW = TextureAddressMode.Clamp,
+                ComparisonFunc = ComparisonFunc.Never,
+                MaxLOD = float.MaxValue,
+            };
 
-        SilkMarshal.ThrowHResult(device.CreateSamplerState(in samplerDescription, ref renderer._sampler));
+            SilkMarshal.ThrowHResult(device.CreateSamplerState(in samplerDescription, ref renderer._samplers[index]));
+        }
 
         BlendDesc translucent = BlendStates.Translucent;
         BlendDesc additive = BlendStates.Additive;
@@ -256,7 +277,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
     internal static float[] ShadingConstants(VguiShading? shading, int viewportWidth, int viewportHeight)
     {
         float[] data = new float[ConstantFloats];
-        (data[28], data[29]) = (1f, 1f);
+        (data[28], data[29], data[30]) = (1f, 1f, shading?.SecondTexture is null ? 0f : 1f);
 
         if (shading?.DistanceAlpha is { } shape)
         {
@@ -286,6 +307,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
     /// Draws one panel's 3D paint (<see cref="VguiModelDraw"/>) and leaves the full-screen HUD viewport, depth off,
     /// behind it; null to skip them. Each is drawn at its place in paint order, between the quads around it.
     /// </param>
+    /// <param name="world">Whose `Refract` shader and frame copy a refracting material draws through; null to skip those.</param>
     public void Draw(
         ComPtr<ID3D11Device> device,
         ComPtr<ID3D11DeviceContext> context,
@@ -293,7 +315,8 @@ internal sealed unsafe class VguiRenderer : IDisposable
         Func<string, MapTexture?> resolve,
         int viewportWidth,
         int viewportHeight,
-        Action<VguiModelDraw>? drawModels = null)
+        Action<VguiModelDraw>? drawModels = null,
+        WorldRenderer? world = null)
     {
         ArgumentNullException.ThrowIfNull(list);
         ArgumentNullException.ThrowIfNull(resolve);
@@ -321,7 +344,15 @@ internal sealed unsafe class VguiRenderer : IDisposable
         {
             if (model >= 0)
             {
-                drawModels?.Invoke(models[model]);
+                if (models[model].UpdatesRefract)
+                {
+                    world?.UpdateVguiRefract(context);
+                }
+                else
+                {
+                    drawModels?.Invoke(models[model]);
+                }
+
                 bound = false;
                 continue;
             }
@@ -332,8 +363,8 @@ internal sealed unsafe class VguiRenderer : IDisposable
                 bound = true;
             }
 
-            (ComPtr<ID3D11ShaderResourceView> view, ComPtr<ID3D11BlendState> blend, ComPtr<ID3D11ShaderResourceView> detail, VguiShading? shading) =
-                Source(device, context, quads[start].Texture, resolve);
+            (ComPtr<ID3D11ShaderResourceView> view, ComPtr<ID3D11BlendState> blend, ComPtr<ID3D11ShaderResourceView> detail,
+                VguiShading? shading, int sampler, int detailSampler) = Source(device, context, quads[start].Texture, resolve);
 
             // An additive font's page is `$additive` and `$translucent`: its coverage is its alpha, its color white all over.
             if (quads[start].Additive)
@@ -341,7 +372,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
                 blend = _blendAdd;
             }
 
-            if (view.Handle is not null)
+            if (view.Handle is not null && (shading?.Refract is null || world is not null))
             {
                 Span<float> factor = [1f, 1f, 1f, 1f];
 
@@ -357,7 +388,25 @@ internal sealed unsafe class VguiRenderer : IDisposable
 
                 context.PSSetShaderResources(1, 1, ref detailView);
                 context.PSSetShaderResources(0, 1, ref view);
+                context.PSSetSamplers(0, 1, ref _samplers[sampler]);
+                context.PSSetSamplers(1, 1, ref _samplers[detailSampler]);
+
+                if (shading?.Refract is { } refract)
+                {
+                    // The view is the normal map and the second one the tint; the world's shaders go over this one's.
+                    world!.BindVguiRefract(context, refract, shading.BumpTransform, view, detail);
+                    bound = false;
+                }
+
                 SubmitCounters.Draw(); context.Draw((uint)((end - start) * VerticesPerQuad), (uint)(start * VerticesPerQuad));
+
+                if (shading?.Refract is not null)
+                {
+                    // The frame copy is drawn into again before the next refracting draw, which a bound input cannot be.
+                    ComPtr<ID3D11ShaderResourceView> none = default;
+
+                    context.PSSetShaderResources(13, 1, ref none);
+                }
             }
         }
     }
@@ -406,7 +455,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
         return steps;
     }
 
-    /// <summary>The quads' pipeline: layout, triangle list, their vertex buffer, shaders and sampler.</summary>
+    /// <summary>The quads' pipeline: layout, triangle list, their vertex buffer and shaders.</summary>
     private void Bind(ComPtr<ID3D11DeviceContext> context)
     {
         uint stride = VertexStride;
@@ -417,7 +466,6 @@ internal sealed unsafe class VguiRenderer : IDisposable
         context.IASetVertexBuffers(0, 1, ref _vertices, in stride, in offset);
         context.VSSetShader(_vertexShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
         context.PSSetShader(_pixelShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
-        context.PSSetSamplers(0, 1, ref _sampler);
     }
 
     /// <summary>Screen quads to clip-space triangles, colour per corner.</summary>
@@ -475,12 +523,17 @@ internal sealed unsafe class VguiRenderer : IDisposable
             // `$separatedetailuvs`: the second coordinate spans the quad (hud_controlpointicons.cpp:1742) while the first moves.
             (float ds0, float dt0, float ds1, float dt1) = quad.SeparateDetailUvs ? (0f, 0f, 1f, 1f) : (quad.S0, quad.T0, quad.S1, quad.T1);
 
-            Append(data, ref at, left, top, quad.S0, quad.T0, red, green, blue, quad.AlphaTopLeft, ds0, dt0);
-            Append(data, ref at, right, top, quad.S1, quad.T0, red, green, blue, quad.AlphaTopRight, ds1, dt0);
-            Append(data, ref at, right, bottom, quad.S1, quad.T1, red, green, blue, quad.AlphaBottomRight, ds1, dt1);
-            Append(data, ref at, left, top, quad.S0, quad.T0, red, green, blue, quad.AlphaTopLeft, ds0, dt0);
-            Append(data, ref at, right, bottom, quad.S1, quad.T1, red, green, blue, quad.AlphaBottomRight, ds1, dt1);
-            Append(data, ref at, left, bottom, quad.S0, quad.T1, red, green, blue, quad.AlphaBottomLeft, ds0, dt1);
+            // `dot( v.vTexCoord0, cBaseTexCoordTransform[n] )` (unlittwotexture_vs20.fxc:63), the base's alone. The one
+            // transform a VGUI material's proxy sets scales and moves, so the two corners give the other two.
+            (float s0, float t0) = quad.BaseTransform?.Apply(quad.S0, quad.T0) ?? (quad.S0, quad.T0);
+            (float s1, float t1) = quad.BaseTransform?.Apply(quad.S1, quad.T1) ?? (quad.S1, quad.T1);
+
+            Append(data, ref at, left, top, s0, t0, red, green, blue, quad.AlphaTopLeft, ds0, dt0);
+            Append(data, ref at, right, top, s1, t0, red, green, blue, quad.AlphaTopRight, ds1, dt0);
+            Append(data, ref at, right, bottom, s1, t1, red, green, blue, quad.AlphaBottomRight, ds1, dt1);
+            Append(data, ref at, left, top, s0, t0, red, green, blue, quad.AlphaTopLeft, ds0, dt0);
+            Append(data, ref at, right, bottom, s1, t1, red, green, blue, quad.AlphaBottomRight, ds1, dt1);
+            Append(data, ref at, left, bottom, s0, t1, red, green, blue, quad.AlphaBottomLeft, ds0, dt1);
         }
     }
 
@@ -502,16 +555,16 @@ internal sealed unsafe class VguiRenderer : IDisposable
     }
 
     /// <summary>What a run samples: the white texel for a fill, a glyph page, or a material.</summary>
-    private (ComPtr<ID3D11ShaderResourceView> View, ComPtr<ID3D11BlendState> Blend, ComPtr<ID3D11ShaderResourceView> Detail, VguiShading? Shading) Source(
+    private Bindings Source(
         ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, string? texture, Func<string, MapTexture?> resolve)
     {
         if (texture is null)
         {
-            return (_white, _translucent, default, null);
+            return new Bindings(_white, _translucent);
         }
 
         return _pages.TryGetValue(texture, out (ComPtr<ID3D11ShaderResourceView> View, int Version) page)
-            ? (page.View, _translucent, default, null)
+            ? new Bindings(page.View, _translucent)
             : Texture(device, context, texture, resolve);
     }
 
@@ -550,10 +603,10 @@ internal sealed unsafe class VguiRenderer : IDisposable
     }
 
     /// <summary>A material's view, uploaded once; an unresolved material is remembered as absent and draws nothing.</summary>
-    private (ComPtr<ID3D11ShaderResourceView> View, ComPtr<ID3D11BlendState> Blend, ComPtr<ID3D11ShaderResourceView> Detail, VguiShading? Shading) Texture(
+    private Bindings Texture(
         ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, string name, Func<string, MapTexture?> resolve)
     {
-        if (_textures.TryGetValue(name, out (ComPtr<ID3D11ShaderResourceView> View, ComPtr<ID3D11BlendState> Blend, ComPtr<ID3D11ShaderResourceView> Detail, VguiShading? Shading) held))
+        if (_textures.TryGetValue(name, out Bindings held))
         {
             return held;
         }
@@ -563,11 +616,19 @@ internal sealed unsafe class VguiRenderer : IDisposable
         MapTexture? texture = resolved is { } found ? found with { IsTransparent = true } : null;
         VguiShading? shading = texture?.Vgui;
 
-        // Read through the sRGB curve for every mode but mod2x (vertexlitgeneric_dx9_helper.cpp:607-608).
-        ComPtr<ID3D11ShaderResourceView> detail = shading?.Detail is { } combined
-            ? WorldRenderer.UploadTexture(
-                device, context, combined.Texture with { IsTransparent = true }, SamplerSrgb.DetailReadsAsSrgb("UnlitGeneric", combined.Mode))
-            : default;
+        // A `$detail` is read through the sRGB curve for every mode but mod2x (vertexlitgeneric_dx9_helper.cpp:607-608); a
+        // `$texture2` (unlittwotexture_dx9.cpp:150) and a `$refracttinttexture` always are.
+        ComPtr<ID3D11ShaderResourceView> detail = default;
+
+        if (shading?.Detail is { } combined)
+        {
+            detail = WorldRenderer.UploadTexture(
+                device, context, combined.Texture with { IsTransparent = true }, SamplerSrgb.DetailReadsAsSrgb("UnlitGeneric", combined.Mode));
+        }
+        else if ((shading?.SecondTexture ?? shading?.Refract?.RefractTintTexture) is { } second)
+        {
+            detail = WorldRenderer.UploadTexture(device, context, second with { IsTransparent = true });
+        }
 
         // `EvaluateBlendRequirements` (B976): `BT_BLENDADD`, `BT_ADD`, `BT_NONE` or `BT_BLEND`. One cut out by `$alphatest`
         // stays blended, since this shader has no alpha test; two shipped HUD materials are.
@@ -578,13 +639,26 @@ internal sealed unsafe class VguiRenderer : IDisposable
             { IsTranslucent: false, IsTransparent: false, IsModulate: false } => default,
             _ => _translucent,
         };
-        (ComPtr<ID3D11ShaderResourceView>, ComPtr<ID3D11BlendState>, ComPtr<ID3D11ShaderResourceView>, VguiShading?) entry =
-            (texture is null ? default : WorldRenderer.UploadTexture(device, context, texture), blend, detail, shading);
+        Bindings entry = new(
+            texture is null ? default : WorldRenderer.UploadTexture(device, context, texture, srgb: shading?.Refract is null),
+            blend,
+            detail,
+            shading,
+            SamplerFor(texture),
+            SamplerFor(shading?.Detail?.Texture ?? shading?.SecondTexture));
 
         _textures[name] = entry;
 
         return entry;
     }
+
+    private static int SamplerFor(MapTexture? texture) => texture?.Wraps switch
+    {
+        (true, true) => 3,
+        (false, true) => 2,
+        (true, false) => 1,
+        _ => 0,
+    };
 
     /// <summary>Writes the quads' vertices straight into the mapped buffer, as the engine's mesh builder writes into its locked one (B574).</summary>
     private void Upload(ComPtr<ID3D11DeviceContext> context, IReadOnlyList<VguiQuad> quads, int viewportWidth, int viewportHeight)
@@ -654,10 +728,10 @@ internal sealed unsafe class VguiRenderer : IDisposable
     /// <inheritdoc/>
     public void Dispose()
     {
-        foreach ((ComPtr<ID3D11ShaderResourceView> view, _, ComPtr<ID3D11ShaderResourceView> detail, _) in _textures.Values)
+        foreach (Bindings held in _textures.Values)
         {
-            view.Dispose();
-            detail.Dispose();
+            held.View.Dispose();
+            held.Detail.Dispose();
         }
 
         _constants.Dispose();
@@ -671,7 +745,12 @@ internal sealed unsafe class VguiRenderer : IDisposable
         _additive.Dispose();
         _blendAdd.Dispose();
         _translucent.Dispose();
-        _sampler.Dispose();
+
+        foreach (ComPtr<ID3D11SamplerState> sampler in _samplers)
+        {
+            sampler.Dispose();
+        }
+
         _vertices.Dispose();
         _layout.Dispose();
         _pixelShader.Dispose();

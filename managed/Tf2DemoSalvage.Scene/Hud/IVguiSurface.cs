@@ -106,6 +106,22 @@ public interface IVguiSurface
     /// <param name="y1">Bottom.</param>
     public void DrawTexturedRect(int x0, int y0, int x1, int y1);
 
+    /// <summary>`DrawTexturedRect` of a material whose proxy moved its `$basetexturetransform`; its second texture stays put.</summary>
+    /// <param name="x0">Left.</param>
+    /// <param name="y0">Top.</param>
+    /// <param name="x1">Right.</param>
+    /// <param name="y1">Bottom.</param>
+    /// <param name="baseTransform">The transform.</param>
+    public void DrawTexturedRect(int x0, int y0, int x1, int y1, TextureTransform baseTransform) => DrawTexturedRect(x0, y0, x1, y1);
+
+    /// <summary>
+    /// `UpdateRefractTexture()` (view_scene.h:41-74) at this point in the paint order: the frame so far, copied for the
+    /// `Refract` materials drawn next to warp. A surface that draws none ignores it.
+    /// </summary>
+    public void UpdateRefractTexture()
+    {
+    }
+
     /// <summary>`DrawTexturedSubRect`: part of the texture.</summary>
     /// <param name="x0">Left.</param>
     /// <param name="y0">Top.</param>

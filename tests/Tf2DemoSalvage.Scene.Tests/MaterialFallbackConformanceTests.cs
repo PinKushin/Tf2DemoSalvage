@@ -57,6 +57,30 @@ public sealed class MaterialFallbackConformanceTests
     }
 
     /// <remarks>
+    /// hud/scope_sniper_lr.vmt's shape: `CTextureTransformProxy::OnBind` (matrixproxy.cpp:75-113) scales about the center, so
+    /// ( -1, -1 ) puts texel ( u, v ) at ( 1 - u, 1 - v ). Without it all four scope quarters are the upper left one (B998).
+    /// </remarks>
+    [Test]
+    public void ResolveVguiMaterial_ARefractWithATextureTransformProxy_CarriesTheMirroredBumpTransform()
+    {
+        const string Vmt = "\"Refract\" { \"$normalmap\" \"test/colour\" \"$translucent\" \"1\" \"$scaleamount\" \"[-1 -1]\" " +
+            "\"Proxies\" { \"TextureTransform\" { \"scaleVar\" \"$scaleamount\" \"resultVar\" \"$bumptransform\" } } }";
+
+        TextureTransform bump = Resolve(Vmt, Vtf(flags: 0)).ShouldNotBeNull().Vgui.ShouldNotBeNull().BumpTransform;
+
+        bump.Apply(0.25f, 0.125f).ShouldBe((0.75f, 0.875f));
+    }
+
+    /// <remarks>
+    /// `TEXTUREFLAGS_CLAMPS` 4 and `CLAMPT` 8 (vtf.h:37-38), each its own way: a texture with neither repeats, as
+    /// hud/sniperscope_numbers does (B998). A base texture and a normal map come by different routes.
+    /// </remarks>
+    [Test]
+    public void ResolveVguiMaterial_ATexturesClampFlags_AreItsWrapsAcrossAndDown(
+        [Values(0u, 4u, 8u, 12u)] uint flags, [Values("\"UnlitGeneric\" { \"$basetexture\"", "\"Refract\" { \"$normalmap\"")] string material) =>
+        Resolve(material + " \"test/colour\" }", Vtf(flags)).ShouldNotBeNull().Wraps.ShouldBe(((flags & 4) == 0, (flags & 8) == 0));
+
+    /// <remarks>
     /// **A base texture that does not load is the error texture, with the material's own flags** (`FindTexture`): it is
     /// tagged so the inventories still count it missing, and since the error texture has alpha, `$translucent` blends it.
     /// </remarks>

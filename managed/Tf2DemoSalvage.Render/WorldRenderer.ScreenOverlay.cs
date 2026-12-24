@@ -119,24 +119,13 @@ internal sealed unsafe partial class WorldRenderer
             }
         }
 
-        MappedSubresource mapped = default;
-
-        SubmitCounters.Upload(); SilkMarshal.ThrowHResult(context.Map(_overlayConstants, 0, Map.WriteDiscard, 0, ref mapped));
-
-        float* into = (float*)mapped.PData;
-
-        (into[0], into[1], into[2], into[3]) = bump.Row0;
-        (into[4], into[5], into[6], into[7]) = bump.Row1;
-        (into[8], into[9], into[10], into[11]) = edges;
-
-        context.Unmap(_overlayConstants, 0);
+        BindOverlayConstants(context, bump, edges);
 
         float* blendFactor = stackalloc float[4] { 1f, 1f, 1f, 1f };
 
         context.IASetInputLayout(default(ComPtr<ID3D11InputLayout>));
         context.IASetPrimitiveTopology(Silk.NET.Core.Native.D3DPrimitiveTopology.D3DPrimitiveTopologyTrianglelist);
         context.VSSetShader(_overlayVertex, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
-        context.VSSetConstantBuffers(6, 1, ref _overlayConstants);
         context.RSSetState(_bothSides);
         context.OMSetDepthStencilState(_overlayDepth, 0);
         context.OMSetBlendState(blend, blendFactor, 0xFFFFFFFF);
@@ -150,6 +139,72 @@ internal sealed unsafe partial class WorldRenderer
         BindPipeline(context);
 
         return true;
+    }
+
+    /// <summary>Fills and binds the `ScreenOverlay` constants.</summary>
+    private void BindOverlayConstants(
+        ComPtr<ID3D11DeviceContext> context, TextureTransform bump, (float Left, float Top, float Right, float Bottom) edges)
+    {
+        MappedSubresource mapped = default;
+
+        SubmitCounters.Upload(); SilkMarshal.ThrowHResult(context.Map(_overlayConstants, 0, Map.WriteDiscard, 0, ref mapped));
+
+        float* into = (float*)mapped.PData;
+
+        (into[0], into[1], into[2], into[3]) = bump.Row0;
+        (into[4], into[5], into[6], into[7]) = bump.Row1;
+        (into[8], into[9], into[10], into[11]) = edges;
+
+        context.Unmap(_overlayConstants, 0);
+        context.VSSetConstantBuffers(6, 1, ref _overlayConstants);
+    }
+
+    private ComPtr<ID3D11VertexShader> _vguiRefractVertex;
+
+    /// <summary>`UpdateRefractTexture()` as a HUD panel calls it (`CHudScope::Paint`, tf_hud_scope.cpp:398; B998).</summary>
+    /// <param name="context">The context, with the HUD's target and viewport bound; both are bound again after.</param>
+    internal void UpdateVguiRefract(ComPtr<ID3D11DeviceContext> context)
+    {
+        CopyFrameForRefract(context);
+
+        // Refract_vs20 takes a pixel's place in the frame from its clip position: p / width at Direct3D 9's pixel centers.
+        // *Interpolated*: that the VGUI surface's own projection keeps it so is reasoned, not read from vguimatsurface.
+        _refractModelViewport = PixelCentre.Scene(
+            _refractModelViewport.TopLeftX, _refractModelViewport.TopLeftY, _refractModelViewport.Width, _refractModelViewport.Height);
+    }
+
+    /// <summary>Binds the `Refract` shader over a VGUI quad's own pipeline (B998).</summary>
+    /// <param name="context">The context, with the quads' layout and vertices bound.</param>
+    /// <param name="refract">The material.</param>
+    /// <param name="bump">Its `$bumptransform`, which its tint texture takes too.</param>
+    /// <param name="normal">Its normal map.</param>
+    /// <param name="tint">Its tint texture, or an empty one.</param>
+    internal void BindVguiRefract(
+        ComPtr<ID3D11DeviceContext> context,
+        RefractMaterial refract,
+        TextureTransform bump,
+        ComPtr<ID3D11ShaderResourceView> normal,
+        ComPtr<ID3D11ShaderResourceView> tint)
+    {
+        EnsureOverlayPipeline();
+        BindOverlayConstants(context, bump, default);
+
+        if (_vguiRefractVertex.Handle is null)
+        {
+            using D3DCompiler compiler = D3DCompiler.GetApi();
+            ComPtr<ID3D10Blob> bytecode = Compile(compiler, "VsVguiRefract", "vs_5_0");
+
+            SilkMarshal.ThrowHResult(_device.CreateVertexShader(
+                bytecode.GetBufferPointer(), bytecode.GetBufferSize(), ref Unsafe.NullRef<ID3D11ClassLinkage>(), ref _vguiRefractVertex));
+            bytecode.Dispose();
+        }
+
+        context.VSSetShader(_vguiRefractVertex, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
+        context.PSSetSamplers(0, 1, ref _wrapSampler);
+        context.PSSetSamplers(1, 1, ref _clampSampler);
+
+        // No fog over the HUD.
+        BindRefractModel(context, (refract with { Fogged = false }, normal, tint));
     }
 
     /// <summary>The power-of-two frame copy's edge, which the refract rectangle counts its texels against.</summary>
@@ -247,6 +302,7 @@ internal sealed unsafe partial class WorldRenderer
     {
         ReleaseOverlayTextures();
         _overlayVertex.Dispose();
+        _vguiRefractVertex.Dispose();
         _overlayConstants.Dispose();
         _overlayDepth.Dispose();
         _overlayFadeShader.Dispose();

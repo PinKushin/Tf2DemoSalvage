@@ -1242,6 +1242,21 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             return output;
         }
 
+        // A VGUI quad drawn with a `Refract` material (B998), from VguiRenderer's own vertex.
+        struct VsVguiIn { float2 pos : POSITION; float2 uv : TEXCOORD0; float4 col : COLOR; float2 detailUv : TEXCOORD1; };
+
+        VsOut VsVguiRefract(VsVguiIn input)
+        {
+            VsOut output = (VsOut)0;
+            output.pos = float4(input.pos, 0.0f, 1.0f);
+
+            // `$bumptransform`, which mirrors the scope's quarters (refract_vs20.fxc's vBumpTexCoord).
+            float4 texCoord = float4(input.uv, 0.0f, 1.0f);
+
+            output.uv = float2(dot(texCoord, overlayBump0), dot(texCoord, overlayBump1));
+            return output;
+        }
+
         // **`render->ViewDrawFade( white, material )`** (viewrender.cpp:1242-1246), for an overlay needing no frame copy:
         // the base texture over the screen, blended by its alpha. Only effects/stealth_overlay reaches it, whose base is
         // black throughout — so the engine's lighting of the fade quad, closed in engine.dll, multiplies zero.

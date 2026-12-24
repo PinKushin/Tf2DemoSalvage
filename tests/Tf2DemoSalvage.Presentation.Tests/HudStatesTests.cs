@@ -103,6 +103,30 @@ public sealed class HudStatesTests
     }
 
     /// <remarks>
+    /// `CProxySniperRifleCharge` reads `m_flChargedDamage` off the client's own weapon (tf_weapon_sniperrifle.cpp:1346), which
+    /// prediction charges between packets, so the HUD reads the held entity's and not the packet's (B998).
+    /// </remarks>
+    [Test]
+    public void For_ARecordersHeldRifle_IsItsChargeAsTheClientHoldsIt()
+    {
+        DemoHost host = SyntheticEffects.Played(SyntheticEffects.PointOfViewDemo(
+            [
+                new SyntheticEffects.Placed(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2)),
+                new SyntheticEffects.Placed(30, SyntheticEffects.RifleClass, new System.Collections.Generic.Dictionary<string, Core.Schema.PropertyValue>()),
+            ],
+            []));
+        ClientEntity rifle = host.Entities!.Get(30)!;
+
+        host.LocalPlayer.ShouldBe(1, "the control");
+        HudStates.For(host).ChargedDamage.ShouldBe(0f);
+
+        rifle.Weapon = rifle.Weapon with { ChargedDamage = 75f };
+        host.Entities.Get(1)!.ActiveWeapon = 30;
+
+        HudStates.For(host).ChargedDamage.ShouldBe(75f);
+    }
+
+    /// <remarks>
     /// **The HUD reads the server's ConVars as the host's packets left them** (B843, D283): the last `net_SetConVar` read,
     /// not the first. When each is read is the host's; the default with none read is the control that the lookup is the
     /// host's.

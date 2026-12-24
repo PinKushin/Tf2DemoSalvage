@@ -203,6 +203,20 @@ public sealed class VguiHudTests
         hud.FreezePanel.Visible.ShouldBeFalse();
     }
 
+    /// <summary>
+    /// `DECLARE_HUDELEMENT_DEPTH( …, 100 )`: the helper list runs from the greatest depth down (hud_element_helper.cpp), so the
+    /// scope and its charge are made, and painted, before the elements at the same z-position (B998).
+    /// </summary>
+    [Test]
+    public void VguiHud_TheScope_IsMadeBeforeEveryOtherElement()
+    {
+        VguiHud hud = Hud();
+        VguiPanel[] level = [.. System.Linq.Enumerable.Where(hud.Viewport.Children, static child => child.ZPos == 0 && child is not VguiAnimationController)];
+
+        (level[0], level[1], level[2]).ShouldBe((hud.Scope, hud.ScopeCharge, hud.FreezePanel));
+        level.Length.ShouldBeGreaterThan(10, "the control: the rest are there");
+    }
+
     private static VguiHud Hud()
     {
         VguiSurfaceHost host = EmptySchemeHost();

@@ -324,6 +324,9 @@ public sealed class VtfTexture
     /// </summary>
     public bool HasAlpha => (Flags & AlphaFlags) != 0;
 
+    /// <summary>Whether a coordinate past the edge repeats the texture, across and down: no `TEXTUREFLAGS_CLAMPS`, no `CLAMPT` (`vtf.h:37-38`).</summary>
+    public (bool Across, bool Down) Wraps => ((Flags & 0x4) == 0, (Flags & 0x8) == 0);
+
     /// <summary><c>TEXTUREFLAGS_ONEBITALPHA | TEXTUREFLAGS_EIGHTBITALPHA</c>.</summary>
     internal const uint AlphaFlags = 0x00001000 | 0x00002000;
 

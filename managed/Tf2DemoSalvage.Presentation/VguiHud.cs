@@ -38,6 +38,15 @@ public sealed class VguiHud
     {
         _host = host ?? throw new System.ArgumentNullException(nameof(host));
         Viewport.MdlCache = mdlCache;
+
+        // `DECLARE_HUDELEMENT_DEPTH( …, 100 )` (tf_hud_scope.cpp): the helper list runs from the greatest depth down
+        // (hud_element_helper.cpp), so these are made, and at an equal z-position painted, before every element of depth 0.
+        // Of the two, the later registered is first.
+        Scope = new TfHudScope(Viewport);
+        ScopeCharge = new TfHudScopeCharge(Viewport);
+
+        // `DECLARE_HUDELEMENT_DEPTH( CTFFreezePanel, 1 )` (tf_hud_freezepanel.cpp:44): next in the same order.
+        FreezePanel = new TfFreezePanel(Viewport);
         PlayerStatus = new TfHudPlayerStatus(Viewport, mdlCache);
         WeaponAmmo = new TfHudWeaponAmmo(Viewport);
         MedicCharge = new TfHudMedicChargeMeter(Viewport);
@@ -59,8 +68,6 @@ public sealed class VguiHud
         ArenaCapPointCountdown = new TfHudArenaCapPointCountdown(Viewport);
         Chat = new TfHudChat(Viewport);
 
-        // `DECLARE_HUDELEMENT_DEPTH( CTFFreezePanel, 1 )` (tf_hud_freezepanel.cpp:44), so after the depth-0 elements.
-        FreezePanel = new TfFreezePanel(Viewport);
         VoiceStatus = new TfHudVoiceStatus(Viewport);
 
         // `CTFClientScoreBoardDialog` is a viewport panel added by `CBaseViewport::CreatePanelByName`, not a
@@ -124,6 +131,12 @@ public sealed class VguiHud
 
     /// <summary>`CHudTFCrosshair`.</summary>
     public TfHudCrosshair Crosshair { get; }
+
+    /// <summary>`CHudScope` (B998).</summary>
+    public TfHudScope Scope { get; }
+
+    /// <summary>`CHudScopeCharge` (B998).</summary>
+    public TfHudScopeCharge ScopeCharge { get; }
 
     /// <summary>`CHudWeapon`.</summary>
     public TfHudWeapon Weapon { get; }

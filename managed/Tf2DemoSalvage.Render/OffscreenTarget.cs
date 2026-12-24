@@ -1267,14 +1267,24 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// <param name="resolve">A material name to its texture.</param>
     public void DrawVgui(VguiDrawList list, Func<string, MapTexture?> resolve)
     {
+        ArgumentNullException.ThrowIfNull(list);
+
         _vgui ??= VguiRenderer.Create(_device, _context);
+
+        // Only a list that marks a refract update has a use for the world's shaders.
+        bool refracts = list.Models.Count > 0;
+
+        if (refracts)
+        {
+            EnsureWorld();
+        }
 
         Viewport viewport = new(0f, 0f, _width, _height, 0f, 1f);
 
         _context.RSSetViewports(1, in viewport);
         _context.OMSetRenderTarget(_view, default);
 
-        _vgui.Draw(_device, _context, list, resolve, _width, _height);
+        _vgui.Draw(_device, _context, list, resolve, _width, _height, world: refracts ? _world : null);
     }
 
     /// <summary>Blooms what this target holds, as <c>Device3D</c> does before the HUD (B514).</summary>

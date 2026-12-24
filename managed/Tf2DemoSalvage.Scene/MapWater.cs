@@ -76,10 +76,25 @@ public sealed record MapWater(
     /// declaration order, which is the bind order; the result is the declared transform when no
     /// <c>TextureTransform</c> writes <c>$bumptransform</c>. Other proxies are not run here.
     /// </remarks>
-    public TextureTransform BumpTransformAt(double seconds)
+    public TextureTransform BumpTransformAt(double seconds) => BumpTransformAt(Proxies, Variables, BumpTransform, seconds);
+
+    /// <summary>The same, for any material's proxies — a VGUI `Refract` material's too (B998).</summary>
+    /// <param name="proxies">The material's proxies.</param>
+    /// <param name="variables">Its declared numeric variables.</param>
+    /// <param name="declared">Its <c>$bumptransform</c> as declared.</param>
+    /// <param name="seconds">Playback time.</param>
+    /// <returns>The transform the shader is handed.</returns>
+    public static TextureTransform BumpTransformAt(
+        IReadOnlyList<MaterialProxy> proxies,
+        IReadOnlyDictionary<string, (float Red, float Green, float Blue)> variables,
+        TextureTransform declared,
+        double seconds)
     {
-        Dictionary<string, (float Red, float Green, float Blue)> values = new(Variables, StringComparer.OrdinalIgnoreCase);
-        TextureTransform result = BumpTransform;
+        ArgumentNullException.ThrowIfNull(proxies);
+        ArgumentNullException.ThrowIfNull(variables);
+
+        Dictionary<string, (float Red, float Green, float Blue)> values = new(variables, StringComparer.OrdinalIgnoreCase);
+        TextureTransform result = declared;
 
         (float Red, float Green, float Blue) Read(string? reference)
         {
@@ -98,7 +113,7 @@ public sealed record MapWater(
             }
         }
 
-        foreach (MaterialProxy proxy in Proxies)
+        foreach (MaterialProxy proxy in proxies)
         {
             if (proxy.Name.Equals("Sine", StringComparison.OrdinalIgnoreCase))
             {
