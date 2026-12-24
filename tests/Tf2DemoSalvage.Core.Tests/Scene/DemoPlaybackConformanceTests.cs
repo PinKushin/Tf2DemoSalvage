@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
@@ -451,11 +452,14 @@ public sealed class DemoPlaybackConformanceTests
         int target = (sought.Host.PlaybackTick + LastTick(demo)) / 2;
         sought.WalkFrame().ShouldBeTrue();
         int waited = 0;
+        sought.WalkPriority.ShouldBe(ThreadPriority.BelowNormal, "the control: no jump waits on it");
 
         while (sought.WaitsFor(target))
         {
             DemoHost host = sought.Host;
             string drawn = Digest(sought);
+
+            sought.WalkPriority.ShouldBe(ThreadPriority.Normal, "a jump waits on it (B1000)");
 
             sought.WaitsFor(sought.Host.DrawnTick + 1).ShouldBeFalse("the control: a tick past the one drawn plays on from it");
             sought.Host.ShouldBeSameAs(host);
@@ -467,6 +471,13 @@ public sealed class DemoPlaybackConformanceTests
 
         waited.ShouldBeGreaterThan(1, "the control: the jump waited over several walk frames");
         sought.AdvanceTo(target, jumped: true, Drawn).ShouldBeTrue();
+
+        while (sought.WalkFrame())
+        {
+            // To dem_stop, past what the jump waited for.
+        }
+
+        sought.WalkPriority.ShouldBe(ThreadPriority.BelowNormal, "it has passed what the jump waited for");
     }
 
     /// <summary>

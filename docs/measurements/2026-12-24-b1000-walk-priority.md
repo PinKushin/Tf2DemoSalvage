@@ -1,0 +1,34 @@
+# Whether a busy program beside the viewer holds a long jump up (B1000)
+
+## Observation
+
+CI's Test run 51574845473 on `fa4d2c402`, which leaves the held picture up (`2026-12-24-b1000-held-seek-redraw.md`): the playback UI test was
+killed at 420 s again. In the viewer logs it uploaded, the playback viewer took 2.19 s to pre-read `z1800.dem` and 13.71 s to collect the items
+worn, where the suite's shared viewer had taken 0.22 s and 2.37 s for the same file minutes before. The shared viewer was still open, paused, drawing about
+9 frames a second of 100 ms and more each on the software rasterizer. The walk a jump waits on runs at below-normal priority
+(`DemoPlayback.Walk`); the rasterizer's threads run at normal.
+
+## Question
+
+With another viewer drawing on the same two cores, does the jump never land with the walk below normal, and does it land with
+the walk at normal priority while the jump waits?
+
+## Method
+
+`2026-12-24-b1000-held-seek-redraw.md`'s run (WARP, processor affinity 3, no game folder, `z1800.dem --tick 20000 --autoplay --measure 20
++demo_timescale 8`, Release), with a second viewer of the same build beside it, opened first with `--tick 20000`, left
+paused there and put on the same two cores. A run is stopped at 420 s, the test's own limit. `fa4d2c402` against the fix, one after the other,
+under the desktop lock, with no build or test running beside.
+
+## Control
+
+The second viewer must have landed before the first starts, and must use processor time during the run, or it was no busy program.
+The first run must fail as CI's did, or the condition is not the runner's.
+
+## Environment
+
+The owner's machine, Windows 11.
+
+## Result
+
+## Verdict
