@@ -50715,6 +50715,15 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
+## B1007 — a bullet hole on a door is drawn by the sprites' shader (2026-12-24) — FIXED (branch `fix/b1003-clamped-textures`)
+
+The decals on brush entities are drawn after the opaque models, and since B734 the frame's ropes and opaque sprites are drawn between the two, by a renderer
+that binds its own shaders, vertex layout and buffers. `WorldRenderer.DrawEntityDecals` bound none, so in a frame with a rope or an opaque sprite in it a hole
+was drawn by the sprites' shader, which takes the corner's normal for its color. beta.71 has it. Found by a reviewer of B1003.
+
+*Fix*: `DrawEntityDecals` binds the world's pipeline first, as every other pass of that renderer does.
+`DrawEntityDecals_AfterAnOpaqueSprite_StillDrawsTheDecal` draws one offscreen after a sprite: black before, the decal's own green after. *Not looked at* in a demo.
+
 ## B1005 — a spy who dies disguised leaves a corpse in his disguise's gear, where TF2 dresses it in none (2026-12-24) — OPEN
 
 *Read*: `CreateBoneAttachmentsFromWearables` returns at once for a corpse with `m_bWasDisguised` whose player `ShouldDrawSpyAsDisguised()` is false of

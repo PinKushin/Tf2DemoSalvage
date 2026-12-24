@@ -187,6 +187,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// The game's decals for this draw, as <c>Device3D</c> uploads them, or none (B803). Every draw sets them, null to none,
     /// so no draw inherits the last one's; the world renderer is this target's own, so no other renderer's are touched.
     /// </param>
+    /// <param name="entityDecals">The runs of <paramref name="shotDecals"/>' corners on brush entities, which <see cref="DrawEntityDecals"/> draws.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// **The renderer's own shader, not a copy of it.** Everything this project invents rather than
@@ -216,7 +217,8 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         VolumeFog? heightFog = null,
         bool bicubicLightmap = false,
         bool specular = true,
-        (IReadOnlyList<WorldVertex> Vertices, IReadOnlyList<WorldBatch> Batches)? shotDecals = null)
+        (IReadOnlyList<WorldVertex> Vertices, IReadOnlyList<WorldBatch> Batches)? shotDecals = null,
+        IReadOnlyList<WorldBatch>? entityDecals = null)
     {
         ArgumentNullException.ThrowIfNull(vertices);
         ArgumentNullException.ThrowIfNull(batches);
@@ -246,7 +248,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
             _uploaded = assets;
             world.UploadGeometry(_device, vertices, batches);
             world.Overlays = decals ?? [];
-            world.UploadShotDecals(_device, _context, shotDecals?.Vertices ?? [], shotDecals?.Batches ?? [], []);
+            world.UploadShotDecals(_device, _context, shotDecals?.Vertices ?? [], shotDecals?.Batches ?? [], entityDecals ?? []);
             world.SetCamera(
                 _device, _context, matrix, surfaceColours, specular, fullbright,
                 debug, fog: fog);
@@ -359,6 +361,9 @@ internal sealed unsafe class OffscreenTarget : IDisposable
 
         world.EndShadowTextures(_context);
     }
+
+    /// <summary>The last <see cref="DrawWorld"/>'s decals on brush entities, over what is drawn and with its camera.</summary>
+    public void DrawEntityDecals() => EnsureWorld().DrawEntityDecals(_context);
 
     /// <summary>
     /// The shadow decals on brush entities from the last <see cref="DrawShadowAtlas"/>, over what <see cref="DrawWorld"/> drew

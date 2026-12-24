@@ -8287,6 +8287,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             return;
         }
 
+        // The frame's ropes and opaque sprites are drawn before these, by a renderer that binds its own shaders (B1007).
+        BindPipeline(context);
+
         // Their corners are already where the entity stands, so no model transform — and no ambient cube, so a lit one
         // keeps the lightmap.
         SetModel(context, ModelIdentity);
