@@ -902,7 +902,8 @@ public sealed partial class ViewerSession
     /// value computed correctly and not sent is indistinguishable from one computed wrongly.
     /// Uploading unconditionally costs one 112-byte constant write per frame and removes the whole
     /// class — a spectator switch, a scrub, a demo change and playback itself all move the view
-    /// without touching FlyCamera.
+    /// without touching FlyCamera. The one frame that does not is one whose picture stands (<see cref="_pictureStands"/>),
+    /// which draws nothing either.
     /// </remarks>
     public void PlaceCamera()
     {
@@ -910,10 +911,9 @@ public sealed partial class ViewerSession
 
         FlyCamera();
 
-        // Flown or looked round since the draw, the view is a new one: every upload makes its own.
         _stoodSeconds += _clock.LastFrameSeconds;
         _pictureStands = _presenter.Effects.AwaitsWalk
-            && ReferenceEquals(_presenter.LastViewing, _drawnView)
+            && _camera.Asked() == _drawnView
             && _stoodSeconds < StandingPictureSeconds;
 
         if (_pictureStands)
@@ -926,24 +926,25 @@ public sealed partial class ViewerSession
         _cameraPlacedAtTick = _shownTick;
     }
 
-    /// <summary>Whether this frame leaves the picture on the screen: a seek waits on the walk and the camera has not moved (B1000).</summary>
+    /// <summary>Whether this frame leaves the picture on the screen: a seek waits on the walk and the view is the one drawn (B1000).</summary>
     /// <remarks>
     /// TF2's skip draws nothing until it lands (D292), and drawing the held picture again only takes the processor from the
-    /// walk being waited for: a machine with no video card draws on every core it has. The rest of the frame runs on, so the
-    /// console, the sound and the keys keep their pace.
+    /// walk being waited for: a machine with no video card draws on every core it has. Flying, looking round, another player
+    /// or mode, a field of view and a resize each change what the camera is asked for, so each draws at once. The rest of the
+    /// frame runs on: the console, the flight and the sound.
     /// </remarks>
     private bool _pictureStands;
 
-    /// <summary>The camera of the picture on the screen.</summary>
-    private Scene.FreeCamera? _drawnView;
+    /// <summary>What the picture on the screen asked of the camera.</summary>
+    private CameraAsked _drawnView;
 
     /// <summary>Seconds since the picture on the screen was drawn.</summary>
     private double _stoodSeconds;
 
     /// <summary>How long a picture stands before it is drawn again, for what changes with no word to this frame.</summary>
     /// <remarks>
-    /// Ours, not the engine's: a window resized, the scoreboard key and a menu's setting all show within this while a seek
-    /// waits. TF2 draws none of them until its skip lands.
+    /// Ours, not the engine's: a render switch or a menu's setting shows within this while a seek waits. TF2 draws none of
+    /// them until its skip lands.
     /// </remarks>
     private const double StandingPictureSeconds = 0.5;
 
@@ -1030,7 +1031,7 @@ public sealed partial class ViewerSession
             return;
         }
 
-        _drawnView = _presenter.LastViewing;
+        _drawnView = _camera.Asked();
         _stoodSeconds = 0d;
 
         // **B431's output-level check.** The tick CARRIED from the camera placement, never re-read:

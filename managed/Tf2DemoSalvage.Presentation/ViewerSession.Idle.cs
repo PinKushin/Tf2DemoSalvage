@@ -101,7 +101,8 @@ public sealed partial class ViewerSession
             }
 
             // While a seek waits on the walk its frames mostly leave the picture standing (`_pictureStands`), and this thread
-            // gives the processor away between them rather than spinning to the next one (B1000).
+            // gives the processor away between them rather than spinning to the next one (B1000). A sleep may run to the
+            // system timer's tick, about 16 ms: a view turned meanwhile waits that long, and so does the landing.
             bool awaitsWalk = _presenter.Effects.AwaitsWalk;
 
             if (_clock.IsDue(_settingsOwner.FrameRateLimit))

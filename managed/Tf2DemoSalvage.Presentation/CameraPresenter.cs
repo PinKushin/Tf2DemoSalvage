@@ -16,6 +16,16 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="FullScreenExclusive">Whether the window is full screen in the exclusive mode (`view.cpp:1077`'s "not windowed").</param>
 public readonly record struct CameraWindow(int Tick, double ShownTick, int Width, int Height, bool FullScreenExclusive);
 
+/// <summary>What the user and the window ask of the camera: at one shown tick, two equal ones are one view (B1000).</summary>
+/// <param name="Mode">The mode in force.</param>
+/// <param name="Followed">The entity followed, or null.</param>
+/// <param name="Origin">The free camera's place, or null before it has one.</param>
+/// <param name="Angles">The free camera's angles.</param>
+/// <param name="Fov">The field of view.</param>
+/// <param name="Window">The window's tick and shape.</param>
+public readonly record struct CameraAsked(
+    CameraMode Mode, int? Followed, (float X, float Y, float Z)? Origin, (float Pitch, float Yaw) Angles, ViewFov Fov, CameraWindow Window);
+
 /// <summary>What the demo says of a tick that the device is set with beside the camera: the fog, the monitor's camera, the tonemap.</summary>
 /// <param name="WorldFog">The fog in force (B139): `EnableWorldFog` runs in every view setup.</param>
 /// <param name="SkyFog">The 3D sky's fog.</param>
@@ -274,6 +284,11 @@ public sealed class CameraPresenter
     /// from here would ease it by an amount that depends on how often the map was invalidated.
     /// </remarks>
     public float[] ViewMatrix() => ViewCameraNow(0d).ToMatrix();
+
+    /// <summary>What the camera is asked for now. Builds no camera: the chase camera's sweep and its wall recovery are a drawn frame's.</summary>
+    /// <returns>The mode, the subject, the free camera's place and angles, the field of view and the window.</returns>
+    public CameraAsked Asked() =>
+        new(_effectiveMode, FollowedEntity(), _freeCamera.Origin, _freeCamera.Angles, ViewFovNow(), _window());
 
     /// <summary>The camera this frame is seen through, whichever mode is on.</summary>
     /// <returns>The first-person camera when there is one and the mode asks for it, else the free one.</returns>
