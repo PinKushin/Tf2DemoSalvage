@@ -50715,13 +50715,20 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
+## B1016 — opened at a tick, the payload bar does not show that the cart is rolling back (2026-12-24) — FIXED (branch `fix/release-scrub`)
+
+*Observed* on `demostf-pl_upward_f12-1491354.dem` at 40000: the arrow on the cart is there after a drag and missing when opened there. *Cause*, read: "escort_speed" shows
+it only as the speed changes (tf_hud_escort.cpp:895-900), and a layout's `.res` hides it again. A jump builds the bar and lays it out just after its first look at the speed;
+playing there, the layout came long before. *Fix*: a layout in a seek's pre-roll says the speed and the blocked mark again
+(`Update_TheBarLaidOutAgainWhileTheCartRollsBack_ShowsTheArrowInAPreRoll`). Not looked at since.
+
 ## B1015 — after a jump, a player dead for more than 12 seconds has no death flag on the team bar (2026-12-24) — FIXED (branch `fix/release-scrub`)
 
 *Observed* on `J_peg_match1_17000.dem` at 17000: opened there, two dead players have no skull flag under their portraits; played to from 15900, and dragged to from later
 ticks, both have it. *Cause*, read: the panels mark a death only when they see it (`m_bPrevAlive != bAlive`, tf_teamstatus.cpp:174, tf_playerpanel.cpp:168), and a new panel
 takes everyone for dead (tf_playerpanel.cpp:69), so one made in a seek's pre-roll never sees a death from before it. The spectator bar's gray portrait has the same rule.
 *Fix*: a pre-roll's first look at a dead player the server names a killed class for (`m_iPlayerClassWhenKilled`, set at the death and cleared at the spawn, tf_player.cpp:12631,
-:3912) counts as a death seen (`TfPlayerPanel.SawThemDie`; `Update_APlayerDeadBeforeASeeksPreRoll_IsGreyAsOneSeenToDie`). The gun's sway in the same pictures is at
+:3912) counts as a death seen (`TfPlayerPanel.SawThemDie`; `Update_APlayerDeadBeforeASeeksPreRoll_IsMarkedOnce`, `Update_APlayerDeadBeforeASeeksPreRoll_IsGreyAsOneSeenToDie`). The gun's sway in the same pictures is at
 another point of its swing by each route: its phase is a sum since the view model was made, in TF2 too (B525), and is left so.
 
 ## B1014 — a seek's first frame starts an unusual hat's effect at the map's origin when the hat is out of view — OPEN

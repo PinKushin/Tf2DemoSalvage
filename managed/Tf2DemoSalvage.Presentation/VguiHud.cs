@@ -383,6 +383,7 @@ public sealed class VguiHud
             // cheap reset leaves the lines fading on as drawn (D276). The carry stands on this tick, whose own lines are said below.
             if (Viewport.PreRolls)
             {
+                Viewport.Seeks++;
                 Chat.Restore(
                     (carry?.ChatMessages ?? []).SkipLast((userMessages ?? []).Count(TfHudChat.Prints)),
                     (carry?.ChatEvents ?? []).SkipLast((events ?? []).Count(static fired => TfHudChat.ListensFor.Contains(fired.Event.Name))),

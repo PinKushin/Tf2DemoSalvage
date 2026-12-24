@@ -682,6 +682,9 @@ public sealed class HudViewport : VguiEditablePanel
     /// </summary>
     public bool PreRolls { get; set; }
 
+    /// <summary>How many pre-rolls have reset the HUD, so a panel can tell its first look at a player since (B1015).</summary>
+    public int Seeks { get; set; }
+
     /// <summary>`system()->GetTimeMillis()` for a frame.</summary>
     /// <param name="state">The frame's state.</param>
     /// <returns>Milliseconds.</returns>

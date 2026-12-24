@@ -207,7 +207,7 @@ public sealed class TfTeamStatusPlayerPanel : TfPlayerPanel
 
         if (base.ClassImage is { } image)
         {
-            if (_previousAlive != alive || SawThemDie(alive, _previousClass, slot))
+            if (SawThemDie(alive, slot) || _previousAlive != alive)
             {
                 changed = true;
                 _previousAlive = alive;

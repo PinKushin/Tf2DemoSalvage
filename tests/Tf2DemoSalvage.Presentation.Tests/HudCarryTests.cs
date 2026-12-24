@@ -117,8 +117,9 @@ public sealed class HudCarryTests
 
     /// <summary>
     /// **A host landed by a seek carries the chat's newest lines** (B1012; D270, above Valve): seventy said one every ten
-    /// ticks, a centre print among them, so at 1500 the 64 newest that print, the oldest long out of the HUD's reach; the
-    /// same as playing there kept, and none said after.
+    /// ticks, then a message of the server's and a centre print, so at 1500 the 64 newest that print, the oldest long out of the
+    /// HUD's reach; the same as playing there kept, and none said after. One said once the host has forgotten every message
+    /// before it is kept once.
     /// </summary>
     [Test]
     public void ChatMessages_AHostLandedByASeek_AreTheOnesPlayingThereKept()
@@ -126,9 +127,10 @@ public sealed class HudCarryTests
         byte[] demo = PovDemo(
         [
             .. Enumerable.Range(0, 70).Select(static at => Line(200 + (at * 10), SceneUserMessage.SayText, [0, (byte)(at + 1), 0, 1])),
-            Line(1000, SceneUserMessage.TextMsg, [4, .. "centre\0\0\0\0\0"u8]),
-            Line(1600, SceneUserMessage.SayText, [0, (byte)'z', 0, 1]),
-            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 1700),
+            Line(895, SceneUserMessage.TextMsg, [3, .. "talk\0\0\0\0\0"u8]),
+            Line(900, SceneUserMessage.TextMsg, [4, .. "centre\0\0\0\0\0"u8]),
+            Line(1800, SceneUserMessage.SayText, [0, (byte)'z', 0, 1]),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 1900),
         ]);
         using DemoPlayback played = Playback(demo);
         using DemoPlayback sought = Playback(demo);
@@ -139,11 +141,12 @@ public sealed class HudCarryTests
         }
 
         // Somewhere else first, so the landing replaces a host that heard more.
-        sought.AdvanceTo(1690, jumped: true).ShouldBeTrue();
-        Carry(sought).ChatMessages[^1].Tick.ShouldBe(1600, "the control: a host past the later line heard it");
+        sought.AdvanceTo(1840, jumped: true).ShouldBeTrue();
+        sought.Host.HudHeard.Messages.ShouldHaveSingleItem("the control: the ones before it forgotten").Tick.ShouldBe(1800);
+        Carry(sought).ChatMessages.Select(static message => message.Tick).ToArray()[^3..].ShouldBe([890, 895, 1800]);
         sought.AdvanceTo(1500, jumped: true).ShouldBeTrue();
 
-        int[] expected = [.. Enumerable.Range(6, 64).Select(static at => 200 + (at * 10))];
+        int[] expected = [.. Enumerable.Range(7, 63).Select(static at => 200 + (at * 10)), 895];
 
         Carry(played).ChatMessages.Select(static message => message.Tick).ShouldBe(expected);
         Carry(sought).ChatMessages.Select(static message => message.Tick).ShouldBe(expected);

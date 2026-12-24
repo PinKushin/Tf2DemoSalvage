@@ -185,11 +185,19 @@ public sealed class TfSpectatorGuiConformanceTests
 
         HudViewport viewport = HudViewport.Of(gui).ShouldNotBeNull();
         viewport.PreRolls = preRolls;
+        viewport.Seeks = 1;
         viewport.SetState(dead);
         Frame(gui, dead);
 
-        gui.PlayerPanels.Single(static panel => panel.PlayerIndex == 3).ClassImage!.DrawColor
-            .ShouldBe(((byte)shade, (byte)shade, (byte)shade, (byte)255));
+        TfPlayerPanel card = gui.PlayerPanels.Single(static panel => panel.PlayerIndex == 3);
+
+        card.ClassImage!.DrawColor.ShouldBe(((byte)shade, (byte)shade, (byte)shade, (byte)255));
+
+        // Handed to another later in the pre-roll, the card has looked already and marks no death, as in TF2.
+        card.ClassImage.DrawColor = (1, 2, 3, 255);
+        card.Reset();
+        card.Update(dead);
+        card.ClassImage.DrawColor.ShouldBe(((byte)1, (byte)2, (byte)3, (byte)255));
     }
 
     [Test]

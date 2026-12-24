@@ -152,7 +152,10 @@ public sealed class TfHudChatConformanceTests
     {
         SceneUserMessage[] said = [.. Enumerable.Range(0, 30).Select(static at => SayText2(2, true, "TF_Chat_All", "Blue", $"line {at}"))];
         SceneUserMessage next = SayText2(2, true, "TF_Chat_All", "Blue", "next");
+        SceneGameEvent cast = new(0, "hltv_chat", new Dictionary<string, object?> { ["text"] = "caster" }, new Dictionary<int, PlayerInfo>()) { Read = 0 };
         TfHudChat lived = Built();
+
+        lived.HandleGameEvent(cast, State());
 
         foreach (SceneUserMessage message in said)
         {
@@ -170,7 +173,7 @@ public sealed class TfHudChatConformanceTests
         restored.SoundEmitter = sounds.Add;
         restored.HandleUserMessage(SayText2(2, true, "TF_Chat_All", "Blue", "from the future"), State());
         sounds.Clear();
-        restored.Restore(said, [], State());
+        restored.Restore(said, [cast], State());
 
         sounds.ShouldBeEmpty();
 

@@ -1228,6 +1228,33 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>
+    /// **A seek to the demo's first tick leaves no chat** (B1012): it has no pre-roll, so its own overlay is the HUD's reset.
+    /// The control: the line drawn before it.
+    /// </summary>
+    [Test]
+    public void Seek_ToTheFirstTickAfterAChatLine_DrawsNoLine()
+    {
+        int line = Timeline.FirstTick + 100;
+        Window window = new(WithAChatLineAt(line), hud: SchemeHud()) { PlaysFrames = true, Wall = 0d };
+
+        for (int tick = line - 10; tick <= line + 10; tick++)
+        {
+            window.Wall += Timeline.IntervalPerTick;
+            window.Play(tick);
+            window.Overlay(tick);
+        }
+
+        List<(string Text, int Alpha)> before = window.Frames.Hud.ShouldNotBeNull().Chat.History.FadedRuns();
+
+        window.Seek(Timeline.FirstTick, showsMoments: true);
+        window.Overlay(Timeline.FirstTick);
+
+        before.ShouldBe([("\nhi", 255)], "the control: drawn before the seek");
+        window.Frames.Hud.ShouldNotBeNull().Chat.History.FadedRuns().ShouldBeEmpty();
+        window.Frames.Hud.ShouldNotBeNull().Viewport.PreRolls.ShouldBeFalse("the frame gives it back");
+    }
+
+    /// <summary>
     /// **A seek back after one no frame landed draws the playthrough's chat** (D270, above Valve; B1012): a drag of the slider
     /// or two jumps in one frame seeks past a line and then to before it, with no HUD frame between. The landing draws the
     /// line said before the target and none from after it, over the older lines the playthrough's history still holds, faded;
@@ -1240,7 +1267,7 @@ public sealed class FramePresenterHudTests
         int target = Timeline.FirstTick + 1700;
         DemoMoments whole = WithMessagesAt(
         [
-            .. new[] { (100, "a"), (200, "b"), (1600, "c"), (1800, "future"), (1900, "end") }.Select(static line =>
+            .. new[] { (100, "a"), (200, "b"), (900, "first heard"), (1600, "c"), (1800, "future"), (1900, "end") }.Select(static line =>
             {
                 byte[] body = [0, .. System.Text.Encoding.UTF8.GetBytes(line.Item2), 0, 1];
 
@@ -1278,7 +1305,9 @@ public sealed class FramePresenterHudTests
         sought.Seek(target, showsMoments: true);
         sought.Overlay(target);
 
-        FadedRuns(played).ShouldBe([("\na", 0), ("\nb", 0), ("\nc", 255)], "the control: the playthrough keeps its faded lines");
+        // The one on the pre-roll's first tick is the reset frame's own and in the carry too, and is said once.
+        (target - WindowReach.HudTicks(new WindowSettings(), whole.IntervalPerTick)).ShouldBe(Timeline.FirstTick + 900, "the control");
+        FadedRuns(played).ShouldBe([("\na", 0), ("\nb", 0), ("\nfirst heard", 0), ("\nc", 255)], "the control: the playthrough keeps its faded lines");
         FadedRuns(sought).ShouldBe(FadedRuns(played));
         ((double)sought.Frames.Hud.ShouldNotBeNull().Viewport.State.RealTime).ShouldBe(2d * reach, 0.01d);
 
@@ -1756,14 +1785,13 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>
-    /// **A seek dropped before it lands leaves the HUD's clock running from its landing** (B876 review 10, Fable L4; B1012): a
-    /// seek to 800 ticks in is dropped while its window is heard (`DropSkip`, what a demo switch does), and the next frame, 50
-    /// seconds of wall clock on, reads the landing's 12 s and those 50. Red with `DropRebuild` keeping `_hudLanding`: that
-    /// frame took the dropped landing's clock plus the ticks between, a clock of another moment. Until B1012 it read 50, a
-    /// clock at which a line the dropped seek printed, up to 12, had lived 12 seconds less than it should.
+    /// **The HUD's clock never reads less than a dropped seek's landing** (B876 review 10, Fable L4; B1012): a seek to 800 ticks
+    /// in is dropped while its window is heard (`DropSkip`), and the rest of that batch is heard at wall clock 0, which the
+    /// landing's 12 s lifts; the next frame, 50 seconds of wall clock on, reads 62. Red with `DropRebuild` keeping
+    /// `_hudLanding`: that frame took the dropped landing's clock plus the ticks between, a clock of another moment.
     /// </summary>
     [Test]
-    public void Overlay_AfterASeekDroppedInItsWindow_RunsOnFromItsLanding()
+    public void Overlay_AfterASeekDroppedInItsWindow_NeverReadsBeforeItsLanding()
     {
         Window sought = new(hud: SchemeHud()) { PlaysFrames = true, Wall = 0d };
         bool dropped = false;

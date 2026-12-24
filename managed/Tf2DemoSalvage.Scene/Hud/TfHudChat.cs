@@ -178,9 +178,10 @@ public sealed class TfHudChat : VguiEditablePanel, IHudElement
     }
 
     /// <summary>
-    /// **The history as playing on from earlier left it** (D270, above Valve; B1012): what the watcher saw before the seek
-    /// gone, and the lines said before it in again, faded out and silent. `Clear` (:1673) never empties the history, so a
-    /// playthrough's faded lines still take the rows above the newest.
+    /// **The history as playing on from earlier left it** (D270, above Valve; B1012): emptied of what the watcher saw before
+    /// the seek, then filled with the lines said before the seek's first tick, faded out and silent. `Clear` (:1673) never
+    /// empties the history, so a playthrough's faded lines still take the rows above the newest. The events go in before the
+    /// messages: only how many rows they take can be seen.
     /// </summary>
     /// <param name="messages">The user messages that printed before, oldest first.</param>
     /// <param name="events">The events that did.</param>
@@ -197,17 +198,23 @@ public sealed class TfHudChat : VguiEditablePanel, IHudElement
         History.Clock = () => faded;
         History.SetText(null);
 
-        foreach (SceneGameEvent fired in events)
+        try
         {
-            HandleGameEvent(fired, state);
+            foreach (SceneGameEvent fired in events)
+            {
+                HandleGameEvent(fired, state);
+            }
+
+            foreach (SceneUserMessage message in messages)
+            {
+                HandleUserMessage(message, state);
+            }
+        }
+        finally
+        {
+            (SoundEmitter, History.Clock) = (sounds, clock);
         }
 
-        foreach (SceneUserMessage message in messages)
-        {
-            HandleUserMessage(message, state);
-        }
-
-        (SoundEmitter, History.Clock) = (sounds, clock);
         History.StayAtEnd();
     }
 

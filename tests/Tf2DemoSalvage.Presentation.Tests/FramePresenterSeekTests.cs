@@ -436,6 +436,26 @@ public sealed class FramePresenterSeekTests
         seek.Models.ReadableBonesOf(7).ShouldBe(0);
     }
 
+    /// <summary>**So does a seek to the demo's first tick, which has no window** (B1013).</summary>
+    [Test]
+    public void Seek_ToTheFirstTick_LandsWithNoneOfTheOldPicturesBones()
+    {
+        Seeking seek = new();
+        SceneProp[] old = [new(7, "models/items/medkit_medium.mdl", SceneModelKind.Studio, new ScenePose { X = 100f }, null)];
+        List<ModelInstance> drawn = [];
+
+        seek.Models.Add(old, static path => Tf2DemoSalvage.Scene.Tests.ModelFramesFixture.OneSecondLoop(path));
+        seek.Show(500d, demoFrameSeconds: 0.015d);
+        seek.Frames.FinishSkip();
+        seek.Models.Instances(old, drawn, seconds: 1d);
+        seek.Models.ReadableBonesOf(7).ShouldNotBe(0, "the control: the old picture's bones");
+
+        seek.Show(Timeline.FirstTick, demoFrameSeconds: 0.015d);
+        seek.Frames.FinishSkip();
+
+        seek.Models.ReadableBonesOf(7).ShouldBe(0);
+    }
+
     /// <summary>
     /// Rewind is the owner's addition above the engine (D246). B504 made it read from tick 0 with nobody told; this test holds what
     /// came before: a step back never poses from the demo's start once checkpoints are kept — its shows are its window's.

@@ -453,6 +453,14 @@ public sealed class TfHudEscort : VguiEditablePanel, IVguiTickSignal
         _itemImageBottom.Visible = _multipleTrains && !TopPanel;
         _itemImage.Visible = !_multipleTrains || TopPanel;
         _alarm = false;
+
+        // Playing there, the bar was laid out long before (B1016): what the `.res` just put back is said again. In TF2, and
+        // playing, it stays back until the next change.
+        if (HudViewport.Of(this) is { PreRolls: true })
+        {
+            _speed = default;
+            _capHudParity = null;
+        }
     }
 
     /// <summary>The `.res` conditions `ApplySchemeSettings` builds (:569-624).</summary>

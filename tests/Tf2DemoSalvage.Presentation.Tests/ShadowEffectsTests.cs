@@ -265,7 +265,9 @@ public sealed class ShadowEffectsTests
             7, "models/props/crate.mdl", Core.Scene.SceneModelKind.Studio, new Core.Scene.ScenePose { X = 100f }, null);
         ShadowEffects effects = new(new EntityModelSet());
 
-        effects.Step(new ShadowStep(true, map, new DecalWorld([], [[], []], []), 0, [prop], null, Camera, 720), device);
+        ShadowStep step = new(true, map, new DecalWorld([], [[], []], []), 0, [prop], null, Camera, 720);
+
+        effects.Step(step, device);
         device.ShadowsTaken = false;
         effects.Hold(device);
         device.Shadows.Count.ShouldBe(1, "its cell is not drawn yet");
@@ -278,10 +280,15 @@ public sealed class ShadowEffectsTests
         device.Shadows[0].Casters.Single().Redraw.ShouldBeTrue("the control: a new cell");
         device.Shadows[1].Casters.Single().ShouldBe(device.Shadows[0].Casters.Single() with { Redraw = false });
 
+        // A step between two seeks is held afresh.
+        effects.Step(step, device);
+        effects.Hold(device);
+        device.Shadows.Count.ShouldBe(4);
+
         effects.ClearMap();
         effects.Hold(device);
 
-        device.Shadows[2].Casters.ShouldBeEmpty();
+        device.Shadows[4].Casters.ShouldBeEmpty();
     }
 
     private static byte[] Plane()

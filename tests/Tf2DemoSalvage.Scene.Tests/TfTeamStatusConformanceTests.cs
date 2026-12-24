@@ -1,3 +1,4 @@
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Scene.Hud;
 
@@ -46,6 +47,40 @@ public sealed class TfTeamStatusConformanceTests
         viewport.SetState(TwoPlayers(1.1f));
         status.Tick();
         status.PlayerPanels.Count.ShouldBe(2);
+    }
+
+    /// <summary>
+    /// **The team bar marks a player dead since before a seek's pre-roll** (D270, above Valve; B1015), once: the dead blend its
+    /// death gives the portrait, which comes with the skull flag's animation. The control, no pre-roll: the first look at a dead
+    /// player marks nothing (tf_teamstatus.cpp:174).
+    /// </summary>
+    [Test]
+    public void Update_APlayerDeadBeforeASeeksPreRoll_IsMarkedOnce([Values] bool preRolls)
+    {
+        KeyValuesTree scheme = KeyValuesTree.Load("Scheme { Borders { } Fonts { } }"u8.ToArray(), "scheme.res", _ => null);
+        VguiScheme colours = VguiScheme.Load(scheme);
+        VguiContext context = new(colours, VguiBorders.Load(scheme, colours, 480), scheme.Find("Fonts")!, 640, 480, "english") { Surface = new TextRecorder() };
+        HudViewport viewport = new() { Wide = 640, Tall = 480, Context = context, PreRolls = preRolls, Seeks = 1 };
+        HudState state = TwoPlayers(1f) with { Rules = new SceneGameRules(false, 0, false) { Present = true } };
+        TfTeamStatusPlayerPanel panel = new(viewport, "playerpanel0");
+        (byte, byte, byte, byte) blend = (1, 2, 3, 255);
+
+        state = state with { ScoreboardPlayers = [state.ScoreboardPlayers![0], state.ScoreboardPlayers[1] with { Team = Red, PlayerClass = 3, Alive = false, PlayerClassWhenKilled = 3 }] };
+        panel.ApplySettings(
+            KeyValuesTree.Load(
+                """p { "color_portrait_blend_dead_red" "1 2 3 255" "classimage" { "ControlName" "CTFClassImage" "fieldName" "classimage" "wide" "20" "tall" "20" } }"""u8.ToArray(),
+                "panel.res",
+                _ => null),
+            context);
+        panel.PerformApplySchemeSettings(context);
+        panel.SetPlayerIndex(2, state);
+        panel.Update(state);
+
+        (panel.ClassImage!.DrawColor == blend).ShouldBe(preRolls);
+
+        panel.ClassImage.DrawColor = (9, 9, 9, 255);
+        panel.Update(state);
+        panel.ClassImage.DrawColor.ShouldBe(((byte)9, (byte)9, (byte)9, (byte)255), "once");
     }
 
     private static HudState TwoPlayers(float realTime) =>

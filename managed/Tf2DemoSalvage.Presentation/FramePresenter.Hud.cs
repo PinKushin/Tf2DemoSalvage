@@ -622,6 +622,9 @@ public sealed partial class FramePresenter
 
         _hudReplaying = hudReset;
 
+        // A seek to the demo's first tick has no pre-roll: this frame is the reset, and an exact one (B1012).
+        _vguiHud.Viewport.PreRolls = hudReset && !_hudApproximate;
+
         try
         {
             _vguiHud.Frame(
@@ -633,6 +636,7 @@ public sealed partial class FramePresenter
         }
         finally
         {
+            _vguiHud.Viewport.PreRolls = false;
             _hudReplaying = false;
         }
 
