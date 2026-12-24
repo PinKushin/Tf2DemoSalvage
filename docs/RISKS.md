@@ -50715,6 +50715,25 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
+## B1014 — a seek's first frame starts an unusual hat's effect at the map's origin when the hat is out of view — OPEN
+
+*Observed* on `z1800.dem` at 20000, printed: `superrare_plasma1` on a player outside the view is offered at (0, 0, 0) on the landing frame and at his head (781, -1509, 120)
+from the next. `HeadBone` answers a hat never set up with TF2's identity (c_baseanimating.cpp:1085-1094), which is right for one never drawn; playing through, his
+shadow's cell had posed it (B723), and a seek's window poses no shadow caster. So its two seconds of particles stand at the map's origin until they die. Seen only
+with that origin in view. The same by every route, so it is not B1013; beta.71 was not checked. *Fix to try*: pose a landing's casters before its effects are placed.
+
+## B1013 — after a scrub forward, effects are drawn from where their players stood before it (2026-12-24) — FIXED (branch `fix/release-scrub`)
+
+*Observed*: `z1800.dem` at 20000, scrubbed forward from 12000, has a blue medigun beam at the right that neither opening there nor playing there from 19300 has. *Cause*,
+printed: the medic died at 19987, and his skeleton then went back to his place at tick 12000, twice. A frame drawn between a seek's batches shows the picture from before
+the seek and is to pose nothing (B876 review 8), but its shadow step posed that picture's casters no view drew (`PoseUndrawnCasters`, B723) over the entities the window was
+posing. Alive, he was put right by the next tick; dead, he was not. A second one behind it: the view's skeletons were forgotten as the seek began, and the next frame posed
+the old picture once more, so a hat out of view kept its old place and its sparkle was drawn there.
+
+*Fix*: such a frame holds the last shadows (`ShadowEffects.Hold`), and the skeletons are forgotten at the window's first tick. Tests: `DrawOver_ASeeksFrames_HoldTheShadowsUntilTheLanding`,
+`Hold_AfterAStep_KeepsItsShadowsWithNoCellToDraw`, `Seek_AfterAFrameThatPosedTheOldPicture_LandsWithNoneOfItsBones`. *Observed* after it: that moment opened directly,
+scrubbed back to and scrubbed forward to differs by at most 2 color steps of 255 a pixel, and `cp_process_f12` at 40000 by at most 1.
+
 ## B1012 — after a scrub back the chat shows a line from after the moment, and a jump draws the chat's lines too high (2026-12-24) — FIXED (branch `fix/release-scrub`)
 
 *Observed*: `cp_process_f12` at tick 40000, reached by a jump to 45000 and one back, shows "[STV Stats] RED had uber for 55 seconds before using it", which the demo

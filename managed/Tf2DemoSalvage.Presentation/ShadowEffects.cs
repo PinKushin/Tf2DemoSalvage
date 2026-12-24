@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Core.Scene;
@@ -121,6 +122,36 @@ internal sealed class ShadowEffects(EntityModelSet models)
         _casters.Reset();
         _receivers = null;
         _handed = [];
+        _last = ShadowFrame.None;
+        _held = false;
+    }
+
+    /// <summary>The frame <see cref="Step"/> handed over last on this level.</summary>
+    private ShadowFrame _last = ShadowFrame.None;
+
+    /// <summary>Whether <see cref="_last"/> is already the device's, with no cell to draw.</summary>
+    private bool _held;
+
+    /// <summary>
+    /// Keeps the shadows as they were, for a frame drawn between a seek's batches (B1013): such a frame shows the picture from
+    /// before the seek and poses nothing (B876 review 8), and <see cref="Step"/> would pose that picture's undrawn casters over
+    /// the entities the seek's window is posing. The cells are in the atlas already, so none is drawn again.
+    /// </summary>
+    /// <param name="device">The device that draws them.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="device"/> is null.</exception>
+    public void Hold(IFrameDevice device)
+    {
+        ArgumentNullException.ThrowIfNull(device);
+
+        // Cells no draw has taken yet are still to be drawn, from the frame that posed them.
+        if (_held || (!device.ShadowsTaken && _handed.Count > 0))
+        {
+            return;
+        }
+
+        device.SetShadows(_last with { Casters = [.. _last.Casters.Select(static shadow => shadow with { Redraw = false })], CasterInstances = [] });
+        _handed = [];
+        _held = true;
     }
 
     /// <summary>Works out this frame's shadows and hands them to the device.</summary>
@@ -141,6 +172,7 @@ internal sealed class ShadowEffects(EntityModelSet models)
         }
 
         _handed = [];
+        _held = false;
 
         SceneShadowControl? control = step.Host?.ShadowControl.At(step.Tick);
 
@@ -150,7 +182,8 @@ internal sealed class ShadowEffects(EntityModelSet models)
             loaded.Level.Leaves is not { } tree)
         {
             Last = (0, 0, 0);
-            device.SetShadows(ShadowFrame.None);
+            _last = ShadowFrame.None;
+            device.SetShadows(_last);
             return;
         }
 
@@ -221,7 +254,7 @@ internal sealed class ShadowEffects(EntityModelSet models)
         FrameParts.Lap(parts, "camera particles/shadows/pose", at);
         Last = (casters.Count, vertices.Count, brushVertices.Count);
         _handed = casters;
-        device.SetShadows(new ShadowFrame(casters, vertices, new Vector3(Linear(red), Linear(green), Linear(blue)), brushVertices)
+        _last = new ShadowFrame(casters, vertices, new Vector3(Linear(red), Linear(green), Linear(blue)), brushVertices)
         {
             Monitors = monitorVertices,
             Sky = skyVertices,
@@ -229,7 +262,8 @@ internal sealed class ShadowEffects(EntityModelSet models)
             MonitorReflections = monitorReflectionVertices,
             Blob = loaded.Assets?.ShadowBlob,
             CasterInstances = casterInstances,
-        });
+        };
+        device.SetShadows(_last);
     }
 
     /// <summary>
