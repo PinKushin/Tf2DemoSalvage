@@ -3663,13 +3663,14 @@ public sealed class ViewerSessionTests
             }
         }
 
+        eyes.ShouldNotBeEmpty("the control: the seek took frames");
+
         if (keyPressed)
         {
             rig.Session.Presenter.Camera.Mode.ShouldBe(CameraMode.ThirdPerson, "the camera chosen during the seek stands");
             return;
         }
 
-        eyes.ShouldNotBeEmpty("the control: the seek took frames");
         eyes.ShouldAllBe(static inEyes => inEyes);
         rig.Log.Count("first person on").ShouldBe(1, "entered once, at the landing");
         rig.Session.Presenter.Camera.Mode.ShouldBe(CameraMode.FirstPerson);

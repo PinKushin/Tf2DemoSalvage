@@ -50734,10 +50734,12 @@ traced, nor whether the rifle is gold in other players' hands, seen from outside
 none of the players those eyes see. All were first drawn in the landing's one frame, where `lightcache_maxmiss` builds two entries and every other model takes
 the nearest one's light, a neighbour's; and a paused clock never moves the average on from it. *Fix*: the camera asked for is on before the seek
 (`CameraPresenter.OpenIn`) and entered at the landing as before (`OpeningLanded`), which D270 asks: the window is what a playthrough's viewer would have drawn.
+A camera chosen while the seek is on its way stands.
 `--spectate` alone already did so once its name was found. *Observed* with every averaged draw logged, two runs a side at tick 60998: before, a soldier in shade
 whose own light is 0.132 was drawn at 0.330 on one run, as were two players whose own is 0.41 and 0.40, and at 0.186 on the other; after, both runs drew every
 player alike, him at 0.127 with the window's draws behind it. One run each at 60999 and 61000: 0.128. The report's soldier in the sun was not told
-apart from the rest in the log; every player's drawn light is within 0.061 of his own on all four runs.
+apart from the rest in the log; every player's drawn light is within 0.061 of his own on the four runs after. The figures are from the first commit,
+`82e02a436`, by a log line since taken out; the review's fixes change which camera stands after a landing, and were not run again.
 
 *Left as it is*: a camera switched while paused just after a landing meets its players in one frame in the same way. TF2's cache, average and clock are the same
 code, so it should do the same; read, and not compared with TF2.

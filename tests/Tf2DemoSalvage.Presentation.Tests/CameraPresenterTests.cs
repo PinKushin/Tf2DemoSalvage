@@ -225,6 +225,7 @@ public sealed class CameraPresenterTests
         camera.OpeningLanded();
 
         camera.Mode.ShouldBe(CameraMode.Free);
+        window.Names.ShouldBe([nameof(ICameraView.CameraChanged)]);
     }
 
     /// <summary>The name is looked up on every frame shown, so it may be found on either side of the opening.</summary>
@@ -244,6 +245,25 @@ public sealed class CameraPresenterTests
         camera.FindSpectated();
 
         (spectator.Spectating, camera.Mode).ShouldBe((Second, CameraMode.ThirdPerson));
+
+        // Where the name alone leaves it, for a landing with nobody to follow.
+        camera.OpeningLanded().ShouldBeTrue();
+        camera.Mode.ShouldBe(CameraMode.FirstPerson);
+    }
+
+    /// <summary>The name found first has put on the mode the launch asks for: a choice made since is still a choice.</summary>
+    [Test]
+    public void OpenIn_FirstPersonWithAPlayerAlreadyFound_StillKnowsALaterChoice()
+    {
+        (CameraPresenter camera, _, _) = Camera(SourceTv());
+        camera.DemoOpening(spectateWho: "2");
+        camera.FindSpectated();
+
+        camera.OpenIn(CameraMode.FirstPerson).ShouldBeTrue();
+        camera.EnterCamera(CameraMode.ThirdPerson);
+
+        camera.OpeningLanded().ShouldBeFalse();
+        camera.Mode.ShouldBe(CameraMode.ThirdPerson);
     }
 
     [Test]
