@@ -205,7 +205,7 @@ public sealed class TfHudScopeConformanceTests
             File.WriteAllText(Path.Combine(hud, "scope.vmt"), vmt);
 
             return MapAssets.ResolveVguiMaterial(
-                NullLogger.Instance, "HUD/scope", PakFile.Read(ReadOnlyMemory<byte>.Empty), GameArchives.Open(root), 4096).ShouldNotBeNull();
+                NullLogger.Instance, "hud/scope", PakFile.Read(ReadOnlyMemory<byte>.Empty), GameArchives.Open(root), 4096).ShouldNotBeNull();
         }
         finally
         {

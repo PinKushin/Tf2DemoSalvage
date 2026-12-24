@@ -178,7 +178,7 @@ public sealed partial class ViewerSession
     /// <summary>This frame's VGUI: the client's HUD, then the tools panel and `CFPSPanel` on it above.</summary>
     /// <returns>The draw list.</returns>
     /// <remarks>What is built, and in which order, is the presenter's (D214); this is what a window knows of it.</remarks>
-    public FrameOverlay BuildOverlay() => _presenter.BuildOverlay();
+    public FrameOverlay BuildOverlay() => _pictureStands ? default : _presenter.BuildOverlay();
 
     /// <summary>Writes the frame rate to the log once a second.</summary>
     private readonly FrameRateLog _frameRateLog = new();
@@ -573,6 +573,14 @@ public sealed partial class ViewerSession
         FramePhases phases = FrameSequence.Run(this);
         long sequenceEnded = Stopwatch.GetTimestamp();
 
+        if (_pictureStands)
+        {
+            _wasOnScreen = false;
+            _lastSequenceEnded = sequenceEnded;
+
+            return false;
+        }
+
         // The render thread's drawing time since the last frame, carried from the queue (B581); zero in mode 0, whose draw
         // is timed as the `draw` phase itself.
         long rendered = _ownedDevice?.Queue.TakeRenderTicks() ?? 0;
@@ -894,7 +902,8 @@ public sealed partial class ViewerSession
     /// value computed correctly and not sent is indistinguishable from one computed wrongly.
     /// Uploading unconditionally costs one 112-byte constant write per frame and removes the whole
     /// class — a spectator switch, a scrub, a demo change and playback itself all move the view
-    /// without touching FlyCamera.
+    /// without touching FlyCamera. The one frame that does not is one whose picture stands (<see cref="_pictureStands"/>),
+    /// which draws nothing either.
     /// </remarks>
     public void PlaceCamera()
     {
@@ -902,10 +911,46 @@ public sealed partial class ViewerSession
 
         FlyCamera();
 
+        _stoodSeconds += _clock.LastFrameSeconds;
+        _askedView = _camera.Asked();
+        _pictureStands = _presenter.Effects.AwaitsWalk
+            && _askedView == _drawnView
+            && _stoodSeconds < StandingPictureSeconds;
+
+        if (_pictureStands)
+        {
+            return;
+        }
+
         UploadCamera(Stopwatch.GetTimestamp() - flyAt);
 
         _cameraPlacedAtTick = _shownTick;
     }
+
+    /// <summary>Whether this frame leaves the picture on the screen: a seek waits on the walk and the view is the one drawn (B1000).</summary>
+    /// <remarks>
+    /// TF2's skip draws nothing until it lands (D292), and drawing the held picture again only takes the processor from the
+    /// walk being waited for: a machine with no video card draws on every core it has. Flying, looking round, another player
+    /// or mode, a field of view and a resize each change what the camera is asked for, so each draws at once. The rest of the
+    /// frame runs on: the console, the flight and the sound.
+    /// </remarks>
+    private bool _pictureStands;
+
+    /// <summary>What this frame asked of the camera when it was placed.</summary>
+    private CameraAsked _askedView;
+
+    /// <summary>What the picture on the screen asked of the camera.</summary>
+    private CameraAsked _drawnView;
+
+    /// <summary>Seconds since the picture on the screen was drawn.</summary>
+    private double _stoodSeconds;
+
+    /// <summary>How long a picture stands before it is drawn again, for what changes with no word to this frame.</summary>
+    /// <remarks>
+    /// Ours, not the engine's: a render switch or a menu's setting shows within this while a seek waits. TF2 draws none of
+    /// them until its skip lands.
+    /// </remarks>
+    private const double StandingPictureSeconds = 0.5;
 
     /// <summary>The tick shown when this frame's camera was placed, carried to the draw (B431).</summary>
     private double _cameraPlacedAtTick;
@@ -938,6 +983,11 @@ public sealed partial class ViewerSession
     /// </remarks>
     public void ProjectWorld()
     {
+        if (_pictureStands)
+        {
+            return;
+        }
+
         // **The pose, here and not in `Simulate`** (B255). The engine's order is `SetUpView`, then
         // `BuildWorldLists`, then `BuildRenderablesList` — which is where `SetupBones` becomes
         // reachable — so posing belongs after the view exists and beside the world lists, not before
@@ -980,6 +1030,14 @@ public sealed partial class ViewerSession
     /// <param name="overlay">The VGUI built for this frame.</param>
     public void Draw(FrameOverlay overlay)
     {
+        if (_pictureStands)
+        {
+            return;
+        }
+
+        _drawnView = _askedView;
+        _stoodSeconds = 0d;
+
         // **B431's output-level check.** The tick CARRIED from the camera placement, never re-read:
         // the UI suite asserts this names the opening tick.
         if (_reportFirstDrawAfterOpening)

@@ -61,6 +61,9 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
     /// <summary>Where the econ item schema comes from, for the two wearable skips that need it.</summary>
     public Func<ItemSchema?>? Items { get; set; }
 
+    /// <summary>What each item's own `GetSkin()` says, for a corpse's gear (B1002); null before the install.</summary>
+    public Func<ItemSkin?>? Skins { get; set; }
+
     /// <summary>Which entities the cull accepted last frame, for the corpse fade only (B385).</summary>
     /// <remarks>
     /// `C_TFRagdoll::IsRagdollVisible` is <c>engine-&gt;IsBoxInViewCluster</c> and then <c>engine-&gt;CullBox</c> around a ±1
@@ -283,7 +286,7 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
             _fade.FadeTime = SceneRagdoll.FadeTimeOf(host.Entities?.ClientConVars);
             RagdollProps.Fill(
                 host.Corpses.All, _shown, classes, into, _fade, InView?.Invoke(), Items?.Invoke(), Gibs, IntervalPerTick,
-                Appearance?.Invoke(), Bodygroups?.Invoke(), Recorder, Clock, CorpseGearVision);
+                Appearance?.Invoke(), Bodygroups?.Invoke(), Recorder, Clock, CorpseGearVision, Skins?.Invoke());
         }
     }
 

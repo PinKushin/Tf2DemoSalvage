@@ -56,6 +56,8 @@ public sealed class ItemSchemaModelPanelTests
                         {
                             "0" { "skin_red" "2" "skin_blu" "3" "model_player_per_class" { "basename" "models/%s_hat.mdl" } "model_player_per_class_blue" { "scout" "models/scout_blue_hat.mdl" } }
                             "1" { "skin" "5" "model_player" "models/common_hat.mdl" "additional_hidden_bodygroups" { "hat" "1" "dogtags" "1" } }
+                            "2" { "skin_red" "8" "skin_blu" "9" "v_skin_red" "10" }
+                            "3" { "skin" "5" "v_skin" "11" }
                         }
                     }
                     "visuals_red" { "player_bodygroups" { "backpack" "1" } }
@@ -255,6 +257,18 @@ public sealed class ItemSchemaModelPanelTests
         schema.Skin(1, 3, null).ShouldBe(7, "the blue block's skin");
         schema.Skin(1, 2, null).ShouldBe(4, "no red or base block: default_skin");
         schema.Skin(1, 5, null).ShouldBe(0, "outside TEAM_VISUAL_SECTIONS");
+    }
+
+    /// <summary>`bViewmodel &amp;&amp; m_iViewmodelSkins[iTeam] != -1` (econ_item_schema.h:996), and nothing but a style has one (B1002).</summary>
+    [Test]
+    public void Skin_OfAViewModel_IsTheStylesOwnElseTheWorlds()
+    {
+        ItemSchema schema = Read();
+
+        (schema.Skin(3, 2, 2, viewModel: true), schema.Skin(3, 2, 2)).ShouldBe((10, 8), "v_skin_red, and the control");
+        schema.Skin(3, 3, 2, viewModel: true).ShouldBe(9, "no v_skin_blu: skin_blu");
+        (schema.Skin(3, 2, 3, viewModel: true), schema.Skin(3, 3, 3, viewModel: true), schema.Skin(3, 3, 3)).ShouldBe((11, 11, 5), "v_skin sets every team");
+        schema.Skin(1, 3, null, viewModel: true).ShouldBe(7, "a visual block has one skin for both");
     }
 
     [Test]

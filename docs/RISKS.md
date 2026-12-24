@@ -38287,9 +38287,9 @@ two skins are EMPTY and FILLED. The server still writes the team into `m_nSkin` 
 drew that: every BLU canteen filled, every RED one empty. Outside Mann vs. Machine no canteen holds a charge, so
 TF2 draws them all empty — the grey one.
 
-**Fix.** `PowerupBottle.Skin` is the function; `PowerupBottle.Apply` gives each `CTFPowerupBottle` in the draw list
-its skin from its wearer's item (`SceneItem.NumCharges`, and the hook through `AttributeHooks.OnWeapon`), in
-`MomentScene.Build`. `PowerupBottleConformanceTests` (six; red first as a compile failure). *Not built:* the base
+**Fix.** The rule is `ItemSkin`'s since B1002, with every other item's: a `CTFPowerupBottle` takes
+its skin from its wearer's item (`SceneItem.NumCharges`, and `set_weapon_mode`); `ItemSkinConformanceTests.Of_ACanteen_IsEmptyOrFilledUnlessTheBaseOne`,
+`Corpse_WornItems_KeepTheirOwnSkins`. *Not built:* the base
 canteen's model swap to its powerup's flask while charged (`GetWorldModelIndex`, `:647-674`), Mann vs. Machine alone.
 
 **On screen:** `b521d/belt-cmp.png`, TF2 left, ours right after — grey box, white caps. Before: `pause/g-tp.png`.
@@ -50715,6 +50715,19 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
+## B1005 — a spy who dies disguised leaves a corpse in his disguise's gear, where TF2 dresses it in none (2026-12-24) — OPEN
+
+*Read*: `CreateBoneAttachmentsFromWearables` returns at once for a corpse with `m_bWasDisguised` whose player `ShouldDrawSpyAsDisguised()` is false of
+(`c_tf_player.cpp:10169-10175`), and a death clears every condition in the tick that makes the ragdoll (`tf_player.cpp:12759`, `:12764`). So the gear is copied
+only while the disguise lasts, a feigned death's (`CreateFeignDeathRagdoll` clears no condition, the function from `tf_player.cpp:15796`), and to the enemy alone. `ClientReads.WornAtDeath` pairs the gear with the flag and has no such return. Found while
+fixing B1002; not looked at in a picture, and not counted.
+
+## B1004 — a corpse's hats lose their paint, war paint and class shape (2026-12-24) — OPEN
+
+*Read*: a corpse's copy of each wearable carries the item itself (`GetAttributeContainer()->SetItem( pEconItemView )`), so its paint and any material the item
+forces should be drawn as in life (*interpolated* from that call: what draws them on a `C_EconWearableGib` was not read), and an item with `use_per_class_bodygroups` gets `SetBodygroup( 1, class - 1 )` (`c_tf_player.cpp:10226-10252`). Ours
+(`RagdollProps.Worn`) gives the drawn copy the model and, since B1002, the skin, and neither the item nor a body. Not looked at in a picture.
+
 ## B1003 — the world's textures all repeat, whatever their VTF says (2026-12-24) — OPEN
 
 *Read*: `WorldRenderer` samples a base, normal, detail or tint texture through one repeating sampler (`wrapSampler`), and only the HUD's renderer asks
@@ -50722,25 +50735,76 @@ into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindow
 and is read past its edge draws its other side here. How many shipped world textures say so and are read there was not counted, and none was looked at.
 Found by two reviewers of B998, at the refracting models' tint.
 
-## B1002 — an Australium rifle in a watched player's hands is not gold (2026-12-24) — OPEN
+## B1002 — an Australium rifle in a watched player's hands is not gold (2026-12-24) — FIXED (branch `fix/b1002-item-skins`)
 
 *Observed*: `demostf-cp_process_f12-2026-08-08-2207.dem`, tick 69650, through flick's eyes, `demo_fov_override 0`, `viewmodel_fov_demo 54`: TF2 draws the
-rifle's barrel, mounts and bolt in gold, ours in the stock gray and green. The item panel beside it shows the same rifle in gold in both. The cause was not
-traced, nor whether the rifle is gold in other players' hands, seen from outside.
+rifle's barrel, mounts and bolt in gold, ours in the stock gray and green. The item panel beside it shows the same rifle in gold in both.
 
-## B1001 — a moving model's averaged light after a seek differs from run to run (2026-12-24) — OPEN
+*Cause*, read: the engine asks the ITEM for its skin and ours drew the one on the wire, or the team's. `CEconItemView::GetSkin` (`econ_item_view.cpp:975`)
+answers from the item's style — 8 or 9 for an Australium and 2 or 3 for a Botkiller's, in the shipped `items_game.txt` — and the wire says 0. Every class that
+draws an item goes through it: weapon (`tf_weaponbase.cpp:4882`), view model and the hands under it (`tf_viewmodel.cpp:362`), the weapon in the hands
+(`econ_entity.cpp:910`, `:1196`), wearable
+(`tf_item_wearable.cpp:627`), and a corpse's gear (`c_tf_player.cpp:10239`). So it was not the view model's alone.
+
+*Fix*: one rule for all of them, `ItemSkin`, which each drawn item is asked through; the canteen's (B523) moved into it. A dropped weapon keeps the wire's,
+which the server set from the same rule (`tf_dropped_weapon.cpp:566`).
+
+*Looked at* beside TF2, moments near each other and not the same frame: flick's RED rifle in hand; a BLU medic's Carbonado Botkiller medigun
+(`demostf-koth_product_final-2026-08-08-2256.dem`, about tick 60000, Rhino), gun, head and blue hands. A BLU Australium rifle from outside
+(`demostf-koth_product_final-2026-08-07.dem`, tick 20000, simonn) is gold in both; in the hands it was seen in TF2 only, ours being zoomed at that tick.
+*Not looked at*: a bloody katana, a campaign coin, a corpse's gear.
+
+## B1001 — a moving model's averaged light after a seek differs from run to run (2026-12-24) — FIXED (branch `fix/b1001-light-average`)
+
+*Cause*: `--first-person` and `--third-person` were entered when the opening's seek landed, so its 133-tick window was culled by the free camera and lit
+none of the players those eyes see. All were first drawn in the landing's one frame, where `lightcache_maxmiss` builds two entries and every other model takes
+the nearest one's light, a neighbour's; and a paused clock never moves the average on from it. *Fix*: the camera asked for is on before the seek
+(`CameraPresenter.OpenIn`) and entered at the landing as before (`OpeningLanded`), which D270 asks: the window is what a playthrough's viewer would have drawn.
+`--spectate` alone already had its camera on once its name was found. A camera chosen while the seek is on its way stands. *Observed* with every averaged draw logged, two runs a side at tick 60998: before, a soldier in shade
+whose own light is 0.132 was drawn at 0.330 on one run, as were two players whose own is 0.41 and 0.40, and at 0.186 on the other; after, both runs drew every
+player alike, him at 0.127 with the window's draws behind it. One run each at 60999 and 61000: 0.128. The report's soldier in the sun was not told
+apart from the rest in the log; every player's drawn light is within 0.061 of his own on the four runs after. The figures are from the first commit,
+`82e02a436`, by a log line that was never committed; the review's fixes change which camera stands after a landing, and were not run again.
+
+*Left as it is*: a camera switched while paused just after a landing meets its players in one frame in the same way. TF2's cache, average and clock are the same
+code, so it should do the same; read, and not compared with TF2.
+
+The report, as filed:
 
 *Observed* on `991f86d1b`, `demostf-cp_process_f12-2026-08-08-2207.dem`, first person: a jumping soldier in the sun is bright at tick 60998, dark at 60999, and at
 61000 bright on two runs and half dark on a third. With `r_lightaverage 0` he is bright on six runs of six, so the light itself is found alike and it is
 `ModelLightAverage`'s history that is not: what it holds at a landing depends on which frames were drawn on the way. Against D270. On
 `fix/b998-sniper-scope` he was dark on every run of eight, which touches nothing of it; which value a playthrough has was not measured.
 
-## B1000 — CI: the playback UI test ran past its 420 s, and two voice tests need `celt.dll` on Linux (2026-12-24) — OPEN
+## B1000 — CI: the playback UI test ran past its 420 s, and two voice tests need `celt.dll` on Linux (2026-12-24) — FIXED (branch `fix/b1000-held-seek-redraw`)
 
 *Observed*: Test run 51535464996 on `991f86d1b`. `Play_AtEightTimesSpeedFromTheOpeningTick_…` was still running after 420 s with nothing printed, on the
-Windows runner's software rasterizer; at `4b081f1e3` the whole UI suite took 8 m 33 s and passed. Slower or hung is not established. On Linux
+Windows runner's software rasterizer; at `4b081f1e3` the whole UI suite took 8 m 33 s and passed. Slower or hung is not established there. On Linux
 `SpeakingAt_AHostLandedByASeek_IsWhomPlayingThereHeard` and `Seek_WithPlayersTalkingSinceBeforeTheHudsReach_DrawsThePlaythroughsSpeakerList` fail because
 `celt.dll` is not built there; `CorpusCeltSpeexVoiceTests` ignores itself on `CeltVoiceDecoder.IsAvailable`, and these two do not.
+
+*Cause*, found on this machine made like the runner, where the same build lands after 116 s:
+while a jump waited on the walk (D292) the idle loop drew the held picture again as fast as it could, and the
+software rasterizer draws on every core, so on two cores the walk being waited for got little of either. *Fix*: the picture stands while the
+seek waits and what the camera is asked for is unchanged (`ViewerSession._pictureStands`), drawn twice a second otherwise, and the loop sleeps
+between frames. The two voice tests ignore themselves where the decoder is missing. The jump
+lands after 60 s, one run on this machine; what the rest of the wait is was not measured (`docs/measurements/2026-12-24-b1000-held-seek-redraw.md`).
+
+**That was not all of it**: the runner was killed at 420 s again (run 51574845473 on `fa4d2c402`). Its viewer logs show the playback viewer several times slower
+than the suite's shared one at the same steps, with the shared one still drawing on the software rasterizer beside it. The walk a jump waits on
+(`DemoPlayback.Walk`) ran below normal priority, so any busy program held a jump up. *Fix*: it runs at normal priority until it has passed the tick
+a jump waits for (`WaitsFor_AJumpPastTheWalksReach_…`). With a second viewer busy on the same two cores the jump landed after 127 s and not 317 s, one run
+each; the runner's own failure was not reproduced here (`docs/measurements/2026-12-24-b1000-walk-priority.md`). On the runner the UI suite then passed, the
+playback test with it (run 51585090713 on `99d6176af`).
+
+Two Linux tests of B998's scope failed in the same run: the fixture made its folder in one case and asked for it in another.
+
+**A third Linux failure, in run 51585090713**: `Seek_AChatLineInsideTheWindow_IsDrawnAtThePlaythroughsFadeStage(False,True)` found a fresh chat line where
+the playthrough fades it, having passed there before. *Cause*: the chat faded on `VguiRichText.HudClock`, one static for the process, and the tests run on
+every core, so another test's HUD moved it. *Fix*: each HUD keeps its own (`HudViewport.CurrentTime`), held by
+`Frame_AnotherHudThinkingAtAnotherTime_LeavesThisChatsClock`. The viewer has one HUD, so nothing it draws changes. The exponent `Bias` keeps in a static
+(`VguiAnimationController`) was read back after it was written, so two HUDs could swap theirs; what one call writes it no longer reads back. Two statics are left as the
+engine's own: the flicker's random stream and the model panels' `bAlternate`.
 
 ## B998 — a sniper's scope is not drawn (2026-12-23) — FIXED (branch `fix/b998-sniper-scope`)
 

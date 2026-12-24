@@ -670,6 +670,12 @@ public sealed class HudViewport : VguiEditablePanel
     private readonly List<TickEntry> _tickSignals = [];
     private readonly List<TickEntry> _tickWalk = [];
 
+    /// <summary>
+    /// `system()->GetCurrentTime()` in seconds, set before a frame's messages are read, so ahead of <see cref="State"/>. One for the
+    /// process in the engine, which has one HUD; each HUD's own here (B1000).
+    /// </summary>
+    public double CurrentTime { get; set; }
+
     /// <summary>`system()->GetTimeMillis()` for a frame.</summary>
     /// <param name="state">The frame's state.</param>
     /// <returns>Milliseconds.</returns>

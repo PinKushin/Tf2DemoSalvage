@@ -582,6 +582,9 @@ public sealed partial class EntityModelSet : Hud.IMdlCache, IPosedEntities
     /// </summary>
     public Func<SceneProp, string?>? ItemMaterial { get; set; }
 
+    /// <summary>The skin family each prop is drawn with (B1002): <see cref="ItemSkin.Of"/>; null leaves every prop its pose's.</summary>
+    public Func<SceneProp, int>? Skin { get; set; }
+
     /// <summary>
     /// The material an übercharge forces on an item, by VMT path, or null (B994): <see cref="Disguise.InvulnerableMaterial"/>. It wins
     /// over the item's own ("Those are way more important than ours", `c_baseanimating.cpp:3421-3430`) and paints its attached

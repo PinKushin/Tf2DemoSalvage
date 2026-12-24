@@ -27,65 +27,28 @@ public sealed class ViewmodelSceneTests
 {
     private const int Player = 3;
 
+    /// <remarks>
+    /// The owner, watching his own demos: *"the 1st person pov always showing a red player viewmodel"* (B242). The hands, the
+    /// weapon in them and the off hand each ask their own `GetSkin` (B1002).
+    /// </remarks>
     [Test]
-    public void Build_ABluPlayersViewmodel_DrawsInTheBlueSkinFamily()
+    public void Build_AskedForSkins_GivesHandsWeaponAndOffHandTheirOwn()
     {
-        // **The owner, watching his own demos:** *"the 1st person pov always showing a red player
-        // viewmodel"* (B242). `CEconItemView::GetSkin( iTeam, bViewmodel )` takes the owner's team;
-        // nothing here was passing one, so every viewmodel drew family 0 — and family 0 is RED on
-        // every two-family `c_` model. Measured on the shipped files:
-        //
-        //   c_medigun.mdl     skin0 'c_medigun'       skin1 'c_medigun_blue'
-        //   c_medic_arms.mdl  skin0 'medic_red'       skin1 'medic_blue'
-        //
-        // The player's own BODY has taken its skin from its team since `PlayerProps` was written.
-        // The hands in front of the camera never did.
-        ViewmodelSceneResult scene = new ViewmodelScene().Build(
-            new FakeViewmodels { MainHand = Weapon("models/weapons/v_rocketlauncher.mdl") with { OwnerEntityIndex = Player } },
-            Player,
-            At,
-            hands: null,
-            heldWeapon: null,
-            teamOf: _ => SceneTeams.Blu);
+        FakeViewmodels held = new()
+        {
+            MainHand = Weapon("models/weapons/c_models/c_soldier_arms.mdl") with { Skin = 3 },
+            OffHand = Weapon("models/weapons/v_watch.mdl") with { Skin = 5 },
+        };
 
-        scene.Props.ShouldNotBeEmpty();
-        scene.Props[0].Pose.Skin.ShouldBe(1);
-    }
+        int[] SkinsOf(Func<SceneViewmodel, bool, int>? skinOf) =>
+        [
+            .. new ViewmodelScene().Build(
+                    held, Player, At, hands: "models/weapons/c_models/c_soldier_arms.mdl", heldWeapon: "models/weapons/c_models/c_x.mdl", skinOf: skinOf)
+                .Props.Select(static prop => prop.Pose.Skin),
+        ];
 
-    [Test]
-    public void Build_ARedPlayersViewmodel_DrawsInTheRedSkinFamily()
-    {
-        // **The control, and it is the half that was accidentally right.** RED is family 0, which
-        // is also what an unset skin gives — so a test with only the BLU case could be satisfied by
-        // a rule that always returned 1, and one with only the RED case by changing nothing at all.
-        ViewmodelSceneResult scene = new ViewmodelScene().Build(
-            new FakeViewmodels { MainHand = Weapon("models/weapons/v_rocketlauncher.mdl") with { OwnerEntityIndex = Player } },
-            Player,
-            At,
-            hands: null,
-            heldWeapon: null,
-            teamOf: _ => SceneTeams.Red);
-
-        scene.Props.ShouldNotBeEmpty();
-        scene.Props[0].Pose.Skin.ShouldBe(0);
-    }
-
-    [Test]
-    public void Build_AViewmodelThatNamesNoOwner_DrawsInTheFirstFamily()
-    {
-        // **An era demo does not always send `m_hOwner`** — `DemoHost._viewmodelsNameOwners`
-        // exists for exactly that — so the team cannot be asked for and family 0 is the honest
-        // answer. The same rule `PlayerSkin.ForTeam` applies to a player whose team is not yet
-        // known, rather than flashing them blue for a tick.
-        ViewmodelSceneResult scene = new ViewmodelScene().Build(
-            new FakeViewmodels { MainHand = Weapon("models/weapons/v_rocketlauncher.mdl") },
-            Player,
-            At,
-            hands: null,
-            heldWeapon: null);
-
-        scene.Props.ShouldNotBeEmpty();
-        scene.Props[0].Pose.Skin.ShouldBe(0);
+        SkinsOf((model, attached) => (model.Skin * 10) + (attached ? 1 : 0)).ShouldBe([30, 31, 50]);
+        SkinsOf(null).ShouldBe([3, 3, 5], "nobody to ask: the networked one");
     }
 
     [Test]

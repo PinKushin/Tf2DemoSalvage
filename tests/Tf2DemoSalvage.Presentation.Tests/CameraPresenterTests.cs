@@ -208,6 +208,121 @@ public sealed class CameraPresenterTests
         window.Names.ShouldBeEmpty();
     }
 
+    /// <summary>B1001: the launch's camera is the one the opening's window is seen through, and is entered at its landing.</summary>
+    [TestCase(CameraMode.FirstPerson)]
+    [TestCase(CameraMode.ThirdPerson)]
+    public void OpenIn_AModeTheLaunchAsksFor_IsTheWindowsCameraUntilTheLanding(CameraMode mode)
+    {
+        (CameraPresenter camera, FakeLoadView window, _) = Camera(SourceTv());
+        System.Numerics.Vector3 free = Origin(camera);
+
+        camera.OpenIn(mode);
+
+        camera.EffectiveMode.ShouldBe(mode);
+        Origin(camera).ShouldNotBe(free, "the window is seen from a player and not from the free camera");
+        window.Names.ShouldBeEmpty("entered at the landing, which says so");
+
+        camera.OpeningLanded();
+
+        camera.Mode.ShouldBe(CameraMode.Free);
+        window.Names.ShouldBe([nameof(ICameraView.CameraChanged)]);
+    }
+
+    /// <summary>The name is looked up on every frame shown, so it may be found on either side of the opening.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void OpenIn_ThirdPersonWithAPlayerNamed_ChasesThem(bool foundFirst)
+    {
+        (CameraPresenter camera, _, SpectatorView spectator) = Camera(SourceTv());
+        camera.DemoOpening(spectateWho: "2");
+
+        if (foundFirst)
+        {
+            camera.FindSpectated();
+        }
+
+        camera.OpenIn(CameraMode.ThirdPerson).ShouldBeTrue();
+        camera.FindSpectated();
+
+        (spectator.Spectating, camera.Mode).ShouldBe((Second, CameraMode.ThirdPerson));
+
+        // Where the name alone leaves it, for a landing with nobody to follow.
+        camera.OpeningLanded().ShouldBeTrue();
+        camera.Mode.ShouldBe(CameraMode.FirstPerson);
+    }
+
+    /// <summary>The name found first has put on the mode the launch asks for: a choice made since is still a choice.</summary>
+    [Test]
+    public void OpenIn_FirstPersonWithAPlayerAlreadyFound_StillKnowsALaterChoice()
+    {
+        (CameraPresenter camera, _, _) = Camera(SourceTv());
+        camera.DemoOpening(spectateWho: "2");
+        camera.FindSpectated();
+
+        camera.OpenIn(CameraMode.FirstPerson).ShouldBeTrue();
+        camera.EnterCamera(CameraMode.ThirdPerson);
+
+        camera.OpeningLanded().ShouldBeFalse();
+        camera.Mode.ShouldBe(CameraMode.ThirdPerson);
+    }
+
+    /// <summary>A demo opened over one still seeking to its opening starts on its own camera, and the old landing leaves it alone.</summary>
+    [Test]
+    public void DemoOpening_BeforeTheLastDemosOpeningLanded_StartsOnItsOwnCamera()
+    {
+        (CameraPresenter camera, _, _) = Camera(SourceTv());
+        camera.OpenIn(CameraMode.ThirdPerson).ShouldBeTrue();
+
+        camera.DemoOpening(spectateWho: "2");
+
+        camera.Mode.ShouldBe(CameraMode.Free);
+
+        camera.FindSpectated();
+
+        (camera.Mode, camera.OpeningLanded()).ShouldBe((CameraMode.FirstPerson, false));
+    }
+
+    [Test]
+    public void OpenIn_AModeTheDemoRefuses_LeavesTheRecordersEyes()
+    {
+        (CameraPresenter camera, _, _) = Camera(Pov());
+        camera.DemoOpening(spectateWho: null);
+
+        camera.OpenIn(CameraMode.ThirdPerson).ShouldBeFalse();
+
+        camera.Mode.ShouldBe(CameraMode.FirstPerson);
+    }
+
+    [Test]
+    public void OpeningLanded_AfterTheUserChoseAnotherCamera_LeavesTheirs()
+    {
+        (CameraPresenter camera, _, _) = Camera(SourceTv());
+        camera.OpenIn(CameraMode.FirstPerson).ShouldBeTrue();
+
+        camera.EnterCamera(CameraMode.ThirdPerson);
+
+        camera.OpeningLanded().ShouldBeFalse();
+        camera.Mode.ShouldBe(CameraMode.ThirdPerson);
+    }
+
+    [Test]
+    public void OpeningLanded_OnADemoThatOpenedInItsRecordersEyes_StaysThere()
+    {
+        (CameraPresenter camera, _, _) = Camera(Pov());
+        camera.DemoOpening(spectateWho: null);
+
+        camera.OpenIn(CameraMode.FirstPerson);
+        camera.OpeningLanded();
+
+        camera.Mode.ShouldBe(CameraMode.FirstPerson);
+    }
+
+    private static System.Numerics.Vector3 Origin(CameraPresenter camera)
+    {
+        (float x, float y, float z) = camera.ViewCameraAt(BothAlive).Origin;
+        return new System.Numerics.Vector3(x, y, z);
+    }
+
     [Test]
     public void DemoOpening_WithANameNobodyHas_EndsAHeadlessRunAndChoosesNormally()
     {
@@ -414,5 +529,23 @@ public sealed class CameraPresenterTests
 
         spectator.AutoDirector.ShouldBeFalse();
         spectator.Spectating.ShouldBe(Second);
+    }
+
+    /// <summary>What the camera is asked for changes with the mode and with how the bodies are sampled (B1000 review 4); the control: nothing changed.</summary>
+    [Test]
+    public void Asked_AfterTheModeOrTheSamplingChanges_IsAnother()
+    {
+        (CameraPresenter camera, _, SpectatorView spectator) = Camera(SourceTv());
+        bool playing = true;
+        spectator.Interpolating = () => playing;
+        CameraAsked first = camera.Asked();
+
+        camera.Asked().ShouldBe(first, "the control");
+        camera.EnterThirdPerson().ShouldBeTrue();
+        CameraAsked chasing = camera.Asked();
+        playing = false;
+
+        chasing.ShouldNotBe(first);
+        camera.Asked().ShouldNotBe(chasing);
     }
 }

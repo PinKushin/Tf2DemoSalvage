@@ -283,6 +283,8 @@ public sealed partial class HostSeekTests
 
             bool waits = moments.JumpWaits(windowFirst);
 
+            // What lets the picture stand (B1000): it must end with the wait, or the landing would not be drawn.
+            seek.Frames.AwaitsWalk.ShouldBe(waits);
             seek.Frames.StepSkip(seek.Window(450d));
 
             if (windowTicks.Count == 0)
@@ -434,6 +436,7 @@ public sealed partial class HostSeekTests
 
         for (int frame = 0; frame < 400 && moments.JumpWaits(450 - FramePresenter.CameraTicks); frame++)
         {
+            seek.Frames.AwaitsWalk.ShouldBeTrue("a seek begun waits as a held one does (B1000)");
             seek.Frames.StepSkip(seek.Window(450d)).ShouldBeTrue("the seek takes the frame");
             seek.Shown.ShouldBeEmpty("nothing posed while the jump waits");
             playback.WalkFrame().ShouldBeTrue("the walk reaches the window before dem_stop");

@@ -83,6 +83,58 @@ public sealed partial class WeaponModels
     // resolves a key twice, and GetOrAdd hands every thread the one stored answer.
     private readonly ConcurrentDictionary<PaintKey, string?> _materials = new(PaintKeyComparer.Instance);
     private readonly ConcurrentDictionary<PaintKey, WeaponSkin?> _skins = new(PaintKeyComparer.Instance);
+    private readonly ConcurrentDictionary<PaintKey, int> _families = new(PaintKeyComparer.Instance);
+    private readonly ConcurrentDictionary<PaintKey, int?> _styles = new(PaintKeyComparer.Instance);
+
+    /// <summary>Each class's `GetSkin()` over this schema, or null with no schema: the wire's own skin then stands (B1002).</summary>
+    public ItemSkin? Skins => Schema() is null ? null : _itemSkins ??= new ItemSkin(this);
+
+    private ItemSkin? _itemSkins;
+
+    /// <summary>`CEconItemView::GetSkin( iTeam, bViewmodel )` (econ_item_view.cpp:975).</summary>
+    /// <param name="item">The item definition, or null.</param>
+    /// <param name="econ">Its attributes, which name its style.</param>
+    /// <param name="team">The team.</param>
+    /// <param name="viewModel">`bViewmodel`.</param>
+    /// <returns>The skin family; null for an invalid item, and where the engine answers -1.</returns>
+    public int? ItemSkin(int? item, EconAttributeWire? econ, int team, bool viewModel)
+    {
+        if (item is not { } index || Schema() is not { } schema || !schema.HasDefinition(index))
+        {
+            return null;
+        }
+
+        PaintKey key = new(econ, index, team, viewModel);
+
+        if (!_families.TryGetValue(key, out int family))
+        {
+            family = _families.GetOrAdd(key, schema.Skin(index, team, ItemStyle(index, econ), viewModel));
+        }
+
+        return family == -1 ? null : family;
+    }
+
+    /// <summary>`GetItemStyle()` (econ_item_view.cpp:731).</summary>
+    /// <param name="item">The item definition, or null.</param>
+    /// <param name="econ">Its attributes.</param>
+    /// <returns>The style, or null for `INVALID_STYLE_INDEX`.</returns>
+    public int? ItemStyle(int? item, EconAttributeWire? econ)
+    {
+        if (item is not { } index || Schema() is not { } schema)
+        {
+            return null;
+        }
+
+        PaintKey key = new(econ, index, Unassigned, false);
+
+        if (!_styles.TryGetValue(key, out int? style))
+        {
+            style = _styles.GetOrAdd(
+                key, TfItemView.From(new SceneItem(0, null, index, econ ?? NoAttributes, IsWeapon: false), schema)?.Style(schema));
+        }
+
+        return style;
+    }
 
     /// <summary>
     /// The composite a `WeaponSkin` proxy on this item's material binds, or null for an item with no paint kit or no

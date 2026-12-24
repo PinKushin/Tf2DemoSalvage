@@ -697,13 +697,29 @@ public sealed class DemoPlayback : IDisposable
     /// <summary>
     /// Whether a jump to <paramref name="tick"/> would wait on the walk now (D284): what <see cref="AdvanceTo(double, bool)"/> answers
     /// false for, asked without running or restoring anything. The seek path holds the frame drawn while it is true, as
-    /// TF2's skip freezes the screen (D292).
+    /// TF2's skip freezes the screen (D292). The answer is kept: the walk runs at normal priority up to a tick last
+    /// answered true for (<see cref="WalkPriority"/>), and a jump that does not wait takes its place.
     /// </summary>
     /// <param name="tick">The jump's target.</param>
     /// <returns>Whether the jump would wait.</returns>
-    public bool WaitsFor(double tick) =>
-        double.IsFinite(tick) && !Holds(tick) &&
-        PlanReplay(tick, (_, drawn) => drawn < tick, (_, drawn) => (drawn - tick) * Host.IntervalPerTick < SameFrameSeconds).Waits;
+    public bool WaitsFor(double tick)
+    {
+        bool waits = double.IsFinite(tick) && !Holds(tick) &&
+            PlanReplay(tick, (_, drawn) => drawn < tick, (_, drawn) => (drawn - tick) * Host.IntervalPerTick < SameFrameSeconds).Waits;
+
+        Volatile.Write(ref _awaited, waits ? tick : double.NegativeInfinity);
+        return waits;
+    }
+
+    /// <summary>The tick the last jump asked about waits on the walk for (<see cref="WaitsFor"/>); negative infinity when it does not wait.</summary>
+    private double _awaited = double.NegativeInfinity;
+
+    /// <summary>
+    /// The walk's priority now: below normal, but normal until it passes a tick a jump waits for (B1000). TF2's skip is read
+    /// on the main thread, and below normal the walk waits behind any program that keeps the processors busy.
+    /// </summary>
+    internal ThreadPriority WalkPriority =>
+        _walked.Drawn < Volatile.Read(ref _awaited) ? ThreadPriority.Normal : ThreadPriority.BelowNormal;
 
     /// <summary>
     /// Waits until a jump to <paramref name="tick"/> can land (<see cref="WaitsFor"/>), as `demo_gototick` reads every packet
@@ -939,19 +955,23 @@ public sealed class DemoPlayback : IDisposable
     /// <returns>The walk, done at `dem_stop` or once this playback is disposed; faulted if the demo fails to play.</returns>
     /// <remarks>
     /// A thread of its own at below-normal priority: a whole demo's decode on the pool would
-    /// starve the frame's workers.
+    /// starve the frame's workers. Normal while a jump waits on it (<see cref="WalkPriority"/>).
     /// </remarks>
     public Task WalkAhead() =>
         _walk ??= Task.Factory.StartNew(Walk, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
     private void Walk()
     {
-        Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
+        ThreadPriority priority = Thread.CurrentThread.Priority = WalkPriority;
         try
         {
+            // Each call runs one frame of the walk.
             while (WalkFrame())
             {
-                // Each call runs one frame of the walk.
+                if (priority != WalkPriority)
+                {
+                    priority = Thread.CurrentThread.Priority = WalkPriority;
+                }
             }
         }
         finally

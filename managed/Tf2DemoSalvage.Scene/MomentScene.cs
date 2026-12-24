@@ -843,12 +843,9 @@ public sealed class MomentScene : IGameSystemPerFrame
         Func<ScenePlayer, bool>? motionCloak = hooks is null ? null : player => Hud.TfHudPlayerClass.HasMotionCloak(player, hooks.OnItem);
         int halloweenScenario = info.HalloweenScenario;
 
-        // **A canteen's skin is empty or filled, not its team's** (B523) — `CTFPowerupBottle::GetSkin`. Without the item
-        // schema nothing can say which canteen is the base one, and the demo's own skin stands.
-        if (hooks is not null)
-        {
-            PowerupBottle.Apply(_drawn, players, hooks.OnItem);
-        }
+        // **An item's skin is its class's `GetSkin()`, not the wire's** (B1002, a canteen's B523). Without the item schema
+        // nothing can say it, and the demo's own skin stands.
+        _models.Skin = Weapons.Skins is { } skins ? prop => skins.Of(prop, players) : null;
 
         _models.Cloak = prop => CloakOf(prop, players, recorder, serverTime, followed, motionCloak, halloweenScenario);
 
@@ -2405,6 +2402,12 @@ public sealed class MomentScene : IGameSystemPerFrame
 
         long buildAt = Stopwatch.GetTimestamp();
 
+        Func<SceneViewmodel, bool, int>? skinOf = Weapons.Skins is { } skins
+            ? (model, attached) => attached
+                ? skins.Attachment(model, PlayerOf(model.OwnerEntityIndex, players))
+                : skins.ViewModel(model, PlayerOf(model.OwnerEntityIndex, players))
+            : null;
+
         ViewmodelSceneResult scene =
             _viewmodels.Build(
                 source,
@@ -2414,11 +2417,9 @@ public sealed class MomentScene : IGameSystemPerFrame
                 weaponModel,
                 info.Seconds,
 
-                // **The team of the weapon's OWNER**, which is what `GetSkin` takes — not the
-                // followed player's (B242). In first person the viewer follows the recording's own
-                // camera and `info.Followed` is null, so `held` is null and passing its team passed
-                // nothing at all. The viewmodel knows who owns it; ask about that entity.
-                entity => TeamOf(entity, players),
+                // **`GetSkin` is asked about the weapon's OWNER**, not the followed player (B242): in first person the
+                // viewer follows the recording's own camera and `info.Followed` is null.
+                skinOf,
 
                 // B515: the watcher's `cl_flipviewmodels`, and each item's own `flip_viewmodel`.
                 info.FlipViewModels,

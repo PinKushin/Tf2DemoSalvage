@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
@@ -451,11 +452,14 @@ public sealed class DemoPlaybackConformanceTests
         int target = (sought.Host.PlaybackTick + LastTick(demo)) / 2;
         sought.WalkFrame().ShouldBeTrue();
         int waited = 0;
+        sought.WalkPriority.ShouldBe(ThreadPriority.BelowNormal, "the control: no jump waits on it");
 
         while (sought.WaitsFor(target))
         {
             DemoHost host = sought.Host;
             string drawn = Digest(sought);
+
+            sought.WalkPriority.ShouldBe(ThreadPriority.Normal, "a jump waits on it (B1000)");
 
             sought.WaitsFor(sought.Host.DrawnTick + 1).ShouldBeFalse("the control: a tick past the one drawn plays on from it");
             sought.Host.ShouldBeSameAs(host);
@@ -467,6 +471,81 @@ public sealed class DemoPlaybackConformanceTests
 
         waited.ShouldBeGreaterThan(1, "the control: the jump waited over several walk frames");
         sought.AdvanceTo(target, jumped: true, Drawn).ShouldBeTrue();
+
+        while (sought.WalkFrame())
+        {
+            // To dem_stop, past what the jump waited for.
+        }
+
+        sought.WalkPriority.ShouldBe(ThreadPriority.BelowNormal, "it has passed what the jump waited for");
+    }
+
+    /// <summary>B1000: a waiting jump that another takes the place of leaves the walk below normal, short of its target.</summary>
+    [Test]
+    public void WaitsFor_AJumpThatDoesNotWaitAfterOneThatDid_LetsTheWalkGoBelowNormalAgain()
+    {
+        byte[] demo = Demo(2);
+        using DemoPlayback sought = Playback(demo, snapshotSeconds: 0);
+        Opening(sought, new Random(2));
+        sought.WalkFrame().ShouldBeTrue();
+        int target = (sought.Host.PlaybackTick + LastTick(demo)) / 2;
+        sought.WaitsFor(target).ShouldBeTrue();
+        sought.WalkPriority.ShouldBe(ThreadPriority.Normal, "the control: the first jump waits on it");
+
+        sought.WaitsFor(sought.Host.DrawnTick + 1).ShouldBeFalse();
+
+        sought.WalkPriority.ShouldBe(ThreadPriority.BelowNormal);
+    }
+
+    /// <summary>
+    /// B1000: the walk's own thread takes <see cref="DemoPlayback.WalkPriority"/>, before its first frame and as it changes.
+    /// Its priority is read as it reads each of the demo's commands. Windows only, where the viewer runs.
+    /// </summary>
+    [Test]
+    [Platform("Win")]
+    public async Task WalkAhead_WhileAJumpWaitsOnIt_RunsAtNormalPriorityUntilItPassesTheTarget()
+    {
+        byte[] demo = Demo(2);
+        int playing = Environment.CurrentManagedThreadId;
+        using ManualResetEventSlim started = new();
+        using ManualResetEventSlim asked = new();
+        List<ThreadPriority> walked = [];
+
+        IEnumerable<DemoCommand> Watched()
+        {
+            foreach (DemoCommand command in SyntheticDemo.Synced(demo))
+            {
+                if (Environment.CurrentManagedThreadId != playing)
+                {
+                    walked.Add(Thread.CurrentThread.Priority);
+                    started.Set();
+                    asked.Wait();
+                }
+
+                yield return command;
+            }
+        }
+
+        using DemoPlayback sought = new(
+            Watched(),
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(),
+            _ => new ClientEntityList(_ => false, SweptTrack.Facts.FactsOf),
+            snapshotSeconds: 0);
+        Opening(sought, new Random(2));
+        Task walk = sought.WalkAhead();
+        WaitHandle.WaitAny([started.WaitHandle, ((IAsyncResult)walk).AsyncWaitHandle]);
+        started.IsSet.ShouldBeTrue("the walk read a command and did not end before one");
+        int target = (sought.Host.PlaybackTick + LastTick(demo)) / 2;
+        bool waits = sought.WaitsFor(target);
+        asked.Set();
+        waits.ShouldBeTrue("the control: a jump waits on it");
+
+        await walk.ConfigureAwait(false);
+
+        walked[0].ShouldBe(ThreadPriority.BelowNormal, "no jump waited when it started");
+        walked.ShouldContain(ThreadPriority.Normal, "a jump waited on it");
+        walked[^1].ShouldBe(ThreadPriority.BelowNormal, "it passed the target");
     }
 
     /// <summary>

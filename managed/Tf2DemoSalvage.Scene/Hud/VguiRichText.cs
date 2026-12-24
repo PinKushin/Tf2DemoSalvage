@@ -49,6 +49,7 @@ public class VguiRichText : VguiPanel
     public VguiRichText(VguiPanel? parent, string? name)
         : base(parent, name)
     {
+        Clock = () => HudViewport.Of(this)?.CurrentTime ?? 0d;
         GotoTextEnd();
         InvalidateLineBreakStream();
         _format.Add(new FormatItem(DefaultTextColor, new Fade(0f, 0f, -1f, 0), 0, 0));
@@ -63,11 +64,8 @@ public class VguiRichText : VguiPanel
     /// <summary>The surface text is measured on — the scheme's, once one reaches the panel.</summary>
     public IVguiSurface? Surface { get; set; }
 
-    /// <summary>`system()->GetCurrentTime()`: the wall clock fades run on, in seconds.</summary>
-    public Func<double> Clock { get; set; } = () => HudClock;
-
-    /// <summary>The wall clock a panel with no clock of its own reads.</summary>
-    public static double HudClock { get; set; }
+    /// <summary>`system()->GetCurrentTime()`: the wall clock fades run on, in seconds; its HUD's (<see cref="HudViewport.CurrentTime"/>) unless set.</summary>
+    public Func<double> Clock { get; set; }
 
     /// <summary>The text stream as a string.</summary>
     public string Text => new([.. _text]);

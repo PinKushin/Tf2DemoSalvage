@@ -30,12 +30,17 @@ internal static class ItemFields
             MinicritCharge = item.Number("DT_WeaponChargedSMG.m_flMinicritCharge") ?? 0f,
             RocketPackEnabled = item.Integer("DT_TFWeaponRocketPack.m_bEnabled") is > 0,
             NumCharges = item.Integer("DT_TFPowerupBottle.m_usNumCharges") ?? 0,
+            IsBloody = IsBloody(item),
+            CampaignState = item.Integer("DT_TFWearableCampaignItem.m_nState") ?? 1,
             FlameThrowerState = item.Integer("DT_WeaponFlameThrower.m_iWeaponState") ?? 0,
             ChargeLevel = item.Number("DT_LocalTFWeaponMedigunData.m_flChargeLevel")
                 ?? item.Number("DT_TFWeaponMedigunDataNonLocal.m_flChargeLevel") ?? 0f,
             ChargeRelease = item.Integer("DT_WeaponMedigun.m_bChargeRelease") is > 0,
             ChargeResistType = item.Integer("DT_WeaponMedigun.m_nChargeResistType") ?? 0,
         };
+
+    /// <summary>A katana's `m_bIsBloody` (tf_weapon_sword.cpp:41), false for any other weapon.</summary>
+    internal static bool IsBloody(EntityState item) => item.Integer("DT_TFWeaponKatana.m_bIsBloody") is > 0;
 
     /// <summary>An item entity's wire attribute inputs.</summary>
     /// <remarks>
@@ -47,6 +52,10 @@ internal static class ItemFields
             state.EconAttributes(EconAttributeList.Local),
             state.EconAttributes(EconAttributeList.NetworkedForDemos),
             ItemIdOf(state) != SceneItem.InvalidItemId);
+
+    /// <summary>The wire already held while it says the same, else the new one: what a scene remembers of an item's attributes is keyed by the object.</summary>
+    internal static EconAttributeWire? Kept(EconAttributeWire? held, EconAttributeWire? now) =>
+        Equals(held, now) ? held : now;
 
     /// <summary>The item view's `m_iTeamNumber`, `TF_TEAM_RED` (econ_item_view.cpp:264) when unsent.</summary>
     internal static int ItemTeamOf(EntityState state) => state.Integer(ItemTeamProperty) ?? 2;

@@ -2191,9 +2191,11 @@ public sealed class DemoHost : IDisposable
         return new SceneViewmodel(entity.ModelPath ?? string.Empty, entity.Sequence, entity.PlaybackRate, entity.ViewModelOwner, entity.ViewModelSlot)
         {
             Drawn = state.IsDrawn,
+            Skin = state.Integer($"{EntityState.ViewModelTable}.m_nSkin") ?? 0,
+            WeaponIsBloody = carried is not null && ItemFields.IsBloody(carried),
             WeaponItem = carried?.ItemDefinitionIndex(),
             WeaponClassName = carried?.ClassName,
-            WeaponEcon = carried is null ? null : TfWeaponModels.EconWireOf(carried),
+            WeaponEcon = carried is null ? null : ItemFields.Kept(gun?.Received?.Facts.Econ, TfWeaponModels.EconWireOf(carried)),
             WeaponItemTeam = carried is null ? null : ItemFields.ItemTeamOf(carried),
             OwnerFlipsViewModels = ownerFlips,
             EntityIndex = entity.Index,
@@ -2228,16 +2230,20 @@ public sealed class DemoHost : IDisposable
             return null;
         }
 
+        // `CBaseHandle::Get`: a handle whose slot holds another serial names nothing (B770).
+        EntityState? weapon = received.Associated is { } handle && table.TryGet(handle.Entity, out EntityState? held) &&
+            held.SerialNumber == handle.Serial
+            ? held
+            : null;
         int classId = state.ClassId;
         ScenePropFacts facts = received.Facts with
         {
             ModelPath = entity.ModelPath ?? string.Empty,
             AttachedTo = attachedTo,
-            // `CBaseHandle::Get`: a handle whose slot holds another serial names nothing (B770).
-            WeaponAssociatedWith = received.Associated is { } handle && table.TryGet(handle.Entity, out EntityState? weapon) &&
-                weapon.SerialNumber == handle.Serial
-                ? handle
-                : null,
+            WeaponAssociatedWith = weapon is null ? null : received.Associated,
+            AssociatedItem = weapon is null
+                ? null
+                : (weapon.ItemDefinitionIndex(), ItemFields.Kept(entity.Drawn?.Facts.AssociatedItem?.Econ, ItemFields.EconWire(weapon))),
             Collision = entity.Collision,
             Received = received.Facts.ItemDefinitionIndex is null ? null : entity.ItemReceived,
             EffectsReceived = entity.EffectsReceived,

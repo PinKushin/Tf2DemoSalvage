@@ -231,6 +231,7 @@ public sealed class ParentedPropPlacementTests
                 // and `m_bBeingRepurposedForTaunt` on `DT_TFWeaponBase`, so only `DemoHost` has the entity to read them
                 // from. A player, a viewmodel, a corpse and its gibs are neither a tied wearable nor a taunting weapon.
                 nameof(SceneProp.WeaponAssociatedWith),
+                nameof(SceneProp.AssociatedItem),
                 nameof(SceneProp.RepurposedForTaunt),
 
                 // **`BoneMergeFastCull` and `Collision`** (B69): `GetAimEntOrigin` centres a fast-cull merge on its parent's

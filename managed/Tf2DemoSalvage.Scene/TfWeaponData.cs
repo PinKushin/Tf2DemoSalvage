@@ -264,6 +264,13 @@ public sealed class TfWeaponData(Func<string, byte[]?> read)
     public int? WeaponType(string serverClass, int? playerClass) =>
         ScriptString(serverClass, playerClass, "WeaponType") is { } text ? WeaponRoles.ParseWeaponType(text) : null;
 
+    /// <summary>`GetTFWpnData().m_bHasTeamSkins_Viewmodel`: the script's `HasTeamSkins_Viewmodel`, 0 by default (`tf_weapon_parse.cpp:176`).</summary>
+    /// <param name="serverClass">The weapon's server class.</param>
+    /// <param name="playerClass">Who holds it, for the per-class script names.</param>
+    /// <returns>Whether its view model has a skin for each team; false when no script is found.</returns>
+    public bool HasTeamSkinsViewmodel(string serverClass, int? playerClass) =>
+        Int(ScriptString(serverClass, playerClass, "HasTeamSkins_Viewmodel"), 0) != 0;
+
     /// <summary>`pKeyValuesData->GetString( key )` of the weapon's script: "" when absent, null with no script.</summary>
     private string? ScriptString(string serverClass, int? playerClass, string key)
     {

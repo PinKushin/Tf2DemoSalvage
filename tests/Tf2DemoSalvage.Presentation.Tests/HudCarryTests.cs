@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
@@ -123,6 +124,8 @@ public sealed class HudCarryTests
     [Test]
     public void SpeakingAt_AHostLandedByASeek_IsWhomPlayingThereHeard()
     {
+        NeedsCelt();
+
         const int tick = 1500;
         using DemoPlayback played = Playback(VoiceDemo());
         using DemoPlayback sought = Playback(VoiceDemo());
@@ -150,6 +153,15 @@ public sealed class HudCarryTests
             carry.SpeakingAt(200, new HudConVars(null)).ShouldBe([3]);
             carry.SpeakingAt(tick, new HudConVars(null, static name => name == ViewerSettings.VoiceEnableCommand ? "0" : null)).ShouldBeEmpty();
             carry.SpeakingAt(tick, new HudConVars(null, static name => name == "cl_voice_filter" ? "nobody" : null)).ShouldBeEmpty();
+        }
+    }
+
+    /// <summary>Skips a test of <see cref="VoiceDemo"/> where celt is not built, as on a CI runner: who speaks is read from the decoded sound.</summary>
+    internal static void NeedsCelt()
+    {
+        if (!CeltVoiceDecoder.IsAvailable)
+        {
+            Assert.Ignore("celt is not built on this machine - run tools/native-audio/build.ps1");
         }
     }
 

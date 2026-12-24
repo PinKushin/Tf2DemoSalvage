@@ -1256,6 +1256,7 @@ internal static class SyntheticPlayer
     /// A tick the dead player is deleted the tick before and made again, in a second packet after that tick's own.
     /// </param>
     /// <param name="feignDeath">Whether each corpse is a feign death (<c>m_bFeignDeath</c>), in the schema only when set.</param>
+    /// <param name="disguiseTeam">The dead player's <c>m_nDisguiseTeam</c>, in the schema only when set.</param>
     /// <returns>A demo's bytes.</returns>
     /// <remarks>
     /// **The capture is what this specimen exists for**: <c>CreateTFRagdoll</c> asks the PLAYER for the model when the
@@ -1274,7 +1275,7 @@ internal static class SyntheticPlayer
         (int Tick, bool FirstDisguised, bool SecondDisguised)? updatedTwiceAt = null, bool gearUpdatedAtCreation = false,
         bool corpseAfterFullPacket = false, bool asRecorded = false, (int Tick, bool TouchedFirst)? corpseRemadeAt = null,
         (int Tick, bool Alone)? gearRemadeAt = null, bool ownerLate = false, int? madeTwiceAt = null, int? damageCustom = null,
-        bool playerHandle = false, int? ownerReturnsAt = null, bool feignDeath = false)
+        bool playerHandle = false, int? ownerReturnsAt = null, bool feignDeath = false, int? disguiseTeam = null)
     {
         const int RagdollClassId = 5;
         const int CorpseResourceClassId = 6;
@@ -1334,7 +1335,12 @@ internal static class SyntheticPlayer
                     },
                     "DT_TFPlayerShared" => table with
                     {
-                        Properties = [.. table.Properties, UnsignedInt("m_nPlayerCondEx", bits: 32)],
+                        Properties =
+                        [
+                            .. table.Properties,
+                            UnsignedInt("m_nPlayerCondEx", bits: 32),
+                            .. disguiseTeam is null ? Array.Empty<SendProperty>() : [UnsignedInt("m_nDisguiseTeam", bits: 3)],
+                        ],
                     },
 
                     // The gear's parent (`SENDINFO_NAME( m_hMoveParent, moveparent )`, `baseentity.cpp:287`), appended.
@@ -1350,6 +1356,7 @@ internal static class SyntheticPlayer
                     Table("baseclass", "DT_BaseEntity"),
                     Table("m_Item", "DT_ScriptCreatedItem"),
                     Table("m_nModelIndexOverrides", "m_nModelIndexOverrides"),
+                    UnsignedInt("m_hWeaponAssociatedWith", bits: 21),
                 ]),
                 // `MAX_VISION_MODES` elements, keyed as the real trace keys them.
                 new SendTable("m_nModelIndexOverrides", NeedsDecoder: true,
@@ -1393,6 +1400,19 @@ internal static class SyntheticPlayer
                 values["m_nModelIndexOverrides.001"] = PropertyValue.FromInt(pyroModel);
             }
 
+            // The first hat is the first gun's, and the second names a serial that slot no longer holds (B1002).
+            if (index is HatEntityIndex or SecondHatEntityIndex)
+            {
+                int serial = index == HatEntityIndex ? GunEntityIndex : GunEntityIndex + 1;
+                values["m_hWeaponAssociatedWith"] = PropertyValue.FromInt(GunEntityIndex | (serial << 11));
+            }
+
+            // The second hat states a team, RED's, and no other gear does (B1002).
+            if (index == SecondHatEntityIndex)
+            {
+                values["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(SceneTeams.Red);
+            }
+
             // The pack's owner, whose condition opens it (`tf_item_wearable.cpp:476-494`).
             if (parachute && index == HatEntityIndex)
             {
@@ -1415,6 +1435,11 @@ internal static class SyntheticPlayer
             ]
             : [];
         Dictionary<string, PropertyValue> listed = [];
+        if (disguiseTeam is { } posedAs)
+        {
+            listed["m_nDisguiseTeam"] = PropertyValue.FromInt(posedAs);
+        }
+
         if (lists)
         {
             listed["m_hMyWeapons.000"] = LoadoutHandle(SecondGunEntityIndex);
@@ -2001,8 +2026,13 @@ internal static class SyntheticPlayer
         tables.Add(new SendTable("DT_TFWeaponRocketPack", NeedsDecoder: true, [UnsignedInt("m_bEnabled", bits: 1)]));
         tables.Add(new SendTable("DT_ParticleCannon", NeedsDecoder: true, [NoScaleFloat("m_flChargeBeginTime")]));
         tables.Add(new SendTable("DT_TFPowerupBottle", NeedsDecoder: true, [UnsignedInt("m_usNumCharges", bits: 8)]));
+
+        // tf_weapon_sword.cpp:41 and tf_wearable_campaign_item.cpp (B1002).
+        tables.Add(new SendTable("DT_TFWeaponKatana", NeedsDecoder: true, [UnsignedInt("m_bIsBloody", bits: 1)]));
+        tables.Add(new SendTable("DT_TFWearableCampaignItem", NeedsDecoder: true, [UnsignedInt("m_nState", bits: 4)]));
         tables.Add(new SendTable("DT_TestItem", NeedsDecoder: true,
         [
+            Table("katana", "DT_TFWeaponKatana"), Table("badge", "DT_TFWearableCampaignItem"),
             Table("base", "DT_TFWeaponBase"), Table("knife", "DT_TFWeaponKnife"), Table("smg", "DT_WeaponChargedSMG"),
             Table("pack", "DT_TFWeaponRocketPack"), Table("cannon", "DT_ParticleCannon"), Table("bottle", "DT_TFPowerupBottle"),
             Table("LocalWeaponData", "DT_LocalWeaponData"), Table("flamethrower", "DT_WeaponFlameThrower"),
@@ -2074,6 +2104,8 @@ internal static class SyntheticPlayer
                 ["m_bEnabled"] = PropertyValue.FromInt(1),
                 ["DT_ParticleCannon.m_flChargeBeginTime"] = PropertyValue.FromFloat(301.5f),
                 ["m_usNumCharges"] = PropertyValue.FromInt(3),
+                ["m_bIsBloody"] = PropertyValue.FromInt(1),
+                ["m_nState"] = PropertyValue.FromInt(2),
                 ["m_iPrimaryAmmoType"] = PropertyValue.FromInt(4),
                 ["m_iWeaponState"] = PropertyValue.FromInt(2),
                 ["m_flChargeLevel"] = PropertyValue.FromFloat(0.625f),
@@ -4933,6 +4965,7 @@ internal static class SyntheticPlayer
 
             // A value no default reads as (B880 review 2): the counter `SendViewModelMatchingSequence` bumps.
             ["m_nNewSequenceParity"] = PropertyValue.FromInt(5),
+            ["m_nSkin"] = PropertyValue.FromInt(6),
 
             // Always sent, hidden or not, because the engine sends the whole field and a fixture
             // that omitted it when clear would not distinguish "no flags" from "never said".
@@ -4977,6 +5010,7 @@ internal static class SyntheticPlayer
 
                     // `EF_PARITY_BITS`, three, as `baseviewmodel_shared.cpp` sends it.
                     UnsignedInt("m_nNewSequenceParity", bits: 3),
+                    Int("m_nSkin", bits: 10),
 
                     // **Ten bits unsigned, and the reason this table needed correcting.** NOBASE
                     // means a viewmodel inherits no DT_BaseEntity, and this project read that as

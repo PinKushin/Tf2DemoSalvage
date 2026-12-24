@@ -100,6 +100,11 @@ public sealed partial class ViewerSession
                 host.Sleep(idle);
             }
 
+            // While a seek waits on the walk its frames mostly leave the picture standing (`_pictureStands`), and this thread
+            // gives the processor away between them rather than spinning to the next one (B1000). A sleep may run to the
+            // system timer's tick, about 16 ms: a view turned meanwhile waits that long, and so does the landing.
+            bool awaitsWalk = _presenter.Effects.AwaitsWalk;
+
             if (_clock.IsDue(_settingsOwner.FrameRateLimit))
             {
                 // **Counted only when something was drawn.** RenderFrame declines during a map
@@ -117,6 +122,14 @@ public sealed partial class ViewerSession
                             // Windows message id, named by the window that received it.
                             MessageName(_idleEndedBy)));
                 }
+                else if (awaitsWalk)
+                {
+                    host.Sleep(1);
+                }
+            }
+            else if (awaitsWalk)
+            {
+                host.Sleep(1);
             }
             else
             {

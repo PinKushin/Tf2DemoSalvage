@@ -246,7 +246,7 @@ public sealed class WeaponModelsPaintKitsConformanceTests
         }
         """;
 
-    private static PropModels.ModelFrames Frames() =>
+    internal static PropModels.ModelFrames Frames() =>
         new(
             [[
                 new PropVertex(0f, 0f, 0f, 0f, 0f, 0),

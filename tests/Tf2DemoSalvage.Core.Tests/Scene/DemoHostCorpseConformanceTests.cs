@@ -273,6 +273,74 @@ public sealed class DemoHostCorpseConformanceTests
         string pyro = Gear([SyntheticPlayer.CorpseSecondHat, SyntheticPlayer.CorpsePyroHat], [200, 199, 30, 31]);
         (Gear(actual, 0), Gear(actual, VisionModels.PyroFlag)).ShouldBe((wire, pyro));
         actual.Yaw.ShouldBe(90f, 0.05f);
+
+        // What each worn item's `GetSkin()` asks (B1002): itself, and the weapon its handle resolves to, slot and serial, for
+        // the wearer's team and the wearable's own.
+        actual.Worn.ShouldNotBeNull().Select(static item => (item.Item?.DefinitionIndex, item.AssociatedWeapon?.DefinitionIndex, item.WearerTeam, item.OwnTeam))
+            .ShouldBe([(31, null, SceneTeams.Blu, SceneTeams.Red), (30, 199, SceneTeams.Blu, null)]);
+    }
+
+    /// <summary>
+    /// The item of a wearable's weapon comes with its prop (B1002): the entity `GetWeaponAssociatedWith()` resolves to, slot
+    /// and serial (`tf_item_wearable.cpp:659`), so no list of props has to hold the weapon.
+    /// </summary>
+    [Test]
+    public void PropsInto_AWearableOfAWeapon_BringsThatWeaponsItem()
+    {
+        using DemoHost host = Host(SyntheticPlayer.DemoOfACorpse(Soldier, string.Empty, gear: true));
+        List<SceneProp> props = [];
+        while (!host.Stopped && props.Count == 0)
+        {
+            host.RunFrame(host.IntervalPerTick);
+            host.PropsInto(props);
+        }
+
+        props.Where(static prop => prop.ItemDefinitionIndex is 30 or 31)
+            .Select(static prop => (prop.ItemDefinitionIndex, prop.WeaponAssociatedWith is not null, prop.AssociatedItem?.DefinitionIndex))
+            .ShouldBe([(30, true, 199), (31, false, null)], "the second names a serial its slot no longer holds");
+    }
+
+    /// <summary>
+    /// A wearable made anew by an update keeps its weapon's attributes as the same object while they say the same: the scene
+    /// remembers an item's skin by that object and forgets none.
+    /// </summary>
+    [Test]
+    public void PropsInto_AWearableUpdated_KeepsItsWeaponsAttributesObject()
+    {
+        using DemoHost host = Host(SyntheticPlayer.DemoOfACorpse(Soldier, string.Empty, gear: true, gearAt: 101));
+        HashSet<object> made = new(ReferenceEqualityComparer.Instance);
+        HashSet<object> attributes = new(ReferenceEqualityComparer.Instance);
+        List<SceneProp> props = [];
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+            host.PropsInto(props);
+            foreach (SceneProp hat in props.Where(static prop => prop.ItemDefinitionIndex == 30))
+            {
+                made.Add(hat);
+                attributes.Add(hat.AssociatedItem.ShouldNotBeNull().Econ.ShouldNotBeNull());
+            }
+        }
+
+        made.Count.ShouldBeGreaterThan(1, "the control: the update made the prop anew");
+        attributes.Count.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// `CTFWearable::GetSkin` asks for the disguise's team while the wearer is disguised to the viewer's team
+    /// (`tf_item_wearable.cpp:633-653`, B1002), and for his own to his own.
+    /// </summary>
+    [TestCase(SceneTeams.Red, ExpectedResult = SceneTeams.Red)]
+    [TestCase(SceneTeams.Blu, ExpectedResult = SceneTeams.Blu)]
+    public int? RunFrame_ADisguisedBluSpysCorpse_AsksForHisDisguisesTeamToTheEnemy(int recorderTeam)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Spy, string.Empty, disguised: true, disguiseClass: Soldier, disguiseTeam: SceneTeams.Red, gear: true, recorderTeam: recorderTeam);
+        using DemoHost host = Host(demo);
+
+        Play(host);
+
+        return host.Corpses.All.ShouldHaveSingleItem().Worn.ShouldNotBeNull()[0].WearerTeam;
     }
 
     /// <summary>

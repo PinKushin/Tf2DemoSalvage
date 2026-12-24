@@ -371,6 +371,18 @@ public sealed partial class WeaponModels : IWeaponModelFacts
         }
     }
 
+    /// <summary>`GetTFWpnData().m_bHasTeamSkins_Viewmodel` of a weapon (<see cref="TfWeaponData.HasTeamSkinsViewmodel"/>).</summary>
+    /// <param name="serverClass">The weapon's server class.</param>
+    /// <param name="playerClass">Who holds it.</param>
+    /// <returns>Whether its view model has a skin for each team.</returns>
+    public bool HasTeamSkinsViewmodel(string serverClass, int? playerClass)
+    {
+        lock (_scriptsLock)
+        {
+            return Scripts.HasTeamSkinsViewmodel(serverClass, playerClass);
+        }
+    }
+
     /// <summary>The weapon and object scripts, read through the same files as the schema.</summary>
     private TfWeaponData Scripts => _scripts ??= new TfWeaponData(_read);
 

@@ -334,7 +334,7 @@ public sealed class VguiHud
 
         // `system()->GetCurrentTime()`, which a `RichText` fades on.
         long partAt = Parts is null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
-        VguiRichText.HudClock = state.RealTime;
+        Viewport.CurrentTime = state.RealTime;
 
         // `CMDLPanel::GetAutoPlayTime()` — the model panel's cycle clock is real time too (mdlpanel.cpp:638) — and its
         // particles step by `gpGlobals->frametime` (basemodel_panel.cpp:908), the game clock's step, 0 when paused.

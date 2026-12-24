@@ -79,6 +79,7 @@ internal static partial class ClientReads
     /// <summary>What a player was wearing, for the corpse being made of them.</summary>
     /// <param name="children">Every entity hanging off the player, described at the corpse's build (<see cref="PlayerChild.Describe"/>).</param>
     /// <param name="player">The dying player's entity index, or null when it is unknown.</param>
+    /// <param name="wearerTeam">The team his wearables' `GetSkin()` asks with (<see cref="SceneWornItem.WearerTeam"/>).</param>
     /// <param name="disguised">The corpse's <c>m_bWasDisguised</c>.</param>
     /// <param name="entities">The entity table as the client holds it, for each wearable's creation and a parachute.</param>
     /// <param name="gear">What each wearable's last validation saw, by the caller's frames.</param>
@@ -100,7 +101,7 @@ internal static partial class ClientReads
     /// slots. Each needs the item schema or per-tick effect flags at a point that has neither.
     /// </remarks>
     private static List<SceneWornItem>? WornAtDeath(
-        IEnumerable<PlayerChild> children, int? player, bool disguised, EntityStateTable entities, GearValidation gear, bool revalidated)
+        IEnumerable<PlayerChild> children, int? player, int? wearerTeam, bool disguised, EntityStateTable entities, GearValidation gear, bool revalidated)
     {
         if (player is not { } owner)
         {
@@ -108,6 +109,9 @@ internal static partial class ClientReads
         }
 
         List<SceneWornItem>? worn = null;
+        IReadOnlyList<EconAttributeValue>? attributes = entities.TryGet(owner, out EntityState? wearer) && wearer.EconAttributes(EconAttributeList.Local) is { Count: > 0 } own
+            ? own
+            : null;
 
         foreach (PlayerChild track in children)
         {
@@ -156,7 +160,20 @@ internal static partial class ClientReads
                 && gear.PackOpen(track.EntityIndex, chosen, updated || revalidated, revalidated, entities);
 
             worn ??= [];
-            worn.Add(new SceneWornItem(track.ModelPath, track.ItemDefinitionIndex, vision, parachute));
+            worn.Add(new SceneWornItem(
+                track.ModelPath,
+                track.ItemDefinitionIndex,
+                vision,
+                parachute,
+                wearing is null ? null : ItemFields.ItemOf(track.EntityIndex, wearing, isWeapon: false),
+                wearing?.WeaponAssociatedWith() is { } weapon && entities.TryGet(weapon.Entity, out EntityState? held) && held.SerialNumber == weapon.Serial
+                    ? ItemFields.ItemOf(weapon.Entity, held, isWeapon: true)
+                    : null)
+            {
+                WearerTeam = wearerTeam,
+                OwnTeam = wearing is null ? null : TeamOf(wearing),
+                WearerAttributes = attributes,
+            });
         }
 
         return worn;
@@ -272,8 +289,6 @@ internal static partial class ClientReads
                 .ThenBy(child => child.EntityIndex),
         ];
         bool revalidated = deadIndex is { } changed && gear.Revalidates(changed, corpse.EntityIndex, entities);
-        IReadOnlyList<SceneWornItem>? worn = WornAtDeath(
-            walked.OrderByDescending(child => wearables.IndexOf(child.EntityIndex)), deadIndex, disguised, entities, gear, revalidated);
 
         // **The body's own set, captured at the same moment and for the same reason** (B395).
         // `m_nBody` is `pPlayer->GetBody()` copied whole (`c_tf_player.cpp:790-793`), and the
@@ -309,6 +324,7 @@ internal static partial class ClientReads
         int? gibDisguiseClass = null;
         bool gibGhost = false;
         bool gibDispenser = false;
+        int? wearerTeam = null;
 
         if (deadIndex is { } modelled && entities.TryGet(modelled, out EntityState? owning))
         {
@@ -328,9 +344,14 @@ internal static partial class ClientReads
                 IsEnemyTeam(localTeam, deadTeam),
                 owning.Flags(),
                 entities.Resolve(owning.GroundEntityHandle()));
-            gibDisguiseClass = DisguisedToLocal(owning, localTeam, deadTeam) ? owning.DisguiseClass() ?? 0 : null;
+            bool disguisedToLocal = DisguisedToLocal(owning, localTeam, deadTeam);
+            gibDisguiseClass = disguisedToLocal ? owning.DisguiseClass() ?? 0 : null;
             gibGhost = owning.Conditions().Has(PlayerConditions.HalloweenGhostMode);
+            wearerTeam = disguisedToLocal ? owning.DisguiseTeam() ?? 0 : deadTeam;
         }
+
+        IReadOnlyList<SceneWornItem>? worn = WornAtDeath(
+            walked.OrderByDescending(child => wearables.IndexOf(child.EntityIndex)), deadIndex, wearerTeam, disguised, entities, gear, revalidated);
 
         return new SceneRagdoll(
             corpse.EntityIndex, corpse.SerialNumber, playerClass, team, x, y, z,

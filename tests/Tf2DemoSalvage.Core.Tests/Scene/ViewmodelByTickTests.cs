@@ -41,14 +41,17 @@ public sealed class ViewmodelByTickTests
 
     /// <summary>
     /// **The wire's `m_nNewSequenceParity` reaches the viewmodel record** (B880 review 2, Fable and Sonnet): the
-    /// transitioner keys a restart on it at the viewmodel's setup (`c_baseanimating.cpp:1831`). The fixture sends 5.
+    /// transitioner keys a restart on it at the viewmodel's setup (`c_baseanimating.cpp:1831`). The fixture sends 5, and 6 for
+    /// `m_nSkin`, what `CTFViewModel::GetSkin` falls to (B1002).
     /// </summary>
     [Test]
-    public void ViewmodelAt_AViewmodelsSequenceParity_IsTheWires()
+    public void ViewmodelAt_AViewmodelsSequenceParityAndSkin_AreTheWires()
     {
         PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithViewmodel(owner: Follower));
 
-        played.ViewmodelAt(66, Follower).ShouldNotBeNull().NewSequenceParity.ShouldBe(5);
+        SceneViewmodel held = played.ViewmodelAt(66, Follower).ShouldNotBeNull();
+
+        (held.NewSequenceParity, held.Skin).ShouldBe((5, 6));
     }
 
     /// <remarks>
