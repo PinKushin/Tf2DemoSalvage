@@ -68,7 +68,7 @@ public static class BulletSolids
         collision is { SolidType: Vphysics } box && (box.SolidFlags & CustomRayTest) == 0;
 
     /// <summary>
-    /// The groups a trace of `COLLISION_GROUP_NONE` passes: `DEBRIS`, `IN_VEHICLE`, `VEHICLE_CLIP`, `DOOR_BLOCKER`
+    /// The groups a trace of `COLLISION_GROUP_NONE` passes: `DEBRIS`, unless its mask holds `CONTENTS_DEBRIS`, `IN_VEHICLE`, `VEHICLE_CLIP`, `DOOR_BLOCKER`
     /// (`const.h:398-424`) and `TFCOLLISION_GROUP_RESPAWNROOMS` (`tf_shareddefs.h:1322`).
     /// </summary>
     private static readonly HashSet<int> Passed = [Debris, 10, 12, 14, 25];

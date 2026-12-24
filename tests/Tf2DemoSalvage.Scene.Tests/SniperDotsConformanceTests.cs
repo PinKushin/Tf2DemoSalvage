@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -87,6 +88,29 @@ public sealed class SniperDotsConformanceTests
     public void Draw_DebrisInTheWay_IsOnIt() =>
         Drawn(Host(Red, debris: true), AtHisEyes, own: null)[0].Corners[0].X.ShouldBe(186f, 0.01f);
 
+    /// <summary>`MASK_SHOT` holds no `CONTENTS_GRATE`: a grate from 200 on lets the line by to the man at 290, where a solid wall stops it.</summary>
+    [TestCase(0x8, 286f)]
+    [TestCase(0x1, 196f)]
+    public void Draw_AWallInTheWay_IsOnItUnlessItIsAGrate(int contents, float lands) =>
+        Drawn(Host(Red, wall: contents), AtHisEyes, own: null)[0].Corners[0].X.ShouldBe(lands, 0.1f);
+
+    /// <summary>A world of one brush, everything from x 200 on.</summary>
+    private static BspLeafTree Wall(int contents)
+    {
+        byte[] plane = new byte[20], node = new byte[32], leaves = new byte[64], leafBrushes = new byte[2], brushes = new byte[12], brushSides = new byte[8];
+
+        BinaryPrimitives.WriteSingleLittleEndian(plane.AsSpan(0), -1f);
+        BinaryPrimitives.WriteSingleLittleEndian(plane.AsSpan(12), -200f);
+        BinaryPrimitives.WriteInt32LittleEndian(plane.AsSpan(16), 3);
+        BinaryPrimitives.WriteInt32LittleEndian(node.AsSpan(4), -1);
+        BinaryPrimitives.WriteInt32LittleEndian(node.AsSpan(8), -2);
+        BinaryPrimitives.WriteUInt16LittleEndian(leaves.AsSpan(32 + 26), 1);
+        BinaryPrimitives.WriteInt32LittleEndian(brushes.AsSpan(4), 1);
+        BinaryPrimitives.WriteInt32LittleEndian(brushes.AsSpan(8), contents);
+
+        return BspLeafTree.FromCollisionLumps(node, plane, leaves, leafBrushes, brushes, brushSides);
+    }
+
     /// <summary>`DrawSprite`'s corners (`beamdraw.cpp:162-187`): from behind his eyes, +Y is left, and the texture's top is up.</summary>
     [Test]
     public void Draw_ItsCorners_HoldTheTextureUpright()
@@ -145,9 +169,9 @@ public sealed class SniperDotsConformanceTests
 
     private static DemoHost Host(
         int team, int conditions = 0, float chargeStart = 0f, int owner = Handle, int effects = 0, bool holdsRifle = false, bool ownerLeaves = false,
-        bool debris = false)
+        bool debris = false, int wall = 0)
     {
-        MapLevel empty = new(null, null, null, new Dictionary<int, string>(), null, null, null, [], [], [], [], null, new VertexNormals([], []));
+        MapLevel level = new(null, null, null, new Dictionary<int, string>(), wall == 0 ? null : Wall(wall), null, null, [], [], [], [], null, new VertexNormals([], []));
         PropModels.ModelFrames body = new(
             [new PropVertex[] { new(1f, 0f, 0f, 0f, 0f, 3), new(0f, 1f, 0f, 1f, 0f, 3), new(0f, 0f, 1f, 0f, 1f, 3) }],
             new Dictionary<int, (int Start, int Frames, float CyclesPerSecond)> { [0] = (0, 1, 0f) },
@@ -155,7 +179,7 @@ public sealed class SniperDotsConformanceTests
             [true],
             Skinned: SyntheticSkinnedModel.WithBones("root"),
             Hitboxes: [[new StudioHitbox(0, 0, new Vector3(-10f, -10f, 30f), new Vector3(10f, 10f, 50f), 0x40000000)]]);
-        ShotWorld world = new(empty, new HitscanTracers(static _ => null), []) { Bodies = new HostBodies(_ => body) };
+        ShotWorld world = new(level, new HitscanTracers(static _ => null), []) { Bodies = new HostBodies(_ => body) };
         StubAppearance appearance = new();
 
         DemoHost host = SyntheticEffects.Played(
