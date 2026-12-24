@@ -411,16 +411,19 @@ public sealed class EntityDecoderTests
         EntityDecoder decoder = Decoder();
 
         Decode(EntityUpdateType.Enter, listed: false).ShouldBeNull();
-        Decode(EntityUpdateType.Leave, listed: true).ShouldBe(0, "entered as class 0");
+        Decode(EntityUpdateType.Leave, listed: true).ShouldBe(1, "entered as class 1");
         Decode(EntityUpdateType.Leave, listed: true).ShouldBeNull("empty since");
-        Decode(EntityUpdateType.Enter, listed: true).ShouldBe(0, "entered and removed in one packet");
+        Decode(EntityUpdateType.Enter, listed: true).ShouldBe(1, "entered and removed in one packet");
         Decode(EntityUpdateType.Enter, listed: false).ShouldBeNull();
         Decode(EntityUpdateType.Delete, listed: true).ShouldBeNull("its own update deleted it");
+        Decode(EntityUpdateType.Enter, listed: false).ShouldBeNull();
+        decoder.Decode(decoder.EncodeEntities([], [], isDelta: false, 0, out int fullBits), Header(0), fullBits);
+        Decode(EntityUpdateType.Leave, listed: true).ShouldBeNull("a full packet that omits it destroyed it");
 
         int? Decode(EntityUpdateType update, bool listed)
         {
             byte[] body = decoder.EncodeEntities(
-                [new DecodedEntity(3, 0, update == EntityUpdateType.Enter ? 5 : 0, update, [])], listed ? [3] : [], isDelta: true, 0, out int bits);
+                [new DecodedEntity(3, 1, update == EntityUpdateType.Enter ? 5 : 0, update, [])], listed ? [3] : [], isDelta: true, 0, out int bits);
 
             decoder.Decode(body, Header(1, delta: true), bits);
 

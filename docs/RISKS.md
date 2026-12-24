@@ -50710,7 +50710,7 @@ assembly read it, so an entity freed whose slot went to one not sent stayed held
 `demostf-koth_product_final-2026-08-07.dem`: 3,948 deletions, among them 1,597 scenes, 1,108 stickies and pipes, 200 ammo packs, 149 rockets, 115 corpses.
 *Observed*: TF2 playing it past the round restart at tick 334 lacks, by its own `cl_showents`, the slots that packet lists (144, 145, 221, 264, 299, 300) and
 has the dormant ones it does not (44, 46, 340). Seen as a lamp lit twice. Built in `EntityStateTable.ApplySnapshot`, which takes the list; the trace and the
-JSON lines now carry it. It also undoes a reading in `CorpseFeed`, that a SourceTV recording almost never deletes a corpse. *Not built*: a list cut off inside
+JSON lines now carry it. A slot can be listed while the client has nothing in it, for an entity it was never sent, and that ends nothing. It also undoes a reading in `CorpseFeed`, that a SourceTV recording almost never deletes a corpse. *Not built*: a list cut off inside
 an index, where the engine reads slot 0.
 
 ## B996 — the 2D sky had holes at its corners where a map's fog cuts the view short (2026-12-23) — FIXED (branch `fix/b988-light-glows`)
