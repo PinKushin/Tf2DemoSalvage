@@ -110,7 +110,17 @@ public sealed class CameraPresenter
     /// asserted the exact opposite of what the code now does. Residue of the ortho removal itself:
     /// the field went, its documentation did not.
     /// </remarks>
-    private CameraMode _cameraMode = CameraMode.Free;
+    private CameraMode _cameraMode
+    {
+        get;
+        set
+        {
+            // Whoever changes it since has chosen, and the opening's own is let go (B1001).
+            _beforeOpening = null;
+            field = value;
+        }
+    }
+    = CameraMode.Free;
 
     /// <summary>Composes the camera's parts. Nothing is placed until a camera is asked for.</summary>
     /// <param name="view">The window: its status line, its invalidation, its held keys, its headless exit.</param>
@@ -660,6 +670,12 @@ public sealed class CameraPresenter
     /// <remarks>Called by the load, after it holds the demo and before the demo's systems open.</remarks>
     public void DemoOpening(string? spectateWho)
     {
+        // The last demo's opening, left before it landed, is not this one's.
+        if (_beforeOpening is { } before)
+        {
+            _cameraMode = before;
+        }
+
         // **A point-of-view demo HAS one camera, so it opens on it** (D153). The recorder's own
         // view is in the file — `democmdinfo_t` on every packet — and it is what that player saw
         // alive and dead alike, because a POV recording keeps rolling through the deathcam and
@@ -715,7 +731,16 @@ public sealed class CameraPresenter
             // *"allow the input of a player name or id to first person cam a specific player on
             // boot"*. Setting the target and leaving the camera overhead answers half of it and
             // shows the map from above, which is what it did.
-            _cameraMode = CameraMode.FirstPerson;
+            // A mode the launch asked for beside the name stands until the landing.
+            if (_beforeOpening is null)
+            {
+                _cameraMode = CameraMode.FirstPerson;
+            }
+            else
+            {
+                _beforeOpening = CameraMode.FirstPerson;
+            }
+
             return;
         }
 
@@ -735,6 +760,42 @@ public sealed class CameraPresenter
             // stderr, exit 1 — as a demo that will not open does. A person's window keeps the warning.
             _view.FailHeadless($"--spectate {who} matches nobody in this demo (`roster <demo>` lists who is in it)");
         }
+    }
+
+    /// <summary>The mode <see cref="OpenIn"/> replaced, which the landing puts back; null with no opening on its way.</summary>
+    private CameraMode? _beforeOpening;
+
+    /// <summary>
+    /// The mode the launch asks for, on before the opening's seek (B1001): its window is lit and posed through the camera on
+    /// now (<see cref="ViewCameraAt"/>, D270), and one put on at the landing first meets every player there.
+    /// </summary>
+    /// <param name="mode">The mode, which is entered at the landing: nothing is said here, as nobody can be followed yet.</param>
+    /// <returns>Whether it is on: false for a mode the demo refuses.</returns>
+    public bool OpenIn(CameraMode mode)
+    {
+        if (_spectator.Refuses(mode) is not null)
+        {
+            return false;
+        }
+
+        CameraMode before = _cameraMode;
+        _cameraMode = mode;
+        _beforeOpening = before;
+        return true;
+    }
+
+    /// <summary>The opening's seek has landed: the mode before <see cref="OpenIn"/> is back, and its own is entered at the tick shown.</summary>
+    /// <returns>Whether it was still on: false once the user, or another demo, has chosen a mode since.</returns>
+    public bool OpeningLanded()
+    {
+        if (_beforeOpening is not { } before)
+        {
+            return false;
+        }
+
+        _cameraMode = before;
+        _view.CameraChanged();
+        return true;
     }
 
     /// <summary>The demo's systems are open: a demo that refuses the free camera enters its recorder's eyes.</summary>

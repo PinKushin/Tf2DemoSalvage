@@ -50754,7 +50754,22 @@ which the server set from the same rule (`tf_dropped_weapon.cpp:566`).
 (`demostf-koth_product_final-2026-08-07.dem`, tick 20000, simonn) is gold in both; in the hands it was seen in TF2 only, ours being zoomed at that tick.
 *Not looked at*: a bloody katana, a campaign coin, a corpse's gear.
 
-## B1001 — a moving model's averaged light after a seek differs from run to run (2026-12-24) — OPEN
+## B1001 — a moving model's averaged light after a seek differs from run to run (2026-12-24) — FIXED (branch `fix/b1001-light-average`)
+
+*Cause*: `--first-person` and `--third-person` were entered when the opening's seek landed, so its 133-tick window was culled by the free camera and lit
+none of the players those eyes see. All were first drawn in the landing's one frame, where `lightcache_maxmiss` builds two entries and every other model takes
+the nearest one's light, a neighbour's; and a paused clock never moves the average on from it. *Fix*: the camera asked for is on before the seek
+(`CameraPresenter.OpenIn`) and entered at the landing as before (`OpeningLanded`), which D270 asks: the window is what a playthrough's viewer would have drawn.
+`--spectate` alone already had its camera on once its name was found. A camera chosen while the seek is on its way stands. *Observed* with every averaged draw logged, two runs a side at tick 60998: before, a soldier in shade
+whose own light is 0.132 was drawn at 0.330 on one run, as were two players whose own is 0.41 and 0.40, and at 0.186 on the other; after, both runs drew every
+player alike, him at 0.127 with the window's draws behind it. One run each at 60999 and 61000: 0.128. The report's soldier in the sun was not told
+apart from the rest in the log; every player's drawn light is within 0.061 of his own on the four runs after. The figures are from the first commit,
+`82e02a436`, by a log line that was never committed; the review's fixes change which camera stands after a landing, and were not run again.
+
+*Left as it is*: a camera switched while paused just after a landing meets its players in one frame in the same way. TF2's cache, average and clock are the same
+code, so it should do the same; read, and not compared with TF2.
+
+The report, as filed:
 
 *Observed* on `991f86d1b`, `demostf-cp_process_f12-2026-08-08-2207.dem`, first person: a jumping soldier in the sun is bright at tick 60998, dark at 60999, and at
 61000 bright on two runs and half dark on a third. With `r_lightaverage 0` he is bright on six runs of six, so the light itself is found alike and it is

@@ -230,6 +230,10 @@ public sealed partial class ViewerSession
         // success and never offer again.
         _opening.MarkApplied();
 
+        // The camera asked for is on while the seek plays its window, and entered when it lands (B1001).
+        _openedCamera = (_launch.FirstPerson || _launch.ThirdPerson)
+            && _camera.OpenIn(_launch.ThirdPerson ? CameraMode.ThirdPerson : CameraMode.FirstPerson);
+
         // **The clock too, not just the transport.** Moving the camera marks the world stale, and
         // the reprojection that follows re-reads the moment from the clock - so a capture that only
         // told the transport photographed tick zero while every log line said otherwise.
@@ -261,10 +265,16 @@ public sealed partial class ViewerSession
     /// <summary>The opening's seek is on its way, and what follows it has not run.</summary>
     private bool _openingLanding;
 
+    /// <summary>Whether the opening's seek plays its window through the camera asked for (<see cref="CameraPresenter.OpenIn"/>).</summary>
+    private bool _openedCamera;
+
     /// <summary>What the opening state does once its tick is on screen.</summary>
     private void FinishOpeningState()
     {
         _openingLanding = false;
+
+        // A camera chosen during the seek stands.
+        bool chosen = _openedCamera && !_camera.OpeningLanded();
 
         _camera.FindSpectated(opening: true);
 
@@ -284,7 +294,7 @@ public sealed partial class ViewerSession
         // Skipped when the mode is already first person, because on a point-of-view recording the
         // D128 lock entered it at load — and `ToggleFirstPerson` TOGGLES, so calling it again
         // would be an attempt to leave, refused with a warning on every `--first-person` run.
-        if (_launch.FirstPerson && !_camera.AskedFirstPerson)
+        if (_launch.FirstPerson && !chosen && !_camera.AskedFirstPerson)
         {
             _ = _camera.ToggleFirstPerson();
         }
@@ -294,7 +304,7 @@ public sealed partial class ViewerSession
         // photograph whichever one the count happened to land on. `EnterCamera` takes the mode it
         // is given, and it is the same call the key ends in — so the launch route and the key
         // cannot drift apart.
-        if (_launch.ThirdPerson && !_camera.AskedThirdPerson)
+        if (_launch.ThirdPerson && !chosen && !_camera.AskedThirdPerson)
         {
             _ = _camera.EnterThirdPerson();
         }

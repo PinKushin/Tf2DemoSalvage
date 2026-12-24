@@ -3633,6 +3633,49 @@ public sealed class ViewerSessionTests
         rig.Log.Count("opening state applied at tick 700").ShouldBe(1);
     }
 
+    /// <summary>
+    /// B1001: `--first-person` is on while the opening's seek plays its window, so what the window lights and poses is what
+    /// those eyes see; put on at the landing, every player was met there first and took a neighbour's light.
+    /// </summary>
+    /// <param name="keyPressed">Whether the user takes another camera on the seek's first frame, which then stands.</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task RenderFrame_WithFirstPersonAsked_TheOpeningsWindowIsSeenThroughThoseEyes(bool keyPressed)
+    {
+        using Rig rig = Build(WriteDemo("eyes"), "--tick", "700", "--first-person");
+        rig.Session.PlanStartup();
+        rig.Session.WindowShown();
+        (await rig.Session.Loading.ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        List<bool> eyes = [];
+
+        for (int frame = 0; frame < 400 && rig.Log.Count("opening state applied at tick 700") == 0; frame++)
+        {
+            rig.Session.RenderFrame();
+
+            if (rig.Session.Presenter.Skipping)
+            {
+                if (keyPressed && eyes.Count == 0)
+                {
+                    rig.Session.Presenter.Camera.EnterCamera(CameraMode.ThirdPerson);
+                }
+
+                eyes.Add(rig.Session.Presenter.Camera.EffectiveMode == CameraMode.FirstPerson);
+            }
+        }
+
+        eyes.ShouldNotBeEmpty("the control: the seek took frames");
+
+        if (keyPressed)
+        {
+            rig.Session.Presenter.Camera.Mode.ShouldBe(CameraMode.ThirdPerson, "the camera chosen during the seek stands");
+            return;
+        }
+
+        eyes.ShouldAllBe(static inEyes => inEyes);
+        rig.Log.Count("first person on").ShouldBe(1, "entered once, at the landing");
+        rig.Session.Presenter.Camera.Mode.ShouldBe(CameraMode.FirstPerson);
+    }
+
     /// <summary>`TF2VIEW_PLAY_SHOTS` reads the back buffer on a skip's frames too, paused or not: the walk's only instrument of what it drew.</summary>
     [Test]
     public async Task RenderFrame_APlayShotAtATickOnASkipsWay_IsCapturedWhilePaused()
