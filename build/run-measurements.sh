@@ -11,7 +11,7 @@
 #   bash build/run-measurements.sh audio             [--no-pull]
 #   bash build/run-measurements.sh fuzz [seconds]    [--no-pull]
 #
-# `fuzz` runs on fuzz-box, the other three on mutation-box. The split is by WORKLOAD, not by
+# `seconds` is netmessage's budget. `fuzz` runs on fuzz-box, the others ran on mutation-box. The split is by WORKLOAD, not by
 # project — that is the whole convention these boxes are organised under.
 #
 # Modelled on PokemonBattleJournal's build/run-measurements.sh, deliberately: the boxes are
@@ -484,7 +484,8 @@ if [ "$MODE" = fuzz ]; then
     #
     # The ceiling is the SLOT: this run starts at 16:00 and PokemonBattleJournal's fuzz job starts at
     # 07:00, and the lock REFUSES rather than queues, so overrunning does not delay their job, it
-    # silently skips it. 9 h + 2 x 30 min + 5 x 10 min is 10 h 50 min, ending near 03:00.
+    # silently skips it. 9 h + 2 x 30 min + 5 x 10 min is 10 h 50 min of fuzzing, to about
+    # 03:00, and the build before it and the corpus merge after it, untimed, share the 4 h left.
     case "$target" in
       netmessage)       budget="$LONG_TARGET_SECONDS" ;;
       container|snappy) budget="$MEDIUM_TARGET_SECONDS" ;;
