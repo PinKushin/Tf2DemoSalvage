@@ -141,7 +141,7 @@ public sealed class TfHudScope : VguiPanel, IHudElement
 /// <remarks>
 /// The charge is a material proxy's: `SniperRifleCharge` slides the base texture's window along its strip
 /// (tf_weapon_sniperrifle.cpp:1317-1373). A player is sent only his own rifle's
-/// (`SendProxy_SendLocalWeaponDataTable`, :71), but a SourceTV recording holds every rifle's, so a watched player's shows.
+/// (`SendProxy_SendLocalWeaponDataTable`, :69), but a SourceTV recording holds every rifle's, so a watched player's shows.
 /// </remarks>
 public sealed class TfHudScopeCharge : VguiPanel, IHudElement
 {

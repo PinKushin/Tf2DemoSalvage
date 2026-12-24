@@ -50741,8 +50741,8 @@ past the texture's end, where our HUD clamped every texture and TF2 clamps only 
 Each HUD texture now follows its own flags; two frames of `cp_process_f12`'s HUD are unchanged by it. The scope and its charge
 are made before the other elements, since the helper list runs from the greatest depth down (`hud_element_helper.cpp:23-49`).
 The strip reads the watched player's own rifle (`tf_weapon_sniperrifle.cpp:1329-1339`): first built as empty for anyone but the local player, on the
-reading that a charge is sent to its owner alone, which a SourceTV recording is not bound by. *Measured* (`property-census`): `cp_process_f12` holds 4,525
-changes of `m_flChargedDamage` on 8 of its 11 rifles. *Not compared with TF2*: the Classic's scope, a player
+reading that a charge is sent to its owner alone, which a SourceTV recording is not bound by. *Measured* (`property-census`):
+`demostf-cp_process_f12-2026-08-08-2207`, a SourceTV recording, holds 4,525 changes of `m_flChargedDamage` on 8 of its 11 rifles. *Not compared with TF2*: the Classic's scope, a player
 watched through his eyes, the jar's strip, a full charge. *Not built*: the virtual reality arms.
 
 The report, as filed:

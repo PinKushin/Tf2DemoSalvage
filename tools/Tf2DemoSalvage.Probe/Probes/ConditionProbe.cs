@@ -101,6 +101,12 @@ public sealed class ConditionProbe : IProbe
             int burningHere = 0;
             float peakHere = 0f;
 
+            // Whoever left the frame ended their episodes there.
+            foreach ((int Condition, int Entity) key in holding.Keys.Where(key => players.All(player => player.EntityIndex != key.Entity)).ToList())
+            {
+                holding.Remove(key);
+            }
+
             foreach (ScenePlayer player in players)
             {
                 samples++;
@@ -122,7 +128,7 @@ public sealed class ConditionProbe : IProbe
 
                         int from = began[(index, player.EntityIndex)];
 
-                        if (tick - from > longest.GetValueOrDefault(index).To - longest.GetValueOrDefault(index).From)
+                        if (!longest.TryGetValue(index, out (int Entity, int From, int To) most) || tick - from > most.To - most.From)
                         {
                             longest[index] = (player.EntityIndex, from, tick);
                         }

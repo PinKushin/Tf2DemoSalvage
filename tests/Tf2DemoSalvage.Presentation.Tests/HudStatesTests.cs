@@ -103,13 +103,15 @@ public sealed class HudStatesTests
     }
 
     /// <remarks>
-    /// `CProxySniperRifleCharge` reads `m_flChargedDamage` off the client's own weapon (tf_weapon_sniperrifle.cpp:1329-1346),
-    /// which prediction charges between packets, so the HUD reads the held entity's and not the packet's: the local player's,
-    /// or on SourceTV that of whom the camera looks through the eyes of (B998).
+    /// `CProxySniperRifleCharge` reads `m_flChargedDamage` off the client's own weapon (tf_weapon_sniperrifle.cpp:1329-1346), so
+    /// the HUD reads the held entity's and not the packet's, since prediction charges a recorder's between packets: the local
+    /// player's, or on SourceTV that of whom the camera looks through the eyes of (B998). The other cameras pin the engine's
+    /// fallback to the local player; a real SourceTV client holds no weapon.
     /// </remarks>
     [TestCase(false, CameraMode.FirstPerson, 75f)]
     [TestCase(true, CameraMode.FirstPerson, 40f)]
     [TestCase(true, CameraMode.ThirdPerson, 75f)]
+    [TestCase(true, CameraMode.Free, 75f)]
     public void At_AHeldRifle_IsTheViewedPlayersChargeAsTheClientHoldsIt(bool sourceTv, CameraMode mode, float expected)
     {
         System.Collections.Generic.Dictionary<string, Core.Schema.PropertyValue> none = [];
@@ -136,6 +138,11 @@ public sealed class HudStatesTests
 
         // Slot 1 is SourceTV's own client here, the local player, whose weapon is asked for out of anyone's eyes.
         Charge().ShouldBe(expected);
+
+        // A recorder who watches from death: in eye the watched player's, in the chase camera their own.
+        HudState watching = new(true, true, 0, 0, false, LocalIndex: 1, ObserverMode: ObserverModes.InEye, ObserverTarget: 2);
+        HudStates.WithViewedCharge(watching, host).ChargedDamage.ShouldBe(40f);
+        HudStates.WithViewedCharge(watching with { ObserverMode = ObserverModes.Chase }, host).ChargedDamage.ShouldBe(75f);
     }
 
     /// <remarks>

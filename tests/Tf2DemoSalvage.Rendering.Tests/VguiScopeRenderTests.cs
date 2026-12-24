@@ -69,6 +69,30 @@ public sealed class VguiScopeRenderTests
     }
 
     /// <remarks>
+    /// The tint is a texture of its own (`SHADER_SAMPLER5`, refract_dx9_helper.cpp:249): under a normal map that clamps, one
+    /// that wraps still repeats. Its coordinate is moved a whole width along, so a clamped tint is its light last texel.
+    /// </remarks>
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void Draw_ARefractQuadWhoseTintWraps_RepeatsTheTintAlone(bool wraps, bool dark)
+    {
+        using OffscreenTarget target = Skip.Unless(OffscreenTarget.TryCreate(Size, Size), "no Direct3D on this machine");
+        MapTexture halves = new(2, 1, 2, 1, TextureImage.Rgba(new byte[] { 0, 0, 0, 255, 255, 255, 255, 255 }), IsTransparent: true)
+        {
+            Wraps = (wraps, wraps),
+        };
+        MapTexture plain = Refracting(Texel(128, 128, 255, 255) with { Wraps = (false, false) }, amount: 0f, halves);
+
+        target.Clear(0.4f, 0.4f, 0.4f);
+        Draw(
+            target,
+            plain with { Vgui = plain.Vgui! with { BumpTransform = new TextureTransform((1f, 0f, 0f, 1f), (0f, 1f, 0f, 0f)) } },
+            refracts: true);
+
+        (target.PixelAt(16, 32).Red < 60).ShouldBe(dark);
+    }
+
+    /// <remarks>
     /// unlittwotexture_ps2x.fxc:67-73: `baseColor * baseColor2`, alpha 1, added to the frame, and no vertex color. The base's
     /// coordinate goes through its transform and the second's does not: the base is dark at the top and light at the bottom, and
     /// the transform reads its bottom everywhere.

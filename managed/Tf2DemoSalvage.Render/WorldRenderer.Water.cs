@@ -1506,7 +1506,11 @@ internal sealed unsafe partial class WorldRenderer
         context.PSSetShaderResources(12, 1, ref normal);
         context.PSSetShaderResources(13, 1, ref _refractModelFrame);
         context.PSSetShaderResources(14, 1, ref tint);
+        context.PSSetSamplers(RefractTintSamplerSlot, 1, ref _wrapSampler);
     }
+
+    /// <summary>`refractTintSampler`'s register: the tint is a texture of its own, with its own flags (`SHADER_SAMPLER5`, refract_dx9_helper.cpp:249).</summary>
+    private const int RefractTintSamplerSlot = 3;
 
     /// <summary>The constant buffer the model refract and cloak shaders share (register b5).</summary>
     private void EnsureRefractModelConstants()

@@ -394,7 +394,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
                 if (shading?.Refract is { } refract)
                 {
                     // The view is the normal map and the second one the tint; the world's shaders go over this one's.
-                    world!.BindVguiRefract(context, refract, shading.BumpTransform, view, detail);
+                    world!.BindVguiRefract(context, refract, shading.BumpTransform, view, detail, _samplers[detailSampler]);
                     bound = false;
                 }
 
@@ -645,7 +645,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
             detail,
             shading,
             SamplerFor(texture),
-            SamplerFor(shading?.Detail?.Texture ?? shading?.SecondTexture));
+            SamplerFor(shading?.Detail?.Texture ?? shading?.SecondTexture ?? shading?.Refract?.RefractTintTexture));
 
         _textures[name] = entry;
 

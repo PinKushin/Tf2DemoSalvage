@@ -293,11 +293,20 @@ public static class HudStates
             };
         }
 
-        // Asked last, of whom the scope is shown for: the client's own weapon, which prediction charges between packets (B998).
-        return view.Host?.Entities is { } entities && entities.Get(TfHudScope.ViewedIndex(hudState))?.ActiveWeapon is { } held
-            ? hudState with { ChargedDamage = entities.Get(held)?.Weapon.ChargedDamage ?? 0f }
-            : hudState;
+        return WithViewedCharge(hudState, view.Host);
     }
+
+    /// <summary>The state with the charge of whom the scope is shown for, so asked once the observer mode and target are set (B998).</summary>
+    /// <remarks>
+    /// The client's own weapon's: prediction charges a recorder's between packets; a SourceTV recording's rifles hold what was sent.
+    /// </remarks>
+    /// <param name="state">The state, its observer mode and target set.</param>
+    /// <param name="host">The demo player, or null.</param>
+    /// <returns>The state.</returns>
+    public static HudState WithViewedCharge(HudState state, DemoHost? host) =>
+        host?.Entities is { } entities && entities.Get(TfHudScope.ViewedIndex(state))?.ActiveWeapon is { } held
+            ? state with { ChargedDamage = entities.Get(held)?.Weapon.ChargedDamage ?? 0f }
+            : state;
 }
 
 /// <summary>What the window knows that the HUD reads at a tick: its clock, its camera, its bindings and convars.</summary>

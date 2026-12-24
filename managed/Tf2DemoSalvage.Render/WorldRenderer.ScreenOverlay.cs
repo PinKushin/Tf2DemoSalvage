@@ -183,12 +183,14 @@ internal sealed unsafe partial class WorldRenderer
     /// <param name="bump">Its `$bumptransform`, which its tint texture takes too.</param>
     /// <param name="normal">Its normal map.</param>
     /// <param name="tint">Its tint texture, or an empty one.</param>
+    /// <param name="tintSampler">The sampler the tint's own flags chose.</param>
     internal void BindVguiRefract(
         ComPtr<ID3D11DeviceContext> context,
         RefractMaterial refract,
         TextureTransform bump,
         ComPtr<ID3D11ShaderResourceView> normal,
-        ComPtr<ID3D11ShaderResourceView> tint)
+        ComPtr<ID3D11ShaderResourceView> tint,
+        ComPtr<ID3D11SamplerState> tintSampler)
     {
         EnsureOverlayPipeline();
         BindOverlayConstants(context, bump, default);
@@ -210,6 +212,7 @@ internal sealed unsafe partial class WorldRenderer
 
         // No fog over the HUD.
         BindRefractModel(context, (refract with { Fogged = false }, normal, tint));
+        context.PSSetSamplers(RefractTintSamplerSlot, 1, ref tintSampler);
     }
 
     /// <summary>The power-of-two frame copy's edge, which the refract rectangle counts its texels against.</summary>

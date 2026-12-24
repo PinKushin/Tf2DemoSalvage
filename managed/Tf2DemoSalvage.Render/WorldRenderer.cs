@@ -1163,6 +1163,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         Texture2D refractNormalMap : register(t12);
         Texture2D refractFrameCopy : register(t13);
         Texture2D refractTintMap   : register(t14);
+        SamplerState refractTintSampler : register(s3);
 
         float4 PsRefractModel(VsOut input) : SV_TARGET
         {
@@ -1170,7 +1171,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             vNormal.xyz = vNormal.xyz * 2.0f - 1.0f;
 
             float3 refractTintColor = refractModelFlags.y > 0.5f
-                ? 2.0f * refractModelTint.rgb * refractTintMap.Sample(wrapSampler, input.uv).rgb
+                ? 2.0f * refractModelTint.rgb * refractTintMap.Sample(refractTintSampler, input.uv).rgb
                 : refractModelTint.rgb;
 
             float2 vRefractTexCoordNoWarp = (input.pos.xy - refractModelFrame.zw) / refractModelFrame.xy;
