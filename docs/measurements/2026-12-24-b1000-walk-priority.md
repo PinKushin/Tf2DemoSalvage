@@ -54,5 +54,5 @@ runner's, and "never lands" was not reproduced.
 walk is below normal in both by then, read from the code and not recorded.
 
 Whether the fix is enough on the runner is for a CI run to say. One did: run 51585090713 on `99d6176af`, whose UI suite ended with 73 passed, 24
-skipped and none failed in 8 m 45 s, the playback test among them in 131 s. The change after the measured build (`WaitsFor` forgetting a jump that no longer waits)
+skipped and none failed in 8 m 45 s, the playback test among them in 131 s (its `viewer-ui.trx`). The change after the measured build (`WaitsFor` forgetting a jump that no longer waits)
 was not measured here again.

@@ -50762,7 +50762,7 @@ Two Linux tests of B998's scope failed in the same run: the fixture made its fol
 the playthrough fades it, having passed there before. *Cause*: the chat faded on `VguiRichText.HudClock`, one static for the process, and the tests run on
 every core, so another test's HUD moved it. *Fix*: each HUD keeps its own (`HudViewport.CurrentTime`), held by
 `Frame_AnotherHudThinkingAtAnotherTime_LeavesThisChatsClock`. The viewer has one HUD, so nothing it draws changes. The exponent `Bias` keeps in a static
-(`VguiAnimationController`) was read back after it was written, so two HUDs could swap theirs; it is not read back now. Two statics are left as the
+(`VguiAnimationController`) was read back after it was written, so two HUDs could swap theirs; what one call writes it no longer reads back. Two statics are left as the
 engine's own: the flicker's random stream and the model panels' `bAlternate`.
 
 ## B998 — a sniper's scope is not drawn (2026-12-23) — FIXED (branch `fix/b998-sniper-scope`)
