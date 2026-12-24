@@ -159,7 +159,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
 
     private ComPtr<ID3D11Buffer> _constants;
 
-    private readonly Dictionary<string, (ComPtr<ID3D11ShaderResourceView> View, int Version)> _pages =
+    private readonly Dictionary<string, (ComPtr<ID3D11ShaderResourceView> View, byte[] Rgba, int Version)> _pages =
         new(StringComparer.Ordinal);
 
     private ComPtr<ID3D11VertexShader> _vertexShader;
@@ -558,7 +558,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
             return new Bindings(_white, _translucent);
         }
 
-        return _pages.TryGetValue(texture, out (ComPtr<ID3D11ShaderResourceView> View, int Version) page)
+        return _pages.TryGetValue(texture, out (ComPtr<ID3D11ShaderResourceView> View, byte[] Rgba, int Version) page)
             ? new Bindings(page.View, _translucent, Flags: GlyphPageFlags)
             : Texture(device, context, texture, resolve);
     }
@@ -584,7 +584,10 @@ internal sealed unsafe class VguiRenderer : IDisposable
     {
         foreach ((string name, (int wide, int tall, byte[] rgba, int version)) in pages)
         {
-            if (_pages.TryGetValue(name, out (ComPtr<ID3D11ShaderResourceView> View, int Version) held) && held.Version == version)
+            // The page itself too: a new screen size makes a new surface, whose first page has the old one's name and may have its
+            // version (B1011).
+            if (_pages.TryGetValue(name, out (ComPtr<ID3D11ShaderResourceView> View, byte[] Rgba, int Version) held)
+                && held.Version == version && ReferenceEquals(held.Rgba, rgba))
             {
                 continue;
             }
@@ -593,7 +596,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
 
             MapTexture texture = new(wide, tall, wide, tall, TextureImage.Rgba(rgba), IsTransparent: true);
 
-            _pages[name] = (WorldRenderer.UploadTexture(device, context, texture), version);
+            _pages[name] = (WorldRenderer.UploadTexture(device, context, texture), rgba, version);
         }
     }
 
@@ -723,7 +726,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
 
         _constants.Dispose();
 
-        foreach ((ComPtr<ID3D11ShaderResourceView> view, _) in _pages.Values)
+        foreach ((ComPtr<ID3D11ShaderResourceView> view, _, _) in _pages.Values)
         {
             view.Dispose();
         }

@@ -102,7 +102,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     ///
     /// Read once per device creation rather than cached: it is set around a single launch.
     /// </remarks>
-    private static bool SoftwareRasteriserWanted =>
+    internal static bool SoftwareRasteriserWanted =>
         Environment.GetEnvironmentVariable(SoftwareRasteriserVariable) is { Length: > 0 };
 
     private ComPtr<ID3D11Device> _device;

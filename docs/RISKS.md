@@ -50715,6 +50715,29 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
+## B1011 — after full screen and back, a paused viewer's HUD text is drawn in pieces of other letters (2026-12-24) — FIXED (branch `fix/b1010-item-panel`)
+
+*Observed*: in a UI run's own pictures of `z1800.dem` at tick 20000, 984x551, the chat and every label are whole at 12:47:01, garbled at 12:49:38 after the tests
+that go full screen, and whole again at 12:49:49 with the demo playing. *Cause*, read: a new screen size makes a new surface, whose glyph pages are named and
+counted from the start again (`VguiGlyphCache`), and `VguiRenderer.UploadPages` kept the texture it had for a name while that count, its version, was the same, so the old
+surface's page was read at the new one's places until another glyph was drawn. *Fix*: it keeps one only for the same page
+(`DrawVgui_ANewSurfaceWithAsManyGlyphs_DrawsItsOwnPage`). The rule is as old as the pages; beta.71 was not run. *Inferred*: that full screen is what set
+it off there, from the order of that run's tests.
+
+## B1010 — opened on a named player at a tick, the item panel shows another player's item (2026-12-24) — FIXED (branch `fix/b1010-item-panel`)
+
+*Observed*: `cp_process_f12`, `--spectate flick --first-person` at ticks 61000 and 40000: the panel reads "Verpluxis is carrying" and shows his frying pan, where
+the same commands showed flick's scattergun before B1001 was in the build. *Cause*, printed at the HUD's reset: nobody was asked for yet. A name is looked up in the client's
+roster when a moment is posed, and the opening's seek has the HUD hear ticks before its first posed one (D275; 534 of them for tick 61000, the log's line). Until B1001 the camera was
+free there and no panel was up; since, it is in the first person, following whom it would unasked. The panel changes on an eight-second clock
+(`UpdateItemPanel`), which a paused viewer's does not run, so it stayed.
+
+*Fix*: the name is looked up as soon as the client stands on such a tick (`FramePresenter.ClientStands`;
+`Seek_WithTheWatchedPlayerFoundOnTheWay_DrawsTheirItemPanel`, `ClientStands_WithAPlayerNamed_FindsThem`). *Observed* at tick 800: the panel has flick's Three-Rune
+Blade. *Observed*, printed as the host plays the file through: a watcher who follows him from the start is shown item 449 at tick 0 and 452, that blade, at 534, and
+nothing from 1068 on, since a player's items are shown once; so the two pictures now have no panel. The scattergun before B1001 was his walk begun again
+at the landing (*inferred*: the item is the one a new walk starts at). The "[unknown]" over an item's name in the same pictures is TF2's own (B756).
+
 ## B1007 — a bullet hole on a door is drawn by the sprites' shader (2026-12-24) — FIXED (branch `fix/b1003-clamped-textures`)
 
 The decals on brush entities are drawn after the opaque models, and since B734 the frame's ropes and opaque sprites are drawn between the two, by a renderer

@@ -1616,11 +1616,18 @@ public sealed class EyeShaderRenderTests
     private static MapTexture Uniform4(byte r, byte g, byte b, byte a) =>
         new(4, 4, 4, 4, TextureImage.Rgba(Enumerable.Range(0, 16).SelectMany(_ => new[] { r, g, b, a }).ToArray()), IsTransparent: false);
 
-    /// <summary>The iris: columns 0-1 black, 2-3 grey 128, all with one alpha.</summary>
+    /// <summary>The iris: columns 0-1 black, 2-3 grey 128, all with one alpha, clamped as three of TF2's four are.</summary>
+    /// <remarks>
+    /// Clamped so the last grey column is read alone: repeating, WARP's anisotropic filter mixes in some of the black beside it
+    /// at that column's center, two levels of the glint's 113 (B1003).
+    /// </remarks>
     private static MapTexture Iris(byte alpha) =>
         new(4, 4, 4, 4, TextureImage.Rgba(Enumerable.Range(0, 16).SelectMany(texel => texel % 4 < 2
             ? new byte[] { 0, 0, 0, alpha }
-            : new byte[] { 128, 128, 128, alpha }).ToArray()), IsTransparent: false);
+            : new byte[] { 128, 128, 128, alpha }).ToArray()), IsTransparent: false)
+        {
+            Flags = 0xC,
+        };
 
     private static MapAssets EyeRefract(bool halfLambert = false, bool warp = false, bool occluded = false, bool corneaMask = false)
     {
