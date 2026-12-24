@@ -50761,12 +50761,35 @@ which the server set from the same rule (`tf_dropped_weapon.cpp:566`).
 `ModelLightAverage`'s history that is not: what it holds at a landing depends on which frames were drawn on the way. Against D270. On
 `fix/b998-sniper-scope` he was dark on every run of eight, which touches nothing of it; which value a playthrough has was not measured.
 
-## B1000 — CI: the playback UI test ran past its 420 s, and two voice tests need `celt.dll` on Linux (2026-12-24) — OPEN
+## B1000 — CI: the playback UI test ran past its 420 s, and two voice tests need `celt.dll` on Linux (2026-12-24) — FIXED (branch `fix/b1000-held-seek-redraw`)
 
 *Observed*: Test run 51535464996 on `991f86d1b`. `Play_AtEightTimesSpeedFromTheOpeningTick_…` was still running after 420 s with nothing printed, on the
-Windows runner's software rasterizer; at `4b081f1e3` the whole UI suite took 8 m 33 s and passed. Slower or hung is not established. On Linux
+Windows runner's software rasterizer; at `4b081f1e3` the whole UI suite took 8 m 33 s and passed. Slower or hung is not established there. On Linux
 `SpeakingAt_AHostLandedByASeek_IsWhomPlayingThereHeard` and `Seek_WithPlayersTalkingSinceBeforeTheHudsReach_DrawsThePlaythroughsSpeakerList` fail because
 `celt.dll` is not built there; `CorpusCeltSpeexVoiceTests` ignores itself on `CeltVoiceDecoder.IsAvailable`, and these two do not.
+
+*Cause*, found on this machine made like the runner, where the same build lands after 116 s:
+while a jump waited on the walk (D292) the idle loop drew the held picture again as fast as it could, and the
+software rasterizer draws on every core, so on two cores the walk being waited for got little of either. *Fix*: the picture stands while the
+seek waits and what the camera is asked for is unchanged (`ViewerSession._pictureStands`), drawn twice a second otherwise, and the loop sleeps
+between frames. The two voice tests ignore themselves where the decoder is missing. The jump
+lands after 60 s, one run on this machine; what the rest of the wait is was not measured (`docs/measurements/2026-12-24-b1000-held-seek-redraw.md`).
+
+**That was not all of it**: the runner was killed at 420 s again (run 51574845473 on `fa4d2c402`). Its viewer logs show the playback viewer several times slower
+than the suite's shared one at the same steps, with the shared one still drawing on the software rasterizer beside it. The walk a jump waits on
+(`DemoPlayback.Walk`) ran below normal priority, so any busy program held a jump up. *Fix*: it runs at normal priority until it has passed the tick
+a jump waits for (`WaitsFor_AJumpPastTheWalksReach_…`). With a second viewer busy on the same two cores the jump landed after 127 s and not 317 s, one run
+each; the runner's own failure was not reproduced here (`docs/measurements/2026-12-24-b1000-walk-priority.md`). On the runner the UI suite then passed, the
+playback test with it (run 51585090713 on `99d6176af`).
+
+Two Linux tests of B998's scope failed in the same run: the fixture made its folder in one case and asked for it in another.
+
+**A third Linux failure, in run 51585090713**: `Seek_AChatLineInsideTheWindow_IsDrawnAtThePlaythroughsFadeStage(False,True)` found a fresh chat line where
+the playthrough fades it, having passed there before. *Cause*: the chat faded on `VguiRichText.HudClock`, one static for the process, and the tests run on
+every core, so another test's HUD moved it. *Fix*: each HUD keeps its own (`HudViewport.CurrentTime`), held by
+`Frame_AnotherHudThinkingAtAnotherTime_LeavesThisChatsClock`. The viewer has one HUD, so nothing it draws changes. The exponent `Bias` keeps in a static
+(`VguiAnimationController`) was read back after it was written, so two HUDs could swap theirs; what one call writes it no longer reads back. Two statics are left as the
+engine's own: the flicker's random stream and the model panels' `bAlternate`.
 
 ## B998 — a sniper's scope is not drawn (2026-12-23) — FIXED (branch `fix/b998-sniper-scope`)
 

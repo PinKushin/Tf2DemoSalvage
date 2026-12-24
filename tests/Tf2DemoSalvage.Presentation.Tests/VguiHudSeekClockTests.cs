@@ -92,6 +92,29 @@ public sealed class VguiHudSeekClockTests
     }
 
     /// <summary>
+    /// **A HUD's chat fades on that HUD's own clock** (B1000): the clock was one for the process, so a second HUD thinking on
+    /// another thread, as a test run's does, moved the first one's fades. `system()->GetCurrentTime()` is the process's in the
+    /// engine, which has one HUD.
+    /// </summary>
+    [Test]
+    public void Frame_AnotherHudThinkingAtAnotherTime_LeavesThisChatsClock()
+    {
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet());
+        VguiSurfaceHost otherHost = VguiHudTests.EmptySchemeHost();
+        VguiHud other = new(otherHost, new EntityModelSet());
+        HudState state = At(1000, flag: 51);
+        HudState earlier = At(100, flag: 51);
+
+        Frame(host, hud, state, reset: false, paint: true);
+        Frame(otherHost, other, earlier, reset: false, paint: true);
+
+        earlier.RealTime.ShouldNotBe(state.RealTime, "the control: the two HUDs are at two times");
+        ((float)hud.Chat.History.Clock()).ShouldBe(state.RealTime);
+        ((float)other.Chat.History.Clock()).ShouldBe(earlier.RealTime);
+    }
+
+    /// <summary>
     /// **A seek's unpainted window frames step the animations as the playthrough's frames do** (D270, above Valve; B876 fix
     /// 15, item 2 (c)): VGUI runs its tick signals and think traversal every host frame, painted or not (`CVGui::RunFrame`'s
     /// `SolveTraverse`, separate from the paint), so a looping chain of `RunEvent`s — each link posted from the frame that ran

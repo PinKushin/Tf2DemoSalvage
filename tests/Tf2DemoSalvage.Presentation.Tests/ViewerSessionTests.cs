@@ -4230,6 +4230,164 @@ public sealed class ViewerSessionTests
         host.Sleeps.ShouldBe(slept);
     }
 
+    /// <summary>
+    /// **A held picture is not drawn over and over while its seek waits on the walk** (B1000): at a tenth of a second a frame
+    /// the picture stands four frames and is drawn on the fifth, each standing frame giving the processor away once. The
+    /// frame the walk arrives on is drawn. The controls: a frame before the seek draws, and the seek is held by a walk that
+    /// moves only when stepped here.
+    /// </summary>
+    [Test]
+    public async Task Idle_WhileASeekWaitsOnTheWalk_DrawsTwiceASecondAndSleepsBetween()
+    {
+        using Rig rig = Build(new ViewerSettings { FrameRateLimit = 0 }, frameSeconds: 0.1).WithDevice();
+        using Core.Scene.DemoPlayback walked = await HoldASeek(rig).ConfigureAwait(false);
+        FakeIdleHost host = PassesThenAMessage(10);
+
+        rig.Session.Idle(host);
+
+        host.Sleeps.ShouldBe([1, 1, 1, 1, 1, 1, 1, 1], "ten frames in a second, two of them drawn");
+
+        for (int frame = 0; frame < 2000 && rig.Session.Presenter.Effects.AwaitsWalk; frame++)
+        {
+            rig.Session.RenderFrame();
+            walked.WalkFrame().ShouldBeTrue("the walk reaches the seek before dem_stop");
+        }
+
+        rig.Session.Presenter.Effects.AwaitsWalk.ShouldBeFalse("the control: the walk arrived");
+        rig.Session.RenderFrame().ShouldBeTrue("the walk is there: the frame is drawn");
+        rig.Session.RenderFrame().ShouldBeTrue("and the next, which no half second explains");
+    }
+
+    /// <summary>**A demo set playing stands the same** (B1000 review 3): the jump of a playthrough at eight times speed is the case CI runs.</summary>
+    [Test]
+    public async Task RenderFrame_PlayingWhileASeekWaits_Stands()
+    {
+        using Rig rig = Build(new ViewerSettings { FrameRateLimit = 0 }, frameSeconds: 0.001).WithDevice();
+        using Core.Scene.DemoPlayback walked = await HoldASeek(rig).ConfigureAwait(false);
+        rig.Transport.PressPlayPause(true);
+        rig.Transport.ChooseSpeed(8f);
+        rig.Session.RenderFrame();
+
+        bool[] drawn = [rig.Session.RenderFrame(), rig.Session.RenderFrame(), rig.Session.RenderFrame()];
+
+        rig.Transport.Playing.ShouldBeTrue("the control: playing");
+        rig.Session.Presenter.Effects.AwaitsWalk.ShouldBeTrue("the control: the seek still waits");
+        drawn.ShouldBe([false, false, false]);
+    }
+
+    /// <summary>
+    /// **What the user does to the view shows at once while a seek waits** (B1000 review 2, all three seats): each change draws
+    /// the next frame, and the frame after it stands again, which is the control.
+    /// </summary>
+    [TestCase("look")]
+    [TestCase("wheel")]
+    [TestCase("reset")]
+    [TestCase("resize")]
+    [TestCase("director")]
+    public async Task RenderFrame_TheViewChangedWhileASeekWaits_DrawsTheNextFrameAndNotTheOneAfter(string what)
+    {
+        using Rig rig = Build(new ViewerSettings { FrameRateLimit = 0 }, frameSeconds: 0.001).WithDevice();
+        using Core.Scene.DemoPlayback walked = await HoldASeek(rig).ConfigureAwait(false);
+        FreeCameraController free = rig.Session.Presenter.Camera.Free;
+        free.Origin = (1f, 2f, 3f);
+        rig.Session.RenderFrame();
+        rig.Session.Presenter.InvalidateWorld();
+        rig.Session.RenderFrame().ShouldBeFalse("the control: the picture stands");
+        rig.Session.Presenter.WorldNeedsProjecting.ShouldBeTrue("a standing frame projects nothing");
+        rig.Session.BuildOverlay().List.ShouldBeNull("and builds no HUD");
+
+        switch (what)
+        {
+            case "look":
+                free.Drag(4f, 0f);
+                break;
+            case "wheel":
+                free.Dolly(forward: true, (0f, 0f, 0f));
+                break;
+            case "reset":
+                rig.Session.Presenter.Camera.ResetCamera().ShouldBeTrue();
+                break;
+            case "director":
+                rig.Session.Presenter.Camera.UseAutoDirector(false);
+                break;
+            default:
+                rig.Window.Viewport = (640, 480);
+                break;
+        }
+
+        rig.Session.RenderFrame().ShouldBeTrue();
+        rig.Session.Presenter.WorldNeedsProjecting.ShouldBeFalse("a drawn frame projects the world");
+        rig.Session.BuildOverlay().List.ShouldNotBeNull("and builds its HUD");
+        rig.Session.RenderFrame().ShouldBeFalse("nothing changed since");
+        rig.Session.Presenter.Effects.AwaitsWalk.ShouldBeTrue("the control: the seek still waits");
+    }
+
+    /// <summary>
+    /// **Between two frames' times the wait sleeps too** (B1000): at 300 frames a second there is no time to sleep and the
+    /// limiter yields, which is the control's answer with no seek under way. The limiter always allows its first frame.
+    /// </summary>
+    [TestCase(true, new[] { 1, 1, 1 })]
+    [TestCase(false, new[] { -1, -1 })]
+    public async Task Idle_BetweenFramesUnderALimit_SleepsOnlyWhileASeekWaits(bool waits, int[] slept)
+    {
+        using Rig rig = Build(new ViewerSettings { FrameRateLimit = 300 }, frameSeconds: 0.001).WithDevice();
+        using Core.Scene.DemoPlayback walked = await HoldASeek(rig, scrub: waits).ConfigureAwait(false);
+        rig.Session.RenderFrame();
+        FakeIdleHost host = PassesThenAMessage(3);
+
+        rig.Session.Idle(host);
+
+        host.Sleeps.ShouldBe(slept);
+    }
+
+    /// <summary>Opens a demo and scrubs far ahead of a walk that moves only when the test steps it, so the seek is held.</summary>
+    /// <param name="rig">The session.</param>
+    /// <param name="scrub">False leaves the seek out: the control.</param>
+    /// <returns>The walk.</returns>
+    private async Task<Core.Scene.DemoPlayback> HoldASeek(Rig rig, bool scrub = true)
+    {
+        string demo = await WriteScoutDemo("still", 1200).ConfigureAwait(false);
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Session.Presenter.FinishSkip();
+        rig.Session.RenderFrame().ShouldBeTrue("the control: drawn with no seek under way");
+
+        byte[] bytes = await File.ReadAllBytesAsync(demo).ConfigureAwait(false);
+        Core.Scene.DemoPlayback walked = new(
+            Core.Tests.SyntheticDemo.Synced(bytes), Core.Tests.SyntheticDemo.DefaultProtocol, new Core.Net.ClientInterp(), _ => new Core.Scene.ClientEntityList(_ => false), 0);
+        int jumps = 0;
+        DemoMoments moments = Hosted.On(bytes, walked);
+        moments.Jumps = () => jumps;
+        rig.Session.Presenter.Moments.Source = moments;
+        walked.WalkFrame().ShouldBeTrue("the control: the walk is under way");
+
+        if (scrub)
+        {
+            jumps = 1;
+
+            // The seek's pre-roll starts the HUD's reach before it, 800 ticks: past what the walk has read.
+            rig.Transport.Scrub(1150);
+        }
+
+        rig.Session.Presenter.Holding.ShouldBe(scrub, "the control: held");
+
+        return walked;
+    }
+
+    /// <summary>An idle host that lets this many passes through and then has a message.</summary>
+    private static FakeIdleHost PassesThenAMessage(int passes)
+    {
+        FakeIdleHost host = new();
+
+        for (int pass = 1; pass < passes; pass++)
+        {
+            host.Queue.Enqueue(null);
+        }
+
+        host.Queue.Enqueue(0x0200);
+
+        return host;
+    }
+
     /// <summary>The close path: a load that fails during a walk leaves nothing skipping, or every frame after it would wait for the landing.</summary>
     [Test]
     public async Task LoadDemo_AFailureDuringASkip_LeavesNothingSkipping()

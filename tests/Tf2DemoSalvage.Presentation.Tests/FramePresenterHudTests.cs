@@ -1531,6 +1531,8 @@ public sealed class FramePresenterHudTests
     [Test]
     public void Seek_WithPlayersTalkingSinceBeforeTheHudsReach_DrawsThePlaythroughsSpeakerList()
     {
+        HudCarryTests.NeedsCelt();
+
         const int target = 1500;
         string hud = SchemeHud("voices");
         DemoMoments voices = Hosted.Build(HudCarryTests.VoiceDemo());
