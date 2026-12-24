@@ -30,4 +30,16 @@ earlier form of the fix (the whole loop held to two frames a second), with build
 
 ## Result
 
+| | snapshot at tick 0 | landing | between | whole run | processor time | frames logged slow |
+|---|---|---|---|---|---|---|
+| main, `991f86d1b` | 06:12:27.4 | 06:14:23.5 | 116.1 s | 150 s | 290 s | 481 |
+| branch, `5259b1923` | 06:14:57.7 | 06:15:57.8 | 60.1 s | 92 s | 172 s | 206 |
+
+Both logged both lines and exited 0. The walk alone reads about 1,900 ticks a second here with every core, so some 10 s to tick 20,000: main
+took more than ten times that. One run of each.
+
 ## Verdict
+
+Yes: the landing comes in about half the time, and the run takes 118 s less of the processor. That is the drawing's share. On two cores the jump is
+still six times the walk's own time at full width, and what the rest is was not measured. The machine is not the runner: main landed here and never
+did there, so the CI run after the merge is what shows the test passes.
