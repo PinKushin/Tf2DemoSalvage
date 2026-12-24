@@ -49,6 +49,9 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
     /// <summary>`tf_use_fixed_weaponspreads`.</summary>
     public const string FixedSpreadConVar = "tf_use_fixed_weaponspreads";
 
+    /// <summary>`MASK_SHOT` (`bspflags.h:126`): solid, window, moveable, monster, debris and hitbox, no grate.</summary>
+    internal const int MaskShot = 0x1 | 0x2 | 0x4000 | 0x2000000 | 0x4000000 | 0x40000000;
+
     /// <summary>`LIFE_ALIVE`.</summary>
     private const int Alive = 0;
 
@@ -134,7 +137,7 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
 
     /// <summary>
     /// `UTIL_TraceLine( …, MASK_SHOT, CTraceFilterIgnoreFriendlyCombatItems( shooter, COLLISION_GROUP_NONE, team ) )` against the frame as the
-    /// host left it: what a bullet meets, without its look past the world.
+    /// host left it. Not a bullet's trace: a grate lets it by and debris stops it.
     /// </summary>
     /// <param name="host">The host.</param>
     /// <returns>
@@ -160,7 +163,7 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
 
             return (from, to) =>
             {
-                BspTrace hit = at.Level.Trace((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), 0f, doors);
+                BspTrace hit = at.Level.Trace((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), (0f, 0f, 0f), MaskShot, doors);
 
                 return entities?.Invoke(from, to, hit)?.End ?? (from + ((to - from) * hit.Fraction));
             };
@@ -192,11 +195,14 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
     /// <param name="stand">The frame's players and solid entities.</param>
     /// <param name="shooter">Whom the filter passes over.</param>
     /// <param name="spared">The team whose combat items it passes over; null for none.</param>
-    /// <param name="bullet">Whether it is a bullet's, which looks 40 units past the world for a player poking through it; a plain line does not.</param>
+    /// <param name="bullet">
+    /// Whether it is a bullet's, `MASK_SOLID` with a look 40 units past the world for a player poking through it; a plain line's is `MASK_SHOT`,
+    /// which debris stops, and has no such look.
+    /// </param>
     private static Func<Vector3, Vector3, BspTrace, BulletStop?>? EntitiesFor(ShotWorld at, Stand stand, int shooter, int? spared, bool bullet)
     {
         List<BulletTarget> targets = [];
-        IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids = BulletSolids.Of(stand.Solids, shooter, spared);
+        IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids = BulletSolids.Of(stand.Solids, shooter, spared, debris: !bullet);
 
         foreach (ScenePlayer player in stand.Players)
         {

@@ -59,11 +59,50 @@ public sealed class SniperDotsConformanceTests
     public void Draw_WithNoRifle_ChargesByTheClock(float since, float inner) =>
         Across(Drawn(Host(Red, chargeStart: since), AtHisEyes, own: null)[1]).Wide.ShouldBe(inner, 0.01f);
 
-    /// <summary>`GetOwnerEntity()` none, or `EF_NODRAW`: not drawn. It is culled by its entity's box, 4 round the place the server gave.</summary>
+    /// <summary>Halfway of 150 at 50 a second, and at 62.5 under `TF_COND_SNIPERCHARGE_RAGE_BUFF`: 0.55 of the outer's 6.</summary>
+    [TestCase(1.5f, false)]
+    [TestCase(1.2f, true)]
+    public void Draw_WithNoRifleHalfwayCharged_IsHalfwayFromATenth(float seconds, bool rage)
+    {
+        DemoHost host = Host(Red, chargeStart: Host(Red).CurTime - seconds);
+
+        host.Entities!.Get(Sniper)!.Conditions = new PlayerConditions(0, rage ? 1 << (PlayerConditions.SniperChargeRageBuff - 32) : 0, 0, 0, 0);
+
+        Across(Drawn(host, AtHisEyes, own: null)[1]).Wide.ShouldBe(3.3f, 0.01f);
+    }
+
+    /// <summary>A sniper the server stopped sending: the dot is where the server put it, at size 6 (`:1575-1579`).</summary>
+    [Test]
+    public void Draw_AnOwnerGoneDormant_IsAtItsOwnPlace()
+    {
+        ParticleBatch outer = Drawn(Host(Red, ownerLeaves: true), AtHisEyes with { Origin = new Vector3(0f, 60f, 70f) }, own: null)[0];
+
+        outer.Corners[0].X.ShouldBe(50f, 0.01f);
+        (outer.Corners.Average(static corner => corner.Y), outer.Corners.Average(static corner => corner.Z)).ShouldBe((60f, 70f));
+        Across(outer).ShouldBe((6f, 6f));
+    }
+
+    /// <summary>`MASK_SHOT` holds `CONTENTS_DEBRIS`, so what a bullet passes stops his line: its hitbox, 10 before it at 200.</summary>
+    [Test]
+    public void Draw_DebrisInTheWay_IsOnIt() =>
+        Drawn(Host(Red, debris: true), AtHisEyes, own: null)[0].Corners[0].X.ShouldBe(186f, 0.01f);
+
+    /// <summary>`DrawSprite`'s corners (`beamdraw.cpp:162-187`): from behind his eyes, +Y is left, and the texture's top is up.</summary>
+    [Test]
+    public void Draw_ItsCorners_HoldTheTextureUpright()
+    {
+        foreach (DetailSpriteVertex corner in Drawn(Host(Red), AtHisEyes, own: null)[0].Corners)
+        {
+            (corner.U, corner.V).ShouldBe((corner.Y > 0f ? 0f : 1f, corner.Z > 40f ? 0f : 1f));
+        }
+    }
+
+    /// <summary>`GetOwnerEntity()` none, or a player since replaced in his slot, or `EF_NODRAW`: not drawn. It is culled by its entity's box, 4 round the place the server gave.</summary>
     [Test]
     public void Draw_NotToBeSeen_IsNot()
     {
-        Drawn(Host(Red, owner: -1), AtHisEyes, own: null).ShouldBeEmpty();
+        Drawn(Host(Red, owner: (1 << 21) - 1), AtHisEyes, own: null).ShouldBeEmpty();
+        Drawn(Host(Red, owner: Sniper | (9 << 11)), AtHisEyes, own: null).ShouldBeEmpty("a serial not his");
         Drawn(Host(Red, effects: ClientEntity.NoDrawEffect), AtHisEyes, own: null).ShouldBeEmpty();
 
         SniperDots dots = new();
@@ -101,7 +140,12 @@ public sealed class SniperDotsConformanceTests
             null, (1f, 1f, 1f, 1f), ignoresVertexColors: false, shader: "UnlitGeneric", vertexAlpha: true),
     };
 
-    private static DemoHost Host(int team, int conditions = 0, float chargeStart = 0f, int owner = Sniper, int effects = 0, bool holdsRifle = false)
+    /// <summary>The sniper's handle: his slot and his serial, which these demos make his slot's number.</summary>
+    private const int Handle = Sniper | (Sniper << 11);
+
+    private static DemoHost Host(
+        int team, int conditions = 0, float chargeStart = 0f, int owner = Handle, int effects = 0, bool holdsRifle = false, bool ownerLeaves = false,
+        bool debris = false)
     {
         MapLevel empty = new(null, null, null, new Dictionary<int, string>(), null, null, null, [], [], [], [], null, new VertexNormals([], []));
         PropModels.ModelFrames body = new(
@@ -125,8 +169,19 @@ public sealed class SniperDotsConformanceTests
                         ("m_hOwnerEntity", PropertyValue.FromInt(owner)), ("m_fEffects", PropertyValue.FromInt(effects)),
                         ("m_flChargeStartTime", PropertyValue.FromFloat(chargeStart))),
                     Of(Rifle, SyntheticEffects.RifleClass, []),
+                    .. debris
+                        ? new[]
+                        {
+                            Of(55, SyntheticEffects.SolidClass, [], ("m_nModelIndex", PropertyValue.FromInt(2)), ("m_vecOrigin", PropertyValue.FromVector(200f, 0f, 0f)),
+                                ("m_vecMins", PropertyValue.FromVector(-30f, -30f, 0f)), ("m_vecMaxs", PropertyValue.FromVector(30f, 30f, 60f)),
+                                ("m_nSolidType", PropertyValue.FromInt(2)), ("m_CollisionGroup", PropertyValue.FromInt(1))),
+                        }
+                        : [],
                 ],
-                [], [], []),
+                [], [],
+                ownerLeaves
+                    ? [new SyntheticEffects.Change(20, Sniper, new Dictionary<string, PropertyValue>(StringComparer.Ordinal), EntityUpdateType.Leave)]
+                    : []),
             list: () => new ClientEntityList(_ => false) { TempEntities = new ClientShots(() => world, () => appearance) });
 
         if (holdsRifle)

@@ -8,7 +8,7 @@ public sealed class ClientSniperDot
 
     internal const string Table = "DT_SniperDot";
 
-    /// <summary>`m_hOwnerEntity`, the sniper; null for none.</summary>
+    /// <summary>`m_hOwnerEntity`, the sniper's handle, for <see cref="EntityStateTable.Resolve"/> as it is read.</summary>
     public int? Owner { get; private set; }
 
     /// <summary>`m_flChargeStartTime`, on the server's clock.</summary>
@@ -21,7 +21,7 @@ public sealed class ClientSniperDot
     /// <param name="state">The entity as the packet left it.</param>
     internal void Receive(EntityState state)
     {
-        Owner = state.Owner();
+        Owner = state.Integer("DT_BaseEntity.m_hOwnerEntity");
         ChargeStartTime = state.Number($"{Table}.m_flChargeStartTime") ?? 0f;
         Team = Team < 0 ? state.Team() ?? 0 : Team;
     }

@@ -64,8 +64,8 @@ public sealed class SniperDots
 
         foreach (ClientEntity entity in entities.All)
         {
-            if (entity.SniperDot is not { Owner: { } sniper } dot || entity.IsDormant || (entity.Effects & ClientEntity.NoDrawEffect) != 0 ||
-                entities.Get(sniper) is not { IsPlayer: true } owner)
+            if (entity.SniperDot is not { } dot || entity.IsDormant || (entity.Effects & ClientEntity.NoDrawEffect) != 0 ||
+                host.Table?.Resolve(dot.Owner) is not { } sniper || entities.Get(sniper) is not { IsPlayer: true } owner)
             {
                 continue;
             }

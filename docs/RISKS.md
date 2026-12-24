@@ -50780,8 +50780,8 @@ Counted in the entity lumps of the maps TF2 ships (*measured*, maps that place o
 
 ## B989 — a sniper's dot is not drawn (2026-12-23) — FIXED (branch `fix/b989-sniper-dot`)
 
-**Built** as `ClientSniperDot` (the receive) and `SniperDots` (where it lands and its two sprites), traced by the bullets' own trace (`ClientShots.LinesOf`)
-without a bullet's look past the world. *Observed*: a bot's dot on a wall of `koth_product_final` and the recorder's own through his scope, each in TF2 and in
+**Built** as `ClientSniperDot` (the receive) and `SniperDots` (where it lands and its two sprites), traced as a bullet is but by `MASK_SHOT`
+(`ClientShots.LinesOf`): a grate lets it by, debris stops it, and it does not look past the world for a player. *Observed*: a bot's dot on a wall of `koth_product_final` and the recorder's own through his scope, each in TF2 and in
 ours from the recording of it: the same place and size, the bot's within 3 of 255 at its middle. *Measured* on two dots in a Debug build
 (`docs/measurements/2026-12-23-b989-sniper-dots.md`): 0.28 ms a frame, and nothing with none. *Not built*: `CAM_IsThirdPerson()`, a taunt's camera in the recorder's own demo, and the Mann vs. Machine laser. *Not looked at*: blue's, one on
 a player, one in water or a monitor.
