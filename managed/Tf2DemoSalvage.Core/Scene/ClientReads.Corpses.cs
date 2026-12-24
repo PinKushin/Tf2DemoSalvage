@@ -15,7 +15,7 @@ internal static partial class ClientReads
     /// <summary>Everything the player had equipped at death, for the corpse's body (B395).</summary>
     /// <param name="children">The entities hanging off him, described at the build (<see cref="PlayerChild.Describe"/>).</param>
     /// <param name="player">The dead player's entity index.</param>
-    /// <param name="disguised">Whether the corpse wears its disguise's gear.</param>
+    /// <param name="disguised">Whether the player is drawn as his disguise.</param>
     /// <param name="activeWeapon">The entity he was holding, or null if it cannot be read.</param>
     /// <returns>Each equipped item with its kind and whether it was deployed, or null.</returns>
     /// <remarks>
@@ -93,8 +93,8 @@ internal static partial class ClientReads
     ///
     /// **The disguise rule is a pairing, not a filter.** The engine takes disguise wearables when
     /// the corpse's <c>m_bWasDisguised</c> is set and ordinary ones when it is not — a pair of
-    /// mirrored `continue`s on `IsDisguiseWearable()`. A spy who died disguised leaves a corpse
-    /// wearing the disguise's gear, which is the point of the branch.
+    /// mirrored `continue`s on `IsDisguiseWearable()`. The caller asks for no gear when the player is
+    /// no longer drawn as his disguise (B1005).
     ///
     /// **Not applied, and stated rather than left to be found:** the `EF_NODRAW` skip (a Razorback
     /// that was inactive), the drop-type skip, and the decapitation rule that drops head and misc
@@ -312,8 +312,6 @@ internal static partial class ClientReads
             }
         }
 
-        IReadOnlyList<SceneCarriedItem>? carried = CarriedAtDeath(walked, deadIndex, disguised, held);
-
         // **The player's custom model and his disguise, captured once, at death, with the cosmetics** (B763).
         // `CreateTFRagdoll` asks the player's class for its model name unless `ShouldDrawSpyAsDisguised()`
         // (`c_tf_player.cpp:688-699`), and that name is the custom model when one is set; `CreatePlayerGibs` breaks the
@@ -350,8 +348,15 @@ internal static partial class ClientReads
             wearerTeam = disguisedToLocal ? owning.DisguiseTeam() ?? 0 : deadTeam;
         }
 
-        IReadOnlyList<SceneWornItem>? worn = WornAtDeath(
-            walked.OrderByDescending(child => wearables.IndexOf(child.EntityIndex)), deadIndex, wearerTeam, disguised, entities, gear, revalidated);
+        // The disguise's body only while he is drawn as it (`C_TFPlayer::GetBody`, `c_tf_player.cpp:10681-10692`).
+        IReadOnlyList<SceneCarriedItem>? carried = CarriedAtDeath(walked, deadIndex, drawnAsDisguise, held);
+
+        // `if ( bDisguised && !ShouldDrawSpyAsDisguised() ) return;` (`:10171-10175`): a death ends the disguise in the tick it
+        // makes the corpse (`tf_player.cpp:12759`, `:12764`), so only a feigned one leaves its hats, and to the enemy alone (B1005).
+        IReadOnlyList<SceneWornItem>? worn = disguised && !drawnAsDisguise
+            ? null
+            : WornAtDeath(
+                walked.OrderByDescending(child => wearables.IndexOf(child.EntityIndex)), deadIndex, wearerTeam, disguised, entities, gear, revalidated);
 
         return new SceneRagdoll(
             corpse.EntityIndex, corpse.SerialNumber, playerClass, team, x, y, z,

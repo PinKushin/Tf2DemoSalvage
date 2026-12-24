@@ -50715,18 +50715,32 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
-## B1005 — a spy who dies disguised leaves a corpse in his disguise's gear, where TF2 dresses it in none (2026-12-24) — OPEN
+## B1005 — a spy who dies disguised leaves a corpse in his disguise's gear, where TF2 dresses it in none (2026-12-24) — FIXED (branch `fix/b1004-corpse-gear`)
+
+*Fixed*: `ClientReads.DescribeCorpse` asks for no gear when the corpse says it was disguised and the player is no longer drawn as his disguise
+(`RunFrame_ACorpseThatWasDisguised_WearsItsDisguiseOnlyWhileDrawnAsIt`, four cases, three red before). Not looked at in a picture.
 
 *Read*: `CreateBoneAttachmentsFromWearables` returns at once for a corpse with `m_bWasDisguised` whose player `ShouldDrawSpyAsDisguised()` is false of
 (`c_tf_player.cpp:10169-10175`), and a death clears every condition in the tick that makes the ragdoll (`tf_player.cpp:12759`, `:12764`). So the gear is copied
 only while the disguise lasts, a feigned death's (`CreateFeignDeathRagdoll` clears no condition, the function from `tf_player.cpp:15796`), and to the enemy alone. `ClientReads.WornAtDeath` pairs the gear with the flag and has no such return. Found while
 fixing B1002; not looked at in a picture, and not counted.
 
-## B1004 — a corpse's hats lose their paint, war paint and class shape (2026-12-24) — OPEN
+## B1008 — a hat that falls off a dying player is not drawn at all (2026-12-24) — OPEN
 
-*Read*: a corpse's copy of each wearable carries the item itself (`GetAttributeContainer()->SetItem( pEconItemView )`), so its paint and any material the item
-forces should be drawn as in life (*interpolated* from that call: what draws them on a `C_EconWearableGib` was not read), and an item with `use_per_class_bodygroups` gets `SetBodygroup( 1, class - 1 )` (`c_tf_player.cpp:10226-10252`). Ours
-(`RagdollProps.Worn`) gives the drawn copy the model and, since B1002, the skin, and neither the item nor a body. Not looked at in a picture.
+*Read*: an item whose `drop_type` is `drop` is left off the corpse and thrown as a gib of its own (`C_TFPlayer::CreateWearableGibs`, `DropWearable`,
+`c_tf_player.cpp:7510-7630`): a physics body at the wearable's root bone, with the item, the player's skin and the ragdoll's team, faded out over a second after
+15. Ours leaves it off the corpse (B324) and draws nothing in its place. 463 of 11,497 item definitions declare it. Found while fixing B1004.
+
+## B1004 — a corpse's hats lose their paint and class shape (2026-12-24) — FIXED (branch `fix/b1004-corpse-gear`)
+
+*Read*: a corpse's copy of each wearable, a `C_EconWearableGib`, is given the item (`GetAttributeContainer()->SetItem( pEconItemView )`) and the ragdoll's team, and
+an item with `use_per_class_bodygroups` gets `SetBodygroup( 1, class - 1 )` (`c_tf_player.cpp:10226-10252`). The tint proxy asks that item at every draw
+(`econ_wearable.cpp:476-548`), so the paint shows, blue's for a blue corpse. **What the first entry supposed of war paint is wrong**: a forced material and an
+item's extra models are filled in by `CEconEntity::OnDataChanged` alone (`econ_entity.cpp:1046-1073`), which no client-made entity is sent, so the copy has
+neither, nor the item's particle effects (`CEconWearable::ClientThink`, a class the copy is not).
+
+*Fixed*: `RagdollProps.Worn` sets the body and carries the item as `SceneProp.GibItem`, which `WeaponModels.PaintFor` alone reads (`CorpseGearConformanceTests`).
+Not looked at in a picture.
 
 ## B1003 — the world's textures all repeat, whatever their VTF says (2026-12-24) — OPEN
 

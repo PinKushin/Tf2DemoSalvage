@@ -513,7 +513,10 @@ public sealed partial class WeaponModels : IWeaponModelFacts
 
         // **An item with no primary paint is unpainted** — `ItemPaint.Packed` answers null before it reads anything else
         // — so the dictionary is built only for the few items that carry one (B599: it was built per prop per frame).
-        ResolvedAttributes attributes = AttributesFor(prop);
+        // A corpse's copy of a hat asks the item it was given, for its own `m_iTeamNum` (`c_tf_player.cpp:10229`, `:10238`).
+        (ResolvedAttributes attributes, team) = prop.GibItem is { } gib
+            ? (ResolveAttributes(gib.DefinitionIndex, gib.Econ), prop.TeamNumber)
+            : (AttributesFor(prop), team);
 
         if (schema.AttributeDefinitionIndex(ItemPaint.PaintAttribute) is not { } paint || !Carries(attributes, paint))
         {
