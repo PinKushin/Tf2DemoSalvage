@@ -493,13 +493,19 @@ if [ "$MODE" = fuzz ]; then
     # -artifact_prefix writes nothing in this setup (see the harness's Preserving()).
     # -artifact_prefix stays set anyway so that if a future toolchain does start writing
     # artifacts, they land beside ours rather than in the working directory.
+    #
+    # The grep drops libspeex's own line for each rejected input: 6 million of them, 435 MB, in the
+    # 600 s voicespeex run of 2026-12-23. `-a` because fuzzer output can hold bytes that make grep
+    # treat it as binary and drop the rest. Status still comes from PIPESTATUS[0], the fuzzer.
     set +e
     TF2FUZZ_TARGET="$target" TF2FUZZ_CRASH_DIR="$findings_dir" "$HOME/libfuzzer-dotnet" \
       --target_path="${FUZZ_OUT}/Tf2DemoSalvage.Fuzz" \
       -max_total_time="$budget" \
       -artifact_prefix="${findings_dir}/" \
       -print_final_stats=1 \
-      "$corpus_dir" 2>&1 9>&- | tee "${OUT}/fuzz-${target}.log"
+      "$corpus_dir" 2>&1 9>&- \
+      | grep -av --line-buffered '^notification: .*The stream is corrupted\.$' \
+      | tee "${OUT}/fuzz-${target}.log"
     status=${PIPESTATUS[0]}
     set -e
 
