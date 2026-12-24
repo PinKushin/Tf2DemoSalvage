@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 
 using Microsoft.Extensions.Logging.Abstractions;
@@ -198,6 +199,40 @@ public sealed class DemoSystemsTests
         transport.Seek(3);
 
         ((DemoMoments)moments.Source!).Jumps!().ShouldBe(2);
+    }
+
+    /// <summary>
+    /// The moment source is handed the install's own item skins, which a corpse's gear is drawn with (B1002). The archives
+    /// open after the demo is bound, so the control is the same source asked before.
+    /// </summary>
+    [Test]
+    public void Bind_WithAnInstallOpenedLater_HandsTheMomentsItsItemSkins()
+    {
+        byte[] demo = SyntheticProp.DemoWithMotion((0, 1000, 1000, 0f, true));
+        MomentScene scene = Scene();
+        MomentPresenter moments = Moments(scene);
+        PlayerAppearances appearances = Appearances();
+        string folder = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName(), "tf");
+        Directory.CreateDirectory(Path.Combine(folder, "scripts", "items"));
+
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "scripts", "items", "items_game.txt"), """"items_game" { "items" { "1" { "name" "x" } } }"""");
+            using DemoPlayback playback = new(
+                SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => false), 0.25);
+
+            Systems(moment: scene, moments: moments, appearances: appearances)
+                .Bind(scene, moments, appearances, Hosted.On(demo, playback), SyntheticDemo.DefaultProtocol);
+            Func<ItemSkin?> skins = ((DemoMoments)moments.Source!).Skins.ShouldNotBeNull();
+
+            skins().ShouldBeNull("no install yet");
+            appearances.Game = GameContent.Open(folder, NullLoggerFactory.Instance);
+            skins().ShouldNotBeNull().ShouldBeSameAs(appearances.Game.Weapons.Skins);
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(folder)!, recursive: true);
+        }
     }
 
     private static DemoSystems Systems(

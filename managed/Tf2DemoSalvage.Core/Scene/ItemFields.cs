@@ -1,5 +1,3 @@
-using System.Linq;
-
 namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>An item entity's networked econ fields, read once for the host and the look-ahead (D283).</summary>
@@ -57,10 +55,7 @@ internal static class ItemFields
 
     /// <summary>The wire already held while it says the same, else the new one: what a scene remembers of an item's attributes is keyed by the object.</summary>
     internal static EconAttributeWire? Kept(EconAttributeWire? held, EconAttributeWire? now) =>
-        held is not null && now is not null && held.HasValidItemId == now.HasValidItemId
-        && held.Local.SequenceEqual(now.Local) && held.NetworkedForDemos.SequenceEqual(now.NetworkedForDemos)
-            ? held
-            : now;
+        Equals(held, now) ? held : now;
 
     /// <summary>The item view's `m_iTeamNumber`, `TF_TEAM_RED` (econ_item_view.cpp:264) when unsent.</summary>
     internal static int ItemTeamOf(EntityState state) => state.Integer(ItemTeamProperty) ?? 2;

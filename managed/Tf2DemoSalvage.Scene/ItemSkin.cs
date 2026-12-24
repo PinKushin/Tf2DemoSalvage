@@ -23,11 +23,13 @@ public sealed class ItemSkin(WeaponModels weapons)
     /// <summary>The server class of a campaign's coin or badge.</summary>
     public const string CampaignItemClass = "CTFWearableCampaignItem";
 
-    /// <summary>`WEARABLE_NUM_SKINS` (`tf_wearable_campaign_item.cpp`): the families one style has.</summary>
+    /// <summary>`WEARABLE_NUM_SKINS` (`tf_wearable_campaign_item.h:32`): the families one style has.</summary>
     private const int CampaignSkinsPerStyle = 4;
 
     /// <summary>`INVALID_STYLE_INDEX` in the `style_index_t` byte: past every campaign model's families, so its first is drawn.</summary>
     private const int InvalidStyle = 255;
+
+    private readonly AttributeHooks? _hooks = weapons.Items is { } schema ? new AttributeHooks(schema) : null;
 
     /// <summary>The skin a prop is drawn with.</summary>
     /// <param name="prop">The prop.</param>
@@ -77,7 +79,10 @@ public sealed class ItemSkin(WeaponModels weapons)
         return weapons.ItemSkin(prop.ItemDefinitionIndex, prop.Econ, team, viewModel: false) ?? PlayerSkin.ForTeam(team);
     }
 
-    /// <summary>`CTFKatana::GetSkinOverride` (`tf_weapon_sword.cpp:605-616`): the owner's own team, whatever his disguise.</summary>
+    /// <summary>
+    /// `CTFKatana::GetSkinOverride` (`tf_weapon_sword.cpp:605-616`): the owner's own team, whatever his disguise. *Not
+    /// modeled:* its `!UTIL_IsLowViolence()`, a build of the game this viewer has no setting for.
+    /// </summary>
     private static int BloodyKatana(int? team) => team == SceneTeams.Red ? 2 : 3;
 
     /// <summary>`CTFWearable::GetSkin` (`tf_item_wearable.cpp:627-674`), under its two classes that override it.</summary>
@@ -108,7 +113,7 @@ public sealed class ItemSkin(WeaponModels weapons)
     private int? ByClass(string? className, SceneItem item, IReadOnlyList<EconAttributeValue>? ownerAttributes) => className switch
     {
         // `CTFWearableCampaignItem::GetSkin` (`tf_wearable_campaign_item.cpp:103-114`): `s_WearableStateInfos[ m_nState ]`'s
-        // offset (`:29-43`) into its style's four.
+        // offset (`:43-58`) into its style's four.
         CampaignItemClass => Math.Clamp(item.CampaignState, 0, CampaignSkinsPerStyle - 1)
             + ((weapons.ItemStyle(item.DefinitionIndex, item.Wire) ?? InvalidStyle) * CampaignSkinsPerStyle),
 
@@ -120,32 +125,30 @@ public sealed class ItemSkin(WeaponModels weapons)
     };
 
     /// <summary>`CALL_ATTRIB_HOOK_INT( iMode, set_weapon_mode )` on an item.</summary>
-    private int WeaponMode(SceneItem item, IReadOnlyList<EconAttributeValue>? ownerAttributes)
-    {
-        AttributeSource own = new(item.DefinitionIndex, item.Wire, null);
+    private int WeaponMode(SceneItem item, IReadOnlyList<EconAttributeValue>? ownerAttributes) =>
+        AttributeHooks.RoundFloatToInt(_hooks?.OnOwnedItem(ownerAttributes, item, "set_weapon_mode", 0f) ?? 0f);
 
-        return AttributeHooks.RoundFloatToInt(weapons.AttributeHook(
-            "set_weapon_mode", 0f, ownerAttributes is null ? [own] : [own, new AttributeSource(null, null, ownerAttributes)]));
-    }
-
-    /// <summary>`CEconWearable::GetSkin` (`econ_wearable.cpp:156-180`): its item's, else 0 for red and 1 for anyone else.</summary>
+    /// <summary>`CEconWearable::GetSkin` (`econ_wearable.cpp:156-168`): its item's, else 0 for red and 1 for anyone else.</summary>
     private int Worn(int? item, EconAttributeWire? econ, int team) =>
         weapons.ItemSkin(item, econ, team, viewModel: false) ?? (team == SceneTeams.Red ? 0 : 1);
 
     /// <summary>The skin a corpse's copy of a wearable keeps: `pAttachment->m_nSkin = pItem->GetSkin()` (`c_tf_player.cpp:10239`).</summary>
     /// <param name="worn">The wearable, as it stood when the body dropped.</param>
-    /// <param name="team">The corpse's team.</param>
+    /// <param name="corpseTeam">The corpse's team, for a wearer who was not held.</param>
     /// <returns>A skin family.</returns>
-    public int Corpse(SceneWornItem worn, int team)
+    public int Corpse(SceneWornItem worn, int corpseTeam)
     {
+        int team = worn.WearerTeam ?? corpseTeam;
+        int own = worn.OwnTeam ?? team;
+
         if (worn.Item is not { } item)
         {
-            return Worn(worn.ItemDefinitionIndex, null, team);
+            return Worn(worn.ItemDefinitionIndex, null, own);
         }
 
-        return ByClass(item.ClassName, item, null)
+        return ByClass(item.ClassName, item, worn.WearerAttributes)
             ?? (worn.AssociatedWeapon is { } weapon ? weapons.ItemSkin(weapon.DefinitionIndex, weapon.Wire, team, viewModel: false) : null)
-            ?? Worn(item.DefinitionIndex, item.Wire, team);
+            ?? Worn(item.DefinitionIndex, item.Wire, own);
     }
 
     /// <summary>`CTFViewModel::GetSkin` (`tf_viewmodel.cpp:362-398`), a player's hands included.</summary>
@@ -182,11 +185,14 @@ public sealed class ItemSkin(WeaponModels weapons)
     /// <summary>The player's record of the item a prop is.</summary>
     private static SceneItem? ItemOf(SceneProp prop, ScenePlayer owner)
     {
-        foreach (SceneItem item in owner.Items ?? [])
+        IReadOnlyList<SceneItem> items = owner.Items ?? [];
+
+        // By index: this runs per item a frame, and an enumerator of the interface is an object.
+        for (int index = 0; index < items.Count; index++)
         {
-            if (item.EntityIndex == prop.EntityIndex)
+            if (items[index].EntityIndex == prop.EntityIndex)
             {
-                return item;
+                return items[index];
             }
         }
 

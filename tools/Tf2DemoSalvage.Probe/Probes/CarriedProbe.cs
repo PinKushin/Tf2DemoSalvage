@@ -102,7 +102,8 @@ public sealed class CarriedProbe : IProbe
         // **The scene's own answer, third person** (B770 review): every filter in the order `MomentScene.Build` runs them,
         // so the last column cannot disagree with the viewer the way a chain rebuilt here could. The columns before it only
         // name which rule to read.
-        MomentScene scene = new(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance) { Weapons = game.Weapons };
+        EntityModelSet models = new();
+        MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance) { Weapons = game.Weapons };
         scene.Build(
             players,
             [.. props],
@@ -131,8 +132,6 @@ public sealed class CarriedProbe : IProbe
         IReadOnlyList<SceneProp> survivors = DisguiseVisibility.Visible(WeaponVisibility.Visible(props), players);
         HashSet<int> withWeapon =
             [.. WeaponWearableVisibility.Visible(survivors, props, players).Select(prop => prop.EntityIndex)];
-
-        ItemSkin skins = new(game.Weapons);
 
         foreach (ScenePlayer player in players
             .Where(player => only is not { } wanted || player.PlayerClass == wanted)
@@ -172,7 +171,9 @@ public sealed class CarriedProbe : IProbe
                     + $"{verdict}  {prop.ClassName ?? "?",-26} "
                     + $"item {prop.ItemDefinitionIndex?.ToString(CultureInfo.InvariantCulture) ?? "-",-6} "
                     + $"state {prop.WeaponState?.ToString(CultureInfo.InvariantCulture) ?? "-"}  "
-                    + $"skin {skins.Of(prop, props, players).ToString(CultureInfo.InvariantCulture)}  "
+                    // The draw list's own rule, and the wire's skin beside it.
+                    + $"skin {(models.Skin?.Invoke(prop) ?? prop.Pose.Skin).ToString(CultureInfo.InvariantCulture)} "
+                    + $"(wire {prop.Pose.Skin.ToString(CultureInfo.InvariantCulture)})  "
                     + $"merged {(prop.BoneMerged ? "y" : "n")}  "
                     + $"serial {prop.SerialNumber.ToString(CultureInfo.InvariantCulture)}  "
                     + $"'{prop.ModelPath}'{tied}");

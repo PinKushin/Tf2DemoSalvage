@@ -1256,6 +1256,7 @@ internal static class SyntheticPlayer
     /// A tick the dead player is deleted the tick before and made again, in a second packet after that tick's own.
     /// </param>
     /// <param name="feignDeath">Whether each corpse is a feign death (<c>m_bFeignDeath</c>), in the schema only when set.</param>
+    /// <param name="disguiseTeam">The dead player's <c>m_nDisguiseTeam</c>, in the schema only when set.</param>
     /// <returns>A demo's bytes.</returns>
     /// <remarks>
     /// **The capture is what this specimen exists for**: <c>CreateTFRagdoll</c> asks the PLAYER for the model when the
@@ -1274,7 +1275,7 @@ internal static class SyntheticPlayer
         (int Tick, bool FirstDisguised, bool SecondDisguised)? updatedTwiceAt = null, bool gearUpdatedAtCreation = false,
         bool corpseAfterFullPacket = false, bool asRecorded = false, (int Tick, bool TouchedFirst)? corpseRemadeAt = null,
         (int Tick, bool Alone)? gearRemadeAt = null, bool ownerLate = false, int? madeTwiceAt = null, int? damageCustom = null,
-        bool playerHandle = false, int? ownerReturnsAt = null, bool feignDeath = false)
+        bool playerHandle = false, int? ownerReturnsAt = null, bool feignDeath = false, int? disguiseTeam = null)
     {
         const int RagdollClassId = 5;
         const int CorpseResourceClassId = 6;
@@ -1334,7 +1335,12 @@ internal static class SyntheticPlayer
                     },
                     "DT_TFPlayerShared" => table with
                     {
-                        Properties = [.. table.Properties, UnsignedInt("m_nPlayerCondEx", bits: 32)],
+                        Properties =
+                        [
+                            .. table.Properties,
+                            UnsignedInt("m_nPlayerCondEx", bits: 32),
+                            .. disguiseTeam is null ? Array.Empty<SendProperty>() : [UnsignedInt("m_nDisguiseTeam", bits: 3)],
+                        ],
                     },
 
                     // The gear's parent (`SENDINFO_NAME( m_hMoveParent, moveparent )`, `baseentity.cpp:287`), appended.
@@ -1401,6 +1407,12 @@ internal static class SyntheticPlayer
                 values["m_hWeaponAssociatedWith"] = PropertyValue.FromInt(GunEntityIndex | (serial << 11));
             }
 
+            // The second hat states a team, RED's, and no other gear does (B1002).
+            if (index == SecondHatEntityIndex)
+            {
+                values["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(SceneTeams.Red);
+            }
+
             // The pack's owner, whose condition opens it (`tf_item_wearable.cpp:476-494`).
             if (parachute && index == HatEntityIndex)
             {
@@ -1423,6 +1435,11 @@ internal static class SyntheticPlayer
             ]
             : [];
         Dictionary<string, PropertyValue> listed = [];
+        if (disguiseTeam is { } posedAs)
+        {
+            listed["m_nDisguiseTeam"] = PropertyValue.FromInt(posedAs);
+        }
+
         if (lists)
         {
             listed["m_hMyWeapons.000"] = LoadoutHandle(SecondGunEntityIndex);

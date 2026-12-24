@@ -274,9 +274,27 @@ public sealed class DemoHostCorpseConformanceTests
         (Gear(actual, 0), Gear(actual, VisionModels.PyroFlag)).ShouldBe((wire, pyro));
         actual.Yaw.ShouldBe(90f, 0.05f);
 
-        // What each worn item's `GetSkin()` asks (B1002): itself, and the weapon its handle resolves to, slot and serial.
-        actual.Worn.ShouldNotBeNull().Select(static item => (item.Item?.DefinitionIndex, item.AssociatedWeapon?.DefinitionIndex))
-            .ShouldBe([(31, null), (30, 199)]);
+        // What each worn item's `GetSkin()` asks (B1002): itself, and the weapon its handle resolves to, slot and serial, for
+        // the wearer's team and the wearable's own.
+        actual.Worn.ShouldNotBeNull().Select(static item => (item.Item?.DefinitionIndex, item.AssociatedWeapon?.DefinitionIndex, item.WearerTeam, item.OwnTeam))
+            .ShouldBe([(31, null, SceneTeams.Blu, SceneTeams.Red), (30, 199, SceneTeams.Blu, null)]);
+    }
+
+    /// <summary>
+    /// `CTFWearable::GetSkin` asks for the disguise's team while the wearer is disguised to the viewer's team
+    /// (`tf_item_wearable.cpp:633-650`, B1002), and for his own to his own.
+    /// </summary>
+    [TestCase(SceneTeams.Red, ExpectedResult = SceneTeams.Red)]
+    [TestCase(SceneTeams.Blu, ExpectedResult = SceneTeams.Blu)]
+    public int? RunFrame_ADisguisedBluSpysCorpse_AsksForHisDisguisesTeamToTheEnemy(int recorderTeam)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Spy, string.Empty, disguised: true, disguiseClass: Soldier, disguiseTeam: SceneTeams.Red, gear: true, recorderTeam: recorderTeam);
+        using DemoHost host = Host(demo);
+
+        Play(host);
+
+        return host.Corpses.All.ShouldHaveSingleItem().Worn.ShouldNotBeNull()[0].WearerTeam;
     }
 
     /// <summary>

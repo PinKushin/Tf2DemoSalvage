@@ -2620,6 +2620,58 @@ public sealed class MomentSceneTests
     }
 
     /// <remarks>
+    /// `CTFViewModel::GetSkin` for the hands and `GetSkinOverride` first for the weapon (B1002, `econ_entity.cpp:910`): a
+    /// bloody katana of a styled item on a RED soldier is the one pair whose two answers differ, the style's view model
+    /// family and the blood's.
+    /// </remarks>
+    [Test]
+    public void Pose_ABloodyStyledKatanaInFirstPerson_SkinsItsHandsAndItselfApart()
+    {
+        PropModels.ModelFrames frames = WeaponModelsPaintKitsConformanceTests.Frames() with
+        {
+            SkinSwaps = [.. Enumerable.Range(0, 11).Select(static family => new Dictionary<int, int> { [0] = family })],
+        };
+        MomentScene scene = new(new EntityModelSet { Geometry = _ => frames }, new ViewmodelScene(), new RecordingLogger())
+        {
+            Upload = new Uploads(),
+            Appearance = new Appearance(),
+            Weapons = ItemSkinConformanceTests.Weapons(),
+            Viewmodels = new FakeViewmodels
+            {
+                MainHand = ItemSkinConformanceTests.Held(ItemSkinConformanceTests.Golden, ItemSkin.KatanaClass) with
+                {
+                    ModelPath = "models/weapons/c_models/c_soldier_arms.mdl",
+                    WeaponIsBloody = true,
+                },
+            },
+        };
+        MomentInfo info = Info() with { FirstPerson = true, Followed = 3, EyeCamera = Eye(), DrawViewmodel = true };
+
+        scene.Build([Soldier(entity: 3) with { WeaponItem = ItemSkinConformanceTests.Golden }], [], info);
+        scene.Pose(info);
+
+        scene.ViewmodelInstances.Select(static instance => instance.SkinSwap?[0]).ShouldBe([10, 2]);
+    }
+
+    /// <remarks>
+    /// `CTFWearable::GetSkin` asks its weapon through the handle (B1002, `tf_item_wearable.cpp:654`), and a holstered weapon
+    /// is in no draw list.
+    /// </remarks>
+    [Test]
+    public void Build_AWearableOfAHolsteredWeapon_StillTakesThatWeaponsSkin()
+    {
+        EntityModelSet models = new();
+        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger()) { Weapons = ItemSkinConformanceTests.Weapons() };
+        SceneProp gun = ItemSkinConformanceTests.Weapon(ItemSkinConformanceTests.Golden) with { EntityIndex = 40, WeaponState = 1, BoneMerged = true, AttachedTo = 3 };
+        SceneProp shell = ItemSkinConformanceTests.Wearable(ItemSkinConformanceTests.Plain) with { WeaponAssociatedWith = (40, 0), BoneMerged = true, AttachedTo = 3 };
+
+        scene.Build([Soldier(entity: 3)], [gun, shell], Info());
+
+        scene.Drawn.ShouldNotContain(static prop => prop.EntityIndex == 40, "the control: the weapon is holstered");
+        models.Skin.ShouldNotBeNull()(shell).ShouldBe(8);
+    }
+
+    /// <remarks>
     /// **In third person every owner is drawn, so `bUseViewModel` is false** (B771, `econ_wearable.cpp:375-393`): the
     /// `CTFWearableVM` goes from the draw list and the `CTFWearable` beside it stays, the control. Measured before on
     /// `demostf-cp_process_f12-2026-08-08-2207` tick 60000: the Botkiller's viewmodel twin 362 was in `Drawn`.

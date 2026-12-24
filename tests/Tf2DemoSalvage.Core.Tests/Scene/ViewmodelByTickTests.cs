@@ -54,22 +54,6 @@ public sealed class ViewmodelByTickTests
         (held.NewSequenceParity, held.Skin).ShouldBe((5, 6));
     }
 
-    /// <summary>An item's attributes keep their object while they say the same: the scene remembers its answers by it (B1002).</summary>
-    [Test]
-    public void Kept_AWireSayingTheSame_IsTheOneHeldAndAnotherIsTheNew()
-    {
-        static EconAttributeWire Wire(int style, bool valid = true) => new([new(542, style)], [new(1, 2)], valid);
-        EconAttributeWire held = Wire(1);
-        EconAttributeWire styled = Wire(2);
-        EconAttributeWire invalid = Wire(1, valid: false);
-
-        ItemFields.Kept(held, Wire(1)).ShouldBeSameAs(held);
-        ItemFields.Kept(held, styled).ShouldBeSameAs(styled);
-        ItemFields.Kept(held, invalid).ShouldBeSameAs(invalid);
-        ItemFields.Kept(null, styled).ShouldBeSameAs(styled);
-        ItemFields.Kept(held, null).ShouldBeNull();
-    }
-
     /// <remarks>
     /// **The viewmodel names its own entity** (B771): a `CTFWearableVM` follows `pOwner->GetViewModel()`
     /// (`econ_wearable.cpp:185-192`), so its move parent is this slot, and the first-person pass finds it by it. The

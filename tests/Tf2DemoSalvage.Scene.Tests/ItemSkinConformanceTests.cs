@@ -24,10 +24,10 @@ public sealed class ItemSkinConformanceTests
     private const int HeldWire = 9;
 
     /// <summary>An Australium: style 1 is `skin_red 8, skin_blu 9, v_skin_red 10`, and names no view model skin for blue.</summary>
-    private const int Golden = 300;
+    internal const int Golden = 300;
 
     /// <summary>An item whose view of itself says nothing: `GetSkin` is -1.</summary>
-    private const int Plain = 301;
+    internal const int Plain = 301;
 
     private const int BaseCanteen = 302;
     private const int Red = SceneTeams.Red;
@@ -35,6 +35,7 @@ public sealed class ItemSkinConformanceTests
     private const int Owner = 3;
     private const int Item = 9;
     private const int StyleIndex = 542;
+    private const int WeaponModeIndex = 144;
 
     [TestCase(Golden, Red, ExpectedResult = 8)]
     [TestCase(Golden, Blu, ExpectedResult = 9)]
@@ -93,7 +94,8 @@ public sealed class ItemSkinConformanceTests
         List<ScenePlayer> players = [Player(Blu)];
         SceneProp gun = Weapon(Golden) with { EntityIndex = 40 };
 
-        skins.Of(Wearable(Plain) with { WeaponAssociatedWith = (40, 1) }, [gun], players).ShouldBe(9, "the weapon's item");
+        skins.Of(Wearable(Plain) with { WeaponAssociatedWith = (40, 1), TeamNumber = Red }, [gun], players)
+            .ShouldBe(9, "the weapon's item, for the owner's team");
         skins.Of(Wearable(Golden) with { WeaponAssociatedWith = (40, 1) }, [gun with { ItemDefinitionIndex = Plain }], players)
             .ShouldBe(9, "a weapon that says -1: its own item");
         skins.Of(Wearable(Golden) with { TeamNumber = Red }, [], players).ShouldBe(8, "for its own team, not its owner's");
@@ -102,14 +104,15 @@ public sealed class ItemSkinConformanceTests
     }
 
     /// <summary>A cosmetic canteen's skins are empty and filled; the base one, `set_weapon_mode` 1, is any wearable (B523).</summary>
-    [TestCase(Plain, 0, ExpectedResult = 0)]
-    [TestCase(Plain, 3, ExpectedResult = 1)]
-    [TestCase(BaseCanteen, 0, ExpectedResult = 1)]
-    public int Of_ACanteenOnABluPlayer_IsEmptyOrFilledUnlessTheBaseOne(int item, int charges) =>
+    [TestCase(Plain, 0, Blu, ExpectedResult = 0)]
+    [TestCase(Plain, 3, Red, ExpectedResult = 1)]
+    [TestCase(BaseCanteen, 0, Blu, ExpectedResult = 1)]
+    [TestCase(BaseCanteen, 3, Red, ExpectedResult = 0)]
+    public int Of_ACanteen_IsEmptyOrFilledUnlessTheBaseOne(int item, int charges, int team) =>
         Skins().Of(
-            Wearable(item) with { ClassName = ItemSkin.PowerupBottleClass, TeamNumber = Blu },
+            Wearable(item) with { ClassName = ItemSkin.PowerupBottleClass, TeamNumber = team },
             [],
-            [Player(Blu, Record(ItemSkin.PowerupBottleClass, item) with { NumCharges = charges })]);
+            [Player(team, Record(ItemSkin.PowerupBottleClass, item) with { NumCharges = charges })]);
 
     /// <summary>`s_WearableStateInfos[ m_nState ].m_nSkinOffset` into its style's four families, whatever the team.</summary>
     [TestCase(0, 1, ExpectedResult = 4)]
@@ -163,6 +166,16 @@ public sealed class ItemSkinConformanceTests
                 new SceneWornItem("models/plain.mdl", Plain, Item: Record("CTFWearable", Plain)),
                 new SceneWornItem("models/shell.mdl", Plain, Item: Record("CTFWearable", Plain), AssociatedWeapon: golden),
                 new SceneWornItem("models/canteen.mdl", Plain, Item: Record(ItemSkin.PowerupBottleClass, Plain)),
+
+                // The canteen a set makes a base one through its wearer's own list.
+                new SceneWornItem("models/set.mdl", Plain, Item: Record(ItemSkin.PowerupBottleClass, Plain))
+                {
+                    WearerAttributes = [new EconAttributeValue(WeaponModeIndex, BitConverter.SingleToInt32Bits(1f))],
+                },
+
+                // A disguise's gear: its weapon's skin for the disguise's team, its own for its own.
+                new SceneWornItem("models/disguise-shell.mdl", Plain, Item: Record("CTFWearable", Plain), AssociatedWeapon: golden) { WearerTeam = Red, OwnTeam = Blu },
+                new SceneWornItem("models/disguise-hat.mdl", Golden, Item: golden) { WearerTeam = Blu, OwnTeam = Red },
             ],
         };
         List<SceneProp> scene = [];
@@ -170,7 +183,10 @@ public sealed class ItemSkinConformanceTests
         RagdollProps.Fill([corpse], tick: 150d, _ => "models/player/scout.mdl", scene, skins: Skins());
 
         scene.ConvertAll(static prop => (prop.ModelPath, prop.Pose.Skin)).ShouldBe(
-            [("models/player/scout.mdl", 1), ("models/golden.mdl", 9), ("models/plain.mdl", 1), ("models/shell.mdl", 9), ("models/canteen.mdl", 0)]);
+            [
+                ("models/player/scout.mdl", 1), ("models/golden.mdl", 9), ("models/plain.mdl", 1), ("models/shell.mdl", 9), ("models/canteen.mdl", 0),
+                ("models/set.mdl", 1), ("models/disguise-shell.mdl", 8), ("models/disguise-hat.mdl", 8),
+            ]);
     }
 
     /// <summary>The last hop: `MomentScene` hands the rule to the draw list, and an instance carries its answer.</summary>
@@ -199,12 +215,12 @@ public sealed class ItemSkinConformanceTests
 
     private static ItemSkin Skins() => Weapons().Skins.ShouldNotBeNull();
 
-    private static WeaponModels Weapons() => new(Files, new RecordingLogger());
+    internal static WeaponModels Weapons() => new(Files, new RecordingLogger());
 
     private static ScenePlayer Player(int team, params SceneItem[] items) =>
         new(Owner, 0f, 0f, 0f, Team: team, Health: 125, PlayerClass: 1) { Items = items };
 
-    private static SceneProp Weapon(int item) =>
+    internal static SceneProp Weapon(int item) =>
         new(Item, "models/x.mdl", SceneModelKind.Studio, new ScenePose { Skin = Wire, Scale = 1f })
         {
             ClassName = "CTFScatterGun",
@@ -214,12 +230,12 @@ public sealed class ItemSkinConformanceTests
             Econ = Styled(1),
         };
 
-    private static SceneProp Wearable(int item) => Weapon(item) with { ClassName = "CTFWearable", WeaponState = null, TfWearable = true };
+    internal static SceneProp Wearable(int item) => Weapon(item) with { ClassName = "CTFWearable", WeaponState = null, TfWearable = true };
 
     private static SceneItem Record(string className, int item, int? style = 1) =>
         new(Item, className, item, Styled(style), IsWeapon: false);
 
-    private static SceneViewmodel Held(int item, string? weapon) =>
+    internal static SceneViewmodel Held(int item, string? weapon) =>
         new("models/v.mdl", 0, 1f, Owner, 0, WeaponItem: item, WeaponClassName: weapon, WeaponEcon: Styled(1)) { Skin = HeldWire };
 
     private static EconAttributeWire Styled(int? style) => new(
@@ -246,6 +262,7 @@ public sealed class ItemSkinConformanceTests
                 "300"
                 {
                     "name" "Golden"
+                    "model_player" "models/weapons/c_models/c_golden.mdl"
                     "visuals"
                     {
                         "styles"

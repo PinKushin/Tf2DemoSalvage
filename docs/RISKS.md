@@ -38288,7 +38288,8 @@ drew that: every BLU canteen filled, every RED one empty. Outside Mann vs. Machi
 TF2 draws them all empty — the grey one.
 
 **Fix.** The rule is `ItemSkin`'s since B1002, with every other item's: a `CTFPowerupBottle` takes
-its skin from its wearer's item (`SceneItem.NumCharges`, and `set_weapon_mode`). *Not built:* the base
+its skin from its wearer's item (`SceneItem.NumCharges`, and `set_weapon_mode`); `ItemSkinConformanceTests.Of_ACanteen_IsEmptyOrFilledUnlessTheBaseOne`,
+`Corpse_WornItems_KeepTheirOwnSkins`. *Not built:* the base
 canteen's model swap to its powerup's flask while charged (`GetWorldModelIndex`, `:647-674`), Mann vs. Machine alone.
 
 **On screen:** `b521d/belt-cmp.png`, TF2 left, ours right after — grey box, white caps. Before: `pause/g-tp.png`.
@@ -50714,10 +50715,17 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
+## B1005 — a spy who dies disguised leaves a corpse in his disguise's gear, where TF2 dresses it in none (2026-12-24) — OPEN
+
+*Read*: `CreateBoneAttachmentsFromWearables` returns at once for a corpse with `m_bWasDisguised` whose player `ShouldDrawSpyAsDisguised()` is false of
+(`c_tf_player.cpp:10169-10175`), and a death clears every condition in the tick that makes the ragdoll (`tf_player.cpp:12759`, `:12764`). So the gear is copied
+only while the disguise lasts, a feigned death's, and to the enemy alone. `ClientReads.WornAtDeath` pairs the gear with the flag and has no such return. Found while
+fixing B1002; not looked at in a picture, and not counted.
+
 ## B1004 — a corpse's hats lose their paint, war paint and class shape (2026-12-24) — OPEN
 
 *Read*: a corpse's copy of each wearable carries the item itself (`GetAttributeContainer()->SetItem( pEconItemView )`), so its paint and any material the item
-forces are drawn as in life, and an item with `use_per_class_bodygroups` gets `SetBodygroup( 1, class - 1 )` (`c_tf_player.cpp:10226-10252`). Ours
+forces should be drawn as in life (*interpolated* from that call: what draws them on a `C_EconWearableGib` was not read), and an item with `use_per_class_bodygroups` gets `SetBodygroup( 1, class - 1 )` (`c_tf_player.cpp:10226-10252`). Ours
 (`RagdollProps.Worn`) gives the drawn copy the model and, since B1002, the skin, and neither the item nor a body. Not looked at in a picture.
 
 ## B1003 — the world's textures all repeat, whatever their VTF says (2026-12-24) — OPEN
@@ -50733,8 +50741,9 @@ Found by two reviewers of B998, at the refracting models' tint.
 rifle's barrel, mounts and bolt in gold, ours in the stock gray and green. The item panel beside it shows the same rifle in gold in both.
 
 *Cause*, read: the engine asks the ITEM for its skin and ours drew the one on the wire, or the team's. `CEconItemView::GetSkin` (`econ_item_view.cpp:975`)
-answers from the item's style, 8 or 9 for an Australium and 2 or 3 for a Botkiller's, and the wire says 0. Every class that draws an item goes through it:
-weapon (`tf_weaponbase.cpp:4882`), view model and the hands under it (`tf_viewmodel.cpp:362`), the weapon in the hands (`econ_entity.cpp:910`), wearable
+answers from the item's style — 8 or 9 for an Australium and 2 or 3 for a Botkiller's, in the shipped `items_game.txt` — and the wire says 0. Every class that
+draws an item goes through it: weapon (`tf_weaponbase.cpp:4882`), view model and the hands under it (`tf_viewmodel.cpp:362`), the weapon in the hands
+(`econ_entity.cpp:910`, `:1196`), wearable
 (`tf_item_wearable.cpp:627`), and a corpse's gear (`c_tf_player.cpp:10239`). So it was not the view model's alone.
 
 *Fix*: one rule for all of them, `ItemSkin`, which each drawn item is asked through; the canteen's (B523) moved into it. A dropped weapon keeps the wire's,
