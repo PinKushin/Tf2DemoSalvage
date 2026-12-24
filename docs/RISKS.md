@@ -50719,7 +50719,7 @@ into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindow
 
 *Observed*: in a UI run's own pictures of `z1800.dem` at tick 20000, 984x551, the chat and every label are whole at 12:47:01, garbled at 12:49:38 after the tests
 that go full screen, and whole again at 12:49:49 with the demo playing. *Cause*, read: a new screen size makes a new surface, whose glyph pages are named and
-counted from the start again (`VguiGlyphCache`), and `VguiRenderer.UploadPages` kept the texture it had for a name while the count was the same, so the old
+counted from the start again (`VguiGlyphCache`), and `VguiRenderer.UploadPages` kept the texture it had for a name while that count, its version, was the same, so the old
 surface's page was read at the new one's places until another glyph was drawn. *Fix*: it keeps one only for the same page
 (`DrawVgui_ANewSurfaceWithAsManyGlyphs_DrawsItsOwnPage`). The rule is as old as the pages; beta.71 was not run. *Inferred*: that full screen is what set
 it off there, from the order of that run's tests.
