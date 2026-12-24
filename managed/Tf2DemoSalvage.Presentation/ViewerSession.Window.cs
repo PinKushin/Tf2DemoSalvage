@@ -701,6 +701,28 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         }
     }
 
+    /// <summary>The size a frame is laid out and drawn at: the view's own, or the last it had while the window is minimized.</summary>
+    /// <remarks>
+    /// `CEngineVGui::Simulate` (engine.dll `0x180227700`): `IsIconic( window )` sizes the root panel by the video mode's width and
+    /// height, else by the client rectangle. A minimized view is 0x0, and at that size an item panel's layout never settles (B999).
+    /// </remarks>
+    public (int Width, int Height) Viewport
+    {
+        get
+        {
+            (int width, int height) = _window.Viewport;
+
+            if (width > 0 && height > 0)
+            {
+                _lastViewport = (width, height);
+            }
+
+            return _lastViewport;
+        }
+    }
+
+    private (int Width, int Height) _lastViewport;
+
     /// <summary>The viewport changed size: the projected world is stale and the device's buffers follow.</summary>
     public void ViewportResized()
     {

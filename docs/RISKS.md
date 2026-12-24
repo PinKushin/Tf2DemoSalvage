@@ -50702,6 +50702,15 @@ All *read* from the SDK.
   had moved was asked of the sum of their origins, which stands still. *Interpolated:* the
   `SURF_NODRAW` face, from no pass drawing one. *Not looked at.*
 
+## B999 — minimizing the viewer could end it with a stack overflow (2026-12-23) — FIXED (branch `fix/b989-sniper-dot`)
+
+*Observed*: a UI run on 2026-12-23 lost its viewer with `Stack overflow` (0xc00000fd) in `TfItemModelPanel.PerformLayout`, right after the log's only
+`camera set for a 0x0 viewport`; 55 tests failed behind it. A minimized window's view is 0x0, the HUD was laid out at that size, and an item panel that sizes
+itself to its text adds its own height to itself on every layout when its base height is zero (`item_model_panel.cpp:1838-1844`; `OnSizeChanged` lays out at
+once, `:2003-2006`), so it never settles. TF2's panel would do the same and is never asked to: `CEngineVGui::Simulate` (engine.dll `0x180227700`) sizes the
+root panel by the video mode while `IsIconic( window )`, else by the client rectangle. `ViewerSession.Viewport` now answers the last size the view had
+(`Viewport_OfAMinimizedWindow_IsTheLastSizeItHad`, `Minimize_WhilePausedOnAHud_KeepsTheViewersSizeAndPicture`). beta.71 was not checked.
+
 ## B998 — a sniper's scope is not drawn (2026-12-23) — OPEN
 
 *Observed*: the recorder zoomed, `demo_fov_override 0`: TF2 draws the scope round his view, its charge and the health and ammunition inside it; ours draws the

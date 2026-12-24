@@ -1353,6 +1353,22 @@ public sealed class ViewerSessionTests
         rig.Session.Presenter.WorldNeedsProjecting.ShouldBeTrue("a new size is a new projection");
     }
 
+    /// <summary>`CEngineVGui::Simulate` (engine.dll `0x180227700`): a minimized window keeps the video mode's size (B999).</summary>
+    [Test]
+    public void Viewport_OfAMinimizedWindow_IsTheLastSizeItHad()
+    {
+        using Rig rig = Build().WithDevice();
+
+        rig.Window.Viewport = (640, 480);
+        rig.Session.Viewport.ShouldBe((640, 480));
+
+        rig.Window.Viewport = (0, 0);
+        rig.Session.Viewport.ShouldBe((640, 480));
+
+        rig.Window.Viewport = (800, 600);
+        rig.Session.Viewport.ShouldBe((800, 600));
+    }
+
     // ---- keys and the pointer ----
 
     [Test]

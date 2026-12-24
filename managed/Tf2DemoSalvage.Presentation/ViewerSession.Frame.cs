@@ -79,8 +79,8 @@ public sealed partial class ViewerSession
             TickOfThisFrame,
             _shownTick,
             _client.Running,
-            _window.Viewport.Width,
-            _window.Viewport.Height,
+            Viewport.Width,
+            Viewport.Height,
             (float)_clock.LastFrameSeconds,
             _client.DemoSeconds,
 
@@ -98,8 +98,8 @@ public sealed partial class ViewerSession
         new(
             TickOfThisFrame,
             _shownTick,
-            _window.Viewport.Width,
-            _window.Viewport.Height,
+            Viewport.Width,
+            Viewport.Height,
             _window.IsFullScreen && _settingsOwner.FullScreenExclusive);
 
     /// <summary>The colour behind everything: a dark blue, and deliberately not black.</summary>
@@ -819,7 +819,7 @@ public sealed partial class ViewerSession
                     CultureInfo.InvariantCulture,
                     $"full screen {(_window.IsFullScreen ? "on" : "off")} took " +
                     $"{clock.Elapsed.TotalMilliseconds:F0} ms to the first frame at " +
-                    $"{_window.Viewport.Width}x{_window.Viewport.Height}"));
+                    $"{Viewport.Width}x{Viewport.Height}"));
         }
 
         return true;

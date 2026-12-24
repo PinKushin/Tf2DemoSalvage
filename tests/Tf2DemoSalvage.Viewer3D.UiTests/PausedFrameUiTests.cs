@@ -1,4 +1,6 @@
 using System.Drawing;
+using FlaUI.Core.Definitions;
+using FlaUI.Core.Patterns;
 
 namespace Tf2DemoSalvage.Viewer3D.UiTests;
 
@@ -55,6 +57,41 @@ public sealed class PausedFrameUiTests
             PausedSoundUiTests.SetPlaying(viewer, playing: false);
             TransportUiTests.StepTo(1d);
         }
+    }
+
+    /// <summary>A minimized viewer goes on drawing at the size it had, as TF2 does, and comes back to the same picture (B999).</summary>
+    /// <remarks>At 0x0 an item panel's layout grows without end: the viewer died of a stack overflow when it was minimized.</remarks>
+    [Test]
+    public void Minimize_WhilePausedOnAHud_KeepsTheViewersSizeAndPicture()
+    {
+        ViewerSession.RequireTheGame();
+
+        ViewerApplication viewer = ViewerSession.App;
+        IWindowPattern window = viewer.Window.Patterns.Window.Pattern;
+
+        PausedSoundUiTests.SetPlaying(viewer, playing: false);
+        TransportUiTests.StepTo(1d);
+
+        using Bitmap before = new(ViewportPictureUiTests.TakeShot());
+
+        try
+        {
+            window.SetWindowVisualState(WindowVisualState.Minimized);
+            PausedSoundUiTests.AfterTwoReports(viewer);
+            window.WindowVisualState.Value.ShouldBe(WindowVisualState.Minimized, "the control: the window was minimized");
+        }
+        finally
+        {
+            window.SetWindowVisualState(WindowVisualState.Normal);
+        }
+
+        PausedSoundUiTests.AfterTwoReports(viewer);
+
+        using Bitmap after = new(ViewportPictureUiTests.TakeShot());
+
+        viewer.Count("for a 0x0 viewport").ShouldBe(0, "a minimized window keeps its last size");
+        after.Size.ShouldBe(before.Size);
+        FrameStructure.Differing(before, after).ShouldBe(0);
     }
 
     /// <summary>Captures, waits two frame-rate reports (two seconds of frames), captures again, and counts the changed pixels.</summary>
